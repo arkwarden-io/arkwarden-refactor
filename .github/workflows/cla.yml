@@ -43,6 +43,10 @@ jobs:
           path-to-document: https://github.com/IgnatG/terramend-action/blob/main/CLA.md
           branch: cla-signatures
           allowlist: dependabot[bot],github-actions[bot],*[bot]
+          # This action locks a PR's conversation on merge by DEFAULT
+          # (lock-pullrequest-aftermerge=true). Keep merged PR conversations open —
+          # locking a merged PR only destroys context.
+          lock-pullrequest-aftermerge: false
           custom-pr-sign-comment: I have read the CLA Document and I hereby sign the CLA
           custom-notsigned-prcomment: >-
             Thanks for your contribution! Before we can merge it, please read our
