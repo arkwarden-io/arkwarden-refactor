@@ -1,7 +1,7 @@
 # Terramend
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![CI](https://github.com/IgnatG/terramend-action/actions/workflows/test.yml/badge.svg)](https://github.com/IgnatG/terramend-action/actions/workflows/test.yml)
+[![CI](https://github.com/IgnatG/terramend-action/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/IgnatG/terramend-action/actions/workflows/test.yml)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](package.json)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/IgnatG/terramend-action/badge)](https://scorecard.dev/viewer/?uri=github.com/IgnatG/terramend-action)
 <!-- OpenSSF Best Practices: register the project at https://www.bestpractices.dev to get a numeric
