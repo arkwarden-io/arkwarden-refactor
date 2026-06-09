@@ -5,27 +5,21 @@ By participating in this project you agree to abide by the
 
 ## Contributor License Agreement (required)
 
-Terramend is **AGPL-3.0-or-later today, with commercial dual-licensing planned.**
-That model only holds if the Project Owner can relicense every contribution — so
-**all contributions are accepted under the [Contributor License Agreement](CLA.md).**
+All contributions are accepted under the [Contributor License Agreement](CLA.md).
+Terramend is **AGPL-3.0-or-later today, with commercial dual-licensing planned** —
+that model only holds if the Project Owner can relicense every contribution, which
+is exactly the right the CLA grants. A plain DCO sign-off is *not* sufficient: it
+attests you had the right to submit, but does not grant the relicensing rights the
+dual-license model needs.
 
-Enforcement is live via the **CLA Assistant** workflow
+Signing is automated by the **CLA Assistant** workflow
 ([`.github/workflows/cla.yml`](.github/workflows/cla.yml)): on your first PR the
 `CLA Assistant` status check asks you to sign by commenting
 
 > I have read the CLA Document and I hereby sign the CLA
 
-once (covering future PRs). PRs can't be merged until that check passes. A plain
-DCO sign-off is *not* sufficient here: it attests you had the right to submit,
-but does not grant the relicensing rights the dual-license model needs.
-
-> **Maintainer setup (one-time):** the workflow stores signatures in
-> `signatures/version1/cla.json` on a `cla-signatures` branch it creates on first
-> run (via `GITHUB_TOKEN`). Ensure Settings → Actions → General → Workflow
-> permissions is set to **Read and write** and "Allow GitHub Actions to create
-> and approve pull requests" is enabled. To keep signatures in a separate private
-> repo, set a `CLA_SIGNATURES_TOKEN` PAT (see the commented block in the workflow).
-> The action is SHA-pinned; Dependabot keeps it current.
+once — that covers all your future PRs, and the check can't go green (so the PR
+can't merge) until you do. See [`CLA.md`](CLA.md) for the full agreement.
 
 ## Development setup
 
@@ -36,31 +30,31 @@ right pnpm is selected automatically:
 ```bash
 corepack enable
 pnpm install --frozen-lockfile
-pnpm typecheck        # tsc --noEmit
-pnpm check:entrypoints # stdlib-only guard for the GHA entrypoints (see below)
-pnpm test             # vitest
 ```
 
-## Requirements for an acceptable contribution
+## Submitting a change
 
-A change is mergeable when it meets all of these — they're enforced in CI on
-every PR, so check them locally first:
-
-1. **Type-clean** — `pnpm typecheck` passes (strict TypeScript, no `any`-escapes
-   to silence errors; `exactOptionalPropertyTypes` is on).
-2. **Tested** — `pnpm test` (Vitest) passes, and new behaviour ships with a test.
-   Don't weaken or delete a test to go green.
-3. **Style** — match the surrounding code: ES modules, the `#app/*` subpath
-   imports, named exports, and the existing naming/formatting. Keep diffs minimal
+1. Fork the repo and create a feature branch.
+2. Make your change. Match the surrounding code — ES modules, the `#app/*` subpath
+   imports, named exports, existing naming/formatting — and keep the diff minimal
    and scoped to one concern.
-4. **Entrypoint guard** — `pnpm check:entrypoints` passes (see below): `entry.ts`
-   / `entryPost.ts` and their import graph may use only `node:*` builtins and the
-   `#app/*` / `#package.json` subpaths.
-5. **Conventional Commits** — the PR title / commits follow the prefixes below so
-   the release tooling can version and changelog the change.
-6. **Signed CLA** — the CLA Assistant check is green (see above).
-7. **Security & secrets** — no credentials, tokens, or customer data in code,
-   tests, or fixtures; never weaken a guardrail to make a feature work.
+3. Ship new behaviour with a test. Don't weaken or delete a test to go green.
+4. Run the same checks CI does:
+
+   ```bash
+   pnpm typecheck         # strict TypeScript, no `any`-escapes (exactOptionalPropertyTypes is on)
+   pnpm check:entrypoints # stdlib-only guard for the GHA entrypoints (see below)
+   pnpm test              # vitest
+   ```
+
+5. Use a [Conventional Commits](https://www.conventionalcommits.org) prefix on your
+   commits / PR title (see the table below) so the release tooling can version the change.
+6. Open the PR and sign the CLA when prompted.
+
+Those checks are enforced in CI on every PR — a change is mergeable when they all
+pass. Two gates that aren't a command: **never commit credentials, tokens, or
+customer data** (in code, tests, or fixtures), and **never weaken a guardrail to
+make a feature work**.
 
 ## Conventional Commits → automated releases
 
@@ -78,16 +72,20 @@ prefixes map to version bumps and changelog sections:
 | `refactor:` `docs:` `build:` `ci:` `test:` `style:` `chore:` | **none** | hidden — does not cut a release or appear in the changelog |
 
 Only `feat` / `fix` / `deps` / `perf` / `revert` (and breaking changes) cut a
-release. Housekeeping types (`docs`, `ci`, `chore`, …) are deliberately
-non-releasing so routine maintenance doesn't churn the version.
+release; housekeeping types are deliberately non-releasing so routine maintenance
+doesn't churn the version. **Don't hand-edit the version, changelog, or git tags** —
+the release tooling owns them.
 
-There are no tagged releases — consumers reference
-`IgnatG/terramend-action@main`. See
-Don't hand-edit the version or hand-cut tags.
+## The stdlib-only entrypoint guard
 
-> npm publishing is **separate** — terramend's npm version is server-stamped from
-> the SHA-pinned action ref at publish time (see [`src/runCli.ts`](src/runCli.ts)).
-> The release tooling owns git tags / GitHub releases / the changelog only.
+[`src/entry.ts`](src/entry.ts) (`main`) and [`src/entryPost.ts`](src/entryPost.ts)
+(`post`) run via `node <file>.ts` **before** `node_modules` exists — the main
+step installs deps only after `entry.ts` boots, and the post step never gets a
+`node_modules` tree. So those two files and their entire transitive import graph
+may import only `node:*` builtins, relative siblings, and the `#app/*` /
+`#package.json` subpath imports. `pnpm check:entrypoints` (run in CI) enforces
+this — a stray `@actions/core`/third-party import there breaks every consumer's
+run with `ERR_MODULE_NOT_FOUND`.
 
 ## Dependencies (Dependabot)
 
@@ -106,14 +104,3 @@ comment, never a moving tag:
 
 A SHA can't be force-moved; a tag can. Dependabot rewrites both the SHA and the
 `# vX` comment on each upstream release.
-
-## The stdlib-only entrypoint guard
-
-[`src/entry.ts`](src/entry.ts) (`main`) and [`src/entryPost.ts`](src/entryPost.ts)
-(`post`) run via `node <file>.ts` **before** `node_modules` exists — the main
-step installs deps only after `entry.ts` boots, and the post step never gets a
-`node_modules` tree. So those two files and their entire transitive import graph
-may import only `node:*` builtins, relative siblings, and the `#app/*` /
-`#package.json` subpath imports. `pnpm check:entrypoints` (run in CI) enforces
-this — a stray `@actions/core`/third-party import there breaks every consumer's
-run with `ERR_MODULE_NOT_FOUND`.
