@@ -1,0 +1,22 @@
+# Code owners for Terramend. Owners are requested for review automatically on
+# any PR that touches matching paths, and (with branch protection) their
+# approval can be required before merge.
+#
+# Owner is the maintainer's personal handle. Replace @IgnatG below if
+# ownership ever moves to an org team.
+
+# Default owners for everything in the repo.
+*                       @IgnatG
+
+# Security-sensitive surfaces — keep an extra pair of eyes on the sandbox,
+# guardrails, token handling, and agent tool gating.
+/src/mcp/guardrails.ts  @IgnatG
+/src/mcp/policy.ts      @IgnatG
+/src/mcp/shell.ts       @IgnatG
+/src/mcp/git.ts         @IgnatG
+/src/agents/*Gate*.ts   @IgnatG
+/src/agents/nativeFsDenies.ts @IgnatG
+/src/utils/secrets.ts   @IgnatG
+/src/utils/gitAuth*.ts  @IgnatG
+/.github/workflows/     @IgnatG
+/action.yml             @IgnatG

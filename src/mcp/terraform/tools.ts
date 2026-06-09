@@ -1,0 +1,821 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { type } from "arktype";
+import type { ToolContext } from "#app/mcp/server";
+import { execute, tool, toolOk } from "#app/mcp/shared";
+import {
+  type CostBreakdown,
+  classifyCostEscalation,
+  computeCostDelta,
+  infracostBaseline,
+  parseInfracostBreakdown,
+  parseInfracostResources,
+  runInfracostBreakdown,
+} from "#app/mcp/terraform/cost";
+import {
+  annotateGroups,
+  classifyRefusal,
+  clusterByLocation,
+  computeConfidence,
+  docUrlsForGroup,
+  groupConcerns,
+  groupConcernsByRule,
+  type PreventiveControl,
+  planBatches,
+  preventiveControlFor,
+  ruleDocUrl,
+} from "#app/mcp/terraform/decisions";
+import { buildSarifReport, parseFindingsFile } from "#app/mcp/terraform/findings";
+import {
+  aggregatePlans,
+  classifyDestructive,
+  comparePlanStability,
+  computeBlastRadius,
+  type PlanSummary,
+  parseTerraformPlanJson,
+  type RootPlan,
+} from "#app/mcp/terraform/plan";
+import {
+  changedTerraformFiles,
+  checkArgumentsAgainstSchema,
+  collectProviderRequirements,
+  computeRegressions,
+  computeRemediationVerdict,
+  runScanners,
+  scanFmt,
+  scanTflint,
+  scanValidate,
+} from "#app/mcp/terraform/scanners";
+import {
+  type Concern,
+  dedupe,
+  isTerraformConcern,
+  resolveRoots,
+  run,
+  SEVERITY_RANK,
+  type Severity,
+  skipResult,
+  sortConcerns,
+} from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
+
+export const TerraformScanParams = type({
+  "scan_scope?": type("'full' | 'diff'").describe(
+    "'full' (default) scans the whole workspace; 'diff' limits concerns to Terraform files changed vs the base branch.",
+  ),
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+    "minimum severity to report (default: low). 'info' includes everything.",
+  ),
+  "group_by?": type("'file' | 'rule'").describe(
+    "'file' (default) makes one group per file (smaller blast radius per PR). 'rule' groups a single rule's concerns across ALL files into one group — use for sweeping, low-risk rules (e.g. 'add tags everywhere') so they become one PR instead of many.",
+  ),
+});
+
+export function TerraformScanTool(ctx: ToolContext) {
+  return tool({
+    name: "terraform_scan",
+    description:
+      "Scan the Terraform in the workspace against best practices using the deterministic check tools " +
+      "(terraform fmt, terraform validate, tflint, trivy, checkov). Returns a stable, severity-ranked " +
+      "list of `concerns` — each is one best-practice issue with a content-derived `id`, the producing " +
+      "`source`, `rule_id`, `severity`, the `location` (file + line), and a `remediation_hint`. Concerns " +
+      "are also rolled up into `groups` (one per file): different scanners flag the same defect under " +
+      "different rule ids, so remediate ONE group per PR (its `id` is the branch/PR key; its `concern_ids` " +
+      "are what the ✗→✓ re-scan must confirm cleared) rather than one PR per concern. Scanners that aren't " +
+      "installed are reported as skipped (they never fail the scan). Also returns `co_located` (concerns " +
+      "different scanners flagged at the same file:line — fix as ONE canonical change, §30), " +
+      "`refusal_candidates` (concerns whose fix needs a human decision — prefer a structured refusal over " +
+      "guessing, §29), and `prevention` (a CI guardrail per rule that stops it recurring, §21).",
+    parameters: TerraformScanParams,
+    execute: execute(async ({ scan_scope, severity_threshold, group_by }) => {
+      const cwd = ctx.payload.cwd ?? process.cwd();
+      // precedence: explicit tool arg > the run's configured severity_threshold > "low"
+      const configured = ctx.payload.severityThreshold as Severity | undefined;
+      const threshold: Severity = severity_threshold ?? configured ?? "low";
+      const minRank = SEVERITY_RANK[threshold];
+      const scope = scan_scope ?? ctx.payload.scanScope ?? "full";
+
+      const outcomes = runScanners(cwd);
+
+      // diff scope: keep only concerns in Terraform files changed vs the base.
+      let scopeNote: string | undefined;
+      let changed: Set<string> | null = null;
+      if (scope === "diff") {
+        changed = changedTerraformFiles(cwd);
+        if (changed === null) {
+          scopeNote =
+            "diff scope requested but the base branch could not be determined — scanned full instead";
+        }
+      }
+      const inScope = (c: Concern): boolean =>
+        changed === null
+          ? true
+          : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
+
+      // §1.4 baseline: the full, severity-unfiltered concern-id set, captured
+      // BEFORE any fix and computed identically to verify's `current` set so the
+      // later regression diff (current − baseline) is apples-to-apples.
+      ctx.toolState.baselineConcernIds = dedupe(outcomes.flatMap((o) => o.concerns)).map(
+        (c) => c.id,
+      );
+
+      const all = sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
+        .filter(isTerraformConcern)
+        .filter(inScope)
+        .filter((c) => SEVERITY_RANK[c.severity] >= minRank);
+
+      // §3.11 grouping mode: by-file (default, smaller per-PR blast radius) or
+      // by-rule (one PR per rule across all files — for sweeping low-risk rules).
+      const grouping = group_by ?? "file";
+      const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
+      const groups = annotateGroups(
+        grouping === "rule" ? groupConcernsByRule(all) : groupConcerns(all),
+        all,
+        autonomyThreshold,
+      );
+
+      // §3.10 batching plan: which auto/low-risk groups can ride one PR vs which
+      // must be isolated. Advisory — the agent acts on it under max_prs.
+      const batchPlan = planBatches(groups);
+
+      // §30 — concerns different scanners flagged at the same file:line (one
+      // canonical fix). §29 — concerns whose fix needs a human decision (prefer
+      // a structured refusal). §21 — the preventive control per distinct rule.
+      const coLocated = clusterByLocation(all);
+      const refusalCandidates = all
+        .map((c) => ({ id: c.id, ...classifyRefusal(c) }))
+        .filter((r) => r.refuse)
+        .map((r) => ({ concern_id: r.id, reason: r.reason }));
+      const prevention: Record<string, PreventiveControl> = {};
+      for (const c of all) {
+        if (prevention[c.rule_id]) continue;
+        const control = preventiveControlFor(c);
+        if (control) prevention[c.rule_id] = control;
+      }
+
+      const by_severity: Record<string, number> = {};
+      for (const c of all) by_severity[c.severity] = (by_severity[c.severity] ?? 0) + 1;
+
+      const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
+      const skippedScanners = outcomes
+        .filter((o) => !o.ran)
+        .map((o) => ({ source: o.source, reason: o.skipped_reason }));
+
+      log.info(
+        `» terraform_scan: ${all.length} concern(s) ≥ ${threshold} from [${ran.join(", ")}] ` +
+          `(${groups.length} ${grouping}-group(s))` +
+          (skippedScanners.length
+            ? ` (skipped: ${skippedScanners.map((s) => s.source).join(", ")})`
+            : ""),
+      );
+
+      return toolOk({
+        scanned_dir: cwd,
+        scope: changed === null ? "full" : "diff",
+        ...(scopeNote ? { scope_note: scopeNote } : {}),
+        grouping,
+        scanners_ran: ran,
+        scanners_skipped: skippedScanners,
+        summary: { total: all.length, groups: groups.length, by_severity },
+        groups: groups.map((g) => ({ ...g, doc_urls: docUrlsForGroup(g, all) })),
+        batch_plan: batchPlan,
+        // §30 cross-tool co-location, §29 refusal candidates, §21 prevention.
+        co_located: coLocated,
+        refusal_candidates: refusalCandidates,
+        prevention,
+        concerns: all.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+      });
+    }),
+  });
+}
+
+export const TerraformValidateParams = type({
+  "paths?": type.string
+    .array()
+    .describe(
+      "optional list of file globs/paths to limit fmt+lint to; omit to check the whole workspace",
+    ),
+});
+
+export function TerraformValidateTool(ctx: ToolContext) {
+  return tool({
+    name: "terraform_validate",
+    description:
+      "Fast pre-PR gate. Runs `terraform fmt -check`, `terraform validate` (per Terraform root — " +
+      "multi-root aware, see `roots_validated`), and `tflint` over the " +
+      "workspace and returns whether the Terraform is well-formed and idiomatic. Also reports `providers` " +
+      "— the pinned provider requirements (name + source + version constraint + resolved `major`, §4.15): " +
+      "honour the pinned major when writing a fix, because argument names and valid blocks differ across " +
+      "provider majors, and a 'correct' fix for the wrong major just breaks `plan`. Call this AFTER " +
+      "applying a fix and BEFORE opening a PR — never open a PR whose `terraform_validate` did not pass.",
+    parameters: TerraformValidateParams,
+    execute: execute(async () => {
+      const cwd = ctx.payload.cwd ?? process.cwd();
+      // `terraform validate` runs per-root (multi-root aware); fmt + tflint are
+      // recursive over the whole tree.
+      const checks = [scanFmt(cwd), scanValidate(cwd), scanTflint(cwd)];
+      const remaining = sortConcerns(dedupe(checks.flatMap((c) => c.concerns)));
+      const ran = checks.filter((c) => c.ran).map((c) => c.source);
+      // §4.15 — surface the pinned provider majors so the fix targets the right
+      // argument schema (deterministic, read straight from required_providers).
+      const providers = collectProviderRequirements(cwd);
+      const roots = resolveRoots(cwd).map((r) => r.relDir || ".");
+      // §4.15-next — cross-check the arguments actually written in the workspace
+      // against the INSTALLED provider's schema, so an argument that's invalid
+      // for the pinned provider major (a "correct" fix for the wrong version) is
+      // caught here, before the PR, instead of surfacing as a `plan` failure.
+      // Deterministic and degrades green (omitted) when the schema isn't
+      // available (terraform not installed / dir not init-ed).
+      const schemaCheck = checkArgumentsAgainstSchema(cwd);
+      return toolOk({
+        // `passed` stays gated on fmt + validate + tflint only — those are
+        // authoritative. The schema cross-check is a high-signal ADVISORY (a
+        // conservative HCL parse), surfaced separately so a parser edge case can
+        // never wrongly block a valid fix.
+        passed: remaining.length === 0,
+        checks_ran: ran,
+        remaining_issues: remaining,
+        providers,
+        // §4.15-next — arguments written in the workspace that are NOT in the
+        // installed provider's schema (would break `plan` on the pinned major).
+        // `schema_checked` is false when the schema was unavailable (terraform
+        // not installed / dir not init-ed) — then `unknown_arguments` is empty
+        // and you should rely on `terraform_plan` to catch a bad argument.
+        schema_checked: schemaCheck.checked,
+        unknown_arguments: schemaCheck.unknown_arguments,
+        // the Terraform roots `validate` covered (each was init+validate'd).
+        roots_validated: roots,
+      });
+    }),
+  });
+}
+
+export const TerraformVerifyRemediationParams = type({
+  concern_ids: type.string
+    .array()
+    .describe(
+      "the `concern_ids` of the group being remediated (from the original terraform_scan). the tool re-runs the scanners and reports which are now resolved vs still present.",
+    ),
+});
+
+export function TerraformVerifyRemediationTool(ctx: ToolContext) {
+  return tool({
+    name: "terraform_verify_remediation",
+    description:
+      "Deterministic ✗→✓ proof for a remediation. Re-runs the scanners and partitions the given " +
+      "`concern_ids` into `resolved` (gone from the re-scan) and `remaining` (still present), with a " +
+      "`verified` flag that is true ONLY when every id is gone. Also reports `regressions` — NEW concern " +
+      "ids the fix introduced that were not in the pre-fix scan (§1.4): when `has_regressions` is true the " +
+      "PR must be labelled `needs-human` and the new concerns listed. Finally returns a deterministic " +
+      "`confidence` (high/medium/low, §5.19) computed from the verification evidence (verified + no " +
+      "regressions + plan idempotency + blast radius + cost direction) — render it as a PR label/badge. " +
+      "Call this AFTER pushing the fix branch and build the PR's Validation section from its result — do " +
+      "NOT eyeball a scan or self-report resolution. A concern may be listed as ✓ resolved only if it " +
+      "appears in `resolved`.",
+    parameters: TerraformVerifyRemediationParams,
+    execute: execute(async ({ concern_ids }) => {
+      const cwd = ctx.payload.cwd ?? process.cwd();
+      const outcomes = runScanners(cwd);
+      const currentIds = dedupe(outcomes.flatMap((o) => o.concerns)).map((c) => c.id);
+      const current = new Set(currentIds);
+      const verdict = computeRemediationVerdict(concern_ids, current);
+
+      // §1.4 — concern ids the fix INTRODUCED (present now, absent from the
+      // pre-fix baseline). Only computable when terraform_scan captured a
+      // baseline this run; absent that, regressions are reported as unknown
+      // rather than falsely empty.
+      const baseline = ctx.toolState.baselineConcernIds;
+      const regressions = baseline ? computeRegressions(baseline, currentIds) : [];
+      const regressionsKnown = baseline !== undefined;
+
+      // §5.19 — deterministic confidence from the evidence on hand.
+      const confidence = computeConfidence({
+        verified: verdict.verified,
+        regressionCount: regressions.length,
+        idempotent: ctx.toolState.lastIdempotent,
+        blastTier: ctx.toolState.lastBlastTier,
+        costDirection: ctx.toolState.lastCostDirection,
+      });
+
+      const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
+      log.info(
+        `» terraform_verify_remediation: ${verdict.resolved.length}/${concern_ids.length} resolved` +
+          ` (${verdict.remaining.length} still present` +
+          (regressionsKnown ? `, ${regressions.length} regression(s)` : "") +
+          `) — confidence: ${confidence.level} — from [${ran.join(", ")}]`,
+      );
+      return toolOk({
+        verified: verdict.verified,
+        resolved_count: verdict.resolved.length,
+        remaining_count: verdict.remaining.length,
+        resolved: verdict.resolved,
+        remaining: verdict.remaining,
+        // §1.4 regression guard
+        has_regressions: regressions.length > 0,
+        regressions,
+        ...(regressionsKnown
+          ? {}
+          : {
+              regressions_note:
+                "no pre-fix baseline captured (run terraform_scan first) — regressions not checked",
+            }),
+        // §5.19 confidence label
+        confidence: confidence.level,
+        confidence_reasons: confidence.reasons,
+        scanners_ran: ran,
+      });
+    }),
+  });
+}
+
+export const InfracostDiffParams = type({});
+
+export function InfracostDiffTool(ctx: ToolContext) {
+  return tool({
+    name: "infracost_diff",
+    description:
+      "Estimate the monthly cost impact of the remediation. Runs Infracost on the current (fixed) " +
+      "Terraform and, when the base branch is resolvable, on the base version too — returning the " +
+      "monthly cost delta so a security fix that meaningfully raises spend can be flagged rather than " +
+      "merged blindly. Auto-skips (never fails) when INFRACOST_API_KEY is unset or the infracost CLI " +
+      "is absent — cost analysis is opt-in. Call it after the fix is committed and, when it returns " +
+      "`ran: true`, fold a one-line cost note into the PR body.",
+    parameters: InfracostDiffParams,
+    execute: execute(async () => {
+      const cwd = ctx.payload.cwd ?? process.cwd();
+      const key = process.env.INFRACOST_API_KEY || undefined;
+      if (!key) {
+        return skipResult(
+          "infracost_key_unset",
+          "INFRACOST_API_KEY not set — cost analysis is opt-in",
+        );
+      }
+      const cur = runInfracostBreakdown(cwd, key);
+      if (cur.missing) return skipResult("infracost_not_installed", "infracost not installed");
+      if (cur.status !== 0) {
+        return skipResult(
+          "infracost_failed",
+          `infracost breakdown failed: ${cur.stderr.trim().slice(0, 300) || "unknown error"}`,
+        );
+      }
+      let current: CostBreakdown;
+      try {
+        current = parseInfracostBreakdown(cur.stdout);
+      } catch {
+        return skipResult("infracost_parse_error", "could not parse infracost json output");
+      }
+      const baseline = infracostBaseline(cwd, key, ctx.tmpdir);
+      const delta = computeCostDelta(baseline, current);
+      // per-resource breakdown (top drivers) for a collapsed <details> in the PR.
+      const topResources = parseInfracostResources(cur.stdout).slice(0, 10);
+      // §5.19 — record the cost direction for the confidence label.
+      ctx.toolState.lastCostDirection = delta.direction;
+      // §4.16-next — escalate to human review when the increase crosses the
+      // operator's threshold.
+      const escalation = classifyCostEscalation(
+        delta.deltaMonthly,
+        ctx.payload.costIncreaseBlockUsd,
+      );
+      log.info(
+        `» infracost_diff: current ${delta.currentMonthly ?? "?"} ${delta.currency}/mo` +
+          (delta.deltaMonthly !== null
+            ? `, delta ${delta.deltaMonthly >= 0 ? "+" : ""}${delta.deltaMonthly}`
+            : " (no baseline)") +
+          (escalation.escalate ? " ⚠ COST ESCALATION (needs-human)" : ""),
+      );
+      return toolOk({
+        ran: true,
+        currency: delta.currency,
+        current_monthly_cost: delta.currentMonthly,
+        baseline_monthly_cost: delta.baselineMonthly,
+        monthly_delta: delta.deltaMonthly,
+        direction: delta.direction,
+        // §4.16-next — when true, label the PR needs-human (large spend increase).
+        needs_human: escalation.escalate,
+        ...(escalation.reason ? { cost_escalation_reason: escalation.reason } : {}),
+        // per-resource cost drivers (top 10) for a collapsed <details> block.
+        ...(topResources.length ? { top_resource_costs: topResources } : {}),
+        ...(delta.deltaMonthly === null
+          ? {
+              note: "Baseline cost unavailable (no base ref or unpriced) — reporting current monthly cost only.",
+            }
+          : {}),
+      });
+    }),
+  });
+}
+
+export const TerraformEmitSarifParams = type({
+  "output_path?": type.string.describe(
+    "where to write the SARIF file (default: ./terramend.sarif in the workspace). Upload it with github/codeql-action/upload-sarif to populate the repo's Security tab.",
+  ),
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+    "minimum severity to include (default: the run's configured threshold, else low).",
+  ),
+});
+
+export function TerraformEmitSarifTool(ctx: ToolContext) {
+  return tool({
+    name: "terraform_emit_sarif",
+    description:
+      "Emit the current best-practice scan as a SARIF 2.1.0 file for GitHub code-scanning (§3.5). Re-runs " +
+      "the scanners and writes a SARIF report (default `terramend.sarif`) that a later workflow step uploads " +
+      "with `github/codeql-action/upload-sarif`, surfacing every concern in the repo's Security tab with the " +
+      "right severity + doc link. This is the EMIT side (the inverse of `read_findings`' SARIF INGEST) — use " +
+      "it when the goal is to REPORT findings to code-scanning rather than open a remediation PR. Degrades " +
+      "green: writes an empty-result report when the tree is clean.",
+    parameters: TerraformEmitSarifParams,
+    execute: execute(async ({ output_path, severity_threshold }) => {
+      const cwd = ctx.payload.cwd ?? process.cwd();
+      const configured = ctx.payload.severityThreshold as Severity | undefined;
+      const threshold: Severity = severity_threshold ?? configured ?? "low";
+      const minRank = SEVERITY_RANK[threshold];
+      const outcomes = runScanners(cwd);
+      const concerns = sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
+        .filter(isTerraformConcern)
+        .filter((c) => SEVERITY_RANK[c.severity] >= minRank);
+      const report = buildSarifReport(concerns);
+      const target = output_path
+        ? isAbsolute(output_path)
+          ? output_path
+          : join(cwd, output_path)
+        : join(cwd, "terramend.sarif");
+      try {
+        writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+      } catch (e) {
+        return skipResult(
+          "sarif_write_failed",
+          `could not write SARIF to ${target}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+      log.info(`» terraform_emit_sarif: ${concerns.length} result(s) → ${target}`);
+      return toolOk({
+        sarif_path: target,
+        result_count: concerns.length,
+        rule_count: report.runs?.[0]?.tool?.driver?.rules?.length ?? 0,
+        note: "Upload with github/codeql-action/upload-sarif to populate the repo's Security tab.",
+      });
+    }),
+  });
+}
+
+const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
+
+interface RootPlanOutcome {
+  ran: boolean;
+  skipReason?: string | undefined;
+  summary?: PlanSummary | undefined;
+  stable?: boolean | undefined;
+  stabilityReason?: string | undefined;
+  planText?: string | undefined;
+}
+
+/** init + plan (+ a stability re-plan + a human-readable plan) in a SINGLE root.
+ * Used by terraform_plan once per discovered root. */
+function planOneRoot(absDir: string, creds: Record<string, string>): RootPlanOutcome {
+  const init = run("terraform", ["init", "-input=false", "-no-color"], absDir, creds);
+  if (init.missing) return { ran: false, skipReason: "terraform not installed" };
+  if (init.status !== 0) {
+    return {
+      ran: false,
+      skipReason: `terraform init failed: ${init.stderr.trim().slice(0, 200) || "unknown error"}`,
+    };
+  }
+  const plan = run("terraform", PLAN_JSON_ARGS, absDir, creds);
+  if (plan.status !== 0) {
+    return {
+      ran: false,
+      skipReason: `terraform plan failed: ${plan.stderr.trim().slice(0, 200) || "unknown error"}`,
+    };
+  }
+  const summary = parseTerraformPlanJson(plan.stdout);
+  const hasChanges =
+    summary.add + summary.change + summary.destroy > 0 || summary.changed.length > 0;
+
+  // §1.3 stability: re-plan once and compare (only when there's a change).
+  let stable = true;
+  let stabilityReason: string | undefined;
+  if (hasChanges) {
+    const plan2 = run("terraform", PLAN_JSON_ARGS, absDir, creds);
+    if (plan2.status === 0) {
+      const s = comparePlanStability(summary, parseTerraformPlanJson(plan2.stdout));
+      stable = s.stable;
+      stabilityReason = s.reason;
+    }
+  }
+  // §1.2 human-readable plan for the PR <details> block (separate non-json run).
+  let planText: string | undefined;
+  if (hasChanges) {
+    const readable = run(
+      "terraform",
+      ["plan", "-input=false", "-no-color", "-lock=false"],
+      absDir,
+      creds,
+    );
+    if (readable.status === 0 && readable.stdout.trim())
+      planText = readable.stdout.trim().slice(0, 12_000);
+  }
+  return { ran: true, summary, stable, stabilityReason, planText };
+}
+
+// env vars that signal a cloud provider credential is present — terraform plan
+// needs live provider/backend access, so we only attempt it when one is set.
+const CLOUD_CRED_SIGNALS = [
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_PROFILE",
+  "AWS_ROLE_ARN",
+  "AWS_WEB_IDENTITY_TOKEN_FILE",
+  "ARM_CLIENT_ID",
+  "ARM_USE_OIDC",
+  "AZURE_CLIENT_ID",
+  "GOOGLE_CREDENTIALS",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GOOGLE_OAUTH_ACCESS_TOKEN",
+] as const;
+
+function hasCloudCredentials(): boolean {
+  return CLOUD_CRED_SIGNALS.some((k) => !!process.env[k]);
+}
+
+// env vars terraform/providers legitimately consume, re-admitted past the
+// secret-stripping `run()` env for the plan invocation. Terramend is BYOK
+// across providers (Anthropic / OpenAI / Google Gemini / …), so NONE of those
+// LLM keys may leak into the terraform subprocess. PREFIXES are only ones that
+// can't collide with a provider key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+// `GEMINI_API_KEY` carry no cloud prefix; the bare `GOOGLE_` prefix is
+// deliberately NOT used — it would re-admit `GOOGLE_GENERATIVE_AI_API_KEY`).
+// GCP creds are matched by exact NAME / the safe `GOOGLE_CLOUD_` prefix instead.
+const CLOUD_CRED_PREFIXES = [
+  "AWS_",
+  "ARM_",
+  "AZURE_",
+  "GCLOUD_",
+  "GOOGLE_CLOUD_",
+  "TF_VAR_",
+  "TF_TOKEN_",
+  "TF_CLI_",
+];
+const CLOUD_CRED_NAMES = new Set([
+  "GOOGLE_CREDENTIALS",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GOOGLE_CLOUD_KEYFILE_JSON",
+  "GOOGLE_OAUTH_ACCESS_TOKEN",
+  "GOOGLE_PROJECT",
+  "GOOGLE_REGION",
+  "GOOGLE_ZONE",
+  "GOOGLE_IMPERSONATE_SERVICE_ACCOUNT",
+]);
+
+// LLM/model-provider credentials that collide with a cloud PREFIX above and so
+// must be explicitly denied — otherwise a BYOK key would leak into the terraform
+// subprocess. `AWS_BEARER_TOKEN_BEDROCK` (Amazon Bedrock) matches `AWS_`;
+// `AZURE_OPENAI_*` matches `AZURE_`. NB `AWS_REGION` (also a Bedrock env var) is
+// a legitimate cloud/terraform setting and is intentionally NOT denied. Keep in
+// sync with the provider `envVars` in src/models.ts.
+const LLM_CRED_DENY = new Set([
+  "AWS_BEARER_TOKEN_BEDROCK",
+  "AZURE_OPENAI_API_KEY",
+  "AZURE_OPENAI_ENDPOINT",
+]);
+
+export function collectCloudCredentials(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined) continue;
+    if (LLM_CRED_DENY.has(k)) continue; // never leak a model-provider key, even if it matches a cloud prefix
+    if (CLOUD_CRED_PREFIXES.some((p) => k.startsWith(p)) || CLOUD_CRED_NAMES.has(k)) env[k] = v;
+  }
+  return env;
+}
+
+export const TerraformPlanParams = type({});
+
+export function TerraformPlanTool(ctx: ToolContext) {
+  return tool({
+    name: "terraform_plan",
+    description:
+      "Run `terraform plan` and report the planned change summary (resources to add / change / destroy), " +
+      "any resource that would be DESTROYED or REPLACED, a blast-radius score (how much the fix touches), " +
+      "and a plan-stability check (a second plan must match the first — a perpetual-diff smell otherwise). " +
+      "Opt-in and degrades green — it auto-skips (returns `ran: false`, never fails the run) when no cloud " +
+      "credentials are detected, terraform is not installed, or init/plan can't complete (plan needs live " +
+      "provider/backend access). Call it after a fix to attach the real-world effect to the PR and surface " +
+      "destructive changes for human review. **Multi-root aware:** it plans EVERY Terraform root in the repo " +
+      "(`roots_planned`) and aggregates — counts summed, destructive/blast unioned — so you don't loop " +
+      "yourself. Returns `plan_text` (the full human-readable plan(s), for a collapsed <details> block) and " +
+      "`needs_human` (true when a high blast radius, a stateful destroy/replace, or a non-deterministic plan " +
+      "means a human must review).",
+    parameters: TerraformPlanParams,
+    execute: execute(async () => {
+      const cwd = ctx.payload.cwd ?? process.cwd();
+      if (!hasCloudCredentials()) {
+        return skipResult(
+          "no_cloud_credentials",
+          "no cloud credentials detected — terraform plan needs provider/backend access; skipped (add AWS/Azure/GCP creds or an OIDC role to enable it)",
+        );
+      }
+      const creds = collectCloudCredentials();
+
+      // multi-root: plan EACH root (example-estate: terraform/ + terraform/core/) and
+      // aggregate. resolveRoots falls back to [cwd] for a single-root repo, so
+      // behaviour there is identical to before.
+      const roots = resolveRoots(cwd);
+      const perRoot = roots.map((r) => ({
+        dir: r.relDir || ".",
+        outcome: planOneRoot(r.absDir, creds),
+      }));
+      const ran = perRoot.filter((p) => p.outcome.ran);
+      if (ran.length === 0) {
+        // every root skipped — surface the first reason (e.g. not installed / init failed).
+        const reason = perRoot[0]?.outcome.skipReason ?? "no terraform root could be planned";
+        const code = reason.includes("not installed")
+          ? "terraform_not_installed"
+          : reason.includes("init failed")
+            ? "terraform_init_failed"
+            : "terraform_plan_failed";
+        return skipResult(code, `terraform plan skipped — ${reason}`);
+      }
+
+      const rootPlans: RootPlan[] = ran.map((p) => ({
+        dir: p.dir,
+        summary: p.outcome.summary!,
+        stable: p.outcome.stable!,
+      }));
+      const agg = aggregatePlans(rootPlans);
+      const classified = classifyDestructive(agg.destructive);
+      const blastRadius = computeBlastRadius(agg.changed);
+      // record the UNION across roots so the push-time destroy-block guardrail
+      // blocks if ANY root would destroy/replace a stateful resource.
+      ctx.toolState.plannedDestroy = {
+        stateful: classified.stateful,
+        ephemeral: classified.ephemeral,
+      };
+      // §5.19 — record the blast tier + idempotency for the confidence label.
+      ctx.toolState.lastBlastTier = blastRadius.tier;
+      ctx.toolState.lastIdempotent = agg.idempotent;
+
+      // §1.2 — per-root human-readable plans, headed by root, for the PR <details>.
+      const planTextParts = ran
+        .filter((p) => p.outcome.planText)
+        .map((p) =>
+          ran.length > 1 ? `### Root: ${p.dir}\n${p.outcome.planText}` : p.outcome.planText,
+        );
+      const planText = planTextParts.length
+        ? planTextParts.join("\n\n").slice(0, 20_000)
+        : undefined;
+      const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome.stabilityReason;
+
+      // §2.6 → §3.9 — deterministic escalation to human review.
+      const escalationReasons: string[] = [];
+      if (blastRadius.tier === "high") {
+        escalationReasons.push(
+          `high blast radius (${blastRadius.resourceCount} resources / ${blastRadius.modules.length} modules)`,
+        );
+      }
+      if (classified.stateful.length > 0) {
+        escalationReasons.push(
+          `${classified.stateful.length} stateful resource(s) would be destroyed/replaced`,
+        );
+      }
+      if (!agg.idempotent) escalationReasons.push("non-deterministic plan (perpetual-diff smell)");
+
+      log.info(
+        `» terraform_plan: +${agg.add} ~${agg.change} -${agg.destroy} across ${ran.length} root(s) ` +
+          `[blast: ${blastRadius.tier}, ${blastRadius.resourceCount} res / ${blastRadius.modules.length} mod]` +
+          (agg.hasDestroyOrReplace
+            ? ` (DESTRUCTIVE: ${agg.destructive.length}, stateful: ${classified.stateful.length})`
+            : "") +
+          (agg.idempotent ? "" : " ⚠ UNSTABLE (non-deterministic plan)") +
+          (escalationReasons.length ? " ⚠ needs-human" : ""),
+      );
+      return toolOk({
+        ran: true,
+        roots_planned: ran.map((p) => p.dir),
+        to_add: agg.add,
+        to_change: agg.change,
+        to_destroy: agg.destroy,
+        has_destroy_or_replace: agg.hasDestroyOrReplace,
+        destructive: agg.destructive,
+        // data-bearing resources that would be lost — these block the push
+        // unless allowed via `allow_replace`.
+        stateful_destructive: classified.stateful,
+        // §2.6 — how much this fix touches; `high` should force human review.
+        blast_radius: blastRadius,
+        // §1.3 — false when any root's second plan disagreed (perpetual-diff smell).
+        idempotent: agg.idempotent,
+        idempotency_warning: idempotencyWarning,
+        // §2.6 → §3.9 — deterministic escalation to human review.
+        needs_human: escalationReasons.length > 0,
+        ...(escalationReasons.length ? { needs_human_reasons: escalationReasons } : {}),
+        // §1.2 — full human-readable plan(s) for a collapsed <details> block.
+        ...(planText ? { plan_text: planText } : {}),
+        // roots where plan couldn't run (no backend creds for that root, etc.).
+        ...(perRoot.some((p) => !p.outcome.ran)
+          ? {
+              roots_skipped: perRoot
+                .filter((p) => !p.outcome.ran)
+                .map((p) => ({ dir: p.dir, reason: p.outcome.skipReason })),
+            }
+          : {}),
+      });
+    }),
+  });
+}
+
+export const ReadFindingsParams = type({
+  "path?": type.string.describe(
+    "path to the Assessor's findings.json. Defaults to $TERRAMEND_FINDINGS_PATH, then ./findings.json in the workspace.",
+  ),
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+    "minimum severity to report (default: the run's configured threshold, else low).",
+  ),
+  "group_by?": type("'file' | 'rule'").describe(
+    "'file' (default) makes one group per file; 'rule' groups a single rule across all files into one group (§3.11).",
+  ),
+});
+
+export function ReadFindingsTool(ctx: ToolContext) {
+  return tool({
+    name: "read_findings",
+    description:
+      "Load best-practice concerns from a terraform-reviewer (Assessor) findings.json INSTEAD of running " +
+      "the scanners. Returns the SAME { concerns, groups, summary } shape as terraform_scan, so Remediate " +
+      "consumes it identically. `human_only` findings and non-Terraform files are dropped. Concerns from " +
+      "checkov / tflint / terraform-fmt re-verify deterministically (✗→✓); findings exclusive to the reviewer " +
+      "(tfsec / infracost / llm) carry source `reviewer` and can't be reproduced by Terramend's scanners, so " +
+      "terraform_verify_remediation will report them unresolved — rely on terraform_validate + your explanation " +
+      "for those. Returns `found: false` (never an error) when no findings.json is present.",
+    parameters: ReadFindingsParams,
+    execute: execute(async ({ path, severity_threshold, group_by }) => {
+      const cwd = ctx.payload.cwd ?? process.cwd();
+      const findingsPath =
+        path || process.env.TERRAMEND_FINDINGS_PATH || join(cwd, "findings.json");
+      let raw: string;
+      try {
+        raw = readFileSync(findingsPath, "utf8");
+      } catch {
+        return skipResult(
+          "findings_not_found",
+          `no findings.json at ${findingsPath} (set the path arg or $TERRAMEND_FINDINGS_PATH)`,
+          { key: "found", reasonKey: "reason", extra: { concerns: [], groups: [] } },
+        );
+      }
+      let parsed: Concern[];
+      try {
+        // accept BOTH a terraform-reviewer findings.json AND a standard SARIF
+        // report (Trivy/Checkov/tflint -o sarif) — the dispatcher detects which.
+        parsed = parseFindingsFile(raw, cwd);
+      } catch {
+        return skipResult(
+          "findings_parse_error",
+          `could not parse findings file at ${findingsPath}`,
+          {
+            key: "found",
+            reasonKey: "reason",
+            extra: { concerns: [], groups: [] },
+          },
+        );
+      }
+
+      const configured = ctx.payload.severityThreshold as Severity | undefined;
+      const threshold: Severity = severity_threshold ?? configured ?? "low";
+      const minRank = SEVERITY_RANK[threshold];
+
+      // §1.4 baseline — same role as terraform_scan's, so a regression check
+      // after a reviewer-sourced fix has a baseline to diff against.
+      ctx.toolState.baselineConcernIds = dedupe(parsed).map((c) => c.id);
+
+      const all = sortConcerns(dedupe(parsed))
+        .filter(isTerraformConcern)
+        .filter((c) => SEVERITY_RANK[c.severity] >= minRank);
+      // §3.9 + §3.11 — group (by-file or by-rule) and annotate autonomy, exactly
+      // as terraform_scan does, so the rest of the Remediate checklist is
+      // source-agnostic.
+      const grouping = group_by ?? "file";
+      const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
+      const groups = annotateGroups(
+        grouping === "rule" ? groupConcernsByRule(all) : groupConcerns(all),
+        all,
+        autonomyThreshold,
+      );
+      const batchPlan = planBatches(groups);
+      const by_severity: Record<string, number> = {};
+      for (const c of all) by_severity[c.severity] = (by_severity[c.severity] ?? 0) + 1;
+
+      log.info(
+        `» read_findings: ${all.length} concern(s) ≥ ${threshold} from ${findingsPath} (${groups.length} ${grouping}-group(s))`,
+      );
+
+      return toolOk({
+        found: true,
+        source_file: findingsPath,
+        grouping,
+        summary: { total: all.length, groups: groups.length, by_severity },
+        groups: groups.map((g) => ({ ...g, doc_urls: docUrlsForGroup(g, all) })),
+        batch_plan: batchPlan,
+        concerns: all.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+      });
+    }),
+  });
+}
