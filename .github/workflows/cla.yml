@@ -53,7 +53,11 @@ jobs:
           path-to-signatures: signatures/version1/cla.json
           path-to-document: https://github.com/IgnatG/terramend-action/blob/main/CLA.md
           branch: cla-signatures
-          allowlist: dependabot[bot],github-actions[bot],*[bot]
+          # Exact bots only — NOT a `*[bot]` wildcard, which would exempt every
+          # third-party GitHub App that happens to author a PR from signing the
+          # CLA. dependabot covers dep bumps; github-actions covers PRs opened by
+          # our own workflows.
+          allowlist: dependabot[bot],github-actions[bot]
           # This action locks a PR's conversation on merge by DEFAULT
           # (lock-pullrequest-aftermerge=true). Keep merged PR conversations open —
           # locking a merged PR only destroys context.
