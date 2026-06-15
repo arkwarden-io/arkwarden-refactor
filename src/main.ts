@@ -637,7 +637,13 @@ export async function main(): Promise<MainResult> {
     // rationale (notably: progress-comment deletion lives in
     // create_pull_request_review for review-mode runs, so deletion here
     // covers the non-review success paths).
-    await finalizeSuccessRun({ toolContext, toolState, result, repo: runContext.repo });
+    await finalizeSuccessRun({
+      toolContext,
+      toolState,
+      result,
+      repo: runContext.repo,
+      cloudApiToken: payload.cloudApiToken,
+    });
 
     return await handleAgentResult({
       result,

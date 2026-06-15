@@ -77,6 +77,9 @@ export const Inputs = type({
   "module_fetch_token?": type.string.or("undefined"),
   "review_instructions?": type.string.or("undefined"),
   "fp_filtering_instructions?": type.string.or("undefined"),
+  // Terramend Cloud org token (tmnd_...) — when present, the run reports its
+  // findings/posture to Cloud after success (utils/cloudReport.ts). Optional.
+  "api_token?": type.string.or("undefined"),
 });
 
 export type Inputs = typeof Inputs.infer;
@@ -141,6 +144,7 @@ function resolveNonPromptInputs() {
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
     review_instructions: core.getInput("review_instructions") || undefined,
     fp_filtering_instructions: core.getInput("fp_filtering_instructions") || undefined,
+    api_token: core.getInput("api_token") || undefined,
   });
 }
 
@@ -248,6 +252,11 @@ export function resolvePayload(
       : [resolvedPromptInput, undefined];
 
   const inputs = resolveNonPromptInputs();
+
+  // Mask the Cloud token in logs the moment we read it — GitHub only auto-masks
+  // registered secrets, not arbitrary input values, so an `api_token` passed
+  // inline (or echoed by a debug line) would otherwise leak.
+  if (inputs.api_token) core.setSecret(inputs.api_token);
 
   // resolve event - use type guard for jsonPayload.event, fallback to unknown trigger
   const rawEvent = jsonPayload?.event;
@@ -370,6 +379,9 @@ export function resolvePayload(
     // Review mode instructions in main() via mergeReviewModeInstructions.
     reviewInstructions: inputs.review_instructions,
     fpFilteringInstructions: inputs.fp_filtering_instructions,
+    // Terramend Cloud org token — read by finalizeSuccessRun to report this run
+    // to Cloud (utils/cloudReport.ts). Already masked above.
+    cloudApiToken: inputs.api_token,
   };
 }
 

@@ -31,6 +31,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
+import { reportToCloud } from "#app/utils/cloudReport";
 import { reportErrorToComment } from "#app/utils/errorReport";
 import { persistLearnings } from "#app/utils/learnings";
 import { persistSummary } from "#app/utils/prSummary";
@@ -81,6 +82,9 @@ export async function finalizeSuccessRun(input: {
   toolState: ToolState;
   result: AgentResult;
   repo: { owner: string; name: string };
+  /** Terramend Cloud org token (the `api_token` input). When set, the run's
+   *  findings/posture are reported to Cloud (best-effort). */
+  cloudApiToken?: string | undefined;
 }): Promise<void> {
   await persistRunArtifacts(input.toolContext);
 
@@ -156,6 +160,17 @@ export async function finalizeSuccessRun(input: {
   }
 
   await emitFindingsOutputs(input.toolState);
+
+  // §3.3 — best-effort report to Terramend Cloud (no-ops without an org token /
+  // configured backend / a scan). reportToCloud swallows its own errors; the
+  // extra catch is belt-and-suspenders so a finalize step can't flip the run.
+  await reportToCloud({
+    toolState: input.toolState,
+    repo: input.repo,
+    apiToken: input.cloudApiToken,
+  }).catch((error) => {
+    log.debug(`cloud report failed: ${error}`);
+  });
 }
 
 /**

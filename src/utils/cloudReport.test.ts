@@ -1,0 +1,214 @@
+import * as core from "@actions/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Concern } from "#app/mcp/terraform/types";
+import type { ToolState } from "#app/toolState";
+import { buildReportBody, derivePosture, reportToCloud } from "#app/utils/cloudReport";
+
+vi.mock("#app/utils/cli", () => ({
+  log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
+}));
+
+// Mock the OIDC token mint so the tokenless path is deterministic. Default: no
+// id-token permission (throws) — individual tests opt in with mockResolvedValue.
+vi.mock("@actions/core", () => ({
+  getIDToken: vi.fn(async () => {
+    throw new Error("no id-token permission");
+  }),
+}));
+
+function concern(overrides: Partial<Concern> = {}): Concern {
+  return {
+    id: "abc123def456",
+    source: "trivy",
+    rule_id: "trivy:AVD-AWS-0088",
+    severity: "high",
+    category: "security",
+    evidence: "S3 bucket is not encrypted",
+    location: { file: "main.tf", line: 12 },
+    remediation_hint: "Add server_side_encryption_configuration",
+    ...overrides,
+  };
+}
+
+function toolState(partial: Partial<ToolState> = {}): ToolState {
+  return partial as ToolState;
+}
+
+function stubFetch(status = 200): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(async () => new Response("{}", { status }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("derivePosture", () => {
+  it("clean when there are no concerns", () => expect(derivePosture([])).toBe("clean"));
+  it("action-required when any concern is critical/high", () =>
+    expect(derivePosture([concern({ severity: "high" })])).toBe("action-required"));
+  it("advisory when only medium/low/info", () =>
+    expect(derivePosture([concern({ severity: "medium" })])).toBe("advisory"));
+});
+
+describe("buildReportBody", () => {
+  it("maps concerns to findings and includes run metadata", () => {
+    vi.stubEnv("GITHUB_SHA", "deadbeef");
+    vi.stubEnv("GITHUB_RUN_NUMBER", "42");
+    vi.stubEnv("GITHUB_EVENT_NAME", "pull_request");
+
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate", remediationPrsOpened: 1 }),
+    );
+
+    expect(body.commit_sha).toBe("deadbeef");
+    expect(body.posture).toBe("action-required");
+    expect(body.prs_open).toBe(1);
+    expect(body.findings).toHaveLength(1);
+    expect(body.findings[0]).toMatchObject({
+      concern_id: "abc123def456",
+      source: "trivy",
+      rule_id: "trivy:AVD-AWS-0088",
+      severity: "high",
+      file: "main.tf",
+      line: 12,
+    });
+    expect(body.findings[0]?.concern_key).toMatch(/^[0-9a-f]{12}$/);
+    expect(body.run).toMatchObject({
+      run_number: 42,
+      mode: "remediate",
+      trigger: "pull_request",
+      status: "success",
+    });
+  });
+
+  it("lowercases known modes and drops unknown ones", () => {
+    expect(buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Review" })).run.mode).toBe("review");
+    expect(buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Bespoke" })).run.mode).toBeUndefined();
+  });
+
+  it("caps the findings at 2000", () => {
+    const many = Array.from({ length: 2500 }, (_, i) =>
+      concern({ id: `c${i}`, location: { file: `f${i}.tf`, line: i } }),
+    );
+    expect(buildReportBody(toolState({ lastScanConcerns: many })).findings).toHaveLength(2000);
+  });
+});
+
+describe("reportToCloud", () => {
+  it("no-ops with neither an api token nor an OIDC token (pure OSS run)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()] }),
+      repo: { owner: "o", name: "r" },
+      apiToken: undefined,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a GitHub Actions OIDC token when no api_token is set", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "");
+    vi.mocked(core.getIDToken).mockResolvedValue("eyJ.oidc.jwt");
+    const fetchMock = stubFetch();
+
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()] }),
+      repo: { owner: "acme", name: "infra" },
+      apiToken: undefined,
+    });
+
+    expect(core.getIDToken).toHaveBeenCalledWith("terramend-cloud");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer eyJ.oidc.jwt" });
+  });
+
+  it("prefers an explicit api_token over OIDC (never requests an OIDC token)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    vi.mocked(core.getIDToken).mockResolvedValue("eyJ.oidc.jwt");
+    const fetchMock = stubFetch();
+
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()] }),
+      repo: { owner: "o", name: "r" },
+      apiToken: "tmnd_secret",
+    });
+
+    expect(core.getIDToken).not.toHaveBeenCalled();
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toMatchObject({ Authorization: "Bearer tmnd_secret" });
+  });
+
+  it("no-ops when the backend is not configured (no API_URL)", async () => {
+    vi.stubEnv("API_URL", "");
+    const fetchMock = stubFetch();
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()] }),
+      repo: { owner: "o", name: "r" },
+      apiToken: "tmnd_x",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("no-ops when no scan ran (lastScanConcerns undefined)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await reportToCloud({ toolState: toolState({}), repo: { owner: "o", name: "r" }, apiToken: "tmnd_x" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("POSTs the report with bearer auth to the repo report endpoint", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "");
+    const fetchMock = stubFetch();
+
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate" }),
+      repo: { owner: "acme", name: "infra" },
+      apiToken: "tmnd_secret",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");
+    expect(init.method).toBe("POST");
+    expect(init.headers).toMatchObject({
+      Authorization: "Bearer tmnd_secret",
+      "Content-Type": "application/json",
+    });
+    const parsed = JSON.parse(init.body as string);
+    expect(parsed.findings).toHaveLength(1);
+    expect(parsed.posture).toBe("action-required");
+  });
+
+  it("swallows a non-ok response without throwing", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubFetch(401);
+    await expect(
+      reportToCloud({
+        toolState: toolState({ lastScanConcerns: [concern()] }),
+        repo: { owner: "o", name: "r" },
+        apiToken: "tmnd_x",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("reports a clean snapshot when the scan found nothing (empty, not undefined)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [] }),
+      repo: { owner: "o", name: "r" },
+      apiToken: "tmnd_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string).posture).toBe("clean");
+  });
+});
