@@ -35,7 +35,7 @@ describe("formatBillingErrorSummary", () => {
       "acme",
     );
     expect(msg).toContain("**Add a card to start using Terramend Router.**");
-    expect(msg).toContain("https://terramend.com/console/acme#model-access");
+    expect(msg).toContain("https://terramend.dev/console/acme#model-access");
   });
 
   it("renders the exhausted-balance CTA for router_balance_exhausted", () => {
@@ -44,8 +44,8 @@ describe("formatBillingErrorSummary", () => {
       "acme",
     );
     expect(msg).toContain("balance is exhausted");
-    expect(msg).toContain("https://terramend.com/console/acme#billing");
-    expect(msg).toContain("https://terramend.com/console/acme#model-access");
+    expect(msg).toContain("https://terramend.dev/console/acme#billing");
+    expect(msg).toContain("https://terramend.dev/console/acme#model-access");
   });
 
   it("renders the cut-short framing for router_keylimit_exhausted", () => {
@@ -68,7 +68,10 @@ describe("formatBillingErrorSummary", () => {
 
   it("renders the 3DS branch with the specific decline code when present", () => {
     const msg = formatBillingErrorSummary(
-      new BillingError("x", { needsReauthentication: true, declineCode: "authentication_needed" }),
+      new BillingError("x", {
+        needsReauthentication: true,
+        declineCode: "authentication_needed",
+      }),
       "acme",
     );
     expect(msg).toContain("3D Secure");
@@ -95,12 +98,12 @@ describe("formatBillingErrorSummary", () => {
   it("renders the empty-balance default branch", () => {
     const msg = formatBillingErrorSummary(new BillingError("x"), "acme");
     expect(msg).toContain("**Your Terramend balance is empty.**");
-    expect(msg).toContain("https://terramend.com/console/acme#billing");
+    expect(msg).toContain("https://terramend.dev/console/acme#billing");
   });
 
   it("URL-encodes the owner in the console deep link", () => {
     const msg = formatBillingErrorSummary(new BillingError("x"), "weird org");
-    expect(msg).toContain("https://terramend.com/console/weird%20org#billing");
+    expect(msg).toContain("https://terramend.dev/console/weird%20org#billing");
   });
 });
 
@@ -112,10 +115,13 @@ describe("TransientError / formatTransientErrorSummary", () => {
   });
 
   it("frames the failure as temporary and includes the message + console link", () => {
-    const msg = formatTransientErrorSummary(new TransientError("usage sync incomplete"), "acme");
+    const msg = formatTransientErrorSummary(
+      new TransientError("usage sync incomplete"),
+      "acme",
+    );
     expect(msg).toContain("temporarily unavailable");
     expect(msg).toContain("usage sync incomplete");
-    expect(msg).toContain("status.terramend.com");
-    expect(msg).toContain("https://terramend.com/console/acme#billing");
+    expect(msg).toContain("status.terramend.dev");
+    expect(msg).toContain("https://terramend.dev/console/acme#billing");
   });
 });

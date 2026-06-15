@@ -8,7 +8,9 @@ type PostApiFetchOptions = {
 };
 
 function getApiUrl(): string {
-  return process.env.API_URL || "https://terramend.com";
+  // Keep this default in lockstep with src/utils/apiUrl.ts (terramend.dev). This
+  // entrypoint is stdlib-only (no node_modules), so it can't import that module.
+  return process.env.API_URL || "https://terramend.dev";
 }
 
 export async function postApiFetch(options: PostApiFetchOptions): Promise<Response> {

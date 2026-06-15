@@ -12,13 +12,13 @@ function isLocalUrl(url: URL): boolean {
 function isAllowedApiHost(url: URL): boolean {
   if (isLocalUrl(url)) return true;
   const host = url.hostname.toLowerCase();
-  return host === "terramend.dev" || host.endsWith(".terramend.com");
+  return host === "terramend.dev" || host.endsWith(".terramend.dev");
 }
 
 /**
  * resolve the Terramend API base URL.
  *
- * in the action: API_URL is not explicitly set, so this falls back to https://terramend.com.
+ * in the action: API_URL is not explicitly set, so this falls back to https://terramend.dev.
  * in local dev: API_URL=http://localhost:3000 (from .env).
  *
  * enforces https:// for non-local URLs to prevent cleartext credential transmission.
@@ -36,7 +36,7 @@ export function getApiUrl(): string {
   if (!isAllowedApiHost(parsed)) {
     throw new Error(
       `API_URL host '${parsed.hostname}' is not allowed. ` +
-        `Bearer credentials are only sent to terramend.dev (or a *.terramend.com host) or localhost.`,
+        `Bearer credentials are only sent to terramend.dev (or a *.terramend.dev host) or localhost.`,
     );
   }
 

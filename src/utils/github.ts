@@ -63,7 +63,8 @@ interface RepositoriesResponse {
 function isOIDCAvailable(): boolean {
   // OIDC requires both env vars to be set (only in real GitHub Actions with id-token permission)
   return Boolean(
-    process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL &&
+    process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
   );
 }
 
@@ -115,7 +116,9 @@ class TokenExchangeError extends Error {
   }
 }
 
-async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
+async function acquireTokenViaOIDC(
+  opts?: AcquireTokenOptions,
+): Promise<string> {
   const oidcToken = await core.getIDToken("terramend-api");
 
   const repos = [...(opts?.repos ?? [])];
@@ -137,7 +140,9 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
         Authorization: `Bearer ${oidcToken}`,
         "Content-Type": "application/json",
       },
-      body: opts?.permissions ? JSON.stringify({ permissions: opts.permissions }) : undefined,
+      body: opts?.permissions
+        ? JSON.stringify({ permissions: opts.permissions })
+        : undefined,
       signal: controller.signal,
     });
 
@@ -248,15 +253,19 @@ const checkRepositoryAccess = async (
   repoName: string,
 ): Promise<boolean> => {
   try {
-    const response = await githubRequest<RepositoriesResponse>("/installation/repositories", {
-      headers: { Authorization: `token ${token}` },
-    });
+    const response = await githubRequest<RepositoriesResponse>(
+      "/installation/repositories",
+      {
+        headers: { Authorization: `token ${token}` },
+      },
+    );
 
     const ownerLower = repoOwner.toLowerCase();
     const nameLower = repoName.toLowerCase();
     return response.repositories.some(
       (repo) =>
-        repo.owner.login.toLowerCase() === ownerLower && repo.name.toLowerCase() === nameLower,
+        repo.owner.login.toLowerCase() === ownerLower &&
+        repo.name.toLowerCase() === nameLower,
     );
   } catch {
     return false;
@@ -268,7 +277,11 @@ const createInstallationToken = async (
   installationId: number,
   permissions?: GitHubAppPermissions,
 ): Promise<string> => {
-  const requestOpts: { method: string; headers: Record<string, string>; body?: string } = {
+  const requestOpts: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+  } = {
     method: "POST",
     headers: { Authorization: `Bearer ${jwt}` },
   };
@@ -288,14 +301,21 @@ const findInstallationId = async (
   repoOwner: string,
   repoName: string,
 ): Promise<number> => {
-  const installations = await githubRequest<Installation[]>("/app/installations", {
-    headers: { Authorization: `Bearer ${jwt}` },
-  });
+  const installations = await githubRequest<Installation[]>(
+    "/app/installations",
+    {
+      headers: { Authorization: `Bearer ${jwt}` },
+    },
+  );
 
   for (const installation of installations) {
     try {
       const tempToken = await createInstallationToken(jwt, installation.id);
-      const hasAccess = await checkRepositoryAccess(tempToken, repoOwner, repoName);
+      const hasAccess = await checkRepositoryAccess(
+        tempToken,
+        repoOwner,
+        repoName,
+      );
 
       if (hasAccess) {
         return installation.id;
@@ -310,7 +330,9 @@ const findInstallationId = async (
 };
 
 // for local development only
-async function acquireTokenViaGitHubApp(opts?: AcquireTokenOptions): Promise<string> {
+async function acquireTokenViaGitHubApp(
+  opts?: AcquireTokenOptions,
+): Promise<string> {
   if (!process.env.GITHUB_APP_ID || !process.env.GITHUB_PRIVATE_KEY) {
     throw new Error(
       "cannot acquire token via GitHub App: GITHUB_APP_ID and GITHUB_PRIVATE_KEY must be set",
@@ -327,7 +349,11 @@ async function acquireTokenViaGitHubApp(opts?: AcquireTokenOptions): Promise<str
   };
 
   const jwt = generateJWT(config.appId, config.privateKey);
-  const installationId = await findInstallationId(jwt, config.repoOwner, config.repoName);
+  const installationId = await findInstallationId(
+    jwt,
+    config.repoOwner,
+    config.repoName,
+  );
   return await createInstallationToken(jwt, installationId, opts?.permissions);
 }
 
@@ -360,7 +386,9 @@ export async function ensureGitHubToken(): Promise<void> {
   }
 }
 
-export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<string> {
+export async function acquireNewToken(
+  opts?: AcquireTokenOptions,
+): Promise<string> {
   if (isOIDCAvailable()) {
     return await retry(() => acquireTokenViaOIDC(opts), {
       label: "token exchange",
@@ -369,7 +397,8 @@ export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<strin
         // retrying just triples our log noise and the user's CI bill (see
         // #693). 5xx/429 are transient (vercel cold start, github outage,
         // rate limit) and should ride the existing backoff.
-        if (error instanceof TokenExchangeError) return error.status >= 500 || error.status === 429;
+        if (error instanceof TokenExchangeError)
+          return error.status >= 500 || error.status === 429;
         return (
           error instanceof Error &&
           (error.message.includes("timed out") ||
@@ -398,7 +427,7 @@ export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<strin
         "        id-token: write   # mint Terramend installation tokens via OIDC\n" +
         "        contents: read    # for actions/checkout\n" +
         "\n" +
-        "see https://docs.terramend.com/headless-action#required-permissions for the full template.",
+        "see https://docs.terramend.dev/headless-action#required-permissions for the full template.",
     );
   }
   // local development via GitHub App
@@ -421,7 +450,9 @@ export function parseRepoContext(): RepoContext {
 
   const [owner, name] = githubRepo.split("/");
   if (!owner || !name) {
-    throw new Error(`Invalid GITHUB_REPOSITORY format: ${githubRepo}. Expected 'owner/repo'`);
+    throw new Error(
+      `Invalid GITHUB_REPOSITORY format: ${githubRepo}. Expected 'owner/repo'`,
+    );
   }
 
   return { owner, name };
@@ -473,7 +504,9 @@ function getGitHubUsageSummary(): UsageSummary {
   };
 }
 
-export async function writeGitHubUsageSummaryToFile(path: string): Promise<void> {
+export async function writeGitHubUsageSummaryToFile(
+  path: string,
+): Promise<void> {
   const summary = getGitHubUsageSummary();
   const tmpPath = join(dirname(path), `.usage-summary-${process.pid}.tmp`);
   await writeFile(tmpPath, JSON.stringify(summary));
