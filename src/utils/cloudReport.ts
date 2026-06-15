@@ -6,8 +6,9 @@ import { isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 
 // The OIDC audience the tokenless path requests; must match the Cloud's
-// `expectedOidcAudience()` default (terramend-ui src/features/api/github-oidc.ts).
-export const CLOUD_OIDC_AUDIENCE = "terramend-cloud";
+// `expectedOidcAudience()` (terramend-ui src/features/github/app-auth.ts) and the
+// engine's existing managed-mode OIDC audience.
+export const CLOUD_OIDC_AUDIENCE = "terramend-api";
 
 /**
  * Resolve the credential to authenticate the Cloud report with, in order of
