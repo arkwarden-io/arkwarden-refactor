@@ -21,6 +21,7 @@ import {
   computeRegressions,
   computeRemediationVerdict,
   concernKeyOf,
+  cvssScoreForSeverity,
   groupConcerns,
   groupConcernsByRule,
   isPureMovePlan,
@@ -49,6 +50,7 @@ import {
   resolveRoots,
   resourceTypeOf,
   ruleDocUrl,
+  severityFromCvss,
   shouldSuggestInline,
   toRepoRelative,
 } from "#app/mcp/terraform";
@@ -2009,6 +2011,26 @@ describe("toRepoRelative", () => {
   });
 });
 
+describe("CVSS-anchored severity", () => {
+  it("maps CVSS scores to severity bands (CVSS v3.1 ranges)", () => {
+    expect(severityFromCvss(9.8)).toBe("critical");
+    expect(severityFromCvss(9.0)).toBe("critical");
+    expect(severityFromCvss(8.9)).toBe("high");
+    expect(severityFromCvss(7.0)).toBe("high");
+    expect(severityFromCvss(6.9)).toBe("medium");
+    expect(severityFromCvss(4.0)).toBe("medium");
+    expect(severityFromCvss(3.9)).toBe("low");
+    expect(severityFromCvss(0.1)).toBe("low");
+    expect(severityFromCvss(0)).toBe("info");
+  });
+
+  it("round-trips severity → representative score → severity", () => {
+    for (const s of ["critical", "high", "medium", "low", "info"] as const) {
+      expect(severityFromCvss(cvssScoreForSeverity(s))).toBe(s);
+    }
+  });
+});
+
 describe("buildSarifReport (SARIF emit)", () => {
   const concern = (over: Partial<Concern> = {}): Concern => ({
     id: "abc123",
@@ -2061,5 +2083,22 @@ describe("buildSarifReport (SARIF emit)", () => {
   it("is deterministic (re-emit is identical)", () => {
     const cs = [concern(), concern({ rule_id: "checkov:CKV_AWS_19", id: "x" })];
     expect(JSON.stringify(buildSarifReport(cs))).toBe(JSON.stringify(buildSarifReport(cs)));
+  });
+
+  it("emits a SARIF suppression for a suppressed concern", () => {
+    const inline = buildSarifReport([
+      concern({ suppression: { source: "inline", reason: "ALB TLS", expires: null } }),
+    ]).runs?.[0]?.results?.[0];
+    expect(inline?.suppressions).toEqual([{ kind: "inSource", justification: "ALB TLS" }]);
+
+    const policy = buildSarifReport([
+      concern({ suppression: { source: "policy", reason: "org policy", expires: null } }),
+    ]).runs?.[0]?.results?.[0];
+    expect(policy?.suppressions).toEqual([{ kind: "external", justification: "org policy" }]);
+  });
+
+  it("omits suppressions for an unsuppressed concern", () => {
+    const result = buildSarifReport([concern()]).runs?.[0]?.results?.[0];
+    expect(result?.suppressions).toBeUndefined();
   });
 });

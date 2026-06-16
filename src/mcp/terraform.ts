@@ -21,6 +21,7 @@ export * from "#app/mcp/terraform/decisions";
 export * from "#app/mcp/terraform/evidence";
 export * from "#app/mcp/terraform/findings";
 export * from "#app/mcp/terraform/plan";
+export * from "#app/mcp/terraform/risk";
 export * from "#app/mcp/terraform/scanners";
 export * from "#app/mcp/terraform/tools";
 export * from "#app/mcp/terraform/types";

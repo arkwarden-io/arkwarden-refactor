@@ -2,9 +2,11 @@ import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import {
   type Concern,
   concernId,
+  cvssScoreForSeverity,
   isTerraformFile,
   lowerSeverity,
   type Severity,
+  severityFromCvss,
   toRepoRelative,
 } from "#app/mcp/terraform/types";
 
@@ -125,12 +127,17 @@ interface SarifLocation {
     region?: { startLine?: number };
   };
 }
+interface SarifSuppression {
+  kind: "inSource" | "external";
+  justification?: string;
+}
 interface SarifResult {
   ruleId?: string;
   level?: string;
   message?: { text?: string };
   locations?: SarifLocation[];
   properties?: { "security-severity"?: string };
+  suppressions?: SarifSuppression[];
 }
 interface SarifRule {
   id?: string;
@@ -174,12 +181,7 @@ function mapSarifDriver(name: string | undefined): Concern["source"] {
 /** SARIF `level` → severity (a `security-severity` property refines it). */
 function sarifSeverity(level: string | undefined, securitySeverity: string | undefined): Severity {
   const score = securitySeverity ? Number.parseFloat(securitySeverity) : Number.NaN;
-  if (Number.isFinite(score)) {
-    if (score >= 9) return "critical";
-    if (score >= 7) return "high";
-    if (score >= 4) return "medium";
-    if (score > 0) return "low";
-  }
+  if (Number.isFinite(score) && score > 0) return severityFromCvss(score);
   switch ((level ?? "").toLowerCase()) {
     case "error":
       return "high";
@@ -274,18 +276,7 @@ function severityToSarifLevel(s: Severity): "error" | "warning" | "note" {
 /** Concern severity → the numeric `security-severity` GitHub reads to colour the
  * alert (0–10 CVSS-like scale). */
 function securitySeverityScore(s: Severity): string {
-  switch (s) {
-    case "critical":
-      return "9.5";
-    case "high":
-      return "8.0";
-    case "medium":
-      return "5.0";
-    case "low":
-      return "2.0";
-    default:
-      return "0.0";
-  }
+  return cvssScoreForSeverity(s).toFixed(1);
 }
 
 /**
@@ -316,6 +307,17 @@ export function buildSarifReport(concerns: Concern[]): SarifReport {
     level: severityToSarifLevel(c.severity),
     message: { text: c.evidence },
     properties: { "security-severity": securitySeverityScore(c.severity) },
+    ...(c.suppression
+      ? {
+          suppressions: [
+            {
+              kind:
+                c.suppression.source === "inline" ? ("inSource" as const) : ("external" as const),
+              justification: c.suppression.reason,
+            },
+          ],
+        }
+      : {}),
     locations: [
       {
         physicalLocation: {

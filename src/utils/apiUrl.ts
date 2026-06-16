@@ -4,15 +4,32 @@ function isLocalUrl(url: URL): boolean {
   return url.hostname === "localhost" || url.hostname === "127.0.0.1";
 }
 
+/**
+ * Operator-pinned extra hosts (comma-separated, exact hostnames) for a
+ * self-hosted / alternate Cloud deployment — e.g. a Railway or custom-domain
+ * backend that isn't under `*.terramend.dev`. This preserves the security
+ * property: the operator must *explicitly name the exact host* in
+ * `API_ALLOWED_HOSTS` before any bearer credential is sent there; it only widens
+ * the allowlist for hosts the operator already controls and configured.
+ */
+function configuredAllowedHosts(): string[] {
+  return (process.env.API_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 // The Terramend JWT (apiToken) and codex write-back secret travel as
 // `Authorization: Bearer` to this host. Pin it to a known allowlist so a
 // misconfigured/hostile `API_URL` can't redirect those bearer credentials to
 // an attacker-controlled host (https alone is not enough — it must be the right
-// host). localhost stays exempt for local dev.
+// host). localhost stays exempt for local dev; self-hosted deployments add their
+// exact host via `API_ALLOWED_HOSTS`.
 function isAllowedApiHost(url: URL): boolean {
   if (isLocalUrl(url)) return true;
   const host = url.hostname.toLowerCase();
-  return host === "terramend.dev" || host.endsWith(".terramend.dev");
+  if (host === "terramend.dev" || host.endsWith(".terramend.dev")) return true;
+  return configuredAllowedHosts().includes(host);
 }
 
 /**
@@ -36,7 +53,8 @@ export function getApiUrl(): string {
   if (!isAllowedApiHost(parsed)) {
     throw new Error(
       `API_URL host '${parsed.hostname}' is not allowed. ` +
-        `Bearer credentials are only sent to terramend.dev (or a *.terramend.dev host) or localhost.`,
+        `Bearer credentials are only sent to terramend.dev (or a *.terramend.dev host), localhost, ` +
+        `or a host you explicitly pin in API_ALLOWED_HOSTS.`,
     );
   }
 

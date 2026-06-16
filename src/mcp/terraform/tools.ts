@@ -38,6 +38,7 @@ import {
   parseTerraformPlanJson,
   type RootPlan,
 } from "#app/mcp/terraform/plan";
+import { riskScore, topRisks } from "#app/mcp/terraform/risk";
 import {
   changedTerraformFiles,
   checkArgumentsAgainstSchema,
@@ -51,6 +52,7 @@ import {
   scanTflint,
   scanValidate,
 } from "#app/mcp/terraform/scanners";
+import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
   concernKeyOf,
@@ -148,15 +150,18 @@ export function TerraformScanTool(ctx: LocalToolContext) {
 
       // the reported (post-filter) set — read at end-of-run by
       // finalizeSuccessRun to emit the SARIF artifact + findings outputs (§5.4).
-      ctx.toolState.lastScanConcerns = all;
+      const annotated = suppressConcerns(all, cwd);
+      ctx.toolState.lastScanConcerns = annotated;
+      const active = annotated.filter((c) => !c.suppression);
+      const suppressed = annotated.filter((c) => c.suppression);
 
       // §3.11 grouping mode: by-file (default, smaller per-PR blast radius) or
       // by-rule (one PR per rule across all files — for sweeping low-risk rules).
       const grouping = group_by ?? ctx.payload.grouping ?? "file";
       const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
       const groups = annotateGroups(
-        grouping === "rule" ? groupConcernsByRule(all) : groupConcerns(all),
-        all,
+        grouping === "rule" ? groupConcernsByRule(active) : groupConcerns(active),
+        active,
         autonomyThreshold,
       );
 
@@ -167,20 +172,20 @@ export function TerraformScanTool(ctx: LocalToolContext) {
       // §30 — concerns different scanners flagged at the same file:line (one
       // canonical fix). §29 — concerns whose fix needs a human decision (prefer
       // a structured refusal). §21 — the preventive control per distinct rule.
-      const coLocated = clusterByLocation(all);
-      const refusalCandidates = all
+      const coLocated = clusterByLocation(active);
+      const refusalCandidates = active
         .map((c) => ({ id: c.id, ...classifyRefusal(c) }))
         .filter((r) => r.refuse)
         .map((r) => ({ concern_id: r.id, reason: r.reason }));
       const prevention: Record<string, PreventiveControl> = {};
-      for (const c of all) {
+      for (const c of active) {
         if (prevention[c.rule_id]) continue;
         const control = preventiveControlFor(c);
         if (control) prevention[c.rule_id] = control;
       }
 
       const by_severity: Record<string, number> = {};
-      for (const c of all) by_severity[c.severity] = (by_severity[c.severity] ?? 0) + 1;
+      for (const c of active) by_severity[c.severity] = (by_severity[c.severity] ?? 0) + 1;
 
       const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
       const skippedScanners = outcomes
@@ -188,8 +193,9 @@ export function TerraformScanTool(ctx: LocalToolContext) {
         .map((o) => ({ source: o.source, reason: o.skipped_reason }));
 
       log.info(
-        `» terraform_scan: ${all.length} concern(s) ≥ ${threshold} from [${ran.join(", ")}] ` +
+        `» terraform_scan: ${active.length} concern(s) ≥ ${threshold} from [${ran.join(", ")}] ` +
           `(${groups.length} ${grouping}-group(s))` +
+          (suppressed.length ? ` (${suppressed.length} suppressed)` : "") +
           (skippedScanners.length
             ? ` (skipped: ${skippedScanners.map((s) => s.source).join(", ")})`
             : ""),
@@ -208,14 +214,31 @@ export function TerraformScanTool(ctx: LocalToolContext) {
           licence_gated: selection.gated,
           disabled: selection.disabled,
         },
-        summary: { total: all.length, groups: groups.length, by_severity },
-        groups: groups.map((g) => ({ ...g, doc_urls: docUrlsForGroup(g, all) })),
+        summary: {
+          total: active.length,
+          suppressed: suppressed.length,
+          groups: groups.length,
+          by_severity,
+        },
+        groups: groups.map((g) => ({ ...g, doc_urls: docUrlsForGroup(g, active) })),
         batch_plan: batchPlan,
         // §30 cross-tool co-location, §29 refusal candidates, §21 prevention.
         co_located: coLocated,
         refusal_candidates: refusalCandidates,
         prevention,
-        concerns: all.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+        top_risks: topRisks(active, 5),
+        concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c), risk_score: riskScore(c) })),
+        ...(suppressed.length
+          ? {
+              suppressed: suppressed.map((c) => ({
+                id: c.id,
+                rule_id: c.rule_id,
+                severity: c.severity,
+                location: c.location,
+                suppression: c.suppression,
+              })),
+            }
+          : {}),
       });
     }),
   });
@@ -527,9 +550,13 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
         selection: resolveToolSelection(ctx.payload),
         terraformEnv: resolveModuleFetchEnv(ctx.payload),
       });
-      const concerns = sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
-        .filter(isTerraformConcern)
-        .filter((c) => SEVERITY_RANK[c.severity] >= minRank);
+      const concerns = suppressConcerns(
+        sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
+          .filter(isTerraformConcern)
+          .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
+        cwd,
+      );
+      const suppressedCount = concerns.filter((c) => c.suppression).length;
       const report = buildSarifReport(concerns);
       // SECURITY: confine the agent-supplied output_path to the workspace so it
       // can't be used to clobber arbitrary files on the runner (the action
@@ -547,10 +574,15 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // record the agent-emitted path so the end-of-run findings-output safety
       // net (finalizeSuccessRun) defers to this file instead of rewriting it.
       ctx.toolState.emittedSarifPath = target;
-      log.info(`» terraform_emit_sarif: ${concerns.length} result(s) → ${target}`);
+      log.info(
+        `» terraform_emit_sarif: ${concerns.length} result(s)` +
+          (suppressedCount ? ` (${suppressedCount} suppressed)` : "") +
+          ` → ${target}`,
+      );
       return toolOk({
         sarif_path: target,
         result_count: concerns.length,
+        suppressed_count: suppressedCount,
         rule_count: report.runs?.[0]?.tool?.driver?.rules?.length ?? 0,
         note: "Upload with github/codeql-action/upload-sarif to populate the repo's Security tab.",
       });
@@ -902,35 +934,47 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       ctx.toolState.baselineConcernIds = fullBaseline.map((c) => c.id);
       ctx.toolState.baselineConcernKeys = fullBaseline.map((c) => concernKeyOf(c));
 
-      const all = sortConcerns(dedupe(parsed))
-        .filter(isTerraformConcern)
-        .filter((c) => SEVERITY_RANK[c.severity] >= minRank);
+      const annotated = suppressConcerns(
+        sortConcerns(dedupe(parsed))
+          .filter(isTerraformConcern)
+          .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
+        cwd,
+      );
+      const active = annotated.filter((c) => !c.suppression);
+      const suppressed = annotated.filter((c) => c.suppression);
       // §3.9 + §3.11 — group (by-file or by-rule) and annotate autonomy, exactly
       // as terraform_scan does, so the rest of the Remediate checklist is
       // source-agnostic.
       const grouping = group_by ?? ctx.payload.grouping ?? "file";
       const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
       const groups = annotateGroups(
-        grouping === "rule" ? groupConcernsByRule(all) : groupConcerns(all),
-        all,
+        grouping === "rule" ? groupConcernsByRule(active) : groupConcerns(active),
+        active,
         autonomyThreshold,
       );
       const batchPlan = planBatches(groups);
       const by_severity: Record<string, number> = {};
-      for (const c of all) by_severity[c.severity] = (by_severity[c.severity] ?? 0) + 1;
+      for (const c of active) by_severity[c.severity] = (by_severity[c.severity] ?? 0) + 1;
 
       log.info(
-        `» read_findings: ${all.length} concern(s) ≥ ${threshold} from ${findingsPath} (${groups.length} ${grouping}-group(s))`,
+        `» read_findings: ${active.length} concern(s) ≥ ${threshold} from ${findingsPath}` +
+          (suppressed.length ? ` (${suppressed.length} suppressed)` : "") +
+          ` (${groups.length} ${grouping}-group(s))`,
       );
 
       return toolOk({
         found: true,
         source_file: findingsPath,
         grouping,
-        summary: { total: all.length, groups: groups.length, by_severity },
-        groups: groups.map((g) => ({ ...g, doc_urls: docUrlsForGroup(g, all) })),
+        summary: {
+          total: active.length,
+          suppressed: suppressed.length,
+          groups: groups.length,
+          by_severity,
+        },
+        groups: groups.map((g) => ({ ...g, doc_urls: docUrlsForGroup(g, active) })),
         batch_plan: batchPlan,
-        concerns: all.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+        concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
       });
     }),
   });

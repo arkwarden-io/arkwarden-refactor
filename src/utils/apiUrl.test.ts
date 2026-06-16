@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isBackendConfigured } from "#app/utils/apiUrl";
+import { getApiUrl, isBackendConfigured } from "#app/utils/apiUrl";
 
 describe("isBackendConfigured", () => {
   let saved: string | undefined;
@@ -26,5 +26,54 @@ describe("isBackendConfigured", () => {
   it("is true when API_URL points at a real backend (hosted SaaS / local dev)", () => {
     process.env.API_URL = "http://localhost:3000";
     expect(isBackendConfigured()).toBe(true);
+  });
+});
+
+describe("getApiUrl host allowlist", () => {
+  let savedUrl: string | undefined;
+  let savedHosts: string | undefined;
+
+  beforeEach(() => {
+    savedUrl = process.env.API_URL;
+    savedHosts = process.env.API_ALLOWED_HOSTS;
+  });
+
+  afterEach(() => {
+    if (savedUrl === undefined) delete process.env.API_URL;
+    else process.env.API_URL = savedUrl;
+    if (savedHosts === undefined) delete process.env.API_ALLOWED_HOSTS;
+    else process.env.API_ALLOWED_HOSTS = savedHosts;
+  });
+
+  it("allows terramend.dev and its subdomains", () => {
+    delete process.env.API_ALLOWED_HOSTS;
+    process.env.API_URL = "https://terramend.dev";
+    expect(getApiUrl()).toBe("https://terramend.dev");
+    process.env.API_URL = "https://app.terramend.dev";
+    expect(getApiUrl()).toBe("https://app.terramend.dev");
+  });
+
+  it("allows localhost over http (local dev exemption)", () => {
+    delete process.env.API_ALLOWED_HOSTS;
+    process.env.API_URL = "http://localhost:3000";
+    expect(getApiUrl()).toBe("http://localhost:3000");
+  });
+
+  it("rejects an unknown host so bearer creds are never sent there", () => {
+    delete process.env.API_ALLOWED_HOSTS;
+    process.env.API_URL = "https://terramend-ui-production.up.railway.app";
+    expect(() => getApiUrl()).toThrow(/not allowed/);
+  });
+
+  it("allows a host explicitly pinned in API_ALLOWED_HOSTS (self-hosted / Railway)", () => {
+    process.env.API_ALLOWED_HOSTS = "terramend-ui-production.up.railway.app, other.example.com";
+    process.env.API_URL = "https://terramend-ui-production.up.railway.app";
+    expect(getApiUrl()).toBe("https://terramend-ui-production.up.railway.app");
+  });
+
+  it("still enforces https for a pinned non-local host", () => {
+    process.env.API_ALLOWED_HOSTS = "self-hosted.example.com";
+    process.env.API_URL = "http://self-hosted.example.com";
+    expect(() => getApiUrl()).toThrow(/https/);
   });
 });

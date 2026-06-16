@@ -28,8 +28,10 @@ import * as core from "@actions/core";
 import type { AgentResult } from "#app/agents/shared";
 import { deleteProgressComment } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
+import { evaluateGate, loadBaseline } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import type { ToolState } from "#app/toolState";
+import { buildFindingAnnotations } from "#app/utils/annotations";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloudReport";
 import { reportErrorToComment } from "#app/utils/errorReport";
@@ -196,19 +198,43 @@ export async function finalizeSuccessRun(input: {
 async function emitFindingsOutputs(toolState: ToolState): Promise<void> {
   const concerns = toolState.lastScanConcerns;
   if (!concerns) return;
+  const active = concerns.filter((c) => !c.suppression);
+  const suppressed = concerns.length - active.length;
+  const tail = suppressed ? ` (${suppressed} suppressed)` : "";
+  const workspace = process.env.GITHUB_WORKSPACE ?? process.cwd();
   try {
-    core.setOutput("findings-count", String(concerns.length));
+    core.setOutput("findings-count", String(active.length));
+
+    // 2c gate: fail the check only on NEW findings (vs a committed baseline) at or
+    // above High. With no baseline file present, every active concern is "new", so
+    // this is a plain High/Critical gate. Suppressed concerns are already excluded.
+    const gate = evaluateGate(active, loadBaseline(workspace));
+    core.setOutput("findings-new-count", String(gate.newConcerns.length));
+    core.setOutput("findings-gate", gate.pass ? "pass" : "fail");
+    if (!gate.pass) {
+      const base = gate.hasBaseline ? " above the baseline" : "";
+      log.info(`» gate: FAIL — ${gate.gating.length} new high/critical finding(s)${base}`);
+    }
+
+    // PR inline annotations: new high/critical → error, everything else active →
+    // warning. Surfaces findings on the "Files changed" view + the check summary.
+    const gatingIds = new Set(gate.gating.map((c) => c.id));
+    for (const a of buildFindingAnnotations(active, gatingIds)) {
+      const props = { title: a.title, file: a.file, startLine: a.startLine };
+      if (a.level === "error") core.error(a.message, props);
+      else core.warning(a.message, props);
+    }
     if (toolState.emittedSarifPath) {
       core.setOutput("findings-sarif-path", toolState.emittedSarifPath);
       log.info(
-        `» findings output: ${concerns.length} concern(s), SARIF at ${toolState.emittedSarifPath} (agent-emitted)`,
+        `» findings output: ${active.length} concern(s)${tail}, SARIF at ${toolState.emittedSarifPath} (agent-emitted)`,
       );
       return;
     }
     const sarifPath = join(process.env.GITHUB_WORKSPACE ?? process.cwd(), "terramend.sarif");
     await writeFile(sarifPath, `${JSON.stringify(buildSarifReport(concerns), null, 2)}\n`);
     core.setOutput("findings-sarif-path", sarifPath);
-    log.info(`» findings output: ${concerns.length} concern(s), SARIF at ${sarifPath}`);
+    log.info(`» findings output: ${active.length} concern(s)${tail}, SARIF at ${sarifPath}`);
   } catch (error) {
     log.debug(`findings output emit failed: ${error}`);
   }

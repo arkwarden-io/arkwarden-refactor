@@ -1,0 +1,72 @@
+# Example: GitHub-native integration (§2d) — surface Terramend's findings in the
+# Security tab (Code Scanning), as inline PR annotations, and as a PR gate that
+# fails ONLY on NEW high/critical findings (never the pre-existing backlog).
+#
+# What you get:
+#   • Normalised SARIF uploaded to GitHub Code Scanning → findings in the Security
+#     tab + inline annotations on the PR's "Files changed" view.
+#   • The action itself also emits inline ::error/::warning annotations per finding.
+#   • A gate step that fails the check on `findings-gate == fail` — i.e. a NEW
+#     high/critical finding relative to a committed `.terramend.baseline.json`.
+#     A messy first scan (no baseline yet) won't bury you: commit the baseline once
+#     (the findings-count/SARIF make the backlog visible) and the gate then tracks
+#     only what's newly introduced.
+#
+# Terramend NEVER merges or deploys — this gate is for HUMAN review, and the
+# ✗→✓ re-scan proof is the evidence, not a trigger.
+#
+# Copy into .github/workflows/ and pin `uses:` to a release tag (a SHA in CI you
+# hold to a higher bar — see SECURITY.md).
+
+name: terramend-code-scanning
+
+on:
+  pull_request:
+    paths: ["**/*.tf", "**/*.tfvars"]
+
+# Least-privilege GITHUB_TOKEN: read the code, write Code Scanning results, and
+# annotate the check. No contents:write / pull-requests:write — assess is read-only.
+permissions:
+  contents: read
+  security-events: write # upload SARIF to Code Scanning
+  checks: write # check run + annotations
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # diff scope needs history
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - uses: aquasecurity/setup-trivy@v0.3.1
+      - run: pipx install checkov
+
+      - name: Assess (read-only scan)
+        id: terramend
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: assess
+          prompt: "Assess this repository's Terraform against best practice."
+          scan_scope: diff # only the Terraform changed in this PR
+          push: disabled # assess never writes
+
+      # Upload the normalised SARIF so findings land in the Security tab + as inline
+      # annotations. `if: always()` so a failing gate later still publishes them.
+      - name: Upload SARIF to Code Scanning
+        if: always() && steps.terramend.outputs.findings-sarif-path != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.terramend.outputs.findings-sarif-path }}
+          category: terramend
+
+      # Gate the PR on NEW high/critical findings only (the baseline keeps the
+      # pre-existing backlog from failing every PR).
+      - name: Gate on new high/critical findings
+        if: steps.terramend.outputs.findings-gate == 'fail'
+        run: |
+          echo "::error::Terramend gate failed — ${{ steps.terramend.outputs.findings-new-count }} new finding(s), high/critical present. See the Security tab + inline annotations."
+          exit 1

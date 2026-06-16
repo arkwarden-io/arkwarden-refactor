@@ -1,4 +1,5 @@
 import * as core from "@actions/core";
+import { riskScore } from "#app/mcp/terraform/risk";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import { apiFetch } from "#app/utils/apiFetch";
@@ -51,8 +52,9 @@ const RUN_MODES = new Set(["remediate", "assess", "generate", "review"]);
 
 /** Posture from the open concern set — any critical/high ⇒ action-required. */
 export function derivePosture(concerns: Concern[]): CloudPosture {
-  if (concerns.length === 0) return "clean";
-  return concerns.some((c) => c.severity === "critical" || c.severity === "high")
+  const open = concerns.filter((c) => !c.suppression);
+  if (open.length === 0) return "clean";
+  return open.some((c) => c.severity === "critical" || c.severity === "high")
     ? "action-required"
     : "advisory";
 }
@@ -80,6 +82,17 @@ export function buildReportBody(toolState: ToolState) {
     file: c.location.file,
     line: c.location.line ?? undefined,
     remediation_hint: c.remediation_hint ?? undefined,
+    // 2b-viii: the composite risk score (CVSS anchor + exposure + fix-with-proof
+    // boost) so the Cloud dashboard can surface the "top N that matter".
+    risk_score: riskScore(c),
+    ...(c.suppression
+      ? {
+          suppressed: true as const,
+          suppression_reason: c.suppression.reason,
+          suppression_source: c.suppression.source,
+          suppression_expires: c.suppression.expires ?? undefined,
+        }
+      : {}),
   }));
 
   const runNumber = Number(process.env.GITHUB_RUN_NUMBER);

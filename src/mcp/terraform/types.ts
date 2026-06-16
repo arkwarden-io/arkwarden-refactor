@@ -54,6 +54,19 @@ export interface Concern {
   evidence: string;
   location: { file: string; line: number | null };
   remediation_hint: string | null;
+  suppression?: ConcernSuppression;
+  /** 2c taxonomy: the canonical resource+misconfig class this rule maps to (e.g.
+   *  "aws-s3-encryption"), set when cross-scanner normalisation recognises it. */
+  canonical_class?: string;
+  /** 2c taxonomy: the scanner(s) that flagged this canonical issue, after a
+   *  cross-scanner merge (e.g. ["checkov", "trivy"]). */
+  flagged_by?: string[];
+}
+
+export interface ConcernSuppression {
+  source: "inline" | "policy";
+  reason: string;
+  expires: string | null;
 }
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
@@ -66,6 +79,32 @@ export const SEVERITY_RANK: Record<Severity, number> = {
   low: 1,
   info: 0,
 };
+
+export const SEVERITY_CVSS_SCORE: Record<Severity, number> = {
+  critical: 9.5,
+  high: 8.0,
+  medium: 5.0,
+  low: 2.0,
+  info: 0.0,
+};
+
+export const CVSS_SEVERITY_BANDS: ReadonlyArray<{ min: number; severity: Severity }> = [
+  { min: 9.0, severity: "critical" },
+  { min: 7.0, severity: "high" },
+  { min: 4.0, severity: "medium" },
+  { min: 0.1, severity: "low" },
+];
+
+export function severityFromCvss(score: number): Severity {
+  for (const band of CVSS_SEVERITY_BANDS) {
+    if (score >= band.min) return band.severity;
+  }
+  return "info";
+}
+
+export function cvssScoreForSeverity(severity: Severity): number {
+  return SEVERITY_CVSS_SCORE[severity];
+}
 
 export function concernId(
   source: string,

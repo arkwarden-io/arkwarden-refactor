@@ -211,6 +211,7 @@ describe("TerraformScanTool", () => {
     ]);
     expect(result.summary).toEqual({
       total: 4,
+      suppressed: 0,
       groups: 1,
       by_severity: { critical: 1, high: 1, medium: 1, low: 1 },
     });
@@ -309,6 +310,7 @@ describe("TerraformScanTool", () => {
 
     expect(result.summary).toEqual({
       total: 2,
+      suppressed: 0,
       groups: 1,
       by_severity: { critical: 1, high: 1 },
     });
@@ -1105,6 +1107,7 @@ describe("ReadFindingsTool", () => {
     });
     expect(result.summary).toEqual({
       total: 2, // the human_only finding is dropped
+      suppressed: 0,
       groups: 2,
       by_severity: { high: 1, low: 1 },
     });

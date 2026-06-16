@@ -81,12 +81,39 @@ describe("buildReportBody", () => {
       line: 12,
     });
     expect(body.findings[0]?.concern_key).toMatch(/^[0-9a-f]{12}$/);
+    // 2b-viii: a composite risk score (0–10) rides along on every finding.
+    expect(body.findings[0]?.risk_score).toBeGreaterThan(0);
+    expect(body.findings[0]?.risk_score).toBeLessThanOrEqual(10);
     expect(body.run).toMatchObject({
       run_number: 42,
       mode: "remediate",
       trigger: "pull_request",
       status: "success",
     });
+  });
+
+  it("ranks an internet-exposed critical above a low advisory by risk_score", () => {
+    const exposed = concern({
+      id: "exposed",
+      severity: "critical",
+      category: "security",
+      rule_id: "trivy:aws-ec2-no-public-ingress",
+      evidence: "Security group allows 0.0.0.0/0 ingress",
+    });
+    const advisory = concern({
+      id: "advisory",
+      severity: "low",
+      category: "style",
+      evidence: "naming",
+    });
+    const body = buildReportBody(toolState({ lastScanConcerns: [advisory, exposed] }));
+    const byId = Object.fromEntries(body.findings.map((f) => [f.concern_id, f.risk_score]));
+    const exposedScore = byId.exposed;
+    const advisoryScore = byId.advisory;
+    if (exposedScore === undefined || advisoryScore === undefined) {
+      throw new Error("expected both findings to carry a risk_score");
+    }
+    expect(exposedScore).toBeGreaterThan(advisoryScore);
   });
 
   it("lowercases known modes and drops unknown ones", () => {

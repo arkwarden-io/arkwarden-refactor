@@ -642,7 +642,11 @@ export async function main(): Promise<MainResult> {
       toolState,
       result,
       repo: runContext.repo,
-      cloudApiToken: payload.cloudApiToken,
+      // Prefer the run-context-resolved credential (an explicit org token, or the
+      // run token Cloud mints from our OIDC identity on the App path) over the
+      // raw `api_token` input — the latter is empty under tokenless OIDC, and the
+      // OIDC env is already stripped here so reportToCloud can't re-mint one.
+      cloudApiToken: toolContext.apiToken || payload.cloudApiToken,
     });
 
     return await handleAgentResult({

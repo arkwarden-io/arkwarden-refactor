@@ -48,5 +48,7 @@ consumer so "unset" stays distinguishable from an explicit value.
 | ------ | ----------- |
 | `result` | It's set when the prompt explicitly requests it and is required when output_schema is provided; use it to capture actionable output for the next workflow step. |
 | `findings-count` | Number of concerns the deterministic Terraform scan reported (post scope/severity filtering). Unset when no scan ran this run; '0' when the scan came back clean — so a workflow gate can tell 'clean' from 'not scanned'. |
+| `findings-new-count` | Number of concerns that are NEW relative to a committed `.terramend.baseline.json` (or all active concerns when no baseline file exists). Use it to gate a PR on new findings only — never on the pre-existing backlog. Unset when no scan ran. |
+| `findings-gate` | 'pass' or 'fail' for the default High/Critical gate: 'fail' when any NEW finding (vs the baseline) is high or critical, else 'pass'. A workflow can fail the job on this without flooding on a messy first scan. Unset when no scan ran. |
 | `findings-sarif-path` | Absolute path to the SARIF 2.1.0 file with the scan's reported concerns (terramend.sarif in the workspace) — upload it with github/codeql-action/upload-sarif or actions/upload-artifact. Unset when no scan ran. |
 

@@ -30,6 +30,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { log } from "#app/utils/cli";
+import { normalizeExtends, resolvePresets } from "#app/utils/presets";
 
 /** filenames checked, in order; the first that exists wins. `.terramend.json` is
  * listed first so the JSON form takes precedence if a repo (mis)commits both. */
@@ -65,6 +66,9 @@ export interface ParsedTerramendConfig {
 }
 
 const KEY_SET: ReadonlySet<string> = new Set(TERRAMEND_CONFIG_KEYS);
+// Keys parsed by a dedicated path, not the scalar value pipeline: `suppressions`
+// (the suppression-policy block) and `extends` (shareable presets, §2a).
+const STRUCTURED_KEYS: ReadonlySet<string> = new Set(["suppressions", "extends"]);
 
 /**
  * Normalize a YAML value to the string shape the action-input parsers expect:
@@ -124,9 +128,17 @@ export function parseTerramendConfig(
     return { values: {}, warnings: [`${label} must be a ${shape} — ignored`] };
   }
 
-  const values: TerramendFileValues = {};
+  const record = doc as Record<string, unknown>;
   const warnings: string[] = [];
-  for (const [key, value] of Object.entries(doc as Record<string, unknown>)) {
+
+  // Resolve `extends` presets FIRST so the file's own keys (handled below) can
+  // override them. Precedence: file key > later preset > earlier preset.
+  const presets = resolvePresets(normalizeExtends(record.extends));
+  warnings.push(...presets.warnings);
+  const values: TerramendFileValues = { ...presets.values };
+
+  for (const [key, value] of Object.entries(record)) {
+    if (STRUCTURED_KEYS.has(key)) continue;
     if (!KEY_SET.has(key)) {
       warnings.push(`${label}: ignoring unrecognised key "${key}"`);
       continue;
