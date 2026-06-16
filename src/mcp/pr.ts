@@ -1,5 +1,9 @@
 import { type } from "arktype";
-import { assertUnderPrCap, recordRemediationPrOpened } from "#app/mcp/guardrails";
+import {
+  assertUnderOpenPrCaps,
+  assertUnderPrCap,
+  recordRemediationPrOpened,
+} from "#app/mcp/guardrails";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
@@ -133,6 +137,10 @@ export function CreatePullRequestTool(ctx: ToolContext) {
 
       // Remediate-mode guardrail: stop at the configured max_prs. No-op otherwise.
       assertUnderPrCap(ctx);
+      // Cross-run flood guards: cap simultaneously-open and per-hour remediation
+      // PRs (queries GitHub). Complements the per-run max_prs cap above. No-op
+      // outside guarded mode or when both limits are disabled.
+      await assertUnderOpenPrCaps(ctx);
 
       const currentBranch = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
       const base = params.base ?? resolveBaseBranch(ctx);

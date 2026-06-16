@@ -8,18 +8,12 @@ type TodoItem = {
 
 function isValidTodoStatus(value: string): value is TodoItem["status"] {
   return (
-    value === "pending" ||
-    value === "in_progress" ||
-    value === "completed" ||
-    value === "cancelled"
+    value === "pending" || value === "in_progress" || value === "completed" || value === "cancelled"
   );
 }
 
-function parseTodowriteInput(
-  input: unknown,
-): { todos: unknown[]; merge: boolean } | undefined {
-  if (!input || typeof input !== "object" || !("todos" in input))
-    return undefined;
+function parseTodowriteInput(input: unknown): { todos: unknown[]; merge: boolean } | undefined {
+  if (!input || typeof input !== "object" || !("todos" in input)) return undefined;
   if (!Array.isArray(input.todos)) return undefined;
   const merge = "merge" in input && input.merge === true;
   return { todos: input.todos, merge };
@@ -27,14 +21,10 @@ function parseTodowriteInput(
 
 function parseTodoItem(entry: unknown, index: number): TodoItem | undefined {
   if (!entry || typeof entry !== "object") return undefined;
-  if (!("content" in entry) || typeof entry.content !== "string")
-    return undefined;
-  const id =
-    "id" in entry && typeof entry.id === "string" ? entry.id : String(index);
+  if (!("content" in entry) || typeof entry.content !== "string") return undefined;
+  const id = "id" in entry && typeof entry.id === "string" ? entry.id : String(index);
   const status =
-    "status" in entry &&
-    typeof entry.status === "string" &&
-    isValidTodoStatus(entry.status)
+    "status" in entry && typeof entry.status === "string" && isValidTodoStatus(entry.status)
       ? entry.status
       : "pending";
   return { id, content: entry.content, status };
@@ -76,9 +66,7 @@ export type TodoTracker = {
 
 const DEBOUNCE_MS = 2000;
 
-export function createTodoTracker(
-  onUpdate: (body: string) => Promise<void>,
-): TodoTracker {
+export function createTodoTracker(onUpdate: (body: string) => Promise<void>): TodoTracker {
   const state = new Map<string, TodoItem>();
   let enabled = true;
   let hasPublished = false;

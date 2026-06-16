@@ -152,7 +152,7 @@ export function TerraformScanTool(ctx: LocalToolContext) {
 
       // §3.11 grouping mode: by-file (default, smaller per-PR blast radius) or
       // by-rule (one PR per rule across all files — for sweeping low-risk rules).
-      const grouping = group_by ?? "file";
+      const grouping = group_by ?? ctx.payload.grouping ?? "file";
       const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
       const groups = annotateGroups(
         grouping === "rule" ? groupConcernsByRule(all) : groupConcerns(all),
@@ -908,7 +908,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       // §3.9 + §3.11 — group (by-file or by-rule) and annotate autonomy, exactly
       // as terraform_scan does, so the rest of the Remediate checklist is
       // source-agnostic.
-      const grouping = group_by ?? "file";
+      const grouping = group_by ?? ctx.payload.grouping ?? "file";
       const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
       const groups = annotateGroups(
         grouping === "rule" ? groupConcernsByRule(all) : groupConcerns(all),

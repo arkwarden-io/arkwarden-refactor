@@ -1,0 +1,90 @@
+# Example: scheduled remediation on YOUR cadence — land fixes off-peak and keep
+# open PRs fresh — without ever flooding the repo.
+#
+# Two scheduled jobs:
+#   1) remediate  — opens a small, bounded batch of remediation PRs on an off-peak
+#                   cron, capped so a first scan on a messy repo can't bury you.
+#   2) refresh    — a RefreshRemediation sweep that re-derives stale PRs onto the
+#                   current base, closes the ones whose concern is already fixed,
+#                   flags long-rotting zombies, and refreshes the dashboard issue.
+#
+# Cron is always UTC. Pick a time that is off-peak / out-of-hours for YOUR team
+# (e.g. 02:00 in your timezone) so review requests land when someone can triage
+# them the next working morning — Terramend never merges, so nothing ships while
+# you sleep; the PRs are simply waiting for review.
+#
+# Copy into .github/workflows/ and pin `uses:` to a release tag.
+
+name: terramend-scheduled
+
+on:
+  workflow_dispatch: {} # also allow a manual run
+  schedule:
+    # 1) Remediation batch — weekdays at 02:00 UTC (adjust to your off-peak hour).
+    - cron: "0 2 * * 1-5"
+    # 2) Refresh sweep — every day at 03:00 UTC, an hour after the batch.
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: write # push the remediate/<group-id> branch
+  pull-requests: write # open / update / close the remediation PR
+  issues: write # maintain the single Remediation Dashboard issue
+
+jobs:
+  remediate:
+    # Only the 02:00 schedule (and manual runs) open new PRs.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 2 * * 1-5'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+      - uses: aquasecurity/setup-trivy@v0.3.1
+      - run: pipx install checkov
+
+      - name: Remediate (bounded batch)
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: remediate
+          prompt: "Bring this repository's Terraform up to best practice."
+          severity_threshold: medium
+          # Land a few fixes per night, but never a flood:
+          max_prs: "3" #   at most 3 new PRs per run …
+          pr_concurrent_limit: "10" # … and never more than 10 Terramend PRs open at once …
+          pr_hourly_limit: "5" #   … and at most 5 opened in any rolling hour.
+          push: restricted
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  refresh:
+    # Only the 03:00 schedule runs the self-healing sweep.
+    if: github.event.schedule == '0 3 * * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+      - uses: aquasecurity/setup-trivy@v0.3.1
+      - run: pipx install checkov
+
+      - name: Refresh open remediation PRs + dashboard
+        uses: IgnatG/terramend-action@main
+        with:
+          # RefreshRemediation: re-derive stale PRs on the current base, close the
+          # ones already resolved (a human fixed it / the file moved), label
+          # human-touched ones needs-human, and update the Remediation Dashboard.
+          mode: RefreshRemediation
+          prompt: "Sweep the open Terramend remediation PRs: refresh stale ones, close resolved ones, and update the dashboard."
+          push: restricted
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}

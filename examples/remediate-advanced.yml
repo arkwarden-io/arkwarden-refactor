@@ -64,7 +64,7 @@ jobs:
           aws-region: eu-west-2
 
       - name: Run Terramend
-        uses: <your-org>/terramend@main
+        uses: IgnatG/terramend-action@main
         with:
           mode: remediate
           prompt: >-

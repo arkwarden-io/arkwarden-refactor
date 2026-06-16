@@ -35,7 +35,7 @@ jobs:
       - run: pipx install checkov
 
       - name: Generate Terraform
-        uses: <your-org>/terramend@main
+        uses: IgnatG/terramend-action@main
         with:
           mode: generateterraform
           prompt: ${{ inputs.requirement }}

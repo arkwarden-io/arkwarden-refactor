@@ -1,6 +1,7 @@
 /**
- * Repo-committed `.terramend.yml` config (the §1.5 follow-up to the unified
- * `tools_enabled` input). A thin layer that sits **under** the action inputs: an
+ * Repo-committed `.terramend.yml` / `.terramend.json` config (the §1.5 follow-up
+ * to the unified `tools_enabled` input). A thin layer that sits **under** the
+ * action inputs: an
  * explicit workflow input always wins; the file only fills the gaps. It versions
  * the toolchain + scoping policy *with the code* (and doubles as the auditable
  * record of which non-permissive tools the repo owner opted into), so the
@@ -30,8 +31,13 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { log } from "#app/utils/cli";
 
-/** filenames checked, in order; the first that exists wins. */
-export const TERRAMEND_CONFIG_FILENAMES = [".terramend.yml", ".terramend.yaml"] as const;
+/** filenames checked, in order; the first that exists wins. `.terramend.json` is
+ * listed first so the JSON form takes precedence if a repo (mis)commits both. */
+export const TERRAMEND_CONFIG_FILENAMES = [
+  ".terramend.json",
+  ".terramend.yml",
+  ".terramend.yaml",
+] as const;
 
 /** the repo-level keys `.terramend.yml` may set. Each is the snake_case name of
  * the matching action input, so the file value can be fed straight through the
@@ -42,6 +48,7 @@ export const TERRAMEND_CONFIG_KEYS = [
   "allowed_paths",
   "scan_scope",
   "severity_threshold",
+  "grouping",
   "autonomy_threshold",
   "module_catalogue",
 ] as const;
@@ -81,36 +88,52 @@ function normalizeValue(value: unknown): string | null {
 }
 
 /**
- * Parse raw `.terramend.yml` text into normalized string values + warnings.
- * Pure — no I/O, no logging — so the parsing/validation is unit-testable.
+ * Parse raw `.terramend.yml`/`.terramend.json` text into normalized string values
+ * + warnings. Pure — no I/O, no logging — so the parsing/validation is
+ * unit-testable. `format` selects the syntax (and shapes the warning wording);
+ * everything after the document is parsed is identical, since JSON and YAML both
+ * yield a plain object here.
  */
-export function parseTerramendConfig(raw: string): ParsedTerramendConfig {
+export function parseTerramendConfig(
+  raw: string,
+  format: "yaml" | "json" = "yaml",
+): ParsedTerramendConfig {
+  const label = format === "json" ? ".terramend.json" : ".terramend.yml";
   let doc: unknown;
-  try {
-    doc = parseYaml(raw);
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    return { values: {}, warnings: [`.terramend.yml is not valid YAML — ignored (${detail})`] };
+  if (format === "json") {
+    // An empty/whitespace-only file is a valid no-op; JSON.parse would throw on it.
+    if (raw.trim() === "") return { values: {}, warnings: [] };
+    try {
+      doc = JSON.parse(raw);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      return { values: {}, warnings: [`${label} is not valid JSON — ignored (${detail})`] };
+    }
+  } else {
+    try {
+      doc = parseYaml(raw);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      return { values: {}, warnings: [`${label} is not valid YAML — ignored (${detail})`] };
+    }
   }
   // an empty file / only comments parses to null|undefined — a valid no-op.
   if (doc === null || doc === undefined) return { values: {}, warnings: [] };
   if (typeof doc !== "object" || Array.isArray(doc)) {
-    return {
-      values: {},
-      warnings: [".terramend.yml must be a YAML mapping (key: value) — ignored"],
-    };
+    const shape = format === "json" ? "JSON object" : "YAML mapping (key: value)";
+    return { values: {}, warnings: [`${label} must be a ${shape} — ignored`] };
   }
 
   const values: TerramendFileValues = {};
   const warnings: string[] = [];
   for (const [key, value] of Object.entries(doc as Record<string, unknown>)) {
     if (!KEY_SET.has(key)) {
-      warnings.push(`.terramend.yml: ignoring unrecognised key "${key}"`);
+      warnings.push(`${label}: ignoring unrecognised key "${key}"`);
       continue;
     }
     const normalized = normalizeValue(value);
     if (normalized === null) {
-      warnings.push(`.terramend.yml: ignoring "${key}" — expected a string or a list of strings`);
+      warnings.push(`${label}: ignoring "${key}" — expected a string or a list of strings`);
       continue;
     }
     values[key as TerramendConfigKey] = normalized;
@@ -132,7 +155,10 @@ export function loadTerramendConfig(cwd: string | undefined): TerramendFileValue
     } catch {
       continue; // not this filename — try the next, or fall through to {}.
     }
-    const { values, warnings } = parseTerramendConfig(raw);
+    const { values, warnings } = parseTerramendConfig(
+      raw,
+      name.endsWith(".json") ? "json" : "yaml",
+    );
     for (const w of warnings) log.warning(`» ${w}`);
     if (Object.keys(values).length > 0) {
       log.info(`» loaded ${name} (${Object.keys(values).join(", ")})`);

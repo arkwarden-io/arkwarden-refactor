@@ -69,6 +69,43 @@ describe("parseTerramendConfig", () => {
   });
 });
 
+describe("parseTerramendConfig (json)", () => {
+  it("reads recognised keys from a JSON object (scalars and arrays)", () => {
+    const { values, warnings } = parseTerramendConfig(
+      JSON.stringify({ tools_enabled: "trivy", allowed_paths: ["infra/**", "modules/**"] }),
+      "json",
+    );
+    expect(values).toEqual({ tools_enabled: "trivy", allowed_paths: "infra/**\nmodules/**" });
+    expect(warnings).toEqual([]);
+  });
+
+  it("warns on unrecognised keys but keeps the valid ones (json wording)", () => {
+    const { values, warnings } = parseTerramendConfig(
+      JSON.stringify({ nope: 1, scan_scope: "diff" }),
+      "json",
+    );
+    expect(values).toEqual({ scan_scope: "diff" });
+    expect(warnings).toEqual([expect.stringContaining(".terramend.json")]);
+  });
+
+  it("warns on malformed JSON instead of throwing", () => {
+    const { values, warnings } = parseTerramendConfig("{ not valid json", "json");
+    expect(values).toEqual({});
+    expect(warnings).toEqual([expect.stringContaining("not valid JSON")]);
+  });
+
+  it("warns when the JSON document is an array, not an object", () => {
+    const { values, warnings } = parseTerramendConfig(JSON.stringify(["trivy"]), "json");
+    expect(values).toEqual({});
+    expect(warnings).toEqual([expect.stringContaining("must be a JSON object")]);
+  });
+
+  it("treats an empty JSON file as a valid no-op (would otherwise throw)", () => {
+    expect(parseTerramendConfig("", "json")).toEqual({ values: {}, warnings: [] });
+    expect(parseTerramendConfig("   \n", "json")).toEqual({ values: {}, warnings: [] });
+  });
+});
+
 describe("loadTerramendConfig", () => {
   const dirs: string[] = [];
   const makeDir = (files: Record<string, string>): string => {
@@ -89,6 +126,21 @@ describe("loadTerramendConfig", () => {
   it("falls back to the .yaml spelling", () => {
     const dir = makeDir({ ".terramend.yaml": "severity_threshold: high" });
     expect(loadTerramendConfig(dir)).toEqual({ severity_threshold: "high" });
+  });
+
+  it("reads a .terramend.json from the given dir", () => {
+    const dir = makeDir({
+      ".terramend.json": JSON.stringify({ tools_enabled: "tflint", scan_scope: "diff" }),
+    });
+    expect(loadTerramendConfig(dir)).toEqual({ tools_enabled: "tflint", scan_scope: "diff" });
+  });
+
+  it("prefers .terramend.json over .terramend.yml when both exist", () => {
+    const dir = makeDir({
+      ".terramend.json": JSON.stringify({ scan_scope: "diff" }),
+      ".terramend.yml": "scan_scope: full",
+    });
+    expect(loadTerramendConfig(dir)).toEqual({ scan_scope: "diff" });
   });
 
   it("returns {} when no config file is present", () => {

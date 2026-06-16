@@ -52,6 +52,8 @@ export interface LocalMcpOptions {
   cwd: string;
   severityThreshold?: "critical" | "high" | "medium" | "low" | "info" | undefined;
   scanScope?: "full" | "diff" | undefined;
+  /** default remediation grouping ("file" | "rule"); undefined → "file". */
+  grouping?: "file" | "rule" | undefined;
   /** newline/comma-separated approved module list (same as the action input). */
   moduleCatalogue?: string | undefined;
   /** §1.5 — the unified tool-selection list (same syntax as the action input). */
@@ -67,6 +69,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       cwd: options.cwd,
       scanScope: options.scanScope,
       severityThreshold: options.severityThreshold,
+      grouping: options.grouping,
       autonomyThreshold: undefined,
       costIncreaseBlockUsd: undefined,
       moduleCatalogue: options.moduleCatalogue,

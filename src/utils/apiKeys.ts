@@ -1,8 +1,4 @@
-import {
-  BEDROCK_MODEL_ID_ENV,
-  resolveDisplayAlias,
-  VERTEX_MODEL_ID_ENV,
-} from "#app/models";
+import { BEDROCK_MODEL_ID_ENV, resolveDisplayAlias, VERTEX_MODEL_ID_ENV } from "#app/models";
 import { getApiUrl } from "#app/utils/apiUrl";
 import {
   GOOGLE_CLOUD_PROJECT_ENV,
@@ -15,10 +11,7 @@ import {
 const MISSING_KEY_MARKER = "no API key found";
 
 /** Markdown body used for both the thrown error and the formatted PR comment summary. */
-function buildMissingApiKeyError(params: {
-  owner: string;
-  name: string;
-}): string {
+function buildMissingApiKeyError(params: { owner: string; name: string }): string {
   const githubSecretsUrl = `https://github.com/${params.owner}/${params.name}/settings/secrets/actions`;
   const settingsUrl = `${getApiUrl()}/console/${params.owner}/${params.name}`;
 
@@ -49,11 +42,7 @@ add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then
 for full setup instructions, see https://docs.terramend.dev/bedrock`;
 }
 
-function buildVertexSetupError(params: {
-  owner: string;
-  name: string;
-  missing: string[];
-}): string {
+function buildVertexSetupError(params: { owner: string; name: string; missing: string[] }): string {
   const githubSecretsUrl = `https://github.com/${params.owner}/${params.name}/settings/secrets/actions`;
 
   return `Google Vertex AI model selected but required configuration is missing: ${params.missing.join(", ")}.
@@ -80,9 +69,7 @@ function validateBedrockSetup(params: { owner: string; name: string }): void {
 
   const missing: string[] = [];
   if (!hasAuth)
-    missing.push(
-      "AWS_BEARER_TOKEN_BEDROCK (or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY)",
-    );
+    missing.push("AWS_BEARER_TOKEN_BEDROCK (or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY)");
   if (!hasEnvVar("AWS_REGION")) missing.push("AWS_REGION");
   if (!hasEnvVar(BEDROCK_MODEL_ID_ENV)) missing.push(BEDROCK_MODEL_ID_ENV);
 
@@ -164,31 +151,21 @@ export function validateAgentApiKey(params: {
 
     if (params.agent.name === "opencode") {
       if (params.authorized.has(params.model)) return;
-      throw new Error(
-        buildMissingApiKeyError({ owner: params.owner, name: params.name }),
-      );
+      throw new Error(buildMissingApiKeyError({ owner: params.owner, name: params.name }));
     }
 
     // claude: single-provider check on the Anthropic auth shapes.
-    if (hasEnvVar("ANTHROPIC_API_KEY") || hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN"))
-      return;
-    throw new Error(
-      buildMissingApiKeyError({ owner: params.owner, name: params.name }),
-    );
+    if (hasEnvVar("ANTHROPIC_API_KEY") || hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN")) return;
+    throw new Error(buildMissingApiKeyError({ owner: params.owner, name: params.name }));
   }
 
   // no model configured (auto-select path).
   if (params.agent.name === "opencode") {
     if (params.authorized.size > 0) return;
-    throw new Error(
-      buildMissingApiKeyError({ owner: params.owner, name: params.name }),
-    );
+    throw new Error(buildMissingApiKeyError({ owner: params.owner, name: params.name }));
   }
-  if (hasEnvVar("ANTHROPIC_API_KEY") || hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN"))
-    return;
-  throw new Error(
-    buildMissingApiKeyError({ owner: params.owner, name: params.name }),
-  );
+  if (hasEnvVar("ANTHROPIC_API_KEY") || hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN")) return;
+  throw new Error(buildMissingApiKeyError({ owner: params.owner, name: params.name }));
 }
 
 /**

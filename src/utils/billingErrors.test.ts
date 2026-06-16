@@ -115,10 +115,7 @@ describe("TransientError / formatTransientErrorSummary", () => {
   });
 
   it("frames the failure as temporary and includes the message + console link", () => {
-    const msg = formatTransientErrorSummary(
-      new TransientError("usage sync incomplete"),
-      "acme",
-    );
+    const msg = formatTransientErrorSummary(new TransientError("usage sync incomplete"), "acme");
     expect(msg).toContain("temporarily unavailable");
     expect(msg).toContain("usage sync incomplete");
     expect(msg).toContain("status.terramend.dev");

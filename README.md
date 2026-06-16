@@ -101,18 +101,21 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 
 ## Documentation
 
+The full guides live on the docs site, **<https://terramend.dev/docs>**. The repo keeps the
+machine-generated references next to the code.
+
 | Doc | What's in it |
 | --- | --- |
 | [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts) |
-| [Configuration](docs/configuration.md) | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, modules |
-| [Security model](docs/security-model.md) | The code-level guardrails and the trust/data-privacy story |
-| [MCP server](docs/mcp.md) | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server |
-| [Tools](docs/tools.md) | Every MCP tool the agent uses, and the CLI binaries they shell out to |
+| [Configuration](https://terramend.dev/docs/configuration) | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules |
+| [Security model](https://terramend.dev/docs/security-model) | The code-level guardrails and the trust/data-privacy story |
+| [MCP server](https://terramend.dev/docs/mcp) | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server |
+| [Tools](https://terramend.dev/docs/tools) | Every MCP tool the agent uses, and the CLI binaries they shell out to |
 | [Supported models](docs/models.md) | The model catalog and how selection works (generated) |
 
 ## Support
 
-- **Getting started / usage** — this README, the [docs](docs/), and the [`examples/`](examples/) workflows.
+- **Getting started / usage** — this README, the [docs](https://terramend.dev/docs), and the [`examples/`](examples/) workflows.
 - **Bug reports & feature requests** — open a [GitHub issue](https://github.com/IgnatG/terramend-action/issues).
 - **Security vulnerabilities** — **don't** use a public issue; see [Security](#security) below.
 

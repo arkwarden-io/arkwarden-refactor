@@ -17,6 +17,7 @@ import {
 } from "#app/mcp/comment";
 import { CommitInfoTool } from "#app/mcp/commitInfo";
 import { ComplianceCrosswalkTool } from "#app/mcp/crosswalk";
+import { UpsertRemediationDashboardTool } from "#app/mcp/dashboard";
 import {
   AwaitDependencyInstallationTool,
   StartDependencyInstallationTool,
@@ -230,6 +231,9 @@ function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): To
     // one. Orchestrator-only (close is a write; the sweep is an orchestrator job).
     ListRemediationPrsTool(ctx),
     ClosePullRequestTool(ctx),
+    // §2a — the single per-repo Remediation Dashboard issue (open PRs / waiting
+    // groups with on-demand checkboxes / suppressed). Upsert, so one issue total.
+    UpsertRemediationDashboardTool(ctx),
   ];
 }
 

@@ -57,7 +57,15 @@ export interface StaleFixAssessment {
   status: StaleFixStatus;
   action: StaleFixAction;
   reason: string;
+  /** a likely zombie: stale (base advanced), untouched by humans, and open past
+   * the staleness age threshold — surface it so the sweep prioritizes closing it
+   * once the concern is confirmed resolved. Advisory; the action stays `refresh`. */
+  zombie: boolean;
 }
+
+/** age (in days, PR open duration) past which a stale, untouched remediation PR
+ * is flagged as a likely zombie for prioritized cleanup. */
+export const DEFAULT_STALE_AFTER_DAYS = 30;
 
 /**
  * Decide what a refresh sweep should do with one open remediation PR, from git
@@ -68,10 +76,17 @@ export interface StaleFixAssessment {
  *    derived against the live base).
  *  - otherwise the base moved → `stale` → `refresh`: re-derive the fix on the
  *    current base, then close it if the concern is already resolved or update it.
+ *
+ * `ageDays` (PR open duration) is advisory: a stale, untouched PR open past
+ * `staleAfterDays` is additionally flagged `zombie` so the sweep can prioritize
+ * clearing the long-rotting ones. It never changes the action — a fix is only
+ * ever closed once a re-scan confirms its concern is actually resolved.
  */
 export function assessStaleFix(input: {
   baseBehindBy: number;
   hasNonBotCommits: boolean;
+  ageDays?: number;
+  staleAfterDays?: number;
 }): StaleFixAssessment {
   if (input.hasNonBotCommits) {
     return {
@@ -79,6 +94,7 @@ export function assessStaleFix(input: {
       action: "escalate",
       reason:
         "the PR branch has commit(s) not authored by terramend — auto-refresh would overwrite a human's work; label it needs-human and leave it for review",
+      zombie: false,
     };
   }
   if (input.baseBehindBy <= 0) {
@@ -86,14 +102,24 @@ export function assessStaleFix(input: {
       status: "current",
       action: "skip",
       reason: "the base has not advanced since the PR was opened — the fix is still current",
+      zombie: false,
     };
   }
+  const threshold = input.staleAfterDays ?? DEFAULT_STALE_AFTER_DAYS;
+  const ageDays = input.ageDays;
+  const zombie = ageDays !== undefined && ageDays >= threshold;
+  const ageNote =
+    zombie && ageDays !== undefined
+      ? ` It has been open ${Math.floor(ageDays)} day(s) (≥ ${threshold}) with no human commits — a likely zombie; prioritize closing it once the concern is confirmed resolved.`
+      : "";
   return {
     status: "stale",
     action: "refresh",
     reason:
       `the base advanced ${input.baseBehindBy} commit(s) since the PR was opened — re-scan on the current base, ` +
-      "then close the PR if the concern is already resolved or re-derive + force-update the fix otherwise",
+      "then close the PR if the concern is already resolved or re-derive + force-update the fix otherwise." +
+      ageNote,
+    zombie,
   };
 }
 
@@ -109,8 +135,10 @@ interface AssessedRemediationPr {
   has_non_bot_commits: boolean;
   commit_authors: string[];
   labels: string[];
+  age_days: number;
   status: StaleFixStatus;
   recommended_action: StaleFixAction;
+  zombie: boolean;
   reason: string;
 }
 
@@ -130,8 +158,9 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
       "base advanced since the PR was opened), `head_ahead_by`, `has_non_bot_commits` (a human pushed to the " +
       "branch), the `group_id`, labels, and a `recommended_action`: `skip` (still current), `refresh` (base " +
       "moved — re-derive the fix on the current base, then close-if-resolved or force-update), or `escalate` " +
-      "(human-touched — label needs-human, don't overwrite). Read-only. Use it as the first step of " +
-      "RefreshRemediation.",
+      "(human-touched — label needs-human, don't overwrite). It also returns `age_days` and a `zombie` flag " +
+      "(stale + no human commits + open ≥ 30 days) so you can prioritize clearing long-rotting PRs. Read-only. " +
+      "Use it as the first step of RefreshRemediation.",
     parameters: ListRemediationPrsParams,
     execute: execute(async ({ limit }) => {
       const cap = limit ?? 30;
@@ -168,9 +197,12 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
           const hasNonBotCommits = (cmp.data.commits ?? []).some(
             (c) => !isBotActor(c.author?.login),
           );
+          const createdMs = new Date(pr.created_at).getTime();
+          const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : 0;
           const assessment = assessStaleFix({
             baseBehindBy: cmp.data.behind_by,
             hasNonBotCommits,
+            ageDays,
           });
           prs.push({
             number: pr.number,
@@ -184,8 +216,10 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
             has_non_bot_commits: hasNonBotCommits,
             commit_authors: commitAuthors,
             labels: pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean),
+            age_days: Math.round(ageDays),
             status: assessment.status,
             recommended_action: assessment.action,
+            zombie: assessment.zombie,
             reason: assessment.reason,
           });
         } catch (e) {
@@ -197,10 +231,12 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
         refresh: prs.filter((p) => p.recommended_action === "refresh").length,
         skip: prs.filter((p) => p.recommended_action === "skip").length,
         escalate: prs.filter((p) => p.recommended_action === "escalate").length,
+        zombie: prs.filter((p) => p.zombie).length,
       };
       log.info(
         `» list_remediation_prs: ${prs.length} open remediation PR(s) — ` +
           `${counts.refresh} refresh, ${counts.skip} skip, ${counts.escalate} escalate` +
+          (counts.zombie ? `, ${counts.zombie} zombie` : "") +
           (errors.length ? ` (${errors.length} errored)` : ""),
       );
       return toolOk({

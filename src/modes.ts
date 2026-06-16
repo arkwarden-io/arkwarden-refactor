@@ -827,6 +827,8 @@ This mode is **read-only** — the Assess half of Terramend's one-engine-two-mod
 
    **SARIF for code-scanning (optional, §3.5)**: when the workflow has a SARIF upload step (it grants \`security-events: write\` and runs \`github/codeql-action/upload-sarif\` on a \`terramend.sarif\`), call \`${t("terraform_emit_sarif")}\` once at the end so the full scan also lands in the repo's Security tab — complementary to the fix PR, not a replacement for it.
 
+   **Remediation dashboard (§2a, optional but recommended)**: call \`${t("upsert_remediation_dashboard")}\` once at the very end to refresh the repo's single pinned dashboard issue. Pass the currently-open remediation PRs (from \`${t("list_remediation_prs")}\`), the concern \`groups\` you did NOT open this run — the ones held back by \`max_prs\`/the open-PR caps — as \`pending\` (each with its \`title\`, \`severity\`, \`files\`, \`group_id\`, and a short \`reason\`), and any suppressed findings. It reuses the one dashboard issue (never files a new one), so the maintainer keeps a stable, at-a-glance view of what's open, what's waiting, and a checkbox to request a held-back fix on demand. Skip only when there's genuinely nothing waiting and no open PRs.
+
 ${REMEDIATION_PR_FORMAT}`,
     },
     {

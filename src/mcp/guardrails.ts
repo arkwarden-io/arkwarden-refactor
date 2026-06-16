@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolContext } from "#app/mcp/server";
+import { groupIdFromBranch } from "#app/mcp/staleFix";
 import { log } from "#app/utils/cli";
 import { resolveEnv } from "#app/utils/secrets";
 import { $ } from "#app/utils/shell";
@@ -467,4 +468,80 @@ export function assertUnderPrCap(ctx: ToolContext): void {
 export function recordRemediationPrOpened(ctx: ToolContext): void {
   if (!isGuardedMode(ctx)) return;
   ctx.toolState.remediationPrsOpened = (ctx.toolState.remediationPrsOpened ?? 0) + 1;
+}
+
+/** max simultaneously-open remediation PRs before new ones are held back
+ * (default 10; 0 disables the cap). Action-input only (see payload.ts). */
+export function resolvePrConcurrentLimit(ctx: ToolContext): number {
+  return ctx.payload.prConcurrentLimit ?? 10;
+}
+
+/** max remediation PRs opened per rolling hour (default 0 = no hourly cap). */
+export function resolvePrHourlyLimit(ctx: ToolContext): number {
+  return ctx.payload.prHourlyLimit ?? 0;
+}
+
+/**
+ * Cross-run flood guard: cap how many remediation PRs may be simultaneously OPEN
+ * (`prConcurrentLimit`) and how many may be CREATED per rolling hour
+ * (`prHourlyLimit`). Unlike {@link assertUnderPrCap} — which counts only this
+ * run's PRs from in-memory tool state — this queries GitHub for PRs across runs,
+ * so a first scan on a messy repo (or a burst of push-triggered runs) can't bury
+ * the maintainer under remediation PRs. Engages only in a guarded mode; a 0 limit
+ * disables that check. Throws with an agent-actionable message, before creation.
+ */
+export async function assertUnderOpenPrCaps(ctx: ToolContext): Promise<void> {
+  if (!isGuardedMode(ctx)) return;
+  const concurrentLimit = resolvePrConcurrentLimit(ctx);
+  const hourlyLimit = resolvePrHourlyLimit(ctx);
+  if (concurrentLimit <= 0 && hourlyLimit <= 0) return;
+
+  const owner = ctx.repo.owner;
+  const repo = ctx.repo.name;
+
+  // Concurrency: count currently-open remediation PRs (`remediate/<id>`, incl.
+  // `remediate/batch-*`). groupIdFromBranch is non-null exactly for those.
+  if (concurrentLimit > 0) {
+    const open = await ctx.octokit.paginate(ctx.octokit.rest.pulls.list, {
+      owner,
+      repo,
+      state: "open",
+      per_page: 100,
+    });
+    const openRemediation = open.filter((pr) => groupIdFromBranch(pr.head.ref) !== null);
+    if (openRemediation.length >= concurrentLimit) {
+      throw new Error(
+        `Open remediation PR cap reached (Terraform-only guardrail): ${openRemediation.length} Terramend ` +
+          `remediation PR(s) are already open and the cap is ${concurrentLimit}. Don't open another — stop here ` +
+          `and report the remaining work so it lands once existing PRs are merged or closed (or raise ` +
+          `\`pr_concurrent_limit\`).`,
+      );
+    }
+  }
+
+  // Hourly: count remediation PRs CREATED in the last rolling hour (any state — a
+  // PR merged or closed within the hour still counts toward creation velocity).
+  // The 100 most-recently-created PRs cover an hour in any realistic repo.
+  if (hourlyLimit > 0) {
+    const cutoffMs = Date.now() - 60 * 60 * 1000;
+    const recent = await ctx.octokit.rest.pulls.list({
+      owner,
+      repo,
+      state: "all",
+      sort: "created",
+      direction: "desc",
+      per_page: 100,
+    });
+    const recentRemediation = recent.data.filter(
+      (pr) =>
+        groupIdFromBranch(pr.head.ref) !== null && new Date(pr.created_at).getTime() >= cutoffMs,
+    );
+    if (recentRemediation.length >= hourlyLimit) {
+      throw new Error(
+        `Hourly remediation PR cap reached (Terraform-only guardrail): ${recentRemediation.length} remediation ` +
+          `PR(s) were opened in the last hour and the cap is ${hourlyLimit}. Stop here and report the remaining ` +
+          `work for a later run (or raise \`pr_hourly_limit\`).`,
+      );
+    }
+  }
 }

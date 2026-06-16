@@ -1,0 +1,215 @@
+import { type } from "arktype";
+import { recordCreatedTarget } from "#app/mcp/scope";
+import type { ToolContext } from "#app/mcp/server";
+import { execute, tool } from "#app/mcp/shared";
+import { log } from "#app/utils/cli";
+import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
+
+/**
+ * §2a — the per-repo "Remediation Dashboard" issue (Renovate's single pinned
+ * Dependency Dashboard, mapped to Terramend). ONE issue per repo gives the
+ * maintainer a stable, at-a-glance view of the Terraform remediation state:
+ * which remediation PRs are open, which concern-groups are waiting (held back by
+ * the per-run/concurrency caps), and which findings are suppressed — with a
+ * checkbox to request a PR for a waiting group on demand.
+ *
+ * This file is the engine seam: a pure body renderer (`buildDashboardBody`) and
+ * an upsert tool that finds-or-creates the single issue. Reacting to a ticked
+ * checkbox (dispatch a run for that group) is the Cloud webhook's job — the
+ * checkbox is the affordance + the durable record either way. In keeping with the
+ * product's hard rule, the dashboard never merges or deploys anything.
+ */
+
+/** trailing marker that identifies the dashboard issue when we search for it. */
+export const DASHBOARD_MARKER = "<!-- terramend:remediation-dashboard -->";
+/** label applied to the dashboard issue (the primary find key + a pin target). */
+export const DASHBOARD_LABEL = "terramend-dashboard";
+export const DASHBOARD_TITLE = "Terramend — Remediation Dashboard";
+
+export interface DashboardOpenPr {
+  number: number;
+  title: string;
+  url: string;
+  group_id?: string;
+  zombie?: boolean;
+}
+export interface DashboardPending {
+  title: string;
+  severity?: string;
+  files?: string;
+  group_id?: string;
+  reason?: string;
+}
+export interface DashboardSuppressed {
+  title: string;
+  reason?: string;
+}
+export interface DashboardData {
+  open_prs: DashboardOpenPr[];
+  pending: DashboardPending[];
+  suppressed?: DashboardSuppressed[];
+  note?: string;
+}
+
+/**
+ * Render the dashboard issue body (pure — no I/O). The trailing {@link
+ * DASHBOARD_MARKER} lets the upsert recognise the issue on the next run.
+ */
+export function buildDashboardBody(data: DashboardData): string {
+  const lines: string[] = [];
+  lines.push(
+    "_Maintained by Terramend — a single view of this repository's Terraform remediation state. " +
+      "Terramend never merges or deploys anything automatically; every PR here is yours to review._",
+  );
+  lines.push("");
+
+  lines.push(`## Open remediation PRs (${data.open_prs.length})`);
+  if (data.open_prs.length === 0) {
+    lines.push("_None open._");
+  } else {
+    for (const pr of data.open_prs) {
+      lines.push(`- [#${pr.number}](${pr.url}) — ${pr.title}${pr.zombie ? " · ⚠️ stale" : ""}`);
+    }
+  }
+  lines.push("");
+
+  lines.push(`## Waiting — not yet opened (${data.pending.length})`);
+  if (data.pending.length === 0) {
+    lines.push("_Nothing waiting._");
+  } else {
+    lines.push(
+      "Tick a box to ask Terramend to open a remediation PR for that group on its next run.",
+    );
+    for (const p of data.pending) {
+      const sev = p.severity ? ` \`${p.severity}\`` : "";
+      const files = p.files ? ` — ${p.files}` : "";
+      const reason = p.reason ? ` _(${p.reason})_` : "";
+      const marker = p.group_id ? ` <!-- group:${p.group_id} -->` : "";
+      lines.push(`- [ ] **${p.title}**${sev}${files}${reason}${marker}`);
+    }
+  }
+  lines.push("");
+
+  const suppressed = data.suppressed ?? [];
+  if (suppressed.length > 0) {
+    lines.push(`## Suppressed (${suppressed.length})`);
+    for (const s of suppressed) {
+      lines.push(`- ${s.title}${s.reason ? ` — _${s.reason}_` : ""}`);
+    }
+    lines.push("");
+  }
+
+  if (data.note) {
+    lines.push(data.note);
+    lines.push("");
+  }
+
+  lines.push(DASHBOARD_MARKER);
+  return lines.join("\n");
+}
+
+export const RemediationDashboardParams = type({
+  open_prs: type({
+    number: type.number,
+    title: type.string,
+    url: type.string,
+    "group_id?": type.string,
+    "zombie?": type.boolean,
+  })
+    .array()
+    .describe(
+      "the currently-open remediation PRs (pass `pull_requests` from list_remediation_prs).",
+    ),
+  pending: type({
+    title: type.string,
+    "severity?": type.string,
+    "files?": type.string,
+    "group_id?": type.string,
+    "reason?": type.string,
+  })
+    .array()
+    .describe(
+      "concern groups not yet opened as PRs — e.g. held back by max_prs/pr_concurrent_limit, or awaiting an on-demand request. Pass the scan groups you did NOT open this run.",
+    ),
+  suppressed: type({ title: type.string, "reason?": type.string })
+    .array()
+    .describe("findings suppressed via inline skips / ignore rules (optional).")
+    .optional(),
+  "note?": type.string.describe("an optional free-text note appended to the dashboard."),
+});
+
+/**
+ * Create or update the single per-repo Remediation Dashboard issue. Idempotent:
+ * finds the existing issue by the {@link DASHBOARD_LABEL} + marker and updates
+ * its body, else creates it. Bound by the same `push: disabled` read-only gate as
+ * the other issue/PR writes.
+ */
+export function UpsertRemediationDashboardTool(ctx: ToolContext) {
+  return tool({
+    name: "upsert_remediation_dashboard",
+    description:
+      "§2a — create or update the repo's single Terramend Remediation Dashboard issue: a stable, pinned " +
+      "summary of open remediation PRs, the concern groups waiting to be opened (with a checkbox to request " +
+      "one on demand), and suppressed findings. Idempotent — it reuses the existing dashboard issue (found by " +
+      "the `terramend-dashboard` label) instead of filing a new one each run. Call it at the END of a " +
+      "Remediate/RefreshRemediation run with the current state. Blocked under `push: disabled`. Never merges.",
+    parameters: RemediationDashboardParams,
+    execute: execute(async (data) => {
+      if (ctx.payload.push === "disabled") {
+        throw new Error(
+          "Updating the remediation dashboard is disabled. This repository is configured for read-only access (push: disabled).",
+        );
+      }
+      const owner = ctx.repo.owner;
+      const repo = ctx.repo.name;
+      const body = fixDoubleEscapedString(buildDashboardBody(data as DashboardData));
+
+      // Find the existing dashboard: a single OPEN issue carrying our label. The
+      // listForRepo result includes PRs too (a PR is an issue), so exclude those
+      // and require the marker — belt and braces against a label collision.
+      const candidates = await ctx.octokit.paginate(ctx.octokit.rest.issues.listForRepo, {
+        owner,
+        repo,
+        state: "open",
+        labels: DASHBOARD_LABEL,
+        per_page: 100,
+      });
+      const existing = candidates.find(
+        (i) => !i.pull_request && (i.body ?? "").includes(DASHBOARD_MARKER),
+      );
+
+      if (existing) {
+        const updated = await ctx.octokit.rest.issues.update({
+          owner,
+          repo,
+          issue_number: existing.number,
+          body,
+        });
+        recordCreatedTarget(ctx, existing.number);
+        log.info(`» updated remediation dashboard issue #${existing.number}`);
+        return {
+          success: true,
+          action: "updated" as const,
+          number: existing.number,
+          url: updated.data.html_url,
+        };
+      }
+
+      const created = await ctx.octokit.rest.issues.create({
+        owner,
+        repo,
+        title: DASHBOARD_TITLE,
+        body,
+        labels: [DASHBOARD_LABEL],
+      });
+      recordCreatedTarget(ctx, created.data.number);
+      log.info(`» created remediation dashboard issue #${created.data.number}`);
+      return {
+        success: true,
+        action: "created" as const,
+        number: created.data.number,
+        url: created.data.html_url,
+      };
+    }),
+  });
+}

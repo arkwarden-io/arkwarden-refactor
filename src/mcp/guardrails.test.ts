@@ -21,6 +21,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertUnderOpenPrCaps,
   assertUnderPrCap,
   DEFAULT_ALLOWED_PATHS,
   enforceProtectedPaths,
@@ -160,6 +161,105 @@ describe("PR-cap guardrail is scoped to the Terraform-write modes", () => {
     const unguarded = ctx("Build", 0);
     recordRemediationPrOpened(unguarded);
     expect(unguarded.toolState.remediationPrsOpened).toBe(0);
+  });
+});
+
+describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
+  // Faked octokit: `paginate` returns the OPEN PRs (concurrency check); a direct
+  // `pulls.list` call returns the recently-created PRs (hourly check).
+  const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+  const makeCtx = (opts: {
+    mode?: string;
+    prConcurrentLimit?: number;
+    prHourlyLimit?: number;
+    openRefs?: string[];
+    recent?: { ref: string; msAgo: number }[];
+  }) => {
+    const open = (opts.openRefs ?? []).map((ref) => ({ head: { ref } }));
+    const recent = (opts.recent ?? []).map((r) => ({
+      head: { ref: r.ref },
+      created_at: iso(r.msAgo),
+    }));
+    const paginate = vi.fn(async () => open);
+    const list = vi.fn(async () => ({ data: recent }));
+    const ctx = {
+      toolState: { selectedMode: opts.mode ?? REMEDIATE_MODE },
+      payload: { prConcurrentLimit: opts.prConcurrentLimit, prHourlyLimit: opts.prHourlyLimit },
+      repo: { owner: "octo", name: "repo" },
+      octokit: { paginate, rest: { pulls: { list } } },
+    } as unknown as ToolContext;
+    return { ctx, paginate, list };
+  };
+
+  const remediate = (n: number) => Array.from({ length: n }, (_, i) => `remediate/group-${i}`);
+
+  it("throws once the open remediation PRs reach the concurrency cap", async () => {
+    const { ctx } = makeCtx({ prConcurrentLimit: 3, openRefs: remediate(3) });
+    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Open remediation PR cap reached/);
+  });
+
+  it("allows opening while under the concurrency cap", async () => {
+    const { ctx } = makeCtx({ prConcurrentLimit: 3, openRefs: remediate(2) });
+    await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+  });
+
+  it("ignores non-remediation open PRs (feature/dependabot/generation branches)", async () => {
+    const { ctx } = makeCtx({
+      prConcurrentLimit: 3,
+      openRefs: [...remediate(2), "feature/x", "dependabot/npm/y", "terramend/generate-z"],
+    });
+    // only the 2 `remediate/*` count → under the cap of 3.
+    await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+  });
+
+  it("defaults the concurrency cap to 10 when unset", async () => {
+    const at10 = makeCtx({ openRefs: remediate(10) });
+    await expect(assertUnderOpenPrCaps(at10.ctx)).rejects.toThrow(/cap is 10/);
+    const at9 = makeCtx({ openRefs: remediate(9) });
+    await expect(assertUnderOpenPrCaps(at9.ctx)).resolves.toBeUndefined();
+  });
+
+  it("treats concurrency cap 0 as unlimited (no GitHub call)", async () => {
+    const { ctx, paginate } = makeCtx({ prConcurrentLimit: 0, openRefs: remediate(50) });
+    await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+    expect(paginate).not.toHaveBeenCalled();
+  });
+
+  it("throws once the per-hour creation rate reaches the hourly cap", async () => {
+    const { ctx } = makeCtx({
+      prConcurrentLimit: 0,
+      prHourlyLimit: 2,
+      recent: [
+        { ref: "remediate/a", msAgo: 5 * 60_000 },
+        { ref: "remediate/b", msAgo: 20 * 60_000 },
+      ],
+    });
+    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Hourly remediation PR cap reached/);
+  });
+
+  it("only counts remediation PRs created within the last hour", async () => {
+    const { ctx } = makeCtx({
+      prConcurrentLimit: 0,
+      prHourlyLimit: 2,
+      recent: [
+        { ref: "remediate/a", msAgo: 5 * 60_000 }, // within the hour
+        { ref: "remediate/b", msAgo: 90 * 60_000 }, // older than an hour → ignored
+        { ref: "feature/x", msAgo: 1 * 60_000 }, // not remediation → ignored
+      ],
+    });
+    await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+  });
+
+  it("is a no-op outside guarded modes even when over every cap", async () => {
+    const { ctx, paginate, list } = makeCtx({
+      mode: "Build",
+      prConcurrentLimit: 1,
+      prHourlyLimit: 1,
+      openRefs: remediate(99),
+    });
+    await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
+    expect(paginate).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
   });
 });
 

@@ -62,7 +62,10 @@ export const Inputs = type({
   // Terraform remediation config (all optional; defaults applied downstream)
   "scan_scope?": type.string.or("undefined"),
   "severity_threshold?": type.string.or("undefined"),
+  "grouping?": type.string.or("undefined"),
   "max_prs?": type.string.or("undefined"),
+  "pr_concurrent_limit?": type.string.or("undefined"),
+  "pr_hourly_limit?": type.string.or("undefined"),
   "allowed_paths?": type.string.or("undefined"),
   "base_branch?": type.string.or("undefined"),
   "allow_replace?": type.string.or("undefined"),
@@ -129,7 +132,10 @@ function resolveNonPromptInputs() {
     shell: core.getInput("shell") || undefined,
     scan_scope: core.getInput("scan_scope") || undefined,
     severity_threshold: core.getInput("severity_threshold") || undefined,
+    grouping: core.getInput("grouping") || undefined,
     max_prs: core.getInput("max_prs") || undefined,
+    pr_concurrent_limit: core.getInput("pr_concurrent_limit") || undefined,
+    pr_hourly_limit: core.getInput("pr_hourly_limit") || undefined,
     allowed_paths: core.getInput("allowed_paths") || undefined,
     base_branch: core.getInput("base_branch") || undefined,
     allow_replace: core.getInput("allow_replace") || undefined,
@@ -175,6 +181,14 @@ function parseScanScope(raw: string | undefined): "diff" | "full" | undefined {
   return v === "diff" || v === "full" ? v : undefined;
 }
 
+/** parse the remediation grouping strategy; "file" (default — one PR per file,
+ * smaller blast radius) or "rule" (one PR per rule across files — for sweeping,
+ * low-risk fixes). undefined when unset/invalid, so the consumer default applies. */
+function parseGrouping(raw: string | undefined): "file" | "rule" | undefined {
+  const v = raw?.trim().toLowerCase();
+  return v === "file" || v === "rule" ? v : undefined;
+}
+
 const SEVERITY_VALUES = new Set(["critical", "high", "medium", "low", "info"]);
 
 /** parse the severity_threshold input; undefined when unset or not a valid level. */
@@ -189,6 +203,15 @@ function parseMaxPrs(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
   const n = Number.parseInt(raw.trim(), 10);
   return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** parse a PR-flood limit (pr_concurrent_limit / pr_hourly_limit): a non-negative
+ * integer where 0 means "unlimited". undefined when unset or invalid, so the
+ * downstream default applies. */
+function parsePrLimit(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const n = Number.parseInt(raw.trim(), 10);
+  return Number.isInteger(n) && n >= 0 ? n : undefined;
 }
 
 /** parse cost_increase_block_usd; a positive number of dollars/month, else
@@ -328,7 +351,18 @@ export function resolvePayload(
     severityThreshold: parseSeverityThreshold(
       inputs.severity_threshold ?? fileConfig.severity_threshold,
     ),
+    // §3.11 — repo-wide default remediation grouping (input wins, then the
+    // `.terramend.yml`/`.json` file). A per-scan `group_by` tool arg still wins
+    // over this. undefined → the consumer default ("file").
+    grouping: parseGrouping(inputs.grouping ?? fileConfig.grouping),
     maxPrs: parseMaxPrs(inputs.max_prs),
+    // Cross-run PR-flood guards (action-input only, like max_prs — deliberately
+    // NOT read from the untrusted repo file, so a malicious PR can't loosen them).
+    // prConcurrentLimit caps simultaneously-open remediation PRs (consumer default
+    // 10); prHourlyLimit caps creation velocity (consumer default 0 = off). 0 =
+    // unlimited for both. See guardrails.assertUnderOpenPrCaps.
+    prConcurrentLimit: parsePrLimit(inputs.pr_concurrent_limit),
+    prHourlyLimit: parsePrLimit(inputs.pr_hourly_limit),
     allowedPaths: parseGlobList(inputs.allowed_paths ?? fileConfig.allowed_paths),
     // §2.7 — globs the fixer must never auto-modify (inverse of allowed_paths).
     protectedPaths: parseGlobList(inputs.protected_paths ?? fileConfig.protected_paths),

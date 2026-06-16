@@ -61,7 +61,11 @@ describe("buildReportBody", () => {
     vi.stubEnv("GITHUB_EVENT_NAME", "pull_request");
 
     const body = buildReportBody(
-      toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate", remediationPrsOpened: 1 }),
+      toolState({
+        lastScanConcerns: [concern()],
+        selectedMode: "Remediate",
+        remediationPrsOpened: 1,
+      }),
     );
 
     expect(body.commit_sha).toBe("deadbeef");
@@ -86,8 +90,12 @@ describe("buildReportBody", () => {
   });
 
   it("lowercases known modes and drops unknown ones", () => {
-    expect(buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Review" })).run.mode).toBe("review");
-    expect(buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Bespoke" })).run.mode).toBeUndefined();
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Review" })).run.mode,
+    ).toBe("review");
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Bespoke" })).run.mode,
+    ).toBeUndefined();
   });
 
   it("caps the findings at 2000", () => {
@@ -159,7 +167,11 @@ describe("reportToCloud", () => {
   it("no-ops when no scan ran (lastScanConcerns undefined)", async () => {
     vi.stubEnv("API_URL", "http://localhost:3000");
     const fetchMock = stubFetch();
-    await reportToCloud({ toolState: toolState({}), repo: { owner: "o", name: "r" }, apiToken: "tmnd_x" });
+    await reportToCloud({
+      toolState: toolState({}),
+      repo: { owner: "o", name: "r" },
+      apiToken: "tmnd_x",
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

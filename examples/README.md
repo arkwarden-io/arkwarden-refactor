@@ -1,12 +1,15 @@
 # Terramend examples
 
-Copy-pasteable GitHub Actions workflows. Drop one into `.github/workflows/`, set
-your BYOK model secret (e.g. `ANTHROPIC_API_KEY`), and pin `uses: <your-org>/terramend@main`
-to a release tag.
+Copy-pasteable GitHub Actions workflows. Drop one into `.github/workflows/` and set
+your BYOK model secret (e.g. `ANTHROPIC_API_KEY`). They reference the published action,
+`IgnatG/terramend-action@main` — the default branch; pin a
+commit SHA for stricter reproducibility. (Self-hosting a fork of the AGPL action? Swap in
+`<your-org>/terramend`.)
 
 | File | What it does |
 |------|--------------|
 | [`remediate.yml`](remediate.yml) | The bread-and-butter: scheduled + on-demand remediation. Scans, fixes the highest-severity group, opens one ✗→✓ PR. |
+| [`remediate-scheduled.yml`](remediate-scheduled.yml) | Land fixes on **your** off-peak cadence without flooding: a bounded nightly batch (`max_prs` + `pr_concurrent_limit` + `pr_hourly_limit`) plus a daily `RefreshRemediation` sweep that re-derives stale PRs, closes resolved ones, and updates the dashboard. |
 | [`generate-terraform.yml`](generate-terraform.yml) | Generate new secure-by-default Terraform from a plain-English requirement (`mode: generateterraform`). |
 | [`comment-fix.yml`](comment-fix.yml) | Trigger a scoped fix from a `@terramend fix …` PR/issue comment. |
 | [`remediate-advanced.yml`](remediate-advanced.yml) | The production shape: adds SARIF → Security tab, the plan gate via a plan-only OIDC role, and the `policy_check` (conftest/OPA) gate. |

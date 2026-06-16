@@ -66,10 +66,7 @@ export class TransientError extends Error {
  * `owner` is the GitHub login of the repo's account — i.e. the org or user
  * that pays for this repo's runs, which is the right scope for billing.
  */
-function billingConsoleUrl(
-  owner: string,
-  anchor: "billing" | "model-access",
-): string {
+function billingConsoleUrl(owner: string, anchor: "billing" | "model-access"): string {
   return `https://terramend.dev/console/${encodeURIComponent(owner)}#${anchor}`;
 }
 
@@ -105,10 +102,7 @@ function billingConsoleUrl(
  *   - default: balance hit zero with no in-flight charge (auto-reload off
  *     or amount below threshold). Direct them to top up or enable auto-reload.
  */
-export function formatBillingErrorSummary(
-  error: BillingError,
-  owner: string,
-): string {
+export function formatBillingErrorSummary(error: BillingError, owner: string): string {
   if (error.code === "router_requires_card") {
     return [
       "**Add a card to start using Terramend Router.**",
@@ -184,10 +178,7 @@ export function formatBillingErrorSummary(
  * BillingError so the user doesn't read an alarm and assume their card
  * failed — this branch is "our fault, retry shortly", not theirs.
  */
-export function formatTransientErrorSummary(
-  error: TransientError,
-  owner: string,
-): string {
+export function formatTransientErrorSummary(error: TransientError, owner: string): string {
   return [
     "**Terramend billing is temporarily unavailable.**",
     "",

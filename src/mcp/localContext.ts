@@ -19,6 +19,7 @@ export interface LocalToolContext {
     | "cwd"
     | "scanScope"
     | "severityThreshold"
+    | "grouping"
     | "autonomyThreshold"
     | "costIncreaseBlockUsd"
     | "moduleCatalogue"

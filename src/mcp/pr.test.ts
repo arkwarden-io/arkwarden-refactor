@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { assertUnderPrCap, recordRemediationPrOpened } from "#app/mcp/guardrails";
+import {
+  assertUnderOpenPrCaps,
+  assertUnderPrCap,
+  recordRemediationPrOpened,
+} from "#app/mcp/guardrails";
 import {
   CreatePullRequestTool,
   pickBaseBranch,
@@ -18,6 +22,7 @@ vi.mock("#app/utils/shell", () => ({
 
 vi.mock("#app/mcp/guardrails", () => ({
   assertUnderPrCap: vi.fn(),
+  assertUnderOpenPrCaps: vi.fn(async () => undefined),
   recordRemediationPrOpened: vi.fn(),
 }));
 
@@ -240,6 +245,7 @@ describe("CreatePullRequestTool", () => {
 
     expect(result.isError).toBeUndefined();
     expect(assertUnderPrCap).toHaveBeenCalledWith(ctx);
+    expect(assertUnderOpenPrCaps).toHaveBeenCalledWith(ctx);
     expect(octokit.rest.pulls.create).toHaveBeenCalledWith(
       expect.objectContaining({
         owner: "octo",

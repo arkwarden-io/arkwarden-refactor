@@ -59,6 +59,40 @@ describe("assessStaleFix", () => {
     expect(a.status).toBe("stale");
     expect(a.action).toBe("refresh");
     expect(a.reason).toContain("3 commit");
+    expect(a.zombie).toBe(false); // no ageDays supplied → can't be a zombie
+  });
+
+  it("marks a stale, untouched, long-open PR as a zombie (past the age threshold)", () => {
+    const a = assessStaleFix({ baseBehindBy: 2, hasNonBotCommits: false, ageDays: 45 });
+    expect(a.status).toBe("stale");
+    expect(a.action).toBe("refresh"); // action is unchanged — only a re-scan can close
+    expect(a.zombie).toBe(true);
+    expect(a.reason).toContain("zombie");
+  });
+
+  it("does not mark a recently-opened stale PR as a zombie", () => {
+    const a = assessStaleFix({ baseBehindBy: 2, hasNonBotCommits: false, ageDays: 3 });
+    expect(a.zombie).toBe(false);
+  });
+
+  it("respects a custom staleAfterDays threshold", () => {
+    expect(
+      assessStaleFix({ baseBehindBy: 1, hasNonBotCommits: false, ageDays: 8, staleAfterDays: 7 })
+        .zombie,
+    ).toBe(true);
+    expect(
+      assessStaleFix({ baseBehindBy: 1, hasNonBotCommits: false, ageDays: 6, staleAfterDays: 7 })
+        .zombie,
+    ).toBe(false);
+  });
+
+  it("never flags a human-touched or current PR as a zombie even if ancient", () => {
+    expect(assessStaleFix({ baseBehindBy: 5, hasNonBotCommits: true, ageDays: 365 }).zombie).toBe(
+      false,
+    );
+    expect(assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, ageDays: 365 }).zombie).toBe(
+      false,
+    );
   });
 });
 

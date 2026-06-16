@@ -370,6 +370,26 @@ describe("TerraformScanTool", () => {
     expect(at(result.groups, 0)).toMatchObject({ grouping: "rule", concern_count: 1 });
   });
 
+  it("honours the repo-configured grouping default when no group_by arg is given (§3.11)", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd, { payload: { grouping: "rule" } });
+
+    const result = await runTool(TerraformScanTool(ctx), {});
+
+    expect(result.grouping).toBe("rule");
+  });
+
+  it("an explicit group_by arg overrides the repo-configured grouping default", async () => {
+    const cwd = makeDir({ "main.tf": tf });
+    dispatch = scannersDispatch();
+    const ctx = makeCtx(cwd, { payload: { grouping: "rule" } });
+
+    const result = await runTool(TerraformScanTool(ctx), { group_by: "file" });
+
+    expect(result.grouping).toBe("file");
+  });
+
   it("degrades a scanner with unparseable output to skipped instead of failing", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch({

@@ -18,7 +18,9 @@ export const CLOUD_OIDC_AUDIENCE = "terramend-api";
  *      `permissions: id-token: write`; the App installation is the consent gate
  *      Cloud checks. Returns undefined when neither is available (pure OSS run).
  */
-export async function resolveCloudCredential(apiToken: string | undefined): Promise<string | undefined> {
+export async function resolveCloudCredential(
+  apiToken: string | undefined,
+): Promise<string | undefined> {
   if (apiToken) return apiToken;
   try {
     const oidc = await core.getIDToken(CLOUD_OIDC_AUDIENCE);

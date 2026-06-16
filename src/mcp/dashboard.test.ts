@@ -1,0 +1,122 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  buildDashboardBody,
+  DASHBOARD_LABEL,
+  DASHBOARD_MARKER,
+  DASHBOARD_TITLE,
+  type DashboardData,
+  UpsertRemediationDashboardTool,
+} from "#app/mcp/dashboard";
+import type { ToolContext } from "#app/mcp/server";
+
+type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
+async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
+  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
+  return exec(params, {});
+}
+
+describe("buildDashboardBody", () => {
+  const base: DashboardData = {
+    open_prs: [
+      { number: 12, title: "encrypt S3 state bucket", url: "https://gh/pr/12" },
+      { number: 13, title: "tighten IAM", url: "https://gh/pr/13", zombie: true },
+    ],
+    pending: [
+      {
+        title: "add tags everywhere",
+        severity: "low",
+        files: "8 files",
+        group_id: "abc123",
+        reason: "held back by max_prs",
+      },
+    ],
+    suppressed: [{ title: "public bucket (intentional)", reason: "static site" }],
+  };
+
+  it("renders every section with counts, links, checkboxes and the marker", () => {
+    const body = buildDashboardBody(base);
+    expect(body).toContain("## Open remediation PRs (2)");
+    expect(body).toContain("[#12](https://gh/pr/12) — encrypt S3 state bucket");
+    expect(body).toContain("⚠️ stale"); // zombie PR annotated
+    expect(body).toContain("## Waiting — not yet opened (1)");
+    expect(body).toContain(
+      "- [ ] **add tags everywhere** `low` — 8 files _(held back by max_prs)_",
+    );
+    expect(body).toContain("<!-- group:abc123 -->"); // on-demand request anchor
+    expect(body).toContain("## Suppressed (1)");
+    expect(body).toContain("public bucket (intentional)");
+    expect(body.trimEnd().endsWith(DASHBOARD_MARKER)).toBe(true);
+  });
+
+  it("shows empty states and omits the suppressed section when there's nothing", () => {
+    const body = buildDashboardBody({ open_prs: [], pending: [] });
+    expect(body).toContain("## Open remediation PRs (0)");
+    expect(body).toContain("_None open._");
+    expect(body).toContain("_Nothing waiting._");
+    expect(body).not.toContain("## Suppressed");
+    expect(body).toContain(DASHBOARD_MARKER);
+  });
+});
+
+function makeCtx(opts: { existing?: unknown[]; push?: string } = {}) {
+  const listForRepo = vi.fn();
+  const paginate = vi.fn(async () => opts.existing ?? []);
+  const update = vi.fn(async (_p: unknown) => ({ data: { html_url: "https://gh/issue/7" } }));
+  const create = vi.fn(async (_p: unknown) => ({
+    data: { number: 7, html_url: "https://gh/issue/7" },
+  }));
+  const ctx = {
+    octokit: { paginate, rest: { issues: { listForRepo, update, create } } },
+    repo: { owner: "octo", name: "repo" },
+    payload: { push: opts.push ?? "restricted" },
+    toolState: {},
+  } as unknown as ToolContext;
+  return { ctx, paginate, update, create };
+}
+
+const data = { open_prs: [], pending: [{ title: "x" }] };
+
+describe("UpsertRemediationDashboardTool", () => {
+  it("creates a labelled dashboard issue when none exists", async () => {
+    const { ctx, create, update } = makeCtx({ existing: [] });
+    const res = await runTool(UpsertRemediationDashboardTool(ctx), data);
+    expect(res.isError).toBeUndefined();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ title: DASHBOARD_TITLE, labels: [DASHBOARD_LABEL] }),
+    );
+    expect(update).not.toHaveBeenCalled();
+    expect(res.content[0].text).toContain("created");
+  });
+
+  it("updates the existing dashboard issue instead of filing a new one", async () => {
+    const existing = [
+      { number: 7, body: `state\n${DASHBOARD_MARKER}`, labels: [{ name: DASHBOARD_LABEL }] },
+    ];
+    const { ctx, create, update } = makeCtx({ existing });
+    const res = await runTool(UpsertRemediationDashboardTool(ctx), data);
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ issue_number: 7 }));
+    expect(create).not.toHaveBeenCalled();
+    expect(res.content[0].text).toContain("updated");
+  });
+
+  it("ignores a PR or a markerless issue carrying the label and creates fresh", async () => {
+    const existing = [
+      { number: 8, pull_request: {}, body: DASHBOARD_MARKER }, // a PR, not our issue
+      { number: 9, body: "some other labelled issue" }, // no marker
+    ];
+    const { ctx, create, update } = makeCtx({ existing });
+    await runTool(UpsertRemediationDashboardTool(ctx), data);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("is blocked under push: disabled (read-only)", async () => {
+    const { ctx, create, update } = makeCtx({ push: "disabled" });
+    const res = await runTool(UpsertRemediationDashboardTool(ctx), data);
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text.toLowerCase()).toContain("read-only");
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+});

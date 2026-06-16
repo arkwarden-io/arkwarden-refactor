@@ -39,7 +39,7 @@ jobs:
       - run: pipx install checkov
 
       - name: Run Terramend
-        uses: <your-org>/terramend@main
+        uses: IgnatG/terramend-action@main
         with:
           mode: remediate
           # Pass the comment through — Terramend reads the `@terramend fix …` scope.
