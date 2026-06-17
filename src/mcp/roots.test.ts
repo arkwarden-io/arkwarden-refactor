@@ -73,7 +73,7 @@ describe("discoverTerraformRoots (multi-root, example-estate layout)", () => {
   });
 });
 
-describe("detectEnvironmentTwins (§22)", () => {
+describe("detectEnvironmentTwins", () => {
   it("groups dev/staging/prod stacks that differ only by an env segment", () => {
     const twins = detectEnvironmentTwins([
       "environments/dev",

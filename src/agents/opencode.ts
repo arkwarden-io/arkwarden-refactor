@@ -107,7 +107,7 @@ const installCli = () => installOpencodeCli({ binPath: "bin/opencode.exe" });
 // ── config ─────────────────────────────────────────────────────────────────────
 
 export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): string {
-  // P2.2 — opt-in second server: HashiCorp's terraform-mcp-server (registry
+  // opt-in second server: HashiCorp's terraform-mcp-server (registry
   // toolset, docker stdio) for live module/provider knowledge.
   const terraformMcp = resolveTerraformMcp(ctx.payload);
   if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);

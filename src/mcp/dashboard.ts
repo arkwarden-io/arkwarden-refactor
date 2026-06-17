@@ -6,7 +6,7 @@ import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 
 /**
- * §2a — the per-repo "Remediation Dashboard" issue (Renovate's single pinned
+ * The per-repo "Remediation Dashboard" issue (Renovate's single pinned
  * Dependency Dashboard, mapped to Terramend). ONE issue per repo gives the
  * maintainer a stable, at-a-glance view of the Terraform remediation state:
  * which remediation PRs are open, which concern-groups are waiting (held back by
@@ -148,7 +148,7 @@ export function UpsertRemediationDashboardTool(ctx: ToolContext) {
   return tool({
     name: "upsert_remediation_dashboard",
     description:
-      "§2a — create or update the repo's single Terramend Remediation Dashboard issue: a stable, pinned " +
+      "Create or update the repo's single Terramend Remediation Dashboard issue: a stable, pinned " +
       "summary of open remediation PRs, the concern groups waiting to be opened (with a checkbox to request " +
       "one on demand), and suppressed findings. Idempotent — it reuses the existing dashboard issue (found by " +
       "the `terramend-dashboard` label) instead of filing a new one each run. Call it at the END of a " +

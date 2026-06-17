@@ -72,7 +72,7 @@ function makeCtx(
   over: { payload?: Record<string, unknown>; toolState?: Record<string, unknown> } = {},
 ): ToolContext {
   return {
-    // §1.5 — default these tests to the full toolchain (`tools_enabled: all`) so
+    // default these tests to the full toolchain (`tools_enabled: all`) so
     // they exercise every scanner; the licence gate's default (non-permissive
     // tools off) is covered explicitly in the gate tests + toolSelection.test.ts.
     // `over.payload` can override (e.g. pass toolsEnabled: undefined to assert the
@@ -221,18 +221,18 @@ describe("TerraformScanTool", () => {
       source: "trivy",
       doc_url: "https://avd.aquasec.com/misconfig/avd-aws-0001",
     });
-    // §1.4 baseline captured severity-unfiltered.
+    // baseline captured severity-unfiltered.
     expect(ctx.toolState.baselineConcernIds).toHaveLength(4);
-    // one file-group, escalated by the critical security finding (§3.9).
+    // one file-group, escalated by the critical security finding.
     expect(at(result.groups, 0)).toMatchObject({
       file: "main.tf",
       severity: "critical",
       concern_count: 4,
       autonomy: "needs-human",
     });
-    // §3.10 — the escalated group is isolated, never batched.
+    // the escalated group is isolated, never batched.
     expect(result.batch_plan).toMatchObject({ batchable: [], batch_branch: null });
-    // §30 — validate + trivy both flagged main.tf:2.
+    // validate + trivy both flagged main.tf:2.
     expect(result.co_located).toEqual([
       expect.objectContaining({
         file: "main.tf",
@@ -240,15 +240,15 @@ describe("TerraformScanTool", () => {
         sources: ["terraform-validate", "trivy"],
       }),
     ]);
-    // §29 — the IAM wildcard finding is a refusal candidate.
+    // the IAM wildcard finding is a refusal candidate.
     expect(result.refusal_candidates).toHaveLength(1);
-    // §21 — a preventive control per distinct rule.
+    // a preventive control per distinct rule.
     expect(Object.keys(result.prevention as Record<string, unknown>)).toEqual(
       expect.arrayContaining(["trivy:AVD-AWS-0001", "tflint:terraform_unused_declarations"]),
     );
   });
 
-  it("§1.5 licence-gates tflint off by default and reports it as a gated skip", async () => {
+  it("licence-gates tflint off by default and reports it as a gated skip", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
     // a bare run (no tools_enabled) → the default licence gate applies.
@@ -273,7 +273,7 @@ describe("TerraformScanTool", () => {
     expect(ctx.toolState.baselineConcernIds).toHaveLength(3);
   });
 
-  it("§1.5 runs tflint when it is the licence-aware opt-in in tools_enabled", async () => {
+  it("runs tflint when it is the licence-aware opt-in in tools_enabled", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
     const ctx = makeCtx(cwd, { payload: { toolsEnabled: parseToolSelection("tflint") } });
@@ -286,7 +286,7 @@ describe("TerraformScanTool", () => {
     expect(gated).not.toContain("tflint");
   });
 
-  it("§1.5 disables a permissive scanner when tools_enabled vetoes it", async () => {
+  it("disables a permissive scanner when tools_enabled vetoes it", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
     const ctx = makeCtx(cwd, { payload: { toolsEnabled: parseToolSelection("all, -trivy") } });
@@ -360,7 +360,7 @@ describe("TerraformScanTool", () => {
     expect(result.scope_note).toBeUndefined();
   });
 
-  it("group_by rule makes one group per rule across files (§3.11)", async () => {
+  it("group_by rule makes one group per rule across files", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
     const ctx = makeCtx(cwd);
@@ -372,7 +372,7 @@ describe("TerraformScanTool", () => {
     expect(at(result.groups, 0)).toMatchObject({ grouping: "rule", concern_count: 1 });
   });
 
-  it("honours the repo-configured grouping default when no group_by arg is given (§3.11)", async () => {
+  it("honours the repo-configured grouping default when no group_by arg is given", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
     const ctx = makeCtx(cwd, { payload: { grouping: "rule" } });
@@ -427,7 +427,7 @@ describe("TerraformScanTool", () => {
   });
 });
 
-describe("TerraformAssessTool — §1.5 toolchain transparency (read-only surface)", () => {
+describe("TerraformAssessTool — toolchain transparency (read-only surface)", () => {
   const tf = 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
 
   it("surfaces the licence-gated tool in tool_selection on a bare (default-gate) run", async () => {
@@ -533,7 +533,7 @@ describe("TerraformValidateTool", () => {
     expect(result.checks_ran).not.toContain("terraform-validate");
   });
 
-  it("cross-checks written arguments against the installed provider schema (§4.15-next)", async () => {
+  it("cross-checks written arguments against the installed provider schema", async () => {
     const cwd = makeDir({
       "main.tf": 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  bukcet_typo = "y"\n}\n',
     });
@@ -623,11 +623,11 @@ describe("TerraformVerifyRemediationTool", () => {
 
     expect(result).toMatchObject({ verified: true, has_regressions: false, regressions: [] });
     expect(result.regressions_note).toMatch(/no pre-fix baseline/);
-    // verified but missing plan/cost evidence → honest medium, not high (§5.19).
+    // verified but missing plan/cost evidence → honest medium, not high.
     expect(result.confidence).toBe("medium");
   });
 
-  it("is high-confidence only with the full evidence stack (§5.19)", async () => {
+  it("is high-confidence only with the full evidence stack", async () => {
     const cwd = makeDir({ "main.tf": "x\n" });
     dispatch = cleanButFmt();
     const ctx = makeCtx(cwd, {
@@ -1116,7 +1116,7 @@ describe("ReadFindingsTool", () => {
       severity: "high",
       doc_url: null,
     });
-    // §1.4 baseline captured for the later regression diff.
+    // baseline captured for the later regression diff.
     expect(ctx.toolState.baselineConcernIds).toHaveLength(2);
   });
 

@@ -1,5 +1,5 @@
 /**
- * §6.20 Human-edit capture — the data flywheel.
+ * Human-edit capture — the data flywheel.
  *
  * When a human edits or rejects a Terramend remediation PR, the delta between
  * what Terramend originally committed and what was actually merged is the single
@@ -161,7 +161,7 @@ export async function persistHumanEditRecord(params: {
 }
 
 /**
- * The single entry point for §6.20 capture: classify the close event, build the
+ * The single entry point for human-edit capture: classify the close event, build the
  * structured delta, and persist it (no-op without a backend). Returns the record
  * and whether it was persisted, so the caller can log/surface it. Pure parts are
  * separately testable (`deriveRemediationOutcome` / `computeHumanEditDelta`);

@@ -7,7 +7,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 
 /**
- * Terraform module support (§4.14 + module catalogue). Two related capabilities:
+ * Terraform module support (module catalogue). Two related capabilities:
  *
  *  - **Module catalogue** — an operator-curated list of approved modules (a
  *    registry module like `terraform-aws-modules/vpc/aws`, or one of the org's
@@ -201,7 +201,7 @@ export function parseModuleCatalogue(raw: string | undefined): ModuleCatalogueEn
   return out;
 }
 
-// --- module call-graph (§4.14) ---------------------------------------------
+// --- module call-graph ---------------------------------------------
 
 export interface ModuleBlock {
   /** the local name in `module "<name>" { … }`. */
@@ -376,7 +376,7 @@ export function collectModuleGraph(cwd: string): ModuleGraph {
 }
 
 /**
- * §24 dependency-aware fix ordering. Order the repo's LOCAL module dirs so a
+ * dependency-aware fix ordering. Order the repo's LOCAL module dirs so a
  * module that others depend on is fixed BEFORE its dependents — sequencing
  * remediation PRs so they don't conflict (a fix at a shared module source
  * propagates to callers; fixing the caller first would be redundant or clash).
@@ -616,7 +616,7 @@ export function TerraformModuleGraphTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_module_graph",
     description:
-      "Build the repo's module call-graph (§4.14) so a fix lands in the right place. Parses every " +
+      "Build the repo's module call-graph so a fix lands in the right place. Parses every " +
       '`module "x" { source = … }` block and classifies each source as local / registry / git / remote. ' +
       "Returns `local_module_dirs` (each with the caller files that use it) — a concern INSIDE one of these " +
       "dirs should be fixed ONCE at the module source (the fix propagates to every caller), not patched at " +
@@ -641,7 +641,7 @@ export function TerraformModuleGraphTool(ctx: LocalToolContext) {
         })),
         local_module_dirs: graph.localModuleDirs,
         external_module_count: graph.externalCount,
-        // §24 — fix shared/depended-on modules BEFORE their dependents so
+        // fix shared/depended-on modules BEFORE their dependents so
         // sequenced remediation PRs don't conflict; advisory ordering of the
         // local module dirs (a module others depend on comes first).
         dependency_order: dependencyOrderedModuleDirs(graph),

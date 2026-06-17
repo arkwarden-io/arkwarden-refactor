@@ -1,5 +1,5 @@
 /**
- * Repo-committed `.terramend.yml` / `.terramend.json` config (the §1.5 follow-up
+ * Repo-committed `.terramend.yml` / `.terramend.json` config (the follow-up
  * to the unified `tools_enabled` input). A thin layer that sits **under** the
  * action inputs: an
  * explicit workflow input always wins; the file only fills the gaps. It versions
@@ -67,7 +67,7 @@ export interface ParsedTerramendConfig {
 
 const KEY_SET: ReadonlySet<string> = new Set(TERRAMEND_CONFIG_KEYS);
 // Keys parsed by a dedicated path, not the scalar value pipeline: `suppressions`
-// (the suppression-policy block) and `extends` (shareable presets, §2a).
+// (the suppression-policy block) and `extends` (shareable presets).
 const STRUCTURED_KEYS: ReadonlySet<string> = new Set(["suppressions", "extends"]);
 
 /**

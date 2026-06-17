@@ -4,7 +4,7 @@ import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 
 /**
- * §28 Terratest scaffolding (opt-in via the `terratest` input). When Terramend
+ * Terratest scaffolding (opt-in via the `terratest` input). When Terramend
  * GENERATES a reusable module, it can also scaffold a minimal Go
  * [Terratest](https://terratest.gruntwork.io/) smoke test + a Terraform-native
  * `*.tftest.hcl` so the generated infrastructure is testable from the first
@@ -118,7 +118,7 @@ ${goVarLines || "\t\t\t// (no variables detected)"}
 }
 
 /**
- * §28 (native variant) — scaffold a Terraform-native test (Terraform 1.6+) that
+ * native variant — scaffold a Terraform-native test (Terraform 1.6+) that
  * lives in the module's own `tests/` dir and plans the module in place. Lighter
  * than Terratest: no Go toolchain, just HCL that Terraform runs with
  * `terraform test`. Plan-only `run` block (no apply, so no cloud needed to

@@ -15,7 +15,7 @@ import {
 describe("PROPOSAL_MARKER", () => {
   it("is a substring of the canonical reply hint (drift guard)", () => {
     // if STRATEGY_REPLY_HINT ever changes, this fails loudly so the detector
-    // stays tied to the single source of truth for the §26 reply syntax.
+    // stays tied to the single source of truth for the reply syntax.
     expect(STRATEGY_REPLY_HINT.toLowerCase()).toContain(PROPOSAL_MARKER);
   });
 });

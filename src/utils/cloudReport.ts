@@ -36,7 +36,7 @@ export async function resolveCloudCredential(
 }
 
 /**
- * §3.3 ingest seam — POST a finished run's findings/posture to Terramend Cloud
+ * Ingest seam — POST a finished run's findings/posture to Terramend Cloud
  * so the dashboard reflects this repo. This is the explicit ORG-TOKEN path: the
  * caller passes the `tmnd_` token (the `api_token` input); the tokenless GitHub
  * App path reports differently and standalone OSS runs don't report at all.

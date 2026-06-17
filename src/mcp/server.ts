@@ -227,11 +227,11 @@ function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): To
     DeleteBranchTool(ctx),
     CreatePullRequestTool(ctx),
     UpdatePullRequestBodyTool(ctx),
-    // §27 stale-fix self-healing — list open remediation PRs + close a redundant
+    // stale-fix self-healing — list open remediation PRs + close a redundant
     // one. Orchestrator-only (close is a write; the sweep is an orchestrator job).
     ListRemediationPrsTool(ctx),
     ClosePullRequestTool(ctx),
-    // §2a — the single per-repo Remediation Dashboard issue (open PRs / waiting
+    // the single per-repo Remediation Dashboard issue (open PRs / waiting
     // groups with on-demand checkboxes / suppressed). Upsert, so one issue total.
     UpsertRemediationDashboardTool(ctx),
   ];

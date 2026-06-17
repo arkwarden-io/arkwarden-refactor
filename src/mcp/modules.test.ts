@@ -319,7 +319,7 @@ describe("walkTfFiles + collectModuleGraph (recursive, multi-root)", () => {
   });
 });
 
-describe("dependencyOrderedModuleDirs (§24)", () => {
+describe("dependencyOrderedModuleDirs", () => {
   const graph = (
     localModuleDirs: { dir: string; callers: string[] }[],
     modules: { source: string; declaredIn: string; kind?: string }[],

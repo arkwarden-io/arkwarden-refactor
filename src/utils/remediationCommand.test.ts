@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseRemediationCommand, STRATEGY_REPLY_HINT } from "#app/utils/remediationCommand";
 
-describe("parseRemediationCommand (§3.12)", () => {
+describe("parseRemediationCommand", () => {
   it("returns null when the body has no mention", () => {
     expect(parseRemediationCommand("please fix #abc123")).toBeNull();
     expect(parseRemediationCommand(undefined)).toBeNull();
@@ -95,7 +95,7 @@ describe("parseRemediationCommand (§3.12)", () => {
   });
 });
 
-describe("parseRemediationCommand — bulk remediation (§37)", () => {
+describe("parseRemediationCommand — bulk remediation", () => {
   it("parses `fix rule <rule-id>` into a rule command, preserving case", () => {
     expect(parseRemediationCommand("@terramend fix rule CKV_AWS_23")).toEqual({
       kind: "rule",
@@ -127,7 +127,7 @@ describe("parseRemediationCommand — bulk remediation (§37)", () => {
   });
 });
 
-describe("parseRemediationCommand — strategy selection (§26)", () => {
+describe("parseRemediationCommand — strategy selection", () => {
   it("attaches a strategy label to a `fix #<id>` command (letter, upper-normalised)", () => {
     expect(parseRemediationCommand("@terramend fix #3a9f1c2 with strategy B")).toEqual({
       kind: "concern",

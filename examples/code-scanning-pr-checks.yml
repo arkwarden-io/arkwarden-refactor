@@ -1,4 +1,4 @@
-# Example: GitHub-native integration (§2d) — surface Terramend's findings in the
+# Example: GitHub-native integration — surface Terramend's findings in the
 # Security tab (Code Scanning), as inline PR annotations, and as a PR gate that
 # fails ONLY on NEW high/critical findings (never the pre-existing backlog).
 #

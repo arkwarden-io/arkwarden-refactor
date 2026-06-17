@@ -318,11 +318,11 @@ export function PushBranchTool(ctx: ToolContext) {
       // the operator allowed it via `allow_replace`. No-op when no plan ran.
       assertNoBlockedDestroy(ctx);
 
-      // §2.7 — refuse to push if the run touched a path the operator marked
+      // refuse to push if the run touched a path the operator marked
       // never-auto-modify via `protected_paths`. No-op when unset.
       enforceProtectedPaths(ctx);
 
-      // §2.8 — refuse to push if the diff inlines a literal secret (a fix must
+      // refuse to push if the diff inlines a literal secret (a fix must
       // reference a variable/secret store, never paste the value).
       assertNoSecretsInDiff(ctx);
 

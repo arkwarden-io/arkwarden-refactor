@@ -1,6 +1,5 @@
 /**
- * Detection-quality eval harness (migration plan Phase 2 — see
- * CLAUDE-CODE-SECURITY-REVIEW-VS-TERRAMEND.md §8 at the workspace root).
+ * Detection-quality eval harness.
  *
  * Answers one question deterministically: "did this change add or lose
  * findings against a known-defect target, compared to a committed baseline?"

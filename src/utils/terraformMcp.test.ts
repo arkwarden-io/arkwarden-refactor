@@ -41,7 +41,7 @@ describe("resolveTerraformMcp", () => {
       command: "docker",
       args: ["run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
     });
-    // version-pinned, never :latest (P4 will move this to a digest pin).
+    // version-pinned, never :latest (a future change will move this to a digest pin).
     expect(TERRAFORM_MCP_IMAGE).toMatch(/^hashicorp\/terraform-mcp-server:\d+\.\d+\.\d+$/);
   });
 

@@ -1,5 +1,5 @@
 /**
- * HashiCorp terraform-mcp-server integration (P2.2).
+ * HashiCorp terraform-mcp-server integration.
  *
  * When the `terraform_mcp` input is on, the agent harness registers a SECOND
  * MCP server next to terramend's: HashiCorp's terraform-mcp-server, run as a
@@ -9,7 +9,7 @@
  *
  * Security posture:
  *   - the image is VERSION-PINNED (`TERRAFORM_MCP_IMAGE`); bump deliberately.
- *     (P4's SHA-pinning sweep will move this to a digest pin.)
+ *     (a later SHA-pinning sweep will move this to a digest pin.)
  *   - only the read-only `registry` toolset is enabled — no TFE operations,
  *     and no TFE_TOKEN is ever passed.
  *   - degrades green: docker absent → a log note, never a failed run.
@@ -67,7 +67,7 @@ function dockerAvailable(): boolean {
  * nothing (`disabled`).
  */
 export function resolveTerraformMcp(payload: ToolSelectionFlags): TerraformMcpResolution {
-  // terraform-mcp-server is licence-gated (HashiCorp, §1.5): on via the
+  // terraform-mcp-server is licence-gated (HashiCorp): on via the
   // `terraform_mcp` input OR by naming "terraform_mcp" in tools_enabled; an
   // explicit `-terraform_mcp` there turns it off.
   if (!resolveToolSelection(payload).enabled("terraform_mcp")) return { kind: "disabled" };

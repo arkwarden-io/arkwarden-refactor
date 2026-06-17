@@ -31,6 +31,7 @@ import { startGateServer } from "#app/agents/gateServer";
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
+  runnerHomeWriteDenyClaude,
 } from "#app/agents/nativeFsDenies";
 import { finalizeAgentResult } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
@@ -123,7 +124,7 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
   const configDir = join(ctx.tmpdir, ".claude");
   mkdirSync(configDir, { recursive: true });
   const configPath = join(configDir, "mcp.json");
-  // P2.2 — opt-in second server: HashiCorp's terraform-mcp-server (registry
+  // opt-in second server: HashiCorp's terraform-mcp-server (registry
   // toolset, docker stdio) for live module/provider knowledge.
   const terraformMcp = resolveTerraformMcp(ctx.payload);
   if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);
@@ -1017,6 +1018,7 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         // action/agents/nativeFsDenies.ts.
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
+        ...runnerHomeWriteDenyClaude(process.env.HOME),
         ...toolDeny,
       ],
     },

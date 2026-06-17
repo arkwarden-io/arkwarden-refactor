@@ -9,10 +9,10 @@ import { log } from "#app/utils/cli";
 import { resolveEnv } from "#app/utils/secrets";
 
 /**
- * Policy-as-code gate (§3.5 OPA/Conftest). An optional, opt-in tool that runs
+ * Policy-as-code gate (OPA/Conftest). An optional, opt-in tool that runs
  * the operator's own Rego policies against the Terraform plan JSON (or the HCL),
  * so an org's policy-as-code can gate a remediation/generation the same way the
- * deterministic scanners do — pairs with §21 (prevent recurrence). Terramend is
+ * deterministic scanners do — pairs with prevent recurrence. Terramend is
  * an ORCHESTRATOR here, never a redistributor: it invokes the external
  * `conftest` (OPA) binary as a separate process and consumes its normalized
  * output. Degrades green — when conftest isn't installed or no policy dir
@@ -109,7 +109,7 @@ export function PolicyCheckTool(ctx: ToolContext) {
     name: "policy_check",
     description:
       "Run the repo's own policy-as-code (Rego) against the Terraform plan/HCL via the external `conftest` " +
-      "(OPA) binary, so org policy can gate a fix (§3.5). Opt-in and degrades green — returns `ok: false` " +
+      "(OPA) binary, so org policy can gate a fix. Opt-in and degrades green — returns `ok: false` " +
       "(never fails the run) when conftest isn't installed or no policy dir is present. On success returns " +
       "`passed` (false when any policy DENY fired), the `failures` and `warnings` (each with msg + file), and " +
       "the count `tested`. When `passed` is false, treat it like a failed validate: fix the violation or " +

@@ -8,7 +8,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 
 /**
- * §28 (remediation slice) — keep a reusable module's EXISTING tests/examples
+ * Keep a reusable module's EXISTING tests/examples
  * consistent with a fix. `scaffold_terratest` covers the GENERATION direction
  * (new module → new plan-only tests). This is the inverse: when Remediate fixes
  * an existing local/house module and the fix changes the module's public
@@ -382,7 +382,7 @@ export function TerraformModuleTestsTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_module_tests",
     description:
-      "§28 — after FIXING a reusable module, check its EXISTING `examples/` fixtures and `terraform test` " +
+      "After FIXING a reusable module, check its EXISTING `examples/` fixtures and `terraform test` " +
       "(`*.tftest.hcl`) / Go Terratest files for consistency with the module's CURRENT interface. Returns " +
       "the module's `required_variables` + `variable_names`, the discovered test/example `assets` (with the " +
       "variables each one passes to the module), and `drift` — per asset, the `missing_required` variables it " +

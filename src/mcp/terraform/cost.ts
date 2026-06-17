@@ -97,7 +97,7 @@ export interface CostEscalation {
 }
 
 /**
- * §4.16-next — decide whether a cost increase is large enough to escalate the PR
+ * decide whether a cost increase is large enough to escalate the PR
  * to human review (`needs-human`). Compares the monthly delta against the
  * operator's `cost_increase_block_usd` threshold. No threshold set, an unknown
  * delta, or a decrease/no-change ⇒ no escalation. Pure + deterministic so the

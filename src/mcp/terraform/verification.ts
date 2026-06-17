@@ -49,7 +49,7 @@ export type ConcernVerificationStatus = Extract<VerificationStatus, "fail" | "no
 /**
  * Classify one concern: a code-verified violation (`fail`) — UNLESS its
  * remediation is a human decision the engine can flag but not prove from code
- * (IAM least-privilege, a KMS key policy, a real CIDR — the §29 refusal set), in
+ * (IAM least-privilege, a KMS key policy, a real CIDR — the refusal set), in
  * which case it is `not-code-verifiable`. Pure.
  */
 export function concernVerificationStatus(concern: Pick<Concern, "rule_id" | "evidence">): {

@@ -122,10 +122,10 @@ export interface ToolState {
   };
   // full pre-fix scan id set (the deduped union of every scanner's concern ids,
   // unfiltered by severity), captured by terraform_scan. read by
-  // terraform_verify_remediation to compute §1.4 regressions = current −
+  // terraform_verify_remediation to compute regressions = current −
   // baseline (concern ids the fix INTRODUCED). undefined until the first scan.
   baselineConcernIds?: string[];
-  // §27/enterprise-integrity — the LINE-INDEPENDENT keys (concernKeyOf) of the
+  // enterprise-integrity — the LINE-INDEPENDENT keys (concernKeyOf) of the
   // same full pre-fix baseline. terraform_verify_remediation diffs on these, not
   // raw ids, so a fix that SHIFTS lines (almost every fix) can't make an unfixed
   // concern look resolved nor a pre-existing one look like a regression. Set
@@ -133,8 +133,8 @@ export interface ToolState {
   baselineConcernKeys?: string[];
   // the most recent terraform_scan's reported concern set (post scope/severity
   // filtering — what the run acted on). read at end-of-run by
-  // finalizeSuccessRun to emit the SARIF artifact + findings-count output
-  // (§5.4). undefined until a scan ran; [] means the scan came back clean.
+  // finalizeSuccessRun to emit the SARIF artifact + findings-count output.
+  // undefined until a scan ran; [] means the scan came back clean.
   lastScanConcerns?: Concern[];
   // absolute path of a SARIF file the agent wrote via terraform_emit_sarif.
   // set by that tool on a successful write. read by finalizeSuccessRun's
@@ -142,7 +142,7 @@ export interface ToolState {
   // agent-emitted report (which may use a lower threshold / custom path) — it
   // points findings-sarif-path at this file instead of rewriting.
   emittedSarifPath?: string;
-  // verification signals the confidence label (§5.19) aggregates, each recorded
+  // verification signals the confidence label aggregates, each recorded
   // by the tool that produced it: terraform_plan sets blastTier + idempotent
   // (undefined when no plan ran), infracost_diff sets costDirection. read by
   // terraform_verify_remediation's computeConfidence so the PR's confidence is

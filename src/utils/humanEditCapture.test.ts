@@ -5,7 +5,7 @@ import {
   deriveRemediationOutcome,
 } from "#app/utils/humanEditCapture";
 
-describe("computeHumanEditDelta (§6.20)", () => {
+describe("computeHumanEditDelta", () => {
   const diff = (...added: string[]) =>
     ["+++ b/main.tf", "@@ -0,0 +1 @@", ...added.map((l) => `+${l}`)].join("\n");
 
@@ -44,7 +44,7 @@ describe("computeHumanEditDelta (§6.20)", () => {
   });
 });
 
-describe("deriveRemediationOutcome (§6.20)", () => {
+describe("deriveRemediationOutcome", () => {
   const diff = (...added: string[]) => added.map((l) => `+${l}`).join("\n");
 
   it("classifies an unmerged close as rejected", () => {
@@ -68,7 +68,7 @@ describe("deriveRemediationOutcome (§6.20)", () => {
   });
 });
 
-describe("captureRemediationOutcome (§6.20 persistence seam)", () => {
+describe("captureRemediationOutcome (persistence seam)", () => {
   const prevApiUrl = process.env.API_URL;
   beforeEach(() => {
     delete process.env.API_URL;

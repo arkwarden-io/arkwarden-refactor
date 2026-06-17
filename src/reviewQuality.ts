@@ -7,9 +7,8 @@
  *
  * Provenance: adapted from Anthropic's claude-code-security-review action
  * (MIT) — its hard-exclusion rules, its LLM-judge "PRECEDENTS" list, and the
- * /security-review slash command's refute-subagent pattern. See
- * CLAUDE-CODE-SECURITY-REVIEW-VS-TERRAMEND.md (workspace root) §5.1–5.2 for
- * the comparison that motivated this. Deliberate divergences from upstream:
+ * /security-review slash command's refute-subagent pattern. Deliberate
+ * divergences from upstream:
  *   - CCSR judges findings via sequential direct API calls; we dispatch
  *     parallel read-only reviewfrog subagents (machine-gated, see
  *     agents/subagentToolGates.ts) so verification adds one round of wall
@@ -109,7 +108,7 @@ export const FINDING_VERIFICATION_PASS = `**Adversarial verification — require
 export const FP_PRECEDENTS_ADDENDUM_HEADING = "### Finding precedents — org addendum";
 
 /**
- * Merge the §5.5 action inputs into the per-mode user instructions that
+ * Merge the action inputs into the per-mode user instructions that
  * `select_mode` appends to the mode prompt (see buildOrchestratorGuidance in
  * mcp/selectMode.ts). Both land on the "Review" key — IncrementalReview
  * inherits Review's instructions via modeInstructionParent. Composes with

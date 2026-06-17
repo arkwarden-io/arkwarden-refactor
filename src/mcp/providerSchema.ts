@@ -7,7 +7,7 @@ import { log } from "#app/utils/cli";
 import { resolveEnv } from "#app/utils/secrets";
 
 /**
- * Provider-schema awareness (§4.15 next). A "correct" fix for the wrong provider
+ * Provider-schema awareness. A "correct" fix for the wrong provider
  * major just breaks `plan` — argument names and nested blocks differ across
  * majors. After `terraform init`, the installed provider's exact schema is
  * available via `terraform providers schema -json`; this parses it so a fix can
@@ -132,7 +132,7 @@ export function TerraformProviderSchemaTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_provider_schema",
     description:
-      "Inspect the INSTALLED provider's schema for a resource type (§4.15) so a fix targets the right " +
+      "Inspect the INSTALLED provider's schema for a resource type so a fix targets the right " +
       "arguments for the pinned provider major. Returns the resource's valid `attributes` and nested " +
       "`blocks`; when you pass `args`, it reports which are `unknown` (would break `plan`). Requires the dir " +
       "to be `terraform init`-ed (run `terraform_validate`/`terraform_plan` first); degrades green " +

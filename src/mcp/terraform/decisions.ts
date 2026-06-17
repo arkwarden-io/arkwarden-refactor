@@ -59,7 +59,7 @@ export function groupConcerns(concerns: Concern[]): ConcernGroup[] {
 }
 
 /**
- * §3.11 — group concerns by RULE across files instead of by file. When a single
+ * group concerns by RULE across files instead of by file. When a single
  * rule fires in many files ("add `tags` to every resource", "enable encryption
  * on every bucket"), fixing it as ONE coherent change is far better than N
  * near-identical per-file PRs. Each group covers one `rule_id` and lists every
@@ -92,7 +92,7 @@ export function groupConcernsByRule(concerns: Concern[]): ConcernGroup[] {
 }
 
 /**
- * §3.9 — annotate each group with an autonomy decision. Works for BOTH grouping
+ * annotate each group with an autonomy decision. Works for BOTH grouping
  * modes: it resolves a group's concerns by `concern_ids` membership (not by
  * `file`, which is just a label for by-rule groups), so the severity/category
  * policy applies identically. Blast radius isn't known until terraform_plan
@@ -112,7 +112,7 @@ export function annotateGroups(
   });
 }
 
-// --- §3.10 atomic vs batched PRs -------------------------------------------
+// --- atomic vs batched PRs -------------------------------------------
 
 export interface BatchPlan {
   /** group ids safe to combine into ONE low-risk PR (`remediate/batch-<hash>`). */
@@ -132,7 +132,7 @@ function isBatchable(g: ConcernGroup): boolean {
 }
 
 /**
- * §3.10 — split annotated groups into a single low-risk BATCH (merged into one
+ * split annotated groups into a single low-risk BATCH (merged into one
  * easy-to-review PR) and the riskier groups that each stay ISOLATED in their own
  * PR (so they can be reviewed/reverted independently). The batch branch name
  * hashes the sorted member ids, so re-runs over the same set reuse the branch
@@ -155,7 +155,7 @@ export function planBatches(groups: ConcernGroup[]): BatchPlan {
   return { batchable, isolated, batch_branch };
 }
 
-// --- §5.17 per-finding explanation (rule documentation links) --------------
+// --- per-finding explanation (rule documentation links) --------------
 
 /**
  * Resolve the canonical documentation URL for a concern's rule, for the PR's
@@ -187,7 +187,7 @@ export function docUrlsForGroup(g: ConcernGroup, all: Concern[]): Record<string,
   return out;
 }
 
-// --- severity-driven autonomy (§3.9) ---------------------------------------
+// --- severity-driven autonomy ---------------------------------------
 
 export interface AutonomyDecision {
   autonomy: Autonomy;
@@ -200,7 +200,7 @@ export interface AutonomyDecision {
  * PR (`auto`), or must be flagged for human review (`needs-human`). Trivial
  * findings (style/correctness, deprecated args, missing tags, formatting) open
  * as normal; high-severity SECURITY findings escalate by default, as does a
- * `high` blast radius regardless of finding severity (§2.6 overrides upward).
+ * `high` blast radius regardless of finding severity (overrides upward).
  *
  * `threshold` is the minimum severity at which a *security* concern escalates
  * (default `high`, so critical/high security → human; medium/low → auto). The
@@ -233,7 +233,7 @@ export function classifyAutonomy(
   return { autonomy: reasons.length > 0 ? "needs-human" : "auto", reasons };
 }
 
-// --- inline suggested changes (§5.18) --------------------------------------
+// --- inline suggested changes --------------------------------------
 
 export interface SuggestionDecision {
   /** true ⇒ post a GitHub one-click `suggestion` instead of opening a full PR. */
@@ -242,7 +242,7 @@ export interface SuggestionDecision {
 }
 
 /**
- * §5.18 — decide whether a fix is small/low-risk enough to post as a GitHub
+ * decide whether a fix is small/low-risk enough to post as a GitHub
  * one-click **suggested change** (a ` ```suggestion ` block on the existing PR)
  * rather than opening a whole `remediate/*` branch + PR. Much lower friction for
  * trivial fixes. Only when ALL hold: there IS an existing PR context (a comment
@@ -277,20 +277,20 @@ export function shouldSuggestInline(opts: {
   };
 }
 
-// --- confidence labeling (§5.19) -------------------------------------------
+// --- confidence labeling -------------------------------------------
 
 export type Confidence = "high" | "medium" | "low";
 
 export interface ConfidenceSignals {
-  /** §1.1 — every targeted concern id was cleared by the re-scan. */
+  /** every targeted concern id was cleared by the re-scan. */
   verified: boolean;
-  /** §1.4 — count of NEW concern ids the fix introduced (0 is good). */
+  /** count of NEW concern ids the fix introduced (0 is good). */
   regressionCount: number;
-  /** §1.3 — second plan matched the first. undefined when plan didn't run. */
+  /** second plan matched the first. undefined when plan didn't run. */
   idempotent?: boolean | undefined;
-  /** §2.6 — blast tier. undefined when plan didn't run. */
+  /** blast tier. undefined when plan didn't run. */
   blastTier?: BlastTier | undefined;
-  /** §4.16 — cost direction. undefined when infracost didn't run. */
+  /** cost direction. undefined when infracost didn't run. */
   costDirection?: CostDelta["direction"] | undefined;
 }
 
@@ -303,11 +303,11 @@ export interface ConfidenceResult {
  * Derive a fix's confidence DETERMINISTICALLY from the verification evidence
  * already gathered — never a model self-assessment, which keeps it honest.
  *
- * - A fix that didn't verify (§1.1) or introduced a regression (§1.4) is `low`:
+ * - A fix that didn't verify or introduced a regression is `low`:
  *   the proof failed, full stop.
  * - Otherwise it starts `high` and is capped to `medium` by any weaker signal:
- *   a non-deterministic plan (§1.3 `idempotent: false`), a `high` blast radius
- *   (§2.6), a cost increase (§4.16), or a signal that was *skipped* (plan /
+ *   a non-deterministic plan (`idempotent: false`), a `high` blast radius,
+ *   a cost increase, or a signal that was *skipped* (plan /
  *   infracost didn't run, so we have less proof — `high` requires the full
  *   stack). A skipped signal lowers confidence but does not, by itself, make a
  *   verified, regression-free fix `low`.
@@ -317,17 +317,17 @@ export function computeConfidence(signals: ConfidenceSignals): ConfidenceResult 
   if (!signals.verified) {
     return {
       level: "low",
-      reasons: ["the re-scan did not confirm every targeted concern was resolved (§1.1)"],
+      reasons: ["the re-scan did not confirm every targeted concern was resolved"],
     };
   }
   if (signals.regressionCount > 0) {
     return {
       level: "low",
-      reasons: [`the fix introduced ${signals.regressionCount} new concern(s) (§1.4 regression)`],
+      reasons: [`the fix introduced ${signals.regressionCount} new concern(s) (regression)`],
     };
   }
   reasons.push(
-    "re-scan verified every targeted concern resolved (§1.1) with no regressions (§1.4)",
+    "re-scan verified every targeted concern resolved with no regressions",
   );
 
   let level: Confidence = "high";
@@ -336,9 +336,9 @@ export function computeConfidence(signals: ConfidenceSignals): ConfidenceResult 
     reasons.push(reason);
   };
   if (signals.idempotent === false)
-    capMedium("plan is non-deterministic (§1.3) — a perpetual-diff smell");
-  if (signals.blastTier === "high") capMedium("high blast radius (§2.6) — review carefully");
-  if (signals.costDirection === "increase") capMedium("the fix increases monthly cost (§4.16)");
+    capMedium("plan is non-deterministic — a perpetual-diff smell");
+  if (signals.blastTier === "high") capMedium("high blast radius — review carefully");
+  if (signals.costDirection === "increase") capMedium("the fix increases monthly cost");
   if (signals.idempotent === undefined || signals.blastTier === undefined) {
     capMedium(
       "no terraform plan evidence (no cloud credentials) — idempotency and blast radius unproven",
@@ -350,7 +350,7 @@ export function computeConfidence(signals: ConfidenceSignals): ConfidenceResult 
   return { level, reasons };
 }
 
-// --- honest refusal (§29) --------------------------------------------------
+// --- honest refusal --------------------------------------------------
 
 export interface RefusalDecision {
   /** true ⇒ this concern needs a human decision; prefer a structured non-fix
@@ -379,7 +379,7 @@ const HUMAN_DECISION_SIGNATURES: { test: RegExp; reason: string }[] = [
 ];
 
 /**
- * §29 — advisory check: would auto-fixing this concern require a judgement only
+ * advisory check: would auto-fixing this concern require a judgement only
  * a human can make? If so, the Remediate flow should post a STRUCTURED refusal
  * (an issue describing the concern, why it won't auto-fix, and what a human
  * should do) rather than guess a fix that could break the stack. Deterministic
@@ -394,7 +394,7 @@ export function classifyRefusal(concern: Pick<Concern, "rule_id" | "evidence">):
 }
 
 /**
- * §29 — format a structured non-fix for a concern Terramend won't auto-fix. The
+ * format a structured non-fix for a concern Terramend won't auto-fix. The
  * output is a Markdown issue body: what's wrong, why it isn't auto-fixed, and
  * the concrete next step for a human. Pure (string in → string out).
  */
@@ -420,7 +420,7 @@ export function buildRefusalReport(input: {
   ].join("\n");
 }
 
-// --- fix once, prevent forever (§21) ---------------------------------------
+// --- fix once, prevent forever ---------------------------------------
 
 export interface PreventiveControl {
   /** the mechanism that stops this class of concern recurring. */
@@ -431,7 +431,7 @@ export interface PreventiveControl {
 }
 
 /**
- * §21 — alongside the patch, suggest the guardrail that stops the concern
+ * alongside the patch, suggest the guardrail that stops the concern
  * RECURRING: a CI gate keyed on the producing scanner. Deterministic by source
  * (the scanner is the right enforcement point), parameterised by the rule id.
  * Returns null for sources with no natural preventive gate.
@@ -481,7 +481,7 @@ export function preventiveControlFor(
   }
 }
 
-// --- cross-tool co-location (§30) ------------------------------------------
+// --- cross-tool co-location ------------------------------------------
 
 export interface LocationCluster {
   file: string;
@@ -493,7 +493,7 @@ export interface LocationCluster {
 }
 
 /**
- * §30 — surface concerns that DIFFERENT scanners flagged at the same `file:line`
+ * surface concerns that DIFFERENT scanners flagged at the same `file:line`
  * — almost always the same underlying defect (trivy ∩ checkov overlap heavily on
  * e.g. S3 encryption). Reported so the agent writes ONE canonical fix + ONE
  * explanation for the cluster rather than treating each as separate work. This

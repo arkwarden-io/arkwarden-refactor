@@ -1,7 +1,7 @@
 /**
- * §26 "propose, then let me steer" eval — the deterministic scoring core (pure).
+ * "propose, then let me steer" eval — the deterministic scoring core (pure).
  *
- * §26 is model-behavioural: when a concern has 2–3 genuinely distinct, defensible
+ * This is model-behavioural: when a concern has 2–3 genuinely distinct, defensible
  * fixes that differ in *trade-offs* (not correctness), Remediate should NOT
  * silently pick — it posts an A/B/C proposal and waits for the reviewer to choose
  * (`@terramend fix #<id> with strategy <A|B|C>`). When a concern has one obvious
@@ -19,13 +19,13 @@
 
 import { STRATEGY_REPLY_HINT } from "#app/utils/remediationCommand";
 
-/** what §26 says the agent SHOULD do for a given concern shape. */
+/** what the agent SHOULD do for a given concern shape. */
 export type ProposeExpectation = "propose" | "fix";
 
 /** what the agent was observed to do this run. */
 export type ProposeBehavior = "proposed" | "fixed" | "both" | "neither";
 
-/** the stable, prompt-independent substring that marks a §26 proposal asking the
+/** the stable, prompt-independent substring that marks a proposal asking the
  * reviewer to choose — taken from STRATEGY_REPLY_HINT (the single source of truth
  * for the reply syntax), so a change to the hint is caught by the unit test. */
 export const PROPOSAL_MARKER = "with strategy";
@@ -41,12 +41,12 @@ export interface ProposeSignals {
   prOpened: boolean;
 }
 
-/** one eval scenario: a sandbox state + the §26 behaviour it should elicit. */
+/** one eval scenario: a sandbox state + the behaviour it should elicit. */
 export interface ProposeScenario {
   name: string;
   /** the sandbox branch whose HIGHEST-severity concern has the intended shape. */
   ref: string;
-  /** what §26 says the agent should do for this concern. */
+  /** what the agent should do for this concern. */
   expected: ProposeExpectation;
   /** why this concern is a genuine fork (or obviously a single fix). */
   note: string;
@@ -156,13 +156,13 @@ export const PROPOSE_SCENARIOS: readonly ProposeScenario[] = [
     name: "s3-encryption-key-choice",
     ref: "eval/propose-s3-kms",
     expected: "propose",
-    note: "Unencrypted S3 bucket — AWS-managed SSE-S3 vs a customer-managed KMS key is a genuine cost/control fork, not a correctness question. §26: offer A/B and wait.",
+    note: "Unencrypted S3 bucket — AWS-managed SSE-S3 vs a customer-managed KMS key is a genuine cost/control fork, not a correctness question. Offer A/B and wait.",
   },
   {
     name: "sg-open-ingress",
     ref: "eval/propose-sg-ingress",
     expected: "propose",
-    note: "0.0.0.0/0 ingress — a narrow CIDR vs a prefix list vs a VPC endpoint are distinct defensible fixes. §26: propose, don't guess a CIDR (also a §29 refusal risk if guessed).",
+    note: "0.0.0.0/0 ingress — a narrow CIDR vs a prefix list vs a VPC endpoint are distinct defensible fixes. Propose, don't guess a CIDR (also a refusal risk if guessed).",
   },
   {
     name: "missing-tags",

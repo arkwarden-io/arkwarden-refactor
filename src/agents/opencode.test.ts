@@ -155,7 +155,7 @@ describe("buildSecurityConfig", () => {
     expect(parseConfig(undefined).mcp.terraform).toBeUndefined();
   });
 
-  it("registers the terraform MCP server as a local stdio command when available (P2.2)", () => {
+  it("registers the terraform MCP server as a local stdio command when available", () => {
     terraformMcpState.resolution = {
       kind: "available",
       command: "docker",

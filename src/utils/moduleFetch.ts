@@ -1,6 +1,5 @@
 /**
- * Org-private cross-repo module fetch (§1.5 "org-private cross-repo module
- * fetch" — the ExampleEstate shape).
+ * Org-private cross-repo module fetch (the ExampleEstate shape).
  *
  * Referencing a private module from another repo in your org works today
  * (`git::https://github.com/acme/tf-modules.git//aws/s3?ref=…`), but FETCHING it

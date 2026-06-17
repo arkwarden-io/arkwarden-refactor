@@ -1,6 +1,6 @@
 /**
- * Unified tool-selection config (§1.5 "unified tool-selection config") + the
- * non-permissive-tool confirmation gate (§1.5, built on [[toolLicensing]]).
+ * Unified tool-selection config + the
+ * non-permissive-tool confirmation gate (built on [[toolLicensing]]).
  *
  * One declarative `tools_enabled` list replaces the previous mix of per-flag
  * inputs and silent presence-detection: an operator names the scanners/engines

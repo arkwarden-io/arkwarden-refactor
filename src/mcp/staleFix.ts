@@ -6,7 +6,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 
 /**
- * §27 Stale-fix self-healing. A Terramend remediation PR is "base + a minimal,
+ * Stale-fix self-healing. A Terramend remediation PR is "base + a minimal,
  * proven fix". When the base branch advances after the PR is opened, the PR goes
  * stale: its diff is computed against an old base, the concern may already be
  * resolved upstream (a human fixed it, or the base changed the file), or the
@@ -152,7 +152,7 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
   return tool({
     name: "list_remediation_prs",
     description:
-      "§27 — list the repo's OPEN Terramend remediation/generation PRs (branches `remediate/<id>` or " +
+      "List the repo's OPEN Terramend remediation/generation PRs (branches `remediate/<id>` or " +
       "`terramend/generate-<slug>`) with their staleness, so a refresh sweep knows which to act on. For each " +
       "PR it compares the head branch against its base and returns `base_behind_by` (how many commits the " +
       "base advanced since the PR was opened), `head_ahead_by`, `has_non_bot_commits` (a human pushed to the " +
@@ -264,7 +264,7 @@ export function ClosePullRequestTool(ctx: ToolContext) {
   return tool({
     name: "close_pull_request",
     description:
-      "Close (NOT merge) a pull request. §27 use: a Terramend remediation PR whose concern is already " +
+      "Close (NOT merge) a pull request. Use: a Terramend remediation PR whose concern is already " +
       "resolved on the current base — the fix is redundant, so close it (optionally with an explanatory " +
       "comment) instead of leaving a stale PR open. Blocked under `push: disabled`, and bound to the run's " +
       "scope (a comment-triggered run can only close the PR it was triggered on or one it opened; a " +

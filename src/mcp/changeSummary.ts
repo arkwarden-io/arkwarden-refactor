@@ -7,7 +7,7 @@ import { log } from "#app/utils/cli";
 import { $ } from "#app/utils/shell";
 
 /**
- * §36 AI PR summaries — the deterministic Terraform-change anchor. A PR summary
+ * AI PR summaries — the deterministic Terraform-change anchor. A PR summary
  * written purely by the model drifts (miscounts resources, invents changes). This
  * parses the PR's unified diff for Terraform BLOCK changes (which resource /
  * module / data / variable / output addresses were added or removed, which files
@@ -101,7 +101,7 @@ export function TerraformChangeSummaryTool(ctx: ToolContext) {
   return tool({
     name: "terraform_change_summary",
     description:
-      "§36 — a DETERMINISTIC anchor for a PR summary: the Terraform `resource`/`module`/`data`/`variable`/" +
+      "A DETERMINISTIC anchor for a PR summary: the Terraform `resource`/`module`/`data`/`variable`/" +
       "`output` addresses ADDED and REMOVED on this branch vs its base, plus the Terraform files touched. " +
       "Runs a merge-base `git diff` of `*.tf`/`*.tfvars` and parses the block headers, so the human-readable " +
       "summary you write is grounded in real counts instead of guessed ones. Degrades green (returns " +

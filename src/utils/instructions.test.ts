@@ -35,7 +35,7 @@ function buildFull(payload: ResolvedPayload): string {
   }).full;
 }
 
-describe("resolveInstructions — mode pinning (C1)", () => {
+describe("resolveInstructions — mode pinning", () => {
   it("pins the mode and drops the available-modes menu when payload.mode is set", () => {
     const full = buildFull(makePayload({ mode: "Remediate" }));
     expect(full).toContain("Select the pinned mode");

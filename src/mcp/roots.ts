@@ -78,7 +78,7 @@ export function discoverTerraformRoots(cwd: string): TerraformRoot[] {
   return roots.sort((a, b) => a.dir.localeCompare(b.dir));
 }
 
-// --- §22 environment / region fan-out --------------------------------------
+// --- environment / region fan-out --------------------------------------
 
 // tokens that mark an environment twin when they appear as a whole path segment
 // or a `<token>.tfvars` filename. Lowercased; matched exactly against a segment.
@@ -121,7 +121,7 @@ export interface EnvironmentTwinGroup {
  * Detect environment/region TWINS among a set of repo-relative paths (root dirs
  * and/or `*.tfvars` files): parallel stacks that differ only by an environment
  * (`dev`/`staging`/`prod`/…) or region (`eu-west-2`) segment. A fix applied to
- * one should usually be offered for its twins too (§22 — backport / fan-out).
+ * one should usually be offered for its twins too (backport / fan-out).
  *
  * For each path, finds the LAST segment that is an env token or a region (a
  * `<env>.tfvars` file counts via its basename), replaces it with `{env}` to form
@@ -185,7 +185,7 @@ export function TerraformRootsTool(ctx: LocalToolContext) {
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
       const roots = discoverTerraformRoots(cwd);
-      // §22 — parallel per-environment/region stacks among the roots; a fix to
+      // parallel per-environment/region stacks among the roots; a fix to
       // one twin should usually be offered for the others.
       const twins = detectEnvironmentTwins(roots.map((r) => r.dir).filter(Boolean));
       log.info(
@@ -201,14 +201,14 @@ export function TerraformRootsTool(ctx: LocalToolContext) {
           has_provider_config: r.hasProviderConfig,
           tf_file_count: r.tfFileCount,
         })),
-        // §22 — environment/region twin groups (≥2 stacks differing only by an
+        // environment/region twin groups (≥2 stacks differing only by an
         // env/region segment). Empty when there are none.
         environment_twins: twins,
         note:
           roots.length > 1
             ? "Multiple roots — terraform_plan/terraform_validate run per root automatically. " +
               (twins.length
-                ? "Detected environment twins: a fix to one stack should usually be offered for its twins (§22)."
+                ? "Detected environment twins: a fix to one stack should usually be offered for its twins."
                 : "")
             : "Single root (or none detected) — the scan cwd is the root.",
       };

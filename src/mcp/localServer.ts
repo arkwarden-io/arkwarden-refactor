@@ -1,5 +1,5 @@
 /**
- * `terramend mcp` — the LOCAL stdio MCP server (P2.1).
+ * `terramend mcp` — the LOCAL stdio MCP server.
  *
  * Exposes terramend's read-only Terraform intelligence (scan, validate, verify,
  * plan, currency, modules, provider schema, roots) to MCP clients — Claude Code,
@@ -56,9 +56,9 @@ export interface LocalMcpOptions {
   grouping?: "file" | "rule" | undefined;
   /** newline/comma-separated approved module list (same as the action input). */
   moduleCatalogue?: string | undefined;
-  /** §1.5 — the unified tool-selection list (same syntax as the action input). */
+  /** the unified tool-selection list (same syntax as the action input). */
   toolsEnabled?: string | undefined;
-  /** §1.5 — scoped token to fetch private cross-repo `git::` modules at init. */
+  /** scoped token to fetch private cross-repo `git::` modules at init. */
   moduleFetchToken?: string | undefined;
 }
 

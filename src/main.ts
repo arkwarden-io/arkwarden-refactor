@@ -348,7 +348,7 @@ export async function main(): Promise<MainResult> {
       postCheckoutScript: runContext.repoSettings.postCheckoutScript,
       prepushScript: runContext.repoSettings.prepushScript,
       prApproveEnabled: runContext.repoSettings.prApproveEnabled,
-      // §5.5 — workflow-file review policy / FP precedents compose with the
+      // workflow-file review policy / FP precedents compose with the
       // backend-provided per-mode instructions (both owner-controlled).
       modeInstructions: mergeReviewModeInstructions(runContext.repoSettings.modeInstructions, {
         reviewInstructions: payload.reviewInstructions,

@@ -22,11 +22,11 @@ import { resolveModuleFetchEnv } from "#app/utils/moduleFetch";
 import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/toolSelection";
 
 /**
- * Assess pillar — the read-only product (roadmap pillar 3). Terramend's scanner
+ * Assess pillar — the read-only product. Terramend's scanner
  * engine has two modes off ONE codebase: Remediate = engine + fix loop + verify;
  * **Assess = engine, read-only**. This surfaces that read-only half as a
  * first-class deliverable: run the deterministic scanners, normalise into the
- * findings schema, map to the compliance crosswalk (§23), and produce a
+ * findings schema, map to the compliance crosswalk, and produce a
  * **scorecard** + an auditor-facing markdown report — WITHOUT touching the
  * Terraform or opening a PR. No cloud credentials, no writes.
  *
@@ -242,7 +242,7 @@ export const TerraformAssessParams = type({
   ),
 });
 
-/** the full read-only assessment pipeline: scan (honouring the §1.5 licence gate
+/** the full read-only assessment pipeline: scan (honouring the licence gate
  * + module-fetch credential) → crosswalk → verification taxonomy → scorecard.
  * Shared by `terraform_assess` and the evidence-bundle emitter so both report the
  * identical posture from the identical toolchain. Pure-ish (only the scanners do
@@ -261,7 +261,7 @@ export function runAssessmentPipeline(
 } {
   const cwd = ctx.payload.cwd ?? process.cwd();
   const minRank = SEVERITY_RANK[threshold];
-  // §1.5 — same licence gate + module-fetch credential as terraform_scan, so a
+  // same licence gate + module-fetch credential as terraform_scan, so a
   // gated tool (e.g. tflint) shows up as INCONCLUSIVE coverage, not a silent pass.
   // The resolved selection is returned so the read-only/auditor surfaces can be
   // as transparent about the toolchain (gated / disabled / mistyped tokens) as
@@ -321,7 +321,7 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       const markdown = renderAssessmentMarkdown(scorecard);
 
       const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
-      // §1.5 — a mistyped tools_enabled token is otherwise silently ignored; in a
+      // a mistyped tools_enabled token is otherwise silently ignored; in a
       // read-only assessment that's a footgun (the operator thinks they configured
       // something they didn't). Surface it the same way terraform_scan does.
       if (selection.unknownTokens.length > 0) {

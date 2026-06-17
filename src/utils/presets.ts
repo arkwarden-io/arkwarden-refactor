@@ -1,5 +1,5 @@
 /**
- * Shareable config presets (§2a follow-on) — the Renovate `extends:` analog.
+ * Shareable config presets — the Renovate `extends:` analog.
  *
  * A repo can write `extends: [terramend:recommended]` (or `:strict`,
  * `:ukCyberEssentials`) in `.terramend.yml`/`.terramend.json` instead of spelling

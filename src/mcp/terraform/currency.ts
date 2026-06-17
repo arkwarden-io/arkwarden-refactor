@@ -1,5 +1,5 @@
 /**
- * Version currency (§P1 provider currency / M3 module upgrades).
+ * Version currency (provider currency / module upgrades).
  *
  * Answers one question the scanners can't: "is a NEWER version available?"
  * tflint checks that versions are *pinned*; nothing we run checks that they're

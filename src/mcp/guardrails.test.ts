@@ -263,7 +263,7 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
   });
 });
 
-describe("destroy-block guardrail (§2.5 — never delete/replace a stateful resource)", () => {
+describe("destroy-block guardrail (never delete/replace a stateful resource)", () => {
   // assertNoBlockedDestroy reads only toolState.plannedDestroy + payload.allowReplace.
   const ctx = (
     selectedMode: string | undefined,
@@ -314,7 +314,7 @@ describe("destroy-block guardrail (§2.5 — never delete/replace a stateful res
   });
 });
 
-describe("protected-paths guardrail (§2.7) — gating", () => {
+describe("protected-paths guardrail — gating", () => {
   // enforceProtectedPaths reaches git only AFTER the mode + empty-list gates,
   // so these no-op cases exercise the gate without any git I/O.
   const ctx = (selectedMode: string | undefined, protectedPaths?: string[]) =>
@@ -342,7 +342,7 @@ describe("protected-paths guardrail (§2.7) — gating", () => {
   });
 });
 
-describe("scanDiffForSecrets (§2.8)", () => {
+describe("scanDiffForSecrets", () => {
   const diff = (...lines: string[]) => lines.join("\n");
 
   it("flags an inlined AWS access key id on an added line, with file:line", () => {
@@ -453,7 +453,7 @@ describe("resolveAllowedPaths", () => {
     ]);
   });
 
-  it("adds the Terratest scaffold paths only when the terratest input is on (§28)", () => {
+  it("adds the Terratest scaffold paths only when the terratest input is on", () => {
     const ctx = gitCtx({ payload: { terratest: true } });
     expect(resolveAllowedPaths(ctx)).toEqual([
       ...DEFAULT_ALLOWED_PATHS,
@@ -509,7 +509,7 @@ describe("enforceProtectedPaths (deny-list at push time)", () => {
   });
 });
 
-describe("assertNoSecretsInDiff (§2.8 at push time)", () => {
+describe("assertNoSecretsInDiff (at push time)", () => {
   const cleanDiff = ["+++ b/main.tf", "@@ -0,0 +1 @@", "+  bucket = var.bucket_name"].join("\n");
   const leakyDiff = ["+++ b/main.tf", "@@ -0,0 +1 @@", '+  password = "hunter2"'].join("\n");
 
@@ -601,7 +601,7 @@ describe("globToRegex `?` semantics", () => {
   });
 });
 
-describe("destroy-block allowlist arms (§2.5)", () => {
+describe("destroy-block allowlist arms", () => {
   const ctx = (plannedDestroy: ToolContext["toolState"]["plannedDestroy"], allow?: string[]) =>
     ({
       toolState: { selectedMode: REMEDIATE_MODE, plannedDestroy },
@@ -683,7 +683,7 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
   });
 });
 
-describe("scanDiffForSecrets line attribution (§2.8)", () => {
+describe("scanDiffForSecrets line attribution", () => {
   it("tracks multi-digit hunk starts and advances only on added/context lines", () => {
     const d = [
       "+++ b/main.tf",
@@ -772,7 +772,7 @@ describe("scanWithGitleaks subprocess contract", () => {
   });
 });
 
-describe("parseGitleaksReport (§2.8 — optional gitleaks engine)", () => {
+describe("parseGitleaksReport (optional gitleaks engine)", () => {
   it("maps gitleaks findings to SecretHit with a gitleaks: rule prefix", () => {
     const report = JSON.stringify([
       { RuleID: "aws-access-token", File: "main.tf", StartLine: 12, Description: "AWS" },

@@ -310,7 +310,7 @@ function threadHasThumbsUpFrom(thread: ReviewThread, username: string): boolean 
 }
 
 /**
- * §5.7 — render 👍/👎 totals as a `reactions=` tag attribute so the agent sees
+ * render 👍/👎 totals as a `reactions=` tag attribute so the agent sees
  * human feedback on its findings inline with the thread (a 👎 on a terramend
  * root comment is false-positive signal; see the IncrementalReview prompt).
  * Only the thumbs contents — the other six reaction types carry no

@@ -1,5 +1,5 @@
 /**
- * §3.12 Comment-command interface. A developer can scope a remediation run from
+ * Comment-command interface. A developer can scope a remediation run from
  * a PR/issue comment that mentions the bot:
  *
  *   @terramend fix #3a9f1c2          → fix exactly one concern (by id or short id)
@@ -7,7 +7,7 @@
  *   @terramend fix all               → fix everything (still bounded by max_prs)
  *   @terramend fix main.tf           → fix one file's group
  *
- * §26 Propose, then let me steer — when a non-trivial finding has several
+ * Propose, then let me steer — when a non-trivial finding has several
  * genuinely distinct valid fixes, Remediate proposes 2–3 labelled strategies in
  * a comment instead of guessing, and the reviewer picks one by replying:
  *
@@ -24,10 +24,10 @@ export type RemediationCommand =
   | { kind: "concern"; concernRef: string; strategy?: string }
   | { kind: "severity"; severity: Severity }
   | { kind: "file"; file: string }
-  // §37 bulk remediation — sweep ONE scanner rule across every file it fires in
+  // bulk remediation — sweep ONE scanner rule across every file it fires in
   // (one coherent PR via by-rule grouping). e.g. `@terramend fix rule CKV_AWS_23`.
   | { kind: "rule"; ruleId: string }
-  // §26 — a bare strategy pick (e.g. an in-thread reply to a proposal); the
+  // a bare strategy pick (e.g. an in-thread reply to a proposal); the
   // concern is resolved from the comment thread the run was triggered on.
   | { kind: "strategy"; strategy: string }
   | { kind: "all" };
@@ -39,7 +39,7 @@ type Severity = (typeof SEVERITIES)[number];
 const MENTION = /@terramend(?:\[bot\])?\b/i;
 
 /**
- * §26 — the canonical phrasing the proposal comment must tell reviewers to reply
+ * the canonical phrasing the proposal comment must tell reviewers to reply
  * with. Lives next to the parser that accepts it so the proposal template (in
  * the Remediate prompt) and the parser can never drift apart. `<concern-id>` and
  * `<A|B|C>` are placeholders the agent fills with the real id and the offered
@@ -74,7 +74,7 @@ export function parseRemediationCommand(body: string | undefined): RemediationCo
   const afterMention = body.slice(body.search(MENTION));
   const isSeverity = (s: string): s is Severity => (SEVERITIES as readonly string[]).includes(s);
 
-  // §37 bulk — `fix rule <rule-id>` / `fix all rule <rule-id>`. Checked FIRST and
+  // bulk — `fix rule <rule-id>` / `fix all rule <rule-id>`. Checked FIRST and
   // gated on the explicit `rule` keyword so a scanner rule id (`CKV_AWS_23`,
   // `terraform_required_version`, `trivy:AVD-AWS-0088`) is never confused with a
   // severity word, a filename, or a hex concern id. Rule ids are case-significant
@@ -107,7 +107,7 @@ export function parseRemediationCommand(body: string | undefined): RemediationCo
   if (file) return { kind: "file", file: file[1]! };
 
   // `fix #<id>` or `fix <id>` — a concern id is hex (content hash, 6–40 chars).
-  // §26 — carries an optional strategy label when the comment selects one.
+  // carries an optional strategy label when the comment selects one.
   const concern = afterMention.match(/\bfix\s+#?([0-9a-f]{6,40})\b/i);
   if (concern) {
     const concernRef = concern[1]!.toLowerCase();
@@ -115,7 +115,7 @@ export function parseRemediationCommand(body: string | undefined): RemediationCo
     return strategy ? { kind: "concern", concernRef, strategy } : { kind: "concern", concernRef };
   }
 
-  // §26 — a strategy pick with no `fix` verb (e.g. an in-thread reply). If the
+  // a strategy pick with no `fix` verb (e.g. an in-thread reply). If the
   // reviewer still named a `#<id>`, keep it as a scoped concern; otherwise the
   // concern is resolved from the thread the comment lives on.
   const strategy = parseStrategyToken(afterMention);

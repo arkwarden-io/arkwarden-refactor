@@ -33,7 +33,7 @@ const initedDirs = new Set<string>();
  */
 function ensureTerraformInit(cwd: string, extraEnv?: Record<string, string>): void {
   if (initedDirs.has(cwd)) return;
-  // `extraEnv` carries the optional module-fetch credential (§1.5) so init can
+  // `extraEnv` carries the optional module-fetch credential so init can
   // resolve a private cross-repo `git::` module; absent for the common case.
   const r = run(
     "terraform",
@@ -186,7 +186,7 @@ interface ValidateDiagnostic {
   range?: { filename?: string; start?: { line?: number } };
 }
 
-// --- provider-version awareness (§4.15) ------------------------------------
+// --- provider-version awareness ------------------------------------
 
 export interface ProviderRequirement {
   /** local name, e.g. `aws`. */
@@ -286,7 +286,7 @@ export function collectProviderRequirements(cwd: string): ProviderRequirement[] 
   return parseRequiredProviders(text);
 }
 
-// --- §4.15-next: argument-vs-schema validation ------------------------------
+// --- argument-vs-schema validation ------------------------------
 
 /** the top-level arguments of a single `resource` block. */
 export interface ResourceArguments {
@@ -477,7 +477,7 @@ export interface UnknownArgument {
 }
 
 /**
- * §4.15-next — cross-check every resource's written arguments against the
+ * Cross-check every resource's written arguments against the
  * INSTALLED provider's schema, so an argument that's invalid for the pinned
  * provider major (a "correct" fix for the wrong version) is caught at validate
  * time, not as a later `plan` failure. Degrades green: returns
@@ -839,11 +839,11 @@ export function changedTerraformFiles(cwd: string): Set<string> | null {
 }
 
 export interface RunScannersOptions {
-  /** §1.5 — the resolved tool selection. A scanner whose tool is gated/disabled
+  /** the resolved tool selection. A scanner whose tool is gated/disabled
    * is reported as a `skipped` outcome (with the licence/disable reason) instead
    * of running, so `terraform_scan` and the ✗→✓ verifier see the SAME toolchain. */
   selection?: ResolvedToolSelection | undefined;
-  /** §1.5 — module-fetch credential env, threaded into `terraform validate`'s
+  /** module-fetch credential env, threaded into `terraform validate`'s
    * init so a private cross-repo `git::` module resolves during a scan. */
   terraformEnv?: Record<string, string> | undefined;
 }
@@ -902,7 +902,7 @@ export function computeRemediationVerdict(
 }
 
 /**
- * §1.4 Regression guard. The full re-scan (`terraform_verify_remediation`)
+ * Regression guard. The full re-scan (`terraform_verify_remediation`)
  * already sees the whole workspace, so a concern the fix *introduced* shows up
  * in the current scan. Regressions are exactly the content ids present after the
  * fix that were not in the pre-fix baseline — `current − baseline`. A non-empty

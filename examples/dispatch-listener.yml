@@ -1,0 +1,96 @@
+# Example: the Terramend Cloud control-plane listener.
+#
+# This is the mode-pinned workflow the Cloud dashboard's "Remediate" button (and,
+# later, the in-repo Remediation-Dashboard checkbox and the `@terramend remediate`
+# PR-comment command) dispatches to. Terramend Cloud holds your GitHub App
+# installation token and fires a `repository_dispatch` event of type
+# `terramend_dispatch_run`, carrying the scope to act on in `client_payload`.
+#
+# The contract is fixed on both sides — the event type MUST be
+# `terramend_dispatch_run` (Cloud's DISPATCH_RUN_EVENT in
+# terramend-ui/src/features/jobs/handlers.ts). `repository_dispatch` (vs
+# `workflow_dispatch`) carries an arbitrary JSON `client_payload` and needs no
+# pre-declared inputs, so one workflow powers every mode the Cloud can trigger.
+#
+# NO-AUTO-ANYTHING: a dispatched run OPENS A PR for a human to review. It never
+# merges or deploys — that invariant is the whole point of the control plane.
+#
+# ── ONE-TIME SETUP ───────────────────────────────────────────────────────────
+#  1. Commit this file as .github/workflows/terramend-dispatch.yml on your
+#     repo's DEFAULT branch (repository_dispatch only runs workflows on default).
+#  2. Add the BYOK model secret (here ANTHROPIC_API_KEY; swap for your provider).
+#  3. Settings → Actions → General → Workflow permissions → enable
+#     "Allow GitHub Actions to create and approve pull requests".
+#  4. Install the Terramend GitHub App on the repo (the dashboard's connect flow)
+#     so Cloud can dispatch to it.
+
+name: terramend-dispatch
+
+on:
+  repository_dispatch:
+    types: [terramend_dispatch_run]
+
+# Least privilege: enough to push a feature branch and open the PR + publish the
+# scan. The App token that CREATED the dispatch is separate from this run token.
+permissions:
+  contents: write # push the remediate/<group-id> branch
+  pull-requests: write # open the remediation PR
+  security-events: write # upload terramend.sarif into Security → Code scanning
+
+jobs:
+  dispatched-run:
+    runs-on: ubuntu-latest
+    # Echoes the addressing scope into the run name so the Actions UI shows which
+    # request this run is servicing (the dashboard correlates by the opened PR).
+    name: "terramend ${{ github.event.client_payload.mode || 'remediate' }} · ${{ github.event.client_payload.concern_id || 'repo-wide' }}"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # full history so base-ref / diff-scope resolution works
+
+      # ── scanner toolchain (terraform_scan shells out to these) ───────────────
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
+      - uses: terraform-linters/setup-tflint@v4
+      - uses: aquasecurity/setup-trivy@v0.3.1
+      - run: pipx install checkov || pip3 install --user checkov
+
+      - name: Terramend (Cloud-dispatched)
+        uses: IgnatG/terramend-action@main # pin a SHA in your own setup
+        with:
+          # `mode` is pinned by the dispatch (remediate today; generate / refresh
+          # later). The engine has no per-concern input, so Cloud scopes the
+          # run by severity + the offending file (→ allowed_paths) and caps it at
+          # one PR. concern_id travels into the prompt as the focus.
+          mode: ${{ github.event.client_payload.mode || 'remediate' }}
+          prompt: |
+            Terramend Cloud dispatched this run to remediate a specific finding.
+
+            Focus: concern ${{ github.event.client_payload.concern_id || '(repo-wide)' }}${{ github.event.client_payload.file && format(' in {0}', github.event.client_payload.file) || '' }}.
+
+            Bring the affected Terraform up to best practice with the minimal,
+            correct change, in priority order: security → correctness → idiomatic
+            style → tagging → cost. Prove every fix by re-scanning the branch
+            (✗ → ✓) and open ONE scoped, reviewable pull request that explains, per
+            issue, what was wrong, what changed, and why it is safe. Only modify
+            Terraform files. Never auto-merge — leave the PR for human review.
+          scan_scope: full
+          severity_threshold: ${{ github.event.client_payload.severity_threshold || 'medium' }}
+          max_prs: ${{ github.event.client_payload.max_prs || '1' }}
+          # Scope the agent's edits to the offending file when Cloud sent one;
+          # otherwise the default Terraform glob set.
+          allowed_paths: ${{ github.event.client_payload.file || '**/*.tf,**/*.tfvars' }}
+          push: restricted # feature-branch push only — enough to open the PR
+          autonomy_threshold: high # escalate high-blast-radius fixes to needs-human
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # ── publish the scan to the Security tab ─────────────────────────────────
+      - name: Upload SARIF to code scanning
+        if: always() && hashFiles('terramend.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: terramend.sarif

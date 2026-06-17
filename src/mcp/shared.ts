@@ -18,7 +18,7 @@ export interface ToolResult {
 }
 
 /**
- * Structured tool-outcome envelope (§3.5 "Structured tool errors"). Every tool
+ * Structured tool-outcome envelope ("Structured tool errors"). Every tool
  * that can be unavailable, skipped, or degrade green returns the SAME shape so a
  * caller (the agent, or a downstream parser) can branch deterministically:
  *   - success: `{ ok: true, … }`

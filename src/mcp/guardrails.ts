@@ -17,7 +17,7 @@ import { resolveToolSelection } from "#app/utils/toolSelection";
 
 export const REMEDIATE_MODE = "Remediate";
 export const GENERATE_MODE = "GenerateTerraform";
-/** §27 — the stale-fix self-healing sweep re-derives + force-updates remediation
+/** the stale-fix self-healing sweep re-derives + force-updates remediation
  * PRs, so it writes Terraform and pushes exactly like Remediate and is bounded by
  * the same guardrails. */
 export const REFRESH_REMEDIATION_MODE = "RefreshRemediation";
@@ -25,7 +25,7 @@ export const REFRESH_REMEDIATION_MODE = "RefreshRemediation";
 /** default paths these modes may modify/create: Terraform sources only. */
 export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars"] as const;
 
-/** §28 — extra paths the Terratest scaffold writes, allowed only when the
+/** extra paths the Terratest scaffold writes, allowed only when the
  * `terratest` input is enabled (Go test files + native `*.tftest.hcl` tests fall
  * outside the Terraform-only default). */
 export const TERRATEST_ALLOWED_PATHS = [
@@ -51,8 +51,8 @@ function isGuardedMode(ctx: ToolContext): boolean {
 export function resolveAllowedPaths(ctx: ToolContext): string[] {
   const configured = ctx.payload.allowedPaths;
   const base = configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
-  // §28 — when Terratest scaffolding is opted in (the `terratest` input OR the
-  // unified tools_enabled list, §1.5), also permit the Go test + example-fixture
+  // when Terratest scaffolding is opted in (the `terratest` input OR the
+  // unified tools_enabled list), also permit the Go test + example-fixture
   // paths the scaffold writes (they're outside the .tf default).
   if (resolveToolSelection(ctx.payload).enabled("terratest")) base.push(...TERRATEST_ALLOWED_PATHS);
   return base;
@@ -157,7 +157,7 @@ export function enforceRemediationPaths(ctx: ToolContext): void {
   );
 }
 
-// --- §2.7 protected-resource allowlist -------------------------------------
+// --- protected-resource allowlist -------------------------------------
 
 /** glob patterns marking files the fixer must NEVER auto-modify (prod state,
  * data stores, anything sensitive). The inverse of `allowed_paths`. */
@@ -198,7 +198,7 @@ export function enforceProtectedPaths(ctx: ToolContext): void {
   log.info(`» protected-paths guardrail ok (no change matched [${protectedGlobs.join(", ")}])`);
 }
 
-// --- §2.8 secrets-safe diff scan -------------------------------------------
+// --- secrets-safe diff scan -------------------------------------------
 
 export interface SecretHit {
   file: string;
@@ -380,7 +380,7 @@ export function assertNoSecretsInDiff(ctx: ToolContext): void {
 
   // optional deeper engine — merged on top of the built-in baseline. Opted in
   // via the `gitleaks` input OR by naming "gitleaks" in the unified tools_enabled
-  // list (§1.5); an explicit `-gitleaks` there turns it back off.
+  // list; an explicit `-gitleaks` there turns it back off.
   const gitleaksEnabled = resolveToolSelection(ctx.payload).enabled("gitleaks");
   if (gitleaksEnabled) {
     const gitleaksHits = scanWithGitleaks(ctx, base);

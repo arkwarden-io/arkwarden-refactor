@@ -6,7 +6,7 @@ import {
   scaffoldTerratest,
 } from "#app/mcp/terratest";
 
-describe("scaffoldTerratest (§28)", () => {
+describe("scaffoldTerratest", () => {
   it("emits a plan-only Go test + a native test, and no examples/ fixture", () => {
     const s = scaffoldTerratest({ moduleName: "vpc", modulePath: "modules/vpc" });
     const paths = s.files.map((f) => f.path);
@@ -59,7 +59,7 @@ describe("scaffoldTerratest (§28)", () => {
   });
 });
 
-describe("scaffoldTerraformTest (§28 native variant)", () => {
+describe("scaffoldTerraformTest (native variant)", () => {
   it("emits a plan-only .tftest.hcl run block inside the module's tests/ dir", () => {
     const f = scaffoldTerraformTest({ moduleName: "my-vpc", modulePath: "modules/my-vpc" });
     expect(f.path).toBe("modules/my-vpc/tests/my-vpc.tftest.hcl");

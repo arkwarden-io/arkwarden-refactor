@@ -1,9 +1,9 @@
 /**
- * Tool-licence classification (§5 dependency posture; §1.5 "non-permissive-tool
+ * Tool-licence classification (dependency posture; the "non-permissive-tool
  * confirmation gate").
  *
  * Terramend ORCHESTRATES external tools — it never bundles or redistributes
- * their binaries (§5 "be an orchestrator, not a redistributor"). This module
+ * their binaries ("be an orchestrator, not a redistributor"). This module
  * makes the licence of every selectable tool explicit so the engine can DEFAULT
  * to the permissively-licensed tools and treat a non-permissive one (tflint's
  * embedded BUSL Terraform fork, HashiCorp's terraform-mcp-server) as an
@@ -51,7 +51,7 @@ export interface ToolLicense {
 
 /**
  * The single source of truth for what each tool is licensed under. Verified
- * against the §5 "third-party dependency posture" note (June 2026). Keep in sync
+ * against the "third-party dependency posture" note (June 2026). Keep in sync
  * when a tool's licence changes (e.g. a vendor relicensing event).
  */
 export const TOOL_LICENSES: Readonly<Record<ToolId, ToolLicense>> = {
@@ -62,7 +62,7 @@ export const TOOL_LICENSES: Readonly<Record<ToolId, ToolLicense>> = {
     class: "source-available",
     required: true,
   },
-  // tflint is MPL-2.0, but it embeds a BUSL Terraform fork — §5 flags it as the
+  // tflint is MPL-2.0, but it embeds a BUSL Terraform fork — flagged as the
   // canonical "never bundle/redistribute; invoke as an external process" case.
   tflint: { id: "tflint", name: "TFLint", license: "MPL-2.0", class: "copyleft" },
   trivy: { id: "trivy", name: "Trivy", license: "Apache-2.0", class: "permissive" },

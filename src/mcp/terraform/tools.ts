@@ -94,9 +94,9 @@ export function TerraformScanTool(ctx: LocalToolContext) {
       "different rule ids, so remediate ONE group per PR (its `id` is the branch/PR key; its `concern_ids` " +
       "are what the ✗→✓ re-scan must confirm cleared) rather than one PR per concern. Scanners that aren't " +
       "installed are reported as skipped (they never fail the scan). Also returns `co_located` (concerns " +
-      "different scanners flagged at the same file:line — fix as ONE canonical change, §30), " +
+      "different scanners flagged at the same file:line — fix as ONE canonical change), " +
       "`refusal_candidates` (concerns whose fix needs a human decision — prefer a structured refusal over " +
-      "guessing, §29), and `prevention` (a CI guardrail per rule that stops it recurring, §21).",
+      "guessing), and `prevention` (a CI guardrail per rule that stops it recurring).",
     parameters: TerraformScanParams,
     execute: execute(async ({ scan_scope, severity_threshold, group_by }) => {
       const cwd = ctx.payload.cwd ?? process.cwd();
@@ -106,7 +106,7 @@ export function TerraformScanTool(ctx: LocalToolContext) {
       const minRank = SEVERITY_RANK[threshold];
       const scope = scan_scope ?? ctx.payload.scanScope ?? "full";
 
-      // §1.5 — the unified tool selection (licence gate + allow/deny) and the
+      // the unified tool selection (licence gate + allow/deny) and the
       // optional module-fetch credential, both derived from the run payload so
       // the scan and its ✗→✓ verification re-scan see the identical toolchain.
       const selection = resolveToolSelection(ctx.payload);
@@ -134,7 +134,7 @@ export function TerraformScanTool(ctx: LocalToolContext) {
           ? true
           : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
 
-      // §1.4 baseline: the full, severity-unfiltered concern set, captured BEFORE
+      // baseline: the full, severity-unfiltered concern set, captured BEFORE
       // any fix and computed identically to verify's `current` set so the later
       // regression diff is apples-to-apples. We store BOTH the line-pinned ids and
       // the line-independent keys (concernKeyOf) — verify diffs on the keys so a
@@ -149,13 +149,13 @@ export function TerraformScanTool(ctx: LocalToolContext) {
         .filter((c) => SEVERITY_RANK[c.severity] >= minRank);
 
       // the reported (post-filter) set — read at end-of-run by
-      // finalizeSuccessRun to emit the SARIF artifact + findings outputs (§5.4).
+      // finalizeSuccessRun to emit the SARIF artifact + findings outputs.
       const annotated = suppressConcerns(all, cwd);
       ctx.toolState.lastScanConcerns = annotated;
       const active = annotated.filter((c) => !c.suppression);
       const suppressed = annotated.filter((c) => c.suppression);
 
-      // §3.11 grouping mode: by-file (default, smaller per-PR blast radius) or
+      // grouping mode: by-file (default, smaller per-PR blast radius) or
       // by-rule (one PR per rule across all files — for sweeping low-risk rules).
       const grouping = group_by ?? ctx.payload.grouping ?? "file";
       const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
@@ -165,13 +165,13 @@ export function TerraformScanTool(ctx: LocalToolContext) {
         autonomyThreshold,
       );
 
-      // §3.10 batching plan: which auto/low-risk groups can ride one PR vs which
+      // batching plan: which auto/low-risk groups can ride one PR vs which
       // must be isolated. Advisory — the agent acts on it under max_prs.
       const batchPlan = planBatches(groups);
 
-      // §30 — concerns different scanners flagged at the same file:line (one
-      // canonical fix). §29 — concerns whose fix needs a human decision (prefer
-      // a structured refusal). §21 — the preventive control per distinct rule.
+      // concerns different scanners flagged at the same file:line (one
+      // canonical fix); concerns whose fix needs a human decision (prefer
+      // a structured refusal); the preventive control per distinct rule.
       const coLocated = clusterByLocation(active);
       const refusalCandidates = active
         .map((c) => ({ id: c.id, ...classifyRefusal(c) }))
@@ -208,7 +208,7 @@ export function TerraformScanTool(ctx: LocalToolContext) {
         grouping,
         scanners_ran: ran,
         scanners_skipped: skippedScanners,
-        // §1.5 — licence-aware tool posture: which non-permissive tools are off
+        // licence-aware tool posture: which non-permissive tools are off
         // for want of an explicit opt-in, and which were explicitly disabled.
         tool_selection: {
           licence_gated: selection.gated,
@@ -222,7 +222,7 @@ export function TerraformScanTool(ctx: LocalToolContext) {
         },
         groups: groups.map((g) => ({ ...g, doc_urls: docUrlsForGroup(g, active) })),
         batch_plan: batchPlan,
-        // §30 cross-tool co-location, §29 refusal candidates, §21 prevention.
+        // cross-tool co-location, refusal candidates, prevention.
         co_located: coLocated,
         refusal_candidates: refusalCandidates,
         prevention,
@@ -259,14 +259,14 @@ export function TerraformValidateTool(ctx: LocalToolContext) {
       "Fast pre-PR gate. Runs `terraform fmt -check`, `terraform validate` (per Terraform root — " +
       "multi-root aware, see `roots_validated`), and `tflint` over the " +
       "workspace and returns whether the Terraform is well-formed and idiomatic. Also reports `providers` " +
-      "— the pinned provider requirements (name + source + version constraint + resolved `major`, §4.15): " +
+      "— the pinned provider requirements (name + source + version constraint + resolved `major`): " +
       "honour the pinned major when writing a fix, because argument names and valid blocks differ across " +
       "provider majors, and a 'correct' fix for the wrong major just breaks `plan`. Call this AFTER " +
       "applying a fix and BEFORE opening a PR — never open a PR whose `terraform_validate` did not pass.",
     parameters: TerraformValidateParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      // §1.5 — honour the same licence gate + module-fetch credential as
+      // honour the same licence gate + module-fetch credential as
       // terraform_scan: tflint (MPL-2.0) runs only when opted in; validate's init
       // gets the credential so a private cross-repo module resolves.
       const selection = resolveToolSelection(ctx.payload);
@@ -288,11 +288,11 @@ export function TerraformValidateTool(ctx: LocalToolContext) {
       // silently treating an un-validated root as passing.
       const unvalidatedRoots =
         checks.find((c) => c.source === "terraform-validate")?.unvalidated ?? 0;
-      // §4.15 — surface the pinned provider majors so the fix targets the right
+      // surface the pinned provider majors so the fix targets the right
       // argument schema (deterministic, read straight from required_providers).
       const providers = collectProviderRequirements(cwd);
       const roots = resolveRoots(cwd).map((r) => r.relDir || ".");
-      // §4.15-next — cross-check the arguments actually written in the workspace
+      // cross-check the arguments actually written in the workspace
       // against the INSTALLED provider's schema, so an argument that's invalid
       // for the pinned provider major (a "correct" fix for the wrong version) is
       // caught here, before the PR, instead of surfacing as a `plan` failure.
@@ -314,7 +314,7 @@ export function TerraformValidateTool(ctx: LocalToolContext) {
         validate_incomplete: unvalidatedRoots > 0,
         remaining_issues: remaining,
         providers,
-        // §4.15-next — arguments written in the workspace that are NOT in the
+        // arguments written in the workspace that are NOT in the
         // installed provider's schema (would break `plan` on the pinned major).
         // `schema_checked` is false when the schema was unavailable (terraform
         // not installed / dir not init-ed) — then `unknown_arguments` is empty
@@ -343,9 +343,9 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
       "Deterministic ✗→✓ proof for a remediation. Re-runs the scanners and partitions the given " +
       "`concern_ids` into `resolved` (gone from the re-scan) and `remaining` (still present), with a " +
       "`verified` flag that is true ONLY when every id is gone. Also reports `regressions` — NEW concern " +
-      "ids the fix introduced that were not in the pre-fix scan (§1.4): when `has_regressions` is true the " +
+      "ids the fix introduced that were not in the pre-fix scan: when `has_regressions` is true the " +
       "PR must be labelled `needs-human` and the new concerns listed. Finally returns a deterministic " +
-      "`confidence` (high/medium/low, §5.19) computed from the verification evidence (verified + no " +
+      "`confidence` (high/medium/low) computed from the verification evidence (verified + no " +
       "regressions + plan idempotency + blast radius + cost direction) — render it as a PR label/badge. " +
       "Call this AFTER pushing the fix branch and build the PR's Validation section from its result — do " +
       "NOT eyeball a scan or self-report resolution. A concern may be listed as ✓ resolved only if it " +
@@ -353,7 +353,7 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
     parameters: TerraformVerifyRemediationParams,
     execute: execute(async ({ concern_ids }) => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      // §1.5 — re-scan with the SAME selection + module-fetch credential the
+      // re-scan with the SAME selection + module-fetch credential the
       // scan used, so a licence-gated tool is consistently off across baseline +
       // verification and the ✗→✓ partition stays apples-to-apples.
       const outcomes = runScanners(cwd, {
@@ -386,7 +386,7 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
       const remaining = [...keyedVerdict.remaining, ...fallbackVerdict.remaining];
       const verified = remaining.length === 0;
 
-      // §1.4 — concerns the fix INTRODUCED, on the SAME line-independent key basis
+      // concerns the fix INTRODUCED, on the SAME line-independent key basis
       // (a pre-existing concern that merely shifted lines is NOT a regression).
       // Prefer baseline keys; fall back to the legacy raw-id diff only when keys
       // weren't captured (no scan this run) — then report as unknown if neither is.
@@ -402,7 +402,7 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
           : [];
       const regressionsKnown = baselineKeys !== undefined || baselineIds !== undefined;
 
-      // §5.19 — deterministic confidence from the evidence on hand.
+      // deterministic confidence from the evidence on hand.
       const confidence = computeConfidence({
         verified,
         regressionCount: regressions.length,
@@ -424,7 +424,7 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
         remaining_count: remaining.length,
         resolved,
         remaining,
-        // §1.4 regression guard
+        // regression guard
         has_regressions: regressions.length > 0,
         regressions,
         ...(regressionsKnown
@@ -433,7 +433,7 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
               regressions_note:
                 "no pre-fix baseline captured (run terraform_scan first) — regressions not checked",
             }),
-        // §5.19 confidence label
+        // confidence label
         confidence: confidence.level,
         confidence_reasons: confidence.reasons,
         scanners_ran: ran,
@@ -482,9 +482,9 @@ export function InfracostDiffTool(ctx: LocalToolContext) {
       const delta = computeCostDelta(baseline, current);
       // per-resource breakdown (top drivers) for a collapsed <details> in the PR.
       const topResources = parseInfracostResources(cur.stdout).slice(0, 10);
-      // §5.19 — record the cost direction for the confidence label.
+      // record the cost direction for the confidence label.
       ctx.toolState.lastCostDirection = delta.direction;
-      // §4.16-next — escalate to human review when the increase crosses the
+      // escalate to human review when the increase crosses the
       // operator's threshold.
       const escalation = classifyCostEscalation(
         delta.deltaMonthly,
@@ -504,7 +504,7 @@ export function InfracostDiffTool(ctx: LocalToolContext) {
         baseline_monthly_cost: delta.baselineMonthly,
         monthly_delta: delta.deltaMonthly,
         direction: delta.direction,
-        // §4.16-next — when true, label the PR needs-human (large spend increase).
+        // when true, label the PR needs-human (large spend increase).
         needs_human: escalation.escalate,
         ...(escalation.reason ? { cost_escalation_reason: escalation.reason } : {}),
         // per-resource cost drivers (top 10) for a collapsed <details> block.
@@ -532,7 +532,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_emit_sarif",
     description:
-      "Emit the current best-practice scan as a SARIF 2.1.0 file for GitHub code-scanning (§3.5). Re-runs " +
+      "Emit the current best-practice scan as a SARIF 2.1.0 file for GitHub code-scanning. Re-runs " +
       "the scanners and writes a SARIF report (default `terramend.sarif`) that a later workflow step uploads " +
       "with `github/codeql-action/upload-sarif`, surfacing every concern in the repo's Security tab with the " +
       "right severity + doc link. This is the EMIT side (the inverse of `read_findings`' SARIF INGEST) — use " +
@@ -544,7 +544,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
       const minRank = SEVERITY_RANK[threshold];
-      // §1.5 — same selection + module-fetch credential as terraform_scan, so the
+      // same selection + module-fetch credential as terraform_scan, so the
       // SARIF report mirrors exactly what a scan reports (no extra gated tools).
       const outcomes = runScanners(cwd, {
         selection: resolveToolSelection(ctx.payload),
@@ -623,7 +623,7 @@ function planOneRoot(absDir: string, creds: Record<string, string>): RootPlanOut
   const hasChanges =
     summary.add + summary.change + summary.destroy > 0 || summary.changed.length > 0;
 
-  // §1.3 stability: re-plan once and compare (only when there's a change).
+  // stability: re-plan once and compare (only when there's a change).
   let stable = true;
   let stabilityReason: string | undefined;
   if (hasChanges) {
@@ -634,7 +634,7 @@ function planOneRoot(absDir: string, creds: Record<string, string>): RootPlanOut
       stabilityReason = s.reason;
     }
   }
-  // §1.2 human-readable plan for the PR <details> block (separate non-json run).
+  // human-readable plan for the PR <details> block (separate non-json run).
   let planText: string | undefined;
   if (hasChanges) {
     const readable = run(
@@ -749,7 +749,7 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
           "no cloud credentials detected — terraform plan needs provider/backend access; skipped (add AWS/Azure/GCP creds or an OIDC role to enable it)",
         );
       }
-      // §1.5 — fold the optional module-fetch credential into the plan env so
+      // fold the optional module-fetch credential into the plan env so
       // `terraform init` can resolve a private cross-repo `git::` module. The
       // GIT_CONFIG_* keys never collide with the cloud creds.
       const creds = { ...collectCloudCredentials(), ...(resolveModuleFetchEnv(ctx.payload) ?? {}) };
@@ -788,11 +788,11 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
         stateful: classified.stateful,
         ephemeral: classified.ephemeral,
       };
-      // §5.19 — record the blast tier + idempotency for the confidence label.
+      // record the blast tier + idempotency for the confidence label.
       ctx.toolState.lastBlastTier = blastRadius.tier;
       ctx.toolState.lastIdempotent = agg.idempotent;
 
-      // §1.2 — per-root human-readable plans, headed by root, for the PR <details>.
+      // per-root human-readable plans, headed by root, for the PR <details>.
       const planTextParts = ran
         .filter((p) => p.outcome.planText)
         .map((p) =>
@@ -803,7 +803,7 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
         : undefined;
       const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome.stabilityReason;
 
-      // §2.6 → §3.9 — deterministic escalation to human review.
+      // deterministic escalation to human review.
       const escalationReasons: string[] = [];
       if (blastRadius.tier === "high") {
         escalationReasons.push(
@@ -837,19 +837,19 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
         // data-bearing resources that would be lost — these block the push
         // unless allowed via `allow_replace`.
         stateful_destructive: classified.stateful,
-        // §2.6 — how much this fix touches; `high` should force human review.
+        // how much this fix touches; `high` should force human review.
         blast_radius: blastRadius,
-        // §1.3 — false when any root's second plan disagreed (perpetual-diff smell).
+        // false when any root's second plan disagreed (perpetual-diff smell).
         idempotent: agg.idempotent,
         idempotency_warning: idempotencyWarning,
-        // §M2 — state-only moves and the modularization no-op gate.
+        // state-only moves and the modularization no-op gate.
         moved_count: agg.moved.length,
         ...(agg.moved.length ? { moved: agg.moved.slice(0, 50) } : {}),
         refactor_safe: isPureMovePlan(agg),
-        // §2.6 → §3.9 — deterministic escalation to human review.
+        // deterministic escalation to human review.
         needs_human: escalationReasons.length > 0,
         ...(escalationReasons.length ? { needs_human_reasons: escalationReasons } : {}),
-        // §1.2 — full human-readable plan(s) for a collapsed <details> block.
+        // full human-readable plan(s) for a collapsed <details> block.
         ...(planText ? { plan_text: planText } : {}),
         // roots where plan couldn't run (no backend creds for that root, etc.).
         ...(perRoot.some((p) => !p.outcome.ran)
@@ -872,7 +872,7 @@ export const ReadFindingsParams = type({
     "minimum severity to report (default: the run's configured threshold, else low).",
   ),
   "group_by?": type("'file' | 'rule'").describe(
-    "'file' (default) makes one group per file; 'rule' groups a single rule across all files into one group (§3.11).",
+    "'file' (default) makes one group per file; 'rule' groups a single rule across all files into one group.",
   ),
 });
 
@@ -927,7 +927,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       const threshold: Severity = severity_threshold ?? configured ?? "low";
       const minRank = SEVERITY_RANK[threshold];
 
-      // §1.4 baseline — same role as terraform_scan's, so a regression check
+      // baseline — same role as terraform_scan's, so a regression check
       // after a reviewer-sourced fix has a baseline to diff against. Store ids +
       // line-independent keys (verify diffs on the keys).
       const fullBaseline = dedupe(parsed);
@@ -942,7 +942,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       );
       const active = annotated.filter((c) => !c.suppression);
       const suppressed = annotated.filter((c) => c.suppression);
-      // §3.9 + §3.11 — group (by-file or by-rule) and annotate autonomy, exactly
+      // group (by-file or by-rule) and annotate autonomy, exactly
       // as terraform_scan does, so the rest of the Remediate checklist is
       // source-agnostic.
       const grouping = group_by ?? ctx.payload.grouping ?? "file";
@@ -990,8 +990,8 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
       "published versions — the upgrade intelligence no scanner provides (tflint checks pins EXIST, not " +
       "that they're current). Reports per provider/module the written constraint, the `latest` stable " +
       "version, the newest version the constraint admits, and `outdated`/`majors_behind`; registry " +
-      "modules with no version pin are flagged `unpinned` (pin them to `latest`). Remediation contract " +
-      "(M3): one `chore(deps)` PR per upgrade group; minor/patch bumps may proceed autonomously; a MAJOR " +
+      "modules with no version pin are flagged `unpinned` (pin them to `latest`). Remediation contract: " +
+      "one `chore(deps)` PR per upgrade group; minor/patch bumps may proceed autonomously; a MAJOR " +
       "bump means the module/provider interface may have changed — apply it only with a `needs-human` " +
       "label, and re-verify every bump with terraform_validate (plus terraform_plan when credentials " +
       "exist; an upgrade that plans destructive changes is never auto). Network-dependent and degrades " +

@@ -8,14 +8,14 @@ export interface PlanSummary {
   change: number;
   destroy: number;
   /** every resource with a real action (create/update/delete/replace) — the set
-   * that powers blast-radius (§2.6) and plan-stability (§1.3). */
+   * that powers blast-radius and plan-stability. */
   changed: { address: string; action: string }[];
   /** resources that would be deleted or replaced — the destructive set. */
   destructive: { address: string; action: string }[];
   hasDestroyOrReplace: boolean;
   /** state-only moves (`moved {}` blocks / refactors): the new address and the
    * address it came from. Moves don't mutate live infrastructure, so they are
-   * NOT in `changed` — they power the M2 modularization gate (`isPureMovePlan`). */
+   * NOT in `changed` — they power the modularization gate (`isPureMovePlan`). */
   moved: { address: string; previousAddress: string | null }[];
 }
 
@@ -30,8 +30,8 @@ export interface PlanSummary {
  * NB on the action enum: terraform's machine-readable UI (the `-json` stream)
  * spells no-op as `"noop"` — NOT `"no-op"` — and also emits `"move"` / `"import"`
  * / `"forget"` for state-only operations that don't mutate live infrastructure.
- * None of those should count toward `changed` (they'd inflate the blast radius
- * §2.6). We skip them explicitly; `"no-op"` is tolerated too in case a wrapper
+ * None of those should count toward `changed` (they'd inflate the blast
+ * radius). We skip them explicitly; `"no-op"` is tolerated too in case a wrapper
  * or older format hyphenates it. See
  * https://developer.hashicorp.com/terraform/internals/machine-readable-ui.
  */
@@ -75,7 +75,7 @@ export function parseTerraformPlanJson(stdout: string): PlanSummary {
     } else if (msg.type === "planned_change" && msg.change) {
       const action = String(msg.change.action ?? "");
       // moves are state-only (no infra mutation) but are tracked separately —
-      // they prove an M2 modularization refactor is a no-op (`isPureMovePlan`).
+      // they prove a modularization refactor is a no-op (`isPureMovePlan`).
       if (action === "move") {
         const address = msg.change.resource?.addr || msg.change.resource?.resource || "(unknown)";
         const previousAddress =
@@ -104,7 +104,7 @@ export function parseTerraformPlanJson(stdout: string): PlanSummary {
 }
 
 /**
- * §M2 modularization gate — true when the plan is PURELY state moves: at least
+ * modularization gate — true when the plan is PURELY state moves: at least
  * one `moved` entry and zero create/update/delete/replace. That proves a
  * resources→module refactor preserved every resource address (via `moved {}`
  * blocks) and is a no-op on live infrastructure — the condition under which a
@@ -124,7 +124,7 @@ export function isPureMovePlan(plan: {
   );
 }
 
-// --- stateful destroy/replace classification (safety gate §2.5) ------------
+// --- stateful destroy/replace classification (safety gate) ------------
 
 /**
  * Resource types that hold data/state — destroying or replacing one of these
@@ -207,7 +207,7 @@ export function classifyDestructive(
   return { stateful, ephemeral };
 }
 
-// --- blast-radius scoring (§2.6) -------------------------------------------
+// --- blast-radius scoring -------------------------------------------
 
 export interface BlastRadius {
   tier: BlastTier;
@@ -240,7 +240,7 @@ export function moduleAddressOf(address: string): string {
  * Score how much a fix touches, to route large changes through stricter review:
  * 1–2 resources = `low`, 3–10 = `medium`, more than 10 OR spanning more than one
  * module = `high`. A `high` blast radius should force human-in-the-loop
- * regardless of finding severity (feeds §3.9). 0 changes is `low` (nothing to do).
+ * regardless of finding severity. 0 changes is `low` (nothing to do).
  */
 export function computeBlastRadius(changed: { address: string }[]): BlastRadius {
   const resourceCount = changed.length;
@@ -253,7 +253,7 @@ export function computeBlastRadius(changed: { address: string }[]): BlastRadius 
   return { tier, resourceCount, modules };
 }
 
-// --- plan stability / idempotency (§1.3) -----------------------------------
+// --- plan stability / idempotency -----------------------------------
 
 export interface StabilityResult {
   /** true when a second plan produced the identical change set. */

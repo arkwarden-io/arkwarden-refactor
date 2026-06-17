@@ -8,8 +8,8 @@ import {
 import { log } from "#app/utils/cli";
 
 /**
- * Compliance crosswalk (§differentiator 23 — "explain like I'm the auditor", the
- * seed of the Part-6 moat). Maps a best-practice concern → the control families
+ * Compliance crosswalk ("explain like I'm the auditor", the
+ * seed of the moat). Maps a best-practice concern → the control families
  * it touches across UK public-sector + general frameworks, so a remediation can
  * be narrated to an assessor in their own language ("this closes NCSC Cloud
  * Principle 2 / Cyber Essentials Secure Configuration") rather than as a raw
@@ -18,7 +18,7 @@ import { log } from "#app/utils/cli";
  * SCOPE / HONESTY: this is a deterministic STARTER rule-pack keyed on the
  * defect's THEME (encryption, public exposure, least-privilege, logging, …),
  * not a certified control-by-control mapping. The durable product is a
- * versioned, framework-revision-pinned crosswalk (Part 6) — so every mapping
+ * versioned, framework-revision-pinned crosswalk — so every mapping
  * carries the pack version + date and is labelled indicative, never an audit
  * verdict. No open crosswalk to UK frameworks exists; this is the wedge.
  */
@@ -332,7 +332,7 @@ export function ComplianceCrosswalkTool(ctx: ToolContext) {
   return tool({
     name: "terraform_compliance_crosswalk",
     description:
-      "Map a scan's concerns to the UK public-sector + general compliance controls they touch (§23) — NCSC " +
+      "Map a scan's concerns to the UK public-sector + general compliance controls they touch — NCSC " +
       "Cloud Security Principles, Cyber Essentials, NHS DSPT, Secure by Design, CIS Controls, SOC 2 — so a " +
       "remediation PR can be narrated to an ASSESSOR in their own framework. Pass the `concerns` from " +
       "terraform_scan/read_findings; returns a per-concern control mapping plus a `by_framework` index and an " +

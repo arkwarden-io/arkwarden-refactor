@@ -6,7 +6,7 @@ import { toolSkip } from "#app/mcp/shared";
 import { resolveEnv } from "#app/utils/secrets";
 
 /**
- * A degrade-green skip result carrying the structured §3.5 envelope
+ * A degrade-green skip result carrying the structured envelope
  * (`ok: false` + machine `code` + human `detail`) PLUS the legacy alias the tool
  * returned before it converged on the envelope — `ran`/`found` and
  * `skipped_reason`/`reason` — so existing prompt + test contracts keep working.
@@ -186,7 +186,7 @@ export const SUBPROCESS_TIMEOUT_MS = 300_000;
  * Run a scanner without throwing. Terraform tools exit non-zero when they FIND
  * issues, so a non-zero status is normal, not an error. `missing` is set when
  * the binary isn't on PATH (ENOENT) — the scanner then degrades to "skipped"
- * rather than failing the run (plan §9.2: a tool being absent must not block).
+ * rather than failing the run (a tool being absent must not block).
  *
  * `extraEnv` opts a specific command back into a needed credential: the scanners
  * run with a restricted env that strips every `*_KEY`/secret, but infracost
@@ -347,10 +347,10 @@ export interface ConcernGroup {
   /** the group's primary file (by-file) or a human label like "3 files"
    * (by-rule); `files` carries the full list for by-rule groups. */
   file: string;
-  /** §3.11 — every file the group spans. one entry for a by-file group; the
+  /** every file the group spans. one entry for a by-file group; the
    * full set for a by-rule group (the agent must fix the rule in all of them). */
   files?: string[];
-  /** how the group was formed — `file` (default) or `rule` (§3.11). */
+  /** how the group was formed — `file` (default) or `rule`. */
   grouping?: "file" | "rule";
   /** highest severity among the group's concerns. */
   severity: Severity;
@@ -359,11 +359,11 @@ export interface ConcernGroup {
   rule_ids: string[];
   /** the concern ids the re-scan must confirm are gone to call this ✓. */
   concern_ids: string[];
-  /** §3.9 — `auto` (open a normal PR) or `needs-human` (escalate). attached by
+  /** `auto` (open a normal PR) or `needs-human` (escalate). attached by
    * the scan tool from the group's concerns, not by `groupConcerns` (which has
    * no autonomy threshold). undefined until the scan tool annotates it. */
   autonomy?: Autonomy;
-  /** §3.9 — why the group was escalated (empty/absent for `auto`). */
+  /** why the group was escalated (empty/absent for `auto`). */
   autonomy_reasons?: string[];
 }
 

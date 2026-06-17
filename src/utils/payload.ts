@@ -310,7 +310,7 @@ export function resolvePayload(
   }
 
   const cwd = resolveCwd(inputs.cwd);
-  // §1.5 follow-up — repo-committed `.terramend.yml` policy, layered UNDER the
+  // repo-committed `.terramend.yml` policy, layered UNDER the
   // action inputs: a workflow input always wins; the file fills the gaps. Read
   // from the checked-out repo root; a missing file is a silent no-op. See
   // utils/terramendConfig.ts for the trust boundary + supported keys.
@@ -351,7 +351,7 @@ export function resolvePayload(
     severityThreshold: parseSeverityThreshold(
       inputs.severity_threshold ?? fileConfig.severity_threshold,
     ),
-    // §3.11 — repo-wide default remediation grouping (input wins, then the
+    // repo-wide default remediation grouping (input wins, then the
     // `.terramend.yml`/`.json` file). A per-scan `group_by` tool arg still wins
     // over this. undefined → the consumer default ("file").
     grouping: parseGrouping(inputs.grouping ?? fileConfig.grouping),
@@ -364,40 +364,40 @@ export function resolvePayload(
     prConcurrentLimit: parsePrLimit(inputs.pr_concurrent_limit),
     prHourlyLimit: parsePrLimit(inputs.pr_hourly_limit),
     allowedPaths: parseGlobList(inputs.allowed_paths ?? fileConfig.allowed_paths),
-    // §2.7 — globs the fixer must never auto-modify (inverse of allowed_paths).
+    // globs the fixer must never auto-modify (inverse of allowed_paths).
     protectedPaths: parseGlobList(inputs.protected_paths ?? fileConfig.protected_paths),
-    // §3.9 — minimum severity at which a security concern escalates to a human.
+    // minimum severity at which a security concern escalates to a human.
     autonomyThreshold: parseSeverityThreshold(
       inputs.autonomy_threshold ?? fileConfig.autonomy_threshold,
     ),
-    // §2.8 — opt in to the external gitleaks engine on top of the built-in
+    // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
     gitleaks: parseBooleanInput(inputs.gitleaks),
-    // §4.16-next — monthly $ increase at/above which a fix is escalated to a
+    // monthly $ increase at/above which a fix is escalated to a
     // human (needs-human). undefined disables cost escalation.
     costIncreaseBlockUsd: parseCostIncreaseBlock(inputs.cost_increase_block_usd),
-    // §4.14 + module catalogue — operator-approved modules a fix/generation
+    // operator-approved modules a fix/generation
     // should prefer; raw string, structured by `parseModuleCatalogue` in the
     // `list_modules` tool.
     moduleCatalogue: inputs.module_catalogue ?? fileConfig.module_catalogue,
-    // §28 — opt in to scaffolding a Go Terratest smoke test + a native
+    // opt in to scaffolding a Go Terratest smoke test + a native
     // `*.tftest.hcl` (both plan the module directly) when generating a reusable
     // module; also widens the push allow-list so the test files can be written.
     terratest: parseBooleanInput(inputs.terratest),
-    // P2.2 — opt in to HashiCorp's terraform-mcp-server as a second MCP server
+    // opt in to HashiCorp's terraform-mcp-server as a second MCP server
     // for the agent (live Terraform Registry knowledge: current module versions
     // and provider argument shapes). Requires docker on the runner; degrades
     // green with a note when absent. See utils/terraformMcp.ts.
     terraformMcp: parseBooleanInput(inputs.terraform_mcp),
-    // §1.5 — the unified tool-selection allow/deny list. Parsed once here into a
+    // the unified tool-selection allow/deny list. Parsed once here into a
     // ToolDirective; resolveToolSelection(payload) combines it with the dedicated
     // booleans + the licence gate so every consumer agrees on which tools run.
     toolsEnabled: parseToolSelection(inputs.tools_enabled ?? fileConfig.tools_enabled),
-    // §1.5 — scoped credential to FETCH private cross-repo `git::` modules at
+    // scoped credential to FETCH private cross-repo `git::` modules at
     // terraform init/plan (the ExampleEstate shape). Injected per-subprocess via
     // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git.
     moduleFetchToken: inputs.module_fetch_token,
-    // §3.12 — a `@terramend fix …` command parsed from the triggering comment
+    // a `@terramend fix …` command parsed from the triggering comment
     // body (the prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.
     remediationCommand: parseRemediationCommand(prompt),
@@ -408,7 +408,7 @@ export function resolvePayload(
     // — consumed by the destroy-block guardrail (mcp/guardrails.ts). Unset means
     // no destructive change to a stateful resource is permitted.
     allowReplace: parseAllowReplace(inputs.allow_replace),
-    // §5.5 — org-specific review policy + FP precedents from the workflow file
+    // org-specific review policy + FP precedents from the workflow file
     // (owner-controlled, same trust surface as repo settings). merged into the
     // Review mode instructions in main() via mergeReviewModeInstructions.
     reviewInstructions: inputs.review_instructions,

@@ -15,6 +15,7 @@ import {
   writeMcpConfig,
 } from "#app/agents/claude";
 import { startGateServer } from "#app/agents/gateServer";
+import { runnerHomeWriteDenyClaude } from "#app/agents/nativeFsDenies";
 import { finalizeAgentResult } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import type { AgentRunContext } from "#app/agents/shared";
@@ -125,7 +126,7 @@ describe("writeMcpConfig", () => {
     }
   });
 
-  it("adds the terraform stdio server when terraform-mcp resolves available (P2.2)", () => {
+  it("adds the terraform stdio server when terraform-mcp resolves available", () => {
     const dir = mkdtempSync(join(tmpdir(), "terramend-mcpconf-"));
     terraformMcpState.resolution = {
       kind: "available",
@@ -169,6 +170,30 @@ describe("CLAUDE_EXEC_TOOL_DENY_RULES", () => {
   });
 });
 
+describe("runnerHomeWriteDenyClaude", () => {
+  it("denies Edit+Write on credential/exec targets under the runner home", () => {
+    const deny = runnerHomeWriteDenyClaude("/home/runner");
+    for (const tool of ["Edit", "Write"]) {
+      expect(deny).toContain(`${tool}(/home/runner/.gitconfig)`);
+      expect(deny).toContain(`${tool}(/home/runner/.ssh/**)`);
+      expect(deny).toContain(`${tool}(/home/runner/.aws/**)`);
+      expect(deny).toContain(`${tool}(/home/runner/.terraformrc)`);
+      expect(deny).toContain(`${tool}(/home/runner/.bashrc)`);
+    }
+  });
+
+  it("never shadows the workspace under the runner home", () => {
+    const deny = runnerHomeWriteDenyClaude("/home/runner");
+    expect(deny.some((rule) => rule.includes("/home/runner/work"))).toBe(false);
+    expect(deny).not.toContain("Edit(/home/runner/**)");
+  });
+
+  it("strips a trailing slash and is a no-op when the home is unknown", () => {
+    expect(runnerHomeWriteDenyClaude("/home/runner/")).toContain("Edit(/home/runner/.gitconfig)");
+    expect(runnerHomeWriteDenyClaude(undefined)).toEqual([]);
+  });
+});
+
 describe("buildManagedSettings", () => {
   it("denies the native exec tools in permissions.deny (bypass-immune layer)", () => {
     // regression lock for the --dangerously-skip-permissions leak: the
@@ -191,10 +216,12 @@ describe("buildManagedSettings", () => {
 
   it("carries the blanket .git write deny and the narrow .git/config read deny", () => {
     const deny = denyRules(buildSettings());
-    expect(deny).toContain("Edit(.git)");
-    expect(deny).toContain("Edit(.git/**)");
-    expect(deny).toContain("Edit(**/.git)");
-    expect(deny).toContain("Edit(**/.git/**)");
+    for (const tool of ["Edit", "Write"]) {
+      expect(deny).toContain(`${tool}(.git)`);
+      expect(deny).toContain(`${tool}(.git/**)`);
+      expect(deny).toContain(`${tool}(**/.git)`);
+      expect(deny).toContain(`${tool}(**/.git/**)`);
+    }
     for (const tool of ["Read", "Grep", "Glob"]) {
       expect(deny).toContain(`${tool}(.git/config)`);
     }

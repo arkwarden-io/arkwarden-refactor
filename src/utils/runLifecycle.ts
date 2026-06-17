@@ -163,7 +163,7 @@ export async function finalizeSuccessRun(input: {
 
   await emitFindingsOutputs(input.toolState);
 
-  // §3.3 — best-effort report to Terramend Cloud (no-ops without an org token /
+  // best-effort report to Terramend Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
   // extra catch is belt-and-suspenders so a finalize step can't flip the run.
   await reportToCloud({
@@ -176,7 +176,7 @@ export async function finalizeSuccessRun(input: {
 }
 
 /**
- * §5.4 — when a deterministic scan ran this run (`terraform_scan` populated
+ * when a deterministic scan ran this run (`terraform_scan` populated
  * `lastScanConcerns`), expose its reported concern set to downstream workflow
  * steps: the `findings-count` / `findings-sarif-path` action outputs, plus a
  * safety-net SARIF write so modes that don't prompt the agent to call

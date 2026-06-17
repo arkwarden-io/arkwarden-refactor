@@ -204,7 +204,7 @@ the concern is adjacent:
 When in doubt, the secure/idiomatic default from the catalogue above IS the gold
 standard. Don't gold-plate beyond the concern, but never regress one of these.
 
-## Parameterize, don't hardcode (§4.13)
+## Parameterize, don't hardcode
 
 A value that varies by environment, account, or deployment must be a `variable`
 or `local`, never a literal baked into a resource:
@@ -273,7 +273,7 @@ libraries use so it's drop-in familiar:
   `README.md` instead; test coverage comes from the opt-in terratest scaffold
   (see below), which plans the module directly.
 
-### Module-source-aware fixes (§4.14)
+### Module-source-aware fixes
 
 Before fixing a concern, call `terraform_module_graph` to see where the file
 lives in the module call-graph:
@@ -317,7 +317,7 @@ candidate into a refactor PR under this contract:
 - A required variable you can't derive from the existing attributes is a
   **PR question for the reviewer**, never a guessed value.
 
-### Version currency (provider + module upgrades, M3)
+### Version currency (provider + module upgrades)
 
 `terraform_version_currency` reports which pinned providers and registry modules
 trail the registry's latest stable version, and which registry modules are
@@ -337,7 +337,7 @@ unpinned. Turn its rows into upgrade PRs under this contract:
 - An upgrade whose `terraform_plan` shows **destructive changes is never auto** —
   escalate with the plan excerpt in the PR body.
 
-## Tests for modules (§28)
+## Tests for modules
 
 Terramend does **not** create or edit `examples/` fixtures — leave any the repo
 already ships untouched. Module test coverage is **opt-in** via the `terratest`

@@ -1,6 +1,6 @@
 /**
- * §26 "propose, then let me steer" eval runner (the model-behavioural piece the
- * roadmap left open). Drives a full Remediate-mode agent run against a sandbox
+ * "propose, then let me steer" eval runner (the model-behavioural piece).
+ * Drives a full Remediate-mode agent run against a sandbox
  * repo for each scenario in the suite, then inspects GitHub for what the agent
  * did — posted an A/B/C proposal and waited, or just opened a fix PR — and scores
  * it against the scenario's expectation. Like the review eval there is NO hard

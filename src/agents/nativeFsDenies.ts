@@ -63,20 +63,65 @@ export const GIT_NATIVE_READ_DENY_OPENCODE: Record<string, "deny"> = {
 /** native FS tools Claude exposes that can read or enumerate files. */
 const CLAUDE_READ_TOOLS = ["Read", "Grep", "Glob"] as const;
 
-/** Claude `permissions.deny` entries for the blanket `.git` WRITE deny —
- * mirrors {@link GIT_NATIVE_WRITE_DENY_OPENCODE}. `**` is recursive. the exact
- * `.git` entry plus the recursive-prefix gitfile entry cover the gitfile
- * pointer (root + nested) that the root-anchored descendants glob alone misses;
- * the recursive-prefix descendants entry covers nested gitdirs. */
-export const GIT_NATIVE_WRITE_DENY_CLAUDE: string[] = [
-  "Edit(.git)",
-  "Edit(.git/**)",
-  "Edit(**/.git)",
-  "Edit(**/.git/**)",
-];
+/** native FS tools Claude exposes that can create or modify a file (Edit
+ * modifies an existing file; Write creates/overwrites one). */
+const CLAUDE_WRITE_TOOLS = ["Edit", "Write"] as const;
+
+/** worktree-relative patterns for the blanket `.git` write deny. `**` is
+ * recursive. the exact `.git` entry plus the recursive-prefix gitfile entry
+ * cover the gitfile pointer (root + nested) that the root-anchored descendants
+ * glob alone misses; the recursive-prefix descendants entry covers nested
+ * gitdirs. */
+const GIT_WRITE_DENY_PATTERNS = [".git", ".git/**", "**/.git", "**/.git/**"] as const;
+
+/** Claude `permissions.deny` entries for the blanket `.git` WRITE deny across
+ * BOTH write-capable native tools — mirrors {@link GIT_NATIVE_WRITE_DENY_OPENCODE}.
+ * Write is included so the agent can't PLANT a new hook/config file (e.g.
+ * `.git/hooks/pre-push`) that an Edit-only deny would miss. */
+export const GIT_NATIVE_WRITE_DENY_CLAUDE: string[] = CLAUDE_WRITE_TOOLS.flatMap(
+  (tool) => GIT_WRITE_DENY_PATTERNS.map((pattern) => `${tool}(${pattern})`),
+);
 
 /** Claude `permissions.deny` entries for the narrow `.git/config` READ deny,
  * one per read/enumerate tool — mirrors {@link GIT_NATIVE_READ_DENY_OPENCODE}. */
 export const GIT_NATIVE_READ_DENY_CLAUDE: string[] = CLAUDE_READ_TOOLS.map(
   (tool) => `${tool}(.git/config)`,
 );
+
+/** Out-of-workspace files/dirs (relative to the runner's real $HOME) whose
+ * contents a LATER workflow step trusts: shell init, plus VCS / cloud / container
+ * / package-manager / Terraform credentials and exec hooks. */
+const RUNNER_HOME_WRITE_TARGETS = [
+  ".bashrc",
+  ".bash_profile",
+  ".bash_env",
+  ".profile",
+  ".zshrc",
+  ".gitconfig",
+  ".config/git/**",
+  ".ssh/**",
+  ".aws/**",
+  ".config/gcloud/**",
+  ".azure/**",
+  ".docker/**",
+  ".npmrc",
+  ".terraformrc",
+  ".terraform.d/**",
+] as const;
+
+/** Claude `permissions.deny` (Edit+Write) keeping native file writes out of the
+ * out-of-workspace persistence/credential targets above. The agent runs with
+ * HOME pointed at a throwaway tmpdir, so the only way a poisoned native write
+ * reaches a file a later step trusts is an absolute path under the real runner
+ * $HOME — which these enumerate. Enumerated rather than deny-all on purpose:
+ * Claude's permission model has no allow carve-out under a broad deny (a
+ * `Edit(/**)` deny would also block the in-repo fix), and `sandbox.filesystem`
+ * governs only Bash — so "deny everything outside the repo" is not expressible
+ * for native tools. Returns [] when the runner $HOME is unknown. */
+export function runnerHomeWriteDenyClaude(runnerHome: string | undefined): string[] {
+  if (!runnerHome) return [];
+  const home = runnerHome.replace(/[/\\]+$/, "");
+  return RUNNER_HOME_WRITE_TARGETS.flatMap((target) =>
+    CLAUDE_WRITE_TOOLS.map((tool) => `${tool}(${home}/${target})`),
+  );
+}

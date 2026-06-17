@@ -388,7 +388,7 @@ describe("groupConcerns (Bug 2 — one scoped group per file)", () => {
   });
 });
 
-describe("groupConcernsByRule (§3.11 — one group per rule across files)", () => {
+describe("groupConcernsByRule (one group per rule across files)", () => {
   const concern = (file: string, severity: Concern["severity"], rule_id: string): Concern => ({
     id: `${rule_id}|${file}`,
     source: "trivy",
@@ -433,7 +433,7 @@ describe("groupConcernsByRule (§3.11 — one group per rule across files)", () 
   });
 });
 
-describe("annotateGroups (§3.9 — autonomy by concern membership, both groupings)", () => {
+describe("annotateGroups (autonomy by concern membership, both groupings)", () => {
   const concern = (
     id: string,
     file: string,
@@ -466,7 +466,7 @@ describe("annotateGroups (§3.9 — autonomy by concern membership, both groupin
   });
 });
 
-describe("planBatches (§3.10 — atomic vs batched PRs)", () => {
+describe("planBatches (atomic vs batched PRs)", () => {
   const grp = (id: string, severity: Concern["severity"], autonomy: "auto" | "needs-human") => ({
     id,
     file: `${id}.tf`,
@@ -502,7 +502,7 @@ describe("planBatches (§3.10 — atomic vs batched PRs)", () => {
   });
 });
 
-describe("ruleDocUrl (§5.17)", () => {
+describe("ruleDocUrl", () => {
   const c = (rule_id: string, remediation_hint: string | null) => ({ rule_id, remediation_hint });
 
   it("prefers an explicit URL remediation_hint", () => {
@@ -523,7 +523,7 @@ describe("ruleDocUrl (§5.17)", () => {
   });
 });
 
-describe("parseRequiredProviders (§4.15)", () => {
+describe("parseRequiredProviders", () => {
   it("parses the object form with source + version and resolves the major", () => {
     const hcl = `
       terraform {
@@ -571,7 +571,7 @@ describe("parseRequiredProviders (§4.15)", () => {
   });
 });
 
-describe("classifyCostEscalation (§4.16-next)", () => {
+describe("classifyCostEscalation", () => {
   it("escalates when the increase meets or exceeds the threshold", () => {
     expect(classifyCostEscalation(50, 25).escalate).toBe(true);
     expect(classifyCostEscalation(25, 25).escalate).toBe(true);
@@ -685,7 +685,7 @@ describe("resolveRoots (multi-root discovery → operate list)", () => {
   });
 });
 
-describe("computeRemediationVerdict (C2 — independently re-verifiable ✗→✓)", () => {
+describe("computeRemediationVerdict (independently re-verifiable ✗→✓)", () => {
   it("verifies when every original concern id is gone from the re-scan", () => {
     const verdict = computeRemediationVerdict(["a", "b", "c"], new Set(["x", "y"]));
     expect(verdict).toEqual({ verified: true, resolved: ["a", "b", "c"], remaining: [] });
@@ -1076,7 +1076,7 @@ describe("resourceTypeOf", () => {
   });
 });
 
-describe("classifyDestructive (§2.5 — stateful vs ephemeral destroy/replace)", () => {
+describe("classifyDestructive (stateful vs ephemeral destroy/replace)", () => {
   it("routes data-bearing types to stateful and recreatable types to ephemeral", () => {
     const out = classifyDestructive([
       { address: "aws_db_instance.main", action: "delete" },
@@ -1155,7 +1155,7 @@ describe("parseTerraformPlanJson", () => {
     expect(parseTerraformPlanJson("")).toMatchObject({ add: 0, hasDestroyOrReplace: false });
   });
 
-  it("tracks `move` actions separately — never in `changed` (§M2)", () => {
+  it("tracks `move` actions separately — never in `changed`", () => {
     const out = lines(
       {
         type: "planned_change",
@@ -1199,7 +1199,7 @@ describe("parseTerraformPlanJson", () => {
   it("ignores terraform's REAL no-op spelling `noop` (bug: was checking `no-op` only)", () => {
     // the machine-readable UI emits `"noop"` (no hyphen) for unchanged resources;
     // a `move` / `import` / `forget` is a state-only op that doesn't mutate live
-    // infra. None should land in `changed` (they'd inflate the blast radius §2.6).
+    // infra. None should land in `changed` (they'd inflate the blast radius).
     const out = lines(
       { type: "planned_change", change: { action: "noop", resource: { addr: "aws_vpc.main" } } },
       { type: "planned_change", change: { action: "move", resource: { addr: "aws_s3_bucket.a" } } },
@@ -1222,7 +1222,7 @@ describe("parseTerraformPlanJson", () => {
   });
 });
 
-describe("computeRegressions (§1.4)", () => {
+describe("computeRegressions", () => {
   it("returns ids present now but absent from the baseline (current − baseline)", () => {
     expect(computeRegressions(["a", "b"], ["b", "c", "d"])).toEqual(["c", "d"]);
   });
@@ -1309,7 +1309,7 @@ describe("partitionByKey (✗→✓ on line-independent keys)", () => {
   });
 });
 
-describe("regressionIdsByKey (§1.4 on line-independent keys)", () => {
+describe("regressionIdsByKey (on line-independent keys)", () => {
   it("does NOT flag a pre-existing concern that merely shifted lines", () => {
     // baseline had key k-cidr; after the fix it's still present (at a new line/id)
     // — same key, so NOT a regression (the raw-id diff would have flagged it).
@@ -1345,7 +1345,7 @@ describe("regressionIdsByKey (§1.4 on line-independent keys)", () => {
   });
 });
 
-describe("classifyAutonomy (§3.9)", () => {
+describe("classifyAutonomy", () => {
   const c = (severity: Concern["severity"], category: Concern["category"]) => ({
     severity,
     category,
@@ -1375,7 +1375,7 @@ describe("classifyAutonomy (§3.9)", () => {
     expect(classifyAutonomy([c("critical", "correctness")]).autonomy).toBe("auto");
   });
 
-  it("a high blast radius escalates regardless of severity (§2.6 override)", () => {
+  it("a high blast radius escalates regardless of severity (override)", () => {
     const d = classifyAutonomy([c("low", "style")], "high", "high");
     expect(d.autonomy).toBe("needs-human");
     expect(d.reasons.join(" ")).toMatch(/blast radius/);
@@ -1386,7 +1386,7 @@ describe("classifyAutonomy (§3.9)", () => {
   });
 });
 
-describe("classifyRefusal (§29 — honest refusal)", () => {
+describe("classifyRefusal (honest refusal)", () => {
   const c = (rule_id: string, evidence: string) => ({ rule_id, evidence });
 
   it("flags IAM least-privilege / wildcard concerns", () => {
@@ -1415,7 +1415,7 @@ describe("classifyRefusal (§29 — honest refusal)", () => {
   });
 });
 
-describe("buildRefusalReport (§29)", () => {
+describe("buildRefusalReport", () => {
   it("produces a structured non-fix issue body with location, why, and next step", () => {
     const body = buildRefusalReport({
       concern: {
@@ -1443,7 +1443,7 @@ describe("buildRefusalReport (§29)", () => {
   });
 });
 
-describe("preventiveControlFor (§21 — fix once, prevent forever)", () => {
+describe("preventiveControlFor (fix once, prevent forever)", () => {
   it("suggests a Checkov hard-fail for a checkov rule", () => {
     const p = preventiveControlFor({ source: "checkov", rule_id: "checkov:CKV_AWS_18" })!;
     expect(p.mechanism).toMatch(/Checkov/);
@@ -1464,7 +1464,7 @@ describe("preventiveControlFor (§21 — fix once, prevent forever)", () => {
   });
 });
 
-describe("clusterByLocation (§30 — cross-tool co-location)", () => {
+describe("clusterByLocation (cross-tool co-location)", () => {
   const mk = (
     id: string,
     source: Concern["source"],
@@ -1502,7 +1502,7 @@ describe("clusterByLocation (§30 — cross-tool co-location)", () => {
   });
 });
 
-describe("shouldSuggestInline (§5.18)", () => {
+describe("shouldSuggestInline", () => {
   const base = {
     hasPrContext: true,
     severity: "low" as const,
@@ -1540,7 +1540,7 @@ describe("shouldSuggestInline (§5.18)", () => {
   });
 });
 
-describe("computeConfidence (§5.19)", () => {
+describe("computeConfidence", () => {
   it("is high for a fully-proven fix (verified, no regressions, idempotent, low blast, no cost rise)", () => {
     expect(
       computeConfidence({
@@ -1620,7 +1620,7 @@ describe("moduleAddressOf", () => {
   });
 });
 
-describe("computeBlastRadius (§2.6)", () => {
+describe("computeBlastRadius", () => {
   const res = (...addrs: string[]) => addrs.map((address) => ({ address }));
 
   it("tiers by resource count: 0-2 low, 3-10 medium, >10 high", () => {
@@ -1645,7 +1645,7 @@ describe("computeBlastRadius (§2.6)", () => {
   });
 });
 
-describe("isPureMovePlan (§M2 modularization gate)", () => {
+describe("isPureMovePlan (modularization gate)", () => {
   const base = { add: 0, change: 0, destroy: 0, changed: [], moved: [] };
 
   it("is true only for ≥1 move and zero mutations", () => {
@@ -1669,7 +1669,7 @@ describe("isPureMovePlan (§M2 modularization gate)", () => {
   });
 });
 
-describe("comparePlanStability (§1.3)", () => {
+describe("comparePlanStability", () => {
   const plan = (over: Partial<ReturnType<typeof parseTerraformPlanJson>>) =>
     ({
       add: 0,
@@ -1796,7 +1796,7 @@ describe("computeCostDelta", () => {
   });
 });
 
-describe("parseResourceArguments (§4.15-next)", () => {
+describe("parseResourceArguments", () => {
   it("extracts top-level attribute + nested-block names, excluding meta-args", () => {
     const hcl = `
       resource "aws_s3_bucket" "b" {
