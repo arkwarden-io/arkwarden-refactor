@@ -1,6 +1,7 @@
 import * as core from "@actions/core";
+import { mapConcernToControls } from "#app/mcp/crosswalk";
 import { riskScore } from "#app/mcp/terraform/risk";
-import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, type Severity } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import { apiFetch } from "#app/utils/apiFetch";
 import { isBackendConfigured } from "#app/utils/apiUrl";
@@ -67,6 +68,45 @@ function normalizeMode(mode: string | undefined): string | undefined {
   return RUN_MODES.has(m) ? m : undefined;
 }
 
+const CE_FRAMEWORK = "Cyber Essentials";
+
+// Points deducted from a perfect 100 per OPEN Cyber-Essentials concern, by
+// severity. Tuned so a handful of mediums stays in the 80s while a single
+// critical reads unambiguously as "action required" (the dashboard's red band).
+const CE_SEVERITY_PENALTY: Record<Severity, number> = {
+  critical: 25,
+  high: 12,
+  medium: 5,
+  low: 2,
+  info: 0,
+};
+
+/** The Cyber Essentials control labels a concern touches (via the indicative
+ *  crosswalk), or `[]` when it maps to none — what the finding-detail "Maps to
+ *  Cyber Essentials" panel renders. */
+function cyberEssentialsControls(concern: Concern): string[] {
+  return mapConcernToControls(concern)
+    .controls.filter((c) => c.framework === CE_FRAMEWORK)
+    .map((c) => c.control);
+}
+
+/**
+ * The repo's Cyber Essentials posture as a deterministic 0–100 score — what the
+ * dashboard's "CE SCORE" shows. Honest by construction: only OPEN (non-suppressed)
+ * concerns that map to a Cyber Essentials control deduct from a perfect 100, so a
+ * suppressed/accepted finding or one that doesn't touch a CE control never moves
+ * the score, and a clean repo scores 100. Pure.
+ */
+export function cyberEssentialsScore(concerns: Concern[]): number {
+  let penalty = 0;
+  for (const c of concerns) {
+    if (c.suppression) continue;
+    if (cyberEssentialsControls(c).length === 0) continue;
+    penalty += CE_SEVERITY_PENALTY[c.severity];
+  }
+  return Math.max(0, Math.round(100 - penalty));
+}
+
 /** Build the `/report` request body from the finished run's tool state. Exported
  *  for tests; pure (reads only `toolState` + GitHub env). */
 export function buildReportBody(toolState: ToolState) {
@@ -82,6 +122,9 @@ export function buildReportBody(toolState: ToolState) {
     file: c.location.file,
     line: c.location.line ?? undefined,
     remediation_hint: c.remediation_hint ?? undefined,
+    // Indicative Cyber Essentials controls this concern touches — lights up the
+    // finding-detail "Maps to Cyber Essentials" panel (empty array = no mapping).
+    compliance: cyberEssentialsControls(c),
     // 2b-viii: the composite risk score (CVSS anchor + exposure + fix-with-proof
     // boost) so the Cloud dashboard can surface the "top N that matter".
     risk_score: riskScore(c),
@@ -99,10 +142,16 @@ export function buildReportBody(toolState: ToolState) {
   return {
     commit_sha: process.env.GITHUB_SHA || undefined,
     posture: derivePosture(concerns),
+    // Cyber Essentials posture (0–100) — what the dashboard's "CE SCORE" shows.
+    ce_score: cyberEssentialsScore(concerns),
     prs_open: toolState.remediationPrsOpened,
     findings,
     run: {
       run_number: Number.isInteger(runNumber) ? runNumber : undefined,
+      // The CI run's native id — the same value patchWorkflowRunFields PATCHes
+      // /workflow-run/{id} with, so Cloud can attach the late usage/cost telemetry
+      // to the run row this report creates.
+      external_run_id: process.env.GITHUB_RUN_ID || undefined,
       mode: normalizeMode(toolState.selectedMode),
       trigger: process.env.GITHUB_EVENT_NAME || undefined,
       status: "success" as const,

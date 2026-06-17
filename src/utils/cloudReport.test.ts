@@ -2,7 +2,12 @@ import * as core from "@actions/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
-import { buildReportBody, derivePosture, reportToCloud } from "#app/utils/cloudReport";
+import {
+  buildReportBody,
+  cyberEssentialsScore,
+  derivePosture,
+  reportToCloud,
+} from "#app/utils/cloudReport";
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -54,6 +59,41 @@ describe("derivePosture", () => {
     expect(derivePosture([concern({ severity: "medium" })])).toBe("advisory"));
 });
 
+describe("cyberEssentialsScore", () => {
+  it("is 100 for a clean scan (no concerns)", () => expect(cyberEssentialsScore([])).toBe(100));
+
+  it("deducts a severity-weighted penalty for an open CE-mapped concern", () => {
+    // default concern: a high-severity unencrypted-S3 finding → maps to the
+    // Cyber Essentials "Secure Configuration" control; 100 − 12 (high) = 88.
+    expect(cyberEssentialsScore([concern({ severity: "high" })])).toBe(88);
+    expect(cyberEssentialsScore([concern({ severity: "critical" })])).toBe(75);
+  });
+
+  it("ignores concerns that map to no Cyber Essentials control", () => {
+    const naming = concern({
+      rule_id: "tflint:terraform_naming_convention",
+      category: "style",
+      evidence: "Resource name should be snake_case",
+    });
+    expect(cyberEssentialsScore([naming])).toBe(100);
+  });
+
+  it("does not count suppressed concerns against the score", () => {
+    const suppressed = concern({
+      severity: "critical",
+      suppression: { source: "inline", reason: "accepted risk", expires: null },
+    });
+    expect(cyberEssentialsScore([suppressed])).toBe(100);
+  });
+
+  it("never drops below 0", () => {
+    const many = Array.from({ length: 10 }, (_, i) =>
+      concern({ id: `c${i}`, severity: "critical", location: { file: `f${i}.tf`, line: i } }),
+    );
+    expect(cyberEssentialsScore(many)).toBe(0);
+  });
+});
+
 describe("buildReportBody", () => {
   it("maps concerns to findings and includes run metadata", () => {
     vi.stubEnv("GITHUB_SHA", "deadbeef");
@@ -70,8 +110,12 @@ describe("buildReportBody", () => {
 
     expect(body.commit_sha).toBe("deadbeef");
     expect(body.posture).toBe("action-required");
+    // Cyber Essentials posture: one high CE-mapped finding ⇒ 100 − 12 = 88.
+    expect(body.ce_score).toBe(88);
     expect(body.prs_open).toBe(1);
     expect(body.findings).toHaveLength(1);
+    // The unencrypted-S3 concern maps to the CE "Secure Configuration" control.
+    expect(body.findings[0]?.compliance).toContain("Secure Configuration");
     expect(body.findings[0]).toMatchObject({
       concern_id: "abc123def456",
       source: "trivy",
