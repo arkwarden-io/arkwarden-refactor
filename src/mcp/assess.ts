@@ -12,6 +12,7 @@ import {
   type Severity,
   sortConcerns,
 } from "#app/mcp/terraform/types";
+import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   buildVerificationSummary,
   type VerificationSummary,
@@ -305,7 +306,12 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
 
-      const { cwd, selection, outcomes, scorecard } = runAssessmentPipeline(ctx, threshold);
+      const { cwd, selection, outcomes, concerns, scorecard } = runAssessmentPipeline(ctx, threshold);
+      // Publish the reported concern set (same suppression handling as
+      // terraform_scan) so finalizeSuccessRun's emitFindingsOutputs + reportToCloud
+      // fire — assess IS the report path, but lastScanConcerns was only ever set by
+      // terraform_scan (Remediate), so Cloud reporting silently no-opped in Assess.
+      ctx.toolState.lastScanConcerns = suppressConcerns(concerns, cwd);
       const markdown = renderAssessmentMarkdown(scorecard);
 
       const ran = outcomes.filter((o) => o.ran).map((o) => o.source);

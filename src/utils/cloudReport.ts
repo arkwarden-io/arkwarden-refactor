@@ -125,11 +125,17 @@ export async function reportToCloud(input: {
   apiToken: string | undefined;
 }): Promise<void> {
   if (!isBackendConfigured()) return;
-  if (!input.toolState.lastScanConcerns) return;
+  if (!input.toolState.lastScanConcerns) {
+    log.debug("cloud report skipped: no scan concerns recorded this run");
+    return;
+  }
 
   // Prefer the explicit org token; otherwise fall back to a tokenless OIDC token.
   const credential = await resolveCloudCredential(input.apiToken);
-  if (!credential) return;
+  if (!credential) {
+    log.debug("cloud report skipped: no credential (api_token absent + OIDC unavailable)");
+    return;
+  }
 
   try {
     // Inside the try: a throw here (e.g. malformed concern) must surface as a
