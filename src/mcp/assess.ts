@@ -2,7 +2,7 @@ import { type } from "arktype";
 import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { runScanners } from "#app/mcp/terraform/scanners";
+import { attachSourceSnippets, runScanners } from "#app/mcp/terraform/scanners";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
@@ -271,9 +271,12 @@ export function runAssessmentPipeline(
     selection,
     terraformEnv: resolveModuleFetchEnv(ctx.payload),
   });
-  const concerns = sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
-    .filter(isTerraformConcern)
-    .filter((c) => SEVERITY_RANK[c.severity] >= minRank);
+  const concerns = attachSourceSnippets(
+    sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
+      .filter(isTerraformConcern)
+      .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
+    cwd,
+  );
   const crosswalk = buildCrosswalkReport(
     concerns.map((c) => ({
       id: c.id,

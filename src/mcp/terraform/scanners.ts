@@ -681,6 +681,37 @@ function trivyCodeSnippet(lines: TrivyCodeLine[] | null | undefined): string | n
   return tidySnippet(picked.map((l) => l.Content ?? ""));
 }
 
+/**
+ * Best-effort fallback so EVERY located finding shows its code, not only the
+ * trivy/checkov ones whose scanner emits a source window. For any concern that
+ * has a line but no scanner-attached snippet (terraform-validate, tflint, …),
+ * read the flagged line from disk. Files are read once and cached; a missing or
+ * unreadable file just leaves the snippet null. Pure-ish (read-only I/O).
+ */
+export function attachSourceSnippets(concerns: Concern[], cwd: string): Concern[] {
+  const cache = new Map<string, string[] | null>();
+  const fileLines = (file: string): string[] | null => {
+    const cached = cache.get(file);
+    if (cached !== undefined) return cached;
+    let lines: string[] | null = null;
+    try {
+      const abs = join(cwd, file);
+      if (existsSync(abs)) lines = readFileSync(abs, "utf8").split(/\r?\n/);
+    } catch {
+      lines = null;
+    }
+    cache.set(file, lines);
+    return lines;
+  };
+  return concerns.map((c) => {
+    if (c.code_snippet || c.location.line == null || !c.location.file) return c;
+    const raw = fileLines(c.location.file)?.[c.location.line - 1];
+    if (raw == null) return c;
+    const snippet = tidySnippet([raw]);
+    return snippet ? { ...c, code_snippet: snippet } : c;
+  });
+}
+
 /** Join source lines into a clipped snippet, dropping a common leading indent so
  *  the code reads cleanly in the narrow finding panel. Returns null when empty. */
 function tidySnippet(rawLines: string[]): string | null {
@@ -710,11 +741,10 @@ function scanCheckov(cwd: string): ScannerOutcome {
   // surfaces concerns in files Terramend can never remediate (the path guardrail
   // blocks anything outside *.tf/*.tfvars) — pure noise. Terramend is
   // Terraform-only, so we scope the scanner to match.
-  const r = run(
-    "checkov",
-    ["-d", ".", "--framework", "terraform", "-o", "json", "--compact", "--quiet"],
-    cwd,
-  );
+  // NB: no `--compact` — it omits `code_block` from the JSON, which is exactly
+  // the offending source we attach to each finding (the detail's "flagged
+  // location"). `--quiet` already suppresses the progress banner.
+  const r = run("checkov", ["-d", ".", "--framework", "terraform", "-o", "json", "--quiet"], cwd);
   if (r.missing) return skipped("checkov", "checkov not installed");
   try {
     return { source: "checkov", ran: true, concerns: parseCheckovOutput(r.stdout, cwd) };
