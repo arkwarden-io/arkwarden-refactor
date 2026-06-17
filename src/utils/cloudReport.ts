@@ -131,8 +131,10 @@ export async function reportToCloud(input: {
   const credential = await resolveCloudCredential(input.apiToken);
   if (!credential) return;
 
-  const body = buildReportBody(input.toolState);
   try {
+    // Inside the try: a throw here (e.g. malformed concern) must surface as a
+    // visible warning, not unwind into finalizeSuccessRun's catch and vanish.
+    const body = buildReportBody(input.toolState);
     const response = await apiFetch({
       path: `/api/repo/${input.repo.owner}/${input.repo.name}/report`,
       method: "POST",
@@ -143,11 +145,14 @@ export async function reportToCloud(input: {
       body: JSON.stringify(body),
     });
     if (!response.ok) {
-      log.debug(`cloud report rejected: ${response.status} ${response.statusText}`);
+      // Promoted debug → warning with the response body: a dropped report is the
+      // dashboard silently going stale, which is worth a CI line to diagnose.
+      const detail = await response.text().catch(() => "(no body)");
+      log.warning(`cloud report rejected (${response.status}): ${detail}`);
       return;
     }
     log.info(`» reported ${body.findings.length} finding(s) to Terramend Cloud`);
   } catch (error) {
-    log.debug(`cloud report failed: ${error}`);
+    log.warning(`cloud report failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
