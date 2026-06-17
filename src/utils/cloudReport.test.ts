@@ -125,6 +125,8 @@ describe("buildReportBody", () => {
       line: 12,
     });
     expect(body.findings[0]?.concern_key).toMatch(/^[0-9a-f]{12}$/);
+    // The rule's canonical docs page is derived from the trivy AVD id.
+    expect(body.findings[0]?.doc_url).toBe("https://avd.aquasec.com/misconfig/avd-aws-0088");
     // 2b-viii: a composite risk score (0–10) rides along on every finding.
     expect(body.findings[0]?.risk_score).toBeGreaterThan(0);
     expect(body.findings[0]?.risk_score).toBeLessThanOrEqual(10);
@@ -167,6 +169,12 @@ describe("buildReportBody", () => {
     expect(
       buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Bespoke" })).run.mode,
     ).toBeUndefined();
+  });
+
+  it("forwards the flagged source snippet when the scanner attached one", () => {
+    const withCode = concern({ code_snippet: 'cidr_blocks = ["0.0.0.0/0"]' });
+    const [finding] = buildReportBody(toolState({ lastScanConcerns: [withCode] })).findings;
+    expect(finding?.code_snippet).toBe('cidr_blocks = ["0.0.0.0/0"]');
   });
 
   it("caps the findings at 2000", () => {

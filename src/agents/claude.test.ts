@@ -116,6 +116,7 @@ describe("writeMcpConfig", () => {
           type: "http",
           url: "http://127.0.0.1:7777/mcp",
           // env-expansion placeholder — Claude Code resolves ${VAR} from its env.
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
           headers: { Authorization: "Bearer ${TERRAMEND_MCP_TOKEN}" },
         },
       });
@@ -141,6 +142,7 @@ describe("writeMcpConfig", () => {
       expect(servers.terramend).toEqual({
         type: "http",
         url: "http://127.0.0.1:7777/mcp",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
         headers: { Authorization: "Bearer ${TERRAMEND_MCP_TOKEN}" },
       });
     } finally {
@@ -888,6 +890,7 @@ describe("claude.run", () => {
     expect(mcpConfig.mcpServers.terramend).toEqual({
       type: "http",
       url: "http://127.0.0.1:7777/mcp",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
       headers: { Authorization: "Bearer ${TERRAMEND_MCP_TOKEN}" },
     });
 

@@ -82,6 +82,7 @@ export function globToRegex(glob: string): RegExp {
       }
     } else if (c === "?") {
       re += "[^/]";
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal regex metacharacters, not a template interpolation
     } else if (".+^${}()|[]\\".includes(c)) {
       re += `\\${c}`;
     } else {

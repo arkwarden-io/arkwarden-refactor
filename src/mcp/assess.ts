@@ -3,6 +3,7 @@ import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { runScanners } from "#app/mcp/terraform/scanners";
+import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
   dedupe,
@@ -12,7 +13,6 @@ import {
   type Severity,
   sortConcerns,
 } from "#app/mcp/terraform/types";
-import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   buildVerificationSummary,
   type VerificationSummary,
@@ -306,7 +306,10 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
 
-      const { cwd, selection, outcomes, concerns, scorecard } = runAssessmentPipeline(ctx, threshold);
+      const { cwd, selection, outcomes, concerns, scorecard } = runAssessmentPipeline(
+        ctx,
+        threshold,
+      );
       // Publish the reported concern set (same suppression handling as
       // terraform_scan) so finalizeSuccessRun's emitFindingsOutputs + reportToCloud
       // fire — assess IS the report path, but lastScanConcerns was only ever set by

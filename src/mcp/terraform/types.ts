@@ -53,6 +53,10 @@ export interface Concern {
   /** the scanner message — what is wrong */
   evidence: string;
   location: { file: string; line: number | null };
+  /** the offending source line(s) the scanner flagged (trivy cause lines /
+   *  checkov code block), so a reader sees the exact code, not just file:line.
+   *  Absent when the scanner doesn't attach source context. */
+  code_snippet?: string | null;
   remediation_hint: string | null;
   suppression?: ConcernSuppression;
   /** 2c taxonomy: the canonical resource+misconfig class this rule maps to (e.g.

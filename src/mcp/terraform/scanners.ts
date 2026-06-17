@@ -631,6 +631,7 @@ export function parseTrivyOutput(stdout: string, cwd = ""): Concern[] {
         category: "security",
         evidence: m.Message || m.Description || m.Title || rule,
         location: { file, line },
+        code_snippet: trivyCodeSnippet(m.CauseMetadata?.Code?.Lines),
         remediation_hint: m.Resolution || m.References?.[0] || null,
       });
     }
@@ -648,7 +649,50 @@ interface TrivyMisconfiguration {
   Severity?: string;
   References?: string[];
   Status?: string;
-  CauseMetadata?: { StartLine?: number; EndLine?: number };
+  CauseMetadata?: {
+    StartLine?: number;
+    EndLine?: number;
+    Code?: { Lines?: TrivyCodeLine[] | null };
+  };
+}
+
+interface TrivyCodeLine {
+  Number?: number;
+  Content?: string;
+  IsCause?: boolean;
+  Truncated?: boolean;
+}
+
+// Max source lines (and chars) we keep for a finding's snippet — enough to show
+// the offending block, bounded so a pathological scan can't bloat the report.
+const SNIPPET_MAX_LINES = 8;
+const SNIPPET_MAX_CHARS = 1000;
+
+/** The offending source from a trivy finding's `CauseMetadata.Code.Lines`:
+ *  prefer the lines trivy marked as the cause, else the whole shown window.
+ *  Returns null when trivy attached no code (older trivy / `--quiet` edge). */
+function trivyCodeSnippet(lines: TrivyCodeLine[] | null | undefined): string | null {
+  if (!lines?.length) return null;
+  const cause = lines.filter((l) => l.IsCause && !l.Truncated);
+  const picked = (cause.length ? cause : lines.filter((l) => !l.Truncated)).slice(
+    0,
+    SNIPPET_MAX_LINES,
+  );
+  return tidySnippet(picked.map((l) => l.Content ?? ""));
+}
+
+/** Join source lines into a clipped snippet, dropping a common leading indent so
+ *  the code reads cleanly in the narrow finding panel. Returns null when empty. */
+function tidySnippet(rawLines: string[]): string | null {
+  const lines = rawLines.map((l) => l.replace(/\s+$/, ""));
+  while (lines.length && lines[0]?.trim() === "") lines.shift();
+  while (lines.length && lines[lines.length - 1]?.trim() === "") lines.pop();
+  if (!lines.length) return null;
+  const indent = Math.min(
+    ...lines.filter((l) => l.trim() !== "").map((l) => l.length - l.trimStart().length),
+  );
+  const text = lines.map((l) => l.slice(indent)).join("\n");
+  return text.trim() ? text.slice(0, SNIPPET_MAX_CHARS) : null;
 }
 
 interface TrivyResult {
@@ -701,11 +745,19 @@ export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
         category: "security",
         evidence: check.check_name ?? rule,
         location: { file, line },
+        code_snippet: checkovCodeSnippet(check.code_block),
         remediation_hint: check.guideline ?? null,
       });
     }
   }
   return concerns;
+}
+
+/** The offending source from a checkov finding's `code_block` — an array of
+ *  `[lineNumber, content]` pairs for the flagged resource block. */
+function checkovCodeSnippet(block: [number, string][] | null | undefined): string | null {
+  if (!block?.length) return null;
+  return tidySnippet(block.slice(0, SNIPPET_MAX_LINES).map(([, content]) => content ?? ""));
 }
 
 interface CheckovOutput {
@@ -716,6 +768,7 @@ interface CheckovOutput {
       severity?: string | null;
       file_path?: string;
       file_line_range?: number[];
+      code_block?: [number, string][];
       guideline?: string;
     }[];
   };

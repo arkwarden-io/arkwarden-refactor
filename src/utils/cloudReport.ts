@@ -1,5 +1,6 @@
 import * as core from "@actions/core";
 import { mapConcernToControls } from "#app/mcp/crosswalk";
+import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { riskScore } from "#app/mcp/terraform/risk";
 import { type Concern, concernKeyOf, type Severity } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
@@ -122,6 +123,11 @@ export function buildReportBody(toolState: ToolState) {
     file: c.location.file,
     line: c.location.line ?? undefined,
     remediation_hint: c.remediation_hint ?? undefined,
+    // The offending source line(s) the scanner flagged + the rule's canonical
+    // docs page — so the finding detail shows the exact code and a working
+    // "Open rule docs" link instead of placeholders.
+    code_snippet: c.code_snippet ?? undefined,
+    doc_url: ruleDocUrl(c) ?? undefined,
     // Indicative Cyber Essentials controls this concern touches — lights up the
     // finding-detail "Maps to Cyber Essentials" panel (empty array = no mapping).
     compliance: cyberEssentialsControls(c),
