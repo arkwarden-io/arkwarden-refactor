@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { evaluateGate, parseBaseline, serializeBaseline } from "#app/mcp/terraform/baseline";
+import {
+  baselineDelta,
+  evaluateGate,
+  parseBaseline,
+  serializeBaseline,
+} from "#app/mcp/terraform/baseline";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 
 function concern(overrides: Partial<Concern> = {}): Concern {
@@ -75,5 +80,31 @@ describe("evaluateGate", () => {
     const gate = evaluateGate([known], new Set([concernKeyOf(known)]));
     expect(gate.newConcerns).toHaveLength(0);
     expect(gate.pass).toBe(true);
+  });
+});
+
+describe("baselineDelta", () => {
+  it("splits the active set into added / fixed / unchanged by line-independent key", () => {
+    const carried = concern({ rule_id: "trivy:A", location: { file: "a.tf", line: 1 } });
+    const fresh = concern({ rule_id: "trivy:B", location: { file: "b.tf", line: 1 } });
+    // baseline knew only `carried`; `fresh` is new, nothing was fixed.
+    const delta = baselineDelta([carried, fresh], new Set([concernKeyOf(carried)]));
+    expect(delta).toEqual({ added: 1, fixed: 0, unchanged: 1 });
+  });
+
+  it("counts a baseline key absent from the active set as fixed", () => {
+    const carried = concern({ rule_id: "trivy:A", location: { file: "a.tf", line: 1 } });
+    const goneKey = concernKeyOf(
+      concern({ rule_id: "trivy:Z", location: { file: "z.tf", line: 1 } }),
+    );
+    const delta = baselineDelta([carried], new Set([concernKeyOf(carried), goneKey]));
+    expect(delta).toEqual({ added: 0, fixed: 1, unchanged: 1 });
+  });
+
+  it("matches on the key, so a line shift is neither a new finding nor a fix", () => {
+    const before = concern({ rule_id: "trivy:A", location: { file: "a.tf", line: 5 } });
+    const shifted = concern({ rule_id: "trivy:A", location: { file: "a.tf", line: 42 } });
+    const delta = baselineDelta([shifted], new Set([concernKeyOf(before)]));
+    expect(delta).toEqual({ added: 0, fixed: 0, unchanged: 1 });
   });
 });

@@ -71,6 +71,7 @@ export const Inputs = type({
   "allow_replace?": type.string.or("undefined"),
   "protected_paths?": type.string.or("undefined"),
   "autonomy_threshold?": type.string.or("undefined"),
+  "required_controls?": type.string.or("undefined"),
   "gitleaks?": type.string.or("undefined"),
   "cost_increase_block_usd?": type.string.or("undefined"),
   "module_catalogue?": type.string.or("undefined"),
@@ -141,6 +142,7 @@ function resolveNonPromptInputs() {
     allow_replace: core.getInput("allow_replace") || undefined,
     protected_paths: core.getInput("protected_paths") || undefined,
     autonomy_threshold: core.getInput("autonomy_threshold") || undefined,
+    required_controls: core.getInput("required_controls") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
     module_catalogue: core.getInput("module_catalogue") || undefined,
@@ -370,6 +372,11 @@ export function resolvePayload(
     autonomyThreshold: parseSeverityThreshold(
       inputs.autonomy_threshold ?? fileConfig.autonomy_threshold,
     ),
+    // compliance controls that must have NO open finding — a finding mapping to
+    // one fails the gate regardless of severity (the "required controls" policy:
+    // binds the crosswalk to the gate). Matched by framework / control /
+    // `framework|control` / title / theme. Input wins over `.terramend.yml`.
+    requiredControls: parseGlobList(inputs.required_controls ?? fileConfig.required_controls),
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
     gitleaks: parseBooleanInput(inputs.gitleaks),

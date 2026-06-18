@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import type { Concern } from "#app/mcp/terraform/types";
 import {
   type ConcernVerificationStatus,
   concernVerificationStatus,
@@ -313,6 +314,46 @@ export function buildCrosswalkReport(concerns: ConcernForCrosswalk[]): Crosswalk
     by_framework,
     unmapped_concern_ids: unmapped,
   };
+}
+
+/**
+ * The tokens a `required_controls` policy can match a concern on (lower-cased):
+ * each mapped control's framework, control id, `framework|control` key and title,
+ * plus the defect themes. So a policy entry can require a whole framework
+ * ("Cyber Essentials"), a single control ("Secure Configuration" or
+ * "Cyber Essentials|Secure Configuration"), or a theme ("encryption-at-rest"). Pure.
+ */
+export function controlMatchTokens(concern: {
+  rule_id: string;
+  evidence: string;
+  category?: string;
+}): string[] {
+  const { themes, controls } = mapConcernToControls(concern);
+  const tokens = new Set<string>();
+  for (const t of themes) tokens.add(t.toLowerCase());
+  for (const c of controls) {
+    tokens.add(c.framework.toLowerCase());
+    tokens.add(c.control.toLowerCase());
+    tokens.add(`${c.framework}|${c.control}`.toLowerCase());
+    tokens.add(c.title.toLowerCase());
+  }
+  return [...tokens];
+}
+
+/**
+ * The OPEN concerns that map to at least one REQUIRED compliance control — these
+ * fail the CI gate regardless of severity (the 2g-vi "required control" policy:
+ * a CISO marks the controls that MUST stay clean, e.g. encryption-at-rest for
+ * SOC 2). `required` is matched case-insensitively against each concern's
+ * framework / control / `framework|control` / title / theme (see
+ * `controlMatchTokens`). Suppressed (accepted) concerns never count. Pure.
+ */
+export function requiredControlViolations(concerns: Concern[], required: string[]): Concern[] {
+  const wanted = new Set(required.map((r) => r.trim().toLowerCase()).filter(Boolean));
+  if (wanted.size === 0) return [];
+  return concerns.filter(
+    (c) => !c.suppression && controlMatchTokens(c).some((token) => wanted.has(token)),
+  );
 }
 
 export const ComplianceCrosswalkParams = type({

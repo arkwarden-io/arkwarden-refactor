@@ -2,9 +2,26 @@ import { describe, expect, it } from "vitest";
 import {
   buildCrosswalkReport,
   ComplianceCrosswalkTool,
+  controlMatchTokens,
   mapConcernToControls,
+  requiredControlViolations,
 } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
+import type { Concern } from "#app/mcp/terraform/types";
+
+function concern(partial: Partial<Concern> = {}): Concern {
+  return {
+    id: partial.id ?? "id1",
+    source: partial.source ?? "trivy",
+    rule_id: partial.rule_id ?? "trivy:AVD-AWS-0088",
+    severity: partial.severity ?? "low",
+    category: partial.category ?? "security",
+    evidence: partial.evidence ?? "S3 bucket does not have server-side encryption enabled",
+    location: partial.location ?? { file: "main.tf", line: 1 },
+    remediation_hint: null,
+    ...partial,
+  };
+}
 
 describe("mapConcernToControls", () => {
   it("maps an encryption concern to encryption controls", () => {
@@ -75,6 +92,52 @@ describe("buildCrosswalkReport", () => {
   it("is deterministic for the same input", () => {
     const input = [{ id: "a", rule_id: "r", evidence: "public ingress without encryption" }];
     expect(buildCrosswalkReport(input)).toEqual(buildCrosswalkReport(input));
+  });
+});
+
+describe("controlMatchTokens", () => {
+  it("exposes framework, control, framework|control, title and theme tokens (lower-cased)", () => {
+    const tokens = controlMatchTokens({
+      rule_id: "checkov:CKV_AWS_260",
+      evidence: "Security group allows ingress from 0.0.0.0/0 to port 22",
+    });
+    expect(tokens).toContain("public-exposure"); // theme
+    expect(tokens).toContain("cyber essentials"); // framework, lower-cased
+    expect(tokens.every((t) => t === t.toLowerCase())).toBe(true);
+  });
+});
+
+describe("requiredControlViolations", () => {
+  it("flags an open finding mapping to a required THEME regardless of severity", () => {
+    const enc = concern({ severity: "low" }); // encryption-at-rest, only low severity
+    expect(requiredControlViolations([enc], ["encryption-at-rest"])).toHaveLength(1);
+  });
+
+  it("matches by FRAMEWORK name (a whole framework declared required)", () => {
+    const pub = concern({
+      rule_id: "checkov:CKV_AWS_260",
+      evidence: "Security group allows ingress from 0.0.0.0/0 to port 22",
+    });
+    expect(requiredControlViolations([pub], ["Cyber Essentials"])).toHaveLength(1);
+  });
+
+  it("is case-insensitive and ignores blank entries", () => {
+    const enc = concern();
+    expect(requiredControlViolations([enc], ["  ENCRYPTION-AT-REST  ", ""])).toHaveLength(1);
+  });
+
+  it("never counts a suppressed (accepted) finding", () => {
+    const enc: Concern = {
+      ...concern(),
+      suppression: { source: "policy", reason: "accepted", expires: null },
+    };
+    expect(requiredControlViolations([enc], ["encryption-at-rest"])).toHaveLength(0);
+  });
+
+  it("is empty when nothing matches or no controls are required", () => {
+    const enc = concern();
+    expect(requiredControlViolations([enc], ["unmatched-control"])).toHaveLength(0);
+    expect(requiredControlViolations([enc], [])).toHaveLength(0);
   });
 });
 

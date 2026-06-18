@@ -1,7 +1,13 @@
 import { type } from "arktype";
 import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
+import { cyberEssentialsControlsAtRisk, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import {
+  type BaselineDelta,
+  baselineDelta,
+  loadBaselineWithMeta,
+} from "#app/mcp/terraform/baseline";
 import { attachSourceSnippets, runScanners } from "#app/mcp/terraform/scanners";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
@@ -45,6 +51,18 @@ export interface AssessTopRisk {
   evidence: string;
 }
 
+/** A finding a human explicitly accepted (a suppression with a mandatory reason).
+ *  Surfaced as the report's audit trail — who waived what, why, and until when. */
+export interface AssessWaiver {
+  rule_id: string;
+  severity: Severity;
+  file: string;
+  line: number | null;
+  reason: string;
+  source: "inline" | "policy";
+  expires: string | null;
+}
+
 export interface AssessmentScorecard {
   /** clean (0 concerns) · advisory (only medium/low/info) · action-required (≥1 critical/high). */
   posture: AssessPosture;
@@ -63,6 +81,15 @@ export interface AssessmentScorecard {
     version: string;
     reviewed: string;
   };
+  /** Cyber Essentials posture (0–100, indicative) + the distinct CE controls the
+   * OPEN concerns leave at risk — the report headline a CISO reads first. */
+  cyber_essentials: {
+    score: number;
+    controls_at_risk: string[];
+  };
+  /** findings a human explicitly accepted — the report's de-emphasised audit
+   * trail (excluded from posture/counts above; an expired waiver auto-resurfaces). */
+  waivers: AssessWaiver[];
   /** five-status verification taxonomy: per-concern fail / not-code-verifiable +
    * the scanner coverage (verified vs inconclusive). Keeps a "clean" posture
    * honest — e.g. "clean, but tflint inconclusive (not run)". */
@@ -81,13 +108,16 @@ const TOP_RISK_CAP = 10;
 
 /**
  * Build the deterministic assessment scorecard from a scan's concerns + their
- * crosswalk report. Pure. `concerns` should be the severity-sorted, deduped,
- * Terraform-only set; `crosswalk` is `buildCrosswalkReport(concerns)`.
+ * crosswalk report. Pure. `concerns` is the OPEN (non-suppressed) severity-sorted,
+ * deduped, Terraform-only set — posture, counts and the CE score reflect only what
+ * is unresolved; `suppressed` carries the accepted findings for the audit trail.
+ * `crosswalk` is `buildCrosswalkReport(concerns)`.
  */
 export function buildAssessment(
   concerns: Concern[],
   crosswalk: CrosswalkReport,
   verification: VerificationSummary,
+  suppressed: Concern[] = [],
 ): AssessmentScorecard {
   const by_severity: Record<Severity, number> = {
     critical: 0,
@@ -114,6 +144,18 @@ export function buildAssessment(
     0,
   );
 
+  const waivers: AssessWaiver[] = suppressed
+    .filter((c) => c.suppression)
+    .map((c) => ({
+      rule_id: c.rule_id,
+      severity: c.severity,
+      file: c.location.file,
+      line: c.location.line,
+      reason: c.suppression?.reason ?? "",
+      source: c.suppression?.source ?? "policy",
+      expires: c.suppression?.expires ?? null,
+    }));
+
   return {
     posture: assessPosture(by_severity),
     total: concerns.length,
@@ -127,6 +169,11 @@ export function buildAssessment(
       version: crosswalk.version,
       reviewed: crosswalk.reviewed,
     },
+    cyber_essentials: {
+      score: cyberEssentialsScore(concerns),
+      controls_at_risk: cyberEssentialsControlsAtRisk(concerns),
+    },
+    waivers,
     verification,
   };
 }
@@ -139,14 +186,91 @@ const POSTURE_BANNER: Record<AssessPosture, string> = {
     "> [!CAUTION]\n> 🚨 **Action required** — critical/high-severity concerns found. Review before relying on this Terraform.",
 };
 
+/** Optional render-time context the scorecard can't hold on its own. `delta` is
+ *  the run-to-run change vs the committed baseline checkpoint (null when no
+ *  baseline exists — there's nothing to compare against). */
+export interface AssessRenderContext {
+  delta?: { delta: BaselineDelta; since: string | null } | null;
+}
+
+/** The Cyber Essentials posture headline — the CISO-facing number the report
+ *  leads with (mirrors a "Failed (22%)"-style lead, but as a 0–100 score). */
+function renderCyberEssentialsHeadline(s: AssessmentScorecard): string {
+  const { score, controls_at_risk } = s.cyber_essentials;
+  const atRisk = controls_at_risk.length
+    ? `${controls_at_risk.length} control(s) at risk: ${controls_at_risk.join(", ")}`
+    : "no mapped controls at risk";
+  return `> **Cyber Essentials posture: ${score} / 100** (indicative) — ${atRisk}.`;
+}
+
+/** The run-to-run delta line — what changed since the baseline checkpoint.
+ *  Reads "no status changes" when nothing was added or fixed, mirroring the
+ *  push-to-push signal reviewers expect. */
+function renderDeltaLine(delta: BaselineDelta, since: string | null): string {
+  const ref = since ? `baseline (${since})` : "baseline";
+  if (delta.added === 0 && delta.fixed === 0) {
+    return `**Since ${ref}:** no status changes — ${delta.unchanged} carried.`;
+  }
+  return (
+    `**Since ${ref}:** 🔺 ${delta.added} new · ✅ ${delta.fixed} fixed · ` +
+    `${delta.unchanged} unchanged.`
+  );
+}
+
+/** The accepted/waived findings audit trail — de-emphasised (collapsed), kept out
+ *  of the posture above, and honest that an expired waiver resurfaces the finding. */
+function renderWaiverBlock(waivers: AssessWaiver[]): string[] {
+  const lines: string[] = [];
+  lines.push(`<details><summary>🤝 Accepted / waived findings (${waivers.length})</summary>`);
+  lines.push("");
+  lines.push(
+    "Explicitly accepted by a human (a suppression with a mandatory reason). " +
+      "These do **not** affect the posture above; an expired waiver auto-resurfaces the finding.",
+  );
+  lines.push("");
+  for (const w of waivers) {
+    const loc = w.line !== null ? `\`${w.file}:${w.line}\`` : `\`${w.file}\``;
+    const expiry = w.expires ? `expires ${w.expires}` : "no expiry";
+    lines.push(
+      `- ${severityEmoji(w.severity)} \`${w.rule_id}\` — ${loc} — ${w.reason} ` +
+        `(source: ${w.source}, ${expiry})`,
+    );
+  }
+  lines.push("");
+  lines.push("</details>");
+  return lines;
+}
+
+/** The in-comment "fix it from here" call-to-action — names the exact
+ *  `@terramend fix …` comment commands a reviewer can post to dispatch a scoped,
+ *  `✗→✓`-verified remediation PR (the comment-trigger surface; it never merges).
+ *  Only rendered when there's something open to fix. */
+function renderRemediationCta(): string[] {
+  return [
+    "> [!TIP]",
+    "> **Fix it from here** — comment one of these and Terramend opens a scoped PR that proves " +
+      "each concern cleared (`✗→✓`) for your review (it never merges):",
+    ">",
+    "> - `@terramend fix all high-severity` — every concern at/above a severity",
+    "> - `@terramend fix #<id>` — a single finding (the id from Top risks)",
+    "> - `@terramend fix <file>` — one file's group",
+    "> - `@terramend fix all` — everything (bounded by `max_prs`)",
+  ];
+}
+
 /**
  * Render the scorecard as a deterministic, auditor-facing markdown report (the
  * Assess deliverable). Built entirely from the scorecard so it's reproducible and
  * model-independent. Pure.
  */
-export function renderAssessmentMarkdown(s: AssessmentScorecard): string {
+export function renderAssessmentMarkdown(
+  s: AssessmentScorecard,
+  ctx: AssessRenderContext = {},
+): string {
   const lines: string[] = [];
   lines.push(POSTURE_BANNER[s.posture]);
+  lines.push("");
+  lines.push(renderCyberEssentialsHeadline(s));
   lines.push("");
   lines.push("## Terraform best-practice assessment");
   lines.push("");
@@ -159,6 +283,10 @@ export function renderAssessmentMarkdown(s: AssessmentScorecard): string {
       sevCells.length ? sevCells.join(" · ") : "none"
     }`,
   );
+  if (ctx.delta) {
+    lines.push("");
+    lines.push(renderDeltaLine(ctx.delta.delta, ctx.delta.since));
+  }
   lines.push("");
 
   if (s.top_risks.length > 0) {
@@ -213,11 +341,18 @@ export function renderAssessmentMarkdown(s: AssessmentScorecard): string {
   lines.push("");
   lines.push(`_${v.note}_`);
 
+  if (s.waivers.length > 0) {
+    lines.push("");
+    lines.push(...renderWaiverBlock(s.waivers));
+  }
+
+  if (s.total > 0) {
+    lines.push("");
+    lines.push(...renderRemediationCta());
+  }
+
   lines.push("");
-  lines.push(
-    "_Read-only assessment — no Terraform was modified and no PR was opened. " +
-      "Run Terramend in `remediate` mode to fix and prove these concerns._",
-  );
+  lines.push("_Read-only assessment — no Terraform was modified and no PR was opened._");
   return lines.join("\n");
 }
 
@@ -254,10 +389,17 @@ export function runAssessmentPipeline(
   cwd: string;
   selection: ResolvedToolSelection;
   outcomes: ScannerOutcome[];
+  /** the full annotated set (suppression metadata attached) — what the Cloud report needs. */
   concerns: Concern[];
+  /** the OPEN subset — what posture/score/crosswalk reflect. */
+  open: Concern[];
+  /** the accepted/waived subset — the audit trail. */
+  suppressed: Concern[];
   crosswalk: CrosswalkReport;
   verification: VerificationSummary;
   scorecard: AssessmentScorecard;
+  /** run-to-run change vs the committed baseline; null when no baseline exists. */
+  delta: { delta: BaselineDelta; since: string | null } | null;
 } {
   const cwd = ctx.payload.cwd ?? process.cwd();
   const minRank = SEVERITY_RANK[threshold];
@@ -271,14 +413,22 @@ export function runAssessmentPipeline(
     selection,
     terraformEnv: resolveModuleFetchEnv(ctx.payload),
   });
-  const concerns = attachSourceSnippets(
+  const scanned = attachSourceSnippets(
     sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
       .filter(isTerraformConcern)
       .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
     cwd,
   );
+  // Annotate suppressions once, then split. Posture, counts, score and crosswalk
+  // reflect only the OPEN findings (a suppression is an accepted finding — kept
+  // out of the posture and surfaced in the waiver audit trail instead); `concerns`
+  // stays the full annotated set the Cloud report carries.
+  const concerns = suppressConcerns(scanned, cwd);
+  const open = concerns.filter((c) => !c.suppression);
+  const suppressed = concerns.filter((c) => c.suppression);
+
   const crosswalk = buildCrosswalkReport(
-    concerns.map((c) => ({
+    open.map((c) => ({
       id: c.id,
       rule_id: c.rule_id,
       evidence: c.evidence,
@@ -287,9 +437,28 @@ export function runAssessmentPipeline(
       location: c.location,
     })),
   );
-  const verification = buildVerificationSummary(concerns, outcomes);
-  const scorecard = buildAssessment(concerns, crosswalk, verification);
-  return { cwd, selection, outcomes, concerns, crosswalk, verification, scorecard };
+  const verification = buildVerificationSummary(open, outcomes);
+  const scorecard = buildAssessment(open, crosswalk, verification, suppressed);
+
+  // Run-to-run delta vs the committed baseline checkpoint (the engine's own
+  // reference point); null when no baseline exists — nothing to compare against.
+  const baseline = loadBaselineWithMeta(cwd);
+  const delta = baseline
+    ? { delta: baselineDelta(open, baseline.keys), since: baseline.created }
+    : null;
+
+  return {
+    cwd,
+    selection,
+    outcomes,
+    concerns,
+    open,
+    suppressed,
+    crosswalk,
+    verification,
+    scorecard,
+    delta,
+  };
 }
 
 export function TerraformAssessTool(ctx: LocalToolContext) {
@@ -309,16 +478,16 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
 
-      const { cwd, selection, outcomes, concerns, scorecard } = runAssessmentPipeline(
+      const { cwd, selection, outcomes, concerns, scorecard, delta } = runAssessmentPipeline(
         ctx,
         threshold,
       );
-      // Publish the reported concern set (same suppression handling as
-      // terraform_scan) so finalizeSuccessRun's emitFindingsOutputs + reportToCloud
-      // fire — assess IS the report path, but lastScanConcerns was only ever set by
-      // terraform_scan (Remediate), so Cloud reporting silently no-opped in Assess.
-      ctx.toolState.lastScanConcerns = suppressConcerns(concerns, cwd);
-      const markdown = renderAssessmentMarkdown(scorecard);
+      // Publish the reported concern set (the pipeline already applied suppressions)
+      // so finalizeSuccessRun's emitFindingsOutputs + reportToCloud fire — assess IS
+      // the report path, but lastScanConcerns was only ever set by terraform_scan
+      // (Remediate), so Cloud reporting silently no-opped in Assess.
+      ctx.toolState.lastScanConcerns = concerns;
+      const markdown = renderAssessmentMarkdown(scorecard, { delta });
 
       const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
       // a mistyped tools_enabled token is otherwise silently ignored; in a

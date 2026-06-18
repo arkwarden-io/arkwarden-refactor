@@ -63,6 +63,62 @@ export function loadBaseline(cwd: string | undefined): Set<string> | null {
   return parseBaseline(raw);
 }
 
+export interface LoadedBaseline {
+  keys: Set<string>;
+  /** ISO date the baseline was taken — the report's "since baseline (…)" label. */
+  created: string | null;
+}
+
+/** Load the baseline WITH its `created` date (the report's delta needs both the
+ *  keys to diff against and the date to label the comparison). Null when
+ *  absent/unreadable/malformed. `loadBaseline` stays the keys-only path the gate uses. */
+export function loadBaselineWithMeta(cwd: string | undefined): LoadedBaseline | null {
+  const root = cwd ?? process.cwd();
+  let raw: string;
+  try {
+    raw = readFileSync(join(root, BASELINE_FILENAME), "utf-8");
+  } catch {
+    return null;
+  }
+  const keys = parseBaseline(raw);
+  if (!keys) return null;
+  let created: string | null = null;
+  try {
+    const doc = JSON.parse(raw) as { created?: unknown };
+    if (typeof doc.created === "string") created = doc.created;
+  } catch {
+    // parseBaseline already accepted the file, so this never throws — guard anyway.
+  }
+  return { keys, created };
+}
+
+export interface BaselineDelta {
+  /** active keys NOT in the baseline — new since the checkpoint. */
+  added: number;
+  /** baseline keys no longer present — cleared since the checkpoint. */
+  fixed: number;
+  /** keys in both — carried, unchanged. */
+  unchanged: number;
+}
+
+/**
+ * The new / fixed / unchanged split of the current ACTIVE concern set against a
+ * baseline checkpoint, keyed line-independently (`concernKeyOf`) so a line shift
+ * never reads as a fix or a regression. Pure — the report's "what changed" line.
+ */
+export function baselineDelta(concerns: Concern[], baselineKeys: Set<string>): BaselineDelta {
+  const current = new Set(concerns.map((c) => concernKeyOf(c)));
+  let added = 0;
+  let unchanged = 0;
+  for (const key of current) {
+    if (baselineKeys.has(key)) unchanged++;
+    else added++;
+  }
+  let fixed = 0;
+  for (const key of baselineKeys) if (!current.has(key)) fixed++;
+  return { added, fixed, unchanged };
+}
+
 function meetsGate(severity: Severity, threshold: Severity): boolean {
   return SEVERITY_RANK[severity] >= SEVERITY_RANK[threshold];
 }

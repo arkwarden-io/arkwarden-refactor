@@ -88,6 +88,47 @@ describe("buildAssessment", () => {
     expect(s.compliance.frameworks).toEqual([]);
   });
 
+  it("computes the Cyber Essentials posture from OPEN concerns and names controls at risk", () => {
+    const s = assess([
+      concern("critical", {
+        rule_id: "trivy:AVD-AWS-0088",
+        evidence: "S3 bucket is unencrypted at rest",
+      }),
+    ]);
+    expect(s.cyber_essentials.score).toBeLessThan(100);
+    expect(s.cyber_essentials.controls_at_risk.length).toBeGreaterThan(0);
+  });
+
+  it("carries accepted findings as waivers, excluded from posture/counts/score", () => {
+    const open = concern("high", {
+      rule_id: "checkov:CKV_AWS_260",
+      evidence: "0.0.0.0/0 ingress is public",
+    });
+    const waived: Concern = {
+      ...concern("critical", {
+        rule_id: "trivy:AVD-AWS-0088",
+        evidence: "S3 bucket unencrypted at rest",
+      }),
+      suppression: {
+        source: "policy",
+        reason: "legacy bucket, decommissioning Q3",
+        expires: "2026-09-01",
+      },
+    };
+    const crosswalk = buildCrosswalkReport(
+      [open].map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+    );
+    const s = buildAssessment([open], crosswalk, buildVerificationSummary([open], []), [waived]);
+    expect(s.total).toBe(1); // the waived concern is not counted in the posture
+    expect(s.waivers).toHaveLength(1);
+    expect(s.waivers[0]).toMatchObject({
+      rule_id: "trivy:AVD-AWS-0088",
+      reason: "legacy bucket, decommissioning Q3",
+      source: "policy",
+      expires: "2026-09-01",
+    });
+  });
+
   it("attaches the five-status verification summary (fail vs not-code-verifiable + coverage)", () => {
     const concerns = [
       concern("critical", { rule_id: "trivy:AVD-AWS-0088", evidence: "S3 unencrypted at rest" }),
@@ -131,5 +172,60 @@ describe("renderAssessmentMarkdown", () => {
     expect(md).toContain("[!NOTE]");
     expect(md).toContain("Clean");
     expect(md).not.toContain("### Top risks");
+  });
+
+  it("leads with the Cyber Essentials posture headline", () => {
+    const md = renderAssessmentMarkdown(
+      assess([
+        concern("critical", { rule_id: "trivy:AVD-AWS-0088", evidence: "unencrypted at rest" }),
+      ]),
+    );
+    expect(md).toMatch(/Cyber Essentials posture: \d+ \/ 100/);
+    expect(md).toContain("control(s) at risk");
+  });
+
+  it("renders the run-to-run delta line when a baseline delta is supplied", () => {
+    const md = renderAssessmentMarkdown(assess([concern("high")]), {
+      delta: { delta: { added: 2, fixed: 3, unchanged: 12 }, since: "2026-06-01" },
+    });
+    expect(md).toContain("Since baseline (2026-06-01)");
+    expect(md).toContain("2 new");
+    expect(md).toContain("3 fixed");
+    expect(md).toContain("12 unchanged");
+  });
+
+  it("reads 'no status changes' when nothing was added or fixed since baseline", () => {
+    const md = renderAssessmentMarkdown(assess([concern("high")]), {
+      delta: { delta: { added: 0, fixed: 0, unchanged: 5 }, since: "2026-06-01" },
+    });
+    expect(md).toContain("no status changes");
+  });
+
+  it("renders the waiver audit block with reason, source and expiry honesty", () => {
+    const open = concern("high", { rule_id: "checkov:CKV_AWS_260", evidence: "public ingress" });
+    const waived: Concern = {
+      ...concern("critical", { rule_id: "trivy:AVD-AWS-0088", evidence: "unencrypted" }),
+      suppression: { source: "inline", reason: "accepted by security", expires: null },
+    };
+    const crosswalk = buildCrosswalkReport(
+      [open].map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+    );
+    const s = buildAssessment([open], crosswalk, buildVerificationSummary([open], []), [waived]);
+    const md = renderAssessmentMarkdown(s);
+    expect(md).toContain("Accepted / waived findings (1)");
+    expect(md).toContain("accepted by security");
+    expect(md).toContain("auto-resurfaces");
+    expect(md).toContain("no expiry");
+  });
+
+  it("ends with the in-comment Remediate CTA when there are open concerns", () => {
+    const md = renderAssessmentMarkdown(assess([concern("high")]));
+    expect(md).toContain("Fix it from here");
+    expect(md).toContain("@terramend fix all high-severity");
+  });
+
+  it("omits the Remediate CTA on a clean report (nothing to fix)", () => {
+    const md = renderAssessmentMarkdown(assess([]));
+    expect(md).not.toContain("@terramend fix");
   });
 });

@@ -27,6 +27,7 @@ import { join } from "node:path";
 import * as core from "@actions/core";
 import type { AgentResult } from "#app/agents/shared";
 import { deleteProgressComment } from "#app/mcp/comment";
+import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
 import { evaluateGate, loadBaseline } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
@@ -161,7 +162,7 @@ export async function finalizeSuccessRun(input: {
     core.setOutput("result", input.toolState.output);
   }
 
-  await emitFindingsOutputs(input.toolState);
+  await emitFindingsOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
 
   // best-effort report to Terramend Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
@@ -195,7 +196,10 @@ export async function finalizeSuccessRun(input: {
  * Best-effort like every other finalize step: an emit failure must not flip the
  * run outcome.
  */
-async function emitFindingsOutputs(toolState: ToolState): Promise<void> {
+async function emitFindingsOutputs(
+  toolState: ToolState,
+  requiredControls: string[],
+): Promise<void> {
   const concerns = toolState.lastScanConcerns;
   if (!concerns) return;
   const active = concerns.filter((c) => !c.suppression);
@@ -209,16 +213,30 @@ async function emitFindingsOutputs(toolState: ToolState): Promise<void> {
     // above High. With no baseline file present, every active concern is "new", so
     // this is a plain High/Critical gate. Suppressed concerns are already excluded.
     const gate = evaluateGate(active, loadBaseline(workspace));
+
+    // Required-controls policy: any OPEN finding mapping to a control the operator
+    // marked required fails the gate REGARDLESS of severity (binds the compliance
+    // crosswalk to the gate). Empty list → no-op.
+    const requiredViolations = requiredControlViolations(active, requiredControls);
+    const pass = gate.pass && requiredViolations.length === 0;
+
     core.setOutput("findings-new-count", String(gate.newConcerns.length));
-    core.setOutput("findings-gate", gate.pass ? "pass" : "fail");
+    core.setOutput("findings-required-count", String(requiredViolations.length));
+    core.setOutput("findings-gate", pass ? "pass" : "fail");
     if (!gate.pass) {
       const base = gate.hasBaseline ? " above the baseline" : "";
       log.info(`» gate: FAIL — ${gate.gating.length} new high/critical finding(s)${base}`);
     }
+    if (requiredViolations.length > 0) {
+      log.info(
+        `» gate: FAIL — ${requiredViolations.length} open finding(s) on a required control (any severity)`,
+      );
+    }
 
-    // PR inline annotations: new high/critical → error, everything else active →
-    // warning. Surfaces findings on the "Files changed" view + the check summary.
-    const gatingIds = new Set(gate.gating.map((c) => c.id));
+    // PR inline annotations: a new high/critical OR a required-control violation →
+    // error, everything else active → warning. Surfaces findings on the "Files
+    // changed" view + the check summary.
+    const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
     for (const a of buildFindingAnnotations(active, gatingIds)) {
       const props = { title: a.title, file: a.file, startLine: a.startLine };
       if (a.level === "error") core.error(a.message, props);

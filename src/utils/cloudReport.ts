@@ -1,8 +1,14 @@
 import * as core from "@actions/core";
-import { mapConcernToControls } from "#app/mcp/crosswalk";
+import { cyberEssentialsControls, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { riskScore } from "#app/mcp/terraform/risk";
-import { type Concern, concernKeyOf, type Severity } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
+
+// The CE score is computed in the shared `cyberEssentials` module so the Assess
+// report and this Cloud report report the identical number; re-exported here to
+// keep this module's existing public surface (and the report test) intact.
+export { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
+
 import type { ToolState } from "#app/toolState";
 import { apiFetch } from "#app/utils/apiFetch";
 import { isBackendConfigured } from "#app/utils/apiUrl";
@@ -67,45 +73,6 @@ function normalizeMode(mode: string | undefined): string | undefined {
   if (!mode) return undefined;
   const m = mode.toLowerCase();
   return RUN_MODES.has(m) ? m : undefined;
-}
-
-const CE_FRAMEWORK = "Cyber Essentials";
-
-// Points deducted from a perfect 100 per OPEN Cyber-Essentials concern, by
-// severity. Tuned so a handful of mediums stays in the 80s while a single
-// critical reads unambiguously as "action required" (the dashboard's red band).
-const CE_SEVERITY_PENALTY: Record<Severity, number> = {
-  critical: 25,
-  high: 12,
-  medium: 5,
-  low: 2,
-  info: 0,
-};
-
-/** The Cyber Essentials control labels a concern touches (via the indicative
- *  crosswalk), or `[]` when it maps to none — what the finding-detail "Maps to
- *  Cyber Essentials" panel renders. */
-function cyberEssentialsControls(concern: Concern): string[] {
-  return mapConcernToControls(concern)
-    .controls.filter((c) => c.framework === CE_FRAMEWORK)
-    .map((c) => c.control);
-}
-
-/**
- * The repo's Cyber Essentials posture as a deterministic 0–100 score — what the
- * dashboard's "CE SCORE" shows. Honest by construction: only OPEN (non-suppressed)
- * concerns that map to a Cyber Essentials control deduct from a perfect 100, so a
- * suppressed/accepted finding or one that doesn't touch a CE control never moves
- * the score, and a clean repo scores 100. Pure.
- */
-export function cyberEssentialsScore(concerns: Concern[]): number {
-  let penalty = 0;
-  for (const c of concerns) {
-    if (c.suppression) continue;
-    if (cyberEssentialsControls(c).length === 0) continue;
-    penalty += CE_SEVERITY_PENALTY[c.severity];
-  }
-  return Math.max(0, Math.round(100 - penalty));
 }
 
 /** Build the `/report` request body from the finished run's tool state. Exported

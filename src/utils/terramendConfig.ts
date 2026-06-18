@@ -52,6 +52,7 @@ export const TERRAMEND_CONFIG_KEYS = [
   "grouping",
   "autonomy_threshold",
   "module_catalogue",
+  "required_controls",
 ] as const;
 
 export type TerramendConfigKey = (typeof TERRAMEND_CONFIG_KEYS)[number];
