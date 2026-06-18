@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { type } from "arktype";
+import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/types";
@@ -85,7 +86,14 @@ const DEFAULT_POLICY_DIRS = ["policy", "policies", ".conftest"];
  * that exists. Returns null when none is found. */
 function resolvePolicyDir(cwd: string, explicit: string | undefined): string | null {
   if (explicit) {
-    const abs = isAbsolute(explicit) ? explicit : join(cwd, explicit);
+    // Confine the agent-supplied dir to the workspace so it can't load Rego from
+    // outside the repo; escape degrades to a skip (same doctrine as the siblings).
+    let abs: string;
+    try {
+      abs = resolveWithinCwd(cwd, explicit);
+    } catch {
+      return null;
+    }
     return existsSync(abs) ? abs : null;
   }
   for (const d of DEFAULT_POLICY_DIRS) {
@@ -127,8 +135,14 @@ export function PolicyCheckTool(ctx: ToolContext) {
       // resolve the target file: explicit arg, else a conventional plan JSON.
       let targetFile: string | null = null;
       if (target) {
-        const abs = isAbsolute(target) ? target : join(cwd, target);
-        targetFile = existsSync(abs) ? abs : null;
+        // Confine the agent-supplied target to the workspace (see resolvePolicyDir).
+        let abs: string | null = null;
+        try {
+          abs = resolveWithinCwd(cwd, target);
+        } catch {
+          abs = null;
+        }
+        targetFile = abs && existsSync(abs) ? abs : null;
         if (!targetFile) {
           return toolSkip(
             "target_not_found",

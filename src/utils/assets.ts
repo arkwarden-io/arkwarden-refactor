@@ -15,6 +15,11 @@ const ASSET_HOST = String.raw`(?:github\.com\/(?:user-attachments\/assets|[^/\s]
 const MARKDOWN_IMAGE = new RegExp(String.raw`!\[[^\]]*\]\((https:\/\/${ASSET_HOST}[^\s"')]+)`, "g");
 const HTML_IMAGE = new RegExp(String.raw`<img[^>]+src=["'](https:\/\/${ASSET_HOST}[^"'\s]+)`, "g");
 
+// Bound the download of an attacker-controlled (PR/issue/comment-sourced) asset
+// url: a hung or oversized response must not stall the run or exhaust memory.
+const ASSET_FETCH_TIMEOUT_MS = 20_000;
+const MAX_ASSET_BYTES = 50 * 1024 * 1024;
+
 const ALLOWED_EXTENSIONS = new Set([
   ".png",
   ".jpg",
@@ -70,13 +75,24 @@ async function downloadAsset(
   try {
     const res = await fetch(url, {
       headers: needsAuth ? { Authorization: `Bearer ${githubToken}` } : {},
+      signal: AbortSignal.timeout(ASSET_FETCH_TIMEOUT_MS),
     });
     if (!res.ok) {
       log.warning(`[assets] failed to download ${url}: ${res.status}`);
       return null;
     }
 
+    const declared = Number(res.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > MAX_ASSET_BYTES) {
+      log.warning(`[assets] skipping ${url}: ${declared} bytes exceeds ${MAX_ASSET_BYTES} cap`);
+      return null;
+    }
+
     const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length > MAX_ASSET_BYTES) {
+      log.warning(`[assets] skipping ${url}: body exceeds ${MAX_ASSET_BYTES} cap`);
+      return null;
+    }
     const ext = resolveExtension(url, res.headers.get("content-type"));
     const filename = `${crypto.createHash("sha256").update(url).digest("hex").slice(0, 16)}${ext}`;
     const localPath = path.join(assetsDir, filename);

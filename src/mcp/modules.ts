@@ -550,7 +550,18 @@ export function parseModuleInterface(hcl: string): ModuleInterface {
  * parse its interface. */
 export function collectModuleInterface(cwd: string, moduleDir: string): ModuleInterface {
   let text = "";
-  const full = moduleDir ? join(cwd, moduleDir) : cwd;
+  let full: string;
+  if (moduleDir) {
+    // Confine to the workspace so a `..`/absolute moduleDir can't read `*.tf`
+    // outside the repo; an escape degrades to an empty interface, not a throw.
+    try {
+      full = resolveWithinCwd(cwd, moduleDir);
+    } catch {
+      return { variables: [], outputs: [] };
+    }
+  } else {
+    full = cwd;
+  }
   try {
     for (const f of readdirSync(full)) {
       if (!f.endsWith(".tf")) continue;

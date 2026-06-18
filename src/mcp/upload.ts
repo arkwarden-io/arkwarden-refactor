@@ -8,6 +8,10 @@ import { execute, tool } from "#app/mcp/shared";
 import { apiFetch } from "#app/utils/apiFetch";
 import { log } from "#app/utils/cli";
 
+/** Server enforces this at `/api/upload/signed-url`; mirror it locally so an
+ *  oversized file is rejected before being buffered into memory. */
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 const UploadFileParams = type({
   path: type.string.describe(
     "absolute path to a file inside the repo working tree or the temp dir",
@@ -56,6 +60,12 @@ export function UploadFileTool(ctx: ToolContext) {
       // validate + resolve the path before reading: upload_file yields a
       // permanent public URL, so an unconstrained read is an exfiltration sink.
       const safePath = resolveUploadPath(params.path);
+      const { size } = fs.statSync(safePath);
+      if (size > MAX_UPLOAD_BYTES) {
+        throw new Error(
+          `upload_file: '${params.path}' is ${size} bytes, exceeding the ${MAX_UPLOAD_BYTES}-byte (10MB) limit.`,
+        );
+      }
       // read file from disk eagerly on purpose to avoid its content being changed by the time it's uploaded
       const buffer = fs.readFileSync(safePath);
       const filename = path.basename(safePath);

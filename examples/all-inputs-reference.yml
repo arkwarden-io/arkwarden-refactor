@@ -68,6 +68,9 @@ jobs:
           gitleaks: "false" # "true" also runs the external gitleaks secret scanner before push
           cost_increase_block_usd: "" # escalate to needs-human when monthly spend rises by ≥ $N (needs infracost)
 
+          # ── compliance gate ──────────────────────────────────────────────────
+          required_controls: "" # crosswalk controls that MUST stay clean — any OPEN finding mapping to one fails `findings-gate` at ANY severity. Comma/newline list; each entry matches a framework ("Cyber Essentials"), a control or pack id ("Secure Configuration" / "Cyber Essentials|Secure Configuration" / "A2.1"), or a theme ("encryption-at-rest"). Also settable in .terramend.yml (input wins). An org's Cloud "Required controls" policy is merged in automatically over run-context. Default: none.
+
           # ── modules & generation ─────────────────────────────────────────────
           module_catalogue:
             | # approved modules to PREFER over raw resources ([name=]<source>[ <version>])
@@ -95,6 +98,10 @@ jobs:
 
           # ── hosted (open-core) backend — leave unset for standalone BYOK ──────
           # API_URL: ${{ secrets.API_URL }}   # enables learnings + human-edit-capture persistence
+          # api_token (an INPUT, not env): set `api_token: ${{ secrets.TERRAMEND_API_TOKEN }}` under `with:`
+          #   above — a tmnd_ org token (report:write) that POSTs this run's findings/posture to the Terramend
+          #   Cloud dashboard after a successful run. Omit for pure OSS (results stay in CI). The GitHub App path
+          #   is tokenless and reports separately.
 
       # Optional: publish the scan to the Security tab (the agent must call
       # terraform_emit_sarif — ask for it in the prompt). Needs security-events: write.
