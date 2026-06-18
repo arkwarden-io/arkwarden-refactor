@@ -267,9 +267,21 @@ const isTerramend = (actor: string | null | undefined): boolean => {
   return !!actor && (actor === "terramend" || actor === "terramenddev");
 };
 
+/** Union the locally-configured required controls (action input / `.terramend.yml`)
+ *  with the org's Cloud "required controls" policy (delivered over run-context).
+ *  Either source can mandate a control; both are the org's own settings. Undefined
+ *  when both are empty, to preserve the "no policy" shape the gate treats as a no-op. */
+function mergeRequiredControls(local: string[] | undefined, org: string[]): string[] | undefined {
+  const merged = [...new Set([...(local ?? []), ...org])];
+  return merged.length ? merged : undefined;
+}
+
 export function resolvePayload(
   resolvedPromptInput: ResolvedPromptInput,
   repoSettings: RepoSettings,
+  /** The org's mandatory pack-control ids from the Cloud run-context (org-scoped).
+   *  Merged with the local `required_controls` so the dashboard policy gates CI. */
+  orgRequiredControls: string[] = [],
 ) {
   const [prompt, jsonPayload] =
     typeof resolvedPromptInput !== "string"
@@ -375,8 +387,12 @@ export function resolvePayload(
     // compliance controls that must have NO open finding — a finding mapping to
     // one fails the gate regardless of severity (the "required controls" policy:
     // binds the crosswalk to the gate). Matched by framework / control /
-    // `framework|control` / title / theme. Input wins over `.terramend.yml`.
-    requiredControls: parseGlobList(inputs.required_controls ?? fileConfig.required_controls),
+    // `framework|control` / title / theme / Cloud pack id. The local config (input
+    // > `.terramend.yml`) is UNIONED with the org's Cloud policy (run-context).
+    requiredControls: mergeRequiredControls(
+      parseGlobList(inputs.required_controls ?? fileConfig.required_controls),
+      orgRequiredControls,
+    ),
     // opt in to the external gitleaks engine on top of the built-in
     // secret scanner (best-effort; degrades to built-in only when absent).
     gitleaks: parseBooleanInput(inputs.gitleaks),

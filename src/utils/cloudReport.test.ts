@@ -114,8 +114,11 @@ describe("buildReportBody", () => {
     expect(body.ce_score).toBe(88);
     expect(body.prs_open).toBe(1);
     expect(body.findings).toHaveLength(1);
-    // The unencrypted-S3 concern maps to the CE "Secure Configuration" control.
-    expect(body.findings[0]?.compliance).toContain("Secure Configuration");
+    // The unencrypted-S3 concern (encryption-at-rest theme) maps to the maintained
+    // pack's encryption controls — CE A2.1, ISO A.8.24, NCSC P2 — the ids the Cloud
+    // dashboard joins its per-control verdicts on (no longer engine control names).
+    expect(body.findings[0]?.compliance).toEqual(expect.arrayContaining(["A2.1", "A.8.24", "P2"]));
+    expect(body.findings[0]?.compliance).not.toContain("Secure Configuration");
     expect(body.findings[0]).toMatchObject({
       concern_id: "abc123def456",
       source: "trivy",

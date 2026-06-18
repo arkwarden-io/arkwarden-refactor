@@ -15,6 +15,9 @@ export interface RunContextData {
   apiToken: string;
   oss: boolean;
   plan: AccountPlan;
+  /** The org's mandatory crosswalk-pack control ids (Cloud "required controls"
+   *  policy), org-scoped via the authenticated run-context. Merged into the gate. */
+  requiredControls: string[];
 }
 
 interface ResolveRunContextDataParams {
@@ -54,5 +57,6 @@ export async function resolveRunContextData(
     apiToken: runContext.apiToken,
     oss: runContext.oss,
     plan: runContext.plan,
+    requiredControls: runContext.requiredControls,
   };
 }

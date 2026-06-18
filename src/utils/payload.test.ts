@@ -534,6 +534,31 @@ describe("resolvePayload — Terraform remediation inputs", () => {
   });
 });
 
+describe("resolvePayload — required controls (Cloud org policy merge)", () => {
+  it("unions the org's Cloud required controls with the local config", () => {
+    setInputs({ required_controls: "encryption-at-rest" });
+    const payload = resolvePayload("p", makeRepoSettings(), ["A2.1", "A4.1"]);
+    expect(payload.requiredControls).toEqual(
+      expect.arrayContaining(["encryption-at-rest", "A2.1", "A4.1"]),
+    );
+  });
+
+  it("uses the org policy alone when there is no local config", () => {
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings(), ["A2.1"]).requiredControls).toEqual(["A2.1"]);
+  });
+
+  it("is undefined (a gate no-op) when neither local config nor org policy set any", () => {
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings()).requiredControls).toBeUndefined();
+  });
+
+  it("dedupes a control required by both the local config and the org policy", () => {
+    setInputs({ required_controls: "A2.1" });
+    expect(resolvePayload("p", makeRepoSettings(), ["A2.1"]).requiredControls).toEqual(["A2.1"]);
+  });
+});
+
 describe("resolveOutputSchema", () => {
   it("returns undefined when the input is unset", () => {
     setInputs({});

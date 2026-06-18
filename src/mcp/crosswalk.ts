@@ -239,6 +239,61 @@ export function mapConcernToControls(concern: {
   return { themes, controls };
 }
 
+/**
+ * Authored mapping from a defect THEME → the maintained Cloud crosswalk PACK
+ * control ids it evidences (terramend-ui `src/features/crosswalk/pack.ts`). This
+ * is the engine⇄Cloud JOIN KEY: a reported finding carries these ids in its
+ * `compliance[]`, so the Cloud `/compliance` verdicts and the required-control
+ * violation detection bind to REAL findings (without it they keyed on engine
+ * control names and never joined the pack's ids — the C1 divergence).
+ *
+ * HAND-SYNCED with pack.ts, exactly like the report wire schema — every id here
+ * must exist there. The engine themes are coarser than the pack's controls, so a
+ * theme fans out to every control it plausibly evidences (conservative: an
+ * exposure finding lights all boundary/exposure controls rather than risk a false
+ * pass on a related one). A theme with no honest pack control maps to `[]` — we
+ * emit NOTHING rather than mis-attribute (vuln-management, key-rotation and
+ * malware controls have no code-verifiable theme and stay unmapped).
+ */
+const THEME_TO_PACK_CONTROLS: Record<string, string[]> = {
+  // encryption at rest → CE A2.1, ISO A.8.24, NCSC P2.
+  "encryption-at-rest": ["A2.1", "A.8.24", "P2"],
+  // in-transit has no CE/ISO-pinned control here → NCSC P1 only.
+  "encryption-in-transit": ["P1"],
+  // boundary + public storage exposure across all three frameworks.
+  "public-exposure": ["A1.1", "A1.2", "A2.3", "A.8.20", "A.5.23", "P5"],
+  "least-privilege": ["A4.1", "A.5.15", "P9"],
+  // secure configuration & logging (CE A2.2 explicitly covers logging).
+  "logging-audit": ["A2.2", "A.8.16", "P13"],
+  // resilience maps onto NCSC P2 (asset protection & resilience).
+  "backup-resilience": ["P2"],
+  // hardcoded secrets are a secure-configuration failure (CE A2.2).
+  "secrets-management": ["A2.2"],
+};
+
+/** The maintained-pack control ids a concern's themes evidence (deduped, sorted).
+ *  Empty when nothing maps. Pure. See {@link THEME_TO_PACK_CONTROLS}. */
+function packControlsForThemes(themes: string[]): string[] {
+  const ids = new Set<string>();
+  for (const theme of themes) {
+    for (const id of THEME_TO_PACK_CONTROLS[theme] ?? []) ids.add(id);
+  }
+  return [...ids].sort();
+}
+
+/**
+ * The maintained Cloud-pack control ids a single concern maps to — the values
+ * the cloud report puts in each finding's `compliance[]` so the dashboard's
+ * control verdicts and required-control gate join on real findings. Pure.
+ */
+export function packControlsForConcern(concern: {
+  rule_id: string;
+  evidence: string;
+  category?: string;
+}): string[] {
+  return packControlsForThemes(mapConcernToControls(concern).themes);
+}
+
 export interface ConcernForCrosswalk {
   id: string;
   rule_id: string;
@@ -319,9 +374,11 @@ export function buildCrosswalkReport(concerns: ConcernForCrosswalk[]): Crosswalk
 /**
  * The tokens a `required_controls` policy can match a concern on (lower-cased):
  * each mapped control's framework, control id, `framework|control` key and title,
- * plus the defect themes. So a policy entry can require a whole framework
- * ("Cyber Essentials"), a single control ("Secure Configuration" or
- * "Cyber Essentials|Secure Configuration"), or a theme ("encryption-at-rest"). Pure.
+ * the defect themes, AND the maintained-pack control ids the concern evidences.
+ * So a policy entry can require a whole framework ("Cyber Essentials"), a single
+ * control ("Secure Configuration" or "Cyber Essentials|Secure Configuration"), a
+ * theme ("encryption-at-rest"), or a Cloud-pack control id ("A2.1") — the last is
+ * what the Cloud "required controls" policy sends down via run-context. Pure.
  */
 export function controlMatchTokens(concern: {
   rule_id: string;
@@ -337,6 +394,9 @@ export function controlMatchTokens(concern: {
     tokens.add(`${c.framework}|${c.control}`.toLowerCase());
     tokens.add(c.title.toLowerCase());
   }
+  // The Cloud pack control ids (e.g. "A2.1") so an org's dashboard required-control
+  // policy, delivered as pack ids over run-context, enforces in the CI gate.
+  for (const id of packControlsForThemes(themes)) tokens.add(id.toLowerCase());
   return [...tokens];
 }
 

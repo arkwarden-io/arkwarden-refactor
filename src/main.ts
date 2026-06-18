@@ -164,8 +164,13 @@ export async function main(): Promise<MainResult> {
     setEnvAllowlist(runContext.repoSettings.envAllowlist);
   }
 
-  // resolve payload to determine shell permission
-  const payload = resolvePayload(resolvedPromptInput, runContext.repoSettings);
+  // resolve payload to determine shell permission. The org's Cloud "required
+  // controls" policy (org-scoped, from run-context) is merged into the gate here.
+  const payload = resolvePayload(
+    resolvedPromptInput,
+    runContext.repoSettings,
+    runContext.requiredControls,
+  );
   toolState.model = payload.model;
   if (payload.event.trigger === "pull_request_synchronize") {
     toolState.beforeSha = payload.event.before_sha;

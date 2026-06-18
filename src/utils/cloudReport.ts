@@ -1,5 +1,6 @@
 import * as core from "@actions/core";
-import { cyberEssentialsControls, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
+import { packControlsForConcern } from "#app/mcp/crosswalk";
+import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { riskScore } from "#app/mcp/terraform/risk";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
@@ -95,9 +96,11 @@ export function buildReportBody(toolState: ToolState) {
     // "Open rule docs" link instead of placeholders.
     code_snippet: c.code_snippet ?? undefined,
     doc_url: ruleDocUrl(c) ?? undefined,
-    // Indicative Cyber Essentials controls this concern touches — lights up the
-    // finding-detail "Maps to Cyber Essentials" panel (empty array = no mapping).
-    compliance: cyberEssentialsControls(c),
+    // The maintained-pack control ids this concern evidences (CE / ISO 27001 /
+    // NCSC), the engine⇄Cloud join key the dashboard's per-control verdicts and
+    // required-control gate key on (empty array = no mapping). See
+    // crosswalk.packControlsForConcern — hand-synced with terramend-ui pack.ts.
+    compliance: packControlsForConcern(c),
     // 2b-viii: the composite risk score (CVSS anchor + exposure + fix-with-proof
     // boost) so the Cloud dashboard can surface the "top N that matter".
     risk_score: riskScore(c),

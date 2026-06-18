@@ -4,6 +4,7 @@ import {
   ComplianceCrosswalkTool,
   controlMatchTokens,
   mapConcernToControls,
+  packControlsForConcern,
   requiredControlViolations,
 } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
@@ -95,6 +96,33 @@ describe("buildCrosswalkReport", () => {
   });
 });
 
+describe("packControlsForConcern", () => {
+  it("maps an encryption concern to the pack's encryption control ids (CE/ISO/NCSC)", () => {
+    const ids = packControlsForConcern({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled",
+    });
+    expect(ids).toEqual(expect.arrayContaining(["A2.1", "A.8.24", "P2"]));
+    // engine control NAMES never leak onto the wire (the C1 fix).
+    expect(ids).not.toContain("Secure Configuration");
+  });
+
+  it("maps a public-ingress concern to the boundary/exposure control ids", () => {
+    const ids = packControlsForConcern({
+      rule_id: "checkov:CKV_AWS_260",
+      evidence: "Security group allows ingress from 0.0.0.0/0 to port 22",
+    });
+    expect(ids).toEqual(expect.arrayContaining(["A1.1", "A1.2", "A.8.20", "P5"]));
+  });
+
+  it("is empty and deduped/sorted — honest, never forced", () => {
+    expect(packControlsForConcern({ rule_id: "fmt", evidence: "not formatted" })).toEqual([]);
+    const ids = packControlsForConcern({ rule_id: "x", evidence: "encryption kms at rest" });
+    expect([...ids]).toEqual([...ids].sort());
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
 describe("controlMatchTokens", () => {
   it("exposes framework, control, framework|control, title and theme tokens (lower-cased)", () => {
     const tokens = controlMatchTokens({
@@ -104,6 +132,23 @@ describe("controlMatchTokens", () => {
     expect(tokens).toContain("public-exposure"); // theme
     expect(tokens).toContain("cyber essentials"); // framework, lower-cased
     expect(tokens.every((t) => t === t.toLowerCase())).toBe(true);
+  });
+
+  it("includes the Cloud pack control ids so a dashboard required-control gates CI", () => {
+    const tokens = controlMatchTokens({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled",
+    });
+    expect(tokens).toContain("a2.1"); // pack id, lower-cased
+  });
+});
+
+describe("requiredControlViolations by Cloud pack id", () => {
+  it("flags an open finding whose pack id the org marked required (any severity)", () => {
+    // The Cloud sends pack ids (e.g. 'A2.1') as required controls via run-context.
+    const enc = concern({ severity: "low" });
+    expect(requiredControlViolations([enc], ["A2.1"])).toHaveLength(1);
+    expect(requiredControlViolations([enc], ["a2.1"])).toHaveLength(1); // case-insensitive
   });
 });
 

@@ -53,6 +53,15 @@ export interface RunContext {
   apiToken: string;
   oss: boolean;
   plan: AccountPlan;
+  /**
+   * The maintained-pack control ids this run's ORG marked MANDATORY in the Cloud
+   * dashboard (the "required controls" policy). Org-scoped by construction — the
+   * run-context call is authenticated to exactly one org + repo, so a run only
+   * ever receives its own org's policy. Merged into the gate's `required_controls`
+   * so an open finding on any of these fails CI regardless of severity. `[]` for
+   * OSS / unmanaged runs.
+   */
+  requiredControls: string[];
 }
 
 const defaultSettings: RepoSettings = {
@@ -76,6 +85,7 @@ const defaultRunContext: RunContext = {
   apiToken: "",
   oss: false,
   plan: "none",
+  requiredControls: [],
 };
 
 /**
@@ -117,6 +127,7 @@ export async function fetchRunContext(params: {
       apiToken: string;
       oss?: boolean;
       plan?: AccountPlan;
+      requiredControls?: string[];
     } | null;
 
     if (data === null) {
@@ -137,6 +148,7 @@ export async function fetchRunContext(params: {
       apiToken: data.apiToken,
       oss: data.oss ?? false,
       plan: data.plan ?? "none",
+      requiredControls: Array.isArray(data.requiredControls) ? data.requiredControls : [],
     };
   } catch {
     clearTimeout(timeoutId);
