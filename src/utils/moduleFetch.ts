@@ -13,9 +13,17 @@
  * env injection (Git ≥ 2.31). We add an `http.https://<host>/.extraheader`
  * carrying a Basic auth header (the same pattern actions/checkout uses), scoped
  * to the terraform subprocess only — no global/file config is mutated and the
- * token never lands on disk. Only HTTPS `git::` sources are covered; an SSH /
- * deploy-key source needs a key, which is out of scope here.
+ * token never lands on disk.
+ *
+ * SSH / deploy-key sources (`git::ssh://…` / `git::git@host:…`) are a separate
+ * transport: `module_fetch_ssh_key` supplies a private key, which — unlike the
+ * token — MUST exist as a file for `ssh -i`. We write it 0600 into the run's
+ * tmpdir (wiped at run end), never the home dir or a committed path, and point a
+ * scoped `GIT_SSH_COMMAND` at it. Both credentials can apply in one run (HTTPS
+ * token for `git::https`, SSH key for `git::ssh`); they're independent env.
  */
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 /** the `x-access-token:<token>` Basic header value Git sends per request. */
 function basicAuthHeader(token: string): string {
@@ -70,16 +78,61 @@ export function moduleFetchHosts(serverUrl = process.env.GITHUB_SERVER_URL): str
   return hosts;
 }
 
+function defaultWriteKey(path: string, contents: string): void {
+  // mode on writeFileSync is honoured on POSIX (the GitHub Actions runner); the
+  // explicit chmod is belt-and-suspenders for an existing-file overwrite + Windows
+  // local dev (where ssh applies its own perms model).
+  writeFileSync(path, contents, { mode: 0o600 });
+  try {
+    chmodSync(path, 0o600);
+  } catch {
+    /* best-effort — ssh still refuses a world-readable key on POSIX */
+  }
+}
+
 /**
- * Resolve the module-fetch git env for a run, or undefined when no
- * `module_fetch_token` was supplied (the common case — public/registry/local
- * modules need no credential). The result is merged into the env of the
- * `terraform init`/`plan` invocations so private cross-repo modules resolve.
+ * Build the SSH env for fetching a private `git::ssh://…` module. The key MUST be
+ * a file for `ssh -i`, so it is written 0600 into `keyDir` (the run's tmpdir,
+ * wiped at run end) — never the home dir, never committed. `IdentitiesOnly=yes`
+ * stops ssh falling back to an agent or other keys; `StrictHostKeyChecking=accept-new`
+ * trusts the host on first use rather than the interactive prompt that would hang a
+ * headless run. Pure given an injected writer (so it is unit-testable without fs).
+ * Returns `{}` for a blank key.
  */
-export function resolveModuleFetchEnv(payload: {
-  moduleFetchToken?: string | undefined;
-}): Record<string, string> | undefined {
+export function buildModuleFetchSshEnv(
+  sshKey: string,
+  keyDir: string,
+  writeKey: (path: string, contents: string) => void = defaultWriteKey,
+): Record<string, string> {
+  const key = sshKey.trim();
+  if (!key) return {};
+  const keyPath = join(keyDir, "module_fetch_key");
+  // ssh rejects a key without a trailing newline.
+  writeKey(keyPath, key.endsWith("\n") ? key : `${key}\n`);
+  const sshPath = keyPath.replace(/\\/g, "/"); // GIT_SSH_COMMAND is shell-parsed
+  return {
+    GIT_SSH_COMMAND: `ssh -i "${sshPath}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`,
+  };
+}
+
+/**
+ * Resolve the module-fetch git env for a run, or undefined when neither a
+ * `module_fetch_token` (HTTPS) nor a `module_fetch_ssh_key` (SSH) was supplied
+ * (the common case — public/registry/local modules need no credential). The result
+ * is merged into the env of the `terraform init`/`plan` invocations so private
+ * cross-repo modules resolve. SSH activates only when `opts.sshKeyDir` is given (a
+ * writable scratch dir for the ephemeral key — the run's tmpdir at the real sites).
+ */
+export function resolveModuleFetchEnv(
+  payload: { moduleFetchToken?: string | undefined; moduleFetchSshKey?: string | undefined },
+  opts: { sshKeyDir?: string; writeKey?: (path: string, contents: string) => void } = {},
+): Record<string, string> | undefined {
+  const env: Record<string, string> = {};
   const token = payload.moduleFetchToken?.trim();
-  if (!token) return undefined;
-  return buildModuleFetchGitEnv(token, moduleFetchHosts());
+  if (token) Object.assign(env, buildModuleFetchGitEnv(token, moduleFetchHosts()));
+  const sshKey = payload.moduleFetchSshKey?.trim();
+  if (sshKey && opts.sshKeyDir) {
+    Object.assign(env, buildModuleFetchSshEnv(sshKey, opts.sshKeyDir, opts.writeKey));
+  }
+  return Object.keys(env).length > 0 ? env : undefined;
 }

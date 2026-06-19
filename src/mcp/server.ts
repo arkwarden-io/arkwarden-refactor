@@ -60,7 +60,9 @@ import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix"
 import {
   InfracostDiffTool,
   ReadFindingsTool,
+  TerraformDiagramTool,
   TerraformEmitEvidenceTool,
+  TerraformEmitOscalTool,
   TerraformEmitSarifTool,
   TerraformPlanTool,
   TerraformScanTool,
@@ -199,6 +201,8 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Tool<any
     ScaffoldTerratestTool(ctx),
     TerraformEmitSarifTool(ctx),
     TerraformEmitEvidenceTool(ctx),
+    TerraformEmitOscalTool(ctx),
+    TerraformDiagramTool(ctx),
     PolicyCheckTool(ctx),
     ComplianceCrosswalkTool(ctx),
   ];

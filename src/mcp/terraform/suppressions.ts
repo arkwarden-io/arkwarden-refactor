@@ -111,17 +111,27 @@ const NATIVE_PATTERNS: readonly NativePattern[] = [
   { tool: "trivy", re: /#\s*trivy:ignore:([A-Za-z0-9._\-*]+)(?:\s+exp:(\d{4}-\d{2}-\d{2}))?\s*$/i },
 ];
 
-/**
- * Parse native scanner skip directives (`#checkov:skip=…`, `#tfsec:ignore:…`,
- * `#trivy:ignore:…`) into the unified `Suppression` shape so they can be honoured
- * and audited alongside `#terramend:ignore`. Native skips don't mandate a reason
- * (their tools don't), so a synthetic one records the provenance. The rule is
- * namespaced (`checkov:CKV_AWS_20`) so it matches a surviving concern's `rule_id`.
- */
-export function parseNativeSuppressions(content: string, file: string): ParsedSuppressions {
-  const suppressions: Suppression[] = [];
+/** A native scanner-skip directive with its source location — the line-aware shape
+ *  behind both the suppression pipeline and the orphan-skip audit. */
+export interface NativeSkip {
+  tool: string;
+  /** namespaced rule, e.g. "checkov:CKV_AWS_20" — matches a concern's `rule_id`. */
+  rule: string;
+  reason: string;
+  expires: string | null;
+  file: string;
+  /** 1-based line of the directive. */
+  line: number;
+}
+
+/** Collect every native scanner-skip directive in a file, WITH line numbers. The
+ *  single source of truth for native-skip parsing (used by the suppression pipeline
+ *  and the orphan-skip audit). At most one directive per line. */
+export function collectNativeSkips(content: string, file: string): NativeSkip[] {
+  const out: NativeSkip[] = [];
   const lines = content.split(/\r?\n/);
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
     for (const { tool, re } of NATIVE_PATTERNS) {
       const m = line.match(re);
       if (!m) continue;
@@ -130,19 +140,79 @@ export function parseNativeSuppressions(content: string, file: string): ParsedSu
       // checkov captures a reason in group 2; tfsec/trivy capture an expiry there.
       const reason = tool === "checkov" ? (m[2] ?? "").trim() : "";
       const expires = tool === "checkov" ? null : (m[2] ?? null);
-      suppressions.push({
-        source: "inline",
+      out.push({
         tool,
         rule: `${tool}:${ruleId}`,
         reason: reason || `Native ${tool} skip directive`,
         expires,
-        paths: [],
         file,
+        line: i + 1,
       });
       break; // at most one directive per line
     }
   }
+  return out;
+}
+
+/**
+ * Parse native scanner skip directives (`#checkov:skip=…`, `#tfsec:ignore:…`,
+ * `#trivy:ignore:…`) into the unified `Suppression` shape so they can be honoured
+ * and audited alongside `#terramend:ignore`. Native skips don't mandate a reason
+ * (their tools don't), so a synthetic one records the provenance. The rule is
+ * namespaced (`checkov:CKV_AWS_20`) so it matches a surviving concern's `rule_id`.
+ */
+export function parseNativeSuppressions(content: string, file: string): ParsedSuppressions {
+  const suppressions: Suppression[] = collectNativeSkips(content, file).map((s) => ({
+    source: "inline",
+    tool: s.tool,
+    rule: s.rule,
+    reason: s.reason,
+    expires: s.expires,
+    paths: [],
+    file: s.file,
+  }));
   return { suppressions, warnings: [] };
+}
+
+/**
+ * Native skips that NO concern corresponds to — the owning scanner already dropped
+ * the finding (or the rule never fired), so the skip is invisible to Terramend's
+ * gate and posture. Surfacing these keeps scanner-native suppressions auditable
+ * (a `#checkov:skip` can silently hide a real issue forever). A skip "matches" a
+ * concern when its rule matches (exact / bare / `:suffix`) AND the file is the same.
+ * Canonical cross-rule matching (a trivy skip vs a checkov concern for the *same*
+ * issue) is a future taxonomy refinement — see `taxonomy.ts`.
+ */
+export function findOrphanNativeSkips(skips: NativeSkip[], concerns: Concern[]): NativeSkip[] {
+  return skips.filter(
+    (s) => !concerns.some((c) => c.location.file === s.file && ruleMatches(s.rule, c)),
+  );
+}
+
+export interface NativeSkipAudit {
+  /** every native skip found in the scanned tree. */
+  skips: NativeSkip[];
+  /** the subset with no corresponding concern (the audit signal). */
+  orphans: NativeSkip[];
+}
+
+/**
+ * Walk a file list, collect native skips, and partition them against the scan's
+ * concern set. `read` returns a file's content or null (missing). Pure given its
+ * inputs, so it's unit-testable without a real tree.
+ */
+export function auditNativeSkips(
+  files: string[],
+  concerns: Concern[],
+  read: (relPath: string) => string | null,
+): NativeSkipAudit {
+  const skips: NativeSkip[] = [];
+  for (const f of files) {
+    const content = read(f);
+    if (content === null) continue;
+    skips.push(...collectNativeSkips(content, f));
+  }
+  return { skips, orphans: findOrphanNativeSkips(skips, concerns) };
 }
 
 interface RawPolicyEntry {

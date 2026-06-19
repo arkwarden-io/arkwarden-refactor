@@ -411,7 +411,7 @@ export function runAssessmentPipeline(
   const selection = resolveToolSelection(ctx.payload);
   const outcomes = runScanners(cwd, {
     selection,
-    terraformEnv: resolveModuleFetchEnv(ctx.payload),
+    terraformEnv: resolveModuleFetchEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
   });
   const scanned = attachSourceSnippets(
     sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))

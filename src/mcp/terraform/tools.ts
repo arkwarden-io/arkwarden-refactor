@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { walkTfFiles } from "#app/mcp/modules";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
@@ -37,6 +38,7 @@ import {
   type RootPlan,
 } from "#app/mcp/terraform/plan";
 import { riskScore, topRisks } from "#app/mcp/terraform/risk";
+import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import {
   changedTerraformFiles,
   checkArgumentsAgainstSchema,
@@ -51,7 +53,7 @@ import {
   scanValidate,
 } from "#app/mcp/terraform/scanners";
 import { run } from "#app/mcp/terraform/subprocess";
-import { suppressConcerns } from "#app/mcp/terraform/suppressions";
+import { auditNativeSkips, suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
   concernKeyOf,
@@ -107,14 +109,18 @@ export function TerraformScanTool(ctx: LocalToolContext) {
       // optional module-fetch credential, both derived from the run payload so
       // the scan and its ✗→✓ verification re-scan see the identical toolchain.
       const selection = resolveToolSelection(ctx.payload);
-      const terraformEnv = resolveModuleFetchEnv(ctx.payload);
+      const terraformEnv = resolveModuleFetchEnv(ctx.payload, { sshKeyDir: ctx.tmpdir });
       if (selection.unknownTokens.length > 0) {
         log.warning(
           `» tools_enabled: ignoring unrecognised tool(s) [${selection.unknownTokens.join(", ")}]`,
         );
       }
 
-      const outcomes = runScanners(cwd, { selection, terraformEnv });
+      // read-only scan path: cache by Terraform-tree content hash so a repeated
+      // scan on an UNCHANGED tree is instant. Self-invalidating (any edit busts the
+      // hash). The ✗→✓ verifier below uses runScanners DIRECTLY — never the cache —
+      // so verification always re-scans fresh.
+      const outcomes = runScannersCached(cwd, { selection, terraformEnv });
 
       // diff scope: keep only concerns in Terraform files changed vs the base.
       let scopeNote: string | undefined;
@@ -152,6 +158,24 @@ export function TerraformScanTool(ctx: LocalToolContext) {
       // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
       // to emit the SARIF artifact + findings outputs.
       ctx.toolState.lastScanConcerns = result.annotated;
+
+      // Native scanner-skip directives (#checkov:skip / #tfsec:ignore / #trivy:ignore)
+      // are honoured by their OWN scanner — so the finding never reaches Terramend's
+      // gate or posture. Surface the ORPHANS (a skip with no corresponding concern)
+      // so a directive that silently hides a real issue stays auditable. Matched
+      // against the raw scan set (pre-threshold) so a below-threshold concern that
+      // DID fire isn't reported as a false orphan.
+      const nativeSkipAudit = auditNativeSkips(
+        walkTfFiles(cwd),
+        outcomes.flatMap((o) => o.concerns),
+        (rel) => {
+          try {
+            return readFileSync(join(cwd, rel), "utf-8");
+          } catch {
+            return null;
+          }
+        },
+      );
 
       // concerns different scanners flagged at the same file:line (one
       // canonical fix); concerns whose fix needs a human decision (prefer
@@ -209,6 +233,18 @@ export function TerraformScanTool(ctx: LocalToolContext) {
         prevention,
         top_risks: topRisks(active, 5),
         concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c), risk_score: riskScore(c) })),
+        ...(nativeSkipAudit.orphans.length
+          ? {
+              orphan_native_skips: nativeSkipAudit.orphans.map((s) => ({
+                file: s.file,
+                line: s.line,
+                tool: s.tool,
+                rule: s.rule,
+                reason: s.reason,
+                ...(s.expires ? { expires: s.expires } : {}),
+              })),
+            }
+          : {}),
         ...(suppressed.length
           ? {
               suppressed: suppressed.map((c) => ({
@@ -251,7 +287,7 @@ export function TerraformValidateTool(ctx: LocalToolContext) {
       // terraform_scan: tflint (MPL-2.0) runs only when opted in; validate's init
       // gets the credential so a private cross-repo module resolves.
       const selection = resolveToolSelection(ctx.payload);
-      const terraformEnv = resolveModuleFetchEnv(ctx.payload);
+      const terraformEnv = resolveModuleFetchEnv(ctx.payload, { sshKeyDir: ctx.tmpdir });
       // `terraform validate` runs per-root (multi-root aware); fmt + tflint are
       // recursive over the whole tree.
       const checks = [
@@ -339,7 +375,7 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
       // verification and the ✗→✓ partition stays apples-to-apples.
       const outcomes = runScanners(cwd, {
         selection: resolveToolSelection(ctx.payload),
-        terraformEnv: resolveModuleFetchEnv(ctx.payload),
+        terraformEnv: resolveModuleFetchEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
       });
       const currentConcerns = dedupe(outcomes.flatMap((o) => o.concerns));
       const currentIds = currentConcerns.map((c) => c.id);
@@ -529,7 +565,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // SARIF report mirrors exactly what a scan reports (no extra gated tools).
       const outcomes = runScanners(cwd, {
         selection: resolveToolSelection(ctx.payload),
-        terraformEnv: resolveModuleFetchEnv(ctx.payload),
+        terraformEnv: resolveModuleFetchEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
       });
       const concerns = suppressConcerns(
         sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
@@ -733,7 +769,10 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
       // fold the optional module-fetch credential into the plan env so
       // `terraform init` can resolve a private cross-repo `git::` module. The
       // GIT_CONFIG_* keys never collide with the cloud creds.
-      const creds = { ...collectCloudCredentials(), ...(resolveModuleFetchEnv(ctx.payload) ?? {}) };
+      const creds = {
+        ...collectCloudCredentials(),
+        ...(resolveModuleFetchEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }) ?? {}),
+      };
 
       // multi-root: plan EACH root (example-estate: terraform/ + terraform/core/) and
       // aggregate. resolveRoots falls back to [cwd] for a single-root repo, so

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   applySuppressions,
+  auditNativeSkips,
+  collectNativeSkips,
+  findOrphanNativeSkips,
   parseInlineSuppressions,
   parseNativeSuppressions,
   parseSuppressionPolicy,
@@ -387,5 +390,81 @@ describe("applySuppressions", () => {
       readFile: noFiles,
     });
     expect(out[0]?.suppression).toBeUndefined();
+  });
+});
+
+describe("collectNativeSkips (line-aware)", () => {
+  it("captures tool, namespaced rule, reason and 1-based line", () => {
+    const content = [
+      'resource "aws_s3_bucket" "b" {',
+      "  # checkov:skip=CKV_AWS_20: public by design",
+      "}",
+    ].join("\n");
+    const skips = collectNativeSkips(content, "s3.tf");
+    expect(skips).toEqual([
+      {
+        tool: "checkov",
+        rule: "checkov:CKV_AWS_20",
+        reason: "public by design",
+        expires: null,
+        file: "s3.tf",
+        line: 2,
+      },
+    ]);
+  });
+
+  it("reads tfsec/trivy expiry into expires (not reason)", () => {
+    const skips = collectNativeSkips(
+      "# tfsec:ignore:aws-s3-no-public-buckets:exp:2027-01-01\n",
+      "a.tf",
+    );
+    expect(skips[0]?.expires).toBe("2027-01-01");
+    expect(skips[0]?.rule).toBe("tfsec:aws-s3-no-public-buckets");
+  });
+
+  it("stays the single source of truth for parseNativeSuppressions", () => {
+    const content = "# trivy:ignore:AVD-AWS-0086\n";
+    expect(parseNativeSuppressions(content, "x.tf").suppressions[0]?.rule).toBe(
+      collectNativeSkips(content, "x.tf")[0]?.rule,
+    );
+  });
+});
+
+describe("findOrphanNativeSkips / auditNativeSkips", () => {
+  const skip = collectNativeSkips(
+    "# checkov:skip=CKV_AWS_20: by design\n",
+    "s3.tf",
+  )[0] as ReturnType<typeof collectNativeSkips>[number];
+
+  it("flags a skip with no corresponding concern as an orphan", () => {
+    expect(findOrphanNativeSkips([skip], [])).toEqual([skip]);
+  });
+
+  it("does NOT flag a skip that matches a surviving concern (same rule + file)", () => {
+    const matching = concern({
+      source: "checkov",
+      rule_id: "checkov:CKV_AWS_20",
+      location: { file: "s3.tf", line: 1 },
+    });
+    expect(findOrphanNativeSkips([skip], [matching])).toEqual([]);
+  });
+
+  it("a same-rule concern in a DIFFERENT file is still an orphan (file-scoped)", () => {
+    const elsewhere = concern({
+      source: "checkov",
+      rule_id: "checkov:CKV_AWS_20",
+      location: { file: "other.tf", line: 1 },
+    });
+    expect(findOrphanNativeSkips([skip], [elsewhere])).toEqual([skip]);
+  });
+
+  it("auditNativeSkips walks files via the reader and partitions orphans", () => {
+    const files = ["s3.tf", "missing.tf"];
+    const read = (rel: string) =>
+      rel === "s3.tf" ? "# checkov:skip=CKV_AWS_20: by design\n" : null;
+    const audit = auditNativeSkips(files, [], read);
+    expect(audit.skips).toHaveLength(1);
+    expect(audit.orphans).toHaveLength(1);
+    expect(audit.orphans[0]?.rule).toBe("checkov:CKV_AWS_20");
   });
 });

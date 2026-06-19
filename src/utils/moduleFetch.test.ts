@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildModuleFetchGitEnv,
+  buildModuleFetchSshEnv,
   moduleFetchHosts,
   resolveModuleFetchEnv,
 } from "#app/utils/moduleFetch";
@@ -64,5 +65,44 @@ describe("resolveModuleFetchEnv", () => {
   it("builds the git env when a token is supplied", () => {
     const env = resolveModuleFetchEnv({ moduleFetchToken: "abc" });
     expect(env?.GIT_CONFIG_KEY_0).toBe("http.https://github.com/.extraheader");
+  });
+
+  it("adds a scoped GIT_SSH_COMMAND when an SSH key + key dir are supplied", () => {
+    const writes: Array<{ path: string; contents: string }> = [];
+    const env = resolveModuleFetchEnv(
+      { moduleFetchSshKey: "PRIVATE-KEY-BODY" },
+      { sshKeyDir: "/tmp/run", writeKey: (path, contents) => writes.push({ path, contents }) },
+    );
+    expect(env?.GIT_SSH_COMMAND).toContain('ssh -i "/tmp/run/module_fetch_key"');
+    expect(env?.GIT_SSH_COMMAND).toContain("IdentitiesOnly=yes");
+    expect(env?.GIT_SSH_COMMAND).toContain("StrictHostKeyChecking=accept-new");
+    // the key is written (0600 in the real writer), with a trailing newline ssh needs.
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.contents).toBe("PRIVATE-KEY-BODY\n");
+  });
+
+  it("combines HTTPS token + SSH key in one env (independent transports)", () => {
+    const env = resolveModuleFetchEnv(
+      { moduleFetchToken: "tok", moduleFetchSshKey: "key" },
+      { sshKeyDir: "/tmp/run", writeKey: () => {} },
+    );
+    expect(env?.GIT_CONFIG_KEY_0).toBe("http.https://github.com/.extraheader");
+    expect(env?.GIT_SSH_COMMAND).toBeDefined();
+  });
+
+  it("does NOT activate SSH without a key dir (no scratch space for the key)", () => {
+    expect(resolveModuleFetchEnv({ moduleFetchSshKey: "key" })).toBeUndefined();
+  });
+});
+
+describe("buildModuleFetchSshEnv", () => {
+  it("returns {} for a blank key", () => {
+    expect(buildModuleFetchSshEnv("  ", "/tmp/run", () => {})).toEqual({});
+  });
+
+  it("appends a trailing newline only when missing", () => {
+    const writes: string[] = [];
+    buildModuleFetchSshEnv("has-newline\n", "/tmp/run", (_p, c) => writes.push(c));
+    expect(writes[0]).toBe("has-newline\n");
   });
 });

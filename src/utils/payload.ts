@@ -79,6 +79,7 @@ export const Inputs = type({
   "terraform_mcp?": type.string.or("undefined"),
   "tools_enabled?": type.string.or("undefined"),
   "module_fetch_token?": type.string.or("undefined"),
+  "module_fetch_ssh_key?": type.string.or("undefined"),
   "review_instructions?": type.string.or("undefined"),
   "fp_filtering_instructions?": type.string.or("undefined"),
   // Terramend Cloud org token (tmnd_...) — when present, the run reports its
@@ -150,6 +151,7 @@ function resolveNonPromptInputs() {
     terraform_mcp: core.getInput("terraform_mcp") || undefined,
     tools_enabled: core.getInput("tools_enabled") || undefined,
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
+    module_fetch_ssh_key: core.getInput("module_fetch_ssh_key") || undefined,
     review_instructions: core.getInput("review_instructions") || undefined,
     fp_filtering_instructions: core.getInput("fp_filtering_instructions") || undefined,
     api_token: core.getInput("api_token") || undefined,
@@ -420,6 +422,10 @@ export function resolvePayload(
     // terraform init/plan (the ExampleEstate shape). Injected per-subprocess via
     // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git.
     moduleFetchToken: inputs.module_fetch_token,
+    // private-key counterpart for `git::ssh://…` / deploy-key module sources;
+    // written 0600 into the run tmpdir and exposed via a scoped GIT_SSH_COMMAND
+    // (resolveModuleFetchEnv), never the home dir or a committed path.
+    moduleFetchSshKey: inputs.module_fetch_ssh_key,
     // a `@terramend fix …` command parsed from the triggering comment
     // body (the prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.

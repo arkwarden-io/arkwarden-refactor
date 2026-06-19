@@ -212,3 +212,44 @@ describe("ComplianceCrosswalkTool", () => {
     expect(text).toContain("not an audit verdict");
   });
 });
+
+describe("crosswalk v0.2 themes (expansion)", () => {
+  it("maps an MFA concern to user-access + identity controls", () => {
+    const { themes, controls } = mapConcernToControls({
+      rule_id: "checkov:CKV_AWS_273",
+      evidence: "IAM user has console access without MFA enabled",
+    });
+    expect(themes).toContain("mfa-strong-auth");
+    expect(controls.some((c) => c.control === "User Access Control")).toBe(true);
+    expect(packControlsForConcern({ rule_id: "x", evidence: "no mfa on root user" })).toEqual(
+      expect.arrayContaining(["A4.1", "P9"]),
+    );
+  });
+
+  it("maps a deprecated-runtime concern to patch-currency (engine-narrated, no pack id)", () => {
+    const { themes } = mapConcernToControls({
+      rule_id: "tflint:terraform_deprecated_interpolation",
+      evidence: "lambda uses a deprecated, end-of-life runtime",
+    });
+    expect(themes).toContain("patch-currency");
+    // patch-currency has no honest pack control → emits nothing (no mis-attribution).
+    expect(packControlsForConcern({ rule_id: "x", evidence: "deprecated runtime" })).toEqual([]);
+  });
+
+  it("maps an untagged-resource concern to governance/asset controls", () => {
+    const { themes, controls } = mapConcernToControls({
+      rule_id: "tflint:terraform_standard_module_structure",
+      evidence: "resource is not tagged with the required tags",
+    });
+    expect(themes).toContain("resource-governance");
+    expect(controls.some((c) => c.framework === "GDS Service Standard")).toBe(true);
+  });
+
+  it("does not false-match 'tag' inside unrelated words (e.g. 'stage')", () => {
+    const { themes } = mapConcernToControls({
+      rule_id: "x",
+      evidence: "the staging environment bucket is misconfigured",
+    });
+    expect(themes).not.toContain("resource-governance");
+  });
+});

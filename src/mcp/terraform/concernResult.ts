@@ -6,6 +6,7 @@ import {
   planBatches,
 } from "#app/mcp/terraform/decisions";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
+import { dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
 import {
   type Concern,
   concernKeyOf,
@@ -60,7 +61,13 @@ export function buildConcernResult(
       .filter((c) => SEVERITY_RANK[c.severity] >= opts.minRank),
     opts.cwd,
   );
-  const active = annotated.filter((c) => !c.suppression);
+  // Cross-scanner canonical dedupe (2c) is applied ONLY to the ACTIVE set that
+  // feeds grouping/PRs/coLocated/display — NOT to `annotated` or the baseline. The
+  // ✗→✓ verifier re-scans raw and key-maps requested ids through `lastScanConcerns`
+  // (= annotated) and `baselineConcernKeys`, both of which stay raw, so collapsing a
+  // cross-tool duplicate here can never make the verifier read a merged-away concern
+  // as resolved or as a regression. The user still gets ONE PR per cross-tool dup.
+  const active = dedupeCrossScanner(annotated.filter((c) => !c.suppression));
   const suppressed = annotated.filter((c) => c.suppression);
 
   const groups = annotateGroups(

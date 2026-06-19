@@ -1,0 +1,72 @@
+/**
+ * Per-process cache for the read-only `terraform_scan` tool (the deferred 3.5
+ * "tool-result caching", scoped safely).
+ *
+ * The cache key is a CONTENT hash of the Terraform tree plus the active toolchain,
+ * which makes it self-invalidating: any file edit — a remediation fix above all —
+ * changes the hash, so a stale result can never be returned for a changed tree.
+ *
+ * It is DELIBERATELY wired only into `terraform_scan`. The ✗→✓ verifier
+ * (`terraform_verify_remediation`) ALWAYS re-scans fresh by calling `runScanners`
+ * directly, never through here — so a cache can never make the verifier read a
+ * fixed tree as still-broken or vice-versa. Within one run the only thing that
+ * varies between repeated `terraform_scan` calls on an UNCHANGED tree is nothing,
+ * so those repeats become instant; the first scan after any edit always re-runs.
+ */
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { walkTfFiles } from "#app/mcp/modules";
+import { type RunScannersOptions, runScanners } from "#app/mcp/terraform/scanners";
+import type { ScannerOutcome } from "#app/mcp/terraform/types";
+
+const cache = new Map<string, ScannerOutcome[]>();
+
+/** Content hash of every Terraform file under `cwd` (sorted for determinism),
+ *  mixed with an `extra` signature (the toolchain). Reading the files is cheap
+ *  next to running Trivy/Checkov, and hashing CONTENT (not mtime) means an edit
+ *  that rewrites a file in place still busts the key. */
+export function treeHash(cwd: string, extra: string): string {
+  const h = createHash("sha256");
+  for (const rel of walkTfFiles(cwd).sort()) {
+    h.update(rel);
+    h.update("\0");
+    try {
+      h.update(readFileSync(join(cwd, rel)));
+    } catch {
+      h.update("<unreadable>");
+    }
+    h.update("\0");
+  }
+  h.update(extra);
+  return h.digest("hex");
+}
+
+/** Stable signature of the run's toolchain — the selected tools (the `enabled`
+ *  method is dropped by JSON, leaving the gated/disabled config) plus whether a
+ *  module-fetch credential is present (it can change private-module resolution). */
+function toolchainSignature(opts: RunScannersOptions): string {
+  return JSON.stringify({
+    selection: opts.selection ?? null,
+    fetch: opts.terraformEnv ? Object.keys(opts.terraformEnv).sort() : null,
+  });
+}
+
+/**
+ * `runScanners` with a per-process, tree-content-keyed cache — ONLY for the
+ * read-only scan path. Identical signature to `runScanners`. Never call this from
+ * the verifier; call `runScanners` there so it always re-scans fresh.
+ */
+export function runScannersCached(cwd: string, opts: RunScannersOptions = {}): ScannerOutcome[] {
+  const key = treeHash(cwd, toolchainSignature(opts));
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const out = runScanners(cwd, opts);
+  cache.set(key, out);
+  return out;
+}
+
+/** Drop the cache (test isolation / explicit invalidation). */
+export function clearScannerCache(): void {
+  cache.clear();
+}

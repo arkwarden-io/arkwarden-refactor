@@ -35,7 +35,9 @@ import { TerraformRootsTool } from "#app/mcp/roots";
 import {
   InfracostDiffTool,
   ReadFindingsTool,
+  TerraformDiagramTool,
   TerraformEmitEvidenceTool,
+  TerraformEmitOscalTool,
   TerraformEmitSarifTool,
   TerraformPlanTool,
   TerraformScanTool,
@@ -60,6 +62,8 @@ export interface LocalMcpOptions {
   toolsEnabled?: string | undefined;
   /** scoped token to fetch private cross-repo `git::` modules at init. */
   moduleFetchToken?: string | undefined;
+  /** SSH/deploy key for `git::ssh://…` cross-repo modules (the SSH counterpart). */
+  moduleFetchSshKey?: string | undefined;
 }
 
 /** build the cwd-scoped context the read-only tools run against. */
@@ -78,6 +82,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       terratest: false,
       terraformMcp: false,
       moduleFetchToken: options.moduleFetchToken,
+      moduleFetchSshKey: options.moduleFetchSshKey,
     },
     toolState: initToolState({ progressComment: undefined }),
     tmpdir: mkdtempSync(join(tmpdir(), "terramend-mcp-")),
@@ -101,6 +106,8 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     ReadFindingsTool(ctx),
     TerraformEmitSarifTool(ctx),
     TerraformEmitEvidenceTool(ctx),
+    TerraformEmitOscalTool(ctx),
+    TerraformDiagramTool(ctx),
     ListModulesTool(ctx),
     TerraformModuleGraphTool(ctx),
     TerraformModuleInterfaceTool(ctx),

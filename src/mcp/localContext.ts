@@ -30,6 +30,7 @@ export interface LocalToolContext {
     | "terratest"
     | "terraformMcp"
     | "moduleFetchToken"
+    | "moduleFetchSshKey"
   >;
   toolState: ToolState;
   tmpdir: string;

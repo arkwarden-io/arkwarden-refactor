@@ -1,0 +1,59 @@
+# Example: the DOGFOOD recipe — run Terramend on a real Terraform repo on a
+# schedule and measure the P1 "done-when": ≥80% of merged remediation PRs need NO
+# hand-edit, sustained over two consecutive weeks.
+#
+# Point this at the sanctioned dogfood target (terraform-aws-repo-examples), NOT
+# at production infra. Each run opens a small, bounded batch of fix PRs; a human
+# reviews + merges them; the 6.20 human-edit capture records whether each merge
+# needed edits. `npm run dogfood:metrics` (in terramend-ui) reads those outcomes
+# and prints the gate verdict.
+#
+# The merge-without-edit RATE is what proves the engine is good enough to ship the
+# OSS action confidently — it's an OUTCOME only real review-and-merge over time
+# produces; this workflow + the metrics script are the instrument, not the result.
+#
+# Copy into .github/workflows/ of the dogfood repo and pin `uses:` to a SHA.
+
+name: terramend-dogfood
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    # Weekly, Monday 02:00 UTC — a fresh batch each week for the rolling window.
+    - cron: "0 2 * * 1"
+
+permissions:
+  contents: write # push the remediate/<group-id> branch
+  pull-requests: write # open the remediation PR for a human to review
+  issues: write # maintain the Remediation Dashboard issue
+
+jobs:
+  dogfood:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+      - uses: aquasecurity/setup-trivy@v0.3.1
+      - run: pipx install checkov
+
+      - name: Remediate the dogfood repo (bounded batch, module-aware)
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: remediate
+          prompt: "Bring this repository's Terraform up to best practice — prefer well-formed modules over raw resources where one cleanly fits."
+          severity_threshold: medium
+          # Keep each week's batch small so a human can review every PR and the
+          # merge-without-edit signal stays meaningful (not rubber-stamped).
+          max_prs: "3"
+          pr_concurrent_limit: "8"
+          push: restricted
+          # report the run + its outcomes to Cloud so dogfood:metrics can read them.
+          api_token: ${{ secrets.TERRAMEND_API_TOKEN }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}

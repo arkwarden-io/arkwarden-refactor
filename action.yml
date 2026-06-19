@@ -86,6 +86,9 @@ inputs:
   module_fetch_token:
     description: "Terraform remediation/generation: a scoped token (PAT / GitHub App / fine-grained) used ONLY to fetch private cross-repo Terraform modules referenced as 'git::https://github.com/<org>/<repo>.git//...' during 'terraform init'/'plan'. The job token is single-repo, so a module in another org repo (the ExampleEstate shape) can't otherwise be fetched. Injected per-subprocess via GIT_CONFIG_* (never written to disk, never the action's own git). Pass a secret — do not hardcode. Default: unset (public/registry/local modules need no token)."
     required: false
+  module_fetch_ssh_key:
+    description: "Terraform remediation/generation: a private SSH/deploy key used ONLY to fetch private cross-repo Terraform modules referenced as 'git::ssh://git@github.com/<org>/<repo>.git//...' (or 'git::git@...') during 'terraform init'/'plan' — the SSH counterpart of module_fetch_token. Written 0600 into the run's temp dir (wiped at run end), exposed via a scoped GIT_SSH_COMMAND with IdentitiesOnly + accept-new host keys; never the home dir, never committed. Pass a secret (the PEM, with a YAML block scalar for multi-line) — do not hardcode. Default: unset (HTTPS-token or public/registry/local modules need no key)."
+    required: false
   review_instructions:
     description: "Review modes: org-specific review policy appended to the Review/IncrementalReview guidance (IncrementalReview inherits Review's). Inline text — use a YAML block scalar (|) for multi-line policy. Composes with (does not replace) repo-level mode instructions from Terramend settings. Default: none."
     required: false

@@ -24,9 +24,9 @@ import { log } from "#app/utils/cli";
  * verdict. No open crosswalk to UK frameworks exists; this is the wedge.
  */
 
-export const CROSSWALK_VERSION = "0.1.0";
+export const CROSSWALK_VERSION = "0.2.0";
 /** the date this rule-pack's framework references were last reviewed (absolute). */
-export const CROSSWALK_REVIEWED = "2026-06-07";
+export const CROSSWALK_REVIEWED = "2026-06-19";
 
 export interface ControlRef {
   /** the framework, e.g. "NCSC Cloud Security Principles". */
@@ -208,6 +208,146 @@ const CROSSWALK: CrosswalkRule[] = [
       },
     ],
   },
+  {
+    theme: "network-segmentation",
+    // internal segmentation (vs the internet-facing "public-exposure" theme):
+    // NB avoid the bare token "tag"/"acl" — use explicit phrases.
+    signals: [
+      "security group",
+      "network acl",
+      "nacl",
+      "subnet",
+      "vpc peering",
+      "unrestricted egress",
+      "egress to 0.0.0.0/0",
+    ],
+    controls: [
+      {
+        framework: "NCSC Cloud Security Principles",
+        control: "Principle 9",
+        title: "Network separation",
+      },
+      {
+        framework: "CIS Controls v8",
+        control: "12.2",
+        title: "Establish and maintain a secure network architecture",
+      },
+      { framework: "Secure by Design", control: "SbD-5", title: "Segment networks" },
+    ],
+  },
+  {
+    theme: "mfa-strong-auth",
+    signals: [
+      "mfa",
+      "multi-factor",
+      "multi factor",
+      "password policy",
+      "root account",
+      "root user",
+      "console access",
+    ],
+    controls: [
+      {
+        framework: "Cyber Essentials",
+        control: "User Access Control",
+        title: "User access control",
+      },
+      {
+        framework: "CIS Controls v8",
+        control: "6.5",
+        title: "Require MFA for administrative access",
+      },
+      {
+        framework: "NCSC Cloud Security Principles",
+        control: "Principle 10",
+        title: "Identity and authentication",
+      },
+      { framework: "NHS DSPT", control: "Standard 4", title: "Managing access" },
+    ],
+  },
+  {
+    theme: "patch-currency",
+    signals: [
+      "deprecated",
+      "outdated",
+      "end of life",
+      "end-of-life",
+      "unsupported",
+      "legacy runtime",
+    ],
+    controls: [
+      {
+        framework: "Cyber Essentials",
+        control: "Security Update Management",
+        title: "Security update management",
+      },
+      {
+        framework: "CIS Controls v8",
+        control: "7.3",
+        title: "Perform automated operating system patch management",
+      },
+      {
+        framework: "NCSC Cloud Security Principles",
+        control: "Principle 5",
+        title: "Operational security",
+      },
+    ],
+  },
+  {
+    theme: "container-hardening",
+    signals: [
+      "privileged",
+      "container",
+      "ecs task",
+      "fargate",
+      "kubernetes",
+      "pod security",
+      "host network",
+    ],
+    controls: [
+      {
+        framework: "NCSC Cloud Security Principles",
+        control: "Principle 5",
+        title: "Operational security",
+      },
+      {
+        framework: "CIS Controls v8",
+        control: "4.1",
+        title: "Establish and maintain a secure configuration process",
+      },
+      { framework: "Secure by Design", control: "SbD-3", title: "Minimise the attack surface" },
+    ],
+  },
+  {
+    theme: "resource-governance",
+    // governance / asset hygiene (tagging, naming) — matches real scanner prose
+    // ("resource is not tagged") without the bare token "tag" (substring of "stage").
+    signals: [
+      "not tagged",
+      "untagged",
+      "tagging",
+      "missing tag",
+      "required tags",
+      "naming convention",
+    ],
+    controls: [
+      {
+        framework: "NCSC Cloud Security Principles",
+        control: "Principle 2",
+        title: "Asset protection and resilience",
+      },
+      {
+        framework: "CIS Controls v8",
+        control: "1.1",
+        title: "Establish and maintain detailed enterprise asset inventory",
+      },
+      {
+        framework: "GDS Service Standard",
+        control: "Point 14",
+        title: "Operate a reliable service",
+      },
+    ],
+  },
 ];
 
 /**
@@ -269,6 +409,17 @@ const THEME_TO_PACK_CONTROLS: Record<string, string[]> = {
   "backup-resilience": ["P2"],
   // hardcoded secrets are a secure-configuration failure (CE A2.2).
   "secrets-management": ["A2.2"],
+  // internal segmentation lights the boundary-firewall + network controls.
+  "network-segmentation": ["A1.1", "A1.2", "P5"],
+  // MFA / strong auth maps onto user-access control + identity.
+  "mfa-strong-auth": ["A4.1", "P9"],
+  // privileged/over-broad container config is a secure-configuration failure.
+  "container-hardening": ["A2.2"],
+  // patch-currency + governance/tagging have no code-verifiable pack control here
+  // → emit NOTHING rather than mis-attribute (kept honest; theme still narrates in
+  // the engine-native crosswalk above).
+  "patch-currency": [],
+  "resource-governance": [],
 };
 
 /** The maintained-pack control ids a concern's themes evidence (deduped, sorted).
