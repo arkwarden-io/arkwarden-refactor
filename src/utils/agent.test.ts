@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveAgent, resolveModel } from "#app/utils/agent";
+import { resolveAgent, resolveModel, resolveModelWithGating } from "#app/utils/agent";
+import { FREE_FALLBACK_SLUG } from "#app/utils/byokFallback";
 import { cleanupVertexCredentials, materializeVertexCredentials } from "#app/utils/vertex";
 
 const savedEnv = { ...process.env };
@@ -219,6 +220,51 @@ describe("resolveAgent — TERRAMEND_AGENT override and fallthroughs", () => {
     process.env.VERTEX_SERVICE_ACCOUNT_JSON = "{}";
     process.env.VERTEX_MODEL_ID = "some-other-model";
     expect(resolveAgent({ model: "claude-opus-4-1@20250805" }).name).toBe("opencode");
+  });
+});
+
+describe("resolveModelWithGating", () => {
+  it("auto-selects (no slug, no env): undefined model, opencode, validate on", () => {
+    const gate = resolveModelWithGating({ slug: undefined, authorized: new Set() });
+    expect(gate.model).toBeUndefined();
+    expect(gate.agent.name).toBe("opencode");
+    expect(gate.validate).toBe(true);
+    expect(gate.fallback).toBeUndefined();
+    expect(gate.warnings).toEqual([]);
+  });
+
+  it("uses the resolved model when it is in the authorized set", () => {
+    const gate = resolveModelWithGating({
+      slug: "openai/gpt",
+      authorized: new Set(["openai/gpt-5.5"]),
+    });
+    expect(gate.model).toBe("openai/gpt-5.5");
+    expect(gate.validate).toBe(true);
+    expect(gate.fallback).toBeUndefined();
+  });
+
+  it("falls back to the free slug when no provider key is present", () => {
+    const gate = resolveModelWithGating({ slug: "openai/gpt", authorized: new Set() });
+    expect(gate.model).toBe(FREE_FALLBACK_SLUG);
+    expect(gate.fallback).toEqual({ from: "openai/gpt-5.5", to: FREE_FALLBACK_SLUG });
+    expect(gate.validate).toBe(false);
+    expect(gate.warnings).toHaveLength(1);
+  });
+
+  it("throws (unavailable) when a key is present but the model is unroutable", () => {
+    process.env.OPENAI_API_KEY = "sk-test";
+    expect(() => resolveModelWithGating({ slug: "openai/gpt", authorized: new Set() })).toThrow(
+      "openai/gpt-5.5",
+    );
+  });
+
+  it("spares the claude harness from fallback even when unauthorized", () => {
+    process.env.ANTHROPIC_API_KEY = "sk-test";
+    const gate = resolveModelWithGating({ slug: "anthropic/claude-opus", authorized: new Set() });
+    expect(gate.agent.name).toBe("claude");
+    expect(gate.model).toBe("anthropic/claude-opus-4-8");
+    expect(gate.fallback).toBeUndefined();
+    expect(gate.validate).toBe(true);
   });
 });
 

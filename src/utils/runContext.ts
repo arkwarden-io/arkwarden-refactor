@@ -1,5 +1,7 @@
 import type { PushPermission, ShellPermission } from "#app/external";
 import { apiFetch } from "#app/utils/apiFetch";
+import { isBackendConfigured } from "#app/utils/apiUrl";
+import { log } from "#app/utils/cli";
 import type { RepoContext } from "#app/utils/github";
 
 export interface Mode {
@@ -88,10 +90,19 @@ const defaultRunContext: RunContext = {
   requiredControls: [],
 };
 
+function fellBackToDefaults(reason: string): RunContext {
+  if (isBackendConfigured()) {
+    log.warning(
+      `» repo settings unavailable (${reason}); using defaults — Cloud policy (required controls, modes, model) is NOT applied for this run`,
+    );
+  }
+  return defaultRunContext;
+}
+
 /**
  * fetch run context from Terramend API
  * returns settings + API token for subsequent calls
- * returns defaults if fetch fails
+ * returns defaults if fetch fails (warns when a backend was configured)
  */
 export async function fetchRunContext(params: {
   token: string;
@@ -119,7 +130,7 @@ export async function fetchRunContext(params: {
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      return defaultRunContext;
+      return fellBackToDefaults(`run-context HTTP ${response.status}`);
     }
 
     const data = (await response.json()) as {
@@ -131,7 +142,7 @@ export async function fetchRunContext(params: {
     } | null;
 
     if (data === null) {
-      return defaultRunContext;
+      return fellBackToDefaults("run-context returned no body");
     }
 
     return {
@@ -150,8 +161,8 @@ export async function fetchRunContext(params: {
       plan: data.plan ?? "none",
       requiredControls: Array.isArray(data.requiredControls) ? data.requiredControls : [],
     };
-  } catch {
+  } catch (err) {
     clearTimeout(timeoutId);
-    return defaultRunContext;
+    return fellBackToDefaults(err instanceof Error ? err.message : "request failed");
   }
 }

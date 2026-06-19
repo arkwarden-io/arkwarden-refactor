@@ -16,15 +16,10 @@ import {
   createProcessOutputActivityTimeout,
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
 } from "#app/utils/activity";
-import { resolveAgent, resolveModel } from "#app/utils/agent";
+import { resolveModelWithGating } from "#app/utils/agent";
 import { validateAgentApiKey } from "#app/utils/apiKeys";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
-import {
-  buildUnavailableModelError,
-  hasProviderKeyForModel,
-  selectFallbackModelIfNeeded,
-} from "#app/utils/byokFallback";
 import { log } from "#app/utils/cli";
 import { installCodexAuth, TERRAMEND_DATA_DIR } from "#app/utils/codexHome";
 import { recordDiffReadFromToolUse } from "#app/utils/diffCoverage";
@@ -229,63 +224,26 @@ export async function main(): Promise<MainResult> {
     await using gitAuthServer = await startGitAuthServer(tmpdir);
     setGitAuthServer(gitAuthServer);
 
-    const initialResolvedModel = resolveModel({ slug: payload.model });
-
-    // BYOK model gate. Three outcomes (see `selectFallbackModelIfNeeded`):
-    //   - use-resolved: run the configured model as-is.
-    //   - fallback: NO provider key present → swap to the free OpenCode model
-    //     so the run still produces value. Without this, the agent launches
-    //     with no key, the LLM provider 401s, and the run dies in seconds with
-    //     a synthetic "Invalid API key" — the silent-churn pattern that took
-    //     out 15 accounts before this landed.
-    //   - unavailable: a provider key IS present but the configured model is
-    //     not one the key can route. Fail loudly with the authorized list
-    //     rather than silently downgrading to free (which hides a wrong model
-    //     id — see PR #2, where a Google key was set but the slug was invalid
-    //     and the run silently used big-pickle).
     const authorized = getAuthorizedModels();
-    // the gate needs the agent to spare claude-harness runs (own auth,
-    // invisible to `opencode models`) from a spurious downgrade/failure.
-    const decision = selectFallbackModelIfNeeded({
-      resolvedModel: initialResolvedModel,
-      authorized,
-      providerKeyPresent: initialResolvedModel
-        ? hasProviderKeyForModel(initialResolvedModel)
-        : false,
-      agentName: resolveAgent({ model: initialResolvedModel }).name,
-    });
-    if (decision.kind === "unavailable") {
-      throw new Error(buildUnavailableModelError({ model: decision.model, authorized }));
+    const gate = resolveModelWithGating({ slug: payload.model, authorized });
+    for (const warning of gate.warnings) {
+      log.warning(warning);
     }
-    // when fallback engages we bypass `resolveModel` for the new slug —
-    // `TERRAMEND_MODEL` has higher priority than the slug arg inside that
-    // helper and would otherwise re-override back to the unkeyed model.
-    // the free fallback slug is already a CLI-ready specifier, so using
-    // it verbatim is correct and avoids the override.
-    const effectiveSlug = decision.kind === "fallback" ? decision.to : payload.model;
-    const resolvedModel = decision.kind === "fallback" ? decision.to : initialResolvedModel;
-    if (decision.kind === "fallback") {
-      log.warning(
-        `» fell back from ${decision.from} to ${decision.to} — no provider key present in runner env. add a provider key in repo secrets to use ${decision.from} instead.`,
-      );
-      toolState.modelFallback = { from: decision.from };
+    if (gate.fallback) {
+      toolState.modelFallback = { from: gate.fallback.from };
     }
+
+    const resolvedModel = gate.model;
+    const effectiveSlug = gate.effectiveSlug;
+    const agent = gate.agent;
 
     vertexCredentials = materializeVertexCredentials({ model: resolvedModel });
 
-    const agent = resolveAgent({ model: resolvedModel });
-
     // surface the effective model in comment/review footers. payload.model is
     // just the stored slug (often undefined when the agent auto-selects).
-    // matching priority with resolveModelForLog so the "Using `…`" badge
-    // reflects what actually ran.
     toolState.model = resolvedModel ?? effectiveSlug;
 
-    // skip validation when fallback engaged: the effective model is the
-    // free fallback (`opencode/big-pickle`) and the fallback gate already
-    // authoritatively decided "this model is OK to run". re-validating
-    // would spuriously throw if `opencode models` doesn't list big-pickle.
-    if (decision.kind !== "fallback") {
+    if (gate.validate) {
       validateAgentApiKey({
         agent,
         model: resolvedModel ?? effectiveSlug,

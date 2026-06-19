@@ -9,6 +9,11 @@ import {
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
 } from "#app/models";
+import {
+  buildUnavailableModelError,
+  hasProviderKeyForModel,
+  selectFallbackModelIfNeeded,
+} from "#app/utils/byokFallback";
 import { log } from "#app/utils/cli";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/vertex";
 
@@ -136,4 +141,67 @@ export function resolveAgent(ctx: { model?: string | undefined }): Agent {
 
   // 5. default: OpenCode (universal, supports all providers)
   return agents.opencode;
+}
+
+/**
+ * The single BYOK model gate: resolve the slug, pick the harness, and run the
+ * fallback decision in one place. Throws the actionable authorized-model list
+ * on the `unavailable` decision (key present but model unroutable — fail loudly,
+ * never silently downgrade).
+ */
+export interface ModelGateResult {
+  /** the effective model that will run (post-fallback); undefined → auto-select */
+  model: string | undefined;
+  /** the slug to surface in footers/logs */
+  effectiveSlug: string | undefined;
+  /** the harness resolved for the effective model */
+  agent: Agent;
+  /** set only when the free safety-net fallback engaged */
+  fallback?: { from: string; to: string };
+  /** operator warnings to log at the orchestration layer */
+  warnings: string[];
+  /** whether the caller should still run `validateAgentApiKey` */
+  validate: boolean;
+}
+
+export function resolveModelWithGating(input: {
+  slug?: string | undefined;
+  authorized: Set<string>;
+}): ModelGateResult {
+  const initialModel = resolveModel({ slug: input.slug });
+  const initialAgent = resolveAgent({ model: initialModel });
+
+  const decision = selectFallbackModelIfNeeded({
+    resolvedModel: initialModel,
+    authorized: input.authorized,
+    providerKeyPresent: initialModel ? hasProviderKeyForModel(initialModel) : false,
+    agentName: initialAgent.name,
+  });
+
+  if (decision.kind === "unavailable") {
+    throw new Error(
+      buildUnavailableModelError({ model: decision.model, authorized: input.authorized }),
+    );
+  }
+
+  if (decision.kind === "fallback") {
+    return {
+      model: decision.to,
+      effectiveSlug: decision.to,
+      agent: resolveAgent({ model: decision.to }),
+      fallback: { from: decision.from, to: decision.to },
+      warnings: [
+        `» fell back from ${decision.from} to ${decision.to} — no provider key present in runner env. add a provider key in repo secrets to use ${decision.from} instead.`,
+      ],
+      validate: false,
+    };
+  }
+
+  return {
+    model: initialModel,
+    effectiveSlug: input.slug,
+    agent: initialAgent,
+    warnings: [],
+    validate: true,
+  };
 }
