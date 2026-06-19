@@ -1,9 +1,5 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
-import { discoverTerraformRoots } from "#app/mcp/roots";
 import { toolSkip } from "#app/mcp/shared";
-import { resolveEnv } from "#app/utils/secrets";
 
 /**
  * A degrade-green skip result carrying the structured envelope
@@ -146,84 +142,6 @@ export function concernKeyOf(c: Pick<Concern, "source" | "rule_id" | "location">
     .slice(0, 12);
 }
 
-/**
- * Normalize a scanner-reported path to a repo-relative POSIX path. Each scanner
- * reports the file differently — tflint gives `main.tf` (relative), trivy a
- * scan-dir-relative `Target`, terraform an absolute path (`/repo/main.tf` or
- * `D:\repo\main.tf`), checkov a leading-slash path (`/main.tf`). Left
- * unnormalized, these leak into `location.file` AND the
- * content-derived `concernId`, making the id (and the `remediate/<id>` branch)
- * machine-dependent and breaking the ✗→✓ re-scan id match across environments.
- * So normalize BEFORE building any Concern.
- */
-export function toRepoRelative(raw: string | undefined, cwd: string): string {
-  if (!raw) return "(unknown)";
-  const posix = raw.replace(/\\/g, "/");
-  const cwdPosix = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
-  let rel = posix;
-  if (cwdPosix && posix.toLowerCase().startsWith(`${cwdPosix.toLowerCase()}/`)) {
-    rel = posix.slice(cwdPosix.length + 1);
-  }
-  // strip any leading "./" or "/" (checkov reports paths relative to its -d root
-  // with a leading separator).
-  rel = rel.replace(/^(?:\.\/|\/)+/, "");
-  return rel || "(unknown)";
-}
-
-export type RunResult = { status: number; stdout: string; stderr: string; missing: boolean };
-
-/**
- * Hard wall-clock cap on any single scanner/terraform invocation. Bounds a hung
- * subprocess (e.g. `terraform init`/`plan` stalling on a private registry, a
- * tflint plugin fetch that never returns) so it can't block the run forever.
- * Generous (5 min) so it only ever fires on a genuine hang, never a slow-but-
- * progressing plan. A timeout surfaces as a non-zero/`-1` status the caller
- * already treats as "this scanner did not produce results".
- */
-export const SUBPROCESS_TIMEOUT_MS = 300_000;
-
-/**
- * Run a scanner without throwing. Terraform tools exit non-zero when they FIND
- * issues, so a non-zero status is normal, not an error. `missing` is set when
- * the binary isn't on PATH (ENOENT) — the scanner then degrades to "skipped"
- * rather than failing the run (a tool being absent must not block).
- *
- * `extraEnv` opts a specific command back into a needed credential: the scanners
- * run with a restricted env that strips every `*_KEY`/secret, but infracost
- * legitimately needs its `INFRACOST_API_KEY`. resolveEnv(object) merges the
- * restricted base with the explicit vars, so only the named keys get through.
- */
-export function run(
-  cmd: string,
-  args: string[],
-  cwd: string,
-  extraEnv?: Record<string, string>,
-): RunResult {
-  const result = spawnSync(cmd, args, {
-    cwd,
-    encoding: "utf-8",
-    // restricted env: keeps PATH/HOME, strips secrets so a scanner (or a tflint
-    // plugin) can't exfiltrate credentials. `extraEnv` re-admits only the named vars.
-    env: resolveEnv(extraEnv ?? "restricted") as NodeJS.ProcessEnv,
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 64 * 1024 * 1024,
-    timeout: SUBPROCESS_TIMEOUT_MS,
-  });
-  if (result.error) {
-    // ENOENT = binary absent (degrade to "skipped"); a timeout (ETIMEDOUT, or a
-    // SIGTERM kill on timeout) is a real failure surfaced as status -1, which the
-    // scanner callers already treat as "no results from this tool".
-    const missing = (result.error as NodeJS.ErrnoException).code === "ENOENT";
-    return { status: -1, stdout: "", stderr: result.error.message, missing };
-  }
-  return {
-    status: result.status ?? -1,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-    missing: false,
-  };
-}
-
 export type ScannerOutcome = {
   source: Concern["source"];
   ran: boolean;
@@ -240,27 +158,6 @@ export type ScannerOutcome = {
 
 export function skipped(source: Concern["source"], reason: string): ScannerOutcome {
   return { source, ran: false, skipped_reason: reason, concerns: [] };
-}
-
-export interface ResolvedRoot {
-  /** absolute dir the per-root command (init/plan/validate) runs in. */
-  absDir: string;
-  /** that root's path relative to the scan `cwd` ("" when the root IS cwd) —
-   * prepended to per-root concern files so they stay cwd-relative. */
-  relDir: string;
-}
-
-/**
- * The Terraform root modules to operate on under `cwd`. A repo can hold several
- * roots (example-estate: `terraform/` + `terraform/core/`); `terraform validate` /
- * `plan` are per-root, so they must run in EACH. Falls back to `cwd` itself as a
- * single root when none is detected — so a normal single-root repo behaves
- * exactly as before (no rebasing, one iteration).
- */
-export function resolveRoots(cwd: string): ResolvedRoot[] {
-  const discovered = discoverTerraformRoots(cwd);
-  if (discovered.length === 0) return [{ absDir: cwd, relDir: "" }];
-  return discovered.map((r) => ({ absDir: r.dir ? join(cwd, r.dir) : cwd, relDir: r.dir }));
 }
 
 /**
@@ -320,17 +217,6 @@ export function sortConcerns(concerns: Concern[]): Concern[] {
 export function lowerSeverity(s: string | undefined): Severity {
   const v = (s ?? "").toLowerCase();
   return (SEVERITIES as readonly string[]).includes(v) ? (v as Severity) : "medium";
-}
-
-/** the repo's base ref for diff-scope, or null when one can't be determined. */
-export function resolveBaseRef(cwd: string): string | null {
-  const head = run("git", ["rev-parse", "--abbrev-ref", "origin/HEAD"], cwd);
-  if (head.status === 0 && head.stdout.trim()) return head.stdout.trim();
-  for (const ref of ["origin/main", "origin/master"]) {
-    const verify = run("git", ["rev-parse", "--verify", "--quiet", ref], cwd);
-    if (verify.status === 0 && verify.stdout.trim()) return ref;
-  }
-  return null;
 }
 
 /**

@@ -4,6 +4,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import {
   type CostBreakdown,
   classifyCostEscalation,
@@ -15,19 +16,16 @@ import {
 } from "#app/mcp/terraform/cost";
 import { checkVersionCurrency } from "#app/mcp/terraform/currency";
 import {
-  annotateGroups,
   classifyRefusal,
   clusterByLocation,
   computeConfidence,
   docUrlsForGroup,
-  groupConcerns,
-  groupConcernsByRule,
   type PreventiveControl,
-  planBatches,
   preventiveControlFor,
   ruleDocUrl,
 } from "#app/mcp/terraform/decisions";
 import { buildSarifReport, parseFindingsFile } from "#app/mcp/terraform/findings";
+import { resolveRoots } from "#app/mcp/terraform/paths";
 import {
   aggregatePlans,
   classifyDestructive,
@@ -52,14 +50,13 @@ import {
   scanTflint,
   scanValidate,
 } from "#app/mcp/terraform/scanners";
+import { run } from "#app/mcp/terraform/subprocess";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
   concernKeyOf,
   dedupe,
   isTerraformConcern,
-  resolveRoots,
-  run,
   SEVERITY_RANK,
   type Severity,
   skipped,
@@ -134,40 +131,27 @@ export function TerraformScanTool(ctx: LocalToolContext) {
           ? true
           : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
 
-      // baseline: the full, severity-unfiltered concern set, captured BEFORE
-      // any fix and computed identically to verify's `current` set so the later
-      // regression diff is apples-to-apples. We store BOTH the line-pinned ids and
-      // the line-independent keys (concernKeyOf) — verify diffs on the keys so a
-      // line-shifting fix can't fabricate a resolution or a regression.
-      const fullBaseline = dedupe(outcomes.flatMap((o) => o.concerns));
-      ctx.toolState.baselineConcernIds = fullBaseline.map((c) => c.id);
-      ctx.toolState.baselineConcernKeys = fullBaseline.map((c) => concernKeyOf(c));
-
-      const all = sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
-        .filter(isTerraformConcern)
-        .filter(inScope)
-        .filter((c) => SEVERITY_RANK[c.severity] >= minRank);
-
-      // the reported (post-filter) set — read at end-of-run by
-      // finalizeSuccessRun to emit the SARIF artifact + findings outputs.
-      const annotated = suppressConcerns(all, cwd);
-      ctx.toolState.lastScanConcerns = annotated;
-      const active = annotated.filter((c) => !c.suppression);
-      const suppressed = annotated.filter((c) => c.suppression);
-
       // grouping mode: by-file (default, smaller per-PR blast radius) or
       // by-rule (one PR per rule across all files — for sweeping low-risk rules).
       const grouping = group_by ?? ctx.payload.grouping ?? "file";
       const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
-      const groups = annotateGroups(
-        grouping === "rule" ? groupConcernsByRule(active) : groupConcerns(active),
-        active,
-        autonomyThreshold,
+      // shared concerns→result pipeline (baseline capture, filter, suppress, group,
+      // batch, tally) — also backs read_findings so both stay source-agnostic.
+      const result = buildConcernResult(
+        ctx,
+        outcomes.flatMap((o) => o.concerns),
+        {
+          cwd,
+          minRank,
+          grouping,
+          autonomyThreshold,
+          inScope,
+        },
       );
-
-      // batching plan: which auto/low-risk groups can ride one PR vs which
-      // must be isolated. Advisory — the agent acts on it under max_prs.
-      const batchPlan = planBatches(groups);
+      const { active, suppressed, groups, batchPlan, bySeverity: by_severity } = result;
+      // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
+      // to emit the SARIF artifact + findings outputs.
+      ctx.toolState.lastScanConcerns = result.annotated;
 
       // concerns different scanners flagged at the same file:line (one
       // canonical fix); concerns whose fix needs a human decision (prefer
@@ -183,9 +167,6 @@ export function TerraformScanTool(ctx: LocalToolContext) {
         const control = preventiveControlFor(c);
         if (control) prevention[c.rule_id] = control;
       }
-
-      const by_severity: Record<string, number> = {};
-      for (const c of active) by_severity[c.severity] = (by_severity[c.severity] ?? 0) + 1;
 
       const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
       const skippedScanners = outcomes
@@ -927,34 +908,18 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       const threshold: Severity = severity_threshold ?? configured ?? "low";
       const minRank = SEVERITY_RANK[threshold];
 
-      // baseline — same role as terraform_scan's, so a regression check
-      // after a reviewer-sourced fix has a baseline to diff against. Store ids +
-      // line-independent keys (verify diffs on the keys).
-      const fullBaseline = dedupe(parsed);
-      ctx.toolState.baselineConcernIds = fullBaseline.map((c) => c.id);
-      ctx.toolState.baselineConcernKeys = fullBaseline.map((c) => concernKeyOf(c));
-
-      const annotated = suppressConcerns(
-        sortConcerns(dedupe(parsed))
-          .filter(isTerraformConcern)
-          .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
-        cwd,
-      );
-      const active = annotated.filter((c) => !c.suppression);
-      const suppressed = annotated.filter((c) => c.suppression);
-      // group (by-file or by-rule) and annotate autonomy, exactly
-      // as terraform_scan does, so the rest of the Remediate checklist is
-      // source-agnostic.
+      // same concerns→result pipeline as terraform_scan (baseline, filter,
+      // suppress, group, batch, tally), so the rest of the Remediate checklist is
+      // source-agnostic. No diff-scope filter — a findings.json is already scoped.
       const grouping = group_by ?? ctx.payload.grouping ?? "file";
       const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
-      const groups = annotateGroups(
-        grouping === "rule" ? groupConcernsByRule(active) : groupConcerns(active),
+      const {
         active,
-        autonomyThreshold,
-      );
-      const batchPlan = planBatches(groups);
-      const by_severity: Record<string, number> = {};
-      for (const c of active) by_severity[c.severity] = (by_severity[c.severity] ?? 0) + 1;
+        suppressed,
+        groups,
+        batchPlan,
+        bySeverity: by_severity,
+      } = buildConcernResult(ctx, parsed, { cwd, minRank, grouping, autonomyThreshold });
 
       log.info(
         `» read_findings: ${active.length} concern(s) ≥ ${threshold} from ${findingsPath}` +

@@ -5,7 +5,7 @@ import { type } from "arktype";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
-import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/types";
+import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
 import { resolveEnv } from "#app/utils/secrets";
 

@@ -3,19 +3,21 @@ import { join } from "node:path";
 import { walkTfFiles } from "#app/mcp/modules";
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
 import {
+  type ResolvedRoot,
+  resolveBaseRef,
+  resolveRoots,
+  toRepoRelative,
+} from "#app/mcp/terraform/paths";
+import { run } from "#app/mcp/terraform/subprocess";
+import {
   type Concern,
   concernId,
   dedupe,
   lowerSeverity,
-  type ResolvedRoot,
   rebaseConcern,
-  resolveBaseRef,
-  resolveRoots,
-  run,
   type ScannerOutcome,
   type Severity,
   skipped,
-  toRepoRelative,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/toolSelection";

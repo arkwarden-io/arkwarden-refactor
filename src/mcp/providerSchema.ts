@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool } from "#app/mcp/shared";
-import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/types";
+import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
 import { resolveEnv } from "#app/utils/secrets";
 

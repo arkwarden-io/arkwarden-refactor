@@ -1,0 +1,113 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import { type Concern, concernKeyOf, SEVERITY_RANK } from "#app/mcp/terraform/types";
+
+function concern(overrides: Partial<Concern> = {}): Concern {
+  return {
+    id: "abc123def456",
+    source: "trivy",
+    rule_id: "trivy:AVD-AWS-0088",
+    severity: "high",
+    category: "security",
+    evidence: "S3 bucket is not encrypted",
+    location: { file: "main.tf", line: 12 },
+    remediation_hint: null,
+    ...overrides,
+  };
+}
+
+// A bare toolState bag is all the builder touches on ctx.
+function fakeCtx(): LocalToolContext {
+  return { toolState: {} } as unknown as LocalToolContext;
+}
+
+function withTmpCwd(fn: (cwd: string) => void): void {
+  const cwd = mkdtempSync(join(tmpdir(), "concern-result-"));
+  try {
+    fn(cwd);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+describe("buildConcernResult", () => {
+  it("captures the FULL, severity-unfiltered baseline (ids + keys) before filtering", () => {
+    withTmpCwd((cwd) => {
+      const ctx = fakeCtx();
+      const raw = [
+        concern({ id: "crit", severity: "critical", location: { file: "a.tf", line: 1 } }),
+        concern({ id: "informational", severity: "info", location: { file: "b.tf", line: 2 } }),
+      ];
+      const result = buildConcernResult(ctx, raw, {
+        cwd,
+        minRank: SEVERITY_RANK.high,
+        grouping: "file",
+        autonomyThreshold: "high",
+      });
+      // baseline holds BOTH (unfiltered); active drops the sub-threshold 'info' one.
+      expect(ctx.toolState.baselineConcernIds).toEqual(["crit", "informational"]);
+      expect(ctx.toolState.baselineConcernKeys).toEqual(raw.map(concernKeyOf));
+      expect(result.active.map((c) => c.id)).toEqual(["crit"]);
+    });
+  });
+
+  it("drops non-Terraform concerns from active (but they stay in the baseline)", () => {
+    withTmpCwd((cwd) => {
+      const ctx = fakeCtx();
+      const raw = [
+        concern({ id: "tf", location: { file: "main.tf", line: 1 } }),
+        concern({ id: "doc", location: { file: "README.md", line: 1 } }),
+      ];
+      const result = buildConcernResult(ctx, raw, {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file",
+        autonomyThreshold: "high",
+      });
+      expect(result.active.map((c) => c.id)).toEqual(["tf"]);
+      expect(ctx.toolState.baselineConcernIds).toEqual(["tf", "doc"]);
+    });
+  });
+
+  it("honours the diff-scope inScope predicate", () => {
+    withTmpCwd((cwd) => {
+      const ctx = fakeCtx();
+      const raw = [
+        concern({ id: "in", location: { file: "a.tf", line: 1 } }),
+        concern({ id: "out", location: { file: "b.tf", line: 1 } }),
+      ];
+      const result = buildConcernResult(ctx, raw, {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file",
+        autonomyThreshold: "high",
+        inScope: (c) => c.location.file === "a.tf",
+      });
+      expect(result.active.map((c) => c.id)).toEqual(["in"]);
+    });
+  });
+
+  it("tallies by severity and groups by file", () => {
+    withTmpCwd((cwd) => {
+      const ctx = fakeCtx();
+      const raw = [
+        concern({ id: "1", severity: "high", location: { file: "a.tf", line: 1 } }),
+        concern({ id: "2", severity: "high", location: { file: "a.tf", line: 9 } }),
+        concern({ id: "3", severity: "low", location: { file: "b.tf", line: 1 } }),
+      ];
+      const result = buildConcernResult(ctx, raw, {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file",
+        autonomyThreshold: "high",
+      });
+      expect(result.bySeverity).toEqual({ high: 2, low: 1 });
+      // one group per file (a.tf, b.tf)
+      expect(result.groups).toHaveLength(2);
+    });
+  });
+});

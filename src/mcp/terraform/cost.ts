@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type RunResult, resolveBaseRef, run } from "#app/mcp/terraform/types";
+import { resolveBaseRef } from "#app/mcp/terraform/paths";
+import { type RunResult, run } from "#app/mcp/terraform/subprocess";
 
 // --- infracost (cost lens) ------------------------------------------------
 

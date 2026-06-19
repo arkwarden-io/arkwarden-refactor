@@ -1,4 +1,5 @@
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
+import { toRepoRelative } from "#app/mcp/terraform/paths";
 import {
   type Concern,
   concernId,
@@ -7,7 +8,6 @@ import {
   lowerSeverity,
   type Severity,
   severityFromCvss,
-  toRepoRelative,
 } from "#app/mcp/terraform/types";
 
 // --- reviewer findings (read_findings) ------------------------------------
