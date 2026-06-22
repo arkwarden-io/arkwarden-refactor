@@ -44,7 +44,7 @@ jobs:
         with:
           # ── core ─────────────────────────────────────────────────────────────
           prompt: "Bring this repository's Terraform up to best practice." # REQUIRED
-          mode: remediate # remediate | generateterraform (omit to let the agent choose)
+          mode: remediate # remediate | assess (omit to let the agent choose)
           model: anthropic/claude-sonnet-4-6 # a curated model alias (omit to use repo/account default)
           timeout: 1h # max run duration, e.g. 10m / 1h30m (default 1h)
           cwd: "" # working dir (default: the repo root / GITHUB_WORKSPACE)

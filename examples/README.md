@@ -10,7 +10,6 @@ commit SHA for stricter reproducibility. (Self-hosting a fork of the AGPL action
 |------|--------------|
 | [`remediate.yml`](remediate.yml) | The bread-and-butter: scheduled + on-demand remediation. Scans, fixes the highest-severity group, opens one ✗→✓ PR. |
 | [`remediate-scheduled.yml`](remediate-scheduled.yml) | Land fixes on **your** off-peak cadence without flooding: a bounded nightly batch (`max_prs` + `pr_concurrent_limit` + `pr_hourly_limit`) plus a daily `RefreshRemediation` sweep that re-derives stale PRs, closes resolved ones, and updates the dashboard. |
-| [`generate-terraform.yml`](generate-terraform.yml) | Generate new secure-by-default Terraform from a plain-English requirement (`mode: generateterraform`). |
 | [`comment-fix.yml`](comment-fix.yml) | Trigger a scoped fix from a `@terramend fix …` PR/issue comment. |
 | [`code-scanning-pr-checks.yml`](code-scanning-pr-checks.yml) | **GitHub-native:** read-only `assess` on PRs → uploads normalised SARIF to Code Scanning (Security tab + inline annotations), and gates the PR on **new** high/critical only (via `findings-gate` + a committed `.terramend.baseline.json`). Least-privilege `permissions:` (see [docs/github-permissions.md](../docs/github-permissions.md)). |
 | [`remediate-advanced.yml`](remediate-advanced.yml) | The production shape: adds SARIF → Security tab, the plan gate via a plan-only OIDC role, and the `policy_check` (conftest/OPA) gate. |

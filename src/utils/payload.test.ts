@@ -93,11 +93,11 @@ describe("parseMode", () => {
     expect(parseMode("remediate")).toBe("Remediate");
     expect(parseMode("  REMEDIATE  ")).toBe("Remediate");
     expect(parseMode("Build")).toBe("Build");
-    expect(parseMode("generateterraform")).toBe("GenerateTerraform");
+    expect(parseMode("refreshremediation")).toBe("RefreshRemediation");
   });
 
-  it("exposes the GenerateTerraform mode as a pinnable built-in", () => {
-    expect(BUILTIN_MODE_NAMES).toContain("GenerateTerraform");
+  it("exposes the Remediate mode as a pinnable built-in", () => {
+    expect(BUILTIN_MODE_NAMES).toContain("Remediate");
   });
 
   it("every built-in mode name round-trips through itself", () => {

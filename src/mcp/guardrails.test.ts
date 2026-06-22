@@ -26,10 +26,10 @@ import {
   DEFAULT_ALLOWED_PATHS,
   enforceProtectedPaths,
   enforceRemediationPaths,
-  GENERATE_MODE,
   globToRegex,
   isPathAllowed,
   parseGitleaksReport,
+  REFRESH_REMEDIATION_MODE,
   REMEDIATE_MODE,
   recordRemediationPrOpened,
   resolveAllowedPaths,
@@ -138,13 +138,13 @@ describe("PR-cap guardrail is scoped to the Terraform-write modes", () => {
       payload: { maxPrs },
     }) as unknown as ToolContext;
 
-  it("throws at the cap for both Remediate and GenerateTerraform", () => {
+  it("throws at the cap for both Remediate and RefreshRemediation", () => {
     expect(() => assertUnderPrCap(ctx(REMEDIATE_MODE, 1))).toThrow(/PR limit reached/);
-    expect(() => assertUnderPrCap(ctx(GENERATE_MODE, 1))).toThrow(/PR limit reached/);
+    expect(() => assertUnderPrCap(ctx(REFRESH_REMEDIATION_MODE, 1))).toThrow(/PR limit reached/);
   });
 
   it("allows opening up to the cap", () => {
-    expect(() => assertUnderPrCap(ctx(GENERATE_MODE, 0))).not.toThrow();
+    expect(() => assertUnderPrCap(ctx(REFRESH_REMEDIATION_MODE, 0))).not.toThrow();
     expect(() => assertUnderPrCap(ctx(REMEDIATE_MODE, 0))).not.toThrow();
   });
 
@@ -154,7 +154,7 @@ describe("PR-cap guardrail is scoped to the Terraform-write modes", () => {
   });
 
   it("only counts PRs for guarded modes", () => {
-    const guarded = ctx(GENERATE_MODE, 0);
+    const guarded = ctx(REFRESH_REMEDIATION_MODE, 0);
     recordRemediationPrOpened(guarded);
     expect(guarded.toolState.remediationPrsOpened).toBe(1);
 
@@ -284,7 +284,7 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
     expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy))).toThrow(
       /DESTROY or REPLACE 1 stateful/,
     );
-    expect(() => assertNoBlockedDestroy(ctx(GENERATE_MODE, statefulDestroy))).toThrow(
+    expect(() => assertNoBlockedDestroy(ctx(REFRESH_REMEDIATION_MODE, statefulDestroy))).toThrow(
       /aws_db_instance\.main/,
     );
   });

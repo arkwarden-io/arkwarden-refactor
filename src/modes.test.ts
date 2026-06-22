@@ -21,7 +21,6 @@ const EXPECTED_MODE_NAMES = [
   "Assess",
   "Remediate",
   "RefreshRemediation",
-  "GenerateTerraform",
   "Task",
 ];
 
@@ -54,10 +53,10 @@ describe("computeModes", () => {
     expect(byName.get("IncrementalReview")?.prompt).toContain(PR_SUMMARY_FORMAT);
   });
 
-  it("embeds the remediation PR format into Remediate and GenerateTerraform", () => {
+  it("embeds the remediation PR format into Remediate and RefreshRemediation", () => {
     const byName = new Map(computeModes("opencode").map((m) => [m.name, m]));
     expect(byName.get("Remediate")?.prompt).toContain(REMEDIATION_PR_FORMAT);
-    expect(byName.get("GenerateTerraform")?.prompt).toContain(REMEDIATION_PR_FORMAT);
+    expect(byName.get("RefreshRemediation")?.prompt).toContain(REMEDIATION_PR_FORMAT);
   });
 
   it("embeds the FP precedents and verification pass into both review modes, and only those", () => {

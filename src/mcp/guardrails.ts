@@ -10,13 +10,12 @@ import { resolveToolSelection } from "#app/utils/toolSelection";
 
 /**
  * Terraform-write guardrails — hard, code-level limits that back the prompt
- * rules of the modes that write Terraform and open PRs (**Remediate** and
- * **GenerateTerraform**). They only engage for those modes, so every other mode
- * (Build, Fix, Review, …) is completely unaffected.
+ * rules of the modes that write Terraform and open PRs (**Remediate** and the
+ * **RefreshRemediation** sweep). They only engage for those modes, so every other
+ * mode (Build, Fix, Review, …) is completely unaffected.
  */
 
 export const REMEDIATE_MODE = "Remediate";
-export const GENERATE_MODE = "GenerateTerraform";
 /** the stale-fix self-healing sweep re-derives + force-updates remediation
  * PRs, so it writes Terraform and pushes exactly like Remediate and is bounded by
  * the same guardrails. */
@@ -38,11 +37,7 @@ export const TERRATEST_ALLOWED_PATHS = [
 ] as const;
 
 /** modes whose pushes/PRs are bounded by these guardrails. */
-const GUARDED_MODES: ReadonlySet<string> = new Set([
-  REMEDIATE_MODE,
-  GENERATE_MODE,
-  REFRESH_REMEDIATION_MODE,
-]);
+const GUARDED_MODES: ReadonlySet<string> = new Set([REMEDIATE_MODE, REFRESH_REMEDIATION_MODE]);
 
 function isGuardedMode(ctx: ToolContext): boolean {
   return ctx.toolState.selectedMode !== undefined && GUARDED_MODES.has(ctx.toolState.selectedMode);

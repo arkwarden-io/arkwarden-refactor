@@ -182,7 +182,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Tool<any
     GitFetchTool(ctx),
     UploadFileTool(ctx),
     // Terraform best-practice check tools (read-only). Always available so the
-    // Remediate / GenerateTerraform modes can scan + gate without extra perms.
+    // Remediate mode can scan + gate without extra perms.
     TerraformScanTool(ctx),
     TerraformAssessTool(ctx),
     TerraformValidateTool(ctx),
