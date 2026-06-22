@@ -3,9 +3,11 @@ import type { Agent } from "#app/agents/index";
 import type { ModelGateResult } from "#app/utils/agent";
 import {
   applyManagedProxy,
+  applyModelEnv,
   classifyProxyMint,
   managedProxyEnv,
   type ProxyMintResult,
+  resolveEffectiveModel,
 } from "#app/utils/proxyModel";
 
 const fakeAgent = { name: "claude" } as unknown as Agent;
@@ -80,19 +82,21 @@ describe("applyManagedProxy", () => {
   });
 
   it("routes the requested model through the proxy on a successful mint (PAYG, no key)", async () => {
-    const env: Record<string, string> = {};
     const out = await applyManagedProxy({
       gate: fallbackGate(),
       plan: "payg",
       credential: "tmnd_x",
       resolveAgent,
       mint: mintWith({ ok: true, token: "tmpx_t", endpoint: "https://proxy" }),
-      setEnv: (e) => Object.assign(env, e),
     });
     expect(out.model).toBe("anthropic/claude-sonnet");
     expect(out.fallback).toBeUndefined();
     expect(out.validate).toBe(false);
-    expect(env).toEqual({ ANTHROPIC_BASE_URL: "https://proxy", ANTHROPIC_AUTH_TOKEN: "tmpx_t" });
+    // The env patch is RETURNED, not applied as a hidden side effect.
+    expect(out.envToApply).toEqual({
+      ANTHROPIC_BASE_URL: "https://proxy",
+      ANTHROPIC_AUTH_TOKEN: "tmpx_t",
+    });
   });
 
   it("throws a BillingError when the org has no payment method (402)", async () => {
@@ -118,7 +122,38 @@ describe("applyManagedProxy", () => {
         mint: mintWith({ ok: false, reason }),
       });
       expect(out.model).toBe("opencode/big-pickle");
+      expect(out.envToApply).toBeUndefined();
       expect(out.warnings.some((w) => w.includes(reason))).toBe(true);
     }
+  });
+});
+
+describe("applyModelEnv", () => {
+  it("writes the patch into process.env (the one explicit mutation point)", () => {
+    const key = "ANTHROPIC_BASE_URL";
+    const previous = process.env[key];
+    try {
+      applyModelEnv({ [key]: "https://proxy.test" });
+      expect(process.env[key]).toBe("https://proxy.test");
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
+});
+
+describe("resolveEffectiveModel", () => {
+  it("composes the BYOK gate with the proxy overlay; no requested model routes nothing", async () => {
+    const out = await resolveEffectiveModel({
+      slug: undefined,
+      plan: "payg",
+      credential: "tmnd_x",
+      authorized: new Set<string>(),
+      resolveAgent,
+      mint: async (): Promise<ProxyMintResult> => ({ ok: true, token: "t", endpoint: "e" }),
+    });
+    // No slug → no fallback → the managed overlay is a no-op: nothing to route, no env.
+    expect(out.envToApply).toBeUndefined();
+    expect(out.validate).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import type { Agent } from "#app/agents/index";
-import type { ModelGateResult } from "#app/utils/agent";
+import { type ModelGateResult, resolveModelWithGating } from "#app/utils/agent";
 import { apiFetch } from "#app/utils/apiFetch";
 import { BillingError } from "#app/utils/billingErrors";
 import type { AccountPlan } from "#app/utils/runContext";
@@ -11,9 +11,10 @@ import type { AccountPlan } from "#app/utils/runContext";
  * harness at the returned EU Bedrock proxy endpoint. The proxy meters usage out of
  * band (`/api/proxy-usage`) — the engine never bills.
  *
- * Pure/injectable so the mint classification + the route decision unit-test without
- * the Cloud or the heavy agent harness. `applyManagedProxy` takes `resolveAgent`
- * injected (and only type-imports the agent types) to stay out of that import graph.
+ * `resolveEffectiveModel` is the single entry point: it composes the BYOK model gate
+ * with the managed-proxy decision and returns a complete `RoutedModel` — including the
+ * env patch the caller must apply (`envToApply`) rather than mutating `process.env`
+ * from inside, so the routing decision is fully described by its return value.
  */
 
 // The Anthropic CLI / Claude Code harness reads these to route through a gateway:
@@ -21,6 +22,10 @@ import type { AccountPlan } from "#app/utils/runContext";
 // Anthropic Messages API, not the Bedrock wire format.
 const PROXY_BASE_URL_ENV = "ANTHROPIC_BASE_URL";
 const PROXY_AUTH_TOKEN_ENV = "ANTHROPIC_AUTH_TOKEN";
+
+/** A resolved model decision plus the env patch (if any) the caller must apply to
+ *  route the run. `envToApply` is set only when the managed proxy engaged. */
+export type RoutedModel = ModelGateResult & { envToApply?: Record<string, string> };
 
 export type ProxyMintResult =
   | { ok: true; token: string; endpoint: string }
@@ -50,7 +55,9 @@ export function managedProxyEnv(token: string, endpoint: string): Record<string,
   return { [PROXY_BASE_URL_ENV]: endpoint, [PROXY_AUTH_TOKEN_ENV]: token };
 }
 
-function setProcessEnv(env: Record<string, string>): void {
+/** Apply a model-routing env patch to the process. The one place env is mutated, and
+ *  the caller does it explicitly with a value it can see (no hidden side effect). */
+export function applyModelEnv(env: Record<string, string>): void {
   for (const [key, value] of Object.entries(env)) process.env[key] = value;
 }
 
@@ -82,11 +89,35 @@ export async function mintProxyToken(opts: {
 }
 
 /**
- * Adjust the model gate for the managed path. A no-op unless the free fallback
- * engaged (no BYO key) AND the org is on PAYG. On a successful mint it sets the
- * proxy env and routes the originally-requested model through the proxy; a
- * `requires_card` mint surfaces a `BillingError`; `unconfigured`/`transient` keep
- * the free fallback the gate already chose.
+ * Resolve the effective model + auth for this run in one call: the BYOK model gate
+ * (resolve slug → pick harness → free-fallback decision), then the managed-proxy
+ * overlay. Returns a `RoutedModel` whose `envToApply` (when set) the caller applies
+ * with {@link applyModelEnv}. Throws the actionable authorized-model list on an
+ * unavailable model, or a `BillingError` when the managed path needs a payment method.
+ */
+export async function resolveEffectiveModel(input: {
+  slug?: string | undefined;
+  plan: AccountPlan;
+  credential: string;
+  authorized: Set<string>;
+  resolveAgent: (ctx: { model?: string | undefined }) => Agent;
+  mint?: typeof mintProxyToken;
+}): Promise<RoutedModel> {
+  return applyManagedProxy({
+    gate: resolveModelWithGating({ slug: input.slug, authorized: input.authorized }),
+    plan: input.plan,
+    credential: input.credential,
+    resolveAgent: input.resolveAgent,
+    ...(input.mint ? { mint: input.mint } : {}),
+  });
+}
+
+/**
+ * Overlay the managed proxy onto a model gate. A no-op (returns the gate unchanged)
+ * unless the free fallback engaged (no BYO key) AND the org is on PAYG. On a
+ * successful mint it routes the originally-requested model through the proxy and sets
+ * `envToApply`; a `requires_card` mint surfaces a `BillingError`;
+ * `unconfigured`/`transient` keep the free fallback the gate already chose.
  */
 export async function applyManagedProxy(input: {
   gate: ModelGateResult;
@@ -94,8 +125,7 @@ export async function applyManagedProxy(input: {
   credential: string;
   resolveAgent: (ctx: { model?: string | undefined }) => Agent;
   mint?: typeof mintProxyToken;
-  setEnv?: (env: Record<string, string>) => void;
-}): Promise<ModelGateResult> {
+}): Promise<RoutedModel> {
   const { gate } = input;
   if (!gate.fallback || input.plan !== "payg" || !input.credential) return gate;
 
@@ -103,7 +133,6 @@ export async function applyManagedProxy(input: {
   const result = await mintFn({ credential: input.credential, model: gate.fallback.from });
 
   if (result.ok) {
-    (input.setEnv ?? setProcessEnv)(managedProxyEnv(result.token, result.endpoint));
     const model = gate.fallback.from;
     return {
       model,
@@ -113,6 +142,7 @@ export async function applyManagedProxy(input: {
         `» routing ${model} through the managed EU Bedrock proxy (no BYO key on a PAYG plan)`,
       ],
       validate: false,
+      envToApply: managedProxyEnv(result.token, result.endpoint),
     };
   }
 

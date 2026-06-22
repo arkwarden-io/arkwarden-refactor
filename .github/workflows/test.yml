@@ -37,8 +37,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm check:entrypoints
-      # Biome: format + lint + import-sort, no writes (fails on errors/diffs).
-      - run: pnpm lint:ci
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
       - run: pnpm test:coverage

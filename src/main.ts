@@ -16,7 +16,7 @@ import {
   createProcessOutputActivityTimeout,
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
 } from "#app/utils/activity";
-import { resolveAgent, resolveModelWithGating } from "#app/utils/agent";
+import { resolveAgent } from "#app/utils/agent";
 import { validateAgentApiKey } from "#app/utils/apiKeys";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
@@ -44,7 +44,7 @@ import {
 } from "#app/utils/packageManager";
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 import { resolveOutputSchema, resolvePayload, resolvePromptInput } from "#app/utils/payload";
-import { applyManagedProxy } from "#app/utils/proxyModel";
+import { applyModelEnv, resolveEffectiveModel } from "#app/utils/proxyModel";
 import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
 import { handleAgentResult } from "#app/utils/run";
 import { resolveRunContextData } from "#app/utils/runContextData";
@@ -226,15 +226,20 @@ export async function main(): Promise<MainResult> {
     setGitAuthServer(gitAuthServer);
 
     const authorized = getAuthorizedModels();
-    // On a PAYG plan with no BYO key, route through the managed EU Bedrock proxy
-    // instead of the free fallback (a no-op otherwise). Surfaces a BillingError if
-    // the org has no payment method; keeps the free fallback if the proxy isn't live.
-    const gate = await applyManagedProxy({
-      gate: resolveModelWithGating({ slug: payload.model, authorized }),
+    // Resolve the effective model + auth in one call: the BYOK gate, then the managed
+    // EU Bedrock proxy overlay (a no-op unless PAYG with no BYO key). Surfaces a
+    // BillingError if the org has no payment method; keeps the free fallback if the
+    // proxy isn't live. The managed path returns an env patch we apply explicitly.
+    const gate = await resolveEffectiveModel({
+      slug: payload.model,
       plan: runContext.plan,
       credential: runContext.apiToken,
+      authorized,
       resolveAgent,
     });
+    if (gate.envToApply) {
+      applyModelEnv(gate.envToApply);
+    }
     for (const warning of gate.warnings) {
       log.warning(warning);
     }
