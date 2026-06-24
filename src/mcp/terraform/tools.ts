@@ -290,21 +290,38 @@ export function TerraformValidateTool(ctx: LocalToolContext) {
       const terraformEnv = resolveModuleFetchEnv(ctx.payload, { sshKeyDir: ctx.tmpdir });
       // `terraform validate` runs per-root (multi-root aware); fmt + tflint are
       // recursive over the whole tree.
-      const checks = [
-        scanFmt(cwd),
-        scanValidate(cwd, terraformEnv),
-        selection.enabled("tflint")
-          ? scanTflint(cwd)
-          : skipped("tflint", selection.offReason("tflint") ?? "disabled by tools_enabled"),
+      const fmtOutcome = scanFmt(cwd);
+      const validateOutcome = scanValidate(cwd, terraformEnv);
+      const tflintOutcome = selection.enabled("tflint")
+        ? scanTflint(cwd)
+        : skipped("tflint", selection.offReason("tflint") ?? "disabled by tools_enabled");
+
+      // PRE-EXISTING `terraform fmt` drift (captured by the pre-fix scan, before
+      // any edit) is not this run's to fix: forcing a whole-file reformat to
+      // clear style drift the file already had is exactly what bloats a scoped
+      // remediation diff. Such drift is surfaced as advisory `preexisting_fmt_drift`
+      // and kept out of the `passed` gate; only NEW drift (a file the agent's
+      // edit left unformatted) gates. With no baseline captured (validate called
+      // before any scan), fall back to gating on all drift — pre-change behaviour.
+      const baselineDrift = ctx.toolState.baselineFmtDriftFiles;
+      const isPreexisting = (c: (typeof fmtOutcome.concerns)[number]) =>
+        baselineDrift?.includes(c.location.file) ?? false;
+      const gatingFmtConcerns = fmtOutcome.concerns.filter((c) => !isPreexisting(c));
+      const preexistingFmtDrift = [
+        ...new Set(fmtOutcome.concerns.filter(isPreexisting).map((c) => c.location.file)),
       ];
-      const remaining = sortConcerns(dedupe(checks.flatMap((c) => c.concerns)));
-      const ran = checks.filter((c) => c.ran).map((c) => c.source);
+
+      const remaining = sortConcerns(
+        dedupe([...gatingFmtConcerns, ...validateOutcome.concerns, ...tflintOutcome.concerns]),
+      );
+      const ran = [fmtOutcome, validateOutcome, tflintOutcome]
+        .filter((c) => c.ran)
+        .map((c) => c.source);
       // count of roots where terraform ran but `validate -json` couldn't be
       // parsed — a real failure, not a clean tree. We genuinely don't know if
       // those roots are valid, so `passed` must fail closed below rather than
       // silently treating an un-validated root as passing.
-      const unvalidatedRoots =
-        checks.find((c) => c.source === "terraform-validate")?.unvalidated ?? 0;
+      const unvalidatedRoots = validateOutcome.unvalidated ?? 0;
       // surface the pinned provider majors so the fix targets the right
       // argument schema (deterministic, read straight from required_providers).
       const providers = collectProviderRequirements(cwd);
@@ -318,10 +335,11 @@ export function TerraformValidateTool(ctx: LocalToolContext) {
       const schemaCheck = checkArgumentsAgainstSchema(cwd);
       return toolOk({
         // `passed` stays gated on fmt + validate + tflint only — those are
-        // authoritative. The schema cross-check is a high-signal ADVISORY (a
-        // conservative HCL parse), surfaced separately so a parser edge case can
-        // never wrongly block a valid fix. Fails closed when a root ran but
-        // couldn't be validated: an un-validated root is "unknown", not "clean".
+        // authoritative (fmt counts only NEW drift; see preexisting_fmt_drift).
+        // The schema cross-check is a high-signal ADVISORY (a conservative HCL
+        // parse), surfaced separately so a parser edge case can never wrongly
+        // block a valid fix. Fails closed when a root ran but couldn't be
+        // validated: an un-validated root is "unknown", not "clean".
         passed: remaining.length === 0 && unvalidatedRoots === 0,
         checks_ran: ran,
         // true when ≥1 Terraform root could not be validated (terraform ran but
@@ -330,6 +348,11 @@ export function TerraformValidateTool(ctx: LocalToolContext) {
         // or inspect it by hand; do NOT treat the clean issue list as a pass.
         validate_incomplete: unvalidatedRoots > 0,
         remaining_issues: remaining,
+        // ADVISORY (does not gate `passed`): files that already failed
+        // `terraform fmt` at the pre-fix baseline. Reformatting them would pull
+        // unrelated lines into a scoped fix — leave them, or sweep repo-wide
+        // formatting in a separate `fix rule terraform-fmt` PR.
+        preexisting_fmt_drift: preexistingFmtDrift,
         providers,
         // arguments written in the workspace that are NOT in the
         // installed provider's schema (would break `plan` on the pinned major).

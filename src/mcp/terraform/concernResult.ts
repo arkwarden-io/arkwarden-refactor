@@ -52,6 +52,13 @@ export function buildConcernResult(
   const fullBaseline = dedupe(rawConcerns);
   ctx.toolState.baselineConcernIds = fullBaseline.map((c) => c.id);
   ctx.toolState.baselineConcernKeys = fullBaseline.map((c) => concernKeyOf(c));
+  // the files already unformatted at this (pre-fix) scan. terraform_validate
+  // subtracts these so PRE-EXISTING `terraform fmt` drift can't force a
+  // whole-file reformat into a scoped fix. Captured from the raw set (fmt
+  // concerns survive the threshold/scope filters that shape `active`).
+  ctx.toolState.baselineFmtDriftFiles = fullBaseline
+    .filter((c) => c.source === "terraform-fmt")
+    .map((c) => c.location.file);
 
   const inScope = opts.inScope ?? (() => true);
   const annotated = suppressConcerns(

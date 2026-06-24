@@ -62,6 +62,7 @@ export const Inputs = type({
   // Terraform remediation config (all optional; defaults applied downstream)
   "scan_scope?": type.string.or("undefined"),
   "severity_threshold?": type.string.or("undefined"),
+  "concern_ids?": type.string.or("undefined"),
   "grouping?": type.string.or("undefined"),
   "max_prs?": type.string.or("undefined"),
   "pr_concurrent_limit?": type.string.or("undefined"),
@@ -122,8 +123,10 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
     "   IMDSv2); no plaintext secrets in .tf/.tfvars.",
     "2. CORRECTNESS — must pass `terraform validate`; no deprecated syntax; pin",
     "   provider and module versions.",
-    "3. IDIOMATIC STYLE — canonical `terraform fmt`; clear, consistent naming; prefer",
-    "   variables/locals and well-maintained modules over copy-pasted blocks.",
+    "3. IDIOMATIC STYLE — clear, consistent naming; prefer variables/locals and",
+    "   well-maintained modules over copy-pasted blocks. Match the file's existing",
+    "   formatting in your edit; do NOT run `terraform fmt` to reformat pre-existing",
+    "   style drift (it rewrites the whole file and buries the fix).",
     "4. TAGGING & GOVERNANCE — consistent owner / environment / cost-center tags.",
     "5. COST — reach best practice the cost-effective way; surface any meaningful",
     "   monthly cost change.",
@@ -216,6 +219,7 @@ function resolveNonPromptInputs() {
     shell: core.getInput("shell") || undefined,
     scan_scope: core.getInput("scan_scope") || undefined,
     severity_threshold: core.getInput("severity_threshold") || undefined,
+    concern_ids: core.getInput("concern_ids") || undefined,
     grouping: core.getInput("grouping") || undefined,
     max_prs: core.getInput("max_prs") || undefined,
     pr_concurrent_limit: core.getInput("pr_concurrent_limit") || undefined,
@@ -273,6 +277,38 @@ function parseScanScope(raw: string | undefined): "diff" | "full" | undefined {
 function parseGrouping(raw: string | undefined): "file" | "rule" | undefined {
   const v = raw?.trim().toLowerCase();
   return v === "file" || v === "rule" ? v : undefined;
+}
+
+/** parse the comma-separated `concern_ids` focus list — the specific concern ids a
+ * dashboard "Remediate" dispatch targets. Structured scope (like severity/paths),
+ * NOT task text. undefined when unset. */
+export function parseConcernIds(raw: string | undefined): string[] | undefined {
+  if (!raw) return undefined;
+  const ids = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return ids.length > 0 ? ids : undefined;
+}
+
+/**
+ * Append an engine-owned "fix exactly these concern ids" directive to a Remediate
+ * run's task when the dispatch targeted specific findings (the Cloud "Remediate"
+ * button). The task text stays engine-owned — only the id list comes from the
+ * trusted dispatch — so this narrows scope without letting a customer author the
+ * prompt. A no-op when there are no targeted ids.
+ */
+export function withConcernFocus(prompt: string, concernIds: string[] | undefined): string {
+  if (!concernIds?.length) return prompt;
+  return [
+    prompt,
+    "",
+    "TARGETED FINDINGS — this run was dispatched to remediate specific concern(s).",
+    `Act ONLY on the group(s) that contain these concern ids: ${concernIds.join(", ")}.`,
+    "Do not act on any other group — not even a higher-severity one — and do not widen",
+    "the scope. Fix exactly these concerns, prove each ✗ → ✓ by re-scanning, and open",
+    "one scoped PR for them.",
+  ].join("\n");
 }
 
 const SEVERITY_VALUES = new Set(["critical", "high", "medium", "low", "info"]);
@@ -385,12 +421,20 @@ export function resolvePayload(
   // For a pinned vetted mode the engine owns the prompt (free-form workflow prompt
   // ignored); a recognised fix-command and the trusted JSON dispatch payload pass
   // through. Otherwise the workflow prompt is used and required.
-  const prompt = resolveEffectivePrompt(
+  const basePrompt = resolveEffectivePrompt(
     rawPrompt,
     jsonPayload !== undefined,
     mode,
     remediationCommand !== null,
   );
+  // A dashboard "Remediate" dispatch targets specific findings via the structured
+  // `concern_ids` input (NOT prose). Narrow the engine-owned Remediate task to
+  // those concerns; the comment-command path carries its own scope, so skip it there.
+  const concernIds = parseConcernIds(inputs.concern_ids);
+  const prompt =
+    mode === "Remediate" && remediationCommand === null
+      ? withConcernFocus(basePrompt, concernIds)
+      : basePrompt;
 
   // Mask the Cloud token in logs the moment we read it — GitHub only auto-masks
   // registered secrets, not arbitrary input values, so an `api_token` passed
@@ -471,6 +515,11 @@ export function resolvePayload(
     // `.terramend.yml`/`.json` file). A per-scan `group_by` tool arg still wins
     // over this. undefined → the consumer default ("file").
     grouping: parseGrouping(inputs.grouping ?? fileConfig.grouping),
+    // specific concern ids a dashboard "Remediate" dispatch targets — narrows the
+    // run to the group(s) containing them (folded into the task by withConcernFocus
+    // above). Action-input only (not the untrusted repo file). undefined → the
+    // engine acts on the highest-severity group as usual.
+    concernIds,
     maxPrs: parseMaxPrs(inputs.max_prs),
     // Cross-run PR-flood guards (action-input only, like max_prs — deliberately
     // NOT read from the untrusted repo file, so a malicious PR can't loosen them).

@@ -9,12 +9,14 @@ import {
   JsonPayload,
   parseAllowReplace,
   parseBaseBranch,
+  parseConcernIds,
   parseMode,
   resolveEffectivePrompt,
   resolveOutputSchema,
   resolvePayload,
   resolvePromptInput,
   VETTED_MODE_PROMPTS,
+  withConcernFocus,
 } from "#app/utils/payload";
 import type { RepoSettings } from "#app/utils/runContext";
 import packageJson from "#package.json" with { type: "json" };
@@ -287,6 +289,48 @@ describe("resolvePayload — pinned vetted mode owns the prompt", () => {
     const payload = resolvePayload("@terramend fix rule CKV_AWS_23", makeRepoSettings());
     expect(payload.prompt).toBe("@terramend fix rule CKV_AWS_23");
     expect(payload.remediationCommand).toEqual({ kind: "rule", ruleId: "CKV_AWS_23" });
+  });
+
+  it("narrows the vetted task to dispatched concern ids (structured scope, not prose)", () => {
+    setInputs({ mode: "remediate", concern_ids: "6ead759bfbbf, 8b91f0e562ae" });
+    const payload = resolvePayload("", makeRepoSettings());
+    // the task is still the engine-owned vetted standard, with an appended focus.
+    const vetted = VETTED_MODE_PROMPTS.Remediate;
+    if (!vetted) throw new Error("vetted Remediate prompt is missing");
+    expect(payload.prompt.startsWith(vetted)).toBe(true);
+    expect(payload.prompt).toContain("TARGETED FINDINGS");
+    expect(payload.prompt).toContain("6ead759bfbbf, 8b91f0e562ae");
+    expect(payload.concernIds).toEqual(["6ead759bfbbf", "8b91f0e562ae"]);
+  });
+
+  it("does not append a focus directive when no concern ids were dispatched", () => {
+    setInputs({ mode: "remediate" });
+    const payload = resolvePayload("", makeRepoSettings());
+    expect(payload.prompt).toBe(VETTED_MODE_PROMPTS.Remediate);
+    expect(payload.concernIds).toBeUndefined();
+  });
+});
+
+describe("parseConcernIds", () => {
+  it("splits a comma-separated list and trims, else undefined", () => {
+    expect(parseConcernIds(" a , b ,, c ")).toEqual(["a", "b", "c"]);
+    expect(parseConcernIds("")).toBeUndefined();
+    expect(parseConcernIds(undefined)).toBeUndefined();
+    expect(parseConcernIds("  ,  ")).toBeUndefined();
+  });
+});
+
+describe("withConcernFocus", () => {
+  it("appends an engine-owned focus directive naming the ids", () => {
+    const out = withConcernFocus("BASE TASK", ["x1", "y2"]);
+    expect(out.startsWith("BASE TASK")).toBe(true);
+    expect(out).toContain("TARGETED FINDINGS");
+    expect(out).toContain("x1, y2");
+  });
+
+  it("is a no-op when there are no targeted ids", () => {
+    expect(withConcernFocus("BASE TASK", undefined)).toBe("BASE TASK");
+    expect(withConcernFocus("BASE TASK", [])).toBe("BASE TASK");
   });
 });
 

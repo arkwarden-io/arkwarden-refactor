@@ -61,6 +61,10 @@ jobs:
         uses: IgnatG/terramend-action@main # pin a SHA in your own setup
         with:
           mode: ${{ github.event.client_payload.mode || 'remediate' }}
+          # The task is engine-owned (the vetted Remediate standard). The dashboard
+          # sends only structured scope; `concern_ids` focuses the run on the exact
+          # findings clicked (empty for a `refresh` sweep — no per-finding scope).
+          concern_ids: ${{ join(github.event.client_payload.concern_ids, ',') }}
           scan_scope: full
           severity_threshold: ${{ github.event.client_payload.severity_threshold || 'medium' }}
           max_prs: ${{ github.event.client_payload.max_prs || '1' }}

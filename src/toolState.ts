@@ -131,6 +131,14 @@ export interface ToolState {
   // concern look resolved nor a pre-existing one look like a regression. Set
   // alongside baselineConcernIds by terraform_scan / read_findings.
   baselineConcernKeys?: string[];
+  // files that already failed `terraform fmt -check` at the pre-fix baseline
+  // scan (before any edit). read by terraform_validate so PRE-EXISTING style
+  // drift the run didn't introduce never gates `passed` — a scoped remediation
+  // must not reformat unrelated lines just to clear drift the file already had.
+  // Set alongside baselineConcernIds by terraform_scan / read_findings;
+  // undefined until the first scan (validate then falls back to gating on all
+  // drift, preserving pre-change behaviour outside the remediation flow).
+  baselineFmtDriftFiles?: string[];
   // the most recent terraform_scan's reported concern set (post scope/severity
   // filtering — what the run acted on). read at end-of-run by
   // finalizeSuccessRun to emit the SARIF artifact + findings-count output.

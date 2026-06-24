@@ -510,6 +510,40 @@ describe("TerraformValidateTool", () => {
       rule_id: "terraform-fmt:unformatted",
       location: { file: "main.tf" },
     });
+    // no baseline captured (validate before any scan) → gate on all drift.
+    expect(result.preexisting_fmt_drift).toEqual([]);
+  });
+
+  it("keeps pre-existing fmt drift out of the gate, surfacing it as advisory", async () => {
+    // main.tf already failed `fmt` at the pre-fix baseline scan, so its drift
+    // is not this run's to fix: `passed` stays green and the file is reported as
+    // advisory `preexisting_fmt_drift`, never in `remaining_issues`. This is what
+    // stops a scoped remediation reformatting the whole file.
+    const cwd = makeDir({ "main.tf": 'resource "x" "y" {}\n' });
+    dispatch = scannersDispatch({ validate: CLEAN_JSON, tflint: CLEAN_JSON });
+    const ctx = makeCtx(cwd, { toolState: { baselineFmtDriftFiles: ["main.tf"] } });
+
+    const result = await runTool(TerraformValidateTool(ctx));
+
+    expect(result.passed).toBe(true);
+    expect(result.preexisting_fmt_drift).toEqual(["main.tf"]);
+    expect(result.remaining_issues).toEqual([]);
+  });
+
+  it("still gates on fmt drift the edit introduced (file absent from the baseline)", async () => {
+    const cwd = makeDir({ "main.tf": 'resource "x" "y" {}\n' });
+    dispatch = scannersDispatch({ validate: CLEAN_JSON, tflint: CLEAN_JSON });
+    // the baseline recorded a different file as drifted; main.tf's drift is new.
+    const ctx = makeCtx(cwd, { toolState: { baselineFmtDriftFiles: ["other.tf"] } });
+
+    const result = await runTool(TerraformValidateTool(ctx));
+
+    expect(result.passed).toBe(false);
+    expect(at(result.remaining_issues, 0)).toMatchObject({
+      rule_id: "terraform-fmt:unformatted",
+      location: { file: "main.tf" },
+    });
+    expect(result.preexisting_fmt_drift).toEqual([]);
   });
 
   it("fails closed when a root ran but `validate -json` was unparseable", async () => {
