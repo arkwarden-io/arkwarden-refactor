@@ -57,7 +57,10 @@ export type CloudPosture = "clean" | "advisory" | "action-required";
 
 // The Cloud `run_mode` enum. The engine's mode NAME is title-cased ("Remediate"),
 // so it must be lowered to the enum value or the server's run insert rejects it.
-const RUN_MODES = new Set(["remediate", "assess", "generate", "review"]);
+// NOTE: "generate" was removed with infra-generation (2026-06-22) — the engine can no
+// longer select that mode, so it's dropped here too (ET2). "review" stays: the generic
+// PR-review surface is still reachable (IncrementalReview / select_mode).
+const RUN_MODES = new Set(["remediate", "assess", "review"]);
 
 /** Posture from the open concern set — any critical/high ⇒ action-required. */
 export function derivePosture(concerns: Concern[]): CloudPosture {

@@ -328,6 +328,36 @@ describe("shell tool foreground execution (no sandbox)", () => {
   });
 });
 
+describe("createCappedBuffer (EB1)", () => {
+  it("keeps everything and drops nothing while under the limit", async () => {
+    const { createCappedBuffer } = await loadShell();
+    const buf = createCappedBuffer(100);
+    buf.push("hello ");
+    buf.push("world");
+    expect(buf.value()).toBe("hello world");
+    expect(buf.droppedChars()).toBe(0);
+  });
+
+  it("bounds memory by keeping the TAIL once the limit is exceeded", async () => {
+    const { createCappedBuffer } = await loadShell();
+    const buf = createCappedBuffer(10);
+    // push 50 chars in small chunks; only the last 10 survive
+    for (let i = 0; i < 10; i++) buf.push("ABCDE");
+    const value = buf.value();
+    expect(value.length).toBe(10);
+    expect(value).toBe("ABCDEABCDE");
+    expect(buf.droppedChars()).toBe(40);
+  });
+
+  it("trims a single oversized chunk to the tail", async () => {
+    const { createCappedBuffer } = await loadShell();
+    const buf = createCappedBuffer(4);
+    buf.push("0123456789");
+    expect(buf.value()).toBe("6789");
+    expect(buf.droppedChars()).toBe(6);
+  });
+});
+
 describe("shell tool sandbox command construction", () => {
   it("wraps the command with proc/socket/fs mounts under unshare", async () => {
     vi.stubEnv("CI", "true");

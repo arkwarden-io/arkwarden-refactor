@@ -1,7 +1,10 @@
+import * as core from "@actions/core";
+
 import type { Agent } from "#app/agents/index";
 import { type ModelGateResult, resolveModelWithGating } from "#app/utils/agent";
 import { apiFetch } from "#app/utils/apiFetch";
 import { BillingError } from "#app/utils/billingErrors";
+import { registerSecret } from "#app/utils/redact";
 import type { AccountPlan } from "#app/utils/runContext";
 
 /**
@@ -82,7 +85,19 @@ export async function mintProxyToken(opts: {
     } catch {
       body = null;
     }
-    return classifyProxyMint(res.status, body);
+    const result = classifyProxyMint(res.status, body);
+    // ES1: register the minted `tmpx_` proxy token for log masking the moment we
+    // receive it — exactly like every other bearer the engine handles (gitAuth,
+    // token.ts, payload.ts). It is about to be placed in `ANTHROPIC_AUTH_TOKEN`
+    // (managedProxyEnv → applyModelEnv); GitHub only masks REGISTERED secrets, so
+    // without this any later env dump / error line would print it in cleartext.
+    // ES2: also register it with the sink-independent redactor so it's masked on the
+    // stderr / local sinks `core.setSecret` doesn't cover.
+    if (result.ok) {
+      core.setSecret(result.token);
+      registerSecret(result.token);
+    }
+    return result;
   } catch {
     return { ok: false, reason: "transient" };
   }

@@ -7,6 +7,7 @@ import * as core from "@actions/core";
 import { table } from "table";
 import { type AgentUsage, formatCostUsd } from "#app/agents/shared";
 import { isGitHubActions, isInsideDocker } from "#app/utils/globals";
+import { redactSecrets } from "#app/utils/redact";
 
 // --- log prefix via AsyncLocalStorage ---
 
@@ -77,16 +78,22 @@ function ts(): string {
 }
 
 /**
- * Format arguments into a single string for logging
+ * Format arguments into a single string for logging.
+ *
+ * The joined line is passed through {@link redactSecrets} (ES2) so secret-shaped
+ * substrings are scrubbed regardless of the active sink — `core.setSecret` only masks
+ * on the GitHub `actions` sink, leaving stderr (every stdio MCP server) and local dev
+ * unmasked.
  */
 function formatArgs(args: unknown[]): string {
-  return args
+  const joined = args
     .map((arg) => {
       if (typeof arg === "string") return arg;
       if (arg instanceof Error) return `${arg.message}\n${arg.stack}`;
       return JSON.stringify(arg);
     })
     .join(" ");
+  return redactSecrets(joined);
 }
 
 /**

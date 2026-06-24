@@ -324,6 +324,45 @@ function capOutput(output: string): string {
   return `... [${elided} chars truncated; full output saved to ${fullPath}] ...\n${output.slice(-MAX_OUTPUT_CHARS)}`;
 }
 
+/** hard ceiling on the stdout/stderr we hold in memory WHILE a command runs.
+ * `capOutput` only spills to a tempfile AFTER exit, so without this the live
+ * accumulator grows by string-concat on every `data` event — a child that streams
+ * hundreds of MB before exiting (runaway build/test, `cat` of a huge file) can OOM the
+ * runner first (EB1). Tail-preferring: the newest output, where errors surface, wins —
+ * which also matches `capOutput` keeping the tail. Set far above MAX_OUTPUT_CHARS so it
+ * never interferes with normal output, only bounds the pathological case. */
+export const MAX_CAPTURE_CHARS = 5_000_000;
+
+/** A string accumulator bounded to ~`limit` chars, keeping the TAIL. The trim is
+ * amortized (the buffer is allowed to reach 2× before slicing back) so steady-state
+ * appends stay O(1). `droppedChars()` reports how much of the head was discarded. */
+export function createCappedBuffer(limit: number) {
+  let buf = "";
+  let dropped = 0;
+  const slack = limit * 2;
+  const trim = (): void => {
+    if (buf.length > limit) {
+      const cut = buf.length - limit;
+      buf = buf.slice(cut);
+      dropped += cut;
+    }
+  };
+  return {
+    push(chunk: string): void {
+      buf += chunk;
+      if (buf.length > slack) trim();
+    },
+    value(): string {
+      trim();
+      return buf;
+    },
+    droppedChars(): number {
+      trim();
+      return dropped;
+    },
+  };
+}
+
 // detect `git` as a command invocation in any position a shell would start a new
 // command: at the start, after a separator (`;`, `&`, `|`, newline, carriage
 // return), or inside a subshell / command substitution / brace group (`(`,
@@ -415,15 +454,17 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         stdio: ["ignore", "pipe", "pipe"],
       });
 
-      let stdout = "",
-        stderr = "",
-        timedOut = false,
+      // EB1: bound the in-memory accumulators so a child that streams more than
+      // MAX_CAPTURE_CHARS before exiting can't OOM the runner before capOutput runs.
+      const stdoutBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
+      const stderrBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
+      let timedOut = false,
         exited = false;
       proc.stdout?.on("data", (chunk: Buffer) => {
-        stdout += chunk.toString();
+        stdoutBuf.push(chunk.toString());
       });
       proc.stderr?.on("data", (chunk: Buffer) => {
-        stderr += chunk.toString();
+        stderrBuf.push(chunk.toString());
       });
 
       const timeoutId = setTimeout(async () => {
@@ -443,7 +484,14 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         proc.on("error", () => done(null));
       });
 
+      const stdout = stdoutBuf.value();
+      const stderr = stderrBuf.value();
       let output = stderr ? (stdout ? `${stdout}\n${stderr}` : stderr) : stdout;
+      // Note the head we discarded to bound memory (EB1). Appended at the END so it
+      // survives capOutput's tail-keep and is visible inline.
+      const droppedChars = stdoutBuf.droppedChars() + stderrBuf.droppedChars();
+      if (droppedChars > 0)
+        output = `${output}\n[${droppedChars} chars of earlier output dropped to bound runner memory]`;
       if (timedOut)
         output = output
           ? `${output}\n[timed out after ${timeout}ms]`
