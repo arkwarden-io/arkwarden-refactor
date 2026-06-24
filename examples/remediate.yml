@@ -47,8 +47,9 @@ jobs:
       - name: Run Terramend
         uses: IgnatG/terramend-action@main
         with:
+          # mode: remediate ships a vetted built-in prompt, so no `prompt:` is needed
+          # (anything passed here would be ignored for this mode).
           mode: remediate
-          prompt: "Bring this repository's Terraform up to best practice."
           severity_threshold: ${{ inputs.severity_threshold || 'medium' }}
           max_prs: ${{ inputs.max_prs || '1' }}
           # restricted = push feature branches only (enough to open a PR); the

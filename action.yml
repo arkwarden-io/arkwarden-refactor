@@ -3,9 +3,6 @@ description: "Remediate Terraform to best practices: scan, fix, prove the fix (â
 author: "Terramend"
 
 inputs:
-  prompt:
-    description: "Prompt to send to the agent (string or JSON payload)"
-    required: true
   timeout:
     description: "Maximum run duration (e.g., 10m, 1h30m). Default: 1h"
     required: false

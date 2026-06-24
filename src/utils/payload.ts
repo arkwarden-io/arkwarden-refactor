@@ -102,8 +102,54 @@ function resolveCwd(cwd: string | undefined): string | undefined {
 
 export type ResolvedPromptInput = string | typeof JsonPayload.infer;
 
+/**
+ * Built-in, VETTED prompts for the deterministic Terraform CI modes. When one of
+ * these modes is pinned via the action `mode:` input, the engine OWNS the prompt —
+ * a workflow-supplied prompt is ignored (see {@link resolveEffectivePrompt}) so a
+ * managed / Cloud-dispatched run can never be steered by free-form prompt text.
+ * Keyed by the canonical mode name returned by {@link parseMode}.
+ */
+export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
+  Remediate: [
+    "Bring this repository's Terraform up to best practice and open ONE scoped,",
+    "reviewable pull request for the highest-severity group of issues. The",
+    "deterministic scanners decide what is wrong; you apply the minimal, correct fix",
+    "and prove it.",
+    "",
+    "Priorities, in order:",
+    "1. SECURITY — encryption at rest and in transit; no unintended public exposure;",
+    "   least-privilege IAM (no wildcard actions/resources); host hardening (e.g.",
+    "   IMDSv2); no plaintext secrets in .tf/.tfvars.",
+    "2. CORRECTNESS — must pass `terraform validate`; no deprecated syntax; pin",
+    "   provider and module versions.",
+    "3. IDIOMATIC STYLE — canonical `terraform fmt`; clear, consistent naming; prefer",
+    "   variables/locals and well-maintained modules over copy-pasted blocks.",
+    "4. TAGGING & GOVERNANCE — consistent owner / environment / cost-center tags.",
+    "5. COST — reach best practice the cost-effective way; surface any meaningful",
+    "   monthly cost change.",
+    "",
+    "Discipline: only modify Terraform files (*.tf, *.tfvars) — never CI/workflow",
+    "files, application code, or docs. Make the smallest change that resolves each",
+    "concern; do not refactor unrelated code. Prove every fix by re-scanning the",
+    "branch (✗ → ✓). The PR body must explain, per issue, what was wrong, what",
+    "changed, and why it is safe. Never auto-merge — always leave the PR for human",
+    "review.",
+  ].join("\n"),
+  Assess: [
+    "Assess this repository's Terraform and report its security and best-practice",
+    "posture. Run the deterministic scanners, summarise the findings by severity, and",
+    "explain the highest-priority risks in priority order (security → correctness →",
+    "idiomatic style → tagging → cost). Do NOT modify any files and do NOT open a",
+    "pull request — this is a read-only assessment.",
+  ].join("\n"),
+};
+
 export function resolvePromptInput(): ResolvedPromptInput {
-  const prompt = core.getInput("prompt", { required: true });
+  // Optional: a pinned vetted mode (remediate/assess) supplies its own prompt, so
+  // workflows for those modes can — and should — omit it. resolvePayload validates
+  // that a prompt is present when no vetted mode is pinned.
+  const prompt = core.getInput("prompt");
+  if (!prompt.trim()) return "";
 
   let parsed: unknown;
   try {
@@ -122,6 +168,42 @@ export function resolvePromptInput(): ResolvedPromptInput {
   const jsonPayload = JsonPayload.assert(parsed);
   validateCompatibility(jsonPayload.version, packageJson.version);
   return jsonPayload;
+}
+
+/**
+ * The prompt a run actually uses. For a pinned mode that ships a vetted standard
+ * (the Terraform CI modes in {@link VETTED_MODE_PROMPTS}), the engine owns the
+ * prompt: a FREE-FORM workflow prompt is IGNORED (and warned) so it can't steer a
+ * managed/CI run — this is the security boundary. Two things are deliberately NOT
+ * overridden: the internal JSON dispatch payload (trusted), and a recognised
+ * `@terramend fix …` command (`isRemediationCommand`) — the comment-driven flow
+ * needs the structured command to reach the agent. Otherwise the workflow prompt is
+ * used, and is required when no vetted mode supplies one.
+ */
+export function resolveEffectivePrompt(
+  rawPrompt: string,
+  fromJsonPayload: boolean,
+  mode: string | undefined,
+  isRemediationCommand: boolean,
+): string {
+  const vetted = mode ? VETTED_MODE_PROMPTS[mode] : undefined;
+  if (!fromJsonPayload && vetted && !isRemediationCommand) {
+    if (rawPrompt.trim()) {
+      log.warning(
+        `» ignoring the free-form workflow prompt for pinned mode ${mode} — Terramend uses its built-in standard for this mode (the prompt is engine-owned).`,
+      );
+    }
+    return vetted;
+  }
+  if (!rawPrompt.trim()) {
+    const vettedModes = Object.keys(VETTED_MODE_PROMPTS)
+      .map((m) => `mode: ${m.toLowerCase()}`)
+      .join(" or ");
+    throw new Error(
+      `\`prompt\` is required unless you pin a mode that ships a built-in standard (${vettedModes}).`,
+    );
+  }
+  return rawPrompt;
 }
 
 function resolveNonPromptInputs() {
@@ -285,12 +367,30 @@ export function resolvePayload(
    *  Merged with the local `required_controls` so the dashboard policy gates CI. */
   orgRequiredControls: string[] = [],
 ) {
-  const [prompt, jsonPayload] =
+  const [rawPrompt, jsonPayload] =
     typeof resolvedPromptInput !== "string"
       ? [resolvedPromptInput.prompt, resolvedPromptInput]
       : [resolvedPromptInput, undefined];
 
   const inputs = resolveNonPromptInputs();
+
+  // Deterministic mode pin for CI (action input only). Resolved here so the prompt
+  // can be locked to the mode's vetted standard below.
+  const mode = parseMode(inputs.mode);
+
+  // A `@terramend fix …` command parsed from the (raw) prompt — parse from rawPrompt
+  // so the comment-driven flow survives the vetted-prompt override below.
+  const remediationCommand = parseRemediationCommand(rawPrompt);
+
+  // For a pinned vetted mode the engine owns the prompt (free-form workflow prompt
+  // ignored); a recognised fix-command and the trusted JSON dispatch payload pass
+  // through. Otherwise the workflow prompt is used and required.
+  const prompt = resolveEffectivePrompt(
+    rawPrompt,
+    jsonPayload !== undefined,
+    mode,
+    remediationCommand !== null,
+  );
 
   // Mask the Cloud token in logs the moment we read it — GitHub only auto-masks
   // registered secrets, not arbitrary input values, so an `api_token` passed
@@ -341,7 +441,7 @@ export function resolvePayload(
     // deterministic mode pin for CI (action input only — not accepted from the
     // JSON payload, which is the internal dispatch surface). undefined → the
     // agent chooses via select_mode as before.
-    mode: parseMode(inputs.mode),
+    mode,
     prompt,
     triggerer:
       jsonPayload?.triggerer ??
@@ -427,9 +527,9 @@ export function resolvePayload(
     // (resolveModuleFetchEnv), never the home dir or a committed path.
     moduleFetchSshKey: inputs.module_fetch_ssh_key,
     // a `@terramend fix …` command parsed from the triggering comment
-    // body (the prompt), scoping the run to a specific concern/severity/file.
+    // body (the raw prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.
-    remediationCommand: parseRemediationCommand(prompt),
+    remediationCommand,
     // explicit base-branch override; when unset the effective base is resolved
     // at PR time (run-start branch → repo default) — see resolveBaseBranch.
     baseBranch: parseBaseBranch(inputs.base_branch),

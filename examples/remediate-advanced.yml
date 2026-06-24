@@ -67,9 +67,6 @@ jobs:
         uses: IgnatG/terramend-action@main
         with:
           mode: remediate
-          prompt: >-
-            Bring this repository's Terraform up to best practice, then emit a
-            SARIF report of the scan so findings appear in the Security tab.
           severity_threshold: medium
           max_prs: "1"
           # feature-branch push only — enough to open the remediation PR.

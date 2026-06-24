@@ -50,7 +50,6 @@ jobs:
         uses: IgnatG/terramend-action@main
         with:
           mode: assess
-          prompt: "Assess this repository's Terraform against best practice."
           scan_scope: diff # only the Terraform changed in this PR
           push: disabled # assess never writes
 

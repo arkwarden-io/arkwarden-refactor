@@ -2,9 +2,10 @@
 #
 # A "real-world" shape:
 #   • workflow_dispatch inputs    → tune severity / PR count at run time.
-#   • an opinionated `prompt`     → defines what "best practice" concretely means
-#                                   for your org (security → correctness → style →
-#                                   tagging → cost), in priority order.
+#   • mode: remediate             → uses Terramend's vetted built-in standard
+#                                   (security → correctness → style → tagging →
+#                                   cost). The prompt is engine-owned for a pinned
+#                                   mode — you don't (and can't) author it here.
 #   • full scanner toolchain      → terraform / tflint / trivy / checkov (+ conftest).
 #   • SARIF emit + upload         → findings land in the repo's Security tab.
 #   • non-Anthropic BYOK          → shows the Gemini provider + the TERRAMEND_MODEL
@@ -82,60 +83,7 @@ jobs:
       - name: Terramend remediate
         uses: IgnatG/terramend-action@main # the published action (pin a SHA for stricter control)
         with:
-          # `mode` pins the Remediate workflow deterministically — the prompt below
-          # is the STANDARD (what "best practice" means here), not the procedure.
           mode: remediate
-          prompt: |
-            Bring this repository's Terraform up to best practice and open a
-            scoped, reviewable pull request for the highest-severity group of
-            issues. The deterministic scanners decide what is wrong; you apply
-            the minimal, correct fix and prove it.
-
-            "Best practice" means, in priority order:
-
-            1. SECURITY (highest priority)
-               - Encryption at rest and in transit: enable server-side
-                 encryption (KMS-managed keys where available) on S3, EBS, RDS,
-                 SNS/SQS, etc.; require TLS; never leave data stores unencrypted.
-               - No unintended public exposure: enable S3 "block public access";
-                 no 0.0.0.0/0 ingress to SSH/RDP/database/admin ports; keep
-                 networking private-by-default.
-               - Least-privilege IAM: no wildcard (`*`) actions or resources
-                 where a scoped policy works; no inline admin policies.
-               - Host hardening: require IMDSv2 on EC2; no public IPs unless the
-                 design truly needs them; enable logging/versioning where the
-                 resource supports it.
-               - No plaintext secrets or credentials in `.tf`/`.tfvars` — use
-                 variables, data sources, or a secrets manager.
-
-            2. CORRECTNESS
-               - Must pass `terraform validate`. No deprecated arguments or
-                 legacy interpolation syntax. Pin provider and module versions.
-
-            3. IDIOMATIC STYLE & STRUCTURE
-               - Canonical `terraform fmt`. Clear, consistent resource naming.
-                 Prefer variables/locals over hardcoded magic values, matching
-                 the repo's existing conventions. Prefer well-maintained
-                 registry/house modules over copy-pasted blocks.
-
-            4. TAGGING & GOVERNANCE
-               - Apply consistent tags (e.g. owner / environment / cost-center)
-                 wherever the provider supports them.
-
-            5. COST — balanced against security
-               - Security and best practice come first, but reach them the
-                 cost-effective way: when two compliant options exist, prefer
-                 the cheaper one and don't over-provision. Surface any meaningful
-                 monthly cost change the fix introduces so a human can weigh it.
-
-            Scope & discipline:
-            - Only modify Terraform files (`*.tf`, `*.tfvars`). Never touch CI
-              or workflow files, application code, or docs.
-            - Make the smallest change that resolves each concern; do NOT
-              refactor or reformat unrelated code.
-            - Every fix must be PROVEN by a re-scan (✗ → ✓), and the PR body must
-              explain, per issue: what was wrong, what you changed, and why it is
-              safe. Never auto-merge — always leave the PR for human review.
           scan_scope: full
           severity_threshold: ${{ inputs.severity_threshold }}
           max_prs: ${{ inputs.max_prs }}

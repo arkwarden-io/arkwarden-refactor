@@ -45,7 +45,6 @@ jobs:
         uses: IgnatG/terramend-action@main
         with:
           mode: remediate
-          prompt: "Bring this repository's Terraform up to best practice — prefer well-formed modules over raw resources where one cleanly fits."
           severity_threshold: medium
           # Keep each week's batch small so a human can review every PR and the
           # merge-without-edit signal stays meaningful (not rubber-stamped).
