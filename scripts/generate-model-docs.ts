@@ -54,7 +54,7 @@ export function renderModelDocs(): string {
   lines.push(
     "Terramend resolves models through the curated alias registry in",
     "[`src/models.ts`](../src/models.ts). Users select a model by **alias slug**",
-    '(e.g. `anthropic/claude-fable`), which resolves to a concrete model id —',
+    "(e.g. `anthropic/claude-fable`), which resolves to a concrete model id —",
     "so version bumps happen in the catalog, not in every workflow file.",
   );
   lines.push("");
@@ -98,9 +98,7 @@ export function renderModelDocs(): string {
       envBits.push(`Env vars: ${config.envVars.map((v) => `\`${v}\``).join(", ")}.`);
     }
     if (config.managedCredentials?.length) {
-      envBits.push(
-        `CLI-managed: ${config.managedCredentials.map((v) => `\`${v}\``).join(", ")}.`,
-      );
+      envBits.push(`CLI-managed: ${config.managedCredentials.map((v) => `\`${v}\``).join(", ")}.`);
     }
     if (envBits.length === 0) envBits.push("No credentials required.");
     lines.push(envBits.join(" "));

@@ -4,8 +4,4 @@
  */
 
 export type { Agent, AgentResult, AgentRunContext } from "#app/agents/shared";
-export {
-  type Inputs as ExecutionInputs,
-  type MainResult,
-  main,
-} from "#app/main";
+export { type Inputs as ExecutionInputs, type MainResult, main } from "#app/main";

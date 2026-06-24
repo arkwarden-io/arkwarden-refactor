@@ -47,7 +47,7 @@ concern — nothing more.
     block the rule requires.
 - **`terraform-validate:*`** — a correctness error (bad reference, type
   mismatch, missing required argument). Fix the actual HCL so `terraform
-  validate` passes.
+validate` passes.
 
 ## Secure-default catalogue (by problem class)
 
@@ -173,7 +173,7 @@ metadata_options {
 - **Approved modules first.** Call `list_modules` — if a catalogue is configured,
   prefer the catalogue module (a registry module or a local/house module) + its
   exact variable names over inlining a raw resource, and pin its `version`. See
-  *Using Terraform modules* below.
+  _Using Terraform modules_ below.
 - **No secrets in HCL or state.** Never introduce a literal credential. If the
   fix needs a secret, reference a variable or a secrets data source.
 - **Idempotent, reviewable diffs.** The diff should read so a senior engineer
@@ -182,7 +182,7 @@ metadata_options {
 ## Gold standards (the bar every fix is measured against)
 
 These are the non-negotiable defaults a "good" Terraform change embodies. A fix
-should never *move away* from any of these, and should move *toward* them when
+should never _move away_ from any of these, and should move _toward_ them when
 the concern is adjacent:
 
 - **Encrypt everything, at rest and in transit.** Storage encrypted (CMK where
@@ -250,7 +250,7 @@ Three source kinds you'll encounter, each pinned differently:
 Rules: use the module's **exact variable names**, set the secure-relevant inputs
 the concern is about, and keep the version **pinned**. Don't introduce a module
 mid-remediation just to "improve" things — using a module is right when
-*generating* new infra or when the fix is genuinely a module swap; for a one-line
+_generating_ new infra or when the fix is genuinely a module swap; for a one-line
 security fix on an existing raw resource, fix the resource in place.
 
 When the **`terraform` MCP server** is registered (the `terraform_mcp` input),

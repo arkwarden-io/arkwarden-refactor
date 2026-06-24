@@ -3,24 +3,34 @@
   "version": "0.1.0",
   "description": "GitHub Action that remediates Terraform to best practices and opens one scoped pull request per concern.",
   "keywords": [
+    "ai-coding-agent",
+    "best-practices",
     "github-actions",
-    "terraform",
     "iac",
     "remediation",
-    "best-practices",
-    "ai-coding-agent"
+    "terraform"
   ],
   "homepage": "https://github.com/IgnatG/terramend-action#readme",
   "bugs": {
     "url": "https://github.com/IgnatG/terramend-action/issues"
   },
+  "license": "AGPL-3.0-or-later",
+  "author": "Gabriel Ignat",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/IgnatG/terramend-action.git"
   },
-  "license": "AGPL-3.0-or-later",
-  "author": "Gabriel Ignat",
+  "bin": {
+    "terramend": "dist/cli.mjs"
+  },
+  "files": [
+    "dist/",
+    "src/"
+  ],
   "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "imports": {
     "#app/*": "./src/*.ts",
     "#package.json": "./package.json"
@@ -40,16 +50,6 @@
     },
     "./package.json": "./package.json"
   },
-  "main": "./dist/index.js",
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "bin": {
-    "terramend": "dist/cli.mjs"
-  },
-  "files": [
-    "dist/",
-    "src/"
-  ],
   "scripts": {
     "build": "node esbuild.config.js && tsc -p tsconfig.exports.json",
     "check:entrypoints": "node scripts/check-entrypoint-imports.ts",
@@ -112,9 +112,9 @@
     "vitest": "^4.1.8",
     "yaml": "^2.9.0"
   },
-  "packageManager": "pnpm@11.5.2",
   "engines": {
     "node": ">=24",
     "pnpm": ">=11"
-  }
+  },
+  "packageManager": "pnpm@11.5.2"
 }

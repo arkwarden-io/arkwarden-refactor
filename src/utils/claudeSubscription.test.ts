@@ -164,16 +164,14 @@ describe("preflightClaudeSubscription", () => {
     expect(result).toEqual({ usable: false, reason: `401: ${body}` });
   });
 
-  it.each([
-    "null",
-    "42",
-    '"just a string"',
-    JSON.stringify({ no_error_key: 1 }),
-  ])("uses the raw excerpt for JSON body %s (no extractable error.message)", async (body) => {
-    stubFetch(async () => new Response(body, { status: 429 }));
+  it.each(["null", "42", '"just a string"', JSON.stringify({ no_error_key: 1 })])(
+    "uses the raw excerpt for JSON body %s (no extractable error.message)",
+    async (body) => {
+      stubFetch(async () => new Response(body, { status: 429 }));
 
-    const result = await preflightClaudeSubscription({ token: "t", model: "claude-fable-5" });
+      const result = await preflightClaudeSubscription({ token: "t", model: "claude-fable-5" });
 
-    expect(result).toEqual({ usable: false, reason: `429: ${body}` });
-  });
+      expect(result).toEqual({ usable: false, reason: `429: ${body}` });
+    },
+  );
 });

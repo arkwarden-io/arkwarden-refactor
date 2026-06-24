@@ -252,16 +252,16 @@ describe("resolvePayload — string prompt defaults", () => {
     expect(payload.allowReplace).toBeUndefined();
   });
 
-  it.each([
-    "terramend[bot]",
-    "terramenddev",
-  ])("suppresses the triggerer when GITHUB_ACTOR is %s", (actor) => {
-    setInputs({});
-    vi.stubEnv("GITHUB_ACTOR", actor);
+  it.each(["terramend[bot]", "terramenddev"])(
+    "suppresses the triggerer when GITHUB_ACTOR is %s",
+    (actor) => {
+      setInputs({});
+      vi.stubEnv("GITHUB_ACTOR", actor);
 
-    const payload = resolvePayload("hello", makeRepoSettings());
-    expect(payload.triggerer).toBeUndefined();
-  });
+      const payload = resolvePayload("hello", makeRepoSettings());
+      expect(payload.triggerer).toBeUndefined();
+    },
+  );
 
   it("rejects an invalid enum input (push) at schema-assert time", () => {
     setInputs({ push: "bogus" });

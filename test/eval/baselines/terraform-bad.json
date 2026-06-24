@@ -1,10 +1,6 @@
 {
   "target": "fixtures/terraform-bad",
-  "scanners": [
-    "terraform-fmt",
-    "terraform-validate",
-    "tflint"
-  ],
+  "scanners": ["terraform-fmt", "terraform-validate", "tflint"],
   "findings": [
     {
       "source": "tflint",

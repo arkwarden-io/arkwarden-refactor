@@ -128,16 +128,17 @@ describe("resolveBody", () => {
     expect(result).toBe(`downloaded:${IMG_BODY}`);
   });
 
-  it.each([
-    "issues_opened",
-    "issues_assigned",
-    "issues_labeled",
-  ])("fetches the issue html for %s", async (trigger) => {
-    const { octokit, issuesGet } = makeOctokit();
-    const result = await resolveBody(ctxFor({ trigger, issue_number: 5, body: IMG_BODY }, octokit));
-    expect(issuesGet).toHaveBeenCalledWith(expect.objectContaining({ issue_number: 5 }));
-    expect(result).toBe("downloaded:issue html");
-  });
+  it.each(["issues_opened", "issues_assigned", "issues_labeled"])(
+    "fetches the issue html for %s",
+    async (trigger) => {
+      const { octokit, issuesGet } = makeOctokit();
+      const result = await resolveBody(
+        ctxFor({ trigger, issue_number: 5, body: IMG_BODY }, octokit),
+      );
+      expect(issuesGet).toHaveBeenCalledWith(expect.objectContaining({ issue_number: 5 }));
+      expect(result).toBe("downloaded:issue html");
+    },
+  );
 
   it.each([
     "pull_request_opened",
@@ -203,15 +204,14 @@ describe("resolveBody", () => {
     expect(result).toBe("downloaded:comment html");
   });
 
-  it.each([
-    "workflow_dispatch",
-    "fix_review",
-    "unknown",
-  ])("never fetches html for bodyless trigger %s", async (trigger) => {
-    const { octokit, issuesGet, issuesGetComment } = makeOctokit();
-    const result = await resolveBody(ctxFor({ trigger, body: IMG_BODY }, octokit));
-    expect(issuesGet).not.toHaveBeenCalled();
-    expect(issuesGetComment).not.toHaveBeenCalled();
-    expect(result).toBe(`downloaded:${IMG_BODY}`);
-  });
+  it.each(["workflow_dispatch", "fix_review", "unknown"])(
+    "never fetches html for bodyless trigger %s",
+    async (trigger) => {
+      const { octokit, issuesGet, issuesGetComment } = makeOctokit();
+      const result = await resolveBody(ctxFor({ trigger, body: IMG_BODY }, octokit));
+      expect(issuesGet).not.toHaveBeenCalled();
+      expect(issuesGetComment).not.toHaveBeenCalled();
+      expect(result).toBe(`downloaded:${IMG_BODY}`);
+    },
+  );
 });

@@ -326,17 +326,14 @@ export function computeConfidence(signals: ConfidenceSignals): ConfidenceResult 
       reasons: [`the fix introduced ${signals.regressionCount} new concern(s) (regression)`],
     };
   }
-  reasons.push(
-    "re-scan verified every targeted concern resolved with no regressions",
-  );
+  reasons.push("re-scan verified every targeted concern resolved with no regressions");
 
   let level: Confidence = "high";
   const capMedium = (reason: string) => {
     if (level === "high") level = "medium";
     reasons.push(reason);
   };
-  if (signals.idempotent === false)
-    capMedium("plan is non-deterministic — a perpetual-diff smell");
+  if (signals.idempotent === false) capMedium("plan is non-deterministic — a perpetual-diff smell");
   if (signals.blastTier === "high") capMedium("high blast radius — review carefully");
   if (signals.costDirection === "increase") capMedium("the fix increases monthly cost");
   if (signals.idempotent === undefined || signals.blastTier === undefined) {

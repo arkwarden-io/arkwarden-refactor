@@ -6,23 +6,23 @@ your BYOK model secret (e.g. `ANTHROPIC_API_KEY`). They reference the published 
 commit SHA for stricter reproducibility. (Self-hosting a fork of the AGPL action? Swap in
 `<your-org>/terramend`.)
 
-| File | What it does |
-|------|--------------|
-| [`remediate.yml`](remediate.yml) | The bread-and-butter: scheduled + on-demand remediation. Scans, fixes the highest-severity group, opens one ✗→✓ PR. |
-| [`remediate-scheduled.yml`](remediate-scheduled.yml) | Land fixes on **your** off-peak cadence without flooding: a bounded nightly batch (`max_prs` + `pr_concurrent_limit` + `pr_hourly_limit`) plus a daily `RefreshRemediation` sweep that re-derives stale PRs, closes resolved ones, and updates the dashboard. |
-| [`comment-fix.yml`](comment-fix.yml) | Trigger a scoped fix from a `@terramend fix …` PR/issue comment. |
+| File                                                         | What it does                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`remediate.yml`](remediate.yml)                             | The bread-and-butter: scheduled + on-demand remediation. Scans, fixes the highest-severity group, opens one ✗→✓ PR.                                                                                                                                                                                                                            |
+| [`remediate-scheduled.yml`](remediate-scheduled.yml)         | Land fixes on **your** off-peak cadence without flooding: a bounded nightly batch (`max_prs` + `pr_concurrent_limit` + `pr_hourly_limit`) plus a daily `RefreshRemediation` sweep that re-derives stale PRs, closes resolved ones, and updates the dashboard.                                                                                  |
+| [`comment-fix.yml`](comment-fix.yml)                         | Trigger a scoped fix from a `@terramend fix …` PR/issue comment.                                                                                                                                                                                                                                                                               |
 | [`code-scanning-pr-checks.yml`](code-scanning-pr-checks.yml) | **GitHub-native:** read-only `assess` on PRs → uploads normalised SARIF to Code Scanning (Security tab + inline annotations), and gates the PR on **new** high/critical only (via `findings-gate` + a committed `.terramend.baseline.json`). Least-privilege `permissions:` (see [docs/github-permissions.md](../docs/github-permissions.md)). |
-| [`remediate-advanced.yml`](remediate-advanced.yml) | The production shape: adds SARIF → Security tab, the plan gate via a plan-only OIDC role, and the `policy_check` (conftest/OPA) gate. |
-| [`remediate-dispatch.yml`](remediate-dispatch.yml) | On-demand run with `workflow_dispatch` inputs (severity / PR count) and an opinionated `prompt` that defines your "best practice" standard. Full toolchain + SARIF + conftest; demonstrates non-Anthropic BYOK (Gemini) via the `TERRAMEND_MODEL` passthrough. |
-| [`dispatch-listener.yml`](dispatch-listener.yml) | **Terramend Cloud control plane:** listens for the `repository_dispatch` (`terramend_dispatch_run`) the Cloud dashboard's **Remediate** button fires, reads the scope from `client_payload`, and opens a scoped ✗→✓ fix PR. Commit it on your **default branch**; one workflow powers every Cloud-triggered mode. |
-| [`all-inputs-reference.yml`](all-inputs-reference.yml) | **Reference (not a starter):** every action input + environment variable in one place, each at its default — copy only the lines you need. |
+| [`remediate-advanced.yml`](remediate-advanced.yml)           | The production shape: adds SARIF → Security tab, the plan gate via a plan-only OIDC role, and the `policy_check` (conftest/OPA) gate.                                                                                                                                                                                                          |
+| [`remediate-dispatch.yml`](remediate-dispatch.yml)           | On-demand run with `workflow_dispatch` inputs (severity / PR count) and an opinionated `prompt` that defines your "best practice" standard. Full toolchain + SARIF + conftest; demonstrates non-Anthropic BYOK (Gemini) via the `TERRAMEND_MODEL` passthrough.                                                                                 |
+| [`dispatch-listener.yml`](dispatch-listener.yml)             | **Terramend Cloud control plane:** listens for the `repository_dispatch` (`terramend_dispatch_run`) the Cloud dashboard's **Remediate** button fires, reads the scope from `client_payload`, and opens a scoped ✗→✓ fix PR. Commit it on your **default branch**; one workflow powers every Cloud-triggered mode.                              |
+| [`all-inputs-reference.yml`](all-inputs-reference.yml)       | **Reference (not a starter):** every action input + environment variable in one place, each at its default — copy only the lines you need.                                                                                                                                                                                                     |
 
 All install the scanner toolchain (terraform / tflint / trivy / checkov) — any that's absent is reported
-*skipped*, never fatal. See the [main README](../README.md) for the full input reference, the guardrails,
+_skipped_, never fatal. See the [main README](../README.md) for the full input reference, the guardrails,
 and the minimal plan-only OIDC role.
 
-> **A note on the Node 20 deprecation warning.** If your run shows *"Node.js 20 actions are
-> deprecated … actions/checkout@v4, hashicorp/setup-terraform@v3, …"*, that's GitHub flagging the
+> **A note on the Node 20 deprecation warning.** If your run shows _"Node.js 20 actions are
+> deprecated … actions/checkout@v4, hashicorp/setup-terraform@v3, …"_, that's GitHub flagging the
 > **third-party setup actions**, not Terramend (the Terramend action itself already runs on Node 24).
 > It's an informational notice — nothing breaks, and there's nothing you must do. These examples pin
 > `actions/checkout@v6` (Node 24) to keep it quiet; the `setup-terraform` / `setup-tflint` / `setup-trivy`

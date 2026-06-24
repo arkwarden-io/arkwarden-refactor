@@ -35,8 +35,8 @@ on:
     - cron: "0 6 * * 1" # weekly drift sweep
 
 permissions:
-  contents: write       # push the remediation branch
-  pull-requests: write  # open the PR
+  contents: write # push the remediation branch
+  pull-requests: write # open the PR
 
 jobs:
   remediate:
@@ -55,8 +55,8 @@ jobs:
         uses: IgnatG/terramend-action@main
         with:
           mode: remediate
-          severity_threshold: medium   # only act on medium+ concerns
-          max_prs: 1                   # one scoped PR per run
+          severity_threshold: medium # only act on medium+ concerns
+          max_prs: 1 # one scoped PR per run
         env:
           # bring your own LLM key (BYOK)
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -91,27 +91,27 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 
 ## How Terramend compares
 
-| | Reports findings | Fixes the code | Proves the fix | Opens a PR | Auto-merges |
-| --- | :---: | :---: | :---: | :---: | :---: |
-| **Scanners** (Checkov, Trivy, tfsec, tflint) | ✅ | ❌ | ❌ | ❌ | — |
-| **Plan orchestrators** (Atlantis, Digger) | ❌ | ❌ | ❌ | comments on yours | ❌ |
-| **Dependency bots** (Dependabot, Renovate) | ✅ (deps) | ✅ (version bumps) | ❌ | ✅ | optional |
-| **Auto-fix AI bots** | partial | ✅ | rarely | ✅ | often |
-| **Terramend** | ✅ | ✅ | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) | **never** |
+|                                              | Reports findings |   Fixes the code   |   Proves the fix   |      Opens a PR      | Auto-merges |
+| -------------------------------------------- | :--------------: | :----------------: | :----------------: | :------------------: | :---------: |
+| **Scanners** (Checkov, Trivy, tfsec, tflint) |        ✅        |         ❌         |         ❌         |          ❌          |      —      |
+| **Plan orchestrators** (Atlantis, Digger)    |        ❌        |         ❌         |         ❌         |  comments on yours   |     ❌      |
+| **Dependency bots** (Dependabot, Renovate)   |    ✅ (deps)     | ✅ (version bumps) |         ❌         |          ✅          |  optional   |
+| **Auto-fix AI bots**                         |     partial      |         ✅         |       rarely       |          ✅          |    often    |
+| **Terramend**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
 
 ## Documentation
 
 The full guides live on the docs site, **<https://terramend.dev/docs>**. The repo keeps the
 machine-generated references next to the code.
 
-| Doc | What's in it |
-| --- | --- |
-| [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts) |
-| [Configuration](https://terramend.dev/docs/configuration) | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules |
-| [Security model](https://terramend.dev/docs/security-model) | The code-level guardrails and the trust/data-privacy story |
-| [MCP server](https://terramend.dev/docs/mcp) | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server |
-| [Tools](https://terramend.dev/docs/tools) | Every MCP tool the agent uses, and the CLI binaries they shell out to |
-| [Supported models](docs/models.md) | The model catalog and how selection works (generated) |
+| Doc                                                         | What's in it                                                                                                                |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [Action inputs & outputs](docs/action-inputs.md)            | The complete `action.yml` reference (generated — never drifts)                                                              |
+| [Configuration](https://terramend.dev/docs/configuration)   | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules |
+| [Security model](https://terramend.dev/docs/security-model) | The code-level guardrails and the trust/data-privacy story                                                                  |
+| [MCP server](https://terramend.dev/docs/mcp)                | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 |
+| [Tools](https://terramend.dev/docs/tools)                   | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       |
+| [Supported models](docs/models.md)                          | The model catalog and how selection works (generated)                                                                       |
 
 ## Support
 

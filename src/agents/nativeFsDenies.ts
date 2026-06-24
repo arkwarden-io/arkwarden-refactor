@@ -78,8 +78,8 @@ const GIT_WRITE_DENY_PATTERNS = [".git", ".git/**", "**/.git", "**/.git/**"] as 
  * BOTH write-capable native tools — mirrors {@link GIT_NATIVE_WRITE_DENY_OPENCODE}.
  * Write is included so the agent can't PLANT a new hook/config file (e.g.
  * `.git/hooks/pre-push`) that an Edit-only deny would miss. */
-export const GIT_NATIVE_WRITE_DENY_CLAUDE: string[] = CLAUDE_WRITE_TOOLS.flatMap(
-  (tool) => GIT_WRITE_DENY_PATTERNS.map((pattern) => `${tool}(${pattern})`),
+export const GIT_NATIVE_WRITE_DENY_CLAUDE: string[] = CLAUDE_WRITE_TOOLS.flatMap((tool) =>
+  GIT_WRITE_DENY_PATTERNS.map((pattern) => `${tool}(${pattern})`),
 );
 
 /** Claude `permissions.deny` entries for the narrow `.git/config` READ deny,

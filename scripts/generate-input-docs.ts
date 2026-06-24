@@ -34,7 +34,10 @@ const actionYmlPath = join(scriptDir, "..", "action.yml");
 /** flatten a description into one markdown table cell (escape pipes, fold newlines). */
 function cell(text: string | undefined): string {
   if (!text) return "—";
-  return text.replaceAll("|", "\\|").replaceAll(/\s*\n\s*/g, " ").trim();
+  return text
+    .replaceAll("|", "\\|")
+    .replaceAll(/\s*\n\s*/g, " ")
+    .trim();
 }
 
 function defaultCell(input: ActionInput): string {

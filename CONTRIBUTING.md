@@ -8,7 +8,7 @@ By participating in this project you agree to abide by the
 All contributions are accepted under the [Contributor License Agreement](CLA.md).
 Terramend is **AGPL-3.0-or-later today, with commercial dual-licensing planned** —
 that model only holds if the Project Owner can relicense every contribution, which
-is exactly the right the CLA grants. A plain DCO sign-off is *not* sufficient: it
+is exactly the right the CLA grants. A plain DCO sign-off is _not_ sufficient: it
 attests you had the right to submit, but does not grant the relicensing rights the
 dual-license model needs.
 
@@ -61,14 +61,14 @@ make a feature work**.
 Releases are automated from[Conventional Commits](https://www.conventionalcommits.org). Commit
 prefixes map to version bumps and changelog sections:
 
-| Prefix | Bump | Changelog section |
-|--------|------|-------------------|
-| `feat:` | minor | Features |
-| `fix:` | patch | Bug Fixes |
-| `deps:` | patch | Dependencies (Dependabot uses this) |
-| `perf:` | patch | Performance Improvements |
-| `revert:` | patch | Reverts |
-| `feat!:` / `BREAKING CHANGE:` | major | — |
+| Prefix                                                       | Bump     | Changelog section                                          |
+| ------------------------------------------------------------ | -------- | ---------------------------------------------------------- |
+| `feat:`                                                      | minor    | Features                                                   |
+| `fix:`                                                       | patch    | Bug Fixes                                                  |
+| `deps:`                                                      | patch    | Dependencies (Dependabot uses this)                        |
+| `perf:`                                                      | patch    | Performance Improvements                                   |
+| `revert:`                                                    | patch    | Reverts                                                    |
+| `feat!:` / `BREAKING CHANGE:`                                | major    | —                                                          |
 | `refactor:` `docs:` `build:` `ci:` `test:` `style:` `chore:` | **none** | hidden — does not cut a release or appear in the changelog |
 
 Only `feat` / `fix` / `deps` / `perf` / `revert` (and breaking changes) cut a

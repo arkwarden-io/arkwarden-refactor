@@ -64,8 +64,4 @@ export {
   getProgressComment,
   updateProgressComment,
 } from "#app/utils/progressComment";
-export {
-  isValidTimeString,
-  parseTimeString,
-  TIMEOUT_DISABLED,
-} from "#app/utils/time";
+export { isValidTimeString, parseTimeString, TIMEOUT_DISABLED } from "#app/utils/time";

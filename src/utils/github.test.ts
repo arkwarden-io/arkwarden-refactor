@@ -590,26 +590,30 @@ describe("writeGitHubUsageSummaryToFile", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("retries a secondary rate-limited request once via the throttling plugin", {
-    timeout: 10_000,
-  }, async () => {
-    const octokit = createOctokit("test-token");
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response('{"message":"You have exceeded a secondary rate limit"}', {
-          status: 403,
-          // "0" is falsy and makes the plugin fall back to a 60s wait — use 1s
-          headers: { "content-type": "application/json", "retry-after": "1" },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
-      );
+  it(
+    "retries a secondary rate-limited request once via the throttling plugin",
+    {
+      timeout: 10_000,
+    },
+    async () => {
+      const octokit = createOctokit("test-token");
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response('{"message":"You have exceeded a secondary rate limit"}', {
+            status: 403,
+            // "0" is falsy and makes the plugin fall back to a 60s wait — use 1s
+            headers: { "content-type": "application/json", "retry-after": "1" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+        );
 
-    const response = await octokit.request("GET /zen", { request: { fetch: fetchMock } });
+      const response = await octokit.request("GET /zen", { request: { fetch: fetchMock } });
 
-    expect(response.status).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
+      expect(response.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
 });

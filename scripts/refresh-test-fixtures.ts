@@ -69,7 +69,7 @@ async function getToken(): Promise<string> {
 
 async function refreshDiffFixture(
   octokit: Octokit,
-  target: (typeof DIFF_TARGETS)[number]
+  target: (typeof DIFF_TARGETS)[number],
 ): Promise<void> {
   const files = await octokit.paginate(octokit.rest.pulls.listFiles, {
     owner: target.owner,
@@ -80,7 +80,7 @@ async function refreshDiffFixture(
   const fixture: DiffFixture = { ...target, files };
   const path = resolve(
     fixturesDir,
-    `${target.owner}-${target.name}-pr-${target.pullNumber}.diff.json`
+    `${target.owner}-${target.name}-pr-${target.pullNumber}.diff.json`,
   );
   writeFileSync(path, `${JSON.stringify(fixture, null, 2)}\n`);
   console.log(`wrote ${path}`);
@@ -88,7 +88,7 @@ async function refreshDiffFixture(
 
 async function refreshReviewFixture(
   octokit: Octokit,
-  target: (typeof REVIEW_TARGETS)[number]
+  target: (typeof REVIEW_TARGETS)[number],
 ): Promise<void> {
   const [review, threadsResp] = await Promise.all([
     octokit.rest.pulls.getReview({
@@ -143,7 +143,7 @@ async function refreshReviewFixture(
   };
   const path = resolve(
     fixturesDir,
-    `${target.owner}-${target.name}-pr-${target.pullNumber}-review-${target.reviewId}.json`
+    `${target.owner}-${target.name}-pr-${target.pullNumber}-review-${target.reviewId}.json`,
   );
   writeFileSync(path, `${JSON.stringify(fixture, null, 2)}\n`);
   console.log(`wrote ${path}`);
