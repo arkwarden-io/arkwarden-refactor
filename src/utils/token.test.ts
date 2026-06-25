@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getInputMock = vi.fn((_name: string): string => "");
 const setSecretMock = vi.fn();
 const acquireNewTokenMock = vi.fn();
+const readOidcCredsMock = vi.fn<() => { requestUrl: string; requestToken: string } | undefined>();
 const onExitSignalMock = vi.fn((_handler: unknown) => removeSignalHandlerMock);
 const removeSignalHandlerMock = vi.fn();
+
+const OIDC_CREDS = { requestUrl: "https://oidc.example/req?api-version=1", requestToken: "oidc-rt" };
 
 vi.mock("@actions/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@actions/core")>()),
@@ -14,6 +17,7 @@ vi.mock("@actions/core", async (importOriginal) => ({
 
 vi.mock("#app/utils/github", () => ({
   acquireNewToken: (opts: unknown) => acquireNewTokenMock(opts),
+  readOidcCreds: () => readOidcCredsMock(),
 }));
 
 const globalsState = { isGitHubActions: true };
@@ -43,6 +47,9 @@ beforeEach(() => {
   vi.stubEnv("GH_TOKEN", "");
   vi.stubEnv("GITHUB_TOKEN", "");
   vi.stubEnv("GITHUB_API_URL", "");
+  // default: no stashed OIDC creds → no mid-run re-minters (matches off-CI). the
+  // re-mint suites opt in via mockReturnValue(OIDC_CREDS).
+  readOidcCredsMock.mockReturnValue(undefined);
 });
 
 afterEach(() => {
@@ -196,6 +203,139 @@ describe("resolveTokens with acquired installation tokens", () => {
 
     // 2 revocations total, not 4 — the second dispose awaited the first
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("resolveTokens — mid-run re-minting (#891/#972)", () => {
+  const GIT_WRITE_PERMS = { contents: "write", workflows: "write" } as const;
+  const MCP_PERMS = {
+    contents: "write",
+    pull_requests: "write",
+    issues: "write",
+    checks: "read",
+    actions: "read",
+  } as const;
+
+  it("exposes no re-minters without stashed OIDC creds", async () => {
+    const token = await loadToken();
+    acquireNewTokenMock.mockResolvedValueOnce("git-token").mockResolvedValueOnce("mcp-token");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(ref.refreshGitToken).toBeUndefined();
+    expect(token.getMcpTokenRefresh()).toBeUndefined();
+    await ref[Symbol.asyncDispose]();
+  });
+
+  it("exposes no re-minters on the external GH_TOKEN path even with OIDC creds present", async () => {
+    const token = await loadToken();
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    vi.stubEnv("GH_TOKEN", "external-token");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(ref.refreshGitToken).toBeUndefined();
+    expect(token.getMcpTokenRefresh()).toBeUndefined();
+    await ref[Symbol.asyncDispose]();
+  });
+
+  it("refreshGitToken re-mints with the git perms + stashed OIDC, masks, and revokes the stale token", async () => {
+    const token = await loadToken();
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock
+      .mockResolvedValueOnce("git-token")
+      .mockResolvedValueOnce("mcp-token")
+      .mockResolvedValueOnce("git-token-2");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(ref.refreshGitToken).toBeDefined();
+
+    const fresh = await ref.refreshGitToken?.("git-token");
+    expect(fresh).toBe("git-token-2");
+    // the re-mint carries the same git permissions plus the stashed OIDC creds so
+    // it works after main.ts scrubs the ACTIONS_ID_TOKEN_REQUEST_* env vars.
+    expect(acquireNewTokenMock).toHaveBeenNthCalledWith(3, {
+      permissions: GIT_WRITE_PERMS,
+      oidc: OIDC_CREDS,
+    });
+    expect(setSecretMock).toHaveBeenCalledWith("git-token-2");
+    // the superseded token is revoked (fire-and-forget DELETE)
+    const revoked = fetchMock.mock.calls.map(
+      (c) => (c[1] as RequestInit).headers as Record<string, string>,
+    );
+    expect(revoked.some((h) => h.Authorization === "Bearer git-token")).toBe(true);
+
+    await ref[Symbol.asyncDispose]();
+  });
+
+  it("single-flights concurrent refreshGitToken callers on the same stale token", async () => {
+    const token = await loadToken();
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock
+      .mockResolvedValueOnce("git-token")
+      .mockResolvedValueOnce("mcp-token")
+      .mockResolvedValueOnce("git-token-2");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    const [a, b] = await Promise.all([
+      ref.refreshGitToken?.("git-token"),
+      ref.refreshGitToken?.("git-token"),
+    ]);
+    expect(a).toBe("git-token-2");
+    expect(b).toBe("git-token-2");
+    // exactly one re-mint (calls 1-2 are the initial mints) despite two callers
+    expect(acquireNewTokenMock).toHaveBeenCalledTimes(3);
+    await ref[Symbol.asyncDispose]();
+  });
+
+  it("returns the current git token without minting when the stale token was already superseded", async () => {
+    const token = await loadToken();
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock
+      .mockResolvedValueOnce("git-token")
+      .mockResolvedValueOnce("mcp-token")
+      .mockResolvedValueOnce("git-token-2");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    await ref.refreshGitToken?.("git-token"); // currentGitToken → git-token-2
+
+    const again = await ref.refreshGitToken?.("git-token"); // stale ≠ current → no mint
+    expect(again).toBe("git-token-2");
+    expect(acquireNewTokenMock).toHaveBeenCalledTimes(3); // no 4th acquire
+    await ref[Symbol.asyncDispose]();
+  });
+
+  it("getMcpTokenRefresh re-mints the MCP token and updates getGitHubInstallationToken", async () => {
+    const token = await loadToken();
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock
+      .mockResolvedValueOnce("git-token")
+      .mockResolvedValueOnce("mcp-token")
+      .mockResolvedValueOnce("mcp-token-2");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    const refresh = token.getMcpTokenRefresh();
+    expect(refresh).toBeDefined();
+    expect(token.getGitHubInstallationToken()).toBe("mcp-token");
+
+    const fresh = await refresh?.("mcp-token");
+    expect(fresh).toBe("mcp-token-2");
+    expect(acquireNewTokenMock).toHaveBeenNthCalledWith(3, {
+      permissions: MCP_PERMS,
+      oidc: OIDC_CREDS,
+    });
+    // the in-memory MCP token (read by raw-token consumers via the getter) advances
+    expect(token.getGitHubInstallationToken()).toBe("mcp-token-2");
+    await ref[Symbol.asyncDispose]();
+  });
+
+  it("dispose clears the MCP re-minter", async () => {
+    const token = await loadToken();
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock.mockResolvedValueOnce("git-token").mockResolvedValueOnce("mcp-token");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(token.getMcpTokenRefresh()).toBeDefined();
+    await ref[Symbol.asyncDispose]();
+    expect(token.getMcpTokenRefresh()).toBeUndefined();
   });
 });
 

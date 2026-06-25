@@ -50,7 +50,10 @@ describe("normalizeEnv: process.env state contract", () => {
     expect(process.env.NODE_ENV).toBe("production\n");
   });
 
-  it("canonicalises case and trims the value", () => {
+  // POSIX-only: Windows process.env is case-insensitive, so `anthropic_api_key`
+  // and `ANTHROPIC_API_KEY` are the same key and the lower→UPPER canonicalisation
+  // this asserts can't be observed. The behaviour ships and is exercised on Linux CI.
+  it.skipIf(process.platform === "win32")("canonicalises case and trims the value", () => {
     process.env.anthropic_api_key = "sk-ant-lowercase\n";
     normalizeEnv();
     expect(process.env.ANTHROPIC_API_KEY).toBe("sk-ant-lowercase");

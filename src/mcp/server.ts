@@ -54,7 +54,7 @@ import {
 } from "#app/mcp/reviewComments";
 import { TerraformRootsTool } from "#app/mcp/roots";
 import { SelectModeTool } from "#app/mcp/selectMode";
-import { addTools } from "#app/mcp/shared";
+import { addTools, type TerramendTool } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
@@ -87,6 +87,10 @@ export interface ToolContext {
   octokit: OctokitWithPlugins;
   githubInstallationToken: string;
   gitToken: string;
+  // single-flight git-token re-minter (pullfrog #972), or undefined when
+  // re-minting isn't possible (off-CI / external GH_TOKEN). pushWithRetry calls
+  // it to recover from an auth-class push 401 with a fresh installation token.
+  refreshGitToken?: ((stale: string) => Promise<string>) | undefined;
   apiToken: string;
   modes: Mode[];
   postCheckoutScript: string | null;
@@ -239,6 +243,30 @@ function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): To
     // groups with on-demand checkboxes / suppressed). Upsert, so one issue total.
     UpsertRemediationDashboardTool(ctx),
   ];
+}
+
+/**
+ * The per-run subagent deny set: the canonical bare names of every registered
+ * orchestrator tool marked `mutates: true`. Derived here (not from a static list)
+ * so a newly-added mutating tool is fenced the moment it's tagged — there is no
+ * separate list to drift. Embedded into the claude/opencode subagent gates
+ * (`buildClaudePretoolGateSource` / `buildOpencodeSubagentGateSource`).
+ *
+ * Throws when the derived set is empty: that means the `mutates` tagging
+ * regressed, and we refuse to start with the gate silently disabled rather than
+ * let subagents reach state-changing tools.
+ */
+export function subagentDeniedToolNames(ctx: ToolContext, outputSchema?: JsonSchema): string[] {
+  const names = (buildOrchestratorTools(ctx, outputSchema) as TerramendTool[])
+    .filter((t) => t.mutates)
+    .map((t) => t.name);
+  if (names.length === 0) {
+    throw new Error(
+      "subagent deny list derived empty — no MCP tool is marked `mutates: true`. " +
+        "refusing to start with the subagent gate disabled.",
+    );
+  }
+  return names;
 }
 
 type McpStartResult = {

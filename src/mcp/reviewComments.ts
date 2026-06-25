@@ -853,6 +853,7 @@ export const ResolveReviewThread = type({
 
 export function ResolveReviewThreadTool(ctx: ToolContext) {
   return tool({
+    mutates: true,
     name: "resolve_review_thread",
     description:
       "Mark a review thread as resolved using GitHub's GraphQL API. " +

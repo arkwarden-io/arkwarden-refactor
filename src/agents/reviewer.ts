@@ -10,7 +10,8 @@
  * Enforcement is now belt-and-suspenders:
  *   1. Machine-enforced PreToolUse gates intercept every state-mutating MCP
  *      tool call originating from a subagent session and refuse it before
- *      MCP runs. See action/agents/subagentToolGates.ts (the deny list),
+ *      MCP runs. The deny set is derived per-run from each MCP tool's `mutates`
+ *      flag (`subagentDeniedToolNames` in action/mcp/server.ts), embedded into
  *      action/agents/claudePretoolGate.ts (Claude Code's PreToolUse hook),
  *      and action/agents/opencodePlugin.ts (opencode's tool.execute.before
  *      hook). Followed PR #796 which added runtime backstops inside

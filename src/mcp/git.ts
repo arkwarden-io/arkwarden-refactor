@@ -212,12 +212,13 @@ const TRANSIENT_PATTERNS: RegExp[] = [
 
 // installation-token 401s on git push. GitHub installation tokens can 401 for
 // seconds after minting while replicating; git push surfaces it as "Invalid
-// username or token" (distinct from 403 permission denied). Split into its own
-// kind (from the network transients) so the upstream re-mint cure (pullfrog #972 —
-// re-acquire a fresh token instead of waiting out replication) can be activated
-// once terramend ports the token-refresh infrastructure (#891). Until then this is
-// still backoff-retried with the same token, identical to the prior behaviour
-// (replication lag rides out within the ~60s schedule). See the upstream-ports doc.
+// username or token" (distinct from 403 permission denied). Kept as its own kind
+// (separate from the network transients) so pushWithRetry can apply the re-mint
+// cure (pullfrog #972) when a re-minter is available: GitHub can hand out a token
+// its git edge never accepts, so the same token 401s for its whole life and
+// same-token backoff can't recover — re-minting gets a fresh one. When no
+// re-minter is available (off-CI / external GH_TOKEN) this still falls back to the
+// same-token backoff (replication lag clears within the ~60s schedule).
 const TRANSIENT_AUTH_PATTERNS: RegExp[] = [
   /Invalid username or token/,
   /Authentication failed for 'https:\/\/github\.com\//,
@@ -244,35 +245,68 @@ const TRANSIENT_RETRY_DELAYS_MS = [2000, 4000, 8000, 16000, 30000];
  * push with backoff retry on transient failures (network 5xx, connection
  * reset, and the freshly-minted-token 401 github surfaces as "Invalid
  * username or token" while the installation token replicates across edges —
- * see TRANSIENT_PATTERNS). concurrent-push and permission rejections are not
- * retried — they need caller intervention.
+ * see TRANSIENT_PATTERNS / TRANSIENT_AUTH_PATTERNS). concurrent-push and
+ * permission rejections are not retried — they need caller intervention.
  *
  * shared by push_branch, push_tags, and delete_branch so all three are
  * equally resilient to github's post-mint replication lag. before this,
  * only push_branch retried, so a tag push or branch delete that happened to
  * hit an un-replicated edge failed outright even though the token was valid.
+ *
+ * `refreshGitToken` (when provided — CI only, pullfrog #972) re-mints a fresh
+ * installation token on an auth-class 401 and retries with it on a short delay,
+ * recovering from a token GitHub's git edge never accepts (which same-token
+ * backoff can't fix). Without it, auth-class 401s fall back to the same-token
+ * backoff used for network transients.
  */
-async function pushWithRetry(args: string[], token: string, disableHooks: boolean): Promise<void> {
+async function pushWithRetry(
+  args: string[],
+  token: string,
+  disableHooks: boolean,
+  refreshGitToken?: (stale: string) => Promise<string>,
+): Promise<void> {
+  let currentToken = token;
   let lastErr: unknown;
   for (let attempt = 0; attempt <= TRANSIENT_RETRY_DELAYS_MS.length; attempt++) {
     try {
-      await $git("push", args, { token, disableHooks });
+      await $git("push", args, { token: currentToken, disableHooks });
       if (attempt > 0) log.info(`push succeeded on attempt ${attempt + 1}`);
       return;
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
-      // Both `transient` (network) and `transient-auth` (installation-token 401)
-      // currently back off the SAME token. The auth-class re-mint cure (pullfrog
-      // #972) needs the token-refresh infra (#891) terramend hasn't ported — see the
-      // upstream-ports doc; until then this preserves the prior same-token backoff.
       const kind = classifyPushError(msg);
-      if (
-        (kind === "transient" || kind === "transient-auth") &&
-        attempt < TRANSIENT_RETRY_DELAYS_MS.length
-      ) {
-        // jitter avoids lockstep retries when several agents are hit by the
-        // same upstream blip simultaneously.
+
+      // last attempt, or a non-retryable error (concurrent-push / unknown /
+      // permission): surface to the caller.
+      if (attempt >= TRANSIENT_RETRY_DELAYS_MS.length) throw err;
+
+      // auth-class 401 with a re-minter available: re-acquire a fresh
+      // installation token (the rejected one may be poisoned for its whole life,
+      // so waiting it out can't recover) and retry with it on a short delay.
+      if (kind === "transient-auth" && refreshGitToken) {
+        let refreshed: string;
+        try {
+          refreshed = await refreshGitToken(currentToken);
+        } catch (refreshErr) {
+          log.warning(
+            `push token re-mint failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)}`,
+          );
+          throw err;
+        }
+        currentToken = refreshed;
+        const delay = Math.round(1000 * (0.75 + Math.random() * 0.5));
+        log.info(
+          `push attempt ${attempt + 1} failed (auth), re-minted token, retrying in ${delay}ms: ${msg.slice(0, 300)}`,
+        );
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+
+      // network transients (and auth-class 401s with no re-minter) ride the
+      // exponential backoff with the same token. jitter avoids lockstep retries
+      // when several agents are hit by the same upstream blip simultaneously.
+      if (kind === "transient" || kind === "transient-auth") {
         const baseDelay = TRANSIENT_RETRY_DELAYS_MS[attempt] ?? 5000;
         const delay = Math.round(baseDelay * (0.75 + Math.random() * 0.5));
         log.info(
@@ -292,6 +326,7 @@ export function PushBranchTool(ctx: ToolContext) {
   const pushPermission = ctx.payload.push;
 
   return tool({
+    mutates: true,
     name: "push_branch",
     description:
       "Push the current branch to the remote repository. Omit branchName to push the current branch (recommended). " +
@@ -421,7 +456,12 @@ export function PushBranchTool(ctx: ToolContext) {
       // transient — it surfaces here so we can render the integrate-and-retry
       // recovery the agent needs.
       try {
-        await pushWithRetry(pushArgs, ctx.gitToken, ctx.payload.shell !== "enabled");
+        await pushWithRetry(
+          pushArgs,
+          ctx.gitToken,
+          ctx.payload.shell !== "enabled",
+          ctx.refreshGitToken,
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (classifyPushError(msg) === "concurrent-push") {
@@ -830,6 +870,7 @@ export function DeleteBranchTool(ctx: ToolContext) {
   const defaultBranch = ctx.repo.data.default_branch || "main";
 
   return tool({
+    mutates: true,
     name: "delete_branch",
     description:
       "Delete a remote branch. Requires push: enabled permission. " +
@@ -871,6 +912,7 @@ export function DeleteBranchTool(ctx: ToolContext) {
         ["origin", "--delete", `refs/heads/${params.branchName}`],
         ctx.gitToken,
         ctx.payload.shell !== "enabled",
+        ctx.refreshGitToken,
       );
       log.info(`» deleted branch ${params.branchName}`);
       return { success: true, deleted: params.branchName };
@@ -887,6 +929,7 @@ export function PushTagsTool(ctx: ToolContext) {
   const pushPermission = ctx.payload.push;
 
   return tool({
+    mutates: true,
     name: "push_tags",
     description: "Push a tag to remote. Requires push: enabled permission.",
     parameters: PushTags,
@@ -900,7 +943,12 @@ export function PushTagsTool(ctx: ToolContext) {
 
       validateTagName(params.tag);
       const pushArgs = [...(params.force ? ["-f"] : []), "origin", `refs/tags/${params.tag}`];
-      await pushWithRetry(pushArgs, ctx.gitToken, ctx.payload.shell !== "enabled");
+      await pushWithRetry(
+        pushArgs,
+        ctx.gitToken,
+        ctx.payload.shell !== "enabled",
+        ctx.refreshGitToken,
+      );
       log.info(`» pushed tag ${params.tag}`);
       return { success: true, tag: params.tag };
     }),

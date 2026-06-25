@@ -150,6 +150,12 @@ export interface AgentRunContext {
   tmpdir: string;
   /** harness-owned secret paths that agent filesystem tools must never read. */
   secretDenyPaths?: string[] | undefined;
+  /**
+   * canonical bare names of the state-mutating MCP tools subagents must not
+   * call, derived from each tool's `mutates` flag (`subagentDeniedToolNames`).
+   * Embedded into the claude/opencode subagent gate sources written at startup.
+   */
+  subagentDeniedTools: readonly string[];
   instructions: ResolvedInstructions;
   todoTracker?: TodoTracker | undefined;
   /**

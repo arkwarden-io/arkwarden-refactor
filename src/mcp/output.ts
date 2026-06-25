@@ -48,6 +48,7 @@ function storeOutput(ctx: ToolContext, value: string) {
 export function SetOutputTool(ctx: ToolContext, outputSchema?: JsonSchema) {
   if (outputSchema) {
     return tool({
+      mutates: true,
       name: "set_output",
       description:
         "Set the structured action output. You MUST call this tool before finishing — the output is required. Pass the output object directly as the tool arguments (no wrapping needed).",

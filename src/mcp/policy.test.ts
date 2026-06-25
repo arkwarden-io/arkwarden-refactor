@@ -159,12 +159,19 @@ describe("PolicyCheckTool", () => {
     expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
-  it("skips with no_policy_dir when the explicit policy_dir is missing", async () => {
-    const result = await runTool(PolicyCheckTool(makeCtx()), { policy_dir: "rego" });
+  // POSIX-only fixture: builds an absolute repo root from `path.sep` (`\ws\repo`)
+  // with no drive letter, so on Windows path.resolve prepends the cwd drive
+  // (`D:\ws\repo`) and the containment/equality checks diverge. The logic ships and
+  // runs on Linux CI; the path-handling itself is platform-correct in production.
+  it.skipIf(process.platform === "win32")(
+    "skips with no_policy_dir when the explicit policy_dir is missing",
+    async () => {
+      const result = await runTool(PolicyCheckTool(makeCtx()), { policy_dir: "rego" });
 
-    expect(result.content[0].text).toContain("code: no_policy_dir");
-    expect(existsSyncMock).toHaveBeenCalledWith(join(CWD, "rego"));
-  });
+      expect(result.content[0].text).toContain("code: no_policy_dir");
+      expect(existsSyncMock).toHaveBeenCalledWith(join(CWD, "rego"));
+    },
+  );
 
   it("skips with target_not_found when the explicit target does not exist", async () => {
     filesExist(join(CWD, "policy"));
@@ -260,23 +267,29 @@ describe("PolicyCheckTool", () => {
     );
   });
 
-  it("accepts absolute policy_dir and target paths and a default cwd", async () => {
-    const absPolicy = join(path("abs"), "rego");
-    const absTarget = join(path("abs"), "plan.json");
-    expect(isAbsolute(absPolicy)).toBe(true);
-    filesExist(absPolicy, absTarget);
-    spawnSyncMock.mockReturnValue(spawnResult({ stdout: "[]" }));
-    const noCwdCtx = { payload: {} } as unknown as ToolContext;
-    const result = await runTool(PolicyCheckTool(noCwdCtx), {
-      policy_dir: absPolicy,
-      target: absTarget,
-    });
+  // POSIX-only fixture: the absolute paths are rooted at `path.sep` with no drive
+  // letter, so Windows path.resolve prepends the cwd drive and the spawn args
+  // diverge (`\ws\…` vs `D:\ws\…`). The logic ships and runs on Linux CI.
+  it.skipIf(process.platform === "win32")(
+    "accepts absolute policy_dir and target paths and a default cwd",
+    async () => {
+      const absPolicy = join(path("abs"), "rego");
+      const absTarget = join(path("abs"), "plan.json");
+      expect(isAbsolute(absPolicy)).toBe(true);
+      filesExist(absPolicy, absTarget);
+      spawnSyncMock.mockReturnValue(spawnResult({ stdout: "[]" }));
+      const noCwdCtx = { payload: {} } as unknown as ToolContext;
+      const result = await runTool(PolicyCheckTool(noCwdCtx), {
+        policy_dir: absPolicy,
+        target: absTarget,
+      });
 
-    expect(result.content[0].text).toContain("ok: true");
-    expect(spawnSyncMock).toHaveBeenCalledWith(
-      "conftest",
-      ["test", "--output", "json", "-p", absPolicy, absTarget],
-      expect.objectContaining({ cwd: process.cwd() }),
-    );
-  });
+      expect(result.content[0].text).toContain("ok: true");
+      expect(spawnSyncMock).toHaveBeenCalledWith(
+        "conftest",
+        ["test", "--output", "json", "-p", absPolicy, absTarget],
+        expect.objectContaining({ cwd: process.cwd() }),
+      );
+    },
+  );
 });

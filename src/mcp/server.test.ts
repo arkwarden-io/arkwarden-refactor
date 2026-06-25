@@ -2,7 +2,11 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { FastMCP } from "fastmcp";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
+import {
+  startMcpHttpServer,
+  subagentDeniedToolNames,
+  type ToolContext,
+} from "#app/mcp/server";
 import { initToolState } from "#app/toolState";
 
 type McpHandle = Awaited<ReturnType<typeof startMcpHttpServer>>;
@@ -176,6 +180,56 @@ describe("startMcpHttpServer", () => {
     });
 
     expect(registeredToolNames()).toContain("set_output");
+  });
+});
+
+describe("subagentDeniedToolNames", () => {
+  // The canonical hand-verified set of state-mutating MCP tools subagents must
+  // not call. The derivation reads each tool's `mutates: true` flag; this list is
+  // the guardrail that a tool was neither mistagged nor forgotten. If a NEW
+  // mutating tool is added, tag it `mutates: true` AND add it here.
+  const EXPECTED_DENIED = [
+    "add_labels",
+    "checkout_pr",
+    "close_pull_request",
+    "create_issue",
+    "create_issue_comment",
+    "create_pull_request",
+    "create_pull_request_review",
+    "delete_branch",
+    "edit_issue_comment",
+    "kill_background",
+    "push_branch",
+    "push_tags",
+    "reply_to_review_comment",
+    "report_progress",
+    "resolve_review_thread",
+    "select_mode",
+    "set_output",
+    "start_dependency_installation",
+    "update_pull_request_body",
+    "upload_file",
+  ];
+
+  it("derives exactly the known mutating tools when every conditional tool is registered", () => {
+    // standalone trigger → set_output; restricted shell → kill_background; plus an
+    // outputSchema so set_output is unconditionally present.
+    const denied = subagentDeniedToolNames(
+      makeCtx({ trigger: "unknown", shell: "restricted" }),
+      { type: "object", properties: { v: { type: "string" } } },
+    );
+    expect([...denied].sort()).toEqual(EXPECTED_DENIED);
+  });
+
+  it("omits conditional mutating tools that aren't registered for this run", () => {
+    // event run, shell enabled, no outputSchema → no set_output, no kill_background
+    const denied = subagentDeniedToolNames(makeCtx({ trigger: "issue_comment", shell: "enabled" }));
+    expect(denied).not.toContain("set_output");
+    expect(denied).not.toContain("kill_background");
+    // the unconditional mutating tools are still all present
+    expect(denied).toContain("push_branch");
+    expect(denied).toContain("create_pull_request_review");
+    expect(denied).toContain("report_progress");
   });
 });
 

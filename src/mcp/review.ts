@@ -361,6 +361,7 @@ export const CreatePullRequestReview = type({
 
 export function CreatePullRequestReviewTool(ctx: ToolContext) {
   return tool({
+    mutates: true,
     name: "create_pull_request_review",
     description:
       "Submit a review for an existing pull request. " +

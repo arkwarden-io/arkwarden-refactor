@@ -68,6 +68,37 @@ function isOIDCAvailable(): boolean {
   );
 }
 
+/**
+ * Snapshot the GHA OIDC request creds from the env. Returns undefined off-CI or
+ * once they have been scrubbed. Call this BEFORE main.ts's restricted-mode env
+ * scrub so a mid-run token re-mint can still fetch a fresh OIDC JWT afterwards.
+ */
+export function readOidcCreds(): OidcCreds | undefined {
+  const requestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+  const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  return requestUrl && requestToken ? { requestUrl, requestToken } : undefined;
+}
+
+/**
+ * Fetch a fresh OIDC JWT from the GHA token service using stashed creds — the
+ * env-independent equivalent of `core.getIDToken(audience)` (same
+ * `${url}&audience=` shape + bearer request token). Lets a re-mint succeed after
+ * the ACTIONS_ID_TOKEN_REQUEST_* env vars `core.getIDToken` reads are scrubbed.
+ */
+async function fetchOidcIdToken(creds: OidcCreds, audience: string): Promise<string> {
+  const res = await fetch(`${creds.requestUrl}&audience=${encodeURIComponent(audience)}`, {
+    headers: { Authorization: `Bearer ${creds.requestToken}`, Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new Error(`OIDC token request failed: ${res.status} ${res.statusText}`);
+  }
+  const body = (await res.json()) as { value?: unknown };
+  if (typeof body.value !== "string" || !body.value) {
+    throw new Error("OIDC token response missing 'value'");
+  }
+  return body.value;
+}
+
 type ReadWrite = "read" | "write";
 type WriteOnly = "write";
 
@@ -95,9 +126,20 @@ type GitHubAppPermissions = {
   workflows?: WriteOnly;
 };
 
+/**
+ * Stashed GitHub Actions OIDC request credentials (`ACTIONS_ID_TOKEN_REQUEST_URL`
+ * + `_TOKEN`). Captured by {@link readOidcCreds} while the env vars are still
+ * present so a mid-run token re-mint can fetch a fresh OIDC JWT even after main.ts
+ * scrubs those vars from the env in restricted mode.
+ */
+export type OidcCreds = { requestUrl: string; requestToken: string };
+
 type AcquireTokenOptions = {
   repos?: string[];
   permissions?: GitHubAppPermissions;
+  /** when set, mint via OIDC using these stashed creds instead of reading the
+   *  (possibly already-scrubbed) ACTIONS_ID_TOKEN_REQUEST_* env vars. */
+  oidc?: OidcCreds;
 };
 
 /**
@@ -117,7 +159,9 @@ class TokenExchangeError extends Error {
 }
 
 async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
-  const oidcToken = await core.getIDToken(cloudOidcAudience());
+  const oidcToken = opts?.oidc
+    ? await fetchOidcIdToken(opts.oidc, cloudOidcAudience())
+    : await core.getIDToken(cloudOidcAudience());
 
   const repos = [...(opts?.repos ?? [])];
   const targetRepo = process.env.GITHUB_REPOSITORY?.split("/")[1];
@@ -366,7 +410,10 @@ export async function ensureGitHubToken(): Promise<void> {
 }
 
 export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<string> {
-  if (isOIDCAvailable()) {
+  // stashed OIDC creds (opts.oidc) take the OIDC path even after the
+  // ACTIONS_ID_TOKEN_REQUEST_* env vars are scrubbed — that's what lets a
+  // mid-run re-mint work in restricted mode. otherwise fall back to the env check.
+  if (opts?.oidc || isOIDCAvailable()) {
     return await retry(() => acquireTokenViaOIDC(opts), {
       label: "token exchange",
       shouldRetry: (error) => {
@@ -485,12 +532,21 @@ export async function writeGitHubUsageSummaryToFile(path: string): Promise<void>
   await rename(tmpPath, path);
 }
 
-export function createOctokit(token: string): OctokitWithPlugins {
+export function createOctokit(
+  token: string,
+  refreshAuth?: (stale: string) => Promise<string>,
+): OctokitWithPlugins {
   // `OctokitWithPlugins` initialization based on https://github.com/actions/toolkit/blob/2506e78e82fbd2f9e94d63e75f5309118c8de1b1/packages/github/src/github.ts#L15-L22
   // we can't use it directly because it's stuck on `@octokit/core@v5` and we use the hottest `@octokit/core@v7`
+  //
+  // Auth is applied in the request hook below rather than via the constructor
+  // `auth` option: a 401 can swap in a re-minted installation token mid-run
+  // (GitHub can reject a freshly-minted token while it replicates; pullfrog #891
+  // re-acquires one), and the hook owning the Authorization header end-to-end
+  // means no auth strategy clobbers the refreshed token on the replayed request.
+  let currentToken = token;
   const OctokitWithPlugins = Octokit.plugin(throttling);
   const octokit = new OctokitWithPlugins({
-    auth: token,
     throttle: {
       onRateLimit: (_retryAfter, _options, _octokit, retryCount) => {
         return retryCount <= 2;
@@ -521,6 +577,10 @@ export function createOctokit(token: string): OctokitWithPlugins {
   };
 
   octokit.hook.wrap("request", async (request, options) => {
+    // snapshot the token we're about to use; refreshAuth single-flights on it so
+    // concurrent requests that all sent the same stale token coalesce to one mint.
+    const sentToken = currentToken;
+    options.headers.authorization = `token ${sentToken}`;
     try {
       const response = await request(options);
       onResponse(response);
@@ -534,6 +594,16 @@ export function createOctokit(token: string): OctokitWithPlugins {
         isObject(error.response.headers)
       ) {
         onResponse(error.response as OctokitResponseShim);
+      }
+      // GitHub rejected the installation token with 401 — re-acquire a fresh one
+      // and replay the request once. covers the post-mint replication window
+      // where a just-minted token is briefly unrecognised. see pullfrog #891.
+      if (refreshAuth && isObject(error) && "status" in error && error.status === 401) {
+        currentToken = await refreshAuth(sentToken);
+        options.headers.authorization = `token ${currentToken}`;
+        const response = await request(options);
+        onResponse(response);
+        return response;
       }
       throw error;
     }

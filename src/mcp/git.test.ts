@@ -67,6 +67,7 @@ type CtxOverrides = {
   prepushFailureCount?: number;
   prepushScript?: string | null;
   event?: Record<string, unknown>;
+  refreshGitToken?: (stale: string) => Promise<string>;
 };
 
 function makeCtx(over: CtxOverrides = {}): ToolContext {
@@ -78,6 +79,7 @@ function makeCtx(over: CtxOverrides = {}): ToolContext {
       event: over.event ?? { trigger: "unknown" },
     },
     gitToken: "test-token",
+    refreshGitToken: over.refreshGitToken,
     prepushScript: over.prepushScript ?? null,
     toolState: {
       pushUrl: "pushUrl" in over ? over.pushUrl : "https://github.com/o/r.git",
@@ -417,6 +419,66 @@ describe("pushWithRetry backoff (via push_tags / delete_branch)", () => {
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("Permission denied");
     expect(mocks.$git).toHaveBeenCalledTimes(2);
+  });
+
+  // pullfrog #972: auth-class 401s ("Invalid username or token") get a fresh
+  // installation token from refreshGitToken and retry with it — a poisoned token
+  // 401s for its whole life, so same-token backoff can't recover.
+  it("re-mints the git token on an auth-class 401 and retries with the fresh token", async () => {
+    mocks.$git
+      .mockRejectedValueOnce(new Error("remote: Invalid username or token. Authentication failed."))
+      .mockResolvedValueOnce({ stdout: "", stderr: "" });
+    const refreshGitToken = vi.fn(async () => "fresh-token");
+
+    const t = PushTagsTool(makeCtx({ push: "enabled", refreshGitToken }));
+    const resultP = runTool(t, { tag: "v5.0.0", force: false });
+    await vi.runAllTimersAsync();
+    const result = await resultP;
+
+    expect(result.isError).toBeUndefined();
+    expect(refreshGitToken).toHaveBeenCalledWith("test-token");
+    expect(mocks.$git).toHaveBeenCalledTimes(2);
+    // the retry pushed with the re-minted token, not the rejected one
+    expect(mocks.$git).toHaveBeenNthCalledWith(2, "push", ["origin", "refs/tags/v5.0.0"], {
+      token: "fresh-token",
+      disableHooks: true,
+    });
+  });
+
+  it("falls back to same-token backoff on an auth-class 401 when no re-minter is wired", async () => {
+    mocks.$git
+      .mockRejectedValueOnce(new Error("remote: Invalid username or token."))
+      .mockResolvedValueOnce({ stdout: "", stderr: "" });
+
+    // no refreshGitToken (off-CI / external GH_TOKEN) → same-token retry
+    const t = PushTagsTool(makeCtx({ push: "enabled" }));
+    const resultP = runTool(t, { tag: "v6.0.0", force: false });
+    await vi.runAllTimersAsync();
+    const result = await resultP;
+
+    expect(result.isError).toBeUndefined();
+    expect(mocks.$git).toHaveBeenNthCalledWith(2, "push", ["origin", "refs/tags/v6.0.0"], {
+      token: "test-token",
+      disableHooks: true,
+    });
+  });
+
+  it("surfaces the original push error when the re-mint itself fails", async () => {
+    mocks.$git.mockRejectedValue(new Error("remote: Invalid username or token."));
+    const refreshGitToken = vi.fn(async () => {
+      throw new Error("OIDC creds unavailable");
+    });
+
+    const t = PushTagsTool(makeCtx({ push: "enabled", refreshGitToken }));
+    const resultP = runTool(t, { tag: "v7.0.0", force: false });
+    await vi.runAllTimersAsync();
+    const result = await resultP;
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Invalid username or token");
+    // one push attempt, one (failed) re-mint, then surfaced — no further retries
+    expect(refreshGitToken).toHaveBeenCalledTimes(1);
+    expect(mocks.$git).toHaveBeenCalledTimes(1);
   });
 });
 

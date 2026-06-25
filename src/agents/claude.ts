@@ -24,8 +24,8 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import {
   buildClaudePretoolGateSettings,
+  buildClaudePretoolGateSource,
   CLAUDE_PRETOOL_GATE_FILENAME,
-  CLAUDE_PRETOOL_GATE_SOURCE,
 } from "#app/agents/claudePretoolGate";
 import { startGateServer } from "#app/agents/gateServer";
 import {
@@ -177,7 +177,7 @@ function writePretoolGateAssets(ctx: AgentRunContext): {
   settingsPath: string;
 } {
   const scriptPath = join(ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
-  writeFileSync(scriptPath, CLAUDE_PRETOOL_GATE_SOURCE);
+  writeFileSync(scriptPath, buildClaudePretoolGateSource(ctx.subagentDeniedTools));
   chmodSync(scriptPath, 0o755);
   const settingsPath = join(ctx.tmpdir, "terramend-claude-settings.json");
   const settings = buildClaudePretoolGateSettings(scriptPath, CLAUDE_EXEC_TOOL_DENY_RULES);

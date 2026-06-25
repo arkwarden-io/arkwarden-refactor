@@ -12,6 +12,7 @@ vi.mock("#app/utils/github", () => ({
 
 vi.mock("#app/utils/token", () => ({
   getGitHubInstallationToken: vi.fn(() => "installation-token"),
+  getMcpTokenRefresh: vi.fn(() => undefined),
 }));
 
 vi.mock("#app/utils/progressComment", () => ({

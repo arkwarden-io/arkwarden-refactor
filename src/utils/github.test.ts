@@ -617,3 +617,70 @@ describe("writeGitHubUsageSummaryToFile", () => {
     },
   );
 });
+
+describe("createOctokit — installation-token refresh on 401 (#891)", () => {
+  function recordingFetch(...responses: Response[]) {
+    const seenAuth: (string | undefined)[] = [];
+    let i = 0;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seenAuth.push(headers.authorization);
+      const res = responses[Math.min(i, responses.length - 1)];
+      i += 1;
+      return res;
+    });
+    return { fetchMock, seenAuth };
+  }
+
+  const unauthorized = () =>
+    new Response('{"message":"Bad credentials"}', {
+      status: 401,
+      headers: { "content-type": "application/json" },
+    });
+  const ok = () =>
+    new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+
+  it("sends the token as the Authorization header (auth lives in the hook, not the constructor)", async () => {
+    const octokit = createOctokit("tok-1");
+    const { fetchMock, seenAuth } = recordingFetch(ok());
+
+    await octokit.request("GET /zen", { request: { fetch: fetchMock, retries: 0 } });
+
+    expect(seenAuth[0]).toBe("token tok-1");
+  });
+
+  it("re-acquires a fresh token on a 401 and replays the request with it", async () => {
+    const refreshAuth = vi.fn(async (_stale: string) => "tok-2");
+    const octokit = createOctokit("tok-1", refreshAuth);
+    const { fetchMock, seenAuth } = recordingFetch(unauthorized(), ok());
+
+    const res = await octokit.request("GET /zen", { request: { fetch: fetchMock, retries: 0 } });
+
+    expect(res.status).toBe(200);
+    // refreshAuth single-flights on the token that was actually sent
+    expect(refreshAuth).toHaveBeenCalledWith("tok-1");
+    expect(seenAuth).toEqual(["token tok-1", "token tok-2"]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws the 401 unchanged when no refresher is wired", async () => {
+    const octokit = createOctokit("tok-1");
+    const { fetchMock } = recordingFetch(unauthorized());
+
+    await expect(
+      octokit.request("GET /zen", { request: { fetch: fetchMock, retries: 0 } }),
+    ).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("retries the refresh exactly once — a second 401 surfaces to the caller", async () => {
+    const refreshAuth = vi.fn(async () => "tok-2");
+    const octokit = createOctokit("tok-1", refreshAuth);
+    const { fetchMock } = recordingFetch(unauthorized(), unauthorized());
+
+    await expect(
+      octokit.request("GET /zen", { request: { fetch: fetchMock, retries: 0 } }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(refreshAuth).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

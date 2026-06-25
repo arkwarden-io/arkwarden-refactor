@@ -5,9 +5,19 @@ import { isGeminiRouted, sanitizeToolForGemini } from "#app/mcp/geminiSanitizer"
 import type { ToolContext } from "#app/mcp/server";
 import { formatJsonValue, log } from "#app/utils/cli";
 
+/**
+ * A FastMCP tool augmented with terramend's `mutates` flag: `true` marks a
+ * state-changing tool (working tree, remote, GitHub state, run state, fs/process)
+ * that subagents must not call. The subagent deny list is derived from this flag
+ * at runtime (see `subagentDeniedToolNames`) rather than a hand-maintained list,
+ * so a new mutating tool is gated the moment it's tagged — no separate list to
+ * drift out of sync.
+ */
+export type TerramendTool = Tool<any, any> & { mutates?: boolean };
+
 export const tool = <const params>(
-  toolDef: Tool<any, StandardSchemaV1<params>>,
-): Tool<any, StandardSchemaV1<params>> => toolDef;
+  toolDef: Tool<any, StandardSchemaV1<params>> & { mutates?: boolean },
+): Tool<any, StandardSchemaV1<params>> & { mutates?: boolean } => toolDef;
 
 export interface ToolResult {
   content: {

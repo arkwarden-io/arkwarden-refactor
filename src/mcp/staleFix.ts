@@ -262,6 +262,7 @@ export const ClosePullRequest = type({
 
 export function ClosePullRequestTool(ctx: ToolContext) {
   return tool({
+    mutates: true,
     name: "close_pull_request",
     description:
       "Close (NOT merge) a pull request. Use: a Terramend remediation PR whose concern is already " +

@@ -8,15 +8,10 @@ import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
-import { resolveAgent, resolveModel } from "#app/utils/agent";
+import { resolveAgent } from "#app/utils/agent";
 import { validateAgentApiKey } from "#app/utils/apiKeys";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
-import {
-  buildUnavailableModelError,
-  hasProviderKeyForModel,
-  selectFallbackModelIfNeeded,
-} from "#app/utils/byokFallback";
 import { log } from "#app/utils/cli";
 import { installCodexAuth, TERRAMEND_DATA_DIR } from "#app/utils/codexHome";
 import { recordDiffReadFromToolUse } from "#app/utils/diffCoverage";
@@ -31,6 +26,7 @@ import { applyOverrides } from "#app/utils/overrides";
 import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 import { type ResolvedPayload, resolveOutputSchema, resolvePayload } from "#app/utils/payload";
+import { resolveEffectiveModel } from "#app/utils/proxyModel";
 import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
 import { handleAgentResult } from "#app/utils/run";
 import { type RunContextData, resolveRunContextData } from "#app/utils/runContextData";
@@ -76,6 +72,7 @@ vi.mock("#app/mcp/server", () => ({
     token: "mcp-token",
     [Symbol.asyncDispose]: vi.fn(async () => {}),
   })),
+  subagentDeniedToolNames: vi.fn(() => ["push_branch", "create_pull_request"]),
 }));
 vi.mock("#app/modes", () => ({ computeModes: vi.fn(() => []) }));
 vi.mock("#app/utils/activity", () => ({
@@ -87,14 +84,13 @@ vi.mock("#app/utils/activity", () => ({
     forceReject: vi.fn(),
   })),
 }));
-vi.mock("#app/utils/agent", () => ({ resolveAgent: vi.fn(), resolveModel: vi.fn() }));
+vi.mock("#app/utils/agent", () => ({ resolveAgent: vi.fn() }));
 vi.mock("#app/utils/apiKeys", () => ({ validateAgentApiKey: vi.fn() }));
 vi.mock("#app/utils/apiUrl", () => ({ isBackendConfigured: vi.fn(() => false) }));
 vi.mock("#app/utils/body", () => ({ resolveBody: vi.fn(async () => null) }));
-vi.mock("#app/utils/byokFallback", () => ({
-  buildUnavailableModelError: vi.fn(() => "unavailable-error"),
-  hasProviderKeyForModel: vi.fn(() => false),
-  selectFallbackModelIfNeeded: vi.fn(() => ({ kind: "use-resolved" })),
+vi.mock("#app/utils/proxyModel", () => ({
+  resolveEffectiveModel: vi.fn(),
+  applyModelEnv: vi.fn(),
 }));
 vi.mock("#app/utils/cli", () => ({
   log: {
@@ -208,9 +204,12 @@ vi.mock("#app/utils/todoTracking", () => ({
 }));
 vi.mock("#app/utils/token", () => ({
   getJobToken: vi.fn(() => "job-token"),
+  getMcpTokenRefresh: vi.fn(() => undefined),
+  getGitHubInstallationToken: vi.fn(() => "mcp-token"),
   resolveTokens: vi.fn(async () => ({
     gitToken: "git-token",
     mcpToken: "mcp-token",
+    refreshGitToken: undefined,
     [Symbol.asyncDispose]: vi.fn(async () => {}),
   })),
 }));
@@ -307,7 +306,15 @@ beforeEach(() => {
   vi.spyOn(process, "chdir").mockImplementation(() => {});
   agent = makeAgent("opencode");
   vi.mocked(resolveAgent).mockReturnValue(agent);
-  vi.mocked(resolveModel).mockImplementation(({ slug }) => slug);
+  // read `agent` lazily — several tests reassign it after this hook runs, and
+  // main() now takes its harness from the gate result rather than resolveAgent.
+  vi.mocked(resolveEffectiveModel).mockImplementation(async () => ({
+    model: undefined,
+    effectiveSlug: undefined,
+    agent,
+    warnings: [],
+    validate: true,
+  }));
   vi.mocked(resolvePayload).mockReturnValue(makePayload());
   vi.mocked(resolveRunContextData).mockResolvedValue(makeRunContext());
 });
@@ -341,8 +348,6 @@ describe("main – happy path", () => {
     expect(handleAgentResult).toHaveBeenCalledOnce();
     expect(killTrackedChildren).toHaveBeenCalled();
     expect(cleanupVertexCredentials).toHaveBeenCalledWith(undefined);
-    // model undefined → provider-key probe is skipped, gate sees false
-    expect(hasProviderKeyForModel).not.toHaveBeenCalled();
     // empty usage patch → no workflow-run PATCH
     expect(patchWorkflowRunFields).not.toHaveBeenCalled();
     // mcp url is written back onto the shared tool context
@@ -456,36 +461,32 @@ describe("main – happy path", () => {
 });
 
 describe("main – BYOK model gate", () => {
-  it("passes resolveAgent({model: initialResolvedModel}).name into the gate", async () => {
-    const claudeAgent = makeAgent("claude");
-    vi.mocked(resolveAgent).mockReturnValue(claudeAgent);
+  it("passes payload.model and the agent resolver into resolveEffectiveModel", async () => {
     vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "anthropic/claude-opus" }));
 
     await main();
 
-    expect(vi.mocked(resolveAgent).mock.calls[0]).toEqual([{ model: "anthropic/claude-opus" }]);
-    expect(selectFallbackModelIfNeeded).toHaveBeenCalledWith({
-      resolvedModel: "anthropic/claude-opus",
-      authorized: expect.any(Set),
-      providerKeyPresent: false,
-      agentName: "claude",
-    });
-  });
-
-  it("probes the provider key for the resolved model", async () => {
-    vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "openai/gpt-6" }));
-    vi.mocked(hasProviderKeyForModel).mockReturnValueOnce(true);
-
-    await main();
-
-    expect(hasProviderKeyForModel).toHaveBeenCalledWith("openai/gpt-6");
-    expect(selectFallbackModelIfNeeded).toHaveBeenCalledWith(
-      expect.objectContaining({ providerKeyPresent: true }),
+    // main delegates the slug→harness→fallback decision to resolveEffectiveModel;
+    // the provider-key probe + agent-name plumbing it asserts on live in
+    // proxyModel.test.ts / agent.test.ts (resolveModelWithGating), not here.
+    expect(resolveEffectiveModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        slug: "anthropic/claude-opus",
+        authorized: expect.any(Set),
+        resolveAgent,
+      }),
     );
   });
 
-  it("validates the agent api key on the use-resolved path", async () => {
+  it("validates the agent api key when the gate asks for it", async () => {
     vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "openai/gpt-6" }));
+    vi.mocked(resolveEffectiveModel).mockResolvedValueOnce({
+      model: "openai/gpt-6",
+      effectiveSlug: "openai/gpt-6",
+      agent,
+      warnings: [],
+      validate: true,
+    });
 
     await main();
 
@@ -500,10 +501,13 @@ describe("main – BYOK model gate", () => {
 
   it("falls back to the free model with a warning and records modelFallback", async () => {
     vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "google/gemini-3" }));
-    vi.mocked(selectFallbackModelIfNeeded).mockReturnValueOnce({
-      kind: "fallback",
-      from: "google/gemini-3",
-      to: "opencode/big-pickle",
+    vi.mocked(resolveEffectiveModel).mockResolvedValueOnce({
+      model: "opencode/big-pickle",
+      effectiveSlug: "opencode/big-pickle",
+      agent,
+      fallback: { from: "google/gemini-3", to: "opencode/big-pickle" },
+      warnings: ["» fell back from google/gemini-3 to opencode/big-pickle"],
+      validate: false,
     });
 
     const result = await main();
@@ -514,32 +518,23 @@ describe("main – BYOK model gate", () => {
     );
     expect(getToolState().modelFallback).toEqual({ from: "google/gemini-3" });
     expect(getToolState().model).toBe("opencode/big-pickle");
-    // fallback slug must NOT be re-resolved (TERRAMEND_MODEL would override it)
-    expect(resolveModel).toHaveBeenCalledTimes(1);
-    expect(resolveModel).toHaveBeenCalledWith({ slug: "google/gemini-3" });
-    // validation is skipped — the gate already authorized the fallback model
+    // the gate already authorized the fallback model — main must not re-validate
     expect(validateAgentApiKey).not.toHaveBeenCalled();
-    // the agent runs with the fallback model
+    // the agent runs with the fallback model the gate returned
     expect(lastRunParams(agent).resolvedModel).toBe("opencode/big-pickle");
-    expect(vi.mocked(resolveAgent).mock.calls[1]).toEqual([{ model: "opencode/big-pickle" }]);
   });
 
-  it("fails loudly when the model is unavailable to the present key", async () => {
+  it("fails loudly when the gate rejects an unavailable model", async () => {
     vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "google/wrong-id" }));
-    vi.mocked(selectFallbackModelIfNeeded).mockReturnValueOnce({
-      kind: "unavailable",
-      model: "google/wrong-id",
-    });
+    // resolveModelWithGating throws the actionable authorized-model list on the
+    // `unavailable` decision; resolveEffectiveModel propagates it.
+    vi.mocked(resolveEffectiveModel).mockRejectedValueOnce(new Error("unavailable-error"));
 
     const result = await main();
 
     expect(result).toEqual({ success: false, error: "unavailable-error" });
-    expect(buildUnavailableModelError).toHaveBeenCalledWith({
-      model: "google/wrong-id",
-      authorized: expect.any(Set),
-    });
     expect(agent.run).not.toHaveBeenCalled();
-    // toolContext was never built → no artifact persistence on this path
+    // the gate throws before toolContext exists → no artifact persistence here
     expect(persistRunArtifacts).not.toHaveBeenCalled();
     expect(renderRunError).toHaveBeenCalledWith(
       expect.objectContaining({ errorMessage: "unavailable-error" }),
@@ -551,6 +546,13 @@ describe("main – BYOK model gate", () => {
     const creds = { secretDir: "/tmp/vertex-secret" } as unknown as VertexCredentials;
     vi.mocked(materializeVertexCredentials).mockReturnValueOnce(creds);
     vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "google/gemini-3" }));
+    vi.mocked(resolveEffectiveModel).mockResolvedValueOnce({
+      model: "google/gemini-3",
+      effectiveSlug: "google/gemini-3",
+      agent,
+      warnings: [],
+      validate: true,
+    });
 
     await main();
 

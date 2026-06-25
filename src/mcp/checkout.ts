@@ -809,6 +809,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
   };
 
   return tool({
+    mutates: true,
     name: "checkout_pr",
     timeoutMs: 600_000,
     description:

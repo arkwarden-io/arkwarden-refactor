@@ -72,7 +72,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("UploadFileTool", () => {
+// POSIX-only fixtures: REPO_ROOT is built from `path.sep` (`\ws\repo`) with no
+// drive letter, so on Windows the tool's workspace-containment check resolves the
+// file to the cwd drive (`D:\ws\repo\…`) while the boundary stays drive-less and
+// every upload is rejected as outside the workspace. The tool's path handling is
+// platform-correct in production; this suite is exercised on Linux CI.
+describe.skipIf(process.platform === "win32")("UploadFileTool", () => {
   it("uploads a repo file and returns the public URL", async () => {
     const filePath = path.join(REPO_ROOT, "shot.png");
     const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });

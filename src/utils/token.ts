@@ -3,7 +3,7 @@ import * as core from "@actions/core";
 import type { PushPermission } from "#app/external";
 import { log } from "#app/utils/cli";
 import { onExitSignal } from "#app/utils/exitHandler";
-import { acquireNewToken } from "#app/utils/github";
+import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/github";
 import { isGitHubActions } from "#app/utils/globals";
 
 // re-export for `terramend gha token` subcommand
@@ -14,6 +14,18 @@ export {
 
 // store MCP token in memory for getGitHubInstallationToken()
 let mcpTokenValue: string | undefined;
+
+// single-flight refresher for the MCP installation token, installed by
+// resolveTokens when OIDC re-minting is possible. createOctokit calls it on a
+// 401 to swap in a fresh token mid-run (pullfrog #891). undefined off-CI, on the
+// external-GH_TOKEN path, or once tokens are disposed.
+let refreshMcpTokenFn: ((stale: string) => Promise<string>) | undefined;
+
+/** The live MCP-token refresher (see {@link refreshMcpTokenFn}), or undefined
+ *  when re-minting isn't possible. Passed into `createOctokit` as `refreshAuth`. */
+export function getMcpTokenRefresh(): ((stale: string) => Promise<string>) | undefined {
+  return refreshMcpTokenFn;
+}
 
 /**
  * get the job-scoped token from action input.
@@ -42,6 +54,10 @@ export function getJobToken(): string {
 export type TokenRef = {
   gitToken: string;
   mcpToken: string;
+  /** single-flight re-mint of the git token, threaded into pushWithRetry so an
+   *  auth-class push 401 can recover with a fresh token (pullfrog #972). undefined
+   *  when re-minting isn't possible (off-CI or external GH_TOKEN). */
+  refreshGitToken?: (stale: string) => Promise<string>;
   [Symbol.asyncDispose]: () => Promise<void>;
 };
 
@@ -92,9 +108,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     params.push === "disabled"
       ? { contents: "read" as const }
       : { contents: "write" as const, workflows: "write" as const };
-  const gitToken = await acquireNewToken({ permissions: gitPermissions });
+  let currentGitToken = await acquireNewToken({ permissions: gitPermissions });
   if (isGitHubActions) {
-    core.setSecret(gitToken);
+    core.setSecret(currentGitToken);
   }
   log.info(
     `» acquired git token (${Object.entries(gitPermissions)
@@ -112,9 +128,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     checks: "read",
     actions: "read",
   } as const;
-  const mcpToken = await acquireNewToken({ permissions: mcpPermissions });
+  let currentMcpToken = await acquireNewToken({ permissions: mcpPermissions });
   if (isGitHubActions) {
-    core.setSecret(mcpToken);
+    core.setSecret(currentMcpToken);
   }
   log.info(
     `» acquired scoped MCP token (${Object.entries(mcpPermissions)
@@ -122,7 +138,61 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
       .join(", ")})`,
   );
 
-  mcpTokenValue = mcpToken;
+  mcpTokenValue = currentMcpToken;
+
+  // Stash the OIDC creds NOW — resolveTokens runs before main.ts scrubs the
+  // ACTIONS_ID_TOKEN_REQUEST_* env vars in restricted mode, so without this the
+  // refreshers below couldn't re-mint mid-run. undefined off-CI (local GitHub-App
+  // path) → no refresher, which is fine: re-mint is a CI replication-lag cure.
+  const oidc: OidcCreds | undefined = readOidcCreds();
+
+  // Single-flight re-minters (pullfrog #891/#972). Each coalesces concurrent
+  // callers on the same stale token: a caller holding an already-superseded token
+  // gets the current one without minting, and only the first caller of a given
+  // stale token triggers acquireNewToken. The memo clears in `finally` so a
+  // transient mint failure doesn't permanently poison the run.
+  let gitRefreshPromise: Promise<string> | undefined;
+  const refreshGitToken = oidc
+    ? (stale: string): Promise<string> => {
+        assert(mcpTokenValue, "tokens already disposed");
+        if (stale !== currentGitToken) return Promise.resolve(currentGitToken);
+        gitRefreshPromise ??= acquireNewToken({ permissions: gitPermissions, oidc })
+          .then((fresh) => {
+            if (isGitHubActions) core.setSecret(fresh);
+            const superseded = currentGitToken;
+            currentGitToken = fresh;
+            void revokeGitHubInstallationToken(superseded);
+            log.warning("» GitHub rejected the git token; re-acquired a fresh installation token");
+            return fresh;
+          })
+          .finally(() => {
+            gitRefreshPromise = undefined;
+          });
+        return gitRefreshPromise;
+      }
+    : undefined;
+
+  let mcpRefreshPromise: Promise<string> | undefined;
+  refreshMcpTokenFn = oidc
+    ? (stale: string): Promise<string> => {
+        assert(mcpTokenValue, "tokens already disposed");
+        if (stale !== currentMcpToken) return Promise.resolve(currentMcpToken);
+        mcpRefreshPromise ??= acquireNewToken({ permissions: mcpPermissions, oidc })
+          .then((fresh) => {
+            if (isGitHubActions) core.setSecret(fresh);
+            const superseded = currentMcpToken;
+            currentMcpToken = fresh;
+            mcpTokenValue = fresh;
+            void revokeGitHubInstallationToken(superseded);
+            log.warning("» GitHub rejected the MCP token; re-acquired a fresh installation token");
+            return fresh;
+          })
+          .finally(() => {
+            mcpRefreshPromise = undefined;
+          });
+        return mcpRefreshPromise;
+      }
+    : undefined;
 
   let disposingRef: PromiseWithResolvers<void> | undefined;
 
@@ -135,10 +205,11 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     disposingRef = Promise.withResolvers();
     try {
       mcpTokenValue = undefined;
-      // revoke both tokens
+      refreshMcpTokenFn = undefined;
+      // revoke the freshest tokens (a re-mint already revoked any superseded one)
       await Promise.all([
-        revokeGitHubInstallationToken(gitToken),
-        revokeGitHubInstallationToken(mcpToken),
+        revokeGitHubInstallationToken(currentGitToken),
+        revokeGitHubInstallationToken(currentMcpToken),
       ]);
     } finally {
       removeSignalHandler();
@@ -150,8 +221,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   const removeSignalHandler = onExitSignal(dispose);
 
   return {
-    gitToken,
-    mcpToken,
+    gitToken: currentGitToken,
+    mcpToken: currentMcpToken,
+    ...(refreshGitToken ? { refreshGitToken } : {}),
     [Symbol.asyncDispose]: dispose,
   };
 }

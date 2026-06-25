@@ -269,29 +269,35 @@ describe("resolveModelWithGating", () => {
 });
 
 describe("materializeVertexCredentials", () => {
-  it("writes service-account JSON outside tmpdir and defaults project from project_id", () => {
-    const dir = mkdtempSync(join(tmpdir(), "vertex-creds-test-"));
-    process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
-    process.env.TERRAMEND_SECRET_HOME = dir;
-    process.env.VERTEX_SERVICE_ACCOUNT_JSON = JSON.stringify({
-      project_id: "test-project",
-      client_email: "terramend@test-project.iam.gserviceaccount.com",
-    });
+  // POSIX-only: asserts the 0o600 owner-only mode on the materialised credentials
+  // file. Windows maps chmod onto ACLs, so statSync().mode reports 0o666 and the
+  // bitmask check can't hold. The restrictive mode ships and is verified on Linux CI.
+  it.skipIf(process.platform === "win32")(
+    "writes service-account JSON outside tmpdir and defaults project from project_id",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "vertex-creds-test-"));
+      process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
+      process.env.TERRAMEND_SECRET_HOME = dir;
+      process.env.VERTEX_SERVICE_ACCOUNT_JSON = JSON.stringify({
+        project_id: "test-project",
+        client_email: "terramend@test-project.iam.gserviceaccount.com",
+      });
 
-    try {
-      const credentials = materializeVertexCredentials({ model: "claude-opus-4-1@20250805" });
+      try {
+        const credentials = materializeVertexCredentials({ model: "claude-opus-4-1@20250805" });
 
-      if (!credentials) throw new Error("expected vertex credentials");
-      expect(credentials.credentialsPath).toContain(join(dir, ".terramend", "secrets"));
-      expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(credentials.credentialsPath);
-      expect(process.env.GOOGLE_CLOUD_PROJECT).toBe("test-project");
-      expect(readFileSync(credentials.credentialsPath, "utf8")).toBe(
-        process.env.VERTEX_SERVICE_ACCOUNT_JSON,
-      );
-      expect(statSync(credentials.credentialsPath).mode & 0o777).toBe(0o600);
-      cleanupVertexCredentials(credentials);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+        if (!credentials) throw new Error("expected vertex credentials");
+        expect(credentials.credentialsPath).toContain(join(dir, ".terramend", "secrets"));
+        expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(credentials.credentialsPath);
+        expect(process.env.GOOGLE_CLOUD_PROJECT).toBe("test-project");
+        expect(readFileSync(credentials.credentialsPath, "utf8")).toBe(
+          process.env.VERTEX_SERVICE_ACCOUNT_JSON,
+        );
+        expect(statSync(credentials.credentialsPath).mode & 0o777).toBe(0o600);
+        cleanupVertexCredentials(credentials);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

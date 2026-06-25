@@ -62,8 +62,8 @@ import {
   GIT_NATIVE_WRITE_DENY_OPENCODE,
 } from "#app/agents/nativeFsDenies";
 import {
+  buildOpencodeSubagentGateSource,
   TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME,
-  TERRAMEND_OPENCODE_GATE_PLUGIN_SOURCE,
 } from "#app/agents/opencodePlugin";
 import {
   autoSelectModel,
@@ -1015,7 +1015,7 @@ export const opencode = agent({
     mkdirSync(opencodePluginDir, { recursive: true });
     writeFileSync(
       join(opencodePluginDir, TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME),
-      TERRAMEND_OPENCODE_GATE_PLUGIN_SOURCE,
+      buildOpencodeSubagentGateSource(ctx.subagentDeniedTools),
     );
 
     installBundledSkills({ home: homeEnv.HOME });

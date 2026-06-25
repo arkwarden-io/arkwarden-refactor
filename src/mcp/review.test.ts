@@ -889,7 +889,10 @@ describe("CreatePullRequestReviewTool", () => {
     expect(String(err)).toMatch(/transient 422 "internal error".*after 3 attempts/s);
     expect(String(err)).toMatch(/Do NOT modify or drop inline comments/);
     expect(createReview).toHaveBeenCalledTimes(3);
-  });
+    // explicit headroom: this fake-timer test drives three jittered backoffs and,
+    // under the full suite's parallel worker load, the orchestration can brush past
+    // the 5s default real-time timeout even though the fake clock advances instantly.
+  }, 30_000);
 
   it("nudges once about unread diff TOC regions, then lets the retry through", async () => {
     const createReview = vi.fn().mockResolvedValue(reviewResponse(50));

@@ -59,6 +59,7 @@ export const Comment = type({
 
 export function CreateCommentTool(ctx: ToolContext) {
   return tool({
+    mutates: true,
     name: "create_issue_comment",
     description:
       "Create a comment on a GitHub issue or PR. " +
@@ -167,6 +168,7 @@ async function assertCommentInScope(ctx: ToolContext, commentId: number): Promis
 
 export function EditCommentTool(ctx: ToolContext) {
   return tool({
+    mutates: true,
     name: "edit_issue_comment",
     description: "Edit a GitHub issue comment by its ID",
     parameters: EditComment,
@@ -398,6 +400,7 @@ export async function reportProgress(
 
 export function ReportProgressTool(ctx: ToolContext) {
   return tool({
+    mutates: true,
     name: "report_progress",
     description:
       "Share progress on the associated GitHub issue/PR. The first call creates a comment; subsequent calls update it in place. " +
@@ -531,6 +534,7 @@ export function duplicateReplyDecision(params: {
 
 export function ReplyToReviewCommentTool(ctx: ToolContext) {
   return tool({
+    mutates: true,
     name: "reply_to_review_comment",
     description:
       "Reply to a PR review comment thread (NOT issue comments — this only works for inline review comments on PR diffs). " +

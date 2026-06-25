@@ -119,6 +119,7 @@ export function SelectModeTool(ctx: ToolContext) {
   const overrides = buildModeOverrides(t);
 
   return tool({
+    mutates: true,
     name: "select_mode",
     description:
       "Select a mode and receive step-by-step guidance on how to handle the task. Call this to understand the best workflow for the current mode. " +

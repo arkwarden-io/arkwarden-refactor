@@ -4,7 +4,7 @@ import { buildTerramendFooter } from "#app/utils/buildTerramendFooter";
 import { log } from "#app/utils/cli";
 import { createOctokit, parseRepoContext } from "#app/utils/github";
 import { updateProgressComment } from "#app/utils/progressComment";
-import { getGitHubInstallationToken } from "#app/utils/token";
+import { getGitHubInstallationToken, getMcpTokenRefresh } from "#app/utils/token";
 
 interface ReportErrorParams {
   toolState: ToolState;
@@ -25,7 +25,7 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
   const formattedError = ctx.title ? `${ctx.title}\n\n${ctx.error}` : ctx.error;
 
   const repoContext = parseRepoContext();
-  const octokit = createOctokit(getGitHubInstallationToken());
+  const octokit = createOctokit(getGitHubInstallationToken(), getMcpTokenRefresh());
   const runId = process.env.GITHUB_RUN_ID
     ? Number.parseInt(process.env.GITHUB_RUN_ID, 10)
     : undefined;

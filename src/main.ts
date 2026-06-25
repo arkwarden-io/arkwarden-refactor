@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { agents } from "#app/agents/index";
 import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
-import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
+import { startMcpHttpServer, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
 import { computeModes } from "#app/modes";
 import { mergeReviewModeInstructions } from "#app/reviewQuality";
 import { initToolState } from "#app/toolState";
@@ -61,7 +61,12 @@ import { killTrackedChildren } from "#app/utils/subprocess";
 import { resolveTimeoutMs, TIMEOUT_DISABLED } from "#app/utils/time";
 import { Timer } from "#app/utils/timer";
 import { createTodoTracker } from "#app/utils/todoTracking";
-import { getJobToken, resolveTokens } from "#app/utils/token";
+import {
+  getGitHubInstallationToken,
+  getJobToken,
+  getMcpTokenRefresh,
+  resolveTokens,
+} from "#app/utils/token";
 import {
   cleanupVertexCredentials,
   materializeVertexCredentials,
@@ -188,8 +193,9 @@ export async function main(): Promise<MainResult> {
     delete process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   }
 
-  // create octokit with MCP token for GitHub API calls
-  const octokit = createOctokit(tokenRef.mcpToken);
+  // create octokit with MCP token for GitHub API calls. the refresh fn lets it
+  // re-acquire a fresh token on a 401 (post-mint replication window). see #891.
+  const octokit = createOctokit(tokenRef.mcpToken, getMcpTokenRefresh());
 
   const runInfo = await resolveRun({ octokit });
   let toolContext: ToolContext | undefined;
@@ -318,8 +324,14 @@ export async function main(): Promise<MainResult> {
       repo: runContext.repo,
       payload,
       octokit,
-      githubInstallationToken: tokenRef.mcpToken,
+      // a getter (not the static mint-time value) so raw-token consumers that
+      // bypass octokit's refresh hook — issue/PR comment GETs, prSummary,
+      // selectMode, install — pick up a mid-run re-minted MCP token. see #891.
+      get githubInstallationToken() {
+        return getGitHubInstallationToken();
+      },
       gitToken: tokenRef.gitToken,
+      refreshGitToken: tokenRef.refreshGitToken,
       apiToken: runContext.apiToken,
       modes,
       postCheckoutScript: runContext.repoSettings.postCheckoutScript,
@@ -345,6 +357,10 @@ export async function main(): Promise<MainResult> {
     toolContext.mcpServerToken = mcpHttpServer.token;
     log.info(`» MCP server started at ${mcpHttpServer.url}`);
     timer.checkpoint("mcpServer");
+
+    // derive the subagent deny set from the same tool registry the server just
+    // registered (each tool's `mutates` flag), to embed into the agent's gate.
+    const subagentDeniedTools = subagentDeniedToolNames(toolContext, outputSchema);
 
     // seed the rolling repo-level learnings tmpfile. the agent reads the file
     // at startup (path is surfaced in the LEARNINGS section of the prompt) and
@@ -536,6 +552,7 @@ export async function main(): Promise<MainResult> {
         TERRAMEND_DATA_DIR,
         ...(vertexCredentials ? [vertexCredentials.secretDir] : []),
       ],
+      subagentDeniedTools,
       instructions,
       todoTracker,
       stopScript: runContext.repoSettings.stopScript,

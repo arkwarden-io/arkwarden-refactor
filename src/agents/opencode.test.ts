@@ -216,11 +216,15 @@ describe("buildSecurityConfig", () => {
     expect(config.enabled_providers).toBeUndefined();
   });
 
-  it("pins the fixed openrouter stream parser for moonshot models only", () => {
+  it("does not pin an openrouter provider override for moonshot models", () => {
+    // the old kimi-k2.6 duplicate-tool-call stall is fixed in opencode's
+    // bundled provider (the fix landed for opencode ≥1.16.2); redeclaring the
+    // openrouter provider here would only force an on-demand Npm.add and
+    // discard opencode's own OPENROUTER_API_KEY auto-detection. see the NOTE
+    // in opencode.ts buildSecurityConfig.
     const moonshot = parseConfig("openrouter/moonshotai/kimi-k2.6");
     expect(moonshot.enabled_providers).toEqual(["openrouter"]);
-    expect(moonshot.provider.openrouter?.npm).toBe("@openrouter/ai-sdk-provider@2.9.0");
-    expect(moonshot.provider.openrouter?.models).toEqual({ "moonshotai/kimi-k2.6": {} });
+    expect(moonshot.provider.openrouter).toBeUndefined();
 
     const other = parseConfig("openrouter/qwen/qwen3-coder");
     expect(other.provider.openrouter).toBeUndefined();
