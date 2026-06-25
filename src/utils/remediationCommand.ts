@@ -53,7 +53,7 @@ export const STRATEGY_REPLY_HINT = "@terramend fix #<concern-id> with strategy <
 const STRATEGY = /\b(?:strategy|option|approach)\s+#?([A-Za-z]|[1-9])\b/i;
 
 function parseStrategyToken(text: string): string | undefined {
-  // ET4: the capture is a single required char, so guarding `?.[1]` is equivalent to
+  // the capture is a single required char, so guarding `?.[1]` is equivalent to
   // the old `m[1]!` but carries the non-null in the type rather than an assertion.
   const tok = text.match(STRATEGY)?.[1];
   if (!tok) return undefined;

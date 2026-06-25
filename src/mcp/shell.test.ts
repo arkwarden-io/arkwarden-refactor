@@ -328,7 +328,7 @@ describe("shell tool foreground execution (no sandbox)", () => {
   });
 });
 
-describe("createCappedBuffer (EB1)", () => {
+describe("createCappedBuffer", () => {
   it("keeps everything and drops nothing while under the limit", async () => {
     const { createCappedBuffer } = await loadShell();
     const buf = createCappedBuffer(100);

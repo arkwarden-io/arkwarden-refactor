@@ -1,5 +1,5 @@
 /**
- * Sink-independent secret redaction for log output (ES2).
+ * Sink-independent secret redaction for log output.
  *
  * `core.setSecret()` only masks on the GitHub `actions` log sink. Every stdio MCP
  * server runs with `setLogSink("stderr")` (stdout is the JSON-RPC channel there) and
@@ -11,7 +11,7 @@
  *
  * Two layers, applied in order:
  *  1. Registered literals — exact values handed to {@link registerSecret} (e.g. the
- *     minted managed-proxy token, ES1). Caught even when their shape is unusual.
+ *     minted managed-proxy token). Caught even when their shape is unusual.
  *  2. Shape patterns — known token formats (`tmnd_`/`tmpx_` org + proxy tokens, the
  *     GitHub `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` family + fine-grained PATs, Anthropic
  *     keys, AWS access-key ids, `Bearer …` headers) plus any JSON property whose NAME

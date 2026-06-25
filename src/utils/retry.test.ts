@@ -20,7 +20,7 @@ vi.mock("node:timers/promises", () => ({
 const sleepMock = vi.mocked(sleep);
 const logInfoMock = vi.mocked(log.info);
 
-// EB5: the backoff now adds jitter (`base + random*base*0.5`). Pin Math.random to 0
+// the backoff now adds jitter (`base + random*base*0.5`). Pin Math.random to 0
 // so the jittered delay collapses to its `base`, keeping the scheduled-delay assertions
 // below deterministic; the jitter itself is exercised explicitly further down.
 let randomSpy: ReturnType<typeof vi.spyOn>;
@@ -160,7 +160,7 @@ describe("retry", () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  // --- EB5: jitter + status-coded retry + Retry-After --------------------------
+  // --- jitter + status-coded retry + Retry-After --------------------------
 
   it("adds jitter on top of the scheduled base (spread [base, 1.5×base))", async () => {
     randomSpy.mockReturnValue(0.5); // delay = round(1000 + 0.5 * 1000 * 0.5) = 1250

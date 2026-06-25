@@ -238,6 +238,22 @@ describe("classifyPushError", () => {
     });
   });
 
+  describe("transient-auth", () => {
+    it("matches the freshly-minted-token 401 (`Invalid username or token`)", () => {
+      expect(
+        classifyPushError(
+          "remote: Invalid username or token. Password authentication is not supported for Git operations.",
+        ),
+      ).toBe("transient-auth");
+    });
+
+    it("matches the https auth-failed shape", () => {
+      expect(
+        classifyPushError("fatal: Authentication failed for 'https://github.com/o/r.git/'"),
+      ).toBe("transient-auth");
+    });
+  });
+
   describe("unknown", () => {
     it("does NOT classify auth/403 as transient", () => {
       // permission denied is permanent within a run — retrying just wastes

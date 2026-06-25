@@ -40,7 +40,7 @@ export type ProxyMintResult =
  * from the authenticated Cloud (not directly attacker-controlled), but a
  * compromised/misconfigured Cloud response could otherwise redirect the proxy token.
  * Operators can additionally pin exact hosts via `TERRAMEND_MODEL_PROXY_ALLOWED_HOSTS`
- * (comma-separated); unset = trust any https host the Cloud returns. (ES4)
+ * (comma-separated); unset = trust any https host the Cloud returns.
  */
 export function isSafeProxyEndpoint(endpoint: string): boolean {
   let url: URL;
@@ -68,7 +68,7 @@ export function classifyProxyMint(
     body &&
     typeof body.token === "string" &&
     typeof body.endpoint === "string" &&
-    // ES4: refuse to route the bearer to a cleartext / malformed / non-allowlisted host.
+    // refuse to route the bearer to a cleartext / malformed / non-allowlisted host.
     isSafeProxyEndpoint(body.endpoint)
   ) {
     return { ok: true, token: body.token, endpoint: body.endpoint };
@@ -112,12 +112,12 @@ export async function mintProxyToken(opts: {
       body = null;
     }
     const result = classifyProxyMint(res.status, body);
-    // ES1: register the minted `tmpx_` proxy token for log masking the moment we
+    // register the minted `tmpx_` proxy token for log masking the moment we
     // receive it — exactly like every other bearer the engine handles (gitAuth,
     // token.ts, payload.ts). It is about to be placed in `ANTHROPIC_AUTH_TOKEN`
     // (managedProxyEnv → applyModelEnv); GitHub only masks REGISTERED secrets, so
     // without this any later env dump / error line would print it in cleartext.
-    // ES2: also register it with the sink-independent redactor so it's masked on the
+    // also register it with the sink-independent redactor so it's masked on the
     // stderr / local sinks `core.setSecret` doesn't cover.
     if (result.ok) {
       core.setSecret(result.token);

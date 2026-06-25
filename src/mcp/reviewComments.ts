@@ -130,7 +130,7 @@ function extractCommentedLines(
   const headerMatch = header.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
   if (!headerMatch) return diffHunk;
 
-  // ET4: destructure with defaults instead of `!` — the two `(\d+)` groups are required,
+  // destructure with defaults instead of `!` — the two `(\d+)` groups are required,
   // so the defaults never apply; this carries the non-null in the binding, not an assertion.
   const [, oldStr = "", newStr = ""] = headerMatch;
   const hunkOldStart = parseInt(oldStr, 10);
@@ -215,7 +215,7 @@ export function parseFilePatches(patch: string): ParsedHunk[] {
     const hunkMatch = line.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunkMatch) {
       if (currentHunk) hunks.push(currentHunk);
-      // ET4: destructure with defaults — `oldS`/`newS` are required `(\d+)` groups (the
+      // destructure with defaults — `oldS`/`newS` are required `(\d+)` groups (the
       // "" default never applies); `oldC`/`newC` are the optional counts, defaulting to
       // "1" exactly as the prior `?? "1"` did.
       const [, oldS = "", oldC = "1", newS = "", newC = "1"] = hunkMatch;
@@ -266,7 +266,7 @@ function extractFromFilePatches(
     return `(no diff hunks found for lines ${startLine}-${endLine})`;
   }
 
-  // ET4: a length===1 array always has element 0, so this is `overlapping[0]` without
+  // a length===1 array always has element 0, so this is `overlapping[0]` without
   // the `!` — the guard carries the non-null.
   const single = overlapping.length === 1 ? overlapping[0] : undefined;
   if (single) {

@@ -189,7 +189,30 @@ export function isApiKeyAuthError(text: string): boolean {
     /authentication_error/i.test(text) ||
     /Invalid bearer token/i.test(text) ||
     /api_error_status\s*=\s*401/i.test(text) ||
-    /API Error:\s*401/i.test(text)
+    /API Error:\s*401/i.test(text) ||
+    // upstream #931: covers the direct-Anthropic AND managed-Bedrock 403 shape
+    // (`Failed to authenticate. API Error: 403 … has expired`) — a short-lived
+    // bearer/OAuth credential that lapsed mid-run, not just a 401-rejected key.
+    /Failed to authenticate\. API Error:/i.test(text) ||
+    // upstream #960: DeepSeek's invalid-key shape, anchored so it can't collide
+    // with its separate `Insufficient balance` billing message.
+    /Your api key:.*is invalid/i.test(text) ||
+    isOAuthCredentialExpiredError(text)
+  );
+}
+
+/**
+ * A subscription/OAuth credential (Claude `CLAUDE_CODE_OAUTH_TOKEN`, Codex OAuth, or a
+ * short-lived Bedrock bearer) that has EXPIRED — distinct from a rejected/mistyped key.
+ * The fix is to refresh/re-mint the credential, not rotate an API key, so it gets its
+ * own CTA in {@link formatApiKeyErrorSummary}.
+ */
+export function isOAuthCredentialExpiredError(text: string): boolean {
+  if (!text) return false;
+  return (
+    /authentication token has expired/i.test(text) ||
+    /Token refresh failed/i.test(text) ||
+    /API Error:\s*403[\s\S]*has expired/i.test(text)
   );
 }
 
@@ -210,8 +233,21 @@ export function formatApiKeyErrorSummary(params: {
   const githubSecretsUrl = `https://github.com/${params.owner}/${params.name}/settings/secrets/actions`;
   const settingsUrl = `${getApiUrl()}/console/${params.owner}/${params.name}`;
 
+  // An EXPIRED subscription/OAuth/Bedrock-bearer credential needs RE-ISSUING, not key
+  // rotation — give it its own CTA (upstream #931).
+  if (isOAuthCredentialExpiredError(params.raw)) {
+    return [
+      `**Your credential expired.** A subscription/OAuth token or short-lived Bedrock bearer Terramend used is no longer valid — refreshing it (not rotating an API key) is the fix. Re-issue it and update the matching GitHub Actions secret:`,
+      "",
+      `- \`CLAUDE_CODE_OAUTH_TOKEN\` — re-mint the Claude subscription token, then update the secret.`,
+      `- Bedrock \`AWS_BEARER_TOKEN_BEDROCK\` — re-issue the bearer, or switch to \`AWS_ACCESS_KEY_ID\`/\`AWS_SECRET_ACCESS_KEY\`.`,
+      "",
+      `[Update repo secret →](${githubSecretsUrl}) · [Setup docs →](https://docs.terramend.dev/keys) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
+    ].join("\n");
+  }
+
   return [
-    `**Your LLM provider API key was rejected (401).** Rotate the key in your provider dashboard, then update the matching GitHub Actions secret.`,
+    `**Your LLM provider API key was rejected (401/403).** Rotate the key in your provider dashboard, then update the matching GitHub Actions secret.`,
     "",
     `[Update repo secret →](${githubSecretsUrl}) · [Model settings →](${settingsUrl}) · [Setup docs →](https://docs.terramend.dev/keys) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
   ].join("\n");

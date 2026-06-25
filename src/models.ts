@@ -95,20 +95,24 @@ export const providers = {
     displayName: "Anthropic",
     envVars: ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"],
     models: {
-      // OpenRouter serves claude-fable-5, but models.dev's OpenRouter mirror
-      // hasn't indexed it yet (shipped 2026-06-09), so the catalog drift gate
-      // can't validate an openRouterResolve. omit it until the mirror catches
-      // up; direct BYOK / Claude Code resolves anthropic/claude-fable-5 fine.
+      // Claude Fable 5 is access-gated on Anthropic: many BYOK keys can't invoke
+      // it, so auto-selecting it as the Anthropic default 404s on the first model
+      // call (matches the upstream pullfrog fix that demoted it). It's marked
+      // deprecated via `fallback` → opus, so any fable request (auto or explicit)
+      // resolves to the universally-available Opus 4.8 instead of dead-on-arrival.
+      // Drop the `fallback` line to re-enable Fable once access is broad / for a
+      // deployment whose BYOK keys are known to have it.
       "claude-fable": {
         displayName: "Claude Fable",
         resolve: "anthropic/claude-fable-5",
-        preferred: true,
+        fallback: "anthropic/claude-opus",
         subagentModel: "claude-sonnet",
       },
       "claude-opus": {
         displayName: "Claude Opus",
         resolve: "anthropic/claude-opus-4-8",
         openRouterResolve: "openrouter/anthropic/claude-opus-4.8",
+        preferred: true,
         subagentModel: "claude-sonnet",
       },
       "claude-sonnet": {

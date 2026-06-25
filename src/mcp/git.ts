@@ -182,10 +182,12 @@ export const PushBranch = type({
 // reverse (true transient labeled `unknown`) just falls back to current
 // behavior. so we only mark as transient when the error string is
 // unambiguously a network/server-side fault, not a refusal.
-export type PushErrorKind = "concurrent-push" | "transient" | "unknown";
+export type PushErrorKind = "concurrent-push" | "transient" | "transient-auth" | "unknown";
 
 const CONCURRENT_PUSH_PATTERNS = ["fetch first", "non-fast-forward", "cannot lock ref"] as const;
 
+// network/server-side faults — the token is fine, the wire blipped. backoff-retry
+// the SAME token.
 const TRANSIENT_PATTERNS: RegExp[] = [
   /RPC failed/i,
   /early EOF/,
@@ -206,16 +208,24 @@ const TRANSIENT_PATTERNS: RegExp[] = [
   /returned error: 5\d\d/i,
   /HTTP 429/,
   /returned error: 429/i,
-  // github installation tokens can 401 for seconds after minting while
-  // replicating (@octokit/auth-app retries the same class). git push
-  // surfaces it as "Invalid username or token", distinct from 403
-  // permission denied — safe to backoff-retry with the same token.
+];
+
+// installation-token 401s on git push. GitHub installation tokens can 401 for
+// seconds after minting while replicating; git push surfaces it as "Invalid
+// username or token" (distinct from 403 permission denied). Split into its own
+// kind (from the network transients) so the upstream re-mint cure (pullfrog #972 —
+// re-acquire a fresh token instead of waiting out replication) can be activated
+// once terramend ports the token-refresh infrastructure (#891). Until then this is
+// still backoff-retried with the same token, identical to the prior behaviour
+// (replication lag rides out within the ~60s schedule). See the upstream-ports doc.
+const TRANSIENT_AUTH_PATTERNS: RegExp[] = [
   /Invalid username or token/,
   /Authentication failed for 'https:\/\/github\.com\//,
 ];
 
 export function classifyPushError(msg: string): PushErrorKind {
   if (CONCURRENT_PUSH_PATTERNS.some((p) => msg.includes(p))) return "concurrent-push";
+  if (TRANSIENT_AUTH_PATTERNS.some((p) => p.test(msg))) return "transient-auth";
   if (TRANSIENT_PATTERNS.some((p) => p.test(msg))) return "transient";
   return "unknown";
 }
@@ -252,7 +262,15 @@ async function pushWithRetry(args: string[], token: string, disableHooks: boolea
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
-      if (classifyPushError(msg) === "transient" && attempt < TRANSIENT_RETRY_DELAYS_MS.length) {
+      // Both `transient` (network) and `transient-auth` (installation-token 401)
+      // currently back off the SAME token. The auth-class re-mint cure (pullfrog
+      // #972) needs the token-refresh infra (#891) terramend hasn't ported — see the
+      // upstream-ports doc; until then this preserves the prior same-token backoff.
+      const kind = classifyPushError(msg);
+      if (
+        (kind === "transient" || kind === "transient-auth") &&
+        attempt < TRANSIENT_RETRY_DELAYS_MS.length
+      ) {
         // jitter avoids lockstep retries when several agents are hit by the
         // same upstream blip simultaneously.
         const baseDelay = TRANSIENT_RETRY_DELAYS_MS[attempt] ?? 5000;

@@ -312,9 +312,30 @@ describe("isApiKeyAuthError", () => {
     ).toBe(true);
   });
 
+  // expired-credential shapes (#931): Bedrock short-lived bearer (403, not 401),
+  // OAuth-token expiry, and the Codex refresh chain failing — plus DeepSeek's
+  // invalid-key shape (#960).
+  it("matches expired-credential and DeepSeek invalid-key shapes", () => {
+    expect(
+      isApiKeyAuthError(
+        '##[error]action failed: Failed to authenticate. API Error: 403 {"Message":"*** has expired"}',
+      ),
+    ).toBe(true);
+    expect(
+      isApiKeyAuthError("Your authentication token has expired. Please try signing in again."),
+    ).toBe(true);
+    expect(isApiKeyAuthError("Token refresh failed: 401")).toBe(true);
+    expect(isApiKeyAuthError("Your api key: sk-xxxx is invalid")).toBe(true);
+  });
+
   it("ignores unrelated errors", () => {
     expect(isApiKeyAuthError("git fetch failed")).toBe(false);
     expect(isApiKeyAuthError("")).toBe(false);
+    // GitHub-side installation-token expiry is not an LLM key problem
+    expect(isApiKeyAuthError("This installation access token has expired.")).toBe(false);
+    // generic auth chatter (e.g. a customer test suite in agent stderr) must not
+    // match — only the anchored "Failed to authenticate. API Error:" shape does
+    expect(isApiKeyAuthError("Failed to authenticate with internal-service")).toBe(false);
   });
 });
 
@@ -337,8 +358,21 @@ describe("formatApiKeyErrorSummary", () => {
       name: "repo",
       raw: "Invalid API key · Fix external API key",
     });
-    expect(msg).toContain("rejected (401)");
+    expect(msg).toContain("rejected");
     expect(msg).toContain("https://github.com/acme/repo/settings/secrets/actions");
     expect(msg).toContain("https://discord.gg/8y96raFg8e");
+  });
+
+  // #931: an EXPIRED subscription/OAuth/Bedrock-bearer credential needs re-issuing,
+  // not key rotation — so it gets a distinct CTA.
+  it("renders the re-issue copy for an expired credential", () => {
+    const msg = formatApiKeyErrorSummary({
+      owner: "acme",
+      name: "repo",
+      raw: 'Failed to authenticate. API Error: 403 {"Message":"*** has expired"}',
+    });
+    expect(msg).toContain("credential expired");
+    expect(msg).toContain("AWS_BEARER_TOKEN_BEDROCK");
+    expect(msg).not.toContain("rejected");
   });
 });

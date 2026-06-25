@@ -38,7 +38,7 @@ describe("classifyProxyMint", () => {
     expect(classifyProxyMint(503, null)).toEqual({ ok: false, reason: "transient" });
   });
 
-  it("ES4: refuses a cleartext or malformed proxy endpoint (no bearer to http/garbage)", () => {
+  it("refuses a cleartext or malformed proxy endpoint (no bearer to http/garbage)", () => {
     expect(classifyProxyMint(200, { token: "tmpx_x", endpoint: "http://p" })).toEqual({
       ok: false,
       reason: "transient",
