@@ -53,9 +53,10 @@ export const STRATEGY_REPLY_HINT = "@terramend fix #<concern-id> with strategy <
 const STRATEGY = /\b(?:strategy|option|approach)\s+#?([A-Za-z]|[1-9])\b/i;
 
 function parseStrategyToken(text: string): string | undefined {
-  const m = text.match(STRATEGY);
-  if (!m) return undefined;
-  const tok = m[1]!;
+  // ET4: the capture is a single required char, so guarding `?.[1]` is equivalent to
+  // the old `m[1]!` but carries the non-null in the type rather than an assertion.
+  const tok = text.match(STRATEGY)?.[1];
+  if (!tok) return undefined;
   return /[A-Za-z]/.test(tok) ? tok.toUpperCase() : tok;
 }
 
@@ -79,8 +80,8 @@ export function parseRemediationCommand(body: string | undefined): RemediationCo
   // `terraform_required_version`, `trivy:AVD-AWS-0088`) is never confused with a
   // severity word, a filename, or a hex concern id. Rule ids are case-significant
   // — kept verbatim. The fix sweeps that ONE rule across every file it fires in.
-  const rule = afterMention.match(/\bfix\s+(?:all\s+)?rule\s+([A-Za-z][A-Za-z0-9_.:-]+)\b/i);
-  if (rule) return { kind: "rule", ruleId: rule[1]! };
+  const ruleId = afterMention.match(/\bfix\s+(?:all\s+)?rule\s+([A-Za-z][A-Za-z0-9_.:-]+)\b/i)?.[1];
+  if (ruleId) return { kind: "rule", ruleId };
 
   // `fix all <sev>[-severity]` / `fix all` — but a NON-severity word after "all"
   // (prose like "fix all the bugs") is NOT the command: fall through rather than
@@ -94,23 +95,19 @@ export function parseRemediationCommand(body: string | undefined): RemediationCo
   }
 
   // `fix <sev>-severity` (without "all")
-  const sevOnly = afterMention.match(/\bfix\s+([a-z]+)\s*-?\s*severity\b/i);
-  if (sevOnly) {
-    const sev = sevOnly[1]!.toLowerCase();
-    if (isSeverity(sev)) return { kind: "severity", severity: sev };
-  }
+  const sev = afterMention.match(/\bfix\s+([a-z]+)\s*-?\s*severity\b/i)?.[1]?.toLowerCase();
+  if (sev && isSeverity(sev)) return { kind: "severity", severity: sev };
 
   // `fix <path>.tf` / `fix <path>.tfvars` — a specific file's group. Checked
   // BEFORE the concern-id form so an all-hex filename stem (e.g. `deadbeef.tf`)
   // isn't mis-read as a concern id.
-  const file = afterMention.match(/\bfix\s+([^\s#]+\.tf(?:vars)?)\b/i);
-  if (file) return { kind: "file", file: file[1]! };
+  const file = afterMention.match(/\bfix\s+([^\s#]+\.tf(?:vars)?)\b/i)?.[1];
+  if (file) return { kind: "file", file };
 
   // `fix #<id>` or `fix <id>` — a concern id is hex (content hash, 6–40 chars).
   // carries an optional strategy label when the comment selects one.
-  const concern = afterMention.match(/\bfix\s+#?([0-9a-f]{6,40})\b/i);
-  if (concern) {
-    const concernRef = concern[1]!.toLowerCase();
+  const concernRef = afterMention.match(/\bfix\s+#?([0-9a-f]{6,40})\b/i)?.[1]?.toLowerCase();
+  if (concernRef) {
     const strategy = parseStrategyToken(afterMention);
     return strategy ? { kind: "concern", concernRef, strategy } : { kind: "concern", concernRef };
   }
@@ -120,10 +117,8 @@ export function parseRemediationCommand(body: string | undefined): RemediationCo
   // concern is resolved from the thread the comment lives on.
   const strategy = parseStrategyToken(afterMention);
   if (strategy) {
-    const id = afterMention.match(/#([0-9a-f]{6,40})\b/i);
-    return id
-      ? { kind: "concern", concernRef: id[1]!.toLowerCase(), strategy }
-      : { kind: "strategy", strategy };
+    const concernRef = afterMention.match(/#([0-9a-f]{6,40})\b/i)?.[1]?.toLowerCase();
+    return concernRef ? { kind: "concern", concernRef, strategy } : { kind: "strategy", strategy };
   }
 
   return null;

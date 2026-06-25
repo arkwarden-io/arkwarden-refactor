@@ -34,7 +34,31 @@ export type ProxyMintResult =
   | { ok: true; token: string; endpoint: string }
   | { ok: false; reason: "requires_card" | "unconfigured" | "transient" };
 
-/** Classify a `/api/proxy-token` response. Pure given the status + parsed body. */
+/**
+ * The proxy `endpoint` becomes `ANTHROPIC_BASE_URL` and receives the bearer on every
+ * model call, so it must be a well-formed **https** URL — never cleartext. It comes
+ * from the authenticated Cloud (not directly attacker-controlled), but a
+ * compromised/misconfigured Cloud response could otherwise redirect the proxy token.
+ * Operators can additionally pin exact hosts via `TERRAMEND_MODEL_PROXY_ALLOWED_HOSTS`
+ * (comma-separated); unset = trust any https host the Cloud returns. (ES4)
+ */
+export function isSafeProxyEndpoint(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:") return false;
+  const pinned = (process.env.TERRAMEND_MODEL_PROXY_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  return pinned.length === 0 || pinned.includes(url.hostname.toLowerCase());
+}
+
+/** Classify a `/api/proxy-token` response. Pure given the status + parsed body
+ *  (aside from the optional `TERRAMEND_MODEL_PROXY_ALLOWED_HOSTS` host pin). */
 export function classifyProxyMint(
   status: number,
   body: { token?: unknown; endpoint?: unknown } | null,
@@ -43,7 +67,9 @@ export function classifyProxyMint(
     status === 200 &&
     body &&
     typeof body.token === "string" &&
-    typeof body.endpoint === "string"
+    typeof body.endpoint === "string" &&
+    // ES4: refuse to route the bearer to a cleartext / malformed / non-allowlisted host.
+    isSafeProxyEndpoint(body.endpoint)
   ) {
     return { ok: true, token: body.token, endpoint: body.endpoint };
   }

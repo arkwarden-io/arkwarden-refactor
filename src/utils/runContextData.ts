@@ -1,5 +1,6 @@
 import * as core from "@actions/core";
 import type { Octokit } from "@octokit/rest";
+import { cloudOidcAudience } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 import { type OctokitWithPlugins, parseRepoContext } from "#app/utils/github";
 import { type AccountPlan, fetchRunContext, type RepoSettings } from "#app/utils/runContext";
@@ -37,7 +38,7 @@ export async function resolveRunContextData(
 
   let oidcToken: string | undefined;
   try {
-    oidcToken = await core.getIDToken("terramend-api");
+    oidcToken = await core.getIDToken(cloudOidcAudience());
   } catch {
     // OIDC not available (local dev, non-actions environment, fork PRs)
   }

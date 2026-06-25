@@ -328,7 +328,7 @@ function capOutput(output: string): string {
  * `capOutput` only spills to a tempfile AFTER exit, so without this the live
  * accumulator grows by string-concat on every `data` event — a child that streams
  * hundreds of MB before exiting (runaway build/test, `cat` of a huge file) can OOM the
- * runner first (EB1). Tail-preferring: the newest output, where errors surface, wins —
+ * runner first. Tail-preferring: the newest output, where errors surface, wins —
  * which also matches `capOutput` keeping the tail. Set far above MAX_OUTPUT_CHARS so it
  * never interferes with normal output, only bounds the pathological case. */
 export const MAX_CAPTURE_CHARS = 5_000_000;
@@ -454,7 +454,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         stdio: ["ignore", "pipe", "pipe"],
       });
 
-      // EB1: bound the in-memory accumulators so a child that streams more than
+      // bound the in-memory accumulators so a child that streams more than
       // MAX_CAPTURE_CHARS before exiting can't OOM the runner before capOutput runs.
       const stdoutBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
       const stderrBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
@@ -467,11 +467,17 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         stderrBuf.push(chunk.toString());
       });
 
-      const timeoutId = setTimeout(async () => {
-        if (!exited) {
-          timedOut = true;
-          await killProcessGroup(proc);
-        }
+      const timeoutId = setTimeout(() => {
+        if (exited) return;
+        timedOut = true;
+        // setTimeout can't await the callback, so observe the kill promise here —
+        // a kill failure is logged instead of becoming a silent unhandled rejection.
+        // The exit race still resolves the call either way.
+        void killProcessGroup(proc).catch((err) => {
+          log.warning(
+            `shell timeout: failed to kill process group: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
       }, timeout);
 
       const exitCode = await new Promise<number | null>((resolve) => {
@@ -487,7 +493,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
       const stdout = stdoutBuf.value();
       const stderr = stderrBuf.value();
       let output = stderr ? (stdout ? `${stdout}\n${stderr}` : stderr) : stdout;
-      // Note the head we discarded to bound memory (EB1). Appended at the END so it
+      // Note the head we discarded to bound memory. Appended at the END so it
       // survives capOutput's tail-keep and is visible inline.
       const droppedChars = stdoutBuf.droppedChars() + stderrBuf.droppedChars();
       if (droppedChars > 0)

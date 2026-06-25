@@ -5,6 +5,7 @@ import * as core from "@actions/core";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
 import { apiFetch } from "#app/utils/apiFetch";
+import { cloudOidcAudience } from "#app/utils/apiUrl";
 import { retry } from "#app/utils/retry";
 
 function isObject(value: unknown) {
@@ -116,7 +117,7 @@ class TokenExchangeError extends Error {
 }
 
 async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
-  const oidcToken = await core.getIDToken("terramend-api");
+  const oidcToken = await core.getIDToken(cloudOidcAudience());
 
   const repos = [...(opts?.repos ?? [])];
   const targetRepo = process.env.GITHUB_REPOSITORY?.split("/")[1];

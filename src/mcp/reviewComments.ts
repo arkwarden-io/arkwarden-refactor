@@ -123,15 +123,18 @@ function extractCommentedLines(
   const lines = diffHunk.split("\n");
   if (lines.length <= 1) return diffHunk;
 
-  const header = lines[0]!;
+  const header = lines[0] ?? "";
   const contentLines = lines.slice(1);
 
   // parse header: @@ -old_start,old_count +new_start,new_count @@
   const headerMatch = header.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
   if (!headerMatch) return diffHunk;
 
-  const hunkOldStart = parseInt(headerMatch[1]!, 10);
-  const hunkNewStart = parseInt(headerMatch[2]!, 10);
+  // ET4: destructure with defaults instead of `!` — the two `(\d+)` groups are required,
+  // so the defaults never apply; this carries the non-null in the binding, not an assertion.
+  const [, oldStr = "", newStr = ""] = headerMatch;
+  const hunkOldStart = parseInt(oldStr, 10);
+  const hunkNewStart = parseInt(newStr, 10);
 
   // LEFT = old file (deletions), RIGHT = new file (additions)
   const hunkStart = side === "LEFT" ? hunkOldStart : hunkNewStart;
@@ -212,12 +215,16 @@ export function parseFilePatches(patch: string): ParsedHunk[] {
     const hunkMatch = line.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunkMatch) {
       if (currentHunk) hunks.push(currentHunk);
+      // ET4: destructure with defaults — `oldS`/`newS` are required `(\d+)` groups (the
+      // "" default never applies); `oldC`/`newC` are the optional counts, defaulting to
+      // "1" exactly as the prior `?? "1"` did.
+      const [, oldS = "", oldC = "1", newS = "", newC = "1"] = hunkMatch;
       currentHunk = {
         header: line,
-        oldStart: parseInt(hunkMatch[1]!, 10),
-        oldCount: parseInt(hunkMatch[2] ?? "1", 10),
-        newStart: parseInt(hunkMatch[3]!, 10),
-        newCount: parseInt(hunkMatch[4] ?? "1", 10),
+        oldStart: parseInt(oldS, 10),
+        oldCount: parseInt(oldC, 10),
+        newStart: parseInt(newS, 10),
+        newCount: parseInt(newC, 10),
         content: [],
       };
     } else if (currentHunk) {
@@ -259,10 +266,12 @@ function extractFromFilePatches(
     return `(no diff hunks found for lines ${startLine}-${endLine})`;
   }
 
-  if (overlapping.length === 1) {
+  // ET4: a length===1 array always has element 0, so this is `overlapping[0]` without
+  // the `!` — the guard carries the non-null.
+  const single = overlapping.length === 1 ? overlapping[0] : undefined;
+  if (single) {
     // single hunk - use existing extraction logic
-    const hunk = overlapping[0]!;
-    const fullHunk = `${hunk.header}\n${hunk.content.join("\n")}`;
+    const fullHunk = `${single.header}\n${single.content.join("\n")}`;
     return extractCommentedLines(fullHunk, startLine, endLine, side);
   }
 

@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { log } from "#app/utils/cli";
-import { retry } from "#app/utils/retry";
+import { parseRetryAfter, retry } from "#app/utils/retry";
 
 vi.mock("#app/utils/cli", () => ({
   log: {
@@ -20,7 +20,16 @@ vi.mock("node:timers/promises", () => ({
 const sleepMock = vi.mocked(sleep);
 const logInfoMock = vi.mocked(log.info);
 
+// EB5: the backoff now adds jitter (`base + random*base*0.5`). Pin Math.random to 0
+// so the jittered delay collapses to its `base`, keeping the scheduled-delay assertions
+// below deterministic; the jitter itself is exercised explicitly further down.
+let randomSpy: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  randomSpy = vi.spyOn(Math, "random").mockReturnValue(0);
+});
+
 afterEach(() => {
+  randomSpy.mockRestore();
   vi.clearAllMocks();
 });
 
@@ -149,5 +158,76 @@ describe("retry", () => {
     await expect(retry(fn, { shouldRetry })).rejects.toBe(error);
     expect(shouldRetry).toHaveBeenCalledWith(error);
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  // --- EB5: jitter + status-coded retry + Retry-After --------------------------
+
+  it("adds jitter on top of the scheduled base (spread [base, 1.5×base))", async () => {
+    randomSpy.mockReturnValue(0.5); // delay = round(1000 + 0.5 * 1000 * 0.5) = 1250
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error("fetch failed"))
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn)).resolves.toBe("ok");
+    expect(sleepMock).toHaveBeenCalledWith(1250);
+  });
+
+  it("retries an error carrying a 429 status code (not just a message match)", async () => {
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce({ status: 429 })
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn)).resolves.toBe("ok");
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(sleepMock).toHaveBeenCalledWith(1000); // random pinned to 0 ⇒ base
+  });
+
+  it("floors the backoff to a server-supplied Retry-After (retryAfterMs)", async () => {
+    const tooBig: Error & { retryAfterMs?: number } = new Error("fetch failed");
+    tooBig.retryAfterMs = 5000; // exceeds the 1000ms scheduled base ⇒ wins
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(tooBig)
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn)).resolves.toBe("ok");
+    expect(sleepMock).toHaveBeenCalledWith(5000);
+  });
+
+  it("ignores a Retry-After smaller than the scheduled base", async () => {
+    const small: Error & { retryAfterMs?: number } = new Error("fetch failed");
+    small.retryAfterMs = 100; // below the 1000ms base ⇒ base wins
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(small)
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn)).resolves.toBe("ok");
+    expect(sleepMock).toHaveBeenCalledWith(1000);
+  });
+});
+
+describe("parseRetryAfter", () => {
+  it("parses delta-seconds into ms", () => {
+    expect(parseRetryAfter("120")).toBe(120_000);
+    expect(parseRetryAfter("0")).toBe(0);
+  });
+
+  it("parses an HTTP-date into a non-negative ms offset", () => {
+    const future = new Date(Date.now() + 30_000).toUTCString();
+    const ms = parseRetryAfter(future);
+    expect(ms).toBeGreaterThan(0);
+    expect(ms).toBeLessThanOrEqual(30_000);
+    // a past date floors to 0, never negative
+    expect(parseRetryAfter(new Date(Date.now() - 60_000).toUTCString())).toBe(0);
+  });
+
+  it("returns undefined for empty or unparseable values", () => {
+    expect(parseRetryAfter(null)).toBeUndefined();
+    expect(parseRetryAfter(undefined)).toBeUndefined();
+    expect(parseRetryAfter("")).toBeUndefined();
+    expect(parseRetryAfter("soon")).toBeUndefined();
   });
 });

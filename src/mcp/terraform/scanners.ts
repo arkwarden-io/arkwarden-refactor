@@ -250,8 +250,9 @@ export function parseRequiredProviders(hcl: string): ProviderRequirement[] {
     let m: RegExpExecArray | null;
     // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
     while ((m = objRe.exec(body)) !== null) {
-      const name = m[1]!;
-      const inner = m[2]!;
+      // destructure with defaults — `name` is a required group, `inner` is `[^}]*`
+      // (may be empty); the "" defaults only stand in for a non-match that can't happen.
+      const [, name = "", inner = ""] = m;
       if (seen.has(name)) continue;
       seen.add(name);
       const source = inner.match(/source\s*=\s*"([^"]+)"/)?.[1] ?? null;
@@ -264,10 +265,10 @@ export function parseRequiredProviders(hcl: string): ProviderRequirement[] {
     const strRe = /([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*"([^"]+)"/g;
     // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
     while ((m = strRe.exec(bodyNoObjects)) !== null) {
-      const name = m[1]!;
+      const [, name = "", version = ""] = m;
       if (seen.has(name)) continue;
       seen.add(name);
-      out.push({ name, source: null, version: m[2]!, major: majorOf(m[2]!) });
+      out.push({ name, source: null, version, major: majorOf(version) });
     }
   }
   return out;
@@ -327,8 +328,7 @@ export function parseResourceArguments(hcl: string): ResourceArguments[] {
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
-    const resourceType = m[1]!;
-    const name = m[2]!;
+    const [, resourceType = "", name = ""] = m;
     const braceStart = hcl.indexOf("{", m.index);
     if (braceStart === -1) break;
     const body = matchBraceBody(hcl, braceStart);

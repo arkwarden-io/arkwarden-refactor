@@ -37,6 +37,17 @@ describe("classifyProxyMint", () => {
     expect(classifyProxyMint(501, null)).toEqual({ ok: false, reason: "unconfigured" });
     expect(classifyProxyMint(503, null)).toEqual({ ok: false, reason: "transient" });
   });
+
+  it("ES4: refuses a cleartext or malformed proxy endpoint (no bearer to http/garbage)", () => {
+    expect(classifyProxyMint(200, { token: "tmpx_x", endpoint: "http://p" })).toEqual({
+      ok: false,
+      reason: "transient",
+    });
+    expect(classifyProxyMint(200, { token: "tmpx_x", endpoint: "not-a-url" })).toEqual({
+      ok: false,
+      reason: "transient",
+    });
+  });
 });
 
 describe("managedProxyEnv", () => {

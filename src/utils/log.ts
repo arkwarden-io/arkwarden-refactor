@@ -56,13 +56,24 @@ export function setLogSink(next: LogSink): void {
   sink = next;
 }
 
-/** info-level line via the active sink. */
+/**
+ * info-level line via the active sink.
+ *
+ * Scrub secret-shaped substrings here, at the single sink primitive, so redaction
+ * is truly sink-independent. `formatArgs` already redacts the `info`/`success`/`debug`
+ * lines, but `box`/`table`/`separator`/`group` build their content directly and reach
+ * the sink through this function without passing through `formatArgs` — without this
+ * pass a secret printed via `log.box(...)` would leak in cleartext on stderr/local.
+ * `redactSecrets` is idempotent and allocation-light on the no-secret path, so the
+ * double-pass on the already-redacted lines is cheap.
+ */
 function emitInfo(line: string): void {
+  const safe = redactSecrets(line);
   if (sink === "stderr") {
-    process.stderr.write(`${line}\n`);
+    process.stderr.write(`${safe}\n`);
     return;
   }
-  core.info(line);
+  core.info(safe);
 }
 
 const isRunnerDebugEnabled = () => core.isDebug();
@@ -80,7 +91,7 @@ function ts(): string {
 /**
  * Format arguments into a single string for logging.
  *
- * The joined line is passed through {@link redactSecrets} (ES2) so secret-shaped
+ * The joined line is passed through {@link redactSecrets} so secret-shaped
  * substrings are scrubbed regardless of the active sink — `core.setSecret` only masks
  * on the GitHub `actions` sink, leaving stderr (every stdio MCP server) and local dev
  * unmasked.

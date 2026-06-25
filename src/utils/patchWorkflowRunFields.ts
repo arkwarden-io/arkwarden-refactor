@@ -2,7 +2,7 @@ import type { AgentUsage } from "#app/agents/shared";
 import type { ToolContext } from "#app/mcp/server";
 import { apiFetch } from "#app/utils/apiFetch";
 import { log } from "#app/utils/cli";
-import { retry } from "#app/utils/retry";
+import { parseRetryAfter, retry } from "#app/utils/retry";
 
 /**
  * Artifact tracking fields — one-off PATCHes from MCP tools as GitHub entities
@@ -81,7 +81,24 @@ export async function patchWorkflowRunFields(
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(10_000),
         });
-        if (!response.ok) throw new Error(`PATCH workflow-run: ${response.status}`);
+        // Capture Retry-After before draining, so a 429/503 floors the backoff to the
+        // server's hint instead of the local jitter.
+        const retryAfterMs = response.ok
+          ? undefined
+          : parseRetryAfter(response.headers.get("retry-after"));
+        // drain the (unused) body on BOTH branches so undici/keep-alive returns the
+        // socket to the pool promptly instead of pinning it until GC.
+        await response.body?.cancel();
+        if (!response.ok) {
+          const err: Error & { status?: number; retryAfterMs?: number } = new Error(
+            `PATCH workflow-run: ${response.status}`,
+          );
+          // Carry the status so retry() matches it by code (not just the message regex),
+          // and the server's Retry-After so it can honour it.
+          err.status = response.status;
+          if (retryAfterMs !== undefined) err.retryAfterMs = retryAfterMs;
+          throw err;
+        }
       },
       {
         maxAttempts: 3,

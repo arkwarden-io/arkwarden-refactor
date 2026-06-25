@@ -12,13 +12,13 @@ export { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 
 import type { ToolState } from "#app/toolState";
 import { apiFetch } from "#app/utils/apiFetch";
-import { isBackendConfigured } from "#app/utils/apiUrl";
+import { cloudOidcAudience, isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 
-// The OIDC audience the tokenless path requests; must match the Cloud's
-// `expectedOidcAudience()` (terramend-ui src/features/github/app-auth.ts) and the
-// engine's existing managed-mode OIDC audience.
-export const CLOUD_OIDC_AUDIENCE = "terramend-api";
+// The OIDC audience the tokenless path requests; resolved via `cloudOidcAudience()` so it
+// matches the Cloud's `expectedOidcAudience()` and stays operator-overridable from a
+// single place. Re-exported to preserve this module's public surface.
+export { cloudOidcAudience };
 
 /**
  * Resolve the credential to authenticate the Cloud report with, in order of
@@ -33,7 +33,7 @@ export async function resolveCloudCredential(
 ): Promise<string | undefined> {
   if (apiToken) return apiToken;
   try {
-    const oidc = await core.getIDToken(CLOUD_OIDC_AUDIENCE);
+    const oidc = await core.getIDToken(cloudOidcAudience());
     return oidc || undefined;
   } catch {
     // No `id-token: write` permission, or not running in GitHub Actions — the
@@ -58,7 +58,7 @@ export type CloudPosture = "clean" | "advisory" | "action-required";
 // The Cloud `run_mode` enum. The engine's mode NAME is title-cased ("Remediate"),
 // so it must be lowered to the enum value or the server's run insert rejects it.
 // NOTE: "generate" was removed with infra-generation (2026-06-22) — the engine can no
-// longer select that mode, so it's dropped here too (ET2). "review" stays: the generic
+// longer select that mode, so it's dropped here too. "review" stays: the generic
 // PR-review surface is still reachable (IncrementalReview / select_mode).
 const RUN_MODES = new Set(["remediate", "assess", "review"]);
 

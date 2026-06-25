@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { encode as toonEncode } from "@toon-format/toon";
 import { type AgentId, formatMcpToolRef, type PayloadEvent, terramendMcpName } from "#app/external";
 import type { Mode } from "#app/modes";
+import { log } from "#app/utils/cli";
 import type { ResolvedPayload } from "#app/utils/payload";
 import type { LearningsHeading } from "#app/utils/runContext";
 import type { RunContextData } from "#app/utils/runContextData";
@@ -50,8 +51,12 @@ function buildRuntimeContext(ctx: InstructionsContext): string {
   try {
     gitStatus =
       execSync("git status --short", { encoding: "utf-8", stdio: "pipe" }).trim() || "(clean)";
-  } catch {
-    // git not available or not in a repo
+  } catch (error) {
+    // surface the degradation (git missing / not a repo) at debug rather than
+    // silently dropping repo-state the agent is told to trust in its context.
+    log.debug(
+      `git status unavailable for runtime context: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 
   const data: Record<string, unknown> = {
@@ -106,7 +111,10 @@ function buildEventMetadata(event: PayloadEvent): string {
     return "";
   }
 
-  return toonEncode(restWithTrigger);
+  // the `rest` event fields (label names, comment metadata) are untrusted, same as
+  // the title/body that already pass through neutralizeDelimiters. Neutralize the encoded
+  // metadata too so a crafted field value can't spoof a higher-priority prompt banner.
+  return neutralizeDelimiters(toonEncode(restWithTrigger));
 }
 
 function getShellInstructions(

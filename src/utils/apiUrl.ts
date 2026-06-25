@@ -75,3 +75,17 @@ export function getApiUrl(): string {
 export function isBackendConfigured(): boolean {
   return Boolean(process.env.API_URL);
 }
+
+/**
+ * The OIDC audience the tokenless path requests via `core.getIDToken(...)`.
+ *
+ * The default `"terramend-api"` is NOT the security boundary (the GitHub App
+ * install-consent gate is — Cloud only mints for an owner that installed the App). It
+ * is defence-in-depth, and is operator-overridable per deployment: set
+ * `GITHUB_OIDC_AUDIENCE` on BOTH the Cloud (its `expectedOidcAudience()` reads the same
+ * var) AND the engine's Action job env. Both must agree or OIDC auth fails closed.
+ * Single-source so all three engine call sites can never drift from the Cloud default.
+ */
+export function cloudOidcAudience(): string {
+  return process.env.GITHUB_OIDC_AUDIENCE || "terramend-api";
+}

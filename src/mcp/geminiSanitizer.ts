@@ -148,7 +148,12 @@ function wrapStandard<T extends object>(standard: T): T {
   });
 }
 
-export function wrapSchemaForGemini(schema: StandardSchemaV1<any>): StandardSchemaV1<any> {
+// thread the schema's own type `S` through instead of collapsing to
+// `StandardSchemaV1<any>`, so callers keep their exact schema type. The Proxy is a
+// transparent sanitizer — it only rewrites the JSON schema emitted for Gemini, leaving
+// the value's shape identical — so the single `as S` cast just re-asserts that shape
+// across the Proxy boundary (TS types `new Proxy` loosely through the handler).
+export function wrapSchemaForGemini<S extends StandardSchemaV1<any>>(schema: S): S {
   return new Proxy(schema, {
     get(target, prop, receiver) {
       if (prop === "~standard") {
@@ -167,7 +172,7 @@ export function wrapSchemaForGemini(schema: StandardSchemaV1<any>): StandardSche
       }
       return Reflect.get(target, prop, receiver);
     },
-  }) as StandardSchemaV1<any>;
+  }) as S;
 }
 
 export function sanitizeToolForGemini<T extends Tool<any, any>>(tool: T): T {
