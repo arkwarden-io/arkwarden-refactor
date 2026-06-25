@@ -41,8 +41,11 @@ describe("resolveTerraformMcp", () => {
       command: "docker",
       args: ["run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
     });
-    // version-pinned, never :latest (a future change will move this to a digest pin).
-    expect(TERRAFORM_MCP_IMAGE).toMatch(/^hashicorp\/terraform-mcp-server:\d+\.\d+\.\d+$/);
+    // version-tagged AND digest-pinned, never :latest — the digest is the
+    // authoritative pin so a re-tagged upstream image can't be substituted.
+    expect(TERRAFORM_MCP_IMAGE).toMatch(
+      /^hashicorp\/terraform-mcp-server:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/,
+    );
   });
 
   it("degrades green with a note when docker is missing (ENOENT or non-zero)", () => {

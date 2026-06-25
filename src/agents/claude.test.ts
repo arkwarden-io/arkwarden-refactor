@@ -29,6 +29,7 @@ import {
   SpawnTimeoutError,
   spawn,
 } from "#app/utils/subprocess";
+import { TERRAFORM_MCP_IMAGE } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 
 // installManagedSettings shells out to sudo in CI — fake execFileSync so the
@@ -131,14 +132,14 @@ describe("writeMcpConfig", () => {
     terraformMcpState.resolution = {
       kind: "available",
       command: "docker",
-      args: ["run", "-i", "--rm", "hashicorp/terraform-mcp-server:0.5.2", "--toolsets=registry"],
+      args: ["run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
     };
     try {
       const servers = writeConfigIn(dir);
       expect(servers.terraform).toEqual({
         type: "stdio",
         command: "docker",
-        args: ["run", "-i", "--rm", "hashicorp/terraform-mcp-server:0.5.2", "--toolsets=registry"],
+        args: ["run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
       });
       expect(servers.terramend).toEqual({
         type: "http",

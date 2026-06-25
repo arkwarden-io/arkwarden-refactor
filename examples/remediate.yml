@@ -5,7 +5,11 @@
 # the fix ✗ → ✓ by re-scanning the branch. It never auto-merges.
 #
 # Copy this into .github/workflows/ and set the BYOK model secret (here
-# ANTHROPIC_API_KEY). Pin `uses:` to a release tag in your own setup.
+# ANTHROPIC_API_KEY). Third-party actions below are pinned to a commit SHA (with
+# the human-readable version in the trailing comment) — the supply-chain-safe
+# default for a security product; bump the SHA when you bump the version. The
+# first-party `IgnatG/terramend-action@main` is shown at a major tag so you get patches;
+# pin it to a release SHA too if your policy requires it.
 
 name: terramend-remediate
 
@@ -31,17 +35,17 @@ jobs:
   remediate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0 # full history so base-ref / diff-scope resolution works
 
       # Scanner toolchain — terraform_scan shells out to these. Any that's absent
       # is reported "skipped", never fatal; install the ones you want.
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
-      - uses: terraform-linters/setup-tflint@v4
-      - uses: aquasecurity/setup-trivy@v0.3.1
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
       - run: pipx install checkov
 
       - name: Run Terramend

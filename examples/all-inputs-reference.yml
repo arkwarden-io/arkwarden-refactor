@@ -21,17 +21,18 @@ jobs:
   terramend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6 # v6 runs on Node 24 (v4 triggers a deprecation notice)
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6 (Node 24; v4 triggers a deprecation notice)
         with:
           fetch-depth: 0 # full history — required for diff-scope + base-ref resolution
 
       # Scanner toolchain — install the ones you want; a missing scanner is
-      # reported "skipped", never fatal.
-      - uses: hashicorp/setup-terraform@v3
+      # reported "skipped", never fatal. Third-party actions are SHA-pinned
+      # (version in the trailing comment); bump the SHA when you bump the version.
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
-      - uses: terraform-linters/setup-tflint@v4
-      - uses: aquasecurity/setup-trivy@v0.3.1
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
       - run: pipx install checkov
       # - run: |   # optional: conftest (OPA) for the policy_check gate
       #     CONFTEST_VERSION=0.56.0
@@ -106,6 +107,6 @@ jobs:
       # terraform_emit_sarif — ask for it in the prompt). Needs security-events: write.
       # - name: Upload SARIF
       #   if: always() && hashFiles('terramend.sarif') != ''
-      #   uses: github/codeql-action/upload-sarif@v4
+      #   uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
       #   with:
       #     sarif_file: terramend.sarif

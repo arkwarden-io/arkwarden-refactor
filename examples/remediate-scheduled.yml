@@ -13,7 +13,8 @@
 # them the next working morning — Terramend never merges, so nothing ships while
 # you sleep; the PRs are simply waiting for review.
 #
-# Copy into .github/workflows/ and pin `uses:` to a release tag.
+# Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
+# trailing comment); pin `IgnatG/terramend-action` to a release tag or SHA too.
 
 name: terramend-scheduled
 
@@ -36,14 +37,14 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 2 * * 1-5'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
-      - uses: terraform-linters/setup-tflint@v4
-      - uses: aquasecurity/setup-trivy@v0.3.1
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
       - run: pipx install checkov
 
       - name: Remediate (bounded batch)
@@ -65,14 +66,14 @@ jobs:
     if: github.event.schedule == '0 3 * * *'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
-      - uses: terraform-linters/setup-tflint@v4
-      - uses: aquasecurity/setup-trivy@v0.3.1
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
       - run: pipx install checkov
 
       - name: Refresh open remediation PRs + dashboard

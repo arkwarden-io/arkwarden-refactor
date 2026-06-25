@@ -8,8 +8,11 @@
  * which directly powers module-source-aware fixes and generation.
  *
  * Security posture:
- *   - the image is VERSION-PINNED (`TERRAFORM_MCP_IMAGE`); bump deliberately.
- *     (a later SHA-pinning sweep will move this to a digest pin.)
+ *   - the image is VERSION+DIGEST-PINNED (`TERRAFORM_MCP_IMAGE`): the `:0.5.2`
+ *     tag is human-readable, the `@sha256:` digest is the authoritative pin, so
+ *     a re-tagged or compromised `0.5.2` upstream can never be pulled. Bump both
+ *     deliberately (resolve the new digest with `docker buildx imagetools inspect
+ *     hashicorp/terraform-mcp-server:<ver>` or the Docker Hub tags API).
  *   - only the read-only `registry` toolset is enabled — no TFE operations,
  *     and no TFE_TOKEN is ever passed.
  *   - degrades green: docker absent → a log note, never a failed run.
@@ -18,8 +21,10 @@
 import { spawnSync } from "node:child_process";
 import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/toolSelection";
 
-/** pinned release of hashicorp/terraform-mcp-server. Bump deliberately. */
-export const TERRAFORM_MCP_IMAGE = "hashicorp/terraform-mcp-server:0.5.2";
+/** pinned release of hashicorp/terraform-mcp-server — tag for humans, digest for
+ * integrity (the multi-arch index digest of `0.5.2`). Bump both deliberately. */
+export const TERRAFORM_MCP_IMAGE =
+  "hashicorp/terraform-mcp-server:0.5.2@sha256:67b4d3d39aa2c32c5ee280b21d67fb6513dab463af6c93c2ae0cdd4af09d4603";
 
 /** the registry name the server is registered under in agent MCP configs —
  * matches HashiCorp's own client-config examples, so agent guidance written

@@ -45,16 +45,16 @@ jobs:
     name: "terramend ${{ github.event.client_payload.mode || 'remediate' }} · ${{ github.event.client_payload.concern_id || 'repo-wide' }}"
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0 # full history so base-ref / diff-scope resolution works
 
       # ── scanner toolchain (terraform_scan shells out to these) ───────────────
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
-      - uses: terraform-linters/setup-tflint@v4
-      - uses: aquasecurity/setup-trivy@v0.3.1
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
       - run: pipx install checkov || pip3 install --user checkov
 
       - name: Terramend (Cloud-dispatched)
@@ -80,6 +80,6 @@ jobs:
       # ── publish the scan to the Security tab ─────────────────────────────────
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('terramend.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
           sarif_file: terramend.sarif

@@ -39,6 +39,7 @@ import type { AgentRunContext } from "#app/agents/shared";
 import type { ToolState } from "#app/toolState";
 import { AGENT_ACTIVITY_TIMEOUT_MS } from "#app/utils/activity";
 import { installCodexAuth } from "#app/utils/codexHome";
+import { TERRAFORM_MCP_IMAGE } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 
 // the harness spawns the opencode server binary directly — fake the child
@@ -159,20 +160,13 @@ describe("buildSecurityConfig", () => {
     terraformMcpState.resolution = {
       kind: "available",
       command: "docker",
-      args: ["run", "-i", "--rm", "hashicorp/terraform-mcp-server:0.5.2", "--toolsets=registry"],
+      args: ["run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
     };
     try {
       const config = parseConfig(undefined);
       expect(config.mcp.terraform).toEqual({
         type: "local",
-        command: [
-          "docker",
-          "run",
-          "-i",
-          "--rm",
-          "hashicorp/terraform-mcp-server:0.5.2",
-          "--toolsets=registry",
-        ],
+        command: ["docker", "run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
         enabled: true,
       });
       // the terramend server is unaffected by the second registration.

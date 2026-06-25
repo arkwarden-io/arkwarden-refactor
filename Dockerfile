@@ -7,7 +7,12 @@
 # rebuild is content-hash gated by docker.ts (Dockerfile + docker-entrypoint.sh).
 # bump anything in this file or the entrypoint and the next `pnpm docker` rebuilds.
 
-FROM ubuntu:24.04
+# Pinned by digest (the :24.04 tag is for humans, the @sha256 is the authoritative
+# pin) so a re-tagged/compromised upstream image can't be substituted. This is the
+# local dogfood/test container (not the prod security boundary — see the note below),
+# but pinning costs nothing and keeps the build reproducible. Bump both together:
+# `docker buildx imagetools inspect ubuntu:24.04` (or the Docker Hub tags API).
+FROM ubuntu:24.04@sha256:786a8b558f7be160c6c8c4a54f9a57274f3b4fb1491cf65146521ae77ff1dc54
 
 ENV DEBIAN_FRONTEND=noninteractive
 

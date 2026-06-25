@@ -15,8 +15,8 @@
 # Terramend NEVER merges or deploys — this gate is for HUMAN review, and the
 # ✗→✓ re-scan proof is the evidence, not a trigger.
 #
-# Copy into .github/workflows/ and pin `uses:` to a release tag (a SHA in CI you
-# hold to a higher bar — see SECURITY.md).
+# Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
+# in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
 name: terramend-code-scanning
 
@@ -35,14 +35,14 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0 # diff scope needs history
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
-      - uses: aquasecurity/setup-trivy@v0.3.1
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
       - run: pipx install checkov
 
       - name: Assess (read-only scan)
@@ -57,7 +57,7 @@ jobs:
       # annotations. `if: always()` so a failing gate later still publishes them.
       - name: Upload SARIF to Code Scanning
         if: always() && steps.terramend.outputs.findings-sarif-path != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357 # v3
         with:
           sarif_file: ${{ steps.terramend.outputs.findings-sarif-path }}
           category: terramend

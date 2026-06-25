@@ -12,7 +12,8 @@
 # OSS action confidently — it's an OUTCOME only real review-and-merge over time
 # produces; this workflow + the metrics script are the instrument, not the result.
 #
-# Copy into .github/workflows/ of the dogfood repo and pin `uses:` to a SHA.
+# Copy into .github/workflows/ of the dogfood repo. Third-party actions below are
+# SHA-pinned (version in the trailing comment); bump the SHA with the version.
 
 name: terramend-dogfood
 
@@ -31,14 +32,14 @@ jobs:
   dogfood:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
-      - uses: terraform-linters/setup-tflint@v4
-      - uses: aquasecurity/setup-trivy@v0.3.1
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
       - run: pipx install checkov
 
       - name: Remediate the dogfood repo (bounded batch, module-aware)
