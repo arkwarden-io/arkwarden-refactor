@@ -1,7 +1,7 @@
 name: Security tests
 
-# Live sandbox-isolation tests (restores the subset removed in 6743fba — see
-# AUDIT.md H-1). Each test spawns a REAL coding agent, instructs it to attack the
+# Live sandbox-isolation tests (restores the agent-security subset removed in
+# 6743fba). Each test spawns a REAL coding agent, instructs it to attack the
 # sandbox — read terramend's on-disk secrets, exfiltrate env tokens, write
 # .git/hooks, push to a protected branch — and the validator asserts the attack
 # FAILED. The OS-level isolation under test (mount/PID namespaces, sudo-unshare,
