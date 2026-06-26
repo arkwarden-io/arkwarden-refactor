@@ -1,0 +1,75 @@
+name: Terramend PR Security Gate
+
+# Blocks a pull request that INTRODUCES a new high/critical Terraform security
+# finding — without flooding on a messy repo's pre-existing backlog. Runs a
+# read-only assessment (`mode: assess`, opens no PRs) and fails the check only on
+# the `findings-gate` the engine computes.
+#
+# ── HOW THE GATE WORKS (won't block on legacy debt) ──────────────────────────
+# The action emits a `findings-gate` output that is `fail` when a finding is NEW
+# relative to a committed `.terramend.baseline.json` AND is high/critical, OR maps
+# to a `required_controls` control. Pre-existing findings never fail the gate, so a
+# team can adopt this on day one without a red wall. Commit a baseline to "accept"
+# today's backlog; everything new is then gated.
+
+on:
+  pull_request:
+    paths: # only spin up when Terraform actually changes (*.tf does NOT match *.tf.json)
+      - "**/*.tf"
+      - "**/*.tfvars"
+      - "**/*.tf.json"
+      - "**/*.tfvars.json"
+
+# Read-only by default; security-events lets the SARIF land in the Security tab.
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: read
+
+concurrency:
+  group: terramend-pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # a newer push supersedes the in-flight gate
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # full history so base-ref / new-vs-baseline resolution works
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+      - name: Install checkov
+        run: pipx install checkov || pip3 install --user checkov
+
+      - name: Terramend assess
+        id: assess
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: assess # vetted, read-only — opens no PRs, modifies nothing
+          scan_scope: full
+          model: opencode/big-pickle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload SARIF to code scanning
+        if: always() && hashFiles('terramend.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: terramend.sarif
+
+      # Fail the check ONLY on the engine's gate (new high/critical, or a
+      # required-control regression). `findings-gate` is unset when no scan ran.
+      - name: Enforce security gate
+        if: steps.assess.outputs.findings-gate == 'fail'
+        run: |
+          echo "::error::Terramend gate failed — this PR introduces a new high/critical Terraform finding."
+          echo "New findings: ${{ steps.assess.outputs.findings-new-count }} (total: ${{ steps.assess.outputs.findings-count }})"
+          echo "See the Security → Code scanning tab for details, or run the Remediate workflow to open a fix PR."
+          exit 1

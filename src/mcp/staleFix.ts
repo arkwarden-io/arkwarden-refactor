@@ -50,8 +50,18 @@ export function isBotActor(login: string | null | undefined): boolean {
   return normalized === "terramend" || normalized === "terramenddev" || /\[bot\]$/i.test(login);
 }
 
-export type StaleFixStatus = "current" | "stale" | "human_touched";
+export type StaleFixStatus = "current" | "stale" | "human_touched" | "checks_failing";
 export type StaleFixAction = "skip" | "refresh" | "escalate";
+
+/** the latest CI conclusion on a remediation PR's head, used to self-heal a PR
+ * whose own checks are red (a failed `terraform plan`, a failing module test, a
+ * policy gate) even when its base hasn't moved. `unknown` = no checks reported or
+ * the read failed (treated as "no signal" — never manufactures a refresh). */
+export type ChecksState = "passing" | "failing" | "pending" | "unknown";
+
+/** check-run conclusions that count as a hard CI failure for self-heal purposes.
+ * `neutral`/`skipped`/`stale`/`cancelled`/`success` are NOT failures. */
+const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
 
 export interface StaleFixAssessment {
   status: StaleFixStatus;
@@ -68,12 +78,18 @@ export interface StaleFixAssessment {
 export const DEFAULT_STALE_AFTER_DAYS = 30;
 
 /**
- * Decide what a refresh sweep should do with one open remediation PR, from git
- * facts alone. Pure.
+ * Decide what a refresh sweep should do with one open remediation PR, from git +
+ * CI facts alone. Pure.
  *  - a branch carrying NON-bot commits is `human_touched` → `escalate` (never
  *    force-overwrite a human's work; leave it for review).
- *  - a branch whose base has NOT advanced is `current` → `skip` (the fix is still
- *    derived against the live base).
+ *  - a branch whose base has NOT advanced AND whose checks are not failing is
+ *    `current` → `skip` (the fix is still derived against the live base).
+ *  - a branch whose own CI is red (and base unchanged) is `checks_failing` →
+ *    `refresh`: re-derive the fix on the current base and re-prove it (the
+ *    self-heal case — a failed plan/test/policy on Terramend's own PR). The one
+ *    exception is the loop guard: if it is ALREADY labelled needs-human and the
+ *    base hasn't moved, re-deriving would only reproduce the same failing fix, so
+ *    `skip` and leave it for a human.
  *  - otherwise the base moved → `stale` → `refresh`: re-derive the fix on the
  *    current base, then close it if the concern is already resolved or update it.
  *
@@ -85,6 +101,10 @@ export const DEFAULT_STALE_AFTER_DAYS = 30;
 export function assessStaleFix(input: {
   baseBehindBy: number;
   hasNonBotCommits: boolean;
+  /** the PR's CI is red (a failed plan/test/policy) — triggers a self-heal. */
+  checksFailing?: boolean;
+  /** the PR already carries `needs-human` — used as the self-heal loop guard. */
+  alreadyEscalated?: boolean;
   ageDays?: number;
   staleAfterDays?: number;
 }): StaleFixAssessment {
@@ -97,7 +117,10 @@ export function assessStaleFix(input: {
       zombie: false,
     };
   }
-  if (input.baseBehindBy <= 0) {
+  const baseMoved = input.baseBehindBy > 0;
+  const checksFailing = input.checksFailing === true;
+
+  if (!baseMoved && !checksFailing) {
     return {
       status: "current",
       action: "skip",
@@ -105,6 +128,33 @@ export function assessStaleFix(input: {
       zombie: false,
     };
   }
+
+  // self-heal loop guard: a still-failing PR we already escalated, with an
+  // unchanged base, would only re-derive the same failing fix — leave it.
+  if (!baseMoved && checksFailing && input.alreadyEscalated) {
+    return {
+      status: "checks_failing",
+      action: "skip",
+      reason:
+        "the PR's checks are failing but it is already labelled needs-human and the base has not moved — left for a human to avoid a refresh loop",
+      zombie: false,
+    };
+  }
+
+  // checks-failing only (base unchanged): self-heal — re-derive + re-prove, and
+  // escalate rather than force-push a fix that still can't be proven green.
+  if (!baseMoved && checksFailing) {
+    return {
+      status: "checks_failing",
+      action: "refresh",
+      reason:
+        "the PR's checks are failing while the base is unchanged — re-derive the fix on the current base and re-prove it (✗→✓). " +
+        "If the re-derived fix still can't be proven green, escalate it to needs-human instead of force-pushing a known-failing fix.",
+      zombie: false,
+    };
+  }
+
+  // base moved (the original staleness case; checks may also be red).
   const threshold = input.staleAfterDays ?? DEFAULT_STALE_AFTER_DAYS;
   const ageDays = input.ageDays;
   const zombie = ageDays !== undefined && ageDays >= threshold;
@@ -118,9 +168,48 @@ export function assessStaleFix(input: {
     reason:
       `the base advanced ${input.baseBehindBy} commit(s) since the PR was opened — re-scan on the current base, ` +
       "then close the PR if the concern is already resolved or re-derive + force-update the fix otherwise." +
+      (checksFailing ? " Its checks are also failing — re-prove the fix is green before force-updating." : "") +
       ageNote,
     zombie,
   };
+}
+
+/** Minimal shape of `octokit.rest.checks.listForRef` — typed as optional so a
+ * mock/older client without the Checks API degrades to `unknown` rather than
+ * throwing. */
+type ChecksListForRef = (args: {
+  owner: string;
+  repo: string;
+  ref: string;
+  per_page?: number;
+}) => Promise<{ data: { check_runs?: Array<{ status?: string; conclusion?: string | null }> } }>;
+
+/**
+ * Best-effort read of the latest CI conclusion on a PR head SHA via the Checks
+ * API, for self-healing a remediation PR whose own checks are red. A missing
+ * `sha`, an absent Checks API, or any read error returns `unknown` — a failed
+ * read must never manufacture a refresh.
+ */
+async function readChecksState(
+  ctx: ToolContext,
+  owner: string,
+  repo: string,
+  sha: string | undefined,
+): Promise<ChecksState> {
+  const listForRef = (ctx.octokit.rest.checks as { listForRef?: ChecksListForRef } | undefined)
+    ?.listForRef;
+  if (!sha || !listForRef) return "unknown";
+  try {
+    const res = await listForRef({ owner, repo, ref: sha, per_page: 100 });
+    const runs = res.data?.check_runs ?? [];
+    if (runs.length === 0) return "unknown";
+    if (runs.some((c) => c.status !== "completed")) return "pending";
+    if (runs.some((c) => FAILING_CONCLUSIONS.has(c.conclusion ?? ""))) return "failing";
+    return "passing";
+  } catch (e) {
+    log.info(`» checks read skipped for ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : e}`);
+    return "unknown";
+  }
 }
 
 interface AssessedRemediationPr {
@@ -135,6 +224,7 @@ interface AssessedRemediationPr {
   has_non_bot_commits: boolean;
   commit_authors: string[];
   labels: string[];
+  checks_state: ChecksState;
   age_days: number;
   status: StaleFixStatus;
   recommended_action: StaleFixAction;
@@ -159,8 +249,11 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
       "branch), the `group_id`, labels, and a `recommended_action`: `skip` (still current), `refresh` (base " +
       "moved — re-derive the fix on the current base, then close-if-resolved or force-update), or `escalate` " +
       "(human-touched — label needs-human, don't overwrite). It also returns `age_days` and a `zombie` flag " +
-      "(stale + no human commits + open ≥ 30 days) so you can prioritize clearing long-rotting PRs. Read-only. " +
-      "Use it as the first step of RefreshRemediation.",
+      "(stale + no human commits + open ≥ 30 days) so you can prioritize clearing long-rotting PRs. It also " +
+      "reports each PR's `checks_state` (passing/failing/pending/unknown): a PR whose OWN CI is failing (a red " +
+      "`terraform plan`, a failing module test, a policy gate) is recommended for `refresh` even when its base " +
+      "hasn't moved — self-heal — unless it's already labelled needs-human (then it's left for a human to avoid " +
+      "a loop). Read-only. Use it as the first step of RefreshRemediation.",
     parameters: ListRemediationPrsParams,
     execute: execute(async ({ limit }) => {
       const cap = limit ?? 30;
@@ -197,11 +290,17 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
           const hasNonBotCommits = (cmp.data.commits ?? []).some(
             (c) => !isBotActor(c.author?.login),
           );
+          const labels = pr.labels
+            .map((l) => (typeof l === "string" ? l : l.name))
+            .filter(Boolean);
+          const checksState = await readChecksState(ctx, owner, repo, pr.head.sha);
           const createdMs = new Date(pr.created_at).getTime();
           const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : 0;
           const assessment = assessStaleFix({
             baseBehindBy: cmp.data.behind_by,
             hasNonBotCommits,
+            checksFailing: checksState === "failing",
+            alreadyEscalated: labels.includes("needs-human"),
             ageDays,
           });
           prs.push({
@@ -215,7 +314,8 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
             head_ahead_by: cmp.data.ahead_by,
             has_non_bot_commits: hasNonBotCommits,
             commit_authors: commitAuthors,
-            labels: pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean),
+            labels,
+            checks_state: checksState,
             age_days: Math.round(ageDays),
             status: assessment.status,
             recommended_action: assessment.action,
@@ -231,11 +331,13 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
         refresh: prs.filter((p) => p.recommended_action === "refresh").length,
         skip: prs.filter((p) => p.recommended_action === "skip").length,
         escalate: prs.filter((p) => p.recommended_action === "escalate").length,
+        checks_failing: prs.filter((p) => p.checks_state === "failing").length,
         zombie: prs.filter((p) => p.zombie).length,
       };
       log.info(
         `» list_remediation_prs: ${prs.length} open remediation PR(s) — ` +
           `${counts.refresh} refresh, ${counts.skip} skip, ${counts.escalate} escalate` +
+          (counts.checks_failing ? `, ${counts.checks_failing} checks-failing` : "") +
           (counts.zombie ? `, ${counts.zombie} zombie` : "") +
           (errors.length ? ` (${errors.length} errored)` : ""),
       );
@@ -247,7 +349,7 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
         note:
           prs.length === 0
             ? "No open Terramend remediation PRs to refresh."
-            : "Act on the `refresh` PRs (re-derive on the current base, then close-if-resolved or force-update); `escalate` PRs get a needs-human label and are left for a human; `skip` PRs are already current.",
+            : "Act on the `refresh` PRs (re-derive on the current base, then close-if-resolved or force-update — a `checks_failing` PR is refreshed to self-heal its red CI: re-prove the fix is green, else escalate to needs-human); `escalate` PRs get a needs-human label and are left for a human; `skip` PRs are already current.",
       });
     }),
   });

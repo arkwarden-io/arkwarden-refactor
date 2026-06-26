@@ -1,0 +1,94 @@
+name: Terramend Daily Security Scan
+
+# A scheduled Terraform security sweep that opens a scoped, reviewable fix PR for
+# the most serious issues every morning — the Terramend answer to a generic agent's
+# "daily security scan".
+#
+# ── HOW THIS DIFFERS FROM A FREE-TEXT "security agent" PROMPT ─────────────────
+# Generic coding agents take a paragraph of English ("you are a security agent,
+# find vulnerabilities and fix them") as the instruction. That is non-deterministic
+# and prompt-injectable. Terramend is the opposite: `mode: remediate` runs a VETTED,
+# engine-owned Terraform-security standard (encryption, public-exposure, least-
+# privilege IAM, host hardening, no plaintext secrets, ...). The deterministic
+# scanners decide what is wrong; the engine applies the minimal fix and PROVES it
+# (re-scans ✗→✓). You don't write — and CAN'T override — the security logic from
+# the workflow; that's the security boundary. So there is intentionally NO `prompt:`
+# here: a workflow prompt for a vetted mode is ignored.
+#
+# ── ONE-TIME PREREQUISITES ───────────────────────────────────────────────────
+#  Settings → Actions → General → Workflow permissions → enable "Allow GitHub
+#  Actions to create and approve pull requests" so the run can open the fix PR with
+#  the built-in GITHUB_TOKEN.
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # every day at 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      severity_threshold:
+        description: "Minimum concern severity to act on (critical|high|medium|low|info)."
+        type: string
+        default: high
+      max_prs:
+        description: "Max remediation PRs to open in one run."
+        type: string
+        default: "1"
+
+# Least-privilege: exactly the scopes the run needs, nothing more.
+permissions:
+  contents: write # push the remediate/<group-id> branch
+  pull-requests: write # open the remediation PR
+  security-events: write # upload terramend.sarif into Security → Code scanning
+
+# Don't let an overlapping scheduled run and a manual dispatch open duplicate PRs.
+concurrency:
+  group: terramend-daily-security-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # full history so base-ref / diff-scope resolution works
+
+      # ── scanner toolchain (the deterministic scanners terramend shells out to) ─
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false # CRITICAL: the wrapper pollutes `validate -json` stdout
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+      - name: Install checkov
+        run: pipx install checkov || pip3 install --user checkov
+
+      - name: Terramend daily security remediation
+        uses: IgnatG/terramend-action@main # or a commit SHA for stricter supply-chain control
+        with:
+          # `mode: remediate` ships the engine-owned vetted standard — no prompt.
+          mode: remediate
+          # Focus the daily sweep on the issues that matter most.
+          severity_threshold: ${{ inputs.severity_threshold || 'high' }}
+          scan_scope: full
+          max_prs: ${{ inputs.max_prs || '1' }}
+          push: enabled
+          # Escalate (label `needs-human`, don't auto-wave-through) any high/critical
+          # SECURITY fix or a large blast radius — a human signs those off.
+          autonomy_threshold: high
+          # Free OpenCode model — no provider key needed. Swap to a paid alias
+          # (e.g. opencode/claude-sonnet + OPENCODE_API_KEY) for richer PR write-ups.
+          model: opencode/big-pickle
+        env:
+          # Hand the action the job's built-in token (push + open-PR rights come
+          # from the `permissions:` block above). No GitHub App, no PAT, no OIDC.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Publish the full scan to the Security tab — complementary to the fix PR, and
+      # still useful on a clean day when no PR was opened.
+      - name: Upload SARIF to code scanning
+        if: always() && hashFiles('terramend.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: terramend.sarif

@@ -30,7 +30,7 @@
  * NOTE: the per-PR-precision matrix lives in `matrix.ts`, which calls into
  * this file. raw invocation here emits the unfiltered matrix.
  */
-import { modelAliases } from "#app/models";
+import { modelAliases, resolveCliModel } from "#app/models";
 import { providers } from "./providers.ts";
 
 export type MatrixEntry = {
@@ -50,6 +50,21 @@ function toMatrixEntry(alias: (typeof modelAliases)[number]): MatrixEntry {
 
 const aliasBySlug = new Map(modelAliases.map((a) => [a.slug, a]));
 
+// Resolved model IDs (substring match) that are never smoked live — Opus is the
+// top, most expensive tier and stays a product-only / end-user-default model.
+// The flagship smoke already skips the opus tier for cost (providers.ts); this
+// keeps the per-alias smoke from billing an Opus call too. Matching on the
+// resolved CLI model (not the alias key) also excludes aliases that merely
+// fall back to Opus — e.g. the deprecated claude-fable, whose fallback chain
+// resolves to claude-opus. Anthropic auth + alias resolution stay covered by
+// the claude-sonnet / claude-haiku smokes.
+const LIVE_SMOKE_EXCLUDED_RESOLVES = ["claude-opus"];
+
+function runsExcludedModel(slug: string): boolean {
+  const resolved = resolveCliModel(slug);
+  return resolved !== undefined && LIVE_SMOKE_EXCLUDED_RESOLVES.some((m) => resolved.includes(m));
+}
+
 export function buildAliasMatrix(opts: { filter?: string }): MatrixEntry[] {
   const filter = opts.filter ?? "";
   return modelAliases
@@ -58,6 +73,7 @@ export function buildAliasMatrix(opts: { filter?: string }): MatrixEntry[] {
       // routing slugs (bedrock/byok) need a per-run env var to pick the actual
       // model — there's no generic smoke test.
       if (alias.routing) return false;
+      if (runsExcludedModel(alias.slug)) return false;
       return true;
     })
     .map(toMatrixEntry);

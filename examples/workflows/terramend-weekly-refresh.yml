@@ -1,0 +1,58 @@
+name: Terramend Weekly Refresh
+
+# A scheduled housekeeping sweep that keeps open Terramend remediation PRs healthy:
+# re-derives any fix whose base branch has moved, CLOSES one whose concern was
+# already resolved upstream (a human fixed it, or the base changed), heals one whose
+# CI is red, and labels `needs-human` any branch a human has pushed to. Stops
+# "zombie" fix PRs accumulating.
+#
+# This is the scheduled companion to terramend-self-heal.yml (which reacts to a
+# single PR's CI failure in real time). Both run the same vetted RefreshRemediation
+# mode; this one runs the FULL sweep on a cadence.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC
+  workflow_dispatch:
+    inputs:
+      max_prs:
+        description: "Max remediation PRs to refresh in one sweep."
+        type: string
+        default: "5"
+
+permissions:
+  contents: write # force-update remediate/<id> branches
+  pull-requests: write # update / close / label remediation PRs
+  checks: read # read each PR's CI conclusion (heal the red ones)
+
+concurrency:
+  group: terramend-weekly-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+      - name: Install checkov
+        run: pipx install checkov || pip3 install --user checkov
+
+      - name: Terramend refresh sweep
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: RefreshRemediation
+          max_prs: ${{ inputs.max_prs || '5' }}
+          push: enabled
+          model: opencode/big-pickle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

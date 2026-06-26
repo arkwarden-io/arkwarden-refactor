@@ -94,6 +94,46 @@ describe("assessStaleFix", () => {
       false,
     );
   });
+
+  it("refreshes a PR whose own checks are failing even when the base is current (self-heal)", () => {
+    const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true });
+    expect(a.status).toBe("checks_failing");
+    expect(a.action).toBe("refresh");
+    expect(a.reason).toContain("re-prove");
+    expect(a.zombie).toBe(false);
+  });
+
+  it("loop-guards: skips a still-failing PR already labelled needs-human (base unchanged)", () => {
+    const a = assessStaleFix({
+      baseBehindBy: 0,
+      hasNonBotCommits: false,
+      checksFailing: true,
+      alreadyEscalated: true,
+    });
+    expect(a.status).toBe("checks_failing");
+    expect(a.action).toBe("skip");
+    expect(a.reason).toContain("loop");
+  });
+
+  it("still refreshes a needs-human, failing PR once its base moves", () => {
+    // a base change is a fresh reason to retry — the loop guard only holds when
+    // the base is unchanged.
+    const a = assessStaleFix({
+      baseBehindBy: 2,
+      hasNonBotCommits: false,
+      checksFailing: true,
+      alreadyEscalated: true,
+    });
+    expect(a.action).toBe("refresh");
+    expect(a.status).toBe("stale");
+    expect(a.reason).toContain("checks are also failing");
+  });
+
+  it("a human-touched branch still escalates, even with failing checks", () => {
+    const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: true, checksFailing: true });
+    expect(a.action).toBe("escalate");
+    expect(a.status).toBe("human_touched");
+  });
 });
 
 // --- tool tests ------------------------------------------------------------
@@ -205,6 +245,48 @@ describe("ListRemediationPrsTool", () => {
     expect(out).toContain("escalate");
     expect(out).toContain("human_touched");
     expect(out).toContain("alice");
+  });
+
+  it("reads the head SHA's checks and refreshes a base-current PR whose CI is red", async () => {
+    const openPrs = [
+      {
+        number: 9,
+        html_url: "u9",
+        title: "fix d",
+        head: { ref: "remediate/ddd", sha: "sha-ddd" },
+        base: { ref: "main" },
+        labels: [],
+      },
+    ];
+    const listForRef = vi.fn(async ({ ref }: { ref: string }) => ({
+      data: {
+        check_runs:
+          ref === "sha-ddd" ? [{ status: "completed", conclusion: "failure" }] : [],
+      },
+    }));
+    const ctx = {
+      repo: { owner: "o", name: "r" },
+      payload: {},
+      octokit: {
+        paginate: vi.fn(async () => openPrs),
+        rest: {
+          pulls: { list: vi.fn() },
+          repos: {
+            // base unchanged (behind_by 0): only the failing checks should drive refresh.
+            compareCommits: vi.fn(async () => ({
+              data: { ahead_by: 1, behind_by: 0, commits: [{ author: { login: "terramend[bot]" } }] },
+            })),
+          },
+          checks: { listForRef },
+        },
+      },
+    } as unknown as ToolContext;
+
+    const text = await execText(ListRemediationPrsTool(ctx))({}, {});
+    const out = text.content[0].text;
+    expect(listForRef).toHaveBeenCalledWith(expect.objectContaining({ ref: "sha-ddd" }));
+    expect(out).toContain("checks_failing"); // status, not the default "current"/"skip"
+    expect(out).toContain("refresh");
   });
 });
 

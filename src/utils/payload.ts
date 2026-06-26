@@ -245,9 +245,22 @@ function resolveNonPromptInputs() {
 }
 
 /**
+ * Short aliases the control plane may send for a mode, mapped to the canonical
+ * built-in name. The Cloud dispatch contract uses the terse `refresh` for the
+ * RefreshRemediation sweep (see terramend-ui `remediation-dispatch.ts`'s
+ * `DispatchMode`); accepting it here lets a listener workflow forward
+ * `client_payload.mode` verbatim instead of every consumer having to know the
+ * engine's exact casing. Keyed lowercase.
+ */
+const MODE_ALIASES: Readonly<Record<string, string>> = {
+  refresh: "RefreshRemediation",
+};
+
+/**
  * Canonicalize the `mode` input against the built-in mode names
- * (case-insensitive). Returns the canonical name (e.g. "remediate" →
- * "Remediate") when it matches a built-in mode, letting CI pin a mode
+ * (case-insensitive), resolving any control-plane alias first. Returns the
+ * canonical name (e.g. "remediate" → "Remediate", "refresh" →
+ * "RefreshRemediation") when it matches a built-in mode, letting CI pin a mode
  * deterministically. Unknown non-empty values warn and return undefined so the
  * agent falls back to prompt-driven `select_mode` — mirroring how an unknown
  * `model` slug degrades to auto-select rather than hard-failing the run.
@@ -255,7 +268,8 @@ function resolveNonPromptInputs() {
 export function parseMode(raw: string | undefined): string | undefined {
   const v = raw?.trim();
   if (!v) return undefined;
-  const match = BUILTIN_MODE_NAMES.find((name) => name.toLowerCase() === v.toLowerCase());
+  const canonical = MODE_ALIASES[v.toLowerCase()] ?? v;
+  const match = BUILTIN_MODE_NAMES.find((name) => name.toLowerCase() === canonical.toLowerCase());
   if (!match) {
     log.warning(
       `» unknown mode "${v}" — agent will select a mode (valid: ${BUILTIN_MODE_NAMES.join(", ")})`,

@@ -1,0 +1,56 @@
+# Terramend workflow library
+
+Copy-paste GitHub Actions workflows for running Terramend — the Terraform
+security **assessor + remediator** — in your CI. Drop one into `.github/workflows/`
+in your repo and adjust the inputs.
+
+Each example uses `IgnatG/terramend-action@main`. For stricter supply-chain control,
+pin the action (and the third-party setup actions) to a commit SHA instead of a
+tag.
+
+| Workflow | Trigger | What it does |
+|----------|---------|--------------|
+| [`terramend-daily-security-scan.yml`](./terramend-daily-security-scan.yml) | Schedule (daily) + manual | Opens a scoped, **proven** fix PR for the most serious Terraform security issues every morning. |
+| [`terramend-pr-gate.yml`](./terramend-pr-gate.yml) | Pull request (`*.tf` changes) | **Blocks** a PR that introduces a *new* high/critical finding — without flooding on pre-existing backlog. Opens no PRs. |
+| [`terramend-self-heal.yml`](./terramend-self-heal.yml) | `workflow_run` (your CI failed on a `remediate/*` PR) | **Self-heals** a remediation PR whose own CI went red: re-derives the fix on the current base, re-proves it ✗→✓, force-updates the PR, or escalates to `needs-human`. |
+| [`terramend-weekly-refresh.yml`](./terramend-weekly-refresh.yml) | Schedule (weekly) + manual | Housekeeping sweep: refreshes stale fix PRs, closes ones already resolved upstream, heals red ones, labels human-touched ones. Stops zombie PRs piling up. |
+
+## Why these aren't "point a coding agent at security with a prompt"
+
+Generic async coding agents take a paragraph of English as the instruction
+(*"you are a security agent, find vulnerabilities and fix them"*). That is
+non-deterministic, prompt-injectable, and has no Terraform threat model. Terramend
+is built the other way around:
+
+| | Generic coding agent | **Terramend** |
+|---|---|---|
+| Security logic | A free-text prompt you write | A **vetted, engine-owned** Terraform standard you *can't* override from the workflow (the security boundary) |
+| What's flagged | Whatever the model decides | **Deterministic scanners** (terraform validate, trivy, checkov, …) decide; severity + dedup are stable |
+| Proof a fix works | "Trust me" | Every fix **re-scanned ✗→✓**, `terraform plan`-gated, blast-radius + cost surfaced |
+| Stale / broken fix PRs | Pile up | **Self-heal + weekly refresh** (the workflows above) |
+| Where your code runs | The vendor's cloud VM | Your own CI runner; managed models route via an **EU Bedrock** proxy, or self-host air-gapped |
+
+Because `mode: assess` / `mode: remediate` / `mode: RefreshRemediation` ship the
+engine-owned standard, these examples deliberately carry **no `prompt:`** — a
+workflow prompt for a vetted mode is ignored.
+
+## Security notes
+
+- **Least privilege.** Each workflow grants only the `permissions:` it needs.
+  Keep them scoped; don't widen to `write-all`.
+- **`workflow_run` (self-heal).** Runs on the default branch with write access, so
+  it only acts on Terramend's own `remediate/*` branches and only checks out the
+  base — it never executes untrusted PR-head code. See the header of
+  [`terramend-self-heal.yml`](./terramend-self-heal.yml).
+- **Issue/comment triggers.** None of these use them, but if you add one, gate it
+  with an actor allowlist (e.g. `if: contains(fromJSON('["maintainer-login"]'), github.actor)`)
+  so an outside contributor can't drive a privileged run.
+- **Enable PR creation.** The PR-opening workflows need Settings → Actions →
+  General → "Allow GitHub Actions to create and approve pull requests".
+
+## Reporting to Terramend Cloud (optional)
+
+These run as pure OSS — results stay in CI (PR + SARIF). To also light up the
+Terramend Cloud dashboard, add the Cloud reporting inputs/env (`api_token` or the
+tokenless GitHub App + `API_URL` / `API_ALLOWED_HOSTS`). See the Cloud docs and the
+`terramend-report` example in the dogfood repo for the full connect contract.

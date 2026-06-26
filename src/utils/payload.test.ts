@@ -100,6 +100,14 @@ describe("parseMode", () => {
     expect(parseMode("refreshremediation")).toBe("RefreshRemediation");
   });
 
+  it("resolves the control-plane `refresh` alias to RefreshRemediation", () => {
+    // the Cloud dispatch contract sends the terse `refresh` for the sweep — a
+    // listener workflow forwards it verbatim, so the engine must canonicalize it.
+    expect(parseMode("refresh")).toBe("RefreshRemediation");
+    expect(parseMode("  Refresh  ")).toBe("RefreshRemediation");
+    expect(parseMode("REFRESH")).toBe("RefreshRemediation");
+  });
+
   it("exposes the Remediate mode as a pinnable built-in", () => {
     expect(BUILTIN_MODE_NAMES).toContain("Remediate");
   });
