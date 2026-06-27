@@ -55,6 +55,7 @@ concurrency:
 jobs:
   heal:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     # Only when the watched CI FAILED, and only on Terramend's own remediation branches.
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
@@ -63,16 +64,16 @@ jobs:
       # Checkout the DEFAULT branch (the workflow_run context's ref) — NOT the PR
       # head. RefreshRemediation re-derives from the base; it must start on the base.
       - name: Checkout default branch
-        uses: actions/checkout@v6
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
       - name: Setup Trivy
-        uses: aquasecurity/setup-trivy@v0.3.1
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
       - name: Install checkov
         run: pipx install checkov || pip3 install --user checkov
 
@@ -92,6 +93,6 @@ jobs:
 
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('terramend.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
           sarif_file: terramend.sarif

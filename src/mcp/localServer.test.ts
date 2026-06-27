@@ -31,6 +31,7 @@ describe("buildLocalTools", () => {
       "terraform_module_graph",
       "terraform_module_interface",
       "terraform_module_tests",
+      "terraform_normalization_candidates",
       "terraform_plan",
       "terraform_provider_schema",
       "terraform_roots",

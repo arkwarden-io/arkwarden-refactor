@@ -21,6 +21,7 @@ export * from "#app/mcp/terraform/decisions";
 export * from "#app/mcp/terraform/diagram";
 export * from "#app/mcp/terraform/evidence";
 export * from "#app/mcp/terraform/findings";
+export * from "#app/mcp/terraform/normalization";
 export * from "#app/mcp/terraform/oscal";
 export * from "#app/mcp/terraform/paths";
 export * from "#app/mcp/terraform/plan";

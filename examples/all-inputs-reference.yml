@@ -20,6 +20,7 @@ permissions:
 jobs:
   terramend:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6 (Node 24; v4 triggers a deprecation notice)
         with:

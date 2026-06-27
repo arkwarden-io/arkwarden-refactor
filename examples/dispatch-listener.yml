@@ -40,6 +40,7 @@ permissions:
 jobs:
   dispatched-run:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     # Echoes the addressing scope into the run name so the Actions UI shows which
     # request this run is servicing (the dashboard correlates by the opened PR).
     name: "terramend ${{ github.event.client_payload.mode || 'remediate' }} · ${{ github.event.client_payload.concern_id || 'repo-wide' }}"

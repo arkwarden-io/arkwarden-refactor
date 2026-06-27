@@ -59,6 +59,7 @@ import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
   InfracostDiffTool,
+  NormalizationCandidatesTool,
   ReadFindingsTool,
   TerraformDiagramTool,
   TerraformEmitEvidenceTool,
@@ -202,6 +203,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Tool<any
     TerraformModuleInterfaceTool(ctx),
     TerraformModuleTestsTool(ctx),
     ModuleExtractionCandidatesTool(ctx),
+    NormalizationCandidatesTool(ctx),
     TerraformEquivalenceCheckTool(ctx),
     TerraformGenerateMovedTool(ctx),
     TerraformProviderSchemaTool(ctx),
