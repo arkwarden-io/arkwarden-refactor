@@ -657,9 +657,21 @@ function readWorkingTree(cwd: string): SourceFile[] {
   return files;
 }
 
-/** resolve the run-start commit (mirrors guardrails.runStartSha) so the
- * before-tree is exactly the state this run began from. */
+/** the mode that remediates AND refactors on one branch — its refactor half is
+ * measured against the COMMITTED fix, not the run-start commit (see below). */
+const REMEDIATE_AND_REFACTOR_MODE = "RemediateAndRefactor";
+
+/** resolve the commit the refactor's equivalence is measured against. Normally
+ * the run-start commit (mirrors guardrails.runStartSha), so the before-tree is
+ * exactly the state this run began from. In the combined Remediate+Refactor mode
+ * the remediation fix is COMMITTED before the refactor begins, so the baseline is
+ * that post-fix commit (the current HEAD): the fix's argument changes are the
+ * refactor's starting point and must NOT be counted against its equivalence. */
 function resolveBaseSha(ctx: LocalToolContext, cwd: string): string | null {
+  if (ctx.toolState.selectedMode === REMEDIATE_AND_REFACTOR_MODE) {
+    const r = run("git", ["rev-parse", "HEAD"], cwd);
+    return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+  }
   const head = ctx.toolState.initialHead;
   if (!head) return null;
   const ref = head.kind === "branch" ? head.name : head.sha;
@@ -691,6 +703,21 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         return toolSkip(
           "no_baseline",
           "could not resolve the run-start commit — an equivalence proof needs the before-state to diff against. Ensure the run started from a clean git checkout.",
+        );
+      }
+      // Combined Remediate+Refactor: the baseline is the COMMITTED fix, so the
+      // refactor edits must still be UNCOMMITTED for this to measure anything. A
+      // clean working tree here means the refactor wasn't made yet, or was
+      // committed before proving — either way diffing the baseline against an
+      // identical working tree would vacuously report `equivalent: true`. Refuse
+      // that false positive rather than emit a proof of nothing.
+      if (
+        ctx.toolState.selectedMode === REMEDIATE_AND_REFACTOR_MODE &&
+        changedFilesSinceBase(cwd, base).length === 0
+      ) {
+        return toolSkip(
+          "refactor_uncommitted_required",
+          "combined Remediate+Refactor: the equivalence proof diffs the working tree against the COMMITTED fix, but the working tree has no uncommitted changes. Commit the fix first, then make the refactor edits, then run this check BEFORE committing them.",
         );
       }
       const beforeFiles = readTreeAtRef(cwd, base);

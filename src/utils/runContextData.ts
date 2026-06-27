@@ -36,6 +36,16 @@ export async function resolveRunContextData(
 
   const repoContext = parseRepoContext();
 
+  // The org-token reporting path authenticates the run to Cloud with an `api_token`.
+  // run-context is the FIRST Cloud call and happens before payload resolution, so
+  // read the input here and use it as the run-context Bearer — the GitHub job token
+  // is no good to Cloud, so without this the org-token path would 401 on run-context
+  // (and silently lose org policy/settings) even though its end-of-run report works.
+  // The tokenless GitHub App (OIDC) path is the alternative when there is no
+  // api_token. Mask it the moment we read it.
+  const apiToken = core.getInput("api_token") || undefined;
+  if (apiToken) core.setSecret(apiToken);
+
   let oidcToken: string | undefined;
   try {
     oidcToken = await core.getIDToken(cloudOidcAudience());
@@ -45,7 +55,9 @@ export async function resolveRunContextData(
 
   const [repoResponse, runContext] = await Promise.all([
     params.octokit.repos.get({ owner: repoContext.owner, repo: repoContext.name }),
-    fetchRunContext({ token: params.token, repoContext, oidcToken }),
+    // Cloud bearer = api_token when set, else the job token (which only authenticates
+    // via the OIDC header on the App path). octokit keeps the job token for GitHub.
+    fetchRunContext({ token: apiToken ?? params.token, repoContext, oidcToken }),
   ]);
 
   return {

@@ -25,6 +25,22 @@ export const REFRESH_REMEDIATION_MODE = "RefreshRemediation";
  * destroy guardrails — PLUS the equivalence hard-fail below (a refactor that
  * can't prove behaviour-preservation must not reach a human). */
 export const REFACTOR_MODE = "Refactor";
+/** the dependency / deprecation / cost verbs each write Terraform and push
+ * exactly like Remediate, so they are bounded by the same allow-list / secret /
+ * destroy / PR-cap guardrails. UpdateDependencies also runs the equivalence
+ * check for config-preserving bumps and so inherits the equivalence hard-fail
+ * below; ModernizeDeprecated and CostOptimization are behaviour-altering and
+ * prove via plan, so they never record an equivalence verdict and that one gate
+ * no-ops for them. */
+export const UPDATE_DEPENDENCIES_MODE = "UpdateDependencies";
+export const MODERNIZE_DEPRECATED_MODE = "ModernizeDeprecated";
+export const COST_OPTIMIZATION_MODE = "CostOptimization";
+/** the combined verb: it both remediates (a ✗→✓ fix, like Remediate) and
+ * refactors (an equivalence-proven modularisation, like Refactor) on one branch,
+ * so it is bounded by EVERY guardrail of both — the allow-list / secret /
+ * destroy / PR caps AND the equivalence hard-fail (which gates the refactor half
+ * once terraform_equivalence_check runs; no-op until it does). */
+export const REMEDIATE_AND_REFACTOR_MODE = "RemediateAndRefactor";
 
 /** default paths these modes may modify/create: Terraform sources only. */
 export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars"] as const;
@@ -46,6 +62,10 @@ const GUARDED_MODES: ReadonlySet<string> = new Set([
   REMEDIATE_MODE,
   REFRESH_REMEDIATION_MODE,
   REFACTOR_MODE,
+  REMEDIATE_AND_REFACTOR_MODE,
+  UPDATE_DEPENDENCIES_MODE,
+  MODERNIZE_DEPRECATED_MODE,
+  COST_OPTIMIZATION_MODE,
 ]);
 
 function isGuardedMode(ctx: ToolContext): boolean {
@@ -200,6 +220,51 @@ export function enforceProtectedPaths(ctx: ToolContext): void {
     );
   }
   log.info(`» protected-paths guardrail ok (no change matched [${protectedGlobs.join(", ")}])`);
+}
+
+// --- read-only (vendored) module guard --------------------------------
+
+/** globs marking FETCHED (vendored) module code — a private cross-repo `git::`
+ * module (refactor b.1) or a third-party registry module (b.4) that `terraform
+ * init` resolved into the local module cache. The refactor contract is that such
+ * a module is READ-ONLY: a concern inside it is fixed at the CALL SITE via inputs,
+ * never by editing the vendored copy, and a separate-repo b.1 module must never
+ * receive a write change. This is the code-level backing for that rule. */
+export const VENDORED_MODULE_PATHS = [
+  "**/.terraform/modules/**",
+  "**/.external_modules/**",
+] as const;
+
+/**
+ * Block a push that committed an edit to FETCHED (vendored) module code. The
+ * Terraform-only allow-list (`**​/*.tf`) would otherwise PERMIT
+ * `.terraform/modules/<x>/main.tf`, so without this a refactor could silently
+ * vendor-and-edit a read-only module's source — exactly what the b.1/b.4 contract
+ * forbids ("never open a write PR against a read-only module repo; never edit
+ * vendored module code"). Engages only in a guarded mode; fails closed on a
+ * missing baseline, like {@link enforceRemediationPaths}. No-op when nothing under
+ * the module cache was committed (the normal case — it's usually gitignored).
+ */
+export function assertNoVendoredModuleEdits(ctx: ToolContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const base = runStartSha(ctx);
+  if (!base) {
+    throw new Error(
+      "push blocked (read-only module guardrail): could not establish the run-start commit to verify no vendored module code was edited. Ensure the run started from a clean checkout.",
+    );
+  }
+  const changed = changedFilesSinceRunStart(ctx);
+  const violations = changed.filter((f) => isPathAllowed(f, [...VENDORED_MODULE_PATHS]));
+  if (violations.length > 0) {
+    throw new Error(
+      "push blocked (read-only module guardrail): this run modified FETCHED module code under the local " +
+        "module cache. A module in a separate repo (b.1) or a third-party registry module (b.4) is READ-ONLY — " +
+        "fix a module-internal concern at the CALL SITE via the module's inputs, never by editing the vendored " +
+        "copy. Revert these:\n" +
+        violations.map((v) => `  - ${v}`).join("\n"),
+    );
+  }
+  log.info("» read-only module guardrail ok (no vendored module code was edited)");
 }
 
 // --- secrets-safe diff scan -------------------------------------------

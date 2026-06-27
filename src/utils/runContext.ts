@@ -100,6 +100,34 @@ function fellBackToDefaults(reason: string): RunContext {
 }
 
 /**
+ * Actionable hint for a 401/403 from the run-context call — by far the most common
+ * setup mistake. A Cloud-connected workflow authenticates to Terramend Cloud one of
+ * two ways: the tokenless GitHub App path (the engine mints a GitHub Actions OIDC
+ * token, which needs `permissions: id-token: write`), or an org token passed as the
+ * `api_token` input. With neither, Cloud only sees the workflow's GitHub job token —
+ * which it can't use — and rejects the run, so reporting + learnings silently no-op.
+ * The message is tailored to whether an OIDC token was even available this run, so we
+ * don't tell someone to add a permission they already granted.
+ */
+function cloudAuthHint(status: number, oidcToken: string | undefined): string {
+  if (!oidcToken) {
+    return (
+      `» Terramend Cloud rejected this run (HTTP ${status}) and NO GitHub Actions OIDC token was ` +
+      "available. To report via the Terramend GitHub App (tokenless), add `id-token: write` to this " +
+      "workflow's `permissions:` block — no secret needed. Or pass an `api_token` input (a tmnd_ org " +
+      "token from the Cloud Tokens page) to use the org-token path instead. Until then this run can't " +
+      "reach Cloud and runs as pure OSS (results stay in CI)."
+    );
+  }
+  return (
+    `» Terramend Cloud rejected this run's GitHub OIDC identity (HTTP ${status}). The OIDC token was ` +
+    "sent, so `id-token: write` is set correctly — check instead that the Terramend GitHub App is " +
+    "installed on this repository's owner, and that `GITHUB_OIDC_AUDIENCE` (if you set it) matches " +
+    "the value configured in Terramend Cloud."
+  );
+}
+
+/**
  * fetch run context from Terramend API
  * returns settings + API token for subsequent calls
  * returns defaults if fetch fails (warns when a backend was configured)
@@ -130,6 +158,9 @@ export async function fetchRunContext(params: {
     clearTimeout(timeoutId);
 
     if (!response.ok) {
+      if ((response.status === 401 || response.status === 403) && isBackendConfigured()) {
+        log.warning(cloudAuthHint(response.status, params.oidcToken));
+      }
       return fellBackToDefaults(`run-context HTTP ${response.status}`);
     }
 

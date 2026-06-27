@@ -36,6 +36,12 @@ permissions:
   contents: write # push the remediate/<group-id> branch
   pull-requests: write # open the remediation PR
   security-events: write # upload terramend.sarif into Security → Code scanning
+  # REQUIRED for Cloud reporting on this path: the dashboard dispatches with NO
+  # api_token, so the run authenticates to Terramend Cloud the tokenless way — it
+  # mints a GitHub Actions OIDC token that proves the Terramend App's repo identity,
+  # and Cloud mints a short-lived run token back. Without this the run can't reach
+  # Cloud (run-context 401, dashboard never updates). No secret needed.
+  id-token: write
 
 jobs:
   dispatched-run:
@@ -49,6 +55,7 @@ jobs:
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0 # full history so base-ref / diff-scope resolution works
+          persist-credentials: false
 
       # ── scanner toolchain (terraform_scan shells out to these) ───────────────
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
@@ -72,6 +79,20 @@ jobs:
           # Scope the agent's edits to the offending file when Cloud sent one;
           # otherwise the default Terraform glob set.
           allowed_paths: ${{ github.event.client_payload.file || '**/*.tf,**/*.tfvars' }}
+          # Refactor only: the module-source variant the dashboard's Refactor picker
+          # chose (auto | same-repo | org-repo | author | third-party). Empty for a
+          # remediate/refresh dispatch — the action treats empty as the default.
+          refactor_source: ${{ github.event.client_payload.refactor_source || '' }}
+          # Refactor `third-party` against a PRIVATE registry: the dashboard sends the
+          # (non-secret) host; the TOKEN is the repo secret below, never the payload.
+          registry_host: ${{ github.event.client_payload.registry_host || '' }}
+          # Credentials a refactor variant may need are GitHub Actions repo secrets —
+          # NEVER sent through Cloud. Add them once in Settings → Secrets and actions:
+          #   • TERRAMEND_MODULE_FETCH_TOKEN — read-only PAT for an `org-repo` (b.1) module
+          #   • TERRAMEND_REGISTRY_TOKEN     — bearer token for a private `third-party` (b.4) registry
+          # Both are unset-safe: a same-repo/author/public refactor needs neither.
+          module_fetch_token: ${{ secrets.TERRAMEND_MODULE_FETCH_TOKEN }}
+          registry_token: ${{ secrets.TERRAMEND_REGISTRY_TOKEN }}
           push: restricted # feature-branch push only — enough to open the PR
           autonomy_threshold: high # escalate high-blast-radius fixes to needs-human
         env:
@@ -81,6 +102,7 @@ jobs:
       # ── publish the scan to the Security tab ─────────────────────────────────
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('terramend.sarif') != ''
+        continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
           sarif_file: terramend.sarif

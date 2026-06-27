@@ -177,6 +177,13 @@ describe("buildReportBody", () => {
     ).toBeUndefined();
   });
 
+  it("maps the combined verb onto the remediate-refactor enum value", () => {
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "RemediateAndRefactor" }))
+        .run.mode,
+    ).toBe("remediate-refactor");
+  });
+
   it("omits run.refactor on a non-refactor run (clean wire on every other mode)", () => {
     const body = buildReportBody(
       toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate" }),

@@ -22,6 +22,9 @@ concurrency:
 jobs:
   terramend:
     runs-on: ubuntu-latest
+    # Hard backstop so a wedged runner can't burn GitHub's 6h default; above the
+    # engine's own 1h self-timeout, so it never cuts a legitimate run.
+    timeout-minutes: 90
     permissions:
       contents: read
       # id-token: write   # uncomment ONLY if you use the cloud plan gate

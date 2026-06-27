@@ -26,6 +26,7 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 import { TerraformAssessTool } from "#app/mcp/assess";
 import { _clearProviderSchemaCache } from "#app/mcp/providerSchema";
 import type { ToolContext } from "#app/mcp/server";
+import { clearScannerCache } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import {
   InfracostDiffTool,
@@ -106,6 +107,11 @@ function at<T = Record<string, unknown>>(value: unknown, index: number): T {
 beforeEach(() => {
   dispatch = () => MISSING;
   _clearProviderSchemaCache();
+  // terraform_scan memoises by Terraform-tree CONTENT hash, not by dir — so two
+  // tests using identical main.tf content in different temp dirs collide. Clear it
+  // per-test or a later test reads an earlier one's cached scan (the dispatch /
+  // tflint --init it sets up would be silently skipped).
+  clearScannerCache();
   spawnSyncMock.mockReset();
   spawnSyncMock.mockImplementation((cmd: unknown, args: unknown, opts: unknown) => {
     const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");

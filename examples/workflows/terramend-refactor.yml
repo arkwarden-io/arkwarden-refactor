@@ -21,10 +21,17 @@ on:
         description: "Max modularisation PRs to open in one run."
         type: string
         default: "1"
+      refactor_source:
+        description: "Where the extracted module comes from (auto = let Terramend pick the lowest-risk behaviour-preserving source)."
+        type: choice
+        default: "auto"
+        options: ["auto", "same-repo", "org-repo", "author", "third-party"]
 
 permissions:
   contents: write # push the terramend/refactor-* branch
   pull-requests: write # open the modularisation PR
+  # id-token: write # uncomment to report this run to Terramend Cloud via the GitHub
+  #                 # App (tokenless — mints an OIDC identity, no api_token/secret needed)
 
 concurrency:
   group: terramend-refactor
@@ -39,6 +46,7 @@ jobs:
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # The equivalence proof runs `terraform validate` + `terraform fmt` (no cloud
       # creds) — the scanner toolchain is installed so a refactor that trips a NEW
@@ -57,6 +65,10 @@ jobs:
         with:
           mode: Refactor
           max_prs: ${{ inputs.max_prs || '1' }}
+          # Pin WHERE the extracted module comes from (auto = lowest-risk
+          # behaviour-preserving source; `third-party` is the explicit opt-in for a
+          # behaviour-ALTERING registry-module adoption).
+          refactor_source: ${{ inputs.refactor_source || 'auto' }}
           push: enabled
           model: opencode/big-pickle
           # Catalogue of approved modules to prefer when lifting resources (optional).

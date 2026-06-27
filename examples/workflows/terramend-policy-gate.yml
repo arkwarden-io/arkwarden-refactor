@@ -1,0 +1,98 @@
+name: Terramend Policy Gate
+
+# Runs the repository's OWN policy-as-code (OPA/conftest Rego) as a read-only CI
+# gate — the policy counterpart to the Terramend PR Security Gate. conftest
+# evaluates a Terraform PLAN, so this is meaningful when the job can produce a
+# plan (cloud credentials present, e.g. via OIDC); without a plan the gate reports
+# INCONCLUSIVE rather than a false green.
+#
+# ── HOW THE GATE WORKS ───────────────────────────────────────────────────────
+# `mode: policygate` is a VETTED, read-only mode: it produces a plan, runs
+# `conftest` against the repo's Rego (policy/ , policies/ , or .conftest), and
+# emits a structured `result` ({ passed, violations, inconclusive }). The final
+# step fails the check on `result.passed == false`. It opens no PR and modifies
+# nothing — so there is intentionally NO `prompt:` (a workflow prompt for a
+# vetted mode is ignored).
+
+on:
+  pull_request:
+    paths:
+      - "**/*.tf"
+      - "**/*.tfvars"
+      - "**/*.tf.json"
+      - "policy/**"
+      - "policies/**"
+      - ".conftest/**"
+  workflow_dispatch:
+
+# Read-only: read the code, mint an OIDC token for the plan-only cloud role.
+permissions:
+  contents: read
+  pull-requests: read
+  # id-token: write # uncomment ONLY together with the OIDC plan-role step below —
+  #                 # off by default so the gate can't mint an OIDC token it doesn't use
+
+concurrency:
+  group: terramend-policy-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  policy-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+
+      # Policy-as-code engine — conftest (OPA). Apache-2.0, free to install.
+      - name: Install conftest
+        run: |
+          set -euo pipefail
+          CONFTEST_VERSION=0.56.0
+          base="https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}"
+          file="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          curl -sSL -o "$file" "$base/$file"
+          curl -sSL -o checksums.txt "$base/checksums.txt"
+          grep " $file\$" checksums.txt | sha256sum -c -
+          sudo tar xz -C /usr/local/bin -f "$file" conftest
+          rm -f "$file" checksums.txt
+
+      # Plan-only cloud credentials so conftest has a plan to evaluate (AWS shown,
+      # via OIDC — least-privilege, read-only). WITHOUT this the gate reports
+      # INCONCLUSIVE (no plan to check) instead of passing. Swap for your cloud or
+      # remove if your policies run against a committed plan JSON.
+      # - name: Configure AWS credentials (plan-only)
+      #   uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+      #   with:
+      #     role-to-assume: arn:aws:iam::<acct>:role/terramend-plan-readonly
+      #     aws-region: eu-west-2
+
+      - name: Terramend policy gate
+        id: policy
+        uses: IgnatG/terramend-action@main # or a commit SHA for stricter supply-chain control
+        with:
+          mode: policygate # vetted, read-only — produces a plan, runs conftest, reports the verdict
+          # Require the structured verdict so the gate step below can read it.
+          output_schema: '{"type":"object","properties":{"passed":{"type":"boolean"},"violations":{"type":"number"},"inconclusive":{"type":"boolean"}},"required":["passed"]}'
+          model: opencode/big-pickle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enforce policy gate
+        if: steps.policy.outputs.result != '' && fromJSON(steps.policy.outputs.result).passed == false
+        # The verdict is dynamic output — read it through an env var, never inline
+        # it into the script (avoids shell-injection via the run: expansion).
+        env:
+          RESULT: ${{ steps.policy.outputs.result }}
+        run: |
+          echo "::error::Terramend policy gate failed — the repo's OPA/conftest policies returned violations."
+          echo "Result: $RESULT"
+          exit 1

@@ -424,6 +424,54 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
   });
 });
 
+describe("terraform_equivalence_check (combined Remediate+Refactor baseline)", () => {
+  it("measures the refactor against the COMMITTED fix, not the run-start commit", async () => {
+    // run-start: a single bucket with no encryption.
+    const before = `resource "aws_s3_bucket" "logs" {\n  bucket = "x"\n}\n`;
+    const { dir, baseSha } = makeRepo({ "main.tf": before });
+    // phase 1 — the remediation fix ADDS a resource (encryption), then COMMITS.
+    // This committed state is the refactor's baseline; the fix is NOT the
+    // refactor's concern.
+    const fixed = `resource "aws_s3_bucket" "logs" {\n  bucket = "x"\n}\nresource "aws_s3_bucket_server_side_encryption_configuration" "logs" {\n  bucket = aws_s3_bucket.logs.id\n}\n`;
+    writeFiles(dir, { "main.tf": fixed });
+    git(dir, "add -A");
+    git(dir, "commit -q -m fix");
+    // phase 2 — refactor the (fixed) resources into a module, left UNCOMMITTED.
+    writeFiles(dir, {
+      "main.tf": `module "storage" { source = "./modules/storage" }
+moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
+moved { from = aws_s3_bucket_server_side_encryption_configuration.logs  to = module.storage.aws_s3_bucket_server_side_encryption_configuration.logs }
+`,
+      "modules/storage/main.tf": fixed,
+    });
+    const ctx = localCtx(dir, baseSha);
+    ctx.toolState.selectedMode = "RemediateAndRefactor";
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+
+    expect(out.ok).toBe(true);
+    // Because the baseline is the committed fix, the fix's extra resource is part
+    // of `before` — so the refactor is a clean relocation (set + arg names
+    // preserved, moves exhaustive). If the baseline had wrongly been the run-start
+    // commit, the encryption resource would read as ADDED and this would be false.
+    expect(out.resource_set_equivalent).toBe(true);
+    expect(out.arg_names_equivalent).toBe(true);
+    expect(out.moves_exhaustive).toBe(true);
+    expect(out.moves_detected).toBe(2);
+  });
+
+  it("refuses a vacuous pass when the refactor edits are not left uncommitted", async () => {
+    // committed fix == HEAD, working tree clean: there is nothing to prove yet.
+    const { dir, baseSha } = makeRepo({ "main.tf": `resource "aws_s3_bucket" "logs" {}\n` });
+    const ctx = localCtx(dir, baseSha);
+    ctx.toolState.selectedMode = "RemediateAndRefactor";
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+    expect(out.ok).toBe(false);
+    expect(out.code).toBe("refactor_uncommitted_required");
+  });
+});
+
 describe("terraform_generate_moved (tool)", () => {
   it("returns the exhaustive mapping and ready-to-paste HCL", async () => {
     const ctx = { payload: {}, toolState: initToolState({ progressComment: undefined }), tmpdir: "." } as unknown as LocalToolContext;

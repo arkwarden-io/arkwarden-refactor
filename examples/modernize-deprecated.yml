@@ -1,0 +1,71 @@
+# Example: migrate deprecated Terraform patterns to their modern equivalents.
+#
+# Terramend migrates one DEPRECATED pattern class per PR — aws_launch_configuration
+# → aws_launch_template, aws_elb → aws_lb, the template_file data source → the
+# built-in templatefile() function, EOL provider pins. These swaps ALTER the
+# resource set, so Terramend NEVER claims equivalence: it authors a `moved {}`
+# block wherever an address carries over and proves the change with a reviewed
+# `terraform plan` when cloud creds are present — otherwise it ships the PR
+# labelled `proposed — unproven` for you to review. It never auto-merges.
+#
+# `mode: modernizedeprecated` ships a vetted, engine-owned standard — no `prompt:`.
+# Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
+# are SHA-pinned (version in the trailing comment).
+
+name: terramend-modernize-deprecated
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_prs:
+        description: "Max modernization PRs to open in one run."
+        type: string
+        default: "1"
+
+permissions:
+  contents: write # push the terramend/modernize-* branch
+  pull-requests: write # open the migration PR
+  # id-token: write # uncomment if you supply OIDC plan creds below for a reviewed-plan proof
+
+concurrency:
+  group: terramend-modernize-deprecated
+  cancel-in-progress: false
+
+jobs:
+  modernize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - run: pipx install checkov
+
+      # Optional: plan-only cloud credentials (AWS via OIDC shown) so the migration
+      # is proven by a REVIEWED PLAN. Without them, the PR ships `proposed — unproven`
+      # (a deprecated-pattern swap alters the resource set, so it is never claimed
+      # equivalent — always review the plan before merge).
+      # - name: Configure AWS credentials (plan-only)
+      #   uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+      #   with:
+      #     role-to-assume: arn:aws:iam::<acct>:role/terramend-plan-readonly
+      #     aws-region: eu-west-2
+
+      - name: Run Terramend
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: modernizedeprecated
+          max_prs: ${{ inputs.max_prs || '1' }}
+          push: restricted
+          # A migration that would destroy/replace a STATEFUL resource is blocked
+          # at push unless you allow the exact address here.
+          # allow_replace: ""
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}

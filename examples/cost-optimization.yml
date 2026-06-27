@@ -1,0 +1,79 @@
+# Example: open infracost-quantified Terraform rightsizing PRs.
+#
+# Terramend finds cost waste — oversized instances, gp2 → gp3, idle/unattached
+# resources, missing lifecycle/retention — and opens ONE scoped PR per
+# opportunity, each headlined by the infracost MONTHLY SAVING. It's the cost
+# counterpart to the security remediation flow: a minimal, reviewable change,
+# quantified, never auto-applied.
+#
+# ── REQUIRES INFRACOST (a tool Terramend does not bundle or pay for) ──────────
+# Cost analysis needs infracost. The operator connects it by setting the
+# INFRACOST_API_KEY secret (its free tier covers pricing). Without the key the run
+# reports that cost data is unavailable and stops — it never guesses costs.
+#
+# `mode: costoptimization` ships a vetted, engine-owned standard — no `prompt:`.
+# Third-party actions are SHA-pinned (version in the trailing comment).
+
+name: terramend-cost-optimization
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_prs:
+        description: "Max cost-optimization PRs to open in one run."
+        type: string
+        default: "1"
+  schedule:
+    - cron: "0 6 1 * *" # monthly, 1st at 06:00 UTC
+
+permissions:
+  contents: write # push the terramend/cost-* branch
+  pull-requests: write # open the rightsizing PR
+  # id-token: write # uncomment if you add OIDC plan creds below (a plan sharpens blast-radius/safety)
+
+concurrency:
+  group: terramend-cost-optimization
+  cancel-in-progress: false
+
+jobs:
+  cost-optimization:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - run: pipx install checkov
+
+      # infracost CLI — the cost engine. The run uses INFRACOST_API_KEY (below) for
+      # pricing; without the CLI + key the mode reports "no cost data" and stops.
+      - name: Setup infracost
+        uses: infracost/actions/setup@fb736a8f219195d6efdca58682069b16fe1bc280 # v4.2.0
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+
+      # Optional: plan-only cloud credentials (AWS via OIDC shown) so a rightsizing
+      # change is checked against a real plan (blast radius, stateful-replace guard).
+      # - name: Configure AWS credentials (plan-only)
+      #   uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+      #   with:
+      #     role-to-assume: arn:aws:iam::<acct>:role/terramend-plan-readonly
+      #     aws-region: eu-west-2
+
+      - name: Run Terramend
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: costoptimization
+          max_prs: ${{ inputs.max_prs || '1' }}
+          push: restricted
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          # The cost engine's key — REQUIRED for this mode to do anything.
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}

@@ -21,6 +21,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
@@ -32,6 +33,7 @@ import {
   parseGitleaksReport,
   REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
+  REMEDIATE_AND_REFACTOR_MODE,
   REMEDIATE_MODE,
   recordRemediationPrOpened,
   resolveAllowedPaths,
@@ -543,6 +545,42 @@ describe("enforceRemediationPaths (path allow-list at push time)", () => {
   it("never engages outside the Terraform-write modes", () => {
     gitStub({ diffNames: "src/app.ts\n" });
     expect(() => enforceRemediationPaths(gitCtx({ selectedMode: "Build" }))).not.toThrow();
+    expect(shellMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("assertNoVendoredModuleEdits (read-only fetched-module guard)", () => {
+  it("passes when the change only touches the consuming repo's own Terraform", () => {
+    gitStub({ diffNames: "main.tf\nmodules/net/vpc.tf\n" });
+    expect(() => assertNoVendoredModuleEdits(gitCtx({}))).not.toThrow();
+  });
+
+  it("blocks an edit to fetched module code under the local module cache (b.1/b.4)", () => {
+    gitStub({ diffNames: "main.tf\n.terraform/modules/logging/main.tf\n" });
+    expect(() => assertNoVendoredModuleEdits(gitCtx({ selectedMode: REFACTOR_MODE }))).toThrow(
+      /read-only module guardrail.*\.terraform\/modules\/logging\/main\.tf/s,
+    );
+  });
+
+  it("catches a vendored edit in a nested Terraform root too", () => {
+    gitStub({ diffNames: "infra/.terraform/modules/vpc/main.tf\n" });
+    expect(() =>
+      assertNoVendoredModuleEdits(gitCtx({ selectedMode: REMEDIATE_AND_REFACTOR_MODE })),
+    ).toThrow(/read-only module guardrail/);
+  });
+
+  it("fails closed when the run-start commit can't be established", () => {
+    gitStub({ failRevParse: true });
+    expect(() => assertNoVendoredModuleEdits(gitCtx({}))).toThrow(
+      /could not establish the run-start commit/,
+    );
+  });
+
+  it("never engages outside a guarded mode", () => {
+    gitStub({ diffNames: ".terraform/modules/x/main.tf\n" });
+    expect(() =>
+      assertNoVendoredModuleEdits(gitCtx({ selectedMode: "Build" })),
+    ).not.toThrow();
     expect(shellMock).not.toHaveBeenCalled();
   });
 });

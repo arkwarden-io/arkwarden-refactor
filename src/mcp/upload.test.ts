@@ -14,6 +14,9 @@ vi.mock("node:fs", async (importOriginal) => {
     default: actual,
     realpathSync: vi.fn((p: unknown) => String(p)),
     readFileSync: vi.fn(() => Buffer.from("file-bytes")),
+    // upload.ts stat()s the file for its 10MB size pre-check before reading it;
+    // mock a small size so the check passes (the real FS has no `/ws/repo/...`).
+    statSync: vi.fn(() => ({ size: 10 }) as unknown as fs.Stats),
   };
 });
 

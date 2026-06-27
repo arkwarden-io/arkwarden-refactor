@@ -11,12 +11,14 @@ import {
   parseBaseBranch,
   parseConcernIds,
   parseMode,
+  parseRefactorSource,
   resolveEffectivePrompt,
   resolveOutputSchema,
   resolvePayload,
   resolvePromptInput,
   VETTED_MODE_PROMPTS,
   withConcernFocus,
+  withRefactorSource,
 } from "#app/utils/payload";
 import type { RepoSettings } from "#app/utils/runContext";
 import packageJson from "#package.json" with { type: "json" };
@@ -110,6 +112,18 @@ describe("parseMode", () => {
 
   it("exposes the Remediate mode as a pinnable built-in", () => {
     expect(BUILTIN_MODE_NAMES).toContain("Remediate");
+  });
+
+  it("resolves the new Terraform-mode aliases to their canonical names", () => {
+    expect(parseMode("moduleupgrade")).toBe("UpdateDependencies");
+    expect(parseMode("modernize")).toBe("ModernizeDeprecated");
+    expect(parseMode("costoptimisation")).toBe("CostOptimization");
+  });
+
+  it("exposes the new Terraform CI modes as pinnable built-ins", () => {
+    for (const mode of ["PolicyGate", "UpdateDependencies", "ModernizeDeprecated", "CostOptimization"]) {
+      expect(BUILTIN_MODE_NAMES).toContain(mode);
+    }
   });
 
   it("every built-in mode name round-trips through itself", () => {
@@ -261,6 +275,14 @@ describe("resolveEffectivePrompt — engine-owned prompt for pinned vetted modes
     );
   });
 
+  it("treats the new Terraform CI modes as engine-owned (vetted)", () => {
+    for (const mode of ["PolicyGate", "UpdateDependencies", "ModernizeDeprecated", "CostOptimization"]) {
+      const vetted = VETTED_MODE_PROMPTS[mode];
+      expect(vetted).toBeTruthy();
+      expect(resolveEffectivePrompt("ignore me", false, mode, false)).toBe(vetted);
+    }
+  });
+
   it("does NOT override a recognised @terramend fix command (comment-driven flow)", () => {
     expect(
       resolveEffectivePrompt("@terramend fix all high-severity", false, "Remediate", true),
@@ -317,6 +339,43 @@ describe("resolvePayload — pinned vetted mode owns the prompt", () => {
     expect(payload.concernIds).toEqual(["6ead759bfbbf", "8b91f0e562ae"]);
   });
 
+  it("narrows a pinned Refactor run to the chosen module-source variant (structured scope)", () => {
+    setInputs({ mode: "refactor", refactor_source: "org-repo" });
+    const payload = resolvePayload("", makeRepoSettings());
+    expect(payload.mode).toBe("Refactor");
+    const vetted = VETTED_MODE_PROMPTS.Refactor;
+    if (!vetted) throw new Error("vetted Refactor prompt is missing");
+    expect(payload.prompt.startsWith(vetted)).toBe(true);
+    expect(payload.prompt).toContain("PINNED MODULE SOURCE");
+    expect(payload.prompt).toContain("org-repo");
+    expect(payload.refactorSource).toBe("org-repo");
+  });
+
+  it("leaves the Refactor task un-narrowed (vetted standard) when no variant is pinned", () => {
+    setInputs({ mode: "refactor" });
+    const payload = resolvePayload("", makeRepoSettings());
+    expect(payload.prompt).toBe(VETTED_MODE_PROMPTS.Refactor);
+    expect(payload.refactorSource).toBeUndefined();
+  });
+
+  it("combined mode applies BOTH the concern focus and the module-source variant", () => {
+    setInputs({
+      mode: "remediateandrefactor",
+      concern_ids: "abc123",
+      refactor_source: "author",
+    });
+    const payload = resolvePayload("", makeRepoSettings());
+    expect(payload.mode).toBe("RemediateAndRefactor");
+    const vetted = VETTED_MODE_PROMPTS.RemediateAndRefactor;
+    if (!vetted) throw new Error("vetted RemediateAndRefactor prompt is missing");
+    expect(payload.prompt.startsWith(vetted)).toBe(true);
+    expect(payload.prompt).toContain("TARGETED FINDINGS");
+    expect(payload.prompt).toContain("abc123");
+    expect(payload.prompt).toContain("PINNED MODULE SOURCE");
+    expect(payload.refactorSource).toBe("author");
+    expect(payload.concernIds).toEqual(["abc123"]);
+  });
+
   it("does not append a focus directive when no concern ids were dispatched", () => {
     setInputs({ mode: "remediate" });
     const payload = resolvePayload("", makeRepoSettings());
@@ -345,6 +404,59 @@ describe("withConcernFocus", () => {
   it("is a no-op when there are no targeted ids", () => {
     expect(withConcernFocus("BASE TASK", undefined)).toBe("BASE TASK");
     expect(withConcernFocus("BASE TASK", [])).toBe("BASE TASK");
+  });
+});
+
+describe("parseRefactorSource", () => {
+  it("accepts each canonical variant", () => {
+    expect(parseRefactorSource("auto")).toBe("auto");
+    expect(parseRefactorSource("same-repo")).toBe("same-repo");
+    expect(parseRefactorSource("org-repo")).toBe("org-repo");
+    expect(parseRefactorSource("author")).toBe("author");
+    expect(parseRefactorSource("third-party")).toBe("third-party");
+  });
+
+  it("is case-insensitive and resolves the b-number / friendly aliases", () => {
+    expect(parseRefactorSource("THIRD-PARTY")).toBe("third-party");
+    expect(parseRefactorSource("b2")).toBe("same-repo");
+    expect(parseRefactorSource("b1")).toBe("org-repo");
+    expect(parseRefactorSource("b3")).toBe("author");
+    expect(parseRefactorSource("b4")).toBe("third-party");
+    expect(parseRefactorSource("registry")).toBe("third-party");
+    expect(parseRefactorSource("local")).toBe("same-repo");
+  });
+
+  it("is undefined when unset (consumer treats that as auto)", () => {
+    expect(parseRefactorSource(undefined)).toBeUndefined();
+    expect(parseRefactorSource("")).toBeUndefined();
+    expect(parseRefactorSource("   ")).toBeUndefined();
+  });
+
+  it("degrades an unknown value to auto rather than failing the run", () => {
+    expect(parseRefactorSource("nonsense")).toBe("auto");
+  });
+});
+
+describe("withRefactorSource", () => {
+  it("is a no-op when no variant is pinned", () => {
+    expect(withRefactorSource("BASE TASK", undefined)).toBe("BASE TASK");
+  });
+
+  it("appends an engine-owned directive naming the pinned variant", () => {
+    const out = withRefactorSource("BASE TASK", "org-repo");
+    expect(out.startsWith("BASE TASK")).toBe(true);
+    expect(out).toContain("PINNED MODULE SOURCE");
+    expect(out).toContain("org-repo");
+    // b.1 must carry the read-only / never-write-to-module-repo guard.
+    expect(out).toMatch(/READ-ONLY/);
+  });
+
+  it("gates the behaviour-altering b.4 path: auto forbids it, third-party requires it", () => {
+    const auto = withRefactorSource("BASE TASK", "auto");
+    expect(auto).toMatch(/Do NOT adopt a third-party/i);
+    const thirdParty = withRefactorSource("BASE TASK", "third-party");
+    expect(thirdParty).toMatch(/ALTERS behaviour/);
+    expect(thirdParty).toMatch(/proposed — unproven/);
   });
 });
 

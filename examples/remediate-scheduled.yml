@@ -31,6 +31,12 @@ permissions:
   pull-requests: write # open / update / close the remediation PR
   issues: write # maintain the single Remediation Dashboard issue
 
+# Serialise the scheduled batch + refresh sweep + any manual dispatch so two runs
+# can't open duplicate PRs.
+concurrency:
+  group: terramend-scheduled
+  cancel-in-progress: false
+
 jobs:
   remediate:
     # Only the 02:00 schedule (and manual runs) open new PRs.
@@ -41,6 +47,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
@@ -71,6 +78,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false

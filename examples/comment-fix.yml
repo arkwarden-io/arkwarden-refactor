@@ -19,6 +19,11 @@ permissions:
   contents: write
   pull-requests: write
 
+# Serialise repeat `@terramend fix` comments on the same issue/PR.
+concurrency:
+  group: terramend-comment-fix-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
   comment-fix:
     # Only run on an actual @terramend fix command from a collaborator.
@@ -31,6 +36,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:

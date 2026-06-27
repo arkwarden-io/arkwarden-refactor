@@ -51,6 +51,18 @@ workflow prompt for a vetted mode is ignored.
 ## Reporting to Terramend Cloud (optional)
 
 These run as pure OSS — results stay in CI (PR + SARIF). To also light up the
-Terramend Cloud dashboard, add the Cloud reporting inputs/env (`api_token` or the
-tokenless GitHub App + `API_URL` / `API_ALLOWED_HOSTS`). See the Cloud docs and the
-`terramend-report` example in the dogfood repo for the full connect contract.
+Terramend Cloud dashboard, the run has to authenticate to Cloud one of two ways
+(set `API_URL` / `API_ALLOWED_HOSTS` either way):
+
+- **Tokenless GitHub App (recommended).** If the Terramend GitHub App is installed
+  on the repo, just add `id-token: write` to the workflow's `permissions:`. The run
+  mints a GitHub Actions OIDC token proving the App's repo identity, and Cloud mints
+  a short-lived run token back — **no secret, no `api_token`**. This is the path the
+  dashboard‑dispatched listener uses, so it's required there.
+- **Org token.** Pass `api_token: ${{ secrets.TERRAMEND_API_TOKEN }}` under `with:`
+  (a `tmnd_…` token from the Cloud **Tokens** page). Use this when you can't grant
+  `id-token: write` or aren't using the App.
+
+If you grant neither, the run can't reach Cloud and logs a one-line hint saying so
+(`run-context HTTP 401`); it still completes as pure OSS. See the Cloud docs for the
+full connect contract.

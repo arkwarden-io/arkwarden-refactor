@@ -267,14 +267,15 @@ describe("PolicyCheckTool", () => {
     );
   });
 
-  // POSIX-only fixture: the absolute paths are rooted at `path.sep` with no drive
-  // letter, so Windows path.resolve prepends the cwd drive and the spawn args
-  // diverge (`\ws\…` vs `D:\ws\…`). The logic ships and runs on Linux CI.
-  it.skipIf(process.platform === "win32")(
+  // Absolute paths must stay INSIDE the workspace: resolvePolicyDir confines the
+  // agent-supplied dir via resolveWithinCwd (an absolute path outside cwd is
+  // rejected as an escape). Root the fixtures under process.cwd() so they're
+  // absolute yet in-workspace — which also keeps the test platform-independent.
+  it(
     "accepts absolute policy_dir and target paths and a default cwd",
     async () => {
-      const absPolicy = join(path("abs"), "rego");
-      const absTarget = join(path("abs"), "plan.json");
+      const absPolicy = join(process.cwd(), "rego");
+      const absTarget = join(process.cwd(), "plan.json");
       expect(isAbsolute(absPolicy)).toBe(true);
       filesExist(absPolicy, absTarget);
       spawnSyncMock.mockReturnValue(spawnResult({ stdout: "[]" }));

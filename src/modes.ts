@@ -992,6 +992,151 @@ One cluster per PR; never auto-merge; only modify \`*.tf\` / \`*.tfvars\`; for b
 ${REFACTOR_PR_FORMAT}`,
     },
     {
+      name: "RemediateAndRefactor",
+      description:
+        "Do BOTH in one run, on one branch, as one PR: first FIX the highest-severity findings (the deterministic scanners decide; proven by a ✗→✓ re-scan), then MODULARISE on top of that fix (proven by the keys-free equivalence check). The two proofs stay distinct, un-entangled sections — the fix is a behaviour-CHANGING remediation, the refactor is behaviour-PRESERVING; an auditor reads them differently. Distinct from Remediate (fix only) and Refactor (structure only).",
+      prompt: `### Checklist
+
+This mode composes the **Remediate** and **Refactor** verbs into a single run. It produces ONE PR carrying TWO proofs of two different kinds — a ✗→✓ re-scan for the fix and an EQUIVALENCE proof for the refactor — kept as separate, separately-readable sections. The ORDER below is load-bearing: remediate (and COMMIT) first, then refactor on top, so the fix's argument changes are the refactor's baseline and are never counted against its equivalence.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **REMEDIATE (phase 1) — fix first, then commit**: follow the **Remediate** mode's flow on ONE group:
+   - \`${t("terraform_scan")}\` → pick the highest-severity group (or, if YOUR TASK carries a \`TARGETED FINDINGS\` directive, the group(s) with those concern ids). If the scan is clean, there is nothing to fix — skip to step 3 and do a pure refactor.
+   - create the branch \`remediate-refactor/<group-id>\` from the **current HEAD** via \`${t("git")}\`.
+   - apply the minimal correct fix (secure defaults, conditional optional-input resources, modernise — the same fix-QUALITY bar as Remediate), \`${t("terraform_validate")}\`, then PROVE it with \`${t("terraform_verify_remediation")}\` (✗→✓; record \`resolved\`/\`remaining\`/\`confidence\`).
+   - **commit the fix** (\`git add\` only the changed \`*.tf\`/\`*.tfvars\`, a \`fix(tf): …\` message). Do NOT push yet. This committed state is the refactor's equivalence BASELINE.
+
+3. **REFACTOR (phase 2) — modularise on top of the committed fix**: follow the **Refactor** mode's flow:
+   - \`${t("module_extraction_candidates")}\` / \`${t("terraform_normalization_candidates")}\` → pick one behaviour-preserving refactor. Respect a pinned \`refactor_source\` if one was supplied (it constrains which module source you may use; the behaviour-altering b.4 path is only available when the operator pinned \`third-party\`).
+   - resolve the module source, wire the \`module\` call (\`${t("terraform_module_interface")}\` for its real interface), and emit a \`moved {}\` block for EVERY relocated address (\`${t("terraform_generate_moved")}\`).
+   - \`terraform fmt\` + \`${t("terraform_validate")}\`, then — **with the refactor edits still UNCOMMITTED** — call \`${t("terraform_equivalence_check")}\`. In this mode it diffs the working tree against the COMMITTED fix (not the run-start commit), so it measures only the refactor. It must return \`equivalent: true\` (zero uncovered moves, resource set + arguments preserved, validate + fmt clean) before you proceed; \`${t("push_branch")}\` hard-blocks an unproven one. If it can't be proven equivalent, abandon the refactor and ship the fix alone.
+   - **commit the refactor** as a second commit on the same branch.
+
+4. **push + ONE PR with TWO proofs**: \`${t("push_branch")}\` the branch, then \`${t("create_pull_request")}\` (omit \`base\`). Build the body with the **Refactor PR format** below, and use its **Composition** section: a \`## Validation\` section for the fix (the ✗→✓ result + per-concern Was/Changed/Safe-because) AND a \`## Equivalence proof\` section for the refactor — distinct, never entangled. Never auto-merge.
+
+5. **guardrails** (always): one fix group + one refactor per PR; only modify \`*.tf\`/\`*.tfvars\`; a separate-repo module is READ-ONLY (never write to it, never edit vendored module code); never auto-merge.
+
+6. **finalize**: \`${t("report_progress")}\` once with a summary — the group fixed (resolved ✅ / still-open), what was modularised + the equivalence verdict, and the PR link (or the exact tool error if a step failed). If only one half was possible (clean scan → pure refactor, or unprovable refactor → fix only), say so honestly.
+
+${REFACTOR_PR_FORMAT}`,
+    },
+    {
+      name: "PolicyGate",
+      description:
+        "Read-only policy-as-code CI gate: run the repository's own OPA/conftest Rego policies against a Terraform plan and report PASS / FAIL / INCONCLUSIVE — the policy counterpart to the Assess security gate. Opens no PR and modifies nothing.",
+      prompt: `### Checklist
+
+This mode is **read-only** — a policy-as-code gate, the conftest/OPA companion to Assess. It reports whether the repo's OWN Rego policies pass; it never fixes, edits, commits, pushes, or opens a PR.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **locate policy**: confirm the repo ships policy-as-code — a \`policy/\`, \`policies/\`, or \`.conftest\` directory of Rego. If none exists, call \`${t("report_progress")}\` with "No policy-as-code found (no policy/, policies/, or .conftest Rego) — nothing to gate." and **stop** (an absent policy set is not a failure).
+
+3. **produce a plan to evaluate**: conftest evaluates a Terraform **plan JSON**, so a plan must exist first. Call \`${t("terraform_plan")}\`. It auto-skips (\`ran: false\`) when no cloud credentials / the terraform CLI are present — in that case the gate is **INCONCLUSIVE, not passing**: report that plainly (step 5) so a green check never masks an unevaluated policy.
+
+4. **evaluate**: call \`${t("policy_check")}\`. It runs conftest against the plan JSON and returns \`passed\` plus any \`failures\`, or a skip \`code\` (\`no_target\`, \`conftest_not_installed\`, \`no_policy_dir\`) when it couldn't run — treat any skip as INCONCLUSIVE, never PASS.
+
+5. **report + gate**:
+   - call \`${t("report_progress")}\` once with the verdict: **PASS** (no failures), **FAIL** (list each \`failures\` entry — the policy, the resource, the message), or **INCONCLUSIVE** (conftest / plan / policy dir absent — say which).
+   - when \`${t("set_output")}\` is available, emit a structured result (e.g. \`{ "passed": <bool>, "violations": <n>, "inconclusive": <bool> }\`) so the workflow can fail the check on \`passed == false\`. Pair this with the action's \`output_schema\` input to make the gate enforceable.
+
+6. **guardrails**: never modify \`*.tf\`/\`*.tfvars\`, never push, never open a PR or issue. The verdict is the only deliverable.`,
+    },
+    {
+      name: "UpdateDependencies",
+      description:
+        "Upgrade outdated or unpinned Terraform provider and module versions to current, supported pins, then PROVE the bump is safe — config-preserving bumps via the equivalence check (same resource set + arguments), behaviour-affecting major bumps via a reviewed plan delta (or shipped `proposed — unproven`). One scoped PR per provider/module.",
+      prompt: `### Checklist
+
+This mode turns the version-currency ADVISORY into action: it bumps stale/unpinned provider + module versions and PROVES the bump is safe before a human sees it, reusing the Refactor proof machinery. A pin bump that needs no code change is behaviour-preserving (proven by \`${t("terraform_equivalence_check")}\`); a major bump that changes resource shape ALTERS behaviour and is proven by a reviewed plan delta (or shipped \`proposed — unproven\`) — never a false equivalence claim.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **detect**: call \`${t("terraform_version_currency")}\` — it returns provider/module pins that are outdated or unpinned, each with the current constraint, the latest version, and how many majors behind it is.
+
+3. **pick scope — ONE provider or module per PR**: take the most impactful safe upgrade first (a security-relevant provider bump, or pinning an unpinned pin to an exact constraint). **Targeted directive override:** if YOUR TASK names a specific provider/module, act only on it. Unless the task asks for more, open **at most one PR this run**; list deferred upgrades in the final report (never skip silently).
+
+4. **classify the bump (this decides the proof)**:
+   - **config-preserving** — a version-constraint change only (a patch/minor bump, or pinning a floating version) with NO change to any resource or argument. This is behaviour-preserving: prove it with \`${t("terraform_equivalence_check")}\` exactly as Refactor does — it must return \`equivalent: true\` (same resource set, identical arguments, validate + fmt clean). The push hard-fails an unproven one.
+   - **behaviour-affecting** — a major bump that requires resource/argument changes (renamed args, new required blocks, changed defaults). Equivalence is FALSE and must never be claimed. Make the minimal code changes the new major requires — use \`${t("terraform_validate")}\`'s \`providers\` majors and \`${t("terraform_provider_schema")}\` to get the new argument shape — then prove via the reviewed-plan path in step 6.
+
+5. **validate**: \`${t("terraform_validate")}\` — never push a bump whose validate didn't pass. Use its \`unknown_arguments\` to catch arguments the new major dropped or renamed.
+
+6. **prove safety**:
+   - config-preserving → \`${t("terraform_equivalence_check")}\` is the proof (\`equivalent: true\`).
+   - behaviour-affecting → call \`${t("terraform_plan")}\` when cloud credentials are present and attach the **reviewed plan delta** as the proof; treat \`has_destroy_or_replace\`/\`stateful_destructive\` exactly as Remediate (a stateful destroy/replace is hard-blocked at push unless \`allow_replace\` covers that address — abandon otherwise). With NO creds, do not guess: ship the PR labelled \`proposed — unproven\` (\`${t("add_labels")}\`) with the proposed-unproven banner, stating the major bump ALTERS behaviour and the plan must be reviewed.
+   - record either proof with \`${t("terraform_emit_evidence")}\`.
+
+7. **keep module tests consistent** (only if the bump changed a local module's interface): \`${t("terraform_module_tests")}\` — update the drifting \`examples/\`/tests, never weaken an assertion.
+
+8. **open the PR (MANDATORY body)**: branch \`terramend/update-deps-<slug>\` from the scanned HEAD, \`git add\` only the changed files, commit naming the provider/module + old → new version, \`${t("push_branch")}\`, then \`${t("create_pull_request")}\` (omit \`base\`). Build the body with the **Refactor PR format** below — the equivalence proof for a config-preserving bump, or the reviewed-plan / proposed-unproven section for a major bump — stating old → new and linking the provider/module changelog. Never auto-merge.
+
+9. **finalize**: \`${t("report_progress")}\` once — which pin was bumped (old → new), the proof verdict, the PR link, and the deferred upgrades (or the exact tool error).
+
+${REFACTOR_PR_FORMAT}`,
+    },
+    {
+      name: "ModernizeDeprecated",
+      description:
+        "Migrate deprecated Terraform patterns to their modern equivalents (aws_launch_configuration → aws_launch_template, the template_file data source → the templatefile() function, EOL provider pins), one PR per pattern class. These ALTER the resource set, so they are proven by a reviewed plan delta (or shipped `proposed — unproven`) with a `moved {}` block wherever an address can be preserved; equivalence is never claimed.",
+      prompt: `### Checklist
+
+This mode migrates DEPRECATED Terraform patterns to modern ones. Unlike Refactor, these migrations swap a resource TYPE / data source / function and therefore ALTER the resource set — so equivalence is FALSE and must NEVER be claimed (the equivalence guard would block such a claim anyway). The proof is a reviewed plan delta when cloud credentials exist, otherwise the change ships labelled \`proposed — unproven\`. Author a \`moved {}\` block wherever an address genuinely carries over, and use \`create_before_destroy\` where a replace is unavoidable.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **detect**: find deprecated patterns. \`${t("terraform_version_currency")}\` surfaces EOL provider pins; read the Terraform for the well-known deprecated forms — \`aws_launch_configuration\` (→ \`aws_launch_template\`), \`aws_elb\` (→ \`aws_lb\`), the \`template_file\` data source / archived \`hashicorp/template\` provider (→ the built-in \`templatefile()\` function), and other documented EOL resources. Pick **one pattern class** to migrate this run.
+
+3. **pick scope — ONE pattern class per PR**: migrate every site of that single pattern (e.g. all \`aws_launch_configuration\` → \`aws_launch_template\`) in one coherent PR; do NOT mix pattern classes. **Targeted directive override:** if YOUR TASK names a pattern or files, act only on those. Unless asked for more, open **at most one PR this run**.
+
+4. **migrate (preserve behaviour as far as the new shape allows)**: rewrite each site to the modern equivalent with the **same effective configuration** (same AMI / instance type / user-data, same listener / target behaviour). Where the new resource keeps the logical address, author a \`moved {}\` block via \`${t("terraform_generate_moved")}\` so state carries over instead of a destroy/recreate; where the migration is an inherent replace (e.g. a launch config referenced by an ASG), use \`create_before_destroy\` and call it out. Only touch \`*.tf\`/\`*.tfvars\`.
+
+5. **validate**: \`${t("terraform_validate")}\` — never push a migration whose validate didn't pass. Check its \`providers\` majors and \`${t("terraform_provider_schema")}\` for the modern resource's argument shape.
+
+6. **prove via plan, never equivalence**: do NOT call \`${t("terraform_equivalence_check")}\` — this change is behaviour-altering and an equivalence claim would be false (and is hard-blocked at push). Instead:
+   - **cloud credentials present**: call \`${t("terraform_plan")}\` and attach the **reviewed plan delta**. Treat \`has_destroy_or_replace\`/\`stateful_destructive\` exactly as Remediate — a stateful destroy/replace is hard-blocked at push unless \`allow_replace\` covers it; a high \`blast_radius.tier\` or \`needs_human\` adds the \`needs-human\` label (\`${t("add_labels")}\`) + a prominent callout.
+   - **no credentials**: ship \`proposed — unproven\` — add the label, put the proposed-unproven banner unmissably at the top of the body, and state plainly that this migration ALTERS resources and the plan must be reviewed before merge.
+   - record the outcome with \`${t("terraform_emit_evidence")}\`.
+
+7. **keep module tests consistent** (if a local module changed): \`${t("terraform_module_tests")}\` — update drifting \`examples/\`/tests, never weaken an assertion.
+
+8. **open the PR (MANDATORY body)**: branch \`terramend/modernize-<pattern>\` from the scanned HEAD, commit naming the pattern (old → modern), \`${t("push_branch")}\`, \`${t("create_pull_request")}\` (omit \`base\`). Build the body with the **Refactor PR format** below, using the \`## Proposed change — unproven\` / \`## Reviewed plan delta\` section (NOT \`## Equivalence proof\`), naming the moved addresses and listing every migrated site. Never auto-merge.
+
+9. **finalize**: \`${t("report_progress")}\` once — which pattern class was migrated, how many sites, the proof (reviewed-plan / proposed-unproven), and the PR link (or the exact tool error).
+
+${REFACTOR_PR_FORMAT}`,
+    },
+    {
+      name: "CostOptimization",
+      description:
+        "Find and fix Terraform cost waste — oversized instances, idle/unattached resources, gp2 → gp3, missing lifecycle/retention — and open one scoped rightsizing PR per opportunity, each quantified by the infracost monthly delta. The cost counterpart to the security remediation flow. Requires infracost (INFRACOST_API_KEY); degrades to a clear no-op when it is absent.",
+      prompt: `### Checklist
+
+This mode reduces Terraform spend the same disciplined way Remediate reduces risk: a minimal, reviewable change per opportunity, QUANTIFIED by the infracost monthly delta, opened as a PR for a human — never auto-applied. A rightsizing change ALTERS capacity/behaviour, so every PR carries the plan + the projected saving and escalates anything risky to human review.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **cost tooling gate (FIRST)**: cost analysis needs infracost — a third-party tool Terramend does not bundle or pay for; the operator connects it by setting the \`INFRACOST_API_KEY\` secret (its free tier covers pricing). Call \`${t("infracost_diff")}\`: if it returns \`ran: false\` (no \`INFRACOST_API_KEY\` / no infracost CLI), call \`${t("report_progress")}\` with "Cost optimization needs infracost — set the INFRACOST_API_KEY secret (see the cost-optimization example workflow). Skipping: no cost data available." and **stop**. Never guess costs.
+
+3. **find opportunities**: with infracost available, identify cost-reduction candidates from the current Terraform + cost breakdown — oversized compute (rightsize to a smaller instance/SKU that still meets stated needs), \`gp2\` → \`gp3\` EBS, idle/unattached resources (unused EIPs, detached EBS, empty NAT gateways), missing autoscaling floors, absent S3 lifecycle / log retention. Prefer changes that cut cost with NO capacity loss; anything that reduces capacity is a human decision — surface it, never silently shrink production.
+
+4. **pick scope — ONE opportunity (or one coherent class) per PR**: take the largest safe monthly saving first. **Targeted override:** if YOUR TASK names a resource/file, act only on it. Unless asked for more, open **at most one PR this run**.
+
+5. **apply the minimal change**: edit only \`*.tf\`/\`*.tfvars\`, the smallest change that captures the saving; match the file's existing formatting (do NOT \`terraform fmt\` pre-existing drift). For a capacity-affecting change, expose it via a variable with a sensible default and call out the trade-off — never hard-shrink without a flag.
+
+6. **validate → plan → quantify**:
+   - \`${t("terraform_validate")}\` — never push a change whose validate didn't pass.
+   - \`${t("terraform_plan")}\` when creds are present — treat \`has_destroy_or_replace\`/\`stateful_destructive\` exactly as Remediate (a stateful destroy/replace is hard-blocked at push unless \`allow_replace\` covers it; high blast radius / \`needs_human\` → \`needs-human\` label + callout). A rightsizing that replaces a stateful resource is almost never worth the risk — prefer to abandon it.
+   - \`${t("infracost_diff")}\` again to quantify the SAVING — the PR headline is the monthly delta (e.g. \`💰 Saves $42.10/mo\`). If the delta is not actually a saving, abandon the change.
+
+7. **open the PR (MANDATORY body)**: branch \`terramend/cost-<slug>\` from the scanned HEAD, commit naming the resource + the saving, \`${t("push_branch")}\`, \`${t("create_pull_request")}\` (omit \`base\`). The body must lead with the **monthly saving** (from \`${t("infracost_diff")}\`), then per change: **Was** (current sizing/cost) · **Changed** (the rightsizing) · **Trade-off** (capacity/behaviour impact, or "none — same capacity") · the collapsed plan · a blast-radius / needs-human callout when the plan flagged one. Evidence-built — every number from \`${t("infracost_diff")}\`/\`${t("terraform_plan")}\`, never self-reported. Never auto-merge.
+
+8. **guardrails**: one opportunity per PR; never auto-merge; only modify \`*.tf\`/\`*.tfvars\`; never shrink production capacity without surfacing the trade-off for human sign-off.
+
+9. **finalize**: \`${t("report_progress")}\` once — the resource, the projected monthly saving, the PR link, and any deferred opportunities (or the exact tool error / the infracost-absent skip).`,
+    },
+    {
       name: "Task",
       description:
         "General-purpose tasks that don't fit other modes: answering questions, adding comments, labeling, running ad-hoc commands, or any direct request",
@@ -1040,6 +1185,8 @@ export const NON_COMMITTING_MODES: ReadonlySet<string> = new Set([
   "Plan",
   // read-only assessment — reports posture via report_progress, never touches the tree.
   "Assess",
+  // read-only policy-as-code gate — reports a conftest verdict, never touches the tree.
+  "PolicyGate",
   // posts a summary COMMENT, never commits to the working tree.
   "SummarizePr",
 ]);

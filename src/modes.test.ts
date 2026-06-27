@@ -23,6 +23,11 @@ const EXPECTED_MODE_NAMES = [
   "Remediate",
   "RefreshRemediation",
   "Refactor",
+  "RemediateAndRefactor",
+  "PolicyGate",
+  "UpdateDependencies",
+  "ModernizeDeprecated",
+  "CostOptimization",
   "Task",
 ];
 
@@ -72,6 +77,19 @@ describe("computeModes", () => {
     expect(REFACTOR_PR_FORMAT).toMatch(/never be claimed|never claim/i);
   });
 
+  it("sequences fix-then-refactor in the combined mode and carries the refactor PR format", () => {
+    const combined = computeModes("opencode").find((m) => m.name === "RemediateAndRefactor");
+    expect(combined?.prompt).toContain(REFACTOR_PR_FORMAT);
+    // the ordering is load-bearing: remediate (and commit) before refactor, so
+    // the equivalence baseline is the committed fix.
+    expect(combined?.prompt).toMatch(/REMEDIATE.*phase 1/s);
+    expect(combined?.prompt).toMatch(/REFACTOR.*phase 2/s);
+    expect(combined?.prompt).toMatch(/UNCOMMITTED/);
+    // two distinct, un-entangled proofs — a ✗→✓ fix and an equivalence proof.
+    expect(combined?.prompt).toMatch(/terraform_equivalence_check/);
+    expect(combined?.prompt).toMatch(/terraform_verify_remediation/);
+  });
+
   it("embeds the FP precedents and verification pass into both review modes, and only those", () => {
     for (const mode of computeModes("opencode")) {
       const prompt = mode.prompt ?? "";
@@ -114,6 +132,7 @@ describe("static mode exports", () => {
       "Assess",
       "IncrementalReview",
       "Plan",
+      "PolicyGate",
       "Review",
       "SummarizePr",
     ]);

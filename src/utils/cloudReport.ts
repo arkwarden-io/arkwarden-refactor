@@ -61,7 +61,14 @@ export type CloudPosture = "clean" | "advisory" | "action-required";
 // longer select that mode, so it's dropped here too. "review" stays: the generic
 // PR-review surface is still reachable (IncrementalReview / select_mode). "refactor"
 // is the behaviour-preserving modularise verb (its proof rides in run.refactor below).
-const RUN_MODES = new Set(["remediate", "assess", "review", "refactor"]);
+const RUN_MODES = new Set(["remediate", "assess", "review", "refactor", "remediate-refactor"]);
+
+// engine mode names that don't lower-case 1:1 onto the Cloud enum. The combined
+// verb "RemediateAndRefactor" reports as "remediate-refactor" (its refactor proof
+// still rides in run.refactor below, driven by toolState — independent of mode).
+const RUN_MODE_ALIASES: Readonly<Record<string, string>> = {
+  remediateandrefactor: "remediate-refactor",
+};
 
 /** Posture from the open concern set — any critical/high ⇒ action-required. */
 export function derivePosture(concerns: Concern[]): CloudPosture {
@@ -77,7 +84,8 @@ export function derivePosture(concerns: Concern[]): CloudPosture {
 function normalizeMode(mode: string | undefined): string | undefined {
   if (!mode) return undefined;
   const m = mode.toLowerCase();
-  return RUN_MODES.has(m) ? m : undefined;
+  const aliased = RUN_MODE_ALIASES[m] ?? m;
+  return RUN_MODES.has(aliased) ? aliased : undefined;
 }
 
 /** the Cloud-bound refactor (modularise) verdict, mirrors terramend-ui

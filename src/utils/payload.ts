@@ -83,6 +83,10 @@ export const Inputs = type({
   "module_fetch_ssh_key?": type.string.or("undefined"),
   "registry_token?": type.string.or("undefined"),
   "registry_host?": type.string.or("undefined"),
+  // Refactor: which module-source variant the operator wants (auto | same-repo |
+  // org-repo | author | third-party). Structured scope, not prompt text — see
+  // parseRefactorSource / withRefactorSource. Gates the behaviour-altering b.4.
+  "refactor_source?": type.string.or("undefined"),
   "review_instructions?": type.string.or("undefined"),
   "fp_filtering_instructions?": type.string.or("undefined"),
   // Terramend Cloud org token (tmnd_...) — when present, the run reports its
@@ -182,6 +186,90 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
     "auto-merge; always leave the PR for human review. The PR body must carry the",
     "equivalence proof (resource-set, argument, and moved-block coverage).",
   ].join("\n"),
+  RemediateAndRefactor: [
+    "Do BOTH a best-practice fix AND a behaviour-preserving modularisation of this repository's",
+    "Terraform, on ONE branch, and open ONE pull request that carries TWO distinct, un-entangled",
+    "proofs. The two halves are different categories of change and an auditor reads them",
+    "differently — never blur them together.",
+    "",
+    "Run them in this ORDER (the order is load-bearing — the equivalence proof depends on it):",
+    "1. REMEDIATE FIRST. Scan with the deterministic tools, take the highest-severity group (or",
+    "   the TARGETED FINDINGS group if this run named concern ids), apply the minimal correct fix,",
+    "   `terraform validate`, and prove it by re-scanning (✗ → ✓). Then COMMIT the fix on the",
+    "   branch — this committed state is the baseline the refactor's equivalence is measured",
+    "   against, so the fix's argument changes are NOT counted against the refactor.",
+    "2. REFACTOR SECOND, on top of the committed fix. Modularise a cohesive cluster (or apply an",
+    "   idiomatic in-place normalisation), authoring a `moved {}` block for EVERY relocated",
+    "   address. Run terraform_equivalence_check while the refactor edits are still UNCOMMITTED —",
+    "   it diffs the working tree against the committed fix and must return `equivalent: true`",
+    "   (same resource set, same arguments, zero uncovered moves, validate + fmt clean) before you",
+    "   commit and push. A refactor you cannot prove equivalent is abandoned, never pushed.",
+    "",
+    "Discipline: only modify Terraform files (*.tf, *.tfvars). The fix is proven by the ✗→✓",
+    "re-scan; the refactor is proven by equivalence — keep them as SEPARATE PR sections (a",
+    "`## Validation` block for the fix and a `## Equivalence proof` block for the refactor), never",
+    "one narrative. A module in a separate repo is READ-ONLY — never write to it. Respect the",
+    "pinned refactor_source if one was supplied. Never auto-merge; leave the PR for human review.",
+  ].join("\n"),
+  PolicyGate: [
+    "Run this repository's own policy-as-code (OPA/conftest Rego under policy/, policies/, or",
+    ".conftest) as a READ-ONLY gate and report whether it passes. conftest evaluates a Terraform",
+    "plan, so produce a plan first; when no cloud credentials are available the gate is",
+    "INCONCLUSIVE, not passing — say so rather than reporting a false green. Report PASS, FAIL",
+    "(list each violation: policy, resource, message), or INCONCLUSIVE, and emit a structured",
+    "result so CI can fail on a policy violation. Do NOT modify any files, commit, push, or open a",
+    "pull request — this is a read-only gate.",
+  ].join("\n"),
+  UpdateDependencies: [
+    "Upgrade this repository's outdated or unpinned Terraform provider and module versions to",
+    "current, supported pins, and open ONE scoped, reviewable pull request per provider/module that",
+    "PROVES the bump is safe.",
+    "",
+    "Discipline:",
+    "1. CLASSIFY each bump. A version-constraint-only change (patch/minor, or pinning a floating",
+    "   version) is behaviour-preserving — prove it with terraform_equivalence_check (equivalent:",
+    "   true; same resource set + arguments, validate + fmt clean). A major bump that needs code",
+    "   changes ALTERS behaviour — never claim equivalence for it.",
+    "2. PROVE a behaviour-affecting bump with a reviewed terraform plan when cloud credentials",
+    "   exist; with none, ship the PR labelled `proposed — unproven` and say the plan must be",
+    "   reviewed.",
+    "3. A stateful destroy/replace is blocked at push unless allow_replace covers it — abandon",
+    "   rather than force it. Keep a changed module's examples/tests consistent.",
+    "4. Only modify Terraform files (*.tf, *.tfvars). Pin to a CURRENT supported major, never an",
+    "   ancient one. The PR body states old → new and links the changelog. Never auto-merge.",
+  ].join("\n"),
+  ModernizeDeprecated: [
+    "Migrate this repository's DEPRECATED Terraform patterns to their modern equivalents —",
+    "aws_launch_configuration → aws_launch_template, aws_elb → aws_lb, the template_file data",
+    "source → the templatefile() function, EOL provider pins — and open ONE scoped pull request per",
+    "pattern class.",
+    "",
+    "Discipline:",
+    "1. These swaps ALTER the resource set, so equivalence is FALSE and must NEVER be claimed.",
+    "   Preserve the effective configuration; author a `moved {}` block wherever an address carries",
+    "   over, and use create_before_destroy where a replace is unavoidable.",
+    "2. PROVE with a reviewed terraform plan when cloud credentials exist; with none, ship the PR",
+    "   labelled `proposed — unproven` and state plainly that it must be reviewed before merge.",
+    "3. A stateful destroy/replace is blocked at push unless allow_replace covers it — abandon",
+    "   rather than force it. A high blast radius escalates to needs-human.",
+    "4. Only modify Terraform files (*.tf, *.tfvars); one pattern class per PR. Never auto-merge.",
+  ].join("\n"),
+  CostOptimization: [
+    "Reduce this repository's Terraform cost and open ONE scoped, reviewable pull request per",
+    "opportunity, each QUANTIFIED by the infracost monthly delta. Cost analysis needs infracost,",
+    "which Terramend does not bundle — when INFRACOST_API_KEY / the infracost CLI is absent, report",
+    "that cost data is unavailable and stop; never guess costs.",
+    "",
+    "Discipline:",
+    "1. Prefer savings with NO capacity loss (gp2 → gp3, idle/unattached resources, oversized",
+    "   instances rightsized within stated needs). Any change that reduces capacity is a human",
+    "   decision — surface the trade-off, never silently shrink production.",
+    "2. QUANTIFY every change with infracost (the PR headline is the monthly saving); validate, and",
+    "   plan when cloud credentials exist. A stateful destroy/replace is blocked at push unless",
+    "   allow_replace covers it — abandon rather than force it.",
+    "3. Only modify Terraform files (*.tf, *.tfvars); one opportunity per PR. The body is",
+    "   evidence-built from infracost + plan, never self-reported. Never auto-merge.",
+  ].join("\n"),
 };
 
 export function resolvePromptInput(): ResolvedPromptInput {
@@ -277,6 +365,7 @@ function resolveNonPromptInputs() {
     module_fetch_ssh_key: core.getInput("module_fetch_ssh_key") || undefined,
     registry_token: core.getInput("registry_token") || undefined,
     registry_host: core.getInput("registry_host") || undefined,
+    refactor_source: core.getInput("refactor_source") || undefined,
     review_instructions: core.getInput("review_instructions") || undefined,
     fp_filtering_instructions: core.getInput("fp_filtering_instructions") || undefined,
     api_token: core.getInput("api_token") || undefined,
@@ -293,6 +382,9 @@ function resolveNonPromptInputs() {
  */
 const MODE_ALIASES: Readonly<Record<string, string>> = {
   refresh: "RefreshRemediation",
+  moduleupgrade: "UpdateDependencies",
+  modernize: "ModernizeDeprecated",
+  costoptimisation: "CostOptimization",
 };
 
 /**
@@ -361,6 +453,124 @@ export function withConcernFocus(prompt: string, concernIds: string[] | undefine
     "Do not act on any other group — not even a higher-severity one — and do not widen",
     "the scope. Fix exactly these concerns, prove each ✗ → ✓ by re-scanning, and open",
     "one scoped PR for them.",
+  ].join("\n");
+}
+
+/**
+ * The five module-source variants a Refactor run can be pinned to. `auto` (the
+ * default) lets the engine pick the lowest-risk BEHAVIOUR-PRESERVING source
+ * (b.2 → b.1 → b.3) and deliberately excludes the behaviour-altering b.4. The
+ * other four map 1:1 onto the spec's b-variants and let the operator force one:
+ *   - `same-repo`   → b.2 (a module already in this repo, `./modules/x`)
+ *   - `org-repo`    → b.1 (a module in a separate org repo, fetched read-only)
+ *   - `author`      → b.3 (mechanically extract a new module)
+ *   - `third-party` → b.4 (adopt a registry/community module — ALTERS behaviour)
+ * The value is structured SCOPE, never task text: the engine still owns the
+ * Refactor prompt (the security boundary), and this only narrows which source
+ * the agent may resolve to. See {@link withRefactorSource}.
+ */
+export type RefactorSource = "auto" | "same-repo" | "org-repo" | "author" | "third-party";
+
+const REFACTOR_SOURCE_VALUES = new Set<RefactorSource>([
+  "auto",
+  "same-repo",
+  "org-repo",
+  "author",
+  "third-party",
+]);
+
+/** Aliases the control plane / a workflow may use for a refactor_source value,
+ * mapped to the canonical token. Lets the Cloud picker and a human workflow use
+ * the variant ids (b1/b2/…) or friendlier words interchangeably. Keyed lowercase. */
+const REFACTOR_SOURCE_ALIASES: Readonly<Record<string, RefactorSource>> = {
+  b2: "same-repo",
+  "same-repo-module": "same-repo",
+  local: "same-repo",
+  b1: "org-repo",
+  "org-module-repo": "org-repo",
+  git: "org-repo",
+  "cross-repo": "org-repo",
+  b3: "author",
+  "author-module": "author",
+  new: "author",
+  extract: "author",
+  b4: "third-party",
+  thirdparty: "third-party",
+  registry: "third-party",
+  external: "third-party",
+};
+
+/** parse the `refactor_source` input into a canonical {@link RefactorSource}.
+ * Unset → undefined (the consumer treats that as `auto`). An unknown value
+ * warns and falls back to `auto` rather than hard-failing the run (mirrors how
+ * an unknown `mode`/`model` degrades). */
+export function parseRefactorSource(raw: string | undefined): RefactorSource | undefined {
+  const v = raw?.trim().toLowerCase();
+  if (!v) return undefined;
+  if (REFACTOR_SOURCE_VALUES.has(v as RefactorSource)) return v as RefactorSource;
+  const aliased = REFACTOR_SOURCE_ALIASES[v];
+  if (aliased) return aliased;
+  log.warning(
+    `» unknown refactor_source "${raw}" — defaulting to auto (valid: auto, same-repo, org-repo, author, third-party)`,
+  );
+  return "auto";
+}
+
+/** the engine-owned directive appended for each pinned variant — the structured
+ * counterpart of the variant text already in the vetted Refactor prompt. */
+const REFACTOR_SOURCE_DIRECTIVES: Readonly<Record<RefactorSource, string>> = {
+  auto: [
+    "Resolve the module source automatically, lowest risk first: a module that already",
+    "exists in THIS repo (b.2), else one in a separate org repo fetched READ-ONLY (b.1),",
+    "else author a new one by mechanical extraction (b.3). Do NOT adopt a third-party /",
+    "registry module (b.4): that ALTERS behaviour and is only permitted when the operator",
+    "explicitly sets refactor_source to `third-party`. Ship only a refactor proven equivalent.",
+  ].join("\n"),
+  "same-repo": [
+    "Use ONLY a module that already exists in THIS repository (variant b.2 — a local",
+    "`./modules/x` path, candidate `kind: local`). Do not author a new module, reach into",
+    "another repo, or adopt a registry module. If no suitable in-repo module matches the",
+    "cluster, report that and stop — do not fall back to another variant.",
+  ].join("\n"),
+  "org-repo": [
+    "Use ONLY a module from the organisation's SEPARATE module repository (variant b.1 —",
+    "a `git::…?ref=<pinned-sha>` source, candidate `kind: git`), fetched READ-ONLY via the",
+    "supplied module-fetch credential. ⚠️ NEVER open a write PR against that module repo and",
+    "NEVER edit its vendored code — fix any module-internal concern at the CALL SITE via",
+    "inputs, or flag `fix needed in module repo <repo>`. If no org module matches, report and stop.",
+  ].join("\n"),
+  author: [
+    "AUTHOR a new module by MECHANICAL extraction (variant b.3): move the cluster's existing",
+    "resource blocks verbatim into `./modules/<name>/`, parameterise each hardcoded value into",
+    "a `variable` with a SECURE default (or no default), expose the needed `output`s, and",
+    "replace the root resources with a `module` call passing the original values. Do not adopt",
+    "an external module; the equivalence check is the guardrail that proves you changed nothing.",
+  ].join("\n"),
+  "third-party": [
+    "Adopt a THIRD-PARTY / registry module (variant b.4). This ALTERS behaviour: equivalence",
+    "is FALSE and must NEVER be claimed. Follow the b.4 path — scan with external-module",
+    "resolution ON (no finding-laundering), remediate module-sourced findings via INPUTS",
+    "(`needs-fork` where no knob exists), pin the EXACT version (provenance), and ship",
+    "`proposed — unproven` by default (banner + label), or a reviewed plan delta with opt-in creds.",
+  ].join("\n"),
+};
+
+/**
+ * Append the engine-owned module-source directive to a Refactor run's task when
+ * the operator pinned a `refactor_source` variant (the Cloud refactor picker, or
+ * the `refactor_source` action input). The task text stays engine-owned — only
+ * the enum comes from the trusted dispatch/input — so this narrows WHICH source
+ * the agent may resolve to without letting a customer author the prompt (the same
+ * boundary as {@link withConcernFocus}). A no-op when the variant is unset (the
+ * vetted prompt's own risk-ordered guidance applies).
+ */
+export function withRefactorSource(prompt: string, source: RefactorSource | undefined): string {
+  if (!source) return prompt;
+  return [
+    prompt,
+    "",
+    `PINNED MODULE SOURCE — this run was dispatched with refactor_source: ${source}.`,
+    REFACTOR_SOURCE_DIRECTIVES[source],
   ].join("\n");
 }
 
@@ -484,10 +694,16 @@ export function resolvePayload(
   // `concern_ids` input (NOT prose). Narrow the engine-owned Remediate task to
   // those concerns; the comment-command path carries its own scope, so skip it there.
   const concernIds = parseConcernIds(inputs.concern_ids);
-  const prompt =
-    mode === "Remediate" && remediationCommand === null
-      ? withConcernFocus(basePrompt, concernIds)
-      : basePrompt;
+  // a pinned module-source variant (the Cloud refactor picker / `refactor_source`
+  // input) narrows the engine-owned Refactor task to one b-variant — structured
+  // scope, not prose. Applies to Refactor and the combined Remediate+Refactor mode.
+  const refactorSource = parseRefactorSource(inputs.refactor_source);
+  const wantsConcernFocus =
+    (mode === "Remediate" || mode === "RemediateAndRefactor") && remediationCommand === null;
+  const wantsRefactorSource = mode === "Refactor" || mode === "RemediateAndRefactor";
+  let prompt = basePrompt;
+  if (wantsConcernFocus) prompt = withConcernFocus(prompt, concernIds);
+  if (wantsRefactorSource) prompt = withRefactorSource(prompt, refactorSource);
 
   // Mask credential inputs in logs the moment we read them — GitHub only auto-masks
   // registered secrets, not arbitrary input values, so a token passed inline (or
@@ -642,6 +858,12 @@ export function resolvePayload(
     // persisted. `registryHost` names the host(s) it authorises (default: HCP).
     registryToken: inputs.registry_token,
     registryHost: inputs.registry_host,
+    // which module-source variant a Refactor (or combined Remediate+Refactor) run
+    // is pinned to (auto | same-repo | org-repo | author | third-party). Folded
+    // into the engine-owned task by withRefactorSource above; also read by the
+    // Refactor mode for the b.4 consent gate. undefined → auto. Action-input/
+    // trusted-dispatch only (not the untrusted repo file).
+    refactorSource,
     // a `@terramend fix …` command parsed from the triggering comment
     // body (the raw prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.

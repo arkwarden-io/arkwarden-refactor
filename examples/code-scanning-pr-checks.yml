@@ -22,7 +22,7 @@ name: terramend-code-scanning
 
 on:
   pull_request:
-    paths: ["**/*.tf", "**/*.tfvars"]
+    paths: ["**/*.tf", "**/*.tfvars", "**/*.tf.json", "**/*.tfvars.json"]
 
 # Least-privilege GITHUB_TOKEN: read the code, write Code Scanning results, and
 # annotate the check. No contents:write / pull-requests:write — assess is read-only.
@@ -30,6 +30,10 @@ permissions:
   contents: read
   security-events: write # upload SARIF to Code Scanning
   checks: write # check run + annotations
+
+concurrency:
+  group: terramend-code-scanning-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # a newer push supersedes the in-flight scan
 
 jobs:
   scan:
@@ -39,6 +43,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0 # diff scope needs history
+          persist-credentials: false
 
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
@@ -58,6 +63,7 @@ jobs:
       # annotations. `if: always()` so a failing gate later still publishes them.
       - name: Upload SARIF to Code Scanning
         if: always() && steps.terramend.outputs.findings-sarif-path != ''
+        continue-on-error: true # don't fail the gate if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357 # v3
         with:
           sarif_file: ${{ steps.terramend.outputs.findings-sarif-path }}
@@ -67,6 +73,8 @@ jobs:
       # pre-existing backlog from failing every PR).
       - name: Gate on new high/critical findings
         if: steps.terramend.outputs.findings-gate == 'fail'
+        env:
+          NEW_COUNT: ${{ steps.terramend.outputs.findings-new-count }}
         run: |
-          echo "::error::Terramend gate failed — ${{ steps.terramend.outputs.findings-new-count }} new finding(s), high/critical present. See the Security tab + inline annotations."
+          echo "::error::Terramend gate failed — $NEW_COUNT new finding(s), high/critical present. See the Security tab + inline annotations."
           exit 1

@@ -1,0 +1,74 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Mock the network + env + logger so we can assert the auth hint the engine logs
+// when Terramend Cloud rejects a run-context call (the #1 setup mistake: a
+// Cloud-connected workflow that grants neither `id-token: write` nor `api_token`).
+const apiFetchMock = vi.fn();
+vi.mock("#app/utils/apiFetch", () => ({
+  apiFetch: (args: unknown) => apiFetchMock(args),
+}));
+vi.mock("#app/utils/apiUrl", () => ({
+  isBackendConfigured: () => true,
+  cloudOidcAudience: () => "terramend-api",
+}));
+const warnMock = vi.fn();
+vi.mock("#app/utils/cli", () => ({
+  log: { warning: (m: string) => warnMock(m), info: vi.fn(), debug: vi.fn(), error: vi.fn() },
+}));
+
+import { fetchRunContext } from "#app/utils/runContext";
+
+const repoContext = { owner: "acme", name: "infra" } as never;
+
+beforeEach(() => {
+  apiFetchMock.mockReset();
+  warnMock.mockReset();
+});
+
+/** every warning emitted by a call, joined for substring assertions. */
+const warnings = (): string => warnMock.mock.calls.flat().join("\n");
+
+describe("fetchRunContext — Cloud auth hint", () => {
+  it("on a 401 with NO OIDC token, tells the user to add id-token: write or api_token", async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 401 });
+
+    const ctx = await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: undefined });
+
+    expect(ctx.apiToken).toBe(""); // fell back to defaults — no minted token
+    const out = warnings();
+    expect(out).toContain("id-token: write");
+    expect(out).toContain("api_token");
+    expect(out).toContain("GitHub App");
+  });
+
+  it("on a 401 WITH an OIDC token, points at the App install / audience instead of permissions", async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 403 });
+
+    await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.oidc.jwt" });
+
+    const out = warnings();
+    expect(out).toContain("GitHub App is installed");
+    expect(out).toContain("GITHUB_OIDC_AUDIENCE");
+    // must NOT mis-advise adding a permission that was already granted this run
+    expect(out).not.toContain("add `id-token: write`");
+  });
+
+  it("returns the parsed settings + minted apiToken on success (no warning)", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        settings: null,
+        apiToken: "tmnd_minted",
+        oss: false,
+        plan: "none",
+        requiredControls: ["A2.1"],
+      }),
+    });
+
+    const ctx = await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
+
+    expect(ctx.apiToken).toBe("tmnd_minted");
+    expect(ctx.requiredControls).toEqual(["A2.1"]);
+    expect(warnMock).not.toHaveBeenCalled();
+  });
+});

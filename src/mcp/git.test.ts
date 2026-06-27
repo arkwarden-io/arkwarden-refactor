@@ -44,6 +44,7 @@ vi.mock("#app/utils/lifecycle", () => ({ executeLifecycleHook: mocks.executeLife
 vi.mock("#app/mcp/guardrails", () => ({
   assertNoBlockedDestroy: vi.fn(),
   assertNoSecretsInDiff: vi.fn(),
+  assertNoVendoredModuleEdits: vi.fn(),
   assertRefactorEquivalence: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),

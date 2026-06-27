@@ -6,6 +6,7 @@ import { type } from "arktype";
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
   enforceProtectedPaths,
   enforceRemediationPaths,
@@ -377,6 +378,12 @@ export function PushBranchTool(ctx: ToolContext) {
       // uncovered `moved {}` block (a silent destroy/recreate). No-op when no
       // equivalence check ran (i.e. every non-refactor flow).
       assertRefactorEquivalence(ctx);
+
+      // Refactor-mode guardrail: refuse to push if the run edited FETCHED
+      // (vendored) module code — a b.1 cross-repo or b.4 registry module is
+      // read-only; its concerns are fixed at the call site, never in the vendored
+      // copy. No-op when nothing under the module cache changed.
+      assertNoVendoredModuleEdits(ctx);
 
       // refuse to push if the run touched a path the operator marked
       // never-auto-modify via `protected_paths`. No-op when unset.
