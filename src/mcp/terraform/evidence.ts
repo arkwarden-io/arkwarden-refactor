@@ -5,6 +5,7 @@ import type { CrosswalkReport } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { collectWorkspaceProvenance, type ModuleProvenance } from "#app/mcp/terraform/refactor";
 import type { Severity } from "#app/mcp/terraform/types";
 import {
   VERIFICATION_STATUS_LABEL,
@@ -43,6 +44,105 @@ export interface EvidenceControlStatement {
   controls: { framework: string; control: string; title: string }[];
 }
 
+/**
+ * A refactor's evidence statement — emitted only for a refactor run. Carries the
+ * verdict, the equivalence sub-results that BACK it (when a keys-free proof ran),
+ * the adopted-module provenance, and — per §8 — BOTH what it asserts and what it
+ * explicitly does NOT. A `proposed-unproven` verdict (a b.4 third-party adoption
+ * shipped without a plan) asserts nothing about runtime behaviour.
+ */
+export interface EvidenceRefactorStatement {
+  verdict: "equivalence-proven" | "equivalence-failed" | "proposed-unproven";
+  equivalence?:
+    | {
+        resource_set_preserved: boolean;
+        arguments_preserved: boolean;
+        moves_exhaustive: boolean;
+        moves_detected: number;
+        uncovered_moves: number;
+        validate_passed: boolean;
+        fmt_clean: boolean;
+      }
+    | undefined;
+  /** every external module the config adopts, with its pinned version (provenance
+   * discipline — the analog to a SHA-pinned action). */
+  module_provenance: ModuleProvenance[];
+  /** true when the change is proposed but unproven — the unmissable b.4 marker. */
+  proposed_unproven: boolean;
+  asserts: string;
+  does_not_assert: string;
+}
+
+/** the equivalence sub-results buildRefactorStatement reads (the shape recorded
+ * in `toolState.refactorEquivalence`). */
+export interface RefactorEquivalenceInput {
+  equivalent: boolean;
+  resource_set_equivalent: boolean;
+  arg_names_equivalent: boolean;
+  moves_exhaustive: boolean;
+  moves_detected: number;
+  validate_passed: boolean;
+  fmt_clean: boolean;
+  uncovered_moves: { from: string; to: string }[];
+}
+
+/**
+ * Build the refactor evidence statement (pure). Returns undefined when nothing
+ * refactor-related happened (no equivalence proof, not a proposed-unproven b.4,
+ * no external module) so the bundle omits the section entirely. Terramend asserts
+ * only what the inputs prove — a failed or absent proof asserts nothing.
+ */
+export function buildRefactorStatement(args: {
+  equivalence?: RefactorEquivalenceInput | undefined;
+  provenance: ModuleProvenance[];
+  proposedUnproven: boolean;
+}): EvidenceRefactorStatement | undefined {
+  const { equivalence, provenance, proposedUnproven } = args;
+  if (!equivalence && !proposedUnproven && provenance.length === 0) return undefined;
+
+  let verdict: EvidenceRefactorStatement["verdict"];
+  let asserts: string;
+  let doesNotAssert: string;
+  if (equivalence?.equivalent) {
+    verdict = "equivalence-proven";
+    asserts =
+      "structure changed, behaviour preserved — same resource set, identical arguments, every relocation covered by a `moved {}` block, terraform validate + fmt clean.";
+    doesNotAssert =
+      "that unrelated resources are correct or the configuration is otherwise optimal; completeness is never claimed.";
+  } else if (equivalence) {
+    verdict = "equivalence-failed";
+    asserts =
+      "nothing — the equivalence proof did NOT pass, so this change must not be treated as behaviour-preserving.";
+    doesNotAssert = "behaviour-equivalence (the proof failed; see the run reasons).";
+  } else {
+    // proposed-unproven b.4 (or provenance recorded with no proof context).
+    verdict = "proposed-unproven";
+    asserts =
+      "nothing about runtime behaviour — this third-party-module adoption is PROPOSED only and was not verified against a plan.";
+    doesNotAssert =
+      "behaviour-equivalence (it alters behaviour and is not claimed equivalent); no terraform plan was run.";
+  }
+
+  return {
+    verdict,
+    equivalence: equivalence
+      ? {
+          resource_set_preserved: equivalence.resource_set_equivalent,
+          arguments_preserved: equivalence.arg_names_equivalent,
+          moves_exhaustive: equivalence.moves_exhaustive,
+          moves_detected: equivalence.moves_detected,
+          uncovered_moves: equivalence.uncovered_moves.length,
+          validate_passed: equivalence.validate_passed,
+          fmt_clean: equivalence.fmt_clean,
+        }
+      : undefined,
+    module_provenance: provenance,
+    proposed_unproven: verdict === "proposed-unproven",
+    asserts,
+    does_not_assert: doesNotAssert,
+  };
+}
+
 export interface EvidenceBundle {
   /** Terramend's own schema id — explicitly NOT OSCAL (see module note). */
   schema: typeof EVIDENCE_SCHEMA;
@@ -72,6 +172,9 @@ export interface EvidenceBundle {
   };
   /** the five-status legend, so the bundle is self-describing for an assessor. */
   legend: Record<VerificationStatus, string>;
+  /** present only on a refactor run — the equivalence/proposed-unproven statement
+   * with the proof that backs it (omitted entirely otherwise). */
+  refactor?: EvidenceRefactorStatement | undefined;
   disclaimer: string;
 }
 
@@ -100,8 +203,9 @@ export function buildEvidenceBundle(args: {
   subject: EvidenceSubject;
   generatedAt: string;
   version?: string;
+  refactor?: EvidenceRefactorStatement | undefined;
 }): EvidenceBundle {
-  const { scorecard, crosswalk, subject, generatedAt } = args;
+  const { scorecard, crosswalk, subject, generatedAt, refactor } = args;
   const control_statements: EvidenceControlStatement[] = crosswalk.entries.map((e) => ({
     concern_id: e.concern_id,
     rule_id: e.rule_id,
@@ -127,6 +231,7 @@ export function buildEvidenceBundle(args: {
       by_framework: crosswalk.by_framework,
     },
     legend: VERIFICATION_STATUS_LABEL,
+    ...(refactor ? { refactor } : {}),
     disclaimer: DISCLAIMER,
   };
 }
@@ -137,6 +242,9 @@ export const TerraformEmitEvidenceParams = type({
   ),
   "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
+  ),
+  "proposed_unproven?": type("boolean").describe(
+    "refactor b.4 only: set true when emitting evidence for a third-party-module adoption shipped WITHOUT a plan, so the bundle records the unmissable `proposed — unproven` marker (it asserts nothing about runtime behaviour). Ignored when a keys-free equivalence proof was already recorded this run.",
   ),
 });
 
@@ -153,10 +261,22 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       "the bundle is indicative alignment guidance, never an audit verdict, and never claims a pass it can't " +
       "code-verify. Pairs with `terraform_assess` (the human-readable report) and `terraform_emit_sarif`.",
     parameters: TerraformEmitEvidenceParams,
-    execute: execute(async ({ output_path, severity_threshold }) => {
+    execute: execute(async ({ output_path, severity_threshold, proposed_unproven }) => {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
       const { cwd, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
+
+      // refactor statement (omitted on a non-refactor run): the recorded keys-free
+      // equivalence proof + adopted-module provenance + the proposed-unproven marker.
+      const refactor = buildRefactorStatement({
+        equivalence: ctx.toolState.refactorEquivalence,
+        provenance: collectWorkspaceProvenance(cwd),
+        proposedUnproven: proposed_unproven ?? false,
+      });
+      // surface the proposed-unproven verdict to the Cloud report (cloudReport.ts):
+      // an equivalence proof, when present, takes precedence, so only record the
+      // flag when the statement actually resolved to proposed-unproven.
+      if (refactor?.proposed_unproven) ctx.toolState.refactorProposedUnproven = true;
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard as
       // terraform_emit_sarif) so it can't clobber arbitrary files on the runner.
@@ -171,6 +291,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
           commit: process.env.GITHUB_SHA,
         },
         generatedAt: new Date().toISOString(),
+        refactor,
       });
       writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`);
       log.info(
@@ -181,6 +302,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         posture: bundle.posture,
         statements: bundle.control_statements.length,
         verification: bundle.summary.verification,
+        ...(bundle.refactor ? { refactor_verdict: bundle.refactor.verdict } : {}),
       });
     }),
   });

@@ -78,6 +78,32 @@ export interface StaleFixAssessment {
 export const DEFAULT_STALE_AFTER_DAYS = 30;
 
 /**
+ * How many times the sweep will auto re-derive a remediation PR to clear a FAILING
+ * CI check before it gives up and escalates to a human. Self-heal is on by default,
+ * but a fix the engine proves green locally yet that keeps failing the consumer's
+ * CI (a cloud-credentialled `terraform plan`, a flaky integration test) must not
+ * loop forever — past the cap the PR is labelled needs-human and left alone. Only
+ * the checks-failing path is capped; a genuine base move is always a fresh refresh.
+ */
+export const DEFAULT_SELF_HEAL_MAX_ATTEMPTS = 3;
+
+/** the per-attempt label the sweep stamps on a PR each time it self-heals a red
+ * CI, so the retry budget survives across stateless runs. Accumulating (add-only):
+ * the attempt count is how many are present. */
+const SELF_HEAL_ATTEMPT_LABEL = /^terramend-self-heal-attempt-\d+$/;
+
+/** count of self-heal attempts already recorded on a PR, from its accumulated
+ * `terramend-self-heal-attempt-N` labels. */
+export function selfHealAttempts(labels: string[]): number {
+  return labels.filter((l) => SELF_HEAL_ATTEMPT_LABEL.test(l)).length;
+}
+
+/** the label to stamp when recording the next self-heal attempt (1-based). */
+export function nextSelfHealLabel(attempts: number): string {
+  return `terramend-self-heal-attempt-${attempts + 1}`;
+}
+
+/**
  * Decide what a refresh sweep should do with one open remediation PR, from git +
  * CI facts alone. Pure.
  *  - a branch carrying NON-bot commits is `human_touched` → `escalate` (never
@@ -86,10 +112,11 @@ export const DEFAULT_STALE_AFTER_DAYS = 30;
  *    `current` → `skip` (the fix is still derived against the live base).
  *  - a branch whose own CI is red (and base unchanged) is `checks_failing` →
  *    `refresh`: re-derive the fix on the current base and re-prove it (the
- *    self-heal case — a failed plan/test/policy on Terramend's own PR). The one
- *    exception is the loop guard: if it is ALREADY labelled needs-human and the
+ *    self-heal case — a failed plan/test/policy on Terramend's own PR). Two guards
+ *    stop this looping forever: (1) if it is ALREADY labelled needs-human and the
  *    base hasn't moved, re-deriving would only reproduce the same failing fix, so
- *    `skip` and leave it for a human.
+ *    `skip`; (2) once `selfHealAttempts` reaches `maxSelfHealAttempts` (default 3)
+ *    the sweep gives up and `escalate`s instead of re-deriving again.
  *  - otherwise the base moved → `stale` → `refresh`: re-derive the fix on the
  *    current base, then close it if the concern is already resolved or update it.
  *
@@ -105,6 +132,10 @@ export function assessStaleFix(input: {
   checksFailing?: boolean;
   /** the PR already carries `needs-human` — used as the self-heal loop guard. */
   alreadyEscalated?: boolean;
+  /** self-heal attempts already recorded on this PR (from its attempt labels). */
+  selfHealAttempts?: number;
+  /** the retry ceiling for self-heal (default {@link DEFAULT_SELF_HEAL_MAX_ATTEMPTS}). */
+  maxSelfHealAttempts?: number;
   ageDays?: number;
   staleAfterDays?: number;
 }): StaleFixAssessment {
@@ -141,15 +172,27 @@ export function assessStaleFix(input: {
     };
   }
 
-  // checks-failing only (base unchanged): self-heal — re-derive + re-prove, and
-  // escalate rather than force-push a fix that still can't be proven green.
+  // checks-failing only (base unchanged): self-heal — re-derive + re-prove. Bounded
+  // by the retry cap so a fix the engine proves green locally but that keeps failing
+  // the consumer's CI can't loop forever.
   if (!baseMoved && checksFailing) {
+    const attempts = input.selfHealAttempts ?? 0;
+    const max = input.maxSelfHealAttempts ?? DEFAULT_SELF_HEAL_MAX_ATTEMPTS;
+    if (attempts >= max) {
+      return {
+        status: "checks_failing",
+        action: "escalate",
+        reason: `self-heal exhausted its retry budget (${attempts}/${max} attempts) without clearing CI — escalate to needs-human and STOP; no further auto-retry on this PR`,
+        zombie: false,
+      };
+    }
     return {
       status: "checks_failing",
       action: "refresh",
       reason:
-        "the PR's checks are failing while the base is unchanged — re-derive the fix on the current base and re-prove it (✗→✓). " +
-        "If the re-derived fix still can't be proven green, escalate it to needs-human instead of force-pushing a known-failing fix.",
+        `the PR's checks are failing while the base is unchanged — self-heal attempt ${attempts + 1} of ${max}: ` +
+        "re-derive the fix on the current base and re-prove it (✗→✓), then stamp the attempt label. " +
+        "If the re-derived fix still can't be proven green, escalate to needs-human instead of force-pushing a known-failing fix.",
       zombie: false,
     };
   }
@@ -225,6 +268,9 @@ interface AssessedRemediationPr {
   commit_authors: string[];
   labels: string[];
   checks_state: ChecksState;
+  /** self-heal attempts already recorded (from the accumulated attempt labels). The
+   * sweep stops auto-retrying a red PR once this hits the cap (default 3). */
+  self_heal_attempts: number;
   age_days: number;
   status: StaleFixStatus;
   recommended_action: StaleFixAction;
@@ -253,7 +299,9 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
       "reports each PR's `checks_state` (passing/failing/pending/unknown): a PR whose OWN CI is failing (a red " +
       "`terraform plan`, a failing module test, a policy gate) is recommended for `refresh` even when its base " +
       "hasn't moved — self-heal — unless it's already labelled needs-human (then it's left for a human to avoid " +
-      "a loop). Read-only. Use it as the first step of RefreshRemediation.",
+      "a loop). Self-heal is bounded: each PR carries `self_heal_attempts` (counted from its " +
+      "`terramend-self-heal-attempt-N` labels) and after the cap (3) a still-red PR is recommended for `escalate`, " +
+      "not `refresh`, so it can't loop forever. Read-only. Use it as the first step of RefreshRemediation.",
     parameters: ListRemediationPrsParams,
     execute: execute(async ({ limit }) => {
       const cap = limit ?? 30;
@@ -294,6 +342,7 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
             .map((l) => (typeof l === "string" ? l : l.name))
             .filter(Boolean);
           const checksState = await readChecksState(ctx, owner, repo, pr.head.sha);
+          const attempts = selfHealAttempts(labels);
           const createdMs = new Date(pr.created_at).getTime();
           const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : 0;
           const assessment = assessStaleFix({
@@ -301,6 +350,7 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
             hasNonBotCommits,
             checksFailing: checksState === "failing",
             alreadyEscalated: labels.includes("needs-human"),
+            selfHealAttempts: attempts,
             ageDays,
           });
           prs.push({
@@ -316,6 +366,7 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
             commit_authors: commitAuthors,
             labels,
             checks_state: checksState,
+            self_heal_attempts: attempts,
             age_days: Math.round(ageDays),
             status: assessment.status,
             recommended_action: assessment.action,

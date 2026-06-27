@@ -26,6 +26,8 @@ describe("buildLocalTools", () => {
       "terraform_emit_evidence",
       "terraform_emit_oscal",
       "terraform_emit_sarif",
+      "terraform_equivalence_check",
+      "terraform_generate_moved",
       "terraform_module_graph",
       "terraform_module_interface",
       "terraform_module_tests",

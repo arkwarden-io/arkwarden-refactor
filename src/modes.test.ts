@@ -5,6 +5,7 @@ import {
   modes,
   NON_COMMITTING_MODES,
   PR_SUMMARY_FORMAT,
+  REFACTOR_PR_FORMAT,
   REMEDIATION_PR_FORMAT,
 } from "#app/modes";
 import { FINDING_VERIFICATION_PASS, REVIEW_FINDING_PRECEDENTS } from "#app/reviewQuality";
@@ -21,6 +22,7 @@ const EXPECTED_MODE_NAMES = [
   "Assess",
   "Remediate",
   "RefreshRemediation",
+  "Refactor",
   "Task",
 ];
 
@@ -57,6 +59,17 @@ describe("computeModes", () => {
     const byName = new Map(computeModes("opencode").map((m) => [m.name, m]));
     expect(byName.get("Remediate")?.prompt).toContain(REMEDIATION_PR_FORMAT);
     expect(byName.get("RefreshRemediation")?.prompt).toContain(REMEDIATION_PR_FORMAT);
+  });
+
+  it("embeds the refactor PR format into Refactor, and carries the b.4 proposed-unproven path", () => {
+    const refactor = computeModes("opencode").find((m) => m.name === "Refactor");
+    expect(refactor?.prompt).toContain(REFACTOR_PR_FORMAT);
+    // the behaviour-altering b.4 path: external-module resolution (anti-laundering)
+    // and the unmissable proposed-unproven marker.
+    expect(refactor?.prompt).toMatch(/download_external_modules/);
+    expect(refactor?.prompt).toMatch(/proposed — unproven/);
+    expect(REFACTOR_PR_FORMAT).toMatch(/Equivalence proof/);
+    expect(REFACTOR_PR_FORMAT).toMatch(/never be claimed|never claim/i);
   });
 
   it("embeds the FP precedents and verification pass into both review modes, and only those", () => {

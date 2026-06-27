@@ -1,0 +1,72 @@
+name: Terramend Refactor
+
+# Propose a behaviour-PRESERVING modularisation (the Refactor verb). Terramend lifts
+# a cluster of resources into a module (a house/catalogue module, a private cross-repo
+# module, or one it authors mechanically), rewrites the root to call it, and authors a
+# `moved {}` block for EVERY relocated address — then PROVES the change is a no-op with
+# the keys-free equivalence check (same resource set + identical argument names + every
+# move covered + `validate` + `fmt`). If any move is uncovered, the push is HARD-BLOCKED
+# (an uncovered move is a silent destroy/recreate on live infra) — a change it can't
+# prove behaviour-preserving is blocked, not shipped.
+#
+# Adopting a THIRD-PARTY registry module is behaviour-ALTERING, so it is never wrapped
+# in an equivalence claim: it ships labelled `proposed — unproven` (review the plan
+# yourself) unless you supply read-only state for a reviewed plan-delta. Like every
+# Terramend verb, this OPENS A PR for a human — it never merges and never deploys.
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_prs:
+        description: "Max modularisation PRs to open in one run."
+        type: string
+        default: "1"
+
+permissions:
+  contents: write # push the terramend/refactor-* branch
+  pull-requests: write # open the modularisation PR
+
+concurrency:
+  group: terramend-refactor
+  cancel-in-progress: false
+
+jobs:
+  refactor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # The equivalence proof runs `terraform validate` + `terraform fmt` (no cloud
+      # creds) — the scanner toolchain is installed so a refactor that trips a NEW
+      # finding is still caught.
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+      - name: Install checkov
+        run: pipx install checkov || pip3 install --user checkov
+
+      - name: Terramend refactor
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: Refactor
+          max_prs: ${{ inputs.max_prs || '1' }}
+          push: enabled
+          model: opencode/big-pickle
+          # Catalogue of approved modules to prefer when lifting resources (optional).
+          # module_catalogue: |
+          #   terraform-aws-modules/vpc/aws ~> 5.0
+          #   git::https://github.com/acme/tf-modules.git//aws/s3?ref=s3-v0.1.2
+          #   ./modules/networking
+          # Private cross-repo `git::` module source (ExampleEstate shape) — scoped, ephemeral.
+          # module_fetch_token: ${{ secrets.MODULE_FETCH_TOKEN }}
+          # Private Terraform REGISTRY module — TF_TOKEN_<host>, scoped + ephemeral.
+          # registry_token: ${{ secrets.TF_REGISTRY_TOKEN }}
+          # registry_host: app.terraform.io
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

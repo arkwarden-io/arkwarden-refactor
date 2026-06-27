@@ -24,6 +24,7 @@ export * from "#app/mcp/terraform/findings";
 export * from "#app/mcp/terraform/oscal";
 export * from "#app/mcp/terraform/paths";
 export * from "#app/mcp/terraform/plan";
+export * from "#app/mcp/terraform/refactor";
 export * from "#app/mcp/terraform/risk";
 export * from "#app/mcp/terraform/scanners";
 export * from "#app/mcp/terraform/subprocess";

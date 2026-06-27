@@ -12,7 +12,7 @@ tag.
 |----------|---------|--------------|
 | [`terramend-daily-security-scan.yml`](./terramend-daily-security-scan.yml) | Schedule (daily) + manual | Opens a scoped, **proven** fix PR for the most serious Terraform security issues every morning. |
 | [`terramend-pr-gate.yml`](./terramend-pr-gate.yml) | Pull request (`*.tf` changes) | **Blocks** a PR that introduces a *new* high/critical finding — without flooding on pre-existing backlog. Opens no PRs. |
-| [`terramend-self-heal.yml`](./terramend-self-heal.yml) | `workflow_run` (your CI failed on a `remediate/*` PR) | **Self-heals** a remediation PR whose own CI went red: re-derives the fix on the current base, re-proves it ✗→✓, force-updates the PR, or escalates to `needs-human`. |
+| [`terramend-self-heal.yml`](./terramend-self-heal.yml) | `workflow_run` (your CI failed on a `remediate/*` PR) | **Self-heals** a remediation PR whose own CI went red: re-derives the fix on the current base, re-proves it ✗→✓, force-updates the PR, or escalates to `needs-human`. On by default; **capped at 3 auto-retries** per PR, then handed to a human (never loops). |
 | [`terramend-weekly-refresh.yml`](./terramend-weekly-refresh.yml) | Schedule (weekly) + manual | Housekeeping sweep: refreshes stale fix PRs, closes ones already resolved upstream, heals red ones, labels human-touched ones. Stops zombie PRs piling up. |
 
 ## Why these aren't "point a coding agent at security with a prompt"

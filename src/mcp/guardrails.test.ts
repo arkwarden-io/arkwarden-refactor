@@ -21,6 +21,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertRefactorEquivalence,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   DEFAULT_ALLOWED_PATHS,
@@ -29,6 +30,7 @@ import {
   globToRegex,
   isPathAllowed,
   parseGitleaksReport,
+  REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
   REMEDIATE_MODE,
   recordRemediationPrOpened,
@@ -311,6 +313,62 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
     expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, undefined))).not.toThrow();
     expect(() => assertNoBlockedDestroy(ctx("Build", statefulDestroy))).not.toThrow();
     expect(() => assertNoBlockedDestroy(ctx(undefined, statefulDestroy))).not.toThrow();
+  });
+});
+
+describe("refactor equivalence guardrail (never push an unproven refactor)", () => {
+  // assertRefactorEquivalence reads only toolState.refactorEquivalence.
+  const ctx = (
+    selectedMode: string | undefined,
+    refactorEquivalence: ToolContext["toolState"]["refactorEquivalence"],
+  ) =>
+    ({
+      toolState: { selectedMode, refactorEquivalence },
+    }) as unknown as ToolContext;
+
+  const uncovered = {
+    equivalent: false,
+    resource_set_equivalent: true,
+    arg_names_equivalent: true,
+    moves_exhaustive: false,
+    moves_detected: 1,
+    validate_passed: true,
+    fmt_clean: true,
+    uncovered_moves: [{ from: "aws_s3_bucket.logs", to: "module.storage.aws_s3_bucket.logs" }],
+    reasons: ["1 relocated resource(s) have NO `moved {}` block"],
+  };
+
+  it("blocks a push whose refactor could not be proven equivalent", () => {
+    expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, uncovered))).toThrow(
+      /refactor equivalence guardrail/,
+    );
+    // the dangerous uncovered move is named so the agent can fix it.
+    expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, uncovered))).toThrow(
+      /aws_s3_bucket\.logs/,
+    );
+  });
+
+  it("allows the push when equivalence was proven", () => {
+    const proven = {
+      equivalent: true,
+      resource_set_equivalent: true,
+      arg_names_equivalent: true,
+      moves_exhaustive: true,
+      moves_detected: 2,
+      validate_passed: true,
+      fmt_clean: true,
+      uncovered_moves: [],
+      reasons: [],
+    };
+    expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, proven))).not.toThrow();
+  });
+
+  it("no-ops when no equivalence check ran, or outside a guarded mode", () => {
+    // a remediation never runs the check → nothing recorded → no-op.
+    expect(() => assertRefactorEquivalence(ctx(REMEDIATE_MODE, undefined))).not.toThrow();
+    // an unproven verdict in a non-guarded mode is ignored.
+    expect(() => assertRefactorEquivalence(ctx("Build", uncovered))).not.toThrow();
+    expect(() => assertRefactorEquivalence(ctx(undefined, uncovered))).not.toThrow();
   });
 });
 

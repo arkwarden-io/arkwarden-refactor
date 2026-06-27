@@ -20,6 +20,11 @@ export const REMEDIATE_MODE = "Remediate";
  * PRs, so it writes Terraform and pushes exactly like Remediate and is bounded by
  * the same guardrails. */
 export const REFRESH_REMEDIATION_MODE = "RefreshRemediation";
+/** the `refactor` verb relocates resources behind a module boundary and pushes
+ * Terraform like Remediate, so it is bounded by the same allow-list / secret /
+ * destroy guardrails — PLUS the equivalence hard-fail below (a refactor that
+ * can't prove behaviour-preservation must not reach a human). */
+export const REFACTOR_MODE = "Refactor";
 
 /** default paths these modes may modify/create: Terraform sources only. */
 export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars"] as const;
@@ -37,7 +42,11 @@ export const TERRATEST_ALLOWED_PATHS = [
 ] as const;
 
 /** modes whose pushes/PRs are bounded by these guardrails. */
-const GUARDED_MODES: ReadonlySet<string> = new Set([REMEDIATE_MODE, REFRESH_REMEDIATION_MODE]);
+const GUARDED_MODES: ReadonlySet<string> = new Set([
+  REMEDIATE_MODE,
+  REFRESH_REMEDIATION_MODE,
+  REFACTOR_MODE,
+]);
 
 function isGuardedMode(ctx: ToolContext): boolean {
   return ctx.toolState.selectedMode !== undefined && GUARDED_MODES.has(ctx.toolState.selectedMode);
@@ -435,6 +444,38 @@ export function assertNoBlockedDestroy(ctx: ToolContext): void {
       `remediation should not. Abandon this change, or, ONLY if the replacement is genuinely intended, ` +
       `set the \`allow_replace\` input to include the resource address(es):\n` +
       blocked.map((r) => `  - ${r.address} (${r.action}, ${r.type})`).join("\n"),
+  );
+}
+
+/**
+ * Block a push whose `refactor` did not PROVE behaviour-equivalence. Acts on the
+ * `terraform_equivalence_check` verdict recorded in tool state — most critically
+ * an UNCOVERED `moved {}` block, which would silently destroy and recreate live
+ * resources on apply (the single highest-risk refactor defect, a sin of
+ * commission far worse than a missed finding). Like the destroy-block gate, it
+ * engages only on evidence the proof tool actually produced: no equivalence check
+ * recorded → nothing to act on → no-op (so a remediation, which never runs the
+ * check, is unaffected). No-op outside a guarded mode. When the recorded verdict
+ * is `equivalent: false`, the push is refused with the proof's own reasons.
+ */
+export function assertRefactorEquivalence(ctx: ToolContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const proof = ctx.toolState.refactorEquivalence;
+  if (!proof || proof.equivalent) {
+    if (proof?.equivalent) log.info("» refactor equivalence guardrail ok (behaviour-preserving proven)");
+    return;
+  }
+  const uncovered =
+    proof.uncovered_moves.length > 0
+      ? `\nUNCOVERED moves (these would be DESTROYED and RECREATED on apply — add a \`moved {}\` block for each):\n` +
+        proof.uncovered_moves.map((m) => `  - ${m.from} → ${m.to}`).join("\n")
+      : "";
+  throw new Error(
+    `push blocked (refactor equivalence guardrail): terraform_equivalence_check could NOT prove this ` +
+      `refactor preserves behaviour, so it must not reach a human as an equivalence claim. Resolve these and ` +
+      `re-prove before pushing:\n` +
+      proof.reasons.map((r) => `  - ${r}`).join("\n") +
+      uncovered,
   );
 }
 

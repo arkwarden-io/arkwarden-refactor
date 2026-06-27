@@ -6,6 +6,7 @@ import { type } from "arktype";
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertRefactorEquivalence,
   enforceProtectedPaths,
   enforceRemediationPaths,
 } from "#app/mcp/guardrails";
@@ -370,6 +371,12 @@ export function PushBranchTool(ctx: ToolContext) {
       // change would destroy/replace a stateful (data-bearing) resource, unless
       // the operator allowed it via `allow_replace`. No-op when no plan ran.
       assertNoBlockedDestroy(ctx);
+
+      // Refactor-mode guardrail: refuse to push if terraform_equivalence_check
+      // could not prove the refactor preserves behaviour — most critically an
+      // uncovered `moved {}` block (a silent destroy/recreate). No-op when no
+      // equivalence check ran (i.e. every non-refactor flow).
+      assertRefactorEquivalence(ctx);
 
       // refuse to push if the run touched a path the operator marked
       // never-auto-modify via `protected_paths`. No-op when unset.

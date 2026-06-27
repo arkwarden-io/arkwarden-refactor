@@ -158,6 +158,32 @@ export interface ToolState {
   lastBlastTier?: "low" | "medium" | "high";
   lastIdempotent?: boolean;
   lastCostDirection?: "increase" | "decrease" | "no-change" | "unknown";
+  // the most recent terraform_equivalence_check verdict (the keys-free refactor
+  // EQUIVALENCE proof). set by that tool; read by the assertRefactorEquivalence
+  // push guardrail (mcp/guardrails.ts) so a refactor whose equivalence couldn't
+  // be proven — most dangerously, an UNCOVERED `moved {}` block, which would
+  // silently destroy/recreate live resources — is hard-blocked at push time on
+  // the proof's evidence, never the agent's self-report. undefined until the
+  // equivalence check runs, so it only ever gates an actual refactor flow.
+  refactorEquivalence?: {
+    equivalent: boolean;
+    // the keys-free sub-results, recorded so terraform_emit_evidence can render
+    // the equivalence statement with the proof that backs each claim (§8).
+    resource_set_equivalent: boolean;
+    arg_names_equivalent: boolean;
+    moves_exhaustive: boolean;
+    moves_detected: number;
+    validate_passed: boolean;
+    fmt_clean: boolean;
+    uncovered_moves: { from: string; to: string }[];
+    reasons: string[];
+  };
+  // set by terraform_emit_evidence when it records a b.4 third-party-module
+  // adoption shipped WITHOUT a plan (the `proposed — unproven` marker). read by
+  // the Cloud report (cloudReport.ts) so the dashboard shows that unmissable
+  // marker rather than implying a proof. An actual equivalence proof
+  // (refactorEquivalence) always takes precedence over this flag.
+  refactorProposedUnproven?: boolean;
   // number of prepush hook failures this run. push_branch runs the hook
   // while this is 0 and skips it once non-zero; never decremented within
   // a run.

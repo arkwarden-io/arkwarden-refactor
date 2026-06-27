@@ -81,6 +81,8 @@ export const Inputs = type({
   "tools_enabled?": type.string.or("undefined"),
   "module_fetch_token?": type.string.or("undefined"),
   "module_fetch_ssh_key?": type.string.or("undefined"),
+  "registry_token?": type.string.or("undefined"),
+  "registry_host?": type.string.or("undefined"),
   "review_instructions?": type.string.or("undefined"),
   "fp_filtering_instructions?": type.string.or("undefined"),
   // Terramend Cloud org token (tmnd_...) — when present, the run reports its
@@ -144,6 +146,29 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
     "explain the highest-priority risks in priority order (security → correctness →",
     "idiomatic style → tagging → cost). Do NOT modify any files and do NOT open a",
     "pull request — this is a read-only assessment.",
+  ].join("\n"),
+  Refactor: [
+    "Standardise and modularise this repository's Terraform WITHOUT changing behaviour.",
+    "Lift a cohesive cluster of raw resources behind a module boundary — an existing",
+    "module (same repo, or a pinned cross-repo one) or one you mechanically extract — and",
+    "open ONE scoped, reviewable pull request that PROVES the change is a no-op on live",
+    "infrastructure.",
+    "",
+    "Discipline:",
+    "1. EQUIVALENCE, not alteration — the resource set, every resource's arguments, and",
+    "   behaviour must be identical before and after. Generate a `moved {}` block for",
+    "   EVERY relocated address; a missing one silently destroys and recreates a resource.",
+    "2. PROVE it — terraform_equivalence_check must report `equivalent: true` (zero",
+    "   uncovered moves, resource set + arguments preserved, validate + fmt clean) before",
+    "   you push. When cloud credentials exist, a `refactor_safe` plan corroborates it.",
+    "3. SECURE defaults — when you parameterise a hardcoded value into a variable, its",
+    "   default must be the secure choice or absent; never preserve an insecure default.",
+    "4. Only modify Terraform files (*.tf, *.tfvars). A module in a separate repo is",
+    "   READ-ONLY — never open a write PR against it; fix at the call site via inputs.",
+    "",
+    "Do NOT ship a refactor you cannot prove equivalent — abandon or escalate it. Never",
+    "auto-merge; always leave the PR for human review. The PR body must carry the",
+    "equivalence proof (resource-set, argument, and moved-block coverage).",
   ].join("\n"),
 };
 
@@ -238,6 +263,8 @@ function resolveNonPromptInputs() {
     tools_enabled: core.getInput("tools_enabled") || undefined,
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
     module_fetch_ssh_key: core.getInput("module_fetch_ssh_key") || undefined,
+    registry_token: core.getInput("registry_token") || undefined,
+    registry_host: core.getInput("registry_host") || undefined,
     review_instructions: core.getInput("review_instructions") || undefined,
     fp_filtering_instructions: core.getInput("fp_filtering_instructions") || undefined,
     api_token: core.getInput("api_token") || undefined,
@@ -450,10 +477,18 @@ export function resolvePayload(
       ? withConcernFocus(basePrompt, concernIds)
       : basePrompt;
 
-  // Mask the Cloud token in logs the moment we read it — GitHub only auto-masks
-  // registered secrets, not arbitrary input values, so an `api_token` passed
-  // inline (or echoed by a debug line) would otherwise leak.
-  if (inputs.api_token) core.setSecret(inputs.api_token);
+  // Mask credential inputs in logs the moment we read them — GitHub only auto-masks
+  // registered secrets, not arbitrary input values, so a token passed inline (or
+  // echoed by a debug line) would otherwise leak. Covers the Cloud org token and the
+  // private-module credentials (git-transport + private-registry).
+  for (const secret of [
+    inputs.api_token,
+    inputs.module_fetch_token,
+    inputs.module_fetch_ssh_key,
+    inputs.registry_token,
+  ]) {
+    if (secret) core.setSecret(secret);
+  }
 
   // resolve event - use type guard for jsonPayload.event, fallback to unknown trigger
   const rawEvent = jsonPayload?.event;
@@ -589,6 +624,12 @@ export function resolvePayload(
     // written 0600 into the run tmpdir and exposed via a scoped GIT_SSH_COMMAND
     // (resolveModuleFetchEnv), never the home dir or a committed path.
     moduleFetchSshKey: inputs.module_fetch_ssh_key,
+    // scoped bearer token to fetch a private Terraform REGISTRY module (the
+    // refactor b.4 shape) at terraform init/plan. Re-admitted per-subprocess as
+    // `TF_TOKEN_<host>` by resolveRegistryTokenEnv (utils/registryAuth.ts); never
+    // persisted. `registryHost` names the host(s) it authorises (default: HCP).
+    registryToken: inputs.registry_token,
+    registryHost: inputs.registry_host,
     // a `@terramend fix …` command parsed from the triggering comment
     // body (the raw prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.

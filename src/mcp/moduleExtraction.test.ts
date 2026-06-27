@@ -146,6 +146,16 @@ describe("serviceKeywords / matchCluster", () => {
       required_variables: ["bucket_name"],
     });
     expect(candidates[1]).toMatchObject({ match: "name_keyword", kind: "registry" });
+    // each candidate carries the exhaustive moved-block mapping for adopting it —
+    // the denominator terraform_equivalence_check verifies coverage against.
+    expect(candidates[0]?.expected_moves).toEqual([
+      { from: "aws_s3_bucket.logs", to: "module.bucket.aws_s3_bucket.logs" },
+      { from: "aws_s3_bucket_versioning.logs", to: "module.bucket.aws_s3_bucket_versioning.logs" },
+    ]);
+    expect(candidates[1]?.expected_moves).toEqual([
+      { from: "aws_s3_bucket.logs", to: "module.s3-bucket.aws_s3_bucket.logs" },
+      { from: "aws_s3_bucket_versioning.logs", to: "module.s3-bucket.aws_s3_bucket_versioning.logs" },
+    ]);
   });
 
   it("drops candidates below the overlap floor", () => {

@@ -26,6 +26,7 @@ import {
   walkTfFiles,
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor";
 import { log } from "#app/utils/cli";
 
 // --- resource parsing (pure) -------------------------------------------------
@@ -132,6 +133,11 @@ export interface CandidateModule {
   overlap: number;
   /** house modules only — what the call site must wire up. */
   required_variables?: string[];
+  /** the EXHAUSTIVE `moved {}` mapping for adopting THIS candidate — one entry
+   * per cluster resource (`<type>.<name>` → `module.<name>.<type>.<name>`). This
+   * is the denominator the equivalence proof checks coverage against: emit every
+   * one or terraform_equivalence_check hard-fails on the uncovered move. */
+  expected_moves: MovedBlock[];
 }
 
 /** minimum signature/keyword overlap for a candidate to be worth reporting. */
@@ -177,18 +183,26 @@ export function matchCluster(
   houseModules: HouseModuleSignature[],
   catalogue: ModuleCatalogueEntry[],
 ): CandidateModule[] {
+  // the cluster's resources as current root addresses — the exhaustive `from`
+  // set every candidate's `moved {}` mapping must cover.
+  const clusterAddresses = cluster.resources.map((r) => `${r.type}.${r.name}`);
+  const movesInto = (callName: string) =>
+    generateMovedBlocks(clusterAddresses, callName).expected_moves;
+
   const out: CandidateModule[] = [];
   for (const house of houseModules) {
     const overlap = signatureOverlap(cluster.resource_types, house.resourceTypes);
     if (overlap < MIN_OVERLAP) continue;
+    const name = house.dir.split("/").filter(Boolean).pop() ?? house.dir;
     out.push({
-      name: house.dir.split("/").filter(Boolean).pop() ?? house.dir,
+      name,
       source: `./${house.dir}`,
       version: null,
       kind: "local",
       match: "resource_signature",
       overlap: Number(overlap.toFixed(2)),
       required_variables: house.requiredVariables,
+      expected_moves: movesInto(name),
     });
   }
   for (const entry of catalogue) {
@@ -203,6 +217,7 @@ export function matchCluster(
       kind: entry.kind,
       match: "name_keyword",
       overlap: Number(overlap.toFixed(2)),
+      expected_moves: movesInto(entry.name),
     });
   }
   // strongest candidates first; signature beats keyword at equal overlap.
@@ -284,13 +299,16 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "remediation). Deterministically clusters each root file's resources by shared name prefix " +
       "(falling back to a cohesive whole file), then matches every cluster against the repo's house " +
       "modules (by their REAL resource-type signature, with `required_variables` so you wire the actual " +
-      "interface) and the operator's `module_catalogue` (by service keyword). Files already inside a " +
-      "local module dir are never re-extracted. Refactor contract: ONE PR per cluster on branch " +
-      "`remediate/modularize-<group>`; replace the raw resources with the candidate module call; add a " +
-      "`moved {}` block per resource (old address → module address) so state is preserved; the PR may " +
-      "proceed ONLY when terraform_validate passes AND terraform_plan reports `refactor_safe: true` " +
-      "(a pure-move plan — zero add/change/destroy). A missing required variable is a PR question for " +
-      "the reviewer, never a guessed value.",
+      "interface) and the operator's `module_catalogue` (by service keyword). Each candidate carries " +
+      "`expected_moves` — the EXHAUSTIVE `moved {}` mapping for adopting it (every cluster resource → its " +
+      "new module address). Files already inside a local module dir are never re-extracted. Refactor " +
+      "contract: ONE PR per cluster on a `terramend/refactor-*` branch; replace the raw resources with the " +
+      "candidate module call; emit every `moved {}` block (use `terraform_generate_moved`, or the " +
+      "candidate's `expected_moves`) so state is preserved; then PROVE behaviour-equivalence with " +
+      "`terraform_equivalence_check` (keys-free — zero uncovered moves, resource set + argument names " +
+      "preserved, validate + fmt clean) and, when cloud creds are present, corroborate with " +
+      "`terraform_plan` (`refactor_safe: true`). A missing required variable is a PR question for the " +
+      "reviewer, never a guessed value.",
     parameters: ModuleExtractionCandidatesParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
@@ -306,7 +324,7 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
         note:
           candidates.length === 0
             ? "no extraction-worthy resource clusters found (root files with ≥3 related raw resources)"
-            : "verify any refactor with terraform_validate + terraform_plan (refactor_safe must be true)",
+            : "prove any refactor with terraform_equivalence_check (keys-free; every candidate's `expected_moves` must all be present) and, when cloud creds exist, terraform_plan (refactor_safe must be true)",
       });
     }),
   });

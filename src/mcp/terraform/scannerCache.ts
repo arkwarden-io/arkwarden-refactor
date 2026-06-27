@@ -49,6 +49,10 @@ function toolchainSignature(opts: RunScannersOptions): string {
   return JSON.stringify({
     selection: opts.selection ?? null,
     fetch: opts.terraformEnv ? Object.keys(opts.terraformEnv).sort() : null,
+    // external-module resolution changes WHICH code checkov scans, so a scan
+    // with it on must never be served a cached scan that had it off (else the
+    // b.4 internal findings would silently vanish — the laundering this guards).
+    externalModules: opts.downloadExternalModules ?? false,
   });
 }
 

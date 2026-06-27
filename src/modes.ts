@@ -271,6 +271,68 @@ When \`terraform_compliance_crosswalk\` was called, add a short auditor-facing n
 - **No raw \`+N/-M\` diff stats, no horizontal rules (\`---\`), no changelog section.** The footer is appended automatically — don't add your own.
 - **One scoped group per PR.** The body describes this group's fix only.`;
 
+// Canonical body for a Terramend REFACTOR pull request. Distinct from
+// REMEDIATION_PR_FORMAT: a refactor's deliverable is the EQUIVALENCE proof (or,
+// for a behaviour-altering b.4 adoption, an explicit `proposed — unproven`
+// marker), not a ✗→✓ re-scan. Every line maps to a tool result
+// (terraform_equivalence_check / terraform_plan / terraform_emit_evidence), so
+// the body is evidence-built, never self-reported. Appended to the Refactor mode.
+export const REFACTOR_PR_FORMAT = `### Refactor PR format
+
+Build the body in this EXACT order. Every status is backed by a tool result; omit a section whose tool didn't run, never fabricate it. Keep a blank line between block-level elements.
+
+#### 1. Status banner (first line)
+
+One GitHub alert blockquote, picked from the proof:
+
+- \`> [!NOTE]\` — **equivalence proven** (b.1/b.2/b.3): \`terraform_equivalence_check\` returned \`equivalent: true\`. One sentence: what was modularised.
+- \`> [!CAUTION]\` — **proposed — unproven** (b.4 default, no read creds): the change ADOPTS a third-party module and ALTERS behaviour; equivalence is false and NOT claimed, and no plan ran. Use the proposed-unproven banner verbatim (below). This label must be unmissable.
+- \`> [!WARNING]\` — a caveat (a required module variable left unset, an environment twin needing the same change, or a \`needs-fork\` control).
+
+#### 2. Title line
+
+A single bolded sentence naming the file + the module: \`**Modularised \\\`main.tf\\\` — extracted 4 logging resources into \\\`module.logging\\\`.**\`
+
+#### 3. \`## What changed\`
+
+The relocation in plain English (which raw resources became which module call). For a b.3 authored module, list its interface (\`variable\`s + \`output\`s). For b.4, name the adopted module + its **exact pinned version** (provenance).
+
+#### 4a. \`## Equivalence proof\` (b.1 / b.2 / b.3 — built ONLY from \`terraform_equivalence_check\`)
+
+This is the proof, not a self-report. One ✅ line per cleared check:
+
+\`\`\`
+- ✅ Resource set preserved (N resources, 0 added / 0 removed)
+- ✅ Arguments identical
+- ✅ Moved-block coverage N/N (0 uncovered)
+- ✅ terraform validate
+- ✅ terraform fmt (no diff)
+\`\`\`
+
+Add \`- ✅ Plan: refactor_safe (pure move, +0 ~0 -0)\` when \`terraform_plan\` ran. List the moves (\`<old> → <new>\`) in a collapsed \`<details>\`. If ANY check failed, the refactor is not equivalent — do not open this PR as an equivalence claim (the push guardrail blocks it anyway); fix it or fall to the b.4 path.
+
+#### 4b. \`## Proposed change — unproven\` (b.4 default — adopting a third-party module, no read creds)
+
+Lead with the proposed-unproven banner (§1), then:
+
+- **Behaviour change** — what the module adds/changes vs the inlined resources (a KMS key, an IAM role, different defaults). State plainly that this ALTERS behaviour.
+- **Module-sourced findings** — re-scanned with external-module resolution ON (so nothing is laundered); each remediated via a module INPUT, or labelled \`needs-fork\` where the module exposes no knob (never a silent pass).
+- **Provenance** — the module \`source\` + the **exact pinned version**.
+- It is asserted as **nothing more than a proposal** — "review the plan yourself."
+
+When read-only state IS supplied (opt-in), REPLACE this section with **\`## Reviewed plan delta\`**: the \`terraform_plan\` output (collapsed), reviewed — the change is then proven by the plan, not by equivalence. The supplied credential and the plan output are consumed at runtime and never stored.
+
+#### 5. Composition (when this PR also carries a remediation fix)
+
+Default is one combined PR. Keep the two proofs as **distinct, separately-readable sections** — the ✗→✓ \`## Validation\` for the fix and the \`## Equivalence proof\` for the refactor — never entangled in one narrative (an auditor reads them as different categories of change). When the reviewer wants each reviewed/reverted independently, split into two scoped PRs (one fix, one refactor).
+
+#### Body-wide rules
+
+- **Evidence-built, never self-reported.** Omit a section whose tool didn't run.
+- **Never claim equivalence for a b.4 change** — it alters behaviour; the proposed-unproven marker must never read as a proof.
+- **Blank line between block-level elements**; backtick-wrap identifiers; no raw \`+N/-M\` stats or \`---\` rules.
+- **Never auto-merge** — always leave the PR for human review.`;
+
 export function computeModes(agentId: AgentId): Mode[] {
   const t = (toolName: string) => formatMcpToolRef(agentId, toolName);
   return [
@@ -843,8 +905,8 @@ This mode keeps already-open Terramend remediation PRs healthy. A remediation PR
 
 2. **find PRs to heal**: call \`${t("list_remediation_prs")}\`. It returns each open \`remediate/<id>\` / \`terramend/generate-<slug>\` PR with its \`checks_state\` (passing/failing/pending/unknown) and a \`recommended_action\`:
    - \`skip\` — the base hasn't moved and CI is not failing; the fix is still current. Do nothing.
-   - \`escalate\` — a human pushed commits to the branch; auto-refresh would overwrite their work. Add the \`needs-human\` label (\`${t("add_labels")}\`) and post ONE short comment (\`${t("create_issue_comment")}\`) noting a manual rebase is needed. Never touch the branch.
-   - \`refresh\` — the base advanced and/or the PR's own checks are failing (\`status: checks_failing\`); act on it in step 4. A \`checks_failing\` PR is the self-heal case: re-derive the fix and **re-prove it is green**, escalating rather than force-pushing a fix that still fails.
+   - \`escalate\` — leave it for a human. Either a human pushed commits to the branch (auto-refresh would overwrite their work), or self-heal hit its retry cap (the PR's CI stayed red after 3 attempts). Add the \`needs-human\` label (\`${t("add_labels")}\`) and post ONE short comment (\`${t("create_issue_comment")}\`) with the PR's \`reason\`. Never touch the branch.
+   - \`refresh\` — the base advanced and/or the PR's own checks are failing (\`status: checks_failing\`); act on it in step 4. A \`checks_failing\` PR is the self-heal case: re-derive the fix and **re-prove it is green**, escalating rather than force-pushing a fix that still fails. Self-heal is bounded to 3 attempts per PR (tracked via the PR's \`self_heal_attempts\`); the cap is enforced for you in \`recommended_action\`, so just follow it.
 
    If there are zero \`refresh\`/\`escalate\` PRs, call \`${t("report_progress")}\` with "No Terramend remediation PRs need healing — all open fixes are current and green." and **stop**.
 
@@ -858,12 +920,70 @@ This mode keeps already-open Terramend remediation PRs healthy. A remediation PR
      - **fix → validate → plan → keep tests consistent → prove it**: apply the minimal fix for that group exactly as in **Remediate** step 4 (same \`${t("terraform_validate")}\`, \`${t("terraform_plan")}\`, \`${t("terraform_module_tests")}\`, and \`${t("terraform_verify_remediation")}\` gates, and the same guardrails — never open/keep a PR whose validate didn't pass, abandon a group that would destroy a stateful resource, etc.).
      - **force-update the PR branch**: \`${t("push_branch")}\` with \`force: true\` (the PR already exists; force-updating its branch refreshes it in place — do NOT open a second PR). The Terraform-only / secret / destroy guardrails still run at push time.
      - **refresh the body**: \`${t("update_pull_request_body")}\` rebuilt from the fresh \`${t("terraform_verify_remediation")}\` result (the Remediation PR format below), and add a one-line note that it was rebased onto the current base (\`<short-sha>\`) on this run.
-     - **self-heal guard (\`checks_failing\` PRs)**: when the PR was picked up because its own CI was red (not because the base moved), the re-derive above must come out **green** — \`${t("terraform_validate")}\`, \`${t("terraform_plan")}\` and \`${t("terraform_verify_remediation")}\` all clean — before you \`${t("push_branch")}\`. If the re-derived fix still can't be proven green (the failure is intrinsic to the fix, not transient), do NOT force-push a known-failing fix: add the \`needs-human\` label (\`${t("add_labels")}\`) and post ONE comment explaining what fails and why it needs a human, then leave the branch. This is the loop guard — a fix we can't make green is escalated once, not refreshed forever.
+     - **self-heal guard (\`checks_failing\` PRs)**: when the PR was picked up because its own CI was red (not because the base moved), the re-derive above must come out **green** — \`${t("terraform_validate")}\`, \`${t("terraform_plan")}\` and \`${t("terraform_verify_remediation")}\` all clean — before you \`${t("push_branch")}\`. If the re-derived fix still can't be proven green (the failure is intrinsic to the fix, not transient), do NOT force-push a known-failing fix: add the \`needs-human\` label (\`${t("add_labels")}\`) and post ONE comment explaining what fails and why it needs a human, then leave the branch.
+     - **record the attempt (retry cap)**: after a successful self-heal force-push, stamp the attempt label — \`${t("add_labels")}\` with \`terramend-self-heal-attempt-<N+1>\`, where N is the PR's \`self_heal_attempts\` from step 2. This tracks the retry budget across runs (the labels accumulate; the count is how many are present). Self-heal auto-retries a red PR **at most 3 times**: once a PR reaches the cap, \`${t("list_remediation_prs")}\` returns it as \`escalate\` (handled in step 2), so a fix that keeps failing the consumer's CI is handed to a human, never refreshed forever.
    - Honour every Remediate guardrail: one scoped group per PR, never auto-merge, never modify non-\`*.tf\`/\`*.tfvars\` files.
 
 5. **finalize**: call \`${t("report_progress")}\` once with a summary — how many PRs were refreshed, closed-as-resolved, or escalated, with their links (or the exact tool error if a push/close failed).
 
 ${REMEDIATION_PR_FORMAT}`,
+    },
+    {
+      name: "Refactor",
+      description:
+        "Standardise / modularise Terraform structure WITHOUT changing behaviour: lift a cluster of raw resources behind a module boundary (an existing module, or one mechanically extracted), generate a `moved {}` block for every relocated address, and open one scoped PR that PROVES equivalence (same resource set, same arguments, zero uncovered moves, validate + fmt clean). Distinct from Remediate (which fixes findings, proven by ✗→✓ re-scan); Refactor changes structure, behaviour preserved, proven by EQUIVALENCE.",
+      prompt: `### Checklist
+
+This mode standardises STRUCTURE while preserving BEHAVIOUR — the equivalence half of the operating model. It only ever ships a refactor it can PROVE is a no-op on live infrastructure. The proof is keys-free (no cloud credentials). A refactor that can't be proven equivalent is abandoned or escalated, never pushed — \`${t("push_branch")}\` hard-blocks an unproven one.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **detect**: call \`${t("module_extraction_candidates")}\`. It returns resource \`clusters\` — groups of raw root resources that should likely be a module call — each with matched \`candidates\` (house modules by resource-type signature; catalogue modules by keyword) and, per candidate, the EXHAUSTIVE \`expected_moves\` mapping (every cluster resource → its new module address). If it reports zero clusters, call \`${t("report_progress")}\` with "No modularisation candidates — the Terraform structure is already idiomatic." and **stop**.
+
+3. **pick scope — ONE cluster per PR**: take the largest / highest-cohesion cluster first. **Targeted directive override:** if YOUR TASK names specific files/resources, act only on the cluster(s) covering them. Unless the task explicitly asks for more, open **at most one PR this run**.
+
+4. **resolve the module source (risk order — PRESERVING variants only)**: choose where the module code comes from. This mode ships only behaviour-preserving refactors; pick the lowest-risk viable source:
+   - **b.2 — module exists, same repo** (candidate \`kind: local\`): call it by its \`./modules/x\` path. No credential. *Prefer this.*
+   - **b.1 — module exists, separate org repo** (candidate \`kind: git\`): use a \`git::…?ref=<pinned-sha>\` source (pin an exact commit, never a branch). Access is via the GitHub App token (or the operator's read-only deploy key) and is **READ-ONLY** — ⚠️ **NEVER open a write PR against the module repo.** If a concern lives inside the shared module, fix it at the CALL SITE via inputs, or note "fix needed in module repo \`<repo>\`" — do not edit vendored module code.
+   - **b.3 — no module exists, author it** (no candidate): MECHANICAL extraction. Take the cluster's existing resource blocks, move them verbatim into \`./modules/<name>/\`, parameterise each hardcoded value into a \`variable\` (with a SECURE \`default\`, or **no default** so the caller must set it — NEVER preserve an insecure value as a default), expose the needed \`output\`s, and replace the root resources with a \`module\` block passing the ORIGINAL values. You do the naming + structure; the equivalence check (step 8) is the guardrail that proves you changed nothing.
+   - **b.4 — third-party module (behaviour-ALTERING)**: adopting a community/registry module changes defaults and often adds resources, so equivalence is FALSE and must **never** be claimed. This is a DIFFERENT proof (a reviewed plan delta, opt-in; \`proposed — unproven\` by default) — follow the **b.4 path** at the end of this checklist INSTEAD of steps 5–11's equivalence gate. Reserve it for a genuine module adoption; a plain relocation of your own resources is b.1/b.2/b.3.
+
+5. **wire the module call**: call \`${t("terraform_module_interface")}\` on the chosen module dir to get its REAL \`variable\` names + which are required, so the \`module\` block you write passes the actual interface (a missing required variable is a PR question for the reviewer, never a guessed value). \`${t("terraform_module_graph")}\` shows existing local module dirs + callers. Apply the same secure-default discipline as Remediate: a parameterised value's default must be the secure choice or absent — never a hidden-insecure default.
+
+6. **generate the moves (exhaustive)**: call \`${t("terraform_generate_moved")}\` with the cluster's current addresses and \`to_module\` = the call name. Paste its \`hcl\` (one \`moved {}\` per resource) into a ROOT \`.tf\` file. Emit EVERY block — the candidate's \`expected_moves\` is the denominator the proof checks. A missing \`moved {}\` is the single highest-risk refactor defect: it silently DESTROYS and RECREATES the resource on apply.
+
+7. **hygiene → validate**: run \`terraform fmt\` (refactor's hygiene step — unlike Remediate, formatting IS part of this mode, and fmt-no-diff is part of the proof), then call \`${t("terraform_validate")}\`. If validate does not pass, fix it or abandon the cluster — never push a refactor whose validate failed.
+
+8. **PROVE equivalence (the gate)**: call \`${t("terraform_equivalence_check")}\`. It compares the working tree against the run-start commit and must return \`equivalent: true\` — meaning: same resource multiset (\`resource_set_diff\` empty), identical per-resource argument names, **zero \`uncovered_moves\`**, and validate + fmt clean. If \`equivalent\` is false:
+   - any \`uncovered_moves\` → add the missing \`moved {}\` block(s) for those addresses and re-run;
+   - a non-empty \`resource_set_diff.added\`/\`removed\` or \`arg_diffs\` → the refactor changed behaviour; fix it back to a true no-op, or ABANDON the cluster (it may be a behaviour-altering adoption — see step 4).
+   Do not proceed to push until \`equivalent: true\`. **Optional stronger proof:** when cloud credentials are present, call \`${t("terraform_plan")}\` — a \`refactor_safe: true\` (pure-move) plan corroborates the keys-free proof; attach the plan to the PR.
+
+9. **keep the module's tests/examples consistent** (only when you authored a module in b.3 or changed an existing module's interface): call \`${t("terraform_module_tests")}\` and update exactly the drifting \`examples/\` fixtures / tests so they match the new interface — never weaken an assertion to make a test pass.
+
+10. **branch + commit + push**: create \`terramend/refactor-<slug>\` from the **current HEAD** (the scanned checkout) via \`${t("git")}\` — do NOT switch base first. \`git add\` only the files you changed, commit with a message naming the module + cluster (e.g. \`refactor(tf): extract S3 logging resources into module.logging\`), then \`${t("push_branch")}\` (same push/prepush guidance as Build mode in *SYSTEM*). The push guardrails enforce Terraform-only paths, no inlined secrets, AND the equivalence hard-fail (an unproven refactor is refused at push).
+
+11. **open the PR (MANDATORY body)**: \`${t("create_pull_request")}\` (omit \`base\` — it resolves to the run's base branch). Build the body with the **Refactor PR format** at the end of this checklist — status banner → title → \`## What changed\` → \`## Equivalence proof\` (built ONLY from \`${t("terraform_equivalence_check")}\`, the proof not a self-report) → composition note. Optionally call \`${t("terraform_emit_evidence")}\` — it records the equivalence statement with the proof behind it. Never auto-merge.
+
+12. **finalize**: call \`${t("report_progress")}\` once with a summary — which cluster was modularised, into which module, the PR link, and the equivalence verdict (or the exact tool error if a step failed).
+
+### b.4 path — adopting a third-party module (behaviour-ALTERING, a DIFFERENT proof)
+
+Use this ONLY when the chosen source is a community/registry module that changes behaviour — equivalence is false here and must NEVER be claimed. The proof is a reviewed plan delta, gated behind opt-in read creds; by default the change ships labelled \`proposed — unproven\` and asserts nothing about runtime.
+
+- **Scan with external-module resolution ON**: call \`${t("terraform_scan")}\` with \`download_external_modules: true\` (and verify with \`${t("terraform_verify_remediation")}\`'s \`download_external_modules: true\`) so the adopted module's INTERNALS stay in scope. Skipping it would let the module's findings vanish unfixed — a false ✗→✓ ("finding-laundering"). Non-negotiable.
+- **Remediate module-sourced findings via INPUTS**: set the hardening variable at the call site — never edit vendored module code. Where the module exposes no knob for a control, label it \`needs-fork\` and surface it; never a silent pass.
+- **Pin the exact version**: a registry \`version\` or a git \`?ref=<sha>\` (provenance discipline — the analog to a SHA-pinned action); it is recorded in the evidence bundle.
+- **Proof**:
+   - **Default (no read creds)**: do NOT run a plan. Add the \`proposed-unproven\` label (\`${t("add_labels")}\`), put the proposed-unproven banner unmissably at the top of the body, and call \`${t("terraform_emit_evidence")}\` with \`proposed_unproven: true\` so the bundle records that it asserts nothing about runtime. It must NEVER read as a proven / equivalence change.
+   - **Opt-in (read-only backend/state supplied)**: call \`${t("terraform_plan")}\` and emit the **reviewed plan delta** as the proof (replacing the proposed-unproven section). No supplied credential and no plan-derived detail is stored — both are consumed at runtime and discarded.
+- Same guardrails: one cluster per PR, never auto-merge, Terraform-only, never write-PR a read-only module repo.
+
+### Guardrails (always)
+
+One cluster per PR; never auto-merge; only modify \`*.tf\` / \`*.tfvars\`; for b.1 never open a write PR against a read-only module repo. For b.1/b.2/b.3 ship ONLY a refactor proven \`equivalent: true\` — an unprovable one is abandoned or escalated, not pushed. For b.4 equivalence is never claimed: the \`proposed — unproven\` label + banner are mandatory whenever no reviewed plan was run.
+
+${REFACTOR_PR_FORMAT}`,
     },
     {
       name: "Task",

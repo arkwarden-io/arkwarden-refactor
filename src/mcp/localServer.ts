@@ -39,6 +39,8 @@ import {
   TerraformEmitEvidenceTool,
   TerraformEmitOscalTool,
   TerraformEmitSarifTool,
+  TerraformEquivalenceCheckTool,
+  TerraformGenerateMovedTool,
   TerraformPlanTool,
   TerraformScanTool,
   TerraformValidateTool,
@@ -64,6 +66,10 @@ export interface LocalMcpOptions {
   moduleFetchToken?: string | undefined;
   /** SSH/deploy key for `git::ssh://…` cross-repo modules (the SSH counterpart). */
   moduleFetchSshKey?: string | undefined;
+  /** scoped bearer token to fetch a private Terraform REGISTRY module at init. */
+  registryToken?: string | undefined;
+  /** host(s) the registry token authorises (default: app.terraform.io). */
+  registryHost?: string | undefined;
 }
 
 /** build the cwd-scoped context the read-only tools run against. */
@@ -83,6 +89,8 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       terraformMcp: false,
       moduleFetchToken: options.moduleFetchToken,
       moduleFetchSshKey: options.moduleFetchSshKey,
+      registryToken: options.registryToken,
+      registryHost: options.registryHost,
     },
     toolState: initToolState({ progressComment: undefined }),
     tmpdir: mkdtempSync(join(tmpdir(), "terramend-mcp-")),
@@ -113,6 +121,8 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformModuleInterfaceTool(ctx),
     TerraformModuleTestsTool(ctx),
     ModuleExtractionCandidatesTool(ctx),
+    TerraformEquivalenceCheckTool(ctx),
+    TerraformGenerateMovedTool(ctx),
     TerraformProviderSchemaTool(ctx),
     TerraformRootsTool(ctx),
   ];

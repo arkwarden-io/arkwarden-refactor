@@ -3,10 +3,13 @@ import type { ToolContext } from "#app/mcp/server";
 import {
   assessStaleFix,
   ClosePullRequestTool,
+  DEFAULT_SELF_HEAL_MAX_ATTEMPTS,
   groupIdFromBranch,
   isBotActor,
   isRemediationBranch,
   ListRemediationPrsTool,
+  nextSelfHealLabel,
+  selfHealAttempts,
 } from "#app/mcp/staleFix";
 
 describe("isRemediationBranch / groupIdFromBranch", () => {
@@ -133,6 +136,50 @@ describe("assessStaleFix", () => {
     const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: true, checksFailing: true });
     expect(a.action).toBe("escalate");
     expect(a.status).toBe("human_touched");
+  });
+
+  it("self-heals while under the retry cap (attempt n of 3)", () => {
+    for (const attempts of [0, 1, 2]) {
+      const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: attempts });
+      expect(a.action).toBe("refresh");
+      expect(a.reason).toContain(`attempt ${attempts + 1} of ${DEFAULT_SELF_HEAL_MAX_ATTEMPTS}`);
+    }
+  });
+
+  it("STOPS auto-retrying once the cap (3) is reached — escalates instead of looping", () => {
+    const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: 3 });
+    expect(a.action).toBe("escalate");
+    expect(a.status).toBe("checks_failing");
+    expect(a.reason).toContain("exhausted");
+  });
+
+  it("does NOT count a genuine base move against the self-heal cap", () => {
+    // a base move is a fresh reason to re-derive; the cap only bounds checks-failing self-heal.
+    const a = assessStaleFix({ baseBehindBy: 2, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: 9 });
+    expect(a.action).toBe("refresh");
+    expect(a.status).toBe("stale");
+  });
+
+  it("honours a custom maxSelfHealAttempts", () => {
+    expect(
+      assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: 1, maxSelfHealAttempts: 1 }).action,
+    ).toBe("escalate");
+    expect(
+      assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: 0, maxSelfHealAttempts: 1 }).action,
+    ).toBe("refresh");
+  });
+});
+
+describe("selfHealAttempts / nextSelfHealLabel", () => {
+  it("counts only the attempt labels and proposes the next", () => {
+    const labels = ["needs-human", "terramend-self-heal-attempt-1", "terramend-self-heal-attempt-2", "enhancement"];
+    expect(selfHealAttempts(labels)).toBe(2);
+    expect(nextSelfHealLabel(selfHealAttempts(labels))).toBe("terramend-self-heal-attempt-3");
+  });
+
+  it("is zero when no attempt labels are present", () => {
+    expect(selfHealAttempts(["needs-human", "bug"])).toBe(0);
+    expect(nextSelfHealLabel(0)).toBe("terramend-self-heal-attempt-1");
   });
 });
 
@@ -287,6 +334,50 @@ describe("ListRemediationPrsTool", () => {
     expect(listForRef).toHaveBeenCalledWith(expect.objectContaining({ ref: "sha-ddd" }));
     expect(out).toContain("checks_failing"); // status, not the default "current"/"skip"
     expect(out).toContain("refresh");
+  });
+
+  it("escalates a red PR that has hit the self-heal retry cap (3 attempt labels)", async () => {
+    const openPrs = [
+      {
+        number: 11,
+        html_url: "u11",
+        title: "fix e",
+        head: { ref: "remediate/eee", sha: "sha-eee" },
+        base: { ref: "main" },
+        labels: [
+          { name: "terramend-self-heal-attempt-1" },
+          { name: "terramend-self-heal-attempt-2" },
+          { name: "terramend-self-heal-attempt-3" },
+        ],
+      },
+    ];
+    const ctx = {
+      repo: { owner: "o", name: "r" },
+      payload: {},
+      octokit: {
+        paginate: vi.fn(async () => openPrs),
+        rest: {
+          pulls: { list: vi.fn() },
+          repos: {
+            compareCommits: vi.fn(async () => ({
+              data: { ahead_by: 1, behind_by: 0, commits: [{ author: { login: "terramend[bot]" } }] },
+            })),
+          },
+          checks: {
+            listForRef: vi.fn(async () => ({
+              data: { check_runs: [{ status: "completed", conclusion: "failure" }] },
+            })),
+          },
+        },
+      },
+    } as unknown as ToolContext;
+
+    const text = await execText(ListRemediationPrsTool(ctx))({}, {});
+    const out = text.content[0].text;
+    // 3 attempts recorded → no further auto-retry; hand it to a human instead.
+    expect(out).toContain("escalate");
+    expect(out).toContain("exhausted");
+    expect(out).toContain("self_heal_attempts"); // the budget is surfaced on the PR
   });
 });
 

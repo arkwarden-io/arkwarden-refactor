@@ -10,7 +10,7 @@ inputs:
     description: "Model to use (e.g., anthropic/claude-opus). Overrides repo settings."
     required: false
   mode:
-    description: "Pin the run to a specific mode (e.g. 'Remediate') instead of letting the agent choose from the prompt. Case-insensitive; unknown values fall back to agent selection. Recommended for deterministic CI."
+    description: "Pin the run to a specific mode (e.g. 'Remediate', 'Assess', 'Refactor', 'RefreshRemediation') instead of letting the agent choose from the prompt. Case-insensitive; unknown values fall back to agent selection. 'Refactor' is the behaviour-preserving modularise verb (proven by the keys-free equivalence check, or shipped 'proposed — unproven' for a third-party-module adoption). Recommended for deterministic CI."
     required: false
   cwd:
     description: "Working directory for the agent (defaults to GITHUB_WORKSPACE)"
@@ -88,6 +88,12 @@ inputs:
     required: false
   module_fetch_ssh_key:
     description: "Terraform remediation/generation: a private SSH/deploy key used ONLY to fetch private cross-repo Terraform modules referenced as 'git::ssh://git@github.com/<org>/<repo>.git//...' (or 'git::git@...') during 'terraform init'/'plan' — the SSH counterpart of module_fetch_token. Written 0600 into the run's temp dir (wiped at run end), exposed via a scoped GIT_SSH_COMMAND with IdentitiesOnly + accept-new host keys; never the home dir, never committed. Pass a secret (the PEM, with a YAML block scalar for multi-line) — do not hardcode. Default: unset (HTTPS-token or public/registry/local modules need no key)."
+    required: false
+  registry_token:
+    description: "Terraform refactor: a bearer token used ONLY to fetch a module from a PRIVATE Terraform registry (HCP Terraform / Terraform Enterprise / an org's private registry, e.g. 'app.terraform.io/<org>/<name>/<provider>') during 'terraform init'/'plan'/scan — the registry-protocol counterpart of module_fetch_token (which covers 'git::' module sources). Re-admitted per-subprocess as the documented TF_TOKEN_<host> env var (never written to a CLI-config file, never persisted). Required for the refactor b.4 external-module-resolution scan against a private registry, so adopted-module findings are scanned rather than laundered. Pass a secret — do not hardcode. Default: unset (public-registry/local modules need no token)."
+    required: false
+  registry_host:
+    description: "Terraform refactor: the private Terraform registry host(s) the registry_token authorises, comma- or newline-separated (e.g. 'app.terraform.io' or 'tfe.acme.internal'). Each becomes a scoped TF_TOKEN_<host> for terraform init. Default: 'app.terraform.io' (HCP Terraform) when a registry_token is set; ignored when it is not."
     required: false
   review_instructions:
     description: "Review modes: org-specific review policy appended to the Review/IncrementalReview guidance (IncrementalReview inherits Review's). Inline text — use a YAML block scalar (|) for multi-line policy. Composes with (does not replace) repo-level mode instructions from Terramend settings. Default: none."

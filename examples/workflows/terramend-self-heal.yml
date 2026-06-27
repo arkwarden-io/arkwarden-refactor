@@ -22,6 +22,12 @@ name: Terramend Self-Heal Remediation PRs
 # engine's own "escalate, don't force-push a still-failing fix" guard is the backstop.
 # See: https://docs.github.com/actions/reference/security/secure-use
 #
+# ── BOUNDED RETRIES (on by default) ──────────────────────────────────────────
+# Self-heal is enabled by default in RefreshRemediation, but capped: the engine
+# auto re-derives a red PR at most 3 times (tracked via `terramend-self-heal-attempt-N`
+# labels on the PR). After the cap it labels the PR `needs-human` and stops — a fix
+# that keeps failing the consumer's CI is handed to a human, never retried forever.
+#
 # ── ONE-TIME SETUP ───────────────────────────────────────────────────────────
 #  1. Replace the `workflows:` list below with the EXACT name(s) of the CI
 #     workflow(s) that run on your PRs (the `name:` at the top of those files) —

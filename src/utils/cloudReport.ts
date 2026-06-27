@@ -59,8 +59,9 @@ export type CloudPosture = "clean" | "advisory" | "action-required";
 // so it must be lowered to the enum value or the server's run insert rejects it.
 // NOTE: "generate" was removed with infra-generation (2026-06-22) — the engine can no
 // longer select that mode, so it's dropped here too. "review" stays: the generic
-// PR-review surface is still reachable (IncrementalReview / select_mode).
-const RUN_MODES = new Set(["remediate", "assess", "review"]);
+// PR-review surface is still reachable (IncrementalReview / select_mode). "refactor"
+// is the behaviour-preserving modularise verb (its proof rides in run.refactor below).
+const RUN_MODES = new Set(["remediate", "assess", "review", "refactor"]);
 
 /** Posture from the open concern set — any critical/high ⇒ action-required. */
 export function derivePosture(concerns: Concern[]): CloudPosture {
@@ -77,6 +78,42 @@ function normalizeMode(mode: string | undefined): string | undefined {
   if (!mode) return undefined;
   const m = mode.toLowerCase();
   return RUN_MODES.has(m) ? m : undefined;
+}
+
+/** the Cloud-bound refactor (modularise) verdict, mirrors terramend-ui
+ *  reportSchema.run.refactor.equivalence_verdict. */
+export type RefactorVerdict = "equivalence-proven" | "equivalence-failed" | "proposed-unproven";
+
+/**
+ * The refactor (modularise) proof for the Cloud report, or undefined on a
+ * non-refactor run (so the wire omits it). Built from the recorded keys-free
+ * EQUIVALENCE proof when one ran (b.1/b.2/b.3), else the b.4 `proposed — unproven`
+ * marker — an equivalence proof always wins, so a change is never both. Asserts
+ * only what the engine proved: a failed/absent proof is reported as such, never
+ * upgraded. Pure over `toolState`. Mirrors terramend-ui reportSchema.run.refactor.
+ */
+export function buildRefactorReport(toolState: ToolState):
+  | {
+      equivalence_verdict: RefactorVerdict;
+      proposed_unproven: boolean;
+      moved_block_count: number;
+      uncovered_moves: number;
+    }
+  | undefined {
+  const eq = toolState.refactorEquivalence;
+  const proposedUnproven = toolState.refactorProposedUnproven === true;
+  if (!eq && !proposedUnproven) return undefined;
+  const verdict: RefactorVerdict = eq
+    ? eq.equivalent
+      ? "equivalence-proven"
+      : "equivalence-failed"
+    : "proposed-unproven";
+  return {
+    equivalence_verdict: verdict,
+    proposed_unproven: verdict === "proposed-unproven",
+    moved_block_count: eq?.moves_detected ?? 0,
+    uncovered_moves: eq?.uncovered_moves.length ?? 0,
+  };
 }
 
 /** Build the `/report` request body from the finished run's tool state. Exported
@@ -118,6 +155,9 @@ export function buildReportBody(toolState: ToolState) {
   }));
 
   const runNumber = Number(process.env.GITHUB_RUN_NUMBER);
+  // The refactor (modularise) proof, present only on a Refactor run — keeps the
+  // wire clean (and the server's run.refactor optional) on every other mode.
+  const refactor = buildRefactorReport(toolState);
   return {
     commit_sha: process.env.GITHUB_SHA || undefined,
     posture: derivePosture(concerns),
@@ -134,6 +174,7 @@ export function buildReportBody(toolState: ToolState) {
       mode: normalizeMode(toolState.selectedMode),
       trigger: process.env.GITHUB_EVENT_NAME || undefined,
       status: "success" as const,
+      ...(refactor ? { refactor } : {}),
     },
   };
 }

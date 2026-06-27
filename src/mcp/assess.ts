@@ -24,7 +24,7 @@ import {
   type VerificationSummary,
 } from "#app/mcp/terraform/verification";
 import { log } from "#app/utils/cli";
-import { resolveModuleFetchEnv } from "#app/utils/moduleFetch";
+import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
 import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/toolSelection";
 
 /**
@@ -403,15 +403,17 @@ export function runAssessmentPipeline(
 } {
   const cwd = ctx.payload.cwd ?? process.cwd();
   const minRank = SEVERITY_RANK[threshold];
-  // same licence gate + module-fetch credential as terraform_scan, so a
-  // gated tool (e.g. tflint) shows up as INCONCLUSIVE coverage, not a silent pass.
-  // The resolved selection is returned so the read-only/auditor surfaces can be
-  // as transparent about the toolchain (gated / disabled / mistyped tokens) as
-  // terraform_scan is — silence on the assess side would read as "fully covered".
+  // same licence gate + module credentials (git-transport + private-registry
+  // token) as terraform_scan, so a gated tool (e.g. tflint) shows up as
+  // INCONCLUSIVE coverage, not a silent pass, and a private cross-repo/registry
+  // module still resolves during the read-only scan's init. The resolved selection
+  // is returned so the read-only/auditor surfaces can be as transparent about the
+  // toolchain (gated / disabled / mistyped tokens) as terraform_scan is — silence
+  // on the assess side would read as "fully covered".
   const selection = resolveToolSelection(ctx.payload);
   const outcomes = runScanners(cwd, {
     selection,
-    terraformEnv: resolveModuleFetchEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
+    terraformEnv: resolveModuleCredentialEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
   });
   const scanned = attachSourceSnippets(
     sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))

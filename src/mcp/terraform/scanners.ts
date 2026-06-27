@@ -737,7 +737,7 @@ interface TrivyResult {
 
 // --- checkov --------------------------------------------------------------
 
-function scanCheckov(cwd: string): ScannerOutcome {
+function scanCheckov(cwd: string, downloadExternalModules = false): ScannerOutcome {
   // `--framework terraform` keeps checkov to Terraform only. By default checkov
   // also scans github_actions / dockerfile / secrets / kubernetes / etc., which
   // surfaces concerns in files Terramend can never remediate (the path guardrail
@@ -746,7 +746,16 @@ function scanCheckov(cwd: string): ScannerOutcome {
   // NB: no `--compact` — it omits `code_block` from the JSON, which is exactly
   // the offending source we attach to each finding (the detail's "flagged
   // location"). `--quiet` already suppresses the progress banner.
-  const r = run("checkov", ["-d", ".", "--framework", "terraform", "-o", "json", "--quiet"], cwd);
+  //
+  // `--download-external-modules true` (off by default in checkov, and in
+  // Terramend) makes checkov resolve and scan INSIDE registry/git modules. The
+  // refactor `b.4` path (adopting a third-party module) MUST turn this on: a
+  // naive re-scan with it off stops looking inside the adopted module, so a pile
+  // of findings would vanish without being fixed — a false ✗→✓ ("finding-
+  // laundering"). Off by default keeps the normal scan fast and offline.
+  const args = ["-d", ".", "--framework", "terraform", "-o", "json", "--quiet"];
+  if (downloadExternalModules) args.push("--download-external-modules", "true");
+  const r = run("checkov", args, cwd);
   if (r.missing) return skipped("checkov", "checkov not installed");
   try {
     return { source: "checkov", ran: true, concerns: parseCheckovOutput(r.stdout, cwd) };
@@ -848,6 +857,11 @@ export interface RunScannersOptions {
   /** module-fetch credential env, threaded into `terraform validate`'s
    * init so a private cross-repo `git::` module resolves during a scan. */
   terraformEnv?: Record<string, string> | undefined;
+  /** when true, checkov resolves and scans INSIDE registry/git modules
+   * (`--download-external-modules true`). Required by the refactor b.4 path so
+   * adopting a third-party module can't launder its internal findings; off by
+   * default to keep the normal scan fast and offline. */
+  downloadExternalModules?: boolean | undefined;
 }
 
 /** run every scanner once over `cwd`. shared by `terraform_scan` and the
@@ -855,7 +869,7 @@ export interface RunScannersOptions {
  * scanner the selection has turned off is emitted as `skipped` (never run), so
  * the gate applies identically to the scan and its verification re-scan. */
 export function runScanners(cwd: string, opts: RunScannersOptions = {}): ScannerOutcome[] {
-  const { selection, terraformEnv } = opts;
+  const { selection, terraformEnv, downloadExternalModules } = opts;
   const gate = (source: Concern["source"], runner: () => ScannerOutcome): ScannerOutcome => {
     if (!selection) return runner();
     const id = scannerToolId(source);
@@ -869,7 +883,7 @@ export function runScanners(cwd: string, opts: RunScannersOptions = {}): Scanner
     gate("terraform-validate", () => scanValidate(cwd, terraformEnv)),
     gate("tflint", () => scanTflint(cwd)),
     gate("trivy", () => scanTrivy(cwd)),
-    gate("checkov", () => scanCheckov(cwd)),
+    gate("checkov", () => scanCheckov(cwd, downloadExternalModules)),
   ];
 }
 

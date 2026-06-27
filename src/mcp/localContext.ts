@@ -23,14 +23,16 @@ export interface LocalToolContext {
     | "autonomyThreshold"
     | "costIncreaseBlockUsd"
     | "moduleCatalogue"
-    // the unified tool selection + module-fetch credential are honoured on
-    // the local stdio MCP server too (read-only scans + private-module init).
+    // the unified tool selection + module-fetch/registry credentials are honoured
+    // on the local stdio MCP server too (read-only scans + private-module init).
     | "toolsEnabled"
     | "gitleaks"
     | "terratest"
     | "terraformMcp"
     | "moduleFetchToken"
     | "moduleFetchSshKey"
+    | "registryToken"
+    | "registryHost"
   >;
   toolState: ToolState;
   tmpdir: string;

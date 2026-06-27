@@ -1,0 +1,80 @@
+# Example: on-demand (+ optional scheduled) Terraform modularisation — the Refactor verb.
+#
+# Terramend lifts a cluster of raw resources into a module call WITHOUT changing
+# behaviour, authoring a `moved {}` block for every relocated address, and opens
+# ONE `terramend/refactor-*` PR — but only when the keys-free equivalence check
+# passes (same resource set + identical argument names + every move covered +
+# `validate` + `fmt`, no cloud credentials). An uncovered move is a silent
+# destroy/recreate, so it HARD-FAILS the push. A change it can't prove
+# behaviour-preserving is blocked, not shipped. It never auto-merges.
+#
+# Adopting a third-party REGISTRY module is behaviour-altering, so it's never wrapped
+# in an equivalence claim: it ships labelled `proposed — unproven` (review the plan
+# yourself) unless you supply read-only state for a reviewed plan-delta.
+#
+# Copy this into .github/workflows/ and set the BYOK model secret (here
+# ANTHROPIC_API_KEY). Third-party actions are pinned to a commit SHA (version in the
+# trailing comment) — the supply-chain-safe default; bump the SHA when you bump the
+# version. `IgnatG/terramend-action@main` tracks the default branch; pin to a SHA too
+# if your policy requires it.
+
+name: terramend-refactor
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_prs:
+        description: "Max modularisation PRs to open in one run."
+        type: string
+        default: "1"
+  # Opt into a quiet cadence if you want standing modularisation proposals:
+  # schedule:
+  #   - cron: "0 5 1 * *" # monthly, 1st at 05:00 UTC
+
+permissions:
+  contents: write # push the terramend/refactor-* branch
+  pull-requests: write # open the modularisation PR
+
+concurrency:
+  group: terramend-refactor
+  cancel-in-progress: false
+
+jobs:
+  refactor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0 # full history so the before-tree / move detection resolves
+
+      # The equivalence proof runs `terraform validate` + `terraform fmt` (no cloud
+      # creds). The scanner toolchain is installed so a refactor that trips a NEW
+      # finding is still caught. Any tool that's absent is reported "skipped".
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false # the wrapper pollutes `validate -json` stdout
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - run: pipx install checkov
+
+      - name: Run Terramend
+        uses: IgnatG/terramend-action@main
+        with:
+          # mode: Refactor ships a vetted built-in prompt — no `prompt:` is needed.
+          mode: Refactor
+          max_prs: ${{ inputs.max_prs || '1' }}
+          # restricted = push the terramend/refactor-* feature branch only (enough to
+          # open a PR); the default branch, tags, and branch deletes stay blocked.
+          push: restricted
+          # Prefer these approved modules when lifting resources (optional):
+          # module_catalogue: |
+          #   terraform-aws-modules/vpc/aws ~> 5.0
+          #   ./modules/networking
+          # Private cross-repo `git::` module source — scoped, ephemeral:
+          # module_fetch_token: ${{ secrets.MODULE_FETCH_TOKEN }}
+          # Private Terraform REGISTRY module — TF_TOKEN_<host>, scoped + ephemeral:
+          # registry_token: ${{ secrets.TF_REGISTRY_TOKEN }}
+          # registry_host: app.terraform.io
+        env:
+          # BYOK — supply the key for your provider (Anthropic shown).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}

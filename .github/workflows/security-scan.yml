@@ -1,0 +1,80 @@
+name: Security scan
+
+# We sell Terraform security scanning, so we hold our own engine to the same bar:
+# Semgrep SAST over the TypeScript source, plus Trivy for committed secrets and
+# known-vulnerable dependencies (it reads pnpm-lock.yaml directly).
+#
+# LICENSING — permissive OSS, INTERNAL CI only, never bundled into what we ship:
+#   • Trivy   — Apache-2.0
+#   • Semgrep CE engine — LGPL-2.1; internal use of its registry rules is permitted
+#     (the Semgrep Rules License only restricts shipping them in a competing product).
+#
+# ROLLOUT — report-only on first landing so an existing-code baseline doesn't
+# red-wall every PR. Each step marks the ONE flag to flip to make it a hard gate.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - name: Install Semgrep
+        run: pipx install semgrep==1.168.0
+      - name: Semgrep
+        # Report-only (|| true). `--config auto` selects community rulesets; internal
+        # CI use of those rules is permitted by the Semgrep Rules License.
+        run: |
+          semgrep scan --config auto src \
+            --sarif --output semgrep.sarif || true
+      - name: Upload Semgrep SARIF
+        if: always() && hashFiles('semgrep.sarif') != ''
+        continue-on-error: true # don't fail the job if GitHub code scanning (GHAS) is off
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  supply-chain:
+    name: Secrets + dependency CVEs (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: v0.55.0 # match the version the product bakes (Dockerfile)
+      - name: Trivy filesystem (secrets + vuln)
+        # --exit-code 0 = report-only. Set `--exit-code 1 --severity HIGH,CRITICAL`
+        # to gate once the baseline is triaged. node_modules is excluded — we scan the
+        # pnpm-lock.yaml manifest, not the installed tree.
+        run: |
+          trivy fs . \
+            --scanners vuln,secret \
+            --skip-dirs '**/node_modules/**,**/.stryker-tmp/**' \
+            --format sarif --output trivy.sarif \
+            --exit-code 0
+      - name: Upload Trivy SARIF
+        if: always() && hashFiles('trivy.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-fs

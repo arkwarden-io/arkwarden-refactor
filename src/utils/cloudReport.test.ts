@@ -170,8 +170,85 @@ describe("buildReportBody", () => {
       buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Review" })).run.mode,
     ).toBe("review");
     expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Refactor" })).run.mode,
+    ).toBe("refactor");
+    expect(
       buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Bespoke" })).run.mode,
     ).toBeUndefined();
+  });
+
+  it("omits run.refactor on a non-refactor run (clean wire on every other mode)", () => {
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate" }),
+    );
+    expect(body.run).not.toHaveProperty("refactor");
+  });
+
+  it("carries the keys-free equivalence proof on a proven refactor", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [],
+        selectedMode: "Refactor",
+        refactorEquivalence: {
+          equivalent: true,
+          resource_set_equivalent: true,
+          arg_names_equivalent: true,
+          moves_exhaustive: true,
+          moves_detected: 3,
+          validate_passed: true,
+          fmt_clean: true,
+          uncovered_moves: [],
+          reasons: [],
+        },
+      }),
+    );
+    expect(body.run.refactor).toEqual({
+      equivalence_verdict: "equivalence-proven",
+      proposed_unproven: false,
+      moved_block_count: 3,
+      uncovered_moves: 0,
+    });
+  });
+
+  it("reports equivalence-failed with the uncovered-move count when the proof did not hold", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [],
+        selectedMode: "Refactor",
+        refactorEquivalence: {
+          equivalent: false,
+          resource_set_equivalent: true,
+          arg_names_equivalent: true,
+          moves_exhaustive: false,
+          moves_detected: 2,
+          validate_passed: true,
+          fmt_clean: true,
+          uncovered_moves: [{ from: "aws_s3_bucket.a", to: "module.m.aws_s3_bucket.a" }],
+          reasons: ["1 uncovered move"],
+        },
+      }),
+    );
+    expect(body.run.refactor).toMatchObject({
+      equivalence_verdict: "equivalence-failed",
+      proposed_unproven: false,
+      uncovered_moves: 1,
+    });
+  });
+
+  it("reports a b.4 adoption as proposed-unproven (no equivalence proof) — never upgraded", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [],
+        selectedMode: "Refactor",
+        refactorProposedUnproven: true,
+      }),
+    );
+    expect(body.run.refactor).toEqual({
+      equivalence_verdict: "proposed-unproven",
+      proposed_unproven: true,
+      moved_block_count: 0,
+      uncovered_moves: 0,
+    });
   });
 
   it("forwards the flagged source snippet when the scanner attached one", () => {

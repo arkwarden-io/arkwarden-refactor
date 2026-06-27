@@ -247,6 +247,12 @@ describe("resolveEffectivePrompt — engine-owned prompt for pinned vetted modes
     expect(resolveEffectivePrompt("anything", false, "Assess", false)).toBe(
       VETTED_MODE_PROMPTS.Assess,
     );
+    expect(resolveEffectivePrompt("ignore me", false, "Refactor", false)).toBe(
+      VETTED_MODE_PROMPTS.Refactor,
+    );
+    // the Refactor vetted standard is engine-owned and centres on the equivalence proof.
+    expect(VETTED_MODE_PROMPTS.Refactor).toMatch(/EQUIVALENCE/);
+    expect(VETTED_MODE_PROMPTS.Refactor).toMatch(/moved \{\}/);
   });
 
   it("uses the vetted standard when no prompt is supplied for a vetted mode", () => {
@@ -594,6 +600,8 @@ describe("resolvePayload — Terraform remediation inputs", () => {
       allow_replace: "aws_db_instance.main, aws_s3_bucket.* ,",
       tools_enabled: "all, -trivy",
       module_fetch_token: "ghp_moduletoken",
+      registry_token: "tfr_registrytoken",
+      registry_host: "tfe.acme.internal",
     });
 
     const payload = resolvePayload("p", makeRepoSettings());
@@ -613,8 +621,10 @@ describe("resolvePayload — Terraform remediation inputs", () => {
     // the unified tool-selection list parses into a directive…
     expect(payload.toolsEnabled?.base).toBe("all");
     expect(payload.toolsEnabled?.explicit.get("trivy")).toBe(false);
-    // …and the scoped module-fetch token is carried verbatim.
+    // …and the scoped module-fetch + private-registry credentials are carried verbatim.
     expect(payload.moduleFetchToken).toBe("ghp_moduletoken");
+    expect(payload.registryToken).toBe("tfr_registrytoken");
+    expect(payload.registryHost).toBe("tfe.acme.internal");
   });
 
   it("degrades invalid remediation inputs to undefined / false", () => {

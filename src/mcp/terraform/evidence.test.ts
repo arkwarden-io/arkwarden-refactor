@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildAssessment } from "#app/mcp/assess";
 import { buildCrosswalkReport } from "#app/mcp/crosswalk";
-import { buildEvidenceBundle, EVIDENCE_SCHEMA } from "#app/mcp/terraform/evidence";
+import {
+  buildEvidenceBundle,
+  buildRefactorStatement,
+  EVIDENCE_SCHEMA,
+} from "#app/mcp/terraform/evidence";
+import type { ModuleProvenance } from "#app/mcp/terraform/refactor";
 import type { Concern } from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 
@@ -68,5 +73,57 @@ describe("buildEvidenceBundle", () => {
     const a = JSON.stringify(bundleFor([concern({ id: "x" })]));
     const b = JSON.stringify(bundleFor([concern({ id: "x" })]));
     expect(a).toBe(b);
+  });
+});
+
+describe("buildRefactorStatement", () => {
+  const provenance: ModuleProvenance[] = [
+    { name: "vpc", source: "terraform-aws-modules/vpc/aws", version: "5.1.2", kind: "registry", pinned: true },
+  ];
+  const proven = {
+    equivalent: true,
+    resource_set_equivalent: true,
+    arg_names_equivalent: true,
+    moves_exhaustive: true,
+    moves_detected: 3,
+    validate_passed: true,
+    fmt_clean: true,
+    uncovered_moves: [],
+  };
+
+  it("returns undefined when nothing refactor-related happened (omits the section)", () => {
+    expect(
+      buildRefactorStatement({ equivalence: undefined, provenance: [], proposedUnproven: false }),
+    ).toBeUndefined();
+  });
+
+  it("asserts behaviour-preservation for a proven equivalence, with the backing sub-results", () => {
+    const s = buildRefactorStatement({ equivalence: proven, provenance: [], proposedUnproven: false });
+    expect(s?.verdict).toBe("equivalence-proven");
+    expect(s?.proposed_unproven).toBe(false);
+    expect(s?.equivalence).toMatchObject({ moves_exhaustive: true, uncovered_moves: 0, moves_detected: 3 });
+    expect(s?.asserts).toMatch(/behaviour preserved/);
+    expect(s?.does_not_assert).toMatch(/completeness is never claimed/);
+  });
+
+  it("asserts NOTHING when the equivalence proof failed", () => {
+    const failed = { ...proven, equivalent: false, moves_exhaustive: false, uncovered_moves: [{ from: "a.b", to: "module.m.a.b" }] };
+    const s = buildRefactorStatement({ equivalence: failed, provenance: [], proposedUnproven: false });
+    expect(s?.verdict).toBe("equivalence-failed");
+    expect(s?.asserts).toMatch(/nothing/i);
+  });
+
+  it("records a b.4 adoption as proposed-unproven — asserts nothing about runtime, records provenance", () => {
+    const s = buildRefactorStatement({ equivalence: undefined, provenance, proposedUnproven: true });
+    expect(s?.verdict).toBe("proposed-unproven");
+    expect(s?.proposed_unproven).toBe(true);
+    expect(s?.module_provenance).toEqual(provenance);
+    expect(s?.asserts).toMatch(/nothing about runtime behaviour/);
+    expect(s?.does_not_assert).toMatch(/no terraform plan was run/);
+  });
+
+  it("an equivalence proof takes precedence over the proposed_unproven flag", () => {
+    const s = buildRefactorStatement({ equivalence: proven, provenance, proposedUnproven: true });
+    expect(s?.verdict).toBe("equivalence-proven");
   });
 });
