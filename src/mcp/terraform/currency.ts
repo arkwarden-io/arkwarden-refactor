@@ -141,7 +141,7 @@ export type LookupStatus = "ok" | "not_found" | "error" | "unsupported_source";
 
 /** strip a leading default-registry host; reject other hosts (private/TFE
  * registries use different auth + paths — out of scope for the public check). */
-function normalizeRegistryPath(base: string, expectedSegments: number): string | null {
+export function normalizeRegistryPath(base: string, expectedSegments: number): string | null {
   const segments = base.split("/").filter(Boolean);
   if (segments.length === expectedSegments + 1 && segments[0]?.includes(".")) {
     if (segments[0] !== "registry.terraform.io") return null;
@@ -150,30 +150,42 @@ function normalizeRegistryPath(base: string, expectedSegments: number): string |
   return segments.length === expectedSegments ? segments.join("/") : null;
 }
 
-async function fetchVersionList(
+/**
+ * One registry GET that returns parsed JSON or a per-lookup status. Shared by
+ * the version-currency lookups here and the registry module-detail/search
+ * lookups in `./registry.ts` so every registry call degrades green identically:
+ * 404 → `not_found`, network/non-2xx/parse failure → `error`.
+ */
+export async function fetchRegistryJson(
   url: string,
-  extract: (body: unknown) => string[] | null,
-): Promise<{ status: LookupStatus; versions: string[] }> {
+): Promise<{ status: LookupStatus; body: unknown }> {
   let response: Response;
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   } catch {
-    return { status: "error", versions: [] };
+    return { status: "error", body: null };
   }
-  if (response.status === 404) return { status: "not_found", versions: [] };
-  if (!response.ok) return { status: "error", versions: [] };
-  let body: unknown;
+  if (response.status === 404) return { status: "not_found", body: null };
+  if (!response.ok) return { status: "error", body: null };
   try {
-    body = await response.json();
+    return { status: "ok", body: await response.json() };
   } catch {
-    return { status: "error", versions: [] };
+    return { status: "error", body: null };
   }
+}
+
+async function fetchVersionList(
+  url: string,
+  extract: (body: unknown) => string[] | null,
+): Promise<{ status: LookupStatus; versions: string[] }> {
+  const { status, body } = await fetchRegistryJson(url);
+  if (status !== "ok") return { status, versions: [] };
   const versions = extract(body);
   if (versions === null) return { status: "error", versions: [] };
   return { status: "ok", versions };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

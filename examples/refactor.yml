@@ -69,7 +69,15 @@ jobs:
           # restricted = push the terramend/refactor-* feature branch only (enough to
           # open a PR); the default branch, tags, and branch deletes stay blocked.
           push: restricted
-          # Prefer these approved modules when lifting resources (optional):
+          # Strongly recommended for module-heavy refactors: pair HashiCorp's
+          # terraform-mcp-server so adopting a third-party module uses its real
+          # provider arguments. ubuntu-latest has docker; degrades green if absent.
+          # MPL-2.0, opt-in (we don't bundle it). Terramend's built-in
+          # terraform_module_lookup / terraform_module_search already read a published
+          # module's inputs/outputs from the registry without it.
+          # terraform_mcp: "true"
+          # Prefer these approved modules when lifting resources (optional). Publishing
+          # your own vetted modules to the registry lets the agent search + reuse them:
           # module_catalogue: |
           #   terraform-aws-modules/vpc/aws ~> 5.0
           #   ./modules/networking

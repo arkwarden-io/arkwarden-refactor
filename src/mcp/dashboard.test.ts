@@ -33,16 +33,16 @@ describe("buildDashboardBody", () => {
     suppressed: [{ title: "public bucket (intentional)", reason: "static site" }],
   };
 
-  it("renders every section with counts, links, checkboxes and the marker", () => {
+  it("renders every section with counts, links and the marker", () => {
     const body = buildDashboardBody(base);
     expect(body).toContain("## Open remediation PRs (2)");
     expect(body).toContain("[#12](https://gh/pr/12) — encrypt S3 state bucket");
     expect(body).toContain("⚠️ stale"); // zombie PR annotated
     expect(body).toContain("## Waiting — not yet opened (1)");
-    expect(body).toContain(
-      "- [ ] **add tags everywhere** `low` — 8 files _(held back by max_prs)_",
-    );
-    expect(body).toContain("<!-- group:abc123 -->"); // on-demand request anchor
+    expect(body).toContain("- **add tags everywhere** `low` — 8 files _(held back by max_prs)_");
+    // A plain list, not a tickable checkbox — nothing reads a ticked box back yet.
+    expect(body).not.toContain("- [ ]");
+    expect(body).toContain("<!-- group:abc123 -->"); // reserved anchor for a future consumer
     expect(body).toContain("## Suppressed (1)");
     expect(body).toContain("public bucket (intentional)");
     expect(body.trimEnd().endsWith(DASHBOARD_MARKER)).toBe(true);

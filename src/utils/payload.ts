@@ -665,6 +665,10 @@ export function resolvePayload(
   /** The org's mandatory pack-control ids from the Cloud run-context (org-scoped).
    *  Merged with the local `required_controls` so the dashboard policy gates CI. */
   orgRequiredControls: string[] = [],
+  /** Cloud-managed module credentials from the run-context (the dashboard Refactor
+   *  dialog). A FALLBACK only — an explicit `module_fetch_token` / `registry_token`
+   *  input always wins. undefined when none are stored for the repo. */
+  managedCredentials?: { moduleFetchToken?: string; registryToken?: string },
 ) {
   const [rawPrompt, jsonPayload] =
     typeof resolvedPromptInput !== "string"
@@ -846,8 +850,10 @@ export function resolvePayload(
     toolsEnabled: parseToolSelection(inputs.tools_enabled ?? fileConfig.tools_enabled),
     // scoped credential to FETCH private cross-repo `git::` modules at
     // terraform init/plan (the ExampleEstate shape). Injected per-subprocess via
-    // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git.
-    moduleFetchToken: inputs.module_fetch_token,
+    // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git. The
+    // action input wins; a Cloud-managed credential (from the run-context, set in
+    // the dashboard Refactor dialog) is the fallback when no input was supplied.
+    moduleFetchToken: inputs.module_fetch_token ?? managedCredentials?.moduleFetchToken,
     // private-key counterpart for `git::ssh://…` / deploy-key module sources;
     // written 0600 into the run tmpdir and exposed via a scoped GIT_SSH_COMMAND
     // (resolveModuleFetchEnv), never the home dir or a committed path.
@@ -856,7 +862,8 @@ export function resolvePayload(
     // refactor b.4 shape) at terraform init/plan. Re-admitted per-subprocess as
     // `TF_TOKEN_<host>` by resolveRegistryTokenEnv (utils/registryAuth.ts); never
     // persisted. `registryHost` names the host(s) it authorises (default: HCP).
-    registryToken: inputs.registry_token,
+    // Action input wins; the Cloud-managed credential is the fallback.
+    registryToken: inputs.registry_token ?? managedCredentials?.registryToken,
     registryHost: inputs.registry_host,
     // which module-source variant a Refactor (or combined Remediate+Refactor) run
     // is pinned to (auto | same-repo | org-repo | author | third-party). Folded

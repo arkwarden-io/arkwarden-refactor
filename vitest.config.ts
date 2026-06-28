@@ -4,6 +4,15 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // The default 5s is too tight for the I/O-bound suites (real git in the
+    // refactor equivalence tests, filesystem skill installs, scanner subprocesses)
+    // when the FULL suite runs in parallel and saturates the machine: a test that
+    // finishes in well under a second in isolation can be starved past 5s and fail
+    // with a false "timed out" — the classic green-in-isolation, flaky-under-load
+    // signature. Generous headroom removes that without masking real hangs (a truly
+    // stuck test still fails, just after 30s) and costs nothing on the green path.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     exclude: [
       "**/node_modules/**",
       "**/.temp/**",

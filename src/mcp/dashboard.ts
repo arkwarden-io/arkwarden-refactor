@@ -10,14 +10,17 @@ import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
  * Dependency Dashboard, mapped to Terramend). ONE issue per repo gives the
  * maintainer a stable, at-a-glance view of the Terraform remediation state:
  * which remediation PRs are open, which concern-groups are waiting (held back by
- * the per-run/concurrency caps), and which findings are suppressed — with a
- * checkbox to request a PR for a waiting group on demand.
+ * the per-run/concurrency caps), and which findings are suppressed. A waiting
+ * group is opened on demand from the dashboard's Remediate button or a
+ * `@terramend fix …` comment — the surfaces that actually dispatch a run.
  *
  * This file is the engine seam: a pure body renderer (`buildDashboardBody`) and
- * an upsert tool that finds-or-creates the single issue. Reacting to a ticked
- * checkbox (dispatch a run for that group) is the Cloud webhook's job — the
- * checkbox is the affordance + the durable record either way. In keeping with the
- * product's hard rule, the dashboard never merges or deploys anything.
+ * an upsert tool that finds-or-creates the single issue. Each waiting row carries
+ * a hidden `<!-- group:ID -->` anchor reserved for a future tick-to-request
+ * consumer (a Renovate-style checkbox read back on the next run); that consumer
+ * is not yet wired, so the body renders a plain list rather than a checkbox that
+ * would silently do nothing. In keeping with the product's hard rule, the
+ * dashboard never merges or deploys anything.
  */
 
 /** trailing marker that identifies the dashboard issue when we search for it. */
@@ -78,14 +81,15 @@ export function buildDashboardBody(data: DashboardData): string {
     lines.push("_Nothing waiting._");
   } else {
     lines.push(
-      "Tick a box to ask Terramend to open a remediation PR for that group on its next run.",
+      "Open a PR for any of these on demand — use the dashboard's Remediate button, or comment " +
+        "`@terramend fix …` (by file, severity, or rule).",
     );
     for (const p of data.pending) {
       const sev = p.severity ? ` \`${p.severity}\`` : "";
       const files = p.files ? ` — ${p.files}` : "";
       const reason = p.reason ? ` _(${p.reason})_` : "";
       const marker = p.group_id ? ` <!-- group:${p.group_id} -->` : "";
-      lines.push(`- [ ] **${p.title}**${sev}${files}${reason}${marker}`);
+      lines.push(`- **${p.title}**${sev}${files}${reason}${marker}`);
     }
   }
   lines.push("");
@@ -149,8 +153,9 @@ export function UpsertRemediationDashboardTool(ctx: ToolContext) {
     name: "upsert_remediation_dashboard",
     description:
       "Create or update the repo's single Terramend Remediation Dashboard issue: a stable, pinned " +
-      "summary of open remediation PRs, the concern groups waiting to be opened (with a checkbox to request " +
-      "one on demand), and suppressed findings. Idempotent — it reuses the existing dashboard issue (found by " +
+      "summary of open remediation PRs, the concern groups waiting to be opened (each requestable on demand " +
+      "via the Remediate button or a `@terramend fix` comment), and suppressed findings. Idempotent — it " +
+      "reuses the existing dashboard issue (found by " +
       "the `terramend-dashboard` label) instead of filing a new one each run. Call it at the END of a " +
       "Remediate/RefreshRemediation run with the current state. Blocked under `push: disabled`. Never merges.",
     parameters: RemediationDashboardParams,

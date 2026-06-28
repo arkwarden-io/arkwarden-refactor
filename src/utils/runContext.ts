@@ -50,6 +50,21 @@ export interface RepoSettings {
  */
 export type AccountPlan = "none" | "payg";
 
+/**
+ * Cloud-managed module credentials for this repo, entered once in the dashboard's
+ * Refactor dialog and sealed at rest. Delivered over the authenticated, repo-scoped
+ * run-context call (never the GitHub `repository_dispatch` payload). Used by the
+ * engine only as a FALLBACK for the matching action inputs — an explicit
+ * `module_fetch_token` / `registry_token` input always wins. Both fields optional;
+ * absent on OSS / unmanaged runs or when none were stored.
+ */
+export interface ModuleCredentials {
+  /** read-only PAT for a private cross-repo `git::` module (refactor b.1). */
+  moduleFetchToken?: string;
+  /** bearer token for a private Terraform registry module (refactor b.4). */
+  registryToken?: string;
+}
+
 export interface RunContext {
   settings: RepoSettings;
   apiToken: string;
@@ -64,6 +79,9 @@ export interface RunContext {
    * OSS / unmanaged runs.
    */
   requiredControls: string[];
+  /** Cloud-managed module credentials (see {@link ModuleCredentials}); undefined
+   *  when none are stored for this repo. */
+  moduleCredentials?: ModuleCredentials;
 }
 
 const defaultSettings: RepoSettings = {
@@ -127,6 +145,21 @@ function cloudAuthHint(status: number, oidcToken: string | undefined): string {
   );
 }
 
+/** Coerce the untrusted run-context `moduleCredentials` blob into the typed shape,
+ *  keeping only non-empty string values. Returns undefined when nothing usable is
+ *  present (so the engine treats it as "no managed credentials"). */
+export function parseModuleCredentials(
+  raw: { moduleFetchToken?: unknown; registryToken?: unknown } | undefined,
+): ModuleCredentials | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: ModuleCredentials = {};
+  if (typeof raw.moduleFetchToken === "string" && raw.moduleFetchToken.trim())
+    out.moduleFetchToken = raw.moduleFetchToken;
+  if (typeof raw.registryToken === "string" && raw.registryToken.trim())
+    out.registryToken = raw.registryToken;
+  return out.moduleFetchToken || out.registryToken ? out : undefined;
+}
+
 /**
  * fetch run context from Terramend API
  * returns settings + API token for subsequent calls
@@ -170,12 +203,14 @@ export async function fetchRunContext(params: {
       oss?: boolean;
       plan?: AccountPlan;
       requiredControls?: string[];
+      moduleCredentials?: { moduleFetchToken?: unknown; registryToken?: unknown };
     } | null;
 
     if (data === null) {
       return fellBackToDefaults("run-context returned no body");
     }
 
+    const moduleCredentials = parseModuleCredentials(data.moduleCredentials);
     return {
       settings: {
         ...defaultSettings,
@@ -191,6 +226,7 @@ export async function fetchRunContext(params: {
       oss: data.oss ?? false,
       plan: data.plan ?? "none",
       requiredControls: Array.isArray(data.requiredControls) ? data.requiredControls : [],
+      ...(moduleCredentials ? { moduleCredentials } : {}),
     };
   } catch (err) {
     clearTimeout(timeoutId);

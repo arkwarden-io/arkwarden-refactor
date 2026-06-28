@@ -3,7 +3,12 @@ import type { Octokit } from "@octokit/rest";
 import { cloudOidcAudience } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 import { type OctokitWithPlugins, parseRepoContext } from "#app/utils/github";
-import { type AccountPlan, fetchRunContext, type RepoSettings } from "#app/utils/runContext";
+import {
+  type AccountPlan,
+  fetchRunContext,
+  type ModuleCredentials,
+  type RepoSettings,
+} from "#app/utils/runContext";
 import packageJson from "#package.json" with { type: "json" };
 
 export interface RunContextData {
@@ -19,6 +24,11 @@ export interface RunContextData {
   /** The org's mandatory crosswalk-pack control ids (Cloud "required controls"
    *  policy), org-scoped via the authenticated run-context. Merged into the gate. */
   requiredControls: string[];
+  /** Cloud-managed module credentials for this repo (a read-only module-repo PAT /
+   *  a private-registry token), entered in the dashboard's Refactor dialog. A
+   *  fallback for the matching action inputs; an explicit input still wins.
+   *  undefined when none are stored. */
+  moduleCredentials?: ModuleCredentials;
 }
 
 interface ResolveRunContextDataParams {
@@ -60,6 +70,17 @@ export async function resolveRunContextData(
     fetchRunContext({ token: apiToken ?? params.token, repoContext, oidcToken }),
   ]);
 
+  // Mask any Cloud-managed module credentials the moment they arrive — they are
+  // real secrets (a PAT / registry token) and must never surface in a log line.
+  if (runContext.moduleCredentials) {
+    for (const v of [
+      runContext.moduleCredentials.moduleFetchToken,
+      runContext.moduleCredentials.registryToken,
+    ]) {
+      if (v) core.setSecret(v);
+    }
+  }
+
   return {
     repo: {
       owner: repoContext.owner,
@@ -71,5 +92,8 @@ export async function resolveRunContextData(
     oss: runContext.oss,
     plan: runContext.plan,
     requiredControls: runContext.requiredControls,
+    ...(runContext.moduleCredentials
+      ? { moduleCredentials: runContext.moduleCredentials }
+      : {}),
   };
 }

@@ -22,6 +22,13 @@ All install the scanner toolchain (terraform / tflint / trivy / checkov) — any
 _skipped_, never fatal. See the [main README](../README.md) for the full input reference, the guardrails,
 and the minimal plan-only OIDC role.
 
+**Registry knowledge.** Terramend reads published modules' real inputs/outputs from the registry
+out of the box (the `terraform_module_lookup` / `terraform_module_search` tools). For the deeper
+provider/resource **docs** surface we strongly recommend pairing HashiCorp's `terraform-mcp-server`
+via `terraform_mcp: "true"` (registry toolset, version-pinned Docker, MPL-2.0 — opt-in, we don't
+bundle it); see [`refactor.yml`](refactor.yml) and [`update-dependencies.yml`](update-dependencies.yml).
+Publishing your own vetted modules to a registry lets the agent discover and reuse them.
+
 > **A note on the Node 20 deprecation warning.** If your run shows _"Node.js 20 actions are
 > deprecated … actions/checkout@v4, hashicorp/setup-terraform@v3, …"_, that's GitHub flagging the
 > **third-party setup actions**, not Terramend (the Terramend action itself already runs on Node 24).

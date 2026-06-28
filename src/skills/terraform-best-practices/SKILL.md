@@ -253,12 +253,15 @@ mid-remediation just to "improve" things — using a module is right when
 _generating_ new infra or when the fix is genuinely a module swap; for a one-line
 security fix on an existing raw resource, fix the resource in place.
 
-When the **`terraform` MCP server** is registered (the `terraform_mcp` input),
-prefer querying it for the current module version and provider argument shapes
-over recalling them from memory — registry knowledge moves faster than any
-training data, and a fix written against a remembered-but-renamed argument
-breaks `plan`. Without it, `terraform_version_currency` (versions) and
-`terraform_provider_schema` (installed-provider arguments) are the fallbacks.
+Prefer authoritative registry knowledge over recalling it from memory — it moves
+faster than any training data, and a fix written against a remembered-but-renamed
+argument breaks `plan`. Built in and always on: `terraform_module_lookup` reads a
+published module's real inputs/outputs + resolved version, `terraform_module_search`
+finds published modules to reuse (pass your org's namespace to surface your own),
+`terraform_version_currency` reports versions, and `terraform_provider_schema` gives
+the installed provider's arguments. When the **`terraform` MCP server** is registered
+(the `terraform_mcp` input), it adds the deeper provider/resource documentation
+surface on top — prefer it for provider argument shapes.
 
 ### Authoring a reusable module (standard layout)
 
@@ -298,7 +301,8 @@ candidate into a refactor PR under this contract:
   never mix two clusters or a behavioural fix into a modularization PR.
 - Replace the cluster's raw resources with ONE `module` block calling the
   candidate (pin the version for registry sources; wire the module's REAL
-  variable names from `required_variables` / `terraform_module_interface`).
+  variable names from `required_variables` / `terraform_module_interface` for a
+  local module, or `terraform_module_lookup` for a registry-sourced one).
 - **Preserve state with `moved {}` blocks** — one per resource, mapping the old
   address to its new `module.<name>.` address:
 

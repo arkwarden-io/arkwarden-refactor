@@ -80,6 +80,7 @@ jobs:
             git::https://github.com/acme/tf-modules.git//aws/s3?ref=s3-v0.1.2
             ./modules/services/webserver-cluster
           terratest: "false" # "true" scaffolds plan-only Terratest + native *.tftest.hcl tests for a generated module
+          terraform_mcp: "false" # "true" pairs HashiCorp's terraform-mcp-server (registry toolset, version-pinned Docker image) so the agent gets live provider/resource docs + argument shapes; needs docker on the runner; degrades green when absent. MPL-2.0, opt-in (we don't bundle it). Built-in terraform_module_lookup / terraform_module_search already cover published-module interfaces without it.
 
           # ── structured output (advanced) ─────────────────────────────────────
           # output_schema: '{"type":"object","properties":{"summary":{"type":"string"}}}'

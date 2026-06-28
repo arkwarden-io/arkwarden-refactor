@@ -62,6 +62,11 @@ jobs:
           # A major bump can change behaviour. With read-only cloud creds present
           # (e.g. via OIDC, like remediate-advanced.yml) the PR carries a reviewed
           # plan; without them a major bump ships labelled `proposed — unproven`.
+          # Recommended for major bumps: pair HashiCorp's terraform-mcp-server so the
+          # agent can read the new version's argument/interface changes (registry docs).
+          # Needs docker (ubuntu-latest has it); degrades green; MPL-2.0, opt-in. The
+          # built-in terraform_version_currency already drives the version intel itself.
+          # terraform_mcp: "true"
         env:
           # BYOK — supply the key for your provider (Anthropic shown).
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

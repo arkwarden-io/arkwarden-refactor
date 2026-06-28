@@ -86,10 +86,19 @@ jobs:
           # Refactor `third-party` against a PRIVATE registry: the dashboard sends the
           # (non-secret) host; the TOKEN is the repo secret below, never the payload.
           registry_host: ${{ github.event.client_payload.registry_host || '' }}
-          # Credentials a refactor variant may need are GitHub Actions repo secrets —
-          # NEVER sent through Cloud. Add them once in Settings → Secrets and actions:
-          #   • TERRAMEND_MODULE_FETCH_TOKEN — read-only PAT for an `org-repo` (b.1) module
-          #   • TERRAMEND_REGISTRY_TOKEN     — bearer token for a private `third-party` (b.4) registry
+          # Refactor `third-party`: the (non-secret) module(s) the run may adopt, as
+          # the dashboard's "Modules to consider" field set them. The engine matches
+          # your resources against this list — it never crawls a registry namespace.
+          module_catalogue: ${{ github.event.client_payload.module_catalogue || '' }}
+          # A refactor variant may need a credential (a read-only PAT for an
+          # `org-repo` b.1 module, or a token for a private `third-party` b.4
+          # registry). Two ways to supply one — pick EITHER:
+          #   (1) Easiest — save it on the dashboard's API/PAT Tokens page. Terramend
+          #       seals it (AES-256-GCM) in its vault and delivers it to the run over
+          #       the authenticated run-context call — never via this payload or a
+          #       log. (Needs RUNTIME_SECRETS_KEY set on your Terramend Cloud.)
+          #   (2) Self-managed — set the repo Actions secrets below. When present,
+          #       the action INPUT wins over the dashboard-managed credential.
           # Both are unset-safe: a same-repo/author/public refactor needs neither.
           module_fetch_token: ${{ secrets.TERRAMEND_MODULE_FETCH_TOKEN }}
           registry_token: ${{ secrets.TERRAMEND_REGISTRY_TOKEN }}

@@ -42,6 +42,8 @@ import {
   NormalizationCandidatesTool,
   TerraformEquivalenceCheckTool,
   TerraformGenerateMovedTool,
+  TerraformModuleLookupTool,
+  TerraformModuleSearchTool,
   TerraformPlanTool,
   TerraformScanTool,
   TerraformValidateTool,
@@ -111,6 +113,8 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformVerifyRemediationTool(ctx),
     TerraformPlanTool(ctx),
     TerraformVersionCurrencyTool(ctx),
+    TerraformModuleLookupTool(ctx),
+    TerraformModuleSearchTool(ctx),
     InfracostDiffTool(ctx),
     ReadFindingsTool(ctx),
     TerraformEmitSarifTool(ctx),
@@ -151,7 +155,9 @@ export async function startLocalMcpServer(
       "Read-only Terraform best-practice intelligence for the workspace at " +
       `${options.cwd}. Start with terraform_scan (findings) or terraform_module_graph ` +
       "(structure); verify any fix you make with terraform_validate and prove cleared " +
-      "concerns with terraform_verify_remediation. This server never holds cloud or " +
+      "concerns with terraform_verify_remediation. Use terraform_module_lookup / " +
+      "terraform_module_search to read or find published registry modules (and their real " +
+      "inputs/outputs) before wiring a module block. This server never holds cloud or " +
       "GitHub credentials and cannot push, comment, or open PRs.",
   });
   for (const tool of buildLocalTools(ctx)) {

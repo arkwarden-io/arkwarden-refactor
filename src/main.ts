@@ -171,6 +171,7 @@ export async function main(): Promise<MainResult> {
     resolvedPromptInput,
     runContext.repoSettings,
     runContext.requiredControls,
+    runContext.moduleCredentials,
   );
   toolState.model = payload.model;
   if (payload.event.trigger === "pull_request_synchronize") {

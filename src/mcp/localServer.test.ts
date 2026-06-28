@@ -30,6 +30,8 @@ describe("buildLocalTools", () => {
       "terraform_generate_moved",
       "terraform_module_graph",
       "terraform_module_interface",
+      "terraform_module_lookup",
+      "terraform_module_search",
       "terraform_module_tests",
       "terraform_normalization_candidates",
       "terraform_plan",

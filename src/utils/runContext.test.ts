@@ -16,7 +16,7 @@ vi.mock("#app/utils/cli", () => ({
   log: { warning: (m: string) => warnMock(m), info: vi.fn(), debug: vi.fn(), error: vi.fn() },
 }));
 
-import { fetchRunContext } from "#app/utils/runContext";
+import { fetchRunContext, parseModuleCredentials } from "#app/utils/runContext";
 
 const repoContext = { owner: "acme", name: "infra" } as never;
 
@@ -70,5 +70,48 @@ describe("fetchRunContext — Cloud auth hint", () => {
     expect(ctx.apiToken).toBe("tmnd_minted");
     expect(ctx.requiredControls).toEqual(["A2.1"]);
     expect(warnMock).not.toHaveBeenCalled();
+  });
+
+  it("surfaces Cloud-managed module credentials when present", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        settings: null,
+        apiToken: "tmnd_minted",
+        moduleCredentials: { moduleFetchToken: "pat_xyz", registryToken: "reg_abc" },
+      }),
+    });
+
+    const ctx = await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
+
+    expect(ctx.moduleCredentials).toEqual({ moduleFetchToken: "pat_xyz", registryToken: "reg_abc" });
+  });
+
+  it("omits managed credentials when the field is absent (back-compat)", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ settings: null, apiToken: "tmnd_minted" }),
+    });
+
+    const ctx = await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
+
+    expect(ctx.moduleCredentials).toBeUndefined();
+  });
+});
+
+describe("parseModuleCredentials", () => {
+  it("keeps only non-empty string values", () => {
+    expect(parseModuleCredentials({ moduleFetchToken: "a", registryToken: "b" })).toEqual({
+      moduleFetchToken: "a",
+      registryToken: "b",
+    });
+    expect(parseModuleCredentials({ moduleFetchToken: "a" })).toEqual({ moduleFetchToken: "a" });
+  });
+
+  it("is undefined for empty / missing / wrong-typed input", () => {
+    expect(parseModuleCredentials(undefined)).toBeUndefined();
+    expect(parseModuleCredentials({})).toBeUndefined();
+    expect(parseModuleCredentials({ moduleFetchToken: "  " })).toBeUndefined();
+    expect(parseModuleCredentials({ moduleFetchToken: 123 as unknown as string })).toBeUndefined();
   });
 });

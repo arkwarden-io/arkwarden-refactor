@@ -40,6 +40,7 @@ import {
   parseTerraformPlanJson,
   type RootPlan,
 } from "#app/mcp/terraform/plan";
+import { fetchModuleDetail, searchRegistryModules } from "#app/mcp/terraform/registry";
 import { riskScore, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import {
@@ -1193,6 +1194,106 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
               note: `${report.lookups_failed} lookup(s) failed — those rows report lookup != "ok"`,
             }
           : {}),
+      });
+    }),
+  });
+}
+
+export const TerraformModuleLookupParams = type({
+  source: type("string").describe(
+    "the registry module address `namespace/name/provider` (e.g. `terraform-aws-modules/vpc/aws`, or your own org's `your-org/networking/aws`). A leading `registry.terraform.io/` host is accepted; private/TFE registry hosts are out of scope.",
+  ),
+  "version?": type("string").describe(
+    "pin the lookup to a specific published version (e.g. `5.8.1`); omit for the latest.",
+  ),
+});
+
+export function TerraformModuleLookupTool(_ctx: LocalToolContext) {
+  return tool({
+    name: "terraform_module_lookup",
+    description:
+      "Look up a PUBLISHED registry module's interface so you can wire a `module {}` block against its real " +
+      "inputs/outputs instead of guessing variable names. Returns the resolved `version`, `description`, " +
+      "`verified` (partner) flag, `provider_dependencies`, the `required_inputs` (name, type, default) you MUST " +
+      "set, the `optional_inputs` available, and the module `outputs` (reference these by their real names). Use " +
+      "it before adopting a third-party module (the refactor third-party-module path) or reusing your " +
+      "organisation's own published modules. Public default registry only; network-dependent and degrades green " +
+      "(an unknown or unreachable module returns `ok: false` with a `code`, never an error).",
+    parameters: TerraformModuleLookupParams,
+    execute: execute(async ({ source, version }) => {
+      const { status, module } = await fetchModuleDetail(source, { version });
+      if (status === "unsupported_source") {
+        return skipResult(
+          "unsupported_source",
+          `'${source}' is not a public registry module address (expected namespace/name/provider on registry.terraform.io)`,
+        );
+      }
+      if (status === "not_found") {
+        return skipResult(
+          "module_not_found",
+          `no published module '${source}'${version ? ` at version ${version}` : ""} on registry.terraform.io`,
+        );
+      }
+      if (status !== "ok" || module === null) {
+        return skipResult(
+          "registry_unreachable",
+          `registry lookup for '${source}' failed — registry.terraform.io unreachable from this runner`,
+        );
+      }
+      const required = module.inputs.filter((i) => i.required);
+      const optional = module.inputs.filter((i) => !i.required);
+      return toolOk({
+        source: module.source,
+        version: module.version,
+        description: module.description,
+        verified: module.verified,
+        downloads: module.downloads,
+        published_at: module.published_at,
+        provider_dependencies: module.provider_dependencies,
+        inputs_total: module.inputs.length,
+        required_inputs: required,
+        optional_inputs: optional.map((i) => ({ name: i.name, type: i.type, default: i.default })),
+        outputs: module.outputs,
+      });
+    }),
+  });
+}
+
+export const TerraformModuleSearchParams = type({
+  query: type("string").describe("free-text search, e.g. `vpc`, `eks cluster`, `s3 bucket`."),
+  "namespace?": type("string").describe(
+    "limit results to one publisher namespace — pass your organisation's registry namespace to surface ONLY your own published modules to reuse.",
+  ),
+  "provider?": type("string").describe("limit to a provider, e.g. `aws`, `google`, `azurerm`."),
+  "verified?": type("boolean").describe("when true, return only partner/verified modules."),
+  "limit?": type("number").describe("max results (default 10, clamped to 25)."),
+});
+
+export function TerraformModuleSearchTool(_ctx: LocalToolContext) {
+  return tool({
+    name: "terraform_module_search",
+    description:
+      "Search the public Terraform Registry for PUBLISHED modules to reuse instead of writing raw resources. " +
+      "Set `namespace` to your organisation's registry namespace to surface ONLY your own published modules — " +
+      "the fastest way to make a fix reuse your vetted building blocks. Returns ranked `modules` (each with an " +
+      "`address` of namespace/name/provider, latest `version`, `description`, `downloads`, `verified`); follow " +
+      "up with terraform_module_lookup on a hit to get its inputs/outputs before wiring a `module {}` block. " +
+      "Public default registry only; network-dependent and degrades green.",
+    parameters: TerraformModuleSearchParams,
+    execute: execute(async ({ query, namespace, provider, verified, limit }) => {
+      const result = await searchRegistryModules({ query, namespace, provider, verified, limit });
+      if (result.status !== "ok") {
+        return skipResult(
+          "registry_unreachable",
+          `registry search for '${query}' failed — registry.terraform.io unreachable from this runner`,
+        );
+      }
+      return toolOk({
+        query,
+        result_count: result.modules.length,
+        limit: result.limit,
+        ...(namespace ? { namespace } : {}),
+        modules: result.modules,
       });
     }),
   });

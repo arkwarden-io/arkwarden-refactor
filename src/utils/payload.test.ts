@@ -376,6 +376,33 @@ describe("resolvePayload — pinned vetted mode owns the prompt", () => {
     expect(payload.concernIds).toEqual(["abc123"]);
   });
 
+  it("uses a Cloud-managed module credential as a fallback when no input was supplied", () => {
+    setInputs({ mode: "refactor" });
+    const payload = resolvePayload("", makeRepoSettings(), [], {
+      moduleFetchToken: "managed-mft",
+      registryToken: "managed-rt",
+    });
+    expect(payload.moduleFetchToken).toBe("managed-mft");
+    expect(payload.registryToken).toBe("managed-rt");
+  });
+
+  it("prefers an explicit credential INPUT over the Cloud-managed fallback", () => {
+    setInputs({ mode: "refactor", module_fetch_token: "input-mft", registry_token: "input-rt" });
+    const payload = resolvePayload("", makeRepoSettings(), [], {
+      moduleFetchToken: "managed-mft",
+      registryToken: "managed-rt",
+    });
+    expect(payload.moduleFetchToken).toBe("input-mft");
+    expect(payload.registryToken).toBe("input-rt");
+  });
+
+  it("leaves the credentials undefined when neither input nor a managed value is present", () => {
+    setInputs({ mode: "refactor" });
+    const payload = resolvePayload("", makeRepoSettings());
+    expect(payload.moduleFetchToken).toBeUndefined();
+    expect(payload.registryToken).toBeUndefined();
+  });
+
   it("does not append a focus directive when no concern ids were dispatched", () => {
     setInputs({ mode: "remediate" });
     const payload = resolvePayload("", makeRepoSettings());

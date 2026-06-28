@@ -71,7 +71,15 @@ jobs:
           refactor_source: ${{ inputs.refactor_source || 'auto' }}
           push: enabled
           model: opencode/big-pickle
+          # Strongly recommended when adopting a third-party module: pair HashiCorp's
+          # terraform-mcp-server for live provider/resource docs. ubuntu-latest has
+          # docker; degrades green if absent. MPL-2.0, opt-in (not bundled). Terramend's
+          # built-in terraform_module_lookup / terraform_module_search already read a
+          # published module's inputs/outputs from the registry without it.
+          # terraform_mcp: "true"
           # Catalogue of approved modules to prefer when lifting resources (optional).
+          # Publishing your own vetted modules to a registry lets the agent search +
+          # reuse them by namespace.
           # module_catalogue: |
           #   terraform-aws-modules/vpc/aws ~> 5.0
           #   git::https://github.com/acme/tf-modules.git//aws/s3?ref=s3-v0.1.2
