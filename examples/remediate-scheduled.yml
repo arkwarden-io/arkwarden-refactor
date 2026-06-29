@@ -93,7 +93,6 @@ jobs:
           # ones already resolved (a human fixed it / the file moved), label
           # human-touched ones needs-human, and update the Remediation Dashboard.
           mode: RefreshRemediation
-          prompt: "Sweep the open Terramend remediation PRs: refresh stale ones, close resolved ones, and update the dashboard."
           push: restricted
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

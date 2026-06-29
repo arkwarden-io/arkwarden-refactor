@@ -273,23 +273,25 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
 };
 
 export function resolvePromptInput(): ResolvedPromptInput {
-  // Optional: a pinned vetted mode (remediate/assess) supplies its own prompt, so
-  // workflows for those modes can — and should — omit it. resolvePayload validates
-  // that a prompt is present when no vetted mode is pinned.
-  const prompt = core.getInput("prompt");
-  if (!prompt.trim()) return "";
+  // Internal plumbing, not a user knob — it's NOT declared in action.yml. The only
+  // live caller is the `@terramend fix …` comment flow (comment-fix.yml), which
+  // forwards the comment as `command`; `prompt` is the legacy alias, still read for
+  // back-compat. A pinned vetted mode (remediate/assess/…) supplies its own task, so
+  // those runs send neither — resolvePayload validates one is present otherwise.
+  const command = core.getInput("command") || core.getInput("prompt");
+  if (!command.trim()) return "";
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(prompt);
+    parsed = JSON.parse(command);
   } catch {
-    // JSON parse error is fine (plain text prompt)
-    return prompt;
+    // JSON parse error is fine (plain text command)
+    return command;
   }
 
   if (!parsed || typeof parsed !== "object" || !("~terramend" in parsed)) {
-    // if it doesn't look like a terramend payload, return the plain text prompt
-    return prompt;
+    // if it doesn't look like a terramend payload, return the plain text command
+    return command;
   }
 
   // validation errors should propagate
@@ -328,7 +330,7 @@ export function resolveEffectivePrompt(
       .map((m) => `mode: ${m.toLowerCase()}`)
       .join(" or ");
     throw new Error(
-      `\`prompt\` is required unless you pin a mode that ships a built-in standard (${vettedModes}).`,
+      `This run has no mode pinned and no task to run. Pin a mode that ships a built-in standard (${vettedModes}).`,
     );
   }
   return rawPrompt;

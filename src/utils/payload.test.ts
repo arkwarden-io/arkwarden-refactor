@@ -302,12 +302,12 @@ describe("resolveEffectivePrompt — engine-owned prompt for pinned vetted modes
     );
   });
 
-  it("requires a prompt when no vetted mode supplies one", () => {
+  it("requires a mode or a task when no vetted mode supplies one", () => {
     expect(() => resolveEffectivePrompt("", false, undefined, false)).toThrow(
-      /prompt` is required/,
+      /no mode pinned and no task to run/,
     );
     expect(() => resolveEffectivePrompt("", false, "RefreshRemediation", false)).toThrow(
-      /prompt` is required/,
+      /no mode pinned and no task to run/,
     );
   });
 });

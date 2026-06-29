@@ -64,7 +64,7 @@ jobs:
 ```
 
 > **Ready-to-use workflows:** [`examples/`](examples/) has copy-pasteable workflows — scheduled
-> [remediation](examples/remediate.yml), [generation](examples/generate-terraform.yml),
+> [remediation](examples/remediate.yml), [behaviour-preserving refactors](examples/refactor.yml),
 > [comment-triggered fixes](examples/comment-fix.yml), and the full
 > [SARIF + plan-gate + policy setup](examples/remediate-advanced.yml).
 

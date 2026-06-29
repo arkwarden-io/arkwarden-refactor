@@ -2,9 +2,8 @@
 #
 # This is NOT a minimal starter (use remediate.yml for that) — it's the kitchen
 # sink, so you can see everything available and copy only the lines you need.
-# Every input is OPTIONAL except `prompt`; the value shown is the DEFAULT (or a
-# representative example for free-form inputs). Anything you leave out falls back
-# to its default.
+# Every input is OPTIONAL; the value shown is the DEFAULT (or a representative
+# example for free-form inputs). Anything you leave out falls back to its default.
 
 name: terramend-all-inputs-reference
 
@@ -106,8 +105,9 @@ jobs:
           #   Cloud dashboard after a successful run. Omit for pure OSS (results stay in CI). The GitHub App path
           #   is tokenless and reports separately.
 
-      # Optional: publish the scan to the Security tab (the agent must call
-      # terraform_emit_sarif — ask for it in the prompt). Needs security-events: write.
+      # Optional: publish the scan to the Security tab. The scan emits
+      # ./terramend.sarif automatically (see the findings-sarif-path output);
+      # upload it below. Needs security-events: write.
       # - name: Upload SARIF
       #   if: always() && hashFiles('terramend.sarif') != ''
       #   uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4

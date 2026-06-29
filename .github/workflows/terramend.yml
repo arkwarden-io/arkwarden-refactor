@@ -4,9 +4,18 @@ run-name: ${{ inputs.name || github.workflow }}
 on:
   workflow_dispatch:
     inputs:
-      prompt:
-        type: string
-        description: Agent prompt
+      mode:
+        type: choice
+        description: Terramend mode (the engine-owned vetted standard for that verb)
+        default: remediate
+        options:
+          - remediate
+          - assess
+          - refactor
+          - refreshremediation
+          - updatedependencies
+          - modernizedeprecated
+          - costoptimization
       name:
         type: string
         description: Run name
@@ -45,7 +54,7 @@ jobs:
         # here with the secret(s) below.
         uses: IgnatG/terramend-action@main
         with:
-          prompt: ${{ inputs.prompt }}
+          mode: ${{ inputs.mode }}
         env:
           # Model provider key — set the ONE for the provider you use and delete
           # the rest. Add any other secrets your run needs here (e.g. cloud

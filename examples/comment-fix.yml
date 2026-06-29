@@ -7,7 +7,7 @@
 #   @terramend fix main.tf              — fix one file's group
 #   @terramend fix all                  — fix everything (still bounded by max_prs)
 #
-# The comment body is passed through as the prompt; Terramend parses the command.
+# The comment body is forwarded as `command`; Terramend parses the `@terramend fix …` scope.
 
 name: terramend-comment-fix
 
@@ -49,11 +49,11 @@ jobs:
         uses: IgnatG/terramend-action@main
         with:
           mode: remediate
-          # Pass the comment through — Terramend reads the `@terramend fix …` scope.
-          prompt: ${{ github.event.comment.body }}
-          # restricted: feature-branch push only — enough to open a PR. The
-          # comment body is untrusted text passed through as the prompt, so keep
-          # the blast radius narrow (no direct default-branch pushes).
+          # Forward the comment — Terramend reads the `@terramend fix …` scope from it.
+          command: ${{ github.event.comment.body }}
+          # restricted: feature-branch push only — enough to open a PR. The comment
+          # body is untrusted text, so keep the blast radius narrow (no direct
+          # default-branch pushes).
           push: restricted
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

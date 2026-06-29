@@ -190,9 +190,9 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
 
     if (!tokenResponse.ok) {
       // prefer the server-side `error` field — it's the single source of
-      // truth for the install URL (uses GITHUB_APP_INSTALL_URL, which
-      // varies per env / GITHUB_APP_SLUG). fall back to a generic message
-      // if the body isn't JSON or doesn't carry an `error` field.
+      // truth for the install URL (uses GITHUB_APP_INSTALL_URL, or the
+      // slug from NEXT_PUBLIC_GITHUB_APP_SLUG, which vary per env). fall back
+      // to a generic message if the body isn't JSON or has no `error` field.
       let serverMessage: string | undefined;
       try {
         const body = (await tokenResponse.json()) as { error?: unknown };
