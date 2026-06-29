@@ -173,6 +173,13 @@ describe("buildReportBody", () => {
       buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Refactor" })).run.mode,
     ).toBe("refactor");
     expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "PolicyGate" })).run.mode,
+    ).toBe("policygate");
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "CostOptimization" })).run
+        .mode,
+    ).toBe("costoptimization");
+    expect(
       buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Bespoke" })).run.mode,
     ).toBeUndefined();
   });

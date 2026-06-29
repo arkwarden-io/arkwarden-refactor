@@ -10,7 +10,7 @@ node_modules
 # Deal with environment files
 .env
 .env.*
-
+**/graphify-out/
 # We'll allow an example .env file which can be copied
 !.env.example
 .stryker-tmp/*

@@ -61,7 +61,20 @@ export type CloudPosture = "clean" | "advisory" | "action-required";
 // longer select that mode, so it's dropped here too. "review" stays: the generic
 // PR-review surface is still reachable (IncrementalReview / select_mode). "refactor"
 // is the behaviour-preserving modularise verb (its proof rides in run.refactor below).
-const RUN_MODES = new Set(["remediate", "assess", "review", "refactor", "remediate-refactor"]);
+// The four 2026-06-27 CI verbs (PolicyGate/UpdateDependencies/ModernizeDeprecated/
+// CostOptimization) lower 1:1 onto matching Cloud enum values — apply the Cloud
+// run_mode enum + reportSchema additions BEFORE deploying this, or the run insert rejects.
+const RUN_MODES = new Set([
+  "remediate",
+  "assess",
+  "review",
+  "refactor",
+  "remediate-refactor",
+  "policygate",
+  "updatedependencies",
+  "modernizedeprecated",
+  "costoptimization",
+]);
 
 // engine mode names that don't lower-case 1:1 onto the Cloud enum. The combined
 // verb "RemediateAndRefactor" reports as "remediate-refactor" (its refactor proof

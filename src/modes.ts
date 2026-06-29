@@ -1,4 +1,5 @@
-// changes to mode definitions should be reflected in docs/modes.mdx
+// changes to mode definitions should be reflected in action.yml's `mode:` input and
+// the regenerated docs/action-inputs.md (`npm run docs:inputs`).
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { type AgentId, formatMcpToolRef, terramendMcpName } from "#app/external";
 import { FINDING_VERIFICATION_PASS, REVIEW_FINDING_PRECEDENTS } from "#app/reviewQuality";
