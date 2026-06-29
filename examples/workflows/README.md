@@ -14,6 +14,7 @@ tag.
 | [`terramend-pr-gate.yml`](./terramend-pr-gate.yml) | Pull request (`*.tf` changes) | **Blocks** a PR that introduces a *new* high/critical finding — without flooding on pre-existing backlog. Opens no PRs. |
 | [`terramend-self-heal.yml`](./terramend-self-heal.yml) | `workflow_run` (your CI failed on a `remediate/*` PR) | **Self-heals** a remediation PR whose own CI went red: re-derives the fix on the current base, re-proves it ✗→✓, force-updates the PR, or escalates to `needs-human`. On by default; **capped at 3 auto-retries** per PR, then handed to a human (never loops). |
 | [`terramend-weekly-refresh.yml`](./terramend-weekly-refresh.yml) | Schedule (weekly) + manual | Housekeeping sweep: refreshes stale fix PRs, closes ones already resolved upstream, heals red ones, labels human-touched ones. Stops zombie PRs piling up. |
+| [`terramend-self-hosted-runner.yml`](./terramend-self-hosted-runner.yml) | Manual | Runs remediation on **your own self-hosted runner** instead of a GitHub-hosted one — paired with a **self-hosted OpenAI-compatible model** (vLLM / Ollama / TGI) for a fully sovereign, no-egress run. Works air-gapped. |
 
 ## Why these aren't "point a coding agent at security with a prompt"
 
@@ -28,7 +29,7 @@ is built the other way around:
 | What's flagged | Whatever the model decides | **Deterministic scanners** (terraform validate, trivy, checkov, …) decide; severity + dedup are stable |
 | Proof a fix works | "Trust me" | Every fix **re-scanned ✗→✓**, `terraform plan`-gated, blast-radius + cost surfaced |
 | Stale / broken fix PRs | Pile up | **Self-heal + weekly refresh** (the workflows above) |
-| Where your code runs | The vendor's cloud VM | Your own CI runner; managed models route via an **EU Bedrock** proxy, or self-host air-gapped |
+| Where your code runs | The vendor's cloud VM | Your own CI runner — GitHub-hosted **or self-hosted** (incl. air-gapped); managed models route via an **EU Bedrock** proxy, or bring any OpenAI-compatible endpoint (self-hosted vLLM / Ollama / TGI, HuggingFace, Azure OpenAI) |
 
 Because `mode: assess` / `mode: remediate` / `mode: RefreshRemediation` ship the
 engine-owned standard, these examples deliberately carry **no `prompt:`** — a

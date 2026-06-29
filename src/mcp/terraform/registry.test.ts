@@ -11,23 +11,34 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 });
 
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { fetchModuleDetail, searchRegistryModules } from "#app/mcp/terraform/registry";
+import {
+  _clearModuleDiscoveryCache,
+  fetchModuleDetail,
+  searchRegistryModules,
+} from "#app/mcp/terraform/registry";
 import { TerraformModuleLookupTool, TerraformModuleSearchTool } from "#app/mcp/terraform/tools";
 
-function makeCtx(): LocalToolContext {
+function makeCtx(payload: Record<string, unknown> = {}): LocalToolContext {
   return {
-    payload: { cwd: "/repo" },
+    payload: { cwd: "/repo", ...payload },
     toolState: {},
     tmpdir: "/tmp",
   } as unknown as LocalToolContext;
 }
 
-/** stub global fetch with a per-URL dispatcher returning JSON bodies. */
-function stubFetch(dispatch: (url: string) => { status: number; body?: unknown } | "reject") {
+/** stub global fetch with a per-URL dispatcher returning JSON bodies; the
+ * dispatcher also sees the request headers (so private-registry tests can assert
+ * the Bearer token is sent). */
+function stubFetch(
+  dispatch: (
+    url: string,
+    headers?: Record<string, string>,
+  ) => { status: number; body?: unknown } | "reject",
+) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string | URL) => {
-      const result = dispatch(String(input));
+    vi.fn(async (input: string | URL, init?: { headers?: Record<string, string> }) => {
+      const result = dispatch(String(input), init?.headers);
       if (result === "reject") throw new Error("network down");
       return {
         ok: result.status >= 200 && result.status < 300,
@@ -82,6 +93,7 @@ function searchBody(addresses: string[]): unknown {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  _clearModuleDiscoveryCache();
 });
 
 describe("fetchModuleDetail", () => {
@@ -130,7 +142,7 @@ describe("fetchModuleDetail", () => {
     ).resolves.toMatchObject({ status: "ok", module: { version: "5.0.0" } });
   });
 
-  it("strips the default registry host and rejects other hosts", async () => {
+  it("strips a leading registry.terraform.io host (public default)", async () => {
     stubFetch((url) => {
       expect(url).toContain("/v1/modules/terraform-aws-modules/vpc/aws");
       return { status: 200, body: moduleDetailBody() };
@@ -138,10 +150,77 @@ describe("fetchModuleDetail", () => {
     await expect(
       fetchModuleDetail("registry.terraform.io/terraform-aws-modules/vpc/aws"),
     ).resolves.toMatchObject({ status: "ok" });
-    await expect(fetchModuleDetail("app.terraform.io/acme/vpc/aws")).resolves.toEqual({
-      status: "unsupported_source",
-      module: null,
+  });
+
+  it("gates a private host on the allow-list and a token", async () => {
+    stubFetch(() => {
+      throw new Error("no fetch expected before the policy gate");
     });
+    // host not in the allow-list → host_not_allowed (no token sent anywhere).
+    await expect(
+      fetchModuleDetail("app.terraform.io/acme/vpc/aws", {
+        auth: { allowedHosts: ["tfe.other.io"], token: "secret" },
+      }),
+    ).resolves.toEqual({ status: "host_not_allowed", module: null });
+    // allow-listed host but no token → auth_required.
+    await expect(
+      fetchModuleDetail("app.terraform.io/acme/vpc/aws", {
+        auth: { allowedHosts: ["app.terraform.io"], token: undefined },
+      }),
+    ).resolves.toEqual({ status: "auth_required", module: null });
+  });
+
+  it("resolves a private module via service discovery with a bearer token", async () => {
+    const seenAuth: string[] = [];
+    stubFetch((url, headers) => {
+      if (headers?.Authorization) seenAuth.push(`${url} :: ${headers.Authorization}`);
+      if (url === "https://app.terraform.io/.well-known/terraform.json") {
+        return { status: 200, body: { "modules.v1": "/api/registry/v1/modules/" } };
+      }
+      if (url === "https://app.terraform.io/api/registry/v1/modules/acme/vpc/aws") {
+        return { status: 200, body: moduleDetailBody({ source: "acme/vpc/aws" }) };
+      }
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+    const result = await fetchModuleDetail("app.terraform.io/acme/vpc/aws", {
+      auth: { allowedHosts: ["app.terraform.io"], token: "tok-123" },
+    });
+
+    expect(result).toMatchObject({ status: "ok", module: { source: "acme/vpc/aws" } });
+    // the token is sent (as a Bearer header) to BOTH the discovery + detail calls.
+    expect(seenAuth).toEqual([
+      "https://app.terraform.io/.well-known/terraform.json :: Bearer tok-123",
+      "https://app.terraform.io/api/registry/v1/modules/acme/vpc/aws :: Bearer tok-123",
+    ]);
+  });
+
+  it("pins a private module version through the discovered base", async () => {
+    stubFetch((url) => {
+      if (url.endsWith("/.well-known/terraform.json")) {
+        return { status: 200, body: { "modules.v1": "https://tfe.acme.io/registry/v1/modules" } };
+      }
+      expect(url).toBe("https://tfe.acme.io/registry/v1/modules/team/net/aws/2.1.0");
+      return { status: 200, body: moduleDetailBody({ version: "2.1.0" }) };
+    });
+    await expect(
+      fetchModuleDetail("tfe.acme.io/team/net/aws", {
+        version: "2.1.0",
+        auth: { allowedHosts: ["tfe.acme.io"], token: "t" },
+      }),
+    ).resolves.toMatchObject({ status: "ok", module: { version: "2.1.0" } });
+  });
+
+  it("errors when private discovery advertises no module API", async () => {
+    stubFetch((url) => {
+      if (url.endsWith("/.well-known/terraform.json")) return { status: 200, body: {} };
+      throw new Error("must not reach the module endpoint without a discovered base");
+    });
+    await expect(
+      fetchModuleDetail("app.terraform.io/acme/vpc/aws", {
+        auth: { allowedHosts: ["app.terraform.io"], token: "t" },
+      }),
+    ).resolves.toMatchObject({ status: "error", module: null });
   });
 
   it("maps 404 / network failure / bad body to a status with no module", async () => {
@@ -254,7 +333,7 @@ describe("TerraformModuleLookupTool", () => {
     });
   });
 
-  it("rejects a non-public registry address with unsupported_source", async () => {
+  it("rejects a malformed address with unsupported_source", async () => {
     stubFetch(() => {
       throw new Error("no fetch expected for an unsupported source");
     });
@@ -262,9 +341,58 @@ describe("TerraformModuleLookupTool", () => {
       p: Record<string, unknown>,
     ) => Promise<Record<string, unknown>>;
 
-    await expect(fn({ source: "app.terraform.io/acme/vpc/aws" })).resolves.toMatchObject({
+    await expect(fn({ source: "not-a-module" })).resolves.toMatchObject({
       ok: false,
       code: "unsupported_source",
+    });
+  });
+
+  it("requires a registry_token to look up a private (host-prefixed) module", async () => {
+    stubFetch(() => {
+      throw new Error("no fetch expected before the auth gate");
+    });
+    // default ctx: registry_host defaults to app.terraform.io (allowed) but no token.
+    const fn = TerraformModuleLookupTool(makeCtx()).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<Record<string, unknown>>;
+
+    await expect(fn({ source: "app.terraform.io/acme/vpc/aws" })).resolves.toMatchObject({
+      ok: false,
+      code: "auth_required",
+    });
+  });
+
+  it("rejects a private host the run did not authorise", async () => {
+    stubFetch(() => {
+      throw new Error("no fetch expected for an unauthorised host");
+    });
+    const ctx = makeCtx({ registryToken: "t", registryHost: "tfe.acme.io" });
+    const fn = TerraformModuleLookupTool(ctx).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<Record<string, unknown>>;
+
+    await expect(fn({ source: "app.terraform.io/acme/vpc/aws" })).resolves.toMatchObject({
+      ok: false,
+      code: "host_not_allowed",
+    });
+  });
+
+  it("looks up a private module when registry_token + registry_host are supplied", async () => {
+    stubFetch((url) => {
+      if (url.endsWith("/.well-known/terraform.json")) {
+        return { status: 200, body: { "modules.v1": "/api/registry/v1/modules/" } };
+      }
+      return { status: 200, body: moduleDetailBody({ source: "acme/vpc/aws" }) };
+    });
+    const ctx = makeCtx({ registryToken: "tok", registryHost: "app.terraform.io" });
+    const fn = TerraformModuleLookupTool(ctx).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<Record<string, unknown>>;
+
+    await expect(fn({ source: "app.terraform.io/acme/vpc/aws" })).resolves.toMatchObject({
+      ok: true,
+      source: "acme/vpc/aws",
+      version: "5.8.1",
     });
   });
 

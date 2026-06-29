@@ -5,6 +5,7 @@ import {
   getModelProvider,
   isBedrockAnthropicId,
   isVertexAnthropicId,
+  OPENAI_COMPATIBLE_MODEL_ID_ENV,
   resolveCliModel,
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
@@ -15,6 +16,10 @@ import {
   selectFallbackModelIfNeeded,
 } from "#app/utils/byokFallback";
 import { log } from "#app/utils/cli";
+import {
+  OPENAI_COMPATIBLE_BASE_URL_ENV,
+  isOpenAiCompatibleRoute,
+} from "#app/utils/openaiCompatible";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/vertex";
 
 function hasEnvVar(name: string): boolean {
@@ -68,6 +73,17 @@ function resolveSlug(slug: string): string | undefined {
       );
     }
     return vertexId;
+  }
+  if (alias?.routing === "openai-compatible") {
+    const modelId = process.env[OPENAI_COMPATIBLE_MODEL_ID_ENV]?.trim();
+    if (!modelId) {
+      throw new Error(
+        `${OPENAI_COMPATIBLE_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
+          `set it to the model id your endpoint serves (and ${OPENAI_COMPATIBLE_BASE_URL_ENV} to the endpoint URL). ` +
+          `see https://docs.terramend.dev/openai-compatible for setup.`,
+      );
+    }
+    return modelId;
   }
   return resolveCliModel(slug);
 }
@@ -125,6 +141,14 @@ export function resolveAgent(ctx: { model?: string | undefined }): Agent {
   //    `google-vertex` provider.
   if (ctx.model && hasVertexAuth() && process.env[VERTEX_MODEL_ID_ENV]?.trim() === ctx.model) {
     return isVertexAnthropicId(ctx.model) ? agents.claude : agents.opencode;
+  }
+
+  // 3b. OpenAI-compatible BYOK endpoint: always opencode (the custom-provider
+  //     block speaks the OpenAI wire format; claude-code is never involved).
+  //     Checked before the Anthropic branch so an endpoint whose model id starts
+  //     with "anthropic/" can't be mis-routed to claude-code.
+  if (ctx.model && isOpenAiCompatibleRoute(ctx.model)) {
+    return agents.opencode;
   }
 
   // 4. if model is Anthropic and Claude Code credentials are available, use Claude Code

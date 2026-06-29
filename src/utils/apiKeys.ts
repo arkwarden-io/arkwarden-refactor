@@ -1,5 +1,15 @@
-import { BEDROCK_MODEL_ID_ENV, resolveDisplayAlias, VERTEX_MODEL_ID_ENV } from "#app/models";
+import {
+  BEDROCK_MODEL_ID_ENV,
+  OPENAI_COMPATIBLE_MODEL_ID_ENV,
+  resolveDisplayAlias,
+  VERTEX_MODEL_ID_ENV,
+} from "#app/models";
 import { getApiUrl } from "#app/utils/apiUrl";
+import {
+  isOpenAiCompatibleRoute,
+  OPENAI_COMPATIBLE_API_KEY_ENV,
+  OPENAI_COMPATIBLE_BASE_URL_ENV,
+} from "#app/utils/openaiCompatible";
 import {
   GOOGLE_CLOUD_PROJECT_ENV,
   readProjectIdFromVertexServiceAccountJson,
@@ -57,9 +67,41 @@ add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then
 for full setup instructions, see https://docs.terramend.dev/vertex`;
 }
 
+function buildOpenAiCompatibleSetupError(params: {
+  owner: string;
+  name: string;
+  missing: string[];
+}): string {
+  const githubSecretsUrl = `https://github.com/${params.owner}/${params.name}/settings/secrets/actions`;
+
+  return `OpenAI-compatible endpoint selected but required configuration is missing: ${params.missing.join(", ")}.
+
+add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then reference them in your workflow's \`env:\` block:
+
+  ${OPENAI_COMPATIBLE_BASE_URL_ENV}: \${{ secrets.${OPENAI_COMPATIBLE_BASE_URL_ENV} }}
+  ${OPENAI_COMPATIBLE_MODEL_ID_ENV}: <model-id-your-endpoint-serves>
+  ${OPENAI_COMPATIBLE_API_KEY_ENV}: \${{ secrets.${OPENAI_COMPATIBLE_API_KEY_ENV} }}   # optional for keyless self-hosted servers
+
+for full setup instructions, see https://docs.terramend.dev/openai-compatible`;
+}
+
 function hasEnvVar(name: string): boolean {
   const value = process.env[name];
   return typeof value === "string" && value.length > 0;
+}
+
+function validateOpenAiCompatibleSetup(params: { owner: string; name: string }): void {
+  // base URL + model id are required; the API key is optional (keyless self-hosted
+  // endpoints like a local Ollama don't need one).
+  const missing: string[] = [];
+  if (!hasEnvVar(OPENAI_COMPATIBLE_BASE_URL_ENV)) missing.push(OPENAI_COMPATIBLE_BASE_URL_ENV);
+  if (!hasEnvVar(OPENAI_COMPATIBLE_MODEL_ID_ENV)) missing.push(OPENAI_COMPATIBLE_MODEL_ID_ENV);
+
+  if (missing.length > 0) {
+    throw new Error(
+      buildOpenAiCompatibleSetupError({ owner: params.owner, name: params.name, missing }),
+    );
+  }
 }
 
 function validateBedrockSetup(params: { owner: string; name: string }): void {
@@ -126,6 +168,14 @@ export function validateAgentApiKey(params: {
 }): void {
   if (params.model) {
     const alias = resolveDisplayAlias(params.model);
+    // OpenAI-compatible BYOK route: detected by env sentinel because the resolved
+    // id is the raw model (not the slug), and a HuggingFace id can contain a `/` —
+    // so this must come before BOTH the no-slash routing block and the opencode
+    // `authorized` check (a custom endpoint never appears in `opencode models`).
+    if (isOpenAiCompatibleRoute(params.model)) {
+      validateOpenAiCompatibleSetup({ owner: params.owner, name: params.name });
+      return;
+    }
     if (alias?.routing === "bedrock") {
       validateBedrockSetup({ owner: params.owner, name: params.name });
       return;

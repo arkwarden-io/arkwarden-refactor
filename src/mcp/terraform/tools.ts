@@ -40,7 +40,11 @@ import {
   parseTerraformPlanJson,
   type RootPlan,
 } from "#app/mcp/terraform/plan";
-import { fetchModuleDetail, searchRegistryModules } from "#app/mcp/terraform/registry";
+import {
+  fetchModuleDetail,
+  searchRegistryModules,
+  splitModuleAddress,
+} from "#app/mcp/terraform/registry";
 import { riskScore, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import {
@@ -73,7 +77,7 @@ import {
   sortConcerns,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
+import { registryHosts, resolveModuleCredentialEnv } from "#app/utils/registryAuth";
 import { resolveToolSelection } from "#app/utils/toolSelection";
 
 export const TerraformScanParams = type({
@@ -1201,14 +1205,14 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
 
 export const TerraformModuleLookupParams = type({
   source: type("string").describe(
-    "the registry module address `namespace/name/provider` (e.g. `terraform-aws-modules/vpc/aws`, or your own org's `your-org/networking/aws`). A leading `registry.terraform.io/` host is accepted; private/TFE registry hosts are out of scope.",
+    "the module address. Public registry: `namespace/name/provider` (e.g. `terraform-aws-modules/vpc/aws`, or your own `your-org/networking/aws`); a leading `registry.terraform.io/` is accepted. PRIVATE registry (HCP Terraform / Terraform Enterprise): host-prefix it — `app.terraform.io/your-org/networking/aws` — and the run must supply `registry_token` (+ `registry_host` for a non-default host).",
   ),
   "version?": type("string").describe(
     "pin the lookup to a specific published version (e.g. `5.8.1`); omit for the latest.",
   ),
 });
 
-export function TerraformModuleLookupTool(_ctx: LocalToolContext) {
+export function TerraformModuleLookupTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_module_lookup",
     description:
@@ -1217,27 +1221,47 @@ export function TerraformModuleLookupTool(_ctx: LocalToolContext) {
       "`verified` (partner) flag, `provider_dependencies`, the `required_inputs` (name, type, default) you MUST " +
       "set, the `optional_inputs` available, and the module `outputs` (reference these by their real names). Use " +
       "it before adopting a third-party module (the refactor third-party-module path) or reusing your " +
-      "organisation's own published modules. Public default registry only; network-dependent and degrades green " +
-      "(an unknown or unreachable module returns `ok: false` with a `code`, never an error).",
+      "organisation's own published modules. Works on the public default registry AND on a PRIVATE registry " +
+      "(HCP Terraform / Terraform Enterprise) — host-prefix the source (`app.terraform.io/<org>/<name>/<provider>`) " +
+      "and the run supplies `registry_token`/`registry_host`; the token is only ever sent to an allow-listed host. " +
+      "Network-dependent and degrades green (an unknown / unauthorised / unreachable module returns `ok: false` " +
+      "with a `code`, never an error).",
     parameters: TerraformModuleLookupParams,
     execute: execute(async ({ source, version }) => {
-      const { status, module } = await fetchModuleDetail(source, { version });
+      const auth = {
+        allowedHosts: registryHosts(ctx.payload.registryHost),
+        token: ctx.payload.registryToken,
+      };
+      const { status, module } = await fetchModuleDetail(source, { version, auth });
       if (status === "unsupported_source") {
         return skipResult(
           "unsupported_source",
-          `'${source}' is not a public registry module address (expected namespace/name/provider on registry.terraform.io)`,
+          `'${source}' is not a module address (expected namespace/name/provider, or host/namespace/name/provider for a private registry)`,
+        );
+      }
+      const { host } = splitModuleAddress(source);
+      if (status === "host_not_allowed") {
+        return skipResult(
+          "host_not_allowed",
+          `private registry host '${host}' is not authorised — add it to the run's registry_host (and supply registry_token) to look up its modules`,
+        );
+      }
+      if (status === "auth_required") {
+        return skipResult(
+          "auth_required",
+          `looking up a private module on '${host}' needs a registry_token (and registry_host) on the run`,
         );
       }
       if (status === "not_found") {
         return skipResult(
           "module_not_found",
-          `no published module '${source}'${version ? ` at version ${version}` : ""} on registry.terraform.io`,
+          `no published module '${source}'${version ? ` at version ${version}` : ""}`,
         );
       }
       if (status !== "ok" || module === null) {
         return skipResult(
           "registry_unreachable",
-          `registry lookup for '${source}' failed — registry.terraform.io unreachable from this runner`,
+          `registry lookup for '${source}' failed — the registry was unreachable from this runner`,
         );
       }
       const required = module.inputs.filter((i) => i.required);
@@ -1278,7 +1302,8 @@ export function TerraformModuleSearchTool(_ctx: LocalToolContext) {
       "the fastest way to make a fix reuse your vetted building blocks. Returns ranked `modules` (each with an " +
       "`address` of namespace/name/provider, latest `version`, `description`, `downloads`, `verified`); follow " +
       "up with terraform_module_lookup on a hit to get its inputs/outputs before wiring a `module {}` block. " +
-      "Public default registry only; network-dependent and degrades green.",
+      "Searches the PUBLIC default registry only (private registries aren't searchable via the protocol — look " +
+      "those up directly by their `host/namespace/name/provider` address). Network-dependent and degrades green.",
     parameters: TerraformModuleSearchParams,
     execute: execute(async ({ query, namespace, provider, verified, limit }) => {
       const result = await searchRegistryModules({ query, namespace, provider, verified, limit });

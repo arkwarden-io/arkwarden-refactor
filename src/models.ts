@@ -22,8 +22,15 @@
  * routing slugs, not model aliases: the harness reads the backend-specific
  * env var and routes to claude-code for Anthropic IDs or opencode for
  * everything else.
+ *
+ * `"openai-compatible"` means the actual model ID comes from
+ * `OPENAI_COMPATIBLE_MODEL_ID` and the endpoint from `OPENAI_COMPATIBLE_BASE_URL`
+ * — a bring-your-own OpenAI-compatible server (a self-hosted vLLM / Ollama / TGI,
+ * a HuggingFace Inference Endpoint, Azure OpenAI, …). It always routes through
+ * opencode's custom-provider block (the AI SDK's `@ai-sdk/openai-compatible`
+ * adapter); claude-code is never involved.
  */
-export type ModelRouting = "bedrock" | "vertex";
+export type ModelRouting = "bedrock" | "vertex" | "openai-compatible";
 
 export interface ModelAlias {
   /** stable alias stored in DB, e.g. "anthropic/claude-opus" */
@@ -44,7 +51,7 @@ export interface ModelAlias {
   fallback: string | undefined;
   /** dynamic-resolution discriminant — see ModelRouting docs */
   routing: ModelRouting | undefined;
-  /** alias key (within same provider) of the cheaper sibling reviewfrog should
+  /** alias key (within same provider) of the cheaper sibling terralens should
    * use as its lens-fanout subagent. e.g. claude-opus → "claude-sonnet". */
   subagentModel: string | undefined;
   /** hide from selectable lists (UI dropdowns, CLI pickers). does NOT affect
@@ -66,7 +73,7 @@ interface ModelDef {
   fallback?: string;
   /** dynamic-resolution discriminant — see ModelRouting docs */
   routing?: ModelRouting;
-  /** alias key (within same provider) of the cheaper sibling reviewfrog should
+  /** alias key (within same provider) of the cheaper sibling terralens should
    * use as its lens-fanout subagent (e.g. claude-opus → "claude-sonnet"). */
   subagentModel?: string;
   /** hide from selectable lists. does NOT affect resolution; for that use `fallback`. */
@@ -417,6 +424,22 @@ export const providers = {
       },
     },
   }),
+  "openai-compatible": provider({
+    displayName: "OpenAI-compatible endpoint",
+    envVars: ["OPENAI_COMPATIBLE_BASE_URL", "OPENAI_COMPATIBLE_API_KEY", "OPENAI_COMPATIBLE_MODEL_ID"],
+    models: {
+      // single routing entry — the endpoint comes from OPENAI_COMPATIBLE_BASE_URL
+      // and the model ID from OPENAI_COMPATIBLE_MODEL_ID at run time. lets a user
+      // point Terramend at any OpenAI-compatible server (self-hosted vLLM / Ollama
+      // / TGI, a HuggingFace Inference Endpoint, Azure OpenAI, …). always runs on
+      // opencode's custom-provider block — see ModelRouting docs.
+      byok: {
+        displayName: "OpenAI-compatible endpoint",
+        resolve: "openai-compatible",
+        routing: "openai-compatible",
+      },
+    },
+  }),
   openrouter: provider({
     displayName: "OpenRouter",
     envVars: ["OPENROUTER_API_KEY"],
@@ -667,6 +690,9 @@ export const BEDROCK_MODEL_ID_ENV = "BEDROCK_MODEL_ID";
 
 /** env var that supplies the Vertex AI model ID for the `vertex/byok` slug. */
 export const VERTEX_MODEL_ID_ENV = "VERTEX_MODEL_ID";
+
+/** env var that supplies the model ID for the `openai-compatible/byok` slug. */
+export const OPENAI_COMPATIBLE_MODEL_ID_ENV = "OPENAI_COMPATIBLE_MODEL_ID";
 
 /**
  * the Bedrock model ID passed to claude-code or opencode is whatever the

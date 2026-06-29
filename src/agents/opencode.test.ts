@@ -228,6 +228,38 @@ describe("buildSecurityConfig", () => {
     const config = parseConfig("anthropic/claude-opus-4-7");
     expect(config.provider.google).toBeDefined();
   });
+
+  it("injects the openai-compatible custom provider block for a byok endpoint", () => {
+    const saved = {
+      url: process.env.OPENAI_COMPATIBLE_BASE_URL,
+      key: process.env.OPENAI_COMPATIBLE_API_KEY,
+      id: process.env.OPENAI_COMPATIBLE_MODEL_ID,
+    };
+    try {
+      process.env.OPENAI_COMPATIBLE_BASE_URL = "http://localhost:11434/v1";
+      process.env.OPENAI_COMPATIBLE_API_KEY = "sk-local";
+      process.env.OPENAI_COMPATIBLE_MODEL_ID = "llama3.1";
+      const config = parseConfig("openai-compatible/llama3.1");
+      expect(config.enabled_providers).toEqual(["openai-compatible"]);
+      const block = config.provider["openai-compatible"] as {
+        npm?: string;
+        options?: { baseURL?: string; apiKey?: string };
+        models?: Record<string, unknown>;
+      };
+      expect(block?.npm).toBe("@ai-sdk/openai-compatible");
+      expect(block?.options?.baseURL).toBe("http://localhost:11434/v1");
+      expect(block?.options?.apiKey).toBe("sk-local");
+      expect(block?.models?.["llama3.1"]).toBeDefined();
+    } finally {
+      const restore = (name: string, value: string | undefined) => {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      };
+      restore("OPENAI_COMPATIBLE_BASE_URL", saved.url);
+      restore("OPENAI_COMPATIBLE_API_KEY", saved.key);
+      restore("OPENAI_COMPATIBLE_MODEL_ID", saved.id);
+    }
+  });
 });
 
 describe("parseModel", () => {

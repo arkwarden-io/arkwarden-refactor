@@ -8,6 +8,7 @@
  *   decisions — grouping, autonomy, confidence, refusal, prevention, co-location
  *   cost      — infracost breakdown / delta / escalation
  *   currency  — registry version currency (provider + module upgrade intel)
+ *   registry  — published-module lookup/search (public + private registries)
  *   findings  — reviewer findings + SARIF ingest/emit
  *   plan      — plan parsing + destroy/blast/stability/aggregation
  *   tools     — the MCP Tool factories + their *Params schemas

@@ -4,7 +4,7 @@
  * `--settings <path>` (see action/agents/claude.ts).
  *
  * Closes the subagent → state-mutating MCP tool path that motivated the
- * 2026-05-18 zed-industries/cloud incident (`reviewfrog` lens called
+ * 2026-05-18 zed-industries/cloud incident (`terralens` lens called
  * `checkout_pr` mid-review and the orchestrator's next push clobbered an
  * unrelated branch). Pairs with the `tool.execute.before` hook in
  * action/agents/opencodePlugin.ts; both runtimes embed the same per-run deny

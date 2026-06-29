@@ -10,7 +10,7 @@
  * /security-review slash command's refute-subagent pattern. Deliberate
  * divergences from upstream:
  *   - CCSR judges findings via sequential direct API calls; we dispatch
- *     parallel read-only reviewfrog subagents (machine-gated by the subagent
+ *     parallel read-only terralens subagents (machine-gated by the subagent
  *     deny set, derived from each MCP tool's `mutates` flag) so verification
  *     adds one round of wall
  *     time regardless of finding count.

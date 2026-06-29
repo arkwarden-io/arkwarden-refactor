@@ -1,0 +1,100 @@
+name: Terramend (self-hosted runner)
+
+# Run Terramend on YOUR OWN self-hosted GitHub Actions runner instead of a
+# GitHub-hosted one. Terramend is a standard Action, so this is just a different
+# `runs-on:` — but it unlocks the fully-sovereign setup: pair a self-hosted runner
+# with a self-hosted model and the run never leaves your network.
+#
+# ── WHEN TO USE THIS ─────────────────────────────────────────────────────────
+#  - Your Terraform / state lives behind a private network the GitHub-hosted
+#    runners can't reach.
+#  - Compliance requires the run (and the model) to stay inside your perimeter.
+#  - You want zero model egress: point Terramend at a self-hosted OpenAI-compatible
+#    server (vLLM / Ollama / TGI) running on the same network.
+#
+# ── RUNNER PREREQUISITES ─────────────────────────────────────────────────────
+#  The runner needs the deterministic scanners Terramend shells out to: terraform,
+#  trivy, checkov (and optionally tflint). Two ways to provide them:
+#    A. Internet-connected runner — keep the `Setup *` steps below (they download
+#       the tools per run, same as a GitHub-hosted runner).
+#    B. Air-gapped runner — DELETE the `Setup *` steps and bake terraform / trivy /
+#       checkov into the runner image instead, so nothing is fetched at run time.
+#  Label your runner (e.g. `self-hosted, linux, terraform`) and match it in
+#  `runs-on:` below.
+
+on:
+  workflow_dispatch:
+    inputs:
+      severity_threshold:
+        description: "Minimum concern severity to act on (critical|high|medium|low|info)."
+        type: string
+        default: high
+      max_prs:
+        description: "Max remediation PRs to open in one run."
+        type: string
+        default: "1"
+
+# Least-privilege: exactly the scopes the run needs, nothing more.
+permissions:
+  contents: write # push the remediate/<group-id> branch
+  pull-requests: write # open the remediation PR
+  security-events: write # upload terramend.sarif into Security → Code scanning
+
+concurrency:
+  group: terramend-self-hosted-runner
+  cancel-in-progress: false
+
+jobs:
+  remediate:
+    # Match the labels you gave your runner. `self-hosted` is required; add OS /
+    # capability labels to pin to the right machine, e.g. [self-hosted, linux, terraform].
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0 # full history so base-ref / diff-scope resolution works
+          persist-credentials: false
+
+      # ── scanner toolchain ─ (DELETE these three steps on an air-gapped runner
+      #    and bake the tools into the runner image instead — see header) ─────────
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false # CRITICAL: the wrapper pollutes `validate -json` stdout
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - name: Install checkov
+        run: pipx install checkov || pip3 install --user checkov
+
+      - name: Terramend remediation (self-hosted)
+        uses: IgnatG/terramend-action@main # or a commit SHA for stricter supply-chain control
+        with:
+          # `mode: remediate` ships the engine-owned vetted standard — no prompt.
+          mode: remediate
+          severity_threshold: ${{ inputs.severity_threshold || 'high' }}
+          scan_scope: full
+          max_prs: ${{ inputs.max_prs || '1' }}
+          push: enabled
+          autonomy_threshold: high
+          # Use a self-hosted OpenAI-compatible model so inference never leaves your
+          # network either — point it at a vLLM / Ollama / TGI on this runner's
+          # network. See the OPENAI_COMPATIBLE_* env below.
+          model: openai-compatible/byok
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # ── sovereign, no-egress model ─ point Terramend at YOUR endpoint ──────
+          # Any OpenAI-compatible server works: a self-hosted vLLM / Ollama / TGI, a
+          # HuggingFace Inference Endpoint, or Azure OpenAI. OPENAI_COMPATIBLE_API_KEY
+          # is optional — omit it for a keyless local server (e.g. Ollama).
+          OPENAI_COMPATIBLE_BASE_URL: ${{ secrets.OPENAI_COMPATIBLE_BASE_URL }} # e.g. http://10.0.0.5:11434/v1
+          OPENAI_COMPATIBLE_MODEL_ID: ${{ vars.OPENAI_COMPATIBLE_MODEL_ID }} # e.g. llama3.1 (HF ids keep their org/model slash)
+          OPENAI_COMPATIBLE_API_KEY: ${{ secrets.OPENAI_COMPATIBLE_API_KEY }} # optional — omit for keyless servers
+
+      - name: Upload SARIF to code scanning
+        if: always() && hashFiles('terramend.sarif') != ''
+        continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
+        uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
+        with:
+          sarif_file: terramend.sarif

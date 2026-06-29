@@ -39,7 +39,7 @@ import {
  *   - IncrementalReview: `report_progress` is a legitimate "no review
  *     warranted" exit, so either toolState flag short-circuits.
  * splitting per mode also closes the bypass where a subagent (e.g. a
- * `task`-dispatched `reviewfrog` lens) calls `report_progress` and silences
+ * `task`-dispatched `terralens` lens) calls `report_progress` and silences
  * the gate even though the orchestrator never submitted a review.
  */
 export function getUnsubmittedReview(toolState: ToolState): "Review" | "IncrementalReview" | null {

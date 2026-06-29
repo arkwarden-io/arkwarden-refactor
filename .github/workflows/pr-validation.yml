@@ -1,0 +1,40 @@
+name: PR validation
+
+# Validates the PR title (Conventional Commits — the changelog generator
+# relies on it) and that the description isn't an empty template. Complements
+# the CLA check (which validates the contributor) by validating WHAT they put
+# in the PR.
+#
+# Runs on `pull_request` (read-only, no secrets). It checks out the BASE sha so it
+# always runs the trusted base-branch copy of the validator — never a fork's edited
+# version — and reads the title/body from the event payload via env (so an untrusted
+# title can't inject into the shell).
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+# Least-privilege: only needs to read the repo to run the validator script.
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout base (trusted validator)
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Validate PR title + description
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node .github/scripts/validate-pr.mjs

@@ -22,6 +22,8 @@ const STRIPPED = [
   /^VERTEX_SERVICE_ACCOUNT_JSON$/,
   /^VERTEX_LOCATION$/,
   /^VERTEX_MODEL_ID$/,
+  /^OPENAI_COMPATIBLE_BASE_URL$/,
+  /^OPENAI_COMPATIBLE_MODEL_ID$/,
   /^TERRAMEND_SECRET_HOME$/,
   /^TERRAMEND_MODEL$/,
   /^TERRAMEND_AGENT$/,
@@ -108,6 +110,22 @@ describe("resolveAgent", () => {
       expect(resolveAgent({ model: "gemini-2.5-pro" }).name).toBe("opencode");
     });
   });
+
+  describe("openai-compatible routing", () => {
+    it("routes an openai-compatible endpoint model to opencode", () => {
+      process.env.OPENAI_COMPATIBLE_MODEL_ID = "llama3.1";
+      expect(resolveAgent({ model: "llama3.1" }).name).toBe("opencode");
+    });
+
+    it("stays on opencode even when the endpoint model id looks Anthropic and claude creds exist", () => {
+      // guards the ordering: the openai-compatible branch must run before the
+      // Anthropic auto-route, else a `anthropic/`-prefixed endpoint id would
+      // be mis-sent to claude-code (which can't reach the custom endpoint).
+      process.env.ANTHROPIC_API_KEY = "sk-test";
+      process.env.OPENAI_COMPATIBLE_MODEL_ID = "anthropic/claude-clone";
+      expect(resolveAgent({ model: "anthropic/claude-clone" }).name).toBe("opencode");
+    });
+  });
 });
 
 describe("resolveModel", () => {
@@ -172,6 +190,23 @@ describe("resolveModel", () => {
   it("TERRAMEND_MODEL=vertex/byok throws if VERTEX_MODEL_ID is missing", () => {
     process.env.TERRAMEND_MODEL = "vertex/byok";
     expect(() => resolveModel({ slug: "openai/gpt" })).toThrow("VERTEX_MODEL_ID");
+  });
+
+  it("resolves openai-compatible/byok to OPENAI_COMPATIBLE_MODEL_ID (slash-bearing HF id)", () => {
+    process.env.OPENAI_COMPATIBLE_MODEL_ID = "meta-llama/Llama-3.1-8B-Instruct";
+    expect(resolveModel({ slug: "openai-compatible/byok" })).toBe("meta-llama/Llama-3.1-8B-Instruct");
+  });
+
+  it("throws when openai-compatible/byok is selected without OPENAI_COMPATIBLE_MODEL_ID", () => {
+    expect(() => resolveModel({ slug: "openai-compatible/byok" })).toThrow(
+      "OPENAI_COMPATIBLE_MODEL_ID",
+    );
+  });
+
+  it("TERRAMEND_MODEL=openai-compatible/byok defers to OPENAI_COMPATIBLE_MODEL_ID", () => {
+    process.env.TERRAMEND_MODEL = "openai-compatible/byok";
+    process.env.OPENAI_COMPATIBLE_MODEL_ID = "llama3.1";
+    expect(resolveModel({ slug: "openai/gpt" })).toBe("llama3.1");
   });
 
   it("passes a raw TERRAMEND_MODEL specifier through when it is not a registry alias", () => {

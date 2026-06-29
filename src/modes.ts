@@ -450,7 +450,7 @@ For simple, well-defined tasks, skip the plan phase and go straight to build.`,
     },
     // Review and IncrementalReview use a 0-or-2+ lens pattern. The default is
     // 0 lenses (orchestrator handles the review solo). Multi-lens (2+
-    // reviewfrog subagents in parallel) only fires for substantive PRs or
+    // terralens subagents in parallel) only fires for substantive PRs or
     // high-stakes-subsystem touches — and when it fires, ALL lenses must
     // dispatch in a single assistant turn or the parallelism win disappears.
     // We never dispatch exactly one lens: a single lens is just a worse,

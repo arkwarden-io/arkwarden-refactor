@@ -186,7 +186,7 @@ function writePretoolGateAssets(ctx: AgentRunContext): {
 }
 
 /**
- * Build the `--agents` JSON definition for the `reviewfrog` subagent.
+ * Build the `--agents` JSON definition for the `terralens` subagent.
  *
  * The Claude Code path always runs against an Anthropic model (see
  * resolveAgent), so we hardcode the cheaper-sibling downshift: lenses run

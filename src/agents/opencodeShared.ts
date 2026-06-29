@@ -41,7 +41,7 @@ export function geminiHighThinkingOverrides(): Record<string, { options: object 
 }
 
 /**
- * Read-only `reviewfrog` subagent for lens-based review. Non-mutative +
+ * Read-only `terralens` subagent for lens-based review. Non-mutative +
  * non-recursive — enforced by the system prompt in reviewer.ts.
  *
  * Per-subagent `model:` override is driven by the registry in

@@ -1,5 +1,5 @@
 /**
- * Definition of the `reviewfrog` named subagent — the constrained
+ * Definition of the `terralens` named subagent — the constrained
  * read-only worker dispatched by Build mode self-review and the in-Terramend
  * /anneal multi-lens review.
  *
@@ -30,7 +30,7 @@
  * PreToolUse rather than tool-registration time.
  */
 
-export const REVIEWER_AGENT_NAME = "reviewfrog";
+export const REVIEWER_AGENT_NAME = "terralens";
 
 /**
  * System prompt baked into the named reviewer subagent. The orchestrator

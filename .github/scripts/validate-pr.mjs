@@ -1,0 +1,41 @@
+// Validates a pull request's title + description. Run by .github/workflows/pr-validation.yml
+// with PR_TITLE / PR_BODY in the env (never interpolated into the shell — avoids script
+// injection from an untrusted PR title/body). Exits non-zero with an actionable message
+// so the failing check tells the contributor exactly what to fix.
+
+const title = (process.env.PR_TITLE ?? "").trim();
+const body = process.env.PR_BODY ?? "";
+
+const errors = [];
+
+// Conventional Commits — the release tooling derives the changelog + version bump from
+// the squash-merge title, so a non-conforming title silently breaks releases.
+const CONVENTIONAL =
+  /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9 ,_./-]+\))?!?: .+/i;
+if (!CONVENTIONAL.test(title)) {
+  errors.push(
+    `Title is not a Conventional Commit: "${title}". ` +
+      `Use e.g. "fix(mcp): handle stale git lock" — the release tooling depends on it.` +
+      `Allowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.`,
+  );
+}
+
+// Description must contain real prose — strip HTML comments (the template's hints)
+// and markdown headings so an unfilled template counts as empty.
+const meaningful = body
+  .replace(/<!--[\s\S]*?-->/g, "")
+  .replace(/^#{1,6}\s.*$/gm, "")
+  .replace(/^\s*[-*]\s*\[[ xX]\].*$/gm, "")
+  .trim();
+if (meaningful.length < 15) {
+  errors.push(
+    "Description is empty. Fill in the “What & why” section of the PR template — " +
+      "what the change does and why (link the issue with “Fixes #123”).",
+  );
+}
+
+if (errors.length > 0) {
+  console.error("✗ PR validation failed:\n" + errors.map((e) => `  • ${e}`).join("\n"));
+  process.exit(1);
+}
+console.log("✓ PR title and description look good.");

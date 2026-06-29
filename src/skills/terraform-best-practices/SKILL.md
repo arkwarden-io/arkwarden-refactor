@@ -229,13 +229,19 @@ it carries the secure defaults for you. **Always call `list_modules` first**; it
 returns three things: the operator's `module_catalogue`, the
 `discovered_house_modules` (local modules already used in THIS repo), and a note.
 
-Three source kinds you'll encounter, each pinned differently:
+Four source kinds you'll encounter, each pinned differently:
 
 - **Public registry module** — `terraform-aws-modules/vpc/aws`. Pin with a
   `version = "~> 5.0"` argument. The big public collections
   ([terraform-aws-modules](https://registry.terraform.io/namespaces/terraform-aws-modules):
   `vpc`, `s3-bucket`, `rds`, `eks`, …) are the default when nothing is configured.
   A registry submodule is `…/aws//modules/log-group`.
+- **Private registry module** — a host-prefixed address like
+  `app.terraform.io/acme/networking/aws` (HCP Terraform / Terraform Enterprise / an
+  org registry). Pin with a `version` argument, exactly like a public registry
+  module. `terraform_module_lookup` reads its real interface when the run supplies a
+  `registry_token` (+ `registry_host`) — the token is only ever sent to the
+  allow-listed host. (There is no private `search`; look these up by exact address.)
 - **Private git module library** — e.g.
   `git::https://github.com/acme/tf-modules.git//aws/s3?ref=s3-v0.1.2`. The
   `//aws/s3` selects the module within the repo and **`?ref=s3-v0.1.2` IS the

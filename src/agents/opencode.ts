@@ -38,7 +38,7 @@
  *   - MCP Terramend server injected via `mcp.<name> = { type: "remote", url }`
  *   - ASKPASS for git auth
  *   - codex auth materialization + post-hook writeback
- *   - reviewfrog subagent config / model derivation
+ *   - terralens subagent config / model derivation
  *   - bedrock model prefix routing
  *   - skills install
  *   - todo tracker / onToolUse forwarding
@@ -95,6 +95,11 @@ import { AGENT_ACTIVITY_TIMEOUT_MS, markActivity } from "#app/utils/activity";
 import type { AgentDiagnostic } from "#app/utils/agentHangReport";
 import { formatJsonValue, log } from "#app/utils/cli";
 import { installCodexAuth } from "#app/utils/codexHome";
+import {
+  OPENAI_COMPATIBLE_PROVIDER,
+  openAiCompatibleProviderBlock,
+  resolveOpenAiCompatibleOpenCodeModel,
+} from "#app/utils/openaiCompatible";
 import { findProviderErrorMatch } from "#app/utils/providerErrors";
 import { installBundledSkills } from "#app/utils/skills";
 import { trackChild, untrackChild } from "#app/utils/subprocess";
@@ -150,7 +155,7 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
     agent: (() => {
       const cfg = buildReviewerAgentConfig(model);
       const reviewerModel = (cfg[REVIEWER_AGENT_NAME] as { model?: string })?.model ?? "(inherit)";
-      log.info(`» subagent models: reviewfrog=${reviewerModel}`);
+      log.info(`» subagent models: terralens=${reviewerModel}`);
       return cfg;
     })(),
     // gemini-3 thinking pinned to high for review depth; gpt and anthropic
@@ -168,6 +173,13 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
       // bundles a fixed provider (the fix landed for opencode ≥1.16.2; upstream pullfrog
       // dropped the pin too). Redeclaring the provider here would only cost an on-demand
       // Npm.add and discard opencode's own `OPENROUTER_API_KEY` env auto-detection.
+    }
+    // openai-compatible BYOK: register the user's endpoint as a custom provider
+    // (baseURL + apiKey + the single model id) via the AI SDK adapter. Only fires
+    // for the `openai-compatible/<id>` model shape, so other routes are untouched.
+    if (model.startsWith(`${OPENAI_COMPATIBLE_PROVIDER}/`)) {
+      const block = openAiCompatibleProviderBlock();
+      if (block) config.provider = { ...config.provider, ...block };
     }
   }
 
@@ -335,7 +347,7 @@ export interface TurnAccumulator {
   finalText: string;
   /**
    * Aggregate token totals from step-finish parts across the orchestrator AND
-   * any subagent sessions dispatched during the turn (e.g. reviewfrog).
+   * any subagent sessions dispatched during the turn (e.g. terralens).
    * Mirrors v1's `accumulatedTokens` semantics so production billing/audit
    * numbers stay apples-to-apples across the migration.
    */
@@ -497,7 +509,7 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
     // aggregate orchestrator AND subagent step-finish events into the same
     // per-turn accumulator. The legacy CLI harness summed both via opencode's
     // CLI `--print-logs` output; filtering subagents here would silently
-    // undercount production cost/usage by the reviewfrog subagent's
+    // undercount production cost/usage by the terralens subagent's
     // contribution (often the bulk of a Review-mode turn).
     if (!ctx.currentTurn) return;
     const t = part.tokens;
@@ -1001,7 +1013,15 @@ export const opencode = agent({
     const isBedrockRoute =
       rawModel !== undefined && bedrockModelId !== undefined && bedrockModelId === rawModel;
     const vertexModel = resolveVertexOpenCodeModel(rawModel);
-    const model = vertexModel ?? (isBedrockRoute ? `amazon-bedrock/${rawModel}` : rawModel);
+    // openai-compatible route: opencode's custom-provider block is keyed on
+    // `openai-compatible/<id>`; the provider definition (baseURL/apiKey/models)
+    // is injected in buildSecurityConfig. Precedence (bedrock → vertex →
+    // openai-compatible) mirrors resolveAgent's, so a contrived dual-env-var
+    // misconfiguration resolves to the same backend in both places.
+    const openAiCompatModel = resolveOpenAiCompatibleOpenCodeModel(rawModel);
+    const model = isBedrockRoute
+      ? `amazon-bedrock/${rawModel}`
+      : (vertexModel ?? openAiCompatModel ?? rawModel);
 
     const homeEnv = {
       HOME: ctx.tmpdir,

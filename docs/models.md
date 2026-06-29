@@ -142,6 +142,14 @@ Env vars: `VERTEX_SERVICE_ACCOUNT_JSON`, `GOOGLE_CLOUD_PROJECT`, `VERTEX_LOCATIO
 | ---- | ------------ | ----------- | ---------------- | ----- |
 | `vertex/byok` | Google Vertex AI | _(from env)_ | — | routing entry — model id read from env (see below) |
 
+## OpenAI-compatible endpoint (`openai-compatible/`)
+
+Env vars: `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, `OPENAI_COMPATIBLE_MODEL_ID`.
+
+| Slug | Display name | Resolves to | OpenRouter route | Notes |
+| ---- | ------------ | ----------- | ---------------- | ----- |
+| `openai-compatible/byok` | OpenAI-compatible endpoint | _(from env)_ | — | routing entry — model id read from env (see below) |
+
 ## OpenRouter (`openrouter/`)
 
 Env vars: `OPENROUTER_API_KEY`.

@@ -154,14 +154,20 @@ export function normalizeRegistryPath(base: string, expectedSegments: number): s
  * One registry GET that returns parsed JSON or a per-lookup status. Shared by
  * the version-currency lookups here and the registry module-detail/search
  * lookups in `./registry.ts` so every registry call degrades green identically:
- * 404 → `not_found`, network/non-2xx/parse failure → `error`.
+ * 404 → `not_found`, network/non-2xx/parse failure → `error`. `headers` carries
+ * the `Authorization: Bearer …` token for a private-registry call (public default
+ * registry calls pass none).
  */
 export async function fetchRegistryJson(
   url: string,
+  headers?: Record<string, string>,
 ): Promise<{ status: LookupStatus; body: unknown }> {
   let response: Response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    response = await fetch(url, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      ...(headers ? { headers } : {}),
+    });
   } catch {
     return { status: "error", body: null };
   }
