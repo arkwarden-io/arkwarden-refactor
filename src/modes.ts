@@ -1226,7 +1226,7 @@ This mode is **read-only** — it detects whether live infrastructure has DRIFTE
 
 4. **report + gate**:
    - call \`${t("report_progress")}\` once with the verdict — **NO DRIFT**, **DRIFT** (the drifted addresses + blast radius + any stateful/needs-human callout, with the collapsed \`plan_text\`), or **INCONCLUSIVE** (no creds / plan couldn&rsquo;t run — say which). Recommend the human action for drift (reconcile via the console change&rsquo;s reversal, an \`apply\`, or a code update) — never auto-fix it.
-   - when \`${t("set_output")}\` is available, emit a structured result (e.g. \`{ "drift": <bool>, "drifted_resources": <n>, "stateful_at_risk": <n>, "inconclusive": <bool> }\`) so a scheduled workflow can open an alert / fail a check on \`drift == true\`.
+   - when \`${t("set_output")}\` is available, emit a structured result (e.g. \`{ "drift": <bool>, "drifted_resources": <n>, "stateful_at_risk": <n>, "inconclusive": <bool> }\`) so a scheduled workflow can open an alert / fail a check on \`drift == true\`. Pair this with the action's \`output_schema\` input to expose those keys as named outputs (without it, \`${t("set_output")}\` exposes a single \`result\` string).
 
 5. **guardrails**: never modify \`*.tf\`/\`*.tfvars\`, never push, never open a PR. Terramend never applies and never reconciles drift itself — the verdict is the only deliverable.`,
     },
@@ -1246,7 +1246,7 @@ This mode is **read-only** — a compliance audit focused on the operator&rsquo;
 
 4. **emit OSCAL**: call \`${t("terraform_emit_oscal")}\` to write the machine-readable OSCAL assessment-results document (findings + observations + the posture marking). This is the audit artefact — a workflow step can upload it or attach it to a GRC pipeline. Record the evidence with \`${t("terraform_emit_evidence")}\` when an evidence bundle is wanted.
 
-5. **report**: call \`${t("report_progress")}\` once with the audit summary — posture, the required-controls verdict table (met / at-risk / not-code-verifiable), the frameworks touched, and where the OSCAL document was written. Prefix the crosswalk note "Indicative alignment (crosswalk v{version}) — not an audit verdict." When \`${t("set_output")}\` is available, emit a structured result (e.g. \`{ "posture": "...", "controls_met": <n>, "controls_at_risk": <n>, "frameworks": [...] }\`) so CI can gate on an at-risk required control.
+5. **report**: call \`${t("report_progress")}\` once with the audit summary — posture, the required-controls verdict table (met / at-risk / not-code-verifiable), the frameworks touched, and where the OSCAL document was written. Prefix the crosswalk note "Indicative alignment (crosswalk v{version}) — not an audit verdict." When \`${t("set_output")}\` is available, emit a structured result (e.g. \`{ "posture": "...", "controls_met": <n>, "controls_at_risk": <n>, "frameworks": [...] }\`) so CI can gate on an at-risk required control. Pair this with the action's \`output_schema\` input to expose those keys as named outputs (without it, \`${t("set_output")}\` exposes a single \`result\` string).
 
 6. **guardrails**: never modify \`*.tf\`/\`*.tfvars\`, never push, never open a PR or issue. The audit report + the OSCAL document are the only deliverables.`,
     },

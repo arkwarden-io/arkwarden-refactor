@@ -42,10 +42,17 @@ import {
  * `task`-dispatched `terralens` lens) calls `report_progress` and silences
  * the gate even though the orchestrator never submitted a review.
  */
-export function getUnsubmittedReview(toolState: ToolState): "Review" | "IncrementalReview" | null {
+export function getUnsubmittedReview(
+  toolState: ToolState,
+): "Review" | "IncrementalReview" | "TerraformCodeReview" | null {
   const mode = toolState.selectedMode;
   if (!toolState.hadProgressComment) return null;
-  if (mode === "Review") return toolState.review ? null : "Review";
+  // Review and TerraformCodeReview share the same hard contract: only
+  // `create_pull_request_review` counts (their mode prompts forbid a
+  // `report_progress` exit), so an unsubmitted run must be nudged.
+  if (mode === "Review" || mode === "TerraformCodeReview") {
+    return toolState.review ? null : mode;
+  }
   if (mode === "IncrementalReview") {
     return toolState.review || toolState.finalSummaryWritten ? null : "IncrementalReview";
   }
@@ -148,17 +155,19 @@ export function buildSummaryStalePrompt(filePath: string): string {
   ].join("\n");
 }
 
-export function buildUnsubmittedReviewPrompt(mode: "Review" | "IncrementalReview"): string {
-  // mode-aware: Review mode's contract is "always submit one review" — its
-  // mode prompt forbids `report_progress`, so the nudge here must not offer
-  // it as an exit. IncrementalReview legitimately allows a report_progress
-  // exit when there are no new issues since the last review (mode prompt
-  // step 8), so the nudge mirrors that contract.
-  if (mode === "Review") {
+export function buildUnsubmittedReviewPrompt(
+  mode: "Review" | "IncrementalReview" | "TerraformCodeReview",
+): string {
+  // mode-aware: Review and TerraformCodeReview share the "always submit one
+  // review" contract — their mode prompts forbid `report_progress`, so the
+  // nudge here must not offer it as an exit. IncrementalReview legitimately
+  // allows a report_progress exit when there are no new issues since the last
+  // review (mode prompt step 8), so the nudge mirrors that contract.
+  if (mode === "Review" || mode === "TerraformCodeReview") {
     return [
-      `MISSING REVIEW OUTPUT — you selected Review mode but stopped without calling \`create_pull_request_review\`. the user has no visible signal that this run produced anything; the progress comment will be deleted on exit and no review will appear on the PR.`,
+      `MISSING REVIEW OUTPUT — you selected ${mode} mode but stopped without calling \`create_pull_request_review\`. the user has no visible signal that this run produced anything; the progress comment will be deleted on exit and no review will appear on the PR.`,
       "",
-      "call `create_pull_request_review` now with your aggregated review (body + inline comments). pick the tier per the mode prompt — Review mode has no no-submit exit, so even informational `> ✅ No new issues found.` reviews must be submitted (with `approved: true`). the first call may error once with a diff-coverage nudge — retry the same call to proceed.",
+      `call \`create_pull_request_review\` now with your aggregated review (body + inline comments). pick the tier per the mode prompt — ${mode} mode has no no-submit exit, so even informational \`> ✅ No new issues found.\` reviews must be submitted (with \`approved: true\`). the first call may error once with a diff-coverage nudge — retry the same call to proceed.`,
       "",
       "do NOT stop again until `create_pull_request_review` has been called successfully.",
     ].join("\n");
@@ -267,7 +276,7 @@ export async function finalizeAgentResult<R extends AgentResult>(params: {
   }
   if (issues.unsubmittedReview) {
     const expected =
-      issues.unsubmittedReview === "Review"
+      issues.unsubmittedReview === "Review" || issues.unsubmittedReview === "TerraformCodeReview"
         ? "create_pull_request_review"
         : "create_pull_request_review or report_progress";
     return {
@@ -520,7 +529,8 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
     // IncrementalReview accepts `report_progress` as an exit. mirroring
     // the nudge prompt avoids contradicting the agent-facing copy.
     const expected =
-      finalIssues.unsubmittedReview === "Review"
+      finalIssues.unsubmittedReview === "Review" ||
+      finalIssues.unsubmittedReview === "TerraformCodeReview"
         ? "create_pull_request_review"
         : "create_pull_request_review or report_progress";
     return {

@@ -113,6 +113,27 @@ describe("getUnsubmittedReview", () => {
       "IncrementalReview",
     );
   });
+
+  it("treats TerraformCodeReview like Review — fires unless a review was submitted", () => {
+    // TerraformCodeReview shares Review's "always submit one review" contract:
+    // a report_progress summary is NOT a valid exit, so the gate must fire.
+    expect(getUnsubmittedReview(makeToolState({ selectedMode: "TerraformCodeReview" }))).toBe(
+      "TerraformCodeReview",
+    );
+    expect(
+      getUnsubmittedReview(
+        makeToolState({ selectedMode: "TerraformCodeReview", finalSummaryWritten: true }),
+      ),
+    ).toBe("TerraformCodeReview");
+    expect(
+      getUnsubmittedReview(
+        makeToolState({
+          selectedMode: "TerraformCodeReview",
+          review: { id: 1, nodeId: "n", reviewedSha: undefined },
+        }),
+      ),
+    ).toBeNull();
+  });
 });
 
 describe("buildStopHookPrompt", () => {
