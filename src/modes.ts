@@ -1,8 +1,14 @@
-// changes to mode definitions should be reflected in action.yml's `mode:` input and
-// the regenerated docs/action-inputs.md (`npm run docs:inputs`).
+// changes to mode definitions should be reflected in action.yml's `mode:` input,
+// the regenerated docs/action-inputs.md (`npm run docs:inputs`), and the
+// human-facing modes reference on the website (terramend.dev/docs/modes —
+// terramend-ui src/app/(marketing)/docs/modes/page.tsx).
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { type AgentId, formatMcpToolRef, terramendMcpName } from "#app/external";
-import { FINDING_VERIFICATION_PASS, REVIEW_FINDING_PRECEDENTS } from "#app/reviewQuality";
+import {
+  FINDING_VERIFICATION_PASS,
+  REVIEW_FINDING_PRECEDENTS,
+  TERRAFORM_SECURITY_REFUTE_LENS,
+} from "#app/reviewQuality";
 
 export interface Mode {
   name: string;
@@ -701,6 +707,70 @@ ${REVIEW_FINDING_PRECEDENTS}
 
 ${PR_SUMMARY_FORMAT}`,
     },
+    // TerraformCodeReview is a Review-family mode SCOPED to a human PR's
+    // Terraform changes. It is lighter than Review: it reviews only *.tf /
+    // *.tfvars (+ .tf.json) hunks and skips the app-code / test-integrity /
+    // user-journey lenses that don't apply to IaC, trading them for
+    // Terraform-specific failure modes (security misconfig, state-destroying
+    // changes, version-pin drift, module hygiene). Read-only — it submits a PR
+    // review and never commits, so it lives in NON_COMMITTING_MODES and is
+    // pinnable as a deterministic CI gate via its VETTED_MODE_PROMPTS standard.
+    {
+      name: "TerraformCodeReview",
+      description:
+        "Review the Terraform changes in a HUMAN pull request — security misconfig, state-destroying edits, version-pin drift, module hygiene, idiomatic HCL — and submit one PR review. A lighter, *.tf-only counterpart to Review: it skips the app-code, test-integrity, and user-journey lenses and never modifies files or opens a PR.",
+      prompt: `### Checklist
+
+This mode reviews the **Terraform** in a human PR and submits ONE review. It is read-only — never edits files, commits, pushes, or opens a PR. Scope is \`*.tf\` / \`*.tfvars\` / \`*.tf.json\` / \`*.tfvars.json\` ONLY; non-Terraform files in the diff are out of scope (do not review them — a one-line "N non-Terraform files not reviewed" note in the body is enough).
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **checkout**: call \`${t("checkout_pr")}\` — it returns PR metadata and a \`diffPath\`. read the diff TOC end-to-end; treat the \`*.tf\`/\`*.tfvars\` file ranges as your coverage checklist and ignore the rest.
+
+3. **triage**: orient on what the Terraform change does — which resources/modules/providers it touches, whether it changes a stateful resource, whether it crosses a security boundary (IAM, networking, encryption, public exposure). pull context as needed: read the surrounding \`.tf\`, the module being called, \`versions.tf\`/\`required_providers\`, and any \`.tfvars\` defaults. **you are the synthesizer** — never delegate understanding.
+
+   if the Terraform change is **genuinely trivial** (a comment/whitespace-only edit, a tag value, a description string), skip the fan-out and submit a \`✅ No new issues found.\` review per step 6.
+
+   "Looks trivial but isn't" (do **NOT** skip — small diff, big blast radius):
+   - any change to an IAM policy/role/statement, security-group/NACL rule, or \`*_public_access*\` flag
+   - any change to encryption settings (KMS key, \`encrypted\`, \`*_sse_*\`), or a secret/credential value
+   - flipping a \`force_destroy\`, \`deletion_protection\`, \`prevent_destroy\`, or \`skip_final_snapshot\`
+   - a resource \`type\` swap, a \`count\`/\`for_each\` change, or anything that renames/moves a stateful resource address (destroy-and-recreate risk)
+   - a provider/module version constraint change (supply-chain + behaviour surface)
+
+4. **lens decision — 0 or 2+, NEVER 1** (same discipline as Review). The default is **0 lenses**: handle the review yourself end-to-end; most Terraform PRs land here.
+
+   Dispatch **2+ \`${REVIEWER_AGENT_NAME}\` lenses in parallel** ONLY when the diff is substantive (touches multiple resources/modules AND >150 net lines of Terraform) OR touches a high-stakes boundary (IAM, networking, encryption, stateful data stores, multi-account/workspace wiring), AND you can name 2+ distinct, orthogonal Terraform failure modes. **NEVER dispatch exactly one lens.**
+
+   Terraform-scoped lens menu (pick orthogonal ones; invent as the diff demands):
+   - **security & exposure** — IAM least-privilege (no wildcard actions/resources), public exposure (S3/SG/RDS), encryption at rest/in transit, IMDSv2, plaintext secrets in \`.tf\`/\`.tfvars\`.
+   - **state safety & blast radius** — does the change force a destroy/replace of a stateful resource? is a \`moved {}\` block needed for a relocated address? \`create_before_destroy\` where a replace is unavoidable?
+   - **correctness** — would this pass \`terraform validate\`? deprecated syntax/arguments, wrong types, unresolved interpolations, \`count\`/\`for_each\` index churn.
+   - **version & supply-chain** — provider/module pins (exact vs floating), a bumped major's breaking changes, an unpinned remote module source.
+   - **module & interface hygiene** — variable validation/defaults (secure-by-default), unused/undocumented variables, sensitive outputs not marked \`sensitive\`.
+
+   The only subagent type is \`${REVIEWER_AGENT_NAME}\`. Do NOT use the app-code, test-integrity, performance, or user-journey lenses from Review — they don't apply to IaC.
+
+5. **fan out (only if step 4 said 2+ lenses)**: dispatch every \`${REVIEWER_AGENT_NAME}\` subagent **IN A SINGLE ASSISTANT TURN, AS MULTIPLE PARALLEL TASK TOOL_USE BLOCKS IN ONE MESSAGE** — serial dispatch defeats the only reason lenses exist. Each subagent gets: the absolute \`diffPath\` from step 2 named verbatim; **only one lens**; a Task \`description\` set to the lens name; and an instruction to verify any version/provider-contract claim via web search and quote source URLs (action runs are non-interactive). Do NOT summarise the diff for them, hand them a reading list, pre-shape their output, or mention the other lenses. On a subagent failure, retry once, then proceed with partial coverage and note the missing lens in the body.
+
+6. **aggregate, draft & submit**: merge findings; de-dup overlaps (two lenses catching the same issue = higher confidence); trace each finding yourself against the diff before accepting it. drop praise, style preferences, unverified claims, findings rooted in pre-existing \`.tf\` the PR didn't touch, and **bloat-shaped findings** (defensive guards for impossible cases, abstractions used once, comments restating code, "just-in-case" variables). Apply the **Finding precedents** below; a match means drop unless you have specific evidence it doesn't apply.
+
+   ${FINDING_VERIFICATION_PASS}
+
+   ${TERRAFORM_SECURITY_REFUTE_LENS}
+
+   When the finding under test is a **cloud-misconfig** (public exposure, missing encryption, over-broad IAM, open ingress), the verification dispatch MUST include the Terraform-security refute lens above in addition to the generic charge — these IaC false-positive patterns (a separate hardening resource, a disabled resource, a call-site override) are exactly what a generic code lens misses.
+
+   Hunt for non-anchored concerns too — an absent \`moved {}\` block, a missing \`prevent_destroy\` on a data store, a destroy/replace the human must sign off, a version bump whose changelog they should read. Then ALWAYS submit exactly one review via \`${t("create_pull_request_review")}\` (never \`report_progress\` for review output). Inline comments anchor to NEW line numbers via the \`comments\` parameter; non-anchorable concerns go in the body \`### \` sections.
+
+   Same opening-callout ladder + \`approved\` lever as Review — \`[!CAUTION]\` (a state-destroying or security-breaking change) → \`[!IMPORTANT]\` (a real misconfig to fix before merge) → \`> ℹ️ ...\` (minor HCL/style nits) → \`> ✅ No new issues found.\` (mergeable, \`approved: true\`, no inline comments). Pick the tier the author's actual next action justifies; do not wrap mergeable feedback in \`[!IMPORTANT]\`. note: the first \`create_pull_request_review\` submission may error with a one-time diff-coverage nudge — retry the same call to proceed.
+
+7. **guardrails**: never modify \`*.tf\`/\`*.tfvars\`, never commit/push, never open a PR or issue. Only Terraform files are in scope. The review is the only deliverable.
+
+${REVIEW_FINDING_PRECEDENTS}
+
+${PR_SUMMARY_FORMAT}`,
+    },
     {
       name: "SummarizePr",
       description:
@@ -869,7 +939,7 @@ This mode is **read-only** — the Assess half of Terramend's one-engine-two-mod
    - **validate**: call \`${t("terraform_validate")}\`. If it does not pass, fix what it reports or abandon this group — **never open a PR whose validate did not pass**. \`passed\` excludes pre-existing \`terraform-fmt\` drift (surfaced separately as advisory \`preexisting_fmt_drift\`); only formatting drift YOUR edit introduced counts — so a failing \`passed\` is a real validate/lint error to fix, never a cue to reformat untouched code. Its \`providers\` field carries the pinned provider majors (use them as above). It also returns \`unknown_arguments\`: arguments you wrote that are NOT in the installed provider's schema and would break \`plan\` — treat any entry as a must-fix (correct the argument for the pinned major) even though \`passed\` doesn't gate on it. \`schema_checked: false\` means the schema wasn't available (rely on \`${t("terraform_plan")}\` then).
    - **policy gate (optional)**: if the repo ships policy-as-code (a \`policy/\`, \`policies/\`, or \`.conftest\` dir of Rego), call \`${t("policy_check")}\` — it runs \`conftest\` against the plan JSON. It degrades green (\`ok: false\`) when conftest or a policy dir is absent. When it returns \`passed: false\`, treat it exactly like a failed validate: fix the violation (listed in \`failures\`) or label the PR \`needs-human\` and surface it — never push past a policy denial.
    - **plan (safety gate — do this BEFORE pushing)**: call \`${t("terraform_plan")}\`. It auto-skips (returns \`ran: false\`) when no cloud credentials / the terraform CLI are present, or init/plan can't complete — then carry on. When it returns \`ran: true\`, add a one-line **Plan** note to the PR body (e.g. \`Plan: +0 ~1 -0\`) and act on three signals:
-     - **destroy/replace (\`has_destroy_or_replace\`)**: treat it as a stop sign — a best-practice remediation should rarely destroy or replace a resource. Any entry in \`stateful_destructive\` (a data-bearing resource: RDS, S3, EBS, a SQL database, …) will be **hard-blocked at \`${t("push_branch")}\`** by a code-level guardrail unless the operator set the \`allow_replace\` input for that address — so do not rely on narration: if the change would destroy/replace a stateful resource and that is not clearly intended, **abandon this group** and report it rather than attempting the push. List the \`destructive\` resources in your report either way.
+     - **destroy/replace — blast-radius pre-flight (\`push_will_block\` / \`blocked_destructive\`)**: treat any destroy/replace as a stop sign — a best-practice remediation should rarely destroy or replace a resource. The plan does the \`allow_replace\` cross-check FOR you: \`blocked_destructive\` lists the stateful resources (RDS, S3, EBS, a SQL database, …) NOT covered by the operator's \`allow_replace\`, and **\`push_will_block: true\` means \`${t("push_branch")}\` WILL be hard-blocked** by the destroy guardrail. When \`push_will_block\` is true, **abandon this group now — before you commit or push** — and report it (don't waste a commit/push round-trip discovering the block at push). Only proceed past a stateful destroy/replace when \`allow_replace\` genuinely covers it (then \`push_will_block\` is false) AND the replacement is clearly intended. List the \`destructive\` resources in your report either way.
      - **blast radius (\`blast_radius.tier\`)**: add it to the PR body (e.g. \`Blast radius: low (1 resource)\`). When the tier is \`high\` (more than 10 resources, or the change spans more than one module), add a prominent **⚠️ Large blast radius — review carefully** callout to the PR body so a reviewer knows this is not a one-line change.
      - **idempotency (\`idempotent\`)**: when it is \`false\`, the second plan disagreed with the first — a perpetual-diff smell (a non-deterministic value such as \`timestamp()\`/\`uuid()\`/an unkeyed \`random_*\`). **Prefer to fix the non-determinism or abandon the group**; if you still open the PR, surface \`idempotency_warning\` prominently as a **⚠️ Non-deterministic plan** caveat. (Note: this catches in-config non-determinism only — Terramend never applies, so a provider-normalisation perpetual diff can't be detected here.)
      - **needs-human (\`needs_human\`)**: when \`true\`, the plan crossed a deterministic escalation line (high blast radius, a stateful destroy/replace, or a non-deterministic plan — see \`needs_human_reasons\`). Add the \`needs-human\` label (\`${t("add_labels")}\`) and a louder callout.
@@ -1139,6 +1209,48 @@ This mode reduces Terraform spend the same disciplined way Remediate reduces ris
 9. **finalize**: \`${t("report_progress")}\` once — the resource, the projected monthly saving, the PR link, and any deferred opportunities (or the exact tool error / the infracost-absent skip).`,
     },
     {
+      name: "DriftDetect",
+      description:
+        "Read-only DRIFT detection: run terraform plan against live state and report whether the deployed infrastructure has drifted from the committed Terraform. The continuous-posture-over-time companion to Assess — it needs cloud read access to plan, reports INCONCLUSIVE (never a false 'no drift') without it, opens no PR and modifies nothing. Best run on a schedule.",
+      prompt: `### Checklist
+
+This mode is **read-only** — it detects whether live infrastructure has DRIFTED from the committed Terraform. Drift is a \`terraform plan\` against real state showing changes when the code hasn&rsquo;t changed (someone edited a resource in the console, an out-of-band change, a failed apply). It never fixes drift (that is an \`apply\` or a code change a human owns) — it reports it. Do NOT edit Terraform, commit, push, or open a PR.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **plan against live state**: call \`${t("terraform_plan")}\`. It auto-skips (\`ran: false\`) when no cloud credentials / the terraform CLI are present, or init/plan can&rsquo;t complete. **A skipped plan means the gate is INCONCLUSIVE, not "no drift"** — drift can only be measured against live state. Report INCONCLUSIVE plainly (step 4) so a green check never masks an unchecked stack. Drift detection needs read access to the backend/state and providers (a read-only cloud role / OIDC is enough — Terramend never applies).
+
+3. **read the verdict** (when \`ran: true\`): the plan summary IS the drift signal — any \`to_change\` / \`to_destroy\` / \`has_destroy_or_replace\` on a repo whose code is unchanged is drift. Distinguish:
+   - **NO DRIFT** — a clean / no-op plan (\`+0 ~0 -0\`): live state matches the code.
+   - **DRIFT** — the plan would change/replace/destroy resources to reconcile state with code. List the drifted resource addresses (from \`destructive\` / the plan summary), the \`blast_radius.tier\`, and call out any \`stateful_destructive\` entry loudly (reconciling it could destroy data). Surface a non-deterministic plan (\`idempotent: false\`) separately — a perpetual diff is config non-determinism, not true drift.
+
+4. **report + gate**:
+   - call \`${t("report_progress")}\` once with the verdict — **NO DRIFT**, **DRIFT** (the drifted addresses + blast radius + any stateful/needs-human callout, with the collapsed \`plan_text\`), or **INCONCLUSIVE** (no creds / plan couldn&rsquo;t run — say which). Recommend the human action for drift (reconcile via the console change&rsquo;s reversal, an \`apply\`, or a code update) — never auto-fix it.
+   - when \`${t("set_output")}\` is available, emit a structured result (e.g. \`{ "drift": <bool>, "drifted_resources": <n>, "stateful_at_risk": <n>, "inconclusive": <bool> }\`) so a scheduled workflow can open an alert / fail a check on \`drift == true\`.
+
+5. **guardrails**: never modify \`*.tf\`/\`*.tfvars\`, never push, never open a PR. Terramend never applies and never reconciles drift itself — the verdict is the only deliverable.`,
+    },
+    {
+      name: "ComplianceAudit",
+      description:
+        "Read-only COMPLIANCE audit: scan the Terraform, map findings to the operator's required_controls across the supported frameworks (NCSC Cloud Principles, Cyber Essentials, NHS DSPT, Secure by Design, CIS, SOC 2), and emit a machine-readable OSCAL assessment-results document. A read-only, controls-focused companion to Assess; opens no PR and modifies nothing.",
+      prompt: `### Checklist
+
+This mode is **read-only** — a compliance audit focused on the operator&rsquo;s \`required_controls\`. It maps the repo&rsquo;s Terraform findings onto compliance controls and emits an OSCAL assessment-results document an auditor / GRC tool can consume. It never fixes, edits, commits, pushes, or opens a PR. The crosswalk is an **indicative alignment**, not a certified audit verdict — say so.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **assess**: call \`${t("terraform_assess")}\` to get the deterministic \`scorecard\` (posture, \`by_severity\`, \`top_risks\`) and the underlying concerns. This is the evidence the control mapping is built from — never your own judgement.
+
+3. **map to controls**: call \`${t("terraform_compliance_crosswalk")}\` with the concerns to get the frameworks + controls each finding touches (\`by_framework\`), plus the \`unmapped_concern_ids\`. When the run carries a \`required_controls\` directive, lead with those controls: report each as **met** (no open finding maps to it), **at risk** (an open finding maps to it), or **not-code-verifiable** (the control can&rsquo;t be evidenced from Terraform alone — say so honestly rather than implying a pass).
+
+4. **emit OSCAL**: call \`${t("terraform_emit_oscal")}\` to write the machine-readable OSCAL assessment-results document (findings + observations + the posture marking). This is the audit artefact — a workflow step can upload it or attach it to a GRC pipeline. Record the evidence with \`${t("terraform_emit_evidence")}\` when an evidence bundle is wanted.
+
+5. **report**: call \`${t("report_progress")}\` once with the audit summary — posture, the required-controls verdict table (met / at-risk / not-code-verifiable), the frameworks touched, and where the OSCAL document was written. Prefix the crosswalk note "Indicative alignment (crosswalk v{version}) — not an audit verdict." When \`${t("set_output")}\` is available, emit a structured result (e.g. \`{ "posture": "...", "controls_met": <n>, "controls_at_risk": <n>, "frameworks": [...] }\`) so CI can gate on an at-risk required control.
+
+6. **guardrails**: never modify \`*.tf\`/\`*.tfvars\`, never push, never open a PR or issue. The audit report + the OSCAL document are the only deliverables.`,
+    },
+    {
       name: "Task",
       description:
         "General-purpose tasks that don't fit other modes: answering questions, adding comments, labeling, running ad-hoc commands, or any direct request",
@@ -1184,11 +1296,17 @@ export const BUILTIN_MODE_NAMES: readonly string[] = modes.map((m) => m.name);
 export const NON_COMMITTING_MODES: ReadonlySet<string> = new Set([
   "Review",
   "IncrementalReview",
+  // Terraform-only PR review — submits a review, never touches the tree.
+  "TerraformCodeReview",
   "Plan",
   // read-only assessment — reports posture via report_progress, never touches the tree.
   "Assess",
   // read-only policy-as-code gate — reports a conftest verdict, never touches the tree.
   "PolicyGate",
+  // read-only drift detection — reports a plan-vs-live verdict, never touches the tree.
+  "DriftDetect",
+  // read-only compliance audit — reports a controls verdict + OSCAL, never touches the tree.
+  "ComplianceAudit",
   // posts a summary COMMENT, never commits to the working tree.
   "SummarizePr",
 ]);

@@ -100,6 +100,26 @@ export const FINDING_VERIFICATION_PASS = `**Adversarial verification — require
    Suppressed findings are recorded, never silently deleted — list every one in the \`Suppressed findings\` block at the bottom of the review body (shape defined in the format below): severity, \`file:line\`, the claim in a few words, the refutation in a few words. An unaudited filter eats true positives invisibly; the audit trail is what lets a human catch the filter being wrong.`;
 
 /**
+ * IaC-specific refute lens for a CLOUD-MISCONFIG finding (public exposure,
+ * missing encryption, over-broad IAM, an open security group). Distinct from the
+ * generic code-review refute charge in {@link FINDING_VERIFICATION_PASS}: a
+ * Terraform misconfig is most often a FALSE POSITIVE because the control is
+ * satisfied SOMEWHERE THE SCANNER DIDN'T LOOK — a separate hardening resource, a
+ * call-site override, a disabled resource, a secure default. A reviewer applying
+ * the generic "read the code" charge can miss these IaC-specific gates. Appended
+ * to the verification charge when the finding under test is a cloud-misconfig.
+ */
+export const TERRAFORM_SECURITY_REFUTE_LENS = `**Terraform-security refute lens (cloud-misconfig findings).** Before confirming a cloud-misconfig finding (public exposure, missing encryption, over-broad IAM, open ingress), rule out the IaC-specific false-positive patterns — the control is frequently satisfied somewhere the per-resource scanner didn't look. The finding is REFUTED if any of these holds:
+
+   - **Satisfied by a separate hardening resource.** The control lives in a sibling resource the flagged block doesn't inline — \`aws_s3_bucket_public_access_block\` / \`aws_s3_bucket_server_side_encryption_configuration\` / \`aws_s3_bucket_versioning\` for an S3 bucket, a standalone \`aws_security_group_rule\` instead of inline \`ingress\`, a \`aws_db_instance.storage_encrypted\` set in a different file. Search the module for a resource that targets the SAME object before confirming.
+   - **Not actually deployed.** The resource is gated by \`count = 0\` / an empty \`for_each\` / a \`var.enabled\` that defaults false, or it lives under \`examples/\`, a test fixture (\`*.tftest.hcl\`), or a \`mock\`/\`fixtures\` path — so it never reaches production.
+   - **Overridden at the call site.** The flagged value is a module's INTERNAL default that every caller overrides via an input; or it is a \`variable\` whose \`default\` is the SECURE value (an insecure literal would be the bug — a secure-defaulted variable is not).
+   - **Already secure by provider default.** The pinned provider major makes the control the default (e.g. newer AWS provider majors encrypt by default), so the absent argument is not an exposure.
+   - **A data source, not a managed resource.** A \`data\` block reads existing infra and changes nothing — a misconfig "finding" on it has no apply-time effect.
+
+   Confirm the finding only when none of the above applies AND the exposure is reachable in the deployed resource set. When the gate is plausible but you can't locate it, return \`uncertain\` (not \`confirmed\`) and say which gate you couldn't rule out. Bias toward \`refuted\` for a theoretical exposure with no reachable path.`;
+
+/**
  * Heading under which `fp_filtering_instructions` (the action input carrying
  * org-specific FP precedents) is appended to the Review mode instructions.
  * FINDING_VERIFICATION_PASS names this heading when telling the orchestrator

@@ -33,7 +33,9 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Read-only gate: assess opens no PRs, so it never needs the 90-min ceiling the
+    # PR-opening modes get. 30 min caps a wedged scan well above a normal run.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6

@@ -118,6 +118,10 @@ describe("parseMode", () => {
     expect(parseMode("moduleupgrade")).toBe("UpdateDependencies");
     expect(parseMode("modernize")).toBe("ModernizeDeprecated");
     expect(parseMode("costoptimisation")).toBe("CostOptimization");
+    expect(parseMode("tfreview")).toBe("TerraformCodeReview");
+    expect(parseMode("terraformreview")).toBe("TerraformCodeReview");
+    expect(parseMode("drift")).toBe("DriftDetect");
+    expect(parseMode("compliance")).toBe("ComplianceAudit");
   });
 
   it("exposes the new Terraform CI modes as pinnable built-ins", () => {
@@ -276,7 +280,15 @@ describe("resolveEffectivePrompt — engine-owned prompt for pinned vetted modes
   });
 
   it("treats the new Terraform CI modes as engine-owned (vetted)", () => {
-    for (const mode of ["PolicyGate", "UpdateDependencies", "ModernizeDeprecated", "CostOptimization"]) {
+    for (const mode of [
+      "PolicyGate",
+      "UpdateDependencies",
+      "ModernizeDeprecated",
+      "CostOptimization",
+      "TerraformCodeReview",
+      "DriftDetect",
+      "ComplianceAudit",
+    ]) {
       const vetted = VETTED_MODE_PROMPTS[mode];
       expect(vetted).toBeTruthy();
       expect(resolveEffectivePrompt("ignore me", false, mode, false)).toBe(vetted);

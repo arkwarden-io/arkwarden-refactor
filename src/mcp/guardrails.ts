@@ -68,8 +68,15 @@ const GUARDED_MODES: ReadonlySet<string> = new Set([
   COST_OPTIMIZATION_MODE,
 ]);
 
+/** Whether a mode NAME is one whose pushes/PRs are bounded by these guardrails.
+ *  Pure (no ctx) so read-only tools — e.g. terraform_plan, which can't see the
+ *  full push surface — can tell whether a destructive plan WOULD block a push. */
+export function isGuardedModeName(mode: string | undefined): boolean {
+  return mode !== undefined && GUARDED_MODES.has(mode);
+}
+
 function isGuardedMode(ctx: ToolContext): boolean {
-  return ctx.toolState.selectedMode !== undefined && GUARDED_MODES.has(ctx.toolState.selectedMode);
+  return isGuardedModeName(ctx.toolState.selectedMode);
 }
 
 export function resolveAllowedPaths(ctx: ToolContext): string[] {
@@ -473,10 +480,26 @@ export function resolveAllowReplace(ctx: ToolContext): string[] {
   return ctx.payload.allowReplace ?? [];
 }
 
-function isReplaceAllowed(address: string, allowList: string[]): boolean {
+export function isReplaceAllowed(address: string, allowList: string[]): boolean {
   return allowList.some(
     (a) => a === "*" || a === "all" || a === address || globToRegex(a).test(address),
   );
+}
+
+/** Split a plan's stateful destroy/replace set by whether the operator's
+ *  `allow_replace` list covers each address. `blocked` is what
+ *  {@link assertNoBlockedDestroy} throws on at push — surfacing it at plan time
+ *  lets a committing mode abandon BEFORE the wasted commit/push round-trip. */
+export function partitionStatefulDestroy<T extends { address: string }>(
+  stateful: T[],
+  allowList: string[],
+): { blocked: T[]; allowed: T[] } {
+  const blocked: T[] = [];
+  const allowed: T[] = [];
+  for (const r of stateful) {
+    (isReplaceAllowed(r.address, allowList) ? allowed : blocked).push(r);
+  }
+  return { blocked, allowed };
 }
 
 /**
@@ -496,7 +519,7 @@ export function assertNoBlockedDestroy(ctx: ToolContext): void {
   if (!planned || planned.stateful.length === 0) return;
 
   const allow = resolveAllowReplace(ctx);
-  const blocked = planned.stateful.filter((r) => !isReplaceAllowed(r.address, allow));
+  const { blocked } = partitionStatefulDestroy(planned.stateful, allow);
   if (blocked.length === 0) {
     log.info(
       `» destroy-block guardrail ok (${planned.stateful.length} stateful destroy/replace allowed via allow_replace)`,

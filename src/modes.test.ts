@@ -8,13 +8,18 @@ import {
   REFACTOR_PR_FORMAT,
   REMEDIATION_PR_FORMAT,
 } from "#app/modes";
-import { FINDING_VERIFICATION_PASS, REVIEW_FINDING_PRECEDENTS } from "#app/reviewQuality";
+import {
+  FINDING_VERIFICATION_PASS,
+  REVIEW_FINDING_PRECEDENTS,
+  TERRAFORM_SECURITY_REFUTE_LENS,
+} from "#app/reviewQuality";
 
 const EXPECTED_MODE_NAMES = [
   "Build",
   "AddressReviews",
   "Review",
   "IncrementalReview",
+  "TerraformCodeReview",
   "SummarizePr",
   "Plan",
   "Fix",
@@ -28,6 +33,8 @@ const EXPECTED_MODE_NAMES = [
   "UpdateDependencies",
   "ModernizeDeprecated",
   "CostOptimization",
+  "DriftDetect",
+  "ComplianceAudit",
   "Task",
 ];
 
@@ -93,7 +100,11 @@ describe("computeModes", () => {
   it("embeds the FP precedents and verification pass into both review modes, and only those", () => {
     for (const mode of computeModes("opencode")) {
       const prompt = mode.prompt ?? "";
-      if (mode.name === "Review" || mode.name === "IncrementalReview") {
+      if (
+        mode.name === "Review" ||
+        mode.name === "IncrementalReview" ||
+        mode.name === "TerraformCodeReview"
+      ) {
         expect(prompt).toContain(REVIEW_FINDING_PRECEDENTS);
         expect(prompt).toContain(FINDING_VERIFICATION_PASS);
         // The verification step tells the orchestrator to include the
@@ -110,6 +121,19 @@ describe("computeModes", () => {
         // prompts would burn context and misdirect those modes.
         expect(prompt).not.toContain(REVIEW_FINDING_PRECEDENTS);
         expect(prompt).not.toContain(FINDING_VERIFICATION_PASS);
+      }
+    }
+  });
+
+  it("embeds the Terraform-security refute lens into TerraformCodeReview, and only there", () => {
+    for (const mode of computeModes("opencode")) {
+      const prompt = mode.prompt ?? "";
+      if (mode.name === "TerraformCodeReview") {
+        expect(prompt).toContain(TERRAFORM_SECURITY_REFUTE_LENS);
+      } else {
+        // the IaC-specific cloud-misconfig refute lens belongs only to the
+        // Terraform-only review; the generic code review uses the generic charge.
+        expect(prompt).not.toContain(TERRAFORM_SECURITY_REFUTE_LENS);
       }
     }
   });
@@ -130,11 +154,14 @@ describe("static mode exports", () => {
   it("NON_COMMITTING_MODES only names real built-in modes", () => {
     expect([...NON_COMMITTING_MODES].sort()).toEqual([
       "Assess",
+      "ComplianceAudit",
+      "DriftDetect",
       "IncrementalReview",
       "Plan",
       "PolicyGate",
       "Review",
       "SummarizePr",
+      "TerraformCodeReview",
     ]);
     for (const mode of NON_COMMITTING_MODES) {
       expect(BUILTIN_MODE_NAMES).toContain(mode);

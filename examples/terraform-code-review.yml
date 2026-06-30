@@ -1,0 +1,57 @@
+# Example: TerraformCodeReview — an automated, *.tf-only review on every human PR.
+#
+# A lighter counterpart to the generic Review mode, scoped to the Terraform in a
+# pull request: it flags security misconfig, state-destroying edits, version-pin
+# drift, and module-hygiene issues, then submits ONE PR review. It is READ-ONLY —
+# it never edits files, commits, pushes, or opens a PR; the review is the only
+# output. Pin `mode: terraformcodereview` so the run uses Terramend's engine-owned
+# review standard (a free-form `prompt` is ignored for this vetted mode).
+#
+# Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
+# in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
+
+name: terramend-terraform-code-review
+
+on:
+  pull_request:
+    # Only review when Terraform actually changes (*.tf does NOT match *.tf.json).
+    paths:
+      - "**/*.tf"
+      - "**/*.tfvars"
+      - "**/*.tf.json"
+      - "**/*.tfvars.json"
+
+# Least privilege: read the code, write the PR review. No contents:write — the
+# review mode never commits, pushes, or opens a PR.
+permissions:
+  contents: read
+  pull-requests: write # submit the review + inline comments
+
+concurrency:
+  group: terramend-tf-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # a newer push supersedes the in-flight review
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    # Read-only review: opens no PR, so it never needs the 90-min ceiling the
+    # PR-opening modes get. 30 min caps a wedged run well above a normal review.
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0 # full history so the PR diff resolves against the base
+          persist-credentials: false # the action does its own scoped git auth
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+
+      - name: Terramend Terraform code review
+        uses: IgnatG/terramend-action@main # or a commit SHA for stricter supply-chain control
+        with:
+          mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

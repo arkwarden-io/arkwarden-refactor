@@ -99,6 +99,30 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 | **Auto-fix AI bots**                         |     partial      |         ✅         |       rarely       |          ✅          |    often    |
 | **Terramend**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
 
+## Modes
+
+A run is one **mode** — the verb it performs. Pin it with the `mode:` input for a deterministic CI
+run (the Terraform CI modes ship an engine-owned prompt that a workflow can't override), or omit it
+to let Terramend pick from the trigger. Full reference: **<https://terramend.dev/docs/modes>**.
+
+| Mode | Commits? | What it does |
+| --- | :---: | --- |
+| **Assess** | ❌ | Read-only security/best-practice posture scan — the PR gate. |
+| **TerraformCodeReview** | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). |
+| **PolicyGate** | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
+| **DriftDetect** | ❌ | Read-only scheduled drift check — `terraform plan` vs live state. |
+| **ComplianceAudit** | ❌ | Read-only controls audit mapped to `required_controls`, emits OSCAL. |
+| **Remediate** | ✅ | Fixes the top finding group, one scoped PR, proven by a ✗→✓ re-scan. |
+| **Refactor** | ✅ | Behaviour-preserving modularise/normalise, proven `equivalent: true`. |
+| **RemediateAndRefactor** | ✅ | Fix + modularise in one PR with two distinct proofs. |
+| **UpdateDependencies** | ✅ | Bumps stale provider/module pins, proven by equivalence or a reviewed plan. |
+| **ModernizeDeprecated** | ✅ | Migrates deprecated patterns, one class per PR, proven by a reviewed plan. |
+| **CostOptimization** | ✅ | infracost-quantified rightsizing PRs (needs `INFRACOST_API_KEY`). |
+
+Plus general verbs auto-selected from the trigger — **Build**, **Review**, **IncrementalReview**,
+**AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. Terramend
+**never auto-merges** — every PR is left for human review.
+
 ## Documentation
 
 The full guides live on the docs site, **<https://terramend.dev/docs>**. The repo keeps the
@@ -107,6 +131,7 @@ machine-generated references next to the code.
 | Doc                                                         | What's in it                                                                                                                |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | [Action inputs & outputs](docs/action-inputs.md)            | The complete `action.yml` reference (generated — never drifts)                                                              |
+| [Modes](https://terramend.dev/docs/modes)                   | Every run mode — what it does, whether it commits, and how it proves its change                                             |
 | [Configuration](https://terramend.dev/docs/configuration)   | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules |
 | [Security model](https://terramend.dev/docs/security-model) | The code-level guardrails and the trust/data-privacy story                                                                  |
 | [MCP server](https://terramend.dev/docs/mcp)                | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 |

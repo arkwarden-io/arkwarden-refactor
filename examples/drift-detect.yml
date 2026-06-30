@@ -1,0 +1,72 @@
+# Example: DriftDetect — a scheduled, read-only check for infrastructure DRIFT.
+#
+# Runs `terraform plan` against live state and reports whether the deployed
+# infrastructure has drifted from the committed Terraform (an out-of-band console
+# change, a failed apply, manual edits). It is READ-ONLY — it never edits files,
+# applies, commits, or opens a PR; reconciling drift is a human decision. The
+# "continuous posture over time" companion to the Assess security gate.
+#
+# Drift can only be measured against live state, so this needs PLAN-ONLY cloud
+# read access (a read-only role via OIDC). Without it the run reports INCONCLUSIVE
+# — never a false "no drift".
+#
+# Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
+# in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
+
+name: terramend-drift-detect
+
+on:
+  schedule:
+    - cron: "0 7 * * *" # daily 07:00 UTC — catch drift early
+  workflow_dispatch: {} # allow an on-demand drift check
+
+# Least privilege: read the code + mint the OIDC token for the read-only plan role.
+permissions:
+  contents: read
+  id-token: write # OIDC → plan-only cloud role (remove if you don't wire creds)
+
+concurrency:
+  group: terramend-drift-detect
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    # Read-only — opens no PR. A plan against live state can be slower than a
+    # static scan, so allow a little more than the other read-only gates.
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+
+      # Plan-only cloud credentials via OIDC (AWS shown). The role is read-only +
+      # state-backend access ONLY — terraform plan never mutates infrastructure.
+      # Without this step the run reports INCONCLUSIVE rather than a false "no drift".
+      - name: Configure AWS credentials (plan-only)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: arn:aws:iam::<acct>:role/terramend-plan-readonly
+          aws-region: eu-west-2
+
+      - name: Terramend drift detect
+        id: drift
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: driftdetect # vetted, read-only — plan vs live state, opens no PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Optional: fail the scheduled run (and surface a notification) on drift.
+      - name: Flag drift
+        if: steps.drift.outputs.drift == 'true'
+        env:
+          DRIFTED: ${{ steps.drift.outputs.drifted_resources }}
+        run: |
+          echo "::warning::Terramend detected infrastructure drift — $DRIFTED resource(s) differ from the committed Terraform. Review the run summary."

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
+import { isGuardedModeName, partitionStatefulDestroy } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
@@ -887,7 +888,10 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
       "(`roots_planned`) and aggregates — counts summed, destructive/blast unioned — so you don't loop " +
       "yourself. Returns `plan_text` (the full human-readable plan(s), for a collapsed <details> block) and " +
       "`needs_human` (true when a high blast radius, a stateful destroy/replace, or a non-deterministic plan " +
-      "means a human must review). For an M2 modularization refactor, `refactor_safe: true` is the gate: " +
+      "means a human must review). Blast-radius pre-flight: `blocked_destructive` lists the stateful " +
+      "destroy/replaces NOT covered by `allow_replace`, and `push_will_block: true` means a push in this " +
+      "committing mode WOULD be blocked by the destroy guardrail — abandon now, before committing/pushing, " +
+      "rather than wasting the round-trip. For an M2 modularization refactor, `refactor_safe: true` is the gate: " +
       "the plan is purely `moved` state operations (every resource address preserved via `moved {}` blocks, " +
       "zero add/change/destroy) — if a modularization PR's plan is NOT refactor_safe, fix the moved blocks " +
       "rather than accepting resource churn.",
@@ -948,6 +952,20 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
         stateful: classified.stateful,
         ephemeral: classified.ephemeral,
       };
+      // Blast-radius pre-flight: surface, at PLAN time, which stateful
+      // destroy/replaces are NOT covered by the operator's `allow_replace` —
+      // i.e. what the push-time destroy guardrail (assertNoBlockedDestroy) would
+      // block. A committing mode can then abandon BEFORE the wasted commit/push
+      // round-trip rather than discovering the block at push. `push_will_block`
+      // is the same predicate the guardrail uses (guarded mode + uncovered
+      // stateful destroy); read-only modes never push, so it is false there.
+      const allowReplace = ctx.payload.allowReplace ?? [];
+      const { blocked: blockedDestructive } = partitionStatefulDestroy(
+        classified.stateful,
+        allowReplace,
+      );
+      const pushWillBlock =
+        isGuardedModeName(ctx.toolState.selectedMode) && blockedDestructive.length > 0;
       // record the blast tier + idempotency for the confidence label.
       ctx.toolState.lastBlastTier = blastRadius.tier;
       ctx.toolState.lastIdempotent = agg.idempotent;
@@ -1001,6 +1019,12 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
         // data-bearing resources that would be lost — these block the push
         // unless allowed via `allow_replace`.
         stateful_destructive: classified.stateful,
+        // blast-radius pre-flight: the stateful destroy/replaces NOT covered by
+        // `allow_replace` (what the push-time guardrail would block), and whether
+        // a push in this mode would actually be blocked — so a committing mode can
+        // abandon before the wasted commit/push instead of failing at push.
+        ...(blockedDestructive.length ? { blocked_destructive: blockedDestructive } : {}),
+        push_will_block: pushWillBlock,
         // how much this fix touches; `high` should force human review.
         blast_radius: blastRadius,
         // false when any root's second plan disagreed (perpetual-diff smell).

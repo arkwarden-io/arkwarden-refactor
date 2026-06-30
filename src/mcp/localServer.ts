@@ -85,6 +85,10 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       grouping: options.grouping,
       autonomyThreshold: undefined,
       costIncreaseBlockUsd: undefined,
+      // a local `terramend mcp` run has no PR/push surface, so the
+      // allow_replace gate never engages — terraform_plan reports
+      // blocked_destructive informationally with push_will_block: false.
+      allowReplace: undefined,
       moduleCatalogue: options.moduleCatalogue,
       toolsEnabled: parseToolSelection(options.toolsEnabled),
       gitleaks: false,

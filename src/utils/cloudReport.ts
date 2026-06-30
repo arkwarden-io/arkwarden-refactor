@@ -61,9 +61,12 @@ export type CloudPosture = "clean" | "advisory" | "action-required";
 // longer select that mode, so it's dropped here too. "review" stays: the generic
 // PR-review surface is still reachable (IncrementalReview / select_mode). "refactor"
 // is the behaviour-preserving modularise verb (its proof rides in run.refactor below).
-// The four 2026-06-27 CI verbs (PolicyGate/UpdateDependencies/ModernizeDeprecated/
-// CostOptimization) lower 1:1 onto matching Cloud enum values — apply the Cloud
-// run_mode enum + reportSchema additions BEFORE deploying this, or the run insert rejects.
+// The 2026-06-27 CI verbs (PolicyGate/UpdateDependencies/ModernizeDeprecated/
+// CostOptimization) and the read-only posture verbs DriftDetect/ComplianceAudit
+// lower 1:1 onto matching Cloud enum values — apply the Cloud run_mode enum +
+// reportSchema additions BEFORE deploying this, or the run insert rejects.
+// (TerraformCodeReview is intentionally absent: like IncrementalReview it reports
+// as undefined → the server default, since it is a PR-review surface not a verb.)
 const RUN_MODES = new Set([
   "remediate",
   "assess",
@@ -74,6 +77,8 @@ const RUN_MODES = new Set([
   "updatedependencies",
   "modernizedeprecated",
   "costoptimization",
+  "driftdetect",
+  "complianceaudit",
 ]);
 
 // engine mode names that don't lower-case 1:1 onto the Cloud enum. The combined

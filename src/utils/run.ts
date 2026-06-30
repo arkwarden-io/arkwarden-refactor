@@ -40,7 +40,8 @@ export async function handleAgentResult(ctx: HandleAgentResultParams): Promise<M
   // See plans/review_progress_comment_cleanup_b0120f6c.plan.md.
   const toolState = ctx.toolContext.toolState;
   const mode = toolState.selectedMode;
-  const isReviewMode = mode === "Review" || mode === "IncrementalReview";
+  const isReviewMode =
+    mode === "Review" || mode === "IncrementalReview" || mode === "TerraformCodeReview";
   if (!isReviewMode && !toolState.wasUpdated && toolState.hadProgressComment && !ctx.silent) {
     // the agent exited successfully but never landed a GitHub write — either it
     // answered the mention in raw assistant text (which is never posted, only

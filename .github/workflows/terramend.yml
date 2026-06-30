@@ -8,9 +8,15 @@ on:
         type: choice
         description: Terramend mode (the engine-owned vetted standard for that verb)
         default: remediate
+        # GitHub caps a choice input at 10 options. This lists the atomic verbs;
+        # the composite `remediateandrefactor` is still pinnable by setting the
+        # `mode` input directly (see action.yml).
         options:
           - remediate
           - assess
+          - policygate
+          - driftdetect
+          - complianceaudit
           - refactor
           - refreshremediation
           - updatedependencies

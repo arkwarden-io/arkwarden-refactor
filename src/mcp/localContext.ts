@@ -23,6 +23,11 @@ export interface LocalToolContext {
     | "autonomyThreshold"
     | "costIncreaseBlockUsd"
     | "moduleCatalogue"
+    // resource addresses the operator allows to be destroyed/replaced. Read by
+    // terraform_plan (read-only) to surface, at plan time, whether a stateful
+    // destroy/replace WOULD be blocked at push — moving the allow_replace gate
+    // earlier so a committing mode abandons before a wasted commit/push.
+    | "allowReplace"
     // the unified tool selection + module-fetch/registry credentials are honoured
     // on the local stdio MCP server too (read-only scans + private-module init).
     | "toolsEnabled"
