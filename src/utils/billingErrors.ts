@@ -133,6 +133,16 @@ export function formatBillingErrorSummary(error: BillingError, owner: string): s
     ].join("\n");
   }
 
+  if (error.code === "router_requires_upgrade") {
+    return [
+      "**This managed model needs a higher plan.**",
+      "",
+      "Managed models run through our AWS Bedrock proxy (UK & EU): **Claude Opus 4.8** and **Claude Sonnet 5** run on OSS + Team, and **Claude Fable 5** is on Enterprise. Upgrade to run this model, or pick one your plan includes.",
+      "",
+      `[Upgrade your plan →](${billingConsoleUrl(owner, "billing")})`,
+    ].join("\n");
+  }
+
   if (error.code === "router_monthly_limit") {
     return [
       "**Terramend Router hit its monthly spend limit.**",

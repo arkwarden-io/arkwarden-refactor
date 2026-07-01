@@ -47,7 +47,7 @@ Env vars: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`.
 | ---- | ------------ | ----------- | ---------------- | ----- |
 | `anthropic/claude-fable` | Claude Fable | `anthropic/claude-fable-5` | — | deprecated — resolves via `anthropic/claude-opus`; review subagents run on `anthropic/claude-sonnet` |
 | `anthropic/claude-opus` | Claude Opus | `anthropic/claude-opus-4-8` | `openrouter/anthropic/claude-opus-4.8` | **preferred** (auto-select pick); review subagents run on `anthropic/claude-sonnet` |
-| `anthropic/claude-sonnet` | Claude Sonnet | `anthropic/claude-sonnet-4-6` | `openrouter/anthropic/claude-sonnet-4.6` | — |
+| `anthropic/claude-sonnet` | Claude Sonnet | `anthropic/claude-sonnet-5` | `openrouter/anthropic/claude-sonnet-5` | — |
 | `anthropic/claude-haiku` | Claude Haiku | `anthropic/claude-haiku-4-5` | `openrouter/anthropic/claude-haiku-4.5` | — |
 
 ## OpenAI (`openai/`)
@@ -110,7 +110,7 @@ Env vars: `OPENCODE_API_KEY`.
 | ---- | ------------ | ----------- | ---------------- | ----- |
 | `opencode/big-pickle` | Big Pickle | `opencode/big-pickle` | — | **preferred** (auto-select pick); free — no API key required |
 | `opencode/claude-opus` | Claude Opus | `opencode/claude-opus-4-8` | `openrouter/anthropic/claude-opus-4.8` | review subagents run on `opencode/claude-sonnet` |
-| `opencode/claude-sonnet` | Claude Sonnet | `opencode/claude-sonnet-4-6` | `openrouter/anthropic/claude-sonnet-4.6` | — |
+| `opencode/claude-sonnet` | Claude Sonnet | `opencode/claude-sonnet-5` | `openrouter/anthropic/claude-sonnet-5` | — |
 | `opencode/claude-haiku` | Claude Haiku | `opencode/claude-haiku-4-5` | `openrouter/anthropic/claude-haiku-4.5` | — |
 | `opencode/gpt` | GPT | `opencode/gpt-5.5` | `openrouter/openai/gpt-5.5` | review subagents run on `opencode/gpt-5.4` |
 | `opencode/gpt-pro` | GPT Pro | `opencode/gpt-5.5-pro` | `openrouter/openai/gpt-5.5-pro` | review subagents run on `opencode/gpt` |
@@ -157,7 +157,7 @@ Env vars: `OPENROUTER_API_KEY`.
 | Slug | Display name | Resolves to | OpenRouter route | Notes |
 | ---- | ------------ | ----------- | ---------------- | ----- |
 | `openrouter/claude-opus` | Claude Opus | `openrouter/anthropic/claude-opus-4.8` | `openrouter/anthropic/claude-opus-4.8` | **preferred** (auto-select pick); review subagents run on `openrouter/claude-sonnet` |
-| `openrouter/claude-sonnet` | Claude Sonnet | `openrouter/anthropic/claude-sonnet-4.6` | `openrouter/anthropic/claude-sonnet-4.6` | — |
+| `openrouter/claude-sonnet` | Claude Sonnet | `openrouter/anthropic/claude-sonnet-5` | `openrouter/anthropic/claude-sonnet-5` | — |
 | `openrouter/claude-haiku` | Claude Haiku | `openrouter/anthropic/claude-haiku-4.5` | `openrouter/anthropic/claude-haiku-4.5` | — |
 | `openrouter/gpt` | GPT | `openrouter/openai/gpt-5.5` | `openrouter/openai/gpt-5.5` | review subagents run on `openrouter/gpt-5.4` |
 | `openrouter/gpt-pro` | GPT Pro | `openrouter/openai/gpt-5.5-pro` | `openrouter/openai/gpt-5.5-pro` | review subagents run on `openrouter/gpt` |

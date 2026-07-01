@@ -4,6 +4,7 @@ import type { Agent } from "#app/agents/index";
 import { type ModelGateResult, resolveModelWithGating } from "#app/utils/agent";
 import { apiFetch } from "#app/utils/apiFetch";
 import { BillingError } from "#app/utils/billingErrors";
+import { resolveModelSlug } from "#app/models";
 import { registerSecret } from "#app/utils/redact";
 import type { AccountPlan } from "#app/utils/runContext";
 
@@ -32,7 +33,7 @@ export type RoutedModel = ModelGateResult & { envToApply?: Record<string, string
 
 export type ProxyMintResult =
   | { ok: true; token: string; endpoint: string }
-  | { ok: false; reason: "requires_card" | "unconfigured" | "transient" };
+  | { ok: false; reason: "requires_card" | "requires_upgrade" | "unconfigured" | "transient" };
 
 /**
  * The proxy `endpoint` becomes `ANTHROPIC_BASE_URL` and receives the bearer on every
@@ -73,8 +74,11 @@ export function classifyProxyMint(
   ) {
     return { ok: true, token: body.token, endpoint: body.endpoint };
   }
-  // 402 = router_requires_card (no payment method); 501 = proxy not deployed yet.
+  // 402 = router_requires_card (no payment method); 403 = the requested managed
+  // model needs a higher plan (Opus / Sonnet run on OSS + Team, Claude Fable is
+  // Enterprise); 501 = proxy not deployed yet.
   if (status === 402) return { ok: false, reason: "requires_card" };
+  if (status === 403) return { ok: false, reason: "requires_upgrade" };
   if (status === 501) return { ok: false, reason: "unconfigured" };
   return { ok: false, reason: "transient" };
 }
@@ -149,8 +153,25 @@ export async function resolveEffectiveModel(input: {
     plan: input.plan,
     credential: input.credential,
     resolveAgent: input.resolveAgent,
+    ...(input.slug ? { slug: input.slug } : {}),
     ...(input.mint ? { mint: input.mint } : {}),
   });
+}
+
+/**
+ * The model the managed EU Bedrock proxy should serve for this run. The managed
+ * gateway is Anthropic-on-Bedrock, and unlike a BYOK key it can serve the whole
+ * Claude family — including Claude Fable, which the BYOK catalog deprecates to Opus
+ * (many BYOK Anthropic keys can't invoke Fable). So for an `anthropic/*` selection
+ * we mint for the slug's *undeprecated* resolve (e.g. `anthropic/claude-fable`
+ * stays Fable) rather than the fallback-collapsed model the BYOK gate produced.
+ * Non-Anthropic selections keep the gate's resolved model (the proxy maps anything
+ * else to its default Claude model anyway). Returns undefined when there is no
+ * usable Anthropic override, so the caller keeps `gate.fallback.from`.
+ */
+export function managedProxyModel(slug: string | undefined): string | undefined {
+  if (!slug || !slug.startsWith("anthropic/")) return undefined;
+  return resolveModelSlug(slug);
 }
 
 /**
@@ -165,16 +186,21 @@ export async function applyManagedProxy(input: {
   plan: AccountPlan;
   credential: string;
   resolveAgent: (ctx: { model?: string | undefined }) => Agent;
+  /** the originally-requested model slug (before BYOK fallback), when known */
+  slug?: string | undefined;
   mint?: typeof mintProxyToken;
 }): Promise<RoutedModel> {
   const { gate } = input;
   if (!gate.fallback || input.plan !== "payg" || !input.credential) return gate;
 
+  // Prefer the user's chosen managed Claude model (Fable survives here) over the
+  // BYOK fallback-collapsed model — see {@link managedProxyModel}.
+  const requested = managedProxyModel(input.slug) ?? gate.fallback.from;
   const mintFn = input.mint ?? mintProxyToken;
-  const result = await mintFn({ credential: input.credential, model: gate.fallback.from });
+  const result = await mintFn({ credential: input.credential, model: requested });
 
   if (result.ok) {
-    const model = gate.fallback.from;
+    const model = requested;
     return {
       model,
       effectiveSlug: model,
@@ -191,6 +217,14 @@ export async function applyManagedProxy(input: {
     throw new BillingError("Managed models require a payment method on this organisation.", {
       code: "router_requires_card",
     });
+  }
+
+  if (result.reason === "requires_upgrade") {
+    throw new BillingError(
+      `The managed model ${requested} needs a higher plan — Claude Opus and Sonnet run on OSS + Team, ` +
+        `Claude Fable is on Enterprise. Upgrade, or pick a managed model your plan includes.`,
+      { code: "router_requires_upgrade" },
+    );
   }
 
   return {

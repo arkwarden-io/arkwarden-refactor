@@ -6,6 +6,7 @@ import {
   applyModelEnv,
   classifyProxyMint,
   managedProxyEnv,
+  managedProxyModel,
   type ProxyMintResult,
   resolveEffectiveModel,
 } from "#app/utils/proxyModel";
@@ -34,6 +35,7 @@ describe("classifyProxyMint", () => {
     });
     expect(classifyProxyMint(200, { token: "tmpx_x" })).toEqual({ ok: false, reason: "transient" });
     expect(classifyProxyMint(402, null)).toEqual({ ok: false, reason: "requires_card" });
+    expect(classifyProxyMint(403, null)).toEqual({ ok: false, reason: "requires_upgrade" });
     expect(classifyProxyMint(501, null)).toEqual({ ok: false, reason: "unconfigured" });
     expect(classifyProxyMint(503, null)).toEqual({ ok: false, reason: "transient" });
   });
@@ -110,6 +112,38 @@ describe("applyManagedProxy", () => {
     });
   });
 
+  it("mints for the chosen managed Claude model — Fable survives the BYOK deprecation", async () => {
+    const seen: string[] = [];
+    const out = await applyManagedProxy({
+      gate: fallbackGate(),
+      plan: "payg",
+      credential: "tmnd_x",
+      resolveAgent,
+      slug: "anthropic/claude-fable",
+      mint: async ({ model }) => {
+        seen.push(model ?? "");
+        return { ok: true, token: "tmpx_t", endpoint: "https://proxy" };
+      },
+    });
+    // The BYOK gate collapsed Fable → Opus, but the managed proxy CAN serve Fable,
+    // so we mint (and route) for the user's actual choice.
+    expect(seen).toEqual(["anthropic/claude-fable-5"]);
+    expect(out.model).toBe("anthropic/claude-fable-5");
+  });
+
+  it("throws a BillingError upsell when the managed model needs a higher plan (403)", async () => {
+    await expect(
+      applyManagedProxy({
+        gate: fallbackGate(),
+        plan: "payg",
+        credential: "tmnd_x",
+        resolveAgent,
+        slug: "anthropic/claude-fable",
+        mint: mintWith({ ok: false, reason: "requires_upgrade" }),
+      }),
+    ).rejects.toThrow(/higher plan/i);
+  });
+
   it("throws a BillingError when the org has no payment method (402)", async () => {
     await expect(
       applyManagedProxy({
@@ -136,6 +170,18 @@ describe("applyManagedProxy", () => {
       expect(out.envToApply).toBeUndefined();
       expect(out.warnings.some((w) => w.includes(reason))).toBe(true);
     }
+  });
+});
+
+describe("managedProxyModel", () => {
+  it("returns the undeprecated resolve for an Anthropic slug (Fable stays Fable)", () => {
+    expect(managedProxyModel("anthropic/claude-fable")).toBe("anthropic/claude-fable-5");
+    expect(managedProxyModel("anthropic/claude-opus")).toBe("anthropic/claude-opus-4-8");
+  });
+
+  it("is a no-op for non-Anthropic and missing slugs (proxy keeps the gate model)", () => {
+    expect(managedProxyModel("openai/gpt")).toBeUndefined();
+    expect(managedProxyModel(undefined)).toBeUndefined();
   });
 });
 
