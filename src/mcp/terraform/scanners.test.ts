@@ -5,9 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   attachSourceSnippets,
   parseCheckovOutput,
+  parseFmtOutput,
+  parseTflintOutput,
   parseTrivyOutput,
+  parseValidateOutput,
 } from "#app/mcp/terraform/scanners";
-import type { Concern } from "#app/mcp/terraform/types";
+import { type Concern, concernId } from "#app/mcp/terraform/types";
 
 describe("parseTrivyOutput code_snippet", () => {
   it("captures the cause line(s) from CauseMetadata.Code.Lines, indent-stripped", () => {
@@ -77,6 +80,74 @@ describe("parseCheckovOutput code_snippet", () => {
     expect(concern?.code_snippet).toBe(
       'resource "aws_security_group_rule" "x" {\n  type = "ingress"',
     );
+  });
+});
+
+// The content id (sha1(source|rule|file|line)) is the idempotency key for
+// remediate/<id> branches and the ✗→✓ re-scan. `buildConcern` centralises its
+// derivation across all five parsers, so pin the exact wire value each parser
+// emits — a drift here would silently mismatch open PRs and re-scans.
+describe("concern id invariant (source|rule|file|line)", () => {
+  it("terraform-fmt hashes the bare rule + null line, and namespaces rule_id", () => {
+    const [c] = parseFmtOutput("main.tf\n");
+    expect(c?.id).toBe(concernId("terraform-fmt", "unformatted", "main.tf", null));
+    expect(c?.rule_id).toBe("terraform-fmt:unformatted");
+  });
+
+  it("terraform-validate hashes the summary as the rule", () => {
+    const stdout = JSON.stringify({
+      diagnostics: [
+        {
+          severity: "error",
+          summary: "Invalid resource type",
+          detail: "no such thing",
+          range: { filename: "main.tf", start: { line: 7 } },
+        },
+      ],
+    });
+    const [c] = parseValidateOutput(stdout);
+    expect(c?.id).toBe(concernId("terraform-validate", "Invalid resource type", "main.tf", 7));
+    expect(c?.rule_id).toBe("terraform-validate:Invalid resource type");
+  });
+
+  it("tflint hashes the rule name", () => {
+    const stdout = JSON.stringify({
+      issues: [
+        {
+          rule: { name: "aws_instance_invalid_type", severity: "error" },
+          message: "bad",
+          range: { filename: "ec2.tf", start: { line: 3 } },
+        },
+      ],
+    });
+    const [c] = parseTflintOutput(stdout);
+    expect(c?.id).toBe(concernId("tflint", "aws_instance_invalid_type", "ec2.tf", 3));
+    expect(c?.rule_id).toBe("tflint:aws_instance_invalid_type");
+  });
+
+  it("trivy hashes the AVD id, checkov the check id — both preserving code_snippet order", () => {
+    const trivy = parseTrivyOutput(
+      JSON.stringify({
+        Results: [
+          {
+            Target: "main.tf",
+            Misconfigurations: [{ AVDID: "AVD-AWS-0088", Status: "FAIL", CauseMetadata: { StartLine: 5 } }],
+          },
+        ],
+      }),
+    )[0];
+    expect(trivy?.id).toBe(concernId("trivy", "AVD-AWS-0088", "main.tf", 5));
+    expect(trivy?.rule_id).toBe("trivy:AVD-AWS-0088");
+
+    const checkov = parseCheckovOutput(
+      JSON.stringify({
+        results: {
+          failed_checks: [{ check_id: "CKV_AWS_18", file_path: "/s3.tf", file_line_range: [9, 12] }],
+        },
+      }),
+    )[0];
+    expect(checkov?.id).toBe(concernId("checkov", "CKV_AWS_18", "s3.tf", 9));
+    expect(checkov?.rule_id).toBe("checkov:CKV_AWS_18");
   });
 });
 

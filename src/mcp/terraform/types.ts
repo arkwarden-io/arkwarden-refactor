@@ -119,6 +119,48 @@ export function concernId(
 }
 
 /**
+ * The single constructor every scanner parser uses to turn a raw finding into a
+ * `Concern`. It owns the one coupling that must never drift: the content `id`
+ * (`sha1(source|rule|file|line)`) and the namespaced `rule_id` (`source:rule`)
+ * are BOTH derived from the same bare `rule` here, so a parser can't accidentally
+ * hash one rule string while labelling the concern with another — which would
+ * silently break `remediate/<id>` branch naming and the ✗→✓ re-scan match.
+ *
+ * The per-scanner bits that genuinely differ (severity map, category, evidence
+ * text, remediation hint, whether a source snippet is attached) stay explicit at
+ * the call site — they're not uniform enough to hide behind a config object
+ * without obscuring each parser. `code_snippet` is only set when provided, so
+ * fmt/validate/tflint concerns keep their exact prior shape (no `code_snippet`
+ * key) and trivy/checkov keep theirs (`code_snippet` before `remediation_hint`).
+ */
+export function buildConcern(input: {
+  source: Concern["source"];
+  /** the BARE rule (e.g. `unformatted`, `AVD-AWS-0088`), NOT `source:rule`. */
+  rule: string;
+  file: string;
+  line: number | null;
+  severity: Severity;
+  category: Concern["category"];
+  evidence: string;
+  remediation_hint: string | null;
+  code_snippet?: string | null;
+}): Concern {
+  const { source, rule, file, line, severity, category, evidence, remediation_hint } = input;
+  const base = {
+    id: concernId(source, rule, file, line),
+    source,
+    rule_id: `${source}:${rule}`,
+    severity,
+    category,
+    evidence,
+    location: { file, line },
+  };
+  return input.code_snippet !== undefined
+    ? { ...base, code_snippet: input.code_snippet, remediation_hint }
+    : { ...base, remediation_hint };
+}
+
+/**
  * A LINE-INDEPENDENT identity for a concern — which rule fires in which file,
  * ignoring the exact line. Two instances of the same rule in the same file at
  * different lines share a key.

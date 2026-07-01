@@ -10,8 +10,8 @@ import {
 } from "#app/mcp/terraform/paths";
 import { run } from "#app/mcp/terraform/subprocess";
 import {
+  buildConcern,
   type Concern,
-  concernId,
   dedupe,
   lowerSeverity,
   rebaseConcern,
@@ -68,19 +68,18 @@ export function parseFmtOutput(stdout: string, cwd = ""): Concern[] {
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  return files.map<Concern>((raw) => {
-    const file = toRepoRelative(raw, cwd);
-    return {
-      id: concernId("terraform-fmt", "unformatted", file, null),
+  return files.map<Concern>((raw) =>
+    buildConcern({
       source: "terraform-fmt",
-      rule_id: "terraform-fmt:unformatted",
+      rule: "unformatted",
+      file: toRepoRelative(raw, cwd),
+      line: null,
       severity: "low",
       category: "style",
       evidence: "File does not match `terraform fmt` canonical style.",
-      location: { file, line: null },
       remediation_hint: "Run `terraform fmt` to apply canonical formatting.",
-    };
-  });
+    }),
+  );
 }
 
 // --- terraform validate ---------------------------------------------------
@@ -165,18 +164,18 @@ export function parseValidateOutput(stdout: string, cwd = ""): Concern[] {
   for (const d of diags) {
     const text = `${d.summary ?? ""} ${d.detail ?? ""}`.toLowerCase();
     if (VALIDATE_NOISE.some((n) => text.includes(n))) continue;
-    const file = toRepoRelative(d.range?.filename, cwd);
-    const line = d.range?.start?.line ?? null;
-    concerns.push({
-      id: concernId("terraform-validate", d.summary ?? "error", file, line),
-      source: "terraform-validate",
-      rule_id: `terraform-validate:${d.summary ?? "error"}`,
-      severity: "high",
-      category: "correctness",
-      evidence: [d.summary, d.detail].filter(Boolean).join(" — "),
-      location: { file, line },
-      remediation_hint: null,
-    });
+    concerns.push(
+      buildConcern({
+        source: "terraform-validate",
+        rule: d.summary ?? "error",
+        file: toRepoRelative(d.range?.filename, cwd),
+        line: d.range?.start?.line ?? null,
+        severity: "high",
+        category: "correctness",
+        evidence: [d.summary, d.detail].filter(Boolean).join(" — "),
+        remediation_hint: null,
+      }),
+    );
   }
   return concerns;
 }
@@ -572,18 +571,16 @@ export function parseTflintOutput(stdout: string, cwd = ""): Concern[] {
   const parsed = JSON.parse(stdout || "{}") as { issues?: TflintIssue[] };
   return (parsed.issues ?? []).map<Concern>((issue) => {
     const rule = issue.rule?.name ?? "issue";
-    const file = toRepoRelative(issue.range?.filename, cwd);
-    const line = issue.range?.start?.line ?? null;
-    return {
-      id: concernId("tflint", rule, file, line),
+    return buildConcern({
       source: "tflint",
-      rule_id: `tflint:${rule}`,
+      rule,
+      file: toRepoRelative(issue.range?.filename, cwd),
+      line: issue.range?.start?.line ?? null,
       severity: tflintSeverity(issue.rule?.severity),
       category: "style",
       evidence: issue.message ?? rule,
-      location: { file, line },
       remediation_hint: issue.rule?.link ?? null,
-    };
+    });
   });
 }
 
@@ -624,18 +621,19 @@ export function parseTrivyOutput(stdout: string, cwd = ""): Concern[] {
       if (m.Status === "PASS") continue;
       const rule = m.AVDID || m.ID || "issue";
       const start = m.CauseMetadata?.StartLine;
-      const line = typeof start === "number" && start > 0 ? start : null;
-      concerns.push({
-        id: concernId("trivy", rule, file, line),
-        source: "trivy",
-        rule_id: `trivy:${rule}`,
-        severity: lowerSeverity(m.Severity),
-        category: "security",
-        evidence: m.Message || m.Description || m.Title || rule,
-        location: { file, line },
-        code_snippet: trivyCodeSnippet(m.CauseMetadata?.Code?.Lines),
-        remediation_hint: m.Resolution || m.References?.[0] || null,
-      });
+      concerns.push(
+        buildConcern({
+          source: "trivy",
+          rule,
+          file,
+          line: typeof start === "number" && start > 0 ? start : null,
+          severity: lowerSeverity(m.Severity),
+          category: "security",
+          evidence: m.Message || m.Description || m.Title || rule,
+          code_snippet: trivyCodeSnippet(m.CauseMetadata?.Code?.Lines),
+          remediation_hint: m.Resolution || m.References?.[0] || null,
+        }),
+      );
     }
   }
   return concerns;
@@ -771,24 +769,24 @@ export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
   const concerns: Concern[] = [];
   for (const block of blocks) {
     for (const check of block.results?.failed_checks ?? []) {
-      const file = toRepoRelative(check.file_path, cwd);
       // checkov emits 0 for "no specific line"; normalize to null (matching the
       // trivy parser and the reviewer's findings.json) so the content id is
       // stable and a reviewer-loaded checkov concern re-verifies ✗→✓.
       const startLine = check.file_line_range?.[0];
-      const line = typeof startLine === "number" && startLine > 0 ? startLine : null;
       const rule = check.check_id ?? "issue";
-      concerns.push({
-        id: concernId("checkov", rule, file, line),
-        source: "checkov",
-        rule_id: `checkov:${rule}`,
-        severity: lowerSeverity(check.severity ?? undefined),
-        category: "security",
-        evidence: check.check_name ?? rule,
-        location: { file, line },
-        code_snippet: checkovCodeSnippet(check.code_block),
-        remediation_hint: check.guideline ?? null,
-      });
+      concerns.push(
+        buildConcern({
+          source: "checkov",
+          rule,
+          file: toRepoRelative(check.file_path, cwd),
+          line: typeof startLine === "number" && startLine > 0 ? startLine : null,
+          severity: lowerSeverity(check.severity ?? undefined),
+          category: "security",
+          evidence: check.check_name ?? rule,
+          code_snippet: checkovCodeSnippet(check.code_block),
+          remediation_hint: check.guideline ?? null,
+        }),
+      );
     }
   }
   return concerns;
