@@ -47,16 +47,17 @@
  * `package.json` — that test fails on any bump, forcing the re-verification
  * before the pin and this constant are updated together.
  *
- * 2.1.190 verified 2026-06-25 against the schema embedded in the shipped
+ * 2.1.195 verified 2026-07-01 against the schema embedded in the shipped
  * binary: the base hook input declares `agent_id` as
  * `string().optional().describe("Subagent identifier. Present only when the
  * hook fires from within a subagent (e.g., a tool called by an AgentTool
  * worker). Absent for the main thread, even in --agent sessions. Use this
  * field (not agent_type) to distinguish subagent calls...")` — exactly the
- * discriminator the gate relies on (the 2.1.190 text is more explicit than
- * the 2.1.177 schema it replaced).
+ * discriminator the gate relies on, byte-for-byte unchanged from the 2.1.190
+ * verification (2026-06-25), which was itself more explicit than the 2.1.177
+ * schema it replaced.
  */
-export const CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION = "2.1.190" as const;
+export const CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION = "2.1.195" as const;
 
 /**
  * Source written to `<ctx.tmpdir>/terramend-pretool-gate.mjs`. Plain ESM,
@@ -103,7 +104,7 @@ process.stdin.on("end", () => {
   // source). on the orchestrator's main thread agent_id is undefined.
   // agent_type can be set on the orchestrator itself via --agent, so it's
   // not a reliable subagent discriminator on its own; agent_id is.
-  // contract verified against @anthropic-ai/claude-code 2.1.190 (pinned in
+  // contract verified against @anthropic-ai/claude-code 2.1.195 (pinned in
   // package.json; see CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION + the version
   // tripwire in claudePretoolGate.test.ts); re-verify createBaseHookInput if
   // that bumps — if agent_id ever stops being populated the gate fails OPEN.
