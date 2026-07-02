@@ -34,14 +34,15 @@ import { TerraformProviderSchemaTool } from "#app/mcp/providerSchema";
 import { TerraformRootsTool } from "#app/mcp/roots";
 import {
   InfracostDiffTool,
+  NormalizationCandidatesTool,
   ReadFindingsTool,
-  TerraformDiagramTool,
   TerraformEmitEvidenceTool,
   TerraformEmitOscalTool,
   TerraformEmitSarifTool,
-  NormalizationCandidatesTool,
+  TerraformEmitVexTool,
   TerraformEquivalenceCheckTool,
   TerraformGenerateMovedTool,
+  TerraformModuleDocsTool,
   TerraformModuleLookupTool,
   TerraformModuleSearchTool,
   TerraformPlanTool,
@@ -93,6 +94,10 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       toolsEnabled: parseToolSelection(options.toolsEnabled),
       gitleaks: false,
       terratest: false,
+      // a local `terramend mcp` user invoking terraform_module_docs has asked
+      // for the README write (same rationale as the emit_sarif exception), and
+      // there is no push surface here for the allow-list to gate.
+      docs: true,
       terraformMcp: false,
       moduleFetchToken: options.moduleFetchToken,
       moduleFetchSshKey: options.moduleFetchSshKey,
@@ -124,7 +129,7 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformEmitSarifTool(ctx),
     TerraformEmitEvidenceTool(ctx),
     TerraformEmitOscalTool(ctx),
-    TerraformDiagramTool(ctx),
+    TerraformEmitVexTool(ctx),
     ListModulesTool(ctx),
     TerraformModuleGraphTool(ctx),
     TerraformModuleInterfaceTool(ctx),
@@ -133,6 +138,7 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     NormalizationCandidatesTool(ctx),
     TerraformEquivalenceCheckTool(ctx),
     TerraformGenerateMovedTool(ctx),
+    TerraformModuleDocsTool(ctx),
     TerraformProviderSchemaTool(ctx),
     TerraformRootsTool(ctx),
   ];

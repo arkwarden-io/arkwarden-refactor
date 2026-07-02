@@ -11,8 +11,17 @@
     "src/utils/gitAuth.ts",
     "src/agents/claudePretoolGate.ts",
     "src/mcp/guardrails.ts",
-    "src/mcp/comment.ts"
+    "src/mcp/comment.ts",
+    "src/mcp/terraform/evidence.ts",
+    "src/mcp/terraform/oscal.ts",
+    "src/mcp/terraform/signing.ts",
+    "src/mcp/terraform/vex.ts"
   ],
+  "thresholds": {
+    "high": 80,
+    "low": 60,
+    "break": 68
+  },
   "coverageAnalysis": "perTest",
   "ignoreStatic": true,
   "reporters": ["clear-text", "progress", "json", "html"],

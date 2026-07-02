@@ -33,6 +33,7 @@ export interface LocalToolContext {
     | "toolsEnabled"
     | "gitleaks"
     | "terratest"
+    | "docs"
     | "terraformMcp"
     | "moduleFetchToken"
     | "moduleFetchSshKey"

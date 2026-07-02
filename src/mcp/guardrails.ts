@@ -57,8 +57,16 @@ export const TERRATEST_ALLOWED_PATHS = [
   "go.sum",
 ] as const;
 
-/** modes whose pushes/PRs are bounded by these guardrails. */
-const GUARDED_MODES: ReadonlySet<string> = new Set([
+/** doc paths writable only when the `docs` input is enabled — the
+ * terraform_module_docs surface. Deliberately narrow: module READMEs and the
+ * terramend docs dir only; the repo root README and arbitrary `docs/**` stay
+ * blocked even with the input on (fail-closed, mirroring the Terratest
+ * carve-out above). */
+export const DOCS_ALLOWED_PATHS = ["modules/**/README.md", "docs/terramend/**/*.md"] as const;
+
+/** modes whose pushes/PRs are bounded by these guardrails — exported (ordered)
+ * so the security-model doc generator renders the real list, not a copy. */
+export const GUARDED_MODE_NAMES = [
   REMEDIATE_MODE,
   REFRESH_REMEDIATION_MODE,
   REFACTOR_MODE,
@@ -66,7 +74,9 @@ const GUARDED_MODES: ReadonlySet<string> = new Set([
   UPDATE_DEPENDENCIES_MODE,
   MODERNIZE_DEPRECATED_MODE,
   COST_OPTIMIZATION_MODE,
-]);
+] as const;
+
+const GUARDED_MODES: ReadonlySet<string> = new Set(GUARDED_MODE_NAMES);
 
 /** Whether a mode NAME is one whose pushes/PRs are bounded by these guardrails.
  *  Pure (no ctx) so read-only tools — e.g. terraform_plan, which can't see the
@@ -86,6 +96,10 @@ export function resolveAllowedPaths(ctx: ToolContext): string[] {
   // unified tools_enabled list), also permit the Go test + example-fixture
   // paths the scaffold writes (they're outside the .tf default).
   if (resolveToolSelection(ctx.payload).enabled("terratest")) base.push(...TERRATEST_ALLOWED_PATHS);
+  // when the `docs` input is opted in, also permit the evidence-backed module
+  // README paths terraform_module_docs writes. A plain payload flag (not a
+  // tools_enabled token): docs generation is built-in, not an external tool.
+  if (ctx.payload.docs) base.push(...DOCS_ALLOWED_PATHS);
   return base;
 }
 
@@ -550,7 +564,8 @@ export function assertRefactorEquivalence(ctx: ToolContext): void {
   if (!isGuardedMode(ctx)) return;
   const proof = ctx.toolState.refactorEquivalence;
   if (!proof || proof.equivalent) {
-    if (proof?.equivalent) log.info("» refactor equivalence guardrail ok (behaviour-preserving proven)");
+    if (proof?.equivalent)
+      log.info("» refactor equivalence guardrail ok (behaviour-preserving proven)");
     return;
   }
   const uncovered =

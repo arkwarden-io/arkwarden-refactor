@@ -1,0 +1,70 @@
+name: Mutation tests
+
+# Stryker mutation testing over the guardrail surface (see stryker.config.json
+# `mutate`): the signal that the tests would actually CATCH a broken guardrail,
+# not merely execute it. Scheduled weekly (too slow for per-PR) + manual
+# dispatch. The run fails when the mutation score drops below the configured
+# `thresholds.break` floor — seeded from the first green run (70.56% on
+# 2026-07-02, floor 68); ratchet it up as survivors are killed, never down.
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # weekly, Mondays 03:00 UTC
+  workflow_dispatch:
+
+# Least-privilege default token: this job only reads the checkout (same
+# hardening as test.yml).
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - run: pnpm install --frozen-lockfile
+      # `thresholds.break` in stryker.config.json makes this exit non-zero when
+      # the score drops below the floor — the regression signal this job exists for.
+      - run: pnpm test:mutation
+
+      # Surface the score in the run summary so a regression is visible without
+      # opening logs. Runs even when the break threshold failed the step above.
+      - name: Mutation score summary
+        if: always()
+        run: |
+          set -euo pipefail
+          report=reports/mutation/mutation.json
+          if [ -f "$report" ]; then
+            node -e '
+              const r = require("./reports/mutation/mutation.json");
+              const t = { killed: 0, timeout: 0, survived: 0, nocov: 0 };
+              for (const f of Object.values(r.files ?? {}))
+                for (const m of f.mutants ?? []) {
+                  if (m.status === "Killed") t.killed++;
+                  else if (m.status === "Timeout") t.timeout++;
+                  else if (m.status === "Survived") t.survived++;
+                  else if (m.status === "NoCoverage") t.nocov++;
+                }
+              const detected = t.killed + t.timeout;
+              const undetected = t.survived + t.nocov;
+              const score = detected + undetected ? ((100 * detected) / (detected + undetected)).toFixed(2) : "n/a";
+              console.log(`## Mutation score: ${score}%`);
+              console.log("");
+              console.log(`- killed: ${t.killed} · timeout: ${t.timeout} · survived: ${t.survived} · no coverage: ${t.nocov}`);
+            ' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No mutation report produced (run failed before reporting)." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -3,6 +3,9 @@ description: "Remediate Terraform to best practices: scan, fix, prove the fix (�
 author: "Terramend"
 
 inputs:
+  prompt:
+    description: "Free-form task for an un-pinned, ad-hoc run (the OSS/self-hosted path, where there is no dispatch UI). IGNORED (with a logged warning) when a mode that ships a built-in standard is pinned via `mode:` — those modes are engine-owned and cannot be steered by free-form text; that is a security boundary, not a bug. For org-specific policy on the pinned modes use the composable instruction inputs (`review_instructions`, `remediation_instructions`, `refactor_instructions`); for comment-driven fixes use the `@terramend fix ...` comment command. Default: none (a run with neither a vetted `mode:` nor a `prompt:` fails with 'no mode pinned and no task to run')."
+    required: false
   timeout:
     description: "Maximum run duration (e.g., 10m, 1h30m). Default: 1h"
     required: false
@@ -77,6 +80,9 @@ inputs:
   terratest:
     description: "Terraform generation: set 'true' to scaffold a Go Terratest smoke test + a native *.tftest.hcl test when generating a reusable module (via the scaffold_terratest tool). Both plan the module directly (no examples/ fixture). Opt-in and plan-only (never applies). Enabling it widens allowed_paths to permit the test files. Default: false."
     required: false
+  docs:
+    description: "Terraform refactor: set 'true' to have a Refactor (or RemediateAndRefactor) run write/refresh an evidence-backed README for the module it created or adopted (via the terraform_module_docs tool) — an interface table parsed from the module's real variables/outputs, the moved-address list, and the equivalence verdict, every claim grounded in a tool result (never hand-written prose). Opt-in. Enabling it widens allowed_paths to permit ONLY modules/**/README.md and docs/terramend/**/*.md — the repo root README stays blocked. Default: false."
+    required: false
   terraform_mcp:
     description: "Terraform remediation/generation: set 'true' to add the full Terraform Registry provider/resource documentation surface (every provider argument + resource/data-source doc) via HashiCorp's terraform-mcp-server, run as a version-pinned Docker image with the read-only registry toolset only. Published-module interfaces and version currency are already covered by the always-on built-in tools (terraform_module_lookup / terraform_module_search / terraform_version_currency); this adds the deeper provider docs on top. Requires docker on the runner; degrades green with a log note when absent. Default: false."
     required: false
@@ -100,6 +106,12 @@ inputs:
     required: false
   review_instructions:
     description: "Review modes: org-specific review policy appended to the Review/IncrementalReview guidance (IncrementalReview inherits Review's). Inline text — use a YAML block scalar (|) for multi-line policy. Composes with (does not replace) repo-level mode instructions from Terramend settings. Default: none."
+    required: false
+  remediation_instructions:
+    description: "Remediate modes: org-specific remediation policy appended to the Remediate / RemediateAndRefactor guidance (e.g. 'prefer KMS CMKs over AWS-managed keys when fixing encryption findings'). Inline text — use a YAML block scalar (|) for multi-line. Composes with (does not replace) the built-in standard and repo-level mode instructions; the engine-owned core and all guardrails still apply. Default: none."
+    required: false
+  refactor_instructions:
+    description: "Refactor modes: org-specific refactor policy appended to the Refactor guidance (and inherited by RemediateAndRefactor's refactor phase), e.g. module naming conventions or a preferred module layout. Inline text — use a YAML block scalar (|) for multi-line. Composes with (does not replace) the built-in standard and repo-level mode instructions; the engine-owned core, the equivalence hard-fail, and all guardrails still apply. Default: none."
     required: false
   fp_filtering_instructions:
     description: "Review modes: org-specific false-positive precedents appended to the built-in Finding precedents (e.g. 'we terminate TLS at the ALB — don't flag plain HTTP on target groups'). Travels verbatim into every adversarial-verification dispatch. Inline text; use a YAML block scalar (|) for multi-line. Default: none."

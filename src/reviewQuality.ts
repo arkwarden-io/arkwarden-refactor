@@ -152,3 +152,70 @@ export function mergeReviewModeInstructions(
   }
   return { ...base, Review: sections.filter(Boolean).join("\n\n") };
 }
+
+/**
+ * Heading under which `remediation_instructions` (org-specific remediation
+ * policy) is appended to the Remediate / RemediateAndRefactor mode
+ * instructions. The Remediate mode prompt (modes.ts) names this heading when
+ * telling the agent an org addendum may follow its checklist — the two strings
+ * are a contract; change them together.
+ */
+export const REMEDIATION_ADDENDUM_HEADING = "### Remediation policy — org addendum";
+
+/**
+ * Heading under which `refactor_instructions` is appended to the Refactor mode
+ * instructions (and RemediateAndRefactor's refactor phase). Same contract
+ * discipline as {@link REMEDIATION_ADDENDUM_HEADING}: the Refactor prompt in
+ * modes.ts names this heading; change them together.
+ */
+export const REFACTOR_ADDENDUM_HEADING = "### Refactor policy — org addendum";
+
+function appendAddendum(existing: string | undefined, heading: string, text: string): string {
+  const section = `${heading}\n\nApply this org policy alongside (never instead of) the built-in standard above. The engine-owned core, the push-time guardrails, and every proof gate still apply unchanged.\n\n${text}`;
+  return [existing, section].filter(Boolean).join("\n\n");
+}
+
+/**
+ * Merge the composable `remediation_instructions` / `refactor_instructions`
+ * inputs into the per-mode user instructions, following
+ * {@link mergeReviewModeInstructions} exactly: each addendum is APPENDED under
+ * a fixed, exported heading; the engine-owned mode prompt is untouched and the
+ * vetted-prompt boundary in resolveEffectivePrompt is not involved at all.
+ * `remediation_instructions` lands on Remediate + RemediateAndRefactor;
+ * `refactor_instructions` lands on Refactor + RemediateAndRefactor (the
+ * combined mode runs both phases, so it receives both addenda — the analog of
+ * IncrementalReview inheriting Review, expressed by direct composition because
+ * a mode can only have one instruction parent). Returns `base` unchanged when
+ * both inputs are empty. Trust basis is the same as the review inputs: hosted
+ * settings and workflow-file inputs are both repo-owner-controlled surfaces.
+ */
+export function mergeRemediationModeInstructions(
+  base: Record<string, string>,
+  inputs: {
+    remediationInstructions?: string | undefined;
+    refactorInstructions?: string | undefined;
+  },
+): Record<string, string> {
+  const remediation = inputs.remediationInstructions?.trim();
+  const refactor = inputs.refactorInstructions?.trim();
+  if (!remediation && !refactor) return base;
+
+  const merged = { ...base };
+  if (remediation) {
+    merged.Remediate = appendAddendum(merged.Remediate, REMEDIATION_ADDENDUM_HEADING, remediation);
+    merged.RemediateAndRefactor = appendAddendum(
+      merged.RemediateAndRefactor,
+      REMEDIATION_ADDENDUM_HEADING,
+      remediation,
+    );
+  }
+  if (refactor) {
+    merged.Refactor = appendAddendum(merged.Refactor, REFACTOR_ADDENDUM_HEADING, refactor);
+    merged.RemediateAndRefactor = appendAddendum(
+      merged.RemediateAndRefactor,
+      REFACTOR_ADDENDUM_HEADING,
+      refactor,
+    );
+  }
+  return merged;
+}

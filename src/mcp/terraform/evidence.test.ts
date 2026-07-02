@@ -74,11 +74,45 @@ describe("buildEvidenceBundle", () => {
     const b = JSON.stringify(bundleFor([concern({ id: "x" })]));
     expect(a).toBe(b);
   });
+
+  it("records an explicit signature: null when no signing key is configured — never fake", () => {
+    const b = bundleFor([concern()]);
+    expect(b.schema).toBe("terramend-evidence/v0.2");
+    expect(b.signature).toBeNull();
+    // the field must be PRESENT (explicit null), not merely absent.
+    expect(Object.hasOwn(b, "signature")).toBe(true);
+  });
+
+  it("embeds the signing metadata (public key + fingerprint + sibling .sig) when supplied", () => {
+    const crosswalk = buildCrosswalkReport([]);
+    const scorecard = buildAssessment([], crosswalk, buildVerificationSummary([], []));
+    const b = buildEvidenceBundle({
+      scorecard,
+      crosswalk,
+      subject: { scanned_dir: "/repo" },
+      generatedAt: "2026-06-13T00:00:00.000Z",
+      signature: {
+        algorithm: "Ed25519",
+        public_key: "-----BEGIN PUBLIC KEY-----\nMCow…\n-----END PUBLIC KEY-----\n",
+        fingerprint_sha256: "ab".repeat(32),
+        detached_signature: "terramend-evidence.json.sig",
+      },
+    });
+    expect(b.signature?.algorithm).toBe("Ed25519");
+    expect(b.signature?.fingerprint_sha256).toBe("ab".repeat(32));
+    expect(b.signature?.detached_signature).toBe("terramend-evidence.json.sig");
+  });
 });
 
 describe("buildRefactorStatement", () => {
   const provenance: ModuleProvenance[] = [
-    { name: "vpc", source: "terraform-aws-modules/vpc/aws", version: "5.1.2", kind: "registry", pinned: true },
+    {
+      name: "vpc",
+      source: "terraform-aws-modules/vpc/aws",
+      version: "5.1.2",
+      kind: "registry",
+      pinned: true,
+    },
   ];
   const proven = {
     equivalent: true,
@@ -98,23 +132,44 @@ describe("buildRefactorStatement", () => {
   });
 
   it("asserts behaviour-preservation for a proven equivalence, with the backing sub-results", () => {
-    const s = buildRefactorStatement({ equivalence: proven, provenance: [], proposedUnproven: false });
+    const s = buildRefactorStatement({
+      equivalence: proven,
+      provenance: [],
+      proposedUnproven: false,
+    });
     expect(s?.verdict).toBe("equivalence-proven");
     expect(s?.proposed_unproven).toBe(false);
-    expect(s?.equivalence).toMatchObject({ moves_exhaustive: true, uncovered_moves: 0, moves_detected: 3 });
+    expect(s?.equivalence).toMatchObject({
+      moves_exhaustive: true,
+      uncovered_moves: 0,
+      moves_detected: 3,
+    });
     expect(s?.asserts).toMatch(/behaviour preserved/);
     expect(s?.does_not_assert).toMatch(/completeness is never claimed/);
   });
 
   it("asserts NOTHING when the equivalence proof failed", () => {
-    const failed = { ...proven, equivalent: false, moves_exhaustive: false, uncovered_moves: [{ from: "a.b", to: "module.m.a.b" }] };
-    const s = buildRefactorStatement({ equivalence: failed, provenance: [], proposedUnproven: false });
+    const failed = {
+      ...proven,
+      equivalent: false,
+      moves_exhaustive: false,
+      uncovered_moves: [{ from: "a.b", to: "module.m.a.b" }],
+    };
+    const s = buildRefactorStatement({
+      equivalence: failed,
+      provenance: [],
+      proposedUnproven: false,
+    });
     expect(s?.verdict).toBe("equivalence-failed");
     expect(s?.asserts).toMatch(/nothing/i);
   });
 
   it("records a b.4 adoption as proposed-unproven — asserts nothing about runtime, records provenance", () => {
-    const s = buildRefactorStatement({ equivalence: undefined, provenance, proposedUnproven: true });
+    const s = buildRefactorStatement({
+      equivalence: undefined,
+      provenance,
+      proposedUnproven: true,
+    });
     expect(s?.verdict).toBe("proposed-unproven");
     expect(s?.proposed_unproven).toBe(true);
     expect(s?.module_provenance).toEqual(provenance);

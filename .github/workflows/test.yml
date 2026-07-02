@@ -43,3 +43,18 @@ jobs:
       # Verify the esbuild bundle + type-declaration emit on every PR, so a
       # broken build is caught here rather than at release-publish time.
       - run: pnpm build
+
+  # Mechanically enforce the SHA-pinning discipline the workflows follow by
+  # hand: pinact validates every third-party `uses:` is pinned to a full commit
+  # SHA (skip_push+fix:false = check-only; it never commits).
+  pinact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: suzuki-shunsuke/pinact-action@896d595f299e71d65b9d28349d6956abe144390a # v3.0.0
+        with:
+          skip_push: "true"
+          fix: "false"

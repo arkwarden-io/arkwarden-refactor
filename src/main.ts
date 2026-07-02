@@ -8,7 +8,7 @@ import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
 import { computeModes } from "#app/modes";
-import { mergeReviewModeInstructions } from "#app/reviewQuality";
+import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
 import { initToolState } from "#app/toolState";
 import {
   type ActivityTimeout,
@@ -339,11 +339,20 @@ export async function main(): Promise<MainResult> {
       prepushScript: runContext.repoSettings.prepushScript,
       prApproveEnabled: runContext.repoSettings.prApproveEnabled,
       // workflow-file review policy / FP precedents compose with the
-      // backend-provided per-mode instructions (both owner-controlled).
-      modeInstructions: mergeReviewModeInstructions(runContext.repoSettings.modeInstructions, {
-        reviewInstructions: payload.reviewInstructions,
-        fpFilteringInstructions: payload.fpFilteringInstructions,
-      }),
+      // backend-provided per-mode instructions (both owner-controlled). The two
+      // mergers stack — review instructions onto the Review key, then the
+      // remediation/refactor addenda onto their mode keys — so all four
+      // instruction inputs land additively; no engine-owned prompt is replaced.
+      modeInstructions: mergeRemediationModeInstructions(
+        mergeReviewModeInstructions(runContext.repoSettings.modeInstructions, {
+          reviewInstructions: payload.reviewInstructions,
+          fpFilteringInstructions: payload.fpFilteringInstructions,
+        }),
+        {
+          remediationInstructions: payload.remediationInstructions,
+          refactorInstructions: payload.refactorInstructions,
+        },
+      ),
       toolState,
       runId: runInfo.runId,
       mcpServerUrl: "",

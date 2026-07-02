@@ -46,10 +46,12 @@ jobs:
         with:
           terraform_wrapper: false
 
-      # Plan-only cloud credentials via OIDC (AWS shown). The role is read-only +
-      # state-backend access ONLY — terraform plan never mutates infrastructure.
-      # Without this step the run reports INCONCLUSIVE rather than a false "no drift".
-      - name: Configure AWS credentials (plan-only)
+      # Plan-only cloud credentials, federated via GitHub OIDC — no cloud
+      # credentials stored (a short-lived role, discarded when the job ends).
+      # The role is read-only + state-backend access ONLY — terraform plan never
+      # mutates infrastructure. Without this step the run reports INCONCLUSIVE
+      # rather than a false "no drift".
+      - name: Configure AWS credentials (plan-only, OIDC)
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: arn:aws:iam::<acct>:role/terramend-plan-readonly

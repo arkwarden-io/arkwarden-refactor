@@ -1,0 +1,236 @@
+/**
+ * CycloneDX 1.6 VEX emitter — the same read-only assessment as
+ * [[evidence]]/[[oscal]], rendered as a Vulnerability Exploitability eXchange
+ * document a downstream security scanner / SBOM consumer ingests directly.
+ *
+ * Honesty rules (matching the evidence bundle):
+ *   - Statuses derive from the five-status verdict: a code-verified violation
+ *     (`fail`) is `exploitable`; a human-decision control the engine can flag
+ *     but not prove (`not-code-verifiable`) is `in_triage`. We NEVER emit
+ *     `not_affected` — an unfired control is a coverage gap, not a clearance.
+ *   - Deterministic: name-based UUIDs (the v5-from-sha256 helper shared with
+ *     [[oscal]]), clock passed in — same inputs ⇒ byte-identical output.
+ *   - Scanner rule ids ride in `id`/`source`; file/line in the affected `file`
+ *     components + per-vulnerability properties.
+ *
+ * Signed via [[signing]] when TERRAMEND_SIGNING_KEY is present, exactly like
+ * the evidence bundle (detached `.sig` beside the file).
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
+import { type } from "arktype";
+import { runAssessmentPipeline } from "#app/mcp/assess";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { resolveWithinCwd } from "#app/mcp/pathSafety";
+import { execute, tool, toolOk } from "#app/mcp/shared";
+import type { EvidenceSubject } from "#app/mcp/terraform/evidence";
+import { deterministicUuid } from "#app/mcp/terraform/oscal";
+import { loadSigningKey, signBytes } from "#app/mcp/terraform/signing";
+import type { Concern, Severity } from "#app/mcp/terraform/types";
+import {
+  type ConcernVerificationStatus,
+  concernVerificationStatus,
+} from "#app/mcp/terraform/verification";
+import { log } from "#app/utils/cli";
+import packageJson from "#package.json" with { type: "json" };
+
+export const CYCLONEDX_SPEC_VERSION = "1.6" as const;
+export const DEFAULT_VEX_PATH = "compliance/terramend-vex.cdx.json";
+
+/** CycloneDX impact-analysis states this emitter may produce. `not_affected`
+ * is deliberately NOT in this union: absence of a finding is not proof, so an
+ * unfired control never becomes a clearance. */
+export type VexAnalysisState = "exploitable" | "in_triage";
+
+interface VexProperty {
+  name: string;
+  value: string;
+}
+
+interface VexComponent {
+  type: "file";
+  "bom-ref": string;
+  name: string;
+}
+
+interface VexVulnerability {
+  "bom-ref": string;
+  /** the scanner's rule id (trivy AVD-*, checkov CKV_*, tflint rule…). */
+  id: string;
+  source: { name: string };
+  description: string;
+  ratings: { severity: Severity; method: "other" }[];
+  analysis: {
+    state: VexAnalysisState;
+    detail: string;
+  };
+  affects: { ref: string }[];
+  properties: VexProperty[];
+}
+
+export interface CycloneDxVexDocument {
+  bomFormat: "CycloneDX";
+  specVersion: typeof CYCLONEDX_SPEC_VERSION;
+  serialNumber: string;
+  version: number;
+  metadata: {
+    timestamp: string;
+    tools: { components: { type: "application"; name: "terramend"; version: string }[] };
+    component: { type: "application"; "bom-ref": string; name: string };
+    properties: VexProperty[];
+  };
+  components: VexComponent[];
+  vulnerabilities: VexVulnerability[];
+}
+
+const SUBJECT_REF = "terramend:workspace";
+
+const HONESTY_NOTE =
+  "Indicative, scanner-derived VEX from a deterministic rule-pack — statuses are code-verified " +
+  "only. `not_affected` is never emitted: an unfired control is a coverage gap, not a clearance.";
+
+/** the five-status verdict → CycloneDX impact-analysis state (honest subset). */
+export function vexAnalysisState(status: ConcernVerificationStatus): VexAnalysisState {
+  return status === "fail" ? "exploitable" : "in_triage";
+}
+
+function subjectName(s: EvidenceSubject): string {
+  return s.repo ? `${s.repo}${s.ref ? `@${s.ref}` : ""}` : s.scanned_dir;
+}
+
+/**
+ * Build the CycloneDX 1.6 VEX document from the assessment's OPEN concerns.
+ * Pure (clock/identity passed in); deterministic UUIDs seeded like the OSCAL
+ * emitter so re-runs diff cleanly. One vulnerability per concern; each affected
+ * file becomes a `file` component the vulnerability `affects` by bom-ref.
+ */
+export function buildVexDocument(args: {
+  concerns: Concern[];
+  subject: EvidenceSubject;
+  generatedAt: string;
+  version?: string;
+}): CycloneDxVexDocument {
+  const { concerns, subject, generatedAt } = args;
+  const seed = `${subject.commit ?? subject.scanned_dir}|${generatedAt}`;
+
+  const fileRefs = new Map<string, VexComponent>();
+  const vulnerabilities: VexVulnerability[] = [];
+  for (const c of concerns) {
+    const file = c.location.file.replace(/\\/g, "/").replace(/^\.\//, "");
+    const fileRef = `file:${file}`;
+    if (!fileRefs.has(fileRef)) {
+      fileRefs.set(fileRef, { type: "file", "bom-ref": fileRef, name: file });
+    }
+    const { status, reason } = concernVerificationStatus(c);
+    const state = vexAnalysisState(status);
+    vulnerabilities.push({
+      "bom-ref": deterministicUuid(`vex|${seed}|${c.id}`),
+      id: c.rule_id,
+      source: { name: c.source },
+      description: c.evidence,
+      ratings: [{ severity: c.severity, method: "other" }],
+      analysis: {
+        state,
+        detail:
+          state === "exploitable"
+            ? `code-verified violation (five-status verdict: ${status})`
+            : `needs human/process evidence — IaC cannot prove it (five-status verdict: ${status}${reason ? `; ${reason}` : ""})`,
+      },
+      affects: [{ ref: fileRef }],
+      properties: [
+        { name: "terramend:concern_id", value: c.id },
+        { name: "terramend:file", value: file },
+        { name: "terramend:line", value: String(c.location.line ?? "") },
+        { name: "terramend:verification_status", value: status },
+      ],
+    });
+  }
+
+  return {
+    bomFormat: "CycloneDX",
+    specVersion: CYCLONEDX_SPEC_VERSION,
+    serialNumber: `urn:uuid:${deterministicUuid(`vex-serial|${seed}`)}`,
+    version: 1,
+    metadata: {
+      timestamp: generatedAt,
+      tools: {
+        components: [
+          { type: "application", name: "terramend", version: args.version ?? packageJson.version },
+        ],
+      },
+      component: { type: "application", "bom-ref": SUBJECT_REF, name: subjectName(subject) },
+      properties: [{ name: "terramend:honesty", value: HONESTY_NOTE }],
+    },
+    components: [...fileRefs.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    vulnerabilities,
+  };
+}
+
+export const TerraformEmitVexParams = type({
+  "output_path?": type.string.describe(
+    "where to write the CycloneDX VEX (default: ./compliance/terramend-vex.cdx.json). Commit it so the compliance/ path is the auditable trail.",
+  ),
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+    "minimum severity to include (default: the run's configured threshold, else low).",
+  ),
+});
+
+export function TerraformEmitVexTool(ctx: LocalToolContext) {
+  return tool({
+    name: "terraform_emit_vex",
+    description:
+      "Emit the read-only assessment as a CYCLONEDX 1.6 VEX document (default " +
+      "`compliance/terramend-vex.cdx.json`) — the same open concerns as `terraform_emit_evidence`, in the " +
+      "vulnerability-exchange format a downstream SBOM/security scanner ingests directly. Each concern " +
+      "becomes one `vulnerabilities[]` entry: the scanner rule id in `id`/`source`, file/line in the " +
+      "affected `file` component + properties, and an HONEST `analysis.state` from the five-status verdict " +
+      "(`exploitable` for a code-verified violation, `in_triage` for a human-decision control) — " +
+      "`not_affected` is NEVER emitted for an unfired control. Deterministic UUIDs so re-runs diff " +
+      "cleanly; signed (detached Ed25519 `.sig` beside the file) when TERRAMEND_SIGNING_KEY is set. It " +
+      "NEVER modifies Terraform or opens a PR. Pairs with `terraform_emit_evidence` (Terramend's own " +
+      "schema) and `terraform_emit_oscal` (GRC import).",
+    parameters: TerraformEmitVexParams,
+    execute: execute(async ({ output_path, severity_threshold }) => {
+      const configured = ctx.payload.severityThreshold as Severity | undefined;
+      const threshold: Severity = severity_threshold ?? configured ?? "low";
+      const { cwd, open } = runAssessmentPipeline(ctx, threshold);
+
+      // SECURITY: confine the agent-supplied path to the workspace (same guard
+      // as terraform_emit_evidence / terraform_emit_sarif).
+      const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_VEX_PATH);
+      const doc = buildVexDocument({
+        concerns: open,
+        subject: {
+          scanned_dir: cwd,
+          repo: process.env.GITHUB_REPOSITORY,
+          ref: process.env.GITHUB_REF_NAME,
+          commit: process.env.GITHUB_SHA,
+        },
+        generatedAt: new Date().toISOString(),
+      });
+      const bytes = `${JSON.stringify(doc, null, 2)}\n`;
+      // the default compliance/ dir may not exist yet on a first run.
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, bytes);
+      // same signing contract as the evidence bundle: detached signature over
+      // the exact bytes; a set-but-malformed key throws (never silently unsigned).
+      const signingKey = loadSigningKey();
+      const sigPath = `${target}.sig`;
+      if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
+      log.info(
+        `» terraform_emit_vex: ${doc.vulnerabilities.length} vulnerability statement(s) → ${target}` +
+          (signingKey ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)` : ""),
+      );
+      return toolOk({
+        output_path: target,
+        vulnerabilities: doc.vulnerabilities.length,
+        spec_version: CYCLONEDX_SPEC_VERSION,
+        signed: signingKey !== null,
+        ...(signingKey
+          ? { signature_path: sigPath, key_fingerprint_sha256: signingKey.fingerprint }
+          : {}),
+        note: `${basename(target)} is CycloneDX 1.6 — attach it to the compliance trail or feed it to an SBOM-aware scanner.`,
+      });
+    }),
+  });
+}

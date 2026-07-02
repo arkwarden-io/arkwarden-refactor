@@ -1,0 +1,55 @@
+# Example: ad-hoc free-form run via the `prompt` input (the OSS path).
+#
+# When NO vetted mode is pinned, the `prompt:` input supplies the task — this is
+# how an OSS/self-hosted user runs a one-off job without the Cloud dispatch UI
+# (e.g. "explain the networking module", "add cost tags to every taggable
+# resource in staging/").
+#
+# The boundary to understand before copying this: a pinned vetted mode
+# (mode: remediate / assess / refactor / …) IGNORES the free-form prompt and
+# runs its engine-owned standard instead — free-form text can never steer a
+# vetted CI run. Use `prompt:` only for un-pinned ad-hoc work; use the
+# composable instruction inputs (review_instructions / remediation_instructions
+# / refactor_instructions) to add org policy to the vetted modes; use the
+# `@terramend fix …` comment for comment-driven fixes.
+
+name: terramend-adhoc
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Free-form task for this one-off run."
+        type: string
+        required: true
+
+permissions:
+  contents: write # only needed if the task should push a branch
+  pull-requests: write # only needed if the task should open a PR
+
+concurrency:
+  group: terramend-adhoc
+  cancel-in-progress: false
+
+jobs:
+  adhoc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Terramend (un-pinned, free-form)
+        uses: IgnatG/terramend-action@main
+        with:
+          # NO `mode:` here — that's what makes the prompt effective. Pinning a
+          # vetted mode alongside `prompt:` runs the mode's built-in standard
+          # and logs a warning that the prompt was ignored.
+          prompt: ${{ inputs.task }}
+          push: restricted
+        env:
+          # BYOK — supply the key for your provider (Anthropic shown).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}

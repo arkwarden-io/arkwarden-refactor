@@ -77,6 +77,7 @@ export const Inputs = type({
   "cost_increase_block_usd?": type.string.or("undefined"),
   "module_catalogue?": type.string.or("undefined"),
   "terratest?": type.string.or("undefined"),
+  "docs?": type.string.or("undefined"),
   "terraform_mcp?": type.string.or("undefined"),
   "tools_enabled?": type.string.or("undefined"),
   "module_fetch_token?": type.string.or("undefined"),
@@ -89,6 +90,8 @@ export const Inputs = type({
   "refactor_source?": type.string.or("undefined"),
   "review_instructions?": type.string.or("undefined"),
   "fp_filtering_instructions?": type.string.or("undefined"),
+  "remediation_instructions?": type.string.or("undefined"),
+  "refactor_instructions?": type.string.or("undefined"),
   // Terramend Cloud org token (tmnd_...) — when present, the run reports its
   // findings/posture to Cloud after success (utils/cloudReport.ts). Optional.
   "api_token?": type.string.or("undefined"),
@@ -324,11 +327,15 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
 };
 
 export function resolvePromptInput(): ResolvedPromptInput {
-  // Internal plumbing, not a user knob — it's NOT declared in action.yml. The only
-  // live caller is the `@terramend fix …` comment flow (comment-fix.yml), which
-  // forwards the comment as `command`; `prompt` is the legacy alias, still read for
-  // back-compat. A pinned vetted mode (remediate/assess/…) supplies its own task, so
-  // those runs send neither — resolvePayload validates one is present otherwise.
+  // Two surfaces resolve here. `prompt` is the PUBLIC input (declared in
+  // action.yml): the free-form task for an un-pinned OSS/self-hosted run — the
+  // only way to task the action when no vetted mode is pinned and there is no
+  // dispatch UI. `command` is internal plumbing (NOT declared): the
+  // `@terramend fix …` comment flow (comment-fix.yml) forwards the comment
+  // body through it. A pinned vetted mode (remediate/assess/…) supplies its own
+  // task and IGNORES a free-form prompt — see resolveEffectivePrompt, the
+  // security boundary — so those runs send neither; resolvePayload validates
+  // one is present otherwise.
   const command = core.getInput("command") || core.getInput("prompt");
   if (!command.trim()) return "";
 
@@ -412,6 +419,7 @@ function resolveNonPromptInputs() {
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
     module_catalogue: core.getInput("module_catalogue") || undefined,
     terratest: core.getInput("terratest") || undefined,
+    docs: core.getInput("docs") || undefined,
     terraform_mcp: core.getInput("terraform_mcp") || undefined,
     tools_enabled: core.getInput("tools_enabled") || undefined,
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
@@ -421,6 +429,8 @@ function resolveNonPromptInputs() {
     refactor_source: core.getInput("refactor_source") || undefined,
     review_instructions: core.getInput("review_instructions") || undefined,
     fp_filtering_instructions: core.getInput("fp_filtering_instructions") || undefined,
+    remediation_instructions: core.getInput("remediation_instructions") || undefined,
+    refactor_instructions: core.getInput("refactor_instructions") || undefined,
     api_token: core.getInput("api_token") || undefined,
   });
 }
@@ -897,6 +907,10 @@ export function resolvePayload(
     // `*.tftest.hcl` (both plan the module directly) when generating a reusable
     // module; also widens the push allow-list so the test files can be written.
     terratest: parseBooleanInput(inputs.terratest),
+    // opt in to evidence-backed module README generation on the refactor
+    // flow (terraform_module_docs); also widens the push allow-list to the
+    // DOCS_ALLOWED_PATHS carve-out (module READMEs + docs/terramend only).
+    docs: parseBooleanInput(inputs.docs),
     // opt in to HashiCorp's terraform-mcp-server as a second MCP server
     // for the agent (live Terraform Registry knowledge: current module versions
     // and provider argument shapes). Requires docker on the runner; degrades
@@ -945,6 +959,12 @@ export function resolvePayload(
     // Review mode instructions in main() via mergeReviewModeInstructions.
     reviewInstructions: inputs.review_instructions,
     fpFilteringInstructions: inputs.fp_filtering_instructions,
+    // org-specific remediation/refactor policy — the same composable pattern,
+    // for the pinned Terraform-write modes: appended under a fixed heading via
+    // mergeRemediationModeInstructions in main(); NEVER replaces the vetted
+    // standard and does not reopen the free-form-prompt path.
+    remediationInstructions: inputs.remediation_instructions,
+    refactorInstructions: inputs.refactor_instructions,
     // Terramend Cloud org token — read by finalizeSuccessRun to report this run
     // to Cloud (utils/cloudReport.ts). Already masked above.
     cloudApiToken: inputs.api_token,

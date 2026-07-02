@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { type } from "arktype";
 import { type AssessmentScorecard, runAssessmentPipeline } from "#app/mcp/assess";
 import type { CrosswalkReport } from "#app/mcp/crosswalk";
@@ -6,6 +7,12 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { collectWorkspaceProvenance, type ModuleProvenance } from "#app/mcp/terraform/refactor";
+import {
+  loadSigningKey,
+  type SignatureMetadata,
+  signatureMetadata,
+  signBytes,
+} from "#app/mcp/terraform/signing";
 import type { Severity } from "#app/mcp/terraform/types";
 import {
   VERIFICATION_STATUS_LABEL,
@@ -30,7 +37,10 @@ import packageJson from "#package.json" with { type: "json" };
  * finding is not proof). Pure builder + a thin file-writing tool.
  */
 
-export const EVIDENCE_SCHEMA = "terramend-evidence/v0.1" as const;
+// v0.2 is ADDITIVE over v0.1: the one new field is `signature` (Ed25519 signing
+// metadata, or an explicit null when no signing key is configured — see
+// [[signing]]). Every v0.1 field is unchanged, so a v0.1 consumer still parses.
+export const EVIDENCE_SCHEMA = "terramend-evidence/v0.2" as const;
 export const DEFAULT_EVIDENCE_PATH = "compliance/terramend-evidence.json";
 
 export interface EvidenceControlStatement {
@@ -175,6 +185,10 @@ export interface EvidenceBundle {
   /** present only on a refactor run — the equivalence/proposed-unproven statement
    * with the proof that backs it (omitted entirely otherwise). */
   refactor?: EvidenceRefactorStatement | undefined;
+  /** Ed25519 signing metadata (public key + fingerprint + the sibling `.sig`
+   * carrying the detached signature over this file's exact bytes), or an
+   * explicit null when no TERRAMEND_SIGNING_KEY is configured — never fake. */
+  signature: SignatureMetadata | null;
   disclaimer: string;
 }
 
@@ -204,6 +218,9 @@ export function buildEvidenceBundle(args: {
   generatedAt: string;
   version?: string;
   refactor?: EvidenceRefactorStatement | undefined;
+  /** signing metadata when a key is configured; omitted/null ⇒ explicit
+   * `"signature": null` (the honest-unsigned marker). */
+  signature?: SignatureMetadata | null;
 }): EvidenceBundle {
   const { scorecard, crosswalk, subject, generatedAt, refactor } = args;
   const control_statements: EvidenceControlStatement[] = crosswalk.entries.map((e) => ({
@@ -232,6 +249,7 @@ export function buildEvidenceBundle(args: {
     },
     legend: VERIFICATION_STATUS_LABEL,
     ...(refactor ? { refactor } : {}),
+    signature: args.signature ?? null,
     disclaimer: DISCLAIMER,
   };
 }
@@ -281,6 +299,10 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       // SECURITY: confine the agent-supplied path to the workspace (same guard as
       // terraform_emit_sarif) so it can't clobber arbitrary files on the runner.
       const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_EVIDENCE_PATH);
+      // Ed25519 signing (opt-in via TERRAMEND_SIGNING_KEY). A set-but-malformed
+      // key throws here — a configured signer must never silently emit unsigned.
+      const signingKey = loadSigningKey();
+      const sigPath = `${target}.sig`;
       const bundle = buildEvidenceBundle({
         scorecard,
         crosswalk,
@@ -292,10 +314,20 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         },
         generatedAt: new Date().toISOString(),
         refactor,
+        signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,
       });
-      writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`);
+      const bytes = `${JSON.stringify(bundle, null, 2)}\n`;
+      // the default compliance/ dir may not exist yet on a first run.
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, bytes);
+      // detached signature over the EXACT bytes written (builder is deterministic,
+      // so no canonicaliser) — verify with `terramend verify-evidence`.
+      if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
       log.info(
-        `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}`,
+        `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}` +
+          (signingKey
+            ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)`
+            : " (unsigned — no TERRAMEND_SIGNING_KEY)"),
       );
       return toolOk({
         output_path: target,
@@ -303,6 +335,10 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         statements: bundle.control_statements.length,
         verification: bundle.summary.verification,
         ...(bundle.refactor ? { refactor_verdict: bundle.refactor.verdict } : {}),
+        signed: signingKey !== null,
+        ...(signingKey
+          ? { signature_path: sigPath, key_fingerprint_sha256: signingKey.fingerprint }
+          : {}),
       });
     }),
   });

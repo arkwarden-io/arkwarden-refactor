@@ -2,11 +2,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { FastMCP } from "fastmcp";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import {
-  startMcpHttpServer,
-  subagentDeniedToolNames,
-  type ToolContext,
-} from "#app/mcp/server";
+import { startMcpHttpServer, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
 import { initToolState } from "#app/toolState";
 
 type McpHandle = Awaited<ReturnType<typeof startMcpHttpServer>>;
@@ -207,6 +203,8 @@ describe("subagentDeniedToolNames", () => {
     "select_mode",
     "set_output",
     "start_dependency_installation",
+    // writes a README into the working tree (part of the PR diff) — orchestrator-only.
+    "terraform_module_docs",
     "update_pull_request_body",
     "upload_file",
   ];
@@ -214,10 +212,10 @@ describe("subagentDeniedToolNames", () => {
   it("derives exactly the known mutating tools when every conditional tool is registered", () => {
     // standalone trigger → set_output; restricted shell → kill_background; plus an
     // outputSchema so set_output is unconditionally present.
-    const denied = subagentDeniedToolNames(
-      makeCtx({ trigger: "unknown", shell: "restricted" }),
-      { type: "object", properties: { v: { type: "string" } } },
-    );
+    const denied = subagentDeniedToolNames(makeCtx({ trigger: "unknown", shell: "restricted" }), {
+      type: "object",
+      properties: { v: { type: "string" } },
+    });
     expect([...denied].sort()).toEqual(EXPECTED_DENIED);
   });
 

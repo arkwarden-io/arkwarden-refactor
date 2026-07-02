@@ -26,6 +26,7 @@ import {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   DEFAULT_ALLOWED_PATHS,
+  DOCS_ALLOWED_PATHS,
   enforceProtectedPaths,
   enforceRemediationPaths,
   globToRegex,
@@ -520,6 +521,39 @@ describe("resolveAllowedPaths", () => {
       ...TERRATEST_ALLOWED_PATHS,
     ]);
   });
+
+  it("adds the module-docs paths only when the docs input is on", () => {
+    expect(resolveAllowedPaths(gitCtx({ payload: { docs: true } }))).toEqual([
+      ...DEFAULT_ALLOWED_PATHS,
+      ...DOCS_ALLOWED_PATHS,
+    ]);
+    expect(resolveAllowedPaths(gitCtx({}))).not.toContain("modules/**/README.md");
+  });
+});
+
+describe("docs carve-out at push time (fail-closed)", () => {
+  it("rejects a README write when the docs input is disabled", () => {
+    gitStub({ diffNames: "modules/logging/README.md\n" });
+    expect(() => enforceRemediationPaths(gitCtx({}))).toThrow(
+      /push blocked.*modules\/logging\/README\.md/s,
+    );
+  });
+
+  it("allows a module README (and docs/terramend) when the docs input is enabled", () => {
+    gitStub({ diffNames: "main.tf\nmodules/logging/README.md\ndocs/terramend/refactor.md\n" });
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).not.toThrow();
+  });
+
+  it("still rejects the root README and arbitrary docs/*.md even with docs enabled", () => {
+    gitStub({ diffNames: "README.md\n" });
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).toThrow(
+      /push blocked.*README\.md/s,
+    );
+    gitStub({ diffNames: "docs/foo.md\n" });
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).toThrow(
+      /push blocked.*docs\/foo\.md/s,
+    );
+  });
 });
 
 describe("enforceRemediationPaths (path allow-list at push time)", () => {
@@ -578,9 +612,7 @@ describe("assertNoVendoredModuleEdits (read-only fetched-module guard)", () => {
 
   it("never engages outside a guarded mode", () => {
     gitStub({ diffNames: ".terraform/modules/x/main.tf\n" });
-    expect(() =>
-      assertNoVendoredModuleEdits(gitCtx({ selectedMode: "Build" })),
-    ).not.toThrow();
+    expect(() => assertNoVendoredModuleEdits(gitCtx({ selectedMode: "Build" }))).not.toThrow();
     expect(shellMock).not.toHaveBeenCalled();
   });
 });

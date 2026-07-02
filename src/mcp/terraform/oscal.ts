@@ -14,7 +14,8 @@
  * matching the pure stance of the evidence builder, and keeping diffs meaningful.
  */
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { type } from "arktype";
 import { type AssessmentScorecard, runAssessmentPipeline } from "#app/mcp/assess";
 import type { CrosswalkReport } from "#app/mcp/crosswalk";
@@ -92,8 +93,10 @@ export interface OscalAssessmentResults {
 
 const NS = "https://terramend.dev/ns/oscal";
 
-/** name-based (v5-shaped) UUID from a seed, so output is reproducible. */
-function deterministicUuid(seed: string): string {
+/** name-based (v5-shaped) UUID from a seed, so output is reproducible.
+ * Shared with the CycloneDX VEX emitter ([[vex]]) — both artefacts keep the
+ * pure/deterministic stance of the evidence builder. */
+export function deterministicUuid(seed: string): string {
   const hex = createHash("sha256").update(seed).digest("hex").slice(0, 32).split("");
   hex[12] = "5"; // version 5 (name-based)
   hex[16] = ((Number.parseInt(hex[16] ?? "0", 16) & 0x3) | 0x8).toString(16); // RFC 4122 variant
@@ -242,6 +245,8 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
         },
         generatedAt: new Date().toISOString(),
       });
+      // the default compliance/ dir may not exist yet on a first run.
+      mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, `${JSON.stringify(doc, null, 2)}\n`);
       const result = doc["assessment-results"].results[0];
       const findings = result?.findings.length ?? 0;
