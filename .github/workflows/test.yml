@@ -37,6 +37,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm check:entrypoints
+      # Fail fast if a committed generated doc (action-inputs / models /
+      # security-model) is stale — actionable in seconds rather than surfacing
+      # deep in the instrumented coverage run.
+      - run: pnpm check:docs
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
       - run: pnpm test:coverage

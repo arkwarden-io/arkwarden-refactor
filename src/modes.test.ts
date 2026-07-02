@@ -151,6 +151,19 @@ describe("static mode exports", () => {
     expect(new Set(BUILTIN_MODE_NAMES).size).toBe(BUILTIN_MODE_NAMES.length);
   });
 
+  it("every mode prompt interpolates its shared constants (no stringified objects)", () => {
+    // Guards the src/modes/ split: each mode factory imports the shared
+    // constants (PR formats, headings, terramendMcpName) itself. Interpolating
+    // an object/array/function by mistake would surface as `[object Object]`
+    // in the rendered prompt — a broken-wiring signature this catches for both
+    // agents, on top of the per-mode content assertions above.
+    for (const agent of ["claude", "opencode"] as const) {
+      for (const mode of computeModes(agent)) {
+        expect(mode.prompt, `${mode.name} (${agent})`).not.toContain("[object Object]");
+      }
+    }
+  });
+
   it("NON_COMMITTING_MODES only names real built-in modes", () => {
     expect([...NON_COMMITTING_MODES].sort()).toEqual([
       "Assess",

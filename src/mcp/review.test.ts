@@ -359,7 +359,7 @@ describe("duplicateReviewDecision", () => {
   // workflow run 8 seconds apart — a substantive review followed by an empty
   // "No new issues found." follow-up. the agent re-classified the first
   // review's non-blocking observations as "no actionable issues" and
-  // submitted the canonical body per modes.ts. this guard makes the second
+  // submitted the canonical body per src/modes/. this guard makes the second
   // call a no-op without burning a GitHub API call or polluting the PR.
 
   it("allows the first submission when no prior review exists", () => {

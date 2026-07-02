@@ -1,0 +1,38 @@
+import { REFACTOR_PR_FORMAT } from "./prFormats.ts";
+import type { Mode, ToolRef } from "./types.ts";
+
+export function updateDependenciesMode(t: ToolRef): Mode {
+  return {
+    name: "UpdateDependencies",
+    description:
+      "Upgrade outdated or unpinned Terraform provider and module versions to current, supported pins, then PROVE the bump is safe — config-preserving bumps via the equivalence check (same resource set + arguments), behaviour-affecting major bumps via a reviewed plan delta (or shipped `proposed — unproven`). One scoped PR per provider/module.",
+    prompt: `### Checklist
+
+This mode turns the version-currency ADVISORY into action: it bumps stale/unpinned provider + module versions and PROVES the bump is safe before a human sees it, reusing the Refactor proof machinery. A pin bump that needs no code change is behaviour-preserving (proven by \`${t("terraform_equivalence_check")}\`); a major bump that changes resource shape ALTERS behaviour and is proven by a reviewed plan delta (or shipped \`proposed — unproven\`) — never a false equivalence claim.
+
+1. **task list**: create your task list for this run as your first action.
+
+2. **detect**: call \`${t("terraform_version_currency")}\` — it returns provider/module pins that are outdated or unpinned, each with the current constraint, the latest version, and how many majors behind it is.
+
+3. **pick scope — ONE provider or module per PR**: take the most impactful safe upgrade first (a security-relevant provider bump, or pinning an unpinned pin to an exact constraint). **Targeted directive override:** if YOUR TASK names a specific provider/module, act only on it. Unless the task asks for more, open **at most one PR this run**; list deferred upgrades in the final report (never skip silently).
+
+4. **classify the bump (this decides the proof)**:
+   - **config-preserving** — a version-constraint change only (a patch/minor bump, or pinning a floating version) with NO change to any resource or argument. This is behaviour-preserving: prove it with \`${t("terraform_equivalence_check")}\` exactly as Refactor does — it must return \`equivalent: true\` (same resource set, identical arguments, validate + fmt clean). The push hard-fails an unproven one.
+   - **behaviour-affecting** — a major bump that requires resource/argument changes (renamed args, new required blocks, changed defaults). Equivalence is FALSE and must never be claimed. Make the minimal code changes the new major requires — use \`${t("terraform_validate")}\`'s \`providers\` majors and \`${t("terraform_provider_schema")}\` to get the new argument shape — then prove via the reviewed-plan path in step 6.
+
+5. **validate**: \`${t("terraform_validate")}\` — never push a bump whose validate didn't pass. Use its \`unknown_arguments\` to catch arguments the new major dropped or renamed.
+
+6. **prove safety**:
+   - config-preserving → \`${t("terraform_equivalence_check")}\` is the proof (\`equivalent: true\`).
+   - behaviour-affecting → call \`${t("terraform_plan")}\` when cloud credentials are present and attach the **reviewed plan delta** as the proof; treat \`has_destroy_or_replace\`/\`stateful_destructive\` exactly as Remediate (a stateful destroy/replace is hard-blocked at push unless \`allow_replace\` covers that address — abandon otherwise). With NO creds, do not guess: ship the PR labelled \`proposed — unproven\` (\`${t("add_labels")}\`) with the proposed-unproven banner, stating the major bump ALTERS behaviour and the plan must be reviewed.
+   - record either proof with \`${t("terraform_emit_evidence")}\`.
+
+7. **keep module tests consistent** (only if the bump changed a local module's interface): \`${t("terraform_module_tests")}\` — update the drifting \`examples/\`/tests, never weaken an assertion.
+
+8. **open the PR (MANDATORY body)**: branch \`terramend/update-deps-<slug>\` from the scanned HEAD, \`git add\` only the changed files, commit naming the provider/module + old → new version, \`${t("push_branch")}\`, then \`${t("create_pull_request")}\` (omit \`base\`). Build the body with the **Refactor PR format** below — the equivalence proof for a config-preserving bump, or the reviewed-plan / proposed-unproven section for a major bump — stating old → new and linking the provider/module changelog. Never auto-merge.
+
+9. **finalize**: \`${t("report_progress")}\` once — which pin was bumped (old → new), the proof verdict, the PR link, and the deferred upgrades (or the exact tool error).
+
+${REFACTOR_PR_FORMAT}`,
+  };
+}

@@ -215,7 +215,7 @@ export async function collectPostRunIssues(
   // comment, not by touching files — any tree dirt is incidental (e.g. a
   // tool-installed `node_modules/`) and the worktree is ephemeral, so
   // nudging the agent to commit it would produce a spurious PR. see
-  // `NON_COMMITTING_MODES` in `action/modes.ts`.
+  // `NON_COMMITTING_MODES` in `src/modes/index.ts`.
   const status = getGitStatus();
   const mode = ctx.toolState.selectedMode;
   if (status) {

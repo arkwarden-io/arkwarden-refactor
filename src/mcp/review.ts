@@ -212,7 +212,7 @@ export type DuplicateReviewDecision = {
  * is a duplicate of an earlier submission.
  *
  * the agent is instructed to call create_pull_request_review exactly once per
- * Review-mode session (see action/modes.ts), but in practice it sometimes
+ * Review-mode session (see src/modes/review.ts), but in practice it sometimes
  * submits twice — once with substantive feedback, then again with the
  * canonical "No new issues found." body when the prompt's branch logic
  * re-classifies non-blocking observations. the second submission is

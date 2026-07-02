@@ -1,7 +1,7 @@
 /**
  * Review-quality controls for the Review / IncrementalReview modes: a curated
  * false-positive precedents list and an adversarial per-finding verification
- * pass. Both are embedded into the mode prompts (modes.ts) — the precedents
+ * pass. Both are embedded into the mode prompts (src/modes/) — the precedents
  * also travel verbatim inside every verification dispatch, since subagents
  * never see the orchestrator's prompt.
  *
@@ -156,7 +156,7 @@ export function mergeReviewModeInstructions(
 /**
  * Heading under which `remediation_instructions` (org-specific remediation
  * policy) is appended to the Remediate / RemediateAndRefactor mode
- * instructions. The Remediate mode prompt (modes.ts) names this heading when
+ * instructions. The Remediate mode prompt (src/modes/) names this heading when
  * telling the agent an org addendum may follow its checklist — the two strings
  * are a contract; change them together.
  */
@@ -166,7 +166,7 @@ export const REMEDIATION_ADDENDUM_HEADING = "### Remediation policy — org adde
  * Heading under which `refactor_instructions` is appended to the Refactor mode
  * instructions (and RemediateAndRefactor's refactor phase). Same contract
  * discipline as {@link REMEDIATION_ADDENDUM_HEADING}: the Refactor prompt in
- * modes.ts names this heading; change them together.
+ * src/modes/ names this heading; change them together.
  */
 export const REFACTOR_ADDENDUM_HEADING = "### Refactor policy — org addendum";
 

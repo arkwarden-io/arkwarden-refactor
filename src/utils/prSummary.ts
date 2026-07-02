@@ -15,7 +15,7 @@ import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
  * The snapshot is an internal artifact — it is consumed by future agent runs
  * as durable cross-run context, not surfaced to humans. User-visible summary
  * content lives in the Review / IncrementalReview review bodies, governed by
- * `action/modes.ts`.
+ * `src/modes/` (review.ts / incremental-review.ts).
  *
  * Edit-in-place avoids the output-token tax of a tool call that regurgitates
  * the full snapshot, and gives incremental runs a clean surface that
