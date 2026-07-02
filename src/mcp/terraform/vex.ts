@@ -25,7 +25,12 @@ import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import type { EvidenceSubject } from "#app/mcp/terraform/evidence";
 import { deterministicUuid } from "#app/mcp/terraform/oscal";
-import { loadSigningKey, signBytes } from "#app/mcp/terraform/signing";
+import {
+  loadSigningKey,
+  type SignatureMetadata,
+  signatureMetadata,
+  signBytes,
+} from "#app/mcp/terraform/signing";
 import type { Concern, Severity } from "#app/mcp/terraform/types";
 import {
   type ConcernVerificationStatus,
@@ -100,15 +105,22 @@ function subjectName(s: EvidenceSubject): string {
 
 /**
  * Build the CycloneDX 1.6 VEX document from the assessment's OPEN concerns.
- * Pure (clock/identity passed in); deterministic UUIDs seeded like the OSCAL
- * emitter so re-runs diff cleanly. One vulnerability per concern; each affected
- * file becomes a `file` component the vulnerability `affects` by bom-ref.
+ * Pure (clock/identity passed in); UUIDs are name-based, seeded like the OSCAL
+ * emitter — same inputs ⇒ identical bytes (the seed includes the generation
+ * timestamp, so ids are stable per generation, not across wall-clock re-runs).
+ * One vulnerability per concern; each affected file becomes a `file` component
+ * the vulnerability `affects` by bom-ref. When `signature` is supplied the
+ * public key + fingerprint are embedded in the document's metadata properties
+ * (inside the signed bytes), so a consumer holding only the artefact + `.sig`
+ * can verify it offline — the same self-contained contract as the evidence
+ * bundle.
  */
 export function buildVexDocument(args: {
   concerns: Concern[];
   subject: EvidenceSubject;
   generatedAt: string;
   version?: string;
+  signature?: SignatureMetadata | null;
 }): CycloneDxVexDocument {
   const { concerns, subject, generatedAt } = args;
   const seed = `${subject.commit ?? subject.scanned_dir}|${generatedAt}`;
@@ -159,7 +171,23 @@ export function buildVexDocument(args: {
         ],
       },
       component: { type: "application", "bom-ref": SUBJECT_REF, name: subjectName(subject) },
-      properties: [{ name: "terramend:honesty", value: HONESTY_NOTE }],
+      properties: [
+        { name: "terramend:honesty", value: HONESTY_NOTE },
+        ...(args.signature
+          ? [
+              { name: "terramend:signature:algorithm", value: args.signature.algorithm },
+              { name: "terramend:signature:public_key", value: args.signature.public_key },
+              {
+                name: "terramend:signature:fingerprint_sha256",
+                value: args.signature.fingerprint_sha256,
+              },
+              {
+                name: "terramend:signature:detached_signature",
+                value: args.signature.detached_signature,
+              },
+            ]
+          : []),
+      ],
     },
     components: [...fileRefs.values()].sort((a, b) => a.name.localeCompare(b.name)),
     vulnerabilities,
@@ -185,10 +213,11 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       "becomes one `vulnerabilities[]` entry: the scanner rule id in `id`/`source`, file/line in the " +
       "affected `file` component + properties, and an HONEST `analysis.state` from the five-status verdict " +
       "(`exploitable` for a code-verified violation, `in_triage` for a human-decision control) — " +
-      "`not_affected` is NEVER emitted for an unfired control. Deterministic UUIDs so re-runs diff " +
-      "cleanly; signed (detached Ed25519 `.sig` beside the file) when TERRAMEND_SIGNING_KEY is set. It " +
-      "NEVER modifies Terraform or opens a PR. Pairs with `terraform_emit_evidence` (Terramend's own " +
-      "schema) and `terraform_emit_oscal` (GRC import).",
+      "`not_affected` is NEVER emitted for an unfired control. UUIDs are name-based (deterministic for " +
+      "the same commit + generation time); when TERRAMEND_SIGNING_KEY is set the document is signed " +
+      "(detached Ed25519 `.sig` beside the file, public key + fingerprint embedded in the metadata " +
+      "properties so it verifies offline). It NEVER modifies Terraform or opens a PR. Pairs with " +
+      "`terraform_emit_evidence` (Terramend's own schema) and `terraform_emit_oscal` (GRC import).",
     parameters: TerraformEmitVexParams,
     execute: execute(async ({ output_path, severity_threshold }) => {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
@@ -198,6 +227,11 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       // SECURITY: confine the agent-supplied path to the workspace (same guard
       // as terraform_emit_evidence / terraform_emit_sarif).
       const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_VEX_PATH);
+      // load (and validate) the key BEFORE any bytes hit disk — a set-but-
+      // malformed key must fail the tool without leaving an unsigned artefact
+      // behind for a retry/later step to pick up (same order as evidence.ts).
+      const signingKey = loadSigningKey();
+      const sigPath = `${target}.sig`;
       const doc = buildVexDocument({
         concerns: open,
         subject: {
@@ -207,15 +241,14 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
           commit: process.env.GITHUB_SHA,
         },
         generatedAt: new Date().toISOString(),
+        signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,
       });
       const bytes = `${JSON.stringify(doc, null, 2)}\n`;
       // the default compliance/ dir may not exist yet on a first run.
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, bytes);
       // same signing contract as the evidence bundle: detached signature over
-      // the exact bytes; a set-but-malformed key throws (never silently unsigned).
-      const signingKey = loadSigningKey();
-      const sigPath = `${target}.sig`;
+      // the exact bytes the artefact holds on disk.
       if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
       log.info(
         `» terraform_emit_vex: ${doc.vulnerabilities.length} vulnerability statement(s) → ${target}` +

@@ -20,6 +20,12 @@ function concern(partial: Partial<Concern> = {}): Concern {
 
 const SUBJECT = { scanned_dir: "/repo", repo: "acme/infra", ref: "main", commit: "abc123" };
 const WHEN = "2026-06-13T00:00:00.000Z";
+const SIGNATURE = {
+  algorithm: "Ed25519" as const,
+  public_key: "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----\n",
+  fingerprint_sha256: "ab".repeat(32),
+  detached_signature: "terramend-vex.cdx.json.sig",
+};
 
 function doc(concerns: Concern[]) {
   return buildVexDocument({ concerns, subject: SUBJECT, generatedAt: WHEN, version: "0.3.0" });
@@ -73,6 +79,37 @@ describe("buildVexDocument", () => {
     );
   });
 
+  it("embeds the public key + fingerprint in the metadata when signed — self-contained offline verify", () => {
+    const d = buildVexDocument({
+      concerns: [concern()],
+      subject: SUBJECT,
+      generatedAt: WHEN,
+      version: "0.3.0",
+      signature: SIGNATURE,
+    });
+    expect(d.metadata.properties).toContainEqual({
+      name: "terramend:signature:algorithm",
+      value: "Ed25519",
+    });
+    expect(d.metadata.properties).toContainEqual({
+      name: "terramend:signature:public_key",
+      value: SIGNATURE.public_key,
+    });
+    expect(d.metadata.properties).toContainEqual({
+      name: "terramend:signature:fingerprint_sha256",
+      value: SIGNATURE.fingerprint_sha256,
+    });
+    expect(d.metadata.properties).toContainEqual({
+      name: "terramend:signature:detached_signature",
+      value: SIGNATURE.detached_signature,
+    });
+  });
+
+  it("carries no signature properties when unsigned", () => {
+    const names = doc([concern()]).metadata.properties.map((p) => p.name);
+    expect(names.filter((x) => x.startsWith("terramend:signature"))).toEqual([]);
+  });
+
   it("validates against the CycloneDX 1.6 JSON schema (fixture + ajv)", () => {
     const fixtures = join(__dirname, "..", "..", "..", "fixtures", "cyclonedx");
     const bomSchema = JSON.parse(readFileSync(join(fixtures, "bom-1.6.schema.json"), "utf8"));
@@ -96,5 +133,14 @@ describe("buildVexDocument", () => {
     const valid = validate(JSON.parse(JSON.stringify(d)));
     expect(validate.errors ?? []).toEqual([]);
     expect(valid).toBe(true);
+    // the signed variant (extra metadata properties) must stay schema-valid too.
+    const signed = buildVexDocument({
+      concerns: [concern()],
+      subject: SUBJECT,
+      generatedAt: WHEN,
+      signature: SIGNATURE,
+    });
+    expect(validate(JSON.parse(JSON.stringify(signed)))).toBe(true);
+    expect(validate.errors ?? []).toEqual([]);
   });
 });

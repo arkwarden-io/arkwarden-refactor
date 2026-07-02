@@ -123,6 +123,28 @@ Plus general verbs auto-selected from the trigger — **Build**, **Review**, **I
 **AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. Terramend
 **never auto-merges** — every PR is left for human review.
 
+### Signed evidence
+
+The compliance artefacts (`terraform_emit_evidence`, `terraform_emit_vex`) can be **signed** with a
+detached Ed25519 signature so an auditor can verify them offline. Generate a keypair once, store the
+private half as a repo/org secret, and pass it to the runs that emit evidence:
+
+```bash
+# one-time: generate the keypair (private key never leaves your secret store)
+openssl genpkey -algorithm ed25519 -out terramend-signing.pem
+openssl pkey -in terramend-signing.pem -pubout -out terramend-signing.pub.pem   # publish this half
+base64 -w0 terramend-signing.pem   # → the TERRAMEND_SIGNING_KEY secret value
+```
+
+```yaml
+env:
+  TERRAMEND_SIGNING_KEY: ${{ secrets.TERRAMEND_SIGNING_KEY }}
+```
+
+Each artefact then ships with a sibling `.sig` plus the public key + fingerprint embedded in its
+`signature` metadata; verify with `terramend verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
+Without the secret nothing breaks — artefacts honestly record `"signature": null`.
+
 ## Documentation
 
 The full guides live on the docs site, **<https://terramend.dev/docs>**. The repo keeps the

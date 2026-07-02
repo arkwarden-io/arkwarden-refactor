@@ -17,7 +17,9 @@
  *
  * Deterministic: identical inputs ⇒ byte-identical output (the builder is
  * pure; clock-free). Incremental: when the footer's `git-head` is still the
- * ancestor of HEAD with no change under the module dir, the tool skips.
+ * ancestor of HEAD with no change under the module dir (the README itself
+ * excluded — the commit that landed it always postdates its recorded head),
+ * the tool skips.
  *
  * Writes are additionally fenced at push time by DOCS_ALLOWED_PATHS in
  * guardrails.ts — only `modules/x/README.md` / `docs/terramend/**` are
@@ -214,7 +216,10 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
       }
 
       // incremental refresh: if the committed footer head is still current for
-      // this module dir (empty diff), there is nothing to rewrite.
+      // this module dir (empty diff), there is nothing to rewrite. The README
+      // itself is excluded from the pathspec — its footer records the HEAD from
+      // BEFORE it was committed, so the commit that landed it always postdates
+      // the recorded head and would otherwise defeat the skip on every run.
       let existing: string | null = null;
       try {
         existing = readFileSync(target, "utf8");
@@ -224,9 +229,17 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
       const priorHead = readFooterGitHead(existing);
       if (priorHead && gitHead) {
         try {
+          const dirSpec = module_dir.replace(/\\/g, "/").replace(/\/+$/, "");
           const changed = $(
             "git",
-            ["diff", "--name-only", `${priorHead}..HEAD`, "--", module_dir.replace(/\\/g, "/")],
+            [
+              "diff",
+              "--name-only",
+              `${priorHead}..HEAD`,
+              "--",
+              dirSpec,
+              `:(exclude)${dirSpec}/README.md`,
+            ],
             { cwd, log: false },
           );
           if (!changed.trim()) {

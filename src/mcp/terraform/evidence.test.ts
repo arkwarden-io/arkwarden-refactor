@@ -61,6 +61,40 @@ describe("buildEvidenceBundle", () => {
     expect(byId.enc?.controls.length).toBeGreaterThan(0);
   });
 
+  it("enriches each statement with the concern's severity/location when the concerns are supplied", () => {
+    const concerns = [
+      concern({
+        id: "enc",
+        evidence: "unencrypted at rest",
+        severity: "critical",
+        location: { file: "s3.tf", line: 7 },
+      }),
+    ];
+    const crosswalk = buildCrosswalkReport(
+      concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+    );
+    const scorecard = buildAssessment(concerns, crosswalk, buildVerificationSummary(concerns, []));
+    const b = buildEvidenceBundle({
+      scorecard,
+      crosswalk,
+      concerns,
+      subject: { scanned_dir: "/repo" },
+      generatedAt: "2026-06-13T00:00:00.000Z",
+    });
+    const s = b.control_statements.find((x) => x.concern_id === "enc");
+    expect(s?.severity).toBe("critical");
+    expect(s?.file).toBe("s3.tf");
+    expect(s?.line).toBe(7);
+  });
+
+  it("omits the enrichment fields (rather than emitting undefined) when no concerns are supplied", () => {
+    const b = bundleFor([concern({ id: "enc" })]);
+    const s = b.control_statements[0]!;
+    expect(Object.hasOwn(s, "severity")).toBe(false);
+    expect(Object.hasOwn(s, "file")).toBe(false);
+    expect(Object.hasOwn(s, "line")).toBe(false);
+  });
+
   it("never claims a pass it can't verify — carries the legend + honest disclaimer", () => {
     const b = bundleFor([concern()]);
     expect(Object.keys(b.legend)).toContain("not-code-verifiable");

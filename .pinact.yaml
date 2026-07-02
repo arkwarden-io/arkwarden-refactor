@@ -1,0 +1,11 @@
+# pinact config for the SHA-pinning check in test.yml (pinact-action).
+# Third-party actions must be pinned to full commit SHAs; the comments carry the
+# exact tag label pinact resolves for the SHA.
+version: 3
+
+ignore_actions:
+  # IgnatG/terramend-action@main is OUR OWN action — the dogfood workflow
+  # tracks the default branch deliberately, so a SHA pin would defeat the
+  # purpose. First-party, not third-party supply chain.
+  - name: IgnatG/terramend-action
+    ref: main

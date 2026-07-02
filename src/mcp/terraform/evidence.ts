@@ -13,7 +13,7 @@ import {
   signatureMetadata,
   signBytes,
 } from "#app/mcp/terraform/signing";
-import type { Severity } from "#app/mcp/terraform/types";
+import type { Concern, Severity } from "#app/mcp/terraform/types";
 import {
   VERIFICATION_STATUS_LABEL,
   type VerificationStatus,
@@ -209,7 +209,8 @@ export interface EvidenceSubject {
  * `generatedAt` and the subject identifiers are passed in so the same inputs
  * always produce the same bytes (and tests don't need a clock). Control
  * statements come from the crosswalk entries (which already carry the
- * verification status), enriched with the concern's severity/location.
+ * verification status), enriched with the concern's severity/location when the
+ * scanned concerns are supplied (the crosswalk entry itself carries neither).
  */
 export function buildEvidenceBundle(args: {
   scorecard: AssessmentScorecard;
@@ -217,18 +218,32 @@ export function buildEvidenceBundle(args: {
   subject: EvidenceSubject;
   generatedAt: string;
   version?: string;
+  /** the scanned concerns backing the crosswalk entries — the source of each
+   * statement's severity/file/line enrichment. */
+  concerns?: Concern[];
   refactor?: EvidenceRefactorStatement | undefined;
   /** signing metadata when a key is configured; omitted/null ⇒ explicit
    * `"signature": null` (the honest-unsigned marker). */
   signature?: SignatureMetadata | null;
 }): EvidenceBundle {
   const { scorecard, crosswalk, subject, generatedAt, refactor } = args;
-  const control_statements: EvidenceControlStatement[] = crosswalk.entries.map((e) => ({
-    concern_id: e.concern_id,
-    rule_id: e.rule_id,
-    status: e.status,
-    controls: e.controls,
-  }));
+  const concernById = new Map((args.concerns ?? []).map((c) => [c.id, c]));
+  const control_statements: EvidenceControlStatement[] = crosswalk.entries.map((e) => {
+    const concern = concernById.get(e.concern_id);
+    return {
+      concern_id: e.concern_id,
+      rule_id: e.rule_id,
+      status: e.status,
+      ...(concern
+        ? {
+            severity: concern.severity,
+            file: concern.location.file,
+            line: concern.location.line,
+          }
+        : {}),
+      controls: e.controls,
+    };
+  });
   return {
     schema: EVIDENCE_SCHEMA,
     generated_at: generatedAt,
@@ -282,7 +297,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
     execute: execute(async ({ output_path, severity_threshold, proposed_unproven }) => {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
-      const { cwd, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
+      const { cwd, open, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
 
       // refactor statement (omitted on a non-refactor run): the recorded keys-free
       // equivalence proof + adopted-module provenance + the proposed-unproven marker.
@@ -306,6 +321,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       const bundle = buildEvidenceBundle({
         scorecard,
         crosswalk,
+        concerns: open,
         subject: {
           scanned_dir: cwd,
           repo: process.env.GITHUB_REPOSITORY,

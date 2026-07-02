@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -90,7 +91,22 @@ describe("terraform_emit_vex (tool path)", () => {
     expect(doc.bomFormat).toBe("CycloneDX");
     expect(doc.specVersion).toBe("1.6");
     expect(Array.isArray(doc.vulnerabilities)).toBe(true);
+    // the signed document is self-contained: the public key + fingerprint ride
+    // inside the signed bytes, so an auditor holding only the file + .sig can verify.
+    expect(doc.metadata.properties).toContainEqual({
+      name: "terramend:signature:public_key",
+      value: key.publicPem,
+    });
     expect(verifyBytes(bytes, readFileSync(`${vexPath}.sig`, "utf8"), key.publicPem)).toBe(true);
+  });
+
+  it("a set-but-malformed key fails BEFORE any artefact is written — never an unsigned file left behind", async () => {
+    vi.stubEnv("TERRAMEND_SIGNING_KEY", Buffer.from("not a pem at all").toString("base64"));
+    const cwd = workspace();
+    const tool = TerraformEmitVexTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+    const result = await tool.execute({});
+    expect(result.isError).toBe(true);
+    expect(existsSync(join(cwd, "compliance", "terramend-vex.cdx.json"))).toBe(false);
   });
 });
 
@@ -128,6 +144,56 @@ output "bucket_arn" {
     expect(readme).toContain("Verdict: `proposed-unproven`");
     expect(readme).toContain("- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`");
     expect(readme).toContain("generated-by: terramend");
+  });
+
+  it("skips as module_unchanged on a cross-run refresh, and regenerates on a real module change", async () => {
+    const cwd = workspace();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+    git("init", "-q");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "test");
+    mkdirSync(join(cwd, "modules", "logging"), { recursive: true });
+    writeFileSync(join(cwd, "modules", "logging", "main.tf"), MODULE_HCL);
+    git("add", "-A");
+    git("commit", "-qm", "module");
+    const tool = TerraformModuleDocsTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
+
+    const first = await tool.execute({
+      module_dir: "modules/logging",
+      moves: [{ from: "aws_s3_bucket.logs", to: "module.logging.aws_s3_bucket.logs" }],
+      proposed_unproven: true,
+    });
+    expect(first.isError).toBeUndefined();
+    const readmePath = join(cwd, "modules", "logging", "README.md");
+    const generated = readFileSync(readmePath, "utf8");
+    // land the README the way a merged PR would — its commit postdates the
+    // footer's recorded git-head, which must NOT defeat the next run's skip.
+    git("add", "-A");
+    git("commit", "-qm", "docs");
+
+    const rerun = (await tool.execute({ module_dir: "modules/logging" })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    expect(rerun.isError).toBeUndefined();
+    expect(rerun.content[0]?.text).toContain("module_unchanged");
+    // untouched — the committed provenance section survives the refresh run.
+    expect(readFileSync(readmePath, "utf8")).toBe(generated);
+
+    // a real change under the module dir still triggers regeneration.
+    writeFileSync(
+      join(cwd, "modules", "logging", "outputs.tf"),
+      'output "extra" {\n  value = 1\n}\n',
+    );
+    git("add", "-A");
+    git("commit", "-qm", "change");
+    const regen = (await tool.execute({ module_dir: "modules/logging" })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    expect(regen.isError).toBeUndefined();
+    expect(regen.content[0]?.text).not.toContain("module_unchanged");
+    expect(readFileSync(readmePath, "utf8")).toContain("`extra`");
   });
 
   it("skips with docs_disabled when the docs input is off (the action default)", async () => {

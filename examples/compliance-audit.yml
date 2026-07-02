@@ -54,6 +54,10 @@ jobs:
           required_controls: "cyber-essentials, ncsc-cloud, soc2"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Sign the emitted evidence bundle / CycloneDX VEX with a detached
+          # Ed25519 .sig (base64-encoded PKCS#8 private-key PEM; see the README
+          # "Signed evidence" note). Unset ⇒ artefacts record "signature": null.
+          # TERRAMEND_SIGNING_KEY: ${{ secrets.TERRAMEND_SIGNING_KEY }}
 
       # The audit writes the OSCAL assessment-results document to
       # `compliance/terramend-oscal.json`. To retain it for your GRC pipeline /

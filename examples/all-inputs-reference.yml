@@ -97,6 +97,9 @@ jobs:
           # ── optional lenses / gates ──────────────────────────────────────────
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens + cost escalation
           # AWS_*, ARM_*, GOOGLE_* (or an OIDC role) — unlock the terraform plan gate (plan-only, least-privilege)
+          # TERRAMEND_SIGNING_KEY: ${{ secrets.TERRAMEND_SIGNING_KEY }}  # sign evidence/VEX artefacts (detached Ed25519 .sig;
+          #   base64-encoded PKCS#8 private-key PEM). Unset ⇒ artefacts record "signature": null. Verify offline with
+          #   `terramend verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 
           # ── hosted (open-core) backend — leave unset for standalone BYOK ──────
           # API_URL: ${{ secrets.API_URL }}   # enables learnings + human-edit-capture persistence
