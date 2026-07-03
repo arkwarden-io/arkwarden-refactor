@@ -1,9 +1,9 @@
 import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import { formatMcpToolRef } from "#app/external";
+import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { assertTargetInScope } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import type { CommentableLines } from "#app/toolState";
 import { getApiUrl } from "#app/utils/apiUrl";
@@ -90,7 +90,7 @@ export function commentableLinesForFile(patch: string | undefined): CommentableL
 }
 
 export async function buildCommentableMap(
-  ctx: ToolContext,
+  ctx: GitHubWriteToolContext,
   pullNumber: number,
 ): Promise<Map<string, CommentableLines>> {
   // prefer the snapshot captured by checkout_pr — it matches the diff GitHub
@@ -359,7 +359,7 @@ export const CreatePullRequestReview = type({
     .optional(),
 });
 
-export function CreatePullRequestReviewTool(ctx: ToolContext) {
+export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
     name: "create_pull_request_review",
@@ -672,7 +672,7 @@ export function CreatePullRequestReviewTool(ctx: ToolContext) {
   });
 }
 
-function runDiffCoveragePreflight(params: { ctx: ToolContext }): void {
+function runDiffCoveragePreflight(params: { ctx: GitHubWriteToolContext }): void {
   const coverageState = params.ctx.toolState.diffCoverage;
   if (!coverageState) {
     log.debug("diff coverage pre-flight skipped: no diffCoverage state present in toolState");
@@ -757,7 +757,7 @@ type FooterOpts = { body: string; approved: boolean; hasComments: boolean };
  * key keyed to the PR number) to prevent overlap.
  */
 export async function clearStrandedPendingReview(
-  ctx: ToolContext,
+  ctx: GitHubWriteToolContext,
   params: { owner: string; repo: string; pull_number: number; originalErr: unknown },
 ): Promise<void> {
   const originalErr = params.originalErr;
@@ -812,7 +812,7 @@ export async function clearStrandedPendingReview(
  * comments-only) until a body-path run happened to clear the draft.
  */
 export async function createReviewWithStrandedRecovery(
-  ctx: ToolContext,
+  ctx: GitHubWriteToolContext,
   params: RestEndpointMethodTypes["pulls"]["createReview"]["parameters"],
 ): Promise<Awaited<ReturnType<typeof ctx.octokit.rest.pulls.createReview>>> {
   try {
@@ -829,7 +829,7 @@ export async function createReviewWithStrandedRecovery(
 }
 
 async function createAndSubmitWithFooter(
-  ctx: ToolContext,
+  ctx: GitHubWriteToolContext,
   params: RestEndpointMethodTypes["pulls"]["createReview"]["parameters"],
   opts: FooterOpts,
 ) {
@@ -917,7 +917,7 @@ async function createAndSubmitWithFooter(
  * exported for use in main.ts post-agent cleanup.
  */
 export async function reportReviewNodeId(
-  ctx: ToolContext,
+  ctx: GitHubWriteToolContext,
   params: { nodeId: string },
 ): Promise<void> {
   await patchWorkflowRunFields(ctx, { reviewNodeId: params.nodeId });

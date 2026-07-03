@@ -1,6 +1,6 @@
 import { type } from "arktype";
+import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { recordCreatedTarget } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
@@ -19,7 +19,7 @@ export const Issue = type({
     .optional(),
 });
 
-export function IssueTool(ctx: ToolContext) {
+export function IssueTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
     name: "create_issue",

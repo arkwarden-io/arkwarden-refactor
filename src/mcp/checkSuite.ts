@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
-import type { ToolContext } from "#app/mcp/server";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
@@ -118,7 +118,7 @@ type JobLogResult = {
   full_log_path: string;
 };
 
-export function GetCheckSuiteLogsTool(ctx: ToolContext) {
+export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
   return tool({
     name: "get_check_suite_logs",
     description:

@@ -1,6 +1,6 @@
 import { type } from "arktype";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { recordCreatedTarget } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
@@ -148,7 +148,7 @@ export const RemediationDashboardParams = type({
  * its body, else creates it. Bound by the same `push: disabled` read-only gate as
  * the other issue/PR writes.
  */
-export function UpsertRemediationDashboardTool(ctx: ToolContext) {
+export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
   return tool({
     name: "upsert_remediation_dashboard",
     description:

@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import type { ToolContext } from "#app/mcp/server";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/body";
 
@@ -7,7 +7,7 @@ export const IssueInfo = type({
   issue_number: type.number.describe("The issue number to fetch"),
 });
 
-export function IssueInfoTool(ctx: ToolContext) {
+export function IssueInfoTool(ctx: GitHubToolContext) {
   return tool({
     name: "get_issue",
     description:

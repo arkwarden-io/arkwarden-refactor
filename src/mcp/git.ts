@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { regex } from "arkregex";
 import { type } from "arktype";
+import type { GitToolContext } from "#app/mcp/capabilityContext";
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
@@ -11,7 +12,6 @@ import {
   enforceProtectedPaths,
   enforceRemediationPaths,
 } from "#app/mcp/guardrails";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import type { StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -141,7 +141,7 @@ export function validateTagName(tag: string): void {
  * validate that the push destination matches expected URL.
  * pushUrl is set by setupGit (base repo) and updated by checkout_pr (fork repo).
  */
-function validatePushDestination(ctx: ToolContext, branch: string): PushDestination {
+function validatePushDestination(ctx: GitToolContext, branch: string): PushDestination {
   const pushUrl = ctx.toolState.pushUrl;
   if (!pushUrl) throw new Error("pushUrl not set - setupGit must run before push_branch");
 
@@ -324,7 +324,7 @@ async function pushWithRetry(
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
 
-export function PushBranchTool(ctx: ToolContext) {
+export function PushBranchTool(ctx: GitToolContext) {
   const defaultBranch = ctx.repo.data.default_branch || "main";
   const pushPermission = ctx.payload.push;
 
@@ -526,7 +526,7 @@ export function PushBranchTool(ctx: ToolContext) {
  * with no generic lifecycle retry advice (which would conflict). */
 function buildPrepushFailureMessage(
   failure: LifecycleHookFailure,
-  shell: ToolContext["payload"]["shell"],
+  shell: GitToolContext["payload"]["shell"],
 ): string {
   const header =
     failure.kind === "exit"
@@ -728,7 +728,7 @@ const Git = type({
   args: type.string.array().describe("Additional arguments for the git command").optional(),
 });
 
-export function GitTool(ctx: ToolContext) {
+export function GitTool(ctx: GitToolContext) {
   return tool({
     name: "git",
     description:
@@ -856,7 +856,7 @@ const GitFetch = type({
   depth: type.number.describe("Fetch depth (for shallow clones)").optional(),
 });
 
-export function GitFetchTool(ctx: ToolContext) {
+export function GitFetchTool(ctx: GitToolContext) {
   return tool({
     name: "git_fetch",
     description:
@@ -879,7 +879,7 @@ const DeleteBranch = type({
   branchName: type.string.describe("Remote branch to delete"),
 });
 
-export function DeleteBranchTool(ctx: ToolContext) {
+export function DeleteBranchTool(ctx: GitToolContext) {
   const pushPermission = ctx.payload.push;
   const defaultBranch = ctx.repo.data.default_branch || "main";
 
@@ -939,7 +939,7 @@ const PushTags = type({
   force: type.boolean.describe("Force push the tag").default(false),
 });
 
-export function PushTagsTool(ctx: ToolContext) {
+export function PushTagsTool(ctx: GitToolContext) {
   const pushPermission = ctx.payload.push;
 
   return tool({

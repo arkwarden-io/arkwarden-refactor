@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { formatFilesWithLineNumbers } from "#app/mcp/checkout";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
@@ -11,7 +11,7 @@ export const CommitInfo = type({
   sha: type.string.describe("the commit SHA (full or abbreviated) to fetch"),
 });
 
-export function CommitInfoTool(ctx: ToolContext) {
+export function CommitInfoTool(ctx: GitHubToolContext) {
   return tool({
     name: "get_commit_info",
     description:

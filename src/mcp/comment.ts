@@ -1,6 +1,6 @@
 import { type } from "arktype";
+import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { getApiUrl } from "#app/utils/apiUrl";
 import { buildTerramendFooter, stripExistingFooter } from "#app/utils/buildTerramendFooter";
@@ -23,7 +23,7 @@ function isNotFoundError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("Not Found");
 }
 
-function buildCommentFooter(ctx: ToolContext, customParts?: string[]): string {
+function buildCommentFooter(ctx: GitHubToolContext, customParts?: string[]): string {
   return buildTerramendFooter({
     triggeredBy: true,
     customParts,
@@ -32,12 +32,16 @@ function buildCommentFooter(ctx: ToolContext, customParts?: string[]): string {
   });
 }
 
-function buildImplementPlanLink(ctx: ToolContext, issueNumber: number, commentId: number): string {
+function buildImplementPlanLink(
+  ctx: GitHubToolContext,
+  issueNumber: number,
+  commentId: number,
+): string {
   const apiUrl = getApiUrl();
   return `[Implement plan ➔](${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${issueNumber}?action=implement&comment_id=${commentId})`;
 }
 
-export function addFooter(ctx: ToolContext, body: string): string {
+export function addFooter(ctx: GitHubToolContext, body: string): string {
   if (/<br\s*\/?>[ \t]*\n(?!\s*\n)/i.test(body)) {
     throw new Error(
       "body contains <br/> followed by a non-blank line, which breaks GitHub markdown rendering. always add a blank line after <br/> tags.",
@@ -57,7 +61,7 @@ export const Comment = type({
     .optional(),
 });
 
-export function CreateCommentTool(ctx: ToolContext) {
+export function CreateCommentTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
     name: "create_issue_comment",
@@ -145,7 +149,7 @@ function issueNumberFromUrl(url: string | undefined): number | undefined {
  * transient API/permission hiccup must not block a legitimate edit. A definite
  * out-of-scope match still throws.
  */
-async function assertCommentInScope(ctx: ToolContext, commentId: number): Promise<void> {
+async function assertCommentInScope(ctx: GitHubWriteToolContext, commentId: number): Promise<void> {
   if (ctx.payload?.event?.issue_number === undefined) return;
   let issueNumber: number | undefined;
   try {
@@ -166,7 +170,7 @@ async function assertCommentInScope(ctx: ToolContext, commentId: number): Promis
   }
 }
 
-export function EditCommentTool(ctx: ToolContext) {
+export function EditCommentTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
     name: "edit_issue_comment",
@@ -217,7 +221,7 @@ export const ReportProgress = type({
  * created by create_issue_comment with type:"Plan", never as review-thread replies).
  */
 export async function reportProgress(
-  ctx: ToolContext,
+  ctx: GitHubWriteToolContext,
   params: { body: string; target_plan_comment?: boolean; liveProgress?: boolean },
 ): Promise<{
   commentId?: number;
@@ -398,7 +402,7 @@ export async function reportProgress(
   };
 }
 
-export function ReportProgressTool(ctx: ToolContext) {
+export function ReportProgressTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
     name: "report_progress",
@@ -459,7 +463,7 @@ export function ReportProgressTool(ctx: ToolContext) {
  * checklist left by the todo tracker when the agent didn't call report_progress).
  * Sets progressComment to null so subsequent report_progress calls are no-ops.
  */
-export async function deleteProgressComment(ctx: ToolContext): Promise<boolean> {
+export async function deleteProgressComment(ctx: GitHubWriteToolContext): Promise<boolean> {
   const existing = ctx.toolState.progressComment;
   if (!existing) {
     return false;
@@ -532,7 +536,7 @@ export function duplicateReplyDecision(params: {
   };
 }
 
-export function ReplyToReviewCommentTool(ctx: ToolContext) {
+export function ReplyToReviewCommentTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
     name: "reply_to_review_comment",

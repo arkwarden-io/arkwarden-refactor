@@ -1,17 +1,29 @@
 import { type } from "arktype";
+import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   recordRemediationPrOpened,
 } from "#app/mcp/guardrails";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { buildTerramendFooter, stripExistingFooter } from "#app/utils/buildTerramendFooter";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
+import type { ResolvedPayload } from "#app/utils/payload";
+import type { RunContextData } from "#app/utils/runContextData";
 import { $ } from "#app/utils/shell";
+
+/**
+ * The slice `resolveBaseBranch` reads: the declared base-branch input and the
+ * repository's default branch. Shared with `terraform_change_summary`, which
+ * resolves the same base without needing the rest of the GitHub surface.
+ */
+export interface BaseBranchContext {
+  payload: ResolvedPayload;
+  repo: RunContextData["repo"];
+}
 
 export const PullRequest = type({
   title: type.string.describe("the title of the pull request"),
@@ -63,7 +75,7 @@ function branchExists(branch: string): boolean {
  * main/master in the last-resort case where neither an explicit declaration nor
  * a GitHub default branch is available (essentially never).
  */
-export function resolveBaseBranch(ctx: ToolContext): string {
+export function resolveBaseBranch(ctx: BaseBranchContext): string {
   const declared = ctx.payload.baseBranch?.trim() || undefined;
   const defaultBranch = ctx.repo.data.default_branch?.trim() || undefined;
   const needsProbe = !declared && !defaultBranch;
@@ -75,7 +87,7 @@ export function resolveBaseBranch(ctx: ToolContext): string {
   });
 }
 
-function buildPrBodyWithFooter(ctx: ToolContext, body: string): string {
+function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): string {
   const footer = buildTerramendFooter({
     triggeredBy: true,
     model: ctx.toolState.model,
@@ -91,7 +103,7 @@ export const UpdatePullRequestBody = type({
   body: type.string.describe("the new body content for the pull request"),
 });
 
-export function UpdatePullRequestBodyTool(ctx: ToolContext) {
+export function UpdatePullRequestBodyTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
     name: "update_pull_request_body",
@@ -120,7 +132,7 @@ export function UpdatePullRequestBodyTool(ctx: ToolContext) {
   });
 }
 
-export function CreatePullRequestTool(ctx: ToolContext) {
+export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
   return tool({
     mutates: true,
     name: "create_pull_request",

@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileTypeFromBuffer } from "file-type";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ToolContext } from "#app/mcp/server";
+import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { UploadFileTool } from "#app/mcp/upload";
 import { apiFetch } from "#app/utils/apiFetch";
 
@@ -41,8 +41,10 @@ async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolR
 
 const REPO_ROOT = path.join(path.sep, "ws", "repo");
 
-function makeCtx(): ToolContext {
-  return { apiToken: "jwt-token" } as unknown as ToolContext;
+// no `as unknown as ToolContext` cast: the upload tool declares exactly the
+// cloud capability it uses, so the test double is a real, fully-typed value.
+function makeCtx(): CloudToolContext {
+  return { apiToken: "jwt-token", runId: undefined };
 }
 
 function signedUrlResponse(body: Record<string, unknown>, ok = true) {

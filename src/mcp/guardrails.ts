@@ -1,13 +1,40 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { ToolContext } from "#app/mcp/server";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
+import type { OctokitWithPlugins } from "#app/utils/github";
+import type { ResolvedPayload } from "#app/utils/payload";
+import type { RunContextData } from "#app/utils/runContextData";
 import { resolveEnv } from "#app/utils/secrets";
 import { $ } from "#app/utils/shell";
 import { resolveToolSelection } from "#app/utils/toolSelection";
+
+/**
+ * The narrow context the push-time guardrails read: the payload (allow-lists,
+ * tool selection, protected paths, PR caps), the tool state (selected mode,
+ * run-start baseline, recorded plan verdicts), and tmpdir (a gitleaks report
+ * lands here). No GitHub/git tokens — these gates inspect local state + the local
+ * git tree, so both `GitToolContext` and the GitHub write context satisfy them.
+ */
+export interface GuardrailContext {
+  payload: ResolvedPayload;
+  toolState: ToolState;
+  tmpdir: string;
+}
+
+/**
+ * The cross-run open-PR flood guard additionally needs the GitHub client + repo
+ * coordinates to count PRs the run can't see in local state. Only
+ * {@link assertUnderOpenPrCaps} requires it; the pure push-time gates take the
+ * narrower {@link GuardrailContext}.
+ */
+export interface OpenPrCapContext extends GuardrailContext {
+  octokit: OctokitWithPlugins;
+  repo: RunContextData["repo"];
+}
 
 /**
  * Terraform-write guardrails — hard, code-level limits that back the prompt
@@ -86,11 +113,11 @@ export function isGuardedModeName(mode: string | undefined): boolean {
   return mode !== undefined && GUARDED_MODES.has(mode);
 }
 
-function isGuardedMode(ctx: ToolContext): boolean {
+function isGuardedMode(ctx: GuardrailContext): boolean {
   return isGuardedModeName(ctx.toolState.selectedMode);
 }
 
-export function resolveAllowedPaths(ctx: ToolContext): string[] {
+export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
   const configured = ctx.payload.allowedPaths;
   const base = configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
   // when Terratest scaffolding is opted in (the `terratest` input OR the
@@ -144,7 +171,7 @@ export function isPathAllowed(path: string, globs: string[]): boolean {
 }
 
 /** the run-entry commit sha, used as the baseline for "what this run changed". */
-function runStartSha(ctx: ToolContext): string | null {
+function runStartSha(ctx: GuardrailContext): string | null {
   const head = ctx.toolState.initialHead;
   if (!head) return null;
   try {
@@ -156,7 +183,7 @@ function runStartSha(ctx: ToolContext): string | null {
 }
 
 /** files changed on the current branch since the run started. */
-function changedFilesSinceRunStart(ctx: ToolContext): string[] {
+function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
   const base = runStartSha(ctx);
   if (!base) return [];
   // `$` returns trimmed stdout on success and throws on a non-zero exit (no
@@ -177,7 +204,7 @@ function changedFilesSinceRunStart(ctx: ToolContext): string[] {
  * can't be established it refuses rather than letting an unbounded change
  * through.
  */
-export function enforceRemediationPaths(ctx: ToolContext): void {
+export function enforceRemediationPaths(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
 
   const base = runStartSha(ctx);
@@ -207,7 +234,7 @@ export function enforceRemediationPaths(ctx: ToolContext): void {
 
 /** glob patterns marking files the fixer must NEVER auto-modify (prod state,
  * data stores, anything sensitive). The inverse of `allowed_paths`. */
-export function resolveProtectedPaths(ctx: ToolContext): string[] {
+export function resolveProtectedPaths(ctx: GuardrailContext): string[] {
   return ctx.payload.protectedPaths ?? [];
 }
 
@@ -219,7 +246,7 @@ export function resolveProtectedPaths(ctx: ToolContext): string[] {
  * if the run-start baseline can't be established it refuses, same as
  * `enforceRemediationPaths`.
  */
-export function enforceProtectedPaths(ctx: ToolContext): void {
+export function enforceProtectedPaths(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const protectedGlobs = resolveProtectedPaths(ctx);
   if (protectedGlobs.length === 0) return;
@@ -267,7 +294,7 @@ export const VENDORED_MODULE_PATHS = [
  * missing baseline, like {@link enforceRemediationPaths}. No-op when nothing under
  * the module cache was committed (the normal case — it's usually gitignored).
  */
-export function assertNoVendoredModuleEdits(ctx: ToolContext): void {
+export function assertNoVendoredModuleEdits(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const base = runStartSha(ctx);
   if (!base) {
@@ -395,7 +422,7 @@ export function parseGitleaksReport(json: string): SecretHit[] {
  * `--exit-code 0` so a leak doesn't make the process exit non-zero — we read the
  * JSON report instead. Restricted env, so no secret leaks into the subprocess.
  */
-function scanWithGitleaks(ctx: ToolContext, base: string): SecretHit[] | null {
+function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | null {
   const reportPath = join(ctx.tmpdir, `gitleaks-report-${process.pid}.json`);
   const cwd = ctx.payload.cwd ?? process.cwd();
   const result = spawnSync(
@@ -457,7 +484,7 @@ function scanWithGitleaks(ctx: ToolContext, base: string): SecretHit[] | null {
  * deeper coverage and its hits are merged — but its absence never weakens the
  * baseline (see scanWithGitleaks).
  */
-export function assertNoSecretsInDiff(ctx: ToolContext): void {
+export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const base = runStartSha(ctx);
   if (!base) {
@@ -491,7 +518,7 @@ export function assertNoSecretsInDiff(ctx: ToolContext): void {
 }
 
 /** resource addresses the operator has explicitly allowed to be destroyed/replaced. */
-export function resolveAllowReplace(ctx: ToolContext): string[] {
+export function resolveAllowReplace(ctx: GuardrailContext): string[] {
   return ctx.payload.allowReplace ?? [];
 }
 
@@ -528,7 +555,7 @@ export function partitionStatefulDestroy<T extends { address: string }>(
  * plan actually reported, so it strengthens the run when creds are wired and is
  * silent otherwise.
  */
-export function assertNoBlockedDestroy(ctx: ToolContext): void {
+export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const planned = scanSessionOf(ctx.toolState).plannedDestroy;
   if (!planned || planned.stateful.length === 0) return;
@@ -561,7 +588,7 @@ export function assertNoBlockedDestroy(ctx: ToolContext): void {
  * check, is unaffected). No-op outside a guarded mode. When the recorded verdict
  * is `equivalent: false`, the push is refused with the proof's own reasons.
  */
-export function assertRefactorEquivalence(ctx: ToolContext): void {
+export function assertRefactorEquivalence(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const proof = scanSessionOf(ctx.toolState).refactorEquivalence;
   if (!proof || proof.equivalent) {
@@ -584,7 +611,7 @@ export function assertRefactorEquivalence(ctx: ToolContext): void {
 }
 
 /** maximum remediation PRs a single run may open (default 1). */
-export function resolveMaxPrs(ctx: ToolContext): number {
+export function resolveMaxPrs(ctx: GuardrailContext): number {
   return ctx.payload.maxPrs ?? 1;
 }
 
@@ -593,7 +620,7 @@ export function resolveMaxPrs(ctx: ToolContext): number {
  * cap is already reached so the agent stops at the configured number of scoped
  * PRs instead of fanning out.
  */
-export function assertUnderPrCap(ctx: ToolContext): void {
+export function assertUnderPrCap(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const cap = resolveMaxPrs(ctx);
   const opened = ctx.toolState.remediationPrsOpened ?? 0;
@@ -606,19 +633,19 @@ export function assertUnderPrCap(ctx: ToolContext): void {
 }
 
 /** record that a guarded-mode PR was opened (after create_pull_request succeeds). */
-export function recordRemediationPrOpened(ctx: ToolContext): void {
+export function recordRemediationPrOpened(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   ctx.toolState.remediationPrsOpened = (ctx.toolState.remediationPrsOpened ?? 0) + 1;
 }
 
 /** max simultaneously-open remediation PRs before new ones are held back
  * (default 10; 0 disables the cap). Action-input only (see payload.ts). */
-export function resolvePrConcurrentLimit(ctx: ToolContext): number {
+export function resolvePrConcurrentLimit(ctx: GuardrailContext): number {
   return ctx.payload.prConcurrentLimit ?? 10;
 }
 
 /** max remediation PRs opened per rolling hour (default 0 = no hourly cap). */
-export function resolvePrHourlyLimit(ctx: ToolContext): number {
+export function resolvePrHourlyLimit(ctx: GuardrailContext): number {
   return ctx.payload.prHourlyLimit ?? 0;
 }
 
@@ -631,7 +658,7 @@ export function resolvePrHourlyLimit(ctx: ToolContext): number {
  * the maintainer under remediation PRs. Engages only in a guarded mode; a 0 limit
  * disables that check. Throws with an agent-actionable message, before creation.
  */
-export async function assertUnderOpenPrCaps(ctx: ToolContext): Promise<void> {
+export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void> {
   if (!isGuardedMode(ctx)) return;
   const concurrentLimit = resolvePrConcurrentLimit(ctx);
   const hourlyLimit = resolvePrHourlyLimit(ctx);

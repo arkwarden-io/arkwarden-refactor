@@ -1,7 +1,7 @@
 import type { AgentUsage } from "#app/agents/shared";
-import type { ToolContext } from "#app/mcp/server";
-import { cloudRequest } from "#app/utils/cloudClient";
+import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { log } from "#app/utils/cli";
+import { cloudRequest } from "#app/utils/cloudClient";
 import { parseRetryAfter, retry } from "#app/utils/retry";
 
 /**
@@ -50,7 +50,7 @@ const NUMBER_KEYS: WorkflowRunUsagePatchKey[] = [
 
 /** PATCH workflow-run fields (Terramend JWT, not GitHub). */
 export async function patchWorkflowRunFields(
-  ctx: ToolContext,
+  ctx: CloudToolContext,
   fields: WorkflowRunPatch,
 ): Promise<void> {
   if (ctx.runId === undefined || !ctx.apiToken) return;

@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import type { ToolContext } from "#app/mcp/server";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/body";
 
@@ -27,7 +27,7 @@ export const PullRequestInfo = type({
   pull_number: type.number.describe("The pull request number to fetch"),
 });
 
-export function PullRequestInfoTool(ctx: ToolContext) {
+export function PullRequestInfoTool(ctx: GitHubToolContext) {
   return tool({
     name: "get_pull_request",
     description:

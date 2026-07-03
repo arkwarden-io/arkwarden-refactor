@@ -1,6 +1,6 @@
 import { type } from "arktype";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 
@@ -9,7 +9,7 @@ export const AddLabelsParams = type({
   labels: type.string.array().atLeastLength(1).describe("array of label names to add"),
 });
 
-export function AddLabelsTool(ctx: ToolContext) {
+export function AddLabelsTool(ctx: GitHubToolContext) {
   return tool({
     mutates: true,
     name: "add_labels",

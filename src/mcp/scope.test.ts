@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { ScopeContext } from "#app/mcp/scope";
 import { assertTargetInScope, isTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 
-function makeCtx(opts: { issueNumber?: number; created?: number[] } = {}): ToolContext {
+// the double is cast to ScopeContext (payload + toolState) — the guard's actual
+// surface — not the 28-field ToolContext. A reader sees at a glance the only
+// state these guards can reach.
+function makeCtx(opts: { issueNumber?: number; created?: number[] } = {}): ScopeContext {
   const event =
     opts.issueNumber === undefined
       ? { trigger: "unknown" }
@@ -10,7 +13,7 @@ function makeCtx(opts: { issueNumber?: number; created?: number[] } = {}): ToolC
   return {
     payload: { event },
     toolState: { createdTargets: new Set<number>(opts.created ?? []) },
-  } as unknown as ToolContext;
+  } as unknown as ScopeContext;
 }
 
 describe("scope guard", () => {
@@ -47,13 +50,13 @@ describe("scope guard", () => {
     const ctx = {
       payload: { event: { trigger: "issues_opened", issue_number: 1 } },
       toolState: {},
-    } as unknown as ToolContext;
+    } as unknown as ScopeContext;
     recordCreatedTarget(ctx, 42);
     expect(isTargetInScope(ctx, 42)).toBe(true);
   });
 
   it("degrades to a no-op when payload/event is missing (defensive)", () => {
-    const ctx = { toolState: {} } as unknown as ToolContext;
+    const ctx = { toolState: {} } as unknown as ScopeContext;
     expect(isTargetInScope(ctx, 123)).toBe(true);
   });
 });

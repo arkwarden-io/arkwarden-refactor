@@ -2,12 +2,12 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/body";
-import { getTempDir } from "#app/utils/env";
 import { stripExistingFooter } from "#app/utils/buildTerramendFooter";
+import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 
 // GraphQL query to fetch all review threads for a PR with full comment history
@@ -674,7 +674,7 @@ export async function getReviewData(input: GetReviewDataInput): Promise<
   return { ...formatted, truncated };
 }
 
-export function GetReviewCommentsTool(ctx: ToolContext) {
+export function GetReviewCommentsTool(ctx: GitHubToolContext) {
   return tool({
     name: "get_review_comments",
     description:
@@ -753,7 +753,7 @@ export const ListPullRequestReviews = type({
   pull_number: type.number.describe("The pull request number to list reviews for"),
 });
 
-export function ListPullRequestReviewsTool(ctx: ToolContext) {
+export function ListPullRequestReviewsTool(ctx: GitHubToolContext) {
   return tool({
     name: "list_pull_request_reviews",
     description:
@@ -826,7 +826,7 @@ query($id: ID!) {
  * reversible, so a transient API/permission hiccup must not block a legitimate
  * resolve. A definite out-of-scope match still throws.
  */
-async function assertThreadInScope(ctx: ToolContext, threadId: string): Promise<void> {
+async function assertThreadInScope(ctx: GitHubToolContext, threadId: string): Promise<void> {
   if (ctx.payload?.event?.issue_number === undefined) return;
   let prNumber: number | undefined;
   try {
@@ -849,7 +849,7 @@ export const ResolveReviewThread = type({
   thread_id: type.string.describe("The GraphQL node ID of the review thread to resolve"),
 });
 
-export function ResolveReviewThreadTool(ctx: ToolContext) {
+export function ResolveReviewThreadTool(ctx: GitHubToolContext) {
   return tool({
     mutates: true,
     name: "resolve_review_thread",

@@ -1,4 +1,16 @@
-import type { ToolContext } from "#app/mcp/server";
+import type { ToolState } from "#app/toolState";
+import type { ResolvedPayload } from "#app/utils/payload";
+
+/**
+ * The slice of the run these scope guards read: the triggering event (for the
+ * scoped issue/PR) and the created-target set. Both `GitHubToolContext` and the
+ * combined GitHub write context satisfy it — the guards need no octokit of their
+ * own.
+ */
+export interface ScopeContext {
+  payload: ResolvedPayload;
+  toolState: ToolState;
+}
 
 /**
  * Bind the GitHub REST write tools to the issue/PR the run is scoped to.
@@ -23,7 +35,7 @@ import type { ToolContext } from "#app/mcp/server";
  */
 
 /** the PR/issue this run was triggered against, or undefined for standalone runs. */
-function scopedTarget(ctx: ToolContext): number | undefined {
+function scopedTarget(ctx: ScopeContext): number | undefined {
   // optional chain: production always sets `payload.event` (resolvePayload
   // defaults event to {trigger:"unknown"}), but degrade to "no scope" if it's
   // somehow absent rather than throwing from a guard.
@@ -35,13 +47,13 @@ function scopedTarget(ctx: ToolContext): number | undefined {
  * it pass {@link assertTargetInScope}. Call after a successful
  * `create_pull_request` / `create_issue`.
  */
-export function recordCreatedTarget(ctx: ToolContext, target: number): void {
+export function recordCreatedTarget(ctx: ScopeContext, target: number): void {
   ctx.toolState.createdTargets ??= new Set();
   ctx.toolState.createdTargets.add(target);
 }
 
 /** true when `target` is the run's triggering issue/PR or one it created. */
-export function isTargetInScope(ctx: ToolContext, target: number): boolean {
+export function isTargetInScope(ctx: ScopeContext, target: number): boolean {
   const scoped = scopedTarget(ctx);
   // standalone run — no triggering issue/PR to bind to (no injection surface).
   if (scoped === undefined) return true;
@@ -54,7 +66,7 @@ export function isTargetInScope(ctx: ToolContext, target: number): boolean {
  * `action` is a short verb phrase used in the error (e.g. "comment on",
  * "submit a review on", "add labels to").
  */
-export function assertTargetInScope(ctx: ToolContext, target: number, action: string): void {
+export function assertTargetInScope(ctx: ScopeContext, target: number, action: string): void {
   if (isTargetInScope(ctx, target)) return;
   const scoped = scopedTarget(ctx);
   throw new Error(

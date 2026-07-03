@@ -1,7 +1,7 @@
 import { type } from "arktype";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { addFooter } from "#app/mcp/comment";
 import { assertTargetInScope } from "#app/mcp/scope";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 
@@ -211,7 +211,9 @@ export function assessStaleFix(input: {
     reason:
       `the base advanced ${input.baseBehindBy} commit(s) since the PR was opened — re-scan on the current base, ` +
       "then close the PR if the concern is already resolved or re-derive + force-update the fix otherwise." +
-      (checksFailing ? " Its checks are also failing — re-prove the fix is green before force-updating." : "") +
+      (checksFailing
+        ? " Its checks are also failing — re-prove the fix is green before force-updating."
+        : "") +
       ageNote,
     zombie,
   };
@@ -234,7 +236,7 @@ type ChecksListForRef = (args: {
  * read must never manufacture a refresh.
  */
 async function readChecksState(
-  ctx: ToolContext,
+  ctx: GitHubToolContext,
   owner: string,
   repo: string,
   sha: string | undefined,
@@ -284,7 +286,7 @@ export const ListRemediationPrsParams = type({
   ),
 });
 
-export function ListRemediationPrsTool(ctx: ToolContext) {
+export function ListRemediationPrsTool(ctx: GitHubToolContext) {
   return tool({
     name: "list_remediation_prs",
     description:
@@ -338,9 +340,7 @@ export function ListRemediationPrsTool(ctx: ToolContext) {
           const hasNonBotCommits = (cmp.data.commits ?? []).some(
             (c) => !isBotActor(c.author?.login),
           );
-          const labels = pr.labels
-            .map((l) => (typeof l === "string" ? l : l.name))
-            .filter(Boolean);
+          const labels = pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
           const checksState = await readChecksState(ctx, owner, repo, pr.head.sha);
           const attempts = selfHealAttempts(labels);
           const createdMs = new Date(pr.created_at).getTime();
@@ -413,7 +413,7 @@ export const ClosePullRequest = type({
   ),
 });
 
-export function ClosePullRequestTool(ctx: ToolContext) {
+export function ClosePullRequestTool(ctx: GitHubToolContext) {
   return tool({
     mutates: true,
     name: "close_pull_request",

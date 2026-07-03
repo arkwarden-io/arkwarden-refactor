@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import type { ToolContext } from "#app/mcp/server";
+import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/body";
 
@@ -7,7 +7,7 @@ export const GetIssueComments = type({
   issue_number: type.number.describe("The issue number to get comments for"),
 });
 
-export function GetIssueCommentsTool(ctx: ToolContext) {
+export function GetIssueCommentsTool(ctx: GitHubToolContext) {
   return tool({
     name: "get_issue_comments",
     description:

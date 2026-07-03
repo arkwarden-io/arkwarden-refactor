@@ -3,10 +3,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { type } from "arktype";
 import { fileTypeFromBuffer } from "file-type";
-import type { ToolContext } from "#app/mcp/server";
+import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
-import { cloudRequest } from "#app/utils/cloudClient";
 import { log } from "#app/utils/cli";
+import { cloudRequest } from "#app/utils/cloudClient";
 
 /** Server enforces this at `/api/upload/signed-url`; mirror it locally so an
  *  oversized file is rejected before being buffered into memory. */
@@ -50,7 +50,7 @@ function resolveUploadPath(requested: string): string {
   return real;
 }
 
-export function UploadFileTool(ctx: ToolContext) {
+export function UploadFileTool(ctx: CloudToolContext) {
   return tool({
     mutates: true,
     name: "upload_file",

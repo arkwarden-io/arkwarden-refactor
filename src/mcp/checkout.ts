@@ -3,18 +3,27 @@ import { statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
+import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";
 import { rejectIfLeadingDash } from "#app/mcp/git";
 import { commentableLinesForFile } from "#app/mcp/review";
-import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
-import { getTempDir } from "#app/utils/env";
 import { countLines, createDiffCoverageState } from "#app/utils/diffCoverage";
+import { getTempDir } from "#app/utils/env";
 import { $git, $gitFetchWithDeepen } from "#app/utils/gitAuth";
 import { executeLifecycleHook } from "#app/utils/lifecycle";
 import { computeIncrementalDiff } from "#app/utils/rangeDiff";
 import { retry } from "#app/utils/retry";
 import { $ } from "#app/utils/shell";
+
+/**
+ * checkout_pr genuinely spans two capabilities: it reads the PR + its files over
+ * the GitHub API AND fetches/checks-out the branch over git, then runs the
+ * post-checkout lifecycle hook. Its context is the honest intersection of both
+ * surfaces plus that one lifecycle script.
+ */
+type CheckoutToolContext = GitHubToolContext &
+  GitToolContext & { postCheckoutScript: string | null };
 
 type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"][number];
 
@@ -174,7 +183,7 @@ export type CheckoutPrResult = {
  * this is the core diff formatting logic, extracted for testability.
  */
 export async function fetchAndFormatPrDiff(
-  ctx: ToolContext,
+  ctx: CheckoutToolContext,
   pullNumber: number,
 ): Promise<FetchAndFormatPrDiffResult> {
   const files = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listFiles, {
@@ -619,7 +628,7 @@ export async function checkoutPrBranch(
  */
 const inFlightCheckouts = new Map<number, Promise<CheckoutPrResult>>();
 
-type InitialHead = NonNullable<ToolContext["toolState"]["initialHead"]>;
+type InitialHead = NonNullable<CheckoutToolContext["toolState"]["initialHead"]>;
 
 function headsEqual(a: InitialHead, b: InitialHead): boolean {
   if (a.kind === "branch" && b.kind === "branch") return a.name === b.name;
@@ -632,7 +641,7 @@ function describeHead(h: InitialHead): string {
   return `detached HEAD \`${h.sha}\``;
 }
 
-export function CheckoutPrTool(ctx: ToolContext) {
+export function CheckoutPrTool(ctx: CheckoutToolContext) {
   const runCheckout = async (pull_number: number): Promise<CheckoutPrResult> => {
     const prResponse = await ctx.octokit.rest.pulls.get({
       owner: ctx.repo.owner,
