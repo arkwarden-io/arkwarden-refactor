@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type AgentUsage, mergeAgentUsage } from "#app/agents/shared";
+import {
+  type AgentUsage,
+  agentHomeEnv,
+  baseAgentEnv,
+  buildAgentUsage,
+  mergeAgentUsage,
+} from "#app/agents/shared";
 
 const entry = (overrides: Partial<AgentUsage>): AgentUsage => ({
   agent: "terramend",
@@ -72,5 +78,63 @@ describe("mergeAgentUsage", () => {
     const mergedFromUndef = mergeAgentUsage(undefined, b);
     expect(mergedFromUndef).not.toBe(b);
     expect(mergedFromUndef).toEqual(b);
+  });
+});
+
+describe("buildAgentUsage", () => {
+  const parts = (o: Partial<Parameters<typeof buildAgentUsage>[0]>) => ({
+    agent: "claude",
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    costUsd: 0,
+    ...o,
+  });
+
+  it("returns undefined when input, output, and cost are all zero", () => {
+    expect(buildAgentUsage(parts({}))).toBeUndefined();
+  });
+
+  it("folds cache read/write into the billable inputTokens total", () => {
+    const usage = buildAgentUsage(parts({ input: 10, cacheRead: 100, cacheWrite: 5, output: 7 }));
+    expect(usage).toEqual({
+      agent: "claude",
+      inputTokens: 115,
+      outputTokens: 7,
+      cacheReadTokens: 100,
+      cacheWriteTokens: 5,
+      costUsd: undefined,
+    });
+  });
+
+  it("drops zero cache/cost fields to undefined (symmetry with mergeAgentUsage)", () => {
+    const usage = buildAgentUsage(parts({ output: 3 }));
+    expect(usage?.cacheReadTokens).toBeUndefined();
+    expect(usage?.cacheWriteTokens).toBeUndefined();
+    expect(usage?.costUsd).toBeUndefined();
+    expect(usage?.inputTokens).toBe(0);
+    expect(usage?.outputTokens).toBe(3);
+  });
+
+  it("emits usage for a cost-only run (no tokens reported)", () => {
+    expect(buildAgentUsage(parts({ costUsd: 0.02 }))?.costUsd).toBeCloseTo(0.02, 10);
+  });
+});
+
+describe("agentHomeEnv / baseAgentEnv", () => {
+  it("redirects HOME/XDG into the tmpdir", () => {
+    const home = agentHomeEnv("/tmp/terramend-xyz");
+    expect(home.HOME).toBe("/tmp/terramend-xyz");
+    expect(home.XDG_CONFIG_HOME.replace(/\\/g, "/")).toBe("/tmp/terramend-xyz/.config");
+  });
+
+  it("pins PWD to the repo dir and layers the home redirect over process.env", () => {
+    const home = agentHomeEnv("/tmp/terramend-xyz");
+    const env = baseAgentEnv(home, "/work/repo");
+    expect(env.PWD).toBe("/work/repo");
+    expect(env.HOME).toBe("/tmp/terramend-xyz");
+    // carries the ambient env through
+    expect(env.PATH).toBe(process.env.PATH);
   });
 });

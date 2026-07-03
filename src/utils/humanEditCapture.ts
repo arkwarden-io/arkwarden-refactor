@@ -17,7 +17,7 @@
  * hosted product's (it dispatches the action on PR-close). `captureRemediationOutcome`
  * is the single entry point an event handler calls: build → persist.
  */
-import { apiFetch } from "#app/utils/apiFetch";
+import { cloudRequest } from "#app/utils/cloudClient";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 
@@ -135,15 +135,12 @@ export async function persistHumanEditRecord(params: {
     return { persisted: false, reason: "no_backend" };
   }
   try {
-    const response = await apiFetch({
+    const response = await cloudRequest({
       path: `/api/repo/${params.repo.owner}/${params.repo.name}/remediation-outcomes`,
       method: "POST",
-      headers: {
-        authorization: `Bearer ${params.apiToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ pr_number: params.prNumber, ...params.record }),
-      signal: AbortSignal.timeout(10_000),
+      credential: params.apiToken,
+      json: { pr_number: params.prNumber, ...params.record },
+      timeoutMs: 10_000,
     });
     if (!response.ok) {
       const error = await response.text().catch(() => "(no body)");

@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import type { ToolContext } from "#app/mcp/server";
+import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 
@@ -164,7 +164,7 @@ export const ScaffoldTerratestParams = type({
     ),
 });
 
-export function ScaffoldTerratestTool(ctx: ToolContext) {
+export function ScaffoldTerratestTool(ctx: LocalToolContext) {
   return tool({
     name: "scaffold_terratest",
     description:

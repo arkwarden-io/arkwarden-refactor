@@ -143,7 +143,7 @@ describe("fetchPreviousSnapshot", () => {
       expect.objectContaining({
         path: "/api/repo/acme/infra/pr/7/summary-comment",
         method: "GET",
-        headers: { authorization: "Bearer tok" },
+        headers: { Authorization: "Bearer tok" },
       }),
     );
   });

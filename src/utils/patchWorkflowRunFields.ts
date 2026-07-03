@@ -1,6 +1,6 @@
 import type { AgentUsage } from "#app/agents/shared";
 import type { ToolContext } from "#app/mcp/server";
-import { apiFetch } from "#app/utils/apiFetch";
+import { cloudRequest } from "#app/utils/cloudClient";
 import { log } from "#app/utils/cli";
 import { parseRetryAfter, retry } from "#app/utils/retry";
 
@@ -71,15 +71,12 @@ export async function patchWorkflowRunFields(
   try {
     await retry(
       async () => {
-        const response = await apiFetch({
+        const response = await cloudRequest({
           path: `/api/workflow-run/${ctx.runId}`,
           method: "PATCH",
-          headers: {
-            authorization: `Bearer ${ctx.apiToken}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(10_000),
+          credential: ctx.apiToken,
+          json: body,
+          timeoutMs: 10_000,
         });
         // Capture Retry-After before draining, so a 429/503 floors the backoff to the
         // server's hint instead of the local jitter.

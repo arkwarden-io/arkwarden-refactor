@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
+import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 
 export const GetCheckSuiteLogs = type({
@@ -151,10 +152,7 @@ export function GetCheckSuiteLogsTool(ctx: ToolContext) {
       }
 
       // setup logs directory
-      const tempDir = process.env.TERRAMEND_TEMP_DIR;
-      if (!tempDir) {
-        throw new Error("TERRAMEND_TEMP_DIR not set");
-      }
+      const tempDir = getTempDir();
       const logsDir = join(tempDir, "ci-logs");
       mkdirSync(logsDir, { recursive: true });
 

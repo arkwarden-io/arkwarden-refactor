@@ -1,4 +1,5 @@
 import { OPENAI_COMPATIBLE_MODEL_ID_ENV } from "#app/models";
+import { readEnv } from "#app/utils/env";
 
 /** endpoint base URL for the `openai-compatible/byok` route (e.g. an Ollama, vLLM,
  *  TGI, HuggingFace Inference Endpoint, or Azure OpenAI base URL). */
@@ -10,11 +11,6 @@ export const OPENAI_COMPATIBLE_API_KEY_ENV = "OPENAI_COMPATIBLE_API_KEY";
 
 /** opencode provider name for the injected custom endpoint. */
 export const OPENAI_COMPATIBLE_PROVIDER = "openai-compatible";
-
-function readEnv(name: string): string | undefined {
-  const value = process.env[name]?.trim();
-  return value && value.length > 0 ? value : undefined;
-}
 
 /**
  * Is `model` the resolved id for the `openai-compatible/byok` route? Detected by

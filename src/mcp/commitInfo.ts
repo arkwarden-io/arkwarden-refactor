@@ -5,6 +5,7 @@ import { formatFilesWithLineNumbers } from "#app/mcp/checkout";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
+import { getTempDir } from "#app/utils/env";
 
 export const CommitInfo = type({
   sha: type.string.describe("the commit SHA (full or abbreviated) to fetch"),
@@ -30,12 +31,7 @@ export function CommitInfoTool(ctx: ToolContext) {
 
       // format diff with line numbers and write to file
       const formatResult = formatFilesWithLineNumbers(files);
-      const tempDir = process.env.TERRAMEND_TEMP_DIR;
-      if (!tempDir) {
-        throw new Error(
-          "TERRAMEND_TEMP_DIR not set - get_commit_info must run in terramend action context",
-        );
-      }
+      const tempDir = getTempDir("get_commit_info");
       const diffFile = join(tempDir, `commit-${sha.slice(0, 7)}.diff`);
       writeFileSync(diffFile, formatResult.content);
       log.debug(`wrote commit diff to ${diffFile} (${formatResult.content.length} bytes)`);

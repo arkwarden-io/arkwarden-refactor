@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
+import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 import { resolveEnv } from "#app/utils/secrets";
 
@@ -297,14 +298,6 @@ async function killProcessGroup(proc: ChildProcess): Promise<void> {
       /* already dead */
     }
   }
-}
-
-function getTempDir(): string {
-  const tempDir = process.env.TERRAMEND_TEMP_DIR;
-  if (!tempDir) {
-    throw new Error("TERRAMEND_TEMP_DIR not set");
-  }
-  return tempDir;
 }
 
 /** chars of shell output kept inline in the agent reply. anything past this

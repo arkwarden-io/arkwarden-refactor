@@ -41,6 +41,9 @@ import {
   type AgentRunContext,
   type AgentUsage,
   agent,
+  agentHomeEnv,
+  baseAgentEnv,
+  buildAgentUsage,
   logTokenTable,
   MAX_STDERR_LINES,
   MCP_SERVER_TOKEN_ENV,
@@ -437,18 +440,14 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   let tokensLogged = false;
 
   function buildUsage(): AgentUsage | undefined {
-    const totalInput =
-      accumulatedTokens.input + accumulatedTokens.cacheRead + accumulatedTokens.cacheWrite;
-    return totalInput > 0 || accumulatedTokens.output > 0
-      ? {
-          agent: "claude",
-          inputTokens: totalInput,
-          outputTokens: accumulatedTokens.output,
-          cacheReadTokens: accumulatedTokens.cacheRead || undefined,
-          cacheWriteTokens: accumulatedTokens.cacheWrite || undefined,
-          costUsd: accumulatedCostUsd > 0 ? accumulatedCostUsd : undefined,
-        }
-      : undefined;
+    return buildAgentUsage({
+      agent: "claude",
+      input: accumulatedTokens.input,
+      output: accumulatedTokens.output,
+      cacheRead: accumulatedTokens.cacheRead,
+      cacheWrite: accumulatedTokens.cacheWrite,
+      costUsd: accumulatedCostUsd,
+    });
   }
 
   const handlers = {
@@ -1097,10 +1096,7 @@ export const claude = agent({
           ? undefined
           : stripProviderPrefix(specifier);
 
-    const homeEnv = {
-      HOME: ctx.tmpdir,
-      XDG_CONFIG_HOME: join(ctx.tmpdir, ".config"),
-    };
+    const homeEnv = agentHomeEnv(ctx.tmpdir);
 
     mkdirSync(join(homeEnv.XDG_CONFIG_HOME, "claude"), { recursive: true });
 
@@ -1164,19 +1160,8 @@ export const claude = agent({
     // carries it through and we don't disturb it.
     const repoDir = process.cwd();
 
-    // PWD must match the spawn cwd (see opencode.ts for the analogous fix).
-    // claude-code 2.1.x reads `process.env.PWD` and registers it as a "session"
-    // additional-working-directory when it differs from `process.cwd()` (per
-    // the bundled cli.js — `let H=process.env.PWD; if(H && H !== Y7() && ...)
-    // j.set(H, {path: H, source: "session"})`). Inheriting harness PWD via
-    // `...process.env` ends up adding the wrong dir to the agent's allowed
-    // working set under `pnpm runtest` / `pnpm dev:run`, which silently confuses
-    // path-relative tools.
-    const env: Record<string, string | undefined> = {
-      ...process.env,
-      ...homeEnv,
-      PWD: repoDir,
-    };
+    // PWD is pinned to the repo dir — see baseAgentEnv for why.
+    const env: NodeJS.ProcessEnv = baseAgentEnv(homeEnv, repoDir);
     if (isBedrockRoute) {
       env.CLAUDE_CODE_USE_BEDROCK = "1";
     }

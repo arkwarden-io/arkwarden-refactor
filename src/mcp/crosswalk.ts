@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import type { ToolContext } from "#app/mcp/server";
+import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import type { Concern } from "#app/mcp/terraform/types";
 import {
@@ -579,7 +579,7 @@ export const ComplianceCrosswalkParams = type({
     .describe("the concerns to map (pass the `concerns` array from terraform_scan/read_findings)."),
 });
 
-export function ComplianceCrosswalkTool(ctx: ToolContext) {
+export function ComplianceCrosswalkTool(ctx: LocalToolContext) {
   void ctx;
   return tool({
     name: "terraform_compliance_crosswalk",

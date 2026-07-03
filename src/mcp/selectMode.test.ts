@@ -119,7 +119,7 @@ describe("SelectModeTool", () => {
       expect(apiFetchMock).toHaveBeenCalledWith(
         expect.objectContaining({
           path: "/api/repo/octo/repo/issue/42/plan-comment",
-          headers: { authorization: "Bearer ghs_token" },
+          headers: { Authorization: "Bearer ghs_token" },
         }),
       );
       expect(toolState.existingPlanCommentId).toBe(88);

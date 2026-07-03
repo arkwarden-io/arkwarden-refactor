@@ -37,6 +37,7 @@ import {
   concernVerificationStatus,
 } from "#app/mcp/terraform/verification";
 import { log } from "#app/utils/cli";
+import { githubContext } from "#app/utils/env";
 import packageJson from "#package.json" with { type: "json" };
 
 export const CYCLONEDX_SPEC_VERSION = "1.6" as const;
@@ -232,13 +233,14 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       // behind for a retry/later step to pick up (same order as evidence.ts).
       const signingKey = loadSigningKey();
       const sigPath = `${target}.sig`;
+      const gh = githubContext();
       const doc = buildVexDocument({
         concerns: open,
         subject: {
           scanned_dir: cwd,
-          repo: process.env.GITHUB_REPOSITORY,
-          ref: process.env.GITHUB_REF_NAME,
-          commit: process.env.GITHUB_SHA,
+          repo: gh.repository,
+          ref: gh.refName,
+          commit: gh.sha,
         },
         generatedAt: new Date().toISOString(),
         signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,

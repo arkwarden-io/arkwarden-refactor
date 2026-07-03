@@ -6,6 +6,7 @@ import { assertTargetInScope } from "#app/mcp/scope";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/body";
+import { getTempDir } from "#app/utils/env";
 import { stripExistingFooter } from "#app/utils/buildTerramendFooter";
 import { log } from "#app/utils/log";
 
@@ -716,10 +717,7 @@ export function GetReviewCommentsTool(ctx: ToolContext) {
 
       const { threadBlocks, reviewer, formatted, truncated } = result;
 
-      const tempDir = process.env.TERRAMEND_TEMP_DIR;
-      if (!tempDir) {
-        throw new Error("TERRAMEND_TEMP_DIR not set");
-      }
+      const tempDir = getTempDir();
       const filename = `review-${params.review_id}-threads.md`;
       const commentsPath = join(tempDir, filename);
       writeFileSync(commentsPath, formatted.content);

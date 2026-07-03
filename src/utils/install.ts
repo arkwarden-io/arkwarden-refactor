@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { log } from "#app/utils/cli";
+import { getTempDir, readTempDir } from "#app/utils/env";
 
 // generous ceiling sized for the biggest artifact (a full CLI tarball on a
 // slow runner) — a stalled CDN must fail the install instead of hanging the
@@ -59,8 +60,7 @@ interface NpmRegistryData {
  * The temp directory will be cleaned up by the OS automatically
  */
 export async function installFromNpmTarball(params: InstallFromNpmTarballParams): Promise<string> {
-  const tempDir = process.env.TERRAMEND_TEMP_DIR;
-  if (!tempDir) throw new Error("TERRAMEND_TEMP_DIR is not set");
+  const tempDir = getTempDir();
 
   const extractedDir = join(tempDir, "package");
   const cliPath = join(extractedDir, params.executablePath);
@@ -216,7 +216,7 @@ async function fetchWithRetry(
  */
 export async function installFromGithub(params: InstallFromGithubParams): Promise<string> {
   // use a deterministic subdir in TERRAMEND_TEMP_DIR so repeated calls are cached
-  const terramendTemp = process.env.TERRAMEND_TEMP_DIR;
+  const terramendTemp = readTempDir();
   const installDir = terramendTemp
     ? join(terramendTemp, `github-${params.owner}-${params.repo}`)
     : await mkdtemp(join(tmpdir(), `${params.owner}-${params.repo}-github-`));
@@ -297,8 +297,7 @@ export async function installFromGithub(params: InstallFromGithubParams): Promis
 export async function installFromGithubTarball(
   params: InstallFromGithubTarballParams,
 ): Promise<string> {
-  const tempDir = process.env.TERRAMEND_TEMP_DIR;
-  if (!tempDir) throw new Error("TERRAMEND_TEMP_DIR is not set");
+  const tempDir = getTempDir();
 
   const cliPath = join(tempDir, params.executablePath);
 
@@ -386,8 +385,7 @@ export async function installFromGithubTarball(
 export async function installFromDirectTarball(
   params: InstallFromDirectTarballParams,
 ): Promise<string> {
-  const tempDir = process.env.TERRAMEND_TEMP_DIR;
-  if (!tempDir) throw new Error("TERRAMEND_TEMP_DIR is not set");
+  const tempDir = getTempDir();
 
   const extractDir = join(tempDir, "direct-package");
   const cliPath = join(extractDir, params.executablePath);
@@ -442,8 +440,7 @@ export async function installFromDirectTarball(
  * The temp directory will be cleaned up by the OS automatically
  */
 export async function installFromCurl(params: InstallFromCurlParams): Promise<string> {
-  const tempDir = process.env.TERRAMEND_TEMP_DIR;
-  if (!tempDir) throw new Error("TERRAMEND_TEMP_DIR is not set");
+  const tempDir = getTempDir();
 
   const cliPath = join(tempDir, ".local", "bin", params.executableName);
 

@@ -25,6 +25,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import type { EvidenceSubject } from "#app/mcp/terraform/evidence";
 import type { Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { githubContext } from "#app/utils/env";
 import packageJson from "#package.json" with { type: "json" };
 
 export const OSCAL_VERSION = "1.1.2" as const;
@@ -234,14 +235,15 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
       // SECURITY: confine the agent-supplied path to the workspace (same guard as
       // terraform_emit_evidence / terraform_emit_sarif).
       const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_OSCAL_PATH);
+      const gh = githubContext();
       const doc = buildOscalAssessmentResults({
         scorecard,
         crosswalk,
         subject: {
           scanned_dir: cwd,
-          repo: process.env.GITHUB_REPOSITORY,
-          ref: process.env.GITHUB_REF_NAME,
-          commit: process.env.GITHUB_SHA,
+          repo: gh.repository,
+          ref: gh.refName,
+          commit: gh.sha,
         },
         generatedAt: new Date().toISOString(),
       });

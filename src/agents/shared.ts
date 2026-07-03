@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -207,6 +208,63 @@ export const agent = (input: Agent): Agent => {
 /** format a USD cost to 4 decimal places, always showing the leading zero */
 export function formatCostUsd(costUsd: number): string {
   return costUsd.toFixed(4);
+}
+
+/**
+ * Redirect the sub-agent's HOME / XDG config into the run tmpdir so it never
+ * reads or writes the runner's real home. Both harnesses build this identically
+ * (then `mkdir` under `XDG_CONFIG_HOME` for their provider config).
+ */
+export function agentHomeEnv(tmpdir: string): { HOME: string; XDG_CONFIG_HOME: string } {
+  return { HOME: tmpdir, XDG_CONFIG_HOME: join(tmpdir, ".config") };
+}
+
+/**
+ * The base spawn env every harness starts from: the process env, the tmpdir
+ * HOME/XDG redirect, and `PWD` pinned to the repo dir.
+ *
+ * PWD is load-bearing: opencode (≥1.14) resolves the session `directory` from
+ * `process.env.PWD`, and claude-code (2.1.x) registers `PWD` as a "session"
+ * additional working dir when it differs from `process.cwd()` — so inheriting
+ * the harness's own PWD via `...process.env` would add the wrong dir to the
+ * agent's allowed working set under `pnpm runtest`/`dev:run`. Providers spread
+ * this and layer their own keys (config content, credentials) on top.
+ */
+export function baseAgentEnv(
+  homeEnv: { HOME: string; XDG_CONFIG_HOME: string },
+  repoDir: string,
+): NodeJS.ProcessEnv {
+  return { ...process.env, ...homeEnv, PWD: repoDir };
+}
+
+/**
+ * Normalize a run's raw token/cost components into an {@link AgentUsage}, or
+ * `undefined` when the run produced nothing billable. The single home for the
+ * convention both harnesses previously re-implemented in their `buildUsage`:
+ *   - total `inputTokens` = non-cached input + cache read + cache write
+ *   - a zero cache / cost field collapses to `undefined` (symmetry with
+ *     {@link mergeAgentUsage})
+ *   - all-zero input/output/cost → `undefined` (no empty usage rows)
+ */
+export function buildAgentUsage(parts: {
+  agent: string;
+  /** non-cached input tokens sent this run. */
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  costUsd: number;
+}): AgentUsage | undefined {
+  const inputTokens = parts.input + parts.cacheRead + parts.cacheWrite;
+  if (inputTokens <= 0 && parts.output <= 0 && parts.costUsd <= 0) return undefined;
+  return {
+    agent: parts.agent,
+    inputTokens,
+    outputTokens: parts.output,
+    cacheReadTokens: parts.cacheRead > 0 ? parts.cacheRead : undefined,
+    cacheWriteTokens: parts.cacheWrite > 0 ? parts.cacheWrite : undefined,
+    costUsd: parts.costUsd > 0 ? parts.costUsd : undefined,
+  };
 }
 
 /**

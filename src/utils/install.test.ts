@@ -117,7 +117,7 @@ describe("installFromNpmTarball", () => {
 
   it("throws when TERRAMEND_TEMP_DIR is not set", async () => {
     vi.stubEnv("TERRAMEND_TEMP_DIR", undefined);
-    await expect(installFromNpmTarball(params)).rejects.toThrow("TERRAMEND_TEMP_DIR is not set");
+    await expect(installFromNpmTarball(params)).rejects.toThrow("TERRAMEND_TEMP_DIR not set");
   });
 
   it("returns the cached binary without fetching", async () => {
@@ -504,7 +504,7 @@ describe("installFromGithubTarball", () => {
 
   it("throws when TERRAMEND_TEMP_DIR is not set", async () => {
     vi.stubEnv("TERRAMEND_TEMP_DIR", undefined);
-    await expect(installFromGithubTarball(params)).rejects.toThrow("TERRAMEND_TEMP_DIR is not set");
+    await expect(installFromGithubTarball(params)).rejects.toThrow("TERRAMEND_TEMP_DIR not set");
   });
 
   it("returns the cached binary without fetching", async () => {
@@ -592,7 +592,7 @@ describe("installFromDirectTarball", () => {
 
   it("throws when TERRAMEND_TEMP_DIR is not set", async () => {
     vi.stubEnv("TERRAMEND_TEMP_DIR", undefined);
-    await expect(installFromDirectTarball(params)).rejects.toThrow("TERRAMEND_TEMP_DIR is not set");
+    await expect(installFromDirectTarball(params)).rejects.toThrow("TERRAMEND_TEMP_DIR not set");
   });
 
   it("returns the cached binary without fetching", async () => {
@@ -694,7 +694,7 @@ describe("installFromCurl", () => {
 
   it("throws when TERRAMEND_TEMP_DIR is not set", async () => {
     vi.stubEnv("TERRAMEND_TEMP_DIR", undefined);
-    await expect(installFromCurl(params)).rejects.toThrow("TERRAMEND_TEMP_DIR is not set");
+    await expect(installFromCurl(params)).rejects.toThrow("TERRAMEND_TEMP_DIR not set");
   });
 
   it("returns the cached binary without fetching", async () => {

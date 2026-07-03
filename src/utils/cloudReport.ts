@@ -11,7 +11,7 @@ import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 export { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 
 import type { ToolState } from "#app/toolState";
-import { apiFetch } from "#app/utils/apiFetch";
+import { cloudRequest } from "#app/utils/cloudClient";
 import { cloudOidcAudience, isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 
@@ -236,14 +236,11 @@ export async function reportToCloud(input: {
     // Inside the try: a throw here (e.g. malformed concern) must surface as a
     // visible warning, not unwind into finalizeSuccessRun's catch and vanish.
     const body = buildReportBody(input.toolState);
-    const response = await apiFetch({
+    const response = await cloudRequest({
       path: `/api/repo/${input.repo.owner}/${input.repo.name}/report`,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${credential}`,
-      },
-      body: JSON.stringify(body),
+      credential,
+      json: body,
     });
     if (!response.ok) {
       // Promoted debug → warning with the response body: a dropped report is the

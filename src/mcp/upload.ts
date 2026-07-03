@@ -5,7 +5,7 @@ import { type } from "arktype";
 import { fileTypeFromBuffer } from "file-type";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
-import { apiFetch } from "#app/utils/apiFetch";
+import { cloudRequest } from "#app/utils/cloudClient";
 import { log } from "#app/utils/cli";
 
 /** Server enforces this at `/api/upload/signed-url`; mirror it locally so an
@@ -75,18 +75,15 @@ export function UploadFileTool(ctx: ToolContext) {
       const fileType = await fileTypeFromBuffer(buffer);
       const contentType = fileType?.mime || "application/octet-stream";
 
-      const response = await apiFetch({
+      const response = await cloudRequest({
         path: "/api/upload/signed-url",
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${ctx.apiToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+        credential: ctx.apiToken,
+        json: {
           filename,
           contentType,
           contentLength,
-        }),
+        },
       });
 
       if (!response.ok) {

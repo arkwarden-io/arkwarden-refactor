@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ToolContext } from "#app/mcp/server";
-import { apiFetch } from "#app/utils/apiFetch";
+import { cloudRequest } from "#app/utils/cloudClient";
 import { log } from "#app/utils/cli";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 
@@ -92,11 +92,11 @@ export async function fetchPreviousSnapshot(
 ): Promise<string | null> {
   if (!ctx.githubInstallationToken) return null;
   try {
-    const response = await apiFetch({
+    const response = await cloudRequest({
       path: `/api/repo/${ctx.repo.owner}/${ctx.repo.name}/pr/${prNumber}/summary-comment`,
       method: "GET",
-      headers: { authorization: `Bearer ${ctx.githubInstallationToken}` },
-      signal: AbortSignal.timeout(10_000),
+      credential: ctx.githubInstallationToken,
+      timeoutMs: 10_000,
     });
     if (!response.ok) return null;
     const data = (await response.json()) as { snapshot?: string | null };

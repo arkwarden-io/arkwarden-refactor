@@ -365,7 +365,7 @@ describe("reportToCloud", () => {
     expect(init.method).toBe("POST");
     expect(init.headers).toMatchObject({
       Authorization: "Bearer tmnd_secret",
-      "Content-Type": "application/json",
+      "content-type": "application/json",
     });
     const parsed = JSON.parse(init.body as string);
     expect(parsed.findings).toHaveLength(1);

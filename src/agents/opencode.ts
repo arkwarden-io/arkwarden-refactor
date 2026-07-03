@@ -84,6 +84,9 @@ import {
   type AgentRunContext,
   type AgentUsage,
   agent,
+  agentHomeEnv,
+  baseAgentEnv,
+  buildAgentUsage,
   logTokenTable,
   MAX_STDERR_LINES,
   MCP_SERVER_TOKEN_ENV,
@@ -891,29 +894,25 @@ export function buildUsage(
   // assistant.tokens only if the accumulator is empty (e.g., the turn
   // errored before any step-finish events landed).
   const t = turn.tokens;
-  const accumulatorTotal = t.input + t.cacheRead + t.cacheWrite;
-  if (accumulatorTotal > 0 || t.output > 0 || turn.costUsd > 0) {
-    return {
-      agent: "terramend",
-      inputTokens: accumulatorTotal,
-      outputTokens: t.output,
-      cacheReadTokens: t.cacheRead || undefined,
-      cacheWriteTokens: t.cacheWrite || undefined,
-      costUsd: turn.costUsd > 0 ? turn.costUsd : undefined,
-    };
-  }
+  const fromAccumulator = buildAgentUsage({
+    agent: "terramend",
+    input: t.input,
+    output: t.output,
+    cacheRead: t.cacheRead,
+    cacheWrite: t.cacheWrite,
+    costUsd: turn.costUsd,
+  });
+  if (fromAccumulator) return fromAccumulator;
   if (assistant) {
     const at = assistant.tokens;
-    const total = (at.input || 0) + (at.cache?.read || 0) + (at.cache?.write || 0);
-    if (total === 0 && (at.output || 0) === 0 && (assistant.cost || 0) === 0) return undefined;
-    return {
+    return buildAgentUsage({
       agent: "terramend",
-      inputTokens: total,
-      outputTokens: at.output || 0,
-      cacheReadTokens: at.cache?.read || undefined,
-      cacheWriteTokens: at.cache?.write || undefined,
-      costUsd: assistant.cost > 0 ? assistant.cost : undefined,
-    };
+      input: at.input || 0,
+      output: at.output || 0,
+      cacheRead: at.cache?.read || 0,
+      cacheWrite: at.cache?.write || 0,
+      costUsd: assistant.cost || 0,
+    });
   }
   return undefined;
 }
@@ -1023,10 +1022,7 @@ export const opencode = agent({
       ? `amazon-bedrock/${rawModel}`
       : (vertexModel ?? openAiCompatModel ?? rawModel);
 
-    const homeEnv = {
-      HOME: ctx.tmpdir,
-      XDG_CONFIG_HOME: join(ctx.tmpdir, ".config"),
-    };
+    const homeEnv = agentHomeEnv(ctx.tmpdir);
     // install the subagent gate into opencode's auto-discovered plugin dir
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,
@@ -1068,15 +1064,11 @@ export const opencode = agent({
 
     const repoDir = process.cwd();
 
-    // opencode-ai >=1.14 resolves the session's `directory` from process.env.PWD
-    // first (cli/cmd/run.ts:282 → Filesystem.resolve(PWD ?? cwd)). The server
-    // does the same per-request via the x-opencode-directory header, but we
-    // also pass PWD on the spawn env so any in-server tool that re-resolves
-    // cwd locally lands in repoDir.
+    // PWD is pinned to the repo dir — see baseAgentEnv for why. opencode-ai
+    // (≥1.14) resolves the session's `directory` from `process.env.PWD`, so any
+    // in-server tool that re-resolves cwd locally lands in repoDir.
     const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      ...homeEnv,
-      PWD: repoDir,
+      ...baseAgentEnv(homeEnv, repoDir),
       OPENCODE_CONFIG_CONTENT: buildSecurityConfig(ctx, model),
       OPENCODE_PERMISSION: permissionOverride,
       // the opencode server expands {env:TERRAMEND_MCP_TOKEN} in the MCP header

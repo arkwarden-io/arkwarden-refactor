@@ -21,11 +21,7 @@ import {
   isOpenAiCompatibleRoute,
 } from "#app/utils/openaiCompatible";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/vertex";
-
-function hasEnvVar(name: string): boolean {
-  const val = process.env[name];
-  return typeof val === "string" && val.length > 0;
-}
+import { hasEnvVar } from "#app/utils/env";
 
 function hasClaudeCodeAuth(): boolean {
   return hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN") || hasEnvVar("ANTHROPIC_API_KEY");

@@ -3,7 +3,7 @@ import { formatMcpToolRef } from "#app/external";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import type { Mode } from "#app/modes";
-import { apiFetch } from "#app/utils/apiFetch";
+import { cloudRequest } from "#app/utils/cloudClient";
 
 export const SelectModeParams = type({
   mode: type.string.describe(
@@ -75,11 +75,11 @@ async function fetchExistingPlanComment(
 ): Promise<Extract<PlanCommentResponsePayload, { commentId: number }> | null> {
   if (!ctx.githubInstallationToken) return null;
   try {
-    const response = await apiFetch({
+    const response = await cloudRequest({
       path: `/api/repo/${ctx.repo.owner}/${ctx.repo.name}/issue/${issueNumber}/plan-comment`,
       method: "GET",
-      headers: { authorization: `Bearer ${ctx.githubInstallationToken}` },
-      signal: AbortSignal.timeout(10_000),
+      credential: ctx.githubInstallationToken,
+      timeoutMs: 10_000,
     });
     const data = (await response.json()) as PlanCommentResponsePayload;
     return response.ok && "commentId" in data ? data : null;

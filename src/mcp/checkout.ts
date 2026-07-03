@@ -8,6 +8,7 @@ import { commentableLinesForFile } from "#app/mcp/review";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
+import { getTempDir } from "#app/utils/env";
 import { countLines, createDiffCoverageState } from "#app/utils/diffCoverage";
 import { $git, $gitFetchWithDeepen } from "#app/utils/gitAuth";
 import { executeLifecycleHook } from "#app/utils/lifecycle";
@@ -665,12 +666,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
       beforeSha: ctx.toolState.beforeSha,
     });
 
-    const tempDir = process.env.TERRAMEND_TEMP_DIR;
-    if (!tempDir) {
-      throw new Error(
-        "TERRAMEND_TEMP_DIR not set - checkout_pr must run in terramend action context",
-      );
-    }
+    const tempDir = getTempDir("checkout_pr");
 
     const headShort = ctx.toolState.checkoutSha!.slice(0, 7);
 

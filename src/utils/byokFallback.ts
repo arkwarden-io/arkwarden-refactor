@@ -1,5 +1,6 @@
 import type { AgentId } from "#app/external";
 import { getModelEnvVars, getProviderDisplayName } from "#app/models";
+import { hasEnvVar } from "#app/utils/env";
 import { isOpenAiCompatibleRoute } from "#app/utils/openaiCompatible";
 
 /**
@@ -31,11 +32,6 @@ export type FallbackDecision =
   | { kind: "use-resolved" }
   | { kind: "fallback"; from: string; to: string }
   | { kind: "unavailable"; model: string };
-
-function hasEnvVar(name: string): boolean {
-  const value = process.env[name];
-  return typeof value === "string" && value.length > 0;
-}
 
 /**
  * Does the runner have a provider credential for `resolvedModel`'s provider?

@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { VERTEX_MODEL_ID_ENV } from "#app/models";
+import { hasEnvVar } from "#app/utils/env";
 
 export const VERTEX_SERVICE_ACCOUNT_JSON_ENV = "VERTEX_SERVICE_ACCOUNT_JSON";
 export const GOOGLE_APPLICATION_CREDENTIALS_ENV = "GOOGLE_APPLICATION_CREDENTIALS";
@@ -13,11 +14,6 @@ export type VertexCredentials = {
   credentialsPath: string;
   secretDir: string;
 };
-
-function hasEnvVar(name: string): boolean {
-  const value = process.env[name];
-  return typeof value === "string" && value.length > 0;
-}
 
 export function isVertexRoute(model: string | undefined): boolean {
   const vertexId = process.env[VERTEX_MODEL_ID_ENV]?.trim();

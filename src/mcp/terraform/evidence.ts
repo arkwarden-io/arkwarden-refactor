@@ -20,6 +20,7 @@ import {
   type VerificationSummary,
 } from "#app/mcp/terraform/verification";
 import { log } from "#app/utils/cli";
+import { githubContext } from "#app/utils/env";
 import packageJson from "#package.json" with { type: "json" };
 
 /**
@@ -318,15 +319,16 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       // key throws here — a configured signer must never silently emit unsigned.
       const signingKey = loadSigningKey();
       const sigPath = `${target}.sig`;
+      const gh = githubContext();
       const bundle = buildEvidenceBundle({
         scorecard,
         crosswalk,
         concerns: open,
         subject: {
           scanned_dir: cwd,
-          repo: process.env.GITHUB_REPOSITORY,
-          ref: process.env.GITHUB_REF_NAME,
-          commit: process.env.GITHUB_SHA,
+          repo: gh.repository,
+          ref: gh.refName,
+          commit: gh.sha,
         },
         generatedAt: new Date().toISOString(),
         refactor,

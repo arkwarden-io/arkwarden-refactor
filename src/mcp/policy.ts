@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
-import type { ToolContext } from "#app/mcp/server";
+import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
@@ -112,7 +112,7 @@ export const PolicyCheckParams = type({
   ),
 });
 
-export function PolicyCheckTool(ctx: ToolContext) {
+export function PolicyCheckTool(ctx: LocalToolContext) {
   return tool({
     name: "policy_check",
     description:

@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ToolContext } from "#app/mcp/server";
-import { apiFetch } from "#app/utils/apiFetch";
+import { cloudRequest } from "#app/utils/cloudClient";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 import { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary } from "#app/utils/learningsTruncate";
@@ -109,18 +109,15 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
     return;
   }
   try {
-    const response = await apiFetch({
+    const response = await cloudRequest({
       path: `/api/repo/${ctx.repo.owner}/${ctx.repo.name}/learnings`,
       method: "PATCH",
-      headers: {
-        authorization: `Bearer ${ctx.apiToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
+      credential: ctx.apiToken,
+      json: {
         learnings: current,
         model: ctx.toolState.model,
-      }),
-      signal: AbortSignal.timeout(10_000),
+      },
+      timeoutMs: 10_000,
     });
     if (!response.ok) {
       const error = await response.text().catch(() => "(no body)");

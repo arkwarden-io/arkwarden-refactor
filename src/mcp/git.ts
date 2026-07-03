@@ -15,6 +15,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import type { StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
+import { getTempDir } from "#app/utils/env";
 import { $git, $gitFetchWithDeepen } from "#app/utils/gitAuth";
 import { executeLifecycleHook, type LifecycleHookFailure } from "#app/utils/lifecycle";
 import { $ } from "#app/utils/shell";
@@ -697,8 +698,7 @@ function spillGitOutput(params: {
   output: string;
   lineCount: number;
 }): { output: string; outputPath: string } {
-  const tempDir = process.env.TERRAMEND_TEMP_DIR;
-  if (!tempDir) throw new Error("TERRAMEND_TEMP_DIR not set");
+  const tempDir = getTempDir();
   const outputPath = join(tempDir, `git-${params.command}-${randomUUID().slice(0, 8)}.txt`);
   writeFileSync(outputPath, params.output);
   const previewByLines = params.output.split("\n").slice(0, OVERFLOW_PREVIEW_LINES).join("\n");
