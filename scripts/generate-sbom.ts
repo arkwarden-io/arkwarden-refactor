@@ -13,7 +13,7 @@
  * published action BUNDLES its dependencies (esbuild → dist/), so the locked
  * set is exactly the code that can end up in the artefact or the build.
  *
- * - generate: `pnpm sbom` (or `node scripts/generate-sbom.ts`) → terramend.cdx.json
+ * - generate: `pnpm run sbom` (or `node scripts/generate-sbom.ts`) → terramend.cdx.json
  * - validated offline in `test/sbom.test.ts` against the CycloneDX 1.6 schema
  *   fixture (the same one the VEX emitter validates against).
  *
