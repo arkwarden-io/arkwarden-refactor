@@ -74,26 +74,14 @@ export const BUILTIN_MODE_NAMES: readonly string[] = modes.map((m) => m.name);
 /**
  * modes that legitimately never modify the working tree. used by the post-run
  * dirty-tree gate to suppress the "commit and push" nudge — those modes
- * complete by submitting a review (`Review` / `IncrementalReview`) or by
- * posting a Plan comment (`Plan`), not by touching files. any leftover in the
- * tree at end-of-run is incidental tool noise (e.g. a `node_modules/` from a
- * stray install attempt) on an ephemeral worktree; nudging the agent to
- * commit it would produce a spurious PR.
+ * complete by submitting a review, posting a comment, or reporting a verdict,
+ * not by touching files. any leftover in the tree at end-of-run is incidental
+ * tool noise (e.g. a `node_modules/` from a stray install attempt) on an
+ * ephemeral worktree; nudging the agent to commit it would produce a spurious
+ * PR. derived from the `nonCommitting` flag each read-only mode declares in
+ * its own factory, so a new mode carries its committing-ness with it instead
+ * of needing a second edit here.
  */
-export const NON_COMMITTING_MODES: ReadonlySet<string> = new Set([
-  "Review",
-  "IncrementalReview",
-  // Terraform-only PR review — submits a review, never touches the tree.
-  "TerraformCodeReview",
-  "Plan",
-  // read-only assessment — reports posture via report_progress, never touches the tree.
-  "Assess",
-  // read-only policy-as-code gate — reports a conftest verdict, never touches the tree.
-  "PolicyGate",
-  // read-only drift detection — reports a plan-vs-live verdict, never touches the tree.
-  "DriftDetect",
-  // read-only compliance audit — reports a controls verdict + OSCAL, never touches the tree.
-  "ComplianceAudit",
-  // posts a summary COMMENT, never commits to the working tree.
-  "SummarizePr",
-]);
+export const NON_COMMITTING_MODES: ReadonlySet<string> = new Set(
+  modes.filter((m) => m.nonCommitting).map((m) => m.name),
+);

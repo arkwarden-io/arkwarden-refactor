@@ -3,6 +3,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function policyGateMode(t: ToolRef): Mode {
   return {
     name: "PolicyGate",
+    nonCommitting: true,
     description:
       "Read-only policy-as-code CI gate: run the repository's own OPA/conftest Rego policies against a Terraform plan and report PASS / FAIL / INCONCLUSIVE — the policy counterpart to the Assess security gate. Opens no PR and modifies nothing.",
     prompt: `### Checklist

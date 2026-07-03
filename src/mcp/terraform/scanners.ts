@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type } from "arktype";
 import { walkTfFiles } from "#app/mcp/modules";
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
 import {
@@ -8,6 +9,7 @@ import {
   resolveRoots,
   toRepoRelative,
 } from "#app/mcp/terraform/paths";
+import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { run } from "#app/mcp/terraform/subprocess";
 import {
   buildConcern,
@@ -158,7 +160,7 @@ export function scanValidate(cwd: string, extraEnv?: Record<string, string>): Sc
 
 /** parse `terraform validate -json`; keeps real errors, drops uninitialized-dir noise. */
 export function parseValidateOutput(stdout: string, cwd = ""): Concern[] {
-  const parsed = JSON.parse(stdout || "{}") as { diagnostics?: ValidateDiagnostic[] };
+  const parsed = parseScannerJson(ValidateOutput, stdout, "terraform validate");
   const diags = (parsed.diagnostics ?? []).filter((d) => d.severity === "error");
   const concerns: Concern[] = [];
   for (const d of diags) {
@@ -180,12 +182,13 @@ export function parseValidateOutput(stdout: string, cwd = ""): Concern[] {
   return concerns;
 }
 
-interface ValidateDiagnostic {
-  severity?: string;
-  summary?: string;
-  detail?: string;
-  range?: { filename?: string; start?: { line?: number } };
-}
+const ValidateDiagnostic = type({
+  "severity?": "string",
+  "summary?": "string",
+  "detail?": "string",
+  "range?": { "filename?": "string", "start?": { "line?": "number" } },
+});
+const ValidateOutput = type({ "diagnostics?": ValidateDiagnostic.array().or("null") });
 
 // --- provider-version awareness ------------------------------------
 
@@ -568,7 +571,7 @@ export function scanTflint(cwd: string): ScannerOutcome {
 
 /** parse `tflint --format json` output into concerns. */
 export function parseTflintOutput(stdout: string, cwd = ""): Concern[] {
-  const parsed = JSON.parse(stdout || "{}") as { issues?: TflintIssue[] };
+  const parsed = parseScannerJson(TflintOutput, stdout, "tflint");
   return (parsed.issues ?? []).map<Concern>((issue) => {
     const rule = issue.rule?.name ?? "issue";
     return buildConcern({
@@ -584,11 +587,12 @@ export function parseTflintOutput(stdout: string, cwd = ""): Concern[] {
   });
 }
 
-interface TflintIssue {
-  rule?: { name?: string; severity?: string; link?: string };
-  message?: string;
-  range?: { filename?: string; start?: { line?: number } };
-}
+const TflintIssue = type({
+  "rule?": { "name?": "string", "severity?": "string", "link?": "string" },
+  "message?": "string",
+  "range?": { "filename?": "string", "start?": { "line?": "number" } },
+});
+const TflintOutput = type({ "issues?": TflintIssue.array().or("null") });
 
 // --- trivy ----------------------------------------------------------------
 
@@ -613,7 +617,7 @@ function scanTrivy(cwd: string): ScannerOutcome {
  * run can't leak passing checks into the concern set.
  */
 export function parseTrivyOutput(stdout: string, cwd = ""): Concern[] {
-  const parsed = JSON.parse(stdout || "{}") as { Results?: TrivyResult[] | null };
+  const parsed = parseScannerJson(TrivyOutput, stdout, "trivy");
   const concerns: Concern[] = [];
   for (const result of parsed.Results ?? []) {
     const file = toRepoRelative(result.Target, cwd);
@@ -639,29 +643,30 @@ export function parseTrivyOutput(stdout: string, cwd = ""): Concern[] {
   return concerns;
 }
 
-interface TrivyMisconfiguration {
-  ID?: string;
-  AVDID?: string;
-  Title?: string;
-  Description?: string;
-  Message?: string;
-  Resolution?: string;
-  Severity?: string;
-  References?: string[];
-  Status?: string;
-  CauseMetadata?: {
-    StartLine?: number;
-    EndLine?: number;
-    Code?: { Lines?: TrivyCodeLine[] | null };
-  };
-}
+const TrivyCodeLine = type({
+  "Number?": "number",
+  "Content?": "string",
+  "IsCause?": "boolean",
+  "Truncated?": "boolean",
+});
+type TrivyCodeLine = typeof TrivyCodeLine.infer;
 
-interface TrivyCodeLine {
-  Number?: number;
-  Content?: string;
-  IsCause?: boolean;
-  Truncated?: boolean;
-}
+const TrivyMisconfiguration = type({
+  "ID?": "string",
+  "AVDID?": "string",
+  "Title?": "string",
+  "Description?": "string",
+  "Message?": "string",
+  "Resolution?": "string",
+  "Severity?": "string",
+  "References?": "string[]",
+  "Status?": "string",
+  "CauseMetadata?": {
+    "StartLine?": "number",
+    "EndLine?": "number",
+    "Code?": { "Lines?": TrivyCodeLine.array().or("null") },
+  },
+});
 
 // Max source lines (and chars) we keep for a finding's snippet — enough to show
 // the offending block, bounded so a pathological scan can't bloat the report.
@@ -726,12 +731,13 @@ function tidySnippet(rawLines: string[]): string | null {
   return text.trim() ? text.slice(0, SNIPPET_MAX_CHARS) : null;
 }
 
-interface TrivyResult {
-  Target?: string;
-  Class?: string;
-  Type?: string;
-  Misconfigurations?: TrivyMisconfiguration[];
-}
+const TrivyResult = type({
+  "Target?": "string",
+  "Class?": "string",
+  "Type?": "string",
+  "Misconfigurations?": TrivyMisconfiguration.array(),
+});
+const TrivyOutput = type({ "Results?": TrivyResult.array().or("null") });
 
 // --- checkov --------------------------------------------------------------
 
@@ -764,7 +770,7 @@ function scanCheckov(cwd: string, downloadExternalModules = false): ScannerOutco
 
 /** parse `checkov -o json` output (object for one framework, array for several). */
 export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
-  const parsed = JSON.parse(stdout || "{}") as CheckovOutput | CheckovOutput[];
+  const parsed = parseScannerJson(CheckovOutputs, stdout, "checkov");
   const blocks = Array.isArray(parsed) ? parsed : [parsed];
   const concerns: Concern[] = [];
   for (const block of blocks) {
@@ -799,19 +805,20 @@ function checkovCodeSnippet(block: [number, string][] | null | undefined): strin
   return tidySnippet(block.slice(0, SNIPPET_MAX_LINES).map(([, content]) => content ?? ""));
 }
 
-interface CheckovOutput {
-  results?: {
-    failed_checks?: {
-      check_id?: string;
-      check_name?: string;
-      severity?: string | null;
-      file_path?: string;
-      file_line_range?: number[];
-      code_block?: [number, string][];
-      guideline?: string;
-    }[];
-  };
-}
+const CheckovFailedCheck = type({
+  "check_id?": "string",
+  "check_name?": "string",
+  "severity?": "string | null",
+  "file_path?": "string",
+  "file_line_range?": "number[]",
+  "code_block?": type(["number", "string"]).array(),
+  "guideline?": "string",
+});
+const CheckovOutput = type({
+  "results?": { "failed_checks?": CheckovFailedCheck.array() },
+});
+// object for one framework, array for several — see parseCheckovOutput.
+const CheckovOutputs = CheckovOutput.or(CheckovOutput.array());
 
 /**
  * Terraform files changed on the current branch vs the base. Returns null when

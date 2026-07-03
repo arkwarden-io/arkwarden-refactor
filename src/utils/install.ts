@@ -7,6 +7,11 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { log } from "#app/utils/cli";
 
+// generous ceiling sized for the biggest artifact (a full CLI tarball on a
+// slow runner) — a stalled CDN must fail the install instead of hanging the
+// whole action with no timeout at all.
+const INSTALL_FETCH_TIMEOUT_MS = 120_000;
+
 export interface InstallFromNpmTarballParams {
   packageName: string;
   version: string;
@@ -75,7 +80,9 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
     const npmRegistry = process.env.NPM_REGISTRY || "https://registry.npmjs.org";
     log.debug(`» resolving version for ${params.version}...`);
     try {
-      const registryResponse = await fetch(`${npmRegistry}/${params.packageName}`);
+      const registryResponse = await fetch(`${npmRegistry}/${params.packageName}`, {
+        signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
+      });
       if (!registryResponse.ok) {
         throw new Error(`Failed to query registry: ${registryResponse.status}`);
       }
@@ -107,7 +114,9 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
   }
 
   log.debug(`» downloading from ${tarballUrl}...`);
-  const response = await fetch(tarballUrl);
+  const response = await fetch(tarballUrl, {
+    signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new Error(`Failed to download tarball: ${response.status} ${response.statusText}`);
   }
@@ -172,7 +181,10 @@ async function fetchWithRetry(
   headers: Record<string, string>,
   errorMessage: string,
 ): Promise<Response> {
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, {
+    headers,
+    signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
+  });
   if (!response.ok) {
     const retryAfter = response.headers.get("Retry-After") || response.headers.get("retry-after");
     if (retryAfter) {
@@ -180,7 +192,10 @@ async function fetchWithRetry(
       if (!Number.isNaN(waitSeconds) && waitSeconds > 0) {
         log.info(`» rate limited, waiting ${waitSeconds} seconds before retry...`);
         await sleep(waitSeconds * 1000);
-        const retryResponse = await fetch(url, { headers });
+        const retryResponse = await fetch(url, {
+          headers,
+          signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
+        });
         if (!retryResponse.ok) {
           throw new Error(
             `${errorMessage}: ${retryResponse.status} ${retryResponse.statusText} (retry failed)`,
@@ -443,7 +458,9 @@ export async function installFromCurl(params: InstallFromCurlParams): Promise<st
 
   // Download the install script
   log.debug(`» downloading install script from ${params.installUrl}...`);
-  const installScriptResponse = await fetch(params.installUrl);
+  const installScriptResponse = await fetch(params.installUrl, {
+    signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
+  });
   if (!installScriptResponse.ok) {
     throw new Error(`Failed to download install script: ${installScriptResponse.status}`);
   }

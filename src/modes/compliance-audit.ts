@@ -3,6 +3,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function complianceAuditMode(t: ToolRef): Mode {
   return {
     name: "ComplianceAudit",
+    nonCommitting: true,
     description:
       "Read-only COMPLIANCE audit: scan the Terraform, map findings to the operator's required_controls across the supported frameworks (NCSC Cloud Principles, Cyber Essentials, NHS DSPT, Secure by Design, CIS, SOC 2), and emit a machine-readable OSCAL assessment-results document. A read-only, controls-focused companion to Assess; opens no PR and modifies nothing.",
     prompt: `### Checklist

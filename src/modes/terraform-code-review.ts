@@ -10,6 +10,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function terraformCodeReviewMode(t: ToolRef): Mode {
   return {
     name: "TerraformCodeReview",
+    nonCommitting: true,
     description:
       "Review the Terraform changes in a HUMAN pull request — security misconfig, state-destroying edits, version-pin drift, module hygiene, idiomatic HCL — and submit one PR review. A lighter, *.tf-only counterpart to Review: it skips the app-code, test-integrity, and user-journey lenses and never modifies files or opens a PR.",
     prompt: `### Checklist

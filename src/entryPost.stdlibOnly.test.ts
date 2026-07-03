@@ -100,9 +100,9 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
   it("matches the modules entryPost actually imports today", () => {
     const direct = extractImports(ENTRY_FILE).sort();
     expect(direct).toEqual([
+      "#app/utils/cloudFetchCore",
       "#app/utils/codexRefreshDetect",
       "#app/utils/ghaCore",
-      "#app/utils/postApiFetch",
       "node:fs",
     ]);
   });

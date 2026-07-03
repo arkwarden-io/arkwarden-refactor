@@ -6,6 +6,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function incrementalReviewMode(t: ToolRef): Mode {
   return {
     name: "IncrementalReview",
+    nonCommitting: true,
     description:
       "Re-review a PR after new commits are pushed; focus on new changes since the last review",
     prompt: `### Checklist

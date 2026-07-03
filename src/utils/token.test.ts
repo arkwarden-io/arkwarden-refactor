@@ -351,6 +351,7 @@ describe("revokeGitHubInstallationToken", () => {
         Authorization: "Bearer revoke-me",
         "X-GitHub-Api-Version": "2022-11-28",
       },
+      signal: expect.any(AbortSignal),
     });
   });
 

@@ -191,3 +191,28 @@ describe("attachSourceSnippets", () => {
     expect(noFile?.code_snippet ?? null).toBeNull();
   });
 });
+describe("scanner output shape validation", () => {
+  it("rejects valid-JSON / wrong-shape scanner output instead of trusting it", () => {
+    // a scanner version bump that changes a field's TYPE must fail the parse
+    // (callers degrade to `skipped`), not feed wrong-typed fields into concerns.
+    expect(() => parseTflintOutput(JSON.stringify({ issues: [{ message: 42 }] }))).toThrow(
+      /shape mismatch/,
+    );
+    expect(() => parseValidateOutput(JSON.stringify({ diagnostics: "broken" }))).toThrow(
+      /shape mismatch/,
+    );
+    expect(() =>
+      parseTrivyOutput(JSON.stringify({ Results: [{ Target: 7, Misconfigurations: [] }] })),
+    ).toThrow(/shape mismatch/);
+    expect(() =>
+      parseCheckovOutput(JSON.stringify({ results: { failed_checks: [{ check_id: {} }] } })),
+    ).toThrow(/shape mismatch/);
+  });
+
+  it("still tolerates the null / absent shapes the tools legitimately emit", () => {
+    expect(parseTflintOutput(JSON.stringify({ issues: null }))).toEqual([]);
+    expect(parseTrivyOutput(JSON.stringify({ Results: null }))).toEqual([]);
+    expect(parseValidateOutput("")).toEqual([]);
+    expect(parseCheckovOutput(JSON.stringify([{}, { results: {} }]))).toEqual([]);
+  });
+});

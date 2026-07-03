@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { BASE_EXCLUDE, baseTest, generousTimeouts } from "./vitest.shared.ts";
 
 // Vitest config used ONLY by Stryker mutation runs (see stryker.config.json).
 // Identical to vitest.config.ts minus coverage (Stryker does its own
@@ -8,24 +9,15 @@ import { defineConfig } from "vitest/config";
 // listed in `mutate`, so the exclusion does not inflate the mutation score.
 export default defineConfig({
   test: {
-    globals: true,
-    environment: "node",
+    ...baseTest,
+    ...generousTimeouts,
     exclude: [
-      "**/node_modules/**",
-      "**/.temp/**",
-      "**/.pnpm-store/**",
+      ...BASE_EXCLUDE,
       "**/*.main.test.ts",
       "src/utils/normalizeEnv.test.ts",
       "src/utils/agent.test.ts",
       "src/utils/setup.test.ts",
       "src/utils/subprocess.test.ts",
     ],
-    globalSetup: ["./vitest.global-setup.ts"],
-    setupFiles: ["./vitest.setup.ts"],
-    // Stryker's instrumentation + 4 concurrent runner processes make
-    // individual tests far slower than a plain vitest run; the default 5s
-    // timeout produces spurious dry-run failures.
-    testTimeout: 30000,
-    hookTimeout: 30000,
   },
 });

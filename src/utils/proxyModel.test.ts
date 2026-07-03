@@ -8,7 +8,6 @@ import {
   managedProxyEnv,
   managedProxyModel,
   type ProxyMintResult,
-  resolveEffectiveModel,
 } from "#app/utils/proxyModel";
 
 const fakeAgent = { name: "claude" } as unknown as Agent;
@@ -196,21 +195,5 @@ describe("applyModelEnv", () => {
       if (previous === undefined) delete process.env[key];
       else process.env[key] = previous;
     }
-  });
-});
-
-describe("resolveEffectiveModel", () => {
-  it("composes the BYOK gate with the proxy overlay; no requested model routes nothing", async () => {
-    const out = await resolveEffectiveModel({
-      slug: undefined,
-      plan: "payg",
-      credential: "tmnd_x",
-      authorized: new Set<string>(),
-      resolveAgent,
-      mint: async (): Promise<ProxyMintResult> => ({ ok: true, token: "t", endpoint: "e" }),
-    });
-    // No slug → no fallback → the managed overlay is a no-op: nothing to route, no env.
-    expect(out.envToApply).toBeUndefined();
-    expect(out.validate).toBe(true);
   });
 });

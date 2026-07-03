@@ -1,7 +1,7 @@
 import * as core from "@actions/core";
 
 import type { Agent } from "#app/agents/index";
-import { type ModelGateResult, resolveModelWithGating } from "#app/utils/agent";
+import type { ModelGateResult } from "#app/utils/agent";
 import { apiFetch } from "#app/utils/apiFetch";
 import { BillingError } from "#app/utils/billingErrors";
 import { resolveModelSlug } from "#app/models";
@@ -15,10 +15,11 @@ import type { AccountPlan } from "#app/utils/runContext";
  * harness at the returned EU Bedrock proxy endpoint. The proxy meters usage out of
  * band (`/api/proxy-usage`) — the engine never bills.
  *
- * `resolveEffectiveModel` is the single entry point: it composes the BYOK model gate
- * with the managed-proxy decision and returns a complete `RoutedModel` — including the
- * env patch the caller must apply (`envToApply`) rather than mutating `process.env`
- * from inside, so the routing decision is fully described by its return value.
+ * `applyManagedProxy` overlays this decision onto a BYOK model gate and returns a
+ * complete `RoutedModel` — including the env patch the caller must apply
+ * (`envToApply`) rather than mutating `process.env` from inside, so the routing
+ * decision is fully described by its return value. The composition with the gate
+ * and validation lives in modelResolver.ts (`resolveRunModel`).
  */
 
 // The Anthropic CLI / Claude Code harness reads these to route through a gateway:
@@ -133,30 +134,8 @@ export async function mintProxyToken(opts: {
   }
 }
 
-/**
- * Resolve the effective model + auth for this run in one call: the BYOK model gate
- * (resolve slug → pick harness → free-fallback decision), then the managed-proxy
- * overlay. Returns a `RoutedModel` whose `envToApply` (when set) the caller applies
- * with {@link applyModelEnv}. Throws the actionable authorized-model list on an
- * unavailable model, or a `BillingError` when the managed path needs a payment method.
- */
-export async function resolveEffectiveModel(input: {
-  slug?: string | undefined;
-  plan: AccountPlan;
-  credential: string;
-  authorized: Set<string>;
-  resolveAgent: (ctx: { model?: string | undefined }) => Agent;
-  mint?: typeof mintProxyToken;
-}): Promise<RoutedModel> {
-  return applyManagedProxy({
-    gate: resolveModelWithGating({ slug: input.slug, authorized: input.authorized }),
-    plan: input.plan,
-    credential: input.credential,
-    resolveAgent: input.resolveAgent,
-    ...(input.slug ? { slug: input.slug } : {}),
-    ...(input.mint ? { mint: input.mint } : {}),
-  });
-}
+/** The mint seam `applyManagedProxy` / `resolveRunModel` accept for tests. */
+export type ProxyMint = typeof mintProxyToken;
 
 /**
  * The model the managed EU Bedrock proxy should serve for this run. The managed
@@ -188,7 +167,7 @@ export async function applyManagedProxy(input: {
   resolveAgent: (ctx: { model?: string | undefined }) => Agent;
   /** the originally-requested model slug (before BYOK fallback), when known */
   slug?: string | undefined;
-  mint?: typeof mintProxyToken;
+  mint?: ProxyMint;
 }): Promise<RoutedModel> {
   const { gate } = input;
   if (!gate.fallback || input.plan !== "payg" || !input.credential) return gate;

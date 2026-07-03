@@ -3,6 +3,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function driftDetectMode(t: ToolRef): Mode {
   return {
     name: "DriftDetect",
+    nonCommitting: true,
     description:
       "Read-only DRIFT detection: run terraform plan against live state and report whether the deployed infrastructure has drifted from the committed Terraform. The continuous-posture-over-time companion to Assess — it needs cloud read access to plan, reports INCONCLUSIVE (never a false 'no drift') without it, opens no PR and modifies nothing. Best run on a schedule.",
     prompt: `### Checklist

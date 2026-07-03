@@ -109,6 +109,9 @@ export function UploadFileTool(ctx: ToolContext) {
           ...(contentDisposition && { "Content-Disposition": contentDisposition }),
         },
         body: buffer,
+        // sized for a large artifact on a slow uplink; without it a stalled
+        // signed-URL PUT hangs the tool call (and the run) indefinitely.
+        signal: AbortSignal.timeout(120_000),
       });
 
       if (!uploadResponse.ok) {

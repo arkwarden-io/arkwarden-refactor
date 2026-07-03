@@ -3,6 +3,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function assessMode(t: ToolRef): Mode {
   return {
     name: "Assess",
+    nonCommitting: true,
     description:
       "Read-only Terraform best-practice ASSESSMENT: scan with the deterministic check tools, map findings to compliance controls, and report the posture (clean / advisory / action-required) — without modifying any Terraform or opening a PR.",
     prompt: `### Checklist

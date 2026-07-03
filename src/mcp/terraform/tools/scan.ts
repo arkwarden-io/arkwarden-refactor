@@ -1,0 +1,263 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type } from "arktype";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { walkTfFiles } from "#app/mcp/modules";
+import { execute, tool, toolOk } from "#app/mcp/shared";
+import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import {
+  classifyRefusal,
+  clusterByLocation,
+  docUrlsForGroup,
+  type PreventiveControl,
+  preventiveControlFor,
+  ruleDocUrl,
+} from "#app/mcp/terraform/decisions";
+import { riskScore, topRisks } from "#app/mcp/terraform/risk";
+import { runScannersCached } from "#app/mcp/terraform/scannerCache";
+import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
+import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
+import { type Concern, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
+import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
+import { resolveToolSelection } from "#app/utils/toolSelection";
+
+export const TerraformScanParams = type({
+  "scan_scope?": type("'full' | 'diff'").describe(
+    "'full' (default) scans the whole workspace; 'diff' limits concerns to Terraform files changed vs the base branch.",
+  ),
+  "severity_threshold?": type(
+    "'critical' | 'high' | 'medium' | 'low' | 'info'",
+  ).describe(
+    "minimum severity to report (default: low). 'info' includes everything.",
+  ),
+  "group_by?": type("'file' | 'rule'").describe(
+    "'file' (default) makes one group per file (smaller blast radius per PR). 'rule' groups a single rule's concerns across ALL files into one group — use for sweeping, low-risk rules (e.g. 'add tags everywhere') so they become one PR instead of many.",
+  ),
+  "download_external_modules?": type("boolean").describe(
+    "default false. When true, checkov resolves and scans INSIDE registry/git modules — REQUIRED for the refactor b.4 path (adopting a third-party module): scanning with it OFF would stop looking inside the adopted module and silently drop its findings (a false ✗→✓ / 'finding-laundering'). Leave off for normal Terraform-only scans (faster, offline).",
+  ),
+});
+
+export interface ScanScanners {
+  runScannersCached: typeof runScannersCached;
+  changedTerraformFiles: typeof changedTerraformFiles;
+}
+
+const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
+
+export async function runScan(
+  ctx: LocalToolContext,
+  {
+    scan_scope,
+    severity_threshold,
+    group_by,
+    download_external_modules,
+  }: typeof TerraformScanParams.infer,
+  scanners: ScanScanners = realScanners,
+) {
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  // precedence: explicit tool arg > the run's configured severity_threshold > "low"
+  const configured = ctx.payload.severityThreshold as
+    | Severity
+    | undefined;
+  const threshold: Severity = severity_threshold ?? configured ?? "low";
+  const minRank = SEVERITY_RANK[threshold];
+  const scope = scan_scope ?? ctx.payload.scanScope ?? "full";
+
+  // the unified tool selection (licence gate + allow/deny) and the optional
+  // module credentials (git-transport + private-registry token), both derived
+  // from the run payload so the scan and its ✗→✓ verification re-scan see the
+  // identical toolchain.
+  const selection = resolveToolSelection(ctx.payload);
+  const terraformEnv = resolveModuleCredentialEnv(ctx.payload, {
+    sshKeyDir: ctx.tmpdir,
+  });
+  if (selection.unknownTokens.length > 0) {
+    log.warning(
+      `» tools_enabled: ignoring unrecognised tool(s) [${selection.unknownTokens.join(", ")}]`,
+    );
+  }
+
+  // read-only scan path: cache by Terraform-tree content hash so a repeated
+  // scan on an UNCHANGED tree is instant. Self-invalidating (any edit busts the
+  // hash). The ✗→✓ verifier below uses runScanners DIRECTLY — never the cache —
+  // so verification always re-scans fresh.
+  const outcomes = scanners.runScannersCached(cwd, {
+    selection,
+    terraformEnv,
+    downloadExternalModules: download_external_modules,
+  });
+
+  // diff scope: keep only concerns in Terraform files changed vs the base.
+  let scopeNote: string | undefined;
+  let changed: Set<string> | null = null;
+  if (scope === "diff") {
+    changed = scanners.changedTerraformFiles(cwd);
+    if (changed === null) {
+      scopeNote =
+        "diff scope requested but the base branch could not be determined — scanned full instead";
+    }
+  }
+  const inScope = (c: Concern): boolean =>
+    changed === null
+      ? true
+      : changed.has(
+          c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""),
+        );
+
+  // grouping mode: by-file (default, smaller per-PR blast radius) or
+  // by-rule (one PR per rule across all files — for sweeping low-risk rules).
+  const grouping = group_by ?? ctx.payload.grouping ?? "file";
+  const autonomyThreshold =
+    (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
+  // shared concerns→result pipeline (baseline capture, filter, suppress, group,
+  // batch, tally) — also backs read_findings so both stay source-agnostic.
+  const result = buildConcernResult(
+    ctx,
+    outcomes.flatMap((o) => o.concerns),
+    {
+      cwd,
+      minRank,
+      grouping,
+      autonomyThreshold,
+      inScope,
+    },
+  );
+  const {
+    active,
+    suppressed,
+    groups,
+    batchPlan,
+    bySeverity: by_severity,
+  } = result;
+  // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
+  // to emit the SARIF artifact + findings outputs.
+  ctx.toolState.lastScanConcerns = result.annotated;
+
+  // Native scanner-skip directives (#checkov:skip / #tfsec:ignore / #trivy:ignore)
+  // are honoured by their OWN scanner — so the finding never reaches Terramend's
+  // gate or posture. Surface the ORPHANS (a skip with no corresponding concern)
+  // so a directive that silently hides a real issue stays auditable. Matched
+  // against the raw scan set (pre-threshold) so a below-threshold concern that
+  // DID fire isn't reported as a false orphan.
+  const nativeSkipAudit = auditNativeSkips(
+    walkTfFiles(cwd),
+    outcomes.flatMap((o) => o.concerns),
+    (rel) => {
+      try {
+        return readFileSync(join(cwd, rel), "utf-8");
+      } catch {
+        return null;
+      }
+    },
+  );
+
+  // concerns different scanners flagged at the same file:line (one
+  // canonical fix); concerns whose fix needs a human decision (prefer
+  // a structured refusal); the preventive control per distinct rule.
+  const coLocated = clusterByLocation(active);
+  const refusalCandidates = active
+    .map((c) => ({ id: c.id, ...classifyRefusal(c) }))
+    .filter((r) => r.refuse)
+    .map((r) => ({ concern_id: r.id, reason: r.reason }));
+  const prevention: Record<string, PreventiveControl> = {};
+  for (const c of active) {
+    if (prevention[c.rule_id]) continue;
+    const control = preventiveControlFor(c);
+    if (control) prevention[c.rule_id] = control;
+  }
+
+  const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
+  const skippedScanners = outcomes
+    .filter((o) => !o.ran)
+    .map((o) => ({ source: o.source, reason: o.skipped_reason }));
+
+  log.info(
+    `» terraform_scan: ${active.length} concern(s) ≥ ${threshold} from [${ran.join(", ")}] ` +
+      `(${groups.length} ${grouping}-group(s))` +
+      (suppressed.length ? ` (${suppressed.length} suppressed)` : "") +
+      (skippedScanners.length
+        ? ` (skipped: ${skippedScanners.map((s) => s.source).join(", ")})`
+        : ""),
+  );
+
+  return toolOk({
+    scanned_dir: cwd,
+    scope: changed === null ? "full" : "diff",
+    ...(scopeNote ? { scope_note: scopeNote } : {}),
+    grouping,
+    scanners_ran: ran,
+    scanners_skipped: skippedScanners,
+    // licence-aware tool posture: which non-permissive tools are off
+    // for want of an explicit opt-in, and which were explicitly disabled.
+    tool_selection: {
+      licence_gated: selection.gated,
+      disabled: selection.disabled,
+    },
+    summary: {
+      total: active.length,
+      suppressed: suppressed.length,
+      groups: groups.length,
+      by_severity,
+    },
+    groups: groups.map((g) => ({
+      ...g,
+      doc_urls: docUrlsForGroup(g, active),
+    })),
+    batch_plan: batchPlan,
+    // cross-tool co-location, refusal candidates, prevention.
+    co_located: coLocated,
+    refusal_candidates: refusalCandidates,
+    prevention,
+    top_risks: topRisks(active, 5),
+    concerns: active.map((c) => ({
+      ...c,
+      doc_url: ruleDocUrl(c),
+      risk_score: riskScore(c),
+    })),
+    ...(nativeSkipAudit.orphans.length
+      ? {
+          orphan_native_skips: nativeSkipAudit.orphans.map((s) => ({
+            file: s.file,
+            line: s.line,
+            tool: s.tool,
+            rule: s.rule,
+            reason: s.reason,
+            ...(s.expires ? { expires: s.expires } : {}),
+          })),
+        }
+      : {}),
+    ...(suppressed.length
+      ? {
+          suppressed: suppressed.map((c) => ({
+            id: c.id,
+            rule_id: c.rule_id,
+            severity: c.severity,
+            location: c.location,
+            suppression: c.suppression,
+          })),
+        }
+      : {}),
+  });
+}
+
+export function TerraformScanTool(ctx: LocalToolContext) {
+  return tool({
+    name: "terraform_scan",
+    description:
+      "Scan the Terraform in the workspace against best practices using the deterministic check tools " +
+      "(terraform fmt, terraform validate, tflint, trivy, checkov). Returns a stable, severity-ranked " +
+      "list of `concerns` — each is one best-practice issue with a content-derived `id`, the producing " +
+      "`source`, `rule_id`, `severity`, the `location` (file + line), and a `remediation_hint`. Concerns " +
+      "are also rolled up into `groups` (one per file): different scanners flag the same defect under " +
+      "different rule ids, so remediate ONE group per PR (its `id` is the branch/PR key; its `concern_ids` " +
+      "are what the ✗→✓ re-scan must confirm cleared) rather than one PR per concern. Scanners that aren't " +
+      "installed are reported as skipped (they never fail the scan). Also returns `co_located` (concerns " +
+      "different scanners flagged at the same file:line — fix as ONE canonical change), " +
+      "`refusal_candidates` (concerns whose fix needs a human decision — prefer a structured refusal over " +
+      "guessing), and `prevention` (a CI guardrail per rule that stops it recurring).",
+    parameters: TerraformScanParams,
+    execute: execute(async (input) => runScan(ctx, input)),
+  });
+}

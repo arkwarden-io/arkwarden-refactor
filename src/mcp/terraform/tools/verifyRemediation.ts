@@ -1,0 +1,161 @@
+import { type } from "arktype";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { execute, tool, toolOk } from "#app/mcp/shared";
+import { computeConfidence } from "#app/mcp/terraform/decisions";
+import {
+  computeRegressions,
+  computeRemediationVerdict,
+  partitionByKey,
+  regressionIdsByKey,
+  runScanners,
+} from "#app/mcp/terraform/scanners";
+import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
+import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
+import { resolveToolSelection } from "#app/utils/toolSelection";
+
+export const TerraformVerifyRemediationParams = type({
+  concern_ids: type.string
+    .array()
+    .describe(
+      "the `concern_ids` of the group being remediated (from the original terraform_scan). the tool re-runs the scanners and reports which are now resolved vs still present.",
+    ),
+  "download_external_modules?": type("boolean").describe(
+    "default false. Set true when verifying a refactor that ADOPTED a third-party module, so the re-scan looks INSIDE the adopted module — otherwise findings hidden in the module would vanish and falsely read as resolved (finding-laundering). Must match the resolution used for the baseline scan.",
+  ),
+});
+
+export interface VerifyScanners {
+  runScanners: typeof runScanners;
+}
+
+const realScanners: VerifyScanners = { runScanners };
+
+export async function runVerifyRemediation(
+  ctx: LocalToolContext,
+  {
+    concern_ids,
+    download_external_modules,
+  }: typeof TerraformVerifyRemediationParams.infer,
+  scanners: VerifyScanners = realScanners,
+) {
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  // re-scan with the SAME selection + module-fetch credential the
+  // scan used, so a licence-gated tool is consistently off across baseline +
+  // verification and the ✗→✓ partition stays apples-to-apples. Carry the
+  // external-module resolution through too so the re-scan can't launder
+  // findings hidden inside an adopted module.
+  const outcomes = scanners.runScanners(cwd, {
+    selection: resolveToolSelection(ctx.payload),
+    terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
+      sshKeyDir: ctx.tmpdir,
+    }),
+    downloadExternalModules: download_external_modules,
+  });
+  const currentConcerns = dedupe(outcomes.flatMap((o) => o.concerns));
+  const currentIds = currentConcerns.map((c) => c.id);
+  // line-INDEPENDENT keys: verify on (source|rule|file), not the line-pinned
+  // id, so a fix that shifts lines (almost every fix) can't make an unfixed
+  // concern look resolved nor a pre-existing one look like a regression.
+  const currentKeys = new Set(currentConcerns.map((c) => concernKeyOf(c)));
+
+  // Map each requested id → its key via the original scan's concerns
+  // (lastScanConcerns). Ids we can't key-map (verify called without a prior
+  // scan this run — e.g. a bare findings.json) fall back to exact-id matching.
+  const keyById = new Map(
+    (ctx.toolState.lastScanConcerns ?? []).map(
+      (c) => [c.id, concernKeyOf(c)] as const,
+    ),
+  );
+  const keyed: { id: string; key: string }[] = [];
+  const unkeyed: string[] = [];
+  for (const id of concern_ids) {
+    const key = keyById.get(id);
+    if (key !== undefined) keyed.push({ id, key });
+    else unkeyed.push(id);
+  }
+  const keyedVerdict = partitionByKey(keyed, currentKeys);
+  const fallbackVerdict = computeRemediationVerdict(
+    unkeyed,
+    new Set(currentIds),
+  );
+  const resolved = [...keyedVerdict.resolved, ...fallbackVerdict.resolved];
+  const remaining = [
+    ...keyedVerdict.remaining,
+    ...fallbackVerdict.remaining,
+  ];
+  const verified = remaining.length === 0;
+
+  // concerns the fix INTRODUCED, on the SAME line-independent key basis
+  // (a pre-existing concern that merely shifted lines is NOT a regression).
+  // Prefer baseline keys; fall back to the legacy raw-id diff only when keys
+  // weren't captured (no scan this run) — then report as unknown if neither is.
+  const baselineKeys = ctx.toolState.baselineConcernKeys;
+  const baselineIds = ctx.toolState.baselineConcernIds;
+  const regressions = baselineKeys
+    ? regressionIdsByKey(
+        currentConcerns.map((c) => ({ id: c.id, key: concernKeyOf(c) })),
+        new Set(baselineKeys),
+      )
+    : baselineIds
+      ? computeRegressions(baselineIds, currentIds)
+      : [];
+  const regressionsKnown =
+    baselineKeys !== undefined || baselineIds !== undefined;
+
+  // deterministic confidence from the evidence on hand.
+  const confidence = computeConfidence({
+    verified,
+    regressionCount: regressions.length,
+    idempotent: ctx.toolState.lastIdempotent,
+    blastTier: ctx.toolState.lastBlastTier,
+    costDirection: ctx.toolState.lastCostDirection,
+  });
+
+  const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
+  log.info(
+    `» terraform_verify_remediation: ${resolved.length}/${concern_ids.length} resolved` +
+      ` (${remaining.length} still present` +
+      (regressionsKnown ? `, ${regressions.length} regression(s)` : "") +
+      `) — confidence: ${confidence.level} — from [${ran.join(", ")}]`,
+  );
+  return toolOk({
+    verified,
+    resolved_count: resolved.length,
+    remaining_count: remaining.length,
+    resolved,
+    remaining,
+    // regression guard
+    has_regressions: regressions.length > 0,
+    regressions,
+    ...(regressionsKnown
+      ? {}
+      : {
+          regressions_note:
+            "no pre-fix baseline captured (run terraform_scan first) — regressions not checked",
+        }),
+    // confidence label
+    confidence: confidence.level,
+    confidence_reasons: confidence.reasons,
+    scanners_ran: ran,
+  });
+}
+
+export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
+  return tool({
+    name: "terraform_verify_remediation",
+    description:
+      "Deterministic ✗→✓ proof for a remediation. Re-runs the scanners and partitions the given " +
+      "`concern_ids` into `resolved` (gone from the re-scan) and `remaining` (still present), with a " +
+      "`verified` flag that is true ONLY when every id is gone. Also reports `regressions` — NEW concern " +
+      "ids the fix introduced that were not in the pre-fix scan: when `has_regressions` is true the " +
+      "PR must be labelled `needs-human` and the new concerns listed. Finally returns a deterministic " +
+      "`confidence` (high/medium/low) computed from the verification evidence (verified + no " +
+      "regressions + plan idempotency + blast radius + cost direction) — render it as a PR label/badge. " +
+      "Call this AFTER pushing the fix branch and build the PR's Validation section from its result — do " +
+      "NOT eyeball a scan or self-report resolution. A concern may be listed as ✓ resolved only if it " +
+      "appears in `resolved`.",
+    parameters: TerraformVerifyRemediationParams,
+    execute: execute(async (input) => runVerifyRemediation(ctx, input)),
+  });
+}

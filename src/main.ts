@@ -16,12 +16,10 @@ import {
   createProcessOutputActivityTimeout,
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
 } from "#app/utils/activity";
-import { resolveAgent } from "#app/utils/agent";
-import { validateAgentApiKey } from "#app/utils/apiKeys";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
 import { log } from "#app/utils/cli";
-import { installCodexAuth, TERRAMEND_DATA_DIR } from "#app/utils/codexHome";
+import { TERRAMEND_DATA_DIR } from "#app/utils/codexHome";
 import { recordDiffReadFromToolUse } from "#app/utils/diffCoverage";
 import { onExitSignal } from "#app/utils/exitHandler";
 import { resolveGit, setGitAuthServer } from "#app/utils/gitAuth";
@@ -30,12 +28,8 @@ import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github"
 import { resolveInstructions } from "#app/utils/instructions";
 import { persistLearnings, seedLearningsFile } from "#app/utils/learnings";
 import { describeSetupFailure, executeLifecycleHook } from "#app/utils/lifecycle";
+import { captureModelAuthority, resolveRunModel } from "#app/utils/modelResolver";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
-import {
-  captureAuthorizedModels,
-  captureBaselineModels,
-  getAuthorizedModels,
-} from "#app/utils/openCodeModels";
 import { applyOverrides } from "#app/utils/overrides";
 import {
   ensurePackageManager,
@@ -44,7 +38,6 @@ import {
 } from "#app/utils/packageManager";
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 import { resolveOutputSchema, resolvePayload, resolvePromptInput } from "#app/utils/payload";
-import { applyModelEnv, resolveEffectiveModel } from "#app/utils/proxyModel";
 import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
 import { handleAgentResult } from "#app/utils/run";
 import { resolveRunContextData } from "#app/utils/runContextData";
@@ -139,26 +132,12 @@ export async function main(): Promise<MainResult> {
   // consume. The returned path isn't needed directly here.
   createTempDirectory();
 
-  // install OpenCode + capture the BASELINE model set BEFORE Codex auth.json
-  // is in scope. this is the set of models OpenCode can route from the runner's
-  // pre-existing environment alone (workflow `env:` block + GH Actions secrets).
-  // install is fs-cached, so the duplicate call inside the opencode agent's
-  // run() is a no-op.
+  // install OpenCode (fs-cached, so the duplicate call inside the opencode
+  // agent's run() is a no-op), then capture the BYOK model authority. The
+  // baseline→Codex-auth→authorized ordering that used to live inline here is
+  // owned by captureModelAuthority; the returned set feeds resolveRunModel.
   const opencodeCliPath = await agents.opencode.install();
-  captureBaselineModels(opencodeCliPath);
-
-  // materialize Codex auth.json (idempotent — opencode agent re-calls inside
-  // run() and writes the same file). this has to land BEFORE
-  // captureAuthorizedModels so OpenCode's model introspection sees the
-  // OAuth-routed openai/* models.
-  installCodexAuth();
-
-  // capture the AUTHORIZED model set after Codex auth.json is applied. this is
-  // the authoritative source for the BYOK fallback decision and the
-  // opencode-agent path of validateAgentApiKey — strictly more accurate than
-  // the static envVars/managedCredentials catalog, which can miss new auth
-  // shapes.
-  captureAuthorizedModels(opencodeCliPath);
+  const authorizedModels = captureModelAuthority(opencodeCliPath);
 
   // configure env allowlist for subprocess filtering
   if (runContext.repoSettings.envAllowlist) {
@@ -232,47 +211,32 @@ export async function main(): Promise<MainResult> {
     await using gitAuthServer = await startGitAuthServer(tmpdir);
     setGitAuthServer(gitAuthServer);
 
-    const authorized = getAuthorizedModels();
-    // Resolve the effective model + auth in one call: the BYOK gate, then the managed
-    // EU Bedrock proxy overlay (a no-op unless PAYG with no BYO key). Surfaces a
-    // BillingError if the org has no payment method; keeps the free fallback if the
-    // proxy isn't live. The managed path returns an env patch we apply explicitly.
-    const gate = await resolveEffectiveModel({
+    // Resolve the model + auth in one call: BYOK gate → managed EU Bedrock proxy
+    // overlay → env patch → api-key validation. Surfaces a BillingError if the org
+    // has no payment method; keeps the free fallback if the proxy isn't live.
+    const routed = await resolveRunModel({
       slug: payload.model,
       plan: runContext.plan,
       credential: runContext.apiToken,
-      authorized,
-      resolveAgent,
+      authorized: authorizedModels,
+      repo: { owner: runContext.repo.owner, name: runContext.repo.name },
     });
-    if (gate.envToApply) {
-      applyModelEnv(gate.envToApply);
-    }
-    for (const warning of gate.warnings) {
+    for (const warning of routed.warnings) {
       log.warning(warning);
     }
-    if (gate.fallback) {
-      toolState.modelFallback = { from: gate.fallback.from };
+    if (routed.fallback) {
+      toolState.modelFallback = { from: routed.fallback.from };
     }
 
-    const resolvedModel = gate.model;
-    const effectiveSlug = gate.effectiveSlug;
-    const agent = gate.agent;
+    const resolvedModel = routed.model;
+    const effectiveSlug = routed.effectiveSlug;
+    const agent = routed.agent;
 
     vertexCredentials = materializeVertexCredentials({ model: resolvedModel });
 
     // surface the effective model in comment/review footers. payload.model is
     // just the stored slug (often undefined when the agent auto-selects).
     toolState.model = resolvedModel ?? effectiveSlug;
-
-    if (gate.validate) {
-      validateAgentApiKey({
-        agent,
-        model: resolvedModel ?? effectiveSlug,
-        authorized,
-        owner: runContext.repo.owner,
-        name: runContext.repo.name,
-      });
-    }
 
     await setupGit({
       gitToken: tokenRef.gitToken,

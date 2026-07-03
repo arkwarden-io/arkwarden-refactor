@@ -1,5 +1,7 @@
+import { type } from "arktype";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { toRepoRelative } from "#app/mcp/terraform/paths";
+import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import {
   type Concern,
   concernId,
@@ -19,22 +21,22 @@ import {
  * ../terraform-reviewer/schemas/findings.schema.json. Extra fields
  * (lens/standard/control_id/confidence/state) are ignored except `state`.
  */
-interface ReviewerFinding {
-  category?: string;
-  source?: string;
-  rule_id?: string;
-  /** verified (deterministic) | evidence (confirm manually) | human_only (out of scope). */
-  state?: string;
-  severity?: string;
-  evidence?: string;
-  location?: { file?: string; line?: number | null };
-  remediation_hint?: string | null;
-}
+const ReviewerFinding = type({
+  "category?": "string",
+  "source?": "string",
+  "rule_id?": "string",
+  // verified (deterministic) | evidence (confirm manually) | human_only (out of scope).
+  "state?": "string",
+  "severity?": "string",
+  "evidence?": "string",
+  "location?": { "file?": "string", "line?": "number | null" },
+  "remediation_hint?": "string | null",
+});
 
-interface ReviewerFindingsReport {
-  schema_version?: string;
-  findings?: ReviewerFinding[] | null;
-}
+const ReviewerFindingsReport = type({
+  "schema_version?": "string",
+  "findings?": ReviewerFinding.array().or("null"),
+});
 
 /**
  * Map a reviewer `source` to a Concern source. The scanners Terramend also runs
@@ -82,7 +84,7 @@ function mapReviewerCategory(category: string | undefined): Concern["category"] 
  * repo-relative POSIX (same as the scanners) so ids and grouping stay portable.
  */
 export function parseReviewerFindings(json: string, cwd = ""): Concern[] {
-  const parsed = JSON.parse(json || "{}") as ReviewerFindingsReport;
+  const parsed = parseScannerJson(ReviewerFindingsReport, json, "reviewer findings");
   const out: Concern[] = [];
   for (const f of parsed.findings ?? []) {
     if (f.state === "human_only") continue;
@@ -121,38 +123,42 @@ export function parseReviewerFindings(json: string, cwd = ""): Concern[] {
 
 // --- SARIF ingestion (read_findings) --------------------------------------
 
-interface SarifLocation {
-  physicalLocation?: {
-    artifactLocation?: { uri?: string };
-    region?: { startLine?: number };
-  };
-}
-interface SarifSuppression {
-  kind: "inSource" | "external";
-  justification?: string;
-}
-interface SarifResult {
-  ruleId?: string;
-  level?: string;
-  message?: { text?: string };
-  locations?: SarifLocation[];
-  properties?: { "security-severity"?: string };
-  suppressions?: SarifSuppression[];
-}
-interface SarifRule {
-  id?: string;
-  helpUri?: string;
-  shortDescription?: { text?: string };
-}
-interface SarifRun {
-  tool?: { driver?: { name?: string; rules?: SarifRule[] } };
-  results?: SarifResult[];
-}
-interface SarifReport {
-  version?: string;
-  $schema?: string;
-  runs?: SarifRun[];
-}
+const SarifLocation = type({
+  "physicalLocation?": {
+    "artifactLocation?": { "uri?": "string" },
+    "region?": { "startLine?": "number" },
+  },
+});
+const SarifSuppression = type({
+  kind: "'inSource' | 'external'",
+  "justification?": "string",
+});
+const SarifResult = type({
+  "ruleId?": "string",
+  "level?": "string",
+  "message?": { "text?": "string" },
+  "locations?": SarifLocation.array(),
+  "properties?": { "security-severity?": "string" },
+  "suppressions?": SarifSuppression.array(),
+});
+const SarifRule = type({
+  "id?": "string",
+  "helpUri?": "string",
+  "shortDescription?": { "text?": "string" },
+});
+const SarifRun = type({
+  "tool?": { "driver?": { "name?": "string", "rules?": SarifRule.array() } },
+  "results?": SarifResult.array(),
+});
+const SarifReport = type({
+  "version?": "string",
+  "$schema?": "string",
+  "runs?": SarifRun.array(),
+});
+// the same shapes serve the emit side (buildSarifReport) as plain types.
+type SarifReport = typeof SarifReport.infer;
+type SarifRule = typeof SarifRule.infer;
+type SarifResult = typeof SarifResult.infer;
 
 /** true when a parsed JSON object looks like a SARIF report (the standard
  * scanner-output format) rather than a terraform-reviewer findings.json. */
@@ -204,7 +210,7 @@ function sarifSeverity(level: string | undefined, securitySeverity: string | und
 export function parseSarifFindings(json: string, cwd = ""): Concern[] {
   let report: SarifReport;
   try {
-    report = JSON.parse(json || "{}") as SarifReport;
+    report = parseScannerJson(SarifReport, json, "SARIF");
   } catch {
     return [];
   }

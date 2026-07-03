@@ -3,6 +3,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function planMode(t: ToolRef): Mode {
   return {
     name: "Plan",
+    nonCommitting: true,
     description:
       "Create plans, break down tasks, outline steps, analyze requirements, understand scope of work, or provide task breakdowns",
     prompt: `### Checklist

@@ -88,6 +88,7 @@ export function readOidcCreds(): OidcCreds | undefined {
 async function fetchOidcIdToken(creds: OidcCreds, audience: string): Promise<string> {
   const res = await fetch(`${creds.requestUrl}&audience=${encodeURIComponent(audience)}`, {
     headers: { Authorization: `Bearer ${creds.requestToken}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error(`OIDC token request failed: ${res.status} ${res.statusText}`);
@@ -275,6 +276,7 @@ const githubRequest = async <T>(
     method,
     headers: requestHeaders,
     ...(body && { body }),
+    signal: AbortSignal.timeout(30_000),
   });
 
   if (!response.ok) {

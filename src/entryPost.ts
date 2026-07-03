@@ -28,9 +28,9 @@
 // checked-out action repo, which has no node_modules for sha-pinned consumers.
 
 import { existsSync, readFileSync } from "node:fs";
+import { cloudFetch } from "#app/utils/cloudFetchCore";
 import { detectCodexRefresh } from "#app/utils/codexRefreshDetect";
 import * as core from "#app/utils/ghaCore";
-import { postApiFetch } from "#app/utils/postApiFetch";
 
 async function main(): Promise<void> {
   const raw = core.getState("codex_writeback");
@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   }
 
   try {
-    const response = await postApiFetch({
+    const response = await cloudFetch({
       path: "/api/runtime/secret",
       method: "PUT",
       headers: {

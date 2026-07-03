@@ -248,6 +248,7 @@ export async function revokeGitHubInstallationToken(token: string): Promise<void
         Authorization: `Bearer ${token}`,
         "X-GitHub-Api-Version": "2022-11-28",
       },
+      signal: AbortSignal.timeout(10_000),
     });
     log.debug("» installation token revoked");
   } catch (error) {

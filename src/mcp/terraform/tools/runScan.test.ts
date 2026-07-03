@@ -1,0 +1,199 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
+import {
+  runVerifyRemediation,
+  type VerifyScanners,
+} from "#app/mcp/terraform/tools/verifyRemediation";
+import {
+  buildConcern,
+  type Concern,
+  concernKeyOf,
+  type ScannerOutcome,
+  skipped,
+} from "#app/mcp/terraform/types";
+import { parseToolSelection } from "#app/utils/toolSelection";
+
+const tempDirs: string[] = [];
+
+function makeDir(files: Record<string, string> = {}): string {
+  const dir = mkdtempSync(join(tmpdir(), "terramend-run-scan-"));
+  tempDirs.push(dir);
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = join(dir, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content);
+  }
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeCtx(
+  cwd: string,
+  toolState: Record<string, unknown> = {},
+): LocalToolContext {
+  return {
+    payload: { cwd, toolsEnabled: parseToolSelection("all") },
+    toolState,
+    tmpdir: makeDir(),
+  } as unknown as LocalToolContext;
+}
+
+function concern(
+  source: Concern["source"],
+  rule: string,
+  file: string,
+  line: number | null,
+  severity: Concern["severity"],
+): Concern {
+  return buildConcern({
+    source,
+    rule,
+    file,
+    line,
+    severity,
+    category: "security",
+    evidence: `${rule} flagged`,
+    remediation_hint: null,
+  });
+}
+
+function ranOutcome(source: Concern["source"], concerns: Concern[]): ScannerOutcome {
+  return { source, ran: true, concerns };
+}
+
+const TF = 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
+
+describe("runScan (injected scanners)", () => {
+  it("aggregates concerns from multiple scanners and writes toolState.lastScanConcerns", async () => {
+    const cwd = makeDir({ "main.tf": TF });
+    const critical = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
+    const low = concern("tflint", "terraform_unused_declarations", "main.tf", 4, "low");
+    const scanners: ScanScanners = {
+      runScannersCached: () => [
+        ranOutcome("trivy", [critical]),
+        ranOutcome("tflint", [low]),
+        skipped("checkov", "checkov not installed"),
+      ],
+      changedTerraformFiles: () => null,
+    };
+    const ctx = makeCtx(cwd);
+
+    const result = await runScan(ctx, {}, scanners);
+
+    expect(result).toMatchObject({
+      ok: true,
+      scanned_dir: cwd,
+      scope: "full",
+      grouping: "file",
+    });
+    expect(result.scanners_ran).toEqual(["trivy", "tflint"]);
+    expect(result.scanners_skipped).toEqual([
+      { source: "checkov", reason: "checkov not installed" },
+    ]);
+    expect(result.summary).toEqual({
+      total: 2,
+      suppressed: 0,
+      groups: 1,
+      by_severity: { critical: 1, low: 1 },
+    });
+    expect(result.concerns.map((c) => c.id)).toEqual([critical.id, low.id]);
+    expect(result.concerns[0]).toMatchObject({ severity: "critical", source: "trivy" });
+    expect(ctx.toolState.lastScanConcerns?.map((c) => c.id)).toEqual([critical.id, low.id]);
+    expect(ctx.toolState.baselineConcernIds).toEqual([critical.id, low.id]);
+    expect(ctx.toolState.baselineConcernKeys).toEqual([
+      concernKeyOf(critical),
+      concernKeyOf(low),
+    ]);
+  });
+
+  it("keeps only concerns in changed files when the injected differ scopes a diff scan", async () => {
+    const cwd = makeDir({ "main.tf": TF, "other.tf": TF });
+    const inChanged = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high");
+    const outsideChanged = concern("trivy", "AVD-AWS-0002", "other.tf", 1, "high");
+    const scanners: ScanScanners = {
+      runScannersCached: () => [ranOutcome("trivy", [inChanged, outsideChanged])],
+      changedTerraformFiles: () => new Set(["main.tf"]),
+    };
+    const ctx = makeCtx(cwd);
+
+    const result = await runScan(ctx, { scan_scope: "diff" }, scanners);
+
+    expect(result.scope).toBe("diff");
+    expect(result.summary).toMatchObject({ total: 1, groups: 1 });
+    expect(result.concerns.map((c) => c.id)).toEqual([inChanged.id]);
+    expect(ctx.toolState.lastScanConcerns?.map((c) => c.id)).toEqual([inChanged.id]);
+    expect(ctx.toolState.baselineConcernIds).toEqual([inChanged.id, outsideChanged.id]);
+  });
+});
+
+describe("runVerifyRemediation (injected scanners)", () => {
+  const original = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
+  const stillPresent = concern("tflint", "terraform_unused_declarations", "main.tf", 4, "low");
+
+  it("maps requested ids through lastScanConcerns and partitions resolved vs remaining when the re-scan returns a subset", async () => {
+    const cwd = makeDir({ "main.tf": TF });
+    const shifted = concern("tflint", "terraform_unused_declarations", "main.tf", 9, "low");
+    const scanners: VerifyScanners = {
+      runScanners: () => [ranOutcome("tflint", [shifted])],
+    };
+    const ctx = makeCtx(cwd, {
+      lastScanConcerns: [original, stillPresent],
+      baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
+    });
+
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: [original.id, stillPresent.id] },
+      scanners,
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      verified: false,
+      resolved_count: 1,
+      remaining_count: 1,
+      resolved: [original.id],
+      remaining: [stillPresent.id],
+      has_regressions: false,
+      regressions: [],
+      scanners_ran: ["tflint"],
+    });
+    expect(result.regressions_note).toBeUndefined();
+  });
+
+  it("verifies a clean re-scan and reports a new concern as a regression", async () => {
+    const cwd = makeDir({ "main.tf": TF });
+    const introduced = concern("trivy", "AVD-AWS-0099", "main.tf", 7, "high");
+    const scanners: VerifyScanners = {
+      runScanners: () => [ranOutcome("trivy", [introduced])],
+    };
+    const ctx = makeCtx(cwd, {
+      lastScanConcerns: [original, stillPresent],
+      baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
+    });
+
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: [original.id, stillPresent.id] },
+      scanners,
+    );
+
+    expect(result).toMatchObject({
+      verified: true,
+      resolved_count: 2,
+      remaining_count: 0,
+      has_regressions: true,
+      regressions: [introduced.id],
+      confidence: "low",
+    });
+  });
+});

@@ -43,7 +43,9 @@ describe("apiFetch", () => {
     expect(init.method).toBe("GET");
     expect(init.headers).toEqual({});
     expect(init.body).toBeUndefined();
-    expect(init.signal).toBeUndefined();
+    // no caller-supplied signal → the shared core applies its default timeout
+    // so a stalled backend can't hang the action.
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("falls back to https://terramend.dev when API_URL is unset", async () => {

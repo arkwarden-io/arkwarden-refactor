@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { type } from "arktype";
 import { resolveBaseRef } from "#app/mcp/terraform/paths";
+import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { type RunResult, run } from "#app/mcp/terraform/subprocess";
 
 // --- infracost (cost lens) ------------------------------------------------
@@ -18,10 +20,7 @@ export interface CostBreakdown {
  * caller reports "unpriced" rather than a misleading $0.00.
  */
 export function parseInfracostBreakdown(stdout: string): CostBreakdown {
-  const parsed = JSON.parse(stdout || "{}") as {
-    totalMonthlyCost?: string | number | null;
-    currency?: string;
-  };
+  const parsed = parseScannerJson(InfracostBreakdownOutput, stdout, "infracost");
   const raw = parsed.totalMonthlyCost;
   const num = typeof raw === "number" ? raw : raw != null ? Number.parseFloat(raw) : Number.NaN;
   return {
@@ -29,6 +28,11 @@ export function parseInfracostBreakdown(stdout: string): CostBreakdown {
     currency: parsed.currency || "USD",
   };
 }
+
+const InfracostBreakdownOutput = type({
+  "totalMonthlyCost?": "string | number | null",
+  "currency?": "string",
+});
 
 export interface ResourceCost {
   name: string;
@@ -42,13 +46,9 @@ export interface ResourceCost {
  * (null/zero) resources; returns them sorted most-expensive first. Pure.
  */
 export function parseInfracostResources(stdout: string): ResourceCost[] {
-  let parsed: {
-    projects?: {
-      breakdown?: { resources?: { name?: string; monthlyCost?: string | number | null }[] };
-    }[];
-  };
+  let parsed: typeof InfracostResourcesOutput.infer;
   try {
-    parsed = JSON.parse(stdout || "{}");
+    parsed = parseScannerJson(InfracostResourcesOutput, stdout, "infracost");
   } catch {
     return [];
   }
@@ -65,6 +65,17 @@ export function parseInfracostResources(stdout: string): ResourceCost[] {
   }
   return out.sort((a, b) => b.monthlyCost - a.monthlyCost);
 }
+
+const InfracostResourcesOutput = type({
+  "projects?": type({
+    "breakdown?": {
+      "resources?": type({
+        "name?": "string",
+        "monthlyCost?": "string | number | null",
+      }).array(),
+    },
+  }).array(),
+});
 
 export interface CostDelta {
   currency: string;

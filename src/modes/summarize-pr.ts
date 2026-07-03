@@ -3,6 +3,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function summarizePrMode(t: ToolRef): Mode {
   return {
     name: "SummarizePr",
+    nonCommitting: true,
     description:
       "Summarize a pull request's changes in a single structured comment — what it does, the key changes, and any areas worth a closer look. Does NOT review, approve, or change code (use Review for a verdict).",
     prompt: `### Checklist

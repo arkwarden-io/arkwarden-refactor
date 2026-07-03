@@ -1,15 +1,13 @@
 import { defineConfig } from "vitest/config";
+import { BASE_EXCLUDE, baseTest } from "./vitest.shared.ts";
 
 // config for main-only tests (see *.main.test.ts). runs the catalog drift
 // suite explicitly; the default vitest.config.ts excludes these files so PR
 // CI stays unaffected by upstream catalog changes.
 export default defineConfig({
   test: {
-    globals: true,
-    environment: "node",
+    ...baseTest,
     include: ["**/*.main.test.ts"],
-    exclude: ["**/node_modules/**", "**/.temp/**", "**/.pnpm-store/**"],
-    globalSetup: ["./vitest.global-setup.ts"],
-    setupFiles: ["./vitest.setup.ts"],
+    exclude: BASE_EXCLUDE,
   },
 });

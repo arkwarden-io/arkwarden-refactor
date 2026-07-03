@@ -6,6 +6,7 @@ import type { Mode, ToolRef } from "./types.ts";
 export function reviewMode(t: ToolRef): Mode {
   return {
     name: "Review",
+    nonCommitting: true,
     description:
       "Review code, PRs, or implementations; provide feedback or suggestions; identify issues; or check code quality, style, and correctness",
     prompt: `### Checklist

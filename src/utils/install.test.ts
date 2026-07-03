@@ -341,6 +341,7 @@ describe("installFromGithub", () => {
     expect(fetchUrl(fetchMock, 0)).toBe("https://api.github.com/repos/o/r/releases/tags/v2");
     expect(fetchMock).toHaveBeenCalledWith(expect.any(String), {
       headers: { Authorization: "Bearer ghs_tok" },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -538,6 +539,7 @@ describe("installFromGithubTarball", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(expect.any(String), {
       headers: { Authorization: "Bearer ghs_tok" },
+      signal: expect.any(AbortSignal),
     });
   });
 
