@@ -32,6 +32,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { collectModuleInterface, type ModuleInterface } from "#app/mcp/modules";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { $ } from "#app/utils/shell";
 import packageJson from "#package.json" with { type: "json" };
@@ -260,7 +261,7 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
       // the refactor verdict comes from the RECORDED proof, never self-report:
       // a proof recorded this run wins; the proposed_unproven flag only applies
       // when no proof ran (the b.4 no-plan path); otherwise no refactor section.
-      const equivalence = ctx.toolState.refactorEquivalence;
+      const equivalence = scanSessionOf(ctx.toolState).refactorEquivalence;
       const verdict: ModuleDocsVerdict | undefined = equivalence
         ? equivalence.equivalent
           ? "equivalence-proven"

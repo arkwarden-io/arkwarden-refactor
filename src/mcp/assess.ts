@@ -8,6 +8,7 @@ import {
   baselineDelta,
   loadBaselineWithMeta,
 } from "#app/mcp/terraform/baseline";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { attachSourceSnippets, runScanners } from "#app/mcp/terraform/scanners";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
@@ -488,7 +489,7 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       // so finalizeSuccessRun's emitFindingsOutputs + reportToCloud fire — assess IS
       // the report path, but lastScanConcerns was only ever set by terraform_scan
       // (Remediate), so Cloud reporting silently no-opped in Assess.
-      ctx.toolState.lastScanConcerns = concerns;
+      scanSessionOf(ctx.toolState).lastScanConcerns = concerns;
       const markdown = renderAssessmentMarkdown(scorecard, { delta });
 
       const ran = outcomes.filter((o) => o.ran).map((o) => o.source);

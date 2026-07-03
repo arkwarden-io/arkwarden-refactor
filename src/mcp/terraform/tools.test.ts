@@ -228,7 +228,7 @@ describe("TerraformScanTool", () => {
       doc_url: "https://avd.aquasec.com/misconfig/avd-aws-0001",
     });
     // baseline captured severity-unfiltered.
-    expect(ctx.toolState.baselineConcernIds).toHaveLength(4);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toHaveLength(4);
     // one file-group, escalated by the critical security finding.
     expect(at(result.groups, 0)).toMatchObject({
       file: "main.tf",
@@ -276,7 +276,7 @@ describe("TerraformScanTool", () => {
       licence_gated: expect.arrayContaining(["tflint"]),
     });
     // the tflint concern is absent from the baseline, so verify stays consistent.
-    expect(ctx.toolState.baselineConcernIds).toHaveLength(3);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toHaveLength(3);
   });
 
   it("runs tflint when it is the licence-aware opt-in in tools_enabled", async () => {
@@ -320,7 +320,7 @@ describe("TerraformScanTool", () => {
       groups: 1,
       by_severity: { critical: 1, high: 1 },
     });
-    expect(ctx.toolState.baselineConcernIds).toHaveLength(4);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toHaveLength(4);
   });
 
   it("falls back to the run's configured severityThreshold when no arg is given", async () => {
@@ -540,7 +540,7 @@ describe("TerraformValidateTool", () => {
     // stops a scoped remediation reformatting the whole file.
     const cwd = makeDir({ "main.tf": 'resource "x" "y" {}\n' });
     dispatch = scannersDispatch({ validate: CLEAN_JSON, tflint: CLEAN_JSON });
-    const ctx = makeCtx(cwd, { toolState: { baselineFmtDriftFiles: ["main.tf"] } });
+    const ctx = makeCtx(cwd, { toolState: { scanSession: { baselineFmtDriftFiles: ["main.tf"] } } });
 
     const result = await runTool(TerraformValidateTool(ctx));
 
@@ -553,7 +553,7 @@ describe("TerraformValidateTool", () => {
     const cwd = makeDir({ "main.tf": 'resource "x" "y" {}\n' });
     dispatch = scannersDispatch({ validate: CLEAN_JSON, tflint: CLEAN_JSON });
     // the baseline recorded a different file as drifted; main.tf's drift is new.
-    const ctx = makeCtx(cwd, { toolState: { baselineFmtDriftFiles: ["other.tf"] } });
+    const ctx = makeCtx(cwd, { toolState: { scanSession: { baselineFmtDriftFiles: ["other.tf"] } } });
 
     const result = await runTool(TerraformValidateTool(ctx));
 
@@ -627,7 +627,7 @@ describe("TerraformVerifyRemediationTool", () => {
   it("partitions concern ids into resolved vs remaining against the re-scan", async () => {
     const cwd = makeDir({ "main.tf": "x\n" });
     dispatch = cleanButFmt();
-    const ctx = makeCtx(cwd, { toolState: { baselineConcernIds: [FMT_CONCERN_ID] } });
+    const ctx = makeCtx(cwd, { toolState: { scanSession: { baselineConcernIds: [FMT_CONCERN_ID] } } });
 
     const result = await runTool(TerraformVerifyRemediationTool(ctx), {
       concern_ids: [FMT_CONCERN_ID, "feedface0000"],
@@ -651,7 +651,7 @@ describe("TerraformVerifyRemediationTool", () => {
   it("reports a regression when the fix introduced a concern absent from the baseline", async () => {
     const cwd = makeDir({ "main.tf": "x\n" });
     dispatch = cleanButFmt();
-    const ctx = makeCtx(cwd, { toolState: { baselineConcernIds: [] } });
+    const ctx = makeCtx(cwd, { toolState: { scanSession: { baselineConcernIds: [] } } });
 
     const result = await runTool(TerraformVerifyRemediationTool(ctx), {
       concern_ids: ["gone000000"],
@@ -685,10 +685,12 @@ describe("TerraformVerifyRemediationTool", () => {
     dispatch = cleanButFmt();
     const ctx = makeCtx(cwd, {
       toolState: {
-        baselineConcernIds: [FMT_CONCERN_ID],
-        lastIdempotent: true,
-        lastBlastTier: "low",
-        lastCostDirection: "no-change",
+        scanSession: {
+          baselineConcernIds: [FMT_CONCERN_ID],
+          lastIdempotent: true,
+          lastBlastTier: "low",
+          lastCostDirection: "no-change",
+        },
       },
     });
 
@@ -783,7 +785,7 @@ describe("InfracostDiffTool", () => {
       { name: "aws_instance.web", monthlyCost: 30 },
     ]);
     expect(result.note).toBeUndefined();
-    expect(ctx.toolState.lastCostDirection).toBe("increase");
+    expect(ctx.toolState.scanSession?.lastCostDirection).toBe("increase");
   });
 
   it("reports current cost only (with a note) when no baseline is resolvable", async () => {
@@ -837,7 +839,7 @@ describe("TerraformEmitSarifTool", () => {
 
     await runTool(TerraformEmitSarifTool(ctx), { output_path: "custom.sarif" });
 
-    expect(ctx.toolState.emittedSarifPath).toBe(join(cwd, "custom.sarif"));
+    expect(ctx.toolState.scanSession?.emittedSarifPath).toBe(join(cwd, "custom.sarif"));
   });
 
   it("resolves a relative output_path against the workspace and an in-workspace absolute one as-is", async () => {
@@ -1007,11 +1009,11 @@ describe("TerraformPlanTool", () => {
     ]);
     expect(result.plan_text).toContain("Plan: 1 to add");
     // toolState recorded for the push-time destroy block + confidence label.
-    expect(ctx.toolState.plannedDestroy).toMatchObject({
+    expect(ctx.toolState.scanSession?.plannedDestroy).toMatchObject({
       stateful: [{ address: "aws_db_instance.db", action: "delete", type: "aws_db_instance" }],
     });
-    expect(ctx.toolState.lastBlastTier).toBe("low");
-    expect(ctx.toolState.lastIdempotent).toBe(true);
+    expect(ctx.toolState.scanSession?.lastBlastTier).toBe("low");
+    expect(ctx.toolState.scanSession?.lastIdempotent).toBe(true);
   });
 
   it("flags a non-deterministic plan (second plan disagrees) as needs-human", async () => {
@@ -1042,7 +1044,7 @@ describe("TerraformPlanTool", () => {
     expect(result.needs_human_reasons).toEqual(
       expect.arrayContaining([expect.stringMatching(/non-deterministic plan/)]),
     );
-    expect(ctx.toolState.lastIdempotent).toBe(false);
+    expect(ctx.toolState.scanSession?.lastIdempotent).toBe(false);
   });
 
   it("plans every discovered root and reports the ones that could not plan", async () => {
@@ -1170,7 +1172,7 @@ describe("ReadFindingsTool", () => {
       doc_url: null,
     });
     // baseline captured for the later regression diff.
-    expect(ctx.toolState.baselineConcernIds).toHaveLength(2);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toHaveLength(2);
   });
 
   it("honours an explicit in-workspace path, by-rule grouping, and the configured threshold", async () => {

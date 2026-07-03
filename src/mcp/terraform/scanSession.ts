@@ -1,0 +1,136 @@
+import type { Concern } from "#app/mcp/terraform/types";
+
+/**
+ * The terraform tool-to-tool session: the explicit, typed channel the terraform
+ * MCP tools use to hand results to one another (and to end-of-run reporting)
+ * across separate, agent-mediated invocations.
+ *
+ * This used to be ~11 loose fields on the 69-field `ToolState` god-bag, where
+ * the coupling was invisible in every signature and the ordering was silently
+ * load-bearing. Naming the channel makes the contract greppable and testable:
+ *
+ *   - `terraform_scan` / `terraform_assess` / `read_findings` POPULATE the
+ *     baseline (`baselineConcernIds` / `baselineConcernKeys` /
+ *     `baselineFmtDriftFiles`) and the acted-on set (`lastScanConcerns`).
+ *   - `terraform_plan` POPULATES `plannedDestroy` + the confidence signals
+ *     (`lastBlastTier`, `lastIdempotent`); `infracost_diff` populates
+ *     `lastCostDirection`; `terraform_emit_sarif` sets `emittedSarifPath`;
+ *     the refactor equivalence check sets `refactorEquivalence` and
+ *     `terraform_emit_evidence` sets `refactorProposedUnproven`.
+ *   - `terraform_verify_remediation` CONSUMES the baseline + confidence signals;
+ *     `terraform_validate` consumes `baselineFmtDriftFiles`; the push guardrails
+ *     consume `plannedDestroy` / `refactorEquivalence`; end-of-run reporting
+ *     (`runLifecycle`, `cloudReport`) consumes `lastScanConcerns` /
+ *     `emittedSarifPath` / the refactor markers.
+ *
+ * Every field is still LITERAL (records a thing that happened) and every
+ * consumer degrades gracefully when its producer didn't run this session
+ * (`undefined`), so the ordering is documented here rather than assumed.
+ * Reach it through {@link scanSessionOf} so a partially-constructed `ToolState`
+ * (chiefly in tests) lazily gets a session rather than throwing.
+ */
+export interface ScanSession {
+  // full pre-fix scan id set (the deduped union of every scanner's concern ids,
+  // unfiltered by severity), captured by terraform_scan. read by
+  // terraform_verify_remediation to compute regressions = current −
+  // baseline (concern ids the fix INTRODUCED). undefined until the first scan.
+  baselineConcernIds?: string[];
+  // enterprise-integrity — the LINE-INDEPENDENT keys (concernKeyOf) of the
+  // same full pre-fix baseline. terraform_verify_remediation diffs on these, not
+  // raw ids, so a fix that SHIFTS lines (almost every fix) can't make an unfixed
+  // concern look resolved nor a pre-existing one look like a regression. Set
+  // alongside baselineConcernIds by terraform_scan / read_findings.
+  baselineConcernKeys?: string[];
+  // files that already failed `terraform fmt -check` at the pre-fix baseline
+  // scan (before any edit). read by terraform_validate so PRE-EXISTING style
+  // drift the run didn't introduce never gates `passed` — a scoped remediation
+  // must not reformat unrelated lines just to clear drift the file already had.
+  // Set alongside baselineConcernIds by terraform_scan / read_findings;
+  // undefined until the first scan (validate then falls back to gating on all
+  // drift, preserving pre-change behaviour outside the remediation flow).
+  baselineFmtDriftFiles?: string[];
+  // the most recent terraform_scan's reported concern set (post scope/severity
+  // filtering — what the run acted on). read at end-of-run by
+  // finalizeSuccessRun to emit the SARIF artifact + findings-count output, and
+  // by cloudReport to build the dashboard report. undefined until a scan ran;
+  // [] means the scan came back clean.
+  lastScanConcerns?: Concern[];
+  // destructive resources the most recent terraform_plan reported, partitioned
+  // into stateful (data-bearing, high-risk) and ephemeral. set by
+  // terraform_plan; read by the destroy-block guardrail (mcp/guardrails.ts) at
+  // push time so a fix that would delete/replace a datastore is blocked on the
+  // plan's evidence rather than the agent's self-report.
+  plannedDestroy?: {
+    stateful: { address: string; action: string; type: string }[];
+    ephemeral: { address: string; action: string; type: string }[];
+  };
+  // verification signals the confidence label aggregates, each recorded
+  // by the tool that produced it: terraform_plan sets blastTier + idempotent
+  // (undefined when no plan ran), infracost_diff sets costDirection. read by
+  // terraform_verify_remediation's computeConfidence so the PR's confidence is
+  // computed from real evidence, not the agent's word.
+  lastBlastTier?: "low" | "medium" | "high";
+  lastIdempotent?: boolean;
+  lastCostDirection?: "increase" | "decrease" | "no-change" | "unknown";
+  // absolute path of a SARIF file the agent wrote via terraform_emit_sarif.
+  // set by that tool on a successful write. read by finalizeSuccessRun's
+  // findings-output step so the end-of-run safety-net emit does NOT clobber an
+  // agent-emitted report (which may use a lower threshold / custom path) — it
+  // points findings-sarif-path at this file instead of rewriting.
+  emittedSarifPath?: string;
+  // the most recent terraform_equivalence_check verdict (the keys-free refactor
+  // EQUIVALENCE proof). set by that tool; read by the assertRefactorEquivalence
+  // push guardrail (mcp/guardrails.ts) so a refactor whose equivalence couldn't
+  // be proven — most dangerously, an UNCOVERED `moved {}` block, which would
+  // silently destroy/recreate live resources — is hard-blocked at push time on
+  // the proof's evidence, never the agent's self-report. undefined until the
+  // equivalence check runs, so it only ever gates an actual refactor flow.
+  refactorEquivalence?: {
+    equivalent: boolean;
+    // the keys-free sub-results, recorded so terraform_emit_evidence can render
+    // the equivalence statement with the proof that backs each claim (§8).
+    resource_set_equivalent: boolean;
+    arg_names_equivalent: boolean;
+    moves_exhaustive: boolean;
+    moves_detected: number;
+    validate_passed: boolean;
+    fmt_clean: boolean;
+    uncovered_moves: { from: string; to: string }[];
+    reasons: string[];
+  };
+  // set by terraform_emit_evidence when it records a b.4 third-party-module
+  // adoption shipped WITHOUT a plan (the `proposed — unproven` marker). read by
+  // the Cloud report (cloudReport.ts) so the dashboard shows that unmissable
+  // marker rather than implying a proof. An actual equivalence proof
+  // (refactorEquivalence) always takes precedence over this flag.
+  refactorProposedUnproven?: boolean;
+}
+
+/** A fresh, empty terraform session. */
+export function createScanSession(): ScanSession {
+  return {};
+}
+
+/**
+ * The single entry point to the terraform session on a `ToolState`. Lazily
+ * initializes it, so a partially-constructed `ToolState` (chiefly test fixtures
+ * that cast `{}`) still reads and writes safely rather than dereferencing
+ * `undefined`. In production `initToolState` seeds it, so this only ever
+ * lazy-creates for such fixtures.
+ */
+export function scanSessionOf(toolState: { scanSession?: ScanSession }): ScanSession {
+  toolState.scanSession ??= {};
+  return toolState.scanSession;
+}
+
+/**
+ * true once terraform_scan / read_findings captured a pre-fix baseline this
+ * session. terraform_verify_remediation key-maps requested ids against the
+ * baseline when this holds, and reports regressions on that basis; otherwise it
+ * falls back to raw-id matching and marks regressions as unchecked.
+ */
+export function hasBaseline(session: ScanSession): boolean {
+  return (
+    session.baselineConcernKeys !== undefined || session.baselineConcernIds !== undefined
+  );
+}

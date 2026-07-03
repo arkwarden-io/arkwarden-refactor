@@ -34,6 +34,7 @@ import {
   walkTfFiles,
 } from "#app/mcp/modules";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
 import { run } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
@@ -797,7 +798,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
 
       // record for the push-time hard-fail guardrail (read in guardrails.ts) and
       // the evidence bundle (read in terraform_emit_evidence).
-      ctx.toolState.refactorEquivalence = {
+      scanSessionOf(ctx.toolState).refactorEquivalence = {
         equivalent,
         resource_set_equivalent: result.resource_set_equivalent,
         arg_names_equivalent: result.arg_names_equivalent,

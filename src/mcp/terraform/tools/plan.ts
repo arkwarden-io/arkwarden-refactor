@@ -3,6 +3,7 @@ import { isGuardedModeName, partitionStatefulDestroy } from "#app/mcp/guardrails
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { resolveRoots } from "#app/mcp/terraform/paths";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   aggregatePlans,
   classifyDestructive,
@@ -173,6 +174,175 @@ export function collectCloudCredentials(): Record<string, string> {
 
 export const TerraformPlanParams = type({});
 
+export interface PlanRunners {
+  planOneRoot: (absDir: string, creds: Record<string, string>) => RootPlanOutcome;
+  hasCloudCredentials: () => boolean;
+}
+
+const realRunners: PlanRunners = { planOneRoot, hasCloudCredentials };
+
+export async function runPlan(
+  ctx: LocalToolContext,
+  runners: PlanRunners = realRunners,
+) {
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  if (!runners.hasCloudCredentials()) {
+    return skipResult(
+      "no_cloud_credentials",
+      "no cloud credentials detected — terraform plan needs provider/backend access; skipped (add AWS/Azure/GCP creds or an OIDC role to enable it)",
+    );
+  }
+  // fold the optional module credentials into the plan env so `terraform init`
+  // can resolve a private cross-repo `git::` module (GIT_CONFIG_*) or a private
+  // registry module (TF_TOKEN_<host>). Neither key namespace collides with the
+  // cloud creds; the operator-supplied registry token is added here because
+  // collectCloudCredentials() only sees a TF_TOKEN_* that's already in the env.
+  const creds = {
+    ...collectCloudCredentials(),
+    ...(resolveModuleCredentialEnv(ctx.payload, {
+      sshKeyDir: ctx.tmpdir,
+    }) ?? {}),
+  };
+
+  // multi-root: plan EACH root (example-estate: terraform/ + terraform/core/) and
+  // aggregate. resolveRoots falls back to [cwd] for a single-root repo, so
+  // behaviour there is identical to before.
+  const roots = resolveRoots(cwd);
+  const perRoot = roots.map((r) => ({
+    dir: r.relDir || ".",
+    outcome: runners.planOneRoot(r.absDir, creds),
+  }));
+  const ran = perRoot.filter((p) => p.outcome.ran);
+  if (ran.length === 0) {
+    // every root skipped — surface the first reason (e.g. not installed / init failed).
+    const reason =
+      perRoot[0]?.outcome.skipReason ?? "no terraform root could be planned";
+    const code = reason.includes("not installed")
+      ? "terraform_not_installed"
+      : reason.includes("init failed")
+        ? "terraform_init_failed"
+        : "terraform_plan_failed";
+    return skipResult(code, `terraform plan skipped — ${reason}`);
+  }
+
+  const rootPlans: RootPlan[] = ran.map((p) => ({
+    dir: p.dir,
+    summary: p.outcome.summary!,
+    stable: p.outcome.stable!,
+  }));
+  const agg = aggregatePlans(rootPlans);
+  const classified = classifyDestructive(agg.destructive);
+  const blastRadius = computeBlastRadius(agg.changed);
+  // record the UNION across roots so the push-time destroy-block guardrail
+  // blocks if ANY root would destroy/replace a stateful resource.
+  const session = scanSessionOf(ctx.toolState);
+  session.plannedDestroy = {
+    stateful: classified.stateful,
+    ephemeral: classified.ephemeral,
+  };
+  // Blast-radius pre-flight: surface, at PLAN time, which stateful
+  // destroy/replaces are NOT covered by the operator's `allow_replace` —
+  // i.e. what the push-time destroy guardrail (assertNoBlockedDestroy) would
+  // block. A committing mode can then abandon BEFORE the wasted commit/push
+  // round-trip rather than discovering the block at push. `push_will_block`
+  // is the same predicate the guardrail uses (guarded mode + uncovered
+  // stateful destroy); read-only modes never push, so it is false there.
+  const allowReplace = ctx.payload.allowReplace ?? [];
+  const { blocked: blockedDestructive } = partitionStatefulDestroy(
+    classified.stateful,
+    allowReplace,
+  );
+  const pushWillBlock =
+    isGuardedModeName(ctx.toolState.selectedMode) &&
+    blockedDestructive.length > 0;
+  // record the blast tier + idempotency for the confidence label.
+  session.lastBlastTier = blastRadius.tier;
+  session.lastIdempotent = agg.idempotent;
+
+  // per-root human-readable plans, headed by root, for the PR <details>.
+  const planTextParts = ran
+    .filter((p) => p.outcome.planText)
+    .map((p) =>
+      ran.length > 1
+        ? `### Root: ${p.dir}\n${p.outcome.planText}`
+        : p.outcome.planText,
+    );
+  const planText = planTextParts.length
+    ? planTextParts.join("\n\n").slice(0, 20_000)
+    : undefined;
+  const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome
+    .stabilityReason;
+
+  // deterministic escalation to human review.
+  const escalationReasons: string[] = [];
+  if (blastRadius.tier === "high") {
+    escalationReasons.push(
+      `high blast radius (${blastRadius.resourceCount} resources / ${blastRadius.modules.length} modules)`,
+    );
+  }
+  if (classified.stateful.length > 0) {
+    escalationReasons.push(
+      `${classified.stateful.length} stateful resource(s) would be destroyed/replaced`,
+    );
+  }
+  if (!agg.idempotent)
+    escalationReasons.push("non-deterministic plan (perpetual-diff smell)");
+
+  log.info(
+    `» terraform_plan: +${agg.add} ~${agg.change} -${agg.destroy} across ${ran.length} root(s) ` +
+      `[blast: ${blastRadius.tier}, ${blastRadius.resourceCount} res / ${blastRadius.modules.length} mod]` +
+      (agg.hasDestroyOrReplace
+        ? ` (DESTRUCTIVE: ${agg.destructive.length}, stateful: ${classified.stateful.length})`
+        : "") +
+      (agg.idempotent ? "" : " ⚠ UNSTABLE (non-deterministic plan)") +
+      (escalationReasons.length ? " ⚠ needs-human" : ""),
+  );
+  return toolOk({
+    ran: true,
+    roots_planned: ran.map((p) => p.dir),
+    to_add: agg.add,
+    to_change: agg.change,
+    to_destroy: agg.destroy,
+    has_destroy_or_replace: agg.hasDestroyOrReplace,
+    destructive: agg.destructive,
+    // data-bearing resources that would be lost — these block the push
+    // unless allowed via `allow_replace`.
+    stateful_destructive: classified.stateful,
+    // blast-radius pre-flight: the stateful destroy/replaces NOT covered by
+    // `allow_replace` (what the push-time guardrail would block), and whether
+    // a push in this mode would actually be blocked — so a committing mode can
+    // abandon before the wasted commit/push instead of failing at push.
+    ...(blockedDestructive.length
+      ? { blocked_destructive: blockedDestructive }
+      : {}),
+    push_will_block: pushWillBlock,
+    // how much this fix touches; `high` should force human review.
+    blast_radius: blastRadius,
+    // false when any root's second plan disagreed (perpetual-diff smell).
+    idempotent: agg.idempotent,
+    idempotency_warning: idempotencyWarning,
+    // state-only moves and the modularization no-op gate.
+    moved_count: agg.moved.length,
+    ...(agg.moved.length ? { moved: agg.moved.slice(0, 50) } : {}),
+    refactor_safe: isPureMovePlan(agg),
+    // deterministic escalation to human review.
+    needs_human: escalationReasons.length > 0,
+    ...(escalationReasons.length
+      ? { needs_human_reasons: escalationReasons }
+      : {}),
+    // full human-readable plan(s) for a collapsed <details> block.
+    ...(planText ? { plan_text: planText } : {}),
+    // roots where plan couldn't run (no backend creds for that root, etc.).
+    ...(perRoot.some((p) => !p.outcome.ran)
+      ? {
+          roots_skipped: perRoot
+            .filter((p) => !p.outcome.ran)
+            .map((p) => ({ dir: p.dir, reason: p.outcome.skipReason })),
+        }
+      : {}),
+  });
+}
+
 export function TerraformPlanTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_plan",
@@ -195,160 +365,6 @@ export function TerraformPlanTool(ctx: LocalToolContext) {
       "zero add/change/destroy) — if a modularization PR's plan is NOT refactor_safe, fix the moved blocks " +
       "rather than accepting resource churn.",
     parameters: TerraformPlanParams,
-    execute: execute(async () => {
-      const cwd = ctx.payload.cwd ?? process.cwd();
-      if (!hasCloudCredentials()) {
-        return skipResult(
-          "no_cloud_credentials",
-          "no cloud credentials detected — terraform plan needs provider/backend access; skipped (add AWS/Azure/GCP creds or an OIDC role to enable it)",
-        );
-      }
-      // fold the optional module credentials into the plan env so `terraform init`
-      // can resolve a private cross-repo `git::` module (GIT_CONFIG_*) or a private
-      // registry module (TF_TOKEN_<host>). Neither key namespace collides with the
-      // cloud creds; the operator-supplied registry token is added here because
-      // collectCloudCredentials() only sees a TF_TOKEN_* that's already in the env.
-      const creds = {
-        ...collectCloudCredentials(),
-        ...(resolveModuleCredentialEnv(ctx.payload, {
-          sshKeyDir: ctx.tmpdir,
-        }) ?? {}),
-      };
-
-      // multi-root: plan EACH root (example-estate: terraform/ + terraform/core/) and
-      // aggregate. resolveRoots falls back to [cwd] for a single-root repo, so
-      // behaviour there is identical to before.
-      const roots = resolveRoots(cwd);
-      const perRoot = roots.map((r) => ({
-        dir: r.relDir || ".",
-        outcome: planOneRoot(r.absDir, creds),
-      }));
-      const ran = perRoot.filter((p) => p.outcome.ran);
-      if (ran.length === 0) {
-        // every root skipped — surface the first reason (e.g. not installed / init failed).
-        const reason =
-          perRoot[0]?.outcome.skipReason ??
-          "no terraform root could be planned";
-        const code = reason.includes("not installed")
-          ? "terraform_not_installed"
-          : reason.includes("init failed")
-            ? "terraform_init_failed"
-            : "terraform_plan_failed";
-        return skipResult(code, `terraform plan skipped — ${reason}`);
-      }
-
-      const rootPlans: RootPlan[] = ran.map((p) => ({
-        dir: p.dir,
-        summary: p.outcome.summary!,
-        stable: p.outcome.stable!,
-      }));
-      const agg = aggregatePlans(rootPlans);
-      const classified = classifyDestructive(agg.destructive);
-      const blastRadius = computeBlastRadius(agg.changed);
-      // record the UNION across roots so the push-time destroy-block guardrail
-      // blocks if ANY root would destroy/replace a stateful resource.
-      ctx.toolState.plannedDestroy = {
-        stateful: classified.stateful,
-        ephemeral: classified.ephemeral,
-      };
-      // Blast-radius pre-flight: surface, at PLAN time, which stateful
-      // destroy/replaces are NOT covered by the operator's `allow_replace` —
-      // i.e. what the push-time destroy guardrail (assertNoBlockedDestroy) would
-      // block. A committing mode can then abandon BEFORE the wasted commit/push
-      // round-trip rather than discovering the block at push. `push_will_block`
-      // is the same predicate the guardrail uses (guarded mode + uncovered
-      // stateful destroy); read-only modes never push, so it is false there.
-      const allowReplace = ctx.payload.allowReplace ?? [];
-      const { blocked: blockedDestructive } = partitionStatefulDestroy(
-        classified.stateful,
-        allowReplace,
-      );
-      const pushWillBlock =
-        isGuardedModeName(ctx.toolState.selectedMode) && blockedDestructive.length > 0;
-      // record the blast tier + idempotency for the confidence label.
-      ctx.toolState.lastBlastTier = blastRadius.tier;
-      ctx.toolState.lastIdempotent = agg.idempotent;
-
-      // per-root human-readable plans, headed by root, for the PR <details>.
-      const planTextParts = ran
-        .filter((p) => p.outcome.planText)
-        .map((p) =>
-          ran.length > 1
-            ? `### Root: ${p.dir}\n${p.outcome.planText}`
-            : p.outcome.planText,
-        );
-      const planText = planTextParts.length
-        ? planTextParts.join("\n\n").slice(0, 20_000)
-        : undefined;
-      const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome
-        .stabilityReason;
-
-      // deterministic escalation to human review.
-      const escalationReasons: string[] = [];
-      if (blastRadius.tier === "high") {
-        escalationReasons.push(
-          `high blast radius (${blastRadius.resourceCount} resources / ${blastRadius.modules.length} modules)`,
-        );
-      }
-      if (classified.stateful.length > 0) {
-        escalationReasons.push(
-          `${classified.stateful.length} stateful resource(s) would be destroyed/replaced`,
-        );
-      }
-      if (!agg.idempotent)
-        escalationReasons.push("non-deterministic plan (perpetual-diff smell)");
-
-      log.info(
-        `» terraform_plan: +${agg.add} ~${agg.change} -${agg.destroy} across ${ran.length} root(s) ` +
-          `[blast: ${blastRadius.tier}, ${blastRadius.resourceCount} res / ${blastRadius.modules.length} mod]` +
-          (agg.hasDestroyOrReplace
-            ? ` (DESTRUCTIVE: ${agg.destructive.length}, stateful: ${classified.stateful.length})`
-            : "") +
-          (agg.idempotent ? "" : " ⚠ UNSTABLE (non-deterministic plan)") +
-          (escalationReasons.length ? " ⚠ needs-human" : ""),
-      );
-      return toolOk({
-        ran: true,
-        roots_planned: ran.map((p) => p.dir),
-        to_add: agg.add,
-        to_change: agg.change,
-        to_destroy: agg.destroy,
-        has_destroy_or_replace: agg.hasDestroyOrReplace,
-        destructive: agg.destructive,
-        // data-bearing resources that would be lost — these block the push
-        // unless allowed via `allow_replace`.
-        stateful_destructive: classified.stateful,
-        // blast-radius pre-flight: the stateful destroy/replaces NOT covered by
-        // `allow_replace` (what the push-time guardrail would block), and whether
-        // a push in this mode would actually be blocked — so a committing mode can
-        // abandon before the wasted commit/push instead of failing at push.
-        ...(blockedDestructive.length ? { blocked_destructive: blockedDestructive } : {}),
-        push_will_block: pushWillBlock,
-        // how much this fix touches; `high` should force human review.
-        blast_radius: blastRadius,
-        // false when any root's second plan disagreed (perpetual-diff smell).
-        idempotent: agg.idempotent,
-        idempotency_warning: idempotencyWarning,
-        // state-only moves and the modularization no-op gate.
-        moved_count: agg.moved.length,
-        ...(agg.moved.length ? { moved: agg.moved.slice(0, 50) } : {}),
-        refactor_safe: isPureMovePlan(agg),
-        // deterministic escalation to human review.
-        needs_human: escalationReasons.length > 0,
-        ...(escalationReasons.length
-          ? { needs_human_reasons: escalationReasons }
-          : {}),
-        // full human-readable plan(s) for a collapsed <details> block.
-        ...(planText ? { plan_text: planText } : {}),
-        // roots where plan couldn't run (no backend creds for that root, etc.).
-        ...(perRoot.some((p) => !p.outcome.ran)
-          ? {
-              roots_skipped: perRoot
-                .filter((p) => !p.outcome.ran)
-                .map((p) => ({ dir: p.dir, reason: p.outcome.skipReason })),
-            }
-          : {}),
-      });
-    }),
+    execute: execute(async () => runPlan(ctx)),
   });
 }

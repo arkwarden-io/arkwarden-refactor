@@ -385,8 +385,8 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
       { from: "aws_s3_bucket_versioning.logs", to: "module.storage.aws_s3_bucket_versioning.logs" },
     ]);
     // the verdict is recorded for the push-time guardrail.
-    expect(ctx.toolState.refactorEquivalence?.equivalent).toBe(false);
-    expect(ctx.toolState.refactorEquivalence?.uncovered_moves).toHaveLength(1);
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.equivalent).toBe(false);
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.uncovered_moves).toHaveLength(1);
   });
 
   it("detects a complete relocation as structurally equivalent (resource set + moves)", async () => {
@@ -411,7 +411,7 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
     expect(out.arg_names_equivalent).toBe(true);
     expect(out.moves_exhaustive).toBe(true);
     expect(out.moves_detected).toBe(2);
-    expect(ctx.toolState.refactorEquivalence).toBeDefined();
+    expect(ctx.toolState.scanSession?.refactorEquivalence).toBeDefined();
   });
 
   it("degrades to a no_baseline skip when the run-start commit is unknown", async () => {

@@ -5,6 +5,7 @@ import {
   groupConcernsByRule,
   planBatches,
 } from "#app/mcp/terraform/decisions";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import { dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
 import {
@@ -50,13 +51,14 @@ export function buildConcernResult(
   },
 ): ConcernResult {
   const fullBaseline = dedupe(rawConcerns);
-  ctx.toolState.baselineConcernIds = fullBaseline.map((c) => c.id);
-  ctx.toolState.baselineConcernKeys = fullBaseline.map((c) => concernKeyOf(c));
+  const session = scanSessionOf(ctx.toolState);
+  session.baselineConcernIds = fullBaseline.map((c) => c.id);
+  session.baselineConcernKeys = fullBaseline.map((c) => concernKeyOf(c));
   // the files already unformatted at this (pre-fix) scan. terraform_validate
   // subtracts these so PRE-EXISTING `terraform fmt` drift can't force a
   // whole-file reformat into a scoped fix. Captured from the raw set (fmt
   // concerns survive the threshold/scope filters that shape `active`).
-  ctx.toolState.baselineFmtDriftFiles = fullBaseline
+  session.baselineFmtDriftFiles = fullBaseline
     .filter((c) => c.source === "terraform-fmt")
     .map((c) => c.location.file);
 

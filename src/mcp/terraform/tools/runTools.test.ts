@@ -1,0 +1,257 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import type { PlanSummary } from "#app/mcp/terraform/plan";
+import {
+  type InfracostRunners,
+  runInfracostDiff,
+} from "#app/mcp/terraform/tools/infracostDiff";
+import { type PlanRunners, runPlan } from "#app/mcp/terraform/tools/plan";
+import { runValidate, type ValidateScanners } from "#app/mcp/terraform/tools/validate";
+import {
+  buildConcern,
+  type Concern,
+  type ScannerOutcome,
+} from "#app/mcp/terraform/types";
+import { parseToolSelection } from "#app/utils/toolSelection";
+
+// These suites prove the terraform tool orchestration is testable through the
+// injected runner/scanner seams alone — no `node:child_process` mock, no
+// `#app/mcp/shared` mock. They drive the extracted `runX` functions directly.
+
+const tempDirs: string[] = [];
+
+function makeTmp(): string {
+  const dir = mkdtempSync(join(tmpdir(), "terramend-run-tools-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+});
+
+function makeCtx(toolState: Record<string, unknown> = {}): LocalToolContext {
+  return {
+    payload: { cwd: makeTmp(), toolsEnabled: parseToolSelection("all") },
+    toolState,
+    tmpdir: makeTmp(),
+  } as unknown as LocalToolContext;
+}
+
+function fmtConcern(file: string): Concern {
+  return buildConcern({
+    source: "terraform-fmt",
+    rule: "unformatted",
+    file,
+    line: null,
+    severity: "low",
+    category: "style",
+    evidence: "file is not terraform-fmt clean",
+    remediation_hint: null,
+  });
+}
+
+function ran(source: Concern["source"], concerns: Concern[]): ScannerOutcome {
+  return { source, ran: true, concerns };
+}
+
+describe("runValidate (injected scanners)", () => {
+  it("passes a clean workspace and reports the checks that ran", async () => {
+    const scanners: ValidateScanners = {
+      scanFmt: () => ran("terraform-fmt", []),
+      scanValidate: () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+      scanTflint: () => ran("tflint", []),
+      collectProviderRequirements: () => [],
+      checkArgumentsAgainstSchema: () => ({ checked: true, unknown_arguments: [] }),
+    };
+
+    const result = await runValidate(makeCtx(), scanners);
+
+    expect(result).toMatchObject({
+      ok: true,
+      passed: true,
+      validate_incomplete: false,
+      schema_checked: true,
+      unknown_arguments: [],
+    });
+    expect(result.checks_ran).toEqual(["terraform-fmt", "terraform-validate", "tflint"]);
+    expect(result.preexisting_fmt_drift).toEqual([]);
+  });
+
+  it("carves pre-existing fmt drift out of the gate but gates on new drift", async () => {
+    const scanners: ValidateScanners = {
+      // one file drifted before this run (old.tf), one the fix left dirty (new.tf).
+      scanFmt: () => ran("terraform-fmt", [fmtConcern("old.tf"), fmtConcern("new.tf")]),
+      scanValidate: () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+      scanTflint: () => ran("tflint", []),
+      collectProviderRequirements: () => [],
+      checkArgumentsAgainstSchema: () => ({ checked: false, unknown_arguments: [] }),
+    };
+    const ctx = makeCtx({ scanSession: { baselineFmtDriftFiles: ["old.tf"] } });
+
+    const result = await runValidate(ctx, scanners);
+
+    expect(result.passed).toBe(false);
+    expect(result.preexisting_fmt_drift).toEqual(["old.tf"]);
+    expect(result.remaining_issues.map((c: Concern) => c.location.file)).toEqual(["new.tf"]);
+    // the schema cross-check was unavailable → advisory omitted, never blocks.
+    expect(result.schema_checked).toBe(false);
+  });
+
+  it("fails closed when a root ran but could not be validated", async () => {
+    const scanners: ValidateScanners = {
+      scanFmt: () => ran("terraform-fmt", []),
+      scanValidate: () => ({
+        source: "terraform-validate",
+        ran: true,
+        concerns: [],
+        unvalidated: 1,
+      }),
+      scanTflint: () => ran("tflint", []),
+      collectProviderRequirements: () => [],
+      checkArgumentsAgainstSchema: () => ({ checked: true, unknown_arguments: [] }),
+    };
+
+    const result = await runValidate(makeCtx(), scanners);
+
+    expect(result.passed).toBe(false);
+    expect(result.validate_incomplete).toBe(true);
+  });
+});
+
+describe("runInfracostDiff (injected runners)", () => {
+  const breakdownJson = JSON.stringify({ totalMonthlyCost: "12.50", currency: "USD" });
+
+  function runners(over: Partial<InfracostRunners> = {}): InfracostRunners {
+    return {
+      runInfracostBreakdown: () => ({ status: 0, stdout: breakdownJson, stderr: "", missing: false }),
+      infracostBaseline: () => null,
+      ...over,
+    };
+  }
+
+  it("skips (opt-in) when INFRACOST_API_KEY is unset", async () => {
+    vi.stubEnv("INFRACOST_API_KEY", "");
+    const result = await runInfracostDiff(makeCtx(), runners());
+    expect(result).toMatchObject({ ok: false, code: "infracost_key_unset", ran: false });
+  });
+
+  it("skips when the infracost CLI is absent", async () => {
+    vi.stubEnv("INFRACOST_API_KEY", "ic-key");
+    const result = await runInfracostDiff(
+      makeCtx(),
+      runners({
+        runInfracostBreakdown: () => ({ status: 0, stdout: "", stderr: "", missing: true }),
+      }),
+    );
+    expect(result).toMatchObject({ ok: false, code: "infracost_not_installed" });
+  });
+
+  it("skips on unparseable infracost json", async () => {
+    vi.stubEnv("INFRACOST_API_KEY", "ic-key");
+    const result = await runInfracostDiff(
+      makeCtx(),
+      runners({
+        runInfracostBreakdown: () => ({ status: 0, stdout: "not json", stderr: "", missing: false }),
+      }),
+    );
+    expect(result).toMatchObject({ ok: false, code: "infracost_parse_error" });
+  });
+
+  it("reports the current cost and records the cost direction when there is no baseline", async () => {
+    vi.stubEnv("INFRACOST_API_KEY", "ic-key");
+    const ctx = makeCtx();
+
+    const result = await runInfracostDiff(ctx, runners());
+
+    expect(result).toMatchObject({
+      ok: true,
+      ran: true,
+      currency: "USD",
+      current_monthly_cost: 12.5,
+      monthly_delta: null,
+    });
+    expect(result.note).toContain("Baseline cost unavailable");
+    expect(ctx.toolState.scanSession?.lastCostDirection).toBeDefined();
+  });
+});
+
+describe("runPlan (injected runners)", () => {
+  function summary(over: Partial<PlanSummary> = {}): PlanSummary {
+    return {
+      add: 0,
+      change: 0,
+      destroy: 0,
+      changed: [],
+      destructive: [],
+      hasDestroyOrReplace: false,
+      moved: [],
+      ...over,
+    };
+  }
+
+  function runners(over: Partial<PlanRunners> = {}): PlanRunners {
+    return {
+      hasCloudCredentials: () => true,
+      planOneRoot: () => ({ ran: true, summary: summary(), stable: true }),
+      ...over,
+    };
+  }
+
+  it("skips when no cloud credentials are detected", async () => {
+    const result = await runPlan(makeCtx(), runners({ hasCloudCredentials: () => false }));
+    expect(result).toMatchObject({ ok: false, code: "no_cloud_credentials", ran: false });
+  });
+
+  it("aggregates a clean plan and records blast tier + idempotency on toolState", async () => {
+    const ctx = makeCtx();
+
+    const result = await runPlan(ctx, runners());
+
+    expect(result).toMatchObject({
+      ok: true,
+      ran: true,
+      to_add: 0,
+      to_change: 0,
+      to_destroy: 0,
+      has_destroy_or_replace: false,
+      needs_human: false,
+    });
+    expect(ctx.toolState.scanSession?.lastBlastTier).toBeDefined();
+    expect(ctx.toolState.scanSession?.lastIdempotent).toBe(true);
+    expect(ctx.toolState.scanSession?.plannedDestroy).toEqual({ stateful: [], ephemeral: [] });
+  });
+
+  it("escalates to human review when a stateful resource would be destroyed", async () => {
+    const ctx = makeCtx();
+    const runner: PlanRunners = runners({
+      planOneRoot: () => ({
+        ran: true,
+        stable: true,
+        summary: summary({
+          destroy: 1,
+          changed: [{ address: "aws_db_instance.main", action: "delete" }],
+          destructive: [{ address: "aws_db_instance.main", action: "delete" }],
+          hasDestroyOrReplace: true,
+        }),
+      }),
+    });
+
+    const result = await runPlan(ctx, runner);
+
+    expect(result).toMatchObject({ ok: true, has_destroy_or_replace: true, needs_human: true });
+    expect(result.stateful_destructive.length).toBeGreaterThan(0);
+  });
+
+  it("skips when every root fails to plan and maps the reason to a code", async () => {
+    const result = await runPlan(
+      makeCtx(),
+      runners({ planOneRoot: () => ({ ran: false, skipReason: "terraform not installed" }) }),
+    );
+    expect(result).toMatchObject({ ok: false, code: "terraform_not_installed" });
+  });
+});

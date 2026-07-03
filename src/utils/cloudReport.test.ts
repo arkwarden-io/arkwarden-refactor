@@ -1,5 +1,6 @@
 import * as core from "@actions/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import {
@@ -35,8 +36,20 @@ function concern(overrides: Partial<Concern> = {}): Concern {
   };
 }
 
-function toolState(partial: Partial<ToolState> = {}): ToolState {
-  return partial as ToolState;
+// Accepts the terraform-session fields flat (lastScanConcerns / refactorEquivalence /
+// refactorProposedUnproven) for test-authoring convenience and nests them into the
+// real `scanSession` channel the report reads through `scanSessionOf`.
+function toolState(
+  partial: Partial<ToolState> &
+    Partial<
+      Pick<ScanSession, "lastScanConcerns" | "refactorEquivalence" | "refactorProposedUnproven">
+    > = {},
+): ToolState {
+  const { lastScanConcerns, refactorEquivalence, refactorProposedUnproven, ...rest } = partial;
+  return {
+    ...rest,
+    scanSession: { lastScanConcerns, refactorEquivalence, refactorProposedUnproven },
+  } as ToolState;
 }
 
 function stubFetch(status = 200): ReturnType<typeof vi.fn> {

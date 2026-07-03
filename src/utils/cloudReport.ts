@@ -3,6 +3,7 @@ import { packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { riskScore } from "#app/mcp/terraform/risk";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 
 // The CE score is computed in the shared `cyberEssentials` module so the Assess
@@ -126,8 +127,9 @@ export function buildRefactorReport(toolState: ToolState):
       uncovered_moves: number;
     }
   | undefined {
-  const eq = toolState.refactorEquivalence;
-  const proposedUnproven = toolState.refactorProposedUnproven === true;
+  const session = scanSessionOf(toolState);
+  const eq = session.refactorEquivalence;
+  const proposedUnproven = session.refactorProposedUnproven === true;
   if (!eq && !proposedUnproven) return undefined;
   const verdict: RefactorVerdict = eq
     ? eq.equivalent
@@ -145,7 +147,7 @@ export function buildRefactorReport(toolState: ToolState):
 /** Build the `/report` request body from the finished run's tool state. Exported
  *  for tests; pure (reads only `toolState` + GitHub env). */
 export function buildReportBody(toolState: ToolState) {
-  const concerns = toolState.lastScanConcerns ?? [];
+  const concerns = scanSessionOf(toolState).lastScanConcerns ?? [];
   const findings = concerns.slice(0, 2000).map((c) => ({
     concern_id: c.id,
     concern_key: concernKeyOf(c),
@@ -220,7 +222,7 @@ export async function reportToCloud(input: {
   apiToken: string | undefined;
 }): Promise<void> {
   if (!isBackendConfigured()) return;
-  if (!input.toolState.lastScanConcerns) {
+  if (!scanSessionOf(input.toolState).lastScanConcerns) {
     log.debug("cloud report skipped: no scan concerns recorded this run");
     return;
   }

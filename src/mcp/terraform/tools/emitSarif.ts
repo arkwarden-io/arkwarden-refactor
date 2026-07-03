@@ -4,6 +4,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScanners } from "#app/mcp/terraform/scanners";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
@@ -76,7 +77,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       }
       // record the agent-emitted path so the end-of-run findings-output safety
       // net (finalizeSuccessRun) defers to this file instead of rewriting it.
-      ctx.toolState.emittedSarifPath = target;
+      scanSessionOf(ctx.toolState).emittedSarifPath = target;
       log.info(
         `» terraform_emit_sarif: ${concerns.length} result(s)` +
           (suppressedCount ? ` (${suppressedCount} suppressed)` : "") +

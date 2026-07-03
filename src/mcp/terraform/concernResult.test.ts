@@ -49,8 +49,8 @@ describe("buildConcernResult", () => {
         autonomyThreshold: "high",
       });
       // baseline holds BOTH (unfiltered); active drops the sub-threshold 'info' one.
-      expect(ctx.toolState.baselineConcernIds).toEqual(["crit", "informational"]);
-      expect(ctx.toolState.baselineConcernKeys).toEqual(raw.map(concernKeyOf));
+      expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual(["crit", "informational"]);
+      expect(ctx.toolState.scanSession?.baselineConcernKeys).toEqual(raw.map(concernKeyOf));
       expect(result.active.map((c) => c.id)).toEqual(["crit"]);
     });
   });
@@ -69,7 +69,7 @@ describe("buildConcernResult", () => {
         autonomyThreshold: "high",
       });
       expect(result.active.map((c) => c.id)).toEqual(["tf"]);
-      expect(ctx.toolState.baselineConcernIds).toEqual(["tf", "doc"]);
+      expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual(["tf", "doc"]);
     });
   });
 

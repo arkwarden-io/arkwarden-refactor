@@ -56,6 +56,9 @@ function revokeGitHubToken(token: string): void {
       Accept: "application/vnd.github+json",
       "User-Agent": "terramend",
     },
+    // best-effort revocation, but still bound it: a hung socket must not keep
+    // the process alive past teardown.
+    signal: AbortSignal.timeout(10_000),
   }).then(
     (r) => log.info(`token revocation response: ${r.status}`),
     () => log.warning("token revocation request failed"),

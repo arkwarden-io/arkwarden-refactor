@@ -7,6 +7,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { collectWorkspaceProvenance, type ModuleProvenance } from "#app/mcp/terraform/refactor";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   loadSigningKey,
   type SignatureMetadata,
@@ -85,7 +86,7 @@ export interface EvidenceRefactorStatement {
 }
 
 /** the equivalence sub-results buildRefactorStatement reads (the shape recorded
- * in `toolState.refactorEquivalence`). */
+ * in `scanSession.refactorEquivalence`). */
 export interface RefactorEquivalenceInput {
   equivalent: boolean;
   resource_set_equivalent: boolean;
@@ -302,15 +303,16 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
 
       // refactor statement (omitted on a non-refactor run): the recorded keys-free
       // equivalence proof + adopted-module provenance + the proposed-unproven marker.
+      const session = scanSessionOf(ctx.toolState);
       const refactor = buildRefactorStatement({
-        equivalence: ctx.toolState.refactorEquivalence,
+        equivalence: session.refactorEquivalence,
         provenance: collectWorkspaceProvenance(cwd),
         proposedUnproven: proposed_unproven ?? false,
       });
       // surface the proposed-unproven verdict to the Cloud report (cloudReport.ts):
       // an equivalence proof, when present, takes precedence, so only record the
       // flag when the statement actually resolved to proposed-unproven.
-      if (refactor?.proposed_unproven) ctx.toolState.refactorProposedUnproven = true;
+      if (refactor?.proposed_unproven) session.refactorProposedUnproven = true;
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard as
       // terraform_emit_sarif) so it can't clobber arbitrary files on the runner.

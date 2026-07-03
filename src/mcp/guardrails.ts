@@ -3,6 +3,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolContext } from "#app/mcp/server";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { resolveEnv } from "#app/utils/secrets";
 import { $ } from "#app/utils/shell";
@@ -529,7 +530,7 @@ export function partitionStatefulDestroy<T extends { address: string }>(
  */
 export function assertNoBlockedDestroy(ctx: ToolContext): void {
   if (!isGuardedMode(ctx)) return;
-  const planned = ctx.toolState.plannedDestroy;
+  const planned = scanSessionOf(ctx.toolState).plannedDestroy;
   if (!planned || planned.stateful.length === 0) return;
 
   const allow = resolveAllowReplace(ctx);
@@ -562,7 +563,7 @@ export function assertNoBlockedDestroy(ctx: ToolContext): void {
  */
 export function assertRefactorEquivalence(ctx: ToolContext): void {
   if (!isGuardedMode(ctx)) return;
-  const proof = ctx.toolState.refactorEquivalence;
+  const proof = scanSessionOf(ctx.toolState).refactorEquivalence;
   if (!proof || proof.equivalent) {
     if (proof?.equivalent)
       log.info("» refactor equivalence guardrail ok (behaviour-preserving proven)");

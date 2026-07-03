@@ -2,6 +2,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { computeConfidence } from "#app/mcp/terraform/decisions";
+import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   computeRegressions,
   computeRemediationVerdict,
@@ -40,6 +41,7 @@ export async function runVerifyRemediation(
   scanners: VerifyScanners = realScanners,
 ) {
   const cwd = ctx.payload.cwd ?? process.cwd();
+  const session = scanSessionOf(ctx.toolState);
   // re-scan with the SAME selection + module-fetch credential the
   // scan used, so a licence-gated tool is consistently off across baseline +
   // verification and the ✗→✓ partition stays apples-to-apples. Carry the
@@ -63,7 +65,7 @@ export async function runVerifyRemediation(
   // (lastScanConcerns). Ids we can't key-map (verify called without a prior
   // scan this run — e.g. a bare findings.json) fall back to exact-id matching.
   const keyById = new Map(
-    (ctx.toolState.lastScanConcerns ?? []).map(
+    (session.lastScanConcerns ?? []).map(
       (c) => [c.id, concernKeyOf(c)] as const,
     ),
   );
@@ -90,8 +92,8 @@ export async function runVerifyRemediation(
   // (a pre-existing concern that merely shifted lines is NOT a regression).
   // Prefer baseline keys; fall back to the legacy raw-id diff only when keys
   // weren't captured (no scan this run) — then report as unknown if neither is.
-  const baselineKeys = ctx.toolState.baselineConcernKeys;
-  const baselineIds = ctx.toolState.baselineConcernIds;
+  const baselineKeys = session.baselineConcernKeys;
+  const baselineIds = session.baselineConcernIds;
   const regressions = baselineKeys
     ? regressionIdsByKey(
         currentConcerns.map((c) => ({ id: c.id, key: concernKeyOf(c) })),
@@ -100,16 +102,15 @@ export async function runVerifyRemediation(
     : baselineIds
       ? computeRegressions(baselineIds, currentIds)
       : [];
-  const regressionsKnown =
-    baselineKeys !== undefined || baselineIds !== undefined;
+  const regressionsKnown = hasBaseline(session);
 
   // deterministic confidence from the evidence on hand.
   const confidence = computeConfidence({
     verified,
     regressionCount: regressions.length,
-    idempotent: ctx.toolState.lastIdempotent,
-    blastTier: ctx.toolState.lastBlastTier,
-    costDirection: ctx.toolState.lastCostDirection,
+    idempotent: session.lastIdempotent,
+    blastTier: session.lastBlastTier,
+    costDirection: session.lastCostDirection,
   });
 
   const ran = outcomes.filter((o) => o.ran).map((o) => o.source);

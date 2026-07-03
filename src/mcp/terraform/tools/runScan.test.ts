@@ -107,9 +107,9 @@ describe("runScan (injected scanners)", () => {
     });
     expect(result.concerns.map((c) => c.id)).toEqual([critical.id, low.id]);
     expect(result.concerns[0]).toMatchObject({ severity: "critical", source: "trivy" });
-    expect(ctx.toolState.lastScanConcerns?.map((c) => c.id)).toEqual([critical.id, low.id]);
-    expect(ctx.toolState.baselineConcernIds).toEqual([critical.id, low.id]);
-    expect(ctx.toolState.baselineConcernKeys).toEqual([
+    expect(ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id)).toEqual([critical.id, low.id]);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([critical.id, low.id]);
+    expect(ctx.toolState.scanSession?.baselineConcernKeys).toEqual([
       concernKeyOf(critical),
       concernKeyOf(low),
     ]);
@@ -130,8 +130,8 @@ describe("runScan (injected scanners)", () => {
     expect(result.scope).toBe("diff");
     expect(result.summary).toMatchObject({ total: 1, groups: 1 });
     expect(result.concerns.map((c) => c.id)).toEqual([inChanged.id]);
-    expect(ctx.toolState.lastScanConcerns?.map((c) => c.id)).toEqual([inChanged.id]);
-    expect(ctx.toolState.baselineConcernIds).toEqual([inChanged.id, outsideChanged.id]);
+    expect(ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id)).toEqual([inChanged.id]);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([inChanged.id, outsideChanged.id]);
   });
 });
 
@@ -146,8 +146,10 @@ describe("runVerifyRemediation (injected scanners)", () => {
       runScanners: () => [ranOutcome("tflint", [shifted])],
     };
     const ctx = makeCtx(cwd, {
-      lastScanConcerns: [original, stillPresent],
-      baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
+      scanSession: {
+        lastScanConcerns: [original, stillPresent],
+        baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
+      },
     });
 
     const result = await runVerifyRemediation(
@@ -177,8 +179,10 @@ describe("runVerifyRemediation (injected scanners)", () => {
       runScanners: () => [ranOutcome("trivy", [introduced])],
     };
     const ctx = makeCtx(cwd, {
-      lastScanConcerns: [original, stillPresent],
-      baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
+      scanSession: {
+        lastScanConcerns: [original, stillPresent],
+        baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
+      },
     });
 
     const result = await runVerifyRemediation(

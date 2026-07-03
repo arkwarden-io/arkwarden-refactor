@@ -42,6 +42,7 @@ import {
   TERRATEST_ALLOWED_PATHS,
 } from "#app/mcp/guardrails";
 import type { ToolContext } from "#app/mcp/server";
+import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 
 describe("globToRegex", () => {
@@ -272,11 +273,11 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
   // assertNoBlockedDestroy reads only toolState.plannedDestroy + payload.allowReplace.
   const ctx = (
     selectedMode: string | undefined,
-    plannedDestroy: ToolContext["toolState"]["plannedDestroy"],
+    plannedDestroy: ScanSession["plannedDestroy"],
     allowReplace?: string[],
   ) =>
     ({
-      toolState: { selectedMode, plannedDestroy },
+      toolState: { selectedMode, scanSession: { plannedDestroy } },
       payload: { allowReplace },
     }) as unknown as ToolContext;
 
@@ -323,10 +324,10 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
   // assertRefactorEquivalence reads only toolState.refactorEquivalence.
   const ctx = (
     selectedMode: string | undefined,
-    refactorEquivalence: ToolContext["toolState"]["refactorEquivalence"],
+    refactorEquivalence: ScanSession["refactorEquivalence"],
   ) =>
     ({
-      toolState: { selectedMode, refactorEquivalence },
+      toolState: { selectedMode, scanSession: { refactorEquivalence } },
     }) as unknown as ToolContext;
 
   const uncovered = {
@@ -730,9 +731,9 @@ describe("globToRegex `?` semantics", () => {
 });
 
 describe("destroy-block allowlist arms", () => {
-  const ctx = (plannedDestroy: ToolContext["toolState"]["plannedDestroy"], allow?: string[]) =>
+  const ctx = (plannedDestroy: ScanSession["plannedDestroy"], allow?: string[]) =>
     ({
-      toolState: { selectedMode: REMEDIATE_MODE, plannedDestroy },
+      toolState: { selectedMode: REMEDIATE_MODE, scanSession: { plannedDestroy } },
       payload: { allowReplace: allow },
     }) as unknown as ToolContext;
 

@@ -31,6 +31,7 @@ import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
 import { evaluateGate, loadBaseline } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { ToolState } from "#app/toolState";
 import { buildFindingAnnotations } from "#app/utils/annotations";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
@@ -191,7 +192,7 @@ export async function finalizeSuccessRun(input: {
  * that optional step — still surface a Code-Scanning artifact.
  *
  * When the agent already emitted a SARIF via `terraform_emit_sarif`
- * (`toolState.emittedSarifPath` set), this defers to that file — points the
+ * (`scanSession.emittedSarifPath` set), this defers to that file — points the
  * output at it, does not rewrite — so an agent report at a lower threshold or
  * custom path is never clobbered. Otherwise it writes the safety-net file using
  * the canonical `buildSarifReport` (the same builder the tool uses), so there is
@@ -206,7 +207,8 @@ async function emitFindingsOutputs(
   toolState: ToolState,
   requiredControls: string[],
 ): Promise<void> {
-  const concerns = toolState.lastScanConcerns;
+  const session = scanSessionOf(toolState);
+  const concerns = session.lastScanConcerns;
   if (!concerns) return;
   const active = concerns.filter((c) => !c.suppression);
   const suppressed = concerns.length - active.length;
@@ -248,10 +250,10 @@ async function emitFindingsOutputs(
       if (a.level === "error") core.error(a.message, props);
       else core.warning(a.message, props);
     }
-    if (toolState.emittedSarifPath) {
-      core.setOutput("findings-sarif-path", toolState.emittedSarifPath);
+    if (session.emittedSarifPath) {
+      core.setOutput("findings-sarif-path", session.emittedSarifPath);
       log.info(
-        `» findings output: ${active.length} concern(s)${tail}, SARIF at ${toolState.emittedSarifPath} (agent-emitted)`,
+        `» findings output: ${active.length} concern(s)${tail}, SARIF at ${session.emittedSarifPath} (agent-emitted)`,
       );
       return;
     }

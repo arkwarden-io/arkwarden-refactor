@@ -5,6 +5,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   classifyRefusal,
   clusterByLocation,
@@ -133,7 +134,7 @@ export async function runScan(
   } = result;
   // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
   // to emit the SARIF artifact + findings outputs.
-  ctx.toolState.lastScanConcerns = result.annotated;
+  scanSessionOf(ctx.toolState).lastScanConcerns = result.annotated;
 
   // Native scanner-skip directives (#checkov:skip / #tfsec:ignore / #trivy:ignore)
   // are honoured by their OWN scanner — so the finding never reaches Terramend's
