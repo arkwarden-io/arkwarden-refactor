@@ -101,7 +101,7 @@ export const execute = <T, R extends Record<string, any> | string>(
   return _fn;
 };
 
-export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: Tool<any, any>[]) => {
+export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: TerramendTool[]) => {
   const shouldSanitize = isGeminiRouted(ctx);
   for (const tool of tools) {
     server.addTool(shouldSanitize ? sanitizeToolForGemini(tool) : tool);

@@ -3,7 +3,7 @@ import "#app/mcp/arkConfig";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { FastMCP, type Tool } from "fastmcp";
+import { FastMCP } from "fastmcp";
 import { type AgentId, terramendMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";
 import { TerraformChangeSummaryTool } from "#app/mcp/changeSummary";
@@ -167,8 +167,8 @@ function isAddressInUse(error: unknown): boolean {
 
 type JsonSchema = Record<string, unknown>;
 
-function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Tool<any, any>[] {
-  const tools: Tool<any, any>[] = [
+function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): TerramendTool[] {
+  const tools: TerramendTool[] = [
     StartDependencyInstallationTool(ctx),
     AwaitDependencyInstallationTool(ctx),
     CreateCommentTool(ctx),
@@ -237,7 +237,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Tool<any
   return tools;
 }
 
-function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): Tool<any, any>[] {
+function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): TerramendTool[] {
   return [
     ...buildCommonTools(ctx, outputSchema),
     ReportProgressTool(ctx),
@@ -269,7 +269,7 @@ function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): To
  * let subagents reach state-changing tools.
  */
 export function subagentDeniedToolNames(ctx: ToolContext, outputSchema?: JsonSchema): string[] {
-  const names = (buildOrchestratorTools(ctx, outputSchema) as TerramendTool[])
+  const names = buildOrchestratorTools(ctx, outputSchema)
     .filter((t) => t.mutates)
     .map((t) => t.name);
   if (names.length === 0) {
@@ -321,7 +321,7 @@ function timingSafeEqualStr(a: string, b: string): boolean {
 
 async function tryStartMcpServer(
   ctx: ToolContext,
-  tools: Tool<any, any>[],
+  tools: TerramendTool[],
   port: number,
   token: string,
 ): Promise<McpStartResult | null> {
@@ -358,7 +358,7 @@ async function tryStartMcpServer(
 
 async function selectMcpPort(
   ctx: ToolContext,
-  tools: Tool<any, any>[],
+  tools: TerramendTool[],
   token: string,
 ): Promise<McpStartResult> {
   let lastError: unknown = null;

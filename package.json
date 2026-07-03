@@ -25,7 +25,9 @@
   },
   "files": [
     "dist/",
-    "src/"
+    "src/",
+    "!src/graphify-out",
+    "!src/graphify-out/**"
   ],
   "type": "module",
   "main": "./dist/index.js",
