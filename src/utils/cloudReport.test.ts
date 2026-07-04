@@ -154,6 +154,30 @@ describe("buildReportBody", () => {
     });
   });
 
+  it("drops a URL-only remediation_hint (keeping it as doc_url) but preserves a text hint", () => {
+    // Checkov's `guideline` is a docs URL, not guidance: it must surface as `doc_url`
+    // (via ruleDocUrl), never as a bare-URL `remediation_hint` the dashboard renders
+    // as advice. A genuine text hint (trivy's `Resolution`) is untouched.
+    const checkov = concern({
+      id: "ckv1",
+      source: "checkov",
+      rule_id: "checkov:CKV_AWS_23",
+      remediation_hint: "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws",
+    });
+    const trivy = concern({
+      id: "trv1",
+      remediation_hint: "Enable server-side encryption",
+      location: { file: "s3.tf", line: 3 },
+    });
+    const body = buildReportBody(toolState({ lastScanConcerns: [checkov, trivy] }));
+    const byId = Object.fromEntries(body.findings.map((f) => [f.concern_id, f]));
+    expect(byId.ckv1?.remediation_hint).toBeUndefined();
+    expect(byId.ckv1?.doc_url).toBe(
+      "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws",
+    );
+    expect(byId.trv1?.remediation_hint).toBe("Enable server-side encryption");
+  });
+
   it("ranks an internet-exposed critical above a low advisory by risk_score", () => {
     const exposed = concern({
       id: "exposed",

@@ -144,6 +144,17 @@ export function buildRefactorReport(toolState: ToolState):
   };
 }
 
+/** A `remediation_hint` that is just a URL (checkov's `guideline`, tflint's rule
+ *  link) is the rule's docs page, not guidance — and it already surfaces as `doc_url`
+ *  (ruleDocUrl reads the URL-valued hint). Emitting it as the hint too makes the
+ *  dashboard render a bare URL where actionable text belongs, so drop it here. A real
+ *  text hint (trivy's `Resolution`, the fmt hint) is kept. */
+function textualHint(hint: string | null | undefined): string | undefined {
+  const trimmed = hint?.trim();
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return undefined;
+  return trimmed;
+}
+
 /** Build the `/report` request body from the finished run's tool state. Exported
  *  for tests; pure (reads only `toolState` + GitHub env). */
 export function buildReportBody(toolState: ToolState) {
@@ -158,7 +169,7 @@ export function buildReportBody(toolState: ToolState) {
     evidence: c.evidence,
     file: c.location.file,
     line: c.location.line ?? undefined,
-    remediation_hint: c.remediation_hint ?? undefined,
+    remediation_hint: textualHint(c.remediation_hint),
     // The offending source line(s) the scanner flagged + the rule's canonical
     // docs page — so the finding detail shows the exact code and a working
     // "Open rule docs" link instead of placeholders.
