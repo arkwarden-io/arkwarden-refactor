@@ -713,7 +713,14 @@ export function parseAllowReplace(raw: string | undefined): string[] | undefined
   return entries.length > 0 ? entries : undefined;
 }
 
-const isTerramend = (actor: string | null | undefined): boolean => {
+/**
+ * true when `actor` is Terramend's own GitHub identity — the bot login
+ * (`terramend[bot]` / `terramenddev[bot]`) or the bare account. used to skip
+ * self-triggered events and to recognise Terramend-originated review threads
+ * (the never-approve-with-outstanding-findings gate). matches with or without
+ * the `[bot]` suffix since GraphQL and REST report the login differently.
+ */
+export const isTerramend = (actor: string | null | undefined): boolean => {
   actor = actor?.replace("[bot]", "");
   return !!actor && (actor === "terramend" || actor === "terramenddev");
 };

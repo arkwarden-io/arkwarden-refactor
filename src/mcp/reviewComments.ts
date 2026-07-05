@@ -9,6 +9,22 @@ import { resolveBodyAssets } from "#app/utils/body";
 import { stripExistingFooter } from "#app/utils/buildTerramendFooter";
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
+import { isTerramend } from "#app/utils/payload";
+import { isTransientServerError, retry } from "#app/utils/retry";
+
+/**
+ * A GraphQL review-thread fetch worth retrying: an HTTP 5xx / network blip
+ * ({@link isTransientServerError}), OR GitHub's transient "Something went wrong
+ * while executing your query" — which surfaces both as an HTTP-200
+ * `GraphqlResponseError` (message only) and as an HTTP-502 `RequestError`. A
+ * blip here would otherwise drop a whole review delivery. Deterministic GraphQL
+ * validation errors (bad query, unknown field) don't match and fail fast. #997.
+ */
+export function isTransientGraphqlError(error: unknown): boolean {
+  if (isTransientServerError(error)) return true;
+  const msg = error instanceof Error ? error.message : String(error);
+  return /something went wrong while executing your query/i.test(msg);
+}
 
 // GraphQL query to fetch all review threads for a PR with full comment history
 export const REVIEW_THREADS_QUERY = `
@@ -57,6 +73,98 @@ query ($owner: String!, $name: String!, $prNumber: Int!) {
   }
 }
 `;
+
+/**
+ * Lightweight PAGINATED query for the approval gate. It fetches only each
+ * thread's resolved state and its ROOT author (oldest comment, hence
+ * `comments(first: 1)`) — everything {@link countOutstandingTerramendThreads}
+ * needs and nothing more. Distinct from {@link REVIEW_THREADS_QUERY} (a single
+ * `first: 100` page with full comment bodies) precisely because the invariant
+ * must hold on PRs with more than 100 threads: a silent first-page cap would let
+ * a finding beyond thread #100 slip an approval through.
+ */
+export const OUTSTANDING_THREADS_QUERY = `
+query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $prNumber) {
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          isResolved
+          comments(first: 1) { nodes { author { login } } }
+        }
+      }
+    }
+  }
+}
+`;
+
+export type OutstandingThreadsResponse = {
+  repository: {
+    pullRequest: {
+      reviewThreads: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes:
+          | ({
+              isResolved: boolean;
+              comments: { nodes: ({ author: { login: string } | null } | null)[] | null } | null;
+            } | null)[]
+          | null;
+      } | null;
+    } | null;
+  } | null;
+};
+
+/**
+ * Count unresolved review threads on a PR whose ROOT comment was authored by
+ * Terramend's bot — the full set of open Terramend findings on the PR. Basis
+ * for the never-approve-with-outstanding-findings invariant (see the approval
+ * gate in `create_pull_request_review`).
+ *
+ * It's a function of ALL open findings, not just the latest commit's delta, so
+ * an incremental review can't approve past a prior unresolved thread. Outdated-
+ * but-unresolved threads still count: GitHub marks a thread `[OUTDATED]` when the
+ * anchor line moved (reformat, rename, force-push), which is not the concern
+ * being addressed. Human-reviewer threads are excluded — they belong to those
+ * reviewers to resolve. Walks every page (bounded) so a long-lived PR with >100
+ * threads can't hide an outstanding finding. #990.
+ */
+export async function countOutstandingTerramendThreads(input: {
+  octokit: Octokit;
+  owner: string;
+  name: string;
+  pullNumber: number;
+}): Promise<number> {
+  let count = 0;
+  let cursor: string | null = null;
+  // bound the walk so a misbehaving cursor can't loop forever; 50 pages = 5000
+  // threads, orders of magnitude beyond any real PR.
+  for (let page = 0; page < 50; page += 1) {
+    const response: OutstandingThreadsResponse = await retry(
+      () =>
+        input.octokit.graphql<OutstandingThreadsResponse>(OUTSTANDING_THREADS_QUERY, {
+          owner: input.owner,
+          name: input.name,
+          prNumber: input.pullNumber,
+          cursor,
+        }),
+      {
+        delaysMs: [500, 2_000],
+        shouldRetry: isTransientGraphqlError,
+        label: "outstanding threads graphql",
+      },
+    );
+    const conn = response.repository?.pullRequest?.reviewThreads;
+    for (const thread of conn?.nodes ?? []) {
+      if (!thread || thread.isResolved) continue;
+      const root = thread.comments?.nodes?.find((c) => c != null);
+      if (root && isTerramend(root.author?.login)) count += 1;
+    }
+    if (!conn?.pageInfo.hasNextPage) break;
+    cursor = conn.pageInfo.endCursor;
+  }
+  return count;
+}
 
 export type ReviewThreadComment = {
   fullDatabaseId: string | null;
@@ -494,11 +602,19 @@ export function buildThreadBlocks(
 async function getReviewThreads(
   input: GetReviewDataInput,
 ): Promise<{ threads: ReviewThread[]; truncated: boolean }> {
-  const response = await input.octokit.graphql<ReviewThreadsQueryResponse>(REVIEW_THREADS_QUERY, {
-    owner: input.owner,
-    name: input.name,
-    prNumber: input.pullNumber,
-  });
+  const response = await retry(
+    () =>
+      input.octokit.graphql<ReviewThreadsQueryResponse>(REVIEW_THREADS_QUERY, {
+        owner: input.owner,
+        name: input.name,
+        prNumber: input.pullNumber,
+      }),
+    {
+      delaysMs: [500, 2_000],
+      shouldRetry: isTransientGraphqlError,
+      label: "reviewThreads graphql",
+    },
+  );
 
   const allThreads = response.repository?.pullRequest?.reviewThreads?.nodes ?? [];
 

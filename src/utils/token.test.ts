@@ -266,6 +266,24 @@ describe("resolveTokens — mid-run re-minting (#891/#972)", () => {
     await ref[Symbol.asyncDispose]();
   });
 
+  it("exposes gitToken as a LIVE getter — reflects the token after a mid-run re-mint (#964)", async () => {
+    const token = await loadToken();
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock
+      .mockResolvedValueOnce("git-token")
+      .mockResolvedValueOnce("mcp-token")
+      .mockResolvedValueOnce("git-token-2");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(ref.gitToken).toBe("git-token");
+
+    await ref.refreshGitToken?.("git-token");
+    // the getter must return the freshly re-minted token, not the snapshot
+    // captured at resolveTokens time — push/tags/delete tools read it per call.
+    expect(ref.gitToken).toBe("git-token-2");
+    await ref[Symbol.asyncDispose]();
+  });
+
   it("single-flights concurrent refreshGitToken callers on the same stale token", async () => {
     const token = await loadToken();
     readOidcCredsMock.mockReturnValue(OIDC_CREDS);

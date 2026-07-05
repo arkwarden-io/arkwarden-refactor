@@ -52,6 +52,12 @@ export function getJobToken(): string {
 }
 
 export type TokenRef = {
+  /** Read live via the getter below: after a mid-run re-mint (`refreshGitToken`
+   *  recovers an auth-class push 401 with a fresh token, revoking the old one),
+   *  this reflects the CURRENT git token. Push-class tools (push_branch,
+   *  push_tags, delete_branch, git_fetch) that read it per call therefore never
+   *  reuse a stale/revoked snapshot. Mirrors the `getMcpTokenRefresh` /
+   *  `githubInstallationToken` live-getter pattern (pullfrog #891/#964). */
   gitToken: string;
   mcpToken: string;
   /** single-flight re-mint of the git token, threaded into pushWithRetry so an
@@ -221,7 +227,12 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   const removeSignalHandler = onExitSignal(dispose);
 
   return {
-    gitToken: currentGitToken,
+    // live getter (not a captured value): a mid-run re-mint advances
+    // `currentGitToken` and revokes the prior one, so any consumer that reads
+    // `tokenRef.gitToken` per call always sees the fresh token. see #964.
+    get gitToken() {
+      return currentGitToken;
+    },
     mcpToken: currentMcpToken,
     ...(refreshGitToken ? { refreshGitToken } : {}),
     [Symbol.asyncDispose]: dispose,

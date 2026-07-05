@@ -1,7 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { log } from "#app/utils/cli";
-import { parseRetryAfter, retry } from "#app/utils/retry";
+import {
+  DEFAULT_RETRY_AFTER_CAP_MS,
+  isTransientServerError,
+  parseRetryAfter,
+  retry,
+} from "#app/utils/retry";
 
 vi.mock("#app/utils/cli", () => ({
   log: {
@@ -206,6 +211,118 @@ describe("retry", () => {
 
     await expect(retry(fn)).resolves.toBe("ok");
     expect(sleepMock).toHaveBeenCalledWith(1000);
+  });
+
+  // --- Retry-After cap + header-derived hints (#1005) ---------------------
+
+  it("caps an overlong Retry-After hint at the 20s default", async () => {
+    const hostile: Error & { retryAfterMs?: number } = new Error("fetch failed");
+    hostile.retryAfterMs = 5 * 60_000; // 5 minutes — would otherwise hang the run
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(hostile)
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn)).resolves.toBe("ok");
+    expect(sleepMock).toHaveBeenCalledWith(DEFAULT_RETRY_AFTER_CAP_MS);
+  });
+
+  it("honors a custom retryAfterCapMs", async () => {
+    const big: Error & { retryAfterMs?: number } = new Error("fetch failed");
+    big.retryAfterMs = 9_000;
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(big)
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn, { retryAfterCapMs: 3_000 })).resolves.toBe("ok");
+    // hint (9s) capped to 3s, then floored at the 1s scheduled base ⇒ 3s
+    expect(sleepMock).toHaveBeenCalledWith(3_000);
+  });
+
+  it("reads a Retry-After delta-seconds response header off the error", async () => {
+    const err = Object.assign(new Error("secondary rate limit"), {
+      status: 403,
+      response: { headers: { "retry-after": "3" } },
+    });
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(err)
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn, { shouldRetry: () => true })).resolves.toBe("ok");
+    expect(sleepMock).toHaveBeenCalledWith(3_000);
+  });
+
+  it("honors x-ratelimit-reset ONLY when x-ratelimit-remaining is 0", async () => {
+    const resetEpoch = Math.floor((Date.now() + 4_000) / 1000);
+    const exhausted = Object.assign(new Error("rate limited"), {
+      status: 403,
+      response: {
+        headers: {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(resetEpoch),
+        },
+      },
+    });
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(exhausted)
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn, { shouldRetry: () => true })).resolves.toBe("ok");
+    // ~4s hint (floored at the 1s base, under the 20s cap) — allow slop for clock drift
+    const slept = sleepMock.mock.calls[0]?.[0] as number;
+    expect(slept).toBeGreaterThan(1_000);
+    expect(slept).toBeLessThanOrEqual(DEFAULT_RETRY_AFTER_CAP_MS);
+  });
+
+  it("ignores x-ratelimit-reset when remaining > 0 (falls back to fixed backoff)", async () => {
+    const notExhausted = Object.assign(new Error("permissions"), {
+      status: 403,
+      response: {
+        headers: {
+          "x-ratelimit-remaining": "17",
+          "x-ratelimit-reset": String(Math.floor((Date.now() + 3_600_000) / 1000)),
+        },
+      },
+    });
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(notExhausted)
+      .mockResolvedValueOnce("ok");
+
+    await expect(retry(fn, { shouldRetry: () => true })).resolves.toBe("ok");
+    // reset header ignored ⇒ plain fixed base, not the ~1h-away reset
+    expect(sleepMock).toHaveBeenCalledWith(1000);
+  });
+});
+
+describe("isTransientServerError", () => {
+  it("treats HTTP 5xx as transient", () => {
+    expect(isTransientServerError({ status: 500 })).toBe(true);
+    expect(isTransientServerError({ status: 502 })).toBe(true);
+    expect(isTransientServerError({ status: 503 })).toBe(true);
+  });
+
+  it("treats deterministic 4xx as non-transient (fails fast)", () => {
+    expect(isTransientServerError({ status: 404 })).toBe(false);
+    expect(isTransientServerError({ status: 401 })).toBe(false);
+    expect(isTransientServerError({ status: 422 })).toBe(false);
+  });
+
+  it("treats network-class errors as transient", () => {
+    expect(isTransientServerError(new Error("fetch failed"))).toBe(true);
+    expect(isTransientServerError(new Error("read ECONNRESET"))).toBe(true);
+    const abort = new Error("aborted");
+    abort.name = "AbortError";
+    expect(isTransientServerError(abort)).toBe(true);
+  });
+
+  it("is false for a plain non-network Error and non-Error values", () => {
+    expect(isTransientServerError(new Error("bad request"))).toBe(false);
+    expect(isTransientServerError("nope")).toBe(false);
+    expect(isTransientServerError(null)).toBe(false);
   });
 });
 

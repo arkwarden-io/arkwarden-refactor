@@ -4,6 +4,7 @@ import { formatMcpToolRef } from "#app/external";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { assertTargetInScope } from "#app/mcp/scope";
+import { countOutstandingTerramendThreads } from "#app/mcp/reviewComments";
 import { execute, tool } from "#app/mcp/shared";
 import type { CommentableLines } from "#app/toolState";
 import { getApiUrl } from "#app/utils/apiUrl";
@@ -195,7 +196,8 @@ export const MAX_DROPPED_COMMENT_LINES = 50;
  */
 export type ReviewSkipDecision =
   | { kind: "no-issues"; reason: string }
-  | { kind: "empty-downgraded-approve"; reason: string };
+  | { kind: "empty-downgraded-approve"; reason: string }
+  | { kind: "empty-request-changes"; reason: string };
 
 /**
  * decision returned by duplicateReviewDecision when a session has already
@@ -267,14 +269,26 @@ export function duplicateReviewDecision(params: {
  * legitimate bare approvals (`approved` + `prApproveEnabled`, no body/comments)
  * are never skipped — GitHub accepts empty APPROVE reviews and the approval
  * stamp itself is the review's content.
+ *
+ * a contentless `request_changes` is always skipped: a blocking verdict with no
+ * body and no inline comments tells the author nothing about what must change,
+ * and (when downgraded to COMMENT) is the empty-COMMENT shape GitHub 422s.
  */
 export function reviewSkipDecision(params: {
   approved: boolean;
+  requestChanges?: boolean;
   body: string | null | undefined;
   hasComments: boolean;
   prApproveEnabled: boolean;
 }): ReviewSkipDecision | null {
   if (params.body || params.hasComments) return null;
+  if (params.requestChanges) {
+    return {
+      kind: "empty-request-changes",
+      reason:
+        "request_changes needs a body or inline comments describing what must change — nothing to post",
+    };
+  }
   if (!params.approved) {
     return {
       kind: "no-issues",
@@ -317,7 +331,12 @@ export const CreatePullRequestReview = type({
     .optional(),
   approved: type.boolean
     .describe(
-      "Set to true to submit as an approval. Use for `> ✅ No new issues found.` reviews where the PR is mergeable as-is and nothing in the body warrants code changes — approving also suppresses the Fix-button footer affordance so users don't dispatch a fix run on non-actionable feedback. Reserve approved: false for `> ℹ️ ...` (minor suggestions inline), `> [!IMPORTANT]` (recommended changes), and `> [!CAUTION]` (critical) reviews. Defaults to false (comment-only review). Rejections are not supported.",
+      "Set to true to submit as an approval. Use for `> ✅ No new issues found.` reviews where the PR is mergeable as-is and nothing in the body warrants code changes — approving also suppresses the Fix-button footer affordance so users don't dispatch a fix run on non-actionable feedback. Reserve approved: false for `> ℹ️ ...` (minor suggestions inline). Defaults to false (comment-only review). Mutually exclusive with request_changes. Approval is REJECTED while any unresolved Terramend review thread remains open on the PR (not just the latest commit's diff): resolve the threads the current code addresses (reply + resolve_review_thread) first, or submit a non-approving review if a real issue remains.",
+    )
+    .optional(),
+  request_changes: type.boolean
+    .describe(
+      "Set to true to submit as a blocking REQUEST_CHANGES review — a binding verdict that a required-reviews branch-protection gate treats as 'changes requested'. Use for `> [!IMPORTANT]` (recommended changes) and `> [!CAUTION]` (critical, security/state-destroying) reviews where the PR must not merge as-is. Requires a body or inline comments explaining what must change. Mutually exclusive with approved. Like approved, it is governed by the run's approval capability — when disabled it downgrades to a COMMENT review so the feedback still posts.",
     )
     .optional(),
   commit_id: type.string
@@ -377,12 +396,23 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       " CONSTRAINT: Inline comments can ONLY target files and lines that appear in the PR diff." +
       " Comments anchored outside a diff hunk are dropped automatically (with a note appended to the review body) — the rest of the review still posts.",
     parameters: CreatePullRequestReview,
-    execute: execute(async ({ pull_number, body, approved, commit_id, comments = [] }) => {
+    execute: execute(async (reviewInput) => {
+      const { pull_number, approved, request_changes, commit_id, comments = [] } = reviewInput;
+      // body is reassigned below (fix-up + dropped-comments note), so bind it mutable
+      let { body } = reviewInput;
       // SECURITY: a review (especially an APPROVE, which can satisfy a
       // required-reviews branch-protection gate) must target the PR this run is
       // scoped to or one it opened — never an arbitrary PR an injected agent
       // names. mirrors the cross-PR guard on push_branch (mcp/git.ts).
       assertTargetInScope(ctx, pull_number, "submit a review on");
+
+      // approve and request_changes are opposite verdicts — a review can't be
+      // both. reject the contradiction rather than silently picking one.
+      if (approved && request_changes) {
+        throw new Error(
+          "`approved` and `request_changes` are mutually exclusive — a review is either an approval or a blocking change request, not both. Pick one (or omit both for a comment-only review).",
+        );
+      }
 
       if (body) body = fixDoubleEscapedString(body);
 
@@ -409,11 +439,41 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         };
       }
 
+      // INVARIANT: never approve a PR while ANY outstanding, unaddressed
+      // Terramend finding remains open — even on an incremental commit that
+      // introduces no NEW issues. The approval verdict is otherwise just the
+      // agent's `approved` boolean with zero verification, and the
+      // incremental-review framing biases the agent toward the latest diff, so a
+      // prior unresolved thread outside the delta could slip an approval through.
+      // Enforce it mechanically against the FULL set of open Terramend-originated
+      // review threads. Applies regardless of prApproveEnabled — a downgrade to
+      // COMMENT would still leave a misleading "no issues" body on a PR that has
+      // unresolved findings. see #990.
+      if (approved) {
+        const outstanding = await countOutstandingTerramendThreads({
+          octokit: ctx.octokit,
+          owner: ctx.repo.owner,
+          name: ctx.repo.name,
+          pullNumber: pull_number,
+        });
+        if (outstanding > 0) {
+          const listRef = formatMcpToolRef(ctx.agentId, "get_review_comments");
+          const resolveRef = formatMcpToolRef(ctx.agentId, "resolve_review_thread");
+          throw new Error(
+            `cannot approve: ${outstanding} unresolved Terramend review thread(s) still open on this PR. ` +
+              `approval requires every prior Terramend finding to be resolved, not just the latest commits to be clean. ` +
+              `inspect them with \`${listRef}\`; for each thread the current code genuinely addresses, reply then call \`${resolveRef}\`, and retry this approval. ` +
+              `if any thread is a real outstanding issue, do NOT approve — submit a non-approving review (omit \`approved\`, or set \`request_changes\` for a blocking one) that covers it instead.`,
+          );
+        }
+      }
+
       // skip empty COMMENT reviews before any GitHub call. see reviewSkipDecision
       // for the cases (no-issues vs empty-downgraded-approve) and why GitHub 422s
       // the shape we'd otherwise POST.
       const skip = reviewSkipDecision({
         approved: approved ?? false,
+        requestChanges: request_changes ?? false,
         body,
         hasComments: comments.length > 0,
         prApproveEnabled: ctx.prApproveEnabled,
@@ -423,13 +483,20 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         return { success: true, skipped: true, reason: skip.reason };
       }
 
-      // enforce prApproveEnabled: downgrade APPROVE to COMMENT if disabled.
+      // enforce prApproveEnabled: downgrade a binding verdict (APPROVE or the
+      // blocking REQUEST_CHANGES) to COMMENT when the run's approval capability
+      // is disabled — both satisfy/block a required-reviews branch-protection
+      // gate, so a blocking verdict must be at least as governed as an approval.
       // by this point we already returned if the downgrade would produce an
       // empty COMMENT (the skip above), so every downgrade that reaches here
       // carries either a body or inline comments.
-      let event: "APPROVE" | "COMMENT" = approved ? "APPROVE" : "COMMENT";
-      if (event === "APPROVE" && !ctx.prApproveEnabled) {
-        log.info("prApproveEnabled is disabled — downgrading APPROVE to COMMENT");
+      let event: "APPROVE" | "COMMENT" | "REQUEST_CHANGES" = approved
+        ? "APPROVE"
+        : request_changes
+          ? "REQUEST_CHANGES"
+          : "COMMENT";
+      if ((event === "APPROVE" || event === "REQUEST_CHANGES") && !ctx.prApproveEnabled) {
+        log.info(`prApproveEnabled is disabled — downgrading ${event} to COMMENT`);
         event = "COMMENT";
       }
 

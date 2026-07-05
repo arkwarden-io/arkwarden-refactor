@@ -352,6 +352,42 @@ describe("reviewSkipDecision", () => {
     });
     expect(decision).toBeNull();
   });
+
+  it("skips with 'empty-request-changes' when request_changes + empty body + no comments", () => {
+    // a blocking verdict with nothing to say tells the author nothing, and
+    // (once downgraded to COMMENT) is the empty-COMMENT shape GitHub 422s.
+    const decision = reviewSkipDecision({
+      approved: false,
+      requestChanges: true,
+      body: "",
+      hasComments: false,
+      prApproveEnabled: true,
+    });
+    expect(decision?.kind).toBe("empty-request-changes");
+    expect(decision?.reason).toContain("what must change");
+  });
+
+  it("does NOT skip request_changes when a body is present", () => {
+    const decision = reviewSkipDecision({
+      approved: false,
+      requestChanges: true,
+      body: "this must be fixed before merge",
+      hasComments: false,
+      prApproveEnabled: true,
+    });
+    expect(decision).toBeNull();
+  });
+
+  it("does NOT skip request_changes when inline comments are present", () => {
+    const decision = reviewSkipDecision({
+      approved: false,
+      requestChanges: true,
+      body: "",
+      hasComments: true,
+      prApproveEnabled: false,
+    });
+    expect(decision).toBeNull();
+  });
 });
 
 describe("duplicateReviewDecision", () => {
@@ -425,15 +461,30 @@ function octokitErr(status: number, message: string): Error & { status: number }
 
 const TRANSIENT_422 = () => octokitErr(422, "An internal error occurred, please try again.");
 
+/** an empty outstanding-threads GraphQL page — the approval gate sees 0
+ *  Terramend threads and lets an approval through. Tests exercising the gate
+ *  override `octokit.graphql`. */
+const noOutstandingThreadsPage = () => ({
+  repository: {
+    pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } },
+  },
+});
+
 function makeCtx(over: Record<string, unknown> = {}): ToolContext {
+  const { octokit: octokitOver, ...rest } = over;
   return {
     agentId: "claude",
     repo: { owner: "octo", name: "repo" },
     prApproveEnabled: true,
     payload: {},
     toolState: {},
-    octokit: {},
-    ...over,
+    octokit: {
+      // default so the approval gate's paginated thread query resolves in every
+      // execute test; a test can override graphql to make the gate see findings.
+      graphql: vi.fn(async () => noOutstandingThreadsPage()),
+      ...(octokitOver as Record<string, unknown> | undefined),
+    },
+    ...rest,
   } as unknown as ToolContext;
 }
 
@@ -677,6 +728,116 @@ describe("CreatePullRequestReviewTool", () => {
     const result = await runTool(CreatePullRequestReviewTool(ctx), { pull_number: 5 });
     expect(result).toMatchObject({ success: true, skipped: true });
     expect(result.reason).toMatch(/nothing to post/);
+  });
+
+  it("blocks an approval while an unresolved Terramend review thread remains open (#990)", async () => {
+    // graphql reports one unresolved terramend-authored root thread → the gate
+    // must reject the approval before any createReview call.
+    const createReview = vi.fn();
+    const graphql = vi.fn(async () => ({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: "terramend[bot]" } }] } }],
+          },
+        },
+      },
+    }));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { graphql, rest: { pulls: { createReview } } },
+    });
+
+    await expect(
+      runTool(CreatePullRequestReviewTool(ctx), { pull_number: 5, approved: true }),
+    ).rejects.toThrow(/cannot approve: 1 unresolved Terramend review thread/);
+    expect(createReview).not.toHaveBeenCalled();
+  });
+
+  it("allows an approval once all Terramend threads are resolved (gate passes)", async () => {
+    // default makeCtx graphql returns no outstanding threads.
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(70));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview } } },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      approved: true,
+    });
+    expect(result).toMatchObject({ success: true, reviewId: 70 });
+    expect(createReview).toHaveBeenCalledWith(expect.objectContaining({ event: "APPROVE" }));
+  });
+
+  it("rejects a review that is both approved and request_changes", async () => {
+    const createReview = vi.fn();
+    const ctx = makeCtx({ octokit: { rest: { pulls: { createReview } } } });
+    await expect(
+      runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        approved: true,
+        request_changes: true,
+      }),
+    ).rejects.toThrow(/mutually exclusive/);
+    expect(createReview).not.toHaveBeenCalled();
+  });
+
+  it("submits a REQUEST_CHANGES review when request_changes is set and approval is enabled", async () => {
+    // body path: createReview (pending, no event) → submitReview (with event).
+    const createReview = vi.fn().mockResolvedValue({ data: { id: 71 } });
+    const submitReview = vi.fn().mockResolvedValue(reviewResponse(71));
+    const ctx = makeCtx({
+      prApproveEnabled: true,
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview, submitReview } } },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      request_changes: true,
+      body: "this must be fixed before merge",
+    });
+    expect(result).toMatchObject({ success: true, reviewId: 71 });
+    const submitted = submitReview.mock.calls[0]?.[0] as { event: string; body: string };
+    expect(submitted.event).toBe("REQUEST_CHANGES");
+    // a change request is actionable → the Fix footer affordance is present
+    expect(submitted.body).toContain("Fix it ➔");
+  });
+
+  it("downgrades REQUEST_CHANGES to COMMENT when the approval capability is off", async () => {
+    const createReview = vi.fn().mockResolvedValue({ data: { id: 72 } });
+    const submitReview = vi.fn().mockResolvedValue(reviewResponse(72));
+    const ctx = makeCtx({
+      prApproveEnabled: false,
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview, submitReview } } },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      request_changes: true,
+      body: "please address these before merge",
+    });
+    expect(result).toMatchObject({ success: true, reviewId: 72 });
+    const submitted = submitReview.mock.calls[0]?.[0] as { event: string };
+    expect(submitted.event).toBe("COMMENT");
+  });
+
+  it("skips a contentless request_changes before any GitHub call", async () => {
+    const createReview = vi.fn();
+    const ctx = makeCtx({ octokit: { rest: { pulls: { createReview } } } });
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      request_changes: true,
+    });
+    expect(result).toMatchObject({ success: true, skipped: true });
+    expect(result.reason).toMatch(/what must change/);
+    expect(createReview).not.toHaveBeenCalled();
   });
 
   it("drops invalid comments and posts the dropped-comments note as the review body", async () => {

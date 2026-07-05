@@ -16,12 +16,15 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 import {
   buildThreadBlocks,
   countLines,
+  countOutstandingTerramendThreads,
   type FormatReviewDataInput,
   formatReactionCounts,
   formatReviewData,
   formatReviewThreads,
   GetReviewCommentsTool,
+  isTransientGraphqlError,
   ListPullRequestReviewsTool,
+  type OutstandingThreadsResponse,
   type ParsedHunk,
   parseFilePatches,
   ResolveReviewThreadTool,
@@ -29,6 +32,7 @@ import {
   type ReviewThreadComment,
 } from "#app/mcp/reviewComments";
 import type { ToolContext } from "#app/mcp/server";
+import type { Octokit } from "@octokit/rest";
 
 // fixtures captured by action/scripts/refresh-test-fixtures.ts; re-run
 // (with creds) when GitHub's review/threads/listFiles response shape
@@ -545,5 +549,94 @@ describe("formatReactionCounts", () => {
     const blocks = buildThreadBlocks([t], new Map(), TARGET_REVIEW_ID);
     const tagLine = blocks[0]?.content.find((l) => l.startsWith("````comment"));
     expect(tagLine).toContain("reactions=\u{1F44E}1");
+  });
+});
+
+describe("countOutstandingTerramendThreads", () => {
+  type ThreadNode = {
+    isResolved: boolean;
+    comments: { nodes: ({ author: { login: string } | null } | null)[] | null } | null;
+  } | null;
+
+  const outThread = (login: string | null, isResolved = false): ThreadNode => ({
+    isResolved,
+    comments: { nodes: [login === null ? null : { author: { login } }] },
+  });
+
+  const page = (
+    nodes: ThreadNode[],
+    hasNextPage = false,
+    endCursor: string | null = null,
+  ): OutstandingThreadsResponse => ({
+    repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor }, nodes } } },
+  });
+
+  const octokitWith = (responses: OutstandingThreadsResponse[]) => {
+    const graphql = vi.fn(
+      async (_query: string, _vars?: { cursor?: string | null }) => responses.shift(),
+    );
+    return { octokit: { graphql } as unknown as Octokit, graphql };
+  };
+
+  const args = (octokit: Octokit) => ({ octokit, owner: "o", name: "r", pullNumber: 1 });
+
+  it("counts unresolved threads whose ROOT comment is terramend-authored", async () => {
+    const { octokit } = octokitWith([
+      page([outThread("terramend[bot]"), outThread("terramend[bot]")]),
+    ]);
+    expect(await countOutstandingTerramendThreads(args(octokit))).toBe(2);
+  });
+
+  it("excludes resolved terramend threads", async () => {
+    const { octokit } = octokitWith([
+      page([outThread("terramend[bot]", true), outThread("terramend[bot]", false)]),
+    ]);
+    expect(await countOutstandingTerramendThreads(args(octokit))).toBe(1);
+  });
+
+  it("excludes human-reviewer threads — they belong to those reviewers to resolve", async () => {
+    const { octokit } = octokitWith([page([outThread("alice"), outThread("terramend[bot]")])]);
+    expect(await countOutstandingTerramendThreads(args(octokit))).toBe(1);
+  });
+
+  it("walks every page so a finding beyond thread #100 still counts", async () => {
+    const { octokit, graphql } = octokitWith([
+      page([outThread("terramend[bot]")], true, "cursor-1"),
+      page([outThread("terramend[bot]")], false, null),
+    ]);
+    expect(await countOutstandingTerramendThreads(args(octokit))).toBe(2);
+    expect(graphql).toHaveBeenCalledTimes(2);
+    // the second page request carries page 1's endCursor
+    expect(graphql.mock.calls[1]?.[1]?.cursor).toBe("cursor-1");
+  });
+
+  it("returns 0 for a PR with no threads", async () => {
+    const { octokit } = octokitWith([page([])]);
+    expect(await countOutstandingTerramendThreads(args(octokit))).toBe(0);
+  });
+
+  it("tolerates a null/empty root comment", async () => {
+    const { octokit } = octokitWith([page([outThread(null)])]);
+    expect(await countOutstandingTerramendThreads(args(octokit))).toBe(0);
+  });
+});
+
+describe("isTransientGraphqlError", () => {
+  it("is true for an HTTP 5xx / 502 RequestError form", () => {
+    expect(isTransientGraphqlError({ status: 502 })).toBe(true);
+    expect(isTransientGraphqlError({ status: 500 })).toBe(true);
+  });
+
+  it("is true for GitHub's transient 'Something went wrong' GraphQL message (HTTP-200 form)", () => {
+    expect(
+      isTransientGraphqlError(new Error("Something went wrong while executing your query")),
+    ).toBe(true);
+  });
+
+  it("is false for deterministic GraphQL validation errors", () => {
+    expect(
+      isTransientGraphqlError(new Error("Field 'foo' doesn't exist on type 'PullRequest'")),
+    ).toBe(false);
+    expect(isTransientGraphqlError({ status: 404 })).toBe(false);
   });
 });

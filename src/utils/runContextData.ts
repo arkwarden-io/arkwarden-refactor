@@ -3,6 +3,7 @@ import type { Octokit } from "@octokit/rest";
 import { cloudOidcAudience } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 import { type OctokitWithPlugins, parseRepoContext } from "#app/utils/github";
+import { isTransientServerError, retry } from "#app/utils/retry";
 import {
   type AccountPlan,
   fetchRunContext,
@@ -64,7 +65,15 @@ export async function resolveRunContextData(
   }
 
   const [repoResponse, runContext] = await Promise.all([
-    params.octokit.repos.get({ owner: repoContext.owner, repo: repoContext.name }),
+    // This runs at run startup, BEFORE the clean-error surface in main.ts, so a
+    // transient GitHub 5xx here would reject the Promise.all and hard-crash the
+    // run (while its sibling fetchRunContext degrades to defaults). Retry the
+    // transient blip; a deterministic 4xx (e.g. 404 repo) still fails fast. #999.
+    retry(() => params.octokit.repos.get({ owner: repoContext.owner, repo: repoContext.name }), {
+      delaysMs: [100, 500],
+      shouldRetry: isTransientServerError,
+      label: "repos.get",
+    }),
     // Cloud bearer = api_token when set, else the job token (which only authenticates
     // via the OIDC header on the App path). octokit keeps the job token for GitHub.
     fetchRunContext({ token: apiToken ?? params.token, repoContext, oidcToken }),

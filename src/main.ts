@@ -295,7 +295,13 @@ export async function main(): Promise<MainResult> {
       get githubInstallationToken() {
         return getGitHubInstallationToken();
       },
-      gitToken: tokenRef.gitToken,
+      // live getter, same reason as githubInstallationToken above: after a
+      // mid-run git-token re-mint the old token is revoked, so push/tags/delete/
+      // fetch tools reading ctx.gitToken must see the current one, never a
+      // stale snapshot captured at ctx-construction time. see #964.
+      get gitToken() {
+        return tokenRef.gitToken;
+      },
       refreshGitToken: tokenRef.refreshGitToken,
       apiToken: runContext.apiToken,
       modes,
