@@ -156,7 +156,8 @@ machine-generated references next to the code.
 | [Modes](https://terramend.dev/docs/modes)                   | Every run mode — what it does, whether it commits, and how it proves its change                                             |
 | [Configuration](https://terramend.dev/docs/configuration)   | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules |
 | [Security model](https://terramend.dev/docs/security-model) | The code-level guardrails and the trust/data-privacy story                                                                  |
-| [MCP server](https://terramend.dev/docs/mcp)                | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 |
+| [MCP server (local)](https://terramend.dev/docs/mcp)        | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 |
+| [MCP server (Cloud)](https://terramend.dev/docs/mcp-cloud)  | `@terramend/mcp-server` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent        |
 | [Tools](https://terramend.dev/docs/tools)                   | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       |
 | [Supported models](docs/models.md)                          | The model catalog and how selection works (generated)                                                                       |
 
