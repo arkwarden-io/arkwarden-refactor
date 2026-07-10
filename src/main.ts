@@ -204,7 +204,7 @@ export async function main(): Promise<MainResult> {
       payload.event.body = resolvedBody;
       // also update prompt if original body was included there
       if (originalBody && payload.prompt.includes(originalBody)) {
-        payload.prompt = payload.prompt.replace(originalBody, resolvedBody ?? "");
+        payload.prompt = payload.prompt.split(originalBody).join(resolvedBody ?? "");
       }
     }
 

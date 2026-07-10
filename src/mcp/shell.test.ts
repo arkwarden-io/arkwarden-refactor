@@ -414,6 +414,49 @@ describe("shell tool sandbox command construction", () => {
     expect(opts.env).toEqual({});
   });
 
+  it("wraps the command in an in-namespace coreutils timeout under sudo-unshare", async () => {
+    vi.stubEnv("CI", "true");
+    cp.spawnSync.mockReturnValueOnce({ status: 1 }).mockReturnValueOnce({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), {
+      command: "make build",
+      description: "d",
+      timeout: 5000,
+    });
+    proc.emit("exit", 0);
+    await resultP;
+
+    const args = (cp.spawn.mock.calls[0] ?? [])[1] as string[];
+    const script = args[args.length - 1] ?? "";
+    // timeout runs as the user, inside su, so it can kill the root-owned group
+    expect(script).toContain("timeout --kill-after=5 --signal=TERM 5s bash -c");
+    expect(script).toContain("make build");
+    // ...and it sits after the PATH restore, inside the su -c payload
+    expect(script.indexOf("timeout --kill-after")).toBeGreaterThan(script.indexOf("export PATH="));
+  });
+
+  it("does not wrap background procs (no timeout) in a coreutils timeout", async () => {
+    vi.stubEnv("CI", "true");
+    cp.spawnSync.mockReturnValueOnce({ status: 1 }).mockReturnValueOnce({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    proc.pid = 4242;
+    cp.spawn.mockReturnValue(proc);
+    await runTool(shell.ShellTool(ctx), {
+      command: "npm run dev",
+      description: "d",
+      background: true,
+    });
+    const args = (cp.spawn.mock.calls[0] ?? [])[1] as string[];
+    const script = args[args.length - 1] ?? "";
+    expect(script).not.toContain("timeout --kill-after");
+    expect(script).toContain("npm run dev");
+  });
+
   it("refuses to run unsandboxed in CI", async () => {
     vi.stubEnv("CI", "true");
     cp.spawnSync.mockReturnValue({ status: 1 }); // both probes fail
@@ -526,6 +569,41 @@ describe("background processes", () => {
     const result = await runTool(shell.KillBackgroundTool(ctx), { handle: "bg-deadbeef" });
     expect(result.isError).toBeUndefined();
     expect(textOf(result)).toContain("no background process with handle bg-deadbeef");
+  });
+
+  it("kill_background escalates through sudo when running under sudo-unshare", async () => {
+    vi.stubEnv("CI", "true");
+    // both sandbox probes: unprivileged unshare fails, sudo unshare succeeds
+    cp.spawnSync.mockReturnValueOnce({ status: 1 }).mockReturnValueOnce({ status: 0 });
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(() => {
+      throw new Error("EPERM");
+    });
+    try {
+      const shell = await loadShell();
+      const { ctx, toolState } = makeCtx();
+      toolState.backgroundProcesses.set("bg-cafe0123", {
+        pid: 777,
+        outputPath: join(tempDir, "bg-cafe0123.log"),
+        pidPath: join(tempDir, "bg-cafe0123.pid"),
+      });
+      const result = await runTool(shell.KillBackgroundTool(ctx), { handle: "bg-cafe0123" });
+      expect(textOf(result)).toContain("killed background process bg-cafe0123 (pid 777)");
+      // unprivileged process.kill is bypassed for the root-owned group
+      expect(killSpy).not.toHaveBeenCalled();
+      expect(cp.spawnSync).toHaveBeenCalledWith(
+        "sudo",
+        ["kill", "-TERM", "-777"],
+        expect.objectContaining({ stdio: "ignore" }),
+      );
+      expect(cp.spawnSync).toHaveBeenCalledWith(
+        "sudo",
+        ["kill", "-KILL", "-777"],
+        expect.objectContaining({ stdio: "ignore" }),
+      );
+      expect(toolState.backgroundProcesses.size).toBe(0);
+    } finally {
+      killSpy.mockRestore();
+    }
   });
 
   it("kill_background terminates the group and forgets the handle", async () => {

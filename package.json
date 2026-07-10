@@ -27,7 +27,8 @@
     "dist/",
     "src/",
     "!src/graphify-out",
-    "!src/graphify-out/**"
+    "!src/graphify-out/**",
+    "npm-shrinkwrap.json"
   ],
   "type": "module",
   "main": "./dist/index.js",

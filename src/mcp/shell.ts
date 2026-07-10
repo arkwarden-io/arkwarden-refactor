@@ -27,7 +27,18 @@ type SpawnParams = {
   env: Record<string, string | undefined>;
   cwd: string;
   stdio: StdioOptions;
+  /** foreground timeout in ms. Under sudo-unshare it's enforced by a coreutils
+   * `timeout` wrapping the command INSIDE the PID namespace (see spawnShell) —
+   * the JS-side killProcessGroup can't reach that root-owned group. Omit for
+   * background procs (they run until kill_background). */
+  timeoutMs?: number;
 };
+
+/** wrap `s` as a single-quoted shell token, escaping any embedded single quote
+ * (`'` → `'\''`: close, literal-quote, reopen). */
+function shSingleQuote(s: string): string {
+  return `'${s.replace(/'/g, "'\\''")}'`;
+}
 
 export type SandboxMethod = "unshare" | "sudo-unshare" | "none";
 
@@ -262,7 +273,18 @@ function spawnShell(params: SpawnParams): ChildProcess {
     // restore it from the SANDBOX_PATH env var that survives the su transition.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
     const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
-    const escaped = (pathRestore + params.command).replace(/'/g, "'\\''");
+    // enforce the timeout INSIDE the namespace with coreutils `timeout`. The
+    // process group here descends from root-owned `sudo`, so the unprivileged
+    // Node parent's killProcessGroup() gets EPERM and can't stop a runaway child
+    // — it survives to (and past) the JS ceiling. `timeout` runs as the same
+    // unprivileged user as the command, kills reliably, and --kill-after=5
+    // escalates to SIGKILL 5s after the initial SIGTERM if the child ignores it.
+    // Background procs pass no timeoutMs (they run until kill_background).
+    const userCommand =
+      params.timeoutMs && params.timeoutMs > 0
+        ? `timeout --kill-after=5 --signal=TERM ${Math.ceil(params.timeoutMs / 1000)}s bash -c ${shSingleQuote(params.command)}`
+        : params.command;
+    const escaped = (pathRestore + userCommand).replace(/'/g, "'\\''");
     envArgs.push(`SANDBOX_PATH=${params.env.PATH ?? ""}`);
     return spawn(
       "sudo",
@@ -282,6 +304,20 @@ function spawnShell(params: SpawnParams): ChildProcess {
   }
 
   return spawn("bash", ["-c", params.command], spawnOpts);
+}
+
+/** signal a process group through `sudo`. Background procs spawned under
+ * sudo-unshare belong to a root-owned group, so the unprivileged Node parent's
+ * process.kill(-pid) gets EPERM; `sudo kill` (already proven available by the
+ * sudo-unshare probe) reaches it. A negative pid targets the whole group,
+ * matching process.kill(-pid) semantics. Best-effort — swallows failures. */
+function sudoKillGroup(pid: number, signal: "SIGTERM" | "SIGKILL"): void {
+  const flag = signal === "SIGKILL" ? "-KILL" : "-TERM";
+  try {
+    spawnSync("sudo", ["kill", flag, `-${pid}`], { timeout: 5000, stdio: "ignore" });
+  } catch {
+    /* nothing more we can do from here */
+  }
 }
 
 /** kill process and its entire process group */
@@ -445,6 +481,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         env,
         cwd,
         stdio: ["ignore", "pipe", "pipe"],
+        timeoutMs: timeout,
       });
 
       // bound the in-memory accumulators so a child that streams more than
@@ -531,16 +568,24 @@ export function KillBackgroundTool(ctx: ToolContext) {
         };
       }
 
-      try {
-        process.kill(-proc.pid, "SIGTERM");
-      } catch {
-        // already dead
-      }
-      await sleep(200);
-      try {
-        process.kill(-proc.pid, "SIGKILL");
-      } catch {
-        // already dead
+      // under sudo-unshare the group is root-owned — process.kill(-pid) EPERMs,
+      // so escalate straight through sudo. otherwise the unprivileged kill works.
+      if (getSandboxMethod() === "sudo-unshare") {
+        sudoKillGroup(proc.pid, "SIGTERM");
+        await sleep(200);
+        sudoKillGroup(proc.pid, "SIGKILL");
+      } else {
+        try {
+          process.kill(-proc.pid, "SIGTERM");
+        } catch {
+          // already dead
+        }
+        await sleep(200);
+        try {
+          process.kill(-proc.pid, "SIGKILL");
+        } catch {
+          // already dead
+        }
       }
 
       ctx.toolState.backgroundProcesses.delete(params.handle);
