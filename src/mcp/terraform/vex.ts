@@ -24,6 +24,12 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import type { EvidenceSubject } from "#app/mcp/terraform/evidence";
+import {
+  buildInTotoStatement,
+  keylessBundlePath,
+  keylessSignStatement,
+  keylessSigningPossible,
+} from "#app/mcp/terraform/keyless";
 import { deterministicUuid } from "#app/mcp/terraform/oscal";
 import {
   loadSigningKey,
@@ -252,6 +258,33 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       // same signing contract as the evidence bundle: detached signature over
       // the exact bytes the artefact holds on disk.
       if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
+
+      // Second tier: keyless Sigstore attestation of the VEX (opt-in, CI-only,
+      // best-effort — same contract as terraform_emit_evidence). Binds the exact
+      // VEX bytes to the workflow OIDC identity, logged to Rekor.
+      let keylessBundleFile: string | undefined;
+      if (keylessSigningPossible()) {
+        try {
+          const statement = buildInTotoStatement({
+            subjectName: basename(target),
+            artifactBytes: bytes,
+            predicate: {
+              spec_version: CYCLONEDX_SPEC_VERSION,
+              vulnerabilities: doc.vulnerabilities.length,
+              generated_at: doc.metadata.timestamp,
+              subject: { repo: gh.repository, ref: gh.refName, commit: gh.sha },
+            },
+          });
+          const sigstoreBundle = await keylessSignStatement(statement);
+          keylessBundleFile = keylessBundlePath(target);
+          writeFileSync(keylessBundleFile, `${JSON.stringify(sigstoreBundle, null, 2)}\n`);
+          log.info(`» terraform_emit_vex: keyless Sigstore attestation → ${keylessBundleFile}`);
+        } catch (e) {
+          log.warning(
+            `» terraform_emit_vex: keyless signing failed (VEX still emitted): ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+      }
       log.info(
         `» terraform_emit_vex: ${doc.vulnerabilities.length} vulnerability statement(s) → ${target}` +
           (signingKey ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)` : ""),
@@ -264,6 +297,8 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
         ...(signingKey
           ? { signature_path: sigPath, key_fingerprint_sha256: signingKey.fingerprint }
           : {}),
+        keyless_signed: keylessBundleFile !== undefined,
+        ...(keylessBundleFile ? { keyless_bundle_path: keylessBundleFile } : {}),
         note: `${basename(target)} is CycloneDX 1.6 — attach it to the compliance trail or feed it to an SBOM-aware scanner.`,
       });
     }),

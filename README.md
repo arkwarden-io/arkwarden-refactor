@@ -145,6 +145,21 @@ Each artefact then ships with a sibling `.sig` plus the public key + fingerprint
 `signature` metadata; verify with `terramend verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 Without the secret nothing breaks — artefacts honestly record `"signature": null`.
 
+#### Keyless (Sigstore) attestation — no key to manage
+
+For a second, key-free tier, set `TERRAMEND_KEYLESS_SIGNING: true` on a GitHub Actions run that emits
+evidence. Terramend then also writes a `<artefact>.sigstore.json` — an in-toto attestation of the
+artefact (by sha256 digest) signed with the **workflow's ephemeral OIDC identity**: [Fulcio][fulcio]
+issues a short-lived certificate bound to *this repo + workflow + run*, and the signing event is
+recorded in the public [Rekor][rekor] transparency log. There is nothing to distribute — a verifier
+checks the certificate identity (the workflow + the GitHub OIDC issuer), auditable in a public log. It
+reuses the `id-token: write` permission Terramend already requires, so **no extra workflow permission
+is needed**, and it's best-effort (a Fulcio/Rekor hiccup never blocks emitting evidence). Verify it
+with the Cloud MCP server's `terramend_verify_keyless` tool.
+
+[fulcio]: https://github.com/sigstore/fulcio
+[rekor]: https://github.com/sigstore/rekor
+
 ## Documentation
 
 The full guides live on the docs site, **<https://terramend.dev/docs>**. The repo keeps the

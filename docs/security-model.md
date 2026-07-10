@@ -50,6 +50,19 @@ The compliance artefacts (`terraform_emit_evidence`, `terraform_emit_vex`) are s
 `"signature": null` — honesty over theatre. The key never appears in logs or subprocess
 environments (it matches the sensitive-name redaction and the default-deny env filter).
 
+### Keyless (Sigstore) attestation — second tier
+
+In GitHub Actions, set `TERRAMEND_KEYLESS_SIGNING=true` to ALSO emit a keyless Sigstore attestation
+(`<artefact>.sigstore.json`) beside each evidence/VEX file. It signs an in-toto v1 statement — whose
+subject is the artefact by sha256 digest — with the workflow's ephemeral GitHub Actions OIDC identity:
+Fulcio issues a short-lived cert bound to *this repo + workflow + run*, and the event is recorded in the
+public **Rekor** transparency log. There is no key to distribute — a verifier checks the CERTIFICATE
+IDENTITY (the workflow SAN + the GitHub OIDC issuer), not a pinned fingerprint. It reuses the same OIDC
+identity Terramend already mints tokens with, so **no extra workflow permission is needed beyond the
+`id-token: write` Terramend already requires**. Best-effort: a Fulcio/Rekor outage logs and leaves the
+deterministic bundle (+ Ed25519 `.sig`) intact — it never blocks emitting evidence. Verify it with the
+Cloud MCP server's `terramend_verify_keyless` tool.
+
 ## Policy-as-code
 
 The optional `policy_check` gate shells out to **conftest** (Open Policy Agent) to evaluate your Rego

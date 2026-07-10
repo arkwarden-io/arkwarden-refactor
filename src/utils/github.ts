@@ -85,7 +85,7 @@ export function readOidcCreds(): OidcCreds | undefined {
  * `${url}&audience=` shape + bearer request token). Lets a re-mint succeed after
  * the ACTIONS_ID_TOKEN_REQUEST_* env vars `core.getIDToken` reads are scrubbed.
  */
-async function fetchOidcIdToken(creds: OidcCreds, audience: string): Promise<string> {
+export async function fetchOidcIdToken(creds: OidcCreds, audience: string): Promise<string> {
   const res = await fetch(`${creds.requestUrl}&audience=${encodeURIComponent(audience)}`, {
     headers: { Authorization: `Bearer ${creds.requestToken}`, Accept: "application/json" },
     signal: AbortSignal.timeout(10_000),

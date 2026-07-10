@@ -5,6 +5,7 @@ import { log } from "#app/utils/cli";
 import { onExitSignal } from "#app/utils/exitHandler";
 import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/github";
 import { isGitHubActions } from "#app/utils/globals";
+import { stashKeylessOidcCreds } from "#app/utils/keylessOidc";
 
 // re-export for `terramend gha token` subcommand
 export {
@@ -151,6 +152,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   // refreshers below couldn't re-mint mid-run. undefined off-CI (local GitHub-App
   // path) → no refresher, which is fine: re-mint is a CI replication-lag cure.
   const oidc: OidcCreds | undefined = readOidcCreds();
+  // Feed the same snapshot to keyless (Sigstore) evidence signing, which runs
+  // later in the agent loop after these env vars are scrubbed. No-op off-CI.
+  stashKeylessOidcCreds(oidc);
 
   // Single-flight re-minters (pullfrog #891/#972). Each coalesces concurrent
   // callers on the same stale token: a caller holding an already-superseded token
