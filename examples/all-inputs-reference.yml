@@ -101,6 +101,15 @@ jobs:
           #   base64-encoded PKCS#8 private-key PEM). Unset ⇒ artefacts record "signature": null. Verify offline with
           #   `terramend verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 
+          # ── zero-credential ingestion (read a file another tool produced) ─────
+          # TERRAMEND_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json  # a CSPM / external
+          #   feed (Wiz/Orca/Prisma, terramend.external-findings/v1). Remediate maps each cloud alert to the
+          #   offending Terraform resource and fixes it — no cloud creds. See examples/ingest-cspm.yml.
+          # TERRAMEND_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json  # a `terraform show -json` plan artifact.
+          #   DriftDetect reports drift from it without holding cloud creds. See examples/drift-detect.yml.
+          # TERRAMEND_FINDINGS_PATH: ${{ github.workspace }}/findings.json  # a reviewer findings.json or SARIF for
+          #   read_findings (remediate someone else's scanner output instead of scanning).
+
           # ── hosted (open-core) backend — leave unset for standalone BYOK ──────
           # API_URL: ${{ secrets.API_URL }}   # enables learnings + human-edit-capture persistence
           # api_token (an INPUT, not env): set `api_token: ${{ secrets.TERRAMEND_API_TOKEN }}` under `with:`

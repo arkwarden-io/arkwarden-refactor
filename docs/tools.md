@@ -18,3 +18,13 @@ compliance/documentation tool family (until the site page catches up):
   `docs` input): interface table parsed from the module's real variables/outputs, moved-address
   list, and the equivalence verdict — never hand-written prose. Writes are fenced to
   `modules/**/README.md` + `docs/terramend/**/*.md`.
+- `ingest_external_findings` — zero-credential CSPM / external-findings ingestion. Reads a feed your
+  own cloud-security tool produced (`$TERRAMEND_EXTERNAL_FINDINGS_PATH`) and maps each cloud alert
+  back to the offending Terraform resource (by address, then type+name, then a cloud id / ARN
+  correlated against the resource block), returning the same `{concerns, groups}` shape so Remediate
+  can fix it. Mapped alerts are `reviewer`-source (not re-verifiable by our scanners); unmatched
+  alerts come back under `unmapped`. Terramend never touches the cloud — the CSPM already did.
+- `detect_plan_drift` — zero-credential drift detection. Reads a `terraform show -json` plan artifact
+  the CI already produced (`$TERRAMEND_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
+  entry as drift at its `file:line`. Detection only (never applies); the sovereign companion to
+  running `terraform_plan` against live state. Drift not found in code is surfaced under `unlocated`.

@@ -33,7 +33,9 @@ import { TerraformModuleTestsTool } from "#app/mcp/moduleTests";
 import { TerraformProviderSchemaTool } from "#app/mcp/providerSchema";
 import { TerraformRootsTool } from "#app/mcp/roots";
 import {
+  DetectPlanDriftTool,
   InfracostDiffTool,
+  IngestExternalFindingsTool,
   NormalizationCandidatesTool,
   ReadFindingsTool,
   TerraformEmitEvidenceTool,
@@ -126,6 +128,8 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformModuleSearchTool(ctx),
     InfracostDiffTool(ctx),
     ReadFindingsTool(ctx),
+    IngestExternalFindingsTool(ctx),
+    DetectPlanDriftTool(ctx),
     TerraformEmitSarifTool(ctx),
     TerraformEmitEvidenceTool(ctx),
     TerraformEmitOscalTool(ctx),

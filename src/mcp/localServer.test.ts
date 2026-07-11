@@ -17,7 +17,9 @@ describe("buildLocalTools", () => {
     // append-only review gate: a tool that pushes, comments, or opens PRs must
     // never appear here. Update deliberately, with the localServer.ts doc rule.
     expect(names).toEqual([
+      "detect_plan_drift",
       "infracost_diff",
+      "ingest_external_findings",
       "list_modules",
       "module_extraction_candidates",
       "read_findings",

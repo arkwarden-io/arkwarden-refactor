@@ -58,7 +58,9 @@ import { addTools, type TerramendTool } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
+  DetectPlanDriftTool,
   InfracostDiffTool,
+  IngestExternalFindingsTool,
   NormalizationCandidatesTool,
   ReadFindingsTool,
   TerraformEmitEvidenceTool,
@@ -199,6 +201,8 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Terramen
     TerraformVerifyRemediationTool(ctx),
     InfracostDiffTool(ctx),
     ReadFindingsTool(ctx),
+    IngestExternalFindingsTool(ctx),
+    DetectPlanDriftTool(ctx),
     TerraformPlanTool(ctx),
     TerraformVersionCurrencyTool(ctx),
     TerraformModuleLookupTool(ctx),

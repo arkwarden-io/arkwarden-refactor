@@ -1,13 +1,22 @@
 # Example: DriftDetect — a scheduled, read-only check for infrastructure DRIFT.
 #
-# Runs `terraform plan` against live state and reports whether the deployed
-# infrastructure has drifted from the committed Terraform (an out-of-band console
-# change, a failed apply, manual edits). It is READ-ONLY — it never edits files,
-# applies, commits, or opens a PR; reconciling drift is a human decision. The
-# "continuous posture over time" companion to the Assess security gate.
+# Reports whether the deployed infrastructure has drifted from the committed
+# Terraform (an out-of-band console change, a failed apply, manual edits). It is
+# READ-ONLY — it never edits files, applies, commits, or opens a PR; reconciling
+# drift is a human decision. The "continuous posture over time" companion to the
+# Assess security gate.
 #
-# Drift can only be measured against live state, so this needs PLAN-ONLY cloud
-# read access (a read-only role via OIDC). Without it the run reports INCONCLUSIVE
+# TWO WAYS to measure drift:
+#   1. Sovereign / zero-credential (this file's default): your CI runs
+#      `terraform plan` where the cloud creds already live and writes the plan out
+#      as JSON; Terramend reads that artifact via `detect_plan_drift` and never
+#      holds a cloud credential itself. Point it at the file with
+#      TERRAMEND_PLAN_JSON_PATH.
+#   2. Terramend plans against live state itself (needs a plan-only cloud role via
+#      OIDC). Use this when your CI isn't already producing a plan — see the
+#      commented block at the bottom.
+#
+# With NEITHER a plan artifact nor cloud read access the run reports INCONCLUSIVE
 # — never a false "no drift".
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
@@ -23,7 +32,7 @@ on:
 # Least privilege: read the code + mint the OIDC token for the read-only plan role.
 permissions:
   contents: read
-  id-token: write # OIDC → plan-only cloud role (remove if you don't wire creds)
+  id-token: write # OIDC → plan-only cloud role (used to PRODUCE the plan artifact)
 
 concurrency:
   group: terramend-drift-detect
@@ -47,23 +56,35 @@ jobs:
           terraform_wrapper: false
 
       # Plan-only cloud credentials, federated via GitHub OIDC — no cloud
-      # credentials stored (a short-lived role, discarded when the job ends).
-      # The role is read-only + state-backend access ONLY — terraform plan never
-      # mutates infrastructure. Without this step the run reports INCONCLUSIVE
-      # rather than a false "no drift".
+      # credentials stored (a short-lived role, discarded when the job ends). The
+      # role is read-only + state-backend access ONLY — `terraform plan` never
+      # mutates infrastructure. These creds are used HERE (to produce the plan
+      # artifact), NOT by Terramend — Terramend only reads the JSON output.
       - name: Configure AWS credentials (plan-only, OIDC)
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: arn:aws:iam::<acct>:role/terramend-plan-readonly
           aws-region: eu-west-2
 
+      # Produce the plan artifact. `-refresh-only` surfaces exactly the drift
+      # between live state and the (unchanged) code; `terraform show -json` writes
+      # the machine-readable plan document Terramend reads.
+      - name: Plan + export JSON
+        run: |
+          terraform init -input=false
+          terraform plan -refresh-only -out plan.out
+          terraform show -json plan.out > plan.json
+
       - name: Terramend drift detect
         id: drift
         uses: IgnatG/terramend-action@main
         with:
-          mode: driftdetect # vetted, read-only — plan vs live state, opens no PR
+          mode: driftdetect # vetted, read-only — reports drift, opens no PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Zero-credential: Terramend reads the plan artifact produced above and
+          # never touches the cloud itself.
+          TERRAMEND_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json
 
       # Optional: fail the scheduled run (and surface a notification) on drift.
       - name: Flag drift
@@ -72,3 +93,9 @@ jobs:
           DRIFTED: ${{ steps.drift.outputs.drifted_resources }}
         run: |
           echo "::warning::Terramend detected infrastructure drift — $DRIFTED resource(s) differ from the committed Terraform. Review the run summary."
+
+# ── Alternative: let Terramend plan against live state itself ──────────────────
+# If your CI isn't already producing a plan artifact, drop the "Plan + export
+# JSON" step and the TERRAMEND_PLAN_JSON_PATH env var, and keep the OIDC
+# credentials step — Terramend will run the read-only plan against live state
+# (`terraform_plan`) as the fallback path. Everything else stays the same.

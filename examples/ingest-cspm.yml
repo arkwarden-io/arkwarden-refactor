@@ -1,0 +1,94 @@
+# Example: ingest a CSPM / external findings feed and remediate it — zero cloud
+# credentials.
+#
+# Many security programs ORIGINATE alerts in a runtime cloud-security tool (Wiz,
+# Orca, Prisma, or any CSPM), not in a code scanner. This workflow feeds that
+# tool's output to Terramend, which maps each cloud alert back to the offending
+# Terraform resource (by address, then type+name, then by correlating a cloud id /
+# ARN against the resource block) and opens the normal scoped, proven fix PR.
+#
+# Terramend NEVER touches your cloud here: your CSPM already holds the credentials
+# and produced the JSON; Terramend only reads the file. Point it at the feed with
+# TERRAMEND_EXTERNAL_FINDINGS_PATH.
+#
+# Feed shape (terramend.external-findings/v1):
+#   {
+#     "schema": "terramend.external-findings/v1",
+#     "findings": [
+#       {
+#         "rule_id": "aws-s3-public",
+#         "provider": "wiz",
+#         "severity": "high",
+#         "title": "S3 bucket is publicly readable",
+#         "remediation": "Set the bucket ACL to private",
+#         "resource": {
+#           "address": "aws_s3_bucket.logs",     # best key; else type+name, or id/arn
+#           "arn": "arn:aws:s3:::acme-prod-logs"
+#         }
+#       }
+#     ]
+#   }
+#
+# A mapped alert becomes a `reviewer`-source concern at the resource's file:line,
+# so — like other reviewer findings — it is not re-verifiable by Terramend's own
+# scanners (rely on terraform_validate + the PR explanation) unless the same
+# misconfig also fires a local scanner rule. An alert with no matching resource in
+# the repo is reported under `unmapped`, never dropped or invented.
+#
+# Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
+# trailing comment) — the supply-chain-safe default; see SECURITY.md.
+
+name: terramend-ingest-cspm
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # weekly, Monday 06:00 UTC — after the CSPM's overnight scan
+  workflow_dispatch: {} # allow an on-demand ingest
+
+# Least privilege: read the code, open the fix PR, report to Cloud via the App.
+permissions:
+  contents: write # open the remediation branch + PR
+  pull-requests: write
+  id-token: write # report to Terramend Cloud via the GitHub App (no secret needed)
+
+concurrency:
+  group: terramend-ingest-cspm
+  cancel-in-progress: true
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+
+      # Fetch your CSPM's findings and write them as terramend.external-findings/v1
+      # to cspm-findings.json. This step is yours to implement — pull from the Wiz /
+      # Orca / Prisma API (the token is the CSPM's, NOT a cloud credential), or
+      # download an artifact a prior job produced, then transform to the shape above.
+      # Replace the placeholder below with your real fetch + transform.
+      - name: Fetch CSPM findings
+        env:
+          WIZ_API_TOKEN: ${{ secrets.WIZ_API_TOKEN }} # your CSPM's token, not a cloud cred
+        run: |
+          # e.g. curl your CSPM API, then `jq` into terramend.external-findings/v1.
+          # Placeholder — emits an empty feed so the example runs as a no-op until wired.
+          echo '{"schema":"terramend.external-findings/v1","findings":[]}' > cspm-findings.json
+
+      - name: Terramend — remediate CSPM findings
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: remediate # opens one scoped, proven fix PR per mapped concern
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Zero-credential: Terramend maps these alerts to Terraform resources and
+          # fixes them; it never authenticates to the cloud.
+          TERRAMEND_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json

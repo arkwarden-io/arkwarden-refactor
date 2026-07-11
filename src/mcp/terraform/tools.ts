@@ -1,4 +1,8 @@
 export {
+  DetectPlanDriftParams,
+  DetectPlanDriftTool,
+} from "#app/mcp/terraform/tools/detectPlanDrift";
+export {
   TerraformEmitSarifParams,
   TerraformEmitSarifTool,
 } from "#app/mcp/terraform/tools/emitSarif";
@@ -6,6 +10,10 @@ export {
   InfracostDiffParams,
   InfracostDiffTool,
 } from "#app/mcp/terraform/tools/infracostDiff";
+export {
+  IngestExternalFindingsParams,
+  IngestExternalFindingsTool,
+} from "#app/mcp/terraform/tools/ingestExternalFindings";
 export {
   TerraformModuleLookupParams,
   TerraformModuleLookupTool,

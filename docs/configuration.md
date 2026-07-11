@@ -17,3 +17,14 @@ via `terraform_module_docs`. Enabling it extends the push allow-list by exactly
 `modules/**/README.md` and `docs/terramend/**/*.md` — the repo root README and arbitrary `docs/**`
 stay blocked, and with `docs` unset every `.md` write is rejected at push (see the generated
 [security model](security-model.md)).
+
+Two zero-credential ingestion paths are pointed at a file via env var (both read-only, no cloud
+access — Terramend only consumes output another tool produced):
+
+- `TERRAMEND_EXTERNAL_FINDINGS_PATH` — a CSPM / external findings feed (Wiz / Orca / Prisma, or any
+  tool). Remediate calls `ingest_external_findings` to map each cloud alert back to the offending
+  Terraform resource and fix it. See the [ingestion guide](https://terramend.dev/docs/configuration#external-findings)
+  and [`examples/ingest-cspm.yml`](../examples/ingest-cspm.yml).
+- `TERRAMEND_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
+  DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
+  See [`examples/drift-detect.yml`](../examples/drift-detect.yml).

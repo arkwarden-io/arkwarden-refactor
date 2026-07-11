@@ -5,16 +5,19 @@ export function driftDetectMode(t: ToolRef): Mode {
     name: "DriftDetect",
     nonCommitting: true,
     description:
-      "Read-only DRIFT detection: run terraform plan against live state and report whether the deployed infrastructure has drifted from the committed Terraform. The continuous-posture-over-time companion to Assess — it needs cloud read access to plan, reports INCONCLUSIVE (never a false 'no drift') without it, opens no PR and modifies nothing. Best run on a schedule.",
+      "Read-only DRIFT detection: report whether the deployed infrastructure has drifted from the committed Terraform. Prefers a zero-credential path — reading a `terraform show -json` plan artifact the customer's CI already produced (Terramend never holds cloud creds) — and falls back to running terraform plan against live state. The continuous-posture-over-time companion to Assess; reports INCONCLUSIVE (never a false 'no drift') when it can't measure, opens no PR and modifies nothing. Best run on a schedule.",
     prompt: `### Checklist
 
-This mode is **read-only** — it detects whether live infrastructure has DRIFTED from the committed Terraform. Drift is a \`terraform plan\` against real state showing changes when the code hasn&rsquo;t changed (someone edited a resource in the console, an out-of-band change, a failed apply). It never fixes drift (that is an \`apply\` or a code change a human owns) — it reports it. Do NOT edit Terraform, commit, push, or open a PR.
+This mode is **read-only** — it detects whether live infrastructure has DRIFTED from the committed Terraform. Drift is the plan showing changes when the code hasn&rsquo;t changed (someone edited a resource in the console, an out-of-band change, a failed apply). It never fixes drift (that is an \`apply\` or a code change a human owns) — it reports it. Do NOT edit Terraform, commit, push, or open a PR.
 
 1. **task list**: create your task list for this run as your first action.
 
-2. **plan against live state**: call \`${t("terraform_plan")}\`. It auto-skips (\`ran: false\`) when no cloud credentials / the terraform CLI are present, or init/plan can&rsquo;t complete. **A skipped plan means the gate is INCONCLUSIVE, not "no drift"** — drift can only be measured against live state. Report INCONCLUSIVE plainly (step 4) so a green check never masks an unchecked stack. Drift detection needs read access to the backend/state and providers (a read-only cloud role / OIDC is enough — Terramend never applies).
+2. **measure drift — prefer the sovereign path**:
+   - **If a plan artifact is available** (\`$TERRAMEND_PLAN_JSON_PATH\`, or \`./plan.json\` from \`terraform show -json plan.out\` in the customer&rsquo;s CI), call \`${t("detect_plan_drift")}\` FIRST. It reads that artifact and needs **no cloud credentials** — the CI already ran the plan where the creds live. Each drifted resource comes back as a concern at its \`file:line\`; \`drift: true\` when any resource drifted.
+   - **Otherwise**, call \`${t("terraform_plan")}\` to plan against live state. It auto-skips (\`ran: false\`) when no cloud credentials / the terraform CLI are present.
+   - **If neither can measure** (no artifact AND no creds/CLI), the gate is INCONCLUSIVE, not "no drift" — report INCONCLUSIVE plainly (step 4) so a green check never masks an unchecked stack.
 
-3. **read the verdict** (when \`ran: true\`): the plan summary IS the drift signal — any \`to_change\` / \`to_destroy\` / \`has_destroy_or_replace\` on a repo whose code is unchanged is drift. Distinguish:
+3. **read the verdict**: from \`detect_plan_drift\`, \`drift\`/\`summary.drifted\` and the drifted concerns are the signal. From \`terraform_plan\` (when \`ran: true\`), any \`to_change\` / \`to_destroy\` / \`has_destroy_or_replace\` on a repo whose code is unchanged is drift. Distinguish:
    - **NO DRIFT** — a clean / no-op plan (\`+0 ~0 -0\`): live state matches the code.
    - **DRIFT** — the plan would change/replace/destroy resources to reconcile state with code. List the drifted resource addresses (from \`destructive\` / the plan summary), the \`blast_radius.tier\`, and call out any \`stateful_destructive\` entry loudly (reconciling it could destroy data). Surface a non-deterministic plan (\`idempotent: false\`) separately — a perpetual diff is config non-determinism, not true drift.
 
