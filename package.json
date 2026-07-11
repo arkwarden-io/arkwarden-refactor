@@ -119,7 +119,7 @@
     "semver": "7.8.5",
     "table": "^6.9.0",
     "turndown": "^7.2.4",
-    "typescript": "6.0.3",
+    "typescript": "7.0.2",
     "undici": "^8.6.0",
     "vitest": "^4.1.9",
     "yaml": "^2.9.0"
