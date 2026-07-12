@@ -7,6 +7,10 @@ export {
   TerraformEmitSarifTool,
 } from "#app/mcp/terraform/tools/emitSarif";
 export {
+  TerraformFixMemoryParams,
+  TerraformFixMemoryTool,
+} from "#app/mcp/terraform/tools/fixMemory";
+export {
   InfracostDiffParams,
   InfracostDiffTool,
 } from "#app/mcp/terraform/tools/infracostDiff";

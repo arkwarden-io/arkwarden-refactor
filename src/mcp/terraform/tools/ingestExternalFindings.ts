@@ -109,7 +109,15 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         groups,
         batchPlan,
         bySeverity: by_severity,
-      } = buildConcernResult(ctx, mapped, { cwd, minRank, grouping, autonomyThreshold });
+      } = buildConcernResult(ctx, mapped, {
+        cwd,
+        minRank,
+        grouping,
+        autonomyThreshold,
+        // an external feed is a narrow concern source — join any prior scan
+        // baseline so a later ✗→✓ verify doesn't read the workspace as regressions.
+        baselineMode: "merge",
+      });
 
       log.info(
         `» ingest_external_findings: ${active.length} concern(s) ≥ ${threshold} from ${feedPath}` +

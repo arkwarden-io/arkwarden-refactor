@@ -1,3 +1,4 @@
+import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
 import type { Concern } from "#app/mcp/terraform/types";
 
 /**
@@ -104,6 +105,18 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
+  // §5.12 proven-fix memory — the library of proven-fix patterns loaded at run
+  // start (local `.terramend.fix-memory.json` ∪ the org's Cloud library), read by
+  // the terraform_fix_memory tool to offer the fixer a proven prior for the
+  // finding-types in the current scan. undefined until loaded; [] = none known.
+  fixMemoryLibrary?: ProvenFixPattern[];
+  // §5.12 — patterns CAPTURED this run: each is a finding-type that went ✗→✓ via
+  // terraform_verify_remediation (only on a clean proof — verified, a real
+  // regression baseline, no regressions). read at end-of-run by cloudReport, which
+  // reports them to the org library (the fleet store). Accumulated across verify
+  // calls; deduped on use. (The committed local `.terramend.fix-memory.json` is
+  // produced out-of-band — it's a READ source here, not written during a run.)
+  provenFixCaptures?: ProvenFixPattern[];
 }
 
 /** A fresh, empty terraform session. */

@@ -41,6 +41,7 @@ export interface ToolSelectionFlags {
   gitleaks?: boolean;
   terratest?: boolean;
   terraformMcp?: boolean;
+  opentofuMcp?: boolean;
 }
 
 /**
@@ -70,6 +71,11 @@ const TOKEN_ALIASES: Readonly<Record<string, ToolId>> = {
   terraform_mcp: "terraform_mcp",
   "terraform-mcp": "terraform_mcp",
   "terraform-mcp-server": "terraform_mcp",
+  opentofu_mcp: "opentofu_mcp",
+  "opentofu-mcp": "opentofu_mcp",
+  "opentofu-mcp-server": "opentofu_mcp",
+  tofu_mcp: "opentofu_mcp",
+  "tofu-mcp": "opentofu_mcp",
 } as const;
 
 /**
@@ -122,6 +128,8 @@ function flagFor(id: ToolId, flags: ToolSelectionFlags): boolean {
       return !!flags.terratest;
     case "terraform_mcp":
       return !!flags.terraformMcp;
+    case "opentofu_mcp":
+      return !!flags.opentofuMcp;
     default:
       return false;
   }

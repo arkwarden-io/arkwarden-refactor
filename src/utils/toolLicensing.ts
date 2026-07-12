@@ -22,7 +22,8 @@ export type ToolId =
   | "gitleaks"
   | "conftest"
   | "terratest"
-  | "terraform_mcp";
+  | "terraform_mcp"
+  | "opentofu_mcp";
 
 /**
  * Coarse licence family the gate reasons about:
@@ -76,6 +77,18 @@ export const TOOL_LICENSES: Readonly<Record<ToolId, ToolLicense>> = {
   terraform_mcp: {
     id: "terraform_mcp",
     name: "terraform-mcp-server",
+    license: "MPL-2.0",
+    class: "copyleft",
+  },
+  // The OpenTofu project's registry MCP server — the permissively-preferred
+  // sibling to terraform-mcp-server (OpenTofu is the MPL fork; Terraform is BUSL).
+  // MPL-2.0 → gated as an explicit opt-in, same class as terraform_mcp. Reached
+  // as OpenTofu's own hosted endpoint (public registry data, no credentials), so
+  // there's no binary to redistribute — but kept behind the opt-in gate for
+  // parity and because it's an external network surface the operator chooses.
+  opentofu_mcp: {
+    id: "opentofu_mcp",
+    name: "opentofu-mcp-server",
     license: "MPL-2.0",
     class: "copyleft",
   },

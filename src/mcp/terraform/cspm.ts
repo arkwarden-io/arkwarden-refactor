@@ -165,13 +165,18 @@ export function matchResource(
   }
 
   // 3. type + a cloud id / ARN correlated against the block's identifier values.
+  // ARN matching is SEGMENT-exact (split on `:` and `/`), never substring — an
+  // unanchored `includes` would let an incidental literal like `"private"` in one
+  // block claim `arn:aws:s3:::private-bucket` and pin the alert to the wrong
+  // resource. Wrong-file mapping is worse than honest `unmapped`.
   const idNeedle = r.id?.toLowerCase();
   const arn = r.arn?.toLowerCase();
-  if (idNeedle || arn) {
+  const arnSegments = arn ? new Set(arn.split(/[:/]/).filter(Boolean)) : null;
+  if (idNeedle || arnSegments) {
     const candidates = r.type ? index.filter((e) => e.type === r.type) : index;
     const hit = candidates.find((e) =>
       e.identifiers.some(
-        (v) => (idNeedle && v === idNeedle) || (arn && (arn.endsWith(v) || arn.includes(`:${v}`))),
+        (v) => (idNeedle && v === idNeedle) || arnSegments?.has(v) === true,
       ),
     );
     if (hit) return hit;

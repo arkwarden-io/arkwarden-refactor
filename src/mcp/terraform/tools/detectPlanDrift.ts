@@ -111,6 +111,9 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         minRank,
         grouping: "file",
         autonomyThreshold,
+        // drift is a narrow concern source — join any prior scan baseline so a
+        // later ✗→✓ verify doesn't read the whole workspace as regressions.
+        baselineMode: "merge",
       });
 
       log.info(

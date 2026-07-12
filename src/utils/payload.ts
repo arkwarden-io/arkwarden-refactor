@@ -80,6 +80,8 @@ export const Inputs = type({
   "terratest?": type.string.or("undefined"),
   "docs?": type.string.or("undefined"),
   "terraform_mcp?": type.string.or("undefined"),
+  "opentofu_mcp?": type.string.or("undefined"),
+  "fix_memory?": type.string.or("undefined"),
   "tools_enabled?": type.string.or("undefined"),
   "module_fetch_token?": type.string.or("undefined"),
   "module_fetch_ssh_key?": type.string.or("undefined"),
@@ -426,6 +428,8 @@ function resolveNonPromptInputs() {
     terratest: core.getInput("terratest") || undefined,
     docs: core.getInput("docs") || undefined,
     terraform_mcp: core.getInput("terraform_mcp") || undefined,
+    opentofu_mcp: core.getInput("opentofu_mcp") || undefined,
+    fix_memory: core.getInput("fix_memory") || undefined,
     tools_enabled: core.getInput("tools_enabled") || undefined,
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
     module_fetch_ssh_key: core.getInput("module_fetch_ssh_key") || undefined,
@@ -933,6 +937,17 @@ export function resolvePayload(
     // and provider argument shapes). Requires docker on the runner; degrades
     // green with a note when absent. See utils/terraformMcp.ts.
     terraformMcp: parseBooleanInput(inputs.terraform_mcp),
+    // opt in to the OpenTofu Registry MCP server (registry knowledge for an
+    // OpenTofu repo) — the permissively-licensed sibling to terraform_mcp,
+    // reached at OpenTofu's hosted endpoint (no docker, no credentials). See
+    // utils/opentofuMcp.ts.
+    opentofuMcp: parseBooleanInput(inputs.opentofu_mcp),
+    // §5.12 opt in to reusable proven-fix memory: capture the transformation of
+    // each finding-type that goes ✗→✓, and offer it as a proven prior when the
+    // same finding-type recurs (still re-scanning ✗→✓ per target, never
+    // blind-applying). The fleet library rides the Cloud report/run-context;
+    // a local `.terramend.fix-memory.json` is also read when present.
+    fixMemory: parseBooleanInput(inputs.fix_memory),
     // the unified tool-selection allow/deny list. Parsed once here into a
     // ToolDirective; resolveToolSelection(payload) combines it with the dedicated
     // booleans + the licence gate so every consumer agrees on which tools run.

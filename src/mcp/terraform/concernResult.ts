@@ -48,19 +48,37 @@ export function buildConcernResult(
     grouping: "file" | "rule";
     autonomyThreshold: Severity;
     inScope?: (c: Concern) => boolean;
+    /** How this call affects the session's verify baseline. `replace` (default)
+     *  is for the full-workspace sources (`scan`, `read_findings`). The narrow
+     *  concern sources (`detect_plan_drift`, `ingest_external_findings`) pass
+     *  `merge`: their small set must JOIN an existing scan baseline, not clobber
+     *  it — otherwise a later `terraform_verify_remediation` diffs the full
+     *  re-scan against the narrow set and reports every pre-existing scanner
+     *  concern as a false regression. */
+    baselineMode?: "replace" | "merge";
   },
 ): ConcernResult {
   const fullBaseline = dedupe(rawConcerns);
   const session = scanSessionOf(ctx.toolState);
-  session.baselineConcernIds = fullBaseline.map((c) => c.id);
-  session.baselineConcernKeys = fullBaseline.map((c) => concernKeyOf(c));
+  const merge = opts.baselineMode === "merge";
+  const union = (prior: string[] | undefined, next: string[]) =>
+    merge ? [...new Set([...(prior ?? []), ...next])] : next;
+  session.baselineConcernIds = union(
+    session.baselineConcernIds,
+    fullBaseline.map((c) => c.id),
+  );
+  session.baselineConcernKeys = union(
+    session.baselineConcernKeys,
+    fullBaseline.map((c) => concernKeyOf(c)),
+  );
   // the files already unformatted at this (pre-fix) scan. terraform_validate
   // subtracts these so PRE-EXISTING `terraform fmt` drift can't force a
   // whole-file reformat into a scoped fix. Captured from the raw set (fmt
   // concerns survive the threshold/scope filters that shape `active`).
-  session.baselineFmtDriftFiles = fullBaseline
-    .filter((c) => c.source === "terraform-fmt")
-    .map((c) => c.location.file);
+  session.baselineFmtDriftFiles = union(
+    session.baselineFmtDriftFiles,
+    fullBaseline.filter((c) => c.source === "terraform-fmt").map((c) => c.location.file),
+  );
 
   const inScope = opts.inScope ?? (() => true);
   const annotated = suppressConcerns(

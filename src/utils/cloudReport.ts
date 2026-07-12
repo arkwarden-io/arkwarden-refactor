@@ -2,6 +2,7 @@ import * as core from "@actions/core";
 import { CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
+import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { riskScore } from "#app/mcp/terraform/risk";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
@@ -197,6 +198,19 @@ export function buildReportBody(toolState: ToolState) {
   // The refactor (modularise) proof, present only on a Refactor run — keeps the
   // wire clean (and the server's run.refactor optional) on every other mode.
   const refactor = buildRefactorReport(toolState);
+  // §5.12 the proven-fix patterns captured this run (a finding-type that went
+  // ✗→✓). Only present when fix_memory is on (capture is gated in verify), and
+  // deduped to one per finding-type. Cloud upserts these into the org library.
+  const provenFixes = dedupeCaptures(scanSessionOf(toolState).provenFixCaptures ?? []).map((p) => ({
+    finding_type: p.finding_type,
+    source: p.source ?? undefined,
+    canonical_class: p.canonical_class ?? undefined,
+    category: p.category,
+    title: p.title,
+    description: p.description ?? undefined,
+    remediation_hint: p.remediation_hint ?? undefined,
+    before_example: p.before_example ?? undefined,
+  }));
   return {
     commit_sha: process.env.GITHUB_SHA || undefined,
     posture: derivePosture(concerns),
@@ -204,6 +218,7 @@ export function buildReportBody(toolState: ToolState) {
     ce_score: cyberEssentialsScore(concerns),
     prs_open: toolState.remediationPrsOpened,
     findings,
+    ...(provenFixes.length ? { proven_fixes: provenFixes } : {}),
     run: {
       run_number: Number.isInteger(runNumber) ? runNumber : undefined,
       // The CI run's native id — the same value patchWorkflowRunFields PATCHes

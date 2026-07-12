@@ -1,0 +1,125 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import {
+  captureProvenFix,
+  FIX_MEMORY_FILENAME,
+  type ProvenFixPattern,
+  serializeFixMemory,
+} from "#app/mcp/terraform/fixMemory";
+import type { ScanSession } from "#app/mcp/terraform/scanSession";
+import { runFixMemory } from "#app/mcp/terraform/tools/fixMemory";
+import { runVerifyRemediation } from "#app/mcp/terraform/tools/verifyRemediation";
+import type { Concern } from "#app/mcp/terraform/types";
+
+function concern(over: Partial<Concern> = {}): Concern {
+  return {
+    id: "res123",
+    source: "trivy",
+    rule_id: "trivy:AVD-AWS-0088",
+    severity: "high",
+    category: "security",
+    evidence: "S3 bucket not encrypted",
+    location: { file: "main.tf", line: 12 },
+    remediation_hint: "add encryption",
+    code_snippet: 'resource "aws_s3_bucket" "b" {',
+    ...over,
+  };
+}
+
+function ctx(over: { payload?: Record<string, unknown>; session?: ScanSession } = {}): LocalToolContext {
+  return {
+    payload: { cwd: undefined, fixMemory: true, ...(over.payload ?? {}) },
+    toolState: { scanSession: over.session ?? {} },
+    tmpdir: "/tmp",
+  } as unknown as LocalToolContext;
+}
+
+describe("runFixMemory", () => {
+  it("reports disabled when the flag is off", () => {
+    const r = runFixMemory(ctx({ payload: { fixMemory: false } })) as Record<string, unknown>;
+    expect(r).toMatchObject({ enabled: false, patterns: [] });
+    expect(r.note).toMatch(/off/i);
+  });
+
+  it("asks for a scan first when none has run", () => {
+    const r = runFixMemory(ctx({ session: {} })) as Record<string, unknown>;
+    expect(r).toMatchObject({ enabled: true, patterns: [] });
+    expect(r.note).toMatch(/terraform_scan first/);
+  });
+
+  it("returns patterns matching the current scan's finding-types", () => {
+    const library: ProvenFixPattern[] = [
+      { ...captureProvenFix(concern()), times_proven: 4, last_proven: "2026-07-11T00:00:00Z" },
+      { ...captureProvenFix(concern({ source: "checkov", rule_id: "CKV_AWS_18" })) },
+    ];
+    const r = runFixMemory(
+      ctx({ session: { lastScanConcerns: [concern()], fixMemoryLibrary: library } }),
+    ) as Record<string, unknown>;
+    const patterns = r.patterns as { finding_type: string; times_proven?: number }[];
+    expect(patterns).toHaveLength(1);
+    expect(patterns[0]?.finding_type).toBe("trivy|AVD-AWS-0088");
+    expect(patterns[0]?.times_proven).toBe(4);
+    expect(r.note).toMatch(/blind/i);
+  });
+
+  it("lazily loads a committed local file when the session has no library", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fm-"));
+    writeFileSync(
+      join(dir, FIX_MEMORY_FILENAME),
+      JSON.stringify(serializeFixMemory([captureProvenFix(concern())], "2026-07-11T00:00:00Z")),
+    );
+    const session: ScanSession = { lastScanConcerns: [concern()] };
+    const r = runFixMemory(ctx({ payload: { cwd: dir }, session })) as Record<string, unknown>;
+    expect((r.patterns as unknown[]).length).toBe(1);
+    // …and it's cached back onto the session so the file is read once.
+    expect(session.fixMemoryLibrary).toHaveLength(1);
+  });
+});
+
+describe("verifyRemediation → proven-fix capture", () => {
+  const cleanScan = { runScanners: () => [{ source: "trivy" as const, ran: true, concerns: [] }] };
+
+  it("captures the resolved finding-type on a clean ✗→✓ proof when fix_memory is on", async () => {
+    const c = ctx({
+      payload: { fixMemory: true },
+      session: { baselineConcernKeys: [], lastScanConcerns: [concern()] },
+    });
+    await runVerifyRemediation(c, { concern_ids: ["res123"] }, cleanScan);
+    const captures = c.toolState.scanSession?.provenFixCaptures ?? [];
+    expect(captures).toHaveLength(1);
+    expect(captures[0]?.finding_type).toBe("trivy|AVD-AWS-0088");
+  });
+
+  it("does NOT capture when fix_memory is off", async () => {
+    const c = ctx({
+      payload: { fixMemory: false },
+      session: { baselineConcernKeys: [], lastScanConcerns: [concern()] },
+    });
+    await runVerifyRemediation(c, { concern_ids: ["res123"] }, cleanScan);
+    expect(c.toolState.scanSession?.provenFixCaptures).toBeUndefined();
+  });
+
+  it("does NOT capture when no regression baseline was captured this run", async () => {
+    // no baselineConcernKeys/Ids → the regression check is vacuous, so a fix whose
+    // regressions were never checked must not be cached as proven.
+    const c = ctx({ payload: { fixMemory: true }, session: { lastScanConcerns: [concern()] } });
+    await runVerifyRemediation(c, { concern_ids: ["res123"] }, cleanScan);
+    expect(c.toolState.scanSession?.provenFixCaptures).toBeUndefined();
+  });
+
+  it("does NOT capture when the fix introduced a regression", async () => {
+    // re-scan surfaces a concern NOT in the baseline → a regression → no capture.
+    const regressing = {
+      runScanners: () => [{ source: "trivy" as const, ran: true, concerns: [concern({ id: "new999" })] }],
+    };
+    const c = ctx({
+      payload: { fixMemory: true },
+      session: { baselineConcernKeys: ["someOtherKey"], lastScanConcerns: [concern({ id: "gone" })] },
+    });
+    await runVerifyRemediation(c, { concern_ids: ["gone"] }, regressing);
+    expect(c.toolState.scanSession?.provenFixCaptures).toBeUndefined();
+  });
+});

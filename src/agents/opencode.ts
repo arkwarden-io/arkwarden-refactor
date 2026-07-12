@@ -106,6 +106,7 @@ import {
 import { findProviderErrorMatch } from "#app/utils/providerErrors";
 import { installBundledSkills } from "#app/utils/skills";
 import { trackChild, untrackChild } from "#app/utils/subprocess";
+import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
 import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 import { resolveVertexOpenCodeModel } from "#app/utils/vertex";
@@ -119,6 +120,8 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
   // toolset, docker stdio) for live module/provider knowledge.
   const terraformMcp = resolveTerraformMcp(ctx.payload);
   if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);
+  // opt-in sibling: the OpenTofu registry MCP server (hosted HTTP, no docker).
+  const opentofuMcp = resolveOpenTofuMcp(ctx.payload);
   const config: OpenCodeConfig = {
     permission: {
       bash: "deny",
@@ -150,6 +153,15 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
             [TERRAFORM_MCP_SERVER_NAME]: {
               type: "local",
               command: [terraformMcp.command, ...terraformMcp.args],
+              enabled: true,
+            },
+          }
+        : {}),
+      ...(opentofuMcp.kind === "available"
+        ? {
+            [OPENTOFU_MCP_SERVER_NAME]: {
+              type: "remote",
+              url: opentofuMcp.url,
               enabled: true,
             },
           }

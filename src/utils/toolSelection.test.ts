@@ -74,6 +74,21 @@ describe("resolveToolSelection — dedicated booleans still opt in", () => {
     expect(sel.gated).not.toContain("terraform_mcp");
   });
 
+  it("opentofu_mcp: true is the licence opt-in for the OpenTofu registry server", () => {
+    const sel = resolveToolSelection({ opentofuMcp: true });
+    expect(sel.enabled("opentofu_mcp")).toBe(true);
+    expect(sel.gated).not.toContain("opentofu_mcp");
+    // independent of terraform_mcp — enabling one never enables the other.
+    expect(sel.enabled("terraform_mcp")).toBe(false);
+  });
+
+  it("opentofu_mcp is gated off by default (licence-named reason)", () => {
+    const sel = resolveToolSelection({});
+    expect(sel.enabled("opentofu_mcp")).toBe(false);
+    expect(sel.offReason("opentofu_mcp")).toMatch(/licence-gated.*opentofu-mcp-server/i);
+    expect(sel.gated).toContain("opentofu_mcp");
+  });
+
   it("terratest: true enables the scaffold", () => {
     expect(resolveToolSelection({ terratest: true }).enabled("terratest")).toBe(true);
   });

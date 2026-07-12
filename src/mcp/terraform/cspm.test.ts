@@ -70,6 +70,29 @@ describe("matchResource", () => {
     expect(matchResource({ rule_id: "r", resource: { address: "aws_s3_bucket.nope" } }, idx)).toBeNull();
     expect(matchResource({ rule_id: "r" }, idx)).toBeNull();
   });
+
+  it("never matches an ARN on an incidental substring — segments must be exact", () => {
+    const idx = indexTfResources([
+      {
+        file: "main.tf",
+        hcl: `
+resource "aws_s3_bucket" "other" {
+  acl = "private"
+}
+`,
+      },
+    ]);
+    // "private" is a value in the block, and the ARN merely CONTAINS ":private";
+    // pinning the alert to this block would remediate the wrong resource — an
+    // unmappable alert must stay honestly unmapped instead.
+    expect(
+      matchResource({ rule_id: "r", resource: { arn: "arn:aws:s3:::private-bucket" } }, idx),
+    ).toBeNull();
+    // ...while an exact segment still matches.
+    expect(
+      matchResource({ rule_id: "r", resource: { arn: "arn:aws:s3:::private" } }, idx)?.name,
+    ).toBe("other");
+  });
 });
 
 describe("normalizeExternalSeverity", () => {

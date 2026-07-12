@@ -29,6 +29,7 @@ describe("buildLocalTools", () => {
       "terraform_emit_sarif",
       "terraform_emit_vex",
       "terraform_equivalence_check",
+      "terraform_fix_memory",
       "terraform_generate_moved",
       "terraform_module_docs",
       "terraform_module_graph",

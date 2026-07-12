@@ -149,7 +149,7 @@ export type ProxyMint = typeof mintProxyToken;
  * usable Anthropic override, so the caller keeps `gate.fallback.from`.
  */
 export function managedProxyModel(slug: string | undefined): string | undefined {
-  if (!slug || !slug.startsWith("anthropic/")) return undefined;
+  if (!slug?.startsWith("anthropic/")) return undefined;
   return resolveModelSlug(slug);
 }
 

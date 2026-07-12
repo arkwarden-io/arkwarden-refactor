@@ -43,6 +43,7 @@ import {
   TerraformEmitSarifTool,
   TerraformEmitVexTool,
   TerraformEquivalenceCheckTool,
+  TerraformFixMemoryTool,
   TerraformGenerateMovedTool,
   TerraformModuleDocsTool,
   TerraformModuleLookupTool,
@@ -104,6 +105,12 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       // there is no push surface here for the allow-list to gate.
       docs: true,
       terraformMcp: false,
+      opentofuMcp: false,
+      // read-only offer surface: terraform_fix_memory reads a committed
+      // `.terramend.fix-memory.json` so a local CLI/IDE session gets the same
+      // proven priors a Cloud-connected run does. Capture (the write side) only
+      // happens on the full Action run, so enabling it here is offer-only.
+      fixMemory: true,
       moduleFetchToken: options.moduleFetchToken,
       moduleFetchSshKey: options.moduleFetchSshKey,
       registryToken: options.registryToken,
@@ -125,6 +132,7 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformAssessTool(ctx),
     TerraformValidateTool(ctx),
     TerraformVerifyRemediationTool(ctx),
+    TerraformFixMemoryTool(ctx),
     TerraformPlanTool(ctx),
     TerraformVersionCurrencyTool(ctx),
     TerraformModuleLookupTool(ctx),

@@ -79,6 +79,12 @@ export interface RunContext {
    * OSS / unmanaged runs.
    */
   requiredControls: string[];
+  /** §5.12 the org's proven-fix library — patterns (finding-type → proven
+   *  transformation) captured from prior `✗→✓` proofs across the org's fleet,
+   *  served so this run can offer them as priors for matching finding-types. An
+   *  untrusted blob coerced engine-side (utils/fixMemory `coerceLibrary`). `[]`
+   *  for OSS / unentitled / unconfigured runs. */
+  provenFixes: unknown[];
   /** Cloud-managed module credentials (see {@link ModuleCredentials}); undefined
    *  when none are stored for this repo. */
   moduleCredentials?: ModuleCredentials;
@@ -106,6 +112,7 @@ const defaultRunContext: RunContext = {
   oss: false,
   plan: "none",
   requiredControls: [],
+  provenFixes: [],
 };
 
 function fellBackToDefaults(reason: string): RunContext {
@@ -203,6 +210,7 @@ export async function fetchRunContext(params: {
       oss?: boolean;
       plan?: AccountPlan;
       requiredControls?: string[];
+      provenFixes?: unknown[];
       moduleCredentials?: { moduleFetchToken?: unknown; registryToken?: unknown };
     } | null;
 
@@ -226,6 +234,7 @@ export async function fetchRunContext(params: {
       oss: data.oss ?? false,
       plan: data.plan ?? "none",
       requiredControls: Array.isArray(data.requiredControls) ? data.requiredControls : [],
+      provenFixes: Array.isArray(data.provenFixes) ? data.provenFixes : [],
       ...(moduleCredentials ? { moduleCredentials } : {}),
     };
   } catch (err) {

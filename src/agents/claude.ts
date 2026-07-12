@@ -68,6 +68,7 @@ import {
   spawn,
   TailBuffer,
 } from "#app/utils/subprocess";
+import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
 import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
 import { ThinkingTimer } from "#app/utils/timer";
 import type { TodoTracker } from "#app/utils/todoTracking";
@@ -131,6 +132,9 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
   // toolset, docker stdio) for live module/provider knowledge.
   const terraformMcp = resolveTerraformMcp(ctx.payload);
   if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);
+  // opt-in sibling: the OpenTofu registry MCP server (hosted HTTP, no docker) —
+  // OpenTofu Registry knowledge for an OpenTofu-first repo.
+  const opentofuMcp = resolveOpenTofuMcp(ctx.payload);
   writeFileSync(
     configPath,
     JSON.stringify({
@@ -148,6 +152,9 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
                 args: terraformMcp.args,
               },
             }
+          : {}),
+        ...(opentofuMcp.kind === "available"
+          ? { [OPENTOFU_MCP_SERVER_NAME]: { type: "http", url: opentofuMcp.url } }
           : {}),
       },
     }),

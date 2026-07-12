@@ -186,11 +186,18 @@ export function buildConcern(input: {
  * regression. Derived identically to `id` minus the line (same bare-rule
  * normalization) so keys match across the original scan and the re-scan.
  */
+/** Strip a rule id's own `<source>:` namespace prefix, if present — the
+ *  normalization shared by `concernKeyOf` (per-file key) and the fix-memory
+ *  finding-TYPE key (`source|bareRule`, file-independent). One helper so the two
+ *  can never disagree on what "the same rule" means. */
+export function bareRuleOf(source: string, ruleId: string): string {
+  const prefix = `${source}:`;
+  return ruleId.startsWith(prefix) ? ruleId.slice(prefix.length) : ruleId;
+}
+
 export function concernKeyOf(c: Pick<Concern, "source" | "rule_id" | "location">): string {
-  const prefix = `${c.source}:`;
-  const bareRule = c.rule_id.startsWith(prefix) ? c.rule_id.slice(prefix.length) : c.rule_id;
   return createHash("sha1")
-    .update(`${c.source}|${bareRule}|${c.location.file}`)
+    .update(`${c.source}|${bareRuleOf(c.source, c.rule_id)}|${c.location.file}`)
     .digest("hex")
     .slice(0, 12);
 }

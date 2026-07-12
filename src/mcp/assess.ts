@@ -9,6 +9,7 @@ import {
   loadBaselineWithMeta,
 } from "#app/mcp/terraform/baseline";
 import {
+  applyScannerAvailability,
   checkovFrameworksFor,
   detectIacLanguages,
   type IacLanguage,
@@ -544,7 +545,14 @@ export function runAssessmentPipeline(
     // it finds; the language tag + scope filter below keep both honest).
     checkovFrameworks: checkovFrameworksFor(languageScope.scanned),
   });
-  const inScope = inLanguageScope(languageScope);
+  // Re-check the scope against what ACTUALLY ran: a language whose only covering
+  // scanner was skipped/disabled this run must report as a coverage gap, never
+  // as scanned-clean-with-zero-findings.
+  const effectiveScope = applyScannerAvailability(languageScope, {
+    trivy: outcomes.some((o) => o.source === "trivy" && o.ran),
+    checkov: outcomes.some((o) => o.source === "checkov" && o.ran),
+  });
+  const inScope = inLanguageScope(effectiveScope);
   const scanned = attachSourceSnippets(
     sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
       .filter(inScope)
@@ -570,7 +578,7 @@ export function runAssessmentPipeline(
     })),
   );
   const verification = buildVerificationSummary(open, outcomes);
-  const scorecard = buildAssessment(open, crosswalk, verification, suppressed, languageScope);
+  const scorecard = buildAssessment(open, crosswalk, verification, suppressed, effectiveScope);
 
   // Run-to-run delta vs the committed baseline checkpoint (the engine's own
   // reference point); null when no baseline exists — nothing to compare against.
@@ -582,7 +590,7 @@ export function runAssessmentPipeline(
   return {
     cwd,
     selection,
-    languageScope,
+    languageScope: effectiveScope,
     outcomes,
     concerns,
     open,

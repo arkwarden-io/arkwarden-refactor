@@ -25,6 +25,9 @@ export interface RunContextData {
   /** The org's mandatory crosswalk-pack control ids (Cloud "required controls"
    *  policy), org-scoped via the authenticated run-context. Merged into the gate. */
   requiredControls: string[];
+  /** §5.12 the org's proven-fix library (untrusted blob; coerced engine-side).
+   *  `[]` for OSS / unentitled runs. */
+  provenFixes: unknown[];
   /** Cloud-managed module credentials for this repo (a read-only module-repo PAT /
    *  a private-registry token), entered in the dashboard's Refactor dialog. A
    *  fallback for the matching action inputs; an explicit input still wins.
@@ -101,6 +104,7 @@ export async function resolveRunContextData(
     oss: runContext.oss,
     plan: runContext.plan,
     requiredControls: runContext.requiredControls,
+    provenFixes: runContext.provenFixes,
     ...(runContext.moduleCredentials
       ? { moduleCredentials: runContext.moduleCredentials }
       : {}),

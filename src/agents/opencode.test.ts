@@ -39,6 +39,7 @@ import type { AgentRunContext } from "#app/agents/shared";
 import type { ToolState } from "#app/toolState";
 import { AGENT_ACTIVITY_TIMEOUT_MS } from "#app/utils/activity";
 import { installCodexAuth } from "#app/utils/codexHome";
+import { OPENTOFU_MCP_URL } from "#app/utils/opentofuMcp";
 import { TERRAFORM_MCP_IMAGE } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 
@@ -179,6 +180,26 @@ describe("buildSecurityConfig", () => {
     } finally {
       terraformMcpState.resolution = { kind: "disabled" };
     }
+  });
+
+  it("omits the opentofu MCP server by default", () => {
+    expect(parseConfig(undefined).mcp.opentofu).toBeUndefined();
+  });
+
+  it("registers the opentofu MCP server as a remote HTTP endpoint when opted in", () => {
+    const ctx = {
+      mcpServerUrl: MCP_URL,
+      mcpServerToken: MCP_TOKEN,
+      payload: { opentofuMcp: true },
+    } as unknown as AgentRunContext;
+    const config = JSON.parse(buildSecurityConfig(ctx, undefined)) as ParsedSecurityConfig;
+    expect(config.mcp.opentofu).toEqual({
+      type: "remote",
+      url: OPENTOFU_MCP_URL,
+      enabled: true,
+    });
+    // no docker command, and terraform is left off (independent opt-ins).
+    expect(config.mcp.terraform).toBeUndefined();
   });
 
   it("registers the reviewer subagent", () => {

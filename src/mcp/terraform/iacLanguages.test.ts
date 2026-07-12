@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  applyScannerAvailability,
   checkovFrameworksFor,
   checkovTypeToLanguage,
   classifyByContent,
@@ -212,6 +213,32 @@ describe("resolveLanguageScope", () => {
       fileCounts: { terraform: 1, kubernetes: 1 },
     });
     expect(scope.scanned).toEqual(["terraform", "kubernetes"]);
+  });
+});
+
+describe("applyScannerAvailability", () => {
+  const scope = resolveLanguageScope("terraform,bicep,kubernetes", {
+    detected: ["terraform", "bicep", "kubernetes"],
+    fileCounts: { terraform: 1, bicep: 1, kubernetes: 1 },
+  });
+
+  it("moves a language to unsupported when its only covering scanner didn't run", () => {
+    // bicep is checkov-only; kubernetes is covered by trivy too.
+    const applied = applyScannerAvailability(scope, { trivy: true, checkov: false });
+    expect(applied.scanned).toEqual(["terraform", "kubernetes"]);
+    expect(applied.unsupported.map((u) => u.language)).toContain("bicep");
+    expect(applied.unsupported.find((u) => u.language === "bicep")?.reason).toMatch(
+      /did not run/,
+    );
+  });
+
+  it("keeps terraform in scope even when trivy and checkov are both down", () => {
+    const applied = applyScannerAvailability(scope, { trivy: false, checkov: false });
+    expect(applied.scanned).toEqual(["terraform"]);
+  });
+
+  it("is a no-op when every covering scanner ran", () => {
+    expect(applyScannerAvailability(scope, { trivy: true, checkov: true })).toBe(scope);
   });
 });
 

@@ -160,7 +160,7 @@ export function buildModuleReadme(input: ModuleDocsInput): string {
 /** the `git-head` recorded in an existing generated README's footer, or null
  * (no README / not terramend-generated / no head recorded). */
 export function readFooterGitHead(readme: string | null): string | null {
-  if (!readme || !readme.includes("generated-by: terramend")) return null;
+  if (!readme?.includes("generated-by: terramend")) return null;
   const m = readme.match(/^git-head: ([0-9a-f]{7,64})$/m);
   return m?.[1] ?? null;
 }

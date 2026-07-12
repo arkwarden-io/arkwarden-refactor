@@ -7,6 +7,8 @@ import { agents } from "#app/agents/index";
 import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
+import { coerceLibrary, loadFixMemory } from "#app/mcp/terraform/fixMemory";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { computeModes } from "#app/modes";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
 import { initToolState } from "#app/toolState";
@@ -155,6 +157,17 @@ export async function main(): Promise<MainResult> {
   toolState.model = payload.model;
   if (payload.event.trigger === "pull_request_synchronize") {
     toolState.beforeSha = payload.event.before_sha;
+  }
+
+  // §5.12 seed the proven-fix library so the terraform_fix_memory tool can offer
+  // proven priors during Remediate: the org's Cloud fleet library (has reuse
+  // stats) first, then any committed local `.terramend.fix-memory.json`. Deduped
+  // by finding-type at match time (Cloud wins on a tie). Only when opted in.
+  if (payload.fixMemory) {
+    scanSessionOf(toolState).fixMemoryLibrary = [
+      ...coerceLibrary(runContext.provenFixes),
+      ...loadFixMemory(payload.cwd),
+    ];
   }
 
   // resolve tokens first — acquireNewToken needs OIDC env vars for token exchange

@@ -40,7 +40,11 @@ interface ActionManifest {
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const actionYmlPath = join(scriptDir, "..", "action.yml");
 
-/** the committed data module inside the sibling terramend-ui checkout. */
+/** the committed data module inside the sibling terramend-ui checkout. The
+ * marketing docs moved under a `[locale]` segment in the next-intl restructure —
+ * keep this path in step with the app tree or the manifest silently stops
+ * regenerating (it did: `iac_languages`/`opentofu_mcp` were missing until this
+ * fix). */
 export const UI_MANIFEST_PATH = join(
   scriptDir,
   "..",
@@ -48,6 +52,7 @@ export const UI_MANIFEST_PATH = join(
   "terramend-ui",
   "src",
   "app",
+  "[locale]",
   "(marketing)",
   "docs",
   "action-inputs",

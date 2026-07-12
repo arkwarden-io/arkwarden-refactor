@@ -29,6 +29,7 @@ import {
   SpawnTimeoutError,
   spawn,
 } from "#app/utils/subprocess";
+import { OPENTOFU_MCP_URL } from "#app/utils/opentofuMcp";
 import { TERRAFORM_MCP_IMAGE } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 
@@ -149,6 +150,28 @@ describe("writeMcpConfig", () => {
       });
     } finally {
       terraformMcpState.resolution = { kind: "disabled" };
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("adds the opentofu HTTP server (hosted, no docker) when opentofu_mcp is opted in", () => {
+    const dir = mkdtempSync(join(tmpdir(), "terramend-mcpconf-"));
+    const ctx = {
+      tmpdir: dir,
+      mcpServerUrl: "http://127.0.0.1:7777/mcp",
+      payload: { opentofuMcp: true },
+    } as unknown as AgentRunContext;
+    try {
+      const path = writeMcpConfig(ctx);
+      const servers = (
+        JSON.parse(readFileSync(path, "utf8")) as {
+          mcpServers: Record<string, Record<string, unknown>>;
+        }
+      ).mcpServers;
+      expect(servers.opentofu).toEqual({ type: "http", url: OPENTOFU_MCP_URL });
+      // no docker involved and no terraform server (the two are independent opt-ins).
+      expect(servers.terraform).toBeUndefined();
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });

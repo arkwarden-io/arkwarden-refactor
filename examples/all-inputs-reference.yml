@@ -81,6 +81,8 @@ jobs:
             ./modules/services/webserver-cluster
           terratest: "false" # "true" scaffolds plan-only Terratest + native *.tftest.hcl tests for a generated module
           terraform_mcp: "false" # "true" pairs HashiCorp's terraform-mcp-server (registry toolset, version-pinned Docker image) so the agent gets live provider/resource docs + argument shapes; needs docker on the runner; degrades green when absent. MPL-2.0, opt-in (we don't bundle it). Built-in terraform_module_lookup / terraform_module_search already cover published-module interfaces without it.
+          opentofu_mcp: "false" # "true" pairs the OpenTofu project's registry MCP server (the MPL-2.0 sibling to terraform_mcp) for OpenTofu Registry provider/resource/module docs. Reached at OpenTofu's hosted endpoint (mcp.opentofu.org) — NO docker, NO credentials. Independent of terraform_mcp; enable whichever registry your repo targets.
+          fix_memory: "false" # "true" captures each finding-type that passes the ✗→✓ proof as a reusable pattern and offers it as a proven prior when that finding-type recurs (via the terraform_fix_memory tool). The fixer still adapts it to this repo and re-scans ✗→✓ per target — never blind-applied. Fleet reuse rides Cloud (Team plan); a committed .terramend.fix-memory.json gives in-repo reuse standalone. See examples/fix-memory.yml.
 
           # ── structured output (advanced) ─────────────────────────────────────
           # output_schema: '{"type":"object","properties":{"summary":{"type":"string"}}}'

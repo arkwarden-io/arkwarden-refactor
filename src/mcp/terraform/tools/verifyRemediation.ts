@@ -2,6 +2,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { computeConfidence } from "#app/mcp/terraform/decisions";
+import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   computeRegressions,
@@ -103,6 +104,32 @@ export async function runVerifyRemediation(
       ? computeRegressions(baselineIds, currentIds)
       : [];
   const regressionsKnown = hasBaseline(session);
+
+  // §5.12 proven-fix memory: on a CLEAN proof (every requested id resolved AND no
+  // regressions introduced), capture the finding-TYPE of each resolved concern as
+  // a reusable pattern. Only a clean ✗→✓ earns a pattern — a partial or
+  // regressing fix is not a proven transformation. `regressionsKnown` is required
+  // too: without a captured baseline the regression check is vacuous (regressions
+  // is [] because nothing was compared, not because none exist), so an off-script
+  // tool order (e.g. assess→verify) can't cache a fix whose regressions were never
+  // checked. Gated on the opt-in flag; the captured patterns are reported to the
+  // org library at end-of-run. This never changes verify's own result — it's a
+  // side-effect of a proof, not part of it.
+  if (
+    ctx.payload.fixMemory &&
+    verified &&
+    regressionsKnown &&
+    regressions.length === 0 &&
+    resolved.length > 0
+  ) {
+    const resolvedSet = new Set(resolved);
+    const captures = (session.lastScanConcerns ?? [])
+      .filter((c) => resolvedSet.has(c.id))
+      .map(captureProvenFix);
+    if (captures.length > 0) {
+      session.provenFixCaptures = [...(session.provenFixCaptures ?? []), ...captures];
+    }
+  }
 
   // deterministic confidence from the evidence on hand.
   const confidence = computeConfidence({

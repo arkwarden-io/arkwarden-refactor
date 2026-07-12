@@ -391,3 +391,41 @@ export function resolveLanguageScope(
     unknown_tokens,
   };
 }
+
+/**
+ * Enforce the matrix's own honesty rule AGAINST the run's actual scanner
+ * outcomes: a language whose every covering scanner was skipped/disabled this
+ * run (e.g. `tools_enabled: "-checkov"` on a Bicep repo — Bicep is checkov-only)
+ * moves from `scanned` to `unsupported` with the reason, instead of being
+ * reported as scanned-clean-with-zero-findings. Terraform always stays: the
+ * native toolchain (fmt/validate/tflint) covers it regardless of trivy/checkov.
+ */
+export function applyScannerAvailability(
+  scope: LanguageScope,
+  ran: { trivy: boolean; checkov: boolean },
+): LanguageScope {
+  const uncovered = (lang: IacLanguage): boolean => {
+    if (lang === "terraform") return false;
+    const cov = LANGUAGE_COVERAGE[lang];
+    return !((cov.trivy && ran.trivy) || (cov.checkov && ran.checkov));
+  };
+  const dropped = scope.scanned.filter(uncovered);
+  if (dropped.length === 0) return scope;
+  return {
+    ...scope,
+    scanned: scope.scanned.filter((lang) => !uncovered(lang)),
+    unsupported: [
+      ...scope.unsupported,
+      ...dropped.map((lang) => {
+        const cov = LANGUAGE_COVERAGE[lang];
+        const covering = [cov.trivy ? "trivy" : null, cov.checkov ? "checkov" : null]
+          .filter(Boolean)
+          .join(" / ");
+        return {
+          language: lang,
+          reason: `its covering scanner${covering.includes("/") ? "s" : ""} (${covering}) did not run this time — coverage gap, not a pass`,
+        };
+      }),
+    ],
+  };
+}

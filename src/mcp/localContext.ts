@@ -43,6 +43,12 @@ export interface LocalToolContext {
     | "moduleFetchSshKey"
     | "registryToken"
     | "registryHost"
+    | "opentofuMcp"
+    // §5.12 reusable proven-fix memory: capture proven transformations + offer
+    // them as priors (via the read-only terraform_fix_memory tool). Honoured on
+    // the local stdio MCP server too, so a CLI/IDE session benefits from a
+    // committed `.terramend.fix-memory.json`.
+    | "fixMemory"
   >;
   toolState: ToolState;
   tmpdir: string;
