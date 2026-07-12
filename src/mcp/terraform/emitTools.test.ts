@@ -52,7 +52,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const sigPath = `${bundlePath}.sig`;
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
-    expect(bundle.schema).toBe("terramend-evidence/v0.2");
+    expect(bundle.schema).toBe("terramend-evidence/v0.3");
     expect(bundle.signature.algorithm).toBe("Ed25519");
     expect(bundle.signature.public_key).toBe(key.publicPem);
     expect(bundle.signature.detached_signature).toBe("terramend-evidence.json.sig");

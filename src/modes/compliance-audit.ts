@@ -12,7 +12,7 @@ This mode is **read-only** — a compliance audit focused on the operator&rsquo;
 
 1. **task list**: create your task list for this run as your first action.
 
-2. **assess**: call \`${t("terraform_assess")}\` to get the deterministic \`scorecard\` (posture, \`by_severity\`, \`top_risks\`) and the underlying concerns. This is the evidence the control mapping is built from — never your own judgement.
+2. **assess**: call \`${t("terraform_assess")}\` to get the deterministic \`scorecard\` (posture, \`by_severity\`, the \`languages\` breadth block, \`top_risks\`) and the underlying concerns. Assess is Terraform-first but also covers the other IaC languages the scanners parse (CloudFormation, Kubernetes, Helm, Dockerfile, ARM/Bicep) — the control mapping is built from ALL of them. This is the evidence, never your own judgement.
 
 3. **map to controls**: call \`${t("terraform_compliance_crosswalk")}\` with the concerns to get the frameworks + controls each finding touches (\`by_framework\`), plus the \`unmapped_concern_ids\`. When the run carries a \`required_controls\` directive, lead with those controls: report each as **met** (no open finding maps to it), **at risk** (an open finding maps to it), or **not-code-verifiable** (the control can&rsquo;t be evidenced from Terraform alone — say so honestly rather than implying a pass).
 

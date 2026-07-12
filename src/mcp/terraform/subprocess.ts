@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { log } from "#app/utils/cli";
 import { resolveEnv } from "#app/utils/secrets";
 
 export type RunResult = { status: number; stdout: string; stderr: string; missing: boolean };
@@ -53,4 +54,49 @@ export function run(
     stderr: result.stderr ?? "",
     missing: false,
   };
+}
+
+// which Terraform-compatible CLI answered, resolved lazily from the first real
+// invocation (not a separate probe) and memoised so the fallback is attempted at
+// most once per process. `undefined` = not yet resolved.
+let resolvedTfCli: "terraform" | "tofu" | undefined;
+
+/** test seam — forget the resolved CLI so a test can exercise both branches. */
+export function resetTerraformCliCache(): void {
+  resolvedTfCli = undefined;
+}
+
+/**
+ * Run a Terraform CLI command, preferring `terraform` and transparently falling
+ * back to OpenTofu (`tofu`) when `terraform` is ABSENT from PATH (ENOENT). The two
+ * share the exact surface the engine uses (fmt / validate / init / plan / show),
+ * and the licence posture already prefers OpenTofu (Terraform is BUSL) — so an
+ * OpenTofu-only runner keeps full fmt/validate/plan coverage instead of reporting
+ * everything skipped. The fallback is probed via the FIRST real command (no
+ * separate `version` call, so a mocked runner that answers `fmt`/`init`/`plan`
+ * needs no extra stubbing) and the chosen binary is memoised for the rest of the
+ * process — the one-time resolution to `tofu` is logged so the operator sees which
+ * CLI ran. When BOTH are absent the terraform result (missing) is returned so the
+ * caller degrades to "skipped" exactly as before. `runner` is injectable for tests.
+ */
+export function runTf(
+  args: string[],
+  cwd: string,
+  extraEnv?: Record<string, string>,
+  runner: typeof run = run,
+): RunResult {
+  if (resolvedTfCli) return runner(resolvedTfCli, args, cwd, extraEnv);
+  const tf = runner("terraform", args, cwd, extraEnv);
+  if (!tf.missing) {
+    resolvedTfCli = "terraform";
+    return tf;
+  }
+  const tofu = runner("tofu", args, cwd, extraEnv);
+  if (!tofu.missing) {
+    resolvedTfCli = "tofu";
+    log.info("» terraform not found on PATH — using OpenTofu (tofu) for fmt/validate/plan");
+    return tofu;
+  }
+  // neither installed — return terraform's missing result (caller skips).
+  return tf;
 }

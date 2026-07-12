@@ -57,6 +57,55 @@ describe("parseTrivyOutput code_snippet", () => {
   });
 });
 
+describe("scanner language tagging (§5.9)", () => {
+  it("tags a trivy concern with the IaC language from the result Type", () => {
+    const stdout = JSON.stringify({
+      Results: [
+        {
+          Target: "Dockerfile",
+          Type: "dockerfile",
+          Misconfigurations: [{ AVDID: "DS002", Status: "FAIL", Message: "root user" }],
+        },
+        {
+          Target: "k8s/deploy.yaml",
+          Type: "kubernetes",
+          Misconfigurations: [{ AVDID: "KSV001", Status: "FAIL", Message: "privileged" }],
+        },
+      ],
+    });
+    const concerns = parseTrivyOutput(stdout);
+    expect(concerns.find((c) => c.location.file === "Dockerfile")?.language).toBe("dockerfile");
+    expect(concerns.find((c) => c.location.file === "k8s/deploy.yaml")?.language).toBe("kubernetes");
+  });
+
+  it("leaves language undefined for an unmodelled trivy Type", () => {
+    const stdout = JSON.stringify({
+      Results: [{ Target: "x.yaml", Type: "rbac", Misconfigurations: [{ ID: "R1", Status: "FAIL" }] }],
+    });
+    expect(parseTrivyOutput(stdout)[0]?.language).toBeUndefined();
+  });
+
+  it("tags a checkov concern with the language from the block check_type", () => {
+    const stdout = JSON.stringify([
+      {
+        check_type: "cloudformation",
+        results: {
+          failed_checks: [{ check_id: "CKV_AWS_20", file_path: "/t.yaml", file_line_range: [1, 2] }],
+        },
+      },
+      {
+        check_type: "kubernetes",
+        results: {
+          failed_checks: [{ check_id: "CKV_K8S_1", file_path: "/d.yaml", file_line_range: [3, 4] }],
+        },
+      },
+    ]);
+    const concerns = parseCheckovOutput(stdout);
+    expect(concerns.find((c) => c.location.file === "t.yaml")?.language).toBe("cloudformation");
+    expect(concerns.find((c) => c.location.file === "d.yaml")?.language).toBe("kubernetes");
+  });
+});
+
 describe("parseCheckovOutput code_snippet", () => {
   it("captures the flagged block from code_block, indent-stripped", () => {
     const stdout = JSON.stringify({

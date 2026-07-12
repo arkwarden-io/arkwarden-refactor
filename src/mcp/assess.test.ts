@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assessPosture, buildAssessment, renderAssessmentMarkdown } from "#app/mcp/assess";
 import { buildCrosswalkReport } from "#app/mcp/crosswalk";
+import type { LanguageScope } from "#app/mcp/terraform/iacLanguages";
 import type { Concern, ScannerOutcome, Severity } from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 
@@ -29,6 +30,7 @@ function concern(severity: Severity, partial: Partial<Concern> = {}): Concern {
     evidence: partial.evidence ?? "something is wrong",
     location: partial.location ?? { file: "main.tf", line: 1 },
     remediation_hint: partial.remediation_hint ?? null,
+    ...(partial.language ? { language: partial.language } : {}),
   };
 }
 
@@ -227,5 +229,133 @@ describe("renderAssessmentMarkdown", () => {
   it("omits the Remediate CTA on a clean report (nothing to fix)", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).not.toContain("@terramend fix");
+  });
+});
+
+describe("multi-language Assess (§5.9)", () => {
+  const scope = (over: Partial<LanguageScope> = {}): LanguageScope => ({
+    scanned: ["terraform"],
+    detected: ["terraform"],
+    fileCounts: {},
+    unsupported: [],
+    unknown_tokens: [],
+    ...over,
+  });
+
+  function assessLang(concerns: Concern[], languageScope: LanguageScope) {
+    const crosswalk = buildCrosswalkReport(
+      concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+    );
+    return buildAssessment(
+      concerns,
+      crosswalk,
+      buildVerificationSummary(concerns, []),
+      [],
+      languageScope,
+    );
+  }
+
+  it("counts open concerns per scanned language via the scanner-reported tag", () => {
+    const s = assessLang(
+      [
+        concern("high", { id: "tf", location: { file: "main.tf", line: 1 } }),
+        concern("high", {
+          id: "docker",
+          language: "dockerfile",
+          location: { file: "Dockerfile", line: 3 },
+        }),
+        concern("medium", {
+          id: "k8s",
+          language: "kubernetes",
+          location: { file: "k8s/deploy.yaml", line: 9 },
+        }),
+      ],
+      scope({
+        scanned: ["terraform", "dockerfile", "kubernetes"],
+        detected: ["terraform", "dockerfile", "kubernetes"],
+        fileCounts: { terraform: 2, dockerfile: 1, kubernetes: 1 },
+      }),
+    );
+    expect(s.languages.by_language.terraform).toBe(1);
+    expect(s.languages.by_language.dockerfile).toBe(1);
+    expect(s.languages.by_language.kubernetes).toBe(1);
+    expect(s.languages.scanned).toEqual(["terraform", "dockerfile", "kubernetes"]);
+  });
+
+  it("surfaces an unscannable detected language honestly (never scanned-and-silent)", () => {
+    const s = assessLang(
+      [concern("high")],
+      scope({
+        detected: ["terraform", "pulumi"],
+        unsupported: [{ language: "pulumi", reason: "no static scanner covers Pulumi" }],
+      }),
+    );
+    expect(s.languages.unsupported).toEqual([
+      { language: "pulumi", reason: "no static scanner covers Pulumi" },
+    ]);
+    const md = renderAssessmentMarkdown(s);
+    expect(md).toContain("Detected but not assessed");
+    expect(md).toContain("Pulumi");
+  });
+
+  it("renders the breadth block + the Remediate-scope caveat when a non-TF language is scanned", () => {
+    const s = assessLang(
+      [concern("high", { language: "dockerfile", location: { file: "Dockerfile", line: 1 } })],
+      scope({
+        scanned: ["terraform", "dockerfile"],
+        detected: ["terraform", "dockerfile"],
+        fileCounts: { terraform: 1, dockerfile: 1 },
+      }),
+    );
+    const md = renderAssessmentMarkdown(s);
+    expect(md).toContain("## IaC best-practice assessment");
+    expect(md).toContain("IaC languages scanned");
+    expect(md).toContain("assessed, not auto-remediated");
+  });
+
+  it("suppresses the '@terramend fix' CTA when the open findings are all non-Terraform", () => {
+    // the fix loop is Terraform-only, so a repo whose findings are all Dockerfile/
+    // Kubernetes must NOT be told to run a fix command that would be a no-op.
+    const s = assessLang(
+      [
+        concern("high", { language: "dockerfile", location: { file: "Dockerfile", line: 1 } }),
+        concern("medium", {
+          language: "kubernetes",
+          location: { file: "k8s/deploy.yaml", line: 2 },
+        }),
+      ],
+      scope({
+        scanned: ["terraform", "dockerfile", "kubernetes"],
+        detected: ["terraform", "dockerfile", "kubernetes"],
+      }),
+    );
+    const md = renderAssessmentMarkdown(s);
+    expect(md).not.toContain("@terramend fix");
+    // but the honest "fix by hand" caveat is still present.
+    expect(md).toContain("assessed, not auto-remediated");
+  });
+
+  it("still shows the CTA when at least one open finding is Terraform-remediable", () => {
+    const s = assessLang(
+      [
+        concern("high", { location: { file: "main.tf", line: 1 } }),
+        concern("high", { language: "dockerfile", location: { file: "Dockerfile", line: 2 } }),
+      ],
+      scope({
+        scanned: ["terraform", "dockerfile"],
+        detected: ["terraform", "dockerfile"],
+      }),
+    );
+    expect(renderAssessmentMarkdown(s)).toContain("@terramend fix");
+  });
+
+  it("keeps the Terraform-only report byte-for-byte (no breadth block, Terraform title)", () => {
+    const withScope = renderAssessmentMarkdown(assessLang([concern("high")], scope()));
+    const withoutScope = renderAssessmentMarkdown(assess([concern("high")]));
+    expect(withScope).toContain("## Terraform best-practice assessment");
+    expect(withScope).not.toContain("IaC languages scanned");
+    // the default (no scope) path also stays Terraform-titled.
+    expect(withoutScope).toContain("## Terraform best-practice assessment");
+    expect(withoutScope).not.toContain("IaC languages scanned");
   });
 });

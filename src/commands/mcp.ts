@@ -36,6 +36,7 @@ function printMcpUsage(params: { stream: typeof console.log; prog: string }): vo
   params.stream("  --cwd <dir>                   workspace to operate on (default: current dir)");
   params.stream(`  --severity-threshold <sev>    minimum severity (${SEVERITIES.join("|")})`);
   params.stream("  --scan-scope <scope>          full (default) or diff (vs base branch)");
+  params.stream("  --iac-languages <list>        Assess scope: auto (default) | terraform | comma list");
   params.stream("  --module-catalogue <list>     approved modules to prefer (comma/newline-sep)");
   params.stream("  -h, --help                    show help");
 }
@@ -47,6 +48,7 @@ function parseMcpArgs(args: string[]) {
       "--cwd": String,
       "--severity-threshold": String,
       "--scan-scope": String,
+      "--iac-languages": String,
       "--module-catalogue": String,
       "-h": "--help",
     },
@@ -111,6 +113,7 @@ export async function runMcpCli(params: McpCliParams): Promise<void> {
     cwd,
     severityThreshold: severityRaw,
     scanScope: scopeRaw,
+    iacLanguages: parsed["--iac-languages"],
     moduleCatalogue: parsed["--module-catalogue"],
   });
 

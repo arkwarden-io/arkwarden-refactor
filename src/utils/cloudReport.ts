@@ -1,5 +1,5 @@
 import * as core from "@actions/core";
-import { packControlsForConcern } from "#app/mcp/crosswalk";
+import { CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { riskScore } from "#app/mcp/terraform/risk";
@@ -213,6 +213,10 @@ export function buildReportBody(toolState: ToolState) {
       mode: normalizeMode(toolState.selectedMode),
       trigger: process.env.GITHUB_EVENT_NAME || undefined,
       status: "success" as const,
+      // The engine crosswalk revision each finding's `compliance[]` was computed
+      // against — stamped so a historical run's verdicts stay reproducible after
+      // the rule-pack moves (Cloud stamps its own pack version at ingest).
+      engine_crosswalk_version: CROSSWALK_VERSION,
       ...(refactor ? { refactor } : {}),
     },
   };

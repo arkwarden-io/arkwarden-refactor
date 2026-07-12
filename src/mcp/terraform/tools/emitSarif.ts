@@ -4,12 +4,17 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
+import {
+  checkovFrameworksFor,
+  detectIacLanguages,
+  inLanguageScope,
+  resolveLanguageScope,
+} from "#app/mcp/terraform/iacLanguages";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScanners } from "#app/mcp/terraform/scanners";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   dedupe,
-  isTerraformConcern,
   SEVERITY_RANK,
   type Severity,
   skipResult,
@@ -46,6 +51,10 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
       const minRank = SEVERITY_RANK[threshold];
+      // Mirror the Assess pillar's multi-language scope so the Security tab reflects
+      // exactly what the assessment reports — Terraform plus every other IaC language
+      // the scanners parse (scoped by `iac_languages`), not Terraform alone.
+      const languageScope = resolveLanguageScope(ctx.payload.iacLanguages, detectIacLanguages(cwd));
       // same selection + module-fetch credential as terraform_scan, so the
       // SARIF report mirrors exactly what a scan reports (no extra gated tools).
       const outcomes = runScanners(cwd, {
@@ -53,10 +62,12 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
         terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
           sshKeyDir: ctx.tmpdir,
         }),
+        checkovFrameworks: checkovFrameworksFor(languageScope.scanned),
       });
+      const inScope = inLanguageScope(languageScope);
       const concerns = suppressConcerns(
         sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
-          .filter(isTerraformConcern)
+          .filter(inScope)
           .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
         cwd,
       );

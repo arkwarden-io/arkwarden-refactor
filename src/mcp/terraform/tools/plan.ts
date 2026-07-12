@@ -14,7 +14,7 @@ import {
   parseTerraformPlanJson,
   type RootPlan,
 } from "#app/mcp/terraform/plan";
-import { run } from "#app/mcp/terraform/subprocess";
+import { runTf } from "#app/mcp/terraform/subprocess";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
@@ -42,21 +42,18 @@ function planOneRoot(
   absDir: string,
   creds: Record<string, string>,
 ): RootPlanOutcome {
-  const init = run(
-    "terraform",
-    ["init", "-input=false", "-no-color"],
-    absDir,
-    creds,
-  );
+  // `terraform` when installed, else `tofu` (identical plan CLI, resolved by
+  // runTf) — an OpenTofu-only runner keeps the plan gate instead of skipping it.
+  const init = runTf(["init", "-input=false", "-no-color"], absDir, creds);
   if (init.missing)
-    return { ran: false, skipReason: "terraform not installed" };
+    return { ran: false, skipReason: "terraform (or tofu) not installed" };
   if (init.status !== 0) {
     return {
       ran: false,
       skipReason: `terraform init failed: ${init.stderr.trim().slice(0, 200) || "unknown error"}`,
     };
   }
-  const plan = run("terraform", PLAN_JSON_ARGS, absDir, creds);
+  const plan = runTf(PLAN_JSON_ARGS, absDir, creds);
   if (plan.status !== 0) {
     return {
       ran: false,
@@ -72,7 +69,7 @@ function planOneRoot(
   let stable = true;
   let stabilityReason: string | undefined;
   if (hasChanges) {
-    const plan2 = run("terraform", PLAN_JSON_ARGS, absDir, creds);
+    const plan2 = runTf(PLAN_JSON_ARGS, absDir, creds);
     if (plan2.status === 0) {
       const s = comparePlanStability(
         summary,
@@ -85,12 +82,7 @@ function planOneRoot(
   // human-readable plan for the PR <details> block (separate non-json run).
   let planText: string | undefined;
   if (hasChanges) {
-    const readable = run(
-      "terraform",
-      ["plan", "-input=false", "-no-color", "-lock=false"],
-      absDir,
-      creds,
-    );
+    const readable = runTf(["plan", "-input=false", "-no-color", "-lock=false"], absDir, creds);
     if (readable.status === 0 && readable.stdout.trim())
       planText = readable.stdout.trim().slice(0, 12_000);
   }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { toolSkip } from "#app/mcp/shared";
+import type { IacLanguage } from "#app/mcp/terraform/iacLanguages";
 
 /**
  * A degrade-green skip result carrying the structured envelope
@@ -49,6 +50,12 @@ export interface Concern {
   /** the scanner message — what is wrong */
   evidence: string;
   location: { file: string; line: number | null };
+  /** the IaC language the flagged file is written in (from the scanner's own
+   * classification — trivy `Type` / checkov `check_type`). Absent on the
+   * Terraform-only scanners (fmt/validate/tflint) and reviewer-loaded concerns;
+   * scope filtering falls back to a path classification then terraform.
+   * NOT part of the content `id` — purely descriptive, additive. */
+  language?: IacLanguage;
   /** the offending source line(s) the scanner flagged (trivy cause lines /
    *  checkov code block), so a reader sees the exact code, not just file:line.
    *  Absent when the scanner doesn't attach source context. */
@@ -144,6 +151,9 @@ export function buildConcern(input: {
   evidence: string;
   remediation_hint: string | null;
   code_snippet?: string | null;
+  /** the scanner-reported IaC language (trivy `Type` / checkov `check_type`);
+   * omit for the Terraform-only scanners — descriptive only, never hashed. */
+  language?: IacLanguage | null;
 }): Concern {
   const { source, rule, file, line, severity, category, evidence, remediation_hint } = input;
   const base = {
@@ -154,6 +164,7 @@ export function buildConcern(input: {
     category,
     evidence,
     location: { file, line },
+    ...(input.language ? { language: input.language } : {}),
   };
   return input.code_snippet !== undefined
     ? { ...base, code_snippet: input.code_snippet, remediation_hint }
@@ -227,11 +238,18 @@ export function isTerraformFile(file: string): boolean {
 }
 
 /**
- * Terramend is Terraform-only. A concern in a non-`.tf`/`.tfvars` file can never
- * be remediated (the `allowed_paths` push guardrail blocks it) and is pure noise,
- * so any scanner that also inspects other IaC — checkov's github_actions, trivy's
- * dockerfile/kubernetes — gets filtered down to Terraform here. This is the
- * catch-all backstop; `scanCheckov` also scopes itself with `--framework terraform`.
+ * The FIX-LOOP filter: Remediate is Terraform-first. A concern in a
+ * non-`.tf`/`.tfvars` file can never be remediated (the `allowed_paths` push
+ * guardrail blocks the edit, and the `✗→✓` proof machinery is Terraform-specific).
+ * The single chokepoint that enforces this is `buildConcernResult`
+ * (concernResult.ts), through which EVERY fixer-feeding surface routes —
+ * `terraform_scan`, `read_findings`, `detect_plan_drift` and
+ * `ingest_external_findings` — so a non-Terraform concern can never reach grouping,
+ * a PR branch, or the verifier no matter which tool produced it.
+ * The READ-ONLY surfaces (Assess / SARIF / evidence) deliberately do NOT use this
+ * filter: they scope by detected IaC language instead (`inLanguageScope`), which is
+ * how multi-language Assess widens breadth without ever faking a fix proof for a
+ * format the machinery can't verify.
  */
 export function isTerraformConcern(c: Concern): boolean {
   return isTerraformFile(c.location.file);

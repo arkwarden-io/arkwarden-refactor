@@ -62,6 +62,8 @@ export interface LocalMcpOptions {
   cwd: string;
   severityThreshold?: "critical" | "high" | "medium" | "low" | "info" | undefined;
   scanScope?: "full" | "diff" | undefined;
+  /** multi-language Assess scope ("auto" | "terraform" | comma list); undefined → "auto". */
+  iacLanguages?: string | undefined;
   /** default remediation grouping ("file" | "rule"); undefined → "file". */
   grouping?: "file" | "rule" | undefined;
   /** newline/comma-separated approved module list (same as the action input). */
@@ -84,6 +86,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
     payload: {
       cwd: options.cwd,
       scanScope: options.scanScope,
+      iacLanguages: options.iacLanguages,
       severityThreshold: options.severityThreshold,
       grouping: options.grouping,
       autonomyThreshold: undefined,

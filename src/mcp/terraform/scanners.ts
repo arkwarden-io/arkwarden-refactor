@@ -9,8 +9,9 @@ import {
   resolveRoots,
   toRepoRelative,
 } from "#app/mcp/terraform/paths";
+import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
-import { run } from "#app/mcp/terraform/subprocess";
+import { run, runTf } from "#app/mcp/terraform/subprocess";
 import {
   buildConcern,
   type Concern,
@@ -39,12 +40,8 @@ function ensureTerraformInit(cwd: string, extraEnv?: Record<string, string>): vo
   if (initedDirs.has(cwd)) return;
   // `extraEnv` carries the optional module-fetch credential so init can
   // resolve a private cross-repo `git::` module; absent for the common case.
-  const r = run(
-    "terraform",
-    ["init", "-backend=false", "-input=false", "-no-color"],
-    cwd,
-    extraEnv,
-  );
+  // runTf falls back to `tofu` when `terraform` isn't installed.
+  const r = runTf(["init", "-backend=false", "-input=false", "-no-color"], cwd, extraEnv);
   // mark done even on non-zero: a failed init won't succeed on retry within the
   // same run, and we don't want to re-run it for every scanner call.
   initedDirs.add(cwd);
@@ -56,8 +53,11 @@ function ensureTerraformInit(cwd: string, extraEnv?: Record<string, string>): vo
 // --- terraform fmt -------------------------------------------------------
 
 export function scanFmt(cwd: string): ScannerOutcome {
-  const r = run("terraform", ["fmt", "-check", "-recursive", "-list=true"], cwd);
-  if (r.missing) return skipped("terraform-fmt", "terraform not installed");
+  // `terraform` when installed, else `tofu` — OpenTofu-only runners keep fmt
+  // coverage (identical CLI surface; the source label stays "terraform-fmt" so
+  // rule ids and content hashes never fork on the binary name).
+  const r = runTf(["fmt", "-check", "-recursive", "-list=true"], cwd);
+  if (r.missing) return skipped("terraform-fmt", "terraform (or tofu) not installed");
   // exit 0 = all formatted; exit 3 = files need formatting (lists them on stdout);
   // other non-zero = real error (e.g. parse failure) — surface nothing, validate covers it.
   if (r.status === 0) return { source: "terraform-fmt", ran: true, concerns: [] };
@@ -106,8 +106,8 @@ const VALIDATE_NOISE = [
 /** run `terraform validate` in one root and return concerns re-based onto cwd. */
 function scanValidateRoot(root: ResolvedRoot, extraEnv?: Record<string, string>): ScannerOutcome {
   ensureTerraformInit(root.absDir, extraEnv);
-  const r = run("terraform", ["validate", "-json"], root.absDir);
-  if (r.missing) return skipped("terraform-validate", "terraform not installed");
+  const r = runTf(["validate", "-json"], root.absDir);
+  if (r.missing) return skipped("terraform-validate", "terraform (or tofu) not installed");
   try {
     const concerns = parseValidateOutput(r.stdout, root.absDir).map((c) =>
       rebaseConcern(c, root.relDir),
@@ -614,13 +614,17 @@ function scanTrivy(cwd: string): ScannerOutcome {
  * misconfigurations under `Results[].Misconfigurations[]`, keyed to the result's
  * `Target` file. `trivy config` reports only failures by default, but we
  * defensively drop any `Status: "PASS"` entry so an `--include-non-failures`
- * run can't leak passing checks into the concern set.
+ * run can't leak passing checks into the concern set. Each concern carries the
+ * IaC language from the result's `Type` (terraform / cloudformation / kubernetes
+ * / helm / dockerfile / azure-arm), which is what the read-only surfaces scope on
+ * — trivy scans every format it finds, and the language tag keeps that honest.
  */
 export function parseTrivyOutput(stdout: string, cwd = ""): Concern[] {
   const parsed = parseScannerJson(TrivyOutput, stdout, "trivy");
   const concerns: Concern[] = [];
   for (const result of parsed.Results ?? []) {
     const file = toRepoRelative(result.Target, cwd);
+    const language = trivyTypeToLanguage(result.Type);
     for (const m of result.Misconfigurations ?? []) {
       if (m.Status === "PASS") continue;
       const rule = m.AVDID || m.ID || "issue";
@@ -636,6 +640,7 @@ export function parseTrivyOutput(stdout: string, cwd = ""): Concern[] {
           evidence: m.Message || m.Description || m.Title || rule,
           code_snippet: trivyCodeSnippet(m.CauseMetadata?.Code?.Lines),
           remediation_hint: m.Resolution || m.References?.[0] || null,
+          language,
         }),
       );
     }
@@ -741,12 +746,17 @@ const TrivyOutput = type({ "Results?": TrivyResult.array().or("null") });
 
 // --- checkov --------------------------------------------------------------
 
-function scanCheckov(cwd: string, downloadExternalModules = false): ScannerOutcome {
-  // `--framework terraform` keeps checkov to Terraform only. By default checkov
-  // also scans github_actions / dockerfile / secrets / kubernetes / etc., which
-  // surfaces concerns in files Terramend can never remediate (the path guardrail
-  // blocks anything outside *.tf/*.tfvars) — pure noise. Terramend is
-  // Terraform-only, so we scope the scanner to match.
+function scanCheckov(
+  cwd: string,
+  downloadExternalModules = false,
+  frameworks: string[] = ["terraform", "terraform_json"],
+): ScannerOutcome {
+  // `--framework` pins checkov to EXACTLY the languages this run scopes to
+  // (derived from `iac_languages` ∩ what the tree contains — see
+  // checkovFrameworksFor). The default stays Terraform-only so the fix loop's
+  // scan never widens; the read-only Assess path passes the detected set.
+  // Explicit is deliberate: checkov's own default is `all`, which also scans
+  // CI configs / secrets / SAST — noise the crosswalk isn't tuned for.
   // NB: no `--compact` — it omits `code_block` from the JSON, which is exactly
   // the offending source we attach to each finding (the detail's "flagged
   // location"). `--quiet` already suppresses the progress banner.
@@ -757,7 +767,7 @@ function scanCheckov(cwd: string, downloadExternalModules = false): ScannerOutco
   // naive re-scan with it off stops looking inside the adopted module, so a pile
   // of findings would vanish without being fixed — a false ✗→✓ ("finding-
   // laundering"). Off by default keeps the normal scan fast and offline.
-  const args = ["-d", ".", "--framework", "terraform", "-o", "json", "--quiet"];
+  const args = ["-d", ".", "--framework", ...frameworks, "-o", "json", "--quiet"];
   if (downloadExternalModules) args.push("--download-external-modules", "true");
   const r = run("checkov", args, cwd);
   if (r.missing) return skipped("checkov", "checkov not installed");
@@ -768,12 +778,15 @@ function scanCheckov(cwd: string, downloadExternalModules = false): ScannerOutco
   }
 }
 
-/** parse `checkov -o json` output (object for one framework, array for several). */
+/** parse `checkov -o json` output (object for one framework, array for several).
+ *  Each block's `check_type` names the framework that produced it (terraform /
+ *  cloudformation / kubernetes / …) — carried onto every concern as its language. */
 export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
   const parsed = parseScannerJson(CheckovOutputs, stdout, "checkov");
   const blocks = Array.isArray(parsed) ? parsed : [parsed];
   const concerns: Concern[] = [];
   for (const block of blocks) {
+    const language = checkovTypeToLanguage(block.check_type);
     for (const check of block.results?.failed_checks ?? []) {
       // checkov emits 0 for "no specific line"; normalize to null (matching the
       // trivy parser and the reviewer's findings.json) so the content id is
@@ -791,6 +804,7 @@ export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
           evidence: check.check_name ?? rule,
           code_snippet: checkovCodeSnippet(check.code_block),
           remediation_hint: check.guideline ?? null,
+          language,
         }),
       );
     }
@@ -815,6 +829,7 @@ const CheckovFailedCheck = type({
   "guideline?": "string",
 });
 const CheckovOutput = type({
+  "check_type?": "string",
   "results?": { "failed_checks?": CheckovFailedCheck.array() },
 });
 // object for one framework, array for several — see parseCheckovOutput.
@@ -867,6 +882,10 @@ export interface RunScannersOptions {
    * adopting a third-party module can't launder its internal findings; off by
    * default to keep the normal scan fast and offline. */
   downloadExternalModules?: boolean | undefined;
+  /** checkov `--framework` values (see checkovFrameworksFor). Defaults to the
+   * Terraform-only pair — the fix loop never widens; the read-only Assess path
+   * passes the language-scope-derived set for multi-language breadth. */
+  checkovFrameworks?: string[] | undefined;
 }
 
 /** run every scanner once over `cwd`. shared by `terraform_scan` and the
@@ -874,7 +893,7 @@ export interface RunScannersOptions {
  * scanner the selection has turned off is emitted as `skipped` (never run), so
  * the gate applies identically to the scan and its verification re-scan. */
 export function runScanners(cwd: string, opts: RunScannersOptions = {}): ScannerOutcome[] {
-  const { selection, terraformEnv, downloadExternalModules } = opts;
+  const { selection, terraformEnv, downloadExternalModules, checkovFrameworks } = opts;
   const gate = (source: Concern["source"], runner: () => ScannerOutcome): ScannerOutcome => {
     if (!selection) return runner();
     const id = scannerToolId(source);
@@ -888,7 +907,7 @@ export function runScanners(cwd: string, opts: RunScannersOptions = {}): Scanner
     gate("terraform-validate", () => scanValidate(cwd, terraformEnv)),
     gate("tflint", () => scanTflint(cwd)),
     gate("trivy", () => scanTrivy(cwd)),
-    gate("checkov", () => scanCheckov(cwd, downloadExternalModules)),
+    gate("checkov", () => scanCheckov(cwd, downloadExternalModules, checkovFrameworks)),
   ];
 }
 

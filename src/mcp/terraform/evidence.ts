@@ -20,7 +20,7 @@ import {
   signatureMetadata,
   signBytes,
 } from "#app/mcp/terraform/signing";
-import type { Concern, Severity } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, type Severity } from "#app/mcp/terraform/types";
 import {
   VERIFICATION_STATUS_LABEL,
   type VerificationStatus,
@@ -45,14 +45,22 @@ import packageJson from "#package.json" with { type: "json" };
  * finding is not proof). Pure builder + a thin file-writing tool.
  */
 
-// v0.2 is ADDITIVE over v0.1: the one new field is `signature` (Ed25519 signing
-// metadata, or an explicit null when no signing key is configured — see
-// [[signing]]). Every v0.1 field is unchanged, so a v0.1 consumer still parses.
-export const EVIDENCE_SCHEMA = "terramend-evidence/v0.2" as const;
+// v0.2 was ADDITIVE over v0.1 (the `signature` field — Ed25519 signing metadata,
+// or an explicit null when no signing key is configured — see [[signing]]).
+// v0.3 is ADDITIVE over v0.2: each control statement gains `concern_key`, the
+// line-independent anchor (sha1(source|rule|file)) that stays stable across a fix
+// that shifts lines — the deep-link key a dashboard finding uses to locate its
+// entry in this bundle. Every prior field is unchanged, so older consumers parse.
+export const EVIDENCE_SCHEMA = "terramend-evidence/v0.3" as const;
 export const DEFAULT_EVIDENCE_PATH = "compliance/terramend-evidence.json";
 
 export interface EvidenceControlStatement {
   concern_id: string;
+  /** line-independent anchor (sha1(source|rule|file), see `concernKeyOf`) — the
+   * stable deep-link key into this bundle: a dashboard finding carries the same
+   * key, so its entry here is locatable even after a fix shifts line numbers.
+   * Absent when the backing concern wasn't supplied to the builder. */
+  concern_key?: string | undefined;
   rule_id: string;
   /** the five-status verdict for this statement (fail / not-code-verifiable). */
   status: VerificationStatus;
@@ -244,6 +252,7 @@ export function buildEvidenceBundle(args: {
       status: e.status,
       ...(concern
         ? {
+            concern_key: concernKeyOf(concern),
             severity: concern.severity,
             file: concern.location.file,
             line: concern.location.line,

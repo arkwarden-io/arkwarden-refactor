@@ -1,0 +1,269 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  checkovFrameworksFor,
+  checkovTypeToLanguage,
+  classifyByContent,
+  classifyByPath,
+  detectIacLanguages,
+  inLanguageScope,
+  languageOfConcern,
+  resolveLanguageScope,
+  trivyTypeToLanguage,
+} from "#app/mcp/terraform/iacLanguages";
+
+function workspace(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "terramend-iac-"));
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = join(dir, rel);
+    mkdirSync(join(abs, ".."), { recursive: true });
+    writeFileSync(abs, content, "utf8");
+  }
+  return dir;
+}
+
+describe("classifyByPath", () => {
+  it("classifies Terraform + OpenTofu by extension", () => {
+    expect(classifyByPath("main.tf")).toBe("terraform");
+    expect(classifyByPath("envs/prod.tfvars")).toBe("terraform");
+    expect(classifyByPath("cdk.tf.json")).toBe("terraform");
+    expect(classifyByPath("main.tofu")).toBe("terraform");
+    expect(classifyByPath("main.tofu.json")).toBe("terraform");
+  });
+
+  it("classifies Dockerfiles by basename (incl. Containerfile + suffix forms)", () => {
+    expect(classifyByPath("Dockerfile")).toBe("dockerfile");
+    expect(classifyByPath("app/Containerfile")).toBe("dockerfile");
+    expect(classifyByPath("Dockerfile.prod")).toBe("dockerfile");
+    expect(classifyByPath("build.dockerfile")).toBe("dockerfile");
+  });
+
+  it("classifies unambiguous IaC by well-known filenames", () => {
+    expect(classifyByPath("charts/app/Chart.yaml")).toBe("helm");
+    expect(classifyByPath("overlays/kustomization.yaml")).toBe("kustomize");
+    expect(classifyByPath("serverless.yml")).toBe("serverless");
+    expect(classifyByPath("infra/main.bicep")).toBe("bicep");
+    expect(classifyByPath("Pulumi.yaml")).toBe("pulumi");
+    expect(classifyByPath("Pulumi.dev.yaml")).toBe("pulumi");
+    // CDK synth output is CloudFormation regardless of dir.
+    expect(classifyByPath("cdk.out/AppStack.template.json")).toBe("cloudformation");
+  });
+
+  it("defers ambiguous yaml/json to content sniffing", () => {
+    expect(classifyByPath("k8s/deployment.yaml")).toBe("needs-content");
+    expect(classifyByPath("template.json")).toBe("needs-content");
+  });
+
+  it("returns null for non-IaC files", () => {
+    expect(classifyByPath("README.md")).toBeNull();
+    expect(classifyByPath("src/index.ts")).toBeNull();
+  });
+});
+
+describe("classifyByContent", () => {
+  it("detects CloudFormation (yaml + json)", () => {
+    expect(classifyByContent("t.yaml", "AWSTemplateFormatVersion: '2010-09-09'\nResources:\n")).toBe(
+      "cloudformation",
+    );
+    expect(
+      classifyByContent("t.json", '{"AWSTemplateFormatVersion":"2010-09-09","Resources":{}}'),
+    ).toBe("cloudformation");
+  });
+
+  it("detects Kubernetes by apiVersion + kind", () => {
+    expect(classifyByContent("d.yaml", "apiVersion: apps/v1\nkind: Deployment\n")).toBe(
+      "kubernetes",
+    );
+  });
+
+  it("detects ARM by the deploymentTemplate schema", () => {
+    const arm = `{"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#","resources":[]}`;
+    expect(classifyByContent("azuredeploy.json", arm)).toBe("arm");
+  });
+
+  it("does NOT classify a Go-templated Helm chart template as Kubernetes", () => {
+    // a Helm template carries apiVersion/kind but is un-rendered (`{{ }}`) — the
+    // helm framework renders it; sniffing it as k8s would double-count the chart.
+    const tmpl = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n";
+    expect(classifyByContent("charts/app/templates/deploy.yaml", tmpl)).toBeNull();
+  });
+
+  it("does NOT classify a GitHub Actions workflow as Kubernetes/CFN", () => {
+    const wf = "name: ci\non:\n  push:\njobs:\n  build:\n    runs-on: ubuntu-latest\n";
+    expect(classifyByContent(".github/workflows/ci.yml", wf)).toBeNull();
+  });
+
+  it("detects ARM subscription/managementGroup deployment schema variants", () => {
+    const sub = `{"$schema":"https://schema.management.azure.com/schemas/2019-08-01/subscriptionDeploymentTemplate.json#","resources":[]}`;
+    const mg = `{"$schema":"https://schema.management.azure.com/schemas/2019-08-01/managementGroupDeploymentTemplate.json#","resources":[]}`;
+    expect(classifyByContent("sub.json", sub)).toBe("arm");
+    expect(classifyByContent("mg.json", mg)).toBe("arm");
+  });
+
+  it("returns null for plain yaml/json with no IaC markers", () => {
+    expect(classifyByContent("config.yaml", "name: app\nport: 8080\n")).toBeNull();
+    expect(classifyByContent("package.json", '{"name":"x","version":"1.0.0"}')).toBeNull();
+  });
+});
+
+describe("detectIacLanguages", () => {
+  it("detects a mixed-language tree and counts files", () => {
+    const dir = workspace({
+      "main.tf": 'resource "aws_s3_bucket" "b" {}',
+      "Dockerfile": "FROM alpine\n",
+      "k8s/deploy.yaml": "apiVersion: apps/v1\nkind: Deployment\n",
+      "template.yaml": "AWSTemplateFormatVersion: '2010-09-09'\nResources: {}\n",
+      "README.md": "# docs",
+    });
+    const { detected, fileCounts } = detectIacLanguages(dir);
+    expect(detected).toContain("terraform");
+    expect(detected).toContain("dockerfile");
+    expect(detected).toContain("kubernetes");
+    expect(detected).toContain("cloudformation");
+    expect(fileCounts.terraform).toBe(1);
+    expect(fileCounts.dockerfile).toBe(1);
+  });
+
+  it("detects a Helm chart as helm without double-counting its templates as kubernetes", () => {
+    const dir = workspace({
+      "charts/app/Chart.yaml": "apiVersion: v2\nname: app\nversion: 0.1.0\n",
+      "charts/app/templates/deployment.yaml":
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n",
+      "charts/app/values.yaml": "replicas: 2\n",
+    });
+    const { detected } = detectIacLanguages(dir);
+    expect(detected).toContain("helm");
+    expect(detected).not.toContain("kubernetes");
+  });
+
+  it("skips vendored/cache dirs", () => {
+    const dir = workspace({
+      "main.tf": "x",
+      "node_modules/pkg/Dockerfile": "FROM node\n",
+      ".terraform/modules/m.tf": "y",
+    });
+    const { detected } = detectIacLanguages(dir);
+    expect(detected).toEqual(["terraform"]);
+    expect(detected).not.toContain("dockerfile");
+  });
+});
+
+describe("resolveLanguageScope", () => {
+  const detection = {
+    detected: ["terraform", "cloudformation", "dockerfile", "pulumi"] as const,
+    fileCounts: { terraform: 3, cloudformation: 1, dockerfile: 1, pulumi: 2 },
+  };
+
+  it("auto scans every detected scannable language, and flags the unscannable ones", () => {
+    const scope = resolveLanguageScope("auto", {
+      detected: [...detection.detected],
+      fileCounts: detection.fileCounts,
+    });
+    expect(scope.scanned).toContain("terraform");
+    expect(scope.scanned).toContain("cloudformation");
+    expect(scope.scanned).toContain("dockerfile");
+    // Pulumi is detected but no scanner can read it — surfaced, never scanned.
+    expect(scope.scanned).not.toContain("pulumi");
+    expect(scope.unsupported.map((u) => u.language)).toEqual(["pulumi"]);
+    expect(scope.unsupported[0]?.reason).toMatch(/no static scanner/i);
+  });
+
+  it("'terraform' restores Terraform-only scope", () => {
+    const scope = resolveLanguageScope("terraform", {
+      detected: [...detection.detected],
+      fileCounts: detection.fileCounts,
+    });
+    expect(scope.scanned).toEqual(["terraform"]);
+  });
+
+  it("a comma list pins an explicit set (terraform always included)", () => {
+    const scope = resolveLanguageScope("cloudformation,dockerfile", {
+      detected: [...detection.detected],
+      fileCounts: detection.fileCounts,
+    });
+    expect(scope.scanned).toEqual(["terraform", "cloudformation", "dockerfile"]);
+  });
+
+  it("surfaces pulumi as unsupported even when explicitly named in a comma list", () => {
+    // an operator explicitly asking for pulumi must still get the honest gap, not
+    // a silent accept — pulumi has no static scanner in any mode.
+    const scope = resolveLanguageScope("terraform,pulumi", {
+      detected: ["terraform", "pulumi"],
+      fileCounts: { terraform: 1, pulumi: 2 },
+    });
+    expect(scope.scanned).not.toContain("pulumi");
+    expect(scope.unsupported.map((u) => u.language)).toEqual(["pulumi"]);
+  });
+
+  it("reports unknown tokens without dropping the valid ones", () => {
+    const scope = resolveLanguageScope("cloudformation,klingon", {
+      detected: [...detection.detected],
+      fileCounts: detection.fileCounts,
+    });
+    expect(scope.unknown_tokens).toEqual(["klingon"]);
+    expect(scope.scanned).toContain("cloudformation");
+  });
+
+  it("defaults to auto when unset", () => {
+    const scope = resolveLanguageScope(undefined, {
+      detected: ["terraform", "kubernetes"],
+      fileCounts: { terraform: 1, kubernetes: 1 },
+    });
+    expect(scope.scanned).toEqual(["terraform", "kubernetes"]);
+  });
+});
+
+describe("checkovFrameworksFor", () => {
+  it("always includes the terraform pair and adds the scoped languages", () => {
+    const fws = checkovFrameworksFor(["terraform", "cloudformation", "dockerfile"]);
+    expect(fws).toContain("terraform");
+    expect(fws).toContain("terraform_json");
+    expect(fws).toContain("cloudformation");
+    expect(fws).toContain("dockerfile");
+  });
+
+  it("never regresses to empty even on an empty scope", () => {
+    expect(checkovFrameworksFor([])).toEqual(["terraform", "terraform_json"]);
+  });
+});
+
+describe("scanner type → language maps", () => {
+  it("maps trivy Types (incl. plan variants) to languages", () => {
+    expect(trivyTypeToLanguage("terraform")).toBe("terraform");
+    expect(trivyTypeToLanguage("terraformplan-json")).toBe("terraform");
+    expect(trivyTypeToLanguage("cloudformation")).toBe("cloudformation");
+    expect(trivyTypeToLanguage("azure-arm")).toBe("arm");
+    expect(trivyTypeToLanguage("dockerfile")).toBe("dockerfile");
+    expect(trivyTypeToLanguage("nonsense")).toBeNull();
+  });
+
+  it("maps checkov check_types to languages", () => {
+    expect(checkovTypeToLanguage("terraform")).toBe("terraform");
+    expect(checkovTypeToLanguage("kubernetes")).toBe("kubernetes");
+    expect(checkovTypeToLanguage("bicep")).toBe("bicep");
+    expect(checkovTypeToLanguage("secrets")).toBeNull();
+  });
+});
+
+describe("languageOfConcern + inLanguageScope", () => {
+  it("prefers the scanner-reported language, else path, else terraform", () => {
+    expect(languageOfConcern({ language: "kubernetes", location: { file: "d.yaml" } })).toBe(
+      "kubernetes",
+    );
+    expect(languageOfConcern({ location: { file: "Dockerfile" } })).toBe("dockerfile");
+    // fmt/validate/tflint concerns carry no language + a .tf file → terraform.
+    expect(languageOfConcern({ location: { file: "main.tf" } })).toBe("terraform");
+    // a reviewer concern with an unknowable file stays in the core scope.
+    expect(languageOfConcern({ location: { file: "(unknown)" } })).toBe("terraform");
+  });
+
+  it("in-scope filter keeps only the scanned languages", () => {
+    const scope = { scanned: ["terraform", "dockerfile"] as const };
+    const keep = inLanguageScope({ scanned: [...scope.scanned] });
+    expect(keep({ language: "dockerfile", location: { file: "Dockerfile" } })).toBe(true);
+    expect(keep({ location: { file: "main.tf" } })).toBe(true);
+    expect(keep({ language: "kubernetes", location: { file: "d.yaml" } })).toBe(false);
+  });
+});

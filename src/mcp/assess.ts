@@ -8,13 +8,22 @@ import {
   baselineDelta,
   loadBaselineWithMeta,
 } from "#app/mcp/terraform/baseline";
+import {
+  checkovFrameworksFor,
+  detectIacLanguages,
+  type IacLanguage,
+  inLanguageScope,
+  LANGUAGE_LABEL,
+  type LanguageScope,
+  languageOfConcern,
+  resolveLanguageScope,
+} from "#app/mcp/terraform/iacLanguages";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { attachSourceSnippets, runScanners } from "#app/mcp/terraform/scanners";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
   dedupe,
-  isTerraformConcern,
   type ScannerOutcome,
   SEVERITY_RANK,
   type Severity,
@@ -64,11 +73,33 @@ export interface AssessWaiver {
   expires: string | null;
 }
 
+/** Per-language breadth line for the multi-language Assess scorecard. Honest by
+ *  construction: a language is either `scanned` (a scanner covered it) or listed
+ *  in `unsupported` (detected, but no static scanner can assess it — e.g. Pulumi),
+ *  never silently dropped. `by_language` counts OPEN concerns per scanned language. */
+export interface AssessmentLanguages {
+  /** every IaC language detected in the tree (superset of scanned + unsupported). */
+  detected: IacLanguage[];
+  /** languages this run reported on (scope ∩ what a scanner can read). */
+  scanned: IacLanguage[];
+  /** file count per detected language — the breadth signal. */
+  file_counts: Partial<Record<IacLanguage, number>>;
+  /** open-concern count per scanned language (0 for a clean language). */
+  by_language: Partial<Record<IacLanguage, number>>;
+  /** detected languages NO installed scanner can statically assess — surfaced,
+   * never scanned-and-silent (each with the honest reason). */
+  unsupported: { language: IacLanguage; reason: string }[];
+}
+
 export interface AssessmentScorecard {
   /** clean (0 concerns) · advisory (only medium/low/info) · action-required (≥1 critical/high). */
   posture: AssessPosture;
   total: number;
   by_severity: Record<Severity, number>;
+  /** multi-language breadth: which IaC languages were detected/scanned/unsupported
+   * and the open-concern count per scanned language. Terraform-only trees still
+   * report here (just one scanned language). */
+  languages: AssessmentLanguages;
   /** highest-severity concerns first, capped — the "what to look at first" list. */
   top_risks: AssessTopRisk[];
   compliance: {
@@ -119,6 +150,7 @@ export function buildAssessment(
   crosswalk: CrosswalkReport,
   verification: VerificationSummary,
   suppressed: Concern[] = [],
+  languageScope?: LanguageScope,
 ): AssessmentScorecard {
   const by_severity: Record<Severity, number> = {
     critical: 0,
@@ -128,6 +160,30 @@ export function buildAssessment(
     info: 0,
   };
   for (const c of concerns) by_severity[c.severity]++;
+
+  // Multi-language breadth. Default (no scope supplied) = the historical
+  // Terraform-only shape, so every existing caller/test keeps a single scanned
+  // language without change.
+  const by_language: Partial<Record<IacLanguage, number>> = {};
+  for (const c of concerns) {
+    const lang = languageOfConcern(c);
+    by_language[lang] = (by_language[lang] ?? 0) + 1;
+  }
+  const languages: AssessmentLanguages = languageScope
+    ? {
+        detected: languageScope.detected,
+        scanned: languageScope.scanned,
+        file_counts: languageScope.fileCounts,
+        by_language,
+        unsupported: languageScope.unsupported,
+      }
+    : {
+        detected: ["terraform"],
+        scanned: ["terraform"],
+        file_counts: {},
+        by_language,
+        unsupported: [],
+      };
 
   const top_risks = [...concerns]
     .sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
@@ -161,6 +217,7 @@ export function buildAssessment(
     posture: assessPosture(by_severity),
     total: concerns.length,
     by_severity,
+    languages,
     top_risks,
     compliance: {
       frameworks: Object.keys(crosswalk.by_framework),
@@ -260,6 +317,46 @@ function renderRemediationCta(): string[] {
 }
 
 /**
+ * The multi-language breadth section. Renders ONLY when there's something worth
+ * saying — Assess scanned a non-Terraform language, or a detected language could
+ * not be scanned (the honest coverage gap). A pure Terraform tree returns [] so
+ * the report is byte-for-byte unchanged. Deterministic; language order matches
+ * `scanned` (most files first). Pure.
+ */
+function renderLanguageBlock(langs: AssessmentLanguages): string[] {
+  const nonTf = langs.scanned.filter((l) => l !== "terraform");
+  if (nonTf.length === 0 && langs.unsupported.length === 0) return [];
+
+  const lines: string[] = ["### IaC languages scanned", ""];
+  const cells = langs.scanned.map((l) => {
+    const n = langs.by_language[l] ?? 0;
+    return `\`${LANGUAGE_LABEL[l]}: ${n}\``;
+  });
+  lines.push(
+    `Assess is Terraform-first but reads every IaC language your scanners parse. ` +
+      `Scanned **${langs.scanned.length}** language(s): ${cells.join(" · ")}.`,
+  );
+  // Remediate scope caveat — the moat line, stated plainly so a reader never
+  // mistakes multi-language Assess for multi-language auto-fix.
+  if (nonTf.length > 0) {
+    lines.push("");
+    lines.push(
+      `> Findings outside Terraform are **assessed, not auto-remediated** — the proven \`✗→✓\` fix loop ` +
+        `is Terraform-specific. Fix non-Terraform findings by hand using the guidance above.`,
+    );
+  }
+  if (langs.unsupported.length > 0) {
+    lines.push("");
+    lines.push("> [!WARNING]");
+    lines.push("> **Detected but not assessed** (no static scanner covers these — a coverage gap, not a pass):");
+    for (const u of langs.unsupported) {
+      lines.push(`> - \`${LANGUAGE_LABEL[u.language]}\` — ${u.reason}`);
+    }
+  }
+  return lines;
+}
+
+/**
  * Render the scorecard as a deterministic, auditor-facing markdown report (the
  * Assess deliverable). Built entirely from the scorecard so it's reproducible and
  * model-independent. Pure.
@@ -273,7 +370,10 @@ export function renderAssessmentMarkdown(
   lines.push("");
   lines.push(renderCyberEssentialsHeadline(s));
   lines.push("");
-  lines.push("## Terraform best-practice assessment");
+  // Title reflects the breadth honestly: "Terraform" when that's all that was
+  // scanned (the common case), "IaC" when Assess widened to other languages.
+  const multiLang = s.languages.scanned.some((l) => l !== "terraform");
+  lines.push(`## ${multiLang ? "IaC" : "Terraform"} best-practice assessment`);
   lines.push("");
   const sevOrder: Severity[] = ["critical", "high", "medium", "low", "info"];
   const sevCells = sevOrder
@@ -289,6 +389,15 @@ export function renderAssessmentMarkdown(
     lines.push(renderDeltaLine(ctx.delta.delta, ctx.delta.since));
   }
   lines.push("");
+
+  // Multi-language breadth — only when Assess widened past Terraform, or when a
+  // detected language couldn't be scanned (the honest coverage gap). A pure
+  // Terraform tree keeps the report exactly as before.
+  const langBlock = renderLanguageBlock(s.languages);
+  if (langBlock.length > 0) {
+    lines.push(...langBlock);
+    lines.push("");
+  }
 
   if (s.top_risks.length > 0) {
     lines.push("### Top risks");
@@ -347,7 +456,12 @@ export function renderAssessmentMarkdown(
     lines.push(...renderWaiverBlock(s.waivers));
   }
 
-  if (s.total > 0) {
+  // The "@terramend fix …" CTA is offered ONLY when there's a Terraform concern
+  // to fix — the fix loop is Terraform-only, so inviting a fix in a repo whose
+  // open findings are all CloudFormation/Kubernetes/etc. would advertise a no-op
+  // (and contradict the "assessed, not auto-remediated" caveat above). A pure
+  // Terraform tree is unchanged (every open concern counts under `terraform`).
+  if ((s.languages.by_language.terraform ?? 0) > 0) {
     lines.push("");
     lines.push(...renderRemediationCta());
   }
@@ -389,6 +503,8 @@ export function runAssessmentPipeline(
 ): {
   cwd: string;
   selection: ResolvedToolSelection;
+  /** the resolved multi-language scope (detected / scanned / unsupported). */
+  languageScope: LanguageScope;
   outcomes: ScannerOutcome[];
   /** the full annotated set (suppression metadata attached) — what the Cloud report needs. */
   concerns: Concern[];
@@ -404,6 +520,15 @@ export function runAssessmentPipeline(
 } {
   const cwd = ctx.payload.cwd ?? process.cwd();
   const minRank = SEVERITY_RANK[threshold];
+
+  // Multi-language Assess: detect which IaC languages the tree contains and
+  // resolve the operator's `iac_languages` scope against it. This is a READ-ONLY
+  // surface, so it may widen past Terraform — trivy + checkov already parse
+  // CloudFormation / Kubernetes / Helm / Dockerfile / ARM / Bicep, and the fix
+  // loop stays Terraform-first regardless. Detected-but-unscannable languages
+  // (Pulumi) are surfaced as `unsupported`, never scanned-and-silent.
+  const languageScope = resolveLanguageScope(ctx.payload.iacLanguages, detectIacLanguages(cwd));
+
   // same licence gate + module credentials (git-transport + private-registry
   // token) as terraform_scan, so a gated tool (e.g. tflint) shows up as
   // INCONCLUSIVE coverage, not a silent pass, and a private cross-repo/registry
@@ -415,10 +540,14 @@ export function runAssessmentPipeline(
   const outcomes = runScanners(cwd, {
     selection,
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
+    // scope checkov to the detected/requested languages (trivy scans every format
+    // it finds; the language tag + scope filter below keep both honest).
+    checkovFrameworks: checkovFrameworksFor(languageScope.scanned),
   });
+  const inScope = inLanguageScope(languageScope);
   const scanned = attachSourceSnippets(
     sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
-      .filter(isTerraformConcern)
+      .filter(inScope)
       .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
     cwd,
   );
@@ -441,7 +570,7 @@ export function runAssessmentPipeline(
     })),
   );
   const verification = buildVerificationSummary(open, outcomes);
-  const scorecard = buildAssessment(open, crosswalk, verification, suppressed);
+  const scorecard = buildAssessment(open, crosswalk, verification, suppressed, languageScope);
 
   // Run-to-run delta vs the committed baseline checkpoint (the engine's own
   // reference point); null when no baseline exists — nothing to compare against.
@@ -453,6 +582,7 @@ export function runAssessmentPipeline(
   return {
     cwd,
     selection,
+    languageScope,
     outcomes,
     concerns,
     open,
@@ -468,23 +598,32 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_assess",
     description:
-      "Read-only Terraform best-practice ASSESSMENT (the Assess pillar — the scanner engine surfaced as a " +
-      "product). Runs the deterministic scanners, then returns a deterministic `scorecard` (overall " +
-      "`posture` — clean / advisory / action-required, `by_severity` counts, `top_risks`, an indicative " +
-      "compliance-crosswalk summary, and a five-status `verification` coverage block) plus a ready-to-post " +
-      "`markdown` report. It NEVER modifies Terraform or opens a PR — use it to report posture (e.g. in a job " +
-      "summary or a CI gate on `posture`). Pairs with `terraform_emit_sarif` (Security tab), " +
-      "`terraform_emit_evidence` (auditor bundle), and `infracost_diff` / `terraform_version_currency` for the " +
-      "cost and currency lenses. For the fix loop, use `terraform_scan` + the Remediate mode instead.",
+      "Read-only IaC best-practice ASSESSMENT (the Assess pillar — the scanner engine surfaced as a " +
+      "product). Terraform-first, but it also assesses every other IaC language the installed scanners parse " +
+      "(CloudFormation, Kubernetes, Helm, Dockerfile, Azure ARM/Bicep, Serverless, Ansible; OpenTofu `.tf`/" +
+      "`.tofu`) — scope it with the `iac_languages` input. Runs the deterministic scanners, then returns a " +
+      "deterministic `scorecard` (overall `posture` — clean / advisory / action-required, `by_severity` counts, " +
+      "a `languages` breadth block, `top_risks`, an indicative compliance-crosswalk summary, and a five-status " +
+      "`verification` coverage block) plus a ready-to-post `markdown` report. It NEVER modifies any file or opens " +
+      "a PR — use it to report posture (e.g. in a job summary or a CI gate on `posture`). A detected language no " +
+      "scanner can read (e.g. Pulumi) is reported under `languages.unsupported`, never silently dropped. Pairs " +
+      "with `terraform_emit_sarif` (Security tab), `terraform_emit_evidence` (auditor bundle), and `infracost_diff` " +
+      "/ `terraform_version_currency`. For the proven fix loop (Terraform only), use `terraform_scan` + Remediate.",
     parameters: TerraformAssessParams,
     execute: execute(async ({ severity_threshold }) => {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
 
-      const { cwd, selection, outcomes, concerns, scorecard, delta } = runAssessmentPipeline(
-        ctx,
-        threshold,
-      );
+      const { cwd, selection, languageScope, outcomes, concerns, scorecard, delta } =
+        runAssessmentPipeline(ctx, threshold);
+      // a mistyped iac_languages token is silently ignored otherwise — surface it
+      // like a mistyped tools_enabled token so the operator knows their scope
+      // narrowing didn't take.
+      if (languageScope.unknown_tokens.length > 0) {
+        log.warning(
+          `» iac_languages: ignoring unrecognised language(s) [${languageScope.unknown_tokens.join(", ")}]`,
+        );
+      }
       // Publish the reported concern set (the pipeline already applied suppressions)
       // so finalizeSuccessRun's emitFindingsOutputs + reportToCloud fire — assess IS
       // the report path, but lastScanConcerns was only ever set by terraform_scan
@@ -504,11 +643,19 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       log.info(
         `» terraform_assess: ${scorecard.posture} — ${scorecard.total} concern(s) ` +
           `(${scorecard.compliance.controls_touched} control(s) across ${scorecard.compliance.frameworks.length} framework(s)) ` +
-          `from [${ran.join(", ")}]`,
+          `across [${scorecard.languages.scanned.join(", ")}] from [${ran.join(", ")}]`,
       );
       return toolOk({
         scanned_dir: cwd,
         scanners_ran: ran,
+        // multi-language breadth: the languages detected/scanned + any detected
+        // language no scanner could assess (surfaced, never silently dropped).
+        languages: {
+          detected: languageScope.detected,
+          scanned: languageScope.scanned,
+          unsupported: languageScope.unsupported,
+          unknown_tokens: languageScope.unknown_tokens,
+        },
         // parity with terraform_scan: which tools were licence-gated off, which
         // the operator disabled, and which tokens were unrecognised — so the
         // assessment is honest about its own coverage, not silently partial.

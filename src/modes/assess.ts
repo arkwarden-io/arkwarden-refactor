@@ -5,14 +5,14 @@ export function assessMode(t: ToolRef): Mode {
     name: "Assess",
     nonCommitting: true,
     description:
-      "Read-only Terraform best-practice ASSESSMENT: scan with the deterministic check tools, map findings to compliance controls, and report the posture (clean / advisory / action-required) — without modifying any Terraform or opening a PR.",
+      "Read-only IaC best-practice ASSESSMENT: scan with the deterministic check tools, map findings to compliance controls, and report the posture (clean / advisory / action-required) — without modifying any file or opening a PR. Terraform-first, but also assesses the other IaC languages the scanners parse (CloudFormation, Kubernetes, Helm, Dockerfile, ARM/Bicep, Serverless, Ansible).",
     prompt: `### Checklist
 
-This mode is **read-only** — the Assess half of Terramend's one-engine-two-modes design. It reports posture; it never fixes. Do NOT edit Terraform, commit, push, or open a PR/issue in this mode. If the findings warrant a fix, say so and recommend re-running in \`remediate\` mode.
+This mode is **read-only** — the Assess half of Terramend's one-engine-two-modes design. It reports posture; it never fixes. Do NOT edit any file, commit, push, or open a PR/issue in this mode. If the findings warrant a fix, say so and recommend re-running in \`remediate\` mode — but note that the proven \`✗→✓\` fix loop is **Terraform-only**; non-Terraform findings are assessed for reporting and must be fixed by hand.
 
 1. **task list**: create your task list for this run as your first action.
 
-2. **assess**: call \`${t("terraform_assess")}\`. It runs the scanners and returns a deterministic \`scorecard\` (overall \`posture\`, \`by_severity\` counts, \`top_risks\`, and an indicative compliance-crosswalk summary) plus a ready-to-post \`markdown\` report. This is the core deliverable — built from tool results, not your own judgement.
+2. **assess**: call \`${t("terraform_assess")}\`. It runs the scanners and returns a deterministic \`scorecard\` (overall \`posture\`, \`by_severity\` counts, a \`languages\` breadth block — which IaC languages were detected/scanned, and any detected-but-unscannable language like Pulumi surfaced honestly — \`top_risks\`, and an indicative compliance-crosswalk summary) plus a ready-to-post \`markdown\` report. This is the core deliverable — built from tool results, not your own judgement. Report every language's posture faithfully; never imply a non-Terraform finding will be auto-fixed.
 
 3. **optional lenses** (fold each into the report only when it actually ran):
    - \`${t("infracost_diff")}\` — current monthly cost (auto-skips without \`INFRACOST_API_KEY\`/the CLI).

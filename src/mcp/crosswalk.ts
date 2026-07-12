@@ -295,6 +295,11 @@ const CROSSWALK: CrosswalkRule[] = [
   },
   {
     theme: "container-hardening",
+    // Covers Terraform ECS/EKS AND the multi-language Assess formats — Kubernetes
+    // manifests, Helm charts, and Dockerfiles (trivy/checkov emit these prose
+    // strings). NB "root user" is deliberately NOT here (it's an AWS-root signal
+    // under mfa-strong-auth); dockerfile "runs as root" uses "run as root" /
+    // "runasnonroot" instead so the two don't cross-match.
     signals: [
       "privileged",
       "container",
@@ -303,6 +308,22 @@ const CROSSWALK: CrosswalkRule[] = [
       "kubernetes",
       "pod security",
       "host network",
+      "hostpath",
+      "runasnonroot",
+      "run as root",
+      "running as root",
+      "allowprivilegeescalation",
+      "privilege escalation",
+      "readonlyrootfilesystem",
+      "securitycontext",
+      "security context",
+      "linux capabilities",
+      "add capabilities",
+      "healthcheck",
+      "latest tag",
+      "image tag",
+      "seccomp",
+      "apparmor",
     ],
     controls: [
       {

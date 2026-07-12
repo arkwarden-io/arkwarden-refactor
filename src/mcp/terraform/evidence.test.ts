@@ -7,7 +7,7 @@ import {
   EVIDENCE_SCHEMA,
 } from "#app/mcp/terraform/evidence";
 import type { ModuleProvenance } from "#app/mcp/terraform/refactor";
-import type { Concern } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 
 let n = 0;
@@ -85,6 +85,9 @@ describe("buildEvidenceBundle", () => {
     expect(s?.severity).toBe("critical");
     expect(s?.file).toBe("s3.tf");
     expect(s?.line).toBe(7);
+    // the line-independent deep-link anchor — matches concernKeyOf on the concern,
+    // so a dashboard finding can locate this exact entry even after lines shift.
+    expect(s?.concern_key).toBe(concernKeyOf(concerns[0]!));
   });
 
   it("omits the enrichment fields (rather than emitting undefined) when no concerns are supplied", () => {
@@ -93,6 +96,7 @@ describe("buildEvidenceBundle", () => {
     expect(Object.hasOwn(s, "severity")).toBe(false);
     expect(Object.hasOwn(s, "file")).toBe(false);
     expect(Object.hasOwn(s, "line")).toBe(false);
+    expect(Object.hasOwn(s, "concern_key")).toBe(false);
   });
 
   it("never claims a pass it can't verify — carries the legend + honest disclaimer", () => {
@@ -111,7 +115,7 @@ describe("buildEvidenceBundle", () => {
 
   it("records an explicit signature: null when no signing key is configured — never fake", () => {
     const b = bundleFor([concern()]);
-    expect(b.schema).toBe("terramend-evidence/v0.2");
+    expect(b.schema).toBe("terramend-evidence/v0.3");
     expect(b.signature).toBeNull();
     // the field must be PRESENT (explicit null), not merely absent.
     expect(Object.hasOwn(b, "signature")).toBe(true);

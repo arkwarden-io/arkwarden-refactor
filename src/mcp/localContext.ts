@@ -18,6 +18,10 @@ export interface LocalToolContext {
     ResolvedPayload,
     | "cwd"
     | "scanScope"
+    // multi-language Assess scope: which IaC languages the READ-ONLY surfaces
+    // (Assess / SARIF / evidence) report on ("auto" | "terraform" | comma list).
+    // The fix loop stays Terraform-first regardless of this.
+    | "iacLanguages"
     | "severityThreshold"
     | "grouping"
     | "autonomyThreshold"

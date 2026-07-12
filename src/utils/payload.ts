@@ -61,6 +61,7 @@ export const Inputs = type({
   "output_schema?": type.string.or("undefined"),
   // Terraform remediation config (all optional; defaults applied downstream)
   "scan_scope?": type.string.or("undefined"),
+  "iac_languages?": type.string.or("undefined"),
   "severity_threshold?": type.string.or("undefined"),
   "concern_ids?": type.string.or("undefined"),
   "grouping?": type.string.or("undefined"),
@@ -406,6 +407,7 @@ function resolveNonPromptInputs() {
     push: core.getInput("push") || undefined,
     shell: core.getInput("shell") || undefined,
     scan_scope: core.getInput("scan_scope") || undefined,
+    iac_languages: core.getInput("iac_languages") || undefined,
     severity_threshold: core.getInput("severity_threshold") || undefined,
     concern_ids: core.getInput("concern_ids") || undefined,
     grouping: core.getInput("grouping") || undefined,
@@ -867,6 +869,11 @@ export function resolvePayload(
     // "unset" stays distinguishable from an explicit value.
     // Terraform policy fields accept a `.terramend.yml` fallback (input wins).
     scanScope: parseScanScope(inputs.scan_scope ?? fileConfig.scan_scope),
+    // multi-language Assess scope for the READ-ONLY surfaces only. Raw string
+    // ("auto" | "terraform" | comma list); resolved against the tree by
+    // resolveLanguageScope at scan time. Input wins, then `.terramend.yml`.
+    // undefined → "auto" at the consumer. The fix loop ignores this (Terraform-first).
+    iacLanguages: (inputs.iac_languages ?? fileConfig.iac_languages)?.trim() || undefined,
     severityThreshold: parseSeverityThreshold(
       inputs.severity_threshold ?? fileConfig.severity_threshold,
     ),

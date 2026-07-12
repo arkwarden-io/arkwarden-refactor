@@ -253,3 +253,47 @@ describe("crosswalk v0.2 themes (expansion)", () => {
     expect(themes).not.toContain("resource-governance");
   });
 });
+
+describe("multi-language crosswalk mapping (§5.9)", () => {
+  it("maps a Kubernetes privileged-container finding to container-hardening", () => {
+    const { themes, controls } = mapConcernToControls({
+      rule_id: "checkov:CKV_K8S_16",
+      evidence: "Container should not be privileged (allowPrivilegeEscalation true)",
+    });
+    expect(themes).toContain("container-hardening");
+    expect(controls.some((c) => c.framework === "Secure by Design")).toBe(true);
+    // secure-configuration pack id, so the Cloud dashboard joins the verdict.
+    expect(
+      packControlsForConcern({
+        rule_id: "checkov:CKV_K8S_16",
+        evidence: "runAsNonRoot is not set on the securityContext",
+      }),
+    ).toContain("A2.2");
+  });
+
+  it("maps a Dockerfile 'runs as root' finding to container-hardening", () => {
+    const { themes } = mapConcernToControls({
+      rule_id: "trivy:DS002",
+      evidence: "Specify at least 1 USER command — image is running as root",
+    });
+    expect(themes).toContain("container-hardening");
+  });
+
+  it("still maps a CloudFormation encryption finding via the shared encryption theme", () => {
+    const { themes } = mapConcernToControls({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled at rest",
+    });
+    expect(themes).toContain("encryption-at-rest");
+  });
+
+  it("does not false-match the AWS 'root user' MFA signal for a Dockerfile root finding", () => {
+    // dockerfile "run as root" must land on container-hardening, NOT mfa-strong-auth.
+    const { themes } = mapConcernToControls({
+      rule_id: "trivy:DS002",
+      evidence: "the last USER is root — the container will run as root",
+    });
+    expect(themes).toContain("container-hardening");
+    expect(themes).not.toContain("mfa-strong-auth");
+  });
+});

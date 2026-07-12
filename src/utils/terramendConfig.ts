@@ -48,6 +48,7 @@ export const TERRAMEND_CONFIG_KEYS = [
   "protected_paths",
   "allowed_paths",
   "scan_scope",
+  "iac_languages",
   "severity_threshold",
   "grouping",
   "autonomy_threshold",

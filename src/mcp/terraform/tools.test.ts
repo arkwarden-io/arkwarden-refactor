@@ -28,6 +28,7 @@ import { _clearProviderSchemaCache } from "#app/mcp/providerSchema";
 import type { ToolContext } from "#app/mcp/server";
 import { clearScannerCache } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
+import { resetTerraformCliCache } from "#app/mcp/terraform/subprocess";
 import {
   InfracostDiffTool,
   ReadFindingsTool,
@@ -107,6 +108,9 @@ function at<T = Record<string, unknown>>(value: unknown, index: number): T {
 beforeEach(() => {
   dispatch = () => MISSING;
   _clearProviderSchemaCache();
+  // runTf memoises which CLI (terraform/tofu) answered — reset so a test that
+  // simulates a specific CLI availability isn't tainted by a prior test's probe.
+  resetTerraformCliCache();
   // terraform_scan memoises by Terraform-tree CONTENT hash, not by dir — so two
   // tests using identical main.tf content in different temp dirs collide. Clear it
   // per-test or a later test reads an earlier one's cached scan (the dispatch /

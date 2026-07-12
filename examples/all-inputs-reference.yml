@@ -57,6 +57,7 @@ jobs:
 
           # ── scan scope & volume ──────────────────────────────────────────────
           scan_scope: full # full (whole workspace) | diff (only Terraform changed vs base)
+          iac_languages: auto # Assess only: auto (every scannable IaC language) | terraform | comma list (e.g. "terraform,cloudformation,dockerfile"). Remediate is always Terraform-first.
           severity_threshold: low # minimum severity to act on: critical|high|medium|low|info
           max_prs: "1" # max remediation PRs opened per run
 

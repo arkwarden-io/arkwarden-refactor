@@ -1,0 +1,81 @@
+# Example: multi-language IaC assessment — one read-only scan across Terraform
+# AND the other IaC formats your scanners already parse.
+#
+# Terramend's Assess pillar is Terraform-first but reads every IaC language Trivy
+# and Checkov understand: CloudFormation, Kubernetes, Helm, Dockerfile, Azure
+# ARM/Bicep, Serverless and Ansible — plus OpenTofu (.tf and .tofu). One run
+# reports posture, a compliance crosswalk, and a per-language breadth block over
+# all of them, and uploads a single normalised SARIF to the Security tab.
+#
+# IMPORTANT — the moat is intact: this multi-language coverage is ASSESS ONLY.
+# The proven ✗→✓ fix loop (Remediate) stays Terraform-specific, because the fix +
+# equivalence machinery is Terraform-specific and Terramend never fakes a proof
+# for a format it can't verify. Non-Terraform findings are assessed and reported;
+# fix them by hand. A detected language no scanner can read (e.g. Pulumi programs,
+# which need the Pulumi engine + a backend) is surfaced as an honest coverage gap,
+# never silently dropped.
+#
+# Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
+# trailing comment) — the supply-chain-safe default; see SECURITY.md.
+
+name: terramend-assess-multi-language
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+  workflow_dispatch: {}
+
+# Least-privilege: read the code, publish Code Scanning results. No contents:write
+# / pull-requests:write — assess is read-only and opens no PR.
+permissions:
+  contents: read
+  security-events: write # upload SARIF to Code Scanning
+
+concurrency:
+  group: terramend-assess-multi-language-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  assess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # read-only scan — no PR-opening ceiling needed
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      # Install the scanners that carry the multi-language coverage. Trivy parses
+      # Terraform/OpenTofu, CloudFormation, Kubernetes, Helm, Dockerfile and ARM
+      # with no extra binary; Checkov adds Bicep, Serverless, Ansible and Kustomize.
+      # A missing scanner is reported "skipped", never fatal.
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - run: pipx install checkov
+      # Optional: Helm charts scan without the helm binary under Trivy, but
+      # Checkov's helm framework needs it — install it to widen Helm coverage.
+      # - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4
+
+      - name: Assess (Terraform-first, IaC-wide)
+        id: terramend
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: assess
+          # 'auto' (the default) detects and assesses every scannable IaC language
+          # present. Pin an explicit set instead if you prefer, e.g.:
+          #   iac_languages: "terraform,cloudformation,kubernetes,dockerfile"
+          # 'terraform' restores the historical Terraform-only behaviour.
+          iac_languages: auto
+          push: disabled # assess never writes
+
+      # One SARIF for the whole assessment — every language's findings land in the
+      # Security tab together. `if: always()` so a non-zero posture still publishes.
+      - name: Upload SARIF to Code Scanning
+        if: always() && steps.terramend.outputs.findings-sarif-path != ''
+        continue-on-error: true # tolerate GHAS/code-scanning not being enabled
+        uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357 # v3
+        with:
+          sarif_file: ${{ steps.terramend.outputs.findings-sarif-path }}
+          category: terramend

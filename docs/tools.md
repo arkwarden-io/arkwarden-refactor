@@ -8,8 +8,17 @@ using these tools from your IDE, see the [MCP server guide](https://terramend.de
 Maintained on the Terramend docs site (the single source of truth). In-repo pointers for the
 compliance/documentation tool family (until the site page catches up):
 
-- `terraform_emit_evidence` — the backend-free evidence bundle (`terramend-evidence/v0.2`); signed
-  with a detached Ed25519 `.sig` when `TERRAMEND_SIGNING_KEY` is set, verifiable offline with
+- `terraform_assess` — the read-only posture scorecard + markdown report. Terraform-first but
+  **IaC-wide**: also assesses CloudFormation, Kubernetes, Helm, Dockerfile, Azure ARM/Bicep,
+  Serverless and Ansible (whatever the installed scanners parse; OpenTofu `.tf`/`.tofu` native).
+  Scope with `iac_languages` (`auto` default / `terraform` / comma list). The scorecard's
+  `languages` block reports what was scanned and any detected-but-unscannable language (e.g. Pulumi)
+  as an honest coverage gap. Remediate stays Terraform-only. See
+  [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
+- `terraform_emit_evidence` — the backend-free evidence bundle (`terramend-evidence/v0.3`); each
+  control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
+  dashboard finding deep-links to its entry. Signed with a detached Ed25519 `.sig` when
+  `TERRAMEND_SIGNING_KEY` is set, verifiable offline with
   `terramend verify-evidence <bundle> <sig> <pubkey>`.
 - `terraform_emit_vex` — the same assessment as CycloneDX 1.6 VEX
   (`compliance/terramend-vex.cdx.json`); honest statuses only (`exploitable` / `in_triage`, never

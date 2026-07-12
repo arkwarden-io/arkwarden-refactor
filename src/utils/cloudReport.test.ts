@@ -1,5 +1,6 @@
 import * as core from "@actions/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CROSSWALK_VERSION } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
@@ -152,6 +153,10 @@ describe("buildReportBody", () => {
       trigger: "pull_request",
       status: "success",
     });
+    // The crosswalk revision each finding's compliance[] was computed against —
+    // the stamp that keeps a historical run's verdicts reproducible after the
+    // rule-pack moves.
+    expect(body.run.engine_crosswalk_version).toBe(CROSSWALK_VERSION);
   });
 
   it("drops a URL-only remediation_hint (keeping it as doc_url) but preserves a text hint", () => {

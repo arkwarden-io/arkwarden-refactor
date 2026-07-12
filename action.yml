@@ -32,6 +32,9 @@ inputs:
   scan_scope:
     description: "Terraform remediation: 'full' scans the whole workspace; 'diff' limits concerns to Terraform files changed vs the base branch. Default: full."
     required: false
+  iac_languages:
+    description: "Assess only (read-only surfaces): which IaC languages to assess. 'auto' (default) scans every language the installed scanners parse and the tree contains — Terraform/OpenTofu plus CloudFormation, Kubernetes, Helm, Dockerfile, Azure ARM/Bicep, Serverless, Ansible. 'terraform' restores Terraform-only. Or a comma list (e.g. 'terraform,cloudformation,dockerfile') to pin an explicit set (Terraform is always included). Remediate (the proven fix loop) is ALWAYS Terraform-first regardless of this. A detected-but-unscannable language (e.g. Pulumi) is reported as an honest coverage gap, never silently dropped."
+    required: false
   severity_threshold:
     description: "Terraform remediation: minimum concern severity to act on (critical|high|medium|low|info). Default: low."
     required: false

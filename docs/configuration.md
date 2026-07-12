@@ -28,3 +28,16 @@ access — Terramend only consumes output another tool produced):
 - `TERRAMEND_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
   DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
   See [`examples/drift-detect.yml`](../examples/drift-detect.yml).
+
+## Multi-language Assess
+
+`Assess` (and the read-only SARIF / evidence surfaces) is Terraform-first but reads every IaC
+language the installed scanners parse — Trivy + Checkov already understand CloudFormation,
+Kubernetes, Helm, Dockerfile, Azure ARM/Bicep, Serverless and Ansible, and OpenTofu (`.tf` and
+`.tofu`) is covered natively. Scope it with the `iac_languages` input (`auto` — the default —
+scans every detected scannable language; `terraform` restores Terraform-only; or a comma list).
+A detected-but-unscannable language (e.g. Pulumi) is reported as an honest coverage gap, never
+silently dropped. **Remediate (the proven `✗→✓` fix loop) is always Terraform-first regardless of
+this setting** — Terramend never fakes a fix proof for a format the machinery can't verify. See the
+[multi-language guide](https://terramend.dev/docs/configuration#multi-language-assess) and
+[`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
