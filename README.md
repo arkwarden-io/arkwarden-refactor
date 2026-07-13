@@ -6,6 +6,8 @@
 
 **Terramend brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
+> 🌐 **Languages:** [🇩🇪 Deutsch](docs/i18n/README.de.md) · [🇪🇸 Español](docs/i18n/README.es.md) · [🇵🇱 Polski](docs/i18n/README.pl.md) · [🇷🇴 Română](docs/i18n/README.ro.md) — condensed summaries; this English README is canonical.
+
 Terramend is an open-source ([AGPL-3.0](#licence)) GitHub Action and agent runtime. Point it at a
 repository and it scans the Terraform with standard deterministic tools, then opens **one scoped,
 reviewable pull request per concern** that fixes the issue and **proves it fixed** by re-scanning the

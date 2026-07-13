@@ -1,6 +1,7 @@
 import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import { formatMcpToolRef } from "#app/external";
+import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { assertTargetInScope } from "#app/mcp/scope";
@@ -939,13 +940,14 @@ async function createAndSubmitWithFooter(
     const customParts: string[] = [];
     if (!opts.approved) {
       const apiUrl = getApiUrl();
+      const labels = chromeStrings(ctx.payload.language);
       if (opts.hasComments) {
         const fixAllUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix&review_id=${pending.data.id}`;
         const fixApprovedUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix-approved&review_id=${pending.data.id}`;
-        customParts.push(`[Fix all ➔](${fixAllUrl})`, `[Fix 👍s ➔](${fixApprovedUrl})`);
+        customParts.push(`[${labels.fixAll} ➔](${fixAllUrl})`, `[${labels.fixApproved} ➔](${fixApprovedUrl})`);
       } else {
         const fixUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix&review_id=${pending.data.id}`;
-        customParts.push(`[Fix it ➔](${fixUrl})`);
+        customParts.push(`[${labels.fixIt} ➔](${fixUrl})`);
       }
     }
 
@@ -953,6 +955,7 @@ async function createAndSubmitWithFooter(
       customParts,
       model: ctx.toolState.model,
       fallbackFrom: ctx.toolState.modelFallback?.from,
+      language: ctx.payload.language,
     });
 
     return await ctx.octokit.rest.pulls.submitReview({

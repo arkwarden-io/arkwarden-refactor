@@ -9,6 +9,7 @@ import {
   type ProgressCommentType,
   parseProgressComment,
 } from "#app/utils/progressComment";
+import type { UserFacingLanguage } from "#app/utils/payload";
 import type { TodoTracker } from "#app/utils/todoTracking";
 
 export type BackgroundProcess = {
@@ -198,6 +199,9 @@ export interface ToolState {
   // configured)" rather than just being silently downgraded. literal record
   // of an event that happened — matches the ToolState design rule.
   modelFallback?: { from: string } | undefined;
+  // user-facing language for fixed comment/footer chrome (mirrors payload.language,
+  // seeded in main.ts). "en"/undefined → the default English labels.
+  language?: UserFacingLanguage | undefined;
   todoTracker?: TodoTracker | undefined;
   diffCoverage?: DiffCoverageState | undefined;
   // mutable handle the agent harness writes to as a run progresses (recent

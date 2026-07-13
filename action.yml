@@ -35,6 +35,9 @@ inputs:
   iac_languages:
     description: "Assess only (read-only surfaces): which IaC languages to assess. 'auto' (default) scans every language the installed scanners parse and the tree contains — Terraform/OpenTofu plus CloudFormation, Kubernetes, Helm, Dockerfile, Azure ARM/Bicep, Serverless, Ansible. 'terraform' restores Terraform-only. Or a comma list (e.g. 'terraform,cloudformation,dockerfile') to pin an explicit set (Terraform is always included). Remediate (the proven fix loop) is ALWAYS Terraform-first regardless of this. A detected-but-unscannable language (e.g. Pulumi) is reported as an honest coverage gap, never silently dropped."
     required: false
+  language:
+    description: "Language for the USER-FACING prose Terramend writes (PR titles/bodies, review-comment text, run summaries, and the Remediation Dashboard headers): en (default) | de | es | pl | ro. Governs explanations only — every Terraform identifier, code block, file path, rule id, severity, and compliance control name stays verbatim in English, and the product names Terramend/Remediate are never translated. Also settable in .terramend.yml. Default: en."
+    required: false
   severity_threshold:
     description: "Terraform remediation: minimum concern severity to act on (critical|high|medium|low|info). Default: low."
     required: false

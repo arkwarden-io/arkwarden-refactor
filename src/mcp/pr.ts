@@ -92,6 +92,7 @@ function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): strin
     triggeredBy: true,
     model: ctx.toolState.model,
     fallbackFrom: ctx.toolState.modelFallback?.from,
+    language: ctx.payload.language,
   });
 
   const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));

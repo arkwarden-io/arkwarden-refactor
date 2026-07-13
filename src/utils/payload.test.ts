@@ -11,6 +11,7 @@ import {
   parseAllowReplace,
   parseBaseBranch,
   parseConcernIds,
+  parseLanguage,
   parseMode,
   parseRefactorSource,
   resolveEffectivePrompt,
@@ -19,6 +20,7 @@ import {
   resolvePromptInput,
   VETTED_MODE_PROMPTS,
   withConcernFocus,
+  withLanguageDirective,
   withRefactorSource,
 } from "#app/utils/payload";
 import type { RepoSettings } from "#app/utils/runContext";
@@ -527,6 +529,67 @@ describe("withRefactorSource", () => {
     const thirdParty = withRefactorSource("BASE TASK", "third-party");
     expect(thirdParty).toMatch(/ALTERS behaviour/);
     expect(thirdParty).toMatch(/proposed — unproven/);
+  });
+});
+
+describe("parseLanguage", () => {
+  it("accepts the supported codes", () => {
+    expect(parseLanguage("de")).toBe("de");
+    expect(parseLanguage("es")).toBe("es");
+    expect(parseLanguage("pl")).toBe("pl");
+    expect(parseLanguage("ro")).toBe("ro");
+    expect(parseLanguage("en")).toBe("en");
+  });
+
+  it("collapses a regional tag and accepts a language name / alias", () => {
+    expect(parseLanguage("de-DE")).toBe("de");
+    expect(parseLanguage("en_GB")).toBe("en");
+    expect(parseLanguage("German")).toBe("de");
+    expect(parseLanguage("polski")).toBe("pl");
+    expect(parseLanguage("castellano")).toBe("es");
+  });
+
+  it("defaults to en when unset and falls back to en (with a warning) on an unknown value", () => {
+    const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    expect(parseLanguage(undefined)).toBe("en");
+    expect(parseLanguage("")).toBe("en");
+    expect(parseLanguage("klingon")).toBe("en");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});
+
+describe("withLanguageDirective", () => {
+  it("is a byte-for-byte no-op for English (existing runs unchanged)", () => {
+    expect(withLanguageDirective("BASE TASK", "en")).toBe("BASE TASK");
+  });
+
+  it("appends a glossary-aware directive naming the target language", () => {
+    const out = withLanguageDirective("BASE TASK", "de");
+    expect(out.startsWith("BASE TASK")).toBe(true);
+    expect(out).toContain("USER-FACING LANGUAGE");
+    expect(out).toContain("German");
+    // it must fence off identifiers/code and keep the product names verbatim.
+    expect(out).toMatch(/PROSE ONLY/);
+    expect(out).toMatch(/Terramend, Remediate/);
+  });
+});
+
+describe("resolvePayload — user-facing language", () => {
+  it("defaults to en and leaves the task prompt unchanged", () => {
+    setInputs({});
+    const payload = resolvePayload("hello world", makeRepoSettings());
+    expect(payload.language).toBe("en");
+    expect(payload.prompt).toBe("hello world");
+  });
+
+  it("parses the language input and folds the directive into the engine-owned task", () => {
+    setInputs({ language: "de" });
+    const payload = resolvePayload("hello world", makeRepoSettings());
+    expect(payload.language).toBe("de");
+    expect(payload.prompt.startsWith("hello world")).toBe(true);
+    expect(payload.prompt).toContain("USER-FACING LANGUAGE");
+    expect(payload.prompt).toContain("German");
   });
 });
 

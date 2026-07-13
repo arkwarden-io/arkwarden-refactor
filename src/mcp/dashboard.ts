@@ -1,9 +1,11 @@
 import { type } from "arktype";
+import { dashboardStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
+import type { UserFacingLanguage } from "#app/utils/payload";
 
 /**
  * The per-repo "Remediation Dashboard" issue (Renovate's single pinned
@@ -56,19 +58,22 @@ export interface DashboardData {
 
 /**
  * Render the dashboard issue body (pure — no I/O). The trailing {@link
- * DASHBOARD_MARKER} lets the upsert recognise the issue on the next run.
+ * DASHBOARD_MARKER} lets the upsert recognise the issue on the next run. The
+ * fixed section headers/notes are localized by the run's `language` (default
+ * English); the data rows (PR titles, counts, group markers) are unchanged.
  */
-export function buildDashboardBody(data: DashboardData): string {
+export function buildDashboardBody(
+  data: DashboardData,
+  language: UserFacingLanguage = "en",
+): string {
+  const t = dashboardStrings(language);
   const lines: string[] = [];
-  lines.push(
-    "_Maintained by Terramend — a single view of this repository's Terraform remediation state. " +
-      "Terramend never merges or deploys anything automatically; every PR here is yours to review._",
-  );
+  lines.push(t.maintainedBy);
   lines.push("");
 
-  lines.push(`## Open remediation PRs (${data.open_prs.length})`);
+  lines.push(`## ${t.openPrs} (${data.open_prs.length})`);
   if (data.open_prs.length === 0) {
-    lines.push("_None open._");
+    lines.push(t.noneOpen);
   } else {
     for (const pr of data.open_prs) {
       lines.push(`- [#${pr.number}](${pr.url}) — ${pr.title}${pr.zombie ? " · ⚠️ stale" : ""}`);
@@ -76,14 +81,11 @@ export function buildDashboardBody(data: DashboardData): string {
   }
   lines.push("");
 
-  lines.push(`## Waiting — not yet opened (${data.pending.length})`);
+  lines.push(`## ${t.waiting} (${data.pending.length})`);
   if (data.pending.length === 0) {
-    lines.push("_Nothing waiting._");
+    lines.push(t.nothingWaiting);
   } else {
-    lines.push(
-      "Open a PR for any of these on demand — use the dashboard's Remediate button, or comment " +
-        "`@terramend fix …` (by file, severity, or rule).",
-    );
+    lines.push(t.openOnDemand);
     for (const p of data.pending) {
       const sev = p.severity ? ` \`${p.severity}\`` : "";
       const files = p.files ? ` — ${p.files}` : "";
@@ -96,7 +98,7 @@ export function buildDashboardBody(data: DashboardData): string {
 
   const suppressed = data.suppressed ?? [];
   if (suppressed.length > 0) {
-    lines.push(`## Suppressed (${suppressed.length})`);
+    lines.push(`## ${t.suppressed} (${suppressed.length})`);
     for (const s of suppressed) {
       lines.push(`- ${s.title}${s.reason ? ` — _${s.reason}_` : ""}`);
     }
@@ -167,7 +169,9 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
       }
       const owner = ctx.repo.owner;
       const repo = ctx.repo.name;
-      const body = fixDoubleEscapedString(buildDashboardBody(data as DashboardData));
+      const body = fixDoubleEscapedString(
+        buildDashboardBody(data as DashboardData, ctx.payload.language),
+      );
 
       // Find the existing dashboard: a single OPEN issue carrying our label. The
       // listForRepo result includes PRs too (a PR is an issue), so exclude those

@@ -62,6 +62,9 @@ export const Inputs = type({
   // Terraform remediation config (all optional; defaults applied downstream)
   "scan_scope?": type.string.or("undefined"),
   "iac_languages?": type.string.or("undefined"),
+  // language for user-facing prose (PR bodies, review text, summaries). en (default)
+  // | de | es | pl | ro — the LLM-authored explanations only; never the Terraform.
+  "language?": type.string.or("undefined"),
   "severity_threshold?": type.string.or("undefined"),
   "concern_ids?": type.string.or("undefined"),
   "grouping?": type.string.or("undefined"),
@@ -410,6 +413,7 @@ function resolveNonPromptInputs() {
     shell: core.getInput("shell") || undefined,
     scan_scope: core.getInput("scan_scope") || undefined,
     iac_languages: core.getInput("iac_languages") || undefined,
+    language: core.getInput("language") || undefined,
     severity_threshold: core.getInput("severity_threshold") || undefined,
     concern_ids: core.getInput("concern_ids") || undefined,
     grouping: core.getInput("grouping") || undefined,
@@ -651,6 +655,81 @@ export function withRefactorSource(prompt: string, source: RefactorSource | unde
   ].join("\n");
 }
 
+/**
+ * The languages a run's user-facing PROSE can be written in. English is the
+ * source/default; the others are the L1 marketing languages (see
+ * `docs/I18N-AND-MULTI-REGION-PLAN.md` A.5). This governs LLM-authored
+ * explanations only — never the Terraform, the identifiers, or the evidence.
+ */
+export type UserFacingLanguage = "en" | "de" | "es" | "pl" | "ro";
+
+/** English display name of each language, used in the vetted directive. */
+const LANGUAGE_NAMES: Readonly<Record<UserFacingLanguage, string>> = {
+  en: "English",
+  de: "German",
+  es: "Spanish",
+  pl: "Polish",
+  ro: "Romanian",
+};
+
+/** Friendly aliases the control plane / a workflow may send, mapped to the code.
+ *  Keyed lowercase; an `en-*`/`de-*` regional tag collapses to its base language. */
+const LANGUAGE_ALIASES: Readonly<Record<string, UserFacingLanguage>> = {
+  english: "en",
+  german: "de",
+  deutsch: "de",
+  spanish: "es",
+  espanol: "es",
+  castellano: "es",
+  polish: "pl",
+  polski: "pl",
+  romanian: "ro",
+  romana: "ro",
+};
+
+/** parse the `language:` input into a {@link UserFacingLanguage}. Unset → "en".
+ * Accepts a code (`de`), a regional tag (`de-DE`), or a name (`German`). An
+ * unknown value warns and falls back to "en" rather than hard-failing the run —
+ * mirroring how an unknown `mode`/`model`/`refactor_source` degrades. */
+export function parseLanguage(raw: string | undefined): UserFacingLanguage {
+  const v = raw?.trim().toLowerCase();
+  if (!v) return "en";
+  const base = v.split(/[-_]/)[0] ?? v;
+  if (base in LANGUAGE_NAMES) return base as UserFacingLanguage;
+  const aliased = LANGUAGE_ALIASES[v] ?? LANGUAGE_ALIASES[base];
+  if (aliased) return aliased;
+  log.warning(
+    `» unknown language "${raw}" — writing user-facing prose in English (valid: ${Object.keys(LANGUAGE_NAMES).join(", ")})`,
+  );
+  return "en";
+}
+
+/**
+ * Append the engine-owned "write user-facing prose in <language>" directive to a
+ * run's task. Structured enum input, never workflow prose — the engine still owns
+ * the prompt (the security boundary, same as {@link withConcernFocus} /
+ * {@link withRefactorSource}). A no-op for English (the default), so existing runs
+ * are byte-for-byte unchanged. The directive is glossary-aware: it localizes the
+ * EXPLANATIONS a human reads and holds every identifier, code block, path, rule
+ * id, control name, and the product terms verbatim in English — so a translated
+ * PR body never corrupts the Terraform it describes.
+ */
+export function withLanguageDirective(prompt: string, language: UserFacingLanguage): string {
+  if (language === "en") return prompt;
+  const name = LANGUAGE_NAMES[language];
+  return [
+    prompt,
+    "",
+    `USER-FACING LANGUAGE — write every explanation meant for a human reader (PR titles and`,
+    `bodies, review-comment text, issue / dashboard notes, and the run summary) in ${name}.`,
+    "This governs PROSE ONLY. Keep verbatim, in English: all Terraform identifiers and resource",
+    "addresses, every code block / diff / file path / CLI command / log excerpt, scanner rule",
+    "ids, severity tokens, and compliance control and framework names. Never translate the",
+    `product names Terramend, Remediate, Assess, or Refactor. Where ${name} has no established`,
+    "technical term, keep the English one rather than inventing a translation.",
+  ].join("\n");
+}
+
 const SEVERITY_VALUES = new Set(["critical", "high", "medium", "low", "info"]);
 
 /** parse the severity_threshold input; undefined when unset or not a valid level. */
@@ -841,6 +920,13 @@ export function resolvePayload(
   // utils/terramendConfig.ts for the trust boundary + supported keys.
   const fileConfig = loadTerramendConfig(cwd);
 
+  // Language for user-facing prose (input wins, then `.terramend.yml`). Appended
+  // as an engine-owned directive to the run's task (all modes + free-form), since
+  // it only governs the language of the explanations the run writes back. A no-op
+  // for the default English, so existing runs are byte-for-byte unchanged.
+  const language = parseLanguage(inputs.language ?? fileConfig.language);
+  prompt = withLanguageDirective(prompt, language);
+
   // build payload - precedence: inputs > .terramend.yml > repoSettings > fallbacks
   // note: modes are NOT in payload - they come from repoSettings in main()
   return {
@@ -942,6 +1028,12 @@ export function resolvePayload(
     // reached at OpenTofu's hosted endpoint (no docker, no credentials). See
     // utils/opentofuMcp.ts.
     opentofuMcp: parseBooleanInput(inputs.opentofu_mcp),
+    // language for user-facing prose the run authors (PR bodies, review text, run
+    // summary, dashboard note). Folded into the engine-owned task by
+    // withLanguageDirective above; also threaded to the fixed-scaffolding renderers
+    // (buildDashboardBody) so section headers match. Input wins, then `.terramend.yml`.
+    // "en" default → no behaviour change. Never governs the Terraform itself.
+    language,
     // §5.12 opt in to reusable proven-fix memory: capture the transformation of
     // each finding-type that goes ✗→✓, and offer it as a proven prior when the
     // same finding-type recurs (still re-scanning ✗→✓ per target, never

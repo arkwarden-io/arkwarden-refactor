@@ -35,4 +35,16 @@ describe("buildTerramendFooter — fallbackFrom annotation", () => {
     expect(footer).toContain("Using `Claude Opus`");
     expect(footer).not.toContain("not configured");
   });
+
+  it("localizes the model prefix while keeping the model name verbatim", () => {
+    const footer = buildTerramendFooter({ model: "anthropic/claude-opus", language: "de" });
+    expect(footer).toContain("Verwendet `Claude Opus`");
+    expect(footer).not.toContain("Using `Claude Opus`");
+  });
+
+  it("keeps the English prefix for the default language", () => {
+    expect(buildTerramendFooter({ model: "anthropic/claude-opus", language: "en" })).toContain(
+      "Using `Claude Opus`",
+    );
+  });
 });

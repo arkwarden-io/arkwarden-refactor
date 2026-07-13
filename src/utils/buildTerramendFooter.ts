@@ -1,4 +1,6 @@
+import { chromeStrings } from "#app/i18n/scaffolding";
 import { getModelProvider, modelAliases, providers, resolveDisplayAlias } from "#app/models";
+import type { UserFacingLanguage } from "#app/utils/payload";
 
 export const TERRAMEND_DIVIDER = "<!-- TERRAMEND_DIVIDER_DO_NOT_REMOVE_PLZ -->";
 
@@ -16,6 +18,9 @@ export interface BuildTerramendFooterParams {
    * so the substitution is visible in PR comments + reviews.
    */
   fallbackFrom?: string | undefined;
+  /** user-facing language for the fixed "Using" verb (default English); the
+   * model name + product attribution stay verbatim regardless. */
+  language?: UserFacingLanguage | undefined;
 }
 
 /** Provider display name (e.g. "Anthropic") for the slug, or the raw provider segment as a fallback. */
@@ -62,8 +67,9 @@ export function buildTerramendFooter(params: BuildTerramendFooterParams): string
   }
 
   if (params.model) {
+    const using = chromeStrings(params.language).using;
     parts.push(
-      `Using ${formatModelLabel({ model: params.model, fallbackFrom: params.fallbackFrom })}`,
+      `${using} ${formatModelLabel({ model: params.model, fallbackFrom: params.fallbackFrom })}`,
     );
   }
 

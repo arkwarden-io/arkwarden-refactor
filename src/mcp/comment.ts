@@ -1,5 +1,6 @@
 import { type } from "arktype";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
+import { chromeStrings } from "#app/i18n/scaffolding";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { getApiUrl } from "#app/utils/apiUrl";
@@ -29,6 +30,7 @@ function buildCommentFooter(ctx: GitHubToolContext, customParts?: string[]): str
     customParts,
     model: ctx.toolState.model,
     fallbackFrom: ctx.toolState.modelFallback?.from,
+    language: ctx.payload.language,
   });
 }
 
@@ -38,7 +40,8 @@ function buildImplementPlanLink(
   commentId: number,
 ): string {
   const apiUrl = getApiUrl();
-  return `[Implement plan ➔](${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${issueNumber}?action=implement&comment_id=${commentId})`;
+  const label = chromeStrings(ctx.payload.language).implementPlan;
+  return `[${label} ➔](${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${issueNumber}?action=implement&comment_id=${commentId})`;
 }
 
 export function addFooter(ctx: GitHubToolContext, body: string): string {

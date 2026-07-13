@@ -1,0 +1,77 @@
+<!-- TERRAMEND_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
+
+# Terramend
+
+> 🌐 **Języki:** [English (oryginał)](../../README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · **Polski** · [Română](README.ro.md)
+>
+> _To tłumaczenie jest skróconą wersją poglądową. Wiążąca i pełna jest [README po angielsku](../../README.md); pełna dokumentacja znajduje się pod adresem <https://terramend.dev/docs>._
+
+**Terramend automatycznie doprowadza Twój Terraform do najlepszych praktyk — jako możliwe do przejrzenia pull requesty.**
+
+Terramend to otwartoźródłowa ([AGPL-3.0](../../README.md#licence)) GitHub Action i środowisko uruchomieniowe agenta. Skieruj je na repozytorium, a przeskanuje Terraform standardowymi deterministycznymi narzędziami, po czym otworzy **jeden wąsko zakresowy, możliwy do przejrzenia pull request na każdy concern**, który naprawia problem i **dowodzi naprawy**, ponownie skanując gałąź (✗ → ✓). Nigdy nie scala automatycznie — zawsze sprawdza człowiek.
+
+- **Dowodzi własnych napraw.** Treść PR zapisuje `✗ → ✓ <rule> resolved`, wytworzone przez ponowne uruchomienie tych samych deterministycznych skanerów na gałęzi. Każdy może to odtworzyć — dowód, nie deklaracja.
+- **Narzędzia decydują, LLM asystuje.** Findings pochodzą z `terraform fmt`/`validate`, tflint, Trivy i Checkov — nie z opinii modelu. Agent stosuje tylko minimalną, ściśle ograniczoną naprawę.
+- **Jeden zakresowy PR na concern.** Małe, możliwe do przejrzenia diffy na stabilnych gałęziach `remediate/<id>`. Ponowne uruchomienia aktualizują istniejący PR zamiast otwierać duplikaty.
+- **Guardrails egzekwowane w kodzie, nie w promptach.** Tylko zmiany w Terraform, żadnych wbudowanych secretów, żadnego niszczenia danych ze stanem, nigdy auto-merge — wszystko fail-closed w momencie push.
+- **Świadomy modułów.** Naprawy trafiają do źródła modułu, aktualizacje wersji przychodzą jako zakresowe PR-y `chore(deps)`, a sterty zasobów stają się wywołaniami modułu tylko wtedy, gdy czysty plan `moved` dowodzi, że refactor to no-op.
+- **Bring your own key, bez hostowanego backendu.** Dostarcz własny klucz LLM, skierowany na zatwierdzony endpoint tam, gdzie liczy się rezydencja danych. Nic nie opuszcza Twojego runnera bez Twojej konfiguracji.
+
+## Szybki start
+
+```yaml
+name: Terramend — Terraform remediation
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # cotygodniowy przegląd driftu
+
+permissions:
+  contents: write # wypchnięcie gałęzi remediation
+  pull-requests: write # otwarcie PR
+
+jobs:
+  remediate:
+    runs-on: ubuntu-latest
+    steps:
+      # Przypnij zewnętrzne actions do SHA commita — tag można przekierować.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      # zainstaluj toolchain najlepszych praktyk Terraform (brakujące narzędzia są pomijane, nigdy nie są krytyczne)
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - run: pipx install checkov
+
+      - name: Run Terramend
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: remediate
+          severity_threshold: medium # reaguj tylko na concerny medium+
+          max_prs: 1 # jeden zakresowy PR na uruchomienie
+        env:
+          # bring your own LLM key (BYOK)
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+```
+
+> **Gotowe workflowy:** [`examples/`](../../examples/) zawiera workflowy do skopiowania — zaplanowana [remediation](../../examples/remediate.yml), [refactory zachowujące zachowanie](../../examples/refactor.yml), [naprawy z komentarza](../../examples/comment-fix.yml) oraz pełna [konfiguracja SARIF + plan-gate + policy](../../examples/remediate-advanced.yml).
+
+## Jak to działa
+
+```mermaid
+flowchart LR
+  A[Scan<br/>fmt · validate · tflint<br/>Trivy · Checkov] --> B[Concerns<br/>severity-ranked,<br/>grouped]
+  B --> C[Fix<br/>minimal change,<br/>Terraform-only]
+  C --> D[Validate<br/>fmt · validate · tflint]
+  D --> E[Plan gate<br/>optional, with creds]
+  E --> F[Open one<br/>scoped PR]
+  F --> G[Re-scan branch<br/>✗ → ✓ proof]
+  G -.->|regression / needs-human| H[Label for a human]
+```
+
+**Skanery znajdują problem, agent stosuje minimalną naprawę, a skanery ją weryfikują** — zanim zostanie otwarty choćby jeden PR. Pokrycie jest dziedziczone, nie wymyślane od nowa: findings pochodzą ze skanerów, które uruchamia Terramend (1000+ policy Checkova, checki AVD Trivy, zestawy reguł providerów tflint, `fmt`/`validate`), więc nowe checki upstream pojawiają się tego samego dnia, w którym zaktualizujesz skaner. Sekcja **Validation (✗ → ✓)** w PR to część, której możesz zaufać bez ufania Terramendowi — uruchom te same skanery na gałęzi i odtwórz wynik. Naprawy wyższego ryzyka (regresja, destroy/replace zasobu ze stanem, duży blast radius, niedeterministyczny plan) dostają baner `> [!CAUTION]` i etykietę `needs-human`.
+
+---
+
+**Pełna dokumentacja (po angielsku):** <https://terramend.dev/docs> — modes, inputs, crosswalk zgodności i przykłady. Wszystko, czego ta skrócona wersja nie obejmuje, znajdziesz w [README po angielsku](../../README.md).

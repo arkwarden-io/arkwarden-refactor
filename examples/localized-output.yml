@@ -1,0 +1,55 @@
+# Example: localized user-facing output — Terramend writes its PR bodies, review
+# comments, run summaries and dashboard headers in your team's language.
+#
+# The `language:` input sets the language of the PROSE Terramend authors for a
+# human reader. It is glossary-aware and does NOT touch the infrastructure: every
+# Terraform identifier, resource address, code block, file path, rule id, severity
+# and compliance-control name stays verbatim in English, and the product names
+# Terramend / Remediate are never translated — so a German PR body never corrupts
+# the Terraform it describes. Supported: en (default) | de | es | pl | ro.
+#
+# The moat is untouched: the ✗→✓ proof, the scanners, and every guardrail run
+# exactly as before — only the explanations change language. `en` is a no-op.
+#
+# You can also set it once in .terramend.yml (repo-level default):
+#   language: de
+# An explicit workflow input always wins over the file.
+#
+# Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
+# trailing comment) — the supply-chain-safe default; see SECURITY.md.
+
+name: terramend-remediate-localized
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "0 6 * * 1" # Monday 06:00 UTC
+
+permissions:
+  contents: write # open a scoped remediation branch/PR
+  pull-requests: write
+
+concurrency:
+  group: terramend-remediate-localized-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  remediate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+
+      - name: Remediate (German prose)
+        uses: IgnatG/terramend-action@main
+        with:
+          mode: remediate
+          # Everything a human reads comes back in German; the Terraform, the
+          # rule ids and the ✗→✓ proof stay exactly as they are.
+          language: de

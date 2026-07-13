@@ -1,3 +1,4 @@
+import { chromeStrings } from "#app/i18n/scaffolding";
 import type { ToolState } from "#app/toolState";
 import { getApiUrl } from "#app/utils/apiUrl";
 import { buildTerramendFooter } from "#app/utils/buildTerramendFooter";
@@ -33,8 +34,9 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
   const customParts: string[] = [];
   if (runId) {
     const apiUrl = getApiUrl();
+    const label = chromeStrings(ctx.toolState.language).rerunFailedJob;
     customParts.push(
-      `[Rerun failed job ➔](${apiUrl}/trigger/${repoContext.owner}/${repoContext.name}/${runId}?action=rerun)`,
+      `[${label} ➔](${apiUrl}/trigger/${repoContext.owner}/${repoContext.name}/${runId}?action=rerun)`,
     );
   }
 
@@ -43,6 +45,7 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
     customParts,
     model: ctx.toolState.model,
     fallbackFrom: ctx.toolState.modelFallback?.from,
+    language: ctx.toolState.language,
   });
 
   const body = `${formattedError}${footer}`;

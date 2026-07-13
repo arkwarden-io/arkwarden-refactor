@@ -155,6 +155,9 @@ export async function main(): Promise<MainResult> {
     runContext.moduleCredentials,
   );
   toolState.model = payload.model;
+  // user-facing language for the fixed comment/footer chrome — mirrored onto the
+  // tool state so surfaces that only hold a ToolState (errorReport) localize too.
+  toolState.language = payload.language;
   if (payload.event.trigger === "pull_request_synchronize") {
     toolState.beforeSha = payload.event.before_sha;
   }

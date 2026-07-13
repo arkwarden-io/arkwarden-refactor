@@ -56,6 +56,21 @@ describe("buildDashboardBody", () => {
     expect(body).not.toContain("## Suppressed");
     expect(body).toContain(DASHBOARD_MARKER);
   });
+
+  it("localizes the fixed headers/notes but keeps the data rows and glossary verbatim", () => {
+    const body = buildDashboardBody(base, "de");
+    // section headers are translated…
+    expect(body).toContain("## Offene Remediation-PRs (2)");
+    expect(body).toContain("## Wartend — noch nicht geöffnet (1)");
+    expect(body).toContain("## Unterdrückt (1)");
+    expect(body).not.toContain("## Open remediation PRs");
+    // …while the data, the markers and the product/command glossary stay put.
+    expect(body).toContain("[#12](https://gh/pr/12) — encrypt S3 state bucket");
+    expect(body).toContain("<!-- group:abc123 -->");
+    expect(body).toContain("`@terramend fix …`");
+    expect(body).toContain("Remediate"); // the button name is a product term, not translated
+    expect(body.trimEnd().endsWith(DASHBOARD_MARKER)).toBe(true);
+  });
 });
 
 function makeCtx(opts: { existing?: unknown[]; push?: string } = {}) {
