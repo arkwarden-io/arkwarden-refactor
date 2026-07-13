@@ -40,14 +40,62 @@ export function groupIdFromBranch(branch: string): string | null {
   return branch.match(/^remediate\/(.+)$/)?.[1] ?? null;
 }
 
-/** true when a commit-author login is Terramend's bot (so a commit by it is NOT
- * a human edit). A null/absent login is treated as non-human: Terramend pushes
- * with a git identity that often doesn't map to a GitHub user, so requiring a
- * positive bot match would make every PR look human-touched and never refresh. */
+/** core matcher: a NON-EMPTY identity string (a GitHub login or a git author
+ * name) that belongs to a bot — Terramend's own, or any `[bot]` account. */
+function matchesBotIdentity(identity: string): boolean {
+  const normalized = identity.replace(/\[bot\]$/i, "").toLowerCase();
+  return normalized === "terramend" || normalized === "terramenddev" || /\[bot\]$/i.test(identity);
+}
+
+/** a git author email belonging to a bot noreply account, e.g.
+ * `terramend[bot]@users.noreply.github.com`. */
+function isBotEmail(email: string): boolean {
+  return /\[bot\]@/i.test(email);
+}
+
+/** true when a commit-author LOGIN is Terramend's bot (so a commit by it is NOT
+ * a human edit). A null/absent login is treated as non-human here for backward
+ * compatibility of this login-only helper — but prefer {@link isBotCommit}, which
+ * resolves an absent login via the commit's git identity rather than assuming
+ * bot (the assumption that caused a human commit with an unlinked email to be
+ * force-overwritten). */
 export function isBotActor(login: string | null | undefined): boolean {
   if (!login) return true;
-  const normalized = login.replace(/\[bot\]$/i, "").toLowerCase();
-  return normalized === "terramend" || normalized === "terramenddev" || /\[bot\]$/i.test(login);
+  return matchesBotIdentity(login);
+}
+
+/** the authorship slice of a compareCommits entry that {@link isBotCommit} reads. */
+export interface CommitAuthorship {
+  /** the GitHub user GitHub resolved from the commit's author email, or null when
+   * the email isn't linked to any account — true for Terramend's own `[bot]`
+   * noreply email AND for a human committing under an unverified email. */
+  author?: { login?: string | null } | null;
+  /** the raw git author identity from the commit object, present even when the
+   * GitHub `author` account above is null. */
+  commit?: { author?: { name?: string | null; email?: string | null } | null } | null;
+}
+
+/**
+ * Decide whether a remediation-branch commit is Terramend's own (a bot commit,
+ * safe to force-overwrite on refresh) or a human/third-party edit (must be
+ * preserved — escalate instead of refresh).
+ *
+ * A resolved GitHub `author.login` is authoritative: a positive bot match is a
+ * bot, a real login is a human. When the login is ABSENT — which happens both for
+ * Terramend's own commits (its `terramend[bot]` noreply email doesn't map to a
+ * GitHub account) and for a human committing under an unverified email — fall
+ * back to the commit's git identity: only a recognised bot name/email
+ * (`terramend[bot]`, any `[bot]`) counts as a bot; ANY other identity is treated
+ * as a human edit. This is the conservative direction on purpose — a missed bot
+ * commit costs one skipped auto-refresh, whereas a missed human commit is a
+ * force-push that destroys their work.
+ */
+export function isBotCommit(commit: CommitAuthorship): boolean {
+  const login = commit.author?.login;
+  if (login) return isBotActor(login);
+  const name = commit.commit?.author?.name ?? "";
+  const email = commit.commit?.author?.email ?? "";
+  return matchesBotIdentity(name) || isBotEmail(email);
 }
 
 export type StaleFixStatus = "current" | "stale" | "human_touched" | "checks_failing";
@@ -337,9 +385,10 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
                 .filter((a): a is string => a !== null),
             ),
           ];
-          const hasNonBotCommits = (cmp.data.commits ?? []).some(
-            (c) => !isBotActor(c.author?.login),
-          );
+          // resolve each commit via login when present, else its git identity —
+          // a human commit whose email isn't linked to a GitHub account (null
+          // login) must NOT be mistaken for Terramend's bot and force-overwritten.
+          const hasNonBotCommits = (cmp.data.commits ?? []).some((c) => !isBotCommit(c));
           const labels = pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
           const checksState = await readChecksState(ctx, owner, repo, pr.head.sha);
           const attempts = selfHealAttempts(labels);

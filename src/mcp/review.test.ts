@@ -420,10 +420,11 @@ describe("duplicateReviewDecision", () => {
   });
 
   it("allows a follow-up when checkoutSha advanced past the prior reviewedSha", () => {
-    // the new-commits-mid-review path advances toolState.checkoutSha to the
-    // new HEAD before returning, and the agent is told to call checkout_pr
-    // again — both paths leave checkoutSha != reviewedSha. those are real
-    // follow-up reviews and must go through.
+    // after new commits are pushed mid-review, the agent re-runs checkout_pr,
+    // which advances toolState.checkoutSha to the new HEAD — leaving
+    // checkoutSha != reviewedSha. that is a real follow-up review and must go
+    // through (an un-refreshed re-submit keeps checkoutSha == reviewedSha and is
+    // blocked by the "matches prior reviewedSha" case above).
     const decision = duplicateReviewDecision({
       existing: { id: 100, reviewedSha: "sha-old" },
       currentCheckoutSha: "sha-new",
@@ -983,7 +984,7 @@ describe("CreatePullRequestReviewTool", () => {
     expect(deletePendingReview).toHaveBeenCalledWith(expect.objectContaining({ review_id: 7 }));
   });
 
-  it("reports new commits pushed mid-review and advances the checkout sha", async () => {
+  it("reports new commits pushed mid-review WITHOUT advancing the checkout sha, and dedupes a re-submit that skips checkout_pr", async () => {
     const createReview = vi.fn().mockResolvedValue(reviewResponse(43));
     const ctx = makeCtx({
       toolState: snapshotState(),
@@ -1005,9 +1006,20 @@ describe("CreatePullRequestReviewTool", () => {
     expect(result).toMatchObject({ success: true, reviewId: 43 });
     expect(result.newCommits).toMatchObject({ from: "sha1", to: "sha2" });
     expect(ctx.toolState.beforeSha).toBe("sha1");
-    expect(ctx.toolState.checkoutSha).toBe("sha2");
+    // checkoutSha stays at the analyzed sha — only a real checkout_pr advances
+    // it. this keeps reviewedSha === checkoutSha so an immediate re-submit that
+    // skips checkout_pr can't post a second review against an un-refetched diff.
+    expect(ctx.toolState.checkoutSha).toBe("sha1");
     // the review anchors to the sha the agent actually analyzed.
     expect(createReview.mock.calls[0]?.[0]).toMatchObject({ commit_id: "sha1" });
+
+    // re-submitting without calling checkout_pr first is deduped, not posted.
+    const second = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      comments: [{ path: "src/foo.ts", line: 12, body: "x" }],
+    });
+    expect(second).toMatchObject({ success: true, skipped: true, reviewId: 43 });
+    expect(createReview).toHaveBeenCalledTimes(1);
   });
 
   it("enriches a non-transient 422 with the affected comments and GitHub's message", async () => {

@@ -321,7 +321,11 @@ export function parseFilePatches(patch: string): ParsedHunk[] {
   let currentHunk: ParsedHunk | null = null;
 
   for (const line of lines) {
-    const hunkMatch = line.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    // anchor to line start (mirrors commentableLinesForFile's `^@@`): an added,
+    // removed, or context line whose TEXT contains a hunk-header-shaped substring
+    // (e.g. `+  log.info("@@ -1,2 +3,4 @@")`) must not be mistaken for a real hunk
+    // boundary — that would mis-key downstream overlap math and show wrong context.
+    const hunkMatch = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunkMatch) {
       if (currentHunk) hunks.push(currentHunk);
       // destructure with defaults — `oldS`/`newS` are required `(\d+)` groups (the

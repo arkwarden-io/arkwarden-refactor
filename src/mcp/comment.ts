@@ -100,7 +100,10 @@ export function CreateCommentTool(ctx: GitHubWriteToolContext) {
         // add "Implement plan" link (needs comment ID, so create-then-update)
         const customParts = [buildImplementPlanLink(ctx, issueNumber, result.data.id)];
         const footer = buildCommentFooter(ctx, customParts);
-        const bodyWithPlanLink = `${stripExistingFooter(body)}${footer}`;
+        // match the create path's addFooter: fix double-escaped `\n`/`\t`/`\"`
+        // before re-posting, so the final visible plan comment (this update
+        // overwrites the create) doesn't render escape sequences literally.
+        const bodyWithPlanLink = `${stripExistingFooter(fixDoubleEscapedString(body))}${footer}`;
 
         const updateResult = await ctx.octokit.rest.issues.updateComment({
           owner: ctx.repo.owner,
@@ -258,7 +261,10 @@ export async function reportProgress(
     const commentId = ctx.toolState.existingPlanCommentId;
     const customParts =
       issueNumber !== undefined ? [buildImplementPlanLink(ctx, issueNumber, commentId)] : undefined;
-    const bodyWithoutFooter = stripExistingFooter(body);
+    // fix double-escaped `\n`/`\t`/`\"` before re-posting, matching the create
+    // path's addFooter — an in-place update (final summary / plan revision) must
+    // not render escape sequences literally where the initial create wouldn't.
+    const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
     const footer = buildCommentFooter(ctx, customParts);
     const bodyWithFooter = `${bodyWithoutFooter}${footer}`;
 
@@ -291,7 +297,10 @@ export async function reportProgress(
         ? [buildImplementPlanLink(ctx, issueNumber, existingComment.id)]
         : undefined;
 
-    const bodyWithoutFooter = stripExistingFooter(body);
+    // fix double-escaped `\n`/`\t`/`\"` before re-posting, matching the create
+    // path's addFooter — an in-place update (final summary / plan revision) must
+    // not render escape sequences literally where the initial create wouldn't.
+    const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
     const footer = buildCommentFooter(ctx, customParts);
     const bodyWithFooter = `${bodyWithoutFooter}${footer}`;
 
@@ -376,7 +385,10 @@ export async function reportProgress(
   // if Plan mode, update the comment to add the "Implement plan" link
   if (isPlanMode) {
     const customParts = [buildImplementPlanLink(ctx, issueNumber, created.comment.id)];
-    const bodyWithoutFooter = stripExistingFooter(body);
+    // fix double-escaped `\n`/`\t`/`\"` before re-posting, matching the create
+    // path's addFooter — an in-place update (final summary / plan revision) must
+    // not render escape sequences literally where the initial create wouldn't.
+    const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
     const footer = buildCommentFooter(ctx, customParts);
     const bodyWithPlanLink = `${bodyWithoutFooter}${footer}`;
 

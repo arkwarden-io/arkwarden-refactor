@@ -221,12 +221,12 @@ export type DuplicateReviewDecision = {
  * always redundant: the first review is the record, and the duplicate just
  * adds noise to the PR.
  *
- * legitimate follow-up reviews after new commits ARE allowed: the
- * new-commits-mid-review path advances toolState.checkoutSha past the
- * previously reviewed sha, and a subsequent checkout_pr advances it again.
- * any call where checkoutSha has moved past the prior reviewedSha is a real
- * follow-up and goes through. anything else — same sha, or no checkoutSha
- * to compare against — is a duplicate.
+ * legitimate follow-up reviews after new commits ARE allowed: when the agent
+ * re-runs checkout_pr to fetch the new commits, checkoutSha advances past the
+ * previously reviewed sha, so any call where checkoutSha has moved past the
+ * prior reviewedSha is a real follow-up and goes through. anything else — same
+ * sha (including an immediate re-submit that skipped checkout_pr), or no
+ * checkoutSha to compare against — is a duplicate.
  */
 export function duplicateReviewDecision(params: {
   existing: { id: number; reviewedSha: string | undefined } | undefined;
@@ -568,7 +568,10 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       // if we dropped comments, surface them in the review body so the
-      // author (and the agent, on retry) can see what was skipped.
+      // author (and the agent, on retry) can see what was skipped. this is
+      // deliberate: an all-dropped review still posts the note (see the
+      // "posts the dropped-comments note as the review body" test) so the
+      // drop is visible and the agent can re-anchor on retry.
       if (droppedComments.length > 0) {
         const note = formatDroppedCommentsNote(droppedComments);
         body = body ? body + note : note.replace(/^\n\n/, "");
@@ -698,10 +701,16 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       ) {
         const fromSha = ctx.toolState.checkoutSha;
         const toSha = latestHeadSha;
-        // store old checkoutSha as beforeSha so the next checkout_pr computes an incremental diff
+        // store the just-reviewed sha as beforeSha so the next checkout_pr computes
+        // an incremental diff (fromSha..newHEAD).
         ctx.toolState.beforeSha = fromSha;
-        // advance checkoutSha so the next review submission tracks correctly (just in case, checkout_pr will overwrite it again)
-        ctx.toolState.checkoutSha = toSha;
+        // deliberately do NOT advance checkoutSha here. checkoutSha means "the sha
+        // we actually checked out and analyzed", and the agent has not re-checked
+        // out the new commits yet. leaving it at fromSha keeps reviewedSha ===
+        // checkoutSha, so an immediate re-submit that skips the checkout_pr below is
+        // caught by the duplicate guard instead of posting a second review against
+        // an un-refetched diff. a real checkout_pr advances checkoutSha to the new
+        // sha and unblocks the legitimate follow-up review.
 
         log.info(
           `new commits detected during review: ${fromSha.slice(0, 7)}..${toSha.slice(0, 7)}`,

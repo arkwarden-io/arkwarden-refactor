@@ -121,6 +121,16 @@ describe("parseFilePatches", () => {
   it("returns nothing for a patch with no hunk headers", () => {
     expect(parseFilePatches("just text\nno hunks")).toEqual([]);
   });
+
+  it("does not treat a content line whose text contains a hunk-header substring as a new hunk", () => {
+    // an added/context line whose TEXT looks like a hunk header must stay content —
+    // the `^@@` anchor prevents mis-splitting (which would corrupt overlap math).
+    const patch = ["@@ -1,3 +1,3 @@", " a", '+  log.info("@@ -1,2 +3,4 @@")', " b"].join("\n");
+    const hunks = parseFilePatches(patch);
+    expect(hunks).toHaveLength(1);
+    expect(hunks[0]).toMatchObject({ oldStart: 1, newStart: 1 });
+    expect(hunks[0]?.content).toEqual([" a", '+  log.info("@@ -1,2 +3,4 @@")', " b"]);
+  });
 });
 
 // --- buildThreadBlocks / formatReviewThreads (constructed threads) ----------

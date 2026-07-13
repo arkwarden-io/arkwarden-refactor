@@ -6,6 +6,7 @@ import {
   DEFAULT_SELF_HEAL_MAX_ATTEMPTS,
   groupIdFromBranch,
   isBotActor,
+  isBotCommit,
   isRemediationBranch,
   ListRemediationPrsTool,
   nextSelfHealLabel,
@@ -41,6 +42,44 @@ describe("isBotActor", () => {
   it("treats a real user login as non-bot", () => {
     expect(isBotActor("alice")).toBe(false);
     expect(isBotActor("octocat")).toBe(false);
+  });
+});
+
+describe("isBotCommit", () => {
+  it("uses a resolved login when present: bot login → bot, human login → human", () => {
+    expect(isBotCommit({ author: { login: "terramend[bot]" } })).toBe(true);
+    expect(isBotCommit({ author: { login: "dependabot[bot]" } })).toBe(true);
+    expect(isBotCommit({ author: { login: "alice" } })).toBe(false);
+  });
+
+  it("classifies an absent login by git identity — Terramend's own commit is a bot", () => {
+    // Terramend's `[bot]` noreply email doesn't map to a GitHub account, so its
+    // own commits arrive with a null login; the git author identity identifies them.
+    expect(
+      isBotCommit({
+        author: { login: null },
+        commit: {
+          author: { name: "terramend[bot]", email: "terramend[bot]@users.noreply.github.com" },
+        },
+      }),
+    ).toBe(true);
+    expect(isBotCommit({ author: null, commit: { author: { name: "github-actions[bot]" } } })).toBe(
+      true,
+    );
+  });
+
+  it("treats an absent login with a HUMAN git identity as a human edit (never force-overwritten)", () => {
+    // regression: a human commit whose email isn't linked to a GitHub account has
+    // a null login. It must be read as human so RefreshRemediation escalates
+    // instead of force-pushing over the person's work.
+    expect(
+      isBotCommit({
+        author: { login: null },
+        commit: { author: { name: "Jane Dev", email: "jane@example.com" } },
+      }),
+    ).toBe(false);
+    // no login and no git identity at all → treated as human (conservative).
+    expect(isBotCommit({ author: null, commit: null })).toBe(false);
   });
 });
 

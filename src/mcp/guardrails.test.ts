@@ -436,6 +436,20 @@ describe("scanDiffForSecrets", () => {
     expect(scanDiffForSecrets(interp)).toEqual([]);
   });
 
+  it("does NOT flag an interpolation that has literal text before it", () => {
+    // a remediation that parameterises a value but keeps surrounding literal text
+    // (host, scheme, path) is secret-free — the prior first-char-only exclusion
+    // wrongly flagged it and dead-ended the fix push.
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal HCL interpolation fixture, not a JS template
+    const prefixed = diff("+++ b/x.tf", "@@ -0,0 +1 @@", '+  connection_string = "postgres://u:${var.db_password}@host/db"');
+    expect(scanDiffForSecrets(prefixed)).toEqual([]);
+  });
+
+  it("flags a literal secret value that begins with `$` (not an interpolation)", () => {
+    const d = diff("+++ b/x.tf", "@@ -0,0 +1 @@", '+  password = "$ecretLiteral"');
+    expect(scanDiffForSecrets(d).map((h) => h.rule)).toContain("hardcoded-secret-assignment");
+  });
+
   it("flags a PEM private-key header", () => {
     const d = diff("+++ b/key.tf", "@@ -0,0 +1 @@", '+  key = "-----BEGIN RSA PRIVATE KEY-----"');
     expect(scanDiffForSecrets(d).some((h) => h.rule === "pem-private-key")).toBe(true);

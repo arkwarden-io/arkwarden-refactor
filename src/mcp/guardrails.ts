@@ -340,11 +340,12 @@ const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
 ];
 
 // an HCL/tfvars assignment of a STRING LITERAL to a secret-named attribute, e.g.
-// `password = "hunter2"` or `secret_access_key = "AKIA..."`. Excludes references
-// (`= var.x`, `= "${...}"`, `= local.y`) and empty strings — only a real inlined
-// literal trips it.
+// `password = "hunter2"` or `secret_access_key = "AKIA..."`. The captured value is
+// filtered in code (see scanDiffForSecrets) to exclude empty strings and any value
+// containing a Terraform interpolation `${...}` — references like `= var.x` /
+// `= local.y` already fail the quoted-value match. Only a real inlined literal trips it.
 const SENSITIVE_ASSIGNMENT =
-  /\b(?:password|passwd|secret|secret_key|secret_access_key|access_key|api_key|apikey|auth_token|access_token|private_key|client_secret|credential|connection_string)\b\s*[=:]\s*"([^"$][^"]*)"/i;
+  /\b(?:password|passwd|secret|secret_key|secret_access_key|access_key|api_key|apikey|auth_token|access_token|private_key|client_secret|credential|connection_string)\b\s*[=:]\s*"([^"]*)"/i;
 
 /**
  * Scan a unified `git diff` for inlined secrets on ADDED lines only. Tracks the
@@ -375,7 +376,12 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
       for (const [rule, re] of SECRET_VALUE_PATTERNS) {
         if (re.test(content)) hits.push({ file, line: newLine, rule });
       }
-      if (SENSITIVE_ASSIGNMENT.test(content)) {
+      // only a real inlined literal trips it: skip empty strings and any value
+      // carrying a `${...}` interpolation — including one with literal text before
+      // the interpolation (e.g. `connection_string = "postgres://u:${var.pw}@h"`),
+      // which the prior first-char-only exclusion wrongly flagged and dead-ended.
+      const secretValue = content.match(SENSITIVE_ASSIGNMENT)?.[1];
+      if (secretValue && !secretValue.includes("${")) {
         hits.push({ file, line: newLine, rule: "hardcoded-secret-assignment" });
       }
       newLine++;
