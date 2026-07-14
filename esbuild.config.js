@@ -1,6 +1,12 @@
 // @ts-check
 
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { build } from "esbuild";
 
 const pkg = JSON.parse(readFileSync("package.json", "utf-8"));
@@ -60,7 +66,15 @@ const sharedConfig = {
   banner: {
     js: `import { createRequire as __createRequire } from 'module'; import { fileURLToPath as __fileURLToPath } from 'url'; import { dirname as __dirnameFn } from 'path'; const require = __createRequire(import.meta.url); const __filename = __fileURLToPath(import.meta.url); const __dirname = __dirnameFn(__filename);`,
   },
-  // Enable tree-shaking to remove unused code
+  // Enable tree-shaking to remove unused code.
+  //
+  // DO NOT add `"sideEffects": false` to package.json to "improve" this. src/mcp/
+  // server.ts relies on the bare import `import "#app/mcp/arkConfig"` to configure
+  // arktype before any schema is built; a blanket sideEffects:false makes esbuild
+  // drop that import (it warns `ignored-bare-import`, then builds "successfully"),
+  // shipping a bundle whose arktype config never runs. If tree-shaking the library
+  // entry ever matters, declare the side-effectful modules explicitly instead of
+  // asserting the whole package is pure.
   treeShaking: true,
   // Drop console statements in production (but keep for debugging)
   drop: [],

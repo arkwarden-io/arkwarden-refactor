@@ -48,7 +48,8 @@ pnpm install --frozen-lockfile
    ```
 
 5. Use a [Conventional Commits](https://www.conventionalcommits.org) prefix on your
-   commits / PR title (see the table below) so the release tooling can version the change.
+   commits / PR title (see the table below) so the change lands in the right
+   changelog section when a release is cut.
 6. Open the PR and sign the CLA when prompted.
 
 Those checks are enforced in CI on every PR — a change is mergeable when they all
@@ -56,25 +57,31 @@ pass. Two gates that aren't a command: **never commit credentials, tokens, or
 customer data** (in code, tests, or fixtures), and **never weaken a guardrail to
 make a feature work**.
 
-## Conventional Commits → automated releases
+## Conventional Commits → the changelog
 
-Releases are automated from[Conventional Commits](https://www.conventionalcommits.org). Commit
-prefixes map to version bumps and changelog sections:
+There are no tagged releases — consumers reference the action at `@main`. Commit
+prefixes still matter: the PR-title check enforces them and they keep the history
+readable. Your
+[Conventional Commits](https://www.conventionalcommits.org) prefix decides which
+section (if any) your change appears in:
 
-| Prefix                                                       | Bump     | Changelog section                                          |
-| ------------------------------------------------------------ | -------- | ---------------------------------------------------------- |
-| `feat:`                                                      | minor    | Features                                                   |
-| `fix:`                                                       | patch    | Bug Fixes                                                  |
-| `deps:`                                                      | patch    | Dependencies (Dependabot uses this)                        |
-| `perf:`                                                      | patch    | Performance Improvements                                   |
-| `revert:`                                                    | patch    | Reverts                                                    |
-| `feat!:` / `BREAKING CHANGE:`                                | major    | —                                                          |
-| `refactor:` `docs:` `build:` `ci:` `test:` `style:` `chore:` | **none** | hidden — does not cut a release or appear in the changelog |
+| Prefix      | Changelog section        |
+| ----------- | ------------------------ |
+| `feat:`     | Features                 |
+| `fix:`      | Bug Fixes                |
+| `perf:`     | Performance Improvements |
+| `refactor:` | Code Refactoring         |
+| `docs:`     | Documentation            |
 
-Only `feat` / `fix` / `deps` / `perf` / `revert` (and breaking changes) cut a
-release; housekeeping types are deliberately non-releasing so routine maintenance
-doesn't churn the version. **Don't hand-edit the version, changelog, or git tags** —
-the release tooling owns them.
+Every other prefix — `build:` `ci:` `test:` `style:` `chore:` `deps:` `revert:` —
+is parsed and then deliberately **dropped**, so routine maintenance doesn't churn
+the release notes. An optional scope renders as a bold lead-in (`fix(mcp): …`
+becomes **mcp:** …) and each entry links its short commit SHA.
+
+Note what the prefix does _not_ do: it does not choose a version. There is no
+automated semver bump and no version tag. `feat!:` / `BREAKING CHANGE:` are still
+the right way to flag a breaking change for reviewers, but nothing derives a
+version from them. **Don't hand-edit the version in a feature PR.**
 
 ## The stdlib-only entrypoint guard
 
@@ -87,11 +94,27 @@ may import only `node:*` builtins, relative siblings, and the `#app/*` /
 this — a stray `@actions/core`/third-party import there breaks every consumer's
 run with `ERR_MODULE_NOT_FOUND`.
 
-## Dependencies (Dependabot)
+## Dependencies (Renovate)
 
-[`.github/dependabot.yml`](.github/dependabot.yml) opens weekly grouped PRs for
-the `npm` (package.json + pnpm-lock), `github-actions`, and `docker` (local test
-container) ecosystems, all with the `deps:` prefix.
+Dependency updates come from **Renovate** — [`renovate.json`](renovate.json) is
+the only config; there is no `dependabot.yml` in this repo. Renovate opens PRs on
+a weekly schedule (before 06:00 Europe/London on Monday), never automerges, and
+prefixes every commit `deps:`:
+
+- **npm** minor/patch land as one grouped PR, but the agent-loop and type-system
+  packages (`@anthropic-ai/claude-code`, `opencode-ai`, `@modelcontextprotocol/sdk`,
+  `typescript`, `arktype`, …) and every npm **major** each get their own PR.
+- **GitHub Actions** are digest-pinned (`helpers:pinGitHubActionDigests`) and
+  grouped; `IgnatG/terramend-action@main` is deliberately excluded, because that's
+  our own action.
+- A **custom regex manager** keeps the Trivy _tool_ pin current wherever the
+  templates install it — `README.md`, the translated `docs/i18n/README.<lang>.md`,
+  and `examples/**/*.yml` — via the `# renovate: datasource=… depName=…` marker
+  above each `version:`. The dogfood `Dockerfile`'s inline `TRIVY_REF=` is not
+  covered by any manager; keep it in step by hand.
+- Security PRs are raised at any time, labelled `security`, with no minimum
+  release age.
+- Lockfile maintenance runs monthly.
 
 ## Pinning GitHub Actions
 
@@ -102,5 +125,5 @@ comment, never a moving tag:
 - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 ```
 
-A SHA can't be force-moved; a tag can. Dependabot rewrites both the SHA and the
+A SHA can't be force-moved; a tag can. Renovate rewrites both the SHA and the
 `# vX` comment on each upstream release.

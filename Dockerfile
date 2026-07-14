@@ -63,25 +63,54 @@ RUN mkdir -p /etc/apt/keyrings \
 # for the local/dogfood path, not for the action to load.
 # Versions are pinned and the terraform zip is checksum-verified against
 # HashiCorp's published SHA256SUMS. tflint/trivy are installed via their upstream
-# scripts pinned to a RELEASE TAG (not master/main) so a compromise of the
+# scripts fetched at a RELEASE TAG (not master/main) so a compromise of the
 # upstream default branch can't inject code that runs as root at build time.
 # (This is the local dogfood image only — see the SECURITY BOUNDARY NOTE below —
 # but pinning costs nothing and keeps the build reproducible.)
+#
+# PINNING THE SCRIPT IS NOT PINNING THE TOOL. Both upstream installers default to
+# floating-latest and take the version out-of-band: tflint's reads $TFLINT_VERSION
+# from the ENVIRONMENT (a plain shell assignment here would NOT reach it — it must
+# be exported onto the `bash` child), and trivy's takes the tag as a trailing
+# POSITIONAL argument. Without both, this RUN installs whatever shipped today —
+# exactly the exposure that made the March 2026 backdoored-trivy window dangerous
+# (see renovate.json). checkov is pinned with `==` for the same reason.
+#
+# The pins live in ARGs (not shell assignments inside the RUN) so Renovate's
+# custom manager can bump them in place — a hand-maintained pin rots, and this
+# one already had. TRIVY_VERSION must stay in step with the `version:` pin the
+# templates ship (README.md, examples/); the same manager updates both.
+# renovate: datasource=github-releases depName=hashicorp/terraform
+ARG TF_VERSION=1.9.8
+# renovate: datasource=github-releases depName=terraform-linters/tflint
+ARG TFLINT_VERSION=v0.52.0
+# renovate: datasource=github-releases depName=aquasecurity/trivy
+ARG TRIVY_VERSION=v0.72.0
+# renovate: datasource=pypi depName=checkov
+ARG CHECKOV_VERSION=3.3.8
+
 RUN ARCH="$(dpkg --print-architecture)" \
-    && TF_VERSION=1.9.8 \
-    && TFLINT_REF=v0.52.0 \
-    && TRIVY_REF=v0.55.0 \
+    && export TFLINT_VERSION \
     && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${ARCH}.zip" -o /tmp/terraform.zip \
     && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_SHA256SUMS" -o /tmp/terraform.sums \
     && (cd /tmp && grep "terraform_${TF_VERSION}_linux_${ARCH}.zip" terraform.sums | sha256sum -c -) \
     && unzip -q /tmp/terraform.zip -d /usr/local/bin \
     && rm /tmp/terraform.zip /tmp/terraform.sums \
-    && curl -fsSL "https://raw.githubusercontent.com/terraform-linters/tflint/${TFLINT_REF}/install_linux.sh" | bash \
-    && curl -fsSL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_REF}/contrib/install.sh" | sh -s -- -b /usr/local/bin \
+    && curl -fsSL "https://raw.githubusercontent.com/terraform-linters/tflint/${TFLINT_VERSION}/install_linux.sh" | bash \
+    && curl -fsSL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_VERSION}/contrib/install.sh" | sh -s -- -b /usr/local/bin "${TRIVY_VERSION}" \
     && apt-get update -qq \
     && apt-get install -qq -y --no-install-recommends python3-pip \
-    && pip3 install --no-cache-dir --break-system-packages checkov \
+    && pip3 install --no-cache-dir --break-system-packages "checkov==${CHECKOV_VERSION}" \
     && rm -rf /var/lib/apt/lists/*
+
+# Fail the BUILD if any tool resolved to something other than the pin above. The
+# installers fail *open* — an unrecognised version argument silently yields
+# latest — so without this the pins could regress to floating again and nothing
+# would say so. This is the assertion the previous comment-only "pinning" lacked.
+RUN terraform version | head -1 | grep -qF "v${TF_VERSION}" \
+    && tflint --version | grep -qF "${TFLINT_VERSION#v}" \
+    && trivy --version | head -1 | grep -qF "${TRIVY_VERSION#v}" \
+    && checkov --version | tail -1 | grep -qF "${CHECKOV_VERSION}"
 
 # ubuntu:24.04 ships a default `ubuntu` user at uid 1000 — remove it so we
 # can place `testuser` at 1000 (the typical macOS dev uid). the entrypoint

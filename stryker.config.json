@@ -15,7 +15,11 @@
     "src/mcp/terraform/evidence.ts",
     "src/mcp/terraform/oscal.ts",
     "src/mcp/terraform/signing.ts",
-    "src/mcp/terraform/vex.ts"
+    "src/mcp/terraform/vex.ts",
+    "src/utils/secrets.ts",
+    "src/mcp/shell.ts",
+    "src/mcp/git.ts",
+    "src/utils/token.ts"
   ],
   "thresholds": {
     "high": 80,

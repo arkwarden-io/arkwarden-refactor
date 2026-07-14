@@ -6,7 +6,12 @@
     "declarationMap": false,
     "outDir": "./dist",
     // emit dist/index.d.ts (not dist/src/...); also disambiguates the #app/* import map.
-    "rootDir": "./src"
+    "rootDir": "./src",
+    // Drop the inherited ["vitest/globals"]. The published .d.ts surface must not
+    // depend on a test runner's ambient types being installed to build — only
+    // @types/node, which auto-resolves. Tests are excluded from this project
+    // anyway (see include), so nothing here needs `expect`/`it` in scope.
+    "types": ["node"]
   },
   "include": ["src/index.ts", "src/internal/index.ts"]
 }

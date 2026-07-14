@@ -16,7 +16,7 @@ responsibilities of maintainers, the scope, and the enforcement guidelines in fu
 ## Reporting
 
 If you experience or witness unacceptable behaviour, report it privately to the
-maintainers at **conduct@terramend.dev**. All reports are reviewed and investigated
+maintainers at **<conduct@terramend.dev>**. All reports are reviewed and investigated
 promptly and confidentially. Maintainers are obligated to respect the privacy and
 security of anyone who reports an incident.
 

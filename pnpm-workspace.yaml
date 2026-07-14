@@ -15,44 +15,18 @@ allowBuilds:
   tldjs: true
 
 # pnpm 11 defaults minimumReleaseAge to 1440 min (24h): a published version must
-# be public for 24h before pnpm will install it (supply-chain soak). These two
-# were committed while still <24h old, so they trip the gate. Exempt the exact
-# reviewed versions; remove an entry once it has aged out (or replace it after a
-# dependabot bump so the new version gets re-reviewed before exemption).
-minimumReleaseAgeExclude:
-  - semver@7.8.3
-  - undici@8.4.1
-  - "@anthropic-ai/claude-code-darwin-arm64@2.1.170"
-  - "@anthropic-ai/claude-code-darwin-x64@2.1.170"
-  - "@anthropic-ai/claude-code-linux-arm64-musl@2.1.170"
-  - "@anthropic-ai/claude-code-linux-arm64@2.1.170"
-  - "@anthropic-ai/claude-code-linux-x64-musl@2.1.170"
-  - "@anthropic-ai/claude-code-linux-x64@2.1.170"
-  - "@anthropic-ai/claude-code-win32-arm64@2.1.170"
-  - "@anthropic-ai/claude-code-win32-x64@2.1.170"
-  - "@anthropic-ai/claude-code@2.1.170"
-  - "@opencode-ai/sdk@1.17.3"
-  - fastmcp@4.1.0
-  - opencode-ai@1.17.3
-  - opencode-darwin-arm64@1.17.3
-  - opencode-darwin-x64-baseline@1.17.3
-  - opencode-darwin-x64@1.17.3
-  - opencode-linux-arm64-musl@1.17.3
-  - opencode-linux-arm64@1.17.3
-  - opencode-linux-x64-baseline-musl@1.17.3
-  - opencode-linux-x64-baseline@1.17.3
-  - opencode-linux-x64-musl@1.17.3
-  - opencode-linux-x64@1.17.3
-  - opencode-windows-arm64@1.17.3
-  - opencode-windows-x64-baseline@1.17.3
-  - opencode-windows-x64@1.17.3
-  - '@anthropic-ai/claude-code-darwin-arm64@2.1.190'
-  - '@anthropic-ai/claude-code-darwin-x64@2.1.190'
-  - '@anthropic-ai/claude-code-linux-arm64-musl@2.1.190'
-  - '@anthropic-ai/claude-code-linux-arm64@2.1.190'
-  - '@anthropic-ai/claude-code-linux-x64-musl@2.1.190'
-  - '@anthropic-ai/claude-code-linux-x64@2.1.190'
-  - '@anthropic-ai/claude-code-win32-arm64@2.1.190'
-  - '@anthropic-ai/claude-code-win32-x64@2.1.190'
-  - '@anthropic-ai/claude-code@2.1.190'
-  - fastmcp@4.4.0
+# be public for 24h before pnpm will install it (supply-chain soak). A version
+# committed while still <24h old trips the gate, so it gets an exact-version
+# exemption here after review.
+#
+# THE LIST IS DELIBERATELY EMPTY. Every entry it held had aged out and, in most
+# cases, was no longer the resolved version at all (exemptions for claude-code
+# 2.1.170/2.1.190 against a 2.1.198 pin, opencode 1.17.3 against 1.17.13,
+# semver 7.8.3 against 7.8.5). Dead entries are worse than none: they make the
+# list look reviewed while exempting nothing, which dulls exactly the review
+# discipline the soak period exists to enforce.
+#
+# Add an entry ONLY for a version you are landing inside its 24h window, and
+# delete it in the next change that touches this file — a Renovate bump replaces
+# the entry so the new version is re-reviewed before it is exempted.
+minimumReleaseAgeExclude: []
