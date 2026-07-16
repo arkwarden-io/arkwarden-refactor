@@ -1,3 +1,4 @@
+import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { AgentUsage } from "#app/agents/shared";
 import { type ScanSession, createScanSession } from "#app/mcp/terraform/scanSession";
 import type { PrepResult } from "#app/prep/types";
@@ -192,6 +193,10 @@ export interface ToolState {
   learningsPersistAttempted?: boolean;
   output?: string | undefined;
   usageEntries: AgentUsage[];
+  // specialist-routing watch (see agents/dispatchMetrics.ts). accumulates
+  // across agent invocations for the same reason `usageEntries` does — a
+  // post-run resume or a transient-provider retry is the same run's cost.
+  dispatchMetrics: DispatchRecorder;
   model?: string | undefined;
   // set by main.ts when the BYOK fallback engaged (configured model needed
   // a provider key the runner didn't have). carried into PR-comment footers
@@ -230,6 +235,7 @@ export function initToolState(params: InitToolStateParams): ToolState {
     backgroundProcesses: new Map(),
     createdTargets: new Set(),
     usageEntries: [],
+    dispatchMetrics: new DispatchRecorder(),
     scanSession: createScanSession(),
   };
 }

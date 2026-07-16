@@ -23,7 +23,8 @@ const ENTRY_FILE = resolve(import.meta.dirname, "entryPost.ts");
 // `#app/*` maps to `./src/*` (see package.json imports); entryPost.ts lives in src/.
 const SRC_ROOT = import.meta.dirname;
 
-const IMPORT_RE = /^\s*(?:import|export)(?:\s+(?:type\s+)?[\s\S]*?)?\s+from\s+["']([^"']+)["']/gm;
+const IMPORT_RE =
+  /^\s*(?:import|export)(?:\s+(?:type\s+)?[\s\S]*?)?\s+from\s+["']([^"']+)["']/gm;
 const SIDE_EFFECT_RE = /^\s*import\s+["']([^"']+)["']/gm;
 // `import.meta.glob` and friends are not used in entryPost.ts; the simple
 // regex above is sufficient here. expand if a transitive dep starts using
@@ -89,17 +90,21 @@ function walk(start: string): WalkResult {
 describe("entryPost.ts stdlib-only invariant (#834)", () => {
   it("only imports node: builtins and relative siblings (no node_modules deps)", () => {
     const result = walk(ENTRY_FILE);
-    expect(result.violations, JSON.stringify(result.violations, null, 2)).toEqual([]);
+    expect(
+      result.violations,
+      JSON.stringify(result.violations, null, 2),
+    ).toEqual([]);
   });
 
-  it("walks the full transitive graph (entryPost + 3 utils)", () => {
+  it("walks the full transitive graph (entryPost + brand + 3 utils)", () => {
     const result = walk(ENTRY_FILE);
-    expect(result.visited.size).toBeGreaterThanOrEqual(4);
+    expect(result.visited.size).toBeGreaterThanOrEqual(5);
   });
 
   it("matches the modules entryPost actually imports today", () => {
     const direct = extractImports(ENTRY_FILE).sort();
     expect(direct).toEqual([
+      "#app/brand",
       "#app/utils/cloudFetchCore",
       "#app/utils/codexRefreshDetect",
       "#app/utils/ghaCore",

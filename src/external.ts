@@ -75,7 +75,13 @@ export interface WorkflowPermissions {
 
 // permission level for the author who triggered the event
 // matches GitHub's permission levels: admin > write > maintain > triage > read > none
-export type AuthorPermission = "admin" | "maintain" | "write" | "triage" | "read" | "none";
+export type AuthorPermission =
+  | "admin"
+  | "maintain"
+  | "write"
+  | "triage"
+  | "read"
+  | "none";
 
 // base interface for common payload event fields
 interface BasePayloadEvent {

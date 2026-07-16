@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PRODUCT_SLUG } from "#app/brand";
 import actionPackageJson from "#package.json" with { type: "json" };
 
 interface RunTerramendCliParams {
@@ -24,7 +25,7 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
 // `^x.y.z` at runtime would silently run a newer npm publish than the pinned
 // ref, so a single malicious/compromised publish would reach every consumer
 // despite their pin. Exact-pinning makes the executed code match the vetted ref.
-const FALLBACK_PACKAGE_SPEC = `terramend@${actionPackageJson.version}`;
+const FALLBACK_PACKAGE_SPEC = `${PRODUCT_SLUG}@${actionPackageJson.version}`;
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -60,10 +61,15 @@ function canAccessExecutable(path: string): boolean {
 // attacker can bypass the filter by varying the case of GITHUB_WORKSPACE in
 // their injected PATH entry (`d:\a\repo` vs `D:\a\repo`).
 function normalizePathForCompare(path: string): string {
-  return process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path);
+  return process.platform === "win32"
+    ? resolve(path).toLowerCase()
+    : resolve(path);
 }
 
-function isUntrustedPathEntry(entry: string, untrustedRoots: string[]): boolean {
+function isUntrustedPathEntry(
+  entry: string,
+  untrustedRoots: string[],
+): boolean {
   if (!isAbsolute(entry)) return true;
   const normalized = normalizePathForCompare(entry);
   for (const root of untrustedRoots) {
@@ -76,11 +82,15 @@ function isUntrustedPathEntry(entry: string, untrustedRoots: string[]): boolean 
 function getUntrustedPathRoots(env: NodeJS.ProcessEnv): string[] {
   const roots: string[] = [];
   const workspace = env.GITHUB_WORKSPACE;
-  if (workspace && isAbsolute(workspace)) roots.push(normalizePathForCompare(workspace));
+  if (workspace && isAbsolute(workspace))
+    roots.push(normalizePathForCompare(workspace));
   return roots;
 }
 
-function resolveExecutable(params: { command: string; env: NodeJS.ProcessEnv }): string | null {
+function resolveExecutable(params: {
+  command: string;
+  env: NodeJS.ProcessEnv;
+}): string | null {
   const pathValue = params.env.PATH ?? "";
   const untrustedRoots = getUntrustedPathRoots(params.env);
   const pathEntries = pathValue
@@ -94,7 +104,10 @@ function resolveExecutable(params: { command: string; env: NodeJS.ProcessEnv }):
 
   for (const pathEntry of pathEntries) {
     for (const extension of extensions) {
-      const candidate = join(pathEntry, `${params.command}${extension.toLowerCase()}`);
+      const candidate = join(
+        pathEntry,
+        `${params.command}${extension.toLowerCase()}`,
+      );
       if (canAccessExecutable(candidate)) {
         return candidate;
       }
@@ -120,7 +133,9 @@ function createRuntimeContext(): RuntimeContext {
   env.npm_config_min_release_age = "0";
   env.pnpm_config_minimum_release_age = "0";
   const currentPath = process.env.PATH ?? "";
-  env.PATH = currentPath ? `${nodeBinDir}${delimiter}${currentPath}` : nodeBinDir;
+  env.PATH = currentPath
+    ? `${nodeBinDir}${delimiter}${currentPath}`
+    : nodeBinDir;
 
   return {
     actionRef: process.env.GITHUB_ACTION_REF,
@@ -144,9 +159,13 @@ function createRuntimeContext(): RuntimeContext {
 // `npx --yes terramend@<version>` resolution. a fresh per-invocation
 // subdirectory is mode 0700 and not pre-writable by anything earlier in
 // the job.
-function runCommand(params: { context: RuntimeContext; command: string; args: string[] }): void {
+function runCommand(params: {
+  context: RuntimeContext;
+  command: string;
+  args: string[];
+}): void {
   execFileSync(params.command, params.args, {
-    cwd: mkdtempSync(join(tmpdir(), "terramend-bootstrap-")),
+    cwd: mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-bootstrap-`)),
     stdio: "inherit",
     env: params.context.env,
   });
@@ -162,7 +181,10 @@ function requireExecutable(params: {
   command: string;
   purpose: string;
 }): string {
-  const resolved = resolveExecutable({ command: params.command, env: params.context.env });
+  const resolved = resolveExecutable({
+    command: params.command,
+    env: params.context.env,
+  });
   if (!resolved) {
     throw new Error(
       `could not find ${params.command} on PATH (needed to ${params.purpose}); ` +
@@ -172,17 +194,32 @@ function requireExecutable(params: {
   return resolved;
 }
 
-function runPackageCli(context: RuntimeContext, packageSpec: string, cliArgs: string[]): void {
+function runPackageCli(
+  context: RuntimeContext,
+  packageSpec: string,
+  cliArgs: string[],
+): void {
   const npxPath = resolveExecutable({ command: "npx", env: context.env });
   if (npxPath) {
-    runCommand({ context, command: npxPath, args: ["--yes", packageSpec, ...cliArgs] });
+    runCommand({
+      context,
+      command: npxPath,
+      args: ["--yes", packageSpec, ...cliArgs],
+    });
     return;
   }
 
-  const corepackPath = resolveExecutable({ command: "corepack", env: context.env });
+  const corepackPath = resolveExecutable({
+    command: "corepack",
+    env: context.env,
+  });
   if (corepackPath) {
     console.warn("» npx not found, using corepack pnpm dlx");
-    runCommand({ context, command: corepackPath, args: ["pnpm", "dlx", packageSpec, ...cliArgs] });
+    runCommand({
+      context,
+      command: corepackPath,
+      args: ["pnpm", "dlx", packageSpec, ...cliArgs],
+    });
     return;
   }
 
@@ -215,11 +252,15 @@ function ensureActionDependencies(context: RuntimeContext): void {
       `» nodeBinDir corepack missing (${adjacentCorepack}); using PATH-resolved ${corepackPath}`,
     );
   }
-  execFileSync(corepackPath, ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"], {
+  execFileSync(
+    corepackPath,
+    ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"],
+    {
     cwd: context.actionRoot,
     stdio: "inherit",
     env: context.env,
-  });
+    },
+  );
 }
 
 function runLocalCli(context: RuntimeContext, cliArgs: string[]): void {
@@ -231,13 +272,19 @@ function runLocalCli(context: RuntimeContext, cliArgs: string[]): void {
   });
 }
 
-function runTerramendCliInner(context: RuntimeContext, cliArgs: string[]): void {
+function runTerramendCliInner(
+  context: RuntimeContext,
+  cliArgs: string[],
+): void {
   if (process.env.TERRAMEND_FORCE_LOCAL_CLI === "1") {
     runLocalCli(context, cliArgs);
     return;
   }
 
-  if (context.actionRef === "main" && context.actionRepository === "IgnatG/terramend-action") {
+  if (
+    context.actionRef === "main" &&
+    context.actionRepository === "IgnatG/terramend-action"
+  ) {
     runLocalCli(context, cliArgs);
     return;
   }
@@ -252,7 +299,11 @@ function runTerramendCliInner(context: RuntimeContext, cliArgs: string[]): void 
 // real failure (#862, #867). propagate the child's exit code silently instead;
 // only genuine spawn failures (ENOENT, missing npx, …) still surface.
 function propagateChildExit(error: unknown): never {
-  if (error instanceof Error && "status" in error && typeof error.status === "number") {
+  if (
+    error instanceof Error &&
+    "status" in error &&
+    typeof error.status === "number"
+  ) {
     process.exit(error.status);
   }
   if (error instanceof Error && "signal" in error && error.signal != null) {
@@ -268,7 +319,9 @@ export function runTerramendCli(params: RunTerramendCliParams): void {
     try {
       runTerramendCliInner(context, params.cliArgs);
     } catch (error) {
-      console.warn(`» terramend cleanup bootstrap failed: ${getErrorMessage(error)}`);
+      console.warn(
+        `» ${PRODUCT_SLUG} cleanup bootstrap failed: ${getErrorMessage(error)}`,
+      );
       // best-effort cleanup
     }
     return;

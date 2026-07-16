@@ -1,0 +1,84 @@
+/**
+ * Single source of truth for the product brand on the engine side.
+ *
+ * Every user-visible product name, slug, prefix, and brand-derived filename
+ * must come from this module — a rebrand (or a white-label build) is then a
+ * handful of one-line edits here. The one permitted exception is `action.yml`,
+ * which is static YAML and cannot import; src/brand.test.ts asserts it stays
+ * in sync with these values.
+ *
+ * The reviewer subagent name is NOT defined here — it is a separate sub-brand
+ * owned by `REVIEWER_AGENT_NAME` in src/agents/reviewer.ts.
+ */
+
+/** Display name — PR bodies, review comments, run summaries, agent labels. */
+export const PRODUCT_NAME = "Terramend";
+
+/** Lowercase wordmark — package/dir names, CLI usage strings, slugs. */
+export const PRODUCT_SLUG = "terramend";
+
+/** PR comment trigger, e.g. `@terramend fix`. */
+export const COMMENT_COMMAND = `@${PRODUCT_SLUG}`;
+
+/** SARIF `driver.name`, CycloneDX VEX tool component, evidence `tool.name` —
+ * the emitted artifacts all use the lowercase wordmark. */
+export const TOOL_NAME = PRODUCT_SLUG;
+
+/** Cloud API token prefix — must match the Cloud UI's `TOKEN_PREFIX`. */
+export const TOKEN_PREFIX = "tmnd_";
+
+/** Prefix for all brand-scoped environment variables. */
+export const ENV_PREFIX = "TERRAMEND_";
+
+/** Primary domain — the Cloud API's default host and bearer-credential allowlist root. */
+export const PRIMARY_DOMAIN = "terramend.dev";
+/** Default Cloud API base URL. */
+export const DEFAULT_API_URL = `https://${PRIMARY_DOMAIN}`;
+/** Docs subdomain, used in in-product setup links. */
+export const DOCS_URL = `https://docs.${PRIMARY_DOMAIN}`;
+/** Status-page subdomain, linked from transient-error messages. */
+export const STATUS_URL = `https://status.${PRIMARY_DOMAIN}`;
+/** Asset-hosting subdomain, used for static images embedded in PR/issue markdown. */
+export const UPLOADS_URL = `https://uploads.${PRIMARY_DOMAIN}`;
+
+// ---------------------------------------------------------------------------
+// Brand-derived filenames (repo config, state, and emitted artifacts).
+// ---------------------------------------------------------------------------
+
+/** Repo config file (YAML). */
+export const CONFIG_FILE = `.${PRODUCT_SLUG}.yml`;
+/** Repo config file (`.yaml` spelling variant). */
+export const CONFIG_FILE_YAML = `.${PRODUCT_SLUG}.yaml`;
+/** Repo config file (JSON variant). */
+export const CONFIG_FILE_JSON = `.${PRODUCT_SLUG}.json`;
+/** Committed baseline of accepted pre-existing findings. */
+export const BASELINE_FILE = `.${PRODUCT_SLUG}.baseline.json`;
+/** Committed fix-memory (proven-fix recall) file. */
+export const FIX_MEMORY_FILE = `.${PRODUCT_SLUG}.fix-memory.json`;
+/** Repo-committed reviewer learnings file seeded by the server. */
+export const LEARNINGS_FILE = `${PRODUCT_SLUG}-learnings.md`;
+/** Rolling PR summary snapshot file. */
+export const SUMMARY_FILE = `${PRODUCT_SLUG}-summary.md`;
+/** Signed evidence bundle. */
+export const EVIDENCE_FILE = `${PRODUCT_SLUG}-evidence.json`;
+/** Detached signature for the evidence bundle. */
+export const EVIDENCE_SIG_FILE = `${EVIDENCE_FILE}.sig`;
+/** SARIF report. */
+export const SARIF_FILE = `${PRODUCT_SLUG}.sarif`;
+/** CycloneDX VEX document. */
+export const VEX_FILE = `${PRODUCT_SLUG}-vex.cdx.json`;
+/** OSCAL Assessment Results document. */
+export const OSCAL_FILE = `${PRODUCT_SLUG}-oscal.json`;
+/** Credential-free cost-analysis artifact committed to the PR (§5.19). */
+export const COST_FILE = "cost.md";
+
+// ---------------------------------------------------------------------------
+// Brand-derived identities.
+// ---------------------------------------------------------------------------
+
+/** The product's GitHub App bot login. */
+export const BOT_LOGIN = `${PRODUCT_SLUG}[bot]`;
+/** The bot's GitHub noreply commit-author email. */
+export const BOT_EMAIL = `${BOT_LOGIN}@users.noreply.github.com`;
+/** Default GitHub Actions OIDC audience for the product API. */
+export const OIDC_AUDIENCE = `${PRODUCT_SLUG}-api`;

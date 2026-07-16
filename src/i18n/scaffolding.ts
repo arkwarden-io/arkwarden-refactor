@@ -16,6 +16,7 @@
  * command, plus Terraform / PR, stay verbatim in every language.
  */
 
+import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
 import type { UserFacingLanguage } from "#app/utils/payload";
 
 /** the fixed strings the Remediation Dashboard body renders around its data. */
@@ -36,11 +37,13 @@ export interface DashboardStrings {
   suppressed: string;
 }
 
-const DASHBOARD_STRINGS: Readonly<Record<UserFacingLanguage, DashboardStrings>> = {
+const DASHBOARD_STRINGS: Readonly<
+  Record<UserFacingLanguage, DashboardStrings>
+> = {
   en: {
     maintainedBy:
-      "_Maintained by Terramend — a single view of this repository's Terraform remediation " +
-      "state. Terramend never merges or deploys anything automatically; every PR here is yours " +
+      `_Maintained by ${PRODUCT_NAME} — a single view of this repository's Terraform remediation ` +
+      `state. ${PRODUCT_NAME} never merges or deploys anything automatically; every PR here is yours ` +
       "to review._",
     openPrs: "Open remediation PRs",
     noneOpen: "_None open._",
@@ -48,13 +51,13 @@ const DASHBOARD_STRINGS: Readonly<Record<UserFacingLanguage, DashboardStrings>> 
     nothingWaiting: "_Nothing waiting._",
     openOnDemand:
       "Open a PR for any of these on demand — use the dashboard's Remediate button, or comment " +
-      "`@terramend fix …` (by file, severity, or rule).",
+      `\`${COMMENT_COMMAND} fix …\` (by file, severity, or rule).`,
     suppressed: "Suppressed",
   },
   de: {
     maintainedBy:
-      "_Gepflegt von Terramend — eine einzige Übersicht über den Terraform-Remediation-Status " +
-      "dieses Repositorys. Terramend führt niemals automatisch Merges oder Deployments durch; " +
+      `_Gepflegt von ${PRODUCT_NAME} — eine einzige Übersicht über den Terraform-Remediation-Status ` +
+      `dieses Repositorys. ${PRODUCT_NAME} führt niemals automatisch Merges oder Deployments durch; ` +
       "jeder PR hier liegt zur Prüfung bei Ihnen._",
     openPrs: "Offene Remediation-PRs",
     noneOpen: "_Keine offen._",
@@ -62,13 +65,13 @@ const DASHBOARD_STRINGS: Readonly<Record<UserFacingLanguage, DashboardStrings>> 
     nothingWaiting: "_Nichts wartend._",
     openOnDemand:
       "Öffnen Sie bei Bedarf einen PR für jeden davon — nutzen Sie die Remediate-Schaltfläche " +
-      "des Dashboards oder kommentieren Sie `@terramend fix …` (nach Datei, Schweregrad oder Regel).",
+      `des Dashboards oder kommentieren Sie \`${COMMENT_COMMAND} fix …\` (nach Datei, Schweregrad oder Regel).`,
     suppressed: "Unterdrückt",
   },
   es: {
     maintainedBy:
-      "_Mantenido por Terramend — una vista única del estado de remediación de Terraform de este " +
-      "repositorio. Terramend nunca fusiona ni despliega nada automáticamente; cada PR aquí es " +
+      `_Mantenido por ${PRODUCT_NAME} — una vista única del estado de remediación de Terraform de este ` +
+      `repositorio. ${PRODUCT_NAME} nunca fusiona ni despliega nada automáticamente; cada PR aquí es ` +
       "tuyo para revisar._",
     openPrs: "PRs de remediación abiertos",
     noneOpen: "_Ninguno abierto._",
@@ -76,13 +79,13 @@ const DASHBOARD_STRINGS: Readonly<Record<UserFacingLanguage, DashboardStrings>> 
     nothingWaiting: "_Nada en espera._",
     openOnDemand:
       "Abre un PR para cualquiera de estos cuando lo necesites — usa el botón Remediate del panel, " +
-      "o comenta `@terramend fix …` (por archivo, severidad o regla).",
+      `o comenta \`${COMMENT_COMMAND} fix …\` (por archivo, severidad o regla).`,
     suppressed: "Suprimidos",
   },
   pl: {
     maintainedBy:
-      "_Utrzymywane przez Terramend — jeden widok stanu remediacji Terraform tego repozytorium. " +
-      "Terramend nigdy nie scala ani nie wdraża niczego automatycznie; każdy PR tutaj należy do " +
+      `_Utrzymywane przez ${PRODUCT_NAME} — jeden widok stanu remediacji Terraform tego repozytorium. ` +
+      `${PRODUCT_NAME} nigdy nie scala ani nie wdraża niczego automatycznie; każdy PR tutaj należy do ` +
       "Ciebie do przeglądu._",
     openPrs: "Otwarte PR-y remediacji",
     noneOpen: "_Brak otwartych._",
@@ -90,13 +93,13 @@ const DASHBOARD_STRINGS: Readonly<Record<UserFacingLanguage, DashboardStrings>> 
     nothingWaiting: "_Nic nie oczekuje._",
     openOnDemand:
       "Otwórz PR dla dowolnego z nich na żądanie — użyj przycisku Remediate na pulpicie lub " +
-      "skomentuj `@terramend fix …` (według pliku, ważności lub reguły).",
+      `skomentuj \`${COMMENT_COMMAND} fix …\` (według pliku, ważności lub reguły).`,
     suppressed: "Wyciszone",
   },
   ro: {
     maintainedBy:
-      "_Întreținut de Terramend — o singură vedere a stării de remediere Terraform a acestui " +
-      "repository. Terramend nu îmbină și nu implementează nimic automat; fiecare PR de aici este " +
+      `_Întreținut de ${PRODUCT_NAME} — o singură vedere a stării de remediere Terraform a acestui ` +
+      `repository. ${PRODUCT_NAME} nu îmbină și nu implementează nimic automat; fiecare PR de aici este ` +
       "al tău pentru revizuire._",
     openPrs: "PR-uri de remediere deschise",
     noneOpen: "_Niciunul deschis._",
@@ -104,13 +107,15 @@ const DASHBOARD_STRINGS: Readonly<Record<UserFacingLanguage, DashboardStrings>> 
     nothingWaiting: "_Nimic în așteptare._",
     openOnDemand:
       "Deschide un PR pentru oricare dintre acestea la cerere — folosește butonul Remediate din " +
-      "panou sau comentează `@terramend fix …` (după fișier, severitate sau regulă).",
+      `panou sau comentează \`${COMMENT_COMMAND} fix …\` (după fișier, severitate sau regulă).`,
     suppressed: "Suprimate",
   },
 };
 
 /** the dashboard scaffolding pack for a language (English for an unknown code). */
-export function dashboardStrings(language: UserFacingLanguage | undefined): DashboardStrings {
+export function dashboardStrings(
+  language: UserFacingLanguage | undefined,
+): DashboardStrings {
   return DASHBOARD_STRINGS[language ?? "en"] ?? DASHBOARD_STRINGS.en;
 }
 
@@ -179,6 +184,8 @@ const CHROME_STRINGS: Readonly<Record<UserFacingLanguage, ChromeStrings>> = {
 };
 
 /** the comment/PR/review chrome pack for a language (English for an unknown code). */
-export function chromeStrings(language: UserFacingLanguage | undefined): ChromeStrings {
+export function chromeStrings(
+  language: UserFacingLanguage | undefined,
+): ChromeStrings {
   return CHROME_STRINGS[language ?? "en"] ?? CHROME_STRINGS.en;
 }

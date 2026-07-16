@@ -5,6 +5,7 @@ import type { PrepOptions } from "#app/prep/types";
 
 vi.mock("node:fs", () => ({
   existsSync: vi.fn(() => false),
+  readFileSync: vi.fn(() => "[build-system]\nrequires = [\"setuptools\"]\n"),
 }));
 
 vi.mock("#app/utils/cli", () => ({
@@ -23,12 +24,18 @@ vi.mock("#app/utils/subprocess", () => ({
   spawn: vi.fn(),
 }));
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { PythonPrepResult } from "#app/prep/types";
 import { spawn } from "#app/utils/subprocess";
 
 const existsSyncMock = vi.mocked(existsSync);
+const readFileSyncMock = vi.mocked(readFileSync);
 const spawnMock = vi.mocked(spawn);
+
+/** set the pyproject.toml contents the [build-system] gate reads. */
+function setPyproject(content: string) {
+  readFileSyncMock.mockReturnValue(content);
+}
 
 const options: PrepOptions = { ignoreScripts: false, binDir: "/tmp/run/pm-bin" };
 
@@ -67,6 +74,9 @@ function routeSpawn(params: {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // restore the default installable-pyproject content (a prior test may have
+  // overridden it via setPyproject; clearAllMocks doesn't reset implementations).
+  setPyproject("[build-system]\nrequires = [\"setuptools\"]\n");
 });
 
 /** run() is typed as the PrepResult union; narrow to the python shape */
@@ -94,6 +104,20 @@ describe("installPythonDependencies.shouldRun", () => {
   it("is true with a fallback `python` binary and a requirements.txt", async () => {
     routeSpawn({ available: ["python"] });
     filesPresent("requirements.txt");
+    await expect(installPythonDependencies.shouldRun()).resolves.toBe(true);
+  });
+
+  it("is false when the only config is a tooling-only pyproject.toml (no [build-system])", async () => {
+    routeSpawn({ available: ["python3"] });
+    filesPresent("pyproject.toml");
+    setPyproject('[tool.ruff]\nline-length = 100\n\n[dependency-groups]\ndev = ["mypy"]\n');
+    await expect(installPythonDependencies.shouldRun()).resolves.toBe(false);
+  });
+
+  it("is true for a pyproject.toml that declares a [build-system]", async () => {
+    routeSpawn({ available: ["python3"] });
+    filesPresent("pyproject.toml");
+    setPyproject("[build-system]\nrequires = [\"hatchling\"]\n");
     await expect(installPythonDependencies.shouldRun()).resolves.toBe(true);
   });
 });
@@ -150,6 +174,26 @@ describe("installPythonDependencies.run", () => {
     routeSpawn({ available: ["pip"], handlers: { pip: () => spawnResult() } });
     const result = await runPython(options);
     expect(result.configFile).toBe("requirements.txt");
+  });
+
+  it("skips a tooling-only pyproject.toml and falls through to Pipfile", async () => {
+    // pyproject has higher priority than Pipfile, but without a [build-system]
+    // it must not drive `pip install .` — the lower-priority Pipfile wins.
+    filesPresent("pyproject.toml", "Pipfile");
+    setPyproject("[tool.mypy]\nstrict = true\n");
+    routeSpawn({ available: ["pipenv"], handlers: { pipenv: () => spawnResult() } });
+    const result = await runPython(options);
+    expect(result.configFile).toBe("Pipfile");
+    expect(result.packageManager).toBe("pipenv");
+  });
+
+  it("reports no-config when the only file is a non-installable pyproject.toml", async () => {
+    filesPresent("pyproject.toml");
+    setPyproject("[tool.ruff]\nline-length = 100\n");
+    const result = await runPython(options);
+    expect(result.configFile).toBe("unknown");
+    expect(result.dependenciesInstalled).toBe(false);
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it("installs a missing tool (pipenv) before running its install command", async () => {

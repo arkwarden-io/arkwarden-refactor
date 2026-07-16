@@ -8,6 +8,7 @@
  * OK; exit 1 = verification failed / unreadable input.
  */
 import { readFileSync } from "node:fs";
+import { EVIDENCE_FILE, PRODUCT_NAME } from "#app/brand";
 import { publicKeyFingerprint, verifyBytes } from "#app/mcp/terraform/signing";
 
 interface VerifyEvidenceCliParams {
@@ -16,15 +17,30 @@ interface VerifyEvidenceCliParams {
   showHelp?: boolean;
 }
 
-function printUsage(params: { stream: typeof console.log; prog: string }): void {
-  params.stream(`usage: ${params.prog} verify-evidence <bundle> <sig> <pubkey>\n`);
-  params.stream("verify a Terramend compliance artefact's detached Ed25519 signature:");
-  params.stream("  <bundle>   the signed file (e.g. compliance/terramend-evidence.json)");
-  params.stream("  <sig>      the detached signature beside it (base64, e.g. …-evidence.json.sig)");
-  params.stream("  <pubkey>   the signer's public key (SPKI PEM — also embedded in the bundle's");
+function printUsage(params: {
+  stream: typeof console.log;
+  prog: string;
+}): void {
+  params.stream(
+    `usage: ${params.prog} verify-evidence <bundle> <sig> <pubkey>\n`,
+  );
+  params.stream(
+    `verify a ${PRODUCT_NAME} compliance artefact's detached Ed25519 signature:`,
+  );
+  params.stream(
+    `  <bundle>   the signed file (e.g. compliance/${EVIDENCE_FILE})`,
+  );
+  params.stream(
+    "  <sig>      the detached signature beside it (base64, e.g. …-evidence.json.sig)",
+  );
+  params.stream(
+    "  <pubkey>   the signer's public key (SPKI PEM — also embedded in the bundle's",
+  );
   params.stream("             `signature.public_key` metadata)");
   params.stream("");
-  params.stream("exits 0 when the signature verifies over the bundle's exact bytes, 1 otherwise.");
+  params.stream(
+    "exits 0 when the signature verifies over the bundle's exact bytes, 1 otherwise.",
+  );
 }
 
 function readFileOrExit(path: string, what: string): Buffer {
@@ -38,8 +54,14 @@ function readFileOrExit(path: string, what: string): Buffer {
   }
 }
 
-export async function runVerifyEvidenceCli(params: VerifyEvidenceCliParams): Promise<void> {
-  if (params.showHelp || params.args.includes("--help") || params.args.includes("-h")) {
+export async function runVerifyEvidenceCli(
+  params: VerifyEvidenceCliParams,
+): Promise<void> {
+  if (
+    params.showHelp ||
+    params.args.includes("--help") ||
+    params.args.includes("-h")
+  ) {
     printUsage({ stream: console.log, prog: params.prog });
     return;
   }
@@ -49,7 +71,11 @@ export async function runVerifyEvidenceCli(params: VerifyEvidenceCliParams): Pro
     printUsage({ stream: console.error, prog: params.prog });
     process.exit(1);
   }
-  const [bundlePath, sigPath, pubkeyPath] = positional as [string, string, string];
+  const [bundlePath, sigPath, pubkeyPath] = positional as [
+    string,
+    string,
+    string,
+  ];
   const bundle = readFileOrExit(bundlePath, "bundle");
   const sig = readFileOrExit(sigPath, "signature").toString("utf8");
   const pubkey = readFileOrExit(pubkeyPath, "public key").toString("utf8");

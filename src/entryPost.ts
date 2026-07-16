@@ -28,6 +28,7 @@
 // checked-out action repo, which has no node_modules for sha-pinned consumers.
 
 import { existsSync, readFileSync } from "node:fs";
+import { PRODUCT_NAME } from "#app/brand";
 import { cloudFetch } from "#app/utils/cloudFetchCore";
 import { detectCodexRefresh } from "#app/utils/codexRefreshDetect";
 import * as core from "#app/utils/ghaCore";
@@ -52,7 +53,9 @@ async function main(): Promise<void> {
   }
 
   if (!existsSync(state.authPath)) {
-    core.info(`codex post-hook: ${state.authPath} not found — nothing to write back`);
+    core.info(
+      `codex post-hook: ${state.authPath} not found — nothing to write back`,
+    );
     return;
   }
 
@@ -81,14 +84,21 @@ async function main(): Promise<void> {
         authorization: `Bearer ${state.apiToken}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ name: "CODEX_AUTH_JSON", value: refreshedCodexJson }),
+      body: JSON.stringify({
+        name: "CODEX_AUTH_JSON",
+        value: refreshedCodexJson,
+      }),
     });
     if (!response.ok) {
       const body = await response.text().catch(() => "");
-      core.warning(`codex post-hook: writeback returned ${response.status}: ${body}`);
+      core.warning(
+        `codex post-hook: writeback returned ${response.status}: ${body}`,
+      );
       return;
     }
-    core.info("codex post-hook: refreshed CODEX_AUTH_JSON persisted to Terramend");
+    core.info(
+      `codex post-hook: refreshed CODEX_AUTH_JSON persisted to ${PRODUCT_NAME}`,
+    );
   } catch (err) {
     core.warning(`codex post-hook: writeback failed — ${err}`);
   }

@@ -18,15 +18,35 @@ import { resolveGit } from "#app/utils/gitAuth";
 import { writeGitHubUsageSummaryToFile } from "#app/utils/github";
 import { persistLearnings, seedLearningsFile } from "#app/utils/learnings";
 import { executeLifecycleHook } from "#app/utils/lifecycle";
-import { captureModelAuthority, resolveRunModel } from "#app/utils/modelResolver";
+import {
+  captureModelAuthority,
+  resolveRunModel,
+} from "#app/utils/modelResolver";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { applyOverrides } from "#app/utils/overrides";
-import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
-import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
-import { type ResolvedPayload, resolveOutputSchema, resolvePayload } from "#app/utils/payload";
-import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
+import {
+  ensurePackageManager,
+  resolvePackageManagerSpec,
+} from "#app/utils/packageManager";
+import {
+  aggregateUsage,
+  patchWorkflowRunFields,
+} from "#app/utils/patchWorkflowRunFields";
+import {
+  type ResolvedPayload,
+  resolveOutputSchema,
+  resolvePayload,
+} from "#app/utils/payload";
+import {
+  fetchPreviousSnapshot,
+  persistSummary,
+  seedSummaryFile,
+} from "#app/utils/prSummary";
 import { handleAgentResult } from "#app/utils/run";
-import { type RunContextData, resolveRunContextData } from "#app/utils/runContextData";
+import {
+  type RunContextData,
+  resolveRunContextData,
+} from "#app/utils/runContextData";
 import { renderRunError } from "#app/utils/runErrorRenderer";
 import {
   finalizeSuccessRun,
@@ -45,7 +65,11 @@ import {
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, existsSync: vi.fn(() => false), readdirSync: vi.fn(() => []) };
+  return {
+    ...actual,
+    existsSync: vi.fn(() => false),
+    readdirSync: vi.fn(() => []),
+  };
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -53,7 +77,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 vi.mock("#app/agents/index", () => ({
   agents: {
-    claude: { name: "claude", install: vi.fn(async () => "/tmp/claude-cli"), run: vi.fn() },
+    claude: {
+      name: "claude",
+      install: vi.fn(async () => "/tmp/claude-cli"),
+      run: vi.fn(),
+    },
     opencode: {
       name: "opencode",
       install: vi.fn(async () => "/tmp/opencode-cli"),
@@ -83,7 +111,9 @@ vi.mock("#app/utils/activity", () => ({
 }));
 vi.mock("#app/utils/agent", () => ({ resolveAgent: vi.fn() }));
 vi.mock("#app/utils/apiKeys", () => ({ validateAgentApiKey: vi.fn() }));
-vi.mock("#app/utils/apiUrl", () => ({ isBackendConfigured: vi.fn(() => false) }));
+vi.mock("#app/utils/apiUrl", () => ({
+  isBackendConfigured: vi.fn(() => false),
+}));
 vi.mock("#app/utils/body", () => ({ resolveBody: vi.fn(async () => null) }));
 vi.mock("#app/utils/modelResolver", () => ({
   captureModelAuthority: vi.fn(() => new Set<string>()),
@@ -103,9 +133,16 @@ vi.mock("#app/utils/codexHome", () => ({
   installCodexAuth: vi.fn(),
   TERRAMEND_DATA_DIR: "/var/lib/terramend",
 }));
-vi.mock("#app/utils/diffCoverage", () => ({ recordDiffReadFromToolUse: vi.fn(() => false) }));
-vi.mock("#app/utils/exitHandler", () => ({ onExitSignal: vi.fn(() => () => {}) }));
-vi.mock("#app/utils/gitAuth", () => ({ resolveGit: vi.fn(), setGitAuthServer: vi.fn() }));
+vi.mock("#app/utils/diffCoverage", () => ({
+  recordDiffReadFromToolUse: vi.fn(() => false),
+}));
+vi.mock("#app/utils/exitHandler", () => ({
+  onExitSignal: vi.fn(() => () => {}),
+}));
+vi.mock("#app/utils/gitAuth", () => ({
+  resolveGit: vi.fn(),
+  setGitAuthServer: vi.fn(),
+}));
 vi.mock("#app/utils/gitAuthServer", () => ({
   startGitAuthServer: vi.fn(async () => ({
     port: 1,
@@ -170,9 +207,14 @@ vi.mock("#app/utils/prSummary", () => ({
 vi.mock("#app/utils/run", () => ({
   handleAgentResult: vi.fn(async () => ({ success: true })),
 }));
-vi.mock("#app/utils/runContextData", () => ({ resolveRunContextData: vi.fn() }));
+vi.mock("#app/utils/runContextData", () => ({
+  resolveRunContextData: vi.fn(),
+}));
 vi.mock("#app/utils/runErrorRenderer", () => ({
-  renderRunError: vi.fn(() => ({ summary: "rendered-summary", comment: "rendered-comment" })),
+  renderRunError: vi.fn(() => ({
+    summary: "rendered-summary",
+    comment: "rendered-comment",
+  })),
 }));
 vi.mock("#app/utils/runLifecycle", () => ({
   finalizeSuccessRun: vi.fn(async () => {}),
@@ -214,7 +256,9 @@ vi.mock("#app/utils/vertex", () => ({
   cleanupVertexCredentials: vi.fn(),
   materializeVertexCredentials: vi.fn(() => undefined),
 }));
-vi.mock("#app/utils/workflow", () => ({ resolveRun: vi.fn(async () => ({ runId: 42 })) }));
+vi.mock("#app/utils/workflow", () => ({
+  resolveRun: vi.fn(async () => ({ runId: 42 })),
+}));
 
 function makePayload(overrides: Record<string, unknown> = {}): ResolvedPayload {
   return {
@@ -347,21 +391,31 @@ describe("main – happy path", () => {
     expect(patchWorkflowRunFields).not.toHaveBeenCalled();
     // mcp url is written back onto the shared tool context
     expect(getToolContext().mcpServerUrl).toBe("http://127.0.0.1:7777/mcp");
-    expect(log.info).toHaveBeenCalledWith(expect.stringContaining("MCP server started at"));
+    expect(log.info).toHaveBeenCalledWith(
+      expect.stringContaining("MCP server started at"),
+    );
   });
 
   it("applies env overrides when UNSAFE_OVERRIDES is set", async () => {
     vi.stubEnv("UNSAFE_OVERRIDES", '{"FOO":"1"}');
-    vi.mocked(applyOverrides).mockReturnValueOnce({ applied: ["FOO"], denied: ["GITHUB_TOKEN"] });
+    vi.mocked(applyOverrides).mockReturnValueOnce({
+      applied: ["FOO"],
+      denied: ["GITHUB_TOKEN"],
+    });
 
     await main();
 
-    expect(applyOverrides).toHaveBeenCalledWith({ raw: '{"FOO":"1"}', env: process.env });
+    expect(applyOverrides).toHaveBeenCalledWith({
+      raw: '{"FOO":"1"}',
+      env: process.env,
+    });
     expect(log.info).toHaveBeenCalledWith(
       expect.stringContaining("applied 1 env override(s): FOO"),
     );
     expect(log.warning).toHaveBeenCalledWith(
-      expect.stringContaining("refused to override 1 protected env var(s): GITHUB_TOKEN"),
+      expect.stringContaining(
+        "refused to override 1 protected env var(s): GITHUB_TOKEN",
+      ),
     );
   });
 
@@ -372,20 +426,28 @@ describe("main – happy path", () => {
 
     expect(result.success).toBe(true);
     expect(onExitSignal).toHaveBeenCalled();
-    expect(writeGitHubUsageSummaryToFile).toHaveBeenCalledWith("/tmp/usage.json");
+    expect(writeGitHubUsageSummaryToFile).toHaveBeenCalledWith(
+      "/tmp/usage.json",
+    );
     await fireExitHandlers();
-    expect(vi.mocked(writeGitHubUsageSummaryToFile).mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(
+      vi.mocked(writeGitHubUsageSummaryToFile).mock.calls.length,
+    ).toBeGreaterThanOrEqual(2);
   });
 
   it("logs instead of failing when the finally usage-summary write rejects", async () => {
     vi.stubEnv("TERRAMEND_USAGE_SUMMARY_PATH", "/tmp/usage.json");
-    vi.mocked(writeGitHubUsageSummaryToFile).mockRejectedValueOnce(new Error("ENOSPC"));
+    vi.mocked(writeGitHubUsageSummaryToFile).mockRejectedValueOnce(
+      new Error("ENOSPC"),
+    );
 
     const result = await main();
 
     expect(result.success).toBe(true);
     expect(log.debug).toHaveBeenCalledWith(
-      expect.stringContaining("failed to write usage summary to /tmp/usage.json: ENOSPC"),
+      expect.stringContaining(
+        "failed to write usage summary to /tmp/usage.json: ENOSPC",
+      ),
     );
   });
 
@@ -402,7 +464,11 @@ describe("main – happy path", () => {
   it("records before_sha on pull_request_synchronize triggers", async () => {
     vi.mocked(resolvePayload).mockReturnValue(
       makePayload({
-        event: { trigger: "pull_request_synchronize", is_pr: true, before_sha: "abc123" },
+        event: {
+          trigger: "pull_request_synchronize",
+          is_pr: true,
+          before_sha: "abc123",
+        },
       }),
     );
 
@@ -412,7 +478,9 @@ describe("main – happy path", () => {
   });
 
   it("chdirs into payload.cwd when it differs from the current directory", async () => {
-    vi.mocked(resolvePayload).mockReturnValue(makePayload({ cwd: "/somewhere/else" }));
+    vi.mocked(resolvePayload).mockReturnValue(
+      makePayload({ cwd: "/somewhere/else" }),
+    );
 
     await main();
 
@@ -422,7 +490,11 @@ describe("main – happy path", () => {
   it("substitutes the resolved body into the event and prompt", async () => {
     const payload = makePayload({
       prompt: "Request: original body",
-      event: { trigger: "issues_opened", issue_number: 3, body: "original body" },
+      event: {
+        trigger: "issues_opened",
+        issue_number: 3,
+        body: "original body",
+      },
     });
     vi.mocked(resolvePayload).mockReturnValue(payload);
     vi.mocked(resolveBody).mockResolvedValueOnce("resolved body");
@@ -443,21 +515,28 @@ describe("main – happy path", () => {
     expect(process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
   });
 
-  it("keeps OIDC env vars when shell is enabled", async () => {
+  // enabling the shell widens the command surface; it must not hand the agent
+  // the ability to mint OIDC tokens. resolveTokens() stashes the creds first, so
+  // mid-run re-mint and keyless evidence signing still work after the scrub.
+  it("clears OIDC env vars when shell IS enabled too", async () => {
     vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://oidc");
     vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "tok");
-    vi.mocked(resolvePayload).mockReturnValue(makePayload({ shell: "enabled" }));
+    vi.mocked(resolvePayload).mockReturnValue(
+      makePayload({ shell: "enabled" }),
+    );
 
     await main();
 
-    expect(process.env.ACTIONS_ID_TOKEN_REQUEST_URL).toBe("https://oidc");
-    expect(process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBe("tok");
+    expect(process.env.ACTIONS_ID_TOKEN_REQUEST_URL).toBeUndefined();
+    expect(process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN).toBeUndefined();
   });
 });
 
 describe("main – BYOK model gate", () => {
   it("passes payload.model, the authority set, and the repo into resolveRunModel", async () => {
-    vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "anthropic/claude-opus" }));
+    vi.mocked(resolvePayload).mockReturnValue(
+      makePayload({ model: "anthropic/claude-opus" }),
+    );
 
     await main();
 
@@ -474,7 +553,9 @@ describe("main – BYOK model gate", () => {
   });
 
   it("falls back to the free model with a warning and records modelFallback", async () => {
-    vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "google/gemini-3" }));
+    vi.mocked(resolvePayload).mockReturnValue(
+      makePayload({ model: "google/gemini-3" }),
+    );
     vi.mocked(resolveRunModel).mockResolvedValueOnce({
       model: "opencode/big-pickle",
       effectiveSlug: "opencode/big-pickle",
@@ -487,7 +568,9 @@ describe("main – BYOK model gate", () => {
 
     expect(result.success).toBe(true);
     expect(log.warning).toHaveBeenCalledWith(
-      expect.stringContaining("fell back from google/gemini-3 to opencode/big-pickle"),
+      expect.stringContaining(
+        "fell back from google/gemini-3 to opencode/big-pickle",
+      ),
     );
     expect(getToolState().modelFallback).toEqual({ from: "google/gemini-3" });
     expect(getToolState().model).toBe("opencode/big-pickle");
@@ -496,10 +579,14 @@ describe("main – BYOK model gate", () => {
   });
 
   it("fails loudly when the gate rejects an unavailable model", async () => {
-    vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "google/wrong-id" }));
+    vi.mocked(resolvePayload).mockReturnValue(
+      makePayload({ model: "google/wrong-id" }),
+    );
     // resolveModelWithGating throws the actionable authorized-model list on the
     // `unavailable` decision; resolveRunModel propagates it.
-    vi.mocked(resolveRunModel).mockRejectedValueOnce(new Error("unavailable-error"));
+    vi.mocked(resolveRunModel).mockRejectedValueOnce(
+      new Error("unavailable-error"),
+    );
 
     const result = await main();
 
@@ -514,9 +601,13 @@ describe("main – BYOK model gate", () => {
   });
 
   it("materializes vertex credentials and denies their dir to the agent", async () => {
-    const creds = { secretDir: "/tmp/vertex-secret" } as unknown as VertexCredentials;
+    const creds = {
+      secretDir: "/tmp/vertex-secret",
+    } as unknown as VertexCredentials;
     vi.mocked(materializeVertexCredentials).mockReturnValueOnce(creds);
-    vi.mocked(resolvePayload).mockReturnValue(makePayload({ model: "google/gemini-3" }));
+    vi.mocked(resolvePayload).mockReturnValue(
+      makePayload({ model: "google/gemini-3" }),
+    );
     vi.mocked(resolveRunModel).mockResolvedValueOnce({
       model: "google/gemini-3",
       effectiveSlug: "google/gemini-3",
@@ -526,7 +617,9 @@ describe("main – BYOK model gate", () => {
 
     await main();
 
-    expect(materializeVertexCredentials).toHaveBeenCalledWith({ model: "google/gemini-3" });
+    expect(materializeVertexCredentials).toHaveBeenCalledWith({
+      model: "google/gemini-3",
+    });
     expect(lastRunParams(agent).secretDenyPaths).toEqual([
       TERRAMEND_DATA_DIR,
       "/tmp/vertex-secret",
@@ -599,7 +692,9 @@ describe("main – learnings and summary seeding", () => {
     await main();
 
     expect(seedLearningsFile).not.toHaveBeenCalled();
-    expect(log.debug).toHaveBeenCalledWith(expect.stringContaining("no backend configured"));
+    expect(log.debug).toHaveBeenCalledWith(
+      expect.stringContaining("no backend configured"),
+    );
   });
 
   it("seeds the PR summary file when generateSummary is requested", async () => {
@@ -643,9 +738,9 @@ describe("main – learnings and summary seeding", () => {
 describe("main – agent run plumbing", () => {
   it("awaits dependency installation when .opencode/plugin files exist", async () => {
     vi.mocked(existsSync).mockReturnValue(true);
-    vi.mocked(readdirSync).mockReturnValue(["plugin.ts"] as unknown as ReturnType<
-      typeof readdirSync
-    >);
+    vi.mocked(readdirSync).mockReturnValue([
+      "plugin.ts",
+    ] as unknown as ReturnType<typeof readdirSync>);
     vi.mocked(startInstallation).mockImplementationOnce((ctx: ToolContext) => {
       ctx.toolState.dependencyInstallation = {
         status: "in_progress",
@@ -657,7 +752,9 @@ describe("main – agent run plumbing", () => {
     await main();
 
     expect(log.info).toHaveBeenCalledWith(
-      expect.stringContaining(".opencode/plugin/ detected — awaiting dependency installation"),
+      expect.stringContaining(
+        ".opencode/plugin/ detected — awaiting dependency installation",
+      ),
     );
   });
 
@@ -692,7 +789,9 @@ describe("main – agent run plumbing", () => {
 
     vi.mocked(reportProgress).mockRejectedValueOnce(new Error("github down"));
     await onUpdate("- [x] item");
-    expect(log.debug).toHaveBeenCalledWith(expect.stringContaining("progress update failed"));
+    expect(log.debug).toHaveBeenCalledWith(
+      expect.stringContaining("progress update failed"),
+    );
   });
 
   it("stops the MCP server once when the inner activity timeout fires", async () => {
@@ -713,7 +812,9 @@ describe("main – agent run plumbing", () => {
     expect(result.success).toBe(true);
     // once from the inner-timeout handler + once from the `await using` cleanup
     expect(dispose).toHaveBeenCalledTimes(2);
-    expect(log.info).toHaveBeenCalledWith(expect.stringContaining("inner activity timeout fired"));
+    expect(log.info).toHaveBeenCalledWith(
+      expect.stringContaining("inner activity timeout fired"),
+    );
   });
 
   it("logs when the fire-and-forget MCP stop after the inner kill fails", async () => {
@@ -732,7 +833,9 @@ describe("main – agent run plumbing", () => {
     await main();
 
     expect(log.debug).toHaveBeenCalledWith(
-      expect.stringContaining("mcp server stop after inner kill failed: already closed"),
+      expect.stringContaining(
+        "mcp server stop after inner kill failed: already closed",
+      ),
     );
   });
 
@@ -746,12 +849,16 @@ describe("main – agent run plumbing", () => {
   });
 
   it("warns and falls back to 1h on an unparseable timeout", async () => {
-    vi.mocked(resolvePayload).mockReturnValue(makePayload({ timeout: "bogus" }));
+    vi.mocked(resolvePayload).mockReturnValue(
+      makePayload({ timeout: "bogus" }),
+    );
 
     const result = await main();
 
     expect(result.success).toBe(true);
-    expect(log.warning).toHaveBeenCalledWith(expect.stringContaining('invalid timeout "bogus"'));
+    expect(log.warning).toHaveBeenCalledWith(
+      expect.stringContaining('invalid timeout "bogus"'),
+    );
   });
 
   it("fails the run when the agent exceeds the configured timeout", async () => {
@@ -764,7 +871,10 @@ describe("main – agent run plumbing", () => {
       await vi.advanceTimersByTimeAsync(1_001);
       const result = await resultPromise;
 
-      expect(result).toEqual({ success: false, error: "agent run timed out after 1s" });
+      expect(result).toEqual({
+        success: false,
+        error: "agent run timed out after 1s",
+      });
       expect(persistRunArtifacts).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
@@ -774,13 +884,18 @@ describe("main – agent run plumbing", () => {
   it("pushes agent usage and patches the workflow run in finally", async () => {
     const usage = { agent: "opencode", inputTokens: 10, outputTokens: 4 };
     agent = makeAgent("opencode", async () => ({ success: true, usage }));
-    const patch = { inputTokens: "10" } as unknown as ReturnType<typeof aggregateUsage>;
+    const patch = { inputTokens: "10" } as unknown as ReturnType<
+      typeof aggregateUsage
+    >;
     vi.mocked(aggregateUsage).mockReturnValueOnce(patch);
 
     await main();
 
     expect(aggregateUsage).toHaveBeenCalledWith([usage]);
-    expect(patchWorkflowRunFields).toHaveBeenCalledWith(getToolContext(), patch);
+    expect(patchWorkflowRunFields).toHaveBeenCalledWith(
+      getToolContext(),
+      patch,
+    );
   });
 
   it("throws when output_schema is set but the agent never called set_output", async () => {
@@ -789,7 +904,9 @@ describe("main – agent run plumbing", () => {
     const result = await main();
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain("output_schema was provided but agent did not call set_output");
+    expect(result.error).toContain(
+      "output_schema was provided but agent did not call set_output",
+    );
     expect(finalizeSuccessRun).not.toHaveBeenCalled();
   });
 });
@@ -814,7 +931,8 @@ describe("main – error path", () => {
       toolState: getToolState(),
     });
     expect(persistRunArtifacts).toHaveBeenCalledWith(getToolContext());
-    const tracker = vi.mocked(createTodoTracker).mock.results[0]?.value as TodoTracker;
+    const tracker = vi.mocked(createTodoTracker).mock.results[0]
+      ?.value as TodoTracker;
     expect(tracker.cancel).toHaveBeenCalled();
     expect(killTrackedChildren).toHaveBeenCalled();
   });

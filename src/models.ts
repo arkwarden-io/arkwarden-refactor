@@ -51,7 +51,7 @@ export interface ModelAlias {
   fallback: string | undefined;
   /** dynamic-resolution discriminant — see ModelRouting docs */
   routing: ModelRouting | undefined;
-  /** alias key (within same provider) of the cheaper sibling terralens should
+  /** alias key (within same provider) of the cheaper sibling loupe should
    * use as its lens-fanout subagent. e.g. claude-opus → "claude-sonnet". */
   subagentModel: string | undefined;
   /** hide from selectable lists (UI dropdowns, CLI pickers). does NOT affect
@@ -73,7 +73,7 @@ interface ModelDef {
   fallback?: string;
   /** dynamic-resolution discriminant — see ModelRouting docs */
   routing?: ModelRouting;
-  /** alias key (within same provider) of the cheaper sibling terralens should
+  /** alias key (within same provider) of the cheaper sibling loupe should
    * use as its lens-fanout subagent (e.g. claude-opus → "claude-sonnet"). */
   subagentModel?: string;
   /** hide from selectable lists. does NOT affect resolution; for that use `fallback`. */
@@ -426,7 +426,11 @@ export const providers = {
   }),
   "openai-compatible": provider({
     displayName: "OpenAI-compatible endpoint",
-    envVars: ["OPENAI_COMPATIBLE_BASE_URL", "OPENAI_COMPATIBLE_API_KEY", "OPENAI_COMPATIBLE_MODEL_ID"],
+    envVars: [
+      "OPENAI_COMPATIBLE_BASE_URL",
+      "OPENAI_COMPATIBLE_API_KEY",
+      "OPENAI_COMPATIBLE_MODEL_ID",
+    ],
     models: {
       // single routing entry — the endpoint comes from OPENAI_COMPATIBLE_BASE_URL
       // and the model ID from OPENAI_COMPATIBLE_MODEL_ID at run time. lets a user
@@ -569,12 +573,15 @@ export function getModelProvider(slug: string): string {
 
 export function getProviderDisplayName(slug: string): string | undefined {
   const parsed = parseModel(slug);
-  return (providers as Record<string, ProviderConfig>)[parsed.provider]?.displayName;
+  return (providers as Record<string, ProviderConfig>)[parsed.provider]
+    ?.displayName;
 }
 
 export function getModelEnvVars(slug: string): string[] {
   const parsed = parseModel(slug);
-  const providerConfig = (providers as Record<string, ProviderConfig>)[parsed.provider];
+  const providerConfig = (providers as Record<string, ProviderConfig>)[
+    parsed.provider
+  ];
   if (!providerConfig) {
     return [];
   }
@@ -593,7 +600,9 @@ export function getModelEnvVars(slug: string): string[] {
  * see `provider.managedCredentials` and wiki/codex-auth.md. */
 export function getModelManagedCredentials(slug: string): string[] {
   const parsed = parseModel(slug);
-  const providerConfig = (providers as Record<string, ProviderConfig>)[parsed.provider];
+  const providerConfig = (providers as Record<string, ProviderConfig>)[
+    parsed.provider
+  ];
   return providerConfig?.managedCredentials?.slice() ?? [];
 }
 
@@ -614,15 +623,21 @@ export const modelAliases: ModelAlias[] = Object.entries(providers).flatMap(
       // subagentModel is stored as an alias key local to the provider; expand
       // here to a fully-qualified slug so callers can look up the target alias
       // directly without re-deriving the provider.
-      subagentModel: def.subagentModel ? `${providerKey}/${def.subagentModel}` : undefined,
+      subagentModel: def.subagentModel
+        ? `${providerKey}/${def.subagentModel}`
+        : undefined,
       hidden: def.hidden ?? false,
     })),
 );
 
 /** OpenRouter target when Router or OSS funding is active and `repo.model` is null. */
-const defaultProxyAlias = modelAliases.find((a) => a.slug === "deepseek/deepseek-pro");
+const defaultProxyAlias = modelAliases.find(
+  (a) => a.slug === "deepseek/deepseek-pro",
+);
 if (!defaultProxyAlias?.openRouterResolve) {
-  throw new Error("DEFAULT_PROXY_MODEL: deepseek/deepseek-pro missing openRouterResolve");
+  throw new Error(
+    "DEFAULT_PROXY_MODEL: deepseek/deepseek-pro missing openRouterResolve",
+  );
 }
 export const DEFAULT_PROXY_MODEL = defaultProxyAlias.openRouterResolve;
 const defaultProxyDisplayName = defaultProxyAlias.displayName;

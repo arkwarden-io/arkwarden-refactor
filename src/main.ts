@@ -4,13 +4,27 @@ import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { agents } from "#app/agents/index";
+import {
+  createTokenQuota,
+  RUN_TOKEN_QUOTA_INPUT,
+  resolveRunTokenQuota,
+} from "#app/agents/tokenQuota";
 import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
-import { startMcpHttpServer, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
+import {
+  startMcpHttpServer,
+  subagentDeniedToolNames,
+  type ToolContext,
+} from "#app/mcp/server";
 import { coerceLibrary, loadFixMemory } from "#app/mcp/terraform/fixMemory";
+import { coerceNoiseProfile } from "#app/mcp/terraform/noiseProfile";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { coerceProvenTransforms } from "#app/mcp/terraform/transformPacks";
 import { computeModes } from "#app/modes";
-import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
+import {
+  mergeRemediationModeInstructions,
+  mergeReviewModeInstructions,
+} from "#app/reviewQuality";
 import { initToolState } from "#app/toolState";
 import {
   type ActivityTimeout,
@@ -26,11 +40,20 @@ import { recordDiffReadFromToolUse } from "#app/utils/diffCoverage";
 import { onExitSignal } from "#app/utils/exitHandler";
 import { resolveGit, setGitAuthServer } from "#app/utils/gitAuth";
 import { startGitAuthServer } from "#app/utils/gitAuthServer";
-import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github";
+import {
+  createOctokit,
+  writeGitHubUsageSummaryToFile,
+} from "#app/utils/github";
 import { resolveInstructions } from "#app/utils/instructions";
 import { persistLearnings, seedLearningsFile } from "#app/utils/learnings";
-import { describeSetupFailure, executeLifecycleHook } from "#app/utils/lifecycle";
-import { captureModelAuthority, resolveRunModel } from "#app/utils/modelResolver";
+import {
+  describeSetupFailure,
+  executeLifecycleHook,
+} from "#app/utils/lifecycle";
+import {
+  captureModelAuthority,
+  resolveRunModel,
+} from "#app/utils/modelResolver";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { applyOverrides } from "#app/utils/overrides";
 import {
@@ -38,9 +61,20 @@ import {
   packageManagerBinDir,
   resolvePackageManagerSpec,
 } from "#app/utils/packageManager";
-import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
-import { resolveOutputSchema, resolvePayload, resolvePromptInput } from "#app/utils/payload";
-import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
+import {
+  aggregateUsage,
+  patchWorkflowRunFields,
+} from "#app/utils/patchWorkflowRunFields";
+import {
+  resolveOutputSchema,
+  resolvePayload,
+  resolvePromptInput,
+} from "#app/utils/payload";
+import {
+  fetchPreviousSnapshot,
+  persistSummary,
+  seedSummaryFile,
+} from "#app/utils/prSummary";
 import { handleAgentResult } from "#app/utils/run";
 import { resolveRunContextData } from "#app/utils/runContextData";
 import { renderRunError } from "#app/utils/runErrorRenderer";
@@ -51,7 +85,11 @@ import {
 } from "#app/utils/runLifecycle";
 import { logRunStartup } from "#app/utils/runStartupLog";
 import { setEnvAllowlist } from "#app/utils/secrets";
-import { createTempDirectory, setupGit, wipeRunnerLeakSurface } from "#app/utils/setup";
+import {
+  createTempDirectory,
+  setupGit,
+  wipeRunnerLeakSurface,
+} from "#app/utils/setup";
 import { killTrackedChildren } from "#app/utils/subprocess";
 import { resolveTimeoutMs, TIMEOUT_DISABLED } from "#app/utils/time";
 import { Timer } from "#app/utils/timer";
@@ -92,7 +130,9 @@ export async function main(): Promise<MainResult> {
   if (overridesRaw.trim()) {
     const result = applyOverrides({ raw: overridesRaw, env: process.env });
     if (result.applied.length > 0) {
-      log.info(`» applied ${result.applied.length} env override(s): ${result.applied.join(", ")}`);
+      log.info(
+        `» applied ${result.applied.length} env override(s): ${result.applied.join(", ")}`,
+      );
     }
     if (result.denied.length > 0) {
       log.warning(
@@ -116,7 +156,9 @@ export async function main(): Promise<MainResult> {
 
   const toolState = initToolState({
     progressComment:
-      typeof resolvedPromptInput !== "string" ? resolvedPromptInput.progressComment : undefined,
+      typeof resolvedPromptInput !== "string"
+        ? resolvedPromptInput.progressComment
+        : undefined,
   });
 
   // resolve and fingerprint git binary before any agent code runs
@@ -125,7 +167,10 @@ export async function main(): Promise<MainResult> {
   // get job token for initial API calls
   const jobToken = getJobToken();
   const initialOctokit = createOctokit(jobToken);
-  const runContext = await resolveRunContextData({ octokit: initialOctokit, token: jobToken });
+  const runContext = await resolveRunContextData({
+    octokit: initialOctokit,
+    token: jobToken,
+  });
   timer.checkpoint("runContextData");
 
   // Called for its side effect: `createTempDirectory()` sets TERRAMEND_TEMP_DIR,
@@ -173,6 +218,23 @@ export async function main(): Promise<MainResult> {
     ];
   }
 
+  // G7 seed the org's fleet-wide dismissal record so terraform_scan can down-rank
+  // finding types this org has repeatedly waived, with the reasons shown. Not
+  // opt-in like fix memory: it changes only the ORDER of a report that already
+  // contains everything, so there is nothing to consent to. Empty for OSS and
+  // unentitled runs, which then rank exactly as they do today.
+  scanSessionOf(toolState).noiseProfile = coerceNoiseProfile(
+    runContext.noiseProfile,
+  );
+
+  // TC-2.2 seed the org's proven-transform counters so terraform_provider_upgrade
+  // can say how widely a migration has already planned cleanly across the fleet.
+  // Not opt-in for the same reason as the noise profile: it adds a count beside a
+  // transform that is reported either way, and never decides anything.
+  scanSessionOf(toolState).provenTransformLibrary = coerceProvenTransforms(
+    runContext.provenTransforms,
+  );
+
   // resolve tokens first — acquireNewToken needs OIDC env vars for token exchange
   await using tokenRef = await resolveTokens({ push: payload.push });
 
@@ -183,11 +245,12 @@ export async function main(): Promise<MainResult> {
   // for the leak inventory and threat model.
   wipeRunnerLeakSurface();
 
-  // clear OIDC env vars in restricted mode to prevent agent from minting tokens
-  if (payload.shell !== "enabled") {
+  // clear OIDC env vars to prevent the agent from minting tokens. this is NOT
+  // gated on shell mode: `shell: "enabled"` widens the command surface, it does
+  // not grant credential access, and resolveTokens() above already took what the
+  // engine needs. inheritEnv() also denies the pair, so this is defence in depth.
     delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
     delete process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-  }
 
   // create octokit with MCP token for GitHub API calls. the refresh fn lets it
   // re-acquire a fresh token on a 401 (post-mint replication window). see #891.
@@ -220,7 +283,9 @@ export async function main(): Promise<MainResult> {
       payload.event.body = resolvedBody;
       // also update prompt if original body was included there
       if (originalBody && payload.prompt.includes(originalBody)) {
-        payload.prompt = payload.prompt.split(originalBody).join(resolvedBody ?? "");
+        payload.prompt = payload.prompt
+          .split(originalBody)
+          .join(resolvedBody ?? "");
       }
     }
 
@@ -277,7 +342,10 @@ export async function main(): Promise<MainResult> {
     // can't collide with it.
     const pmSpec = await resolvePackageManagerSpec(process.cwd());
     if (pmSpec) {
-      await ensurePackageManager({ spec: pmSpec, binDir: packageManagerBinDir(tmpdir) });
+      await ensurePackageManager({
+        spec: pmSpec,
+        binDir: packageManagerBinDir(tmpdir),
+      });
     }
     timer.checkpoint("packageManager");
 
@@ -348,7 +416,9 @@ export async function main(): Promise<MainResult> {
       plan: runContext.plan,
       resolvedModel,
     };
-    await using mcpHttpServer = await startMcpHttpServer(toolContext, { outputSchema });
+    await using mcpHttpServer = await startMcpHttpServer(toolContext, {
+      outputSchema,
+    });
     toolContext.mcpServerUrl = mcpHttpServer.url;
     toolContext.mcpServerToken = mcpHttpServer.token;
     log.info(`» MCP server started at ${mcpHttpServer.url}`);
@@ -356,7 +426,10 @@ export async function main(): Promise<MainResult> {
 
     // derive the subagent deny set from the same tool registry the server just
     // registered (each tool's `mutates` flag), to embed into the agent's gate.
-    const subagentDeniedTools = subagentDeniedToolNames(toolContext, outputSchema);
+    const subagentDeniedTools = subagentDeniedToolNames(
+      toolContext,
+      outputSchema,
+    );
 
     // seed the rolling repo-level learnings tmpfile. the agent reads the file
     // at startup (path is surfaced in the LEARNINGS section of the prompt) and
@@ -385,7 +458,9 @@ export async function main(): Promise<MainResult> {
         // file on disk is the verbatim DB body, so the seed used for
         // change-detection is just `current ?? ""` (trimmed). persistLearnings
         // byte-compares against the trimmed read-back to skip no-op PATCHes.
-        toolState.learningsSeed = (runContext.repoSettings.learnings ?? "").trim();
+        toolState.learningsSeed = (
+          runContext.repoSettings.learnings ?? ""
+        ).trim();
         log.info(
           `» learnings seeded at ${learningsPath} (existing=${runContext.repoSettings.learnings ? "yes" : "no"})`,
         );
@@ -406,8 +481,15 @@ export async function main(): Promise<MainResult> {
     // gated on event being a PR — issue/workflow_dispatch runs have no
     // summarySnapshot to maintain. file path is exposed to the agent via
     // the select_mode response addendum (action/mcp/selectMode.ts).
-    if (payload.generateSummary && payload.event.is_pr && payload.event.issue_number) {
-      const previousSnapshot = await fetchPreviousSnapshot(toolContext, payload.event.issue_number);
+    if (
+      payload.generateSummary &&
+      payload.event.is_pr &&
+      payload.event.issue_number
+    ) {
+      const previousSnapshot = await fetchPreviousSnapshot(
+        toolContext,
+        payload.event.issue_number,
+      );
       const filePath = await seedSummaryFile({ tmpdir, previousSnapshot });
       toolState.summaryFilePath = filePath;
       // capture the exact bytes the agent will see at startup. used by
@@ -466,7 +548,8 @@ export async function main(): Promise<MainResult> {
     if (agentId === "opencode") {
       const pluginDir = join(process.cwd(), ".opencode", "plugin");
       const hasPlugins =
-        existsSync(pluginDir) && readdirSync(pluginDir).some((f) => /\.[jt]sx?$/.test(f));
+        existsSync(pluginDir) &&
+        readdirSync(pluginDir).some((f) => /\.[jt]sx?$/.test(f));
       if (hasPlugins && toolState.dependencyInstallation?.promise) {
         log.info(
           "» .opencode/plugin/ detected — awaiting dependency installation before agent start",
@@ -475,6 +558,18 @@ export async function main(): Promise<MainResult> {
         timer.checkpoint("awaitDepsForPlugins");
       }
     }
+
+    // LLM10 — bound the run in TOKENS as well as in time. The watchdogs below
+    // bound idleness; a remediation loop that cannot converge streams the whole
+    // way and never trips them, and on a self-hosted run no Cloud meter sees it.
+    const tokenQuota = createTokenQuota(
+      resolveRunTokenQuota(payload.maxRunTokens),
+    );
+    log.info(
+      tokenQuota.limit > 0
+        ? `» run token quota: ${tokenQuota.limit.toLocaleString("en-GB")} billable tokens`
+        : `» run token quota: disabled (${RUN_TOKEN_QUOTA_INPUT}: 0)`,
+    );
 
     // run agent, optionally with timeout enforcement
     activityTimeout = createProcessOutputActivityTimeout({
@@ -555,6 +650,7 @@ export async function main(): Promise<MainResult> {
       toolState,
       apiToken: runContext.apiToken,
       onActivityTimeout: onInnerActivityTimeout,
+      tokenQuota,
       onToolUse: (event) => {
         const wasTracked = recordDiffReadFromToolUse({
           state: toolState.diffCoverage,
@@ -591,7 +687,9 @@ export async function main(): Promise<MainResult> {
       // weeks should use --notimeout.
       const usable = resolveTimeoutMs(payload.timeout);
       if (payload.timeout && usable === null) {
-        log.warning(`invalid timeout "${payload.timeout}" (use --notimeout to disable), using 1h`);
+        log.warning(
+          `invalid timeout "${payload.timeout}" (use --notimeout to disable), using 1h`,
+        );
       }
       const timeoutMs = usable ?? 3600000;
       const actualTimeout = usable !== null ? payload.timeout : "1h";
@@ -603,7 +701,11 @@ export async function main(): Promise<MainResult> {
       });
       timeoutPromise.catch(() => {}); // prevent unhandled rejection if agent wins race
       try {
-        result = await Promise.race([agentPromise, timeoutPromise, activityTimeout.promise]);
+        result = await Promise.race([
+          agentPromise,
+          timeoutPromise,
+          activityTimeout.promise,
+        ]);
       } finally {
         clearTimeout(timeoutId);
       }
@@ -645,7 +747,8 @@ export async function main(): Promise<MainResult> {
       silent: payload.event.silent ?? false,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : "unknown error occurred";
+    const errorMessage =
+      error instanceof Error ? error.message : "unknown error occurred";
     progressCallbackDisabled = true;
     todoTracker?.cancel();
     killTrackedChildren();

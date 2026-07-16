@@ -9,7 +9,10 @@ import type {
   PrepOptions,
 } from "#app/prep/types";
 import { log } from "#app/utils/cli";
-import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
+import {
+  ensurePackageManager,
+  resolvePackageManagerSpec,
+} from "#app/utils/packageManager";
 import { spawn } from "#app/utils/subprocess";
 
 async function isCommandAvailable(command: string): Promise<boolean> {
@@ -21,6 +24,12 @@ async function isCommandAvailable(command: string): Promise<boolean> {
   return result.exitCode === 0;
 }
 
+/**
+ * Escape hatch for the one installer we cannot verify (see `installFallback`).
+ * Opt-in by name so enabling it is a deliberate, auditable choice.
+ */
+const ALLOW_REMOTE_INSTALL_SCRIPT = "TERRAMEND_ALLOW_REMOTE_INSTALL_SCRIPT";
+
 // fallback installers for managers corepack doesn't ship shims for.
 // pnpm and yarn are handled by `ensurePackageManager` (corepack); bun and
 // deno fall through to here because corepack ignores them.
@@ -29,12 +38,39 @@ async function installFallback(
   installSpec: string,
 ): Promise<string | null> {
   if (name === "npm") return null;
-  log.info(`» installing ${installSpec} via npm install -g (corepack does not manage ${name})`);
+
+  // Deno has no npm-installable shim, so upstream's documented path is
+  // `curl … | sh` — piping a remote script straight into a shell, with no
+  // pinned version and nothing to verify it against. That contradicts the
+  // supply-chain posture the rest of the engine holds (the agent CLIs are
+  // version-pinned AND digest-verified, see utils/install.ts), so it is
+  // fail-closed: we do not execute an unverifiable remote script by default.
+  //
+  // Pre-installing deno on the runner is the supported path — `isCommandAvailable`
+  // above short-circuits before we ever get here.
+  if (name === "deno" && process.env[ALLOW_REMOTE_INSTALL_SCRIPT] !== "true") {
+    return (
+      `refusing to install deno by piping a remote script into a shell ` +
+      `(curl https://deno.land/install.sh | sh) — it is neither version-pinned nor ` +
+      `integrity-verified. Install deno on the runner before this step (e.g. the ` +
+      `denoland/setup-deno action, which pins a version), or set ` +
+      `${ALLOW_REMOTE_INSTALL_SCRIPT}=true to accept the risk explicitly.`
+    );
+  }
+
+  log.info(
+    `» installing ${installSpec} via npm install -g (corepack does not manage ${name})`,
+  );
   const args =
     name === "deno"
       ? ["-c", "curl -fsSL https://deno.land/install.sh | sh"]
       : ["install", "-g", installSpec];
   const cmd = name === "deno" ? "sh" : "npm";
+  if (name === "deno") {
+    log.warning(
+      `» ${ALLOW_REMOTE_INSTALL_SCRIPT}=true — executing an unverified remote install script`,
+    );
+  }
   const result = await spawn({
     cmd,
     args,
@@ -69,7 +105,10 @@ export const installNodeDependencies: PrepDefinition = {
     // mask the very case we're trying to detect — declared manager but no
     // lockfile committed).
     const declared = await resolvePackageManagerSpec(process.cwd());
-    const detected = await detect({ cwd: process.cwd(), strategies: ["lockfile"] });
+    const detected = await detect({
+      cwd: process.cwd(),
+      strategies: ["lockfile"],
+    });
 
     const packageManager: NodePackageManager =
       declared?.name ?? (detected?.name as NodePackageManager) ?? "npm";
@@ -102,10 +141,18 @@ export const installNodeDependencies: PrepDefinition = {
 
       let provisioned = false;
       if (declared)
-        provisioned = await ensurePackageManager({ spec: declared, binDir: options.binDir });
+        provisioned = await ensurePackageManager({
+          spec: declared,
+          binDir: options.binDir,
+        });
       if (!provisioned) {
-        const fallbackSpec = declared ? `${declared.name}@${declared.version}` : packageManager;
-        const installError = await installFallback(packageManager, fallbackSpec);
+        const fallbackSpec = declared
+          ? `${declared.name}@${declared.version}`
+          : packageManager;
+        const installError = await installFallback(
+          packageManager,
+          fallbackSpec,
+        );
         if (installError) {
           return {
             language: "node",
@@ -141,7 +188,12 @@ export const installNodeDependencies: PrepDefinition = {
       log.info(
         `» skipping ${packageManager} install: no lockfile found (would otherwise risk lockfile drift)`,
       );
-      return { language: "node", packageManager, dependenciesInstalled: false, issues: [] };
+      return {
+        language: "node",
+        packageManager,
+        dependenciesInstalled: false,
+        issues: [],
+      };
     }
 
     const resolved = resolveCommand(agent, "frozen", []);
@@ -169,7 +221,10 @@ export const installNodeDependencies: PrepDefinition = {
       env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "" },
     });
 
-    const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+    const output = [result.stdout, result.stderr]
+      .filter(Boolean)
+      .join("\n")
+      .trim();
     if (output) {
       log.startGroup(`${fullCommand} output`);
       log.info(output);

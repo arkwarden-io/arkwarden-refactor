@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import arg from "arg";
+import { PRODUCT_SLUG } from "#app/brand";
 import { startLocalMcpServer } from "#app/mcp/localServer";
 import { setLogSink } from "#app/utils/log";
 
@@ -26,11 +27,11 @@ interface McpCliParams {
 
 function printMcpUsage(params: { stream: typeof console.log; prog: string }): void {
   params.stream(`usage: ${params.prog} mcp [options]\n`);
-  params.stream("start the local MCP server (stdio) exposing terramend's read-only");
+  params.stream(`start the local MCP server (stdio) exposing ${PRODUCT_SLUG}'s read-only`);
   params.stream("terraform tools — scan, validate, verify, plan, version currency,");
   params.stream("modules, provider schema, roots — to MCP clients like Claude Code,");
   params.stream("Cursor, or Windsurf. example registration:");
-  params.stream("  claude mcp add terramend -- npx -y terramend mcp");
+  params.stream(`  claude mcp add ${PRODUCT_SLUG} -- npx -y ${PRODUCT_SLUG} mcp`);
   params.stream("");
   params.stream("options:");
   params.stream("  --cwd <dir>                   workspace to operate on (default: current dir)");

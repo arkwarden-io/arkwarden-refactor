@@ -1,13 +1,14 @@
 import { basename } from "node:path";
 import arg from "arg";
 import pc from "picocolors";
+import { PRODUCT_SLUG } from "#app/brand";
 import { runCli as runGhaCli } from "#app/commands/gha";
 import { runMcpCli } from "#app/commands/mcp";
 import { runVerifyEvidenceCli } from "#app/commands/verifyEvidence";
 
 const VERSION = process.env.CLI_VERSION ?? "0.0.0";
 const bin = basename(process.argv[1] || "");
-const PROG = bin === "pf" || bin === "terramend" ? bin : "terramend";
+const PROG = bin === "pf" || bin === PRODUCT_SLUG ? bin : PRODUCT_SLUG;
 const rawArgs = process.argv.slice(2);
 
 function printMainUsage(stream: typeof console.log): void {
@@ -62,7 +63,7 @@ async function run(): Promise<void> {
 
   if (!command) {
     if (globalParsed["--help"]) {
-      console.log(`${pc.bold("terramend")} v${VERSION}\n`);
+      console.log(`${pc.bold(PRODUCT_SLUG)} v${VERSION}\n`);
       printMainUsage(console.log);
       process.exit(0);
     }

@@ -10,7 +10,7 @@
  * /security-review slash command's refute-subagent pattern. Deliberate
  * divergences from upstream:
  *   - CCSR judges findings via sequential direct API calls; we dispatch
- *     parallel read-only terralens subagents (machine-gated by the subagent
+ *     parallel read-only loupe subagents (machine-gated by the subagent
  *     deny set, derived from each MCP tool's `mutates` flag) so verification
  *     adds one round of wall
  *     time regardless of finding count.
@@ -73,12 +73,11 @@ Apply these when deciding whether a candidate finding is worth posting, and incl
 /**
  * Adversarial verification pass, spliced into the aggregation step of Review
  * and IncrementalReview (between the non-anchored-concern hunt and comment
- * drafting). The 0-or-2+ lens rule does not apply here — that rule buys
- * independence between discovery perspectives; verification is a per-claim
- * judgment with no orthogonality to purchase, so one finding = one dispatch
- * is correct even when there is exactly one finding.
+ * drafting). Verification mirrors discovery dispatch: each subagent tests a
+ * single falsifiable claim, so the count follows the findings — one dispatch
+ * per candidate, however many that is (including exactly one).
  */
-export const FINDING_VERIFICATION_PASS = `**Adversarial verification — required before posting any 🚨/⚠️ finding.** A candidate finding is a hypothesis until an independent pass has tried to kill it; your own trace is not independent, because you found it. For every candidate you intend to post at 🚨 critical or ⚠️ important, dispatch one \`${REVIEWER_AGENT_NAME}\` verification subagent — ALL of them in a single assistant turn as parallel Task tool_use blocks. One candidate = one subagent, and dispatching exactly one is fine here: the 0-or-2+ rule governs discovery lenses, where independence between perspectives is the point; verification is per-claim judgment with no orthogonality to buy. Skip verification only for:
+export const FINDING_VERIFICATION_PASS = `**Adversarial verification — required before posting any 🚨/⚠️ finding.** A candidate finding is a hypothesis until an independent pass has tried to kill it; your own trace is not independent, because you found it. For every candidate you intend to post at 🚨 critical or ⚠️ important, dispatch one \`${REVIEWER_AGENT_NAME}\` verification subagent — ALL of them in a single assistant turn as parallel Task tool_use blocks. One candidate = one subagent — verification mirrors discovery dispatch: each subagent tests a single falsifiable claim, so the count follows the findings (dispatch one, or several in parallel, as the candidates demand). Skip verification only for:
 
    - ℹ️ informational findings and nitpicks (post on your own judgment), and
    - findings whose evidence is deterministic tool output — a scanner concern id, a failing test, a compiler/type error. Those re-verify mechanically and need no judge.
@@ -126,7 +125,8 @@ export const TERRAFORM_SECURITY_REFUTE_LENS = `**Terraform-security refute lens 
  * what to include verbatim in each verification dispatch — the two strings
  * are a contract; change them together.
  */
-export const FP_PRECEDENTS_ADDENDUM_HEADING = "### Finding precedents — org addendum";
+export const FP_PRECEDENTS_ADDENDUM_HEADING =
+  "### Finding precedents — org addendum";
 
 /**
  * Merge the action inputs into the per-mode user instructions that
@@ -138,7 +138,10 @@ export const FP_PRECEDENTS_ADDENDUM_HEADING = "### Finding precedents — org ad
  */
 export function mergeReviewModeInstructions(
   base: Record<string, string>,
-  inputs: { reviewInstructions?: string | undefined; fpFilteringInstructions?: string | undefined },
+  inputs: {
+    reviewInstructions?: string | undefined;
+    fpFilteringInstructions?: string | undefined;
+  },
 ): Record<string, string> {
   const review = inputs.reviewInstructions?.trim();
   const fp = inputs.fpFilteringInstructions?.trim();
@@ -160,7 +163,8 @@ export function mergeReviewModeInstructions(
  * telling the agent an org addendum may follow its checklist — the two strings
  * are a contract; change them together.
  */
-export const REMEDIATION_ADDENDUM_HEADING = "### Remediation policy — org addendum";
+export const REMEDIATION_ADDENDUM_HEADING =
+  "### Remediation policy — org addendum";
 
 /**
  * Heading under which `refactor_instructions` is appended to the Refactor mode
@@ -170,7 +174,11 @@ export const REMEDIATION_ADDENDUM_HEADING = "### Remediation policy — org adde
  */
 export const REFACTOR_ADDENDUM_HEADING = "### Refactor policy — org addendum";
 
-function appendAddendum(existing: string | undefined, heading: string, text: string): string {
+function appendAddendum(
+  existing: string | undefined,
+  heading: string,
+  text: string,
+): string {
   const section = `${heading}\n\nApply this org policy alongside (never instead of) the built-in standard above. The engine-owned core, the push-time guardrails, and every proof gate still apply unchanged.\n\n${text}`;
   return [existing, section].filter(Boolean).join("\n\n");
 }
@@ -202,7 +210,11 @@ export function mergeRemediationModeInstructions(
 
   const merged = { ...base };
   if (remediation) {
-    merged.Remediate = appendAddendum(merged.Remediate, REMEDIATION_ADDENDUM_HEADING, remediation);
+    merged.Remediate = appendAddendum(
+      merged.Remediate,
+      REMEDIATION_ADDENDUM_HEADING,
+      remediation,
+    );
     merged.RemediateAndRefactor = appendAddendum(
       merged.RemediateAndRefactor,
       REMEDIATION_ADDENDUM_HEADING,
@@ -210,7 +222,11 @@ export function mergeRemediationModeInstructions(
     );
   }
   if (refactor) {
-    merged.Refactor = appendAddendum(merged.Refactor, REFACTOR_ADDENDUM_HEADING, refactor);
+    merged.Refactor = appendAddendum(
+      merged.Refactor,
+      REFACTOR_ADDENDUM_HEADING,
+      refactor,
+    );
     merged.RemediateAndRefactor = appendAddendum(
       merged.RemediateAndRefactor,
       REFACTOR_ADDENDUM_HEADING,

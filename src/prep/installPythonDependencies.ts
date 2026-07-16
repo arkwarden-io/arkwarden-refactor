@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
   PrepDefinition,
@@ -50,6 +50,36 @@ const PYTHON_CONFIGS: PythonConfig[] = [
   },
 ];
 
+/**
+ * A root `pyproject.toml` no longer implies a pip-installable package. When it
+ * lacks a `[build-system]` table (PEP 517/518) it is a tool-config / PEP 735
+ * dependency-groups file (e.g. ruff/mypy under uv), and `pip install .` falls
+ * back to legacy setuptools flat-layout discovery, which hard-fails on monorepos
+ * ("Multiple top-level packages discovered in a flat-layout"). The gate is a
+ * heuristic proxy for "scaffolded as a distributable package": pip treats a
+ * pyproject without `[build-system]` as the legacy setuptools backend and would
+ * proceed, so we trade a rare false-negative to kill the common tooling-only
+ * false positive. Unreadable → treat as not installable (skip, don't crash prep).
+ */
+function pyprojectDeclaresBuildSystem(cwd: string): boolean {
+  try {
+    const content = readFileSync(join(cwd, "pyproject.toml"), "utf8");
+    return /^\s*\[build-system\]/m.test(content);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a detected config file should actually drive an install. Everything
+ * applies except a `pyproject.toml` with no build system — that one is skipped
+ * so a tooling-only pyproject doesn't trigger a doomed `pip install .`.
+ */
+function configApplies(config: PythonConfig, cwd: string): boolean {
+  if (config.file === "pyproject.toml") return pyprojectDeclaresBuildSystem(cwd);
+  return true;
+}
+
 // tool install commands (via pip). Each command is non-empty (executable + args).
 const TOOL_INSTALL_COMMANDS: Record<string, [string, ...string[]]> = {
   pipenv: ["pip", "install", "pipenv"],
@@ -99,16 +129,22 @@ export const installPythonDependencies: PrepDefinition = {
       return false;
     }
 
-    // check if any python config file exists
+    // check if any python config file exists AND actually drives an install
+    // (a tooling-only pyproject.toml without a [build-system] table does not).
     const cwd = process.cwd();
-    return PYTHON_CONFIGS.some((config) => existsSync(join(cwd, config.file)));
+    return PYTHON_CONFIGS.some(
+      (config) => existsSync(join(cwd, config.file)) && configApplies(config, cwd),
+    );
   },
 
   run: async (options: PrepOptions): Promise<PythonPrepResult> => {
     const cwd = process.cwd();
 
-    // find the first matching config
-    const config = PYTHON_CONFIGS.find((c) => existsSync(join(cwd, c.file)));
+    // find the first matching config that actually drives an install (skips a
+    // tooling-only pyproject.toml, letting a lower-priority config win instead).
+    const config = PYTHON_CONFIGS.find(
+      (c) => existsSync(join(cwd, c.file)) && configApplies(c, cwd),
+    );
     if (!config) {
       return {
         language: "python",
