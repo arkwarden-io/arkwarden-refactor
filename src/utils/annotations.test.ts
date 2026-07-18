@@ -58,3 +58,18 @@ describe("buildFindingAnnotations", () => {
     expect(out).toEqual([]);
   });
 });
+describe("buildFindingAnnotations redaction (LLM02)", () => {
+  it("scrubs a secret echoed from repo content out of the annotation message", () => {
+    const out = buildFindingAnnotations(
+      [
+        concern({
+          evidence:
+            "hardcoded token ghp_0123456789abcdefghijABCDEF found in main.tf",
+        }),
+      ],
+      new Set(),
+    );
+    expect(out[0]?.message).not.toContain("ghp_0123456789abcdefghijABCDEF");
+    expect(out[0]?.message).toContain("***");
+  });
+});

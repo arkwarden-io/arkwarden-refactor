@@ -29,15 +29,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { CONFIG_FILE, CONFIG_FILE_JSON, CONFIG_FILE_YAML } from "#app/brand";
 import { log } from "#app/utils/cli";
 import { normalizeExtends, resolvePresets } from "#app/utils/presets";
 
 /** filenames checked, in order; the first that exists wins. `.terramend.json` is
  * listed first so the JSON form takes precedence if a repo (mis)commits both. */
 export const TERRAMEND_CONFIG_FILENAMES = [
-  ".terramend.json",
-  ".terramend.yml",
-  ".terramend.yaml",
+  CONFIG_FILE_JSON,
+  CONFIG_FILE,
+  CONFIG_FILE_YAML,
 ] as const;
 
 /** the repo-level keys `.terramend.yml` may set. Each is the snake_case name of
@@ -71,7 +72,10 @@ export interface ParsedTerramendConfig {
 const KEY_SET: ReadonlySet<string> = new Set(TERRAMEND_CONFIG_KEYS);
 // Keys parsed by a dedicated path, not the scalar value pipeline: `suppressions`
 // (the suppression-policy block) and `extends` (shareable presets).
-const STRUCTURED_KEYS: ReadonlySet<string> = new Set(["suppressions", "extends"]);
+const STRUCTURED_KEYS: ReadonlySet<string> = new Set([
+  "suppressions",
+  "extends",
+]);
 
 /**
  * Normalize a YAML value to the string shape the action-input parsers expect:
@@ -83,7 +87,8 @@ const STRUCTURED_KEYS: ReadonlySet<string> = new Set(["suppressions", "extends"]
 function normalizeValue(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return value.trim() || null;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "number" || typeof value === "boolean")
+    return String(value);
   if (Array.isArray(value)) {
     const items = value
       .filter((v) => v !== null && v !== undefined && typeof v !== "object")
@@ -105,7 +110,7 @@ export function parseTerramendConfig(
   raw: string,
   format: "yaml" | "json" = "yaml",
 ): ParsedTerramendConfig {
-  const label = format === "json" ? ".terramend.json" : ".terramend.yml";
+  const label = format === "json" ? CONFIG_FILE_JSON : CONFIG_FILE;
   let doc: unknown;
   if (format === "json") {
     // An empty/whitespace-only file is a valid no-op; JSON.parse would throw on it.
@@ -114,20 +119,27 @@ export function parseTerramendConfig(
       doc = JSON.parse(raw);
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      return { values: {}, warnings: [`${label} is not valid JSON — ignored (${detail})`] };
+      return {
+        values: {},
+        warnings: [`${label} is not valid JSON — ignored (${detail})`],
+      };
     }
   } else {
     try {
       doc = parseYaml(raw);
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      return { values: {}, warnings: [`${label} is not valid YAML — ignored (${detail})`] };
+      return {
+        values: {},
+        warnings: [`${label} is not valid YAML — ignored (${detail})`],
+      };
     }
   }
   // an empty file / only comments parses to null|undefined — a valid no-op.
   if (doc === null || doc === undefined) return { values: {}, warnings: [] };
   if (typeof doc !== "object" || Array.isArray(doc)) {
-    const shape = format === "json" ? "JSON object" : "YAML mapping (key: value)";
+    const shape =
+      format === "json" ? "JSON object" : "YAML mapping (key: value)";
     return { values: {}, warnings: [`${label} must be a ${shape} — ignored`] };
   }
 
@@ -148,7 +160,9 @@ export function parseTerramendConfig(
     }
     const normalized = normalizeValue(value);
     if (normalized === null) {
-      warnings.push(`${label}: ignoring "${key}" — expected a string or a list of strings`);
+      warnings.push(
+        `${label}: ignoring "${key}" — expected a string or a list of strings`,
+      );
       continue;
     }
     values[key as TerramendConfigKey] = normalized;
@@ -161,7 +175,9 @@ export function parseTerramendConfig(
  * found under `cwd`). Returns the normalized values, logging any warnings. A
  * missing file resolves to `{}` silently — the common, valid case.
  */
-export function loadTerramendConfig(cwd: string | undefined): TerramendFileValues {
+export function loadTerramendConfig(
+  cwd: string | undefined,
+): TerramendFileValues {
   const root = cwd ?? process.cwd();
   for (const name of TERRAMEND_CONFIG_FILENAMES) {
     let raw: string;

@@ -1,3 +1,4 @@
+import { OIDC_AUDIENCE } from "#app/brand";
 import { log } from "#app/utils/cli";
 import { resolveApiUrl } from "#app/utils/cloudFetchCore";
 
@@ -37,5 +38,5 @@ export function isBackendConfigured(): boolean {
  * Single-source so all three engine call sites can never drift from the Cloud default.
  */
 export function cloudOidcAudience(): string {
-  return process.env.GITHUB_OIDC_AUDIENCE || "terramend-api";
+  return process.env.GITHUB_OIDC_AUDIENCE || OIDC_AUDIENCE;
 }

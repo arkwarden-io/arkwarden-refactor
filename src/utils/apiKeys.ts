@@ -1,3 +1,4 @@
+import { DOCS_URL, PRODUCT_NAME } from "#app/brand";
 import {
   BEDROCK_MODEL_ID_ENV,
   OPENAI_COMPATIBLE_MODEL_ID_ENV,
@@ -26,9 +27,9 @@ function buildMissingApiKeyError(params: { owner: string; name: string }): strin
   const settingsUrl = `${getApiUrl()}/console/${params.owner}/${params.name}`;
 
   return [
-    `**${MISSING_KEY_MARKER}** — Terramend needs at least one LLM provider API key (e.g. \`ANTHROPIC_API_KEY\`, \`OPENAI_API_KEY\`, \`GEMINI_API_KEY\`) configured as a GitHub Actions secret.`,
+    `**${MISSING_KEY_MARKER}** — ${PRODUCT_NAME} needs at least one LLM provider API key (e.g. \`ANTHROPIC_API_KEY\`, \`OPENAI_API_KEY\`, \`GEMINI_API_KEY\`) configured as a GitHub Actions secret.`,
     "",
-    `[Open repo secrets →](${githubSecretsUrl}) · [Configure model →](${settingsUrl}) · [Setup docs →](https://docs.terramend.dev/keys) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
+    `[Open repo secrets →](${githubSecretsUrl}) · [Configure model →](${settingsUrl}) · [Setup docs →](${DOCS_URL}/keys) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
   ].join("\n");
 }
 
@@ -49,7 +50,7 @@ add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then
 
 \`AWS_BEARER_TOKEN_BEDROCK\` may be substituted with \`AWS_ACCESS_KEY_ID\` + \`AWS_SECRET_ACCESS_KEY\` (and optional \`AWS_SESSION_TOKEN\`) if you prefer access keys.
 
-for full setup instructions, see https://docs.terramend.dev/bedrock`;
+for full setup instructions, see ${DOCS_URL}/bedrock`;
 }
 
 function buildVertexSetupError(params: { owner: string; name: string; missing: string[] }): string {
@@ -64,7 +65,7 @@ add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then
   ${VERTEX_LOCATION_ENV}: global
   ${VERTEX_MODEL_ID_ENV}: <vertex-model-id>
 
-for full setup instructions, see https://docs.terramend.dev/vertex`;
+for full setup instructions, see ${DOCS_URL}/vertex`;
 }
 
 function buildOpenAiCompatibleSetupError(params: {
@@ -82,7 +83,7 @@ add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then
   ${OPENAI_COMPATIBLE_MODEL_ID_ENV}: <model-id-your-endpoint-serves>
   ${OPENAI_COMPATIBLE_API_KEY_ENV}: \${{ secrets.${OPENAI_COMPATIBLE_API_KEY_ENV} }}   # optional for keyless self-hosted servers
 
-for full setup instructions, see https://docs.terramend.dev/openai-compatible`;
+for full setup instructions, see ${DOCS_URL}/openai-compatible`;
 }
 
 function hasEnvVar(name: string): boolean {
@@ -287,18 +288,18 @@ export function formatApiKeyErrorSummary(params: {
   // rotation — give it its own CTA (upstream #931).
   if (isOAuthCredentialExpiredError(params.raw)) {
     return [
-      `**Your credential expired.** A subscription/OAuth token or short-lived Bedrock bearer Terramend used is no longer valid — refreshing it (not rotating an API key) is the fix. Re-issue it and update the matching GitHub Actions secret:`,
+      `**Your credential expired.** A subscription/OAuth token or short-lived Bedrock bearer ${PRODUCT_NAME} used is no longer valid — refreshing it (not rotating an API key) is the fix. Re-issue it and update the matching GitHub Actions secret:`,
       "",
       `- \`CLAUDE_CODE_OAUTH_TOKEN\` — re-mint the Claude subscription token, then update the secret.`,
       `- Bedrock \`AWS_BEARER_TOKEN_BEDROCK\` — re-issue the bearer, or switch to \`AWS_ACCESS_KEY_ID\`/\`AWS_SECRET_ACCESS_KEY\`.`,
       "",
-      `[Update repo secret →](${githubSecretsUrl}) · [Setup docs →](https://docs.terramend.dev/keys) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
+      `[Update repo secret →](${githubSecretsUrl}) · [Setup docs →](${DOCS_URL}/keys) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
     ].join("\n");
   }
 
   return [
     `**Your LLM provider API key was rejected (401/403).** Rotate the key in your provider dashboard, then update the matching GitHub Actions secret.`,
     "",
-    `[Update repo secret →](${githubSecretsUrl}) · [Model settings →](${settingsUrl}) · [Setup docs →](https://docs.terramend.dev/keys) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
+    `[Update repo secret →](${githubSecretsUrl}) · [Model settings →](${settingsUrl}) · [Setup docs →](${DOCS_URL}/keys) · [Ask in Discord →](https://discord.gg/8y96raFg8e)`,
   ].join("\n");
 }

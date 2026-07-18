@@ -1,3 +1,4 @@
+import { PRODUCT_NAME, TOKEN_PREFIX } from "#app/brand";
 import type { PushPermission, ShellPermission } from "#app/external";
 import { apiFetch } from "#app/utils/apiFetch";
 import { isBackendConfigured } from "#app/utils/apiUrl";
@@ -85,6 +86,19 @@ export interface RunContext {
    *  untrusted blob coerced engine-side (utils/fixMemory `coerceLibrary`). `[]`
    *  for OSS / unentitled / unconfigured runs. */
   provenFixes: unknown[];
+  /** G7 the org's fleet-wide dismissal record — which rules this org has waived,
+   *  across how many DISTINCT repos, with the reasons given. A SURFACING signal
+   *  only: it reorders the low-severity tail and can neither suppress a finding
+   *  nor change a verdict (see `terraform/noiseProfile`). An untrusted blob
+   *  coerced engine-side, same posture as {@link RunContext.provenFixes}. `[]`
+   *  for OSS / unentitled / unconfigured runs. */
+  noiseProfile: unknown[];
+  /** TC-2.2 the org's fleet-wide record of provider-upgrade transforms that have
+   *  already planned cleanly elsewhere — counters keyed by transform id, never
+   *  another repo's configuration. Annotates a detected transform with how widely
+   *  it has been proven. An untrusted blob coerced engine-side, same posture as
+   *  {@link RunContext.provenFixes}. `[]` for OSS / unentitled / unconfigured runs. */
+  provenTransforms: unknown[];
   /** Cloud-managed module credentials (see {@link ModuleCredentials}); undefined
    *  when none are stored for this repo. */
   moduleCredentials?: ModuleCredentials;
@@ -113,6 +127,8 @@ const defaultRunContext: RunContext = {
   plan: "none",
   requiredControls: [],
   provenFixes: [],
+  noiseProfile: [],
+  provenTransforms: [],
 };
 
 function fellBackToDefaults(reason: string): RunContext {
@@ -137,18 +153,18 @@ function fellBackToDefaults(reason: string): RunContext {
 function cloudAuthHint(status: number, oidcToken: string | undefined): string {
   if (!oidcToken) {
     return (
-      `» Terramend Cloud rejected this run (HTTP ${status}) and NO GitHub Actions OIDC token was ` +
-      "available. To report via the Terramend GitHub App (tokenless), add `id-token: write` to this " +
-      "workflow's `permissions:` block — no secret needed. Or pass an `api_token` input (a tmnd_ org " +
+      `» ${PRODUCT_NAME} Cloud rejected this run (HTTP ${status}) and NO GitHub Actions OIDC token was ` +
+      `available. To report via the ${PRODUCT_NAME} GitHub App (tokenless), add \`id-token: write\` to this ` +
+      `workflow's \`permissions:\` block — no secret needed. Or pass an \`api_token\` input (a ${TOKEN_PREFIX} org ` +
       "token from the Cloud Tokens page) to use the org-token path instead. Until then this run can't " +
       "reach Cloud and runs as pure OSS (results stay in CI)."
     );
   }
   return (
-    `» Terramend Cloud rejected this run's GitHub OIDC identity (HTTP ${status}). The OIDC token was ` +
-    "sent, so `id-token: write` is set correctly — check instead that the Terramend GitHub App is " +
+    `» ${PRODUCT_NAME} Cloud rejected this run's GitHub OIDC identity (HTTP ${status}). The OIDC token was ` +
+    `sent, so \`id-token: write\` is set correctly — check instead that the ${PRODUCT_NAME} GitHub App is ` +
     "installed on this repository's owner, and that `GITHUB_OIDC_AUDIENCE` (if you set it) matches " +
-    "the value configured in Terramend Cloud."
+    `the value configured in ${PRODUCT_NAME} Cloud.`
   );
 }
 
@@ -198,7 +214,10 @@ export async function fetchRunContext(params: {
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      if ((response.status === 401 || response.status === 403) && isBackendConfigured()) {
+      if (
+        (response.status === 401 || response.status === 403) &&
+        isBackendConfigured()
+      ) {
         log.warning(cloudAuthHint(response.status, params.oidcToken));
       }
       return fellBackToDefaults(`run-context HTTP ${response.status}`);
@@ -211,7 +230,12 @@ export async function fetchRunContext(params: {
       plan?: AccountPlan;
       requiredControls?: string[];
       provenFixes?: unknown[];
-      moduleCredentials?: { moduleFetchToken?: unknown; registryToken?: unknown };
+      provenTransforms?: unknown[];
+      noiseProfile?: unknown[];
+      moduleCredentials?: {
+        moduleFetchToken?: unknown;
+        registryToken?: unknown;
+      };
     } | null;
 
     if (data === null) {
@@ -233,12 +257,20 @@ export async function fetchRunContext(params: {
       apiToken: data.apiToken,
       oss: data.oss ?? false,
       plan: data.plan ?? "none",
-      requiredControls: Array.isArray(data.requiredControls) ? data.requiredControls : [],
+      requiredControls: Array.isArray(data.requiredControls)
+        ? data.requiredControls
+        : [],
       provenFixes: Array.isArray(data.provenFixes) ? data.provenFixes : [],
+      provenTransforms: Array.isArray(data.provenTransforms)
+        ? data.provenTransforms
+        : [],
+      noiseProfile: Array.isArray(data.noiseProfile) ? data.noiseProfile : [],
       ...(moduleCredentials ? { moduleCredentials } : {}),
     };
   } catch (err) {
     clearTimeout(timeoutId);
-    return fellBackToDefaults(err instanceof Error ? err.message : "request failed");
+    return fellBackToDefaults(
+      err instanceof Error ? err.message : "request failed",
+    );
   }
 }

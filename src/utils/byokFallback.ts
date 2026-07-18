@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "#app/brand";
 import type { AgentId } from "#app/external";
 import { getModelEnvVars, getProviderDisplayName } from "#app/models";
 import { hasEnvVar } from "#app/utils/env";
@@ -77,14 +78,17 @@ export function selectFallbackModelIfNeeded(input: {
   agentName: AgentId;
 }): FallbackDecision {
   if (!input.resolvedModel) return { kind: "use-resolved" };
-  if (input.resolvedModel === FREE_FALLBACK_SLUG) return { kind: "use-resolved" };
+  if (input.resolvedModel === FREE_FALLBACK_SLUG)
+    return { kind: "use-resolved" };
   if (!input.resolvedModel.includes("/")) return { kind: "use-resolved" };
   // OpenAI-compatible BYOK ids can contain a `/` (e.g. a HuggingFace `org/model`),
   // so the no-slash skip above misses them. `validateOpenAiCompatibleSetup` covers
   // base-URL/model-id presence; `opencode models` can't see a custom endpoint.
-  if (isOpenAiCompatibleRoute(input.resolvedModel)) return { kind: "use-resolved" };
+  if (isOpenAiCompatibleRoute(input.resolvedModel))
+    return { kind: "use-resolved" };
   if (input.agentName === "claude") return { kind: "use-resolved" };
-  if (input.authorized.has(input.resolvedModel)) return { kind: "use-resolved" };
+  if (input.authorized.has(input.resolvedModel))
+    return { kind: "use-resolved" };
 
   // resolved model is NOT in OpenCode's authorized set. split the two cases:
   if (input.providerKeyPresent) {
@@ -93,7 +97,11 @@ export function selectFallbackModelIfNeeded(input: {
     return { kind: "unavailable", model: input.resolvedModel };
   }
   // no key at all → genuine BYOK gap → free safety net so the run still works.
-  return { kind: "fallback", from: input.resolvedModel, to: FREE_FALLBACK_SLUG };
+  return {
+    kind: "fallback",
+    from: input.resolvedModel,
+    to: FREE_FALLBACK_SLUG,
+  };
 }
 
 /**
@@ -119,7 +127,7 @@ export function buildUnavailableModelError(input: {
   return [
     `model "${input.model}" is not available to your ${providerLabel} key.`,
     ``,
-    `A provider credential is present, so Terramend did not fall back to the free model —`,
+    `A provider credential is present, so ${PRODUCT_NAME} did not fall back to the free model —`,
     `it surfaces this instead so you can pick a valid id. Models your key can serve:`,
     ``,
     list,

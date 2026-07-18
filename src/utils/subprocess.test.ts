@@ -146,6 +146,66 @@ describe("spawn error path", () => {
     expect(result.stderr).toBe("diagnostic-output");
   });
 
+  describe("abortSignal", () => {
+    it("kills the child and rejects with the caller's reason", async () => {
+      // the seam the LLM10 token quota uses: the activity timer bounds
+      // IDLENESS, and the runs this stops are the ones that never go idle.
+      const controller = new AbortController();
+      const reason = new Error("run token quota exhausted");
+      // abort on the child's FIRST output rather than on a wall-clock delay:
+      // under a loaded parallel test run, bash startup alone can outlast a
+      // fixed timer and the abort would land before there was a process.
+      const err = await spawn({
+        cmd: "bash",
+        // keeps producing output, so the activity timer would never fire
+        args: ["-c", "while true; do echo tick; done"],
+        env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
+        activityTimeout: 0,
+        retain: "none",
+        onStdout: () => controller.abort(reason),
+        abortSignal: controller.signal,
+      }).catch((e) => e);
+
+      expect(err).toBe(reason);
+    }, 30_000);
+
+    /**
+     * The abort kills the child, so the child stops producing output. If the
+     * abort reason were not checked first, a slow close would be reported as
+     * an activity timeout and bury the real cause.
+     */
+    it("reports the abort reason, never a derived activity timeout", async () => {
+      const controller = new AbortController();
+      const reason = new Error("quota-abort-not-a-hang");
+      controller.abort(reason);
+
+      const err = await spawn({
+        cmd: "bash",
+        args: ["-c", "sleep 5"],
+        env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
+        activityTimeout: 50,
+        retain: "none",
+        abortSignal: controller.signal,
+      }).catch((e) => e);
+
+      expect(err).toBe(reason);
+      expect(String(err)).not.toMatch(/activity timeout/i);
+    }, 15_000);
+
+    it("leaves an unaborted run completely untouched", async () => {
+      const controller = new AbortController();
+      const result = await spawn({
+        cmd: "bash",
+        args: ["-c", "echo fine"],
+        env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
+        activityTimeout: 0,
+        abortSignal: controller.signal,
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("fine");
+    });
+  });
+
   it("TailBuffer drops oldest bytes once the cap is exceeded", () => {
     const buf = new TailBuffer(10);
     buf.append("0123456789");

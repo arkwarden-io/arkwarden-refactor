@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import * as core from "@actions/core";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
+import { DOCS_URL, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { apiFetch } from "#app/utils/apiFetch";
 import { cloudOidcAudience } from "#app/utils/apiUrl";
 import { retry } from "#app/utils/retry";
@@ -64,7 +65,8 @@ interface RepositoriesResponse {
 function isOIDCAvailable(): boolean {
   // OIDC requires both env vars to be set (only in real GitHub Actions with id-token permission)
   return Boolean(
-    process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL &&
+    process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
   );
 }
 
@@ -85,13 +87,24 @@ export function readOidcCreds(): OidcCreds | undefined {
  * `${url}&audience=` shape + bearer request token). Lets a re-mint succeed after
  * the ACTIONS_ID_TOKEN_REQUEST_* env vars `core.getIDToken` reads are scrubbed.
  */
-export async function fetchOidcIdToken(creds: OidcCreds, audience: string): Promise<string> {
-  const res = await fetch(`${creds.requestUrl}&audience=${encodeURIComponent(audience)}`, {
-    headers: { Authorization: `Bearer ${creds.requestToken}`, Accept: "application/json" },
+export async function fetchOidcIdToken(
+  creds: OidcCreds,
+  audience: string,
+): Promise<string> {
+  const res = await fetch(
+    `${creds.requestUrl}&audience=${encodeURIComponent(audience)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${creds.requestToken}`,
+        Accept: "application/json",
+      },
     signal: AbortSignal.timeout(10_000),
-  });
+    },
+  );
   if (!res.ok) {
-    throw new Error(`OIDC token request failed: ${res.status} ${res.statusText}`);
+    throw new Error(
+      `OIDC token request failed: ${res.status} ${res.statusText}`,
+    );
   }
   const body = (await res.json()) as { value?: unknown };
   if (typeof body.value !== "string" || !body.value) {
@@ -131,7 +144,7 @@ type GitHubAppPermissions = {
  * Stashed GitHub Actions OIDC request credentials (`ACTIONS_ID_TOKEN_REQUEST_URL`
  * + `_TOKEN`). Captured by {@link readOidcCreds} while the env vars are still
  * present so a mid-run token re-mint can fetch a fresh OIDC JWT even after main.ts
- * scrubs those vars from the env in restricted mode.
+ * scrubs those vars from the env (which it does in every shell mode).
  */
 export type OidcCreds = { requestUrl: string; requestToken: string };
 
@@ -159,7 +172,9 @@ class TokenExchangeError extends Error {
   }
 }
 
-async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
+async function acquireTokenViaOIDC(
+  opts?: AcquireTokenOptions,
+): Promise<string> {
   const oidcToken = opts?.oidc
     ? await fetchOidcIdToken(opts.oidc, cloudOidcAudience())
     : await core.getIDToken(cloudOidcAudience());
@@ -183,7 +198,9 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
         Authorization: `Bearer ${oidcToken}`,
         "Content-Type": "application/json",
       },
-      body: opts?.permissions ? JSON.stringify({ permissions: opts.permissions }) : undefined,
+      body: opts?.permissions
+        ? JSON.stringify({ permissions: opts.permissions })
+        : undefined,
       signal: controller.signal,
     });
 
@@ -268,7 +285,7 @@ const githubRequest = async <T>(
   const url = `https://api.github.com${path}`;
   const requestHeaders = {
     Accept: "application/vnd.github.v3+json",
-    "User-Agent": "Terramend-Installation-Token-Generator/1.0",
+    "User-Agent": `${PRODUCT_NAME}-Installation-Token-Generator/1.0`,
     ...headers,
   };
 
@@ -295,15 +312,19 @@ const checkRepositoryAccess = async (
   repoName: string,
 ): Promise<boolean> => {
   try {
-    const response = await githubRequest<RepositoriesResponse>("/installation/repositories", {
+    const response = await githubRequest<RepositoriesResponse>(
+      "/installation/repositories",
+      {
       headers: { Authorization: `token ${token}` },
-    });
+      },
+    );
 
     const ownerLower = repoOwner.toLowerCase();
     const nameLower = repoName.toLowerCase();
     return response.repositories.some(
       (repo) =>
-        repo.owner.login.toLowerCase() === ownerLower && repo.name.toLowerCase() === nameLower,
+        repo.owner.login.toLowerCase() === ownerLower &&
+        repo.name.toLowerCase() === nameLower,
     );
   } catch {
     return false;
@@ -339,29 +360,53 @@ const findInstallationId = async (
   repoOwner: string,
   repoName: string,
 ): Promise<number> => {
-  const installations = await githubRequest<Installation[]>("/app/installations", {
+  const installations = await githubRequest<Installation[]>(
+    "/app/installations",
+    {
     headers: { Authorization: `Bearer ${jwt}` },
-  });
+    },
+  );
 
+  // Probing each installation is best-effort — one that legitimately can't mint a
+  // token (suspended, revoked) must not abort the search. But swallowing the error
+  // entirely made a systemic failure (a malformed App private key, a clock skew
+  // rejecting every JWT) surface as the misleading "no installation found", which
+  // sends the reader to reinstall an App that is in fact installed correctly. Keep
+  // the last error and surface it alongside the diagnosis.
+  let lastError: unknown;
   for (const installation of installations) {
     try {
       const tempToken = await createInstallationToken(jwt, installation.id);
-      const hasAccess = await checkRepositoryAccess(tempToken, repoOwner, repoName);
+      const hasAccess = await checkRepositoryAccess(
+        tempToken,
+        repoOwner,
+        repoName,
+      );
 
       if (hasAccess) {
         return installation.id;
       }
-    } catch {}
+    } catch (error) {
+      lastError = error;
+    }
   }
 
+  const detail =
+    lastError === undefined
+      ? ""
+      : ` Last error while probing ${installations.length} installation(s): ${
+          lastError instanceof Error ? lastError.message : String(lastError)
+        }`;
   throw new Error(
     `No installation found with access to ${repoOwner}/${repoName}. ` +
-      "Ensure the GitHub App is installed on the target repository.",
+      `Ensure the GitHub App is installed on the target repository.${detail}`,
   );
 };
 
 // for local development only
-async function acquireTokenViaGitHubApp(opts?: AcquireTokenOptions): Promise<string> {
+async function acquireTokenViaGitHubApp(
+  opts?: AcquireTokenOptions,
+): Promise<string> {
   if (!process.env.GITHUB_APP_ID || !process.env.GITHUB_PRIVATE_KEY) {
     throw new Error(
       "cannot acquire token via GitHub App: GITHUB_APP_ID and GITHUB_PRIVATE_KEY must be set",
@@ -378,7 +423,11 @@ async function acquireTokenViaGitHubApp(opts?: AcquireTokenOptions): Promise<str
   };
 
   const jwt = generateJWT(config.appId, config.privateKey);
-  const installationId = await findInstallationId(jwt, config.repoOwner, config.repoName);
+  const installationId = await findInstallationId(
+    jwt,
+    config.repoOwner,
+    config.repoName,
+  );
   return await createInstallationToken(jwt, installationId, opts?.permissions);
 }
 
@@ -411,10 +460,12 @@ export async function ensureGitHubToken(): Promise<void> {
   }
 }
 
-export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<string> {
+export async function acquireNewToken(
+  opts?: AcquireTokenOptions,
+): Promise<string> {
   // stashed OIDC creds (opts.oidc) take the OIDC path even after the
   // ACTIONS_ID_TOKEN_REQUEST_* env vars are scrubbed — that's what lets a
-  // mid-run re-mint work in restricted mode. otherwise fall back to the env check.
+  // mid-run re-mint work after the scrub. otherwise fall back to the env check.
   if (opts?.oidc || isOIDCAvailable()) {
     return await retry(() => acquireTokenViaOIDC(opts), {
       label: "token exchange",
@@ -423,7 +474,8 @@ export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<strin
         // retrying just triples our log noise and the user's CI bill (see
         // #693). 5xx/429 are transient (vercel cold start, github outage,
         // rate limit) and should ride the existing backoff.
-        if (error instanceof TokenExchangeError) return error.status >= 500 || error.status === 429;
+        if (error instanceof TokenExchangeError)
+          return error.status >= 500 || error.status === 429;
         return (
           error instanceof Error &&
           (error.message.includes("timed out") ||
@@ -440,19 +492,19 @@ export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<strin
   // local-dev only. see #739.
   if (process.env.GITHUB_ACTIONS === "true") {
     throw new Error(
-      "missing `permissions: id-token: write` on the Terramend workflow job.\n" +
+      `missing \`permissions: id-token: write\` on the ${PRODUCT_NAME} workflow job.\n` +
         "\n" +
-        "Terramend mints short-lived GitHub App installation tokens via OIDC and\n" +
+        `${PRODUCT_NAME} mints short-lived GitHub App installation tokens via OIDC and\n` +
         "requires `id-token: write` to be granted at the job level. add the\n" +
         "following to your workflow yaml:\n" +
         "\n" +
         "  jobs:\n" +
-        "    terramend:\n" +
+        `    ${PRODUCT_SLUG}:\n` +
         "      permissions:\n" +
-        "        id-token: write   # mint Terramend installation tokens via OIDC\n" +
+        `        id-token: write   # mint ${PRODUCT_NAME} installation tokens via OIDC\n` +
         "        contents: read    # for actions/checkout\n" +
         "\n" +
-        "see https://docs.terramend.dev/headless-action#required-permissions for the full template.",
+        `see ${DOCS_URL}/headless-action#required-permissions for the full template.`,
     );
   }
   // local development via GitHub App
@@ -475,7 +527,9 @@ export function parseRepoContext(): RepoContext {
 
   const [owner, name] = githubRepo.split("/");
   if (!owner || !name) {
-    throw new Error(`Invalid GITHUB_REPOSITORY format: ${githubRepo}. Expected 'owner/repo'`);
+    throw new Error(
+      `Invalid GITHUB_REPOSITORY format: ${githubRepo}. Expected 'owner/repo'`,
+    );
   }
 
   return { owner, name };
@@ -527,7 +581,9 @@ function getGitHubUsageSummary(): UsageSummary {
   };
 }
 
-export async function writeGitHubUsageSummaryToFile(path: string): Promise<void> {
+export async function writeGitHubUsageSummaryToFile(
+  path: string,
+): Promise<void> {
   const summary = getGitHubUsageSummary();
   const tmpPath = join(dirname(path), `.usage-summary-${process.pid}.tmp`);
   await writeFile(tmpPath, JSON.stringify(summary));
@@ -600,7 +656,12 @@ export function createOctokit(
       // GitHub rejected the installation token with 401 — re-acquire a fresh one
       // and replay the request once. covers the post-mint replication window
       // where a just-minted token is briefly unrecognised. see pullfrog #891.
-      if (refreshAuth && isObject(error) && "status" in error && error.status === 401) {
+      if (
+        refreshAuth &&
+        isObject(error) &&
+        "status" in error &&
+        error.status === 401
+      ) {
         currentToken = await refreshAuth(sentToken);
         options.headers.authorization = `token ${currentToken}`;
         const response = await request(options);

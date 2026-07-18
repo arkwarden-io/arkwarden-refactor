@@ -77,14 +77,43 @@ afterEach(() => {
 });
 
 describe("resolveGit / verifyGitBinary", () => {
-  it("resolves the git path through which + realpath and fingerprints it", async () => {
+  it("resolves the git path through which/where + realpath and fingerprints it", async () => {
     const { gitAuth } = await loadReadyGitAuth();
-    expect(execSyncMock).toHaveBeenCalledWith("which git", { encoding: "utf-8" });
+    // resolveGit() uses `where` on Windows and `which` elsewhere — the action runs
+    // on Linux, but this repo is developed on Windows, so pin the lookup to the
+    // host's expected command rather than hardcoding the POSIX one (which made
+    // this assertion pass on CI and fail on every maintainer's machine).
+    const expectedLookup = process.platform === "win32" ? "where git" : "which git";
+    expect(execSyncMock).toHaveBeenCalledWith(expectedLookup, { encoding: "utf-8" });
     expect(realpathSyncMock).toHaveBeenCalledWith("/usr/bin/git");
 
     await gitAuth.$git("fetch", ["origin"], { token: "tok" });
     const spawnParams = spawnMock.mock.calls[0]?.[0] as { cmd: string };
     expect(spawnParams.cmd).toBe("/usr/libexec/git-core/git");
+  });
+
+  it("uses `where` on Windows and takes the first match", async () => {
+    const gitAuth = await loadGitAuth();
+    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+    // `where` prints one match per line, CRLF-terminated.
+    execSyncMock.mockReturnValueOnce("C:\\tools\\git\\git.exe\r\nC:\\other\\git.exe\r\n");
+    realpathSyncMock.mockReturnValueOnce("C:\\tools\\git\\git.exe");
+    readFileSyncMock.mockReturnValue(Buffer.from("git-binary-bytes"));
+
+    gitAuth.resolveGit();
+
+    expect(execSyncMock).toHaveBeenCalledWith("where git", { encoding: "utf-8" });
+    expect(realpathSyncMock).toHaveBeenCalledWith("C:\\tools\\git\\git.exe");
+  });
+
+  it("throws when the lookup finds no git on PATH", async () => {
+    const gitAuth = await loadGitAuth();
+    vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+    execSyncMock.mockReturnValueOnce("\n");
+
+    // Fail loudly here rather than letting realpathSync("") throw something
+    // unrelated deeper in the call stack.
+    expect(() => gitAuth.resolveGit()).toThrow("git not found on PATH");
   });
 
   it("$git refuses to run before resolveGit()", async () => {

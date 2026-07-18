@@ -1,5 +1,6 @@
 import type { Agent } from "#app/agents/index";
 import { agents } from "#app/agents/index";
+import { DOCS_URL } from "#app/brand";
 import {
   BEDROCK_MODEL_ID_ENV,
   getModelProvider,
@@ -54,7 +55,7 @@ function resolveSlug(slug: string): string | undefined {
       throw new Error(
         `${BEDROCK_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
           `set it to an AWS Bedrock model ID from the Bedrock console. ` +
-          `see https://docs.terramend.dev/bedrock for setup.`,
+          `see ${DOCS_URL}/bedrock for setup.`,
       );
     }
     return bedrockId;
@@ -65,7 +66,7 @@ function resolveSlug(slug: string): string | undefined {
       throw new Error(
         `${VERTEX_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
           `set it to a Google Vertex AI model ID from Model Garden. ` +
-          `see https://docs.terramend.dev/vertex for setup.`,
+          `see ${DOCS_URL}/vertex for setup.`,
       );
     }
     return vertexId;
@@ -76,7 +77,7 @@ function resolveSlug(slug: string): string | undefined {
       throw new Error(
         `${OPENAI_COMPATIBLE_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
           `set it to the model id your endpoint serves (and ${OPENAI_COMPATIBLE_BASE_URL_ENV} to the endpoint URL). ` +
-          `see https://docs.terramend.dev/openai-compatible for setup.`,
+          `see ${DOCS_URL}/openai-compatible for setup.`,
       );
     }
     return modelId;
@@ -97,7 +98,9 @@ function resolveSlug(slug: string): string | undefined {
  *      (e.g. `bedrock/byok`) defer to a separate env var (`BEDROCK_MODEL_ID`).
  *   3. undefined — agent will auto-select.
  */
-export function resolveModel(ctx: { slug?: string | undefined }): string | undefined {
+export function resolveModel(ctx: {
+  slug?: string | undefined;
+}): string | undefined {
   const envModel = process.env.TERRAMEND_MODEL?.trim();
   if (envModel) {
     return resolveSlug(envModel) ?? envModel;
@@ -121,21 +124,31 @@ export function resolveAgent(ctx: { model?: string | undefined }): Agent {
     if (envAgent in agents) {
       return agents[envAgent as keyof typeof agents];
     }
-    log.warning(`» unknown TERRAMEND_AGENT="${envAgent}" — falling through to auto-select`);
+    log.warning(
+      `» unknown TERRAMEND_AGENT="${envAgent}" — falling through to auto-select`,
+    );
   }
 
   // 2. Bedrock routing: when BEDROCK_MODEL_ID is the resolved model, route
   //    Anthropic IDs through claude-code (which supports Bedrock natively
   //    once CLAUDE_CODE_USE_BEDROCK=1) and everything else through opencode's
   //    `amazon-bedrock` provider.
-  if (ctx.model && hasBedrockAuth() && process.env[BEDROCK_MODEL_ID_ENV]?.trim() === ctx.model) {
+  if (
+    ctx.model &&
+    hasBedrockAuth() &&
+    process.env[BEDROCK_MODEL_ID_ENV]?.trim() === ctx.model
+  ) {
     return isBedrockAnthropicId(ctx.model) ? agents.claude : agents.opencode;
   }
 
   // 3. Vertex routing: same shape as Bedrock, but Anthropic Vertex IDs are
   //    anchored `claude-*` IDs and non-Anthropic models use opencode's
   //    `google-vertex` provider.
-  if (ctx.model && hasVertexAuth() && process.env[VERTEX_MODEL_ID_ENV]?.trim() === ctx.model) {
+  if (
+    ctx.model &&
+    hasVertexAuth() &&
+    process.env[VERTEX_MODEL_ID_ENV]?.trim() === ctx.model
+  ) {
     return isVertexAnthropicId(ctx.model) ? agents.claude : agents.opencode;
   }
 
@@ -194,13 +207,18 @@ export function resolveModelWithGating(input: {
   const decision = selectFallbackModelIfNeeded({
     resolvedModel: initialModel,
     authorized: input.authorized,
-    providerKeyPresent: initialModel ? hasProviderKeyForModel(initialModel) : false,
+    providerKeyPresent: initialModel
+      ? hasProviderKeyForModel(initialModel)
+      : false,
     agentName: initialAgent.name,
   });
 
   if (decision.kind === "unavailable") {
     throw new Error(
-      buildUnavailableModelError({ model: decision.model, authorized: input.authorized }),
+      buildUnavailableModelError({
+        model: decision.model,
+        authorized: input.authorized,
+      }),
     );
   }
 

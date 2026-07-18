@@ -1,5 +1,6 @@
 import * as core from "@actions/core";
 import type { Octokit } from "@octokit/rest";
+import { PRODUCT_NAME } from "#app/brand";
 import { cloudOidcAudience } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 import { type OctokitWithPlugins, parseRepoContext } from "#app/utils/github";
@@ -28,6 +29,14 @@ export interface RunContextData {
   /** §5.12 the org's proven-fix library (untrusted blob; coerced engine-side).
    *  `[]` for OSS / unentitled runs. */
   provenFixes: unknown[];
+  /** TC-2.2 the org's proven provider-upgrade transforms (untrusted blob;
+   *  coerced engine-side). Counters only — never another repo's configuration.
+   *  `[]` for OSS / unentitled runs. */
+  provenTransforms: unknown[];
+  /** G7 the org's fleet-wide dismissal record (untrusted blob; coerced
+   *  engine-side). Reorders surfacing only — never suppresses. `[]` for OSS /
+   *  unentitled runs. */
+  noiseProfile: unknown[];
   /** Cloud-managed module credentials for this repo (a read-only module-repo PAT /
    *  a private-registry token), entered in the dashboard's Refactor dialog. A
    *  fallback for the matching action inputs; an explicit input still wins.
@@ -46,7 +55,7 @@ interface ResolveRunContextDataParams {
 export async function resolveRunContextData(
   params: ResolveRunContextDataParams,
 ): Promise<RunContextData> {
-  log.info(`» running Terramend v${packageJson.version}...`);
+  log.info(`» running ${PRODUCT_NAME} v${packageJson.version}...`);
 
   const repoContext = parseRepoContext();
 
@@ -105,8 +114,8 @@ export async function resolveRunContextData(
     plan: runContext.plan,
     requiredControls: runContext.requiredControls,
     provenFixes: runContext.provenFixes,
-    ...(runContext.moduleCredentials
-      ? { moduleCredentials: runContext.moduleCredentials }
-      : {}),
+    provenTransforms: runContext.provenTransforms,
+    noiseProfile: runContext.noiseProfile,
+    ...(runContext.moduleCredentials ? { moduleCredentials: runContext.moduleCredentials } : {}),
   };
 }

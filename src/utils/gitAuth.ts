@@ -65,7 +65,12 @@ function hashFile(path: string): string {
  * caught by verifyGitBinary() before each authenticated call.
  */
 export function resolveGit(): void {
-  const whichPath = execSync("which git", { encoding: "utf-8" }).trim();
+  // POSIX `which` / Windows `where` — the action runs on Linux, but this repo is
+  // developed on Windows, where `which git` throws and takes the whole run with
+  // it. `where` may print several matches; the first is the one that would run.
+  const lookup = process.platform === "win32" ? "where git" : "which git";
+  const whichPath = execSync(lookup, { encoding: "utf-8" }).split(/\r?\n/)[0]?.trim();
+  if (!whichPath) throw new Error("git not found on PATH");
   const resolvedPath = realpathSync(whichPath);
   const sha256 = hashFile(resolvedPath);
   gitBinary = { path: resolvedPath, sha256 };

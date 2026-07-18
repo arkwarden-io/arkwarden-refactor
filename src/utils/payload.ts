@@ -1,8 +1,12 @@
 import { isAbsolute, resolve } from "node:path";
 import * as core from "@actions/core";
 import { type } from "arktype";
+import { parseRunTokenQuota } from "#app/agents/tokenQuota";
+import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent } from "#app/external";
+import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { BUILTIN_MODE_NAMES } from "#app/modes";
+import { applyBaseRefConfigPolicy } from "#app/utils/baseRefConfig";
 import { log } from "#app/utils/cli";
 import { parseRemediationCommand } from "#app/utils/remediationCommand";
 import type { RepoSettings } from "#app/utils/runContext";
@@ -12,8 +16,16 @@ import { validateCompatibility } from "#app/utils/versioning";
 import packageJson from "#package.json" with { type: "json" };
 
 // tool permission enum types for inputs
-const ShellPermissionInput = type.enumerated("disabled", "restricted", "enabled");
-const PushPermissionInput = type.enumerated("disabled", "restricted", "enabled");
+const ShellPermissionInput = type.enumerated(
+  "disabled",
+  "restricted",
+  "enabled",
+);
+const PushPermissionInput = type.enumerated(
+  "disabled",
+  "restricted",
+  "enabled",
+);
 
 // schema for JSON payload passed via prompt (internal dispatch invocation)
 // note: permissions are intentionally NOT included here to prevent injection attacks
@@ -37,7 +49,11 @@ export const JsonPayload = type({
 });
 
 // permission levels that indicate collaborator status (have push access)
-const COLLABORATOR_PERMISSIONS: AuthorPermission[] = ["admin", "maintain", "write"];
+const COLLABORATOR_PERMISSIONS: AuthorPermission[] = [
+  "admin",
+  "maintain",
+  "write",
+];
 
 // check if the event author has collaborator-level permissions
 function isCollaborator(event: PayloadEvent): boolean {
@@ -69,6 +85,7 @@ export const Inputs = type({
   "concern_ids?": type.string.or("undefined"),
   "grouping?": type.string.or("undefined"),
   "max_prs?": type.string.or("undefined"),
+  "max_run_tokens?": type.string.or("undefined"),
   "pr_concurrent_limit?": type.string.or("undefined"),
   "pr_hourly_limit?": type.string.or("undefined"),
   "allowed_paths?": type.string.or("undefined"),
@@ -86,6 +103,7 @@ export const Inputs = type({
   "opentofu_mcp?": type.string.or("undefined"),
   "fix_memory?": type.string.or("undefined"),
   "tools_enabled?": type.string.or("undefined"),
+  "tools_network?": type.string.or("undefined"),
   "module_fetch_token?": type.string.or("undefined"),
   "module_fetch_ssh_key?": type.string.or("undefined"),
   "registry_token?": type.string.or("undefined"),
@@ -286,7 +304,7 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
     "Detect whether this repository's deployed infrastructure has DRIFTED from its committed",
     "Terraform, and report it. Drift is any change / replace / destroy a plan would make to reconcile",
     "live state with the unchanged code. Prefer the zero-credential path: read a `terraform show -json`",
-    "plan artifact the CI already produced (Terramend never holds cloud creds); otherwise run a",
+    `plan artifact the CI already produced (${PRODUCT_NAME} never holds cloud creds); otherwise run a`,
     "read-only terraform plan against live state.",
     "",
     "Discipline:",
@@ -297,7 +315,7 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
     "2. Report NO DRIFT (clean plan), DRIFT (list the drifted addresses, the blast radius, and call",
     "   out any stateful resource whose reconciliation could destroy data), or INCONCLUSIVE. Treat a",
     "   non-deterministic plan as a perpetual-diff smell, not true drift.",
-    "3. Do NOT modify any files, commit, push, open a PR, or apply — Terramend never reconciles drift",
+    `3. Do NOT modify any files, commit, push, open a PR, or apply — ${PRODUCT_NAME} never reconciles drift`,
     "   itself; the human decides whether to revert the out-of-band change, apply, or update the code.",
     "   Emit a structured output so a scheduled workflow can alert on drift.",
   ].join("\n"),
@@ -320,7 +338,7 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
   CostOptimization: [
     "Reduce this repository's Terraform cost and open ONE scoped, reviewable pull request per",
     "opportunity, each QUANTIFIED by the infracost monthly delta. Cost analysis needs infracost,",
-    "which Terramend does not bundle — when INFRACOST_API_KEY / the infracost CLI is absent, report",
+    `which ${PRODUCT_NAME} does not bundle — when INFRACOST_API_KEY / the infracost CLI is absent, report`,
     "that cost data is unavailable and stop; never guess costs.",
     "",
     "Discipline:",
@@ -387,7 +405,7 @@ export function resolveEffectivePrompt(
   if (!fromJsonPayload && vetted && !isRemediationCommand) {
     if (rawPrompt.trim()) {
       log.warning(
-        `» ignoring the free-form workflow prompt for pinned mode ${mode} — Terramend uses its built-in standard for this mode (the prompt is engine-owned).`,
+        `» ignoring the free-form workflow prompt for pinned mode ${mode} — ${PRODUCT_NAME} uses its built-in standard for this mode (the prompt is engine-owned).`,
       );
     }
     return vetted;
@@ -418,6 +436,7 @@ function resolveNonPromptInputs() {
     concern_ids: core.getInput("concern_ids") || undefined,
     grouping: core.getInput("grouping") || undefined,
     max_prs: core.getInput("max_prs") || undefined,
+    max_run_tokens: core.getInput("max_run_tokens") || undefined,
     pr_concurrent_limit: core.getInput("pr_concurrent_limit") || undefined,
     pr_hourly_limit: core.getInput("pr_hourly_limit") || undefined,
     allowed_paths: core.getInput("allowed_paths") || undefined,
@@ -427,7 +446,8 @@ function resolveNonPromptInputs() {
     autonomy_threshold: core.getInput("autonomy_threshold") || undefined,
     required_controls: core.getInput("required_controls") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
-    cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
+    cost_increase_block_usd:
+      core.getInput("cost_increase_block_usd") || undefined,
     module_catalogue: core.getInput("module_catalogue") || undefined,
     terratest: core.getInput("terratest") || undefined,
     docs: core.getInput("docs") || undefined,
@@ -435,14 +455,17 @@ function resolveNonPromptInputs() {
     opentofu_mcp: core.getInput("opentofu_mcp") || undefined,
     fix_memory: core.getInput("fix_memory") || undefined,
     tools_enabled: core.getInput("tools_enabled") || undefined,
+    tools_network: core.getInput("tools_network") || undefined,
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
     module_fetch_ssh_key: core.getInput("module_fetch_ssh_key") || undefined,
     registry_token: core.getInput("registry_token") || undefined,
     registry_host: core.getInput("registry_host") || undefined,
     refactor_source: core.getInput("refactor_source") || undefined,
     review_instructions: core.getInput("review_instructions") || undefined,
-    fp_filtering_instructions: core.getInput("fp_filtering_instructions") || undefined,
-    remediation_instructions: core.getInput("remediation_instructions") || undefined,
+    fp_filtering_instructions:
+      core.getInput("fp_filtering_instructions") || undefined,
+    remediation_instructions:
+      core.getInput("remediation_instructions") || undefined,
     refactor_instructions: core.getInput("refactor_instructions") || undefined,
     api_token: core.getInput("api_token") || undefined,
   });
@@ -481,7 +504,9 @@ export function parseMode(raw: string | undefined): string | undefined {
   const v = raw?.trim();
   if (!v) return undefined;
   const canonical = MODE_ALIASES[v.toLowerCase()] ?? v;
-  const match = BUILTIN_MODE_NAMES.find((name) => name.toLowerCase() === canonical.toLowerCase());
+  const match = BUILTIN_MODE_NAMES.find(
+    (name) => name.toLowerCase() === canonical.toLowerCase(),
+  );
   if (!match) {
     log.warning(
       `» unknown mode "${v}" — agent will select a mode (valid: ${BUILTIN_MODE_NAMES.join(", ")})`,
@@ -524,7 +549,10 @@ export function parseConcernIds(raw: string | undefined): string[] | undefined {
  * trusted dispatch — so this narrows scope without letting a customer author the
  * prompt. A no-op when there are no targeted ids.
  */
-export function withConcernFocus(prompt: string, concernIds: string[] | undefined): string {
+export function withConcernFocus(
+  prompt: string,
+  concernIds: string[] | undefined,
+): string {
   if (!concernIds?.length) return prompt;
   return [
     prompt,
@@ -550,7 +578,12 @@ export function withConcernFocus(prompt: string, concernIds: string[] | undefine
  * Refactor prompt (the security boundary), and this only narrows which source
  * the agent may resolve to. See {@link withRefactorSource}.
  */
-export type RefactorSource = "auto" | "same-repo" | "org-repo" | "author" | "third-party";
+export type RefactorSource =
+  | "auto"
+  | "same-repo"
+  | "org-repo"
+  | "author"
+  | "third-party";
 
 const REFACTOR_SOURCE_VALUES = new Set<RefactorSource>([
   "auto",
@@ -585,10 +618,13 @@ const REFACTOR_SOURCE_ALIASES: Readonly<Record<string, RefactorSource>> = {
  * Unset → undefined (the consumer treats that as `auto`). An unknown value
  * warns and falls back to `auto` rather than hard-failing the run (mirrors how
  * an unknown `mode`/`model` degrades). */
-export function parseRefactorSource(raw: string | undefined): RefactorSource | undefined {
+export function parseRefactorSource(
+  raw: string | undefined,
+): RefactorSource | undefined {
   const v = raw?.trim().toLowerCase();
   if (!v) return undefined;
-  if (REFACTOR_SOURCE_VALUES.has(v as RefactorSource)) return v as RefactorSource;
+  if (REFACTOR_SOURCE_VALUES.has(v as RefactorSource))
+    return v as RefactorSource;
   const aliased = REFACTOR_SOURCE_ALIASES[v];
   if (aliased) return aliased;
   log.warning(
@@ -645,7 +681,10 @@ const REFACTOR_SOURCE_DIRECTIVES: Readonly<Record<RefactorSource, string>> = {
  * boundary as {@link withConcernFocus}). A no-op when the variant is unset (the
  * vetted prompt's own risk-ordered guidance applies).
  */
-export function withRefactorSource(prompt: string, source: RefactorSource | undefined): string {
+export function withRefactorSource(
+  prompt: string,
+  source: RefactorSource | undefined,
+): string {
   if (!source) return prompt;
   return [
     prompt,
@@ -714,7 +753,10 @@ export function parseLanguage(raw: string | undefined): UserFacingLanguage {
  * id, control name, and the product terms verbatim in English — so a translated
  * PR body never corrupts the Terraform it describes.
  */
-export function withLanguageDirective(prompt: string, language: UserFacingLanguage): string {
+export function withLanguageDirective(
+  prompt: string,
+  language: UserFacingLanguage,
+): string {
   if (language === "en") return prompt;
   const name = LANGUAGE_NAMES[language];
   return [
@@ -725,7 +767,7 @@ export function withLanguageDirective(prompt: string, language: UserFacingLangua
     "This governs PROSE ONLY. Keep verbatim, in English: all Terraform identifiers and resource",
     "addresses, every code block / diff / file path / CLI command / log excerpt, scanner rule",
     "ids, severity tokens, and compliance control and framework names. Never translate the",
-    `product names Terramend, Remediate, Assess, or Refactor. Where ${name} has no established`,
+    `product names ${PRODUCT_NAME}, Remediate, Assess, or Refactor. Where ${name} has no established`,
     "technical term, keep the English one rather than inventing a translation.",
   ].join("\n");
 }
@@ -792,7 +834,9 @@ export function parseBaseBranch(raw: string | undefined): string | undefined {
 
 /** parse the comma-separated allow_replace list — resource addresses (or globs,
  * or `*`/`all`) permitted to be destroyed/replaced; undefined when unset. */
-export function parseAllowReplace(raw: string | undefined): string[] | undefined {
+export function parseAllowReplace(
+  raw: string | undefined,
+): string[] | undefined {
   if (!raw) return undefined;
   const entries = raw
     .split(",")
@@ -810,14 +854,17 @@ export function parseAllowReplace(raw: string | undefined): string[] | undefined
  */
 export const isTerramend = (actor: string | null | undefined): boolean => {
   actor = actor?.replace("[bot]", "");
-  return !!actor && (actor === "terramend" || actor === "terramenddev");
+  return !!actor && (actor === PRODUCT_SLUG || actor === `${PRODUCT_SLUG}dev`);
 };
 
 /** Union the locally-configured required controls (action input / `.terramend.yml`)
  *  with the org's Cloud "required controls" policy (delivered over run-context).
  *  Either source can mandate a control; both are the org's own settings. Undefined
  *  when both are empty, to preserve the "no policy" shape the gate treats as a no-op. */
-function mergeRequiredControls(local: string[] | undefined, org: string[]): string[] | undefined {
+function mergeRequiredControls(
+  local: string[] | undefined,
+  org: string[],
+): string[] | undefined {
   const merged = [...new Set([...(local ?? []), ...org])];
   return merged.length ? merged : undefined;
 }
@@ -866,8 +913,10 @@ export function resolvePayload(
   // scope, not prose. Applies to Refactor and the combined Remediate+Refactor mode.
   const refactorSource = parseRefactorSource(inputs.refactor_source);
   const wantsConcernFocus =
-    (mode === "Remediate" || mode === "RemediateAndRefactor") && remediationCommand === null;
-  const wantsRefactorSource = mode === "Refactor" || mode === "RemediateAndRefactor";
+    (mode === "Remediate" || mode === "RemediateAndRefactor") &&
+    remediationCommand === null;
+  const wantsRefactorSource =
+    mode === "Refactor" || mode === "RemediateAndRefactor";
   let prompt = basePrompt;
   if (wantsConcernFocus) prompt = withConcernFocus(prompt, concernIds);
   if (wantsRefactorSource) prompt = withRefactorSource(prompt, refactorSource);
@@ -887,9 +936,12 @@ export function resolvePayload(
 
   // resolve event - use type guard for jsonPayload.event, fallback to unknown trigger
   const rawEvent = jsonPayload?.event;
-  const event: PayloadEvent = isPayloadEvent(rawEvent) ? rawEvent : { trigger: "unknown" };
+  const event: PayloadEvent = isPayloadEvent(rawEvent)
+    ? rawEvent
+    : { trigger: "unknown" };
 
-  const model = jsonPayload?.model ?? inputs.model ?? repoSettings.model ?? undefined;
+  const model =
+    jsonPayload?.model ?? inputs.model ?? repoSettings.model ?? undefined;
 
   // determine shell permission - strictest setting wins
   // precedence: disabled > restricted > enabled
@@ -918,7 +970,18 @@ export function resolvePayload(
   // action inputs: a workflow input always wins; the file fills the gaps. Read
   // from the checked-out repo root; a missing file is a silent no-op. See
   // utils/terramendConfig.ts for the trust boundary + supported keys.
-  const fileConfig = loadTerramendConfig(cwd);
+  //
+  // On a PULL-REQUEST run the checked-out ref is the PR's own head, so the
+  // GATE-relevant keys are re-resolved from the base ref: a PR must not be able
+  // to widen `allowed_paths`, empty `required_controls`, raise
+  // `severity_threshold` or disable a scanner in the very run that reviews it.
+  // Presentational keys still come from the head. Degrades honestly (keeps the
+  // head value + logs) when the base ref isn't fetched. See utils/baseRefConfig.ts.
+  const fileConfig = applyBaseRefConfigPolicy({
+    cwd,
+    headValues: loadTerramendConfig(cwd),
+    baseRef: process.env.GITHUB_BASE_REF?.trim() || undefined,
+  });
 
   // Language for user-facing prose (input wins, then `.terramend.yml`). Appended
   // as an engine-owned directive to the run's task (all modes + free-form), since
@@ -941,7 +1004,9 @@ export function resolvePayload(
     triggerer:
       jsonPayload?.triggerer ??
       // it's not a common use case but GITHUB_ACTOR can be a user when the workflow is manually triggered by a user through GitHub Actions UI
-      (!isTerramend(process.env.GITHUB_ACTOR) ? process.env.GITHUB_ACTOR : undefined),
+      (!isTerramend(process.env.GITHUB_ACTOR)
+        ? process.env.GITHUB_ACTOR
+        : undefined),
     eventInstructions: jsonPayload?.eventInstructions,
     previousRunsNote: jsonPayload?.previousRunsNote,
     event,
@@ -963,7 +1028,8 @@ export function resolvePayload(
     // ("auto" | "terraform" | comma list); resolved against the tree by
     // resolveLanguageScope at scan time. Input wins, then `.terramend.yml`.
     // undefined → "auto" at the consumer. The fix loop ignores this (Terraform-first).
-    iacLanguages: (inputs.iac_languages ?? fileConfig.iac_languages)?.trim() || undefined,
+    iacLanguages:
+      (inputs.iac_languages ?? fileConfig.iac_languages)?.trim() || undefined,
     severityThreshold: parseSeverityThreshold(
       inputs.severity_threshold ?? fileConfig.severity_threshold,
     ),
@@ -977,6 +1043,10 @@ export function resolvePayload(
     // engine acts on the highest-severity group as usual.
     concernIds,
     maxPrs: parseMaxPrs(inputs.max_prs),
+    // LLM10 per-run token ceiling. Action-input only, like the PR-flood guards
+    // below and TC-0.2's `tools_network`: a safety limit a pull request could
+    // raise from `.terramend.yml` in the run that reviews it is not a limit.
+    maxRunTokens: parseRunTokenQuota(inputs.max_run_tokens),
     // Cross-run PR-flood guards (action-input only, like max_prs — deliberately
     // NOT read from the untrusted repo file, so a malicious PR can't loosen them).
     // prConcurrentLimit caps simultaneously-open remediation PRs (consumer default
@@ -984,9 +1054,13 @@ export function resolvePayload(
     // unlimited for both. See guardrails.assertUnderOpenPrCaps.
     prConcurrentLimit: parsePrLimit(inputs.pr_concurrent_limit),
     prHourlyLimit: parsePrLimit(inputs.pr_hourly_limit),
-    allowedPaths: parseGlobList(inputs.allowed_paths ?? fileConfig.allowed_paths),
+    allowedPaths: parseGlobList(
+      inputs.allowed_paths ?? fileConfig.allowed_paths,
+    ),
     // globs the fixer must never auto-modify (inverse of allowed_paths).
-    protectedPaths: parseGlobList(inputs.protected_paths ?? fileConfig.protected_paths),
+    protectedPaths: parseGlobList(
+      inputs.protected_paths ?? fileConfig.protected_paths,
+    ),
     // minimum severity at which a security concern escalates to a human.
     autonomyThreshold: parseSeverityThreshold(
       inputs.autonomy_threshold ?? fileConfig.autonomy_threshold,
@@ -1005,7 +1079,9 @@ export function resolvePayload(
     gitleaks: parseBooleanInput(inputs.gitleaks),
     // monthly $ increase at/above which a fix is escalated to a
     // human (needs-human). undefined disables cost escalation.
-    costIncreaseBlockUsd: parseCostIncreaseBlock(inputs.cost_increase_block_usd),
+    costIncreaseBlockUsd: parseCostIncreaseBlock(
+      inputs.cost_increase_block_usd,
+    ),
     // operator-approved modules a fix/generation
     // should prefer; raw string, structured by `parseModuleCatalogue` in the
     // `list_modules` tool.
@@ -1043,13 +1119,22 @@ export function resolvePayload(
     // the unified tool-selection allow/deny list. Parsed once here into a
     // ToolDirective; resolveToolSelection(payload) combines it with the dedicated
     // booleans + the licence gate so every consumer agrees on which tools run.
-    toolsEnabled: parseToolSelection(inputs.tools_enabled ?? fileConfig.tools_enabled),
+    toolsEnabled: parseToolSelection(
+      inputs.tools_enabled ?? fileConfig.tools_enabled,
+    ),
+    // per-scanner egress policy (supply-chain 0.2). Deliberately INPUT-ONLY,
+    // never `.terramend.yml`: a security posture must belong to the workflow
+    // that dispatches the run, not to a file the scanned ref can edit.
+    toolsNetwork: inputs.tools_network
+      ? parseToolsNetwork(inputs.tools_network)
+      : undefined,
     // scoped credential to FETCH private cross-repo `git::` modules at
     // terraform init/plan (the ExampleEstate shape). Injected per-subprocess via
     // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git. The
     // action input wins; a Cloud-managed credential (from the run-context, set in
     // the dashboard Refactor dialog) is the fallback when no input was supplied.
-    moduleFetchToken: inputs.module_fetch_token ?? managedCredentials?.moduleFetchToken,
+    moduleFetchToken:
+      inputs.module_fetch_token ?? managedCredentials?.moduleFetchToken,
     // private-key counterpart for `git::ssh://…` / deploy-key module sources;
     // written 0600 into the run tmpdir and exposed via a scoped GIT_SSH_COMMAND
     // (resolveModuleFetchEnv), never the home dir or a committed path.

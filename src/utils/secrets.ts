@@ -19,7 +19,16 @@ export const SENSITIVE_PATTERNS = [
   /_CREDENTIAL$/i,
 ];
 
+// secret-bearing names the suffix patterns miss, because the credential sits in
+// the middle or the var is a host-suffixed family:
+// - ACTIONS_ID_TOKEN_REQUEST_URL ends in _URL, but with its sibling _TOKEN it
+//   mints OIDC tokens, so the pair is treated as one credential.
+// - TF_TOKEN_<host> is Terraform's per-host registry credential.
+// - GIT_CONFIG_VALUE_<n> can carry an http.<host>.extraheader Basic auth value.
+const SENSITIVE_ENV_PREFIXES = ["ACTIONS_ID_TOKEN_REQUEST_", "TF_TOKEN_", "GIT_CONFIG_VALUE_"];
+
 export function isSensitiveEnvName(key: string): boolean {
+  if (SENSITIVE_ENV_PREFIXES.some((p) => key.toUpperCase().startsWith(p))) return true;
   return SENSITIVE_PATTERNS.some((p) => p.test(key));
 }
 
@@ -157,17 +166,39 @@ export function filterEnv(): Record<string, string> {
   return filtered;
 }
 
+/**
+ * env for "inherit" mode: everything in process.env EXCEPT secret-bearing names.
+ *
+ * inherit exists to widen the *command* surface (arbitrary toolchain vars the
+ * restricted allowlist can't enumerate), not to hand the agent credentials — so
+ * this is a denylist over the full env rather than the restricted allowlist. A
+ * specific var can still be opted back in explicitly via the user allowlist.
+ *
+ * Without this, `shell: "enabled"` would let the agent read INPUT_*_TOKEN, a BYO
+ * model key, or the OIDC minting creds straight out of `env`.
+ */
+export function inheritEnv(): Record<string, string> {
+  const inherited: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    const userAllowed = _userAllowlist?.has(key) ?? false;
+    if (isSensitiveEnvName(key) && !userAllowed) continue;
+    inherited[key] = value;
+  }
+  return inherited;
+}
+
 export type EnvMode = "restricted" | "inherit" | Record<string, string>;
 
 /**
  * resolve env mode to actual env object
  * - "restricted" (default): filterEnv() — only safe set + user allowlist
- * - "inherit": full process.env
+ * - "inherit": full process.env minus secret-bearing names
  * - object: custom env merged with restricted base
  */
 export function resolveEnv(mode: EnvMode | undefined): Record<string, string | undefined> {
   if (mode === "inherit") {
-    return process.env;
+    return inheritEnv();
   }
   if (mode === "restricted" || mode === undefined) {
     return filterEnv();

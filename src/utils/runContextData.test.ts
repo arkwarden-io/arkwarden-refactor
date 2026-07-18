@@ -16,8 +16,12 @@ const fetchRunContext = vi.fn();
 vi.mock("#app/utils/runContext", () => ({
   fetchRunContext: (a: unknown) => fetchRunContext(a),
 }));
-vi.mock("#app/utils/github", () => ({ parseRepoContext: () => ({ owner: "acme", name: "infra" }) }));
-vi.mock("#app/utils/apiUrl", () => ({ cloudOidcAudience: () => "terramend-api" }));
+vi.mock("#app/utils/github", () => ({
+  parseRepoContext: () => ({ owner: "acme", name: "infra" }),
+}));
+vi.mock("#app/utils/apiUrl", () => ({
+  cloudOidcAudience: () => "terramend-api",
+}));
 vi.mock("#app/utils/cli", () => ({ log: { info: vi.fn(), warning: vi.fn() } }));
 
 import { resolveRunContextData } from "#app/utils/runContextData";
@@ -26,7 +30,13 @@ const octokit = {
   repos: { get: vi.fn(async () => ({ data: { full_name: "acme/infra" } })) },
 } as never;
 
-const RC = { settings: {}, apiToken: "", oss: true, plan: "none", requiredControls: [] };
+const RC = {
+  settings: {},
+  apiToken: "",
+  oss: true,
+  plan: "none",
+  requiredControls: [],
+};
 
 beforeEach(() => {
   getInput.mockReturnValue("");
@@ -36,7 +46,9 @@ beforeEach(() => {
 
 describe("resolveRunContextData — Cloud bearer selection", () => {
   it("uses the api_token as the run-context bearer when set (org-token path)", async () => {
-    getInput.mockImplementation((n) => (n === "api_token" ? "tmnd_orgtoken" : ""));
+    getInput.mockImplementation((n) =>
+      n === "api_token" ? "tmnd_orgtoken" : "",
+    );
 
     await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
 

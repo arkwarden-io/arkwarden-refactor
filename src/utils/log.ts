@@ -254,7 +254,9 @@ export async function writeSummary(text: string): Promise<void> {
 
   if (!process.env.GITHUB_STEP_SUMMARY) return;
 
-  await core.summary.addRaw(text).write({ overwrite: true });
+  // LLM02: the job summary includes raw agent output — scrub secrets before it
+  // lands in the durable GitHub Actions step summary. Idempotent + no-op on clean text.
+  await core.summary.addRaw(redactSecrets(text)).write({ overwrite: true });
 }
 
 /**

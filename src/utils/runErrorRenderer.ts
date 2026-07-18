@@ -50,10 +50,17 @@
  * branding + rerun links.
  */
 
+import { PRODUCT_NAME } from "#app/brand";
 import type { AgentDiagnostic } from "#app/utils/agentHangReport";
 import { formatAgentHangBody } from "#app/utils/agentHangReport";
-import { formatApiKeyErrorSummary, isApiKeyAuthError } from "#app/utils/apiKeys";
-import { BillingError, formatBillingErrorSummary } from "#app/utils/billingErrors";
+import {
+  formatApiKeyErrorSummary,
+  isApiKeyAuthError,
+} from "#app/utils/apiKeys";
+import {
+  BillingError,
+  formatBillingErrorSummary,
+} from "#app/utils/billingErrors";
 import {
   extractProviderId,
   isProviderBillingExhausted,
@@ -79,7 +86,7 @@ function isProviderModelNotFoundError(message: string): boolean {
  */
 function formatGenericFailure(errorMessage: string): string {
   return [
-    "Terramend ran into an unexpected error and couldn't finish this run. The underlying error is below — re-trigger Terramend to try again, and reach out to support if it keeps happening.",
+    `${PRODUCT_NAME} ran into an unexpected error and couldn't finish this run. The underlying error is below — re-trigger ${PRODUCT_NAME} to try again, and reach out to support if it keeps happening.`,
     "",
     "```",
     errorMessage,
@@ -94,7 +101,10 @@ function formatGenericFailure(errorMessage: string): string {
  * line plus a link to the logs. The footer appended by `reportErrorToComment`
  * already carries rerun / model context.
  */
-function formatMinimalFailureComment(repo: { owner: string; name: string }): string {
+function formatMinimalFailureComment(repo: {
+  owner: string;
+  name: string;
+}): string {
   const runId = process.env.GITHUB_RUN_ID;
   if (!runId) return "**Run failed.**";
   const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
@@ -134,21 +144,25 @@ function detectProviderId(message: string): string | null {
   return null;
 }
 
-function formatProviderBillingExhausted(input: { errorMessage: string }): string {
+function formatProviderBillingExhausted(input: {
+  errorMessage: string;
+}): string {
   const providerId = detectProviderId(input.errorMessage);
-  const dashboardUrl = providerId ? PROVIDER_BILLING_URLS[providerId] : undefined;
+  const dashboardUrl = providerId
+    ? PROVIDER_BILLING_URLS[providerId]
+    : undefined;
 
   const headline = providerId
     ? `**Your \`${providerId}\` account is out of credit.**`
     : "**Your provider account is out of credit.**";
   const cta = dashboardUrl
     ? `[Top up \`${providerId}\` →](${dashboardUrl})`
-    : "Top up your provider account, then re-trigger Terramend.";
+    : `Top up your provider account, then re-trigger ${PRODUCT_NAME}.`;
 
   return [
     headline,
     "",
-    "Terramend detected a billing-exhausted response from your provider — the agent stopped before completing this run.",
+    `${PRODUCT_NAME} detected a billing-exhausted response from your provider — the agent stopped before completing this run.`,
     "",
     cta,
     "",
@@ -162,8 +176,8 @@ function formatProviderModelNotFoundSummary(input: {
   raw: string;
 }): string {
   return (
-    `Terramend's free fallback model is no longer available in OpenCode's catalog. ` +
-    `Add an API key for your configured model in the Terramend console for \`${input.owner}/${input.name}\`, ` +
+    `${PRODUCT_NAME}'s free fallback model is no longer available in OpenCode's catalog. ` +
+    `Add an API key for your configured model in the ${PRODUCT_NAME} console for \`${input.owner}/${input.name}\`, ` +
     `or contact support if this persists.\n\n` +
     `\`\`\`\n${input.raw}\n\`\`\``
   );
@@ -177,7 +191,9 @@ export function renderRunError(input: {
   // reclassify mid-run OpenRouter "key budget exhausted" as BillingError so
   // the user gets the same actionable copy as a /api/proxy-token 402.
   const billingError = isRouterKeylimitExhaustedError(input.errorMessage)
-    ? new BillingError(input.errorMessage, { code: "router_keylimit_exhausted" })
+    ? new BillingError(input.errorMessage, {
+        code: "router_keylimit_exhausted",
+      })
     : null;
 
   if (billingError) {
@@ -212,8 +228,13 @@ export function renderRunError(input: {
   // exhaustion, which `isApiKeyAuthError` would otherwise match — surfacing
   // a "rotate your key" CTA when the actual fix is "top up credits".
   if (isProviderBillingExhausted(input.errorMessage)) {
-    const body = formatProviderBillingExhausted({ errorMessage: input.errorMessage });
-    return { summary: `### ❌ Terramend failed\n\n${body}`, comment: body };
+    const body = formatProviderBillingExhausted({
+      errorMessage: input.errorMessage,
+    });
+    return {
+      summary: `### ❌ ${PRODUCT_NAME} failed\n\n${body}`,
+      comment: body,
+    };
   }
 
   const apiKeySource = hangBody ?? input.errorMessage;
@@ -246,14 +267,16 @@ export function renderRunError(input: {
     const isBillingExhausted =
       input.agentDiagnostic?.lastProviderError === "provider billing exhausted";
     return {
-      summary: `### ❌ Terramend failed\n\n${hangBody}`,
-      comment: isBillingExhausted ? hangBody : formatMinimalFailureComment(input.repo),
+      summary: `### ❌ ${PRODUCT_NAME} failed\n\n${hangBody}`,
+      comment: isBillingExhausted
+        ? hangBody
+        : formatMinimalFailureComment(input.repo),
     };
   }
 
   const genericBody = formatGenericFailure(input.errorMessage);
   return {
-    summary: `### ❌ Terramend failed\n\n${genericBody}`,
+    summary: `### ❌ ${PRODUCT_NAME} failed\n\n${genericBody}`,
     comment: formatMinimalFailureComment(input.repo),
   };
 }

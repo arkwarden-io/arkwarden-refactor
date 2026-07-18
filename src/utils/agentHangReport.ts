@@ -1,3 +1,5 @@
+import { PRODUCT_NAME } from "#app/brand";
+
 const MAX_STDERR_BYTES = 3000;
 
 /**
@@ -60,7 +62,11 @@ export function formatAgentHangBody(input: {
     isHang: input.isHang,
     errorMessage: input.errorMessage,
   });
-  const parts = [headline, "", `${explanation} ${formatEventsPart(input.diagnostic)}`];
+  const parts = [
+    headline,
+    "",
+    `${explanation} ${formatEventsPart(input.diagnostic)}`,
+  ];
 
   const tail = renderStderrTail(input.diagnostic.recentStderr);
   if (tail) {
@@ -83,8 +89,12 @@ export function formatAgentHangBody(input: {
   return parts.join("\n");
 }
 
-function formatExplanation(input: { isHang: boolean; errorMessage: string }): string {
-  if (!input.isHang) return `The agent exited unexpectedly: ${input.errorMessage}`;
+function formatExplanation(input: {
+  isHang: boolean;
+  errorMessage: string;
+}): string {
+  if (!input.isHang)
+    return `The agent exited unexpectedly: ${input.errorMessage}`;
   const idleSec = parseIdleSec(input.errorMessage);
   if (idleSec === undefined) {
     return "The agent stopped emitting events and was killed by the activity-timeout watchdog.";
@@ -104,7 +114,8 @@ function formatEventsPart(diagnostic: AgentDiagnostic): string {
   // when the provider-error label already names the cause in the headline,
   // the reachability nudge below contradicts it (e.g. an immediate 401 also
   // produces zero events but isn't a reachability problem). suppress it.
-  if (diagnostic.lastProviderError) return "No events were emitted before the failure.";
+  if (diagnostic.lastProviderError)
+    return "No events were emitted before the failure.";
   return "No events were emitted — check whether the model provider is reachable.";
 }
 
@@ -146,8 +157,7 @@ function formatBillingExhaustedBody(diagnostic: AgentDiagnostic): string {
   const cta = billingUrl
     ? `Top up your provider balance, then re-run: [${billingUrl}](${billingUrl})`
     : "Top up your model-provider balance (or rotate to a key with remaining credits) and re-run.";
-  const explanation =
-    "The agent kept retrying the request because the provider marked the failure as transient. Terramend's activity-timeout watchdog ended the run after no further events were emitted.";
+  const explanation = `The agent kept retrying the request because the provider marked the failure as transient. ${PRODUCT_NAME}'s activity-timeout watchdog ended the run after no further events were emitted.`;
 
   const parts = [headline, "", explanation, "", cta];
 

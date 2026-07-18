@@ -10,7 +10,9 @@
  *
  * Pure: returns descriptors; the caller emits them via `@actions/core`.
  */
+import { PRODUCT_NAME } from "#app/brand";
 import type { Concern } from "#app/mcp/terraform/types";
+import { redactSecrets } from "#app/utils/redact";
 
 /** Max annotations emitted per run (GitHub throttles display well below this). */
 export const MAX_ANNOTATIONS = 50;
@@ -43,8 +45,11 @@ export function buildFindingAnnotations(
   });
   return ordered.slice(0, max).map((c) => ({
     level: gatingIds.has(c.id) ? "error" : "warning",
-    message: c.remediation_hint ? `${c.evidence} — ${c.remediation_hint}` : c.evidence,
-    title: `Terramend: ${c.rule_id}`,
+    // LLM02: redact repo-derived evidence before it renders as a durable PR annotation.
+    message: redactSecrets(
+      c.remediation_hint ? `${c.evidence} — ${c.remediation_hint}` : c.evidence,
+    ),
+    title: `${PRODUCT_NAME}: ${c.rule_id}`,
     file: c.location.file,
     startLine: c.location.line ?? 1,
   }));

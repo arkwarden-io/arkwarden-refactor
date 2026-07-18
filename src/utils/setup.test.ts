@@ -1,5 +1,11 @@
 import { execFileSync, execSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +20,7 @@ import {
   wipeRunnerLeakSurface,
 } from "#app/utils/setup";
 import { $ } from "#app/utils/shell";
+import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 
 // pass-through wrappers: the real-git suites below keep their original
 // behavior, while the mocked suites override implementations per test and
@@ -63,26 +70,35 @@ describe("removeIncludeIfEntries", () => {
   });
 
   it("removes a benign includeIf.gitdir entry", () => {
-    execSync('git config --local "includeIf.gitdir:/work/.gitconfig" "/tmp/included-config"', {
+    execSync(
+      'git config --local "includeIf.gitdir:/work/.gitconfig" "/tmp/included-config"',
+      {
       cwd: repoDir,
       env: cleanEnv,
-    });
+      },
+    );
     expect(
-      execSync('git config --local --get-all "includeIf.gitdir:/work/.gitconfig"', {
+      execSync(
+        'git config --local --get-all "includeIf.gitdir:/work/.gitconfig"',
+        {
         cwd: repoDir,
         encoding: "utf-8",
         env: cleanEnv,
-      }).trim(),
+        },
+      ).trim(),
     ).toBe("/tmp/included-config");
 
     removeIncludeIfEntries(repoDir);
 
     expect(() =>
-      execSync('git config --local --get-all "includeIf.gitdir:/work/.gitconfig"', {
+      execSync(
+        'git config --local --get-all "includeIf.gitdir:/work/.gitconfig"',
+        {
         cwd: repoDir,
         stdio: "pipe",
         env: cleanEnv,
-      }),
+        },
+      ),
     ).toThrow();
   });
 
@@ -138,12 +154,15 @@ describe("removeIncludeIfEntries", () => {
 
       removeIncludeIfEntries(repoDir);
 
-      const remaining = execSync("git config --local --get-regexp ^includeif\\. || true", {
+      const remaining = execSync(
+        "git config --local --get-regexp ^includeif\\. || true",
+        {
         cwd: repoDir,
         encoding: "utf-8",
         shell: "/bin/bash",
         env: cleanEnv,
-      });
+        },
+      );
       expect(remaining.trim()).toBe("");
     },
   );
@@ -194,8 +213,12 @@ describe("removeIncludeIfEntries — key handling (mocked git)", () => {
 
   it("skips the unset pass entirely when the -z output holds no keys", () => {
     vi.mocked(execFileSync).mockClear();
-    vi.mocked(execSync).mockImplementation((() => "\0\0") as unknown as typeof execSync);
-    vi.mocked(execFileSync).mockImplementation((() => "") as unknown as typeof execFileSync);
+    vi.mocked(execSync).mockImplementation(
+      (() => "\0\0") as unknown as typeof execSync,
+    );
+    vi.mocked(execFileSync).mockImplementation(
+      (() => "") as unknown as typeof execFileSync,
+    );
 
     expect(() => removeIncludeIfEntries("/repo")).not.toThrow();
 
@@ -244,14 +267,23 @@ describe("wipeRunnerLeakSurface", () => {
     const stepScript = join(runnerTemp, "step-uuid.sh");
     const credConfig = join(runnerTemp, "git-credentials-xyz.config");
     const unrelated = join(runnerTemp, "keep.txt");
-    for (const file of [leakedOutput, ourOutput, stepScript, credConfig, unrelated]) {
+    for (const file of [
+      leakedOutput,
+      ourOutput,
+      stepScript,
+      credConfig,
+      unrelated,
+    ]) {
       writeFileSync(file, "x");
     }
 
     vi.stubEnv("RUNNER_TEMP", runnerTemp);
     vi.stubEnv("GITHUB_OUTPUT", ourOutput);
     // not created yet — exercises the literal-path preserve fallback
-    vi.stubEnv("GITHUB_ENV", join(fileCommandsDir, "github_env_not_created_yet"));
+    vi.stubEnv(
+      "GITHUB_ENV",
+      join(fileCommandsDir, "github_env_not_created_yet"),
+    );
     vi.stubEnv("GITHUB_PATH", undefined);
     vi.stubEnv("GITHUB_STATE", undefined);
     vi.stubEnv("GITHUB_STEP_SUMMARY", undefined);
@@ -284,7 +316,9 @@ describe("setupTestRepo", () => {
 
   it("throws when GITHUB_REPOSITORY is unset", () => {
     vi.stubEnv("GITHUB_REPOSITORY", undefined);
-    expect(() => setupTestRepo({ tempDir: "/tmp/x" })).toThrow("GITHUB_REPOSITORY is required");
+    expect(() => setupTestRepo({ tempDir: "/tmp/x" })).toThrow(
+      "GITHUB_REPOSITORY is required",
+    );
   });
 
   it("clones over https with the token in CI", () => {
@@ -334,7 +368,11 @@ describe("setupTestRepo", () => {
 
     setupTestRepo({ tempDir: "/tmp/clone" });
 
-    expect($).toHaveBeenCalledWith("git", ["clone", "git@github.com:acme/repo.git", "/tmp/clone"]);
+    expect($).toHaveBeenCalledWith("git", [
+      "clone",
+      "git@github.com:acme/repo.git",
+      "/tmp/clone",
+    ]);
   });
 });
 
@@ -348,16 +386,23 @@ describe("captureInitialHead (mocked git)", () => {
       if (args[0] === "symbolic-ref") return "main\n";
       throw new Error(`unexpected git call: ${args.join(" ")}`);
     });
-    expect(captureInitialHead("/repo")).toEqual({ kind: "branch", name: "main" });
+    expect(captureInitialHead("/repo")).toEqual({
+      kind: "branch",
+      name: "main",
+    });
   });
 
   it("returns a detached head when symbolic-ref throws", () => {
     vi.mocked($).mockImplementation((_cmd, args) => {
-      if (args[0] === "symbolic-ref") throw new Error("fatal: ref HEAD is not a symbolic ref");
+      if (args[0] === "symbolic-ref")
+        throw new Error("fatal: ref HEAD is not a symbolic ref");
       if (args[0] === "rev-parse") return "abc1234\n";
       throw new Error(`unexpected git call: ${args.join(" ")}`);
     });
-    expect(captureInitialHead("/repo")).toEqual({ kind: "detached", sha: "abc1234" });
+    expect(captureInitialHead("/repo")).toEqual({
+      kind: "detached",
+      sha: "abc1234",
+    });
   });
 
   it("falls through to the sha when symbolic-ref returns an empty name", () => {
@@ -366,7 +411,10 @@ describe("captureInitialHead (mocked git)", () => {
       if (args[0] === "rev-parse") return "def5678";
       throw new Error(`unexpected git call: ${args.join(" ")}`);
     });
-    expect(captureInitialHead("/repo")).toEqual({ kind: "detached", sha: "def5678" });
+    expect(captureInitialHead("/repo")).toEqual({
+      kind: "detached",
+      sha: "def5678",
+    });
   });
 });
 
@@ -383,6 +431,7 @@ describe("setupGit (mocked git)", () => {
         progressComment: undefined,
         hadProgressComment: false,
         usageEntries: [],
+        dispatchMetrics: new DispatchRecorder(),
       },
       shell: "restricted",
       postCheckoutScript: null,
@@ -391,7 +440,9 @@ describe("setupGit (mocked git)", () => {
   }
 
   /** dispatch execSync by command; returns the recorded command list. */
-  function mockGitExec(opts: { currentEmail?: string; failOnSet?: boolean } = {}): string[] {
+  function mockGitExec(
+    opts: { currentEmail?: string; failOnSet?: boolean } = {},
+  ): string[] {
     const commands: string[] = [];
     vi.mocked(execSync).mockImplementation(((command: string) => {
       commands.push(command);
@@ -399,11 +450,16 @@ describe("setupGit (mocked git)", () => {
         if (opts.currentEmail === undefined) throw new Error("not configured");
         return opts.currentEmail;
       }
-      if (opts.failOnSet && command.startsWith("git config --local user.email")) {
+      if (
+        opts.failOnSet &&
+        command.startsWith("git config --local user.email")
+      ) {
         throw new Error("config file locked");
       }
-      if (command.includes("--unset-all http")) throw new Error("no extraheader");
-      if (command.includes("--get-regexp")) throw new Error("no includeif entries");
+      if (command.includes("--unset-all http"))
+        throw new Error("no extraheader");
+      if (command.includes("--get-regexp"))
+        throw new Error("no includeif entries");
       return "";
     }) as unknown as typeof execSync);
     return commands;
@@ -431,20 +487,31 @@ describe("setupGit (mocked git)", () => {
     await setupGit(params);
 
     expect(
-      commands.some((c) => c.includes('user.email "terramend[bot]@users.noreply.github.com"')),
+      commands.some((c) =>
+        c.includes('user.email "terramend[bot]@users.noreply.github.com"'),
+      ),
     ).toBe(true);
-    expect(commands.some((c) => c.includes('user.name "terramend[bot]"'))).toBe(true);
+    expect(commands.some((c) => c.includes('user.name "terramend[bot]"'))).toBe(
+      true,
+    );
     expect(commands.some((c) => c.includes("core.hooksPath"))).toBe(false);
     expect($).toHaveBeenCalledWith(
       "git",
       ["remote", "set-url", "origin", "https://github.com/acme/repo.git"],
       { cwd: process.cwd() },
     );
-    expect($).toHaveBeenCalledWith("git", ["config", "--local", "credential.helper", ""], {
+    expect($).toHaveBeenCalledWith(
+      "git",
+      ["config", "--local", "credential.helper", ""],
+      {
       cwd: process.cwd(),
-    });
+      },
+    );
     expect(params.toolState.pushUrl).toBe("https://github.com/acme/repo.git");
-    expect(params.toolState.initialHead).toEqual({ kind: "branch", name: "main" });
+    expect(params.toolState.initialHead).toEqual({
+      kind: "branch",
+      name: "main",
+    });
   });
 
   it("replaces the generic github-actions bot identity", async () => {
@@ -455,7 +522,9 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams());
 
-    expect(commands.some((c) => c.includes('user.email "terramend[bot]'))).toBe(true);
+    expect(commands.some((c) => c.includes('user.email "terramend[bot]'))).toBe(
+      true,
+    );
   });
 
   it("keeps a custom git identity untouched", async () => {
@@ -464,7 +533,9 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams());
 
-    expect(commands.some((c) => c.includes('user.email "terramend[bot]'))).toBe(false);
+    expect(commands.some((c) => c.includes('user.email "terramend[bot]'))).toBe(
+      false,
+    );
   });
 
   it("disables git hooks when shell is disabled", async () => {
@@ -473,7 +544,9 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams({ shell: "disabled" }));
 
-    expect(commands.some((c) => c.includes("core.hooksPath /dev/null"))).toBe(true);
+    expect(commands.some((c) => c.includes("core.hooksPath /dev/null"))).toBe(
+      true,
+    );
   });
 
   it("continues past a failing git-config step and still configures auth", async () => {
@@ -510,6 +583,9 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(params);
 
-    expect(params.toolState.initialHead).toEqual({ kind: "detached", sha: "face0ff" });
+    expect(params.toolState.initialHead).toEqual({
+      kind: "detached",
+      sha: "face0ff",
+    });
   });
 });

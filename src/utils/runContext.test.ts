@@ -13,7 +13,12 @@ vi.mock("#app/utils/apiUrl", () => ({
 }));
 const warnMock = vi.fn();
 vi.mock("#app/utils/cli", () => ({
-  log: { warning: (m: string) => warnMock(m), info: vi.fn(), debug: vi.fn(), error: vi.fn() },
+  log: {
+    warning: (m: string) => warnMock(m),
+    info: vi.fn(),
+    debug: vi.fn(),
+    error: vi.fn(),
+  },
 }));
 
 import { fetchRunContext, parseModuleCredentials } from "#app/utils/runContext";
@@ -32,7 +37,11 @@ describe("fetchRunContext — Cloud auth hint", () => {
   it("on a 401 with NO OIDC token, tells the user to add id-token: write or api_token", async () => {
     apiFetchMock.mockResolvedValue({ ok: false, status: 401 });
 
-    const ctx = await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: undefined });
+    const ctx = await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: undefined,
+    });
 
     expect(ctx.apiToken).toBe(""); // fell back to defaults — no minted token
     const out = warnings();
@@ -44,7 +53,11 @@ describe("fetchRunContext — Cloud auth hint", () => {
   it("on a 401 WITH an OIDC token, points at the App install / audience instead of permissions", async () => {
     apiFetchMock.mockResolvedValue({ ok: false, status: 403 });
 
-    await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.oidc.jwt" });
+    await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: "eyJ.oidc.jwt",
+    });
 
     const out = warnings();
     expect(out).toContain("GitHub App is installed");
@@ -65,7 +78,11 @@ describe("fetchRunContext — Cloud auth hint", () => {
       }),
     });
 
-    const ctx = await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
+    const ctx = await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: "eyJ.jwt",
+    });
 
     expect(ctx.apiToken).toBe("tmnd_minted");
     expect(ctx.requiredControls).toEqual(["A2.1"]);
@@ -78,13 +95,23 @@ describe("fetchRunContext — Cloud auth hint", () => {
       json: async () => ({
         settings: null,
         apiToken: "tmnd_minted",
-        moduleCredentials: { moduleFetchToken: "pat_xyz", registryToken: "reg_abc" },
+        moduleCredentials: {
+          moduleFetchToken: "pat_xyz",
+          registryToken: "reg_abc",
+        },
       }),
     });
 
-    const ctx = await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
+    const ctx = await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: "eyJ.jwt",
+    });
 
-    expect(ctx.moduleCredentials).toEqual({ moduleFetchToken: "pat_xyz", registryToken: "reg_abc" });
+    expect(ctx.moduleCredentials).toEqual({
+      moduleFetchToken: "pat_xyz",
+      registryToken: "reg_abc",
+    });
   });
 
   it("omits managed credentials when the field is absent (back-compat)", async () => {
@@ -93,7 +120,11 @@ describe("fetchRunContext — Cloud auth hint", () => {
       json: async () => ({ settings: null, apiToken: "tmnd_minted" }),
     });
 
-    const ctx = await fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
+    const ctx = await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: "eyJ.jwt",
+    });
 
     expect(ctx.moduleCredentials).toBeUndefined();
   });
@@ -101,17 +132,23 @@ describe("fetchRunContext — Cloud auth hint", () => {
 
 describe("parseModuleCredentials", () => {
   it("keeps only non-empty string values", () => {
-    expect(parseModuleCredentials({ moduleFetchToken: "a", registryToken: "b" })).toEqual({
+    expect(
+      parseModuleCredentials({ moduleFetchToken: "a", registryToken: "b" }),
+    ).toEqual({
       moduleFetchToken: "a",
       registryToken: "b",
     });
-    expect(parseModuleCredentials({ moduleFetchToken: "a" })).toEqual({ moduleFetchToken: "a" });
+    expect(parseModuleCredentials({ moduleFetchToken: "a" })).toEqual({
+      moduleFetchToken: "a",
+    });
   });
 
   it("is undefined for empty / missing / wrong-typed input", () => {
     expect(parseModuleCredentials(undefined)).toBeUndefined();
     expect(parseModuleCredentials({})).toBeUndefined();
     expect(parseModuleCredentials({ moduleFetchToken: "  " })).toBeUndefined();
-    expect(parseModuleCredentials({ moduleFetchToken: 123 as unknown as string })).toBeUndefined();
+    expect(
+      parseModuleCredentials({ moduleFetchToken: 123 as unknown as string }),
+    ).toBeUndefined();
   });
 });

@@ -129,6 +129,13 @@ export interface SpawnOptions {
   // so that lingering SSE reconnects don't keep the outer activity timer
   // alive after the subprocess is already dead.
   onActivityTimeout?: (() => void) | undefined;
+  // kill the process (group) when this signal aborts. the activity timer bounds
+  // IDLENESS; this is the seam for bounding anything else the caller can only
+  // observe from outside — today the per-run token quota (LLM10), whose whole
+  // point is that a runaway loop is never idle. `reason` (an Error) becomes the
+  // spawn failure message, so the caller's diagnosis reaches the operator
+  // instead of a bare "killed by signal".
+  abortSignal?: AbortSignal | undefined;
   cwd?: string;
   stdio?: ("pipe" | "ignore" | "inherit")[];
   onStdout?: (chunk: string) => void;
@@ -304,6 +311,25 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
       }, DEFAULT_ACTIVITY_CHECK_INTERVAL_MS);
     }
 
+    // caller-driven abort (today: the per-run token quota). SIGKILL rather than
+    // SIGTERM because the reasons for aborting here are ones where letting the
+    // child keep working is the failure — a graceful window would be more of
+    // exactly what we are stopping.
+    let abortReason: Error | undefined;
+    const onAbort = () => {
+      if (abortReason) return;
+      const reason = options.abortSignal?.reason;
+      abortReason = reason instanceof Error ? reason : new Error(String(reason ?? "aborted"));
+      log.info(
+        `aborting pid=${child.pid} (${options.cmd})${killGroup ? " group" : ""}: ${abortReason.message}`,
+      );
+      killSelf("SIGKILL");
+    };
+    if (options.abortSignal) {
+      if (options.abortSignal.aborted) onAbort();
+      else options.abortSignal.addEventListener("abort", onAbort, { once: true });
+    }
+
     function updateActivity(): void {
       lastActivityTime = performance.now();
     }
@@ -358,6 +384,15 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
       if (timeoutId) clearTimeout(timeoutId);
       if (sigkillEscalatorId) clearTimeout(sigkillEscalatorId);
       if (activityCheckIntervalId) clearInterval(activityCheckIntervalId);
+      options.abortSignal?.removeEventListener("abort", onAbort);
+
+      // checked before the timeout branches: an abort kills the child, which
+      // then stops producing output, so a slow close would otherwise be
+      // reported as an activity timeout and bury the real reason.
+      if (abortReason) {
+        reject(abortReason);
+        return;
+      }
 
       if (isTimedOut) {
         reject(
@@ -411,6 +446,7 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
       if (timeoutId) clearTimeout(timeoutId);
       if (sigkillEscalatorId) clearTimeout(sigkillEscalatorId);
       if (activityCheckIntervalId) clearInterval(activityCheckIntervalId);
+      options.abortSignal?.removeEventListener("abort", onAbort);
 
       // surface the spawn error in stderr so callers (e.g. lifecycle hook
       // warnings) don't just see "exit code 1, output: (empty)" when the

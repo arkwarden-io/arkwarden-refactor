@@ -1,10 +1,15 @@
 import * as core from "@actions/core";
+import { PRODUCT_NAME } from "#app/brand";
 import { CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { riskScore } from "#app/mcp/terraform/risk";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import {
+  scanSessionOf,
+  upgradeStatementOf,
+} from "#app/mcp/terraform/scanSession";
+import { captureProvenTransforms } from "#app/mcp/terraform/transformPacks";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 
 // The CE score is computed in the shared `cyberEssentials` module so the Assess
@@ -13,9 +18,9 @@ import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 export { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 
 import type { ToolState } from "#app/toolState";
-import { cloudRequest } from "#app/utils/cloudClient";
 import { cloudOidcAudience, isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
+import { cloudRequest } from "#app/utils/cloudClient";
 
 // The OIDC audience the tokenless path requests; resolved via `cloudOidcAudience()` so it
 // matches the Cloud's `expectedOidcAudience()` and stays operator-overridable from a
@@ -110,7 +115,10 @@ function normalizeMode(mode: string | undefined): string | undefined {
 
 /** the Cloud-bound refactor (modularise) verdict, mirrors terramend-ui
  *  reportSchema.run.refactor.equivalence_verdict. */
-export type RefactorVerdict = "equivalence-proven" | "equivalence-failed" | "proposed-unproven";
+export type RefactorVerdict =
+  | "equivalence-proven"
+  | "equivalence-failed"
+  | "proposed-unproven";
 
 /**
  * The refactor (modularise) proof for the Cloud report, or undefined on a
@@ -201,7 +209,9 @@ export function buildReportBody(toolState: ToolState) {
   // §5.12 the proven-fix patterns captured this run (a finding-type that went
   // ✗→✓). Only present when fix_memory is on (capture is gated in verify), and
   // deduped to one per finding-type. Cloud upserts these into the org library.
-  const provenFixes = dedupeCaptures(scanSessionOf(toolState).provenFixCaptures ?? []).map((p) => ({
+  const provenFixes = dedupeCaptures(
+    scanSessionOf(toolState).provenFixCaptures ?? [],
+  ).map((p) => ({
     finding_type: p.finding_type,
     source: p.source ?? undefined,
     canonical_class: p.canonical_class ?? undefined,
@@ -211,6 +221,17 @@ export function buildReportBody(toolState: ToolState) {
     remediation_hint: p.remediation_hint ?? undefined,
     before_example: p.before_example ?? undefined,
   }));
+  // TC-2.2 the provider-upgrade transforms this run's PLAN proved out. Computed
+  // from the same statement the signed evidence carries, so the org library and
+  // the signed artefact can never disagree about what was proven. Empty unless a
+  // pack applied AND the plan came back clean — a transform that needed a human
+  // is deliberately excluded, since a human intervening is not evidence that the
+  // transform is safe unattended, which is the only claim the counter makes.
+  const session = scanSessionOf(toolState);
+  const provenTransforms = captureProvenTransforms(
+    upgradeStatementOf(session),
+    session.transformMatches ?? [],
+  );
   return {
     commit_sha: process.env.GITHUB_SHA || undefined,
     posture: derivePosture(concerns),
@@ -219,6 +240,7 @@ export function buildReportBody(toolState: ToolState) {
     prs_open: toolState.remediationPrsOpened,
     findings,
     ...(provenFixes.length ? { proven_fixes: provenFixes } : {}),
+    ...(provenTransforms.length ? { proven_transforms: provenTransforms } : {}),
     run: {
       run_number: Number.isInteger(runNumber) ? runNumber : undefined,
       // The CI run's native id — the same value patchWorkflowRunFields PATCHes
@@ -260,7 +282,9 @@ export async function reportToCloud(input: {
   // Prefer the explicit org token; otherwise fall back to a tokenless OIDC token.
   const credential = await resolveCloudCredential(input.apiToken);
   if (!credential) {
-    log.debug("cloud report skipped: no credential (api_token absent + OIDC unavailable)");
+    log.debug(
+      "cloud report skipped: no credential (api_token absent + OIDC unavailable)",
+    );
     return;
   }
 
@@ -281,8 +305,12 @@ export async function reportToCloud(input: {
       log.warning(`cloud report rejected (${response.status}): ${detail}`);
       return;
     }
-    log.info(`» reported ${body.findings.length} finding(s) to Terramend Cloud`);
+    log.info(
+      `» reported ${body.findings.length} finding(s) to ${PRODUCT_NAME} Cloud`,
+    );
   } catch (error) {
-    log.warning(`cloud report failed: ${error instanceof Error ? error.message : String(error)}`);
+    log.warning(
+      `cloud report failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }

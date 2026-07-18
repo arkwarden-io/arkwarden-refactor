@@ -8,7 +8,9 @@
  * default request timeout.
  */
 
-export const DEFAULT_API_URL = "https://terramend.dev";
+import { DEFAULT_API_URL, PRIMARY_DOMAIN } from "#app/brand";
+
+export { DEFAULT_API_URL };
 
 /**
  * Ceiling for Cloud API calls that don't bring their own AbortSignal — a
@@ -45,7 +47,8 @@ function configuredAllowedHosts(): string[] {
 function isAllowedApiHost(url: URL): boolean {
   if (isLocalUrl(url)) return true;
   const host = url.hostname.toLowerCase();
-  if (host === "terramend.dev" || host.endsWith(".terramend.dev")) return true;
+  if (host === PRIMARY_DOMAIN || host.endsWith(`.${PRIMARY_DOMAIN}`))
+    return true;
   return configuredAllowedHosts().includes(host);
 }
 
@@ -71,7 +74,7 @@ export function resolveApiUrl(): string {
   if (!isAllowedApiHost(parsed)) {
     throw new Error(
       `API_URL host '${parsed.hostname}' is not allowed. ` +
-        `Bearer credentials are only sent to terramend.dev (or a *.terramend.dev host), localhost, ` +
+        `Bearer credentials are only sent to ${PRIMARY_DOMAIN} (or a *.${PRIMARY_DOMAIN} host), localhost, ` +
         `or a host you explicitly pin in API_ALLOWED_HOSTS.`,
     );
   }
@@ -94,7 +97,9 @@ export type CloudFetchOptions = {
  * reliability. the server-side forwarding code uses query params, and the
  * Vercel docs say both work, so we do both as belt-and-suspenders.
  */
-export async function cloudFetch(options: CloudFetchOptions): Promise<Response> {
+export async function cloudFetch(
+  options: CloudFetchOptions,
+): Promise<Response> {
   const url = new URL(options.path, resolveApiUrl());
 
   const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;

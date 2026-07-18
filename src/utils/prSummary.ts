@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { SUMMARY_FILE } from "#app/brand";
 import type { ToolContext } from "#app/mcp/server";
 import { cloudRequest } from "#app/utils/cloudClient";
 import { log } from "#app/utils/cli";
@@ -22,7 +23,7 @@ import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
  * range-diffs cleanly across runs because the section headings are stable.
  */
 
-export const SUMMARY_FILE_NAME = "terramend-summary.md";
+export const SUMMARY_FILE_NAME = SUMMARY_FILE;
 
 /**
  * minimal seed for first-run PRs. just a header + a one-line note about

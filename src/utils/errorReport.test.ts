@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolState } from "#app/toolState";
 import { reportErrorToComment } from "#app/utils/errorReport";
 import { updateProgressComment } from "#app/utils/progressComment";
+import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 
 const createComment = vi.hoisted(() => vi.fn());
 
@@ -26,6 +27,7 @@ function makeToolState(overrides: Partial<ToolState> = {}): ToolState {
     progressComment: undefined,
     hadProgressComment: false,
     usageEntries: [],
+    dispatchMetrics: new DispatchRecorder(),
     ...overrides,
   };
 }

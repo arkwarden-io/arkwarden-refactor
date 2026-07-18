@@ -1,12 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, createWriteStream, existsSync, mkdirSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  readFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { setTimeout as sleep } from "node:timers/promises";
+import semver from "semver";
 import { log } from "#app/utils/cli";
-import { getTempDir, readTempDir } from "#app/utils/env";
+import { getTempDir } from "#app/utils/env";
 
 // generous ceiling sized for the biggest artifact (a full CLI tarball on a
 // slow runner) — a stalled CDN must fail the install instead of hanging the
@@ -20,38 +24,96 @@ export interface InstallFromNpmTarballParams {
   installDependencies?: boolean;
 }
 
-export interface InstallFromCurlParams {
-  installUrl: string;
-  executableName: string;
+/**
+ * The `dist` block npm returns for a published version. `integrity` is a
+ * Subresource-Integrity string (`sha512-<base64>`); `shasum` is the legacy hex
+ * SHA-1. Every public-registry version carries at least one.
+ */
+export interface NpmDist {
+  integrity?: string;
+  shasum?: string;
 }
 
-export interface InstallFromDirectTarballParams {
-  url: string;
-  executablePath: string;
-  stripComponents?: number;
-}
-
-export interface InstallFromGithubParams {
-  owner: string;
-  repo: string;
-  tag?: string;
-  assetName?: string;
-  executablePath?: string;
-  githubInstallationToken?: string;
-}
-
-export interface InstallFromGithubTarballParams {
-  owner: string;
-  repo: string;
-  tag?: string;
-  assetNamePattern: string;
-  executablePath: string;
-  githubInstallationToken?: string;
+interface NpmVersionManifest {
+  dist?: NpmDist;
 }
 
 interface NpmRegistryData {
   "dist-tags": { latest: string };
-  versions: Record<string, unknown>;
+  versions: Record<string, NpmVersionManifest | undefined>;
+}
+
+/** npm path-encodes a scoped name's slash (`@scope/name` → `@scope%2Fname`). */
+function encodePackageName(packageName: string): string {
+  return packageName.startsWith("@")
+    ? `@${packageName.slice(1).split("/").join("%2F")}`
+    : packageName;
+}
+
+/**
+ * Verify a downloaded tarball against the digest the registry published for
+ * that exact version, and throw if it doesn't match.
+ *
+ * This is what makes a consumer's `uses: terramend@<sha>` pin mean something:
+ * the action itself is pinned by SHA, but it then fetches an agent CLI at
+ * runtime. Without this check a compromised registry/CDN — or anything able to
+ * intercept the download — could serve arbitrary code into a run that reads the
+ * customer's repository. The version is already pinned by `package.json` (see
+ * `getDevDependencyVersion`, which refuses a range); this pins the *bytes*.
+ *
+ * Fails **closed**: no digest published ⇒ we refuse to install, rather than
+ * silently degrading to unverified. A registry that serves no digest is exactly
+ * the case worth stopping on.
+ */
+export function verifyTarballIntegrity(
+  tarballPath: string,
+  dist: NpmDist | undefined,
+  descriptor: string,
+): void {
+  const integrity = dist?.integrity;
+  const shasum = dist?.shasum;
+
+  if (!integrity && !shasum) {
+    throw new Error(
+      `Refusing to install ${descriptor}: the registry published no integrity digest ` +
+        `(neither dist.integrity nor dist.shasum), so the download cannot be verified.`,
+    );
+  }
+
+  const bytes = readFileSync(tarballPath);
+
+  // prefer SRI (sha512/sha384/sha256) over the legacy SHA-1 shasum
+  if (integrity) {
+    // an SRI string may carry several space-separated digests; any one matching
+    // is a pass, which is how SRI is specified.
+    const candidates = integrity.trim().split(/\s+/).filter(Boolean);
+    for (const candidate of candidates) {
+      const separator = candidate.indexOf("-");
+      if (separator === -1) continue;
+      const algorithm = candidate.slice(0, separator);
+      const expected = candidate.slice(separator + 1);
+      let actual: string;
+      try {
+        actual = createHash(algorithm).update(bytes).digest("base64");
+      } catch {
+        continue; // unknown algorithm — try the next candidate
+      }
+      if (actual === expected) return;
+    }
+    throw new Error(
+      `Integrity check FAILED for ${descriptor}: the downloaded tarball does not match ` +
+        `the registry's published digest (${integrity}). Refusing to execute it.`,
+    );
+  }
+
+  const actualShasum = createHash("sha1").update(bytes).digest("hex");
+  if (actualShasum !== shasum) {
+    throw new Error(
+      `Integrity check FAILED for ${descriptor}: the downloaded tarball does not match ` +
+        `the registry's published shasum (expected ${shasum}, got ${actualShasum}). ` +
+        `Refusing to execute it.`,
+    );
+  }
 }
 
 /**
@@ -59,7 +121,9 @@ interface NpmRegistryData {
  * Downloads the tarball, extracts it to a temp directory, and returns the path to the CLI executable
  * The temp directory will be cleaned up by the OS automatically
  */
-export async function installFromNpmTarball(params: InstallFromNpmTarballParams): Promise<string> {
+export async function installFromNpmTarball(
+  params: InstallFromNpmTarballParams,
+): Promise<string> {
   const tempDir = getTempDir();
 
   const extractedDir = join(tempDir, "package");
@@ -70,24 +134,42 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
     return cliPath;
   }
 
-  // Resolve version if it's a range or "latest"
+  const npmRegistry = process.env.NPM_REGISTRY || "https://registry.npmjs.org";
+  const encodedName = encodePackageName(params.packageName);
+
+  // Resolve version if it's a range or "latest", capturing the published digest
+  // from the same document so the common path costs one request, not two.
   let resolvedVersion = params.version;
+  let dist: NpmDist | undefined;
   if (
     params.version.startsWith("^") ||
     params.version.startsWith("~") ||
     params.version === "latest"
   ) {
-    const npmRegistry = process.env.NPM_REGISTRY || "https://registry.npmjs.org";
     log.debug(`» resolving version for ${params.version}...`);
     try {
-      const registryResponse = await fetch(`${npmRegistry}/${params.packageName}`, {
+      const registryResponse = await fetch(`${npmRegistry}/${encodedName}`, {
         signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
       });
       if (!registryResponse.ok) {
         throw new Error(`Failed to query registry: ${registryResponse.status}`);
       }
       const registryData = (await registryResponse.json()) as NpmRegistryData;
+      if (params.version === "latest") {
       resolvedVersion = registryData["dist-tags"].latest;
+      } else {
+        // honour the range. previously this took `dist-tags.latest` for ANY
+        // range, so `^1.2.3` could install 3.x — a silent major bump.
+        const available = Object.keys(registryData.versions ?? {});
+        const best = semver.maxSatisfying(available, params.version);
+        if (!best) {
+          throw new Error(
+            `No published version of ${params.packageName} satisfies "${params.version}"`,
+          );
+        }
+        resolvedVersion = best;
+      }
+      dist = registryData.versions?.[resolvedVersion]?.dist;
       log.debug(`» resolved to version ${resolvedVersion}`);
     } catch (error) {
       log.warning(
@@ -97,28 +179,40 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
     }
   }
 
+  // Exact pin: fetch just that version's manifest for its digest.
+  if (!dist) {
+    const manifestUrl = `${npmRegistry}/${encodedName}/${resolvedVersion}`;
+    log.debug(`» fetching integrity metadata from ${manifestUrl}...`);
+    const manifestResponse = await fetch(manifestUrl, {
+      signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
+    });
+    if (!manifestResponse.ok) {
+      throw new Error(
+        `Failed to fetch integrity metadata for ${params.packageName}@${resolvedVersion}: ${manifestResponse.status}`,
+      );
+    }
+    dist = ((await manifestResponse.json()) as NpmVersionManifest).dist;
+  }
+
   log.debug(`» installing ${params.packageName}@${resolvedVersion}...`);
 
   const tarballPath = join(tempDir, "package.tgz");
 
-  // Download tarball from npm
-  const npmRegistry = process.env.NPM_REGISTRY || "https://registry.npmjs.org";
-  // Handle scoped packages (e.g., @scope/package -> @scope%2Fpackage/-/package-version.tgz)
-  let tarballUrl: string;
-  if (params.packageName.startsWith("@")) {
-    const [scope, name] = params.packageName.slice(1).split("/");
-    const scopedPackageName = `@${scope}%2F${name}`;
-    tarballUrl = `${npmRegistry}/${scopedPackageName}/-/${name}-${resolvedVersion}.tgz`;
-  } else {
-    tarballUrl = `${npmRegistry}/${params.packageName}/-/${params.packageName}-${resolvedVersion}.tgz`;
-  }
+  // Download tarball from npm. Scoped names keep the encoded form in the path
+  // but use the bare name in the filename (@scope/name -> name-1.2.3.tgz).
+  const tarballFileName = params.packageName.startsWith("@")
+    ? params.packageName.split("/")[1]
+    : params.packageName;
+  const tarballUrl = `${npmRegistry}/${encodedName}/-/${tarballFileName}-${resolvedVersion}.tgz`;
 
   log.debug(`» downloading from ${tarballUrl}...`);
   const response = await fetch(tarballUrl, {
     signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
   });
   if (!response.ok) {
-    throw new Error(`Failed to download tarball: ${response.status} ${response.statusText}`);
+    throw new Error(
+      `Failed to download tarball: ${response.status} ${response.statusText}`,
+    );
   }
 
   // Write tarball to file
@@ -126,6 +220,17 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
   const fileStream = createWriteStream(tarballPath);
   await pipeline(response.body, fileStream);
   log.debug(`» downloaded tarball to ${tarballPath}`);
+
+  // Verify BEFORE extracting — an unverified tarball is never unpacked, let
+  // alone executed. Throws (fail-closed) on mismatch or missing digest.
+  verifyTarballIntegrity(
+    tarballPath,
+    dist,
+    `${params.packageName}@${resolvedVersion}`,
+  );
+  log.debug(
+    `» integrity verified for ${params.packageName}@${resolvedVersion}`,
+  );
 
   // Extract tarball
   log.debug(`» extracting tarball...`);
@@ -169,338 +274,6 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
   chmodSync(cliPath, 0o755);
 
   log.debug(`» ${params.packageName} installed at ${cliPath}`);
-
-  return cliPath;
-}
-
-/**
- * Fetch with retry logic if Retry-After header is present
- */
-async function fetchWithRetry(
-  url: string,
-  headers: Record<string, string>,
-  errorMessage: string,
-): Promise<Response> {
-  const response = await fetch(url, {
-    headers,
-    signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    const retryAfter = response.headers.get("Retry-After") || response.headers.get("retry-after");
-    if (retryAfter) {
-      const waitSeconds = parseInt(retryAfter, 10);
-      if (!Number.isNaN(waitSeconds) && waitSeconds > 0) {
-        log.info(`» rate limited, waiting ${waitSeconds} seconds before retry...`);
-        await sleep(waitSeconds * 1000);
-        const retryResponse = await fetch(url, {
-          headers,
-          signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
-        });
-        if (!retryResponse.ok) {
-          throw new Error(
-            `${errorMessage}: ${retryResponse.status} ${retryResponse.statusText} (retry failed)`,
-          );
-        }
-        return retryResponse;
-      }
-    }
-    throw new Error(`${errorMessage}: ${response.status} ${response.statusText}`);
-  }
-  return response;
-}
-
-/**
- * Install a CLI tool from GitHub releases
- * Downloads the latest release asset from GitHub and returns the path to the executable
- * The temp directory will be cleaned up by the OS automatically
- */
-export async function installFromGithub(params: InstallFromGithubParams): Promise<string> {
-  // use a deterministic subdir in TERRAMEND_TEMP_DIR so repeated calls are cached
-  const terramendTemp = readTempDir();
-  const installDir = terramendTemp
-    ? join(terramendTemp, `github-${params.owner}-${params.repo}`)
-    : await mkdtemp(join(tmpdir(), `${params.owner}-${params.repo}-github-`));
-
-  const expectedCliPath = join(installDir, params.executablePath ?? params.assetName ?? "asset");
-
-  if (existsSync(expectedCliPath)) {
-    log.debug(`» using cached binary at ${expectedCliPath}`);
-    return expectedCliPath;
-  }
-
-  log.info(`» installing ${params.owner}/${params.repo} from GitHub releases...`);
-
-  // fetch release from GitHub API (pinned tag or latest)
-  const releaseUrl = params.tag
-    ? `https://api.github.com/repos/${params.owner}/${params.repo}/releases/tags/${params.tag}`
-    : `https://api.github.com/repos/${params.owner}/${params.repo}/releases/latest`;
-  log.debug(`» fetching release from ${releaseUrl}...`);
-
-  const headers: Record<string, string> = {};
-  if (params.githubInstallationToken) {
-    headers.Authorization = `Bearer ${params.githubInstallationToken}`;
-  }
-
-  const releaseResponse = await fetchWithRetry(releaseUrl, headers, "Failed to fetch release");
-
-  const releaseData = (await releaseResponse.json()) as {
-    tag_name: string;
-    assets: Array<{
-      name: string;
-      browser_download_url: string;
-    }>;
-  };
-
-  log.debug(`» found release ${releaseData.tag_name}`);
-
-  const asset = releaseData.assets.find((a) => a.name === params.assetName);
-  if (!asset) {
-    throw new Error(`Asset '${params.assetName}' not found in release ${releaseData.tag_name}`);
-  }
-  const assetUrl = asset.browser_download_url;
-
-  log.debug(`» downloading asset from ${assetUrl}...`);
-
-  mkdirSync(installDir, { recursive: true });
-
-  // determine file extension and download path
-  const urlPath = new URL(assetUrl).pathname;
-  const fileName = urlPath.split("/").pop() || "asset";
-  const downloadPath = join(installDir, fileName);
-
-  // download the asset
-  const assetResponse = await fetchWithRetry(assetUrl, headers, "Failed to download asset");
-
-  if (!assetResponse.body) throw new Error("Response body is null");
-  const fileStream = createWriteStream(downloadPath);
-  await pipeline(assetResponse.body, fileStream);
-  log.debug(`» downloaded asset to ${downloadPath}`);
-
-  // determine the executable path
-  const cliPath = params.executablePath ? join(installDir, params.executablePath) : downloadPath;
-
-  if (!existsSync(cliPath)) {
-    throw new Error(`Executable not found at ${cliPath}`);
-  }
-
-  chmodSync(cliPath, 0o755);
-  log.info(`» installed from GitHub release at ${cliPath}`);
-
-  return cliPath;
-}
-
-/**
- * Install a CLI tool from a GitHub release tarball
- * Downloads the tar.gz from GitHub releases, extracts it, and returns the path to the CLI executable
- * The temp directory will be cleaned up by the OS automatically
- */
-export async function installFromGithubTarball(
-  params: InstallFromGithubTarballParams,
-): Promise<string> {
-  const tempDir = getTempDir();
-
-  const cliPath = join(tempDir, params.executablePath);
-
-  if (existsSync(cliPath)) {
-    log.debug(`» using cached binary at ${cliPath}`);
-    return cliPath;
-  }
-
-  log.info(`» installing ${params.owner}/${params.repo} from GitHub releases...`);
-
-  // determine platform-specific asset name
-  const os = process.platform === "darwin" ? "darwin" : "linux";
-  const arch = process.arch === "arm64" ? "arm64" : "x64";
-  const assetName = params.assetNamePattern.replace("{os}", os).replace("{arch}", arch);
-
-  // fetch release from GitHub API (pinned tag or latest)
-  const releaseUrl = params.tag
-    ? `https://api.github.com/repos/${params.owner}/${params.repo}/releases/tags/${params.tag}`
-    : `https://api.github.com/repos/${params.owner}/${params.repo}/releases/latest`;
-  log.info(`» fetching release from ${releaseUrl}...`);
-
-  const headers: Record<string, string> = {};
-  if (params.githubInstallationToken) {
-    headers.Authorization = `Bearer ${params.githubInstallationToken}`;
-  }
-
-  const releaseResponse = await fetchWithRetry(releaseUrl, headers, "Failed to fetch release");
-
-  const releaseData = (await releaseResponse.json()) as {
-    tag_name: string;
-    assets: Array<{
-      name: string;
-      browser_download_url: string;
-    }>;
-  };
-
-  log.debug(`» found release: ${releaseData.tag_name}`);
-
-  const asset = releaseData.assets.find((a) => a.name === assetName);
-  if (!asset) {
-    throw new Error(`Asset '${assetName}' not found in release ${releaseData.tag_name}`);
-  }
-  const assetUrl = asset.browser_download_url;
-
-  log.debug(`» downloading asset from ${assetUrl}...`);
-
-  const tarballPath = join(tempDir, assetName);
-
-  // download the asset
-  const assetResponse = await fetchWithRetry(assetUrl, headers, "Failed to download asset");
-
-  if (!assetResponse.body) throw new Error("Response body is null");
-  const fileStream = createWriteStream(tarballPath);
-  await pipeline(assetResponse.body, fileStream);
-  log.debug(`» downloaded tarball to ${tarballPath}`);
-
-  // extract tar.gz
-  log.debug(`» extracting tarball...`);
-  const extractResult = spawnSync("tar", ["-xzf", tarballPath, "-C", tempDir], {
-    stdio: "pipe",
-    encoding: "utf-8",
-  });
-  if (extractResult.status !== 0) {
-    throw new Error(
-      `Failed to extract tarball: ${extractResult.stderr || extractResult.stdout || "Unknown error"}`,
-    );
-  }
-
-  if (!existsSync(cliPath)) {
-    throw new Error(`Executable not found in extracted tarball at ${cliPath}`);
-  }
-
-  // make the file executable
-  chmodSync(cliPath, 0o755);
-
-  log.info(`» ${params.owner}/${params.repo} installed at ${cliPath}`);
-
-  return cliPath;
-}
-
-/**
- * Install a CLI tool from a direct tarball URL.
- * Downloads the tarball, extracts it to a temp directory, and returns the path to the CLI executable.
- */
-export async function installFromDirectTarball(
-  params: InstallFromDirectTarballParams,
-): Promise<string> {
-  const tempDir = getTempDir();
-
-  const extractDir = join(tempDir, "direct-package");
-  const cliPath = join(extractDir, params.executablePath);
-
-  if (existsSync(cliPath)) {
-    log.debug(`» using cached binary at ${cliPath}`);
-    return cliPath;
-  }
-
-  log.info(`» downloading tarball from ${params.url}...`);
-
-  const tarballPath = join(tempDir, "direct-package.tgz");
-
-  const response = await fetchWithRetry(params.url, {}, "failed to download tarball");
-  if (!response.body) throw new Error("response body is null");
-
-  const fileStream = createWriteStream(tarballPath);
-  await pipeline(response.body, fileStream);
-  log.debug(`» downloaded tarball to ${tarballPath}`);
-
-  mkdirSync(extractDir, { recursive: true });
-
-  const tarArgs = ["-xzf", tarballPath, "-C", extractDir];
-  if (params.stripComponents !== undefined && params.stripComponents > 0) {
-    tarArgs.push(`--strip-components=${Math.floor(params.stripComponents)}`);
-  }
-
-  log.debug(`» extracting tarball...`);
-  const extractResult = spawnSync("tar", tarArgs, {
-    stdio: "pipe",
-    encoding: "utf-8",
-  });
-  if (extractResult.status !== 0) {
-    throw new Error(
-      `failed to extract tarball: ${extractResult.stderr || extractResult.stdout || "unknown error"}`,
-    );
-  }
-
-  if (!existsSync(cliPath)) {
-    throw new Error(`executable not found in extracted tarball at ${cliPath}`);
-  }
-
-  chmodSync(cliPath, 0o755);
-  log.info(`» installed at ${cliPath}`);
-
-  return cliPath;
-}
-
-/**
- * Install a CLI tool from a curl-based install script
- * Downloads the install script, runs it with HOME set to temp directory, and returns the path to the CLI executable
- * The temp directory will be cleaned up by the OS automatically
- */
-export async function installFromCurl(params: InstallFromCurlParams): Promise<string> {
-  const tempDir = getTempDir();
-
-  const cliPath = join(tempDir, ".local", "bin", params.executableName);
-
-  if (existsSync(cliPath)) {
-    log.debug(`» using cached binary at ${cliPath}`);
-    return cliPath;
-  }
-
-  log.info(`» installing ${params.executableName}...`);
-
-  const installScriptPath = join(tempDir, "install.sh");
-
-  // Download the install script
-  log.debug(`» downloading install script from ${params.installUrl}...`);
-  const installScriptResponse = await fetch(params.installUrl, {
-    signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
-  });
-  if (!installScriptResponse.ok) {
-    throw new Error(`Failed to download install script: ${installScriptResponse.status}`);
-  }
-
-  if (!installScriptResponse.body) throw new Error("Response body is null");
-  const fileStream = createWriteStream(installScriptPath);
-  await pipeline(installScriptResponse.body, fileStream);
-  log.debug(`» downloaded install script to ${installScriptPath}`);
-
-  // Make install script executable
-  chmodSync(installScriptPath, 0o755);
-
-  log.debug(`» installing to temp directory at ${tempDir}...`);
-
-  const installResult = spawnSync("bash", [installScriptPath], {
-    cwd: tempDir,
-    env: {
-      // Run the install script with HOME set to temp directory
-      // ensuring a fresh install for each run
-      HOME: tempDir,
-      // XDG_CONFIG_HOME must match HOME so CLI tools find config in the right place
-      XDG_CONFIG_HOME: join(tempDir, ".config"),
-      SHELL: process.env.SHELL,
-      USER: process.env.USER,
-    },
-    stdio: "pipe",
-    encoding: "utf-8",
-  });
-
-  if (installResult.status !== 0) {
-    const errorOutput = installResult.stderr || installResult.stdout || "No output";
-    throw new Error(
-      `Failed to install ${params.executableName}. Install script exited with code ${installResult.status}. Output: ${errorOutput}`,
-    );
-  }
-
-  if (!existsSync(cliPath)) {
-    throw new Error(`Executable not found at ${cliPath}`);
-  }
-
-  // Ensure binary is executable
-  chmodSync(cliPath, 0o755);
-  log.info(`» ${params.executableName} installed at ${cliPath}`);
 
   return cliPath;
 }

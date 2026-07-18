@@ -19,6 +19,7 @@
  *     `{"GITHUB_TOKEN":"…"}` env dump is masked by key even if the value shape is novel).
  */
 
+import { TOKEN_PREFIX } from "#app/brand";
 import { isSensitiveEnvName } from "#app/utils/secrets";
 
 const REDACTED = "***";
@@ -46,7 +47,10 @@ export function _resetRegisteredSecrets(): void {
 // alphabet so dotted `tmpx_` proxy tokens are consumed whole. Anthropic `sk-ant-` is
 // included; the generic OpenAI `sk-` is deliberately NOT (too collision-prone with
 // ordinary `sk-…` slugs, and this engine routes Anthropic/Bedrock anyway).
-const TOKEN_SHAPES = /\b(tmnd_|tmpx_|gh[pousr]_|github_pat_|sk-ant-)[A-Za-z0-9._-]{12,}/g;
+const TOKEN_SHAPES = new RegExp(
+  `\\b(${TOKEN_PREFIX}|tmpx_|gh[pousr]_|github_pat_|sk-ant-)[A-Za-z0-9._-]{12,}`,
+  "g",
+);
 
 // AWS access-key id (AKIA/ASIA + 16 upper-alnum) — a distinctive fixed shape.
 const AWS_ACCESS_KEY = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g;

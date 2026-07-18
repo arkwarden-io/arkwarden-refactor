@@ -18,6 +18,7 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { PRODUCT_SLUG } from "#app/brand";
 import { log } from "#app/utils/cli";
 
 type CodeState = "active" | "revoked";
@@ -54,7 +55,7 @@ function revokeGitHubToken(token: string): void {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
-      "User-Agent": "terramend",
+      "User-Agent": PRODUCT_SLUG,
     },
     // best-effort revocation, but still bound it: a hung socket must not keep
     // the process alive past teardown.
