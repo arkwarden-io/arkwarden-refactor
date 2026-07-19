@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import {
+  isStringLiteral,
+  lineOf,
+  matchBraceBody,
+  parseBlocks,
+  stripTrailingComment,
+  topLevelAssignments,
+} from "#app/mcp/terraform/hcl";
+
+// This module is the substrate every native rule reads through. A bug here does
+// not surface as a parse error — it surfaces as a finding at the wrong line, or a
+// finding that should never have fired. The awkward inputs are the point.
+
+describe("matchBraceBody", () => {
+  it("matches nested braces", () => {
+    const hcl = `{ a = { b = 1 } }`;
+    expect(matchBraceBody(hcl, 0)?.text).toBe(" a = { b = 1 } ");
+  });
+
+  it("is not closed by a brace inside a string or an interpolation", () => {
+    const hcl = `{ name = "a}b" tpl = "\${x}" }`;
+    expect(matchBraceBody(hcl, 0)?.end).toBe(hcl.length - 1);
+  });
+
+  it("is not closed by a brace inside a comment or a heredoc", () => {
+    const hcl = `{\n  # }\n  body = <<EOF\n}\nEOF\n}`;
+    expect(matchBraceBody(hcl, 0)?.end).toBe(hcl.length - 1);
+  });
+
+  it("returns null when the block never closes, rather than guessing", () => {
+    expect(matchBraceBody(`{ a = 1`, 0)).toBeNull();
+  });
+});
+
+describe("parseBlocks", () => {
+  it("reads keyword, labels and 1-based header line", () => {
+    const hcl = `# comment\nresource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n`;
+    const [block] = parseBlocks(hcl, ["resource"]);
+    expect(block).toMatchObject({ keyword: "resource", labels: ["aws_s3_bucket", "b"], line: 2 });
+    expect(block?.body).toContain(`bucket = "x"`);
+  });
+
+  it("does not treat a NESTED same-keyword block as a second top-level one", () => {
+    // Resuming past the closing brace is what prevents the same block being
+    // reported twice — and a duplicate finding is indistinguishable from a real
+    // second occurrence once it reaches a report.
+    const hcl = `resource "a" "b" {\n  x = 1\n}\nresource "c" "d" {\n  y = 2\n}\n`;
+    expect(parseBlocks(hcl, ["resource"]).map((b) => b.labels[1])).toEqual(["b", "d"]);
+  });
+
+  it("ignores a keyword that appears mid-line or inside a string", () => {
+    const hcl = `locals {\n  note = "resource \\"a\\" \\"b\\" {"\n}\n`;
+    expect(parseBlocks(hcl, ["resource"])).toEqual([]);
+  });
+
+  it("handles a block with no labels and one with three", () => {
+    expect(parseBlocks(`lifecycle {\n  x = 1\n}\n`, ["lifecycle"])[0]?.labels).toEqual([]);
+    expect(parseBlocks(`list "a" "b" "c" {\n}\n`, ["list"])[0]?.labels).toEqual(["a", "b", "c"]);
+  });
+
+  it("returns nothing for an empty keyword set", () => {
+    expect(parseBlocks(`resource "a" "b" {}\n`, [])).toEqual([]);
+  });
+
+  it("reports header, body-open and closing lines — counted forward, still exact", () => {
+    // Line numbers advance with the scan instead of rescanning from byte 0 per
+    // block. Several blocks in one file is the case that would expose a drifting
+    // cursor, and a wrong line here is a finding pointing at innocent code.
+    const hcl = [
+      `# 1`,
+      `resource "a" "one" {`, // 2
+      `  x = 1`, // 3
+      `}`, // 4
+      ``, // 5
+      `resource "b" "two" {`, // 6
+      `  y = 2`, // 7
+      `}`, // 8
+      ``,
+    ].join("\n");
+    expect(parseBlocks(hcl, ["resource"]).map((b) => [b.line, b.bodyLine, b.endLine])).toEqual([
+      [2, 2, 4],
+      [6, 6, 8],
+    ]);
+  });
+
+  it("keeps lines exact when a header spans nothing but the body spans many lines", () => {
+    const hcl = `locals {\n  a = 1\n  b = 2\n  c = 3\n}\nlocals {\n  d = 4\n}\n`;
+    expect(parseBlocks(hcl, ["locals"]).map((b) => [b.line, b.endLine])).toEqual([
+      [1, 5],
+      [6, 8],
+    ]);
+  });
+});
+
+describe("topLevelAssignments", () => {
+  it("reads depth-0 assignments only", () => {
+    const body = `\n  a = 1\n  nested {\n    b = 2\n  }\n  c = 3\n`;
+    expect(topLevelAssignments(body).map((x) => x.name)).toEqual(["a", "c"]);
+  });
+
+  it("reports body-relative 1-based lines", () => {
+    const body = `\n  a = 1\n  b = 2\n`;
+    expect(topLevelAssignments(body).map((x) => x.bodyLine)).toEqual([2, 3]);
+  });
+
+  it("skips commented-out assignments and heredoc bodies", () => {
+    const body = `\n  # a = 1\n  script = <<EOF\nb = 2\nEOF\n  c = 3\n`;
+    expect(topLevelAssignments(body).map((x) => x.name)).toEqual(["script", "c"]);
+  });
+
+  it("does not read an equality comparison as an assignment", () => {
+    expect(topLevelAssignments(`\n  count = x == y ? 1 : 0\n`).map((x) => x.name)).toEqual([
+      "count",
+    ]);
+  });
+
+  it("does not descend into a bracketed list's contents", () => {
+    const body = `\n  events = [after_create, after_update]\n  actions = [action.a.b]\n`;
+    expect(topLevelAssignments(body).map((x) => x.name)).toEqual(["events", "actions"]);
+  });
+});
+
+describe("stripTrailingComment", () => {
+  it("removes a trailing comment but keeps a `#` inside a string", () => {
+    expect(stripTrailingComment(`true # keep prod safe`)).toBe("true");
+    expect(stripTrailingComment(`"a#b" // note`)).toBe(`"a#b"`);
+  });
+
+  it("keeps a heredoc opener — it is part of the value, not a span to stop at", () => {
+    // Treating `<<EOF` as a skippable span truncated the value to "", which then
+    // flowed into a proposed edit as `x = ` and produced a broken rewrite.
+    expect(stripTrailingComment(`<<EOF`)).toBe("<<EOF");
+    expect(stripTrailingComment(`<<-EOT # note`)).toBe("<<-EOT");
+  });
+});
+
+describe("isStringLiteral", () => {
+  it("is true only for a bare quoted string with no interpolation", () => {
+    expect(isStringLiteral(`"hunter2"`)).toBe(true);
+    expect(isStringLiteral(`"hunter2" # inline note`)).toBe(true);
+  });
+
+  it("is false for references, interpolations and concatenations", () => {
+    expect(isStringLiteral(`var.password`)).toBe(false);
+    expect(isStringLiteral(`"\${var.prefix}-pw"`)).toBe(false);
+    expect(isStringLiteral(`"a" == "b"`)).toBe(false);
+    expect(isStringLiteral(`""`)).toBe(true);
+    expect(isStringLiteral(``)).toBe(false);
+  });
+});
+
+describe("lineOf", () => {
+  it("is 1-based and counts newlines before the index", () => {
+    const s = `a\nb\nc`;
+    expect(lineOf(s, 0)).toBe(1);
+    expect(lineOf(s, 2)).toBe(2);
+    expect(lineOf(s, 4)).toBe(3);
+  });
+});
