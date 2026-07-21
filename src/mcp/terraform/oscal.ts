@@ -17,7 +17,11 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type } from "arktype";
-import { type AssessmentScorecard, runAssessmentPipeline } from "#app/mcp/assess";
+import { OSCAL_FILE, PRODUCT_NAME } from "#app/brand";
+import {
+  type AssessmentScorecard,
+  runAssessmentPipeline,
+} from "#app/mcp/assess";
 import type { CrosswalkReport } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
@@ -98,7 +102,11 @@ const NS = "https://terramend.dev/ns/oscal";
  * Shared with the CycloneDX VEX emitter ([[vex]]) — both artefacts keep the
  * pure/deterministic stance of the evidence builder. */
 export function deterministicUuid(seed: string): string {
-  const hex = createHash("sha256").update(seed).digest("hex").slice(0, 32).split("");
+  const hex = createHash("sha256")
+    .update(seed)
+    .digest("hex")
+    .slice(0, 32)
+    .split("");
   hex[12] = "5"; // version 5 (name-based)
   hex[16] = ((Number.parseInt(hex[16] ?? "0", 16) & 0x3) | 0x8).toString(16); // RFC 4122 variant
   const u = hex.join("");
@@ -143,7 +151,9 @@ export function buildOscalAssessmentResults(args: {
     for (const c of e.controls) {
       controlIds.add(c.control);
       findings.push({
-        uuid: deterministicUuid(`finding|${seed}|${e.concern_id}|${c.framework}|${c.control}`),
+        uuid: deterministicUuid(
+          `finding|${seed}|${e.concern_id}|${c.framework}|${c.control}`,
+        ),
         title: `${c.control} — ${c.title}`,
         description: `${e.rule_id} indicates control "${c.title}" (${c.framework}) is not satisfied.`,
         target: {
@@ -160,13 +170,15 @@ export function buildOscalAssessmentResults(args: {
     }
   }
 
-  const includeControls = [...controlIds].sort().map((id) => ({ "control-id": id }));
+  const includeControls = [...controlIds]
+    .sort()
+    .map((id) => ({ "control-id": id }));
 
   return {
     "assessment-results": {
       uuid: deterministicUuid(`ar|${seed}`),
       metadata: {
-        title: `Terramend indicative compliance assessment — ${label}`,
+        title: `${PRODUCT_NAME} indicative compliance assessment — ${label}`,
         "last-modified": generatedAt,
         version: args.version ?? packageJson.version,
         "oscal-version": OSCAL_VERSION,
@@ -203,13 +215,15 @@ export function buildOscalAssessmentResults(args: {
   };
 }
 
-export const DEFAULT_OSCAL_PATH = "compliance/terramend-oscal.json";
+export const DEFAULT_OSCAL_PATH = `compliance/${OSCAL_FILE}`;
 
 export const TerraformEmitOscalParams = type({
   "output_path?": type.string.describe(
-    "where to write the OSCAL Assessment Results (default: ./compliance/terramend-oscal.json). Commit it so the compliance/ path is the auditable, GRC-importable trail.",
+    `where to write the OSCAL Assessment Results (default: ./${DEFAULT_OSCAL_PATH}). Commit it so the compliance/ path is the auditable, GRC-importable trail.`,
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": type(
+    "'critical' | 'high' | 'medium' | 'low' | 'info'",
+  ).describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
@@ -219,7 +233,7 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
     name: "terraform_emit_oscal",
     description:
       "Emit the read-only assessment as strict NIST OSCAL 1.1.2 ASSESSMENT RESULTS JSON (default " +
-      "`compliance/terramend-oscal.json`) — the same indicative crosswalk assessment as " +
+      `\`${DEFAULT_OSCAL_PATH}\`) — the same indicative crosswalk assessment as ` +
       "`terraform_emit_evidence`, but in the format a GRC tool that imports OSCAL (compliance-trestle / C2P / " +
       "Auditree) ingests directly. Every open concern becomes a `not-satisfied` finding against the control " +
       "objective it touches, with its five-status verdict carried as a prop; UUIDs are deterministic so " +
@@ -230,7 +244,10 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
     execute: execute(async ({ output_path, severity_threshold }) => {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
-      const { cwd, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
+      const { cwd, scorecard, crosswalk } = runAssessmentPipeline(
+        ctx,
+        threshold,
+      );
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard as
       // terraform_emit_evidence / terraform_emit_sarif).

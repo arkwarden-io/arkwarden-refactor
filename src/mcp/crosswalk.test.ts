@@ -1,12 +1,22 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  assertCrosswalkIntegrity,
   buildCrosswalkReport,
   ComplianceCrosswalkTool,
+  CROSSWALK_DIGEST,
+  canonicalCrosswalkPayload,
   controlMatchTokens,
+  crosswalkDigest,
+  hubControlsForThemes,
   mapConcernToControls,
   packControlsForConcern,
+  packControlsForThemes,
   requiredControlViolations,
+  THEME_TO_NIST,
 } from "#app/mcp/crosswalk";
+import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalkDigest";
+import { canEmbedControlText, FRAMEWORKS } from "#app/mcp/frameworks";
 import type { ToolContext } from "#app/mcp/server";
 import type { Concern } from "#app/mcp/terraform/types";
 
@@ -226,14 +236,21 @@ describe("crosswalk v0.2 themes (expansion)", () => {
     );
   });
 
-  it("maps a deprecated-runtime concern to patch-currency (engine-narrated, no pack id)", () => {
+  it("maps a deprecated-runtime concern to patch-currency (hub pack ids only)", () => {
     const { themes } = mapConcernToControls({
       rule_id: "tflint:terraform_deprecated_interpolation",
       evidence: "lambda uses a deprecated, end-of-life runtime",
     });
     expect(themes).toContain("patch-currency");
-    // patch-currency has no honest pack control → emits nothing (no mis-attribution).
-    expect(packControlsForConcern({ rule_id: "x", evidence: "deprecated runtime" })).toEqual([]);
+    // patch-currency has no honest UK pack control; the §5.14 hub gave it real
+    // homes (flaw remediation / unsupported components) — and nothing else.
+    expect(packControlsForConcern({ rule_id: "x", evidence: "deprecated runtime" })).toEqual([
+      "B4.d",
+      "PR.PS-02",
+      "RTS-10(4)",
+      "SA-22",
+      "SI-2",
+    ]);
   });
 
   it("maps an untagged-resource concern to governance/asset controls", () => {
@@ -251,6 +268,26 @@ describe("crosswalk v0.2 themes (expansion)", () => {
       evidence: "the staging environment bucket is misconfigured",
     });
     expect(themes).not.toContain("resource-governance");
+  });
+});
+
+describe("drift → change-control mapping (TC-2.1)", () => {
+  it("maps every drift kind's rule token to change-control (CM-2/3/4/5 via the hub)", () => {
+    for (const kind of ["modified", "deleted", "recreated", "replaced"]) {
+      const { themes } = mapConcernToControls({
+        rule_id: `reviewer:drift-${kind}-aws_db_instance.main`,
+        evidence: "live state has drifted from the committed configuration",
+      });
+      expect(themes, `drift-${kind}`).toContain("change-control");
+    }
+  });
+
+  it("prose 'drift' alone never matches — tflint's fmt-drift style rules stay style", () => {
+    const { themes } = mapConcernToControls({
+      rule_id: "terraform-fmt:unformatted",
+      evidence: "file has style drift from terraform fmt canonical formatting",
+    });
+    expect(themes).not.toContain("change-control");
   });
 });
 
@@ -295,5 +332,374 @@ describe("multi-language crosswalk mapping (§5.9)", () => {
     });
     expect(themes).toContain("container-hardening");
     expect(themes).not.toContain("mfa-strong-auth");
+  });
+});
+describe("crosswalk integrity gate (LLM04)", () => {
+  it("the pinned digest matches the loaded crosswalk tables", () => {
+    expect(CROSSWALK_DIGEST).toBe(EXPECTED_CROSSWALK_DIGEST);
+    expect(crosswalkDigest()).toBe(EXPECTED_CROSSWALK_DIGEST);
+  });
+
+  it("the canonical payload + digest are deterministic", () => {
+    expect(canonicalCrosswalkPayload()).toBe(canonicalCrosswalkPayload());
+    expect(crosswalkDigest()).toBe(crosswalkDigest());
+  });
+
+  it("passes for the real digest and throws (fail-closed) on a mismatch", () => {
+    expect(() => assertCrosswalkIntegrity()).not.toThrow();
+    expect(() => assertCrosswalkIntegrity("0".repeat(64))).toThrow(/integrity check failed/);
+    expect(() => assertCrosswalkIntegrity("0".repeat(64))).toThrow(/gen:crosswalk-digest/);
+  });
+
+  it("a poisoned control mapping changes the digest and trips the gate", () => {
+    const real = canonicalCrosswalkPayload();
+    // swap a real pack-control id for a bogus one — the LLM04 poisoning threat.
+    const poisoned = real.replace('"A2.1"', '"A9.9"');
+    expect(poisoned).not.toBe(real);
+    const poisonedDigest = createHash("sha256").update(poisoned).digest("hex");
+    expect(poisonedDigest).not.toBe(EXPECTED_CROSSWALK_DIGEST);
+    expect(() => assertCrosswalkIntegrity(poisonedDigest)).toThrow();
+  });
+});
+
+/** One concern per canonical theme — a full-coverage sweep, so the registry,
+ *  licence and per-layer checks see EVERY control ref the crosswalk can emit. */
+function allThemeConcerns() {
+  const evidences = [
+    "bucket is unencrypted at rest",
+    "listener does not enforce tls",
+    "storage is open to the internet",
+    "iam policy uses a wildcard action",
+    "no access log or cloudtrail configured",
+    "no backup or snapshot retention",
+    "hardcoded secret in template",
+    "security group allows unrestricted egress",
+    "console access without mfa",
+    "deprecated end-of-life runtime",
+    "privileged container with host network",
+    "resource is not tagged with required tags",
+  ];
+  return evidences.map((evidence, i) => ({ id: `t${i}`, rule_id: `r${i}`, evidence }));
+}
+
+describe("crosswalk hub (§5.14): NIST 800-53 spine + CSF 2.0 pivot", () => {
+  it("an encryption-at-rest concern rides the hub to 800-53 + CSF refs", () => {
+    const { controls } = mapConcernToControls({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled",
+    });
+    const nist = controls.filter((c) => c.framework === "NIST SP 800-53");
+    expect(nist.map((c) => c.control)).toEqual(
+      expect.arrayContaining(["SC-28", "SC-28(1)", "SC-12", "SC-13"]),
+    );
+    expect(nist.find((c) => c.control === "SC-28")?.title).toBe(
+      "Protection of Information at Rest",
+    );
+    const csf = controls.filter((c) => c.framework === "NIST CSF 2.0");
+    expect(csf.map((c) => c.control)).toContain("PR.DS-01");
+  });
+
+  it("the CSF pivot is one mechanical hop — no subcategory without a spine intersection", () => {
+    // a backup concern touches CP-6/9/10 only → exactly PR.DS-11 attaches from CSF.
+    const { controls } = mapConcernToControls({
+      rule_id: "x",
+      evidence: "bucket versioning and backup retention disabled",
+    });
+    const csf = controls.filter((c) => c.framework === "NIST CSF 2.0").map((c) => c.control);
+    expect(csf).toEqual(["PR.DS-11"]);
+  });
+
+  it("hub pack ids join findings to the Cloud pack's 800-53 + CSF layers", () => {
+    const ids = packControlsForConcern({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled",
+    });
+    expect(ids).toEqual(expect.arrayContaining(["A2.1", "SC-28", "SC-28(1)", "PR.DS-01"]));
+    // sorted + deduped, like every pack-id surface.
+    expect(ids).toEqual([...ids].sort());
+  });
+
+  it("every canonical theme has a hub row of well-formed 800-53 ids", () => {
+    // the 13 canonical themes — the front layer the hub rides behind.
+    const themes = [
+      "encryption-at-rest",
+      "encryption-in-transit",
+      "public-exposure",
+      "least-privilege",
+      "logging-audit",
+      "backup-resilience",
+      "secrets-management",
+      "network-segmentation",
+      "mfa-strong-auth",
+      "patch-currency",
+      "container-hardening",
+      "resource-governance",
+      // the governance band of the native rule pack (action triggers, dynamic
+      // destroy protection) — change-control facts, not misconfigurations.
+      "change-control",
+    ];
+    expect(Object.keys(THEME_TO_NIST).sort()).toEqual([...themes].sort());
+    for (const [theme, ids] of Object.entries(THEME_TO_NIST)) {
+      expect(ids.length, `theme ${theme} must anchor to the spine`).toBeGreaterThan(0);
+      for (const id of ids) expect(id).toMatch(/^[A-Z]{2}-\d+(\(\d+\))?$/);
+    }
+  });
+
+  it("hub-layer requirement ids stay unique across layers (the pack join key)", () => {
+    // Findings carry BARE control ids in `compliance[]`, so two hub layers must
+    // never mint the same id or their Cloud verdicts would merge silently.
+    const hubFrameworks = new Set([
+      "NIST SP 800-53",
+      "NIST CSF 2.0",
+      "DORA RTS (EU) 2024/1774",
+      "NCSC Cyber Assessment Framework",
+    ]);
+    const owner = new Map<string, string>();
+    for (const [framework, controls] of Object.entries(
+      buildCrosswalkReport(allThemeConcerns()).by_framework,
+    )) {
+      if (!hubFrameworks.has(framework)) continue;
+      for (const c of controls) {
+        expect(owner.get(c.control) ?? framework, `id ${c.control} claimed twice`).toBe(framework);
+        owner.set(c.control, framework);
+      }
+    }
+    expect(owner.size).toBeGreaterThan(30);
+  });
+
+  it("the registry is the single naming system: every crosswalk framework resolves", () => {
+    const names = new Set(FRAMEWORKS.map((f) => f.name));
+    const report = buildCrosswalkReport(allThemeConcerns());
+    // the sweep must actually fire every theme, or the checks below go blind.
+    const fired = new Set(report.entries.flatMap((e) => e.themes));
+    expect(fired.size, "the sweep concerns must cover all 12 themes").toBe(12);
+    for (const fw of Object.keys(report.by_framework)) {
+      expect(names.has(fw), `ControlRef.framework "${fw}" missing from FRAMEWORKS`).toBe(true);
+    }
+    // slug ids stay unique — they are the Cloud pack / API join key.
+    const ids = FRAMEWORKS.map((f) => f.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("the free-only constraint is machine-enforced: ids-only frameworks never embed text", () => {
+    // ids-only (paywalled / no-derivative) frameworks may carry only a control id
+    // + a short editorial label — never framework text. Label-length is the
+    // enforceable proxy: real control text is always longer than a title. The
+    // all-theme sweep makes this exhaustive over every emittable control ref.
+    const idsOnly = new Set(
+      FRAMEWORKS.filter((f) => !canEmbedControlText(f.licence)).map((f) => f.name),
+    );
+    expect(idsOnly.size).toBeGreaterThan(0);
+    const report = buildCrosswalkReport(allThemeConcerns());
+    const checked: string[] = [];
+    for (const [fw, controls] of Object.entries(report.by_framework)) {
+      if (!idsOnly.has(fw)) continue;
+      checked.push(fw);
+      for (const c of controls) {
+        expect(c.title.length, `${fw} ${c.control} title must stay a short label`).toBeLessThan(90);
+      }
+    }
+    // the sweep must reach every ids-only framework the crosswalk references.
+    expect(checked.sort()).toEqual(["CIS Controls v8", "SOC 2"]);
+  });
+});
+
+describe("DORA technical layer (§5.15)", () => {
+  it("rides the hub: an encryption finding reaches the RTS crypto articles", () => {
+    const { controls } = mapConcernToControls({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled",
+    });
+    const dora = controls.filter((c) => c.framework === "DORA RTS (EU) 2024/1774");
+    expect(dora.map((c) => c.control)).toEqual(expect.arrayContaining(["RTS-6(2)", "RTS-7(1)"]));
+  });
+
+  it("maps the network band to the RTS network-security articles", () => {
+    const { controls } = mapConcernToControls({
+      rule_id: "checkov:CKV_AWS_260",
+      evidence: "Security group allows ingress from 0.0.0.0/0 to port 22",
+    });
+    const dora = controls
+      .filter((c) => c.framework === "DORA RTS (EU) 2024/1774")
+      .map((c) => c.control);
+    expect(dora).toEqual(expect.arrayContaining(["RTS-13(a)", "RTS-13(d)", "RTS-13(h)"]));
+  });
+
+  /**
+   * The load-bearing correctness guard for this layer. DORA Level 1
+   * (Reg. (EU) 2022/2554) Art. 9 is "Protection and prevention" and Art. 10 is
+   * "Detection", while RTS (EU) 2024/1774 Art. 9 is "Capacity and performance
+   * management" and Art. 10 is "Vulnerability and patch management" — same
+   * numbers, different instruments. Citing a bare "Art. 9" would silently
+   * attribute a finding to the wrong regulation in signed evidence.
+   */
+  it("cites RTS articles unambiguously — never a bare 'Art. N'", () => {
+    const report = buildCrosswalkReport(allThemeConcerns());
+    const dora = report.by_framework["DORA RTS (EU) 2024/1774"] ?? [];
+    expect(dora.length).toBeGreaterThan(0);
+    for (const c of dora) {
+      expect(c.control, "every DORA id must be RTS-prefixed").toMatch(
+        /^RTS-\d+(\(\d+\))?(\([a-z]\))?$/,
+      );
+    }
+  });
+
+  it("keeps the organisational half of DORA out of the engine's emitted refs", () => {
+    // Art. 9 (capacity), 19 (HR), 22 (incident policy), 25 (BC testing) and 21(g)
+    // (physical) exist in the Cloud pack to state the coverage gap, but an IaC
+    // scan must never claim to evidence them.
+    const emitted = new Set(
+      buildCrosswalkReport(allThemeConcerns())
+        .entries.flatMap((e) => e.controls)
+        .filter((c) => c.framework === "DORA RTS (EU) 2024/1774")
+        .map((c) => c.control),
+    );
+    for (const orgBand of ["RTS-9", "RTS-18", "RTS-19", "RTS-22", "RTS-25"]) {
+      expect(emitted.has(orgBand), `${orgBand} is organisational — never emitted`).toBe(false);
+    }
+  });
+});
+
+describe("NCSC CAF v4.0 layer (B.2)", () => {
+  const CAF = "NCSC Cyber Assessment Framework";
+
+  /** Every CAF outcome the engine can emit, across the whole theme sweep. */
+  function emittedCafOutcomes(): Set<string> {
+    return new Set(
+      buildCrosswalkReport(allThemeConcerns())
+        .entries.flatMap((e) => e.controls)
+        .filter((c) => c.framework === CAF)
+        .map((c) => c.control),
+    );
+  }
+
+  it("rides the hub: an at-rest encryption finding reaches B3.c Stored Data", () => {
+    const { controls } = mapConcernToControls({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled",
+    });
+    const caf = controls.filter((c) => c.framework === CAF).map((c) => c.control);
+    expect(caf).toContain("B3.c");
+    // and NOT the in-transit outcome — the spine intersection is the only hop.
+    expect(caf).not.toContain("B3.b");
+  });
+
+  it("maps the access bands to the identity outcomes, not to each other", () => {
+    const privileged = mapConcernToControls({
+      rule_id: "checkov:CKV_AWS_1",
+      evidence: "iam policy uses a wildcard action",
+    })
+      .controls.filter((c) => c.framework === CAF)
+      .map((c) => c.control);
+    expect(privileged).toContain("B2.c"); // least-privilege → Privileged User Management
+    expect(privileged).not.toContain("B2.a"); // …but it evidences nothing about MFA
+
+    const mfa = mapConcernToControls({ rule_id: "x", evidence: "console access without mfa" })
+      .controls.filter((c) => c.framework === CAF)
+      .map((c) => c.control);
+    expect(mfa).toContain("B2.a");
+  });
+
+  /**
+   * THE CLAIM BOUNDARY. The CAF is outcome-based and assessed on Indicators of
+   * Good Practice, most of which describe organisational behaviour. If an IaC
+   * scan ever emitted, say, A1.a (Board Direction) or D1.a (Response Plan), the
+   * signed evidence would assert something the engine cannot observe at all.
+   * The Cloud pack carries those rows to state the coverage gap; the engine must
+   * never cite them.
+   */
+  it("never claims a CAF outcome an IaC scan cannot observe", () => {
+    const emitted = emittedCafOutcomes();
+    const organisational = [
+      "A1.a", // Board Direction
+      "A1.b", // Roles and Responsibilities
+      "A1.c", // Decision-making
+      "A2.a", // Risk Management Process
+      "A2.b", // Understanding Threat
+      "A4.a", // Supply Chain
+      "A4.b", // Secure Software Development and Support
+      "B1.a", // Policy, Process and Procedure Development
+      "B1.b", // Policy, Process and Procedure Implementation
+      "B2.b", // Device Management
+      "B3.a", // Understanding Data
+      "B3.d", // Mobile Data
+      "B3.e", // Media / Equipment Sanitisation
+      "B4.a", // Secure by Design
+      "B6.a", // Cyber Security Culture
+      "B6.b", // Cyber Security Training
+      "C1.c", // Generating Alerts
+      "C1.d", // Triage of Security Alerts
+      "C2.a", // Threat Hunting
+      "D1.a", // Response Plan
+      "D1.b", // Response and Recovery Capability
+      "D1.c", // Testing and Exercising
+      "D2.a", // Post Incident Analysis
+      "D2.b", // Using Incidents to Drive Improvements
+    ];
+    for (const outcome of organisational) {
+      expect(emitted.has(outcome), `${outcome} is not IaC-evidenceable — never emitted`).toBe(
+        false,
+      );
+    }
+  });
+
+  /**
+   * v4.0 restructured the contributing outcomes: A2.b became "Understanding
+   * Threat", A4.b "Secure Software Development and Support" is new, C1 lost an
+   * outcome to consolidation and C2 collapsed to a single "Threat Hunting". A
+   * v3.2-shaped mapping would cite codes that no longer exist, so pin the exact
+   * set this layer was authored against.
+   */
+  it("cites only v4.0 contributing-outcome codes", () => {
+    const emitted = [...emittedCafOutcomes()].sort();
+    expect(emitted).toEqual([
+      "A3.a",
+      "B2.a",
+      "B2.c",
+      "B2.d",
+      "B3.b",
+      "B3.c",
+      "B4.b",
+      "B4.d",
+      "B5.a",
+      "B5.b",
+      "C1.a",
+      "C1.b",
+    ]);
+    // B4.c (Secure Management) anchors to CM-3/4/5, which only the
+    // change-control theme carries — a governance band the misconfiguration
+    // sweep above deliberately does not fire. It brings B4.b along because
+    // change-control also carries CM-2 (baseline configuration), the same
+    // fan-out that already lights CSF PR.PS-01 for this theme.
+    const changeControl = hubControlsForThemes(["change-control"])
+      .filter((c) => c.framework === CAF)
+      .map((c) => c.control);
+    expect(changeControl).toEqual(["B4.b", "B4.c"]);
+  });
+
+  /**
+   * `packControlsForThemes` merges the hub layers' ids into the SAME flat id
+   * namespace as the hand-themed UK pack ids, and a finding's `compliance[]`
+   * carries bare ids. CAF outcome codes (`A3.a`) sit one character away from
+   * Cyber Essentials control ids (`A2.1`) in that namespace, so a collision
+   * would silently merge two frameworks' verdicts in the Cloud dashboard.
+   */
+  it("CAF outcome codes never collide with a hand-themed UK pack id", () => {
+    const cafIds = new Set(
+      hubControlsForThemes(Object.keys(THEME_TO_NIST))
+        .filter((c) => c.framework === CAF)
+        .map((c) => c.control),
+    );
+    expect(cafIds.size).toBeGreaterThan(0);
+    // every non-hub pack id the engine can emit
+    const handThemed = new Set<string>();
+    for (const theme of Object.keys(THEME_TO_NIST)) {
+      const hub = new Set(hubControlsForThemes([theme]).map((c) => c.control));
+      for (const id of packControlsForThemes([theme])) if (!hub.has(id)) handThemed.add(id);
+    }
+    expect(handThemed.size).toBeGreaterThan(0);
+    for (const id of cafIds) {
+      expect(handThemed.has(id), `CAF ${id} collides with a UK pack control id`).toBe(false);
+    }
   });
 });
