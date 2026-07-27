@@ -1,5 +1,5 @@
 /**
- * CycloneDX 1.6 VEX emitter — the same read-only assessment as
+ * CycloneDX 1.7 VEX emitter — the same read-only assessment as
  * [[evidence]]/[[oscal]], rendered as a Vulnerability Exploitability eXchange
  * document a downstream security scanner / SBOM consumer ingests directly.
  *
@@ -19,6 +19,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { type } from "arktype";
+import { PRODUCT_NAME, TOOL_NAME, VEX_FILE } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
@@ -27,8 +28,8 @@ import type { EvidenceSubject } from "#app/mcp/terraform/evidence";
 import {
   buildInTotoStatement,
   keylessBundlePath,
-  keylessSignStatement,
   keylessSigningPossible,
+  keylessSignStatement,
 } from "#app/mcp/terraform/keyless";
 import { deterministicUuid } from "#app/mcp/terraform/oscal";
 import {
@@ -44,10 +45,26 @@ import {
 } from "#app/mcp/terraform/verification";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
+import { redactSecrets } from "#app/utils/redact";
 import packageJson from "#package.json" with { type: "json" };
 
-export const CYCLONEDX_SPEC_VERSION = "1.6" as const;
-export const DEFAULT_VEX_PATH = "compliance/terramend-vex.cdx.json";
+/**
+ * The spec version emitted. CycloneDX 1.7 is ECMA-424 2nd edition — the version
+ * SBOM/VEX consumers standardise on, so emitting 1.6 would date the artefact.
+ *
+ * The document deliberately stays inside the 1.6 STRUCTURAL SUBSET: every field
+ * used here exists in both schemas, so a 1.6-only consumer still parses it.
+ * `vex.test.ts` validates the same bytes against both schema fixtures, which is
+ * what turns that from an intention into a guarantee.
+ *
+ * The signing path is untouched by this: signatures cover the exact bytes on
+ * disk, not the schema they conform to.
+ */
+export const CYCLONEDX_SPEC_VERSION = "1.7" as const;
+
+/** The older spec version the emitted document remains parseable as. */
+export const CYCLONEDX_COMPATIBLE_SPEC_VERSION = "1.6" as const;
+export const DEFAULT_VEX_PATH = `compliance/${VEX_FILE}`;
 
 /** CycloneDX impact-analysis states this emitter may produce. `not_affected`
  * is deliberately NOT in this union: absence of a finding is not proof, so an
@@ -87,7 +104,13 @@ export interface CycloneDxVexDocument {
   version: number;
   metadata: {
     timestamp: string;
-    tools: { components: { type: "application"; name: "terramend"; version: string }[] };
+    tools: {
+      components: {
+        type: "application";
+        name: typeof TOOL_NAME;
+        version: string;
+      }[];
+    };
     component: { type: "application"; "bom-ref": string; name: string };
     properties: VexProperty[];
   };
@@ -102,7 +125,9 @@ const HONESTY_NOTE =
   "only. `not_affected` is never emitted: an unfired control is a coverage gap, not a clearance.";
 
 /** the five-status verdict → CycloneDX impact-analysis state (honest subset). */
-export function vexAnalysisState(status: ConcernVerificationStatus): VexAnalysisState {
+export function vexAnalysisState(
+  status: ConcernVerificationStatus,
+): VexAnalysisState {
   return status === "fail" ? "exploitable" : "in_triage";
 }
 
@@ -111,7 +136,7 @@ function subjectName(s: EvidenceSubject): string {
 }
 
 /**
- * Build the CycloneDX 1.6 VEX document from the assessment's OPEN concerns.
+ * Build the CycloneDX 1.7 VEX document from the assessment's OPEN concerns.
  * Pure (clock/identity passed in); UUIDs are name-based, seeded like the OSCAL
  * emitter — same inputs ⇒ identical bytes (the seed includes the generation
  * timestamp, so ids are stable per generation, not across wall-clock re-runs).
@@ -146,14 +171,17 @@ export function buildVexDocument(args: {
       "bom-ref": deterministicUuid(`vex|${seed}|${c.id}`),
       id: c.rule_id,
       source: { name: c.source },
-      description: c.evidence,
+      // LLM02: evidence + suppression reason are repo/agent-derived — redact before
+      // they land in the signed, downstream-ingested VEX document.
+      description: redactSecrets(c.evidence),
       ratings: [{ severity: c.severity, method: "other" }],
       analysis: {
         state,
-        detail:
+        detail: redactSecrets(
           state === "exploitable"
             ? `code-verified violation (five-status verdict: ${status})`
             : `needs human/process evidence — IaC cannot prove it (five-status verdict: ${status}${reason ? `; ${reason}` : ""})`,
+        ),
       },
       affects: [{ ref: fileRef }],
       properties: [
@@ -174,16 +202,30 @@ export function buildVexDocument(args: {
       timestamp: generatedAt,
       tools: {
         components: [
-          { type: "application", name: "terramend", version: args.version ?? packageJson.version },
+          {
+            type: "application",
+            name: TOOL_NAME,
+            version: args.version ?? packageJson.version,
+          },
         ],
       },
-      component: { type: "application", "bom-ref": SUBJECT_REF, name: subjectName(subject) },
+      component: {
+        type: "application",
+        "bom-ref": SUBJECT_REF,
+        name: subjectName(subject),
+      },
       properties: [
         { name: "terramend:honesty", value: HONESTY_NOTE },
         ...(args.signature
           ? [
-              { name: "terramend:signature:algorithm", value: args.signature.algorithm },
-              { name: "terramend:signature:public_key", value: args.signature.public_key },
+              {
+                name: "terramend:signature:algorithm",
+                value: args.signature.algorithm,
+              },
+              {
+                name: "terramend:signature:public_key",
+                value: args.signature.public_key,
+              },
               {
                 name: "terramend:signature:fingerprint_sha256",
                 value: args.signature.fingerprint_sha256,
@@ -196,16 +238,20 @@ export function buildVexDocument(args: {
           : []),
       ],
     },
-    components: [...fileRefs.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    components: [...fileRefs.values()].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    ),
     vulnerabilities,
   };
 }
 
 export const TerraformEmitVexParams = type({
   "output_path?": type.string.describe(
-    "where to write the CycloneDX VEX (default: ./compliance/terramend-vex.cdx.json). Commit it so the compliance/ path is the auditable trail.",
+    `where to write the CycloneDX VEX (default: ./${DEFAULT_VEX_PATH}). Commit it so the compliance/ path is the auditable trail.`,
   ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": type(
+    "'critical' | 'high' | 'medium' | 'low' | 'info'",
+  ).describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
@@ -214,8 +260,8 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_emit_vex",
     description:
-      "Emit the read-only assessment as a CYCLONEDX 1.6 VEX document (default " +
-      "`compliance/terramend-vex.cdx.json`) — the same open concerns as `terraform_emit_evidence`, in the " +
+      `Emit the read-only assessment as a CYCLONEDX ${CYCLONEDX_SPEC_VERSION} VEX document (default ` +
+      `\`${DEFAULT_VEX_PATH}\`) — the same open concerns as \`terraform_emit_evidence\`, in the ` +
       "vulnerability-exchange format a downstream SBOM/security scanner ingests directly. Each concern " +
       "becomes one `vulnerabilities[]` entry: the scanner rule id in `id`/`source`, file/line in the " +
       "affected `file` component + properties, and an HONEST `analysis.state` from the five-status verdict " +
@@ -224,7 +270,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       "the same commit + generation time); when TERRAMEND_SIGNING_KEY is set the document is signed " +
       "(detached Ed25519 `.sig` beside the file, public key + fingerprint embedded in the metadata " +
       "properties so it verifies offline). It NEVER modifies Terraform or opens a PR. Pairs with " +
-      "`terraform_emit_evidence` (Terramend's own schema) and `terraform_emit_oscal` (GRC import).",
+      `\`terraform_emit_evidence\` (${PRODUCT_NAME}'s own schema) and \`terraform_emit_oscal\` (GRC import).`,
     parameters: TerraformEmitVexParams,
     execute: execute(async ({ output_path, severity_threshold }) => {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
@@ -249,7 +295,9 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
           commit: gh.sha,
         },
         generatedAt: new Date().toISOString(),
-        signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,
+        signature: signingKey
+          ? signatureMetadata(signingKey, basename(sigPath))
+          : null,
       });
       const bytes = `${JSON.stringify(doc, null, 2)}\n`;
       // the default compliance/ dir may not exist yet on a first run.
@@ -257,7 +305,8 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       writeFileSync(target, bytes);
       // same signing contract as the evidence bundle: detached signature over
       // the exact bytes the artefact holds on disk.
-      if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
+      if (signingKey)
+        writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
 
       // Second tier: keyless Sigstore attestation of the VEX (opt-in, CI-only,
       // best-effort — same contract as terraform_emit_evidence). Binds the exact
@@ -277,8 +326,13 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
           });
           const sigstoreBundle = await keylessSignStatement(statement);
           keylessBundleFile = keylessBundlePath(target);
-          writeFileSync(keylessBundleFile, `${JSON.stringify(sigstoreBundle, null, 2)}\n`);
-          log.info(`» terraform_emit_vex: keyless Sigstore attestation → ${keylessBundleFile}`);
+          writeFileSync(
+            keylessBundleFile,
+            `${JSON.stringify(sigstoreBundle, null, 2)}\n`,
+          );
+          log.info(
+            `» terraform_emit_vex: keyless Sigstore attestation → ${keylessBundleFile}`,
+          );
         } catch (e) {
           log.warning(
             `» terraform_emit_vex: keyless signing failed (VEX still emitted): ${e instanceof Error ? e.message : String(e)}`,
@@ -287,7 +341,9 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       }
       log.info(
         `» terraform_emit_vex: ${doc.vulnerabilities.length} vulnerability statement(s) → ${target}` +
-          (signingKey ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)` : ""),
+          (signingKey
+            ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)`
+            : ""),
       );
       return toolOk({
         output_path: target,
@@ -295,11 +351,16 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
         spec_version: CYCLONEDX_SPEC_VERSION,
         signed: signingKey !== null,
         ...(signingKey
-          ? { signature_path: sigPath, key_fingerprint_sha256: signingKey.fingerprint }
+          ? {
+              signature_path: sigPath,
+              key_fingerprint_sha256: signingKey.fingerprint,
+            }
           : {}),
         keyless_signed: keylessBundleFile !== undefined,
-        ...(keylessBundleFile ? { keyless_bundle_path: keylessBundleFile } : {}),
-        note: `${basename(target)} is CycloneDX 1.6 — attach it to the compliance trail or feed it to an SBOM-aware scanner.`,
+        ...(keylessBundleFile
+          ? { keyless_bundle_path: keylessBundleFile }
+          : {}),
+        note: `${basename(target)} is CycloneDX ${CYCLONEDX_SPEC_VERSION} (ECMA-424 2nd ed.), written inside the ${CYCLONEDX_COMPATIBLE_SPEC_VERSION} structural subset so older consumers still parse it — attach it to the compliance trail or feed it to an SBOM-aware scanner.`,
       });
     }),
   });

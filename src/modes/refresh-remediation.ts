@@ -1,14 +1,14 @@
+import { PRODUCT_NAME } from "#app/brand";
 import { REMEDIATION_PR_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
 export function refreshRemediationMode(t: ToolRef): Mode {
   return {
     name: "RefreshRemediation",
-    description:
-      "Self-heal Terramend remediation PRs: when a remediation PR's base branch has moved OR its own CI is failing, re-derive the fix on the current base and force-update it, or close it if the concern is already resolved upstream. Best run on a schedule and on a remediation PR's CI failure.",
+    description: `Self-heal ${PRODUCT_NAME} remediation PRs: when a remediation PR's base branch has moved OR its own CI is failing, re-derive the fix on the current base and force-update it, or close it if the concern is already resolved upstream. Best run on a schedule and on a remediation PR's CI failure.`,
     prompt: `### Checklist
 
-This mode keeps already-open Terramend remediation PRs healthy. A remediation PR is "the current base + a minimal, proven fix"; it goes unhealthy when the base advances (its diff is computed against an old base and the concern may have been resolved upstream) **or when its own CI goes red** (a failed \`terraform plan\`, a failing module test, a policy gate). This sweep re-derives each affected fix on the **current** base (it never \`git merge\`s the base in — re-deriving avoids conflict resolution and keeps the PR diff to exactly the fix). The run starts checked out on the base/default branch.
+This mode keeps already-open ${PRODUCT_NAME} remediation PRs healthy. A remediation PR is "the current base + a minimal, proven fix"; it goes unhealthy when the base advances (its diff is computed against an old base and the concern may have been resolved upstream) **or when its own CI goes red** (a failed \`terraform plan\`, a failing module test, a policy gate). This sweep re-derives each affected fix on the **current** base (it never \`git merge\`s the base in — re-deriving avoids conflict resolution and keeps the PR diff to exactly the fix). The run starts checked out on the base/default branch.
 
 1. **task list**: create your task list for this run as your first action.
 
@@ -17,7 +17,7 @@ This mode keeps already-open Terramend remediation PRs healthy. A remediation PR
    - \`escalate\` — leave it for a human. Either a human pushed commits to the branch (auto-refresh would overwrite their work), or self-heal hit its retry cap (the PR's CI stayed red after 3 attempts). Add the \`needs-human\` label (\`${t("add_labels")}\`) and post ONE short comment (\`${t("create_issue_comment")}\`) with the PR's \`reason\`. Never touch the branch.
    - \`refresh\` — the base advanced and/or the PR's own checks are failing (\`status: checks_failing\`); act on it in step 4. A \`checks_failing\` PR is the self-heal case: re-derive the fix and **re-prove it is green**, escalating rather than force-pushing a fix that still fails. Self-heal is bounded to 3 attempts per PR (tracked via the PR's \`self_heal_attempts\`); the cap is enforced for you in \`recommended_action\`, so just follow it.
 
-   If there are zero \`refresh\`/\`escalate\` PRs, call \`${t("report_progress")}\` with "No Terramend remediation PRs need healing — all open fixes are current and green." and **stop**.
+   If there are zero \`refresh\`/\`escalate\` PRs, call \`${t("report_progress")}\` with "No ${PRODUCT_NAME} remediation PRs need healing — all open fixes are current and green." and **stop**.
 
 3. **scan the current base once**: call \`${t("terraform_scan")}\` (the checkout is on the base). This is the authoritative current-base concern set — you use it both to decide whether a stale PR's concern is already resolved and to re-derive the fix. Note each group's stable \`id\` (it matches the PR branch's \`<id>\`).
 

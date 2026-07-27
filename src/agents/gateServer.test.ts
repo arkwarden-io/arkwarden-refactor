@@ -16,7 +16,7 @@ const noIssues: PostRunIssues = {};
 const dirtyIssues: PostRunIssues = { dirtyTree: "M src/main.tf" };
 
 function makeCtx(
-  toolState: { learningsFilePath?: string; selectedMode?: string } = {},
+  toolState: { learningsFilePath?: string; selectedMode?: string; output?: string } = {},
 ): AgentRunContext {
   return { toolState } as unknown as AgentRunContext;
 }
@@ -160,6 +160,25 @@ describe("gate decisions", () => {
     // one-shot: the second stop is allowed
     const second = await gateFetch(server);
     expect(await second.json()).toEqual({ block: false });
+  });
+
+  it("restores the task output clobbered by a set_output during reflection", async () => {
+    shouldRunReflectionMock.mockReturnValue(true);
+    const ctx = makeCtx({ learningsFilePath: "/tmp/learnings.md", selectedMode: "Remediate" });
+    ctx.toolState.output = "the real task result";
+    const server = await startServer(ctx);
+
+    // first /gates delivers the reflection nudge (snapshotting output)
+    const first = await gateFetch(server);
+    expect(await first.json()).toMatchObject({ block: true });
+
+    // model clobbers the output during the reflection turn
+    ctx.toolState.output = "done";
+
+    // next /gates restores the snapshot before deciding
+    const second = await gateFetch(server);
+    expect(await second.json()).toEqual({ block: false });
+    expect(ctx.toolState.output).toBe("the real task result");
   });
 
   it("skips reflection when no learnings file was seeded", async () => {

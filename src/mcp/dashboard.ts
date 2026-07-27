@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
 import { dashboardStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { recordCreatedTarget } from "#app/mcp/scope";
@@ -29,7 +30,7 @@ import type { UserFacingLanguage } from "#app/utils/payload";
 export const DASHBOARD_MARKER = "<!-- terramend:remediation-dashboard -->";
 /** label applied to the dashboard issue (the primary find key + a pin target). */
 export const DASHBOARD_LABEL = "terramend-dashboard";
-export const DASHBOARD_TITLE = "Terramend — Remediation Dashboard";
+export const DASHBOARD_TITLE = `${PRODUCT_NAME} — Remediation Dashboard`;
 
 export interface DashboardOpenPr {
   number: number;
@@ -76,7 +77,9 @@ export function buildDashboardBody(
     lines.push(t.noneOpen);
   } else {
     for (const pr of data.open_prs) {
-      lines.push(`- [#${pr.number}](${pr.url}) — ${pr.title}${pr.zombie ? " · ⚠️ stale" : ""}`);
+      lines.push(
+        `- [#${pr.number}](${pr.url}) — ${pr.title}${pr.zombie ? " · ⚠️ stale" : ""}`,
+      );
     }
   }
   lines.push("");
@@ -141,7 +144,9 @@ export const RemediationDashboardParams = type({
     .array()
     .describe("findings suppressed via inline skips / ignore rules (optional).")
     .optional(),
-  "note?": type.string.describe("an optional free-text note appended to the dashboard."),
+  "note?": type.string.describe(
+    "an optional free-text note appended to the dashboard.",
+  ),
 });
 
 /**
@@ -154,11 +159,11 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
   return tool({
     name: "upsert_remediation_dashboard",
     description:
-      "Create or update the repo's single Terramend Remediation Dashboard issue: a stable, pinned " +
+      `Create or update the repo's single ${PRODUCT_NAME} Remediation Dashboard issue: a stable, pinned ` +
       "summary of open remediation PRs, the concern groups waiting to be opened (each requestable on demand " +
-      "via the Remediate button or a `@terramend fix` comment), and suppressed findings. Idempotent — it " +
+      `via the Remediate button or a \`${COMMENT_COMMAND} fix\` comment), and suppressed findings. Idempotent — it ` +
       "reuses the existing dashboard issue (found by " +
-      "the `terramend-dashboard` label) instead of filing a new one each run. Call it at the END of a " +
+      `the \`${DASHBOARD_LABEL}\` label) instead of filing a new one each run. Call it at the END of a ` +
       "Remediate/RefreshRemediation run with the current state. Blocked under `push: disabled`. Never merges.",
     parameters: RemediationDashboardParams,
     execute: execute(async (data) => {
@@ -176,13 +181,16 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
       // Find the existing dashboard: a single OPEN issue carrying our label. The
       // listForRepo result includes PRs too (a PR is an issue), so exclude those
       // and require the marker — belt and braces against a label collision.
-      const candidates = await ctx.octokit.paginate(ctx.octokit.rest.issues.listForRepo, {
+      const candidates = await ctx.octokit.paginate(
+        ctx.octokit.rest.issues.listForRepo,
+        {
         owner,
         repo,
         state: "open",
         labels: DASHBOARD_LABEL,
         per_page: 100,
-      });
+        },
+      );
       const existing = candidates.find(
         (i) => !i.pull_request && (i.body ?? "").includes(DASHBOARD_MARKER),
       );

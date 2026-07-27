@@ -1,5 +1,10 @@
 import { type } from "arktype";
-import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
+import {
+  buildConcern,
+  type Concern,
+  type Severity,
+} from "#app/mcp/terraform/types";
+import { neutralizeOptional } from "#app/mcp/untrustedContent";
 
 /**
  * Ingest EXTERNAL findings — a CSPM / cloud-security alert feed the customer already
@@ -33,6 +38,10 @@ const ExternalResource = type({
   "id?": "string",
   /** A cloud ARN — correlated by looking for a resource whose identifier is a suffix. */
   "arn?": "string",
+  /** Cloud TAG VALUES (lower-cased) offered as a last-resort correlation hint,
+   *  e.g. a `Name` tag that also appears in the resource block. Lowest priority
+   *  and deliberately strict: see the tag pass in `matchResource`. */
+  "tags?": "string[]",
 });
 
 const ExternalFinding = type({
@@ -63,7 +72,11 @@ export function isExternalFindings(parsed: unknown): boolean {
   // A reviewer findings.json also has `findings`; disambiguate on the external shape
   // (an explicit schema tag, or a `resource`/`provider`/`rule_id` on the first item).
   const schema = (parsed as { schema?: unknown }).schema;
-  if (typeof schema === "string" && schema.startsWith("terramend.external-findings")) return true;
+  if (
+    typeof schema === "string" &&
+    schema.startsWith("terramend.external-findings")
+  )
+    return true;
   const first = findings[0] as Record<string, unknown> | undefined;
   if (!first) return false;
   return "resource" in first || "provider" in first || "rule_id" in first;
@@ -113,7 +126,9 @@ function collectBlockIdentifiers(hcl: string, openBraceIdx: number): string[] {
 }
 
 /** Build a line-aware index of every `resource` block across the given `.tf` files. */
-export function indexTfResources(files: ReadonlyArray<{ file: string; hcl: string }>): TfResourceEntry[] {
+export function indexTfResources(
+  files: ReadonlyArray<{ file: string; hcl: string }>,
+): TfResourceEntry[] {
   const index: TfResourceEntry[] = [];
   for (const { file, hcl } of files) {
     RESOURCE_HEADER.lastIndex = 0;
@@ -126,8 +141,16 @@ export function indexTfResources(files: ReadonlyArray<{ file: string; hcl: strin
       const headerStart = m.index + (m[1] ? m[1].length : 0);
       const line = hcl.slice(0, headerStart).split("\n").length;
       const openBraceIdx = hcl.indexOf("{", m.index);
-      const identifiers = openBraceIdx >= 0 ? collectBlockIdentifiers(hcl, openBraceIdx) : [];
-      index.push({ address: `${type}.${name}`, type, name, file, line, identifiers });
+      const identifiers =
+        openBraceIdx >= 0 ? collectBlockIdentifiers(hcl, openBraceIdx) : [];
+      index.push({
+        address: `${type}.${name}`,
+        type,
+        name,
+        file,
+        line,
+        identifiers,
+      });
     }
   }
   return index;
@@ -180,6 +203,25 @@ export function matchResource(
       ),
     );
     if (hit) return hit;
+  }
+
+  // 4. Tag hints — lowest priority, for feeds (Prowler) whose alerts carry cloud
+  // tags but no ARN our source happens to contain. Callers must supply only
+  // IDENTITY-bearing tag values (a `Name` tag), never descriptive ones: if
+  // "production" happens to appear in exactly one block, a descriptive-tag pass
+  // would pin every finding tagged `env=production` to that one resource. A value
+  // must match a block's string literal EXACTLY, and the hits across ALL tags
+  // must resolve to exactly one resource — deciding per-tag would make the answer
+  // depend on label order when two tags each uniquely hit different resources.
+  // Any ambiguity yields `unmapped`, never a coin-flip between candidates.
+  const tags =
+    r.tags?.map((t) => t.toLowerCase()).filter((t) => t.length >= 4) ?? [];
+  if (tags.length > 0) {
+    const hits = new Set<TfResourceEntry>();
+    for (const tag of tags) {
+      for (const e of index) if (e.identifiers.includes(tag)) hits.add(e);
+    }
+    if (hits.size === 1) return [...hits][0] as TfResourceEntry;
   }
 
   return null;
@@ -257,7 +299,16 @@ export function mapExternalFindings(
       });
       continue;
     }
-    const evidence = finding.title?.trim() || finding.message?.trim() || finding.rule_id;
+    // LLM01: `title` / `message` / `remediation` are free text from a
+    // third-party feed — the least-obvious attacker-influenced channel into the
+    // agent's context, and from there into PR bodies, review comments and
+    // SARIF, all of which render Markdown and some HTML. Neutralise the markup
+    // where the text ENTERS our data model, so every downstream surface is
+    // covered once instead of each having to remember. See mcp/untrustedContent.ts.
+    const evidence =
+      neutralizeOptional(finding.title) ??
+      neutralizeOptional(finding.message) ??
+      finding.rule_id;
     concerns.push(
       buildConcern({
         source: "reviewer",
@@ -267,7 +318,7 @@ export function mapExternalFindings(
         severity: normalizeExternalSeverity(finding.severity),
         category: "security",
         evidence,
-        remediation_hint: finding.remediation?.trim() || null,
+        remediation_hint: neutralizeOptional(finding.remediation),
       }),
     );
   }

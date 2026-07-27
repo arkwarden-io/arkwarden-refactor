@@ -16,9 +16,15 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Concern, concernKeyOf, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
+import { BASELINE_FILE } from "#app/brand";
+import {
+  type Concern,
+  concernKeyOf,
+  SEVERITY_RANK,
+  type Severity,
+} from "#app/mcp/terraform/types";
 
-export const BASELINE_FILENAME = ".terramend.baseline.json";
+export const BASELINE_FILENAME = BASELINE_FILE;
 
 /** Findings at/above this severity fail the gate. High = high + critical. */
 export const DEFAULT_GATE_SEVERITY: Severity = "high";
@@ -32,7 +38,10 @@ export interface BaselineFile {
 }
 
 /** The serialized baseline for the current concern set (what a `--write-baseline` emits). */
-export function serializeBaseline(concerns: Concern[], created: string): BaselineFile {
+export function serializeBaseline(
+  concerns: Concern[],
+  created: string,
+): BaselineFile {
   const keys = Array.from(new Set(concerns.map((c) => concernKeyOf(c)))).sort();
   return { version: 1, created, keys };
 }
@@ -72,7 +81,9 @@ export interface LoadedBaseline {
 /** Load the baseline WITH its `created` date (the report's delta needs both the
  *  keys to diff against and the date to label the comparison). Null when
  *  absent/unreadable/malformed. `loadBaseline` stays the keys-only path the gate uses. */
-export function loadBaselineWithMeta(cwd: string | undefined): LoadedBaseline | null {
+export function loadBaselineWithMeta(
+  cwd: string | undefined,
+): LoadedBaseline | null {
   const root = cwd ?? process.cwd();
   let raw: string;
   try {
@@ -106,7 +117,10 @@ export interface BaselineDelta {
  * baseline checkpoint, keyed line-independently (`concernKeyOf`) so a line shift
  * never reads as a fix or a regression. Pure — the report's "what changed" line.
  */
-export function baselineDelta(concerns: Concern[], baselineKeys: Set<string>): BaselineDelta {
+export function baselineDelta(
+  concerns: Concern[],
+  baselineKeys: Set<string>,
+): BaselineDelta {
   const current = new Set(concerns.map((c) => concernKeyOf(c)));
   let added = 0;
   let unchanged = 0;
@@ -149,5 +163,10 @@ export function evaluateGate(
     ? concerns.filter((c) => !baselineKeys.has(concernKeyOf(c)))
     : [...concerns];
   const gating = newConcerns.filter((c) => meetsGate(c.severity, threshold));
-  return { newConcerns, gating, pass: gating.length === 0, hasBaseline: baselineKeys !== null };
+  return {
+    newConcerns,
+    gating,
+    pass: gating.length === 0,
+    hasBaseline: baselineKeys !== null,
+  };
 }

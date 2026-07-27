@@ -16,9 +16,10 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { FIX_MEMORY_FILE } from "#app/brand";
 import { bareRuleOf, type Concern } from "#app/mcp/terraform/types";
 
-export const FIX_MEMORY_FILENAME = ".terramend.fix-memory.json";
+export const FIX_MEMORY_FILENAME = FIX_MEMORY_FILE;
 
 /** Keep the wire + local file bounded — a pattern is a hint, not the whole file. */
 const MAX_DESCRIPTION = 400;
@@ -105,7 +106,9 @@ export function captureProvenFix(c: Concern): ProvenFixPattern {
  * before-example (a concrete example beats none), else the first seen — the
  * order is otherwise stable so the wire is deterministic.
  */
-export function dedupeCaptures(captures: ProvenFixPattern[]): ProvenFixPattern[] {
+export function dedupeCaptures(
+  captures: ProvenFixPattern[],
+): ProvenFixPattern[] {
   const byType = new Map<string, ProvenFixPattern>();
   for (const p of captures) {
     const existing = byType.get(p.finding_type);
@@ -138,7 +141,9 @@ export function matchPatternsForConcerns(
     seen.add(p.finding_type);
     return true;
   });
-  matched.sort((a, b) => (b.last_proven ?? "").localeCompare(a.last_proven ?? ""));
+  matched.sort((a, b) =>
+    (b.last_proven ?? "").localeCompare(a.last_proven ?? ""),
+  );
   return matched.slice(0, max);
 }
 
@@ -192,7 +197,10 @@ export function mergeFixMemory(
   );
 }
 
-export function serializeFixMemory(patterns: ProvenFixPattern[], updated: string): FixMemoryFile {
+export function serializeFixMemory(
+  patterns: ProvenFixPattern[],
+  updated: string,
+): FixMemoryFile {
   return { version: 1, updated, patterns };
 }
 

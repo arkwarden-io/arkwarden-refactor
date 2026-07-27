@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { PRODUCT_NAME } from "#app/brand";
 import type { CostDelta } from "#app/mcp/terraform/cost";
+import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import {
   type Autonomy,
   type BlastTier,
@@ -16,12 +18,16 @@ function groupId(file: string): string {
 }
 
 function ruleGroupId(ruleId: string): string {
-  return createHash("sha1").update(`rulegroup|${ruleId}`).digest("hex").slice(0, 12);
+  return createHash("sha1")
+    .update(`rulegroup|${ruleId}`)
+    .digest("hex")
+    .slice(0, 12);
 }
 
 function maxSeverity(cs: Concern[]): Severity {
   return cs.reduce<Severity>(
-    (max, c) => (SEVERITY_RANK[c.severity] > SEVERITY_RANK[max] ? c.severity : max),
+    (max, c) =>
+      SEVERITY_RANK[c.severity] > SEVERITY_RANK[max] ? c.severity : max,
     "info",
   );
 }
@@ -106,9 +112,15 @@ export function annotateGroups(
 ): ConcernGroup[] {
   const byId = new Map(all.map((c) => [c.id, c]));
   return groups.map((g) => {
-    const groupConcerns = g.concern_ids.map((id) => byId.get(id)).filter((c): c is Concern => !!c);
+    const groupConcerns = g.concern_ids
+      .map((id) => byId.get(id))
+      .filter((c): c is Concern => !!c);
     const decision = classifyAutonomy(groupConcerns, threshold);
-    return { ...g, autonomy: decision.autonomy, autonomy_reasons: decision.reasons };
+    return {
+      ...g,
+      autonomy: decision.autonomy,
+      autonomy_reasons: decision.reasons,
+    };
   });
 }
 
@@ -165,17 +177,23 @@ export function planBatches(groups: ConcernGroup[]): BatchPlan {
  * maps to its Aqua Vulnerability Database page. Returns null when no canonical
  * URL is known (the agent then explains from `evidence` alone).
  */
-export function ruleDocUrl(concern: Pick<Concern, "rule_id" | "remediation_hint">): string | null {
+export function ruleDocUrl(
+  concern: Pick<Concern, "rule_id" | "remediation_hint">,
+): string | null {
   const hint = concern.remediation_hint?.trim();
   if (hint && /^https?:\/\//i.test(hint)) return hint;
   // trivy:AVD-AWS-0088 → https://avd.aquasec.com/misconfig/avd-aws-0088
   const trivyMatch = concern.rule_id.match(/^trivy:(AVD-[A-Z0-9-]+)$/i);
-  if (trivyMatch) return `https://avd.aquasec.com/misconfig/${trivyMatch[1]!.toLowerCase()}`;
+  if (trivyMatch)
+    return `https://avd.aquasec.com/misconfig/${trivyMatch[1]!.toLowerCase()}`;
   return null;
 }
 
 /** distinct rule→doc-url map for a group, for the PR body's per-finding links. */
-export function docUrlsForGroup(g: ConcernGroup, all: Concern[]): Record<string, string> {
+export function docUrlsForGroup(
+  g: ConcernGroup,
+  all: Concern[],
+): Record<string, string> {
   const byId = new Map(all.map((c) => [c.id, c]));
   const out: Record<string, string> = {};
   for (const id of g.concern_ids) {
@@ -258,7 +276,10 @@ export function shouldSuggestInline(opts: {
   blastTier?: BlastTier | undefined;
 }): SuggestionDecision {
   if (!opts.hasPrContext)
-    return { suggest: false, reason: "no existing PR to attach a suggestion to" };
+    return {
+      suggest: false,
+      reason: "no existing PR to attach a suggestion to",
+    };
   if (opts.severity !== "low" && opts.severity !== "info") {
     return {
       suggest: false,
@@ -266,14 +287,21 @@ export function shouldSuggestInline(opts: {
     };
   }
   if (opts.fileCount > 1 || opts.hunkCount > 1) {
-    return { suggest: false, reason: "multi-hunk / multi-file fix — open a full PR" };
+    return {
+      suggest: false,
+      reason: "multi-hunk / multi-file fix — open a full PR",
+    };
   }
   if (opts.blastTier === "high" || opts.blastTier === "medium") {
-    return { suggest: false, reason: `blast radius ${opts.blastTier} — open a full PR` };
+    return {
+      suggest: false,
+      reason: `blast radius ${opts.blastTier} — open a full PR`,
+    };
   }
   return {
     suggest: true,
-    reason: "single-hunk low-risk fix on an existing PR — post as a one-click suggestion",
+    reason:
+      "single-hunk low-risk fix on an existing PR — post as a one-click suggestion",
   };
 }
 
@@ -312,30 +340,41 @@ export interface ConfidenceResult {
  *   stack). A skipped signal lowers confidence but does not, by itself, make a
  *   verified, regression-free fix `low`.
  */
-export function computeConfidence(signals: ConfidenceSignals): ConfidenceResult {
+export function computeConfidence(
+  signals: ConfidenceSignals,
+): ConfidenceResult {
   const reasons: string[] = [];
   if (!signals.verified) {
     return {
       level: "low",
-      reasons: ["the re-scan did not confirm every targeted concern was resolved"],
+      reasons: [
+        "the re-scan did not confirm every targeted concern was resolved",
+      ],
     };
   }
   if (signals.regressionCount > 0) {
     return {
       level: "low",
-      reasons: [`the fix introduced ${signals.regressionCount} new concern(s) (regression)`],
+      reasons: [
+        `the fix introduced ${signals.regressionCount} new concern(s) (regression)`,
+      ],
     };
   }
-  reasons.push("re-scan verified every targeted concern resolved with no regressions");
+  reasons.push(
+    "re-scan verified every targeted concern resolved with no regressions",
+  );
 
   let level: Confidence = "high";
   const capMedium = (reason: string) => {
     if (level === "high") level = "medium";
     reasons.push(reason);
   };
-  if (signals.idempotent === false) capMedium("plan is non-deterministic — a perpetual-diff smell");
-  if (signals.blastTier === "high") capMedium("high blast radius — review carefully");
-  if (signals.costDirection === "increase") capMedium("the fix increases monthly cost");
+  if (signals.idempotent === false)
+    capMedium("plan is non-deterministic — a perpetual-diff smell");
+  if (signals.blastTier === "high")
+    capMedium("high blast radius — review carefully");
+  if (signals.costDirection === "increase")
+    capMedium("the fix increases monthly cost");
   if (signals.idempotent === undefined || signals.blastTier === undefined) {
     capMedium(
       "no terraform plan evidence (no cloud credentials) — idempotency and blast radius unproven",
@@ -367,11 +406,13 @@ const HUMAN_DECISION_SIGNATURES: { test: RegExp; reason: string }[] = [
   },
   {
     test: /\bkms\b.*\bpolicy\b|key[\s_-]?policy|cmk.*polic/i,
-    reason: "a KMS/CMK key policy needs the real principals and grants — a human decision",
+    reason:
+      "a KMS/CMK key policy needs the real principals and grants — a human decision",
   },
   {
     test: /allowed?[\s_-]?cidr|restrict.*cidr|specify.*cidr|known.*ip|real.*source/i,
-    reason: "tightening an ingress CIDR needs the real allowed source — a human decision",
+    reason:
+      "tightening an ingress CIDR needs the real allowed source — a human decision",
   },
 ];
 
@@ -382,7 +423,9 @@ const HUMAN_DECISION_SIGNATURES: { test: RegExp; reason: string }[] = [
  * should do) rather than guess a fix that could break the stack. Deterministic
  * and conservative — it only flags the well-known human-decision classes.
  */
-export function classifyRefusal(concern: Pick<Concern, "rule_id" | "evidence">): RefusalDecision {
+export function classifyRefusal(
+  concern: Pick<Concern, "rule_id" | "evidence">,
+): RefusalDecision {
   const text = `${concern.rule_id} ${concern.evidence}`.toLowerCase();
   for (const sig of HUMAN_DECISION_SIGNATURES) {
     if (sig.test.test(text)) return { refuse: true, reason: sig.reason };
@@ -403,7 +446,7 @@ export function buildRefusalReport(input: {
   const { concern, whyNoAutoFix, humanAction } = input;
   const loc = `${concern.location.file}${concern.location.line ? `:${concern.location.line}` : ""}`;
   return [
-    `### Terramend won't auto-fix \`${concern.rule_id}\` (needs a human decision)`,
+    `### ${PRODUCT_NAME} won't auto-fix \`${concern.rule_id}\` (needs a human decision)`,
     "",
     `**Where:** \`${loc}\``,
     "",
@@ -413,7 +456,7 @@ export function buildRefusalReport(input: {
     "",
     `**What a human should do:** ${humanAction}`,
     "",
-    "_Terramend opens a PR only when it can prove the fix is correct; for this concern it can't, so it's surfaced here instead of guessing._",
+    `_${PRODUCT_NAME} opens a PR only when it can prove the fix is correct; for this concern it can't, so it's surfaced here instead of guessing._`,
   ].join("\n");
 }
 
@@ -473,6 +516,27 @@ export function preventiveControlFor(
         snippet: `# CI step\nterraform validate`,
         note: "Run `terraform validate` in CI so this correctness error can't return.",
       };
+    case NATIVE_SOURCE:
+      return {
+        mechanism: `${PRODUCT_NAME} PR gate (findings-gate output)`,
+        // The native pack always runs — there is no rule to "enable". The
+        // preventive control is therefore the PR gate itself: run Assess on every
+        // PR and fail the check on `findings-gate`, which trips on any NEW
+        // high/critical finding relative to the committed baseline.
+        snippet: [
+          "# .github/workflows/terramend-pr-gate.yml",
+          "- id: assess",
+          "  uses: IgnatG/terramend-action@main",
+          "  with:",
+          "    mode: assess",
+          "- if: steps.assess.outputs.findings-gate == 'fail'",
+          "  run: exit 1  # a NEW high/critical finding, or a required_controls regression",
+        ].join("\n"),
+        note:
+          `${bareRule} comes from ${PRODUCT_NAME}'s own rule pack, which runs on every scan — no rule to ` +
+          "enable, so the gate is the control. Commit a `.terramend.baseline.json` first so the gate fires " +
+          "on NEW findings only.",
+      };
     default:
       return null;
   }
@@ -520,5 +584,7 @@ export function clusterByLocation(concerns: Concern[]): LocationCluster[] {
       sources,
     });
   }
-  return clusters.sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
+  return clusters.sort(
+    (a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0),
+  );
 }

@@ -1,5 +1,10 @@
 // changes to shell security (filterEnv, spawnShell) should be reflected in wiki/security.md and docs/security.mdx
-import { type ChildProcess, type StdioOptions, spawn, spawnSync } from "node:child_process";
+import {
+  type ChildProcess,
+  type StdioOptions,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, openSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -65,10 +70,14 @@ function detectSandboxMethod(): SandboxMethod {
 
   // try unprivileged unshare first (works on some systems)
   try {
-    const result = spawnSync("unshare", ["--pid", "--fork", "--mount-proc", "true"], {
+    const result = spawnSync(
+      "unshare",
+      ["--pid", "--fork", "--mount-proc", "true"],
+      {
       timeout: 5000,
       stdio: "ignore",
-    });
+      },
+    );
     if (result.status === 0) {
       detectedSandboxMethod = "unshare";
       log.debug("PID namespace isolation enabled (unprivileged unshare)");
@@ -80,10 +89,14 @@ function detectSandboxMethod(): SandboxMethod {
 
   // sudo unshare (works on GHA runners)
   try {
-    const result = spawnSync("sudo", ["unshare", "--pid", "--fork", "--mount-proc", "true"], {
+    const result = spawnSync(
+      "sudo",
+      ["unshare", "--pid", "--fork", "--mount-proc", "true"],
+      {
       timeout: 5000,
       stdio: "ignore",
-    });
+      },
+    );
     if (result.status === 0) {
       detectedSandboxMethod = "sudo-unshare";
       log.debug("PID namespace isolation enabled (sudo unshare)");
@@ -201,7 +214,7 @@ function buildFsMounts(repoDir: string): string {
  * the actual git working tree root for the .git/* binds. memoized for the
  * lifetime of the action process. */
 let _repoRoot: string | undefined;
-function resolveRepoRoot(): string {
+export function resolveRepoRoot(): string {
   if (_repoRoot) return _repoRoot;
   const fromEnv = process.env.GITHUB_WORKSPACE;
   if (fromEnv) {
@@ -225,7 +238,12 @@ function resolveRepoRoot(): string {
 }
 
 function spawnShell(params: SpawnParams): ChildProcess {
-  const spawnOpts = { env: params.env, cwd: params.cwd, stdio: params.stdio, detached: true };
+  const spawnOpts = {
+    env: params.env,
+    cwd: params.cwd,
+    stdio: params.stdio,
+    detached: true,
+  };
   const sandboxMethod = detectSandboxMethod();
   const ci = process.env.CI === "true";
 
@@ -314,7 +332,10 @@ function spawnShell(params: SpawnParams): ChildProcess {
 function sudoKillGroup(pid: number, signal: "SIGTERM" | "SIGKILL"): void {
   const flag = signal === "SIGKILL" ? "-KILL" : "-TERM";
   try {
-    spawnSync("sudo", ["kill", flag, `-${pid}`], { timeout: 5000, stdio: "ignore" });
+    spawnSync("sudo", ["kill", flag, `-${pid}`], {
+      timeout: 5000,
+      stdio: "ignore",
+    });
   } catch {
     /* nothing more we can do from here */
   }
@@ -443,7 +464,11 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
 
       const timeout = Math.min(params.timeout ?? 30000, 120000);
       const cwd = params.working_directory ?? process.cwd();
-      const env = resolveEnv(ctx.payload.shell === "enabled" ? "inherit" : "restricted");
+      // "enabled" widens the command surface, not credential access: inherit
+      // still denies secret-bearing names, so no shell mode exposes a secret.
+      const env = resolveEnv(
+        ctx.payload.shell === "enabled" ? "inherit" : "restricted",
+      );
 
       if (params.background) {
         const tempDir = getTempDir();
@@ -467,7 +492,11 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         }
         proc.unref();
         writeFileSync(pidPath, `${proc.pid}\n`);
-        ctx.toolState.backgroundProcesses.set(handle, { pid: proc.pid, outputPath, pidPath });
+        ctx.toolState.backgroundProcesses.set(handle, {
+          pid: proc.pid,
+          outputPath,
+          pidPath,
+        });
         return {
           handle,
           outputPath,
@@ -536,7 +565,9 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
       const finalExitCode = exitCode ?? (timedOut ? 124 : -1);
       const trimmed = output.trim();
       if (finalExitCode !== 0) {
-        log.info(`shell command failed with exit code ${finalExitCode}: ${params.command}`);
+        log.info(
+          `shell command failed with exit code ${finalExitCode}: ${params.command}`,
+        );
         if (trimmed) log.info(`output: ${trimmed}`);
       }
 
@@ -550,7 +581,9 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
 }
 
 export const KillBackgroundParams = type({
-  handle: type.string.describe("The handle of the background process to kill (e.g., bg-a1b2c3d4)"),
+  handle: type.string.describe(
+    "The handle of the background process to kill (e.g., bg-a1b2c3d4)",
+  ),
 });
 
 export function KillBackgroundTool(ctx: ToolContext) {

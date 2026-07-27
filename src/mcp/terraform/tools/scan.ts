@@ -5,7 +5,6 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   classifyRefusal,
   clusterByLocation,
@@ -14,11 +13,21 @@ import {
   preventiveControlFor,
   ruleDocUrl,
 } from "#app/mcp/terraform/decisions";
-import { riskScore, topRisks } from "#app/mcp/terraform/risk";
+import {
+  EMPTY_NOISE_PROFILE,
+  explainNoiseAdjustment,
+} from "#app/mcp/terraform/noiseProfile";
+import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
-import { type Concern, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  SEVERITY_RANK,
+  type Severity,
+} from "#app/mcp/terraform/types";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
 import { resolveToolSelection } from "#app/utils/toolSelection";
@@ -59,9 +68,7 @@ export async function runScan(
 ) {
   const cwd = ctx.payload.cwd ?? process.cwd();
   // precedence: explicit tool arg > the run's configured severity_threshold > "low"
-  const configured = ctx.payload.severityThreshold as
-    | Severity
-    | undefined;
+  const configured = ctx.payload.severityThreshold as Severity | undefined;
   const threshold: Severity = severity_threshold ?? configured ?? "low";
   const minRank = SEVERITY_RANK[threshold];
   const scope = scan_scope ?? ctx.payload.scanScope ?? "full";
@@ -88,7 +95,13 @@ export async function runScan(
     selection,
     terraformEnv,
     downloadExternalModules: download_external_modules,
+    toolsNetwork: ctx.payload.toolsNetwork,
   });
+  if (ctx.payload.toolsNetwork?.unknown.length) {
+    log.warning(
+      `» tools_network: ignoring unrecognised token(s) [${ctx.payload.toolsNetwork.unknown.join(", ")}]`,
+    );
+  }
 
   // diff scope: keep only concerns in Terraform files changed vs the base.
   let scopeNote: string | undefined;
@@ -103,9 +116,7 @@ export async function runScan(
   const inScope = (c: Concern): boolean =>
     changed === null
       ? true
-      : changed.has(
-          c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""),
-        );
+      : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
 
   // grouping mode: by-file (default, smaller per-PR blast radius) or
   // by-rule (one PR per rule across all files — for sweeping low-risk rules).
@@ -135,6 +146,11 @@ export async function runScan(
   // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
   // to emit the SARIF artifact + findings outputs.
   scanSessionOf(ctx.toolState).lastScanConcerns = result.annotated;
+  // G7: the org's fleet-wide dismissal record, seeded at run start. Affects the
+  // ORDER of `top_risks` / `risk_score` only — every concern above is already
+  // final by this point, and nothing here can remove one.
+  const noiseProfile =
+    scanSessionOf(ctx.toolState).noiseProfile ?? EMPTY_NOISE_PROFILE;
 
   // Native scanner-skip directives (#checkov:skip / #tfsec:ignore / #trivy:ignore)
   // are honoured by their OWN scanner — so the finding never reaches Terramend's
@@ -173,6 +189,9 @@ export async function runScan(
   const skippedScanners = outcomes
     .filter((o) => !o.ran)
     .map((o) => ({ source: o.source, reason: o.skipped_reason }));
+  const partialScanners = outcomes.flatMap((o) =>
+    o.partial ? [o.partial] : [],
+  );
 
   log.info(
     `» terraform_scan: ${active.length} concern(s) ≥ ${threshold} from [${ran.join(", ")}] ` +
@@ -190,6 +209,11 @@ export async function runScan(
     grouping,
     scanners_ran: ran,
     scanners_skipped: skippedScanners,
+    // A scanner can RUN and still be partially blind (e.g. the native pack's
+    // persisted-secret rule without a provider schema). Listing that here keeps
+    // `scanners_ran` from implying full coverage; omitted entirely when empty so
+    // the common result shape is unchanged.
+    ...(partialScanners.length ? { scanners_partial: partialScanners } : {}),
     // licence-aware tool posture: which non-permissive tools are off
     // for want of an explicit opt-in, and which were explicitly disabled.
     tool_selection: {
@@ -211,12 +235,19 @@ export async function runScan(
     co_located: coLocated,
     refusal_candidates: refusalCandidates,
     prevention,
-    top_risks: topRisks(active, 5),
-    concerns: active.map((c) => ({
+    top_risks: topRisks(active, 5, noiseProfile),
+    concerns: active.map((c) => {
+      const risk = scoreConcern(c, noiseProfile);
+      return {
       ...c,
       doc_url: ruleDocUrl(c),
-      risk_score: riskScore(c),
-    })),
+        risk_score: risk.score,
+        // G7: never demote silently — the reason travels with the finding.
+        ...(risk.noise
+          ? { noise_reason: explainNoiseAdjustment(risk.noise) }
+          : {}),
+      };
+    }),
     ...(nativeSkipAudit.orphans.length
       ? {
           orphan_native_skips: nativeSkipAudit.orphans.map((s) => ({
@@ -240,6 +271,14 @@ export async function runScan(
           })),
         }
       : {}),
+    // LLM01. `evidence`, `remediation_hint` and `code_snippet` are written by
+    // third-party scanners over source authored by the party under examination,
+    // and `orphan_native_skips[].reason` / `suppression.reason` come straight
+    // out of a comment in that source (`# checkov:skip=CKV_X: <anything>`). This
+    // result is structurally identical to `ingest_external_findings`, which has
+    // carried the notice since it shipped — the asymmetry was the defect, not
+    // the presence of the field.
+    untrusted_data: UNTRUSTED_DATA_NOTICE,
   });
 }
 

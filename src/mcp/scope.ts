@@ -1,3 +1,4 @@
+import { PRODUCT_SLUG } from "#app/brand";
 import type { ToolState } from "#app/toolState";
 import type { ResolvedPayload } from "#app/utils/payload";
 
@@ -66,12 +67,16 @@ export function isTargetInScope(ctx: ScopeContext, target: number): boolean {
  * `action` is a short verb phrase used in the error (e.g. "comment on",
  * "submit a review on", "add labels to").
  */
-export function assertTargetInScope(ctx: ScopeContext, target: number, action: string): void {
+export function assertTargetInScope(
+  ctx: ScopeContext,
+  target: number,
+  action: string,
+): void {
   if (isTargetInScope(ctx, target)) return;
   const scoped = scopedTarget(ctx);
   throw new Error(
     `blocked: this run is scoped to #${scoped}; refusing to ${action} #${target}. ` +
-      `terramend only writes to the issue/PR that triggered the run (or one it opened during the run). ` +
+      `${PRODUCT_SLUG} only writes to the issue/PR that triggered the run (or one it opened during the run). ` +
       `if acting on #${target} is intended, trigger a run against #${target}.`,
   );
 }

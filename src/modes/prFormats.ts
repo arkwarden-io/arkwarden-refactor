@@ -1,3 +1,5 @@
+import { PRODUCT_NAME } from "#app/brand";
+
 // Default user-facing summary format embedded in BOTH Review and
 // IncrementalReview review bodies. The two modes share the preamble +
 // cross-cutting + nitpicks shape; the only difference is scope (full PR for
@@ -26,7 +28,7 @@ Open with a single bolded inline lead-in followed immediately by the bullet list
 - **Short human-readable title** — 1 sentence per substantive change. Write a short prose phrase; when you name a file, type, or function, put that name in backticks (e.g. **Add \\\`TodoTracker\\\` for live checklists**). A reviewer should understand the full reviewed scope from this list alone — this IS the dispassionate "what was reviewed and what changed" overview, so cover the substantive changes, not just the loudest ones.
 
 <!--
-Terramend review metadata — for any agent (or human-with-agent) reading this
+${PRODUCT_NAME} review metadata — for any agent (or human-with-agent) reading this
 review. Incorporate the fields below into your understanding of the context
 this review was made in. The findings below were written against
 {head_sha_short}; if new commits have landed on {head_ref} since this review
@@ -172,7 +174,7 @@ Inline comments use the same severity framing as body \`### \` sections, scaled 
 // identical and a reviewer can scan it top-to-bottom in seconds.
 export const REMEDIATION_PR_FORMAT = `### Remediation PR format
 
-**Minimum (ALWAYS include, even under tight budget):** a one-paragraph plain-English summary of *what was wrong and what you changed*, then a \`## What changed\` list with one *Was / Changed / Safe because* note per concern, then the \`## Validation\` list. If you produce nothing else, produce these three — a PR a human can't understand from its body alone has failed its job. Everything below enriches this minimum; it does not replace it.
+**Minimum (ALWAYS include, even under tight budget):** a one-paragraph plain-English summary of *what was wrong and what you changed*, then a \`## What changed\` list with one *Was / Changed / Safe because* note per concern, then the \`## Validation\` list. If you produce nothing else, produce these three — a PR a human can't understand from its body alone has failed its job. Everything below enriches this minimum; it does not replace it. (The \`## Validation\` list and the final status banner come from \`terraform_verify_remediation\`, which runs after the PR opens — so on the initial \`create_pull_request\` the banner is a provisional \`> [!NOTE]\` verification-pending line and \`## Validation\` is absent; the follow-up \`update_pull_request_body\` fills both. Everything else in this list is present from the first open.)
 
 Build the PR body in this EXACT order. Every line is backed by a tool result — never write a status you didn't get from a tool. Omit a whole section only when its tool didn't run (e.g. no plan without cloud creds); never fabricate it. Keep a blank line between every block-level element (GitHub needs it to render).
 

@@ -1,10 +1,16 @@
 import { type } from "arktype";
-import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { chromeStrings } from "#app/i18n/scaffolding";
+import type {
+  GitHubToolContext,
+  GitHubWriteToolContext,
+} from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { getApiUrl } from "#app/utils/apiUrl";
-import { buildTerramendFooter, stripExistingFooter } from "#app/utils/buildTerramendFooter";
+import {
+  buildTerramendFooter,
+  stripExistingFooter,
+} from "#app/utils/buildTerramendFooter";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
@@ -13,6 +19,7 @@ import {
   deleteProgressCommentApi,
   updateProgressComment,
 } from "#app/utils/progressComment";
+import { redactSecrets } from "#app/utils/redact";
 
 // re-export for backward compat with anything importing the leaping helpers from mcp/comment
 export {
@@ -24,7 +31,10 @@ function isNotFoundError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("Not Found");
 }
 
-function buildCommentFooter(ctx: GitHubToolContext, customParts?: string[]): string {
+function buildCommentFooter(
+  ctx: GitHubToolContext,
+  customParts?: string[],
+): string {
   return buildTerramendFooter({
     triggeredBy: true,
     customParts,
@@ -52,7 +62,8 @@ export function addFooter(ctx: GitHubToolContext, body: string): string {
   }
   const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
   const footer = buildCommentFooter(ctx);
-  return `${bodyWithoutFooter}${footer}`;
+  // LLM02: scrub secrets before the comment becomes a durable, public artifact.
+  return redactSecrets(`${bodyWithoutFooter}${footer}`);
 }
 
 export const Comment = type({
@@ -60,7 +71,9 @@ export const Comment = type({
   body: type.string.describe("the comment body content"),
   type: type
     .enumerated("Plan", "Comment")
-    .describe("Plan: record as the plan for this run. Comment: regular comment (default).")
+    .describe(
+      "Plan: record as the plan for this run. Comment: regular comment (default).",
+    )
     .optional(),
 });
 
@@ -92,21 +105,31 @@ export function CreateCommentTool(ctx: GitHubWriteToolContext) {
       // progress comment even after report_progress finalized (see runLifecycle).
       // scoped to the target so commenting on a DIFFERENT issue/PR doesn't trip it,
       // and excludes Plan comments (their own deliberate deliverable, not chrome).
-      if (commentType !== "Plan" && issueNumber === ctx.payload.event.issue_number) {
+      if (
+        commentType !== "Plan" &&
+        issueNumber === ctx.payload.event.issue_number
+      ) {
         ctx.toolState.answerCommentPosted = true;
       }
 
       if (commentType === "Plan") {
         if (result.data.node_id) {
-          await patchWorkflowRunFields(ctx, { planCommentNodeId: result.data.node_id });
+          await patchWorkflowRunFields(ctx, {
+            planCommentNodeId: result.data.node_id,
+          });
         }
         // add "Implement plan" link (needs comment ID, so create-then-update)
-        const customParts = [buildImplementPlanLink(ctx, issueNumber, result.data.id)];
+        const customParts = [
+          buildImplementPlanLink(ctx, issueNumber, result.data.id),
+        ];
         const footer = buildCommentFooter(ctx, customParts);
         // match the create path's addFooter: fix double-escaped `\n`/`\t`/`\"`
         // before re-posting, so the final visible plan comment (this update
         // overwrites the create) doesn't render escape sequences literally.
-        const bodyWithPlanLink = `${stripExistingFooter(fixDoubleEscapedString(body))}${footer}`;
+        // LLM02: this Plan update bypasses addFooter, so redact here too.
+        const bodyWithPlanLink = redactSecrets(
+          `${stripExistingFooter(fixDoubleEscapedString(body))}${footer}`,
+        );
 
         const updateResult = await ctx.octokit.rest.issues.updateComment({
           owner: ctx.repo.owner,
@@ -155,7 +178,10 @@ function issueNumberFromUrl(url: string | undefined): number | undefined {
  * transient API/permission hiccup must not block a legitimate edit. A definite
  * out-of-scope match still throws.
  */
-async function assertCommentInScope(ctx: GitHubWriteToolContext, commentId: number): Promise<void> {
+async function assertCommentInScope(
+  ctx: GitHubWriteToolContext,
+  commentId: number,
+): Promise<void> {
   if (ctx.payload?.event?.issue_number === undefined) return;
   let issueNumber: number | undefined;
   try {
@@ -228,14 +254,22 @@ export const ReportProgress = type({
  */
 export async function reportProgress(
   ctx: GitHubWriteToolContext,
-  params: { body: string; target_plan_comment?: boolean; liveProgress?: boolean },
+  params: {
+    body: string;
+    target_plan_comment?: boolean;
+    liveProgress?: boolean;
+  },
 ): Promise<{
   commentId?: number;
   url?: string;
   body: string;
   action: "created" | "updated" | "skipped";
 }> {
-  const { body, target_plan_comment } = params;
+  // LLM02: redact once at entry so every derived progress/plan body — and the
+  // salvaged `lastProgressBody` / job-summary copy below — is scrubbed before it
+  // becomes a durable comment. redactSecrets is idempotent + a no-op on clean text.
+  const { body: rawProgressBody, target_plan_comment } = params;
+  const body = redactSecrets(rawProgressBody);
   // `liveProgress` marks the automatic todo-tracker checklist render — a live
   // progress update, NOT the agent's deliberate final answer. such writes must
   // not record `lastProgressBody` or flip `wasUpdated`: both signal "a real
@@ -252,18 +286,33 @@ export async function reportProgress(
     return { body, action: "skipped" };
   }
 
-  const issueNumber = ctx.payload.event.issue_number ?? ctx.toolState.issueNumber;
+  const issueNumber =
+    ctx.payload.event.issue_number ?? ctx.toolState.issueNumber;
   const isPlanMode = ctx.toolState.selectedMode === "Plan";
-  const apiCtx = { octokit: ctx.octokit, owner: ctx.repo.owner, repo: ctx.repo.name };
+  const apiCtx = {
+    octokit: ctx.octokit,
+    owner: ctx.repo.owner,
+    repo: ctx.repo.name,
+  };
 
   // when editing existing plan: update the plan comment from tool state (set by select_mode)
-  if (target_plan_comment === true && ctx.toolState.existingPlanCommentId === undefined) {
-    log.warning("target_plan_comment requested but no existingPlanCommentId in tool state");
+  if (
+    target_plan_comment === true &&
+    ctx.toolState.existingPlanCommentId === undefined
+  ) {
+    log.warning(
+      "target_plan_comment requested but no existingPlanCommentId in tool state",
+    );
   }
-  if (target_plan_comment === true && ctx.toolState.existingPlanCommentId !== undefined) {
+  if (
+    target_plan_comment === true &&
+    ctx.toolState.existingPlanCommentId !== undefined
+  ) {
     const commentId = ctx.toolState.existingPlanCommentId;
     const customParts =
-      issueNumber !== undefined ? [buildImplementPlanLink(ctx, issueNumber, commentId)] : undefined;
+      issueNumber !== undefined
+        ? [buildImplementPlanLink(ctx, issueNumber, commentId)]
+        : undefined;
     // fix double-escaped `\n`/`\t`/`\"` before re-posting, matching the create
     // path's addFooter — an in-place update (final summary / plan revision) must
     // not render escape sequences literally where the initial create wouldn't.
@@ -314,7 +363,11 @@ export async function reportProgress(
     // and retarget future writes there.
     let result: Awaited<ReturnType<typeof updateProgressComment>>;
     try {
-      result = await updateProgressComment(apiCtx, existingComment, bodyWithFooter);
+      result = await updateProgressComment(
+        apiCtx,
+        existingComment,
+        bodyWithFooter,
+      );
     } catch (error) {
       // only a deliberate write to a stale review-reply comment falls back. a
       // liveProgress (todo-tracker) 404 rethrows — it must never create a
@@ -387,7 +440,9 @@ export async function reportProgress(
 
   // if Plan mode, update the comment to add the "Implement plan" link
   if (isPlanMode) {
-    const customParts = [buildImplementPlanLink(ctx, issueNumber, created.comment.id)];
+    const customParts = [
+      buildImplementPlanLink(ctx, issueNumber, created.comment.id),
+    ];
     // fix double-escaped `\n`/`\t`/`\"` before re-posting, matching the create
     // path's addFooter — an in-place update (final summary / plan revision) must
     // not render escape sequences literally where the initial create wouldn't.
@@ -395,10 +450,16 @@ export async function reportProgress(
     const footer = buildCommentFooter(ctx, customParts);
     const bodyWithPlanLink = `${bodyWithoutFooter}${footer}`;
 
-    const updateResult = await updateProgressComment(apiCtx, created.comment, bodyWithPlanLink);
+    const updateResult = await updateProgressComment(
+      apiCtx,
+      created.comment,
+      bodyWithPlanLink,
+    );
 
     if (updateResult.node_id) {
-      await patchWorkflowRunFields(ctx, { planCommentNodeId: updateResult.node_id });
+      await patchWorkflowRunFields(ctx, {
+        planCommentNodeId: updateResult.node_id,
+      });
     }
 
     return {
@@ -442,7 +503,9 @@ export function ReportProgressTool(ctx: GitHubWriteToolContext) {
         }
       }
 
-      const reportParams: { body: string; target_plan_comment?: boolean } = { body };
+      const reportParams: { body: string; target_plan_comment?: boolean } = {
+        body,
+      };
       if (params.target_plan_comment !== undefined) {
         reportParams.target_plan_comment = params.target_plan_comment;
       }
@@ -478,7 +541,9 @@ export function ReportProgressTool(ctx: GitHubWriteToolContext) {
  * checklist left by the todo tracker when the agent didn't call report_progress).
  * Sets progressComment to null so subsequent report_progress calls are no-ops.
  */
-export async function deleteProgressComment(ctx: GitHubWriteToolContext): Promise<boolean> {
+export async function deleteProgressComment(
+  ctx: GitHubWriteToolContext,
+): Promise<boolean> {
   const existing = ctx.toolState.progressComment;
   if (!existing) {
     return false;
@@ -537,7 +602,9 @@ export interface DuplicateReplyDecision {
  * mirrors the shape of `duplicateReviewDecision` in mcp/review.ts.
  */
 export function duplicateReplyDecision(params: {
-  existing: { commentId: number; url: string | undefined; bodyWithFooter: string } | undefined;
+  existing:
+    | { commentId: number; url: string | undefined; bodyWithFooter: string }
+    | undefined;
   bodyWithFooter: string;
 }): DuplicateReplyDecision | null {
   const existing = params.existing;
@@ -588,7 +655,9 @@ export function ReplyToReviewCommentTool(ctx: GitHubWriteToolContext) {
         comment_id,
         body: bodyWithFooter,
       });
-      log.info(`» created review comment ${result.data.id} (in reply to ${comment_id})`);
+      log.info(
+        `» created review comment ${result.data.id} (in reply to ${comment_id})`,
+      );
 
       // mark progress as updated so error reporting + run-result handling know
       // a substantive write happened (used by reportErrorToComment / handleAgentResult)

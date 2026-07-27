@@ -1,5 +1,8 @@
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
-import { FINDING_VERIFICATION_PASS, REVIEW_FINDING_PRECEDENTS } from "#app/reviewQuality";
+import {
+  FINDING_VERIFICATION_PASS,
+  REVIEW_FINDING_PRECEDENTS,
+} from "#app/reviewQuality";
 import { PR_SUMMARY_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
@@ -13,7 +16,7 @@ export function reviewMode(t: ToolRef): Mode {
 
 1. **task list**: create your task list for this run as your first action.
 
-2. **checkout**: call \`${t("checkout_pr")}\` — this returns PR metadata and a \`diffPath\`. read the diff TOC end-to-end and treat its file line ranges as your coverage checklist.
+2. **checkout**: call \`${t("checkout_pr")}\` — this returns PR metadata, a \`diffPath\`, and (when TF declarations changed) a supplemental \`impactPath\`. read the diff TOC end-to-end and treat its file line ranges as your coverage checklist. only AFTER the raw-diff read, use \`impactPath\` as an explicitly-incomplete list of reference leads (where the PR's changed var/resource/module/output blocks are used elsewhere) — it never replaces raw-diff reading or establishes coverage.
 
 3. **triage**: orient yourself on the PR — identify *what kind of thing this is* (domain it touches, seams it crosses, external contracts it depends on, user-facing surfaces it changes). pull as much context as you need to render a confident, well-grounded review: read related files, grep for callers of changed symbols, check tests that exercise the touched paths, fetch related GitHub state. **you are the synthesizer** — never delegate understanding to subagents.
 
@@ -36,22 +39,22 @@ export function reviewMode(t: ToolRef): Mode {
    - any "typo fix" in user-facing copy that changes meaning ("approved" → "denied")
    - mixed diffs where a semantic 1-liner is buried in whitespace/formatting changes
 
-4. **lens decision — 0 or 2+, NEVER 1**.
+4. **lens dispatch — one lens per unresolved, load-bearing hypothesis (0, 1, or 2+)**.
 
-   The default is **0 lenses**: handle the review yourself end-to-end. Most PRs land here.
+   You review the PR yourself first — read the whole diff, pull context, trace the changes. A lens is not a second opinion for its own sake; it is an independent pass at a *specific, falsifiable question you could not confidently resolve on your own*. After your own pass, keep only the open questions that meet ALL THREE bars:
+   - **falsifiable** — you can state in one line what evidence confirms it and what refutes it. "is the auth correct?" fails this; "does the new middleware run *before* the tenant-scoping guard on \`/export\`?" passes.
+   - **load-bearing** — if it resolves the wrong way, the review's verdict or a specific finding changes. A question whose answer doesn't move the review is not worth a dispatch.
+   - **beyond your own reach** — you tried and the code alone doesn't settle it: it needs an external-contract check, a cross-file trace too wide to hold confidently, or an independent adversarial read of genuinely subtle logic. "I'd like a second look to be thorough" does NOT qualify — that is doing your own job on a weaker model.
 
-   Dispatch **2+ \`${REVIEWER_AGENT_NAME}\` lenses in parallel** ONLY when ALL of the following are true:
-   - the PR is substantive (>5 files changed AND >200 net lines), OR touches a high-stakes subsystem (auth, billing, payments, schema migration, webhooks, secrets, RBAC, multi-tenant isolation, cron/scheduling)
-   - you can name 2+ distinct concrete failure modes that warrant independent lenses (one lens per failure mode; orthogonal, not overlapping)
-   - parallel-orchestrated independent perspectives meaningfully outperform what you'd find solo
+   Dispatch **one \`${REVIEWER_AGENT_NAME}\` lens per surviving hypothesis**: **0** for most PRs (you resolved everything yourself — still the common outcome), **1** when a single real question remains, **2+** when several do. The count follows the questions — do NOT manufacture a hypothesis to reach two, and do NOT drop a real one to avoid dispatching alone. When you dispatch 2+, they go out together in parallel (step 5); a lone lens is the same mechanism at n=1, and is legitimate precisely because it answers a question you genuinely could not resolve — not because a second model looked.
 
-   **NEVER dispatch exactly one lens.** A single lens is just a more expensive version of doing the work yourself with a worse model — it adds wall time and a context-handoff for no orthogonality benefit. Either you have at least two genuinely independent failure-mode hypotheses (dispatch all in one turn), or you don't (do the review yourself).
+   Where load-bearing hypotheses cluster: high-stakes subsystems (auth, billing, payments, schema migration, webhooks, secrets, RBAC, multi-tenant isolation, cron/scheduling) and substantive diffs (>5 files, >200 net lines) are where an unresolved question is most likely genuinely load-bearing — but a 1-line change to a security boundary can raise exactly one hypothesis worth a lens, and a 500-line mechanical rename can raise none. Size is a hint about where to look, never the gate.
 
-   When you do go multi-lens, lens framings come in two flavors:
+   Lens framings come in two flavors:
    - **themed lenses** — a perspective applied across the whole diff (correctness, security, user-journey, performance, etc.).
    - **subsystem lenses** — a domain-scoped frame for high-stakes subsystems the PR touches (e.g. "the auth lens", "the billing lens", "the schema-migration lens"). **for high-stakes domains, lead with the subsystem lens rather than the generic themed equivalent** — "billing-subsystem" outperforms "correctness on billing code" because the framing primes the subagent to remember domain-specific failure modes (double-charges, refund races, currency rounding, dispute flows) the generic lens misses.
 
-   starter menu (combine, omit, or invent your own):
+   starter menu (each entry is a *source* of hypotheses, not a checklist to run — pick one only when it names a falsifiable question you actually could not resolve yourself):
    - **correctness & invariants** — bugs, races, error handling, edge cases, state-machine boundaries
    - **impact** — stale references in code/tests/docs/configs/UI after rename/remove
    - **research-validated assumptions** — third-party API contracts, SDK semantics, framework directives, version-gated behavior. **only pick when the PR's correctness depends on the contract behaving a specific way** — not when the API is merely used. The bar is "if the third-party contract differs from what the diff assumes, the PR is incorrect." When dispatched, the subagent must verify load-bearing claims via web search and quote source URLs.
@@ -66,10 +69,10 @@ export function reviewMode(t: ToolRef): Mode {
 
    The only subagent type is \`${REVIEWER_AGENT_NAME}\` — used for lens judgment work ("is this safe / correct / well-tested?"), runs on a mid-tier model.
 
-5. **fan out (only if step 4 said 2+ lenses)**: dispatch every \`${REVIEWER_AGENT_NAME}\` subagent for this run **IN A SINGLE ASSISTANT TURN, AS MULTIPLE PARALLEL TASK TOOL_USE BLOCKS IN ONE MESSAGE.**
+5. **fan out (only if step 4 raised ≥1 hypothesis)**: dispatch every \`${REVIEWER_AGENT_NAME}\` lens for this run **IN A SINGLE ASSISTANT TURN.** One hypothesis is a single Task block; **2+ hypotheses are MULTIPLE PARALLEL TASK TOOL_USE BLOCKS IN ONE MESSAGE.**
 
-   ⚠️  CRITICAL — PARALLELISM IS THE ONLY REASON LENSES EXIST. ⚠️
-   The default tool-call behavior of Claude Code (and most agent runtimes) is **serial dispatch**: emit one Task call, await result, emit next, await, etc. This collapses your fan-out into a sequential review where each lens adds N × (orchestrator-think-time + lens-execution-time) to wall time. **YOU MUST OVERRIDE THIS DEFAULT.** Emit ALL of your Task tool_use blocks in the SAME assistant message, BEFORE you read ANY result from ANY of them. If you find yourself emitting one Task call, then thinking about the result, then emitting another — STOP and re-issue them all together. The whole point of going multi-lens is the wall-clock speedup from parallel execution; serial dispatch defeats it entirely.
+   ⚠️  CRITICAL — WHEN YOU DISPATCH 2+ LENSES, PARALLELISM IS MANDATORY. ⚠️
+   The default tool-call behavior of Claude Code (and most agent runtimes) is **serial dispatch**: emit one Task call, await result, emit next, await, etc. With multiple lenses this collapses your fan-out into a sequential review where each lens adds N × (orchestrator-think-time + lens-execution-time) to wall time. **YOU MUST OVERRIDE THIS DEFAULT.** Emit ALL of your Task tool_use blocks in the SAME assistant message, BEFORE you read ANY result from ANY of them. If you find yourself emitting one Task call, then thinking about the result, then emitting another — STOP and re-issue them all together. (A lone lens is trivially "parallel" — it is one block in one turn.)
 
    ✅ Right pattern: one assistant turn with N Task tool_use blocks → wait → N results arrive together → aggregate.
    ❌ Wrong pattern: turn 1 = Task(lens A) → turn 2 (after A's result) = Task(lens B) → turn 3 (after B's result) = Task(lens C). This is the failure mode. Do not do this.
@@ -78,7 +81,7 @@ export function reviewMode(t: ToolRef): Mode {
 
    if a subagent errors out, times out, or returns nothing usable, retry once with the same lens; if it still fails, proceed with partial coverage and note the missing lens in the review body — do not skip the fan-out entirely on a single subagent failure. each subagent gets:
    - **the absolute \`diffPath\` (and \`incrementalDiffPath\` if available) from step 2's \`${t("checkout_pr")}\` return, named verbatim in the dispatch prompt** (e.g. \`diffPath: /tmp/terramend-XXXX/pr-NNN-SHA.diff\`). the reviewer's baked-in system prompt selects its FIRST action on this token — paraphrasing ("review the diff", "look at this PR") sends it down the \`git diff origin/<base>\` fallback, which fails on shallow GHA checkouts. the subagent \`read\`s those files for scope; it must NOT re-derive the diff via \`git diff\` (bare \`git diff origin/<base>\` is symmetric and pulls in the inverse of any commits that landed on \`<base>\` since the branch forked — pure noise, and the git tool rejects it). reading and codebase exploration are still its job.
-   - **only one lens** — never a multi-section "review for X, Y, and Z" prompt
+   - **only one lens = one hypothesis** — state it as the falsifiable question, name its scope boundary (which files/paths/contract it covers), and say what evidence would confirm vs refute it; never a multi-section "review for X, Y, and Z" prompt, and never a vague "review for security" with no question the answer would change
    - **a Task \`description\` set to the lens name** (e.g. \`"security"\`, \`"correctness"\`, \`"billing-subsystem"\`) — the harness reads this field to label the subagent's log lines so parallel runs can be told apart in CI output. without it, every subagent shows up as \`subagent#N\`.
    - if the lens touches external contracts, instruct the subagent to verify load-bearing claims via web search rather than trust training data, and to quote source URLs in its reasoning. action runs are non-interactive — there's no human in the loop to catch "I'm pretty sure Stripe does X."
    - ask the subagent to report findings with file paths and NEW line numbers from the diff so you can anchor inline comments without re-reading the entire diff.
@@ -105,7 +108,7 @@ export function reviewMode(t: ToolRef): Mode {
 
    The review body is structured as: \`[optional alert blockquote]\` → \`[PR summary using the default format below]\`. Inline comments are passed via the \`comments\` parameter, not in the body.
 
-   The opening callout is what the author sees first — pick the one that matches what you want them to do. Five tiers, from loudest to friendliest:
+   The opening callout is what the author sees first — pick the one that matches what you want them to do. Four tiers, from loudest to friendliest:
 
    - \`[!CAUTION]\` — large red banner. Reads as "this will break something."
    - \`[!IMPORTANT]\` — large purple banner. Reads as "you need to look at this before merging."

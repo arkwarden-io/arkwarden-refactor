@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { addFooter } from "#app/mcp/comment";
 import { assertTargetInScope } from "#app/mcp/scope";
@@ -44,7 +45,11 @@ export function groupIdFromBranch(branch: string): string | null {
  * name) that belongs to a bot — Terramend's own, or any `[bot]` account. */
 function matchesBotIdentity(identity: string): boolean {
   const normalized = identity.replace(/\[bot\]$/i, "").toLowerCase();
-  return normalized === "terramend" || normalized === "terramenddev" || /\[bot\]$/i.test(identity);
+  return (
+    normalized === PRODUCT_SLUG ||
+    normalized === `${PRODUCT_SLUG}dev` ||
+    /\[bot\]$/i.test(identity)
+  );
 }
 
 /** a git author email belonging to a bot noreply account, e.g.
@@ -72,7 +77,9 @@ export interface CommitAuthorship {
   author?: { login?: string | null } | null;
   /** the raw git author identity from the commit object, present even when the
    * GitHub `author` account above is null. */
-  commit?: { author?: { name?: string | null; email?: string | null } | null } | null;
+  commit?: {
+    author?: { name?: string | null; email?: string | null } | null;
+  } | null;
 }
 
 /**
@@ -98,7 +105,11 @@ export function isBotCommit(commit: CommitAuthorship): boolean {
   return matchesBotIdentity(name) || isBotEmail(email);
 }
 
-export type StaleFixStatus = "current" | "stale" | "human_touched" | "checks_failing";
+export type StaleFixStatus =
+  | "current"
+  | "stale"
+  | "human_touched"
+  | "checks_failing";
 export type StaleFixAction = "skip" | "refresh" | "escalate";
 
 /** the latest CI conclusion on a remediation PR's head, used to self-heal a PR
@@ -109,7 +120,11 @@ export type ChecksState = "passing" | "failing" | "pending" | "unknown";
 
 /** check-run conclusions that count as a hard CI failure for self-heal purposes.
  * `neutral`/`skipped`/`stale`/`cancelled`/`success` are NOT failures. */
-const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
+const FAILING_CONCLUSIONS = new Set([
+  "failure",
+  "timed_out",
+  "action_required",
+]);
 
 export interface StaleFixAssessment {
   status: StaleFixStatus;
@@ -191,8 +206,7 @@ export function assessStaleFix(input: {
     return {
       status: "human_touched",
       action: "escalate",
-      reason:
-        "the PR branch has commit(s) not authored by terramend — auto-refresh would overwrite a human's work; label it needs-human and leave it for review",
+      reason: `the PR branch has commit(s) not authored by ${PRODUCT_SLUG} — auto-refresh would overwrite a human's work; label it needs-human and leave it for review`,
       zombie: false,
     };
   }
@@ -203,7 +217,8 @@ export function assessStaleFix(input: {
     return {
       status: "current",
       action: "skip",
-      reason: "the base has not advanced since the PR was opened — the fix is still current",
+      reason:
+        "the base has not advanced since the PR was opened — the fix is still current",
       zombie: false,
     };
   }
@@ -275,7 +290,9 @@ type ChecksListForRef = (args: {
   repo: string;
   ref: string;
   per_page?: number;
-}) => Promise<{ data: { check_runs?: Array<{ status?: string; conclusion?: string | null }> } }>;
+}) => Promise<{
+  data: { check_runs?: Array<{ status?: string; conclusion?: string | null }> };
+}>;
 
 /**
  * Best-effort read of the latest CI conclusion on a PR head SHA via the Checks
@@ -289,18 +306,22 @@ async function readChecksState(
   repo: string,
   sha: string | undefined,
 ): Promise<ChecksState> {
-  const listForRef = (ctx.octokit.rest.checks as { listForRef?: ChecksListForRef } | undefined)
-    ?.listForRef;
+  const listForRef = (
+    ctx.octokit.rest.checks as { listForRef?: ChecksListForRef } | undefined
+  )?.listForRef;
   if (!sha || !listForRef) return "unknown";
   try {
     const res = await listForRef({ owner, repo, ref: sha, per_page: 100 });
     const runs = res.data?.check_runs ?? [];
     if (runs.length === 0) return "unknown";
     if (runs.some((c) => c.status !== "completed")) return "pending";
-    if (runs.some((c) => FAILING_CONCLUSIONS.has(c.conclusion ?? ""))) return "failing";
+    if (runs.some((c) => FAILING_CONCLUSIONS.has(c.conclusion ?? "")))
+      return "failing";
     return "passing";
   } catch (e) {
-    log.info(`» checks read skipped for ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : e}`);
+    log.info(
+      `» checks read skipped for ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : e}`,
+    );
     return "unknown";
   }
 }
@@ -338,7 +359,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
   return tool({
     name: "list_remediation_prs",
     description:
-      "List the repo's OPEN Terramend remediation/generation PRs (branches `remediate/<id>` or " +
+      `List the repo's OPEN ${PRODUCT_NAME} remediation/generation PRs (branches \`remediate/<id>\` or ` +
       "`terramend/generate-<slug>`) with their staleness, so a refresh sweep knows which to act on. For each " +
       "PR it compares the head branch against its base and returns `base_behind_by` (how many commits the " +
       "base advanced since the PR was opened), `head_ahead_by`, `has_non_bot_commits` (a human pushed to the " +
@@ -364,7 +385,9 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
         state: "open",
         per_page: 100,
       });
-      const remediation = open.filter((pr) => isRemediationBranch(pr.head.ref)).slice(0, cap);
+      const remediation = open
+        .filter((pr) => isRemediationBranch(pr.head.ref))
+        .slice(0, cap);
 
       const prs: AssessedRemediationPr[] = [];
       const errors: { number: number; error: string }[] = [];
@@ -388,12 +411,23 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
           // resolve each commit via login when present, else its git identity —
           // a human commit whose email isn't linked to a GitHub account (null
           // login) must NOT be mistaken for Terramend's bot and force-overwritten.
-          const hasNonBotCommits = (cmp.data.commits ?? []).some((c) => !isBotCommit(c));
-          const labels = pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
-          const checksState = await readChecksState(ctx, owner, repo, pr.head.sha);
+          const hasNonBotCommits = (cmp.data.commits ?? []).some(
+            (c) => !isBotCommit(c),
+          );
+          const labels = pr.labels
+            .map((l) => (typeof l === "string" ? l : l.name))
+            .filter(Boolean);
+          const checksState = await readChecksState(
+            ctx,
+            owner,
+            repo,
+            pr.head.sha,
+          );
           const attempts = selfHealAttempts(labels);
           const createdMs = new Date(pr.created_at).getTime();
-          const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : 0;
+          const ageDays = Number.isFinite(createdMs)
+            ? (Date.now() - createdMs) / 86_400_000
+            : 0;
           const assessment = assessStaleFix({
             baseBehindBy: cmp.data.behind_by,
             hasNonBotCommits,
@@ -423,7 +457,10 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
             reason: assessment.reason,
           });
         } catch (e) {
-          errors.push({ number: pr.number, error: e instanceof Error ? e.message : String(e) });
+          errors.push({
+            number: pr.number,
+            error: e instanceof Error ? e.message : String(e),
+          });
         }
       }
 
@@ -437,7 +474,9 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
       log.info(
         `» list_remediation_prs: ${prs.length} open remediation PR(s) — ` +
           `${counts.refresh} refresh, ${counts.skip} skip, ${counts.escalate} escalate` +
-          (counts.checks_failing ? `, ${counts.checks_failing} checks-failing` : "") +
+          (counts.checks_failing
+            ? `, ${counts.checks_failing} checks-failing`
+            : "") +
           (counts.zombie ? `, ${counts.zombie} zombie` : "") +
           (errors.length ? ` (${errors.length} errored)` : ""),
       );
@@ -448,7 +487,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
         ...(errors.length ? { errors } : {}),
         note:
           prs.length === 0
-            ? "No open Terramend remediation PRs to refresh."
+            ? `No open ${PRODUCT_NAME} remediation PRs to refresh.`
             : "Act on the `refresh` PRs (re-derive on the current base, then close-if-resolved or force-update — a `checks_failing` PR is refreshed to self-heal its red CI: re-prove the fix is green, else escalate to needs-human); `escalate` PRs get a needs-human label and are left for a human; `skip` PRs are already current.",
       });
     }),
@@ -456,7 +495,9 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
 }
 
 export const ClosePullRequest = type({
-  pull_number: type.number.describe("the pull request number to close (not merge)."),
+  pull_number: type.number.describe(
+    "the pull request number to close (not merge).",
+  ),
   "comment?": type.string.describe(
     "an optional comment explaining why it's being closed — posted before closing (e.g. 'concern already resolved on the base; this fix is now redundant').",
   ),
@@ -467,7 +508,7 @@ export function ClosePullRequestTool(ctx: GitHubToolContext) {
     mutates: true,
     name: "close_pull_request",
     description:
-      "Close (NOT merge) a pull request. Use: a Terramend remediation PR whose concern is already " +
+      `Close (NOT merge) a pull request. Use: a ${PRODUCT_NAME} remediation PR whose concern is already ` +
       "resolved on the current base — the fix is redundant, so close it (optionally with an explanatory " +
       "comment) instead of leaving a stale PR open. Blocked under `push: disabled`, and bound to the run's " +
       "scope (a comment-triggered run can only close the PR it was triggered on or one it opened; a " +

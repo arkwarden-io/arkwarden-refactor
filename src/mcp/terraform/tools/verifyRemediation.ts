@@ -54,6 +54,7 @@ export async function runVerifyRemediation(
       sshKeyDir: ctx.tmpdir,
     }),
     downloadExternalModules: download_external_modules,
+    toolsNetwork: ctx.payload.toolsNetwork,
   });
   const currentConcerns = dedupe(outcomes.flatMap((o) => o.concerns));
   const currentIds = currentConcerns.map((c) => c.id);

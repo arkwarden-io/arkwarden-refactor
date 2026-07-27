@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import type { RunTokenQuota } from "#app/agents/tokenQuota";
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -24,7 +25,14 @@ export function getGitStatus(): string {
       encoding: "utf-8",
       timeout: 10_000,
     }).trim();
-  } catch {
+  } catch (err) {
+    // a git failure (timeout on a huge repo, index lock held by a stray
+    // agent-spawned process) is otherwise indistinguishable from a clean tree,
+    // silently disabling the dirty-tree gate — surface it so a lost-work run
+    // can be diagnosed.
+    log.warning(
+      `git status failed — dirty-tree gate skipped for this check: ${err instanceof Error ? err.message : String(err)}`,
+    );
     return "";
   }
 }
@@ -181,6 +189,14 @@ export interface AgentRunContext {
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
   /**
+   * Per-run token ceiling (OWASP LLM10). Harnesses report their running total
+   * to `observe()` as usage arrives and must stop the run when it returns true
+   * — the activity watchdogs bound idleness, and a runaway loop is never idle.
+   * Absent for call sites with nothing to bound (subagents, tests); use
+   * `unlimitedTokenQuota()` rather than a null check when one is required.
+   */
+  tokenQuota?: RunTokenQuota | undefined;
+  /**
    * Terramend API JWT scoped to this run. agents only need this when they
    * have to write state back to Terramend mid-run (today: opencode.ts uses
    * it to seed the post-hook's writeback envelope for Codex auth refresh).
@@ -215,7 +231,10 @@ export function formatCostUsd(costUsd: number): string {
  * reads or writes the runner's real home. Both harnesses build this identically
  * (then `mkdir` under `XDG_CONFIG_HOME` for their provider config).
  */
-export function agentHomeEnv(tmpdir: string): { HOME: string; XDG_CONFIG_HOME: string } {
+export function agentHomeEnv(tmpdir: string): {
+  HOME: string;
+  XDG_CONFIG_HOME: string;
+} {
   return { HOME: tmpdir, XDG_CONFIG_HOME: join(tmpdir, ".config") };
 }
 
@@ -256,7 +275,8 @@ export function buildAgentUsage(parts: {
   costUsd: number;
 }): AgentUsage | undefined {
   const inputTokens = parts.input + parts.cacheRead + parts.cacheWrite;
-  if (inputTokens <= 0 && parts.output <= 0 && parts.costUsd <= 0) return undefined;
+  if (inputTokens <= 0 && parts.output <= 0 && parts.costUsd <= 0)
+    return undefined;
   return {
     agent: parts.agent,
     inputTokens,
@@ -330,7 +350,8 @@ export function logTokenTable(t: {
 }): void {
   const total = t.input + t.cacheRead + t.cacheWrite + t.output;
   // narrow costUsd to a concrete number so the render path doesn't need a cast
-  const costUsd = typeof t.costUsd === "number" && t.costUsd > 0 ? t.costUsd : undefined;
+  const costUsd =
+    typeof t.costUsd === "number" && t.costUsd > 0 ? t.costUsd : undefined;
 
   const headerRow: Array<{ data: string; header: true }> = [
     { data: "Input", header: true },

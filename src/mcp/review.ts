@@ -1,11 +1,12 @@
 import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
+import { PRODUCT_NAME } from "#app/brand";
 import { formatMcpToolRef } from "#app/external";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
-import { assertTargetInScope } from "#app/mcp/scope";
 import { countOutstandingTerramendThreads } from "#app/mcp/reviewComments";
+import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import type { CommentableLines } from "#app/toolState";
 import { getApiUrl } from "#app/utils/apiUrl";
@@ -18,6 +19,7 @@ import {
 } from "#app/utils/diffCoverage";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
+import { redactSecrets } from "#app/utils/redact";
 import { retry } from "#app/utils/retry";
 
 export type { CommentableLines };
@@ -51,7 +53,8 @@ export function isTransientReviewError(err: unknown): boolean {
 // push review submission past agent-perceived responsiveness.
 export const TRANSIENT_REVIEW_RETRY_DELAYS_MS = [1_000, 3_000];
 
-type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"][number];
+type PullFile =
+  RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"][number];
 
 /**
  * parse a PR file's patch to determine which line numbers on each side are
@@ -59,7 +62,9 @@ type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"
  * inside a diff hunk: added/context lines on RIGHT, removed/context lines
  * on LEFT.
  */
-export function commentableLinesForFile(patch: string | undefined): CommentableLines {
+export function commentableLinesForFile(
+  patch: string | undefined,
+): CommentableLines {
   const right = new Set<number>();
   const left = new Set<number>();
   if (!patch) return { RIGHT: right, LEFT: left };
@@ -109,14 +114,23 @@ export async function buildCommentableMap(
   const cachedFor = ctx.toolState.commentableLinesPullNumber;
   const cachedSha = ctx.toolState.commentableLinesCheckoutSha;
   const currentSha = ctx.toolState.checkoutSha;
-  if (cached && cachedFor === pullNumber && cachedSha && cachedSha === currentSha) return cached;
+  if (
+    cached &&
+    cachedFor === pullNumber &&
+    cachedSha &&
+    cachedSha === currentSha
+  )
+    return cached;
 
-  const files: PullFile[] = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listFiles, {
+  const files: PullFile[] = await ctx.octokit.paginate(
+    ctx.octokit.rest.pulls.listFiles,
+    {
     owner: ctx.repo.owner,
     repo: ctx.repo.name,
     pull_number: pullNumber,
     per_page: 100,
-  });
+    },
+  );
   const map = new Map<string, CommentableLines>();
   for (const file of files) {
     map.set(file.filename, commentableLinesForFile(file.patch));
@@ -309,12 +323,15 @@ export function reviewSkipDecision(params: {
 export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
   const renderEntry = (d: DroppedComment): string => {
     const range =
-      d.startLine != null && d.startLine !== d.line ? `${d.startLine}-${d.line}` : `${d.line}`;
+      d.startLine != null && d.startLine !== d.line
+        ? `${d.startLine}-${d.line}`
+        : `${d.line}`;
     return `- \`${d.path}:${range}\` (${d.side}) — ${d.reason}`;
   };
   const shown = dropped.slice(0, MAX_DROPPED_COMMENT_LINES).map(renderEntry);
   const remainder = dropped.length - shown.length;
-  if (remainder > 0) shown.push(`- …and ${remainder} more dropped comment(s) not shown`);
+  if (remainder > 0)
+    shown.push(`- …and ${remainder} more dropped comment(s) not shown`);
   return (
     `\n\n---\n\n` +
     `**Note:** ${dropped.length} inline comment(s) dropped because they did not anchor to lines inside the PR diff:\n` +
@@ -332,7 +349,7 @@ export const CreatePullRequestReview = type({
     .optional(),
   approved: type.boolean
     .describe(
-      "Set to true to submit as an approval. Use for `> ✅ No new issues found.` reviews where the PR is mergeable as-is and nothing in the body warrants code changes — approving also suppresses the Fix-button footer affordance so users don't dispatch a fix run on non-actionable feedback. Reserve approved: false for `> ℹ️ ...` (minor suggestions inline). Defaults to false (comment-only review). Mutually exclusive with request_changes. Approval is REJECTED while any unresolved Terramend review thread remains open on the PR (not just the latest commit's diff): resolve the threads the current code addresses (reply + resolve_review_thread) first, or submit a non-approving review if a real issue remains.",
+      `Set to true to submit as an approval. Use for \`> ✅ No new issues found.\` reviews where the PR is mergeable as-is and nothing in the body warrants code changes — approving also suppresses the Fix-button footer affordance so users don't dispatch a fix run on non-actionable feedback. Reserve approved: false for \`> ℹ️ ...\` (minor suggestions inline). Defaults to false (comment-only review). Mutually exclusive with request_changes. Approval is REJECTED while any unresolved ${PRODUCT_NAME} review thread remains open on the PR (not just the latest commit's diff): resolve the threads the current code addresses (reply + resolve_review_thread) first, or submit a non-approving review if a real issue remains.`,
     )
     .optional(),
   request_changes: type.boolean
@@ -398,7 +415,13 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       " Comments anchored outside a diff hunk are dropped automatically (with a note appended to the review body) — the rest of the review still posts.",
     parameters: CreatePullRequestReview,
     execute: execute(async (reviewInput) => {
-      const { pull_number, approved, request_changes, commit_id, comments = [] } = reviewInput;
+      const {
+        pull_number,
+        approved,
+        request_changes,
+        commit_id,
+        comments = [],
+      } = reviewInput;
       // body is reassigned below (fix-up + dropped-comments note), so bind it mutable
       let { body } = reviewInput;
       // SECURITY: a review (especially an APPROVE, which can satisfy a
@@ -459,10 +482,13 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         });
         if (outstanding > 0) {
           const listRef = formatMcpToolRef(ctx.agentId, "get_review_comments");
-          const resolveRef = formatMcpToolRef(ctx.agentId, "resolve_review_thread");
+          const resolveRef = formatMcpToolRef(
+            ctx.agentId,
+            "resolve_review_thread",
+          );
           throw new Error(
-            `cannot approve: ${outstanding} unresolved Terramend review thread(s) still open on this PR. ` +
-              `approval requires every prior Terramend finding to be resolved, not just the latest commits to be clean. ` +
+            `cannot approve: ${outstanding} unresolved ${PRODUCT_NAME} review thread(s) still open on this PR. ` +
+              `approval requires every prior ${PRODUCT_NAME} finding to be resolved, not just the latest commits to be clean. ` +
               `inspect them with \`${listRef}\`; for each thread the current code genuinely addresses, reply then call \`${resolveRef}\`, and retry this approval. ` +
               `if any thread is a real outstanding issue, do NOT approve — submit a non-approving review (omit \`approved\`, or set \`request_changes\` for a blocking one) that covers it instead.`,
           );
@@ -496,12 +522,18 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         : request_changes
           ? "REQUEST_CHANGES"
           : "COMMENT";
-      if ((event === "APPROVE" || event === "REQUEST_CHANGES") && !ctx.prApproveEnabled) {
-        log.info(`prApproveEnabled is disabled — downgrading ${event} to COMMENT`);
+      if (
+        (event === "APPROVE" || event === "REQUEST_CHANGES") &&
+        !ctx.prApproveEnabled
+      ) {
+        log.info(
+          `prApproveEnabled is disabled — downgrading ${event} to COMMENT`,
+        );
         event = "COMMENT";
       }
 
-      const params: RestEndpointMethodTypes["pulls"]["createReview"]["parameters"] = {
+      const params: RestEndpointMethodTypes["pulls"]["createReview"]["parameters"] =
+        {
         owner: ctx.repo.owner,
         repo: ctx.repo.name,
         pull_number,
@@ -519,7 +551,10 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         latestHeadSha = pr.data.head.sha;
         // anchor to checkout sha so line numbers match the diff the agent analyzed
         params.commit_id = ctx.toolState.checkoutSha ?? latestHeadSha;
-        if (ctx.toolState.checkoutSha && latestHeadSha !== ctx.toolState.checkoutSha) {
+        if (
+          ctx.toolState.checkoutSha &&
+          latestHeadSha !== ctx.toolState.checkoutSha
+        ) {
           log.info(
             `anchoring review to checkout ${ctx.toolState.checkoutSha.slice(0, 7)} ` +
               `(HEAD is now ${latestHeadSha.slice(0, 7)})`,
@@ -534,13 +569,17 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         let commentBody = fixDoubleEscapedString(comment.body || "");
         if (comment.suggestion !== undefined) {
           const suggestionBlock = `\`\`\`suggestion\n${comment.suggestion}\n\`\`\``;
-          commentBody = commentBody ? `${commentBody}\n\n${suggestionBlock}` : suggestionBlock;
+          commentBody = commentBody
+            ? `${commentBody}\n\n${suggestionBlock}`
+            : suggestionBlock;
         }
         const side = comment.side || "RIGHT";
         const reviewComment: ReviewComment = {
           path: comment.path,
           line: comment.line,
-          body: commentBody,
+          // LLM02: redact secrets echoed from repo content before they land in a
+          // durable review comment (covers both submitReview + createReview paths).
+          body: redactSecrets(commentBody),
           side,
         };
         if (comment.start_line != null && comment.start_line !== comment.line) {
@@ -556,7 +595,10 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       let droppedComments: DroppedComment[] = [];
       if (reviewComments.length > 0) {
         const commentableMap = await buildCommentableMap(ctx, pull_number);
-        const validation = validateInlineComments(reviewComments, commentableMap);
+        const validation = validateInlineComments(
+          reviewComments,
+          commentableMap,
+        );
         droppedComments = validation.dropped;
         if (droppedComments.length > 0) {
           log.info(
@@ -580,7 +622,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
 
       // after dropping, an empty non-approve review has nothing left to post.
       if (!approved && !body && !params.comments?.length) {
-        log.info("review has no body and all inline comments were dropped — skipping submission");
+        log.info(
+          "review has no body and all inline comments were dropped — skipping submission",
+        );
         return {
           success: true,
           skipped: true,
@@ -599,7 +643,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // agent dropping valid inline comments chasing a non-issue.
       // `shouldRetry` scopes retries to the transient body only, so real
       // validation 422s still fail fast.
-      let result: Awaited<ReturnType<typeof ctx.octokit.rest.pulls.createReview>>;
+      let result: Awaited<
+        ReturnType<typeof ctx.octokit.rest.pulls.createReview>
+      >;
       try {
         result = await retry(
           () =>
@@ -664,7 +710,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
       log.debug(`createReview response: ${JSON.stringify(result.data)}`);
       if (!result.data.id) {
-        throw new Error(`createReview returned invalid data: ${JSON.stringify(result.data)}`);
+        throw new Error(
+          `createReview returned invalid data: ${JSON.stringify(result.data)}`,
+        );
       }
       const reviewId = result.data.id;
       const reviewNodeId = result.data.node_id;
@@ -724,7 +772,8 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           state: result.data.state,
           user: result.data.user?.login,
           submitted_at: result.data.submitted_at,
-          droppedComments: droppedComments.length > 0 ? droppedComments : undefined,
+          droppedComments:
+            droppedComments.length > 0 ? droppedComments : undefined,
           newCommits: {
             from: fromSha,
             to: toSha,
@@ -743,16 +792,21 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         state: result.data.state,
         user: result.data.user?.login,
         submitted_at: result.data.submitted_at,
-        droppedComments: droppedComments.length > 0 ? droppedComments : undefined,
+        droppedComments:
+          droppedComments.length > 0 ? droppedComments : undefined,
       };
     }),
   });
 }
 
-function runDiffCoveragePreflight(params: { ctx: GitHubWriteToolContext }): void {
+function runDiffCoveragePreflight(params: {
+  ctx: GitHubWriteToolContext;
+}): void {
   const coverageState = params.ctx.toolState.diffCoverage;
   if (!coverageState) {
-    log.debug("diff coverage pre-flight skipped: no diffCoverage state present in toolState");
+    log.debug(
+      "diff coverage pre-flight skipped: no diffCoverage state present in toolState",
+    );
     return;
   }
   if (coverageState.coveragePreflightRan) {
@@ -765,7 +819,8 @@ function runDiffCoveragePreflight(params: { ctx: GitHubWriteToolContext }): void
     `diff coverage pre-flight start: diffPath=${coverageState.diffPath}, totalLines=${coverageState.totalLines}, tocEntries=${coverageState.tocEntries.length}, coveredRanges=${coverageState.coveredRanges.length}`,
   );
   const breakdown = getDiffCoverageBreakdown({ state: coverageState });
-  const unread: Array<{ path: string; ranges: string; unreadLines: number }> = [];
+  const unread: Array<{ path: string; ranges: string; unreadLines: number }> =
+    [];
   let unreadLines = 0;
   for (const file of breakdown.files) {
     if (file.unreadRanges.length === 0) continue;
@@ -773,7 +828,11 @@ function runDiffCoveragePreflight(params: { ctx: GitHubWriteToolContext }): void
       .map((range) => `${range.startLine}-${range.endLine}`)
       .join(", ");
     const fileUnreadLines = countLinesInRanges({ ranges: file.unreadRanges });
-    unread.push({ path: file.filename, ranges: rangesText, unreadLines: fileUnreadLines });
+    unread.push({
+      path: file.filename,
+      ranges: rangesText,
+      unreadLines: fileUnreadLines,
+    });
     unreadLines += fileUnreadLines;
   }
   coverageState.lastBreakdown = renderDiffCoverageBreakdown({
@@ -793,7 +852,10 @@ function runDiffCoveragePreflight(params: { ctx: GitHubWriteToolContext }): void
     `diff coverage pre-flight nudge: unread lines=${unreadLines}, unread files=${unread.length}`,
   );
   const unreadText = unread
-    .map((entry) => `- ${entry.path} (${entry.unreadLines} lines, ${entry.ranges})`)
+    .map(
+      (entry) =>
+        `- ${entry.path} (${entry.unreadLines} lines, ${entry.ranges})`,
+    )
     .join("\n");
   throw new Error(
     `diff coverage pre-flight: some TOC regions were not read before review submission. ` +
@@ -835,11 +897,18 @@ type FooterOpts = { body: string; approved: boolean; hasComments: boolean };
  */
 export async function clearStrandedPendingReview(
   ctx: GitHubWriteToolContext,
-  params: { owner: string; repo: string; pull_number: number; originalErr: unknown },
+  params: {
+    owner: string;
+    repo: string;
+    pull_number: number;
+    originalErr: unknown;
+  },
 ): Promise<void> {
   const originalErr = params.originalErr;
-  const msg = originalErr instanceof Error ? originalErr.message.toLowerCase() : "";
-  if (getHttpStatus(originalErr) !== 422 || !msg.includes("pending review")) throw originalErr;
+  const msg =
+    originalErr instanceof Error ? originalErr.message.toLowerCase() : "";
+  if (getHttpStatus(originalErr) !== 422 || !msg.includes("pending review"))
+    throw originalErr;
   // if listReviews itself fails (5xx, rate limit, etc), surface the ORIGINAL
   // 422 rather than the listing failure — "pending review conflict" is the
   // real blocker the caller needs to see. hiding it behind a transient 502
@@ -875,7 +944,9 @@ export async function clearStrandedPendingReview(
   } catch (cleanupErr) {
     const cleanupStatus = getHttpStatus(cleanupErr);
     if (cleanupStatus !== 404 && cleanupStatus !== 422) throw cleanupErr;
-    log.debug(`» delete of leftover pending ${leftover.id} no-op (status ${cleanupStatus})`);
+    log.debug(
+      `» delete of leftover pending ${leftover.id} no-op (status ${cleanupStatus})`,
+    );
   }
 }
 
@@ -925,7 +996,9 @@ async function createAndSubmitWithFooter(
     pending = await ctx.octokit.rest.pulls.createReview(pendingParams);
   }
   if (!pending.data.id) {
-    throw new Error(`createReview returned invalid data: ${JSON.stringify(pending.data)}`);
+    throw new Error(
+      `createReview returned invalid data: ${JSON.stringify(pending.data)}`,
+    );
   }
 
   // once the pending draft exists, GitHub only allows one pending review per
@@ -944,7 +1017,10 @@ async function createAndSubmitWithFooter(
       if (opts.hasComments) {
         const fixAllUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix&review_id=${pending.data.id}`;
         const fixApprovedUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix-approved&review_id=${pending.data.id}`;
-        customParts.push(`[${labels.fixAll} ➔](${fixAllUrl})`, `[${labels.fixApproved} ➔](${fixApprovedUrl})`);
+        customParts.push(
+          `[${labels.fixAll} ➔](${fixAllUrl})`,
+          `[${labels.fixApproved} ➔](${fixApprovedUrl})`,
+        );
       } else {
         const fixUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix&review_id=${pending.data.id}`;
         customParts.push(`[${labels.fixIt} ➔](${fixUrl})`);
@@ -964,7 +1040,7 @@ async function createAndSubmitWithFooter(
       pull_number: params.pull_number,
       review_id: pending.data.id,
       event: params.event!,
-      body: opts.body + footer,
+      body: redactSecrets(opts.body) + footer, // LLM02: scrub the review summary body
     });
   } catch (err) {
     // anything failed after the pending draft was created. leaving the draft
@@ -981,7 +1057,9 @@ async function createAndSubmitWithFooter(
         pull_number: params.pull_number,
         review_id: pending.data.id,
       });
-      log.debug(`» deleted leftover pending review ${pending.data.id} after failure`);
+      log.debug(
+        `» deleted leftover pending review ${pending.data.id} after failure`,
+      );
     } catch (cleanupErr) {
       log.debug(
         `» failed to delete pending review ${pending.data.id}: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,

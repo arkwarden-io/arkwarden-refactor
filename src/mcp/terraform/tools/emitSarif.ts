@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { type } from "arktype";
+import { SARIF_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -26,7 +27,7 @@ import { resolveToolSelection } from "#app/utils/toolSelection";
 
 export const TerraformEmitSarifParams = type({
   "output_path?": type.string.describe(
-    "where to write the SARIF file (default: ./terramend.sarif in the workspace). Upload it with github/codeql-action/upload-sarif to populate the repo's Security tab.",
+    `where to write the SARIF file (default: ./${SARIF_FILE} in the workspace). Upload it with github/codeql-action/upload-sarif to populate the repo's Security tab.`,
   ),
   "severity_threshold?": type(
     "'critical' | 'high' | 'medium' | 'low' | 'info'",
@@ -40,7 +41,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
     name: "terraform_emit_sarif",
     description:
       "Emit the current best-practice scan as a SARIF 2.1.0 file for GitHub code-scanning. Re-runs " +
-      "the scanners and writes a SARIF report (default `terramend.sarif`) that a later workflow step uploads " +
+      `the scanners and writes a SARIF report (default \`${SARIF_FILE}\`) that a later workflow step uploads ` +
       "with `github/codeql-action/upload-sarif`, surfacing every concern in the repo's Security tab with the " +
       "right severity + doc link. This is the EMIT side (the inverse of `read_findings`' SARIF INGEST) — use " +
       "it when the goal is to REPORT findings to code-scanning rather than open a remediation PR. Degrades " +
@@ -63,6 +64,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
           sshKeyDir: ctx.tmpdir,
         }),
         checkovFrameworks: checkovFrameworksFor(languageScope.scanned),
+        toolsNetwork: ctx.payload.toolsNetwork,
       });
       const inScope = inLanguageScope(languageScope);
       const concerns = suppressConcerns(
@@ -77,7 +79,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // can't be used to clobber arbitrary files on the runner (the action
       // process runs outside the shell sandbox). Computed BEFORE the try so an
       // escape attempt surfaces as a clear error, not a "write failed" skip.
-      const target = resolveWithinCwd(cwd, output_path ?? "terramend.sarif");
+      const target = resolveWithinCwd(cwd, output_path ?? SARIF_FILE);
       try {
         writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`, "utf8");
       } catch (e) {

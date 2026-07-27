@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ModuleInterface } from "#app/mcp/modules";
 import { parseModuleInterface } from "#app/mcp/modules";
-import { buildModuleReadme, readFooterGitHead } from "#app/mcp/terraform/moduleDocs";
+import {
+  buildModuleReadme,
+  readFooterGitHead,
+} from "#app/mcp/terraform/moduleDocs";
 
 /** a fixture module interface parsed from real HCL — the same machinery the
  * tool uses, so the table is grounded in variable/output blocks, not fixtures
@@ -39,7 +42,9 @@ describe("buildModuleReadme", () => {
     const md = buildModuleReadme(BASE);
     expect(md).toContain("# `logging` module");
     // required (no default) vs optional, description verbatim / empty.
-    expect(md).toContain("| `bucket_name` | `string` | **yes** | Name of the log bucket |");
+    expect(md).toContain(
+      "| `bucket_name` | `string` | **yes** | Name of the log bucket |",
+    );
     expect(md).toContain("| `retention_days` | `number` | no |  |");
     expect(md).toContain("| `bucket_arn` | ARN of the created bucket |");
     // no refactor input → no provenance section.
@@ -51,11 +56,18 @@ describe("buildModuleReadme", () => {
       ...BASE,
       refactor: {
         verdict: "equivalence-proven",
-        moves: [{ from: "aws_s3_bucket.logs", to: "module.logging.aws_s3_bucket.logs" }],
+        moves: [
+          {
+            from: "aws_s3_bucket.logs",
+            to: "module.logging.aws_s3_bucket.logs",
+          },
+        ],
       },
     });
     expect(md).toContain("Verdict: `equivalence-proven`");
-    expect(md).toContain("- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`");
+    expect(md).toContain(
+      "- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`",
+    );
     expect(md).toContain("proven behaviour-preserving");
   });
 
@@ -77,12 +89,14 @@ describe("buildModuleReadme", () => {
     expect(unproven).not.toContain("proven behaviour-preserving");
   });
 
-  it("carries the metadata footer with the Terragram diagram placeholder (no built-in diagram)", () => {
+  it("carries the metadata footer with the Infragram diagram placeholder (no built-in diagram)", () => {
     const md = buildModuleReadme(BASE);
     expect(md).toContain("generated-by: terramend");
     expect(md).toContain("terramend-version: 0.3.0");
     expect(md).toContain("git-head: abc1234def5678");
-    expect(md).toContain("diagram: placeholder — link a Terragram-rendered architecture diagram");
+    expect(md).toContain(
+      "diagram: placeholder — link a Infragram-rendered architecture diagram",
+    );
     expect(md).not.toContain("```mermaid");
   });
 
@@ -91,7 +105,12 @@ describe("buildModuleReadme", () => {
       ...BASE,
       refactor: {
         verdict: "equivalence-proven" as const,
-        moves: [{ from: "aws_s3_bucket.logs", to: "module.logging.aws_s3_bucket.logs" }],
+        moves: [
+          {
+            from: "aws_s3_bucket.logs",
+            to: "module.logging.aws_s3_bucket.logs",
+          },
+        ],
       },
     };
     expect(buildModuleReadme(args)).toBe(buildModuleReadme(args));
@@ -113,6 +132,8 @@ describe("readFooterGitHead", () => {
   it("returns null for a missing / hand-written / head-less README", () => {
     expect(readFooterGitHead(null)).toBeNull();
     expect(readFooterGitHead("# my module\nhand-written docs")).toBeNull();
-    expect(readFooterGitHead(buildModuleReadme({ ...BASE, gitHead: null }))).toBeNull();
+    expect(
+      readFooterGitHead(buildModuleReadme({ ...BASE, gitHead: null })),
+    ).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
@@ -38,7 +39,9 @@ export interface TerratestScaffold {
 /** PascalCase a module name for the Go test function (`my-vpc` → `MyVpc`). */
 function pascalCase(name: string): string {
   const parts = name.split(/[^A-Za-z0-9]+/).filter(Boolean);
-  const pascal = parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("");
+  const pascal = parts
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join("");
   return /^[A-Za-z]/.test(pascal) ? pascal : `M${pascal}`;
 }
 
@@ -71,7 +74,10 @@ export function scaffoldTerratest(opts: {
   const variables = opts.variables ?? [];
 
   const goVarLines = variables
-    .map((v) => `\t\t\t// "${v.name}": nil, // ${v.required ? "(required)" : "(optional)"}`)
+    .map(
+      (v) =>
+        `\t\t\t// "${v.name}": nil, // ${v.required ? "(required)" : "(optional)"}`,
+    )
     .join("\n");
   const goTest = `package test
 
@@ -107,7 +113,11 @@ ${goVarLines || "\t\t\t// (no variables detected)"}
     files: [
       { path: `test/${name}_test.go`, content: goTest },
       // a Terraform-native test too (no Go needed) — the lighter option.
-      scaffoldTerraformTest({ moduleName: name, modulePath: opts.modulePath, variables }),
+      scaffoldTerraformTest({
+        moduleName: name,
+        modulePath: opts.modulePath,
+        variables,
+      }),
     ],
     notes: [
       "Set the module's variables and a provider configuration before running the tests (the scaffold leaves them as TODO placeholders).",
@@ -131,7 +141,10 @@ export function scaffoldTerraformTest(opts: {
 }): ScaffoldFile {
   const name = opts.moduleName.replace(/[^A-Za-z0-9_-]/g, "-");
   const varLines = (opts.variables ?? [])
-    .map((v) => `    # ${v.name} = null # ${v.required ? "(required)" : "(optional)"}`)
+    .map(
+      (v) =>
+        `    # ${v.name} = null # ${v.required ? "(required)" : "(optional)"}`,
+    )
     .join("\n");
   const content = `# Terraform-native test for the ${name} module (Terraform 1.6+).
 # Plan-only — asserts the module plans cleanly without applying. Run with:
@@ -155,8 +168,12 @@ ${varLines || "    # (no variables detected)"}
 }
 
 export const ScaffoldTerratestParams = type({
-  module_name: type.string.describe("the generated module's name (e.g. 'vpc')."),
-  module_path: type.string.describe("the module's repo-relative dir (e.g. 'modules/vpc')."),
+  module_name: type.string.describe(
+    "the generated module's name (e.g. 'vpc').",
+  ),
+  module_path: type.string.describe(
+    "the module's repo-relative dir (e.g. 'modules/vpc').",
+  ),
   "variables?": type({ name: "string", "required?": "boolean" })
     .array()
     .describe(
@@ -170,10 +187,10 @@ export function ScaffoldTerratestTool(ctx: LocalToolContext) {
     description:
       "Scaffold a minimal Go Terratest smoke test + a Terraform-native `*.tftest.hcl` for a module you " +
       "GENERATED, so the new infrastructure is testable from the first commit. Both tests plan the module " +
-      "directly (Terramend does not generate `examples/` fixtures). Opt-in: only available when the " +
+      `directly (${PRODUCT_NAME} does not generate \`examples/\` fixtures). Opt-in: only available when the ` +
       "`terratest` input is enabled (and that input also widens the push guardrail to allow the test " +
       "files). Returns the file paths + contents to write with your own tools. The tests are PLAN-ONLY " +
-      "(never apply — Terramend holds no cloud credentials); they're for the user to run in their pipeline. " +
+      `(never apply — ${PRODUCT_NAME} holds no cloud credentials); they're for the user to run in their pipeline. ` +
       "Use it only when generating a reusable module, not for a one-off resource fix.",
     parameters: ScaffoldTerratestParams,
     execute: execute(async ({ module_name, module_path, variables }) => {
@@ -189,7 +206,9 @@ export function ScaffoldTerratestTool(ctx: LocalToolContext) {
         modulePath: module_path,
         variables: variables ?? [],
       });
-      log.info(`» scaffold_terratest: ${scaffold.files.length} file(s) for module ${module_name}`);
+      log.info(
+        `» scaffold_terratest: ${scaffold.files.length} file(s) for module ${module_name}`,
+      );
       return { enabled: true, ...scaffold };
     }),
   });

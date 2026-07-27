@@ -20,6 +20,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FastMCP, type Tool } from "fastmcp";
+import { PRODUCT_SLUG } from "#app/brand";
 import { terramendMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -38,6 +39,7 @@ import {
   IngestExternalFindingsTool,
   NormalizationCandidatesTool,
   ReadFindingsTool,
+  TerraformEmitCostTool,
   TerraformEmitEvidenceTool,
   TerraformEmitOscalTool,
   TerraformEmitSarifTool,
@@ -49,11 +51,14 @@ import {
   TerraformModuleLookupTool,
   TerraformModuleSearchTool,
   TerraformPlanTool,
+  TerraformProviderUpgradeTool,
+  TerraformQueryInventoryTool,
   TerraformScanTool,
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
   TerraformVersionCurrencyTool,
 } from "#app/mcp/terraform";
+import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { initToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { parseToolSelection } from "#app/utils/toolSelection";
@@ -61,7 +66,13 @@ import { parseToolSelection } from "#app/utils/toolSelection";
 export interface LocalMcpOptions {
   /** absolute workspace directory the tools operate on. */
   cwd: string;
-  severityThreshold?: "critical" | "high" | "medium" | "low" | "info" | undefined;
+  severityThreshold?:
+    | "critical"
+    | "high"
+    | "medium"
+    | "low"
+    | "info"
+    | undefined;
   scanScope?: "full" | "diff" | undefined;
   /** multi-language Assess scope ("auto" | "terraform" | comma list); undefined → "auto". */
   iacLanguages?: string | undefined;
@@ -71,6 +82,8 @@ export interface LocalMcpOptions {
   moduleCatalogue?: string | undefined;
   /** the unified tool-selection list (same syntax as the action input). */
   toolsEnabled?: string | undefined;
+  /** per-scanner egress policy (same syntax as the `tools_network` input). */
+  toolsNetwork?: string | undefined;
   /** scoped token to fetch private cross-repo `git::` modules at init. */
   moduleFetchToken?: string | undefined;
   /** SSH/deploy key for `git::ssh://…` cross-repo modules (the SSH counterpart). */
@@ -98,6 +111,9 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       allowReplace: undefined,
       moduleCatalogue: options.moduleCatalogue,
       toolsEnabled: parseToolSelection(options.toolsEnabled),
+      toolsNetwork: options.toolsNetwork
+        ? parseToolsNetwork(options.toolsNetwork)
+        : undefined,
       gitleaks: false,
       terratest: false,
       // a local `terramend mcp` user invoking terraform_module_docs has asked
@@ -117,7 +133,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       registryHost: options.registryHost,
     },
     toolState: initToolState({ progressComment: undefined }),
-    tmpdir: mkdtempSync(join(tmpdir(), "terramend-mcp-")),
+    tmpdir: mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-mcp-`)),
   };
 }
 
@@ -134,6 +150,7 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformVerifyRemediationTool(ctx),
     TerraformFixMemoryTool(ctx),
     TerraformPlanTool(ctx),
+    TerraformProviderUpgradeTool(ctx),
     TerraformVersionCurrencyTool(ctx),
     TerraformModuleLookupTool(ctx),
     TerraformModuleSearchTool(ctx),
@@ -145,12 +162,14 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformEmitEvidenceTool(ctx),
     TerraformEmitOscalTool(ctx),
     TerraformEmitVexTool(ctx),
+    TerraformEmitCostTool(ctx),
     ListModulesTool(ctx),
     TerraformModuleGraphTool(ctx),
     TerraformModuleInterfaceTool(ctx),
     TerraformModuleTestsTool(ctx),
     ModuleExtractionCandidatesTool(ctx),
     NormalizationCandidatesTool(ctx),
+    TerraformQueryInventoryTool(ctx),
     TerraformEquivalenceCheckTool(ctx),
     TerraformGenerateMovedTool(ctx),
     TerraformModuleDocsTool(ctx),
@@ -189,7 +208,7 @@ export async function startLocalMcpServer(
     server.addTool(tool);
   }
   await server.start({ transportType: "stdio" });
-  log.info(`» terramend mcp: stdio server ready (cwd: ${options.cwd})`);
+  log.info(`» ${PRODUCT_SLUG} mcp: stdio server ready (cwd: ${options.cwd})`);
   return {
     stop: async () => {
       await server.stop();

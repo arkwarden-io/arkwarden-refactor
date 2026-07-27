@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
+import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -13,6 +14,7 @@ import {
   type Severity,
   skipResult,
 } from "#app/mcp/terraform/types";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 
 export const ReadFindingsParams = type({
@@ -37,7 +39,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       "the scanners. Returns the SAME { concerns, groups, summary } shape as terraform_scan, so Remediate " +
       "consumes it identically. `human_only` findings and non-Terraform files are dropped. Concerns from " +
       "checkov / tflint / terraform-fmt re-verify deterministically (✗→✓); findings exclusive to the reviewer " +
-      "(tfsec / infracost / llm) carry source `reviewer` and can't be reproduced by Terramend's scanners, so " +
+      `(tfsec / infracost / llm) carry source \`reviewer\` and can't be reproduced by ${PRODUCT_NAME}'s scanners, so ` +
       "terraform_verify_remediation will report them unresolved — rely on terraform_validate + your explanation " +
       "for those. Returns `found: false` (never an error) when no findings.json is present.",
     parameters: ReadFindingsParams,
@@ -125,6 +127,11 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
         })),
         batch_plan: batchPlan,
         concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+        // LLM01. These concerns were parsed out of a file in the workspace —
+        // a SARIF or findings.json the repo supplied — so every `evidence`
+        // string arrives from outside with no provenance at all. Same notice as
+        // the other concern-producing tools; see `mcp/untrustedContent.ts`.
+        untrusted_data: UNTRUSTED_DATA_NOTICE,
       });
     }),
   });

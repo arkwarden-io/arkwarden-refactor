@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { refreshWritePolicy } from "#app/agents/writePolicy";
 import { formatMcpToolRef } from "#app/external";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
@@ -15,10 +16,14 @@ export const SelectModeParams = type({
 });
 
 function resolveMode(modes: Mode[], modeName: string): Mode | null {
-  return modes.find((m) => m.name.toLowerCase() === modeName.toLowerCase()) ?? null;
+  return (
+    modes.find((m) => m.name.toLowerCase() === modeName.toLowerCase()) ?? null
+  );
 }
 
-function buildModeOverrides(t: (name: string) => string): Record<string, string> {
+function buildModeOverrides(
+  t: (name: string) => string,
+): Record<string, string> {
   return {
     PlanEdit: `### Checklist (editing existing plan)
 
@@ -41,9 +46,14 @@ type OrchestratorGuidance = {
   orchestratorGuidance: string;
 };
 
-// IncrementalReview inherits Review's user instructions, Fix inherits Build's
+// IncrementalReview and TerraformCodeReview inherit Review's user instructions
+// (the org review_instructions + fp_filtering_instructions land on the "Review"
+// key), Fix inherits Build's. Without TerraformCodeReview here its FP addendum
+// never reaches the mode, so its FINDING_VERIFICATION_PASS asks the orchestrator
+// to include a `### Finding precedents — org addendum` section that doesn't exist.
 const modeInstructionParent: Record<string, string> = {
   IncrementalReview: "Review",
+  TerraformCodeReview: "Review",
   Fix: "Build",
 };
 
@@ -64,7 +74,9 @@ function buildOrchestratorGuidance(
 }
 
 // matches the API response for /repo/[owner]/[repo]/issue/[issueNumber]/plan-comment
-export type PlanCommentResponsePayload = { error: string } | { commentId: number; body: string };
+export type PlanCommentResponsePayload =
+  | { error: string }
+  | { commentId: number; body: string };
 
 // IMPORTANT: this route authenticates via GitHub installation token (getEnrichedRepo),
 // NOT the Terramend API JWT (ctx.apiToken). use ctx.githubInstallationToken here.
@@ -97,7 +109,10 @@ const SUMMARY_MODES = new Set(["Review", "IncrementalReview", "Task"]);
  * the durable agent context. user-facing summarization (e.g. the review body's
  * "Reviewed changes" section) is governed by review-mode prompts and review
  * instructions, separately from this snapshot. */
-function buildSummaryAddendum(t: (name: string) => string, ctx: ToolContext): string {
+function buildSummaryAddendum(
+  t: (name: string) => string,
+  ctx: ToolContext,
+): string {
   const filePath = ctx.toolState.summaryFilePath;
   if (!filePath) return "";
   return `### PR summary snapshot — required step
@@ -148,16 +163,26 @@ export function SelectModeTool(ctx: ToolContext) {
       }
 
       ctx.toolState.selectedMode = selectedMode.name;
+      // publish the write-time path policy for the agent gates. mode selection
+      // is final (see the guard above), so this runs exactly once per run — and
+      // it must run HERE rather than at agent launch, because an auto-selected
+      // mode isn't known until this point.
+      refreshWritePolicy(ctx);
 
       if (selectedMode.name === "Plan") {
-        const issueNumber = params.issue_number ?? ctx.payload.event.issue_number;
+        const issueNumber =
+          params.issue_number ?? ctx.payload.event.issue_number;
         if (issueNumber !== undefined) {
           const existing = await fetchExistingPlanComment(ctx, issueNumber);
           if (existing !== null) {
             ctx.toolState.existingPlanCommentId = existing.commentId;
             ctx.toolState.previousPlanBody = existing.body;
             return {
-              ...buildOrchestratorGuidance(ctx, selectedMode, overrides.PlanEdit),
+              ...buildOrchestratorGuidance(
+                ctx,
+                selectedMode,
+                overrides.PlanEdit,
+              ),
               previousPlanBody: existing.body,
             };
           }

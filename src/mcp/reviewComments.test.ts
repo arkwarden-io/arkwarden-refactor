@@ -9,7 +9,9 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(
+      fn: (params: T) => Promise<R>,
+    ): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -110,12 +112,30 @@ describe("countLines", () => {
 
 describe("parseFilePatches", () => {
   it("splits a multi-hunk patch, defaulting omitted counts to 1", () => {
-    const patch = ["@@ -1,3 +1,3 @@", " a", "-b", "+B", "@@ -10 +10 @@", "-x", "+X"].join("\n");
+    const patch = [
+      "@@ -1,3 +1,3 @@",
+      " a",
+      "-b",
+      "+B",
+      "@@ -10 +10 @@",
+      "-x",
+      "+X",
+    ].join("\n");
     const hunks = parseFilePatches(patch);
     expect(hunks).toHaveLength(2);
-    expect(hunks[0]).toMatchObject({ oldStart: 1, oldCount: 3, newStart: 1, newCount: 3 });
+    expect(hunks[0]).toMatchObject({
+      oldStart: 1,
+      oldCount: 3,
+      newStart: 1,
+      newCount: 3,
+    });
     expect(hunks[0]?.content).toEqual([" a", "-b", "+B"]);
-    expect(hunks[1]).toMatchObject({ oldStart: 10, oldCount: 1, newStart: 10, newCount: 1 });
+    expect(hunks[1]).toMatchObject({
+      oldStart: 10,
+      oldCount: 1,
+      newStart: 10,
+      newCount: 1,
+    });
   });
 
   it("returns nothing for a patch with no hunk headers", () => {
@@ -125,11 +145,20 @@ describe("parseFilePatches", () => {
   it("does not treat a content line whose text contains a hunk-header substring as a new hunk", () => {
     // an added/context line whose TEXT looks like a hunk header must stay content —
     // the `^@@` anchor prevents mis-splitting (which would corrupt overlap math).
-    const patch = ["@@ -1,3 +1,3 @@", " a", '+  log.info("@@ -1,2 +3,4 @@")', " b"].join("\n");
+    const patch = [
+      "@@ -1,3 +1,3 @@",
+      " a",
+      '+  log.info("@@ -1,2 +3,4 @@")',
+      " b",
+    ].join("\n");
     const hunks = parseFilePatches(patch);
     expect(hunks).toHaveLength(1);
     expect(hunks[0]).toMatchObject({ oldStart: 1, newStart: 1 });
-    expect(hunks[0]?.content).toEqual([" a", '+  log.info("@@ -1,2 +3,4 @@")', " b"]);
+    expect(hunks[0]?.content).toEqual([
+      " a",
+      '+  log.info("@@ -1,2 +3,4 @@")',
+      " b",
+    ]);
   });
 });
 
@@ -149,7 +178,10 @@ function comment(over: Partial<ReviewThreadComment> = {}): ReviewThreadComment {
     originalLine: 12,
     originalStartLine: null,
     author: { login: "reviewer" },
-    pullRequestReview: { databaseId: TARGET_REVIEW_ID, author: { login: "reviewer" } },
+    pullRequestReview: {
+      databaseId: TARGET_REVIEW_ID,
+      author: { login: "reviewer" },
+    },
     reactionGroups: null,
     ...over,
   };
@@ -173,23 +205,35 @@ describe("buildThreadBlocks", () => {
   const emptyPatches = new Map<string, ParsedHunk[]>();
 
   it("renders a thread header, the conversation, and the diff context", () => {
-    const patches = new Map([["src/foo.ts", parseFilePatches(comment().diffHunk)]]);
+    const patches = new Map([
+      ["src/foo.ts", parseFilePatches(comment().diffHunk)],
+    ]);
     const blocks = buildThreadBlocks([thread()], patches, TARGET_REVIEW_ID);
     expect(blocks).toHaveLength(1);
     const content = blocks[0]?.content.join("\n") ?? "";
     expect(blocks[0]).toMatchObject({ path: "src/foo.ts", lineRange: "12" });
     expect(content).toContain("## src/foo.ts:12");
     // the * marker tags comments belonging to the target review.
-    expect(content).toMatch(/comment author=reviewer id=12345 review=777 thread=T_1 \*/);
+    expect(content).toMatch(
+      /comment author=reviewer id=12345 review=777 thread=T_1 \*/,
+    );
     expect(content).toContain("please fix this");
     expect(content).toContain("```diff file=src/foo.ts lines=12 side=RIGHT");
     expect(content).toContain("+new2");
   });
 
   it("marks resolved and outdated threads in the header", () => {
-    const resolved = buildThreadBlocks([thread({ isResolved: true })], emptyPatches, 1);
+    const resolved = buildThreadBlocks(
+      [thread({ isResolved: true })],
+      emptyPatches,
+      1,
+    );
     expect(resolved[0]?.content[0]).toContain("[RESOLVED]");
-    const outdated = buildThreadBlocks([thread({ isOutdated: true })], emptyPatches, 1);
+    const outdated = buildThreadBlocks(
+      [thread({ isOutdated: true })],
+      emptyPatches,
+      1,
+    );
     expect(outdated[0]?.content[0]).toContain("[OUTDATED]");
   });
 
@@ -261,9 +305,12 @@ describe("buildThreadBlocks", () => {
 
   it("labels a missing author and comment body", () => {
     const t = thread({
-      comments: { nodes: [comment({ author: null, body: "", fullDatabaseId: null })] },
+      comments: {
+        nodes: [comment({ author: null, body: "", fullDatabaseId: null })],
+      },
     });
-    const content = buildThreadBlocks([t], new Map(), 1)[0]?.content.join("\n") ?? "";
+    const content =
+      buildThreadBlocks([t], new Map(), 1)[0]?.content.join("\n") ?? "";
     expect(content).toContain("author=unknown");
     expect(content).toContain("id=unknown");
     expect(content).toContain("(no comment body)");
@@ -277,7 +324,9 @@ function runTool(
   toolDef: { execute: unknown },
   params: Record<string, unknown>,
 ): Promise<RawResult> {
-  const fn = toolDef.execute as (p: Record<string, unknown>) => Promise<RawResult>;
+  const fn = toolDef.execute as (
+    p: Record<string, unknown>,
+  ) => Promise<RawResult>;
   return fn(params);
 }
 
@@ -306,16 +355,24 @@ describe("GetReviewCommentsTool", () => {
   afterEach(() => {
     if (savedTempDir === undefined) delete process.env.TERRAMEND_TEMP_DIR;
     else process.env.TERRAMEND_TEMP_DIR = savedTempDir;
-    for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    for (const dir of scratchDirs.splice(0))
+      rmSync(dir, { recursive: true, force: true });
   });
 
   const graphqlResponse = (threads: ReviewThread[]) => ({
     repository: { pullRequest: { reviewThreads: { nodes: threads } } },
   });
 
-  const octokitFor = (threads: ReviewThread[], reviewBody = "Overall summary.") => ({
+  const octokitFor = (
+    threads: ReviewThread[],
+    reviewBody = "Overall summary.",
+  ) => ({
     graphql: vi.fn().mockResolvedValue(graphqlResponse(threads)),
-    paginate: vi.fn().mockResolvedValue([{ filename: "src/foo.ts", patch: comment().diffHunk }]),
+    paginate: vi
+      .fn()
+      .mockResolvedValue([
+        { filename: "src/foo.ts", patch: comment().diffHunk },
+      ]),
     rest: {
       pulls: {
         getReview: vi.fn().mockResolvedValue({
@@ -343,7 +400,10 @@ describe("GetReviewCommentsTool", () => {
     });
     const commentsPath = String(result.commentsPath);
     expect(commentsPath).toBe(
-      join(process.env.TERRAMEND_TEMP_DIR ?? "", `review-${TARGET_REVIEW_ID}-threads.md`),
+      join(
+        process.env.TERRAMEND_TEMP_DIR ?? "",
+        `review-${TARGET_REVIEW_ID}-threads.md`,
+      ),
     );
     const written = readFileSync(commentsPath, "utf8");
     expect(written).toContain("## src/foo.ts:12");
@@ -355,7 +415,11 @@ describe("GetReviewCommentsTool", () => {
     process.env.TERRAMEND_TEMP_DIR = scratch();
     const foreign = thread({
       comments: {
-        nodes: [comment({ pullRequestReview: { databaseId: 1, author: { login: "x" } } })],
+        nodes: [
+          comment({
+            pullRequestReview: { databaseId: 1, author: { login: "x" } },
+          }),
+        ],
       },
     });
     const ctx = makeCtx({ octokit: octokitFor([foreign], "") });
@@ -365,7 +429,11 @@ describe("GetReviewCommentsTool", () => {
       review_id: TARGET_REVIEW_ID,
     });
 
-    expect(result).toMatchObject({ threadCount: 0, commentsPath: null, toc: null });
+    expect(result).toMatchObject({
+      threadCount: 0,
+      commentsPath: null,
+      toc: null,
+    });
     expect(result.instructions).toMatch(/no threads found/);
   });
 
@@ -378,7 +446,10 @@ describe("GetReviewCommentsTool", () => {
         nodes: [
           comment({
             reactionGroups: [
-              { content: "THUMBS_UP", reactors: { nodes: [{ login: "Alice" }] } },
+              {
+                content: "THUMBS_UP",
+                reactors: { nodes: [{ login: "Alice" }] },
+              },
               { content: "ROCKET", reactors: { nodes: [{ login: "bob" }] } },
             ],
           }),
@@ -391,13 +462,18 @@ describe("GetReviewCommentsTool", () => {
       comments: {
         nodes: [
           comment({
-            reactionGroups: [{ content: "THUMBS_UP", reactors: { nodes: [{ login: "bob" }] } }],
+            reactionGroups: [
+              { content: "THUMBS_UP", reactors: { nodes: [{ login: "bob" }] } },
+            ],
           }),
         ],
       },
     });
     const ctx = makeCtx({
-      payload: { event: { trigger: "fix_review", approved_only: true }, triggerer: "alice" },
+      payload: {
+        event: { trigger: "fix_review", approved_only: true },
+        triggerer: "alice",
+      },
       octokit: octokitFor([approved, unapproved]),
     });
 
@@ -414,7 +490,10 @@ describe("GetReviewCommentsTool", () => {
   it("reports the 👍 filter when nothing matches", async () => {
     process.env.TERRAMEND_TEMP_DIR = scratch();
     const ctx = makeCtx({
-      payload: { event: { trigger: "fix_review", approved_only: true }, triggerer: "alice" },
+      payload: {
+        event: { trigger: "fix_review", approved_only: true },
+        triggerer: "alice",
+      },
       octokit: octokitFor([thread()], ""),
     });
 
@@ -449,42 +528,63 @@ describe("ListPullRequestReviewsTool", () => {
       tmpdir: "/tmp",
     });
 
-    const result = await runTool(ListPullRequestReviewsTool(ctx), { pull_number: 9 });
+    const result = await runTool(ListPullRequestReviewsTool(ctx), {
+      pull_number: 9,
+    });
 
     expect(result).toMatchObject({ pull_number: 9, count: 1 });
     expect(result.reviews).toEqual([
-      expect.objectContaining({ id: 1, node_id: "N1", body: "Looks good.", state: "APPROVED" }),
+      expect.objectContaining({
+        id: 1,
+        node_id: "N1",
+        body: "Looks good.",
+        state: "APPROVED",
+      }),
     ]);
   });
 });
 
 describe("ResolveReviewThreadTool", () => {
   it("resolves a thread via the GraphQL mutation", async () => {
-    const graphql = vi
-      .fn()
-      .mockResolvedValue({ resolveReviewThread: { thread: { id: "T_1", isResolved: true } } });
+    const graphql = vi.fn().mockResolvedValue({
+      resolveReviewThread: { thread: { id: "T_1", isResolved: true } },
+    });
     const ctx = makeCtx({ octokit: { graphql } });
 
-    const result = await runTool(ResolveReviewThreadTool(ctx), { thread_id: "T_1" });
+    const result = await runTool(ResolveReviewThreadTool(ctx), {
+      thread_id: "T_1",
+    });
 
-    expect(result).toMatchObject({ success: true, thread_id: "T_1", is_resolved: true });
+    expect(result).toMatchObject({
+      success: true,
+      thread_id: "T_1",
+      is_resolved: true,
+    });
   });
 
   it("treats an already-resolved thread as success", async () => {
-    const graphql = vi.fn().mockRejectedValue(new Error("Thread is already resolved"));
+    const graphql = vi
+      .fn()
+      .mockRejectedValue(new Error("Thread is already resolved"));
     const ctx = makeCtx({ octokit: { graphql } });
 
-    const result = await runTool(ResolveReviewThreadTool(ctx), { thread_id: "T_1" });
+    const result = await runTool(ResolveReviewThreadTool(ctx), {
+      thread_id: "T_1",
+    });
 
     expect(result).toMatchObject({ success: true, is_resolved: true });
     expect(result.message).toMatch(/already resolved/);
   });
 
   it("reports a failure without throwing for other errors", async () => {
-    const graphql = vi.fn().mockRejectedValue(new Error("Resource not accessible"));
+    const graphql = vi
+      .fn()
+      .mockRejectedValue(new Error("Resource not accessible"));
     const ctx = makeCtx({ octokit: { graphql } });
 
-    const result = await runTool(ResolveReviewThreadTool(ctx), { thread_id: "T_9" });
+    const result = await runTool(ResolveReviewThreadTool(ctx), {
+      thread_id: "T_9",
+    });
 
     expect(result).toMatchObject({ success: false, is_resolved: false });
     expect(result.message).toMatch(/failed to resolve thread T_9/);
@@ -500,7 +600,9 @@ describe("formatReviewThreads", () => {
       reviewBody: "Overall LGTM with nits.",
     });
     expect(toc).toBe("");
-    expect(content).toContain("# Review Threads (0) for PR #9 - Review 11 by alice");
+    expect(content).toContain(
+      "# Review Threads (0) for PR #9 - Review 11 by alice",
+    );
     expect(content).not.toContain("## TOC");
     expect(content).toContain("## Review Body");
     expect(content).toContain("Overall LGTM with nits.");
@@ -509,7 +611,11 @@ describe("formatReviewThreads", () => {
   it("computes TOC line numbers that point at each block's actual position", () => {
     const blocks = [
       { path: "a.ts", lineRange: "1", content: ["## a.ts:1", "", "body a"] },
-      { path: "b.ts", lineRange: "2", content: ["## b.ts:2", "", "body b", ""] },
+      {
+        path: "b.ts",
+        lineRange: "2",
+        content: ["## b.ts:2", "", "body b", ""],
+      },
     ];
     const { toc, content } = formatReviewThreads(blocks, {
       pullNumber: 1,
@@ -518,7 +624,10 @@ describe("formatReviewThreads", () => {
     });
     const lines = content.split("\n");
     const entries = toc.split("\n");
-    expect(entries).toEqual(["- a.ts:1 → lines 10-12", "- b.ts:2 → lines 13-16"]);
+    expect(entries).toEqual([
+      "- a.ts:1 → lines 10-12",
+      "- b.ts:2 → lines 13-16",
+    ]);
     // line numbers are 1-based: lines[9] is line 10.
     expect(lines[9]).toBe("## a.ts:1");
     expect(lines[12]).toBe("## b.ts:2");
@@ -526,7 +635,9 @@ describe("formatReviewThreads", () => {
 });
 
 describe("formatReactionCounts", () => {
-  const reacted = (groups: Array<{ content: string; total: number }>): ReviewThreadComment =>
+  const reacted = (
+    groups: Array<{ content: string; total: number }>,
+  ): ReviewThreadComment =>
     comment({
       reactionGroups: groups.map((g) => ({
         content: g.content,
@@ -536,7 +647,9 @@ describe("formatReactionCounts", () => {
 
   it("renders thumbs counts and omits the tag when there are none", () => {
     expect(formatReactionCounts(comment())).toBe("");
-    expect(formatReactionCounts(reacted([{ content: "THUMBS_UP", total: 0 }]))).toBe("");
+    expect(
+      formatReactionCounts(reacted([{ content: "THUMBS_UP", total: 0 }])),
+    ).toBe("");
     expect(
       formatReactionCounts(
         reacted([
@@ -547,9 +660,9 @@ describe("formatReactionCounts", () => {
         ]),
       ),
     ).toBe(" reactions=\u{1F44D}2,\u{1F44E}1");
-    expect(formatReactionCounts(reacted([{ content: "THUMBS_DOWN", total: 3 }]))).toBe(
-      " reactions=\u{1F44E}3",
-    );
+    expect(
+      formatReactionCounts(reacted([{ content: "THUMBS_DOWN", total: 3 }])),
+    ).toBe(" reactions=\u{1F44E}3");
   });
 
   it("lands in the comment tag line of a thread block", () => {
@@ -565,7 +678,9 @@ describe("formatReactionCounts", () => {
 describe("countOutstandingTerramendThreads", () => {
   type ThreadNode = {
     isResolved: boolean;
-    comments: { nodes: ({ author: { login: string } | null } | null)[] | null } | null;
+    comments: {
+      nodes: ({ author: { login: string } | null } | null)[] | null;
+    } | null;
   } | null;
 
   const outThread = (login: string | null, isResolved = false): ThreadNode => ({
@@ -578,17 +693,27 @@ describe("countOutstandingTerramendThreads", () => {
     hasNextPage = false,
     endCursor: string | null = null,
   ): OutstandingThreadsResponse => ({
-    repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor }, nodes } } },
+    repository: {
+      pullRequest: {
+        reviewThreads: { pageInfo: { hasNextPage, endCursor }, nodes },
+      },
+    },
   });
 
   const octokitWith = (responses: OutstandingThreadsResponse[]) => {
     const graphql = vi.fn(
-      async (_query: string, _vars?: { cursor?: string | null }) => responses.shift(),
+      async (_query: string, _vars?: { cursor?: string | null }) =>
+        responses.shift(),
     );
     return { octokit: { graphql } as unknown as Octokit, graphql };
   };
 
-  const args = (octokit: Octokit) => ({ octokit, owner: "o", name: "r", pullNumber: 1 });
+  const args = (octokit: Octokit) => ({
+    octokit,
+    owner: "o",
+    name: "r",
+    pullNumber: 1,
+  });
 
   it("counts unresolved threads whose ROOT comment is terramend-authored", async () => {
     const { octokit } = octokitWith([
@@ -599,13 +724,18 @@ describe("countOutstandingTerramendThreads", () => {
 
   it("excludes resolved terramend threads", async () => {
     const { octokit } = octokitWith([
-      page([outThread("terramend[bot]", true), outThread("terramend[bot]", false)]),
+      page([
+        outThread("terramend[bot]", true),
+        outThread("terramend[bot]", false),
+      ]),
     ]);
     expect(await countOutstandingTerramendThreads(args(octokit))).toBe(1);
   });
 
   it("excludes human-reviewer threads — they belong to those reviewers to resolve", async () => {
-    const { octokit } = octokitWith([page([outThread("alice"), outThread("terramend[bot]")])]);
+    const { octokit } = octokitWith([
+      page([outThread("alice"), outThread("terramend[bot]")]),
+    ]);
     expect(await countOutstandingTerramendThreads(args(octokit))).toBe(1);
   });
 
@@ -639,13 +769,17 @@ describe("isTransientGraphqlError", () => {
 
   it("is true for GitHub's transient 'Something went wrong' GraphQL message (HTTP-200 form)", () => {
     expect(
-      isTransientGraphqlError(new Error("Something went wrong while executing your query")),
+      isTransientGraphqlError(
+        new Error("Something went wrong while executing your query"),
+      ),
     ).toBe(true);
   });
 
   it("is false for deterministic GraphQL validation errors", () => {
     expect(
-      isTransientGraphqlError(new Error("Field 'foo' doesn't exist on type 'PullRequest'")),
+      isTransientGraphqlError(
+        new Error("Field 'foo' doesn't exist on type 'PullRequest'"),
+      ),
     ).toBe(false);
     expect(isTransientGraphqlError({ status: 404 })).toBe(false);
   });

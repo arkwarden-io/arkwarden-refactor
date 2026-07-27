@@ -1,4 +1,14 @@
 import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
+import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
+import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
+import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
+import {
+  buildUpgradeStatement,
+  type ProvenTransform,
+  type TransformMatch,
+  type UpgradeEvidenceStatement,
+  type UpgradeIntent,
+} from "#app/mcp/terraform/transformPacks";
 import type { Concern } from "#app/mcp/terraform/types";
 
 /**
@@ -73,6 +83,15 @@ export interface ScanSession {
   lastBlastTier?: "low" | "medium" | "high";
   lastIdempotent?: boolean;
   lastCostDirection?: "increase" | "decrease" | "no-change" | "unknown";
+  // the credential-free idle-floor report from terraform_emit_cost (§5.19). set
+  // by that tool; read by the evidence builder so the signed bundle carries the
+  // SAME numbers the cost.md artifact shows, computed once.
+  lastIdleFloor?: IdleFloorReport | undefined;
+  // the drift statement from the most recent detect_plan_drift (TC-2.1). set by
+  // that tool; read by terraform_emit_evidence so drift — including the
+  // `forgotten` blind-spot list and every coverage gap — enters the SIGNED
+  // bundle instead of dying as a run verdict. undefined until drift ran.
+  lastDrift?: DriftEvidenceStatement | undefined;
   // absolute path of a SARIF file the agent wrote via terraform_emit_sarif.
   // set by that tool on a successful write. read by finalizeSuccessRun's
   // findings-output step so the end-of-run safety-net emit does NOT clobber an
@@ -110,6 +129,12 @@ export interface ScanSession {
   // the terraform_fix_memory tool to offer the fixer a proven prior for the
   // finding-types in the current scan. undefined until loaded; [] = none known.
   fixMemoryLibrary?: ProvenFixPattern[];
+  // G7 the org's fleet-wide dismissal record, coerced at run start from the Cloud
+  // run-context. Read by `terraform_scan` to DOWN-RANK finding types this org has
+  // repeatedly waived. Surfacing only — it can never suppress a finding, change a
+  // severity or verdict, or touch the signed evidence (see `noiseProfile`).
+  // undefined until loaded; an empty map = nothing learned.
+  noiseProfile?: NoiseProfile;
   // §5.12 — patterns CAPTURED this run: each is a finding-type that went ✗→✓ via
   // terraform_verify_remediation (only on a clean proof — verified, a real
   // regression baseline, no regressions). read at end-of-run by cloudReport, which
@@ -117,6 +142,71 @@ export interface ScanSession {
   // calls; deduped on use. (The committed local `.terramend.fix-memory.json` is
   // produced out-of-band — it's a READ source here, not written during a run.)
   provenFixCaptures?: ProvenFixPattern[];
+  // TC-2.2 — the org's fleet-wide record of which provider-upgrade transforms
+  // have already planned cleanly elsewhere, coerced at run start from the Cloud
+  // run-context. Read by terraform_provider_upgrade to annotate a transform with
+  // its fleet reuse. Counters only: no repo names, no configuration.
+  provenTransformLibrary?: ProvenTransform[];
+  // TC-2.2 — what terraform_provider_upgrade matched this run. Kept so the
+  // end-of-run capture can report the transforms the plan actually proved,
+  // rather than every transform the pack knows about.
+  transformMatches?: TransformMatch[];
+  // TC-2.2 — the detected upgrade, bound at evidence time to the plan that
+  // followed it. undefined unless terraform_provider_upgrade ran and a pack
+  // applied, so a run that never touched a provider major emits no upgrade block.
+  upgradeIntent?: UpgradeIntent;
+  // TC-2.2 — the aggregate plan counts, recorded by terraform_plan. The session
+  // already carries blast tier, idempotency and the destroy classification; only
+  // the raw add/change/destroy totals were missing, and the upgrade evidence
+  // statement needs them to state what the plan actually showed.
+  lastPlanTotals?: {
+    to_add: number;
+    to_change: number;
+    to_destroy: number;
+    destructive: number;
+  };
+  // TC-2.2 — was the upgrade ALREADY detected when this plan ran? Set by
+  // terraform_plan from whether `upgradeIntent` existed at that moment.
+  //
+  // Without it, a run that planned for some other reason and only later called
+  // terraform_provider_upgrade would emit a `plan-proven` verdict off a plan
+  // produced BEFORE the upgrade was even considered — a signed claim that a
+  // migration planned cleanly, backed by a plan of the pre-migration config.
+  // The ordering is the whole proof, so it is recorded rather than assumed.
+  planFollowedUpgradeDetection?: boolean;
+}
+
+/**
+ * The TC-2.2 upgrade statement for this session, or undefined when no provider
+ * pack applied.
+ *
+ * Deliberately computed in ONE place. Two consumers need it — the signed
+ * evidence bundle and the fleet report — and if each assembled the plan facts
+ * itself they could disagree, which would mean telling an org that a transform
+ * planned cleanly while the signed artefact for that same run said otherwise.
+ */
+export function upgradeStatementOf(
+  session: ScanSession,
+): UpgradeEvidenceStatement | undefined {
+  // Only a plan that ran AFTER the upgrade was detected can back it. A plan from
+  // earlier in the run describes the pre-migration configuration, so it is
+  // discarded here and the statement degrades to `no-plan` — visibly unproven,
+  // which is the honest outcome, rather than silently proven by the wrong plan.
+  const totals = session.planFollowedUpgradeDetection
+    ? session.lastPlanTotals
+    : undefined;
+  return buildUpgradeStatement(
+    session.upgradeIntent,
+    totals
+      ? {
+          ...totals,
+          stateful_destructive: session.plannedDestroy?.stateful.length ?? 0,
+          // A plan whose idempotency was never recorded is treated as unstable
+          // rather than stable — the conservative direction for a proof.
+          idempotent: session.lastIdempotent ?? false,
+        }
+      : undefined,
+  );
 }
 
 /** A fresh, empty terraform session. */
@@ -131,7 +221,9 @@ export function createScanSession(): ScanSession {
  * `undefined`. In production `initToolState` seeds it, so this only ever
  * lazy-creates for such fixtures.
  */
-export function scanSessionOf(toolState: { scanSession?: ScanSession }): ScanSession {
+export function scanSessionOf(toolState: {
+  scanSession?: ScanSession;
+}): ScanSession {
   toolState.scanSession ??= {};
   return toolState.scanSession;
 }
@@ -144,6 +236,7 @@ export function scanSessionOf(toolState: { scanSession?: ScanSession }): ScanSes
  */
 export function hasBaseline(session: ScanSession): boolean {
   return (
-    session.baselineConcernKeys !== undefined || session.baselineConcernIds !== undefined
+    session.baselineConcernKeys !== undefined ||
+    session.baselineConcernIds !== undefined
   );
 }

@@ -21,7 +21,12 @@ export function skipResult(
 ): Record<string, any> {
   const key = opts.key ?? "ran";
   const reasonKey = opts.reasonKey ?? "skipped_reason";
-  return { ...toolSkip(code, detail), [key]: false, [reasonKey]: detail, ...(opts.extra ?? {}) };
+  return {
+    ...toolSkip(code, detail),
+    [key]: false,
+    [reasonKey]: detail,
+    ...(opts.extra ?? {}),
+  };
 }
 
 /**
@@ -39,10 +44,19 @@ export function skipResult(
 export interface Concern {
   /** stable content id: sha1(source|rule_id|file|line). idempotency key for branch/PR naming. */
   id: string;
-  /** producing tool. `reviewer` marks a concern loaded from a terraform-reviewer
+  /** producing tool. `terramend` is the NATIVE rule pack ([[nativeRules]]) — the
+   * findings no upstream scanner can produce, re-derived on every scan so they stay
+   * ✗→✓ verifiable. `reviewer` marks a concern loaded from a terraform-reviewer
    * findings.json whose original tool isn't one Terramend re-runs (tfsec / infracost
    * / llm) — its provenance lives in `rule_id`. */
-  source: "terraform-fmt" | "terraform-validate" | "tflint" | "trivy" | "checkov" | "reviewer";
+  source:
+    | "terraform-fmt"
+    | "terraform-validate"
+    | "tflint"
+    | "trivy"
+    | "checkov"
+    | "terramend"
+    | "reviewer";
   /** original namespaced rule, e.g. "trivy:AVD-AWS-0088" */
   rule_id: string;
   severity: Severity;
@@ -76,7 +90,13 @@ export interface ConcernSuppression {
   expires: string | null;
 }
 
-export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+export const SEVERITIES = [
+  "critical",
+  "high",
+  "medium",
+  "low",
+  "info",
+] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
 export const SEVERITY_RANK: Record<Severity, number> = {
@@ -95,7 +115,10 @@ export const SEVERITY_CVSS_SCORE: Record<Severity, number> = {
   info: 0.0,
 };
 
-export const CVSS_SEVERITY_BANDS: ReadonlyArray<{ min: number; severity: Severity }> = [
+export const CVSS_SEVERITY_BANDS: ReadonlyArray<{
+  min: number;
+  severity: Severity;
+}> = [
   { min: 9.0, severity: "critical" },
   { min: 7.0, severity: "high" },
   { min: 4.0, severity: "medium" },
@@ -155,7 +178,16 @@ export function buildConcern(input: {
    * omit for the Terraform-only scanners — descriptive only, never hashed. */
   language?: IacLanguage | null;
 }): Concern {
-  const { source, rule, file, line, severity, category, evidence, remediation_hint } = input;
+  const {
+    source,
+    rule,
+    file,
+    line,
+    severity,
+    category,
+    evidence,
+    remediation_hint,
+  } = input;
   const base = {
     id: concernId(source, rule, file, line),
     source,
@@ -195,7 +227,9 @@ export function bareRuleOf(source: string, ruleId: string): string {
   return ruleId.startsWith(prefix) ? ruleId.slice(prefix.length) : ruleId;
 }
 
-export function concernKeyOf(c: Pick<Concern, "source" | "rule_id" | "location">): string {
+export function concernKeyOf(
+  c: Pick<Concern, "source" | "rule_id" | "location">,
+): string {
   return createHash("sha1")
     .update(`${c.source}|${bareRuleOf(c.source, c.rule_id)}|${c.location.file}`)
     .digest("hex")
@@ -214,9 +248,28 @@ export type ScannerOutcome = {
    * silently treating an un-validated root as clean. Undefined/0 elsewhere.
    */
   unvalidated?: number;
+  /**
+   * A scanner that RAN but whose coverage was incomplete — one named check inside
+   * it could not execute. Distinct from `ran: false` (nothing ran) and from an
+   * empty `concerns` (everything ran and found nothing), which is exactly the
+   * distinction that stops a partially-blind scan reading as a clean one. Folded
+   * into the verification summary's INCONCLUSIVE list, never dropped.
+   */
+  partial?: { check: string; reason: string };
+  /**
+   * Set when this scanner executed under egress denial (supply-chain 0.2).
+   * Always the honest word "partial": the control is an env-level proxy
+   * contract, not a kernel boundary — a malicious binary can ignore it. The
+   * run summary records it so an assessor can see WHICH findings were produced
+   * under bounded egress; absence means the tool ran with open egress.
+   */
+  egress_isolation?: "partial";
 };
 
-export function skipped(source: Concern["source"], reason: string): ScannerOutcome {
+export function skipped(
+  source: Concern["source"],
+  reason: string,
+): ScannerOutcome {
   return { source, ran: false, skipped_reason: reason, concerns: [] };
 }
 
@@ -230,7 +283,9 @@ export function rebaseConcern(c: Concern, relDir: string): Concern {
   if (!relDir) return c;
   const file = `${relDir}/${c.location.file}`.replace(/\/+/g, "/");
   const prefix = `${c.source}:`;
-  const bareRule = c.rule_id.startsWith(prefix) ? c.rule_id.slice(prefix.length) : c.rule_id;
+  const bareRule = c.rule_id.startsWith(prefix)
+    ? c.rule_id.slice(prefix.length)
+    : c.rule_id;
   return {
     ...c,
     location: { ...c.location, file },
@@ -283,7 +338,9 @@ export function sortConcerns(concerns: Concern[]): Concern[] {
 
 export function lowerSeverity(s: string | undefined): Severity {
   const v = (s ?? "").toLowerCase();
-  return (SEVERITIES as readonly string[]).includes(v) ? (v as Severity) : "medium";
+  return (SEVERITIES as readonly string[]).includes(v)
+    ? (v as Severity)
+    : "medium";
 }
 
 /**

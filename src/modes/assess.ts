@@ -1,3 +1,4 @@
+import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import type { Mode, ToolRef } from "./types.ts";
 
 export function assessMode(t: ToolRef): Mode {
@@ -8,7 +9,7 @@ export function assessMode(t: ToolRef): Mode {
       "Read-only IaC best-practice ASSESSMENT: scan with the deterministic check tools, map findings to compliance controls, and report the posture (clean / advisory / action-required) — without modifying any file or opening a PR. Terraform-first, but also assesses the other IaC languages the scanners parse (CloudFormation, Kubernetes, Helm, Dockerfile, ARM/Bicep, Serverless, Ansible).",
     prompt: `### Checklist
 
-This mode is **read-only** — the Assess half of Terramend's one-engine-two-modes design. It reports posture; it never fixes. Do NOT edit any file, commit, push, or open a PR/issue in this mode. If the findings warrant a fix, say so and recommend re-running in \`remediate\` mode — but note that the proven \`✗→✓\` fix loop is **Terraform-only**; non-Terraform findings are assessed for reporting and must be fixed by hand.
+This mode is **read-only** — the Assess half of ${PRODUCT_NAME}'s one-engine-two-modes design. It reports posture; it never fixes. Do NOT edit any repo source file (\`*.tf\`, \`*.tfvars\`, config), commit, push, or open a PR/issue in this mode. The one exception is a tool-emitted artifact such as \`${SARIF_FILE}\` from \`${t("terraform_emit_sarif")}\` (step 3) — those are reporting outputs, not source edits, and are fine to write. If the findings warrant a fix, say so and recommend re-running in \`remediate\` mode — but note that the proven \`✗→✓\` fix loop is **Terraform-only**; non-Terraform findings are assessed for reporting and must be fixed by hand.
 
 1. **task list**: create your task list for this run as your first action.
 
@@ -17,7 +18,7 @@ This mode is **read-only** — the Assess half of Terramend's one-engine-two-mod
 3. **optional lenses** (fold each into the report only when it actually ran):
    - \`${t("infracost_diff")}\` — current monthly cost (auto-skips without \`INFRACOST_API_KEY\`/the CLI).
    - \`${t("terraform_version_currency")}\` — provider/module pins that are outdated or unpinned.
-   - \`${t("terraform_emit_sarif")}\` — when the workflow has a SARIF upload step, emit \`terramend.sarif\` so every concern also lands in the repo's Security tab (read-only, complementary).
+   - \`${t("terraform_emit_sarif")}\` — when the workflow has a SARIF upload step, emit \`${SARIF_FILE}\` so every concern also lands in the repo's Security tab (read-only, complementary).
 
 4. **report**: call \`${t("report_progress")}\` once with the assessment. Use the \`markdown\` from \`${t("terraform_assess")}\` as the base (it carries the posture banner, severity counts, top risks, and the indicative-crosswalk note verbatim — do not soften or inflate it), then append one-line **Cost** / **Version currency** notes if those lenses ran. If \`${t("set_output")}\` is available (standalone runs), also emit the structured result (\`posture\`, \`total\`, \`by_severity\`, the touched \`frameworks\`) so a CI step can gate on \`posture\`.
 

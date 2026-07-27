@@ -38,7 +38,7 @@
  *   - MCP Terramend server injected via `mcp.<name> = { type: "remote", url }`
  *   - ASKPASS for git auth
  *   - codex auth materialization + post-hook writeback
- *   - terralens subagent config / model derivation
+ *   - loupe subagent config / model derivation
  *   - bedrock model prefix routing
  *   - skills install
  *   - todo tracker / onToolUse forwarding
@@ -47,6 +47,7 @@ import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { setTimeout as sleep } from "node:timers/promises";
 import * as core from "@actions/core";
 import {
   type AssistantMessage,
@@ -78,7 +79,12 @@ import {
   shouldRunReflection,
 } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
-import { formatWithLabel, ORCHESTRATOR_LABEL, SessionLabeler } from "#app/agents/sessionLabeler";
+import { writePolicyPath } from "#app/agents/writePolicy";
+import {
+  formatWithLabel,
+  ORCHESTRATOR_LABEL,
+  SessionLabeler,
+} from "#app/agents/sessionLabeler";
 import {
   type AgentResult,
   type AgentRunContext,
@@ -91,6 +97,11 @@ import {
   MAX_STDERR_LINES,
   MCP_SERVER_TOKEN_ENV,
 } from "#app/agents/shared";
+import {
+  type RunTokenQuota,
+  TokenQuotaExceededError,
+} from "#app/agents/tokenQuota";
+import { PRODUCT_NAME } from "#app/brand";
 import { terramendMcpName } from "#app/external";
 import { BEDROCK_MODEL_ID_ENV } from "#app/models";
 import type { ToolState } from "#app/toolState";
@@ -106,8 +117,14 @@ import {
 import { findProviderErrorMatch } from "#app/utils/providerErrors";
 import { installBundledSkills } from "#app/utils/skills";
 import { trackChild, untrackChild } from "#app/utils/subprocess";
-import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
-import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
+import {
+  OPENTOFU_MCP_SERVER_NAME,
+  resolveOpenTofuMcp,
+} from "#app/utils/opentofuMcp";
+import {
+  resolveTerraformMcp,
+  TERRAFORM_MCP_SERVER_NAME,
+} from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 import { resolveVertexOpenCodeModel } from "#app/utils/vertex";
 
@@ -115,11 +132,15 @@ const installCli = () => installOpencodeCli({ binPath: "bin/opencode.exe" });
 
 // ── config ─────────────────────────────────────────────────────────────────────
 
-export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): string {
+export function buildSecurityConfig(
+  ctx: AgentRunContext,
+  model: string | undefined,
+): string {
   // opt-in second server: HashiCorp's terraform-mcp-server (registry
   // toolset, docker stdio) for live module/provider knowledge.
   const terraformMcp = resolveTerraformMcp(ctx.payload);
-  if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);
+  if (terraformMcp.kind === "docker_missing")
+    log.info(`» ${terraformMcp.note}`);
   // opt-in sibling: the OpenTofu registry MCP server (hosted HTTP, no docker).
   const opentofuMcp = resolveOpenTofuMcp(ctx.payload);
   const config: OpenCodeConfig = {
@@ -169,8 +190,9 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
     },
     agent: (() => {
       const cfg = buildReviewerAgentConfig(model);
-      const reviewerModel = (cfg[REVIEWER_AGENT_NAME] as { model?: string })?.model ?? "(inherit)";
-      log.info(`» subagent models: terralens=${reviewerModel}`);
+      const reviewerModel =
+        (cfg[REVIEWER_AGENT_NAME] as { model?: string })?.model ?? "(inherit)";
+      log.info(`» subagent models: ${REVIEWER_AGENT_NAME}=${reviewerModel}`);
       return cfg;
     })(),
     // gemini-3 thinking pinned to high for review depth; gpt and anthropic
@@ -237,7 +259,10 @@ export function bootOpencodeServer(params: {
   env: NodeJS.ProcessEnv;
   cwd: string;
 }): Promise<ServerHandle> {
-  const proc = nodeSpawn(params.cliPath, ["serve", "--port", "0", "--hostname", "127.0.0.1"], {
+  const proc = nodeSpawn(
+    params.cliPath,
+    ["serve", "--port", "0", "--hostname", "127.0.0.1"],
+    {
     cwd: params.cwd,
     env: params.env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -247,7 +272,8 @@ export function bootOpencodeServer(params: {
     // to PID 1 and never dies. mirrors the same fix in runOpenCode's
     // original spawn().
     detached: true,
-  });
+    },
+  );
   trackChild({ child: proc, killGroup: true });
 
   const recentStderr: string[] = [];
@@ -264,29 +290,38 @@ export function bootOpencodeServer(params: {
     if (closed) return;
     closed = true;
     untrackChild(proc);
-    if (proc.pid && !proc.killed) {
+    // already exited (server crashed / was killed): its `close` event fired
+    // before this listener could attach, so awaiting `proc.once("close")`
+    // would hang forever. nothing left to kill — return immediately.
+    if (proc.exitCode !== null || proc.signalCode !== null || !proc.pid) return;
       try {
         process.kill(-proc.pid, "SIGTERM");
       } catch {
         proc.kill("SIGTERM");
       }
-      // give the server 2s to exit cleanly, then SIGKILL the group.
+    // give the server 2s to exit cleanly, then SIGKILL the group. resolve on
+    // whichever comes first — the `close` event OR the escalation timer — so a
+    // handle whose `close` never re-fires (dead process) can't wedge teardown.
       await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(escalator);
+        resolve();
+      };
         const escalator = setTimeout(() => {
-          if (!proc.killed) {
+        if (proc.exitCode === null && proc.signalCode === null) {
             try {
               process.kill(-proc.pid!, "SIGKILL");
             } catch {
               proc.kill("SIGKILL");
             }
           }
+        done();
         }, 2000);
-        proc.once("close", () => {
-          clearTimeout(escalator);
-          resolve();
-        });
+      proc.once("close", done);
       });
-    }
   };
 
   return new Promise<ServerHandle>((resolve, reject) => {
@@ -296,11 +331,17 @@ export function bootOpencodeServer(params: {
     let resolved = false;
     const onStdout = (chunk: Buffer) => {
       const text = chunk.toString();
-      buffer += text;
       if (!resolved) {
-        const match = buffer.match(/opencode server listening on (https?:\/\/[^\s]+)/);
+        // only accumulate until the listening line is found; after handover the
+        // buffer serves no purpose and would grow unbounded for a multi-hour run
+        // on a chatty server. Post-resolve chunks are still drained to debug below.
+        buffer += text;
+        const match = buffer.match(
+          /opencode server listening on (https?:\/\/[^\s]+)/,
+        );
         if (match?.[1]) {
           resolved = true;
+          buffer = "";
           log.info(`» opencode server up: ${match[1]}`);
           resolve({ baseUrl: match[1], proc, close, recentStderr });
           // keep draining for debug visibility after handover.
@@ -320,11 +361,17 @@ export function bootOpencodeServer(params: {
 
     proc.once("error", (err) => {
       if (!resolved) {
+        resolved = true;
+        clearTimeout(bootTimeout);
+        untrackChild(proc);
         reject(new Error(`failed to spawn opencode serve: ${err.message}`));
       }
     });
     proc.once("close", (code, signal) => {
       if (!resolved) {
+        resolved = true;
+        clearTimeout(bootTimeout);
+        untrackChild(proc);
         const tail = recentStderr.slice(-5).join("\n");
         reject(
           new Error(
@@ -362,25 +409,60 @@ export interface TurnAccumulator {
   finalText: string;
   /**
    * Aggregate token totals from step-finish parts across the orchestrator AND
-   * any subagent sessions dispatched during the turn (e.g. terralens).
+   * any subagent sessions dispatched during the turn (e.g. loupe).
    * Mirrors v1's `accumulatedTokens` semantics so production billing/audit
    * numbers stay apples-to-apples across the migration.
    */
-  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  tokens: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+  };
   costUsd: number;
   sessionError: string | null;
   /** populated when a tool_use part on the orchestrator session reports error. */
   lastToolError: string | null;
+  /**
+   * The token quota's source key for this turn. `tokens` above is reset per
+   * turn, and the quota charges only the increase under a key — so every turn
+   * needs its own, or the second turn's tokens would be free until they
+   * exceeded the first turn's total. See tokenQuota.ts.
+   */
+  quotaSource: string;
 }
 
+let turnCounter = 0;
+
 export function newTurn(): TurnAccumulator {
+  turnCounter += 1;
   return {
     finalText: "",
     tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     costUsd: 0,
     sessionError: null,
     lastToolError: null,
+    quotaSource: `turn#${turnCounter}`,
   };
+}
+
+/**
+ * Charge the run's token quota with this turn's running total and, if the
+ * ceiling is reached, abort the turn (LLM10).
+ *
+ * Aborting is the point: a flag alone would let the loop keep streaming until
+ * it happened to finish, which is the consumption we are bounding. The shared
+ * abort controller also serves the activity watchdog, so `tokenQuotaExceeded`
+ * records which of the two fired.
+ */
+export function chargeTokenQuota(ctx: RunnerContext): void {
+  const quota = ctx.tokenQuota;
+  if (!quota || !ctx.currentTurn || ctx.tokenQuotaExceeded) return;
+  if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.tokens))
+    return;
+  ctx.tokenQuotaExceeded = true;
+  log.info(`» ${ctx.label}: ${quota.gap()}`);
+  ctx.abortRun?.(new TokenQuotaExceededError(quota.gap()));
 }
 
 // ── runner ─────────────────────────────────────────────────────────────────────
@@ -394,7 +476,9 @@ export interface RunnerContext {
   toolState: ToolState;
   todoTracker?: TodoTracker | undefined;
   onActivityTimeout?: (() => void) | undefined;
-  onToolUse?: ((event: { toolName: string; input: unknown }) => void) | undefined;
+  onToolUse?:
+    | ((event: { toolName: string; input: unknown }) => void)
+    | undefined;
   /** current per-turn aggregator; nullable between turns. */
   currentTurn: TurnAccumulator | null;
   /** monotonic event count for diagnostics. */
@@ -413,10 +497,47 @@ export interface RunnerContext {
    * breaks every validator that greps for tool-call shape.
    */
   loggedToolCallIDs: Set<string>;
+  /**
+   * server-side `time.end` of the newest `todowrite` applied to the todo
+   * tracker. the end-of-turn replay processes callIDs the live stream missed
+   * — the *earliest* calls of the first turn — so without this ordering guard
+   * a replayed older todo list would overwrite a newer one already applied
+   * live, and the post-run flush would post the stale checklist to GitHub.
+   */
+  lastTodoUpdateEndMs: number;
   /** rolling stderr tail from the server process (for diagnostics). */
   recentStderr: string[];
   diagnostic: AgentDiagnostic;
+  /**
+   * LLM10 — the per-run token ceiling, charged from `step-finish` parts. The
+   * inner watchdog bounds SILENCE; a remediation loop that cannot converge
+   * streams tokens the whole time and is never silent, so it needs this
+   * separate bound. Absent when there is nothing to enforce.
+   */
+  tokenQuota?: RunTokenQuota | undefined;
+  /**
+   * Set when {@link RunnerContext.tokenQuota} tripped and aborted the turn.
+   * The abort controller is shared with the activity watchdog, so without this
+   * flag a quota stop would be reported as "the model went silent" — the
+   * opposite of what happened.
+   */
+  tokenQuotaExceeded: boolean;
+  /**
+   * Aborts the in-flight turn. Assigned by the runner once the turn's abort
+   * controller exists (the context is built first), so it is optional here and
+   * a no-op in unit tests that drive the event handlers directly.
+   */
+  abortRun?: ((reason: Error) => void) | undefined;
 }
+
+/**
+ * reconnect backoff for the global SSE subscription. capped at the last
+ * entry; the index resets as soon as an event flows again, so a healthy
+ * stream that drops once pays only the first delay.
+ */
+const SSE_RECONNECT_DELAYS_MS: readonly number[] = [
+  1_000, 5_000, 15_000, 30_000,
+];
 
 /**
  * orchestrate the event stream consumer for the entire server lifetime.
@@ -425,8 +546,21 @@ export interface RunnerContext {
  * iteration. so the first turn's tool part-updated events can race the
  * connect and be missed. live-stream logging is best-effort; see the
  * end-of-turn `logUnseenToolCalls` fallback for the guarantee.
+ *
+ * the subscription is wrapped in a reconnect loop: a single `for await` with
+ * no retry meant any mid-turn stream error/end permanently killed event
+ * consumption, freezing `ctx.lastEventAt` while the turn kept streaming over
+ * its separate `session.prompt` connection — after the flat idle budget the
+ * inner watchdog then aborted a healthy, progressing run as "model went
+ * silent". reconnects continue (bounded backoff) until the signal aborts.
  */
-export async function consumeEvents(ctx: RunnerContext, signal: AbortSignal): Promise<void> {
+export async function consumeEvents(
+  ctx: RunnerContext,
+  signal: AbortSignal,
+): Promise<void> {
+  let reconnectAttempt = 0;
+  while (!signal.aborted) {
+    try {
   // wire the abort signal into the SSE request itself. without it the
   // generated client falls back to an internal never-aborting signal
   // (serverSentEvents.gen.js: `options.signal ?? new AbortController().signal`),
@@ -437,8 +571,20 @@ export async function consumeEvents(ctx: RunnerContext, signal: AbortSignal): Pr
   // already-succeeded run once the flat idle budget elapses and reports a false
   // "stalled" (PR #876).
   const result = await ctx.client.event.subscribe({}, { signal });
-  for await (const event of result.stream as AsyncGenerator<EventSubscribeResponse>) {
-    if (signal.aborted) break;
+      const stream = result.stream as
+        | AsyncGenerator<EventSubscribeResponse>
+        | undefined;
+      // subscribe can resolve with an error body and no stream — `for await`
+      // over undefined throws immediately, so route it through the same
+      // reconnect path as a dropped connection.
+      if (!stream) throw new Error("event.subscribe returned no stream");
+      // (re)subscribed: refresh the inner-watchdog clock so the window the
+      // stream was down doesn't count as model silence — the turn kept
+      // streaming over its own connection while we were reconnecting.
+      ctx.lastEventAt = performance.now();
+      for await (const event of stream) {
+        if (signal.aborted) return;
+        reconnectAttempt = 0;
     ctx.eventCount += 1;
     ctx.diagnostic.eventCount = ctx.eventCount;
     // NB: `lastEventAt` (the inner-watchdog clock) is intentionally NOT bumped
@@ -452,6 +598,25 @@ export async function consumeEvents(ctx: RunnerContext, signal: AbortSignal): Pr
       log.debug(
         `» event dispatch threw for type=${(event as { type?: string }).type ?? "?"}: ${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+  }
+      if (signal.aborted) return;
+      log.debug("» opencode event stream ended — resubscribing");
+    } catch (err) {
+      if (signal.aborted) return;
+      log.warning(
+        `» opencode event stream dropped: ${err instanceof Error ? err.message : String(err)} — reconnecting`,
+      );
+    }
+    const delayMs =
+      SSE_RECONNECT_DELAYS_MS[
+        Math.min(reconnectAttempt, SSE_RECONNECT_DELAYS_MS.length - 1)
+      ] ?? 30_000;
+    reconnectAttempt += 1;
+    try {
+      await sleep(delayMs, undefined, { signal });
+    } catch {
+      return; // aborted during backoff
     }
   }
 }
@@ -502,7 +667,8 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
   if (part.type === "text" && part.time?.end !== undefined) {
     const text = part.text.trim();
     if (!text) return;
-    const boxTitle = label === ORCHESTRATOR_LABEL ? ctx.label : `${ctx.label} [${label}]`;
+    const boxTitle =
+      label === ORCHESTRATOR_LABEL ? ctx.label : `${ctx.label} [${label}]`;
     log.box(text, { title: boxTitle });
     if (isOrchestrator && ctx.currentTurn) {
       ctx.currentTurn.finalText = text;
@@ -515,8 +681,11 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
     if (!text) return;
     const dur = formatPartDuration(part.time);
     const preview = text.length > 280 ? `${text.slice(0, 280)}…` : text;
-    log.info(withLabel(label, `» thinking${dur}: ${preview.replace(/\n+/g, " ")}`));
-    if (text.length > 280) log.debug(withLabel(label, `» thinking (full): ${text}`));
+    log.info(
+      withLabel(label, `» thinking${dur}: ${preview.replace(/\n+/g, " ")}`),
+    );
+    if (text.length > 280)
+      log.debug(withLabel(label, `» thinking (full): ${text}`));
     return;
   }
 
@@ -524,7 +693,7 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
     // aggregate orchestrator AND subagent step-finish events into the same
     // per-turn accumulator. The legacy CLI harness summed both via opencode's
     // CLI `--print-logs` output; filtering subagents here would silently
-    // undercount production cost/usage by the terralens subagent's
+    // undercount production cost/usage by the loupe subagent's
     // contribution (often the bulk of a Review-mode turn).
     if (!ctx.currentTurn) return;
     const t = part.tokens;
@@ -537,6 +706,7 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
     if (typeof part.cost === "number" && Number.isFinite(part.cost)) {
       ctx.currentTurn.costUsd += part.cost;
     }
+    chargeTokenQuota(ctx);
     return;
   }
 
@@ -574,7 +744,14 @@ async function onToolPart(
       prompt?: string;
     };
     const dispatched = ctx.labeler.recordTaskDispatch(input);
-    ctx.taskDispatchByCallID.set(toolId, { label: dispatched, startedAt: performance.now() });
+    // the specialist-routing watch. this branch is already guarded by
+    // `!taskDispatchByCallID.has(toolId)`, so it fires exactly once per
+    // dispatch even though tool parts arrive repeatedly as the call streams.
+    ctx.toolState.dispatchMetrics.recordDispatch(dispatched);
+    ctx.taskDispatchByCallID.set(toolId, {
+      label: dispatched,
+      startedAt: performance.now(),
+    });
     log.info(
       `» dispatching subagent: ${dispatched}` +
         (input.subagent_type ? ` (subagent_type=${input.subagent_type})` : ""),
@@ -615,7 +792,10 @@ export function processTerminalToolPart(
 
   const input = state.input ?? {};
   const inputFormatted = formatJsonValue(input);
-  const callLine = inputFormatted !== "{}" ? `» ${toolName}(${inputFormatted})` : `» ${toolName}()`;
+  const callLine =
+    inputFormatted !== "{}"
+      ? `» ${toolName}(${inputFormatted})`
+      : `» ${toolName}()`;
   log.info(withLabel(label, callLine));
   if (isOrchestrator) ctx.loggedToolCallIDs.add(toolId);
 
@@ -659,7 +839,17 @@ export function processTerminalToolPart(
     ctx.todoTracker.cancel();
   }
   if (toolName === "todowrite" && ctx.todoTracker?.enabled && isOrchestrator) {
+    // ordering guard: the end-of-turn replay path feeds callIDs the live
+    // stream missed — the earliest calls of the first turn — so a replayed
+    // todowrite can be OLDER than one already applied live. applying it would
+    // regress the tracker and flush a stale checklist. compare server-side
+    // completion times and skip anything older than the newest applied.
+    if (state.time.end >= ctx.lastTodoUpdateEndMs) {
+      ctx.lastTodoUpdateEndMs = state.time.end;
     ctx.todoTracker.update(input);
+    } else {
+      log.debug(`» skipping stale todowrite replay (callID ${toolId})`);
+    }
   }
 }
 
@@ -679,7 +869,9 @@ export function processTerminalToolPart(
  */
 async function logUnseenToolCalls(ctx: RunnerContext): Promise<void> {
   try {
-    const resp = await ctx.client.session.messages({ sessionID: ctx.orchestratorSessionID });
+    const resp = await ctx.client.session.messages({
+      sessionID: ctx.orchestratorSessionID,
+    });
     if (resp.error || !resp.data) return;
     for (const message of resp.data) {
       for (const part of message.parts) {
@@ -688,21 +880,36 @@ async function logUnseenToolCalls(ctx: RunnerContext): Promise<void> {
       }
     }
   } catch (err) {
-    log.debug(`» logUnseenToolCalls failed: ${err instanceof Error ? err.message : String(err)}`);
+    log.debug(
+      `» logUnseenToolCalls failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 
-export function formatPartDuration(time: { start?: number; end?: number } | undefined): string {
-  if (!time || typeof time.start !== "number" || typeof time.end !== "number") return "";
+export function formatPartDuration(
+  time: { start?: number; end?: number } | undefined,
+): string {
+  if (!time || typeof time.start !== "number" || typeof time.end !== "number")
+    return "";
   if (time.end <= time.start) return "";
   return ` (${((time.end - time.start) / 1000).toFixed(1)}s)`;
 }
 
 function withLabel(label: string, message: string): string {
-  return label === ORCHESTRATOR_LABEL ? message : formatWithLabel(label, message);
+  return label === ORCHESTRATOR_LABEL
+    ? message
+    : formatWithLabel(label, message);
 }
 
 // ── per-turn execution ─────────────────────────────────────────────────────────
+
+/**
+ * backoff schedule for transport-level `session.prompt` retries (one entry
+ * per retry). the session is warm and server-side, so re-posting after a
+ * dropped connection is cheap; anything outliving ~13s of backoff is treated
+ * as a real failure.
+ */
+const PROMPT_TRANSPORT_RETRY_DELAYS_MS: readonly number[] = [3_000, 10_000];
 
 /**
  * Run a single prompt turn against the persistent server. Resets the per-turn
@@ -735,6 +942,15 @@ export async function runPromptTurn(
   let assistant: AssistantMessage | undefined;
   let returnedParts: Part[] | undefined;
   let networkError: string | null = null;
+  // bounded transport-level retry: a thrown fetch error (ECONNRESET during a
+  // GC pause) or a transient server-side error body would otherwise end the
+  // run despite a warm server and a live, resumable session — the post-run
+  // loop breaks on the first `success: false`. deterministic provider errors
+  // (assistant.error) and watchdog aborts are never retried.
+  for (let attempt = 0; ; attempt++) {
+    assistant = undefined;
+    returnedParts = undefined;
+    networkError = null;
   try {
     const response = await ctx.client.session.prompt(
       {
@@ -761,6 +977,17 @@ export async function runPromptTurn(
   } catch (err) {
     networkError = err instanceof Error ? err.message : String(err);
   }
+    const delayMs = PROMPT_TRANSPORT_RETRY_DELAYS_MS[attempt];
+    if (!networkError || params.signal.aborted || delayMs === undefined) break;
+    log.warning(
+      `» opencode prompt transport failure (attempt ${attempt + 1}/${PROMPT_TRANSPORT_RETRY_DELAYS_MS.length + 1}): ${networkError} — retrying in ${Math.round(delayMs / 1000)}s`,
+    );
+    try {
+      await sleep(delayMs, undefined, { signal: params.signal });
+    } catch {
+      break; // aborted during backoff — surface the failure as-is
+    }
+  }
   const durationMs = performance.now() - start;
 
   // authoritative cost/usage: walk every assistant message that landed during
@@ -786,7 +1013,10 @@ export async function runPromptTurn(
   log.info(`» ${ctx.label} turn completed in ${Math.round(durationMs)}ms`);
   if (usage) {
     logTokenTable({
-      input: usage.inputTokens - (usage.cacheReadTokens ?? 0) - (usage.cacheWriteTokens ?? 0),
+      input:
+        usage.inputTokens -
+        (usage.cacheReadTokens ?? 0) -
+        (usage.cacheWriteTokens ?? 0),
       cacheRead: usage.cacheReadTokens ?? 0,
       cacheWrite: usage.cacheWriteTokens ?? 0,
       output: usage.outputTokens,
@@ -807,7 +1037,12 @@ export async function runPromptTurn(
     return {
       success: false,
       output: finalText,
-      error: params.signal.aborted
+      error: ctx.tokenQuotaExceeded
+        ? // the abort controller is shared with the activity watchdog, so this
+          // must be checked FIRST — otherwise a run stopped for consuming too
+          // much would be reported as one that went silent.
+          (ctx.tokenQuota?.gap() ?? "run token quota exhausted")
+        : params.signal.aborted
         ? `activity timeout: the model went silent and the turn was aborted by the activity watchdog (${networkError})`
         : `opencode prompt failed: ${networkError}`,
       usage,
@@ -861,6 +1096,11 @@ async function aggregateTurnUsage(
     try {
       const resp = await ctx.client.session.messages({ sessionID });
       if (resp.error || !resp.data) continue;
+      // the specialist-routing watch rides along with the walk that is already
+      // happening: this loop is per-SESSION, so the orchestrator/subagent split
+      // is a label lookup rather than a second pass. Accumulated per session
+      // and recorded once, so a session with many messages is one call.
+      let sessionBillable = 0;
       for (const msg of resp.data) {
         if (msg.info.role !== "assistant") continue;
         if (msg.info.time.created < turnStartMs) continue;
@@ -870,8 +1110,22 @@ async function aggregateTurnUsage(
         cacheReadTokens += t.cache?.read || 0;
         cacheWriteTokens += t.cache?.write || 0;
         costUsd += msg.info.cost || 0;
+        sessionBillable +=
+          (t.input || 0) +
+          (t.output || 0) +
+          (t.cache?.read || 0) +
+          (t.cache?.write || 0);
         counted++;
       }
+      // the orchestrator session is known by identity, not by label lookup —
+      // `labelFor` would also return the orchestrator label for any session it
+      // failed to bind, which would silently under-count the subagent share.
+      ctx.toolState.dispatchMetrics.recordTokens(
+        sessionID === ctx.orchestratorSessionID
+          ? ORCHESTRATOR_LABEL
+          : ctx.labeler.labelFor(sessionID),
+        sessionBillable,
+      );
     } catch (err) {
       log.debug(
         `» aggregateTurnUsage failed for session ${sessionID}: ${err instanceof Error ? err.message : String(err)}`,
@@ -929,7 +1183,9 @@ export function buildUsage(
   return undefined;
 }
 
-export function extractTextFromParts(parts: Part[] | undefined): string | undefined {
+export function extractTextFromParts(
+  parts: Part[] | undefined,
+): string | undefined {
   if (!parts) return undefined;
   const texts: string[] = [];
   for (const p of parts) {
@@ -942,7 +1198,11 @@ export function extractTextFromParts(parts: Part[] | undefined): string | undefi
 export function formatPromptError(error: unknown): string {
   if (typeof error === "string") return error;
   if (error && typeof error === "object") {
-    const obj = error as { message?: string; error?: { message?: string }; data?: unknown };
+    const obj = error as {
+      message?: string;
+      error?: { message?: string };
+      data?: unknown;
+    };
     if (obj.message) return obj.message;
     if (obj.error?.message) return obj.error.message;
     try {
@@ -1022,7 +1282,9 @@ export const opencode = agent({
     // discriminant lives in resolveAgent.
     const bedrockModelId = process.env[BEDROCK_MODEL_ID_ENV]?.trim();
     const isBedrockRoute =
-      rawModel !== undefined && bedrockModelId !== undefined && bedrockModelId === rawModel;
+      rawModel !== undefined &&
+      bedrockModelId !== undefined &&
+      bedrockModelId === rawModel;
     const vertexModel = resolveVertexOpenCodeModel(rawModel);
     // openai-compatible route: opencode's custom-provider block is keyed on
     // `openai-compatible/<id>`; the provider definition (baseURL/apiKey/models)
@@ -1039,11 +1301,18 @@ export const opencode = agent({
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,
     // so the re-emitter would be dead weight. see action/agents/opencodePlugin.ts.
-    const opencodePluginDir = join(homeEnv.XDG_CONFIG_HOME, "opencode", "plugin");
+    const opencodePluginDir = join(
+      homeEnv.XDG_CONFIG_HOME,
+      "opencode",
+      "plugin",
+    );
     mkdirSync(opencodePluginDir, { recursive: true });
     writeFileSync(
       join(opencodePluginDir, TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME),
-      buildOpencodeSubagentGateSource(ctx.subagentDeniedTools),
+      buildOpencodeSubagentGateSource(
+        ctx.subagentDeniedTools,
+        writePolicyPath(ctx.tmpdir),
+      ),
     );
 
     installBundledSkills({ home: homeEnv.HOME });
@@ -1103,7 +1372,9 @@ export const opencode = agent({
       );
     }
 
-    log.debug(`» starting Terramend (OpenCode, in-process SDK): ${cliPath}`);
+    log.debug(
+      `» starting ${PRODUCT_NAME} (OpenCode, in-process SDK): ${cliPath}`,
+    );
     log.debug(`» working directory: ${repoDir}`);
 
     // ── boot server + create session ─────────────────────────────────────────
@@ -1115,7 +1386,11 @@ export const opencode = agent({
     // dispatcher through a custom fetch (createOpencodeClient's `fetch` override
     // bypasses the SDK's own fetch) so a long turn isn't capped client-side.
     // the inner activity watchdog below — not undici — is what bounds true stalls.
-    const dispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0, connectTimeout: 0 });
+    const dispatcher = new Agent({
+      headersTimeout: 0,
+      bodyTimeout: 0,
+      connectTimeout: 0,
+    });
     // forward the request through undici's own dispatcher-aware fetch (Agent and
     // fetch from the same package, so `dispatcher` typechecks with no cast). the
     // SDK hands our override a global `Request`, which the esbuild-bundled undici
@@ -1123,7 +1398,8 @@ export const opencode = agent({
     // so we re-state its fields explicitly. `duplex: "half"` is required by the
     // fetch spec whenever a stream body is sent.
     const fetchWithoutTimeout: typeof fetch = (input, init) => {
-      const request = input instanceof Request ? input : new Request(input, init);
+      const request =
+        input instanceof Request ? input : new Request(input, init);
       return undiciFetch(request.url, {
         method: request.method,
         headers: [...request.headers],
@@ -1140,7 +1416,7 @@ export const opencode = agent({
         fetch: fetchWithoutTimeout,
       });
 
-      const sessionResp = await client.session.create({ title: "Terramend" });
+      const sessionResp = await client.session.create({ title: PRODUCT_NAME });
       if (sessionResp.error || !sessionResp.data) {
         const msg = sessionResp.error
           ? formatPromptError(sessionResp.error)
@@ -1163,7 +1439,7 @@ export const opencode = agent({
       const runnerCtx: RunnerContext = {
         client,
         sessionID,
-        label: "Terramend",
+        label: PRODUCT_NAME,
         orchestratorSessionID: sessionID,
         labeler,
         toolState: ctx.toolState,
@@ -1175,13 +1451,16 @@ export const opencode = agent({
         lastEventAt: performance.now(),
         taskDispatchByCallID: new Map(),
         loggedToolCallIDs: new Set(),
+        lastTodoUpdateEndMs: 0,
         recentStderr: server.recentStderr,
         diagnostic: {
-          label: "Terramend",
+          label: PRODUCT_NAME,
           recentStderr: server.recentStderr,
           lastProviderError: undefined,
           eventCount: 0,
         },
+        tokenQuota: ctx.tokenQuota,
+        tokenQuotaExceeded: false,
       };
       ctx.toolState.agentDiagnostic = runnerCtx.diagnostic;
 
@@ -1195,13 +1474,19 @@ export const opencode = agent({
           const match = findProviderErrorMatch(trimmed);
           if (match) {
             runnerCtx.diagnostic.lastProviderError = match.label;
-            log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
+            log.info(
+              `» provider error detected (${match.label}): ${match.excerpt}`,
+            );
           }
         }
       });
 
       const abortController = new AbortController();
-      const eventLoopPromise = consumeEvents(runnerCtx, abortController.signal).catch((err) => {
+      runnerCtx.abortRun = (reason) => abortController.abort(reason);
+      const eventLoopPromise = consumeEvents(
+        runnerCtx,
+        abortController.signal,
+      ).catch((err) => {
         // SSE stream breakage during cleanup is expected; only surface during
         // active operation.
         if (!abortController.signal.aborted) {
@@ -1244,7 +1529,8 @@ export const opencode = agent({
           initialResult: initial,
           initialUsage: initial.usage,
           reflectionPrompt:
-            ctx.toolState.learningsFilePath && shouldRunReflection(ctx.toolState.selectedMode)
+            ctx.toolState.learningsFilePath &&
+            shouldRunReflection(ctx.toolState.selectedMode)
               ? buildLearningsReflectionPrompt(ctx.toolState.learningsFilePath)
               : undefined,
           resume: async (c) =>

@@ -24,6 +24,7 @@ describe("buildLocalTools", () => {
       "module_extraction_candidates",
       "read_findings",
       "terraform_assess",
+      "terraform_emit_cost",
       "terraform_emit_evidence",
       "terraform_emit_oscal",
       "terraform_emit_sarif",
@@ -40,6 +41,10 @@ describe("buildLocalTools", () => {
       "terraform_normalization_candidates",
       "terraform_plan",
       "terraform_provider_schema",
+      "terraform_provider_upgrade",
+      // read-only discovery inventory of `*.tfquery.hcl`; produces no findings
+      // and, by three independent barriers, can never reach remediation.
+      "terraform_query_inventory",
       "terraform_roots",
       "terraform_scan",
       "terraform_validate",

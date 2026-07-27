@@ -72,21 +72,56 @@ const CLAUDE_WRITE_TOOLS = ["Edit", "Write"] as const;
  * cover the gitfile pointer (root + nested) that the root-anchored descendants
  * glob alone misses; the recursive-prefix descendants entry covers nested
  * gitdirs. */
-const GIT_WRITE_DENY_PATTERNS = [".git", ".git/**", "**/.git", "**/.git/**"] as const;
+const GIT_WRITE_DENY_PATTERNS = [
+  ".git",
+  ".git/**",
+  "**/.git",
+  "**/.git/**",
+] as const;
 
 /** Claude `permissions.deny` entries for the blanket `.git` WRITE deny across
  * BOTH write-capable native tools — mirrors {@link GIT_NATIVE_WRITE_DENY_OPENCODE}.
  * Write is included so the agent can't PLANT a new hook/config file (e.g.
  * `.git/hooks/pre-push`) that an Edit-only deny would miss. */
-export const GIT_NATIVE_WRITE_DENY_CLAUDE: string[] = CLAUDE_WRITE_TOOLS.flatMap((tool) =>
-  GIT_WRITE_DENY_PATTERNS.map((pattern) => `${tool}(${pattern})`),
-);
+export const GIT_NATIVE_WRITE_DENY_CLAUDE: string[] =
+  CLAUDE_WRITE_TOOLS.flatMap((tool) =>
+    GIT_WRITE_DENY_PATTERNS.map((pattern) => `${tool}(${pattern})`),
+  );
 
 /** Claude `permissions.deny` entries for the narrow `.git/config` READ deny,
  * one per read/enumerate tool — mirrors {@link GIT_NATIVE_READ_DENY_OPENCODE}. */
 export const GIT_NATIVE_READ_DENY_CLAUDE: string[] = CLAUDE_READ_TOOLS.map(
   (tool) => `${tool}(.git/config)`,
 );
+
+/** Native write-capable tool names as they appear in permission rules —
+ * includes the MultiEdit/NotebookEdit variants the PreToolUse gate also
+ * intercepts, so a harness-file deny can't be dodged via an alternate tool. */
+const CLAUDE_ALL_WRITE_TOOLS = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+] as const;
+
+/** Claude `permissions.deny` entries protecting the harness-owned files in the
+ * per-run tmpdir (`terramend-*`: the PreToolUse gate script, the Stop hook
+ * script, the write-policy JSON, the flag settings). The tmpdir doubles as the
+ * agent's $HOME, so these paths are discoverable; the hook scripts are
+ * re-executed by claude-code with the full process env, which makes
+ * overwriting one arbitrary command execution outside every other deny. Both
+ * single- and double-slash forms are emitted, mirroring the secretDenyPaths
+ * pattern in buildManagedSettings. */
+export function harnessTmpdirWriteDenyClaude(
+  tmpdir: string | undefined,
+): string[] {
+  if (!tmpdir) return [];
+  const dir = tmpdir.replace(/\\/g, "/").replace(/\/+$/, "");
+  return CLAUDE_ALL_WRITE_TOOLS.flatMap((tool) => [
+    `${tool}(${dir}/terramend-*)`,
+    `${tool}(/${dir}/terramend-*)`,
+  ]);
+}
 
 /** Out-of-workspace files/dirs (relative to the runner's real $HOME) whose
  * contents a LATER workflow step trusts: shell init, plus VCS / cloud / container
@@ -118,7 +153,9 @@ const RUNNER_HOME_WRITE_TARGETS = [
  * `Edit(/**)` deny would also block the in-repo fix), and `sandbox.filesystem`
  * governs only Bash — so "deny everything outside the repo" is not expressible
  * for native tools. Returns [] when the runner $HOME is unknown. */
-export function runnerHomeWriteDenyClaude(runnerHome: string | undefined): string[] {
+export function runnerHomeWriteDenyClaude(
+  runnerHome: string | undefined,
+): string[] {
   if (!runnerHome) return [];
   const home = runnerHome.replace(/[/\\]+$/, "");
   return RUNNER_HOME_WRITE_TARGETS.flatMap((target) =>

@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { CONFIG_FILE, CONFIG_FILE_JSON } from "#app/brand";
 import { isPathAllowed } from "#app/mcp/guardrails";
+import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import type { Concern, ConcernSuppression } from "#app/mcp/terraform/types";
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
+import { readConfigAtBaseRef } from "#app/utils/baseRefConfig";
 import { log } from "#app/utils/cli";
 import { TERRAMEND_CONFIG_FILENAMES } from "#app/utils/terramendConfig";
 
@@ -33,13 +37,18 @@ const NAMESPACES: ReadonlySet<string> = new Set([
   "tfsec",
   "terraform-fmt",
   "terraform-validate",
+  // the native rule pack — `#terramend:ignore:terramend:<rule>: reason`. The bare
+  // form (`#terramend:ignore:<rule>: reason`) also works via `ruleMatches`.
+  NATIVE_SOURCE,
 ]);
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INLINE_DIRECTIVE = /#\s*terramend:ignore:(.+)$/i;
 const EXPIRES_TOKEN = /\b(?:expires|until)=(\d{4}-\d{2}-\d{2})\b/i;
 
-function splitRuleAndReason(rest: string): { rule: string; reason: string } | null {
+function splitRuleAndReason(
+  rest: string,
+): { rule: string; reason: string } | null {
   const parts = rest.split(":");
   if (parts.length < 2) return null;
   const first = (parts[0] ?? "").trim();
@@ -57,7 +66,10 @@ function splitRuleAndReason(rest: string): { rule: string; reason: string } | nu
   return { rule, reason };
 }
 
-function extractExpiry(reason: string): { reason: string; expires: string | null } {
+function extractExpiry(reason: string): {
+  reason: string;
+  expires: string | null;
+} {
   const match = reason.match(EXPIRES_TOKEN);
   if (!match) return { reason, expires: null };
   const cleaned = reason
@@ -67,7 +79,10 @@ function extractExpiry(reason: string): { reason: string; expires: string | null
   return { reason: cleaned, expires: match[1] ?? null };
 }
 
-export function parseInlineSuppressions(content: string, file: string): ParsedSuppressions {
+export function parseInlineSuppressions(
+  content: string,
+  file: string,
+): ParsedSuppressions {
   const suppressions: Suppression[] = [];
   const warnings: string[] = [];
   const lines = content.split(/\r?\n/);
@@ -82,12 +97,30 @@ export function parseInlineSuppressions(content: string, file: string): ParsedSu
       );
       continue;
     }
-    const { reason, expires } = extractExpiry(split.reason);
+    const { reason: rawReason, expires } = extractExpiry(split.reason);
+    // LLM01. The reason is free text written by whoever authored the file under
+    // examination, and it travels a long way: into the agent's context via
+    // `terraform_scan`'s `suppressed[].suppression`, and outward into the SARIF
+    // suppression justification and the PR body. Neutralise the markup here, at
+    // the single parse point, rather than at each of those surfaces. The
+    // directive is matched per line, so the newline collapse is a no-op and the
+    // reason stays readable. A reason that neutralises to nothing was never a
+    // reason — it falls into the existing "needs a reason" warning below.
+    const reason = neutralizeMarkup(rawReason);
     if (!reason) {
-      warnings.push(`${file}:${i + 1}: #terramend:ignore needs a reason — ignored`);
+      warnings.push(
+        `${file}:${i + 1}: #terramend:ignore needs a reason — ignored`,
+      );
       continue;
     }
-    suppressions.push({ source: "inline", rule: split.rule, reason, expires, paths: [], file });
+    suppressions.push({
+      source: "inline",
+      rule: split.rule,
+      reason,
+      expires,
+      paths: [],
+      file,
+    });
   }
   return { suppressions, warnings };
 }
@@ -104,11 +137,20 @@ interface NativePattern {
 // reason-mandatory form; these stay honoured by their own scanners (pass-through).
 const NATIVE_PATTERNS: readonly NativePattern[] = [
   // checkov:skip=CKV_AWS_20[:optional reason]
-  { tool: "checkov", re: /#\s*checkov:skip=([A-Za-z0-9_]+)(?::\s*(.*\S))?\s*$/i },
+  {
+    tool: "checkov",
+    re: /#\s*checkov:skip=([A-Za-z0-9_]+)(?::\s*(.*\S))?\s*$/i,
+  },
   // tfsec:ignore:rule[:exp:YYYY-MM-DD]
-  { tool: "tfsec", re: /#\s*tfsec:ignore:([A-Za-z0-9._-]+)(?::exp:(\d{4}-\d{2}-\d{2}))?\s*$/i },
+  {
+    tool: "tfsec",
+    re: /#\s*tfsec:ignore:([A-Za-z0-9._-]+)(?::exp:(\d{4}-\d{2}-\d{2}))?\s*$/i,
+  },
   // trivy:ignore:rule [exp:YYYY-MM-DD]
-  { tool: "trivy", re: /#\s*trivy:ignore:([A-Za-z0-9._\-*]+)(?:\s+exp:(\d{4}-\d{2}-\d{2}))?\s*$/i },
+  {
+    tool: "trivy",
+    re: /#\s*trivy:ignore:([A-Za-z0-9._\-*]+)(?:\s+exp:(\d{4}-\d{2}-\d{2}))?\s*$/i,
+  },
 ];
 
 /** A native scanner-skip directive with its source location — the line-aware shape
@@ -127,7 +169,10 @@ export interface NativeSkip {
 /** Collect every native scanner-skip directive in a file, WITH line numbers. The
  *  single source of truth for native-skip parsing (used by the suppression pipeline
  *  and the orphan-skip audit). At most one directive per line. */
-export function collectNativeSkips(content: string, file: string): NativeSkip[] {
+export function collectNativeSkips(
+  content: string,
+  file: string,
+): NativeSkip[] {
   const out: NativeSkip[] = [];
   const lines = content.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -138,7 +183,11 @@ export function collectNativeSkips(content: string, file: string): NativeSkip[] 
       const ruleId = (m[1] ?? "").trim();
       if (!ruleId) break;
       // checkov captures a reason in group 2; tfsec/trivy capture an expiry there.
-      const reason = tool === "checkov" ? (m[2] ?? "").trim() : "";
+      // The reason is repo-authored free text — neutralised for the same reason
+      // as `parseInlineSuppressions` below, and it reaches one channel that form
+      // doesn't: `orphan_native_skips[].reason`, which is surfaced precisely
+      // because nothing else audits it.
+      const reason = tool === "checkov" ? neutralizeMarkup(m[2] ?? "") : "";
       const expires = tool === "checkov" ? null : (m[2] ?? null);
       out.push({
         tool,
@@ -161,8 +210,12 @@ export function collectNativeSkips(content: string, file: string): NativeSkip[] 
  * (their tools don't), so a synthetic one records the provenance. The rule is
  * namespaced (`checkov:CKV_AWS_20`) so it matches a surviving concern's `rule_id`.
  */
-export function parseNativeSuppressions(content: string, file: string): ParsedSuppressions {
-  const suppressions: Suppression[] = collectNativeSkips(content, file).map((s) => ({
+export function parseNativeSuppressions(
+  content: string,
+  file: string,
+): ParsedSuppressions {
+  const suppressions: Suppression[] = collectNativeSkips(content, file).map(
+    (s) => ({
     source: "inline",
     tool: s.tool,
     rule: s.rule,
@@ -170,7 +223,8 @@ export function parseNativeSuppressions(content: string, file: string): ParsedSu
     expires: s.expires,
     paths: [],
     file: s.file,
-  }));
+    }),
+  );
   return { suppressions, warnings: [] };
 }
 
@@ -183,9 +237,15 @@ export function parseNativeSuppressions(content: string, file: string): ParsedSu
  * Canonical cross-rule matching (a trivy skip vs a checkov concern for the *same*
  * issue) is a future taxonomy refinement — see `taxonomy.ts`.
  */
-export function findOrphanNativeSkips(skips: NativeSkip[], concerns: Concern[]): NativeSkip[] {
+export function findOrphanNativeSkips(
+  skips: NativeSkip[],
+  concerns: Concern[],
+): NativeSkip[] {
   return skips.filter(
-    (s) => !concerns.some((c) => c.location.file === s.file && ruleMatches(s.rule, c)),
+    (s) =>
+      !concerns.some(
+        (c) => c.location.file === s.file && ruleMatches(s.rule, c),
+      ),
   );
 }
 
@@ -238,8 +298,11 @@ function normalizePaths(value: unknown): string[] {
   return [];
 }
 
-export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): ParsedSuppressions {
-  const label = format === "json" ? ".terramend.json" : ".terramend.yml";
+export function parseSuppressionPolicy(
+  raw: string,
+  format: "yaml" | "json",
+): ParsedSuppressions {
+  const label = format === "json" ? CONFIG_FILE_JSON : CONFIG_FILE;
   const suppressions: Suppression[] = [];
   const warnings: string[] = [];
   let doc: unknown;
@@ -253,21 +316,32 @@ export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): Pa
   } catch {
     return { suppressions, warnings };
   }
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return { suppressions, warnings };
+  if (!doc || typeof doc !== "object" || Array.isArray(doc))
+    return { suppressions, warnings };
   const block = (doc as Record<string, unknown>).suppressions;
   if (block === undefined) return { suppressions, warnings };
   if (!Array.isArray(block)) {
-    warnings.push(`${label}: "suppressions" must be a list of { rule, reason } entries — ignored`);
+    warnings.push(
+      `${label}: "suppressions" must be a list of { rule, reason } entries — ignored`,
+    );
     return { suppressions, warnings };
   }
   block.forEach((entry, idx) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-      warnings.push(`${label}: suppressions[${idx}] must be a mapping — ignored`);
+      warnings.push(
+        `${label}: suppressions[${idx}] must be a mapping — ignored`,
+      );
       return;
     }
     const e = entry as RawPolicyEntry;
     const rule = typeof e.rule === "string" ? e.rule.trim() : "";
-    const reason = typeof e.reason === "string" ? e.reason.trim() : "";
+    // Neutralised like the two inline forms above, so all three suppression
+    // sources are treated identically at their parse point. This one is
+    // base-ref-read (a fork PR cannot introduce it), but it is the only form
+    // that can carry a multi-line YAML scalar — exactly the shape that renders
+    // as its own section in a PR body.
+    const reason =
+      typeof e.reason === "string" ? neutralizeMarkup(e.reason) : "";
     if (!rule || !reason) {
       warnings.push(
         `${label}: suppressions[${idx}] needs a non-empty "rule" and "reason" — ignored`,
@@ -297,7 +371,9 @@ export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): Pa
   return { suppressions, warnings };
 }
 
-export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressions {
+export function loadSuppressionPolicy(
+  cwd: string | undefined,
+): ParsedSuppressions {
   const root = cwd ?? process.cwd();
   for (const name of TERRAMEND_CONFIG_FILENAMES) {
     let raw: string;
@@ -306,9 +382,60 @@ export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressio
     } catch {
       continue;
     }
-    return parseSuppressionPolicy(raw, name.endsWith(".json") ? "json" : "yaml");
+    return parseSuppressionPolicy(
+      raw,
+      name.endsWith(".json") ? "json" : "yaml",
+    );
   }
   return { suppressions: [], warnings: [] };
+}
+
+/**
+ * The suppression policy that APPLIES to this run.
+ *
+ * On a pull-request run the `suppressions:` block is read from the **base ref**,
+ * not the PR's head: a waiver is an accepted risk, and accepting it is exactly
+ * what the review is for. Letting a PR silence the finding that would otherwise
+ * block it is the self-approval hole the two-person SoD on waivers (§5.3) exists
+ * to close — this closes the file-shaped version of it. A PR that adds a waiver
+ * still sees the finding; the waiver applies from the next run on the merged base.
+ *
+ * Everything degrades to the head value with a warning when the base ref can't
+ * be read (shallow clone) or the run isn't a PR — stated, never silent.
+ */
+export function loadSuppressionPolicyForRun(
+  cwd: string | undefined,
+): ParsedSuppressions {
+  const root = cwd ?? process.cwd();
+  const baseRef = process.env.GITHUB_BASE_REF?.trim() || undefined;
+  if (!baseRef) return loadSuppressionPolicy(root);
+
+  const source = readConfigAtBaseRef(root, baseRef);
+  if (source.kind === "unavailable") {
+    const head = loadSuppressionPolicy(root);
+    if (head.suppressions.length > 0) {
+      head.warnings.push(
+        `could not read the base ref (${baseRef}) to resolve the suppression policy — applying ` +
+          `this ref's ${head.suppressions.length} suppression(s). A shallow clone causes this; ` +
+          "`fetch-depth: 0` (or fetching the base branch) restores the check.",
+      );
+    }
+    return head;
+  }
+
+  const base =
+    source.kind === "file"
+      ? parseSuppressionPolicy(source.raw, source.format)
+      : { suppressions: [], warnings: [] };
+  const headCount = loadSuppressionPolicy(root).suppressions.length;
+  if (headCount !== base.suppressions.length) {
+    base.warnings.push(
+      `the suppression policy differs from the base ref (${source.ref}) — applying the BASE ` +
+        `policy (${base.suppressions.length} entry/entries, not ${headCount}) so this change ` +
+        "cannot waive the findings reviewing it. It takes effect once merged.",
+    );
+  }
+  return base;
 }
 
 function toIsoDate(d: Date): string {
@@ -337,7 +464,11 @@ function scopeMatches(s: Suppression, file: string): boolean {
 }
 
 function matches(s: Suppression, concern: Concern, now: Date): boolean {
-  return isActive(s, now) && ruleMatches(s.rule, concern) && scopeMatches(s, concern.location.file);
+  return (
+    isActive(s, now) &&
+    ruleMatches(s.rule, concern) &&
+    scopeMatches(s, concern.location.file)
+  );
 }
 
 export interface ApplySuppressionsOptions {
@@ -348,7 +479,10 @@ export interface ApplySuppressionsOptions {
   onWarn?: (warning: string) => void;
 }
 
-export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOptions): Concern[] {
+export function applySuppressions(
+  concerns: Concern[],
+  opts: ApplySuppressionsOptions,
+): Concern[] {
   const now = opts.now ?? new Date();
   const read = opts.readFile ?? ((rel) => defaultRead(opts.cwd, rel));
   const inlineByFile = new Map<string, Suppression[]>();
@@ -357,7 +491,8 @@ export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOp
     const cached = inlineByFile.get(file);
     if (cached) return cached;
     const content = read(file);
-    const parsed = content === null ? [] : collectInline(content, file, opts.onWarn);
+    const parsed =
+      content === null ? [] : collectInline(content, file, opts.onWarn);
     inlineByFile.set(file, parsed);
     return parsed;
   };
@@ -387,7 +522,8 @@ function collectInline(
   const inline = parseInlineSuppressions(content, file);
   // Also fold in native scanner skips so they're honoured + audited in one pipeline.
   const native = parseNativeSuppressions(content, file);
-  if (onWarn) for (const w of [...inline.warnings, ...native.warnings]) onWarn(w);
+  if (onWarn)
+    for (const w of [...inline.warnings, ...native.warnings]) onWarn(w);
   return [...inline.suppressions, ...native.suppressions];
 }
 
@@ -399,8 +535,12 @@ function defaultRead(cwd: string, rel: string): string | null {
   }
 }
 
-export function suppressConcerns(concerns: Concern[], cwd: string, now?: Date): Concern[] {
-  const { suppressions, warnings } = loadSuppressionPolicy(cwd);
+export function suppressConcerns(
+  concerns: Concern[],
+  cwd: string,
+  now?: Date,
+): Concern[] {
+  const { suppressions, warnings } = loadSuppressionPolicyForRun(cwd);
   for (const w of warnings) log.warning(`» ${w}`);
   return applySuppressions(concerns, {
     policy: suppressions,

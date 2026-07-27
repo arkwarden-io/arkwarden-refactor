@@ -6,13 +6,27 @@ import type { ToolContext } from "#app/mcp/server";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, default: actual, mkdirSync: vi.fn(), writeFileSync: vi.fn() };
+  return {
+    ...actual,
+    default: actual,
+    mkdirSync: vi.fn(),
+    writeFileSync: vi.fn(),
+  };
 });
 
-type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
+type ToolResultShape = {
+  content: [{ type: "text"; text: string }];
+  isError?: boolean;
+};
 
-async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
-  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
+async function runTool(
+  t: { execute?: unknown },
+  params: unknown,
+): Promise<ToolResultShape> {
+  const exec = t.execute as (
+    p: unknown,
+    c: unknown,
+  ) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -73,23 +87,38 @@ describe("analyzeLog", () => {
     ].join("\n");
     const { index } = analyzeLog(logs);
     expect(index).toEqual([
-      { line: 2, content: "##[error]Process completed with exit code 1.", type: "error" },
+      {
+        line: 2,
+        content: "##[error]Process completed with exit code 1.",
+        type: "error",
+      },
       { line: 3, content: "##[warning]node version is old", type: "warning" },
       { line: 4, content: "Tests: 2 failed, 5 passed", type: "failure" },
-      { line: 5, content: "at Object.<anonymous> (test.ts:1:1)", type: "trace" },
+      {
+        line: 5,
+        content: "at Object.<anonymous> (test.ts:1:1)",
+        type: "trace",
+      },
     ]);
   });
 
   it("strips ANSI escape codes before matching", () => {
     const logs = "\x1b[31mError: red alert\x1b[0m";
     const { index } = analyzeLog(logs);
-    expect(index).toEqual([{ line: 1, content: "Error: red alert", type: "error" }]);
+    expect(index).toEqual([
+      { line: 1, content: "Error: red alert", type: "error" },
+    ]);
   });
 
   it("skips apt/dpkg WARN noise but keeps real warnings", () => {
-    const logs = ["WARN apt does not have a stable CLI", "WARN deprecated dependency"].join("\n");
+    const logs = [
+      "WARN apt does not have a stable CLI",
+      "WARN deprecated dependency",
+    ].join("\n");
     const { index } = analyzeLog(logs);
-    expect(index).toEqual([{ line: 2, content: "WARN deprecated dependency", type: "warning" }]);
+    expect(index).toEqual([
+      { line: 2, content: "WARN deprecated dependency", type: "warning" },
+    ]);
   });
 
   it("dedupes consecutive stack-trace lines", () => {
@@ -145,7 +174,9 @@ describe("analyzeLog", () => {
 describe("GetCheckSuiteLogsTool", () => {
   it("returns a no-failures message when no workflow run failed", async () => {
     const { ctx, octokit } = makeCtx([{ id: 1, conclusion: "success" }], []);
-    const result = await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    const result = await runTool(GetCheckSuiteLogsTool(ctx), {
+      check_suite_id: 77,
+    });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("no failed workflow runs found");
@@ -156,7 +187,9 @@ describe("GetCheckSuiteLogsTool", () => {
   it("errors when TERRAMEND_TEMP_DIR is not set", async () => {
     vi.stubEnv("TERRAMEND_TEMP_DIR", "");
     const { ctx } = makeCtx([{ id: 1, conclusion: "failure" }], []);
-    const result = await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    const result = await runTool(GetCheckSuiteLogsTool(ctx), {
+      check_suite_id: 77,
+    });
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("TERRAMEND_TEMP_DIR not set");
@@ -182,17 +215,30 @@ describe("GetCheckSuiteLogsTool", () => {
         { id: 12, name: "lint", conclusion: "success" },
       ],
     );
-    const result = await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    const result = await runTool(GetCheckSuiteLogsTool(ctx), {
+      check_suite_id: 77,
+    });
 
     expect(result.isError).toBeUndefined();
-    expect(octokit.rest.actions.downloadJobLogsForWorkflowRun).toHaveBeenCalledTimes(1);
-    expect(octokit.rest.actions.downloadJobLogsForWorkflowRun).toHaveBeenCalledWith(
+    expect(
+      octokit.rest.actions.downloadJobLogsForWorkflowRun,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      octokit.rest.actions.downloadJobLogsForWorkflowRun,
+    ).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "octo", repo: "repo", job_id: 11 }),
     );
-    const logPath = join(join("/tmp", "terramend-test"), "ci-logs", "job-11.log");
-    expect(mkdirSync).toHaveBeenCalledWith(join(join("/tmp", "terramend-test"), "ci-logs"), {
+    const logPath = join(
+      join("/tmp", "terramend-test"),
+      "ci-logs",
+      "job-11.log",
+    );
+    expect(mkdirSync).toHaveBeenCalledWith(
+      join(join("/tmp", "terramend-test"), "ci-logs"),
+      {
       recursive: true,
-    });
+      },
+    );
     expect(writeFileSync).toHaveBeenCalledWith(logPath, "##[error] boom");
     const text = result.content[0].text;
     expect(text).toContain("build");
@@ -202,12 +248,43 @@ describe("GetCheckSuiteLogsTool", () => {
     expect(text).toContain("##[error] boom");
   });
 
+  it("fences the log excerpt as untrusted content (LLM01)", async () => {
+    // On a fork PR the workflow that produced this stdout is defined in the
+    // contributor's branch, so the excerpt is ~80 lines an outside party chose,
+    // arriving as free prose mid-result. It stays byte-faithful (a diagnostic
+    // has to) and is bounded by a labelled fence instead.
+    const { ctx } = makeCtx(
+      [{ id: 1, conclusion: "failure" }],
+      [
+        {
+          id: 11,
+          name: "build",
+          conclusion: "failure",
+          html_url: "https://gh/job/11",
+        },
+      ],
+    );
+    const result = await runTool(GetCheckSuiteLogsTool(ctx), {
+      check_suite_id: 77,
+    });
+
+    const text = result.content[0].text;
+    expect(text).toContain("===== UNTRUSTED CONTENT: CI job log — build =====");
+    expect(text).toContain(
+      "===== END UNTRUSTED CONTENT: CI job log — build =====",
+    );
+    // the payload survives intact inside the fence
+    expect(text).toContain("##[error] boom");
+  });
+
   it("defaults html_url and failed_steps when the job omits them", async () => {
     const { ctx } = makeCtx(
       [{ id: 1, conclusion: "failure" }],
       [{ id: 11, name: "build", conclusion: "failure", html_url: null }],
     );
-    const result = await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    const result = await runTool(GetCheckSuiteLogsTool(ctx), {
+      check_suite_id: 77,
+    });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("failed_steps: []");
@@ -216,13 +293,20 @@ describe("GetCheckSuiteLogsTool", () => {
   it("skips a job whose log fetch returns a non-OK response", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => ({ ok: false, status: 410, statusText: "Gone", text: async () => "" })),
+      vi.fn(async () => ({
+        ok: false,
+        status: 410,
+        statusText: "Gone",
+        text: async () => "",
+      })),
     );
     const { ctx } = makeCtx(
       [{ id: 1, conclusion: "failure" }],
       [{ id: 11, name: "build", conclusion: "failure" }],
     );
-    const result = await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    const result = await runTool(GetCheckSuiteLogsTool(ctx), {
+      check_suite_id: 77,
+    });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("failed_jobs: []");
@@ -237,7 +321,9 @@ describe("GetCheckSuiteLogsTool", () => {
     octokit.rest.actions.downloadJobLogsForWorkflowRun.mockRejectedValueOnce(
       new Error("api exploded"),
     );
-    const result = await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
+    const result = await runTool(GetCheckSuiteLogsTool(ctx), {
+      check_suite_id: 77,
+    });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("failed_jobs: []");

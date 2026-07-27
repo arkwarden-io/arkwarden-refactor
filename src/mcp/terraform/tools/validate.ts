@@ -11,6 +11,7 @@ import {
   scanValidate,
 } from "#app/mcp/terraform/scanners";
 import { dedupe, skipped, sortConcerns } from "#app/mcp/terraform/types";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
 import { resolveToolSelection } from "#app/utils/toolSelection";
 
@@ -134,6 +135,11 @@ export async function runValidate(
     unknown_arguments: schemaCheck.unknown_arguments,
     // the Terraform roots `validate` covered (each was init+validate'd).
     roots_validated: roots,
+    // LLM01. `remaining_issues[].evidence` is a `terraform validate` diagnostic
+    // or a tflint message, and both quote the workspace's own HCL back — an
+    // identifier, a string literal, a heredoc. Same channel as the other
+    // concern-producing tools; see `mcp/untrustedContent.ts`.
+    untrusted_data: UNTRUSTED_DATA_NOTICE,
   });
 }
 

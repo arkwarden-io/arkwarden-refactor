@@ -53,6 +53,16 @@ function toolchainSignature(opts: RunScannersOptions): string {
     // with it on must never be served a cached scan that had it off (else the
     // b.4 internal findings would silently vanish — the laundering this guards).
     externalModules: opts.downloadExternalModules ?? false,
+    // egress policy changes both the subprocess env AND the outcome's
+    // `egress_isolation` marker — a denied scan must not serve an open-scan
+    // cache entry (or vice versa), else the run summary lies about isolation.
+    network: opts.toolsNetwork
+      ? {
+          base: opts.toolsNetwork.base,
+          perTool: [...opts.toolsNetwork.perTool.entries()].sort(),
+          allow: [...opts.toolsNetwork.extraAllowedHosts].sort(),
+        }
+      : null,
   });
 }
 

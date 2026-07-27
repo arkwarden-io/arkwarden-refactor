@@ -1,7 +1,15 @@
 export {
+  PolicyAuthorParams,
+  PolicyAuthorTool,
+} from "#app/mcp/terraform/tools/authorPolicy";
+export {
   DetectPlanDriftParams,
   DetectPlanDriftTool,
 } from "#app/mcp/terraform/tools/detectPlanDrift";
+export {
+  TerraformEmitCostParams,
+  TerraformEmitCostTool,
+} from "#app/mcp/terraform/tools/emitCost";
 export {
   TerraformEmitSarifParams,
   TerraformEmitSarifTool,
@@ -31,6 +39,10 @@ export {
   TerraformPlanParams,
   TerraformPlanTool,
 } from "#app/mcp/terraform/tools/plan";
+export {
+  TerraformProviderUpgradeParams,
+  TerraformProviderUpgradeTool,
+} from "#app/mcp/terraform/tools/providerUpgrade";
 export {
   ReadFindingsParams,
   ReadFindingsTool,

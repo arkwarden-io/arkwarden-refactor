@@ -1,5 +1,7 @@
 import { type } from "arktype";
+import { TOOL_NAME } from "#app/brand";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
+import { NATIVE_SOURCE, nativeRuleOf } from "#app/mcp/terraform/nativeRules";
 import { toRepoRelative } from "#app/mcp/terraform/paths";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import {
@@ -11,6 +13,7 @@ import {
   type Severity,
   severityFromCvss,
 } from "#app/mcp/terraform/types";
+import { redactSecrets } from "#app/utils/redact";
 
 // --- reviewer findings (read_findings) ------------------------------------
 
@@ -59,13 +62,18 @@ function mapReviewerSource(source: string | undefined): Concern["source"] {
     case "trivy":
     case "terraform-fmt":
     case "terraform-validate":
+    // our own native pack: re-running a scan reproduces the identical id, so a
+    // findings.json that carries it back to us stays ✗→✓ verifiable.
+    case NATIVE_SOURCE:
       return source;
     default:
       return "reviewer";
   }
 }
 
-function mapReviewerCategory(category: string | undefined): Concern["category"] {
+function mapReviewerCategory(
+  category: string | undefined,
+): Concern["category"] {
   switch (category) {
     case "security":
       return "security";
@@ -84,7 +92,11 @@ function mapReviewerCategory(category: string | undefined): Concern["category"] 
  * repo-relative POSIX (same as the scanners) so ids and grouping stay portable.
  */
 export function parseReviewerFindings(json: string, cwd = ""): Concern[] {
-  const parsed = parseScannerJson(ReviewerFindingsReport, json, "reviewer findings");
+  const parsed = parseScannerJson(
+    ReviewerFindingsReport,
+    json,
+    "reviewer findings",
+  );
   const out: Concern[] = [];
   for (const f of parsed.findings ?? []) {
     if (f.state === "human_only") continue;
@@ -166,7 +178,10 @@ export function isSarif(parsed: unknown): boolean {
   if (!parsed || typeof parsed !== "object") return false;
   const o = parsed as Record<string, unknown>;
   const schema = typeof o.$schema === "string" ? o.$schema.toLowerCase() : "";
-  return Array.isArray(o.runs) && (schema.includes("sarif") || typeof o.version === "string");
+  return (
+    Array.isArray(o.runs) &&
+    (schema.includes("sarif") || typeof o.version === "string")
+  );
 }
 
 /** map a SARIF driver name to a Concern source (so a re-run reproduces the id
@@ -179,14 +194,23 @@ function mapSarifDriver(name: string | undefined): Concern["source"] {
       return "checkov";
     case "tflint":
       return "tflint";
+    // a SARIF report we emitted ourselves — the driver name IS the native source,
+    // so it round-trips as native rather than collapsing to `reviewer`.
+    case NATIVE_SOURCE:
+      return NATIVE_SOURCE;
     default:
       return "reviewer";
   }
 }
 
 /** SARIF `level` → severity (a `security-severity` property refines it). */
-function sarifSeverity(level: string | undefined, securitySeverity: string | undefined): Severity {
-  const score = securitySeverity ? Number.parseFloat(securitySeverity) : Number.NaN;
+function sarifSeverity(
+  level: string | undefined,
+  securitySeverity: string | undefined,
+): Severity {
+  const score = securitySeverity
+    ? Number.parseFloat(securitySeverity)
+    : Number.NaN;
   if (Number.isFinite(score) && score > 0) return severityFromCvss(score);
   switch ((level ?? "").toLowerCase()) {
     case "error":
@@ -239,8 +263,16 @@ export function parseSarifFindings(json: string, cwd = ""): Concern[] {
         id: concernId(source, bareRule, file, line),
         source,
         rule_id: ruleId,
-        severity: sarifSeverity(result.level, result.properties?.["security-severity"]),
-        category: source === "tflint" ? "style" : "security",
+        severity: sarifSeverity(
+          result.level,
+          result.properties?.["security-severity"],
+        ),
+        // a native rule declares its own category (the governance rules are
+        // `correctness`, not security) — keep it on the round-trip.
+        category:
+          source === "tflint"
+            ? "style"
+            : (nativeRuleOf(ruleId)?.category ?? "security"),
         evidence: result.message?.text || ruleId,
         location: { file, line },
         remediation_hint: ruleDocs.get(rawRule) ?? null,
@@ -259,7 +291,9 @@ export function parseFindingsFile(json: string, cwd = ""): Concern[] {
   } catch {
     return [];
   }
-  return isSarif(parsed) ? parseSarifFindings(json, cwd) : parseReviewerFindings(json, cwd);
+  return isSarif(parsed)
+    ? parseSarifFindings(json, cwd)
+    : parseReviewerFindings(json, cwd);
 }
 
 // --- SARIF emit (GitHub code-scanning) ------------------------------------
@@ -304,22 +338,28 @@ export function buildSarifReport(concerns: Concern[]): SarifReport {
     rulesById.set(c.rule_id, {
       id: c.rule_id,
       ...(helpUri ? { helpUri } : {}),
-      shortDescription: { text: c.evidence.slice(0, 200) },
+      // LLM02: evidence is repo-derived and can carry a secret — redact before it
+      // reaches SARIF (uploaded to GitHub Code Scanning, a durable artifact).
+      shortDescription: { text: redactSecrets(c.evidence).slice(0, 200) },
     });
   }
-  const rules = [...rulesById.values()].sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
+  const rules = [...rulesById.values()].sort((a, b) =>
+    (a.id ?? "").localeCompare(b.id ?? ""),
+  );
   const results: SarifResult[] = concerns.map((c) => ({
     ruleId: c.rule_id,
     level: severityToSarifLevel(c.severity),
-    message: { text: c.evidence },
+    message: { text: redactSecrets(c.evidence) },
     properties: { "security-severity": securitySeverityScore(c.severity) },
     ...(c.suppression
       ? {
           suppressions: [
             {
               kind:
-                c.suppression.source === "inline" ? ("inSource" as const) : ("external" as const),
-              justification: c.suppression.reason,
+                c.suppression.source === "inline"
+                  ? ("inSource" as const)
+                  : ("external" as const),
+              justification: redactSecrets(c.suppression.reason),
             },
           ],
         }
@@ -328,7 +368,9 @@ export function buildSarifReport(concerns: Concern[]): SarifReport {
       {
         physicalLocation: {
           artifactLocation: { uri: c.location.file },
-          ...(c.location.line ? { region: { startLine: c.location.line } } : {}),
+          ...(c.location.line
+            ? { region: { startLine: c.location.line } }
+            : {}),
         },
       },
     ],
@@ -336,6 +378,6 @@ export function buildSarifReport(concerns: Concern[]): SarifReport {
   return {
     version: "2.1.0",
     $schema: "https://json.schemastore.org/sarif-2.1.0.json",
-    runs: [{ tool: { driver: { name: "terramend", rules } }, results }],
+    runs: [{ tool: { driver: { name: TOOL_NAME, rules } }, results }],
   };
 }

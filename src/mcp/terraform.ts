@@ -15,7 +15,12 @@
  *   verification — the five-status taxonomy (fail / not-code-verifiable / …)
  *   evidence  — the backend-free compliance evidence bundle + emitter
  *   signing   — detached Ed25519 signing for the compliance artefacts
- *   vex       — the CycloneDX 1.6 VEX emitter
+ *   vex       — the CycloneDX 1.7 VEX emitter
+ *   nativeRules  — the native rule pack's registry (ids, bands, honesty pairs)
+ *   writeOnly    — secret-persisted-to-state + its FP suppression
+ *   governance   — action triggers + dynamic destroy protection
+ *   tfquery      — *.tfquery.hcl discovery inventory (never remediation input)
+ *   hcl          — the shared, tolerant HCL block scanner every rule reads through
  */
 
 export * from "#app/mcp/terraform/cost";
@@ -23,18 +28,25 @@ export * from "#app/mcp/terraform/currency";
 export * from "#app/mcp/terraform/decisions";
 export * from "#app/mcp/terraform/evidence";
 export * from "#app/mcp/terraform/findings";
+export * from "#app/mcp/terraform/governance";
+export * from "#app/mcp/terraform/hcl";
 export * from "#app/mcp/terraform/moduleDocs";
+export * from "#app/mcp/terraform/nativeRules";
+export * from "#app/mcp/terraform/nativeScan";
 export * from "#app/mcp/terraform/normalization";
 export * from "#app/mcp/terraform/oscal";
 export * from "#app/mcp/terraform/paths";
 export * from "#app/mcp/terraform/plan";
+export * from "#app/mcp/terraform/policyAuthor";
 export * from "#app/mcp/terraform/refactor";
 export * from "#app/mcp/terraform/registry";
 export * from "#app/mcp/terraform/risk";
 export * from "#app/mcp/terraform/scanners";
 export * from "#app/mcp/terraform/signing";
 export * from "#app/mcp/terraform/subprocess";
+export * from "#app/mcp/terraform/tfquery";
 export * from "#app/mcp/terraform/tools";
 export * from "#app/mcp/terraform/types";
 export * from "#app/mcp/terraform/verification";
 export * from "#app/mcp/terraform/vex";
+export * from "#app/mcp/terraform/writeOnly";

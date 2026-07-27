@@ -2,16 +2,27 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { CLAUDE_WRITE_TOOL_NAMES } from "#app/agents/claudePretoolGate";
 import {
   buildAgentsJson,
   buildManagedSettings,
   buildStopHookScript,
   CLAUDE_EXEC_TOOL_DENY_RULES,
   claude,
+  isRetryableApiStatus,
   runClaude,
   stripProviderPrefix,
   tailLines,
+  TRANSIENT_RESUME_PROMPT,
   writeMcpConfig,
 } from "#app/agents/claude";
 import { startGateServer } from "#app/agents/gateServer";
@@ -19,6 +30,7 @@ import { runnerHomeWriteDenyClaude } from "#app/agents/nativeFsDenies";
 import { finalizeAgentResult } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import type { AgentRunContext } from "#app/agents/shared";
+import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
 import { preflightClaudeSubscription } from "#app/utils/claudeSubscription";
 import { installFromNpmTarball } from "#app/utils/install";
@@ -52,20 +64,35 @@ vi.mock("#app/utils/install", () => ({
 // gate server binds a real HTTP port — replace with an inert handle.
 vi.mock("#app/agents/gateServer", () => ({ startGateServer: vi.fn() }));
 // subscription preflight makes a live Anthropic API call.
-vi.mock("#app/utils/claudeSubscription", () => ({ preflightClaudeSubscription: vi.fn() }));
+vi.mock("#app/utils/claudeSubscription", () => ({
+  preflightClaudeSubscription: vi.fn(),
+}));
 // finalizeAgentResult shells out to git via collectPostRunIssues — passthrough.
 vi.mock("#app/agents/postRun", () => ({
-  finalizeAgentResult: vi.fn(async (params: { result: unknown }) => params.result),
+  finalizeAgentResult: vi.fn(
+    async (params: { result: unknown }) => params.result,
+  ),
 }));
 // skills install shells out to npx.
 vi.mock("#app/utils/skills", () => ({ installBundledSkills: vi.fn() }));
+// the transient-failure resume retry sleeps between attempts — make the
+// backoff instant so retry tests don't wait out real delays.
+vi.mock("node:timers/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:timers/promises")>();
+  return { ...actual, setTimeout: vi.fn(async () => {}) };
+});
 // terraform-mcp-server resolution probes for docker — pin it per test via the
 // mutable state (a plain closure, so mock resets can't wipe the default).
 const terraformMcpState = vi.hoisted(() => ({
-  resolution: { kind: "disabled" } as { kind: string; command?: string; args?: string[] },
+  resolution: { kind: "disabled" } as {
+    kind: string;
+    command?: string;
+    args?: string[];
+  },
 }));
 vi.mock("#app/utils/terraformMcp", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/terraformMcp")>();
+  const actual =
+    await importOriginal<typeof import("#app/utils/terraformMcp")>();
   return { ...actual, resolveTerraformMcp: () => terraformMcpState.resolution };
 });
 
@@ -82,7 +109,10 @@ function makeCtx(secretDenyPaths?: string[]): AgentRunContext {
   return { secretDenyPaths } as unknown as AgentRunContext;
 }
 
-function buildSettings(params?: { secretDenyPaths?: string[]; stopHookPath?: string | null }) {
+function buildSettings(params?: {
+  secretDenyPaths?: string[];
+  stopHookPath?: string | null;
+}) {
   return buildManagedSettings({
     ctx: makeCtx(params?.secretDenyPaths),
     stopHookPath: params?.stopHookPath ?? null,
@@ -213,7 +243,9 @@ describe("runnerHomeWriteDenyClaude", () => {
   });
 
   it("strips a trailing slash and is a no-op when the home is unknown", () => {
-    expect(runnerHomeWriteDenyClaude("/home/runner/")).toContain("Edit(/home/runner/.gitconfig)");
+    expect(runnerHomeWriteDenyClaude("/home/runner/")).toContain(
+      "Edit(/home/runner/.gitconfig)",
+    );
     expect(runnerHomeWriteDenyClaude(undefined)).toEqual([]);
   });
 });
@@ -269,25 +301,42 @@ describe("buildManagedSettings", () => {
     expect(settings.allowManagedHooksOnly).toBe(true);
   });
 
-  it("registers the PreToolUse gate against terramend MCP tools", () => {
+  it("registers the PreToolUse gate against terramend MCP tools and native writes", () => {
     const settings = buildSettings();
     const hooks = settings.hooks as {
-      PreToolUse: Array<{ matcher: string; hooks: Array<{ type: string; command: string }> }>;
+      PreToolUse: Array<{
+        matcher: string;
+        hooks: Array<{ type: string; command: string }>;
+      }>;
       Stop?: unknown;
     };
-    expect(hooks.PreToolUse).toHaveLength(1);
-    expect(hooks.PreToolUse[0]?.matcher).toBe("^mcp__terramend__");
-    expect(hooks.PreToolUse[0]?.hooks[0]?.command).toContain("terramend-pretool-gate.mjs");
+    // two matchers: the subagent deny over MCP tools, and the write-path gate
+    // over the native write tools. both must survive into managed settings —
+    // the write gate is what enforces allowed_paths/protected_paths at write
+    // time rather than only at push time.
+    expect(hooks.PreToolUse).toHaveLength(2);
+    const matchers = hooks.PreToolUse.map((h) => h.matcher);
+    expect(matchers).toContain("^mcp__terramend__");
+    expect(matchers).toContain(`^(${CLAUDE_WRITE_TOOL_NAMES.join("|")})$`);
+    for (const entry of hooks.PreToolUse) {
+      expect(entry.hooks[0]?.command).toContain("terramend-pretool-gate.mjs");
+    }
     expect(hooks.Stop).toBeUndefined();
   });
 
   it("layers the Stop hook in when a stop hook path is provided", () => {
-    const settings = buildSettings({ stopHookPath: "/tmp/run/terramend-stop-hook.sh" });
+    const settings = buildSettings({
+      stopHookPath: "/tmp/run/terramend-stop-hook.sh",
+    });
     const hooks = settings.hooks as {
       Stop: Array<{ hooks: Array<{ type: string; command: string }> }>;
     };
     expect(hooks.Stop).toEqual([
-      { hooks: [{ type: "command", command: "/tmp/run/terramend-stop-hook.sh" }] },
+      {
+        hooks: [
+          { type: "command", command: "/tmp/run/terramend-stop-hook.sh" },
+        ],
+      },
     ]);
   });
 });
@@ -300,19 +349,40 @@ describe("buildAgentsJson", () => {
     >;
     const reviewer = agents[REVIEWER_AGENT_NAME];
     expect(reviewer).toBeDefined();
-    expect(reviewer?.model).toBe("claude-sonnet-4-6");
+    expect(reviewer?.model).toBe("claude-sonnet-5");
     expect(reviewer?.description).toContain("Read-only");
     expect(reviewer?.prompt.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it("omits the bare model id on Bedrock/Vertex routes so the provider can't reject it", () => {
+    for (const route of [
+      { isBedrock: true, isVertex: false },
+      { isBedrock: false, isVertex: true },
+    ]) {
+      const agents = JSON.parse(buildAgentsJson(route)) as Record<
+        string,
+        { model?: string }
+      >;
+      expect(agents[REVIEWER_AGENT_NAME]?.model).toBeUndefined();
+    }
+    const direct = JSON.parse(
+      buildAgentsJson({ isBedrock: false, isVertex: false }),
+    ) as Record<string, { model?: string }>;
+    expect(direct[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5");
   });
 });
 
 describe("stripProviderPrefix", () => {
   it("strips the provider segment from a provider/model specifier", () => {
-    expect(stripProviderPrefix("anthropic/claude-opus-4-6")).toBe("claude-opus-4-6");
+    expect(stripProviderPrefix("anthropic/claude-opus-4-6")).toBe(
+      "claude-opus-4-6",
+    );
   });
 
   it("only strips up to the first slash", () => {
-    expect(stripProviderPrefix("openrouter/moonshotai/kimi-k2.6")).toBe("moonshotai/kimi-k2.6");
+    expect(stripProviderPrefix("openrouter/moonshotai/kimi-k2.6")).toBe(
+      "moonshotai/kimi-k2.6",
+    );
   });
 
   it("leaves bare model names and leading-slash specifiers unchanged", () => {
@@ -330,6 +400,33 @@ describe("buildStopHookScript", () => {
     expect(script).toContain('{decision: "block", reason: $reason}');
     // absent gate URL must disable the hook (non-CI local dev path).
     expect(script).toContain('if [ -z "$url" ]; then exit 0; fi');
+  });
+
+  it("degrades loudly instead of dying under set -e when jq is unusable", () => {
+    // a missing jq (or an unparseable gate response) previously aborted the
+    // pipeline as an unexplained exit 1 — a silent allow. both paths must
+    // fall back to allowing the stop WITH a stderr note.
+    const script = buildStopHookScript();
+    expect(script).toContain("command -v jq");
+    expect(script).toContain("jq not found — allowing stop");
+    expect(script).toContain("unparseable gate response — allowing stop");
+  });
+});
+
+describe("isRetryableApiStatus", () => {
+  it("retries rate limits and upstream 5xx (including 529 overloaded)", () => {
+    expect(isRetryableApiStatus(429)).toBe(true);
+    expect(isRetryableApiStatus(500)).toBe(true);
+    expect(isRetryableApiStatus(503)).toBe(true);
+    expect(isRetryableApiStatus(529)).toBe(true);
+  });
+
+  it("does not retry deterministic or absent statuses", () => {
+    expect(isRetryableApiStatus(400)).toBe(false);
+    expect(isRetryableApiStatus(401)).toBe(false);
+    expect(isRetryableApiStatus(403)).toBe(false);
+    expect(isRetryableApiStatus(null)).toBe(false);
+    expect(isRetryableApiStatus(undefined)).toBe(false);
   });
 });
 
@@ -387,7 +484,31 @@ function scriptSpawn(script: SpawnScript): void {
       options.onStderr?.(chunk);
     }
     if (script.reject) throw script.reject;
-    return { stdout: "", stderr: "", exitCode: script.exitCode ?? 0, durationMs: 5 };
+    return {
+      stdout: "",
+      stderr: "",
+      exitCode: script.exitCode ?? 0,
+      durationMs: 5,
+    };
+  });
+}
+
+/** queue a script for ONE spawn invocation — sequenced calls consume in order. */
+function scriptSpawnOnce(script: SpawnScript): void {
+  spawnMock.mockImplementationOnce(async (options: SpawnOptions) => {
+    for (const chunk of script.stdout ?? []) {
+      await Promise.resolve(options.onStdout?.(chunk));
+    }
+    for (const chunk of script.stderr ?? []) {
+      options.onStderr?.(chunk);
+    }
+    if (script.reject) throw script.reject;
+    return {
+      stdout: "",
+      stderr: "",
+      exitCode: script.exitCode ?? 0,
+      durationMs: 5,
+    };
   });
 }
 
@@ -419,7 +540,7 @@ function runParams(overrides?: {
   onToolUse?: (event: { toolName: string; input: unknown }) => void;
 }) {
   return {
-    label: "Terramend",
+    label: PRODUCT_NAME,
     cmd: "/fake/bin/claude.exe",
     args: ["--output-format", "stream-json"],
     cwd: process.cwd(),
@@ -452,7 +573,12 @@ describe("runClaude", () => {
   it("parses the NDJSON stream into output, usage, and session id", async () => {
     scriptSpawn({
       stdout: [
-        line({ type: "system", subtype: "init", session_id: "ses_1", parent_tool_use_id: null }),
+        line({
+          type: "system",
+          subtype: "init",
+          session_id: "ses_1",
+          parent_tool_use_id: null,
+        }),
         line({
           type: "assistant",
           session_id: "ses_1",
@@ -514,7 +640,10 @@ describe("runClaude", () => {
                 type: "tool_use",
                 id: "tu_task",
                 name: "Task",
-                input: { description: "security lens", subagent_type: REVIEWER_AGENT_NAME },
+                input: {
+                  description: "security lens",
+                  subagent_type: REVIEWER_AGENT_NAME,
+                },
               },
             ],
           },
@@ -524,7 +653,9 @@ describe("runClaude", () => {
           type: "assistant",
           session_id: "ses_1",
           parent_tool_use_id: "tu_task",
-          message: { content: [{ type: "text", text: "subagent report-back" }] },
+          message: {
+            content: [{ type: "text", text: "subagent report-back" }],
+          },
         }),
         line({
           type: "user",
@@ -532,11 +663,19 @@ describe("runClaude", () => {
           parent_tool_use_id: null,
           message: {
             content: [
-              { type: "tool_result", tool_use_id: "tu_1", content: "file-a\nfile-b" },
+              {
+                type: "tool_result",
+                tool_use_id: "tu_1",
+                content: "file-a\nfile-b",
+              },
               {
                 type: "tool_result",
                 tool_use_id: "tu_task",
-                content: [{ type: "text", text: "lens done" }, "raw string", { other: 1 }],
+                content: [
+                  { type: "text", text: "lens done" },
+                  "raw string",
+                  { other: 1 },
+                ],
                 is_error: true,
               },
             ],
@@ -568,7 +707,12 @@ describe("runClaude", () => {
           parent_tool_use_id: null,
           message: {
             content: [
-              { type: "tool_use", id: "tu_task", name: "Agent", input: { description: "lens" } },
+              {
+                type: "tool_use",
+                id: "tu_task",
+                name: "Agent",
+                input: { description: "lens" },
+              },
               { type: "tool_use", id: "tu_2", name: "TodoWrite", input: todos },
             ],
           },
@@ -578,7 +722,9 @@ describe("runClaude", () => {
           session_id: "ses_1",
           parent_tool_use_id: "tu_task",
           message: {
-            content: [{ type: "tool_use", id: "tu_3", name: "TodoWrite", input: todos }],
+            content: [
+              { type: "tool_use", id: "tu_3", name: "TodoWrite", input: todos },
+            ],
           },
         }),
       ],
@@ -673,24 +819,39 @@ describe("runClaude", () => {
     expect(result.success).toBe(false);
     expect(result.error).toBe("OAuth token revoked");
     expect(result.sessionId).toBe("ses_1");
+    // a 401 is deterministic — resuming would replay the same failure.
+    expect(result.retryableTransient).toBe(false);
   });
 
   it("synthesizes a message when the synthetic-stop result carries no text", async () => {
     scriptSpawn({
-      stdout: [line({ type: "result", subtype: "success", is_error: true, api_error_status: 529 })],
+      stdout: [
+        line({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          api_error_status: 529,
+        }),
+      ],
     });
 
     const result = await runClaude(runParams());
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("api_error_status=529");
+    // 529 (overloaded) is transient — the session is worth a --resume retry.
+    expect(result.retryableTransient).toBe(true);
   });
 
   it("fails on error_max_turns and surfaces the errors payload", async () => {
     const todoTracker = makeTodoTracker();
     scriptSpawn({
       stdout: [
-        line({ type: "result", subtype: "error_max_turns", errors: ["hit the turn ceiling"] }),
+        line({
+          type: "result",
+          subtype: "error_max_turns",
+          errors: ["hit the turn ceiling"],
+        }),
       ],
     });
 
@@ -715,7 +876,13 @@ describe("runClaude", () => {
 
   it("fails on any other error_* subtype", async () => {
     scriptSpawn({
-      stdout: [line({ type: "result", subtype: "error_quota", errors: ["quota exceeded"] })],
+      stdout: [
+        line({
+          type: "result",
+          subtype: "error_quota",
+          errors: ["quota exceeded"],
+        }),
+      ],
     });
 
     const result = await runClaude(runParams());
@@ -729,7 +896,11 @@ describe("runClaude", () => {
       stdout: [
         line({ type: "banana", session_id: "ses_1" }),
         // message.content is a number — the assistant handler throws, gets caught.
-        line({ type: "assistant", session_id: "ses_1", message: { content: 42 } }),
+        line({
+          type: "assistant",
+          session_id: "ses_1",
+          message: { content: 42 },
+        }),
         // unknown non-error result subtype is logged but not fatal.
         line({ type: "result", subtype: "checkpoint" }),
         line(successResultEvent),
@@ -753,7 +924,9 @@ describe("runClaude", () => {
     const result = await runClaude(runParams({ todoTracker }));
 
     expect(result.success).toBe(false);
-    expect(result.error).toBe('API error: {"status": 429, "message": "rate limited"}');
+    expect(result.error).toBe(
+      'API error: {"status": 429, "message": "rate limited"}',
+    );
     expect(todoTracker.cancel).toHaveBeenCalled();
     expect(todoTracker.flush).not.toHaveBeenCalled();
   });
@@ -923,20 +1096,24 @@ describe("claude.run", () => {
 
     // disallowed exec tools ride --disallowedTools
     const disallowed = args[args.indexOf("--disallowedTools") + 1] ?? "";
-    expect(disallowed.split(",").sort()).toEqual([...CLAUDE_EXEC_TOOL_DENY_RULES].sort());
+    expect(disallowed.split(",").sort()).toEqual(
+      [...CLAUDE_EXEC_TOOL_DENY_RULES].sort(),
+    );
 
     // --agents carries the reviewer definition
-    const agentsJson = JSON.parse(args[args.indexOf("--agents") + 1] ?? "{}") as Record<
-      string,
-      unknown
-    >;
+    const agentsJson = JSON.parse(
+      args[args.indexOf("--agents") + 1] ?? "{}",
+    ) as Record<string, unknown>;
     expect(agentsJson[REVIEWER_AGENT_NAME]).toBeDefined();
 
     // MCP config written into the per-run tmpdir
     const mcpConfigPath = args[args.indexOf("--mcp-config") + 1] ?? "";
     expect(mcpConfigPath).toBe(join(ctx.tmpdir, ".claude", "mcp.json"));
     const mcpConfig = JSON.parse(readFileSync(mcpConfigPath, "utf-8")) as {
-      mcpServers: Record<string, { type: string; url: string; headers?: Record<string, string> }>;
+      mcpServers: Record<
+        string,
+        { type: string; url: string; headers?: Record<string, string> }
+      >;
     };
     expect(mcpConfig.mcpServers.terramend).toEqual({
       type: "http",
@@ -947,7 +1124,9 @@ describe("claude.run", () => {
 
     // flag settings + pretool gate script + stop hook all land in tmpdir
     const settingsPath = args[args.indexOf("--settings") + 1] ?? "";
-    expect(settingsPath).toBe(join(ctx.tmpdir, "terramend-claude-settings.json"));
+    expect(settingsPath).toBe(
+      join(ctx.tmpdir, "terramend-claude-settings.json"),
+    );
     expect(existsSync(settingsPath)).toBe(true);
     expect(existsSync(join(ctx.tmpdir, "terramend-stop-hook.sh"))).toBe(true);
 
@@ -971,12 +1150,77 @@ describe("claude.run", () => {
     expect(lastSpawnOptions().args).not.toContain("--model");
   });
 
+  const transientStopEvent = {
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    api_error_status: 529,
+    result: "upstream overloaded",
+    session_id: "ses_fail",
+  };
+
+  it("resumes the session after a transient synthetic-stop failure", async () => {
+    spawnMock.mockReset();
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+    scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+
+    const result = await claude.run(makeRunCtx());
+
+    expect(result.success).toBe(true);
+    expect(result.output).toBe("final answer");
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+    // `!` not `?.`: the assertion above guarantees a second call, and `?.`
+    // followed by a member access only moves the TypeError one step later
+    // while reading as if it were guarded (biome noUnsafeOptionalChaining).
+    const retryArgs = (spawnMock.mock.calls[1]![0] as SpawnOptions).args;
+    expect(retryArgs[retryArgs.indexOf("--resume") + 1]).toBe("ses_fail");
+    expect(retryArgs.at(-2)).toBe("-p");
+    expect(retryArgs.at(-1)).toBe(TRANSIENT_RESUME_PROMPT);
+  });
+
+  it("does not resume-retry a deterministic provider failure", async () => {
+    spawnMock.mockReset();
+    scriptSpawnOnce({
+      stdout: [
+        line({
+          ...transientStopEvent,
+          api_error_status: 401,
+          result: "invalid x-api-key",
+        }),
+      ],
+    });
+
+    const result = await claude.run(makeRunCtx());
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("invalid x-api-key");
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up once the resume-retry budget is exhausted", async () => {
+    spawnMock.mockReset();
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+    scriptSpawnOnce({ stdout: [line(transientStopEvent)] });
+
+    const result = await claude.run(makeRunCtx());
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("upstream overloaded");
+    // initial attempt + two bounded retries, never more.
+    expect(spawnMock).toHaveBeenCalledTimes(3);
+  });
+
   it("passes the bare Bedrock id through and sets CLAUDE_CODE_USE_BEDROCK", async () => {
     vi.stubEnv("BEDROCK_MODEL_ID", "eu.anthropic.claude-opus-4-7");
-    await claude.run(makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }));
+    await claude.run(
+      makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }),
+    );
 
     const opts = lastSpawnOptions();
-    expect(opts.args[opts.args.indexOf("--model") + 1]).toBe("eu.anthropic.claude-opus-4-7");
+    expect(opts.args[opts.args.indexOf("--model") + 1]).toBe(
+      "eu.anthropic.claude-opus-4-7",
+    );
     expect(opts.env?.CLAUDE_CODE_USE_BEDROCK).toBe("1");
   });
 
@@ -1009,7 +1253,10 @@ describe("claude.run", () => {
   it("drops the OAuth token and keeps the API key when the preflight fails", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "api-key");
     vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token");
-    preflightMock.mockResolvedValue({ usable: false, reason: "weekly limit reached" });
+    preflightMock.mockResolvedValue({
+      usable: false,
+      reason: "weekly limit reached",
+    });
 
     await claude.run(makeRunCtx());
 
@@ -1032,22 +1279,37 @@ describe("claude.run", () => {
 
     await claude.run(makeRunCtx());
 
-    expect(execFileSyncMock).toHaveBeenCalledWith("sudo", ["mkdir", "-p", "/etc/claude-code"]);
-    const teeCall = execFileSyncMock.mock.calls.find((call) => call[1]?.[0] === "tee");
-    expect(teeCall?.[1]).toEqual(["tee", "/etc/claude-code/managed-settings.json"]);
+    expect(execFileSyncMock).toHaveBeenCalledWith("sudo", [
+      "mkdir",
+      "-p",
+      "/etc/claude-code",
+    ]);
+    const teeCall = execFileSyncMock.mock.calls.find(
+      (call) => call[1]?.[0] === "tee",
+    );
+    expect(teeCall?.[1]).toEqual([
+      "tee",
+      "/etc/claude-code/managed-settings.json",
+    ]);
     const teeOptions = teeCall?.[2] as { input: string };
-    const managed = JSON.parse(teeOptions.input) as { permissions: { deny: string[] } };
+    const managed = JSON.parse(teeOptions.input) as {
+      permissions: { deny: string[] };
+    };
     expect(managed.permissions.deny).toContain("Bash");
   });
 
-  it("degrades to a warning when the managed-settings install fails", async () => {
+  it("fails closed when the managed-settings install fails in CI", async () => {
+    // the managed settings are the bypass-immune security layer; a CI run that
+    // can't install them must abort rather than proceed under
+    // --dangerously-skip-permissions with only the flag-settings deny.
     vi.stubEnv("CI", "true");
     execFileSyncMock.mockImplementation(() => {
       throw new Error("sudo: command not found");
     });
 
-    const result = await claude.run(makeRunCtx());
-    expect(result.success).toBe(true);
+    await expect(claude.run(makeRunCtx())).rejects.toThrow(
+      /refusing to run without it/,
+    );
   });
 
   it("skips the managed-settings install outside CI", async () => {
@@ -1060,7 +1322,9 @@ describe("claude.run", () => {
     vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token");
     vi.stubEnv("BEDROCK_MODEL_ID", "eu.anthropic.claude-opus-4-7");
 
-    await claude.run(makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }));
+    await claude.run(
+      makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }),
+    );
 
     expect(preflightMock).not.toHaveBeenCalled();
     const env = lastSpawnOptions().env ?? {};

@@ -59,7 +59,13 @@ function deriveName(source: string): string {
   return seg.replace(/[^A-Za-z0-9_-]/g, "_");
 }
 
-export type ModuleSourceKind = "local" | "registry" | "git" | "remote" | "unknown";
+// "dynamic" = the `source` is an EXPRESSION, not a string literal (Terraform
+// 1.15 allows const variables in module source/version; OpenTofu has had early
+// evaluation since 1.8). We cannot know what it resolves to without init-time
+// values, so it must never be matched against the catalogue, never classified
+// as external, and never silently dropped — it degrades to "dynamic —
+// unresolved", stated rather than guessed.
+export type ModuleSourceKind = "local" | "registry" | "git" | "remote" | "unknown" | "dynamic";
 
 export interface ParsedModuleSource {
   /** the full original source string. */
@@ -250,7 +256,18 @@ export function parseModuleBlocks(hcl: string): ModuleBlock[] {
     const source = body.match(/(?:^|\n)\s*source\s*=\s*"([^"]+)"/)?.[1] ?? "";
     const versionAttr = body.match(/(?:^|\n)\s*version\s*=\s*"([^"]+)"/)?.[1] ?? null;
     re.lastIndex = end + 1;
-    if (!source) continue;
+    if (!source) {
+      // TF 1.15 / OpenTofu: `source` may be an expression (a const variable).
+      // A block with a NON-literal source used to vanish from the graph here —
+      // invisible to the catalogue, the call-graph and the fix router. Degrade
+      // to an explicit "dynamic" entry instead: the expression text is carried
+      // as the source so a reader can see WHAT didn't resolve.
+      const dynamic = body.match(/(?:^|\n)\s*source\s*=\s*([^\s"][^\n]*)/)?.[1]?.trim();
+      if (dynamic) {
+        out.push({ name, source: dynamic, version: versionAttr, subdir: null, kind: "dynamic", declaredIn: "" });
+      }
+      continue;
+    }
     const parsed = splitModuleSource(source);
     out.push({
       name,
@@ -297,6 +314,17 @@ const SKIP_DIRS = new Set([
  * we walk the tree.
  */
 export function walkTfFiles(cwd: string, maxDepth = 8, cap = 2000): string[] {
+  return walkFilesBySuffix(cwd, ".tf", maxDepth, cap);
+}
+
+/**
+ * The same bounded walk for any file suffix. `.tfquery.hcl` (Terraform 1.14
+ * query files) lives outside `*.tf` deliberately — it is discovery input, not
+ * managed configuration — so it needs its own walk rather than a widened `.tf`
+ * one, which would sweep query files into every path that assumes "`.tf` ⇒
+ * remediable".
+ */
+export function walkFilesBySuffix(cwd: string, suffix: string, maxDepth = 8, cap = 2000): string[] {
   const out: string[] = [];
   const visit = (dir: string, rel: string, depth: number): void => {
     if (depth > maxDepth || out.length >= cap) return;
@@ -311,7 +339,7 @@ export function walkTfFiles(cwd: string, maxDepth = 8, cap = 2000): string[] {
       if (e.isDirectory()) {
         if (SKIP_DIRS.has(e.name)) continue;
         visit(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
-      } else if (e.isFile() && e.name.endsWith(".tf")) {
+      } else if (e.isFile() && e.name.endsWith(suffix)) {
         out.push(rel ? `${rel}/${e.name}` : e.name);
       }
     }
@@ -365,7 +393,9 @@ export function collectModuleGraph(cwd: string): ModuleGraph {
       const set = byDir.get(dir) ?? new Set<string>();
       set.add(mod.declaredIn);
       byDir.set(dir, set);
-    } else if (mod.kind !== "unknown") {
+    } else if (mod.kind !== "unknown" && mod.kind !== "dynamic") {
+      // "dynamic" is deliberately NOT external: we don't know where it points,
+      // and counting a maybe-local module as external would mis-route its fix.
       externalCount++;
     }
   }
@@ -628,7 +658,9 @@ export function TerraformModuleGraphTool(ctx: LocalToolContext) {
     name: "terraform_module_graph",
     description:
       "Build the repo's module call-graph so a fix lands in the right place. Parses every " +
-      '`module "x" { source = … }` block and classifies each source as local / registry / git / remote. ' +
+      '`module "x" { source = … }` block and classifies each source as local / registry / git / remote — or ' +
+      "`dynamic` when the source is an expression (a Terraform 1.15 const variable): unresolvable statically, " +
+      "so it is reported as such rather than matched against the catalogue or assumed external. " +
       "Returns `local_module_dirs` (each with the caller files that use it) — a concern INSIDE one of these " +
       "dirs should be fixed ONCE at the module source (the fix propagates to every caller), not patched at " +
       "each call site. A concern whose fix would require editing a registry/git/remote module is NOT " +

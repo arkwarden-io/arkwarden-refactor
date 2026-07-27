@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
+import { fenceUntrusted } from "#app/mcp/untrustedContent";
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 
@@ -211,7 +212,14 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
                 start_line: analysis.excerpt.startLine,
                 end_line: analysis.excerpt.endLine,
                 total_lines: analysis.totalLines,
-                content: analysis.excerpt.content,
+                // LLM01. This is stdout from a workflow defined in the branch
+                // under review — on a fork PR, ~80 lines an outside contributor
+                // chose, arriving as free prose in the middle of a tool result.
+                // Fenced rather than neutralised: the excerpt is diagnostic and
+                // must stay byte-faithful to be useful, and the fence bounds it
+                // without editing it. `fenceUntrusted` defangs its own marker
+                // phrase, so the log cannot close the quarantine it sits in.
+                content: fenceUntrusted(`CI job log — ${job.name}`, analysis.excerpt.content),
               },
               full_log_path: logPath,
             });

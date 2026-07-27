@@ -16,10 +16,13 @@ const opencodeSource = readFileSync(join(__dirname, "opencode.ts"), "utf-8");
  */
 describe("subagent registration source asserts", () => {
   describe("claude.ts buildAgentsJson", () => {
-    it("registers review with sonnet model", () => {
-      expect(claudeSource).toMatch(
-        /\[REVIEWER_AGENT_NAME\]:\s*\{[^}]*model:\s*"claude-sonnet-4-6"/s,
-      );
+    it("registers review with sonnet model (on the direct-API route)", () => {
+      // the reviewer block is present…
+      expect(claudeSource).toMatch(/\[REVIEWER_AGENT_NAME\]:\s*\{/s);
+      // …and the sonnet override is wired for the non-Bedrock/Vertex route (it's
+      // conditionally spread so the bare id can't be sent to a provider that
+      // would reject it — see buildAgentsJson).
+      expect(claudeSource).toMatch(/model:\s*"claude-sonnet-5"/);
     });
     it("imports the reviewer name constant", () => {
       expect(claudeSource).toMatch(/REVIEWER_AGENT_NAME/);

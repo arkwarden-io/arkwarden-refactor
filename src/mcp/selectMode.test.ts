@@ -23,6 +23,7 @@ const MODES: Mode[] = [
   { name: "Plan", description: "plan work", prompt: "PLAN-PROMPT" },
   { name: "Review", description: "review a PR", prompt: "REVIEW-PROMPT" },
   { name: "IncrementalReview", description: "review the delta", prompt: "INCR-PROMPT" },
+  { name: "TerraformCodeReview", description: "review IaC", prompt: "TFREVIEW-PROMPT" },
   { name: "Fix", description: "fix CI", prompt: undefined },
 ];
 
@@ -72,7 +73,9 @@ describe("SelectModeTool", () => {
 
     expect(result.content[0].text).toContain("Nonsense");
     expect(result.content[0].text).toContain("not found. available modes:");
-    expect(result.content[0].text).toContain("Build, Plan, Review, IncrementalReview, Fix");
+    expect(result.content[0].text).toContain(
+      "Build, Plan, Review, IncrementalReview, TerraformCodeReview, Fix",
+    );
     expect(toolState.selectedMode).toBeUndefined();
   });
 
@@ -107,6 +110,14 @@ describe("SelectModeTool", () => {
     const result = await runTool(SelectModeTool(ctx), { mode: "IncrementalReview" });
 
     expect(result.content[0].text).toContain("INCR-PROMPT");
+    expect(result.content[0].text).toContain("USER-REVIEW-RULES");
+  });
+
+  it("TerraformCodeReview inherits Review's user instructions (incl. the FP addendum)", async () => {
+    const { ctx } = makeCtx({ modeInstructions: { Review: "USER-REVIEW-RULES" } });
+    const result = await runTool(SelectModeTool(ctx), { mode: "TerraformCodeReview" });
+
+    expect(result.content[0].text).toContain("TFREVIEW-PROMPT");
     expect(result.content[0].text).toContain("USER-REVIEW-RULES");
   });
 

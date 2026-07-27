@@ -14,7 +14,7 @@ export function resolveConflictsMode(t: ToolRef): Mode {
    - Call \`${t("git_fetch")}\` to fetch the base branch.
 
 3. **Merge Attempt**:
-   - Run \`git merge origin/<base_branch>\` via shell.
+   - Run \`git merge origin/<base_branch>\` via \`${t("git")}\` (works even when \`shell\` is disabled).
    - If it succeeds automatically, confirm a clean working tree, push via \`${t("push_branch")}\` (same push/prepush guidance as Build mode in *SYSTEM*), and call \`${t("report_progress")}\` with a brief success note or the exact push error if push failed — **then stop; do not run steps 4–5.**
    - If it fails (conflicts), resolve them manually (continue to steps 4–5).
 
@@ -25,7 +25,7 @@ export function resolveConflictsMode(t: ToolRef): Mode {
 
 5. **Finalize**:
    - Run a final verification (build/test) to ensure the resolution works.
-   - \`git add . && git commit -m "resolve merge conflicts"\`
+   - via \`${t("git")}\`: \`git add\` the resolved files, then \`git commit -m "resolve merge conflicts"\` (works even when \`shell\` is disabled)
    - confirm a clean working tree, then push via \`${t("push_branch")}\` (same push/prepush guidance as Build mode in *SYSTEM*)
    - Call \`${t("report_progress")}\` with a summary of what was resolved (or the exact push error if push failed)`,
   };

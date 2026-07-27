@@ -56,13 +56,18 @@ import { TerraformRootsTool } from "#app/mcp/roots";
 import { SelectModeTool } from "#app/mcp/selectMode";
 import { addTools, type TerramendTool } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
-import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
+import {
+  ClosePullRequestTool,
+  ListRemediationPrsTool,
+} from "#app/mcp/staleFix";
 import {
   DetectPlanDriftTool,
   InfracostDiffTool,
   IngestExternalFindingsTool,
   NormalizationCandidatesTool,
+  PolicyAuthorTool,
   ReadFindingsTool,
+  TerraformEmitCostTool,
   TerraformEmitEvidenceTool,
   TerraformEmitOscalTool,
   TerraformEmitSarifTool,
@@ -74,6 +79,8 @@ import {
   TerraformModuleLookupTool,
   TerraformModuleSearchTool,
   TerraformPlanTool,
+  TerraformProviderUpgradeTool,
+  TerraformQueryInventoryTool,
   TerraformScanTool,
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
@@ -165,12 +172,17 @@ function getErrorMessage(error: unknown): string {
 
 function isAddressInUse(error: unknown): boolean {
   const message = getErrorMessage(error).toLowerCase();
-  return message.includes("eaddrinuse") || message.includes("address already in use");
+  return (
+    message.includes("eaddrinuse") || message.includes("address already in use")
+  );
 }
 
 type JsonSchema = Record<string, unknown>;
 
-function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): TerramendTool[] {
+function buildCommonTools(
+  ctx: ToolContext,
+  outputSchema?: JsonSchema,
+): TerramendTool[] {
   const tools: TerramendTool[] = [
     StartDependencyInstallationTool(ctx),
     AwaitDependencyInstallationTool(ctx),
@@ -206,6 +218,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Terramen
     IngestExternalFindingsTool(ctx),
     DetectPlanDriftTool(ctx),
     TerraformPlanTool(ctx),
+    TerraformProviderUpgradeTool(ctx),
     TerraformVersionCurrencyTool(ctx),
     TerraformModuleLookupTool(ctx),
     TerraformModuleSearchTool(ctx),
@@ -215,6 +228,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Terramen
     TerraformModuleTestsTool(ctx),
     ModuleExtractionCandidatesTool(ctx),
     NormalizationCandidatesTool(ctx),
+    TerraformQueryInventoryTool(ctx),
     TerraformEquivalenceCheckTool(ctx),
     TerraformGenerateMovedTool(ctx),
     TerraformModuleDocsTool(ctx),
@@ -225,7 +239,11 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Terramen
     TerraformEmitEvidenceTool(ctx),
     TerraformEmitOscalTool(ctx),
     TerraformEmitVexTool(ctx),
+    TerraformEmitCostTool(ctx),
     PolicyCheckTool(ctx),
+    // §5.2 authoring: prose → reviewed Rego / .policy.hcl. Pairs with the
+    // PolicyCheckTool above — author here, enforce there.
+    PolicyAuthorTool(),
     ComplianceCrosswalkTool(ctx),
   ];
 
@@ -243,7 +261,10 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Terramen
   return tools;
 }
 
-function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): TerramendTool[] {
+function buildOrchestratorTools(
+  ctx: ToolContext,
+  outputSchema?: JsonSchema,
+): TerramendTool[] {
   return [
     ...buildCommonTools(ctx, outputSchema),
     ReportProgressTool(ctx),
@@ -274,7 +295,10 @@ function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): Te
  * regressed, and we refuse to start with the gate silently disabled rather than
  * let subagents reach state-changing tools.
  */
-export function subagentDeniedToolNames(ctx: ToolContext, outputSchema?: JsonSchema): string[] {
+export function subagentDeniedToolNames(
+  ctx: ToolContext,
+  outputSchema?: JsonSchema,
+): string[] {
   const names = buildOrchestratorTools(ctx, outputSchema)
     .filter((t) => t.mutates)
     .map((t) => t.name);
@@ -304,7 +328,9 @@ type McpStartResult = {
  */
 function buildAuthenticate(token: string) {
   const expected = `Bearer ${token}`;
-  return async (request: import("node:http").IncomingMessage): Promise<{ authorized: true }> => {
+  return async (
+    request: import("node:http").IncomingMessage,
+  ): Promise<{ authorized: true }> => {
     const header = request.headers.authorization;
     const provided = Array.isArray(header) ? header[0] : header;
     if (!provided || !timingSafeEqualStr(provided, expected)) {
@@ -372,7 +398,12 @@ async function selectMcpPort(
   const requestedPort = readEnvPort();
   if (requestedPort !== null) {
     if (await isPortAvailable(requestedPort)) {
-      const requestedResult = await tryStartMcpServer(ctx, tools, requestedPort, token);
+      const requestedResult = await tryStartMcpServer(
+        ctx,
+        tools,
+        requestedPort,
+        token,
+      );
       if (requestedResult) {
         return requestedResult;
       }
@@ -442,7 +473,11 @@ type McpHttpServerOptions = {
 export async function startMcpHttpServer(
   ctx: ToolContext,
   options?: McpHttpServerOptions,
-): Promise<{ url: string; token: string; [Symbol.asyncDispose]: () => Promise<void> }> {
+): Promise<{
+  url: string;
+  token: string;
+  [Symbol.asyncDispose]: () => Promise<void>;
+}> {
   // per-run bearer token. minted here (not in process.env) and returned so the
   // caller can hand it to the agent's MCP client out-of-band; see ToolContext.
   const token = randomUUID();

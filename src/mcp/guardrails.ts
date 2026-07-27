@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { COST_FILE, PRODUCT_NAME } from "#app/brand";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { ToolState } from "#app/toolState";
@@ -90,7 +91,15 @@ export const TERRATEST_ALLOWED_PATHS = [
  * terramend docs dir only; the repo root README and arbitrary `docs/**` stay
  * blocked even with the input on (fail-closed, mirroring the Terratest
  * carve-out above). */
-export const DOCS_ALLOWED_PATHS = ["modules/**/README.md", "docs/terramend/**/*.md"] as const;
+export const DOCS_ALLOWED_PATHS = [
+  "modules/**/README.md",
+  "docs/terramend/**/*.md",
+] as const;
+
+/** the cost artifact, writable only by the CostOptimization mode (§5.19). A
+ * single exact filename rather than a glob — the same fail-closed narrowness as
+ * the docs carve-out, so no other markdown becomes writable by accident. */
+export const COST_ALLOWED_PATHS = [COST_FILE] as const;
 
 /** modes whose pushes/PRs are bounded by these guardrails — exported (ordered)
  * so the security-model doc generator renders the real list, not a copy. */
@@ -119,15 +128,23 @@ function isGuardedMode(ctx: GuardrailContext): boolean {
 
 export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
   const configured = ctx.payload.allowedPaths;
-  const base = configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
+  const base =
+    configured && configured.length > 0
+      ? [...configured]
+      : [...DEFAULT_ALLOWED_PATHS];
   // when Terratest scaffolding is opted in (the `terratest` input OR the
   // unified tools_enabled list), also permit the Go test + example-fixture
   // paths the scaffold writes (they're outside the .tf default).
-  if (resolveToolSelection(ctx.payload).enabled("terratest")) base.push(...TERRATEST_ALLOWED_PATHS);
+  if (resolveToolSelection(ctx.payload).enabled("terratest"))
+    base.push(...TERRATEST_ALLOWED_PATHS);
   // when the `docs` input is opted in, also permit the evidence-backed module
   // README paths terraform_module_docs writes. A plain payload flag (not a
   // tools_enabled token): docs generation is built-in, not an external tool.
   if (ctx.payload.docs) base.push(...DOCS_ALLOWED_PATHS);
+  // the cost artifact is only ever written by the cost verb, so the carve-out is
+  // scoped to that mode rather than opened for every guarded mode.
+  if (ctx.toolState.selectedMode === COST_OPTIMIZATION_MODE)
+    base.push(...COST_ALLOWED_PATHS);
   return base;
 }
 
@@ -268,7 +285,9 @@ export function enforceProtectedPaths(ctx: GuardrailContext): void {
         violations.map((v) => `  - ${v}`).join("\n"),
     );
   }
-  log.info(`» protected-paths guardrail ok (no change matched [${protectedGlobs.join(", ")}])`);
+  log.info(
+    `» protected-paths guardrail ok (no change matched [${protectedGlobs.join(", ")}])`,
+  );
 }
 
 // --- read-only (vendored) module guard --------------------------------
@@ -303,7 +322,9 @@ export function assertNoVendoredModuleEdits(ctx: GuardrailContext): void {
     );
   }
   const changed = changedFilesSinceRunStart(ctx);
-  const violations = changed.filter((f) => isPathAllowed(f, [...VENDORED_MODULE_PATHS]));
+  const violations = changed.filter((f) =>
+    isPathAllowed(f, [...VENDORED_MODULE_PATHS]),
+  );
   if (violations.length > 0) {
     throw new Error(
       "push blocked (read-only module guardrail): this run modified FETCHED module code under the local " +
@@ -313,7 +334,9 @@ export function assertNoVendoredModuleEdits(ctx: GuardrailContext): void {
         violations.map((v) => `  - ${v}`).join("\n"),
     );
   }
-  log.info("» read-only module guardrail ok (no vendored module code was edited)");
+  log.info(
+    "» read-only module guardrail ok (no vendored module code was edited)",
+  );
 }
 
 // --- secrets-safe diff scan -------------------------------------------
@@ -331,8 +354,14 @@ export interface SecretHit {
  * secret), not to be a general-purpose scanner. Each entry is [rule, regex].
  */
 const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
-  ["aws-access-key-id", /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b/],
-  ["pem-private-key", /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/],
+  [
+    "aws-access-key-id",
+    /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b/,
+  ],
+  [
+    "pem-private-key",
+    /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/,
+  ],
   ["gcp-api-key", /\bAIza[0-9A-Za-z_-]{35}\b/],
   ["github-token", /\bgh[pousr]_[0-9A-Za-z]{36,}\b/],
   ["slack-token", /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/],
@@ -364,7 +393,11 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
       file = path === "/dev/null" ? "(deleted)" : path;
       continue;
     }
-    if (raw.startsWith("--- ") || raw.startsWith("diff --git") || raw.startsWith("index "))
+    if (
+      raw.startsWith("--- ") ||
+      raw.startsWith("diff --git") ||
+      raw.startsWith("index ")
+    )
       continue;
     const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
     if (hunk) {
@@ -428,7 +461,10 @@ export function parseGitleaksReport(json: string): SecretHit[] {
  * `--exit-code 0` so a leak doesn't make the process exit non-zero — we read the
  * JSON report instead. Restricted env, so no secret leaks into the subprocess.
  */
-function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | null {
+function scanWithGitleaks(
+  ctx: GuardrailContext,
+  base: string,
+): SecretHit[] | null {
   const reportPath = join(ctx.tmpdir, `gitleaks-report-${process.pid}.json`);
   const cwd = ctx.payload.cwd ?? process.cwd();
   const result = spawnSync(
@@ -528,9 +564,13 @@ export function resolveAllowReplace(ctx: GuardrailContext): string[] {
   return ctx.payload.allowReplace ?? [];
 }
 
-export function isReplaceAllowed(address: string, allowList: string[]): boolean {
+export function isReplaceAllowed(
+  address: string,
+  allowList: string[],
+): boolean {
   return allowList.some(
-    (a) => a === "*" || a === "all" || a === address || globToRegex(a).test(address),
+    (a) =>
+      a === "*" || a === "all" || a === address || globToRegex(a).test(address),
   );
 }
 
@@ -579,7 +619,9 @@ export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
       `${blocked.length} stateful resource(s), which would likely cause data loss — a best-practice ` +
       `remediation should not. Abandon this change, or, ONLY if the replacement is genuinely intended, ` +
       `set the \`allow_replace\` input to include the resource address(es):\n` +
-      blocked.map((r) => `  - ${r.address} (${r.action}, ${r.type})`).join("\n"),
+      blocked
+        .map((r) => `  - ${r.address} (${r.action}, ${r.type})`)
+        .join("\n"),
   );
 }
 
@@ -599,7 +641,9 @@ export function assertRefactorEquivalence(ctx: GuardrailContext): void {
   const proof = scanSessionOf(ctx.toolState).refactorEquivalence;
   if (!proof || proof.equivalent) {
     if (proof?.equivalent)
-      log.info("» refactor equivalence guardrail ok (behaviour-preserving proven)");
+      log.info(
+        "» refactor equivalence guardrail ok (behaviour-preserving proven)",
+      );
     return;
   }
   const uncovered =
@@ -641,7 +685,8 @@ export function assertUnderPrCap(ctx: GuardrailContext): void {
 /** record that a guarded-mode PR was opened (after create_pull_request succeeds). */
 export function recordRemediationPrOpened(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
-  ctx.toolState.remediationPrsOpened = (ctx.toolState.remediationPrsOpened ?? 0) + 1;
+  ctx.toolState.remediationPrsOpened =
+    (ctx.toolState.remediationPrsOpened ?? 0) + 1;
 }
 
 /** max simultaneously-open remediation PRs before new ones are held back
@@ -664,7 +709,9 @@ export function resolvePrHourlyLimit(ctx: GuardrailContext): number {
  * the maintainer under remediation PRs. Engages only in a guarded mode; a 0 limit
  * disables that check. Throws with an agent-actionable message, before creation.
  */
-export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void> {
+export async function assertUnderOpenPrCaps(
+  ctx: OpenPrCapContext,
+): Promise<void> {
   if (!isGuardedMode(ctx)) return;
   const concurrentLimit = resolvePrConcurrentLimit(ctx);
   const hourlyLimit = resolvePrHourlyLimit(ctx);
@@ -682,10 +729,12 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
       state: "open",
       per_page: 100,
     });
-    const openRemediation = open.filter((pr) => groupIdFromBranch(pr.head.ref) !== null);
+    const openRemediation = open.filter(
+      (pr) => groupIdFromBranch(pr.head.ref) !== null,
+    );
     if (openRemediation.length >= concurrentLimit) {
       throw new Error(
-        `Open remediation PR cap reached (Terraform-only guardrail): ${openRemediation.length} Terramend ` +
+        `Open remediation PR cap reached (Terraform-only guardrail): ${openRemediation.length} ${PRODUCT_NAME} ` +
           `remediation PR(s) are already open and the cap is ${concurrentLimit}. Don't open another — stop here ` +
           `and report the remaining work so it lands once existing PRs are merged or closed (or raise ` +
           `\`pr_concurrent_limit\`).`,
@@ -708,7 +757,8 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
     });
     const recentRemediation = recent.data.filter(
       (pr) =>
-        groupIdFromBranch(pr.head.ref) !== null && new Date(pr.created_at).getTime() >= cutoffMs,
+        groupIdFromBranch(pr.head.ref) !== null &&
+        new Date(pr.created_at).getTime() >= cutoffMs,
     );
     if (recentRemediation.length >= hourlyLimit) {
       throw new Error(

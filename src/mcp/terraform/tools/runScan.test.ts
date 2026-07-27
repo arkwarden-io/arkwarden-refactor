@@ -15,6 +15,7 @@ import {
   type ScannerOutcome,
   skipped,
 } from "#app/mcp/terraform/types";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { parseToolSelection } from "#app/utils/toolSelection";
 
 const tempDirs: string[] = [];
@@ -66,7 +67,10 @@ function concern(
   });
 }
 
-function ranOutcome(source: Concern["source"], concerns: Concern[]): ScannerOutcome {
+function ranOutcome(
+  source: Concern["source"],
+  concerns: Concern[],
+): ScannerOutcome {
   return { source, ran: true, concerns };
 }
 
@@ -76,7 +80,13 @@ describe("runScan (injected scanners)", () => {
   it("aggregates concerns from multiple scanners and writes toolState.lastScanConcerns", async () => {
     const cwd = makeDir({ "main.tf": TF });
     const critical = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
-    const low = concern("tflint", "terraform_unused_declarations", "main.tf", 4, "low");
+    const low = concern(
+      "tflint",
+      "terraform_unused_declarations",
+      "main.tf",
+      4,
+      "low",
+    );
     const scanners: ScanScanners = {
       runScannersCached: () => [
         ranOutcome("trivy", [critical]),
@@ -106,9 +116,17 @@ describe("runScan (injected scanners)", () => {
       by_severity: { critical: 1, low: 1 },
     });
     expect(result.concerns.map((c) => c.id)).toEqual([critical.id, low.id]);
-    expect(result.concerns[0]).toMatchObject({ severity: "critical", source: "trivy" });
-    expect(ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id)).toEqual([critical.id, low.id]);
-    expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([critical.id, low.id]);
+    expect(result.concerns[0]).toMatchObject({
+      severity: "critical",
+      source: "trivy",
+    });
+    expect(
+      ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id),
+    ).toEqual([critical.id, low.id]);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([
+      critical.id,
+      low.id,
+    ]);
     expect(ctx.toolState.scanSession?.baselineConcernKeys).toEqual([
       concernKeyOf(critical),
       concernKeyOf(low),
@@ -118,9 +136,17 @@ describe("runScan (injected scanners)", () => {
   it("keeps only concerns in changed files when the injected differ scopes a diff scan", async () => {
     const cwd = makeDir({ "main.tf": TF, "other.tf": TF });
     const inChanged = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high");
-    const outsideChanged = concern("trivy", "AVD-AWS-0002", "other.tf", 1, "high");
+    const outsideChanged = concern(
+      "trivy",
+      "AVD-AWS-0002",
+      "other.tf",
+      1,
+      "high",
+    );
     const scanners: ScanScanners = {
-      runScannersCached: () => [ranOutcome("trivy", [inChanged, outsideChanged])],
+      runScannersCached: () => [
+        ranOutcome("trivy", [inChanged, outsideChanged]),
+      ],
       changedTerraformFiles: () => new Set(["main.tf"]),
     };
     const ctx = makeCtx(cwd);
@@ -130,25 +156,65 @@ describe("runScan (injected scanners)", () => {
     expect(result.scope).toBe("diff");
     expect(result.summary).toMatchObject({ total: 1, groups: 1 });
     expect(result.concerns.map((c) => c.id)).toEqual([inChanged.id]);
-    expect(ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id)).toEqual([inChanged.id]);
-    expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([inChanged.id, outsideChanged.id]);
+    expect(
+      ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id),
+    ).toEqual([inChanged.id]);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([
+      inChanged.id,
+      outsideChanged.id,
+    ]);
+  });
+
+  it("carries the shared untrusted-data notice, like every concern-producing tool", async () => {
+    // LLM01. `evidence`/`remediation_hint`/`code_snippet` are third-party
+    // scanner text over source authored by the party under examination. This
+    // result has the same shape as `ingest_external_findings`, which has
+    // carried the notice since it shipped — the asymmetry was the defect.
+    const cwd = makeDir({ "main.tf": TF });
+    const scanners: ScanScanners = {
+      runScannersCached: () => [
+        ranOutcome("trivy", [
+          concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high"),
+        ]),
+      ],
+      changedTerraformFiles: () => null,
+    };
+
+    const result = await runScan(makeCtx(cwd), {}, scanners);
+
+    expect(result.untrusted_data).toBe(UNTRUSTED_DATA_NOTICE);
   });
 });
 
 describe("runVerifyRemediation (injected scanners)", () => {
   const original = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
-  const stillPresent = concern("tflint", "terraform_unused_declarations", "main.tf", 4, "low");
+  const stillPresent = concern(
+    "tflint",
+    "terraform_unused_declarations",
+    "main.tf",
+    4,
+    "low",
+  );
 
   it("maps requested ids through lastScanConcerns and partitions resolved vs remaining when the re-scan returns a subset", async () => {
     const cwd = makeDir({ "main.tf": TF });
-    const shifted = concern("tflint", "terraform_unused_declarations", "main.tf", 9, "low");
+    const shifted = concern(
+      "tflint",
+      "terraform_unused_declarations",
+      "main.tf",
+      9,
+      "low",
+    );
     const scanners: VerifyScanners = {
       runScanners: () => [ranOutcome("tflint", [shifted])],
     };
     const ctx = makeCtx(cwd, {
       scanSession: {
         lastScanConcerns: [original, stillPresent],
-        baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
+        baselineConcernKeys: [
+          concernKeyOf(original),
+          concernKeyOf(stillPresent),
+        ],
       },
     });
 
@@ -181,7 +247,10 @@ describe("runVerifyRemediation (injected scanners)", () => {
     const ctx = makeCtx(cwd, {
       scanSession: {
         lastScanConcerns: [original, stillPresent],
-        baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
+        baselineConcernKeys: [
+          concernKeyOf(original),
+          concernKeyOf(stillPresent),
+        ],
       },
     });
 

@@ -1,9 +1,11 @@
 import { type } from "arktype";
-import { isGuardedModeName, partitionStatefulDestroy } from "#app/mcp/guardrails";
+import {
+  isGuardedModeName,
+  partitionStatefulDestroy,
+} from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { resolveRoots } from "#app/mcp/terraform/paths";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   aggregatePlans,
   classifyDestructive,
@@ -14,6 +16,7 @@ import {
   parseTerraformPlanJson,
   type RootPlan,
 } from "#app/mcp/terraform/plan";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runTf } from "#app/mcp/terraform/subprocess";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
@@ -82,7 +85,11 @@ function planOneRoot(
   // human-readable plan for the PR <details> block (separate non-json run).
   let planText: string | undefined;
   if (hasChanges) {
-    const readable = runTf(["plan", "-input=false", "-no-color", "-lock=false"], absDir, creds);
+    const readable = runTf(
+      ["plan", "-input=false", "-no-color", "-lock=false"],
+      absDir,
+      creds,
+    );
     if (readable.status === 0 && readable.stdout.trim())
       planText = readable.stdout.trim().slice(0, 12_000);
   }
@@ -167,7 +174,10 @@ export function collectCloudCredentials(): Record<string, string> {
 export const TerraformPlanParams = type({});
 
 export interface PlanRunners {
-  planOneRoot: (absDir: string, creds: Record<string, string>) => RootPlanOutcome;
+  planOneRoot: (
+    absDir: string,
+    creds: Record<string, string>,
+  ) => RootPlanOutcome;
   hasCloudCredentials: () => boolean;
 }
 
@@ -250,6 +260,18 @@ export async function runPlan(
   // record the blast tier + idempotency for the confidence label.
   session.lastBlastTier = blastRadius.tier;
   session.lastIdempotent = agg.idempotent;
+  // raw totals, for the TC-2.2 upgrade evidence statement — the signed bundle
+  // has to say what the plan SHOWED, not merely that one ran.
+  session.lastPlanTotals = {
+    to_add: agg.add,
+    to_change: agg.change,
+    to_destroy: agg.destroy,
+    destructive: agg.destructive.length,
+  };
+  // Ordering is what makes this plan proof OF the upgrade rather than merely
+  // contemporaneous with it: a plan produced before terraform_provider_upgrade
+  // ran describes the pre-migration configuration and proves nothing about it.
+  session.planFollowedUpgradeDetection = session.upgradeIntent !== undefined;
 
   // per-root human-readable plans, headed by root, for the PR <details>.
   const planTextParts = ran

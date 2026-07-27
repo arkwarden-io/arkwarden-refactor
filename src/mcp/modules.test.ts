@@ -177,6 +177,33 @@ describe("parseModuleBlocks (real-world)", () => {
   it("returns nothing when there are no module blocks", () => {
     expect(parseModuleBlocks('resource "aws_s3_bucket" "b" {}')).toEqual([]);
   });
+
+  it("degrades a NON-literal source to an explicit dynamic entry — never silently drops it (TF 1.15)", () => {
+    // `source` may be a const-variable expression since Terraform 1.15
+    // (OpenTofu since 1.8). The block used to vanish from the graph entirely;
+    // now it is stated as unresolved, carrying the expression text.
+    const hcl = `module "shared" {
+      source  = var.module_registry_base
+      version = "1.2.0"
+    }`;
+    expect(parseModuleBlocks(hcl)).toEqual([
+      {
+        name: "shared",
+        source: "var.module_registry_base",
+        version: "1.2.0",
+        subdir: null,
+        kind: "dynamic",
+        declaredIn: "",
+      },
+    ]);
+  });
+
+  it("a dynamic source is never matched as local or counted external in the graph", () => {
+    // it could resolve to EITHER — guessing would mis-route a fix. The entry is
+    // visible in `modules` with kind "dynamic" and influences neither bucket.
+    const blocks = parseModuleBlocks(`module "a" { source = local.src }`);
+    expect(blocks[0]?.kind).toBe("dynamic");
+  });
 });
 
 describe("isInLocalModule", () => {

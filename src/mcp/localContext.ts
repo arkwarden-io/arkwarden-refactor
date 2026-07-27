@@ -35,6 +35,9 @@ export interface LocalToolContext {
     // the unified tool selection + module-fetch/registry credentials are honoured
     // on the local stdio MCP server too (read-only scans + private-module init).
     | "toolsEnabled"
+    // per-scanner egress policy (supply-chain 0.2) — honoured wherever the
+    // scanners run, so a local session gets the same bounded-egress toolchain.
+    | "toolsNetwork"
     | "gitleaks"
     | "terratest"
     | "docs"
@@ -52,4 +55,11 @@ export interface LocalToolContext {
   >;
   toolState: ToolState;
   tmpdir: string;
+  /** resolved upstream model specifier driving this run's agent (e.g.
+   * "anthropic/claude-opus-4-8"). The Action's full `ToolContext` carries it
+   * (structurally assignable); a local `terramend mcp` session has no agent of
+   * its own, so it is absent there. Read by `terraform_emit_evidence` for the
+   * bundle's PROVENANCE block (A.3) — recording WHO produced the evidence, not
+   * just what was found. */
+  resolvedModel?: string | undefined;
 }

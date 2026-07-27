@@ -1,6 +1,10 @@
 import { type } from "arktype";
+import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
 import { buildCrosswalkReport, type CrosswalkReport } from "#app/mcp/crosswalk";
-import { cyberEssentialsControlsAtRisk, cyberEssentialsScore } from "#app/mcp/cyberEssentials";
+import {
+  cyberEssentialsControlsAtRisk,
+  cyberEssentialsScore,
+} from "#app/mcp/cyberEssentials";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
@@ -36,7 +40,10 @@ import {
 } from "#app/mcp/terraform/verification";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
-import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/toolSelection";
+import {
+  type ResolvedToolSelection,
+  resolveToolSelection,
+} from "#app/utils/toolSelection";
 
 /**
  * Assess pillar — the read-only product. Terramend's scanner
@@ -131,9 +138,12 @@ export interface AssessmentScorecard {
 
 /** posture from the severity distribution: any critical/high ⇒ action-required;
  * any lower-severity concern ⇒ advisory; nothing ⇒ clean. */
-export function assessPosture(bySeverity: Record<Severity, number>): AssessPosture {
+export function assessPosture(
+  bySeverity: Record<Severity, number>,
+): AssessPosture {
   if (bySeverity.critical > 0 || bySeverity.high > 0) return "action-required";
-  if (bySeverity.medium > 0 || bySeverity.low > 0 || bySeverity.info > 0) return "advisory";
+  if (bySeverity.medium > 0 || bySeverity.low > 0 || bySeverity.info > 0)
+    return "advisory";
   return "clean";
 }
 
@@ -238,7 +248,8 @@ export function buildAssessment(
 }
 
 const POSTURE_BANNER: Record<AssessPosture, string> = {
-  clean: "> [!NOTE]\n> ✅ **Clean** — no best-practice concerns found at the configured threshold.",
+  clean:
+    "> [!NOTE]\n> ✅ **Clean** — no best-practice concerns found at the configured threshold.",
   advisory:
     "> [!WARNING]\n> ⚠️ **Advisory** — concerns found, but none critical/high. Plan to address them.",
   "action-required":
@@ -280,7 +291,9 @@ function renderDeltaLine(delta: BaselineDelta, since: string | null): string {
  *  of the posture above, and honest that an expired waiver resurfaces the finding. */
 function renderWaiverBlock(waivers: AssessWaiver[]): string[] {
   const lines: string[] = [];
-  lines.push(`<details><summary>🤝 Accepted / waived findings (${waivers.length})</summary>`);
+  lines.push(
+    `<details><summary>🤝 Accepted / waived findings (${waivers.length})</summary>`,
+  );
   lines.push("");
   lines.push(
     "Explicitly accepted by a human (a suppression with a mandatory reason). " +
@@ -307,13 +320,13 @@ function renderWaiverBlock(waivers: AssessWaiver[]): string[] {
 function renderRemediationCta(): string[] {
   return [
     "> [!TIP]",
-    "> **Fix it from here** — comment one of these and Terramend opens a scoped PR that proves " +
+    `> **Fix it from here** — comment one of these and ${PRODUCT_NAME} opens a scoped PR that proves ` +
       "each concern cleared (`✗→✓`) for your review (it never merges):",
     ">",
-    "> - `@terramend fix all high-severity` — every concern at/above a severity",
-    "> - `@terramend fix #<id>` — a single finding (the id from Top risks)",
-    "> - `@terramend fix <file>` — one file's group",
-    "> - `@terramend fix all` — everything (bounded by `max_prs`)",
+    `> - \`${COMMENT_COMMAND} fix all high-severity\` — every concern at/above a severity`,
+    `> - \`${COMMENT_COMMAND} fix #<id>\` — a single finding (the id from Top risks)`,
+    `> - \`${COMMENT_COMMAND} fix <file>\` — one file's group`,
+    `> - \`${COMMENT_COMMAND} fix all\` — everything (bounded by \`max_prs\`)`,
   ];
 }
 
@@ -349,7 +362,9 @@ function renderLanguageBlock(langs: AssessmentLanguages): string[] {
   if (langs.unsupported.length > 0) {
     lines.push("");
     lines.push("> [!WARNING]");
-    lines.push("> **Detected but not assessed** (no static scanner covers these — a coverage gap, not a pass):");
+    lines.push(
+      "> **Detected but not assessed** (no static scanner covers these — a coverage gap, not a pass):",
+    );
     for (const u of langs.unsupported) {
       lines.push(`> - \`${LANGUAGE_LABEL[u.language]}\` — ${u.reason}`);
     }
@@ -405,7 +420,9 @@ export function renderAssessmentMarkdown(
     lines.push("");
     for (const r of s.top_risks) {
       const loc = r.line !== null ? `\`${r.file}:${r.line}\`` : `\`${r.file}\``;
-      lines.push(`- ${severityEmoji(r.severity)} \`${r.rule_id}\` — ${loc} — ${r.evidence}`);
+      lines.push(
+        `- ${severityEmoji(r.severity)} \`${r.rule_id}\` — ${loc} — ${r.evidence}`,
+      );
     }
     lines.push("");
   }
@@ -425,7 +442,9 @@ export function renderAssessmentMarkdown(
       );
     }
   } else {
-    lines.push("No concerns mapped to a compliance control in the starter rule-pack.");
+    lines.push(
+      "No concerns mapped to a compliance control in the starter rule-pack.",
+    );
   }
   lines.push("");
 
@@ -441,7 +460,8 @@ export function renderAssessmentMarkdown(
     lines.push(
       `> [!WARNING]\n> **Inconclusive** (a coverage gap, not a pass) — these checks did not run:`,
     );
-    for (const t of v.coverage.inconclusive) lines.push(`> - \`${t.source}\` — ${t.reason}`);
+    for (const t of v.coverage.inconclusive)
+      lines.push(`> - \`${t.source}\` — ${t.reason}`);
   }
   if (v.counts.not_code_verifiable > 0) {
     lines.push("");
@@ -468,7 +488,9 @@ export function renderAssessmentMarkdown(
   }
 
   lines.push("");
-  lines.push("_Read-only assessment — no Terraform was modified and no PR was opened._");
+  lines.push(
+    "_Read-only assessment — no Terraform was modified and no PR was opened._",
+  );
   return lines.join("\n");
 }
 
@@ -488,7 +510,9 @@ function severityEmoji(sev: Severity): string {
 }
 
 export const TerraformAssessParams = type({
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
+  "severity_threshold?": type(
+    "'critical' | 'high' | 'medium' | 'low' | 'info'",
+  ).describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
@@ -528,7 +552,10 @@ export function runAssessmentPipeline(
   // CloudFormation / Kubernetes / Helm / Dockerfile / ARM / Bicep, and the fix
   // loop stays Terraform-first regardless. Detected-but-unscannable languages
   // (Pulumi) are surfaced as `unsupported`, never scanned-and-silent.
-  const languageScope = resolveLanguageScope(ctx.payload.iacLanguages, detectIacLanguages(cwd));
+  const languageScope = resolveLanguageScope(
+    ctx.payload.iacLanguages,
+    detectIacLanguages(cwd),
+  );
 
   // same licence gate + module credentials (git-transport + private-registry
   // token) as terraform_scan, so a gated tool (e.g. tflint) shows up as
@@ -540,10 +567,13 @@ export function runAssessmentPipeline(
   const selection = resolveToolSelection(ctx.payload);
   const outcomes = runScanners(cwd, {
     selection,
-    terraformEnv: resolveModuleCredentialEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
+    terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
+      sshKeyDir: ctx.tmpdir,
+    }),
     // scope checkov to the detected/requested languages (trivy scans every format
     // it finds; the language tag + scope filter below keep both honest).
     checkovFrameworks: checkovFrameworksFor(languageScope.scanned),
+    toolsNetwork: ctx.payload.toolsNetwork,
   });
   // Re-check the scope against what ACTUALLY ran: a language whose only covering
   // scanner was skipped/disabled this run must report as a coverage gap, never
@@ -578,7 +608,13 @@ export function runAssessmentPipeline(
     })),
   );
   const verification = buildVerificationSummary(open, outcomes);
-  const scorecard = buildAssessment(open, crosswalk, verification, suppressed, effectiveScope);
+  const scorecard = buildAssessment(
+    open,
+    crosswalk,
+    verification,
+    suppressed,
+    effectiveScope,
+  );
 
   // Run-to-run delta vs the committed baseline checkpoint (the engine's own
   // reference point); null when no baseline exists — nothing to compare against.
@@ -622,8 +658,15 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
 
-      const { cwd, selection, languageScope, outcomes, concerns, scorecard, delta } =
-        runAssessmentPipeline(ctx, threshold);
+      const {
+        cwd,
+        selection,
+        languageScope,
+        outcomes,
+        concerns,
+        scorecard,
+        delta,
+      } = runAssessmentPipeline(ctx, threshold);
       // a mistyped iac_languages token is silently ignored otherwise — surface it
       // like a mistyped tools_enabled token so the operator knows their scope
       // narrowing didn't take.

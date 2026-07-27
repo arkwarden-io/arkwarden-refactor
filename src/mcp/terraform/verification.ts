@@ -1,4 +1,5 @@
 import { classifyRefusal } from "#app/mcp/terraform/decisions";
+import { bandVerdictReason, nativeRuleOf } from "#app/mcp/terraform/nativeRules";
 import type { Concern, ScannerOutcome } from "#app/mcp/terraform/types";
 
 /**
@@ -51,11 +52,23 @@ export type ConcernVerificationStatus = Extract<VerificationStatus, "fail" | "no
  * remediation is a human decision the engine can flag but not prove from code
  * (IAM least-privilege, a KMS key policy, a real CIDR — the refusal set), in
  * which case it is `not-code-verifiable`. Pure.
+ *
+ * A NATIVE rule ([[nativeRules]]) is decided by its declared band FIRST, and the
+ * band is checked before the keyword-matching refusal set on purpose: a
+ * governance rule's own text (which names what it deliberately does not assert)
+ * must never be able to trip a refusal regex into a different reason, and a
+ * `verified` native rule must never be downgraded because its evidence happens
+ * to contain a word like "policy".
  */
 export function concernVerificationStatus(concern: Pick<Concern, "rule_id" | "evidence">): {
   status: ConcernVerificationStatus;
   reason?: string;
 } {
+  const native = nativeRuleOf(concern.rule_id);
+  if (native) {
+    const reason = bandVerdictReason(native);
+    return reason ? { status: "not-code-verifiable", reason } : { status: "fail" };
+  }
   const refusal = classifyRefusal(concern);
   if (refusal.refuse) {
     return refusal.reason
@@ -118,6 +131,10 @@ export function buildVerificationSummary(
   for (const o of outcomes) {
     if (o.ran) verifiedTools.push(o.source);
     else inconclusiveTools.push({ source: o.source, reason: o.skipped_reason ?? "did not run" });
+    // A scanner can run AND still be partially blind. That named sub-check is a
+    // coverage gap in its own right — listing it alongside the scanners that
+    // didn't run at all is the only way "verified" stays a truthful word.
+    if (o.partial) inconclusiveTools.push({ source: o.partial.check, reason: o.partial.reason });
   }
 
   return {

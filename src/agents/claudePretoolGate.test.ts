@@ -1,10 +1,25 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
   CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION,
+  CLAUDE_WRITE_TOOL_NAMES,
 } from "#app/agents/claudePretoolGate";
-import { buildOpencodeSubagentGateSource } from "#app/agents/opencodePlugin";
+import {
+  buildOpencodeSubagentGateSource,
+  OPENCODE_WRITE_TOOL_NAMES,
+} from "#app/agents/opencodePlugin";
+import { isPathAllowed, VENDORED_MODULE_PATHS } from "#app/mcp/guardrails";
 
 // Tripwire for the subagent gate's load-bearing assumption: claude-code
 // populates `agent_id` in the PreToolUse hook payload for subagent tool calls
@@ -13,7 +28,9 @@ import { buildOpencodeSubagentGateSource } from "#app/agents/opencodePlugin";
 // verified version and fail CI on any bump, forcing a human to re-verify
 // `createBaseHookInput` before updating the pin + the constant together.
 describe("subagent gate ↔ claude-code agent_id contract", () => {
-  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf-8")) as {
+  const pkg = JSON.parse(
+    readFileSync(new URL("../../package.json", import.meta.url), "utf-8"),
+  ) as {
     devDependencies?: Record<string, string>;
     dependencies?: Record<string, string>;
   };
@@ -39,7 +56,7 @@ describe("subagent gate source generation", () => {
   const DENIED = ["push_branch", "checkout_pr", "report_progress"];
 
   it("embeds exactly the passed deny set into the claude PreToolUse hook source", () => {
-    const src = buildClaudePretoolGateSource(DENIED);
+    const src = buildClaudePretoolGateSource(DENIED, "/tmp/policy.json");
     expect(src).toContain(`new Set(${JSON.stringify(DENIED)})`);
     // still keys off agent_id (the subagent discriminator) and blocks with exit 2
     expect(src).toContain("agent_id");
@@ -47,17 +64,283 @@ describe("subagent gate source generation", () => {
   });
 
   it("embeds exactly the passed deny set into the opencode plugin source", () => {
-    const src = buildOpencodeSubagentGateSource(DENIED);
+    const src = buildOpencodeSubagentGateSource(DENIED, "/tmp/policy.json");
     expect(src).toContain(`new Set(${JSON.stringify(DENIED)})`);
     // gate keys off the first-seen orchestrator session and throws on a denied call
     expect(src).toContain("orchestratorSessionID");
     expect(src).toContain("tool.execute.before");
   });
 
+  it("gates opencode's write tools against the same policy file", () => {
+    const src = buildOpencodeSubagentGateSource(DENIED, "/run/policy.json");
+    expect(src).toContain(
+      `new Set(${JSON.stringify(OPENCODE_WRITE_TOOL_NAMES)})`,
+    );
+    expect(src).toContain('"/run/policy.json"');
+    // the orchestrator session must be captured before the write branch can
+    // return, or a write arriving first would redefine which session is the
+    // orchestrator and defeat the subagent deny.
+    const captureAt = src.indexOf("orchestratorSessionID = sessionID");
+    const writeBranchAt = src.indexOf("WRITE_TOOLS.has(tool)");
+    expect(captureAt).toBeGreaterThan(-1);
+    expect(writeBranchAt).toBeGreaterThan(captureAt);
+  });
+
+  it("extracts patch targets, which carry no path argument", () => {
+    // opencode's `patch` schema is { patchText } with targets encoded as
+    // `*** Update File: <path>` headers. Reading only filePath/path would
+    // return nothing and let a patch rewrite protected files unchecked.
+    const src = buildOpencodeSubagentGateSource(DENIED, "/run/policy.json");
+    expect(src).toContain("patchText");
+    expect(src).toContain("Add|Update|Delete");
+    // an unparseable patch must refuse, not pass through
+    expect(src).toContain("unparsed-patch");
+  });
+
   it("reflects the deny set verbatim — no stale tool names are hardcoded", () => {
-    const empty = buildClaudePretoolGateSource([]);
+    const empty = buildClaudePretoolGateSource([], "/tmp/policy.json");
     expect(empty).toContain("new Set([])");
     // an empty deny set must not smuggle in any real tool name
     expect(empty).not.toMatch(/new Set\(\[[^\]]*(push_branch|checkout_pr)/);
+  });
+});
+
+/**
+ * The write-time path gate. These run the GENERATED script for real — node,
+ * stdin, exit code — rather than asserting on its source text, because the
+ * contract that matters is the hook contract (exit 0 allow / exit 2 block), not
+ * the string we happened to emit.
+ */
+describe("write-path gate", () => {
+  const TF_ONLY = ["**/*.tf", "**/*.tfvars"];
+  const VENDORED = [...VENDORED_MODULE_PATHS];
+  const DENIED_FOR_WRITE = ["push_branch"];
+  const guarded = {
+    mode: "Remediate",
+    allowed: TF_ONLY,
+    protected: [],
+    vendored: VENDORED,
+  };
+
+  function harness(policy: Record<string, unknown> | null) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "terramend-gate-")));
+    const policyPath = join(dir, "policy.json");
+    if (policy !== null) {
+      // the repo root the gate resolves every glob against defaults to this
+      // harness dir, so tests read like writes inside a real checkout.
+      writeFileSync(policyPath, JSON.stringify({ root: dir, ...policy }));
+    }
+    const scriptPath = join(dir, "gate.mjs");
+    writeFileSync(
+      scriptPath,
+      buildClaudePretoolGateSource(DENIED_FOR_WRITE, policyPath),
+    );
+    return { dir, scriptPath };
+  }
+
+  /** invoke the gate exactly as claude-code would, returning its exit code. */
+  function runGate(
+    policy: Record<string, unknown> | null,
+    payload: Record<string, unknown>,
+    onDir?: (dir: string) => void,
+  ): { status: number; stderr: string } {
+    const { dir, scriptPath } = harness(policy);
+    onDir?.(dir);
+    const result = spawnSync(process.execPath, [scriptPath], {
+      input: JSON.stringify({ cwd: dir, ...payload }),
+      encoding: "utf8",
+    });
+    return { status: result.status ?? -1, stderr: result.stderr ?? "" };
+  }
+
+  function write(file: string) {
+    return { tool_name: "Write", tool_input: { file_path: file } };
+  }
+
+  it("allows a Terraform write inside the allow-list", () => {
+    expect(runGate(guarded, write("main.tf")).status).toBe(0);
+    expect(runGate(guarded, write("modules/vpc/variables.tf")).status).toBe(0);
+  });
+
+  it("blocks a write outside the allow-list", () => {
+    const { status, stderr } = runGate(
+      guarded,
+      write(".github/workflows/deploy.yml"),
+    );
+    expect(status).toBe(2);
+    expect(stderr).toContain("Terraform-only guardrail");
+    expect(stderr).toContain("Remediate");
+  });
+
+  it("blocks a protected path even when the allow-list would permit it", () => {
+    // the exact gap the push-time gate leaves open: prod.tf matches **/*.tf, so
+    // only the protected deny-list stops it — and it must stop it at write time.
+    const policy = { ...guarded, protected: ["prod/**"] };
+    const { status, stderr } = runGate(policy, write("prod/database.tf"));
+    expect(status).toBe(2);
+    expect(stderr).toContain("protected-paths guardrail");
+  });
+
+  it("blocks edits to fetched (vendored) module code", () => {
+    const { status, stderr } = runGate(
+      guarded,
+      write(".terraform/modules/vpc/main.tf"),
+    );
+    expect(status).toBe(2);
+    expect(stderr).toContain("read-only module guardrail");
+  });
+
+  it("blocks a write that escapes the workspace", () => {
+    const { status, stderr } = runGate(
+      guarded,
+      write("../../../etc/cron.d/payload"),
+    );
+    expect(status).toBe(2);
+    expect(stderr).toContain("outside the repository workspace");
+  });
+
+  it("gates the orchestrator, not just subagents", () => {
+    // no agent_id — a main-thread write. the subagent deny keys off agent_id,
+    // but path enforcement must not, or the orchestrator (which does most of
+    // the writing) would be entirely ungated.
+    const { status } = runGate(guarded, write("Makefile"));
+    expect(status).toBe(2);
+  });
+
+  it("blocks subagent native writes even where the orchestrator may write", () => {
+    // the subagent read-only contract was prose-only for native file writes: a
+    // prompt-injected lens could Write/Edit any path the mode's policy allowed.
+    // agent_id present → refuse before the path policy is even consulted.
+    const { status, stderr } = runGate(guarded, {
+      ...write("main.tf"), // inside the allow-list — orchestrator could write it
+      agent_id: "agent_lens_1",
+    });
+    expect(status).toBe(2);
+    expect(stderr).toContain("read-only");
+    expect(stderr).toContain("report findings back to the orchestrator");
+  });
+
+  it("blocks subagent native writes when no guarded mode is active", () => {
+    // with no policy at all, the write branch previously exited 0 before the
+    // agent_id discriminator ran — any path was writable from a subagent.
+    const { status, stderr } = runGate(null, {
+      ...write("notes.md"),
+      agent_id: "agent_lens_1",
+    });
+    expect(status).toBe(2);
+    expect(stderr).toContain("read-only");
+  });
+
+  it("does not restrict writes when no guarded mode has been selected", () => {
+    // policy published with an empty mode (the "no restriction" signal) and the
+    // policy file absent entirely — both must pass a non-Terraform write.
+    expect(
+      runGate(
+        { mode: "", allowed: [], protected: [], vendored: [] },
+        write("notes.md"),
+      ).status,
+    ).toBe(0);
+    expect(runGate(null, write("notes.md")).status).toBe(0);
+  });
+
+  it("covers every write tool the settings matcher registers", () => {
+    for (const tool of CLAUDE_WRITE_TOOL_NAMES) {
+      const key = tool === "NotebookEdit" ? "notebook_path" : "file_path";
+      const { status } = runGate(guarded, {
+        tool_name: tool,
+        tool_input: { [key]: "forbidden.md" },
+      });
+      expect(status, `${tool} must be gated`).toBe(2);
+    }
+  });
+
+  it("leaves unrelated tools alone", () => {
+    expect(
+      runGate(guarded, {
+        tool_name: "Read",
+        tool_input: { file_path: "notes.md" },
+      }).status,
+    ).toBe(0);
+  });
+
+  it("registers both the MCP and write-tool matchers", () => {
+    const settings = buildClaudePretoolGateSettings("/tmp/gate.mjs", []);
+    const matchers = settings.hooks.PreToolUse.map((h) => h.matcher);
+    expect(matchers).toContain("^mcp__terramend__");
+    expect(matchers).toContain(`^(${CLAUDE_WRITE_TOOL_NAMES.join("|")})$`);
+  });
+
+  it("blocks a write redirected outside the workspace by a symlink", () => {
+    // the one escape with NO push-time backstop: the file lands outside the
+    // work tree, so `git diff --name-only` never reports it and the push gates
+    // cannot see it. Purely lexical resolve() would accept `link/pwn.tf`.
+    const outside = realpathSync(
+      mkdtempSync(join(tmpdir(), "terramend-outside-")),
+    );
+    let linked = false;
+    const { status, stderr } = runGate(guarded, write("link/pwn.tf"), (dir) => {
+      try {
+        symlinkSync(outside, join(dir, "link"), "junction");
+        linked = true;
+      } catch {
+        // symlink creation can require privileges on Windows; skip assertion
+      }
+    });
+    if (!linked) return;
+    expect(status).toBe(2);
+    expect(stderr).toContain("outside the repository workspace");
+  });
+
+  it("blocks an absolute path on a different root", () => {
+    // path.relative returns an ABSOLUTE path when the roots differ (another
+    // Windows drive, or a UNC share), which would otherwise sail through the
+    // `../` check and match **/*.tf.
+    const other =
+      process.platform === "win32"
+        ? "\\\\\\\\server\\\\share\\\\pwn.tf"
+        : "/etc/pwn.tf";
+    expect(runGate(guarded, write(other)).status).toBe(2);
+  });
+
+  it("blocks deny-listed paths regardless of case", () => {
+    // macOS and Windows resolve PROD/main.tf to the same file as prod/main.tf.
+    // The deny-lists must not be case-sensitive or they fail OPEN.
+    const policy = { ...guarded, protected: ["prod/**"] };
+    const { status, stderr } = runGate(policy, write("PROD/main.tf"));
+    expect(status).toBe(2);
+    expect(stderr).toContain("protected-paths guardrail");
+    expect(
+      runGate(guarded, write(".TERRAFORM/modules/vpc/main.tf")).status,
+    ).toBe(2);
+  });
+
+  it("fails closed on a malformed policy rather than allowing the write", () => {
+    // a policy with a mode but missing arrays previously threw inside the
+    // stdin handler, exiting 1 — which the hook contract treats as "continue
+    // with the tool call", i.e. fail open.
+    const malformed = {
+      mode: "Remediate",
+      allowed: null,
+      protected: "nope",
+      vendored: 3,
+    };
+    expect(runGate(malformed, write("anything.tf")).status).toBe(2);
+  });
+
+  it("keeps glob semantics identical to the push-time guardrails", () => {
+    // the gate embeds globToRegex via Function.prototype.toString; this proves
+    // the embedded copy still decides the same way as the imported original.
+    const cases = [
+      "main.tf",
+      "modules/a/b/c.tf",
+      "deploy.yml",
+      "a.tfvars",
+      "x/y/z.md",
+    ];
+    for (const path of cases) {
+      const viaGuardrails = isPathAllowed(path, TF_ONLY);
+      const viaGate = runGate(guarded, write(path)).status === 0;
+      expect(viaGate, `disagreement on ${path}`).toBe(viaGuardrails);
+    }
   });
 });

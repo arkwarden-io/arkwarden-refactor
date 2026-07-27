@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +25,9 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(
+      fn: (params: T) => Promise<R>,
+    ): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -51,7 +59,11 @@ interface FakeSpawnResult {
   missing?: boolean;
 }
 
-type SpawnDispatch = (cmd: string, args: string[], cwd: string) => FakeSpawnResult;
+type SpawnDispatch = (
+  cmd: string,
+  args: string[],
+  cwd: string,
+) => FakeSpawnResult;
 
 const MISSING: FakeSpawnResult = { missing: true };
 let dispatch: SpawnDispatch = () => MISSING;
@@ -71,7 +83,10 @@ function makeDir(files: Record<string, string> = {}): string {
 
 function makeCtx(
   cwd: string,
-  over: { payload?: Record<string, unknown>; toolState?: Record<string, unknown> } = {},
+  over: {
+    payload?: Record<string, unknown>;
+    toolState?: Record<string, unknown>;
+  } = {},
 ): ToolContext {
   return {
     // default these tests to the full toolchain (`tools_enabled: all`) so
@@ -79,7 +94,11 @@ function makeCtx(
     // tools off) is covered explicitly in the gate tests + toolSelection.test.ts.
     // `over.payload` can override (e.g. pass toolsEnabled: undefined to assert the
     // bare default).
-    payload: { cwd, toolsEnabled: parseToolSelection("all"), ...(over.payload ?? {}) },
+    payload: {
+      cwd,
+      toolsEnabled: parseToolSelection("all"),
+      ...(over.payload ?? {}),
+    },
     toolState: { ...(over.toolState ?? {}) },
     tmpdir: makeDir(),
   } as unknown as ToolContext;
@@ -92,16 +111,20 @@ function runTool(
   toolDef: { execute: unknown },
   params: Record<string, unknown> = {},
 ): Promise<RawToolResult> {
-  const fn = toolDef.execute as (p: Record<string, unknown>) => Promise<RawToolResult>;
+  const fn = toolDef.execute as (
+    p: Record<string, unknown>,
+  ) => Promise<RawToolResult>;
   return fn(params);
 }
 
 /** type-tightened indexed access (keeps `noUncheckedIndexedAccess` happy
  * without non-null assertions). */
 function at<T = Record<string, unknown>>(value: unknown, index: number): T {
-  if (!Array.isArray(value)) throw new Error(`expected an array, got ${typeof value}`);
+  if (!Array.isArray(value))
+    throw new Error(`expected an array, got ${typeof value}`);
   const item = value[index] as T | undefined;
-  if (item === undefined) throw new Error(`expected an element at index ${index}`);
+  if (item === undefined)
+    throw new Error(`expected an element at index ${index}`);
   return item;
 }
 
@@ -117,19 +140,31 @@ beforeEach(() => {
   // tflint --init it sets up would be silently skipped).
   clearScannerCache();
   spawnSyncMock.mockReset();
-  spawnSyncMock.mockImplementation((cmd: unknown, args: unknown, opts: unknown) => {
+  spawnSyncMock.mockImplementation(
+    (cmd: unknown, args: unknown, opts: unknown) => {
     const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");
-    const r = dispatch(String(cmd), Array.isArray(args) ? (args as string[]) : [], cwd);
+      const r = dispatch(
+        String(cmd),
+        Array.isArray(args) ? (args as string[]) : [],
+        cwd,
+      );
     if (r.missing) {
       return {
-        error: Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), { code: "ENOENT" }),
+          error: Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), {
+            code: "ENOENT",
+          }),
         status: null,
         stdout: "",
         stderr: "",
       };
     }
-    return { status: r.status ?? 0, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-  });
+      return {
+        status: r.status ?? 0,
+        stdout: r.stdout ?? "",
+        stderr: r.stderr ?? "",
+      };
+    },
+  );
 });
 
 afterEach(() => {
@@ -187,12 +222,18 @@ const TRIVY_CRITICAL: FakeSpawnResult = {
 };
 const CLEAN_JSON: FakeSpawnResult = { status: 0, stdout: "{}" };
 
-function scannersDispatch(over: Partial<Record<string, FakeSpawnResult>> = {}): SpawnDispatch {
+function scannersDispatch(
+  over: Partial<Record<string, FakeSpawnResult>> = {},
+): SpawnDispatch {
   return (cmd, args) => {
-    if (cmd === "terraform" && args[0] === "fmt") return over.fmt ?? FMT_UNFORMATTED;
-    if (cmd === "terraform" && args[0] === "init") return over.init ?? { status: 0 };
-    if (cmd === "terraform" && args[0] === "validate") return over.validate ?? VALIDATE_ERROR;
-    if (cmd === "terraform" && args[0] === "providers") return over.providers ?? MISSING;
+    if (cmd === "terraform" && args[0] === "fmt")
+      return over.fmt ?? FMT_UNFORMATTED;
+    if (cmd === "terraform" && args[0] === "init")
+      return over.init ?? { status: 0 };
+    if (cmd === "terraform" && args[0] === "validate")
+      return over.validate ?? VALIDATE_ERROR;
+    if (cmd === "terraform" && args[0] === "providers")
+      return over.providers ?? MISSING;
     if (cmd === "tflint") return over.tflint ?? TFLINT_ISSUE;
     if (cmd === "trivy") return over.trivy ?? TRIVY_CRITICAL;
     if (cmd === "checkov") return over.checkov ?? MISSING;
@@ -200,7 +241,12 @@ function scannersDispatch(over: Partial<Record<string, FakeSpawnResult>> = {}): 
   };
 }
 
-const FMT_CONCERN_ID = concernId("terraform-fmt", "unformatted", "main.tf", null);
+const FMT_CONCERN_ID = concernId(
+  "terraform-fmt",
+  "unformatted",
+  "main.tf",
+  null,
+);
 
 // ============================================================================
 
@@ -214,8 +260,21 @@ describe("TerraformScanTool", () => {
 
     const result = await runTool(TerraformScanTool(ctx));
 
-    expect(result).toMatchObject({ ok: true, scanned_dir: cwd, scope: "full", grouping: "file" });
-    expect(result.scanners_ran).toEqual(["terraform-fmt", "terraform-validate", "tflint", "trivy"]);
+    expect(result).toMatchObject({
+      ok: true,
+      scanned_dir: cwd,
+      scope: "full",
+      grouping: "file",
+    });
+    // `terramend` is the native rule pack — it needs no binary, so it always runs
+    // and always reports last.
+    expect(result.scanners_ran).toEqual([
+      "terraform-fmt",
+      "terraform-validate",
+      "tflint",
+      "trivy",
+      "terramend",
+    ]);
     expect(result.scanners_skipped).toEqual([
       { source: "checkov", reason: "checkov not installed" },
     ]);
@@ -241,7 +300,10 @@ describe("TerraformScanTool", () => {
       autonomy: "needs-human",
     });
     // the escalated group is isolated, never batched.
-    expect(result.batch_plan).toMatchObject({ batchable: [], batch_branch: null });
+    expect(result.batch_plan).toMatchObject({
+      batchable: [],
+      batch_branch: null,
+    });
     // validate + trivy both flagged main.tf:2.
     expect(result.co_located).toEqual([
       expect.objectContaining({
@@ -254,7 +316,10 @@ describe("TerraformScanTool", () => {
     expect(result.refusal_candidates).toHaveLength(1);
     // a preventive control per distinct rule.
     expect(Object.keys(result.prevention as Record<string, unknown>)).toEqual(
-      expect.arrayContaining(["trivy:AVD-AWS-0001", "tflint:terraform_unused_declarations"]),
+      expect.arrayContaining([
+        "trivy:AVD-AWS-0001",
+        "tflint:terraform_unused_declarations",
+      ]),
     );
   });
 
@@ -272,9 +337,9 @@ describe("TerraformScanTool", () => {
       expect.arrayContaining(["terraform-fmt", "terraform-validate", "trivy"]),
     );
     // it's surfaced as a licence-gated skip + in the tool_selection summary.
-    const tflintSkip = (result.scanners_skipped as Array<{ source: string; reason?: string }>).find(
-      (s) => s.source === "tflint",
-    );
+    const tflintSkip = (
+      result.scanners_skipped as Array<{ source: string; reason?: string }>
+    ).find((s) => s.source === "tflint");
     expect(tflintSkip?.reason).toMatch(/licence-gated/i);
     expect(result.tool_selection).toMatchObject({
       licence_gated: expect.arrayContaining(["tflint"]),
@@ -286,29 +351,36 @@ describe("TerraformScanTool", () => {
   it("runs tflint when it is the licence-aware opt-in in tools_enabled", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
-    const ctx = makeCtx(cwd, { payload: { toolsEnabled: parseToolSelection("tflint") } });
+    const ctx = makeCtx(cwd, {
+      payload: { toolsEnabled: parseToolSelection("tflint") },
+    });
 
     const result = await runTool(TerraformScanTool(ctx));
 
     expect(result.scanners_ran).toContain("tflint");
     // tflint is no longer gated (it was opted in); terraform_mcp still is.
-    const gated = (result.tool_selection as { licence_gated: string[] }).licence_gated;
+    const gated = (result.tool_selection as { licence_gated: string[] })
+      .licence_gated;
     expect(gated).not.toContain("tflint");
   });
 
   it("disables a permissive scanner when tools_enabled vetoes it", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
-    const ctx = makeCtx(cwd, { payload: { toolsEnabled: parseToolSelection("all, -trivy") } });
+    const ctx = makeCtx(cwd, {
+      payload: { toolsEnabled: parseToolSelection("all, -trivy") },
+    });
 
     const result = await runTool(TerraformScanTool(ctx));
 
     expect(result.scanners_ran).not.toContain("trivy");
-    const trivySkip = (result.scanners_skipped as Array<{ source: string; reason?: string }>).find(
-      (s) => s.source === "trivy",
-    );
+    const trivySkip = (
+      result.scanners_skipped as Array<{ source: string; reason?: string }>
+    ).find((s) => s.source === "trivy");
     expect(trivySkip?.reason).toMatch(/disabled via tools_enabled/);
-    expect(result.tool_selection).toMatchObject({ disabled: expect.arrayContaining(["trivy"]) });
+    expect(result.tool_selection).toMatchObject({
+      disabled: expect.arrayContaining(["trivy"]),
+    });
   });
 
   it("filters by the explicit severity_threshold but keeps the baseline unfiltered", async () => {
@@ -316,7 +388,9 @@ describe("TerraformScanTool", () => {
     dispatch = scannersDispatch();
     const ctx = makeCtx(cwd);
 
-    const result = await runTool(TerraformScanTool(ctx), { severity_threshold: "high" });
+    const result = await runTool(TerraformScanTool(ctx), {
+      severity_threshold: "high",
+    });
 
     expect(result.summary).toEqual({
       total: 2,
@@ -352,17 +426,26 @@ describe("TerraformScanTool", () => {
     const cwd = makeDir({ "main.tf": tf });
     const scanners = scannersDispatch();
     dispatch = (cmd, args, dir) => {
-      if (cmd === "git" && args[0] === "rev-parse" && args.includes("origin/HEAD")) {
+      if (
+        cmd === "git" &&
+        args[0] === "rev-parse" &&
+        args.includes("origin/HEAD")
+      ) {
         return { status: 0, stdout: "origin/main\n" };
       }
-      if (cmd === "git" && args[0] === "merge-base") return { status: 0, stdout: "abc123\n" };
-      if (cmd === "git" && args.includes("--show-prefix")) return { status: 0, stdout: "\n" };
-      if (cmd === "git" && args[0] === "diff") return { status: 0, stdout: "other.tf\n" };
+      if (cmd === "git" && args[0] === "merge-base")
+        return { status: 0, stdout: "abc123\n" };
+      if (cmd === "git" && args.includes("--show-prefix"))
+        return { status: 0, stdout: "\n" };
+      if (cmd === "git" && args[0] === "diff")
+        return { status: 0, stdout: "other.tf\n" };
       return scanners(cmd, args, dir);
     };
     const ctx = makeCtx(cwd);
 
-    const result = await runTool(TerraformScanTool(ctx), { scan_scope: "diff" });
+    const result = await runTool(TerraformScanTool(ctx), {
+      scan_scope: "diff",
+    });
 
     // every concern lives in main.tf, but only other.tf changed → all filtered.
     expect(result.scope).toBe("diff");
@@ -379,7 +462,10 @@ describe("TerraformScanTool", () => {
 
     expect(result.grouping).toBe("rule");
     expect(result.groups).toHaveLength(4);
-    expect(at(result.groups, 0)).toMatchObject({ grouping: "rule", concern_count: 1 });
+    expect(at(result.groups, 0)).toMatchObject({
+      grouping: "rule",
+      concern_count: 1,
+    });
   });
 
   it("honours the repo-configured grouping default when no group_by arg is given", async () => {
@@ -423,8 +509,14 @@ describe("TerraformScanTool", () => {
       expect(result.scanners_ran).toEqual(["terraform-fmt"]);
       expect(result.scanners_skipped).toEqual(
         expect.arrayContaining([
-          { source: "terraform-validate", reason: expect.stringMatching(/could not parse/) },
-          { source: "tflint", reason: expect.stringMatching(/could not parse/) },
+          {
+            source: "terraform-validate",
+            reason: expect.stringMatching(/could not parse/),
+          },
+          {
+            source: "tflint",
+            reason: expect.stringMatching(/could not parse/),
+          },
           { source: "trivy", reason: expect.stringMatching(/could not parse/) },
         ]),
       );
@@ -444,8 +536,12 @@ describe("TerraformScanTool", () => {
 
       await runTool(TerraformScanTool(ctx));
 
-      const tflintCalls = spawnSyncMock.mock.calls.filter((call) => call[0] === "tflint");
-      expect(tflintCalls.some((call) => (call[1] as string[])[0] === "--init")).toBe(true);
+      const tflintCalls = spawnSyncMock.mock.calls.filter(
+        (call) => call[0] === "tflint",
+      );
+      expect(
+        tflintCalls.some((call) => (call[1] as string[])[0] === "--init"),
+      ).toBe(true);
     },
   );
 });
@@ -475,13 +571,15 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
   it("surfaces a mistyped tools_enabled token instead of silently ignoring it", async () => {
     const cwd = makeDir({ "main.tf": tf });
     dispatch = scannersDispatch();
-    const ctx = makeCtx(cwd, { payload: { toolsEnabled: parseToolSelection("trivy, nope") } });
+    const ctx = makeCtx(cwd, {
+      payload: { toolsEnabled: parseToolSelection("trivy, nope") },
+    });
 
     const result = await runTool(TerraformAssessTool(ctx));
 
-    expect((result.tool_selection as { unknown_tokens: string[] }).unknown_tokens).toEqual([
-      "nope",
-    ]);
+    expect(
+      (result.tool_selection as { unknown_tokens: string[] }).unknown_tokens,
+    ).toEqual(["nope"]);
   });
 });
 
@@ -528,7 +626,11 @@ describe("TerraformValidateTool", () => {
     const result = await runTool(TerraformValidateTool(ctx));
 
     expect(result.passed).toBe(false);
-    expect(result.checks_ran).toEqual(["terraform-fmt", "terraform-validate", "tflint"]);
+    expect(result.checks_ran).toEqual([
+      "terraform-fmt",
+      "terraform-validate",
+      "tflint",
+    ]);
     expect(at(result.remaining_issues, 0)).toMatchObject({
       rule_id: "terraform-fmt:unformatted",
       location: { file: "main.tf" },
@@ -544,7 +646,9 @@ describe("TerraformValidateTool", () => {
     // stops a scoped remediation reformatting the whole file.
     const cwd = makeDir({ "main.tf": 'resource "x" "y" {}\n' });
     dispatch = scannersDispatch({ validate: CLEAN_JSON, tflint: CLEAN_JSON });
-    const ctx = makeCtx(cwd, { toolState: { scanSession: { baselineFmtDriftFiles: ["main.tf"] } } });
+    const ctx = makeCtx(cwd, {
+      toolState: { scanSession: { baselineFmtDriftFiles: ["main.tf"] } },
+    });
 
     const result = await runTool(TerraformValidateTool(ctx));
 
@@ -557,7 +661,9 @@ describe("TerraformValidateTool", () => {
     const cwd = makeDir({ "main.tf": 'resource "x" "y" {}\n' });
     dispatch = scannersDispatch({ validate: CLEAN_JSON, tflint: CLEAN_JSON });
     // the baseline recorded a different file as drifted; main.tf's drift is new.
-    const ctx = makeCtx(cwd, { toolState: { scanSession: { baselineFmtDriftFiles: ["other.tf"] } } });
+    const ctx = makeCtx(cwd, {
+      toolState: { scanSession: { baselineFmtDriftFiles: ["other.tf"] } },
+    });
 
     const result = await runTool(TerraformValidateTool(ctx));
 
@@ -592,14 +698,18 @@ describe("TerraformValidateTool", () => {
 
   it("cross-checks written arguments against the installed provider schema", async () => {
     const cwd = makeDir({
-      "main.tf": 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  bukcet_typo = "y"\n}\n',
+      "main.tf":
+        'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  bukcet_typo = "y"\n}\n',
     });
     const schema = JSON.stringify({
       provider_schemas: {
         "registry.terraform.io/hashicorp/aws": {
           resource_schemas: {
             aws_s3_bucket: {
-              block: { attributes: { bucket: {} }, block_types: { versioning: {} } },
+              block: {
+                attributes: { bucket: {} },
+                block_types: { versioning: {} },
+              },
             },
           },
         },
@@ -619,7 +729,12 @@ describe("TerraformValidateTool", () => {
     expect(result.passed).toBe(true);
     expect(result.schema_checked).toBe(true);
     expect(result.unknown_arguments).toEqual([
-      { resource_type: "aws_s3_bucket", name: "b", file: "main.tf", unknown: ["bukcet_typo"] },
+      {
+        resource_type: "aws_s3_bucket",
+        name: "b",
+        file: "main.tf",
+        unknown: ["bukcet_typo"],
+      },
     ]);
   });
 });
@@ -631,7 +746,9 @@ describe("TerraformVerifyRemediationTool", () => {
   it("partitions concern ids into resolved vs remaining against the re-scan", async () => {
     const cwd = makeDir({ "main.tf": "x\n" });
     dispatch = cleanButFmt();
-    const ctx = makeCtx(cwd, { toolState: { scanSession: { baselineConcernIds: [FMT_CONCERN_ID] } } });
+    const ctx = makeCtx(cwd, {
+      toolState: { scanSession: { baselineConcernIds: [FMT_CONCERN_ID] } },
+    });
 
     const result = await runTool(TerraformVerifyRemediationTool(ctx), {
       concern_ids: [FMT_CONCERN_ID, "feedface0000"],
@@ -649,13 +766,19 @@ describe("TerraformVerifyRemediationTool", () => {
       confidence: "low",
     });
     expect(result.regressions_note).toBeUndefined();
-    expect(result.scanners_ran).toEqual(["terraform-fmt", "terraform-validate"]);
+    expect(result.scanners_ran).toEqual([
+      "terraform-fmt",
+      "terraform-validate",
+      "terramend",
+    ]);
   });
 
   it("reports a regression when the fix introduced a concern absent from the baseline", async () => {
     const cwd = makeDir({ "main.tf": "x\n" });
     dispatch = cleanButFmt();
-    const ctx = makeCtx(cwd, { toolState: { scanSession: { baselineConcernIds: [] } } });
+    const ctx = makeCtx(cwd, {
+      toolState: { scanSession: { baselineConcernIds: [] } },
+    });
 
     const result = await runTool(TerraformVerifyRemediationTool(ctx), {
       concern_ids: ["gone000000"],
@@ -678,7 +801,11 @@ describe("TerraformVerifyRemediationTool", () => {
       concern_ids: ["gone000000"],
     });
 
-    expect(result).toMatchObject({ verified: true, has_regressions: false, regressions: [] });
+    expect(result).toMatchObject({
+      verified: true,
+      has_regressions: false,
+      regressions: [],
+    });
     expect(result.regressions_note).toMatch(/no pre-fix baseline/);
     // verified but missing plan/cost evidence → honest medium, not high.
     expect(result.confidence).toBe("medium");
@@ -698,7 +825,9 @@ describe("TerraformVerifyRemediationTool", () => {
       },
     });
 
-    const result = await runTool(TerraformVerifyRemediationTool(ctx), { concern_ids: [] });
+    const result = await runTool(TerraformVerifyRemediationTool(ctx), {
+      concern_ids: [],
+    });
 
     expect(result).toMatchObject({ verified: true, confidence: "high" });
   });
@@ -715,19 +844,27 @@ describe("InfracostDiffTool", () => {
   it("auto-skips when INFRACOST_API_KEY is unset", async () => {
     delete process.env.INFRACOST_API_KEY;
     const result = await runTool(InfracostDiffTool(makeCtx(makeDir())));
-    expect(result).toMatchObject({ ok: false, code: "infracost_key_unset", ran: false });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "infracost_key_unset",
+      ran: false,
+    });
   });
 
   it("auto-skips when the infracost CLI is absent", async () => {
     process.env.INFRACOST_API_KEY = "ico-key";
     dispatch = () => MISSING;
     const result = await runTool(InfracostDiffTool(makeCtx(makeDir())));
-    expect(result).toMatchObject({ ok: false, code: "infracost_not_installed" });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "infracost_not_installed",
+    });
   });
 
   it("auto-skips (with the stderr excerpt) when infracost exits non-zero", async () => {
     process.env.INFRACOST_API_KEY = "ico-key";
-    dispatch = (cmd) => (cmd === "infracost" ? { status: 1, stderr: "boom: bad key" } : MISSING);
+    dispatch = (cmd) =>
+      cmd === "infracost" ? { status: 1, stderr: "boom: bad key" } : MISSING;
     const result = await runTool(InfracostDiffTool(makeCtx(makeDir())));
     expect(result).toMatchObject({ ok: false, code: "infracost_failed" });
     expect(result.detail).toMatch(/boom: bad key/);
@@ -735,7 +872,8 @@ describe("InfracostDiffTool", () => {
 
   it("auto-skips when the breakdown output is not JSON", async () => {
     process.env.INFRACOST_API_KEY = "ico-key";
-    dispatch = (cmd) => (cmd === "infracost" ? { status: 0, stdout: "not json" } : MISSING);
+    dispatch = (cmd) =>
+      cmd === "infracost" ? { status: 0, stdout: "not json" } : MISSING;
     const result = await runTool(InfracostDiffTool(makeCtx(makeDir())));
     expect(result).toMatchObject({ ok: false, code: "infracost_parse_error" });
   });
@@ -756,16 +894,24 @@ describe("InfracostDiffTool", () => {
         },
       ],
     });
-    const baseline = JSON.stringify({ currency: "USD", totalMonthlyCost: "100" });
+    const baseline = JSON.stringify({
+      currency: "USD",
+      totalMonthlyCost: "100",
+    });
     dispatch = (cmd, args, dir) => {
       if (cmd === "infracost") {
         const inWorktree = dir.replace(/\\/g, "/").includes("infracost-base-");
         return { status: 0, stdout: inWorktree ? baseline : current };
       }
-      if (cmd === "git" && args[0] === "rev-parse" && args.includes("origin/HEAD")) {
+      if (
+        cmd === "git" &&
+        args[0] === "rev-parse" &&
+        args.includes("origin/HEAD")
+      ) {
         return { status: 0, stdout: "origin/main\n" };
       }
-      if (cmd === "git" && args.includes("--show-prefix")) return { status: 0, stdout: "" };
+      if (cmd === "git" && args.includes("--show-prefix"))
+        return { status: 0, stdout: "" };
       if (cmd === "git" && args[0] === "worktree") return { status: 0 };
       return MISSING;
     };
@@ -796,7 +942,10 @@ describe("InfracostDiffTool", () => {
     process.env.INFRACOST_API_KEY = "ico-key";
     dispatch = (cmd) =>
       cmd === "infracost"
-        ? { status: 0, stdout: JSON.stringify({ currency: "USD", totalMonthlyCost: "75" }) }
+        ? {
+            status: 0,
+            stdout: JSON.stringify({ currency: "USD", totalMonthlyCost: "75" }),
+          }
         : MISSING; // git missing → no base ref
     const ctx = makeCtx(makeDir());
 
@@ -816,7 +965,8 @@ describe("InfracostDiffTool", () => {
 });
 
 describe("TerraformEmitSarifTool", () => {
-  const fmtOnly = () => scannersDispatch({ validate: CLEAN_JSON, tflint: MISSING, trivy: MISSING });
+  const fmtOnly = () =>
+    scannersDispatch({ validate: CLEAN_JSON, tflint: MISSING, trivy: MISSING });
 
   it("writes a SARIF report to the default path in the workspace", async () => {
     const cwd = makeDir({ "main.tf": "x\n" });
@@ -825,13 +975,20 @@ describe("TerraformEmitSarifTool", () => {
     const result = await runTool(TerraformEmitSarifTool(makeCtx(cwd)));
 
     const target = join(cwd, "terramend.sarif");
-    expect(result).toMatchObject({ ok: true, sarif_path: target, result_count: 1, rule_count: 1 });
+    expect(result).toMatchObject({
+      ok: true,
+      sarif_path: target,
+      result_count: 1,
+      rule_count: 1,
+    });
     const sarif = JSON.parse(readFileSync(target, "utf8")) as {
       version?: string;
       runs?: { results?: { ruleId?: string }[] }[];
     };
     expect(sarif.version).toBe("2.1.0");
-    expect(at(at<{ results?: unknown }>(sarif.runs, 0).results, 0)).toMatchObject({
+    expect(
+      at(at<{ results?: unknown }>(sarif.runs, 0).results, 0),
+    ).toMatchObject({
       ruleId: "terraform-fmt:unformatted",
     });
   });
@@ -843,7 +1000,9 @@ describe("TerraformEmitSarifTool", () => {
 
     await runTool(TerraformEmitSarifTool(ctx), { output_path: "custom.sarif" });
 
-    expect(ctx.toolState.scanSession?.emittedSarifPath).toBe(join(cwd, "custom.sarif"));
+    expect(ctx.toolState.scanSession?.emittedSarifPath).toBe(
+      join(cwd, "custom.sarif"),
+    );
   });
 
   it("resolves a relative output_path against the workspace and an in-workspace absolute one as-is", async () => {
@@ -857,7 +1016,9 @@ describe("TerraformEmitSarifTool", () => {
 
     // an absolute path that stays INSIDE the workspace is honored as-is.
     const absInside = join(cwd, "abs.sarif");
-    const abs = await runTool(TerraformEmitSarifTool(makeCtx(cwd)), { output_path: absInside });
+    const abs = await runTool(TerraformEmitSarifTool(makeCtx(cwd)), {
+      output_path: absInside,
+    });
     expect(abs.sarif_path).toBe(absInside);
   });
 
@@ -873,7 +1034,9 @@ describe("TerraformEmitSarifTool", () => {
 
     // …and relative `..` traversal.
     await expect(
-      runTool(TerraformEmitSarifTool(makeCtx(cwd)), { output_path: "../escape.sarif" }),
+      runTool(TerraformEmitSarifTool(makeCtx(cwd)), {
+        output_path: "../escape.sarif",
+      }),
     ).rejects.toThrow(/escapes the workspace/);
   });
 
@@ -940,19 +1103,33 @@ describe("TerraformPlanTool", () => {
       type: "planned_change",
       change: { action: "delete", resource: { addr: "aws_db_instance.db" } },
     }),
-    JSON.stringify({ type: "change_summary", changes: { add: 1, change: 0, remove: 1 } }),
+    JSON.stringify({
+      type: "change_summary",
+      changes: { add: 1, change: 0, remove: 1 },
+    }),
   ].join("\n");
 
   it("auto-skips when no cloud credentials are detected", async () => {
-    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
-    expect(result).toMatchObject({ ok: false, code: "no_cloud_credentials", ran: false });
+    const result = await runTool(
+      TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      code: "no_cloud_credentials",
+      ran: false,
+    });
   });
 
   it("auto-skips when terraform is not installed", async () => {
     process.env.AWS_ACCESS_KEY_ID = "akia";
     dispatch = () => MISSING;
-    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
-    expect(result).toMatchObject({ ok: false, code: "terraform_not_installed" });
+    const result = await runTool(
+      TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      code: "terraform_not_installed",
+    });
   });
 
   it("auto-skips with the init error when terraform init fails", async () => {
@@ -961,7 +1138,9 @@ describe("TerraformPlanTool", () => {
       cmd === "terraform" && args[0] === "init"
         ? { status: 1, stderr: "backend init error" }
         : MISSING;
-    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
+    const result = await runTool(
+      TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))),
+    );
     expect(result).toMatchObject({ ok: false, code: "terraform_init_failed" });
     expect(result.detail).toMatch(/backend init error/);
   });
@@ -970,10 +1149,13 @@ describe("TerraformPlanTool", () => {
     process.env.AWS_ACCESS_KEY_ID = "akia";
     dispatch = (cmd, args) => {
       if (cmd === "terraform" && args[0] === "init") return { status: 0 };
-      if (cmd === "terraform" && args[0] === "plan") return { status: 1, stderr: "no backend" };
+      if (cmd === "terraform" && args[0] === "plan")
+        return { status: 1, stderr: "no backend" };
       return MISSING;
     };
-    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
+    const result = await runTool(
+      TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))),
+    );
     expect(result).toMatchObject({ ok: false, code: "terraform_plan_failed" });
   });
 
@@ -1003,18 +1185,34 @@ describe("TerraformPlanTool", () => {
       idempotent: true,
       needs_human: true,
     });
-    expect(result.destructive).toEqual([{ address: "aws_db_instance.db", action: "delete" }]);
-    expect(result.stateful_destructive).toEqual([
-      { address: "aws_db_instance.db", action: "delete", type: "aws_db_instance" },
+    expect(result.destructive).toEqual([
+      { address: "aws_db_instance.db", action: "delete" },
     ]);
-    expect(result.blast_radius).toEqual({ tier: "low", resourceCount: 2, modules: ["root"] });
+    expect(result.stateful_destructive).toEqual([
+      {
+        address: "aws_db_instance.db",
+        action: "delete",
+        type: "aws_db_instance",
+      },
+    ]);
+    expect(result.blast_radius).toEqual({
+      tier: "low",
+      resourceCount: 2,
+      modules: ["root"],
+    });
     expect(result.needs_human_reasons).toEqual([
       "1 stateful resource(s) would be destroyed/replaced",
     ]);
     expect(result.plan_text).toContain("Plan: 1 to add");
     // toolState recorded for the push-time destroy block + confidence label.
     expect(ctx.toolState.scanSession?.plannedDestroy).toMatchObject({
-      stateful: [{ address: "aws_db_instance.db", action: "delete", type: "aws_db_instance" }],
+      stateful: [
+        {
+          address: "aws_db_instance.db",
+          action: "delete",
+          type: "aws_db_instance",
+        },
+      ],
     });
     expect(ctx.toolState.scanSession?.lastBlastTier).toBe("low");
     expect(ctx.toolState.scanSession?.lastIdempotent).toBe(true);
@@ -1028,7 +1226,10 @@ describe("TerraformPlanTool", () => {
         type: "planned_change",
         change: { action: "create", resource: { addr: "aws_s3_bucket.a" } },
       }),
-      JSON.stringify({ type: "change_summary", changes: { add: 1, change: 0, remove: 0 } }),
+      JSON.stringify({
+        type: "change_summary",
+        changes: { add: 1, change: 0, remove: 0 },
+      }),
     ].join("\n");
     dispatch = (cmd, args) => {
       if (cmd === "terraform" && args[0] === "init") return { status: 0 };
@@ -1043,7 +1244,11 @@ describe("TerraformPlanTool", () => {
 
     const result = await runTool(TerraformPlanTool(ctx));
 
-    expect(result).toMatchObject({ ran: true, idempotent: false, needs_human: true });
+    expect(result).toMatchObject({
+      ran: true,
+      idempotent: false,
+      needs_human: true,
+    });
     expect(result.idempotency_warning).toMatch(/not deterministic/);
     expect(result.needs_human_reasons).toEqual(
       expect.arrayContaining([expect.stringMatching(/non-deterministic plan/)]),
@@ -1084,7 +1289,10 @@ describe("TerraformPlanTool", () => {
     });
     expect(result.plan_text).toBeUndefined();
     expect(result.roots_skipped).toEqual([
-      { dir: "terraform/core", reason: expect.stringMatching(/terraform plan failed/) },
+      {
+        dir: "terraform/core",
+        reason: expect.stringMatching(/terraform plan failed/),
+      },
     ]);
   });
 });
@@ -1147,9 +1355,15 @@ describe("ReadFindingsTool", () => {
   });
 
   it("returns a structured parse-error skip for an unusable findings file", async () => {
-    const cwd = makeDir({ "findings.json": '{"schema_version":"1.0","findings":42}' });
+    const cwd = makeDir({
+      "findings.json": '{"schema_version":"1.0","findings":42}',
+    });
     const result = await runTool(ReadFindingsTool(makeCtx(cwd)));
-    expect(result).toMatchObject({ ok: false, code: "findings_parse_error", found: false });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "findings_parse_error",
+      found: false,
+    });
   });
 
   it("loads reviewer findings into the same shape terraform_scan returns", async () => {
@@ -1190,14 +1404,19 @@ describe("ReadFindingsTool", () => {
 
     expect(result).toMatchObject({ found: true, grouping: "rule" });
     expect(result.summary).toMatchObject({ total: 1, groups: 1 });
-    expect(at(result.groups, 0)).toMatchObject({ grouping: "rule", file: "main.tf" });
+    expect(at(result.groups, 0)).toMatchObject({
+      grouping: "rule",
+      file: "main.tf",
+    });
   });
 
   it("rejects a path arg that escapes the workspace (no arbitrary file read)", async () => {
     const outside = makeDir({ "secret.json": reviewerReport });
     const cwd = makeDir();
     await expect(
-      runTool(ReadFindingsTool(makeCtx(cwd)), { path: join(outside, "secret.json") }),
+      runTool(ReadFindingsTool(makeCtx(cwd)), {
+        path: join(outside, "secret.json"),
+      }),
     ).rejects.toThrow(/escapes the workspace/);
   });
 
@@ -1205,7 +1424,10 @@ describe("ReadFindingsTool", () => {
     const dir = makeDir({ "elsewhere.json": reviewerReport });
     process.env.TERRAMEND_FINDINGS_PATH = join(dir, "elsewhere.json");
     const result = await runTool(ReadFindingsTool(makeCtx(makeDir())));
-    expect(result).toMatchObject({ found: true, source_file: join(dir, "elsewhere.json") });
+    expect(result).toMatchObject({
+      found: true,
+      source_file: join(dir, "elsewhere.json"),
+    });
   });
 });
 
@@ -1217,11 +1439,13 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
         return { status: 0, stdout: "origin/main\n" };
       }
       if (args[0] === "merge-base") return { status: 1 }; // falls back to the base ref
-      if (args.includes("--show-prefix")) return { status: 0, stdout: "infra/\n" };
+      if (args.includes("--show-prefix"))
+        return { status: 0, stdout: "infra/\n" };
       if (args[0] === "diff") {
         return {
           status: 0,
-          stdout: "infra/main.tf\ninfra/envs/prod.tfvars\nother/root.tf\nREADME.md\n",
+          stdout:
+            "infra/main.tf\ninfra/envs/prod.tfvars\nother/root.tf\nREADME.md\n",
         };
       }
       return MISSING;

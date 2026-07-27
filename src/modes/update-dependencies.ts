@@ -20,7 +20,13 @@ This mode turns the version-currency ADVISORY into action: it bumps stale/unpinn
    - **config-preserving** — a version-constraint change only (a patch/minor bump, or pinning a floating version) with NO change to any resource or argument. This is behaviour-preserving: prove it with \`${t("terraform_equivalence_check")}\` exactly as Refactor does — it must return \`equivalent: true\` (same resource set, identical arguments, validate + fmt clean). The push hard-fails an unproven one.
    - **behaviour-affecting** — a major bump that requires resource/argument changes (renamed args, new required blocks, changed defaults). Equivalence is FALSE and must never be claimed. Make the minimal code changes the new major requires — use \`${t("terraform_validate")}\`'s \`providers\` majors and \`${t("terraform_provider_schema")}\` to get the new argument shape — then prove via the reviewed-plan path in step 6.
 
-5. **validate**: \`${t("terraform_validate")}\` — never push a bump whose validate didn't pass. Use its \`unknown_arguments\` to catch arguments the new major dropped or renamed.
+4b. **for a provider MAJOR bump, call \`${t("terraform_provider_upgrade")}\` BEFORE editing.** It returns the codified breaking changes for that exact major boundary, each with the file it is in. Three things in its output decide what you do next, and none of them can be inferred from the diff:
+   - \`needs_human: true\` — the transform MOVES STATE (a removed resource type, or a rename the vendor marks manual). A config-only edit there DESTROYS AND RECREATES the live resource. Never apply one autonomously: put it in its own PR, label it \`needs-human\` (\`${t("add_labels")}\`), and name the affected resources in the body.
+   - \`value_change\` — the change is NOT a pure rename; the value must be inverted or retyped. Mechanically renaming these is how a live network silently gets its routing flipped while everything stays green.
+   - \`schema_agreement: "unverified"\` — the installed provider schema did not corroborate that entry. Treat it as a hint to check, never as fact.
+   The packs are explicitly NOT exhaustive; step 5's \`unknown_arguments\` is the authoritative completeness check. If the output names an official vendor migration tool, prefer it and review its diff rather than hand-migrating what it already handles.
+
+5. **validate**: \`${t("terraform_validate")}\` — never push a bump whose validate didn't pass. Use its \`unknown_arguments\` to catch arguments the new major dropped or renamed — including any the transform pack missed.
 
 6. **prove safety**:
    - config-preserving → \`${t("terraform_equivalence_check")}\` is the proof (\`equivalent: true\`).

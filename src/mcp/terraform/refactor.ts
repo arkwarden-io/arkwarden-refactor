@@ -27,6 +27,7 @@
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { type } from "arktype";
+import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
   type ModuleSourceKind,
@@ -620,7 +621,7 @@ export const PROPOSED_UNPROVEN_BANNER =
   "> [!CAUTION]\n" +
   "> **proposed — unproven.** This change adopts a third-party module: it ALTERS behaviour " +
   "(it can change defaults and add or remove resources), so equivalence is false and is NOT claimed. " +
-  "No `terraform plan` was run (no read-only state was supplied), so Terramend asserts nothing about " +
+  `No \`terraform plan\` was run (no read-only state was supplied), so ${PRODUCT_NAME} asserts nothing about ` +
   "its runtime effect — **review the plan yourself before merging.**";
 
 // --- tool wiring -------------------------------------------------------------

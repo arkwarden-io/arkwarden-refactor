@@ -7,11 +7,15 @@ import {
 } from "#app/mcp/guardrails";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
-import { buildTerramendFooter, stripExistingFooter } from "#app/utils/buildTerramendFooter";
+import {
+  buildTerramendFooter,
+  stripExistingFooter,
+} from "#app/utils/buildTerramendFooter";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 import type { ResolvedPayload } from "#app/utils/payload";
+import { redactSecrets } from "#app/utils/redact";
 import type { RunContextData } from "#app/utils/runContextData";
 import { $ } from "#app/utils/shell";
 
@@ -87,7 +91,10 @@ export function resolveBaseBranch(ctx: BaseBranchContext): string {
   });
 }
 
-function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): string {
+function buildPrBodyWithFooter(
+  ctx: GitHubWriteToolContext,
+  body: string,
+): string {
   const footer = buildTerramendFooter({
     triggeredBy: true,
     model: ctx.toolState.model,
@@ -96,7 +103,9 @@ function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): strin
   });
 
   const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
-  return `${bodyWithoutFooter}${footer}`;
+  // LLM02: scrub any secret the agent echoed from a hostile repo before it lands in
+  // a durable, public artifact. redactSecrets is idempotent + a no-op on clean text.
+  return redactSecrets(`${bodyWithoutFooter}${footer}`);
 }
 
 export const UpdatePullRequestBody = type({
@@ -157,7 +166,9 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
       // outside guarded mode or when both limits are disabled.
       await assertUnderOpenPrCaps(ctx);
 
-      const currentBranch = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
+      const currentBranch = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+        log: false,
+      });
       const base = params.base ?? resolveBaseBranch(ctx);
       log.debug(`Current branch: ${currentBranch}; PR base: ${base}`);
 
@@ -166,13 +177,16 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
       const result = await ctx.octokit.rest.pulls.create({
         owner: ctx.repo.owner,
         repo: ctx.repo.name,
-        title: params.title,
+        // title bypasses buildPrBodyWithFooter, so redact it on its own (LLM02).
+        title: redactSecrets(params.title),
         body: bodyWithFooter,
         head: currentBranch,
         base,
         draft: params.draft ?? false,
       });
-      log.info(`» created pull request #${result.data.number} (id ${result.data.id})`);
+      log.info(
+        `» created pull request #${result.data.number} (id ${result.data.id})`,
+      );
 
       // record so the agent may update THIS PR's body / comment on it later even
       // though its number differs from the run's triggering issue_number.
@@ -182,7 +196,9 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
       const reviewer = ctx.payload.triggerer;
       if (reviewer) {
         try {
-          log.debug(`requesting review from ${reviewer} on PR #${result.data.number}`);
+          log.debug(
+            `requesting review from ${reviewer} on PR #${result.data.number}`,
+          );
           await ctx.octokit.rest.pulls.requestReviewers({
             owner: ctx.repo.owner,
             repo: ctx.repo.name,
@@ -190,11 +206,16 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
             reviewers: [reviewer],
           });
         } catch {
-          log.info(`failed to request review from ${reviewer} on PR #${result.data.number}`);
+          log.info(
+            `failed to request review from ${reviewer} on PR #${result.data.number}`,
+          );
         }
       }
 
-      if (typeof result.data.node_id === "string" && result.data.node_id.length > 0) {
+      if (
+        typeof result.data.node_id === "string" &&
+        result.data.node_id.length > 0
+      ) {
         await patchWorkflowRunFields(ctx, {
           prNodeId: result.data.node_id,
         });

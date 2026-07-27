@@ -12,7 +12,15 @@ import {
   type Part,
 } from "@opencode-ai/sdk/v2";
 import { fetch as undiciFetch } from "undici";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   bootOpencodeServer,
   buildSecurityConfig,
@@ -36,6 +44,12 @@ import { runPostRunRetryLoop } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { SessionLabeler } from "#app/agents/sessionLabeler";
 import type { AgentRunContext } from "#app/agents/shared";
+import {
+  createTokenQuota,
+  TokenQuotaExceededError,
+} from "#app/agents/tokenQuota";
+import { PRODUCT_NAME } from "#app/brand";
+import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { ToolState } from "#app/toolState";
 import { AGENT_ACTIVITY_TIMEOUT_MS } from "#app/utils/activity";
 import { installCodexAuth } from "#app/utils/codexHome";
@@ -61,12 +75,19 @@ vi.mock("undici", () => {
       this.options = options;
     }
   }
-  return { Agent: FakeUndiciAgent, fetch: vi.fn(async () => new Response("ok")) };
+  return {
+    Agent: FakeUndiciAgent,
+    fetch: vi.fn(async () => new Response("ok")),
+  };
 });
 // CLI install hits the npm registry.
 vi.mock("#app/agents/opencodeShared", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/agents/opencodeShared")>();
-  return { ...actual, installOpencodeCli: vi.fn(async () => "/fake/bin/opencode.exe") };
+  const actual =
+    await importOriginal<typeof import("#app/agents/opencodeShared")>();
+  return {
+    ...actual,
+    installOpencodeCli: vi.fn(async () => "/fake/bin/opencode.exe"),
+  };
 });
 // the retry loop shells out to git via collectPostRunIssues — passthrough.
 vi.mock("#app/agents/postRun", async (importOriginal) => {
@@ -83,16 +104,28 @@ vi.mock("#app/utils/skills", () => ({ installBundledSkills: vi.fn() }));
 // terraform-mcp-server resolution probes for docker — pin it per test via the
 // mutable state (a plain closure, so mock resets can't wipe the default).
 const terraformMcpState = vi.hoisted(() => ({
-  resolution: { kind: "disabled" } as { kind: string; command?: string; args?: string[] },
+  resolution: { kind: "disabled" } as {
+    kind: string;
+    command?: string;
+    args?: string[];
+  },
 }));
 vi.mock("#app/utils/terraformMcp", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/terraformMcp")>();
+  const actual =
+    await importOriginal<typeof import("#app/utils/terraformMcp")>();
   return { ...actual, resolveTerraformMcp: () => terraformMcpState.resolution };
 });
 // child tracking installs process-wide signal handlers.
 vi.mock("#app/utils/subprocess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/utils/subprocess")>();
   return { ...actual, trackChild: vi.fn(), untrackChild: vi.fn() };
+});
+// the SSE reconnect loop and the prompt transport retry sleep between
+// attempts — make the backoff instant so retry tests don't wait out real
+// delays.
+vi.mock("node:timers/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:timers/promises")>();
+  return { ...actual, setTimeout: vi.fn(async () => {}) };
 });
 
 const nodeSpawnMock = vi.mocked(nodeSpawn);
@@ -117,7 +150,13 @@ interface ParsedSecurityConfig {
   permission: Record<string, string>;
   mcp: Record<
     string,
-    { type: string; url?: string; timeout?: number; command?: string[]; enabled?: boolean }
+    {
+      type: string;
+      url?: string;
+      timeout?: number;
+      command?: string[];
+      enabled?: boolean;
+    }
   >;
   agent: Record<string, { mode?: string; prompt?: string }>;
   provider: Record<string, { npm?: string; models?: Record<string, unknown> }>;
@@ -126,7 +165,9 @@ interface ParsedSecurityConfig {
 }
 
 function parseConfig(model: string | undefined): ParsedSecurityConfig {
-  return JSON.parse(buildSecurityConfig(makeCtx(), model)) as ParsedSecurityConfig;
+  return JSON.parse(
+    buildSecurityConfig(makeCtx(), model),
+  ) as ParsedSecurityConfig;
 }
 
 describe("buildSecurityConfig", () => {
@@ -167,7 +208,14 @@ describe("buildSecurityConfig", () => {
       const config = parseConfig(undefined);
       expect(config.mcp.terraform).toEqual({
         type: "local",
-        command: ["docker", "run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
+        command: [
+          "docker",
+          "run",
+          "-i",
+          "--rm",
+          TERRAFORM_MCP_IMAGE,
+          "--toolsets=registry",
+        ],
         enabled: true,
       });
       // the terramend server is unaffected by the second registration.
@@ -192,7 +240,9 @@ describe("buildSecurityConfig", () => {
       mcpServerToken: MCP_TOKEN,
       payload: { opentofuMcp: true },
     } as unknown as AgentRunContext;
-    const config = JSON.parse(buildSecurityConfig(ctx, undefined)) as ParsedSecurityConfig;
+    const config = JSON.parse(
+      buildSecurityConfig(ctx, undefined),
+    ) as ParsedSecurityConfig;
     expect(config.mcp.opentofu).toEqual({
       type: "remote",
       url: OPENTOFU_MCP_URL,
@@ -313,7 +363,9 @@ describe("extractTextFromParts", () => {
   it("returns undefined for missing or text-free parts", () => {
     expect(extractTextFromParts(undefined)).toBeUndefined();
     expect(extractTextFromParts([])).toBeUndefined();
-    expect(extractTextFromParts([{ type: "step-start" } as unknown as Part])).toBeUndefined();
+    expect(
+      extractTextFromParts([{ type: "step-start" } as unknown as Part]),
+    ).toBeUndefined();
     expect(extractTextFromParts([textOnlyPart("")])).toBeUndefined();
   });
 
@@ -335,7 +387,9 @@ describe("formatPromptError", () => {
   it("prefers message, then error.message, then JSON", () => {
     expect(formatPromptError({ message: "top-level" })).toBe("top-level");
     expect(formatPromptError({ error: { message: "nested" } })).toBe("nested");
-    expect(formatPromptError({ data: { code: 500 } })).toBe('{"data":{"code":500}}');
+    expect(formatPromptError({ data: { code: 500 } })).toBe(
+      '{"data":{"code":500}}',
+    );
   });
 
   it("stringifies primitives and unserializable objects", () => {
@@ -382,17 +436,24 @@ class FakeChildProcess extends EventEmitter {
   stderr = new EventEmitter();
   pid = 424242;
   killed = false;
+  // real Node children expose null exitCode/signalCode while running and set
+  // one on exit; close() reads these to detect an already-dead process.
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
   kill = vi.fn((signal?: NodeJS.Signals | number): boolean => {
     this.killed = true;
     setImmediate(() => {
-      this.emit("close", null, typeof signal === "string" ? signal : "SIGTERM");
+      this.signalCode = typeof signal === "string" ? signal : "SIGTERM";
+      this.emit("close", null, this.signalCode);
     });
     return true;
   });
 }
 
 function stubSpawnedProcess(proc: FakeChildProcess): void {
-  nodeSpawnMock.mockImplementation(() => proc as unknown as ReturnType<typeof nodeSpawn>);
+  nodeSpawnMock.mockImplementation(
+    () => proc as unknown as ReturnType<typeof nodeSpawn>,
+  );
 }
 
 /** route process-group kills to the per-child fallback (no real signals). */
@@ -418,7 +479,9 @@ function makeClient(): FakeClient {
   return {
     session: {
       create: vi.fn(async () => ({ data: { id: ORCH_SESSION } })),
-      prompt: vi.fn(async () => ({ data: { info: assistantInfo(), parts: [] } })),
+      prompt: vi.fn(async () => ({
+        data: { info: assistantInfo(), parts: [] },
+      })),
       messages: vi.fn(async () => ({ data: [] })),
     },
     event: {
@@ -440,21 +503,31 @@ function assistantInfo(overrides?: Record<string, unknown>): AssistantMessage {
     agent: "general",
     path: { cwd: "/", root: "/" },
     cost: 0.1,
-    tokens: { input: 50, output: 9, reasoning: 0, cache: { read: 3, write: 4 } },
+    tokens: {
+      input: 50,
+      output: 9,
+      reasoning: 0,
+      cache: { read: 3, write: 4 },
+    },
     ...overrides,
   } as unknown as AssistantMessage;
 }
 
-function makeRunnerCtx(client: FakeClient, overrides?: Partial<RunnerContext>): RunnerContext {
+function makeRunnerCtx(
+  client: FakeClient,
+  overrides?: Partial<RunnerContext>,
+): RunnerContext {
   const labeler = new SessionLabeler();
   labeler.labelFor(ORCH_SESSION);
   return {
     client: client as unknown as OpencodeClient,
     sessionID: ORCH_SESSION,
-    label: "Terramend",
+    label: PRODUCT_NAME,
     orchestratorSessionID: ORCH_SESSION,
     labeler,
-    toolState: {} as unknown as ToolState,
+    toolState: {
+      dispatchMetrics: new DispatchRecorder(),
+    } as unknown as ToolState,
     todoTracker: undefined,
     onActivityTimeout: undefined,
     onToolUse: undefined,
@@ -463,13 +536,16 @@ function makeRunnerCtx(client: FakeClient, overrides?: Partial<RunnerContext>): 
     lastEventAt: performance.now(),
     taskDispatchByCallID: new Map(),
     loggedToolCallIDs: new Set(),
+    lastTodoUpdateEndMs: 0,
     recentStderr: [],
     diagnostic: {
-      label: "Terramend",
+      label: PRODUCT_NAME,
       recentStderr: [],
       lastProviderError: undefined,
       eventCount: 0,
     },
+    tokenQuota: undefined,
+    tokenQuotaExceeded: false,
     ...overrides,
   };
 }
@@ -491,7 +567,11 @@ function makeTodoTracker(): TodoTracker & {
   };
 }
 
-function sdkTextPart(text: string, sessionID = ORCH_SESSION, end?: number): Part {
+function sdkTextPart(
+  text: string,
+  sessionID = ORCH_SESSION,
+  end?: number,
+): Part {
   return {
     id: `prt_${text.slice(0, 8)}`,
     sessionID,
@@ -512,6 +592,8 @@ function sdkToolPart(params: {
   input?: Record<string, unknown>;
   output?: string;
   error?: string;
+  /** server-side completion time — drives the todowrite ordering guard. */
+  end?: number;
 }): ToolPartShape {
   const state =
     params.status === "completed"
@@ -521,14 +603,14 @@ function sdkToolPart(params: {
           output: params.output ?? "",
           title: "title",
           metadata: {},
-          time: { start: 1, end: 2 },
+          time: { start: 1, end: params.end ?? 2 },
         }
       : params.status === "error"
         ? {
             status: "error",
             input: params.input ?? {},
             error: params.error ?? "tool exploded",
-            time: { start: 1, end: 2 },
+            time: { start: 1, end: params.end ?? 2 },
           }
         : params.status === "running"
           ? { status: "running", input: params.input ?? {}, time: { start: 1 } }
@@ -551,7 +633,10 @@ function partUpdated(part: Part): EventSubscribeResponse {
   } as unknown as EventSubscribeResponse;
 }
 
-function sessionErrorEvent(sessionID: string, error?: unknown): EventSubscribeResponse {
+function sessionErrorEvent(
+  sessionID: string,
+  error?: unknown,
+): EventSubscribeResponse {
   return {
     type: "session.error",
     properties: { sessionID, error },
@@ -566,7 +651,11 @@ describe("bootOpencodeServer", () => {
 
   function boot(proc: FakeChildProcess) {
     stubSpawnedProcess(proc);
-    return bootOpencodeServer({ cliPath: "/fake/bin/opencode.exe", env: {}, cwd: process.cwd() });
+    return bootOpencodeServer({
+      cliPath: "/fake/bin/opencode.exe",
+      env: {},
+      cwd: process.cwd(),
+    });
   }
 
   it("resolves with the base URL once the listening line arrives (split across chunks)", async () => {
@@ -575,7 +664,10 @@ describe("bootOpencodeServer", () => {
 
     proc.stderr.emit("data", Buffer.from("warming up\n"));
     proc.stdout.emit("data", Buffer.from("opencode server listen"));
-    proc.stdout.emit("data", Buffer.from("ing on http://127.0.0.1:43117\nextra noise\n"));
+    proc.stdout.emit(
+      "data",
+      Buffer.from("ing on http://127.0.0.1:43117\nextra noise\n"),
+    );
 
     const handle = await promise;
     expect(handle.baseUrl).toBe("http://127.0.0.1:43117");
@@ -619,6 +711,27 @@ describe("bootOpencodeServer", () => {
     }
   });
 
+  it("returns immediately from close() when the server already exited", async () => {
+    // the crash case: the server's `close` event fired long before close() is
+    // called, so awaiting `proc.once("close")` would hang forever. close() must
+    // detect the dead handle via exitCode/signalCode and return without wedging
+    // teardown (which runs inside the run's finally).
+    const proc = new FakeChildProcess();
+    const promise = boot(proc);
+    proc.stdout.emit(
+      "data",
+      Buffer.from("opencode server listening on http://127.0.0.1:43117\n"),
+    );
+    const handle = await promise;
+
+    // simulate a crash: the process exited on its own.
+    proc.exitCode = 139;
+    proc.emit("close", 139, null);
+
+    await expect(handle.close()).resolves.toBeUndefined();
+    expect(proc.kill).not.toHaveBeenCalled();
+  });
+
   it("rejects when the spawn itself errors", async () => {
     const proc = new FakeChildProcess();
     const promise = boot(proc);
@@ -645,7 +758,9 @@ describe("bootOpencodeServer", () => {
     try {
       const proc = new FakeChildProcess();
       const promise = boot(proc);
-      const assertion = expect(promise).rejects.toThrow(/timed out after 30s waiting/);
+      const assertion = expect(promise).rejects.toThrow(
+        /timed out after 30s waiting/,
+      );
       vi.advanceTimersByTime(30_000);
       await assertion;
     } finally {
@@ -660,7 +775,10 @@ describe("dispatchEvent", () => {
     ctx.currentTurn = newTurn();
     const before = ctx.lastEventAt;
 
-    await dispatchEvent(ctx, partUpdated(sdkTextPart("the answer", ORCH_SESSION, 9)));
+    await dispatchEvent(
+      ctx,
+      partUpdated(sdkTextPart("the answer", ORCH_SESSION, 9)),
+    );
 
     expect(ctx.currentTurn.finalText).toBe("the answer");
     expect(ctx.lastEventAt).toBeGreaterThanOrEqual(before);
@@ -670,10 +788,16 @@ describe("dispatchEvent", () => {
     const ctx = makeRunnerCtx(makeClient());
     ctx.currentTurn = newTurn();
 
-    await dispatchEvent(ctx, partUpdated(sdkTextPart("streaming…", ORCH_SESSION)));
+    await dispatchEvent(
+      ctx,
+      partUpdated(sdkTextPart("streaming…", ORCH_SESSION)),
+    );
     expect(ctx.currentTurn.finalText).toBe("");
 
-    await dispatchEvent(ctx, partUpdated(sdkTextPart("subagent says", "ses_sub", 9)));
+    await dispatchEvent(
+      ctx,
+      partUpdated(sdkTextPart("subagent says", "ses_sub", 9)),
+    );
     expect(ctx.currentTurn.finalText).toBe("");
   });
 
@@ -705,7 +829,12 @@ describe("dispatchEvent", () => {
         type: "step-finish",
         reason: "stop",
         cost,
-        tokens: { input: 10, output: 4, reasoning: 0, cache: { read: 2, write: 3 } },
+        tokens: {
+          input: 10,
+          output: 4,
+          reasoning: 0,
+          cache: { read: 2, write: 3 },
+        },
       } as unknown as Part);
 
     await dispatchEvent(ctx, stepFinish(ORCH_SESSION, 0.25));
@@ -720,12 +849,100 @@ describe("dispatchEvent", () => {
         type: "step-finish",
         reason: "stop",
         cost: Number.NaN,
-        tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+        tokens: {
+          input: 1,
+          output: 1,
+          reasoning: 0,
+          cache: { read: 0, write: 0 },
+        },
       } as unknown as Part),
     );
 
-    expect(ctx.currentTurn.tokens).toEqual({ input: 21, output: 9, cacheRead: 4, cacheWrite: 6 });
+    expect(ctx.currentTurn.tokens).toEqual({
+      input: 21,
+      output: 9,
+      cacheRead: 4,
+      cacheWrite: 6,
+    });
     expect(ctx.currentTurn.costUsd).toBe(0.75);
+  });
+
+  describe("token quota (LLM10)", () => {
+    const stepFinish = (output: number) =>
+      partUpdated({
+        id: "prt_sf",
+        sessionID: ORCH_SESSION,
+        messageID: "msg_1",
+        type: "step-finish",
+        reason: "stop",
+        cost: 0,
+        tokens: {
+          input: 0,
+          output,
+          reasoning: 0,
+          cache: { read: 0, write: 0 },
+        },
+      } as unknown as Part);
+
+    it("aborts the turn once the run's ceiling is reached", async () => {
+      const aborted: Error[] = [];
+      const ctx = makeRunnerCtx(makeClient(), {
+        tokenQuota: createTokenQuota(100),
+        abortRun: (reason) => aborted.push(reason),
+      });
+      ctx.currentTurn = newTurn();
+
+      await dispatchEvent(ctx, stepFinish(40));
+      expect(ctx.tokenQuotaExceeded).toBe(false);
+      expect(aborted).toHaveLength(0);
+
+      await dispatchEvent(ctx, stepFinish(70)); // running total 110 > 100
+      expect(ctx.tokenQuotaExceeded).toBe(true);
+      expect(aborted).toHaveLength(1);
+      expect(aborted[0]).toBeInstanceOf(TokenQuotaExceededError);
+    });
+
+    it("aborts once, not on every subsequent step", async () => {
+      const aborted: Error[] = [];
+      const ctx = makeRunnerCtx(makeClient(), {
+        tokenQuota: createTokenQuota(10),
+        abortRun: (reason) => aborted.push(reason),
+      });
+      ctx.currentTurn = newTurn();
+      await dispatchEvent(ctx, stepFinish(50));
+      await dispatchEvent(ctx, stepFinish(60));
+      await dispatchEvent(ctx, stepFinish(70));
+      expect(aborted).toHaveLength(1);
+    });
+
+    /**
+     * `currentTurn.tokens` resets each turn while the quota charges only
+     * increases under a source key. A shared key would make turn 2's tokens
+     * free until they exceeded turn 1's total — so each turn carries its own.
+     */
+    it("charges each turn separately rather than resetting the run's total", async () => {
+      const quota = createTokenQuota(1_000_000);
+      const ctx = makeRunnerCtx(makeClient(), { tokenQuota: quota });
+
+      ctx.currentTurn = newTurn();
+      await dispatchEvent(ctx, stepFinish(500));
+      expect(quota.used()).toBe(500);
+
+      ctx.currentTurn = newTurn(); // a fresh turn: the accumulator restarts at 0
+      await dispatchEvent(ctx, stepFinish(300));
+      expect(quota.used()).toBe(800);
+    });
+
+    it("does nothing when no quota is configured", async () => {
+      const aborted: Error[] = [];
+      const ctx = makeRunnerCtx(makeClient(), {
+        abortRun: (r) => aborted.push(r),
+      });
+      ctx.currentTurn = newTurn();
+      await dispatchEvent(ctx, stepFinish(10_000_000));
+      expect(ctx.tokenQuotaExceeded).toBe(false);
+      expect(aborted).toHaveLength(0);
+    });
   });
 
   it("ignores step-finish events between turns", async () => {
@@ -740,7 +957,12 @@ describe("dispatchEvent", () => {
           type: "step-finish",
           reason: "stop",
           cost: 1,
-          tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+          tokens: {
+            input: 1,
+            output: 1,
+            reasoning: 0,
+            cache: { read: 0, write: 0 },
+          },
         } as unknown as Part),
       ),
     ).resolves.toBeUndefined();
@@ -750,12 +972,18 @@ describe("dispatchEvent", () => {
     const ctx = makeRunnerCtx(makeClient());
     ctx.currentTurn = newTurn();
 
-    await dispatchEvent(ctx, sessionErrorEvent("ses_other", { name: "ProviderAuthError" }));
+    await dispatchEvent(
+      ctx,
+      sessionErrorEvent("ses_other", { name: "ProviderAuthError" }),
+    );
     expect(ctx.currentTurn.sessionError).toBeNull();
 
     await dispatchEvent(
       ctx,
-      sessionErrorEvent(ORCH_SESSION, { name: "ProviderAuthError", data: { message: "401" } }),
+      sessionErrorEvent(ORCH_SESSION, {
+        name: "ProviderAuthError",
+        data: { message: "401" },
+      }),
     );
     expect(ctx.currentTurn.sessionError).toBe("401");
 
@@ -774,7 +1002,10 @@ describe("dispatchEvent", () => {
           tool: "task",
           callID: "call_task",
           status: "running",
-          input: { description: "Security review", prompt: "lens: security\ngo deep" },
+          input: {
+            description: "Security review",
+            prompt: "lens: security\ngo deep",
+          },
         }),
       ),
     );
@@ -783,7 +1014,10 @@ describe("dispatchEvent", () => {
     expect(dispatch?.label).toBe("lens:security");
 
     // the next unseen sessionID consumes the queued label (FIFO contract)
-    await dispatchEvent(ctx, partUpdated(sdkTextPart("sub text", "ses_sub", 5)));
+    await dispatchEvent(
+      ctx,
+      partUpdated(sdkTextPart("sub text", "ses_sub", 5)),
+    );
     expect(ctx.labeler.entries()).toContainEqual(["ses_sub", "lens:security"]);
     expect(ctx.currentTurn.finalText).toBe("");
   });
@@ -839,7 +1073,12 @@ describe("processTerminalToolPart", () => {
 
     processTerminalToolPart(
       ctx,
-      sdkToolPart({ tool: "edit", callID: "call_e", status: "error", error: "patch failed" }),
+      sdkToolPart({
+        tool: "edit",
+        callID: "call_e",
+        status: "error",
+        error: "patch failed",
+      }),
       "orchestrator",
       true,
     );
@@ -876,7 +1115,12 @@ describe("processTerminalToolPart", () => {
 
     processTerminalToolPart(
       ctx,
-      sdkToolPart({ tool: "todowrite", callID: "call_t", status: "completed", input: todos }),
+      sdkToolPart({
+        tool: "todowrite",
+        callID: "call_t",
+        status: "completed",
+        input: todos,
+      }),
       "orchestrator",
       true,
     );
@@ -909,22 +1153,79 @@ describe("processTerminalToolPart", () => {
     );
     expect(todoTracker.cancel).toHaveBeenCalled();
   });
+
+  it("skips a replayed todowrite older than the last applied update", () => {
+    // the end-of-turn replay feeds the earliest calls the live SSE missed. if
+    // the live stream applied todowrite #2 first, replaying #1 must not
+    // regress the tracker to the older list (and flush the stale checklist).
+    const todoTracker = makeTodoTracker();
+    const ctx = makeRunnerCtx(makeClient(), { todoTracker });
+    const newerTodos = { todos: [{ content: "a", status: "completed" }] };
+    const olderTodos = { todos: [{ content: "a", status: "pending" }] };
+
+    processTerminalToolPart(
+      ctx,
+      sdkToolPart({
+        tool: "todowrite",
+        callID: "call_2",
+        status: "completed",
+        input: newerTodos,
+        end: 200,
+      }),
+      "orchestrator",
+      true,
+    );
+    processTerminalToolPart(
+      ctx,
+      sdkToolPart({
+        tool: "todowrite",
+        callID: "call_1",
+        status: "completed",
+        input: olderTodos,
+        end: 100,
+      }),
+      "orchestrator",
+      true,
+    );
+
+    expect(todoTracker.update).toHaveBeenCalledTimes(1);
+    expect(todoTracker.update).toHaveBeenCalledWith(newerTodos);
+
+    // a genuinely newer update still applies.
+    processTerminalToolPart(
+      ctx,
+      sdkToolPart({
+        tool: "todowrite",
+        callID: "call_3",
+        status: "completed",
+        input: olderTodos,
+        end: 300,
+      }),
+      "orchestrator",
+      true,
+    );
+    expect(todoTracker.update).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("consumeEvents", () => {
   it("pumps the stream, counts events, and survives a dispatch throw", async () => {
     const client = makeClient();
-    const malformed = { type: "message.part.updated" } as unknown as EventSubscribeResponse;
+    const abortController = new AbortController();
+    const malformed = {
+      type: "message.part.updated",
+    } as unknown as EventSubscribeResponse;
     client.event.subscribe.mockResolvedValue({
       stream: (async function* () {
         yield malformed; // event.properties.part access throws — must be caught
         yield partUpdated(sdkTextPart("ok", ORCH_SESSION, 3));
+        abortController.abort();
       })(),
     });
     const ctx = makeRunnerCtx(client);
     ctx.currentTurn = newTurn();
 
-    await consumeEvents(ctx, new AbortController().signal);
+    await consumeEvents(ctx, abortController.signal);
 
     expect(ctx.eventCount).toBe(2);
     expect(ctx.diagnostic.eventCount).toBe(2);
@@ -946,8 +1247,64 @@ describe("consumeEvents", () => {
     await consumeEvents(ctx, abortController.signal);
 
     expect(ctx.eventCount).toBe(1);
-    const subscribeOptions = client.event.subscribe.mock.calls[0]?.[1] as { signal: AbortSignal };
+    const subscribeOptions = client.event.subscribe.mock.calls[0]?.[1] as {
+      signal: AbortSignal;
+    };
     expect(subscribeOptions.signal).toBe(abortController.signal);
+  });
+
+  it("reconnects after a mid-stream error and keeps consuming events", async () => {
+    // a single-shot `for await` meant one dropped SSE permanently froze
+    // `lastEventAt` while the turn kept streaming over its own connection —
+    // the inner watchdog then aborted a healthy run. the loop must
+    // re-subscribe and resume processing.
+    const client = makeClient();
+    const abortController = new AbortController();
+    client.event.subscribe
+      .mockResolvedValueOnce({
+        stream: (async function* () {
+          yield partUpdated(sdkTextPart("before drop", ORCH_SESSION, 3));
+          throw new Error("ECONNRESET");
+        })(),
+      })
+      .mockResolvedValueOnce({
+        stream: (async function* () {
+          yield partUpdated(sdkTextPart("after reconnect", ORCH_SESSION, 4));
+          abortController.abort();
+        })(),
+      });
+    const ctx = makeRunnerCtx(client);
+    ctx.currentTurn = newTurn();
+    ctx.lastEventAt = 0;
+
+    await consumeEvents(ctx, abortController.signal);
+
+    expect(client.event.subscribe).toHaveBeenCalledTimes(2);
+    expect(ctx.eventCount).toBe(2);
+    expect(ctx.currentTurn.finalText).toBe("after reconnect");
+    // the reconnect must refresh the watchdog clock so the downtime doesn't
+    // read as model silence.
+    expect(ctx.lastEventAt).toBeGreaterThan(0);
+  });
+
+  it("treats an error body with no stream as a dropped connection, not a crash", async () => {
+    const client = makeClient();
+    const abortController = new AbortController();
+    client.event.subscribe
+      .mockResolvedValueOnce({ error: { message: "subscribe rejected" } })
+      .mockResolvedValueOnce({
+        stream: (async function* () {
+          yield partUpdated(sdkTextPart("recovered", ORCH_SESSION, 3));
+          abortController.abort();
+        })(),
+      });
+    const ctx = makeRunnerCtx(client);
+    ctx.currentTurn = newTurn();
+
+    await consumeEvents(ctx, abortController.signal);
+
+    expect(client.event.subscribe).toHaveBeenCalledTimes(2);
+    expect(ctx.currentTurn.finalText).toBe("recovered");
   });
 });
 
@@ -958,18 +1315,28 @@ describe("runPromptTurn", () => {
     const client = makeClient();
     const onToolUse = vi.fn();
     client.session.prompt.mockResolvedValue({
-      data: { info: assistantInfo(), parts: [sdkTextPart("turn answer", ORCH_SESSION, 9)] },
+      data: {
+        info: assistantInfo(),
+        parts: [sdkTextPart("turn answer", ORCH_SESSION, 9)],
+      },
     });
-    client.session.messages.mockImplementation(async (args: { sessionID: string }) => {
+    client.session.messages.mockImplementation(
+      async (args: { sessionID: string }) => {
       // a subagent session whose read fails must not poison the aggregate.
-      if (args.sessionID === "ses_sub") throw new Error("session store unavailable");
+        if (args.sessionID === "ses_sub")
+          throw new Error("session store unavailable");
       return {
         data: [
           {
             info: {
               role: "assistant",
               time: { created: Date.now() + 60_000 },
-              tokens: { input: 100, output: 25, reasoning: 0, cache: { read: 10, write: 5 } },
+                tokens: {
+                  input: 100,
+                  output: 25,
+                  reasoning: 0,
+                  cache: { read: 10, write: 5 },
+                },
               cost: 0.7,
             },
             parts: [
@@ -991,14 +1358,20 @@ describe("runPromptTurn", () => {
             info: {
               role: "assistant",
               time: { created: Date.now() - 60_000 },
-              tokens: { input: 999, output: 999, reasoning: 0, cache: { read: 0, write: 0 } },
+                tokens: {
+                  input: 999,
+                  output: 999,
+                  reasoning: 0,
+                  cache: { read: 0, write: 0 },
+                },
               cost: 9,
             },
             parts: [],
           },
         ],
       };
-    });
+      },
+    );
     const ctx = makeRunnerCtx(client, { onToolUse });
     ctx.labeler.labelFor("ses_sub");
 
@@ -1020,9 +1393,16 @@ describe("runPromptTurn", () => {
     });
     // SSE-connect race fallback: the tool call seen only in the message store
     // must still reach onToolUse exactly once.
-    expect(onToolUse).toHaveBeenCalledWith({ toolName: "grep", input: { pattern: "needle" } });
+    expect(onToolUse).toHaveBeenCalledWith({
+      toolName: "grep",
+      input: { pattern: "needle" },
+    });
     expect(client.session.prompt).toHaveBeenCalledWith(
-      { sessionID: ORCH_SESSION, parts: [{ type: "text", text: "go" }], model: sdkModel },
+      {
+        sessionID: ORCH_SESSION,
+        parts: [{ type: "text", text: "go" }],
+        model: sdkModel,
+      },
       { signal: expect.any(AbortSignal) },
     );
   });
@@ -1047,13 +1427,18 @@ describe("runPromptTurn", () => {
       costUsd: 0.1,
     });
     // no model → prompt body must not carry one
-    const promptBody = client.session.prompt.mock.calls[0]?.[0] as Record<string, unknown>;
+    const promptBody = client.session.prompt.mock.calls[0]?.[0] as Record<
+      string,
+      unknown
+    >;
     expect("model" in promptBody).toBe(false);
   });
 
-  it("fails on a transport error from session.prompt", async () => {
+  it("fails on a persistent transport error after bounded retries", async () => {
     const client = makeClient();
-    client.session.prompt.mockResolvedValue({ error: { message: "bad gateway" } });
+    client.session.prompt.mockResolvedValue({
+      error: { message: "bad gateway" },
+    });
     const ctx = makeRunnerCtx(client);
 
     const result = await runPromptTurn(ctx, {
@@ -1064,6 +1449,34 @@ describe("runPromptTurn", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBe("opencode prompt failed: bad gateway");
+    // initial attempt + two bounded retries, never more.
+    expect(client.session.prompt).toHaveBeenCalledTimes(3);
+  });
+
+  it("recovers from a transient transport error on retry", async () => {
+    // the post-run loop breaks on the first `success: false`, so a single
+    // ECONNRESET on the initial turn previously ended the run despite a warm
+    // server and live session.
+    const client = makeClient();
+    client.session.prompt
+      .mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"))
+      .mockResolvedValueOnce({
+        data: {
+          info: assistantInfo(),
+          parts: [sdkTextPart("recovered answer", ORCH_SESSION, 9)],
+        },
+      });
+    const ctx = makeRunnerCtx(client);
+
+    const result = await runPromptTurn(ctx, {
+      text: "go",
+      model: sdkModel,
+      signal: new AbortController().signal,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.output).toBe("recovered answer");
+    expect(client.session.prompt).toHaveBeenCalledTimes(2);
   });
 
   it("fails when the response carries neither data nor error", async () => {
@@ -1108,7 +1521,10 @@ describe("runPromptTurn", () => {
     client.session.prompt.mockResolvedValue({
       data: {
         info: assistantInfo({
-          error: { name: "ProviderAuthError", data: { message: "invalid api key" } },
+          error: {
+            name: "ProviderAuthError",
+            data: { message: "invalid api key" },
+          },
         }),
         parts: [],
       },
@@ -1148,7 +1564,10 @@ describe("runPromptTurn", () => {
 describe("runTurnGuarded", () => {
   it("returns the result when the turn resolves", async () => {
     const ctx = makeRunnerCtx(makeClient());
-    const result = await runTurnGuarded(ctx, async () => ({ success: true, output: "ok" }));
+    const result = await runTurnGuarded(ctx, async () => ({
+      success: true,
+      output: "ok",
+    }));
     expect(result).toEqual({ success: true, output: "ok" });
   });
 
@@ -1192,7 +1611,12 @@ describe("buildUsage", () => {
         newTurn(),
         assistantInfo({
           cost: 0,
-          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          tokens: {
+            input: 0,
+            output: 0,
+            reasoning: 0,
+            cache: { read: 0, write: 0 },
+          },
         }),
       ),
     ).toBeUndefined();
@@ -1265,7 +1689,9 @@ describe("opencode.run", () => {
   } {
     const dir = mkdtempSync(join(tmpdir(), "terramend-opencode-run-"));
     tempDirs.push(dir);
-    const toolState = {} as unknown as ToolState;
+    const toolState = {
+      dispatchMetrics: new DispatchRecorder(),
+    } as unknown as ToolState;
     const todoTracker = makeTodoTracker();
     const onToolUse = vi.fn();
     const ctx = {
@@ -1309,7 +1735,9 @@ describe("opencode.run", () => {
       return proc as unknown as ReturnType<typeof nodeSpawn>;
     });
     client = makeClient();
-    createOpencodeClientMock.mockReturnValue(client as unknown as OpencodeClient);
+    createOpencodeClientMock.mockReturnValue(
+      client as unknown as OpencodeClient,
+    );
     // exercise one warm-session resume turn (gate retry / reflection re-entry)
     // before settling on the resumed result.
     runPostRunRetryLoopMock.mockImplementation(async (params) => {
@@ -1326,9 +1754,15 @@ describe("opencode.run", () => {
     toolState.learningsFilePath = "/tmp/run/learnings.md";
     client.session.prompt.mockImplementation(async () => {
       // server stderr → provider-error attribution (handler attached by run())
-      proc.stderr.emit("data", Buffer.from('upstream said "status": 429 try later\n'));
+      proc.stderr.emit(
+        "data",
+        Buffer.from('upstream said "status": 429 try later\n'),
+      );
       return {
-        data: { info: assistantInfo(), parts: [sdkTextPart("all done", ORCH_SESSION, 9)] },
+        data: {
+          info: assistantInfo(),
+          parts: [sdkTextPart("all done", ORCH_SESSION, 9)],
+        },
       };
     });
     client.session.messages.mockResolvedValue({
@@ -1337,7 +1771,12 @@ describe("opencode.run", () => {
           info: {
             role: "assistant",
             time: { created: Date.now() + 60_000 },
-            tokens: { input: 100, output: 25, reasoning: 0, cache: { read: 10, write: 5 } },
+            tokens: {
+              input: 100,
+              output: 25,
+              reasoning: 0,
+              cache: { read: 10, write: 5 },
+            },
             cost: 0.7,
           },
           parts: [
@@ -1374,7 +1813,10 @@ describe("opencode.run", () => {
     };
     expect(promptBody.sessionID).toBe(ORCH_SESSION);
     expect(promptBody.parts).toEqual([{ type: "text", text: "do the task" }]);
-    expect(promptBody.model).toEqual({ providerID: "anthropic", modelID: "claude-opus-4-7" });
+    expect(promptBody.model).toEqual({
+      providerID: "anthropic",
+      modelID: "claude-opus-4-7",
+    });
 
     // spawn env carries the security config + sandbox + redirected HOME
     const spawnOptions = nodeSpawnMock.mock.calls[0]?.[2] as {
@@ -1394,7 +1836,9 @@ describe("opencode.run", () => {
     expect(securityConfig.permission.bash).toBe("deny");
     // the config header is only the placeholder — the raw token is never in it.
     expect(JSON.stringify(securityConfig.mcp ?? {})).not.toContain(MCP_TOKEN);
-    const permission = JSON.parse(spawnOptions.env.OPENCODE_PERMISSION ?? "{}") as {
+    const permission = JSON.parse(
+      spawnOptions.env.OPENCODE_PERMISSION ?? "{}",
+    ) as {
       external_directory: Record<string, string>;
     };
     expect(permission.external_directory["*"]).toBe("deny");
@@ -1403,7 +1847,13 @@ describe("opencode.run", () => {
     // gate plugin dropped into the tmpdir-redirected XDG plugin dir
     expect(
       existsSync(
-        join(ctx.tmpdir, ".config", "opencode", "plugin", TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME),
+        join(
+          ctx.tmpdir,
+          ".config",
+          "opencode",
+          "plugin",
+          TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME,
+        ),
       ),
     ).toBe(true);
 
@@ -1422,10 +1872,15 @@ describe("opencode.run", () => {
     );
 
     // stderr provider-error attribution reached the shared diagnostic
-    expect(toolState.agentDiagnostic?.lastProviderError).toBe("rate limited (429)");
+    expect(toolState.agentDiagnostic?.lastProviderError).toBe(
+      "rate limited (429)",
+    );
 
     // end-of-turn fallback replayed the store-only tool call
-    expect(onToolUse).toHaveBeenCalledWith({ toolName: "read", input: { filePath: "src/x.ts" } });
+    expect(onToolUse).toHaveBeenCalledWith({
+      toolName: "read",
+      input: { filePath: "src/x.ts" },
+    });
 
     // success path flushes todos; teardown kills the server process
     expect(todoTracker.flush).toHaveBeenCalledTimes(1);
@@ -1452,14 +1907,18 @@ describe("opencode.run", () => {
     const result = await opencode.run(ctx);
 
     expect(result.success).toBe(true);
-    const spawnOptions = nodeSpawnMock.mock.calls[0]?.[2] as { env: NodeJS.ProcessEnv };
+    const spawnOptions = nodeSpawnMock.mock.calls[0]?.[2] as {
+      env: NodeJS.ProcessEnv;
+    };
     expect(spawnOptions.env.XDG_DATA_HOME).toBe("/var/lib/terramend");
     expect("OPENAI_API_KEY" in spawnOptions.env).toBe(false);
   });
 
   it("fails fast when session.create errors, surviving a teardown kill failure", async () => {
     const { ctx } = makeRunCtx();
-    client.session.create.mockResolvedValue({ error: { message: "out of sessions" } });
+    client.session.create.mockResolvedValue({
+      error: { message: "out of sessions" },
+    });
     // both the group kill and the direct kill fail — close() rejects and the
     // run() finally must swallow it (debug log) without masking the result.
     proc.kill.mockImplementation(() => {
@@ -1469,14 +1928,18 @@ describe("opencode.run", () => {
     const result = await opencode.run(ctx);
 
     expect(result.success).toBe(false);
-    expect(result.error).toBe("opencode session.create failed: out of sessions");
+    expect(result.error).toBe(
+      "opencode session.create failed: out of sessions",
+    );
     expect(client.session.prompt).not.toHaveBeenCalled();
     expect(proc.kill).toHaveBeenCalled();
   });
 
   it("cancels the todo tracker when the final verdict is a failure", async () => {
     const { ctx, todoTracker } = makeRunCtx();
-    client.session.prompt.mockResolvedValue({ error: { message: "transport down" } });
+    client.session.prompt.mockResolvedValue({
+      error: { message: "transport down" },
+    });
     // a broken SSE subscription must be survivable (warning, not a crash)
     client.event.subscribe.mockRejectedValue(new Error("sse broke"));
 

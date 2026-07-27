@@ -2,16 +2,29 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import { walkTfFiles } from "#app/mcp/modules";
-import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
+import {
+  loadProvidersSchema,
+  unknownArgsForResource,
+} from "#app/mcp/providerSchema";
+import { matchBraceBody, skipNonCode } from "#app/mcp/terraform/hcl";
+import {
+  checkovTypeToLanguage,
+  trivyTypeToLanguage,
+} from "#app/mcp/terraform/iacLanguages";
+import { scanNative } from "#app/mcp/terraform/nativeScan";
 import {
   type ResolvedRoot,
   resolveBaseRef,
   resolveRoots,
   toRepoRelative,
 } from "#app/mcp/terraform/paths";
-import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
+import {
+  egressEnvFor,
+  type ToolsNetworkDirective,
+} from "#app/mcp/terraform/scannerEgress";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { run, runTf } from "#app/mcp/terraform/subprocess";
+import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
 import {
   buildConcern,
   type Concern,
@@ -23,7 +36,10 @@ import {
   skipped,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { type ResolvedToolSelection, scannerToolId } from "#app/utils/toolSelection";
+import {
+  type ResolvedToolSelection,
+  scannerToolId,
+} from "#app/utils/toolSelection";
 
 // dirs already `terraform init`-ed this process, so repeated scans don't re-init.
 const initedDirs = new Set<string>();
@@ -36,17 +52,26 @@ const initedDirs = new Set<string>();
  * `-input=false` keeps it non-interactive. Network-dependent and best-effort: if
  * it fails (offline, private module, etc.) validate still runs, just shallow.
  */
-function ensureTerraformInit(cwd: string, extraEnv?: Record<string, string>): void {
+function ensureTerraformInit(
+  cwd: string,
+  extraEnv?: Record<string, string>,
+): void {
   if (initedDirs.has(cwd)) return;
   // `extraEnv` carries the optional module-fetch credential so init can
   // resolve a private cross-repo `git::` module; absent for the common case.
   // runTf falls back to `tofu` when `terraform` isn't installed.
-  const r = runTf(["init", "-backend=false", "-input=false", "-no-color"], cwd, extraEnv);
+  const r = runTf(
+    ["init", "-backend=false", "-input=false", "-no-color"],
+    cwd,
+    extraEnv,
+  );
   // mark done even on non-zero: a failed init won't succeed on retry within the
   // same run, and we don't want to re-run it for every scanner call.
   initedDirs.add(cwd);
   if (r.status !== 0 && !r.missing) {
-    log.info(`» terraform init (for validate) did not complete cleanly — validate may be shallow`);
+    log.info(
+      `» terraform init (for validate) did not complete cleanly — validate may be shallow`,
+    );
   }
 }
 
@@ -57,11 +82,17 @@ export function scanFmt(cwd: string): ScannerOutcome {
   // coverage (identical CLI surface; the source label stays "terraform-fmt" so
   // rule ids and content hashes never fork on the binary name).
   const r = runTf(["fmt", "-check", "-recursive", "-list=true"], cwd);
-  if (r.missing) return skipped("terraform-fmt", "terraform (or tofu) not installed");
+  if (r.missing)
+    return skipped("terraform-fmt", "terraform (or tofu) not installed");
   // exit 0 = all formatted; exit 3 = files need formatting (lists them on stdout);
   // other non-zero = real error (e.g. parse failure) — surface nothing, validate covers it.
-  if (r.status === 0) return { source: "terraform-fmt", ran: true, concerns: [] };
-  return { source: "terraform-fmt", ran: true, concerns: parseFmtOutput(r.stdout, cwd) };
+  if (r.status === 0)
+    return { source: "terraform-fmt", ran: true, concerns: [] };
+  return {
+    source: "terraform-fmt",
+    ran: true,
+    concerns: parseFmtOutput(r.stdout, cwd),
+  };
 }
 
 /** `terraform fmt -check -list=true` prints one unformatted file path per line. */
@@ -104,10 +135,14 @@ const VALIDATE_NOISE = [
 ];
 
 /** run `terraform validate` in one root and return concerns re-based onto cwd. */
-function scanValidateRoot(root: ResolvedRoot, extraEnv?: Record<string, string>): ScannerOutcome {
+function scanValidateRoot(
+  root: ResolvedRoot,
+  extraEnv?: Record<string, string>,
+): ScannerOutcome {
   ensureTerraformInit(root.absDir, extraEnv);
   const r = runTf(["validate", "-json"], root.absDir);
-  if (r.missing) return skipped("terraform-validate", "terraform (or tofu) not installed");
+  if (r.missing)
+    return skipped("terraform-validate", "terraform (or tofu) not installed");
   try {
     const concerns = parseValidateOutput(r.stdout, root.absDir).map((c) =>
       rebaseConcern(c, root.relDir),
@@ -119,7 +154,10 @@ function scanValidateRoot(root: ResolvedRoot, extraEnv?: Record<string, string>)
     // `-json`), NOT a clean tree. Flag it as unvalidated so the tool fails
     // closed rather than reporting this root as passing.
     return {
-      ...skipped("terraform-validate", "could not parse `terraform validate -json` output"),
+      ...skipped(
+        "terraform-validate",
+        "could not parse `terraform validate -json` output",
+      ),
       unvalidated: 1,
     };
   }
@@ -131,7 +169,10 @@ function scanValidateRoot(root: ResolvedRoot, extraEnv?: Record<string, string>)
  * whole tree), so a multi-root repo only catches subdir-root validate errors
  * when we visit each root.
  */
-export function scanValidate(cwd: string, extraEnv?: Record<string, string>): ScannerOutcome {
+export function scanValidate(
+  cwd: string,
+  extraEnv?: Record<string, string>,
+): ScannerOutcome {
   const roots = resolveRoots(cwd);
   const concerns: Concern[] = [];
   let anyRan = false;
@@ -151,17 +192,27 @@ export function scanValidate(cwd: string, extraEnv?: Record<string, string>): Sc
     return sawMissing
       ? skipped("terraform-validate", "terraform not installed")
       : {
-          ...skipped("terraform-validate", "could not parse `terraform validate -json` output"),
+          ...skipped(
+            "terraform-validate",
+            "could not parse `terraform validate -json` output",
+          ),
           unvalidated,
         };
   }
-  return { source: "terraform-validate", ran: true, concerns: dedupe(concerns), unvalidated };
+  return {
+    source: "terraform-validate",
+    ran: true,
+    concerns: dedupe(concerns),
+    unvalidated,
+  };
 }
 
 /** parse `terraform validate -json`; keeps real errors, drops uninitialized-dir noise. */
 export function parseValidateOutput(stdout: string, cwd = ""): Concern[] {
   const parsed = parseScannerJson(ValidateOutput, stdout, "terraform validate");
-  const diags = (parsed.diagnostics ?? []).filter((d) => d.severity === "error");
+  const diags = (parsed.diagnostics ?? []).filter(
+    (d) => d.severity === "error",
+  );
   const concerns: Concern[] = [];
   for (const d of diags) {
     const text = `${d.summary ?? ""} ${d.detail ?? ""}`.toLowerCase();
@@ -188,7 +239,9 @@ const ValidateDiagnostic = type({
   "detail?": "string",
   "range?": { "filename?": "string", "start?": { "line?": "number" } },
 });
-const ValidateOutput = type({ "diagnostics?": ValidateDiagnostic.array().or("null") });
+const ValidateOutput = type({
+  "diagnostics?": ValidateDiagnostic.array().or("null"),
+});
 
 // --- provider-version awareness ------------------------------------
 
@@ -263,7 +316,10 @@ export function parseRequiredProviders(hcl: string): ProviderRequirement[] {
     }
     // legacy string form: name = "version" — run on the body with object blocks
     // stripped so an object's inner `source =`/`version =` lines aren't matched.
-    const bodyNoObjects = body.replace(/([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*\{[^}]*\}/g, "");
+    const bodyNoObjects = body.replace(
+      /([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*\{[^}]*\}/g,
+      "",
+    );
     const strRe = /([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*"([^"]+)"/g;
     // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
     while ((m = strRe.exec(bodyNoObjects)) !== null) {
@@ -279,7 +335,9 @@ export function parseRequiredProviders(hcl: string): ProviderRequirement[] {
 /** read the repo's `*.tf` files (recursively — root + subdir roots + nested
  * modules) and parse their pinned provider requirements (best-effort; an
  * unreadable tree yields none). First declaration of a provider wins. */
-export function collectProviderRequirements(cwd: string): ProviderRequirement[] {
+export function collectProviderRequirements(
+  cwd: string,
+): ProviderRequirement[] {
   let text = "";
   for (const f of walkTfFiles(cwd)) {
     try {
@@ -339,72 +397,6 @@ export function parseResourceArguments(hcl: string): ResourceArguments[] {
     out.push({ resourceType, name, args: topLevelArgNames(body.text) });
   }
   return out;
-}
-
-/**
- * A non-code span in HCL — a `"…"` string, a `#`/`//` line comment, or a
- * `<<EOF` heredoc — that the brace/argument scanners must skip wholesale (an
- * interpolation's `${…}`, a commented `}`, or a heredoc's `key = value` lines
- * would otherwise corrupt brace depth or fabricate arguments). Returned for a
- * span starting at `i`: `end` is the index of its LAST char (caller resumes at
- * `end + 1`), and `endsLine` is true when the span finished at a line boundary
- * (comment / heredoc — the next token begins a fresh statement). null when `i`
- * isn't the start of a non-code span. Single source of truth for both scanners.
- */
-function skipNonCode(s: string, i: number): { end: number; endsLine: boolean } | null {
-  const ch = s[i];
-  // double-quoted string (with `\` escapes). Ends mid-line.
-  if (ch === '"') {
-    let j = i + 1;
-    while (j < s.length && s[j] !== '"') {
-      if (s[j] === "\\") j++;
-      j++;
-    }
-    return { end: j, endsLine: false };
-  }
-  // heredoc body (`<<EOF` / `<<-EOF` / `<<~EOF`) — arbitrary text.
-  if (ch === "<" && s[i + 1] === "<") {
-    const m = /^<<[-~]?([A-Za-z_][A-Za-z0-9_]*)/.exec(s.slice(i, i + 80));
-    if (m) {
-      const delim = m[1];
-      const openNl = s.indexOf("\n", i);
-      if (openNl === -1) return { end: s.length - 1, endsLine: true };
-      // the closing delimiter sits alone on its own line (optionally indented).
-      const closeRe = new RegExp(`\\n[ \\t]*${delim}[ \\t]*(?=\\n|$)`);
-      const cm = closeRe.exec(s.slice(openNl));
-      const end = cm ? openNl + cm.index + cm[0].length - 1 : s.length - 1;
-      return { end, endsLine: true };
-    }
-  }
-  // `#` or `//` line comment.
-  if (ch === "#" || (ch === "/" && s[i + 1] === "/")) {
-    const nl = s.indexOf("\n", i);
-    return { end: nl === -1 ? s.length - 1 : nl, endsLine: true };
-  }
-  return null;
-}
-
-/** brace-match from an opening `{` at `open`; returns the inner text + end index
- * (the matching `}`), string/comment/heredoc-aware so interpolation braces, a
- * commented `}`, or a heredoc body don't fool it. */
-function matchBraceBody(hcl: string, open: string | number): { text: string; end: number } | null {
-  const start = typeof open === "number" ? open : -1;
-  if (start < 0) return null;
-  let depth = 0;
-  for (let i = start; i < hcl.length; i++) {
-    const span = skipNonCode(hcl, i);
-    if (span) {
-      i = span.end;
-      continue;
-    }
-    const ch = hcl[i];
-    if (ch === "{") depth++;
-    else if (ch === "}") {
-      depth--;
-      if (depth === 0) return { text: hcl.slice(start + 1, i), end: i };
-    }
-  }
-  return null;
 }
 
 /** extract the depth-0 argument names from a resource block body (string-,
@@ -504,7 +496,11 @@ export function checkArgumentsAgainstSchema(cwd: string): {
       continue;
     }
     for (const block of parseResourceArguments(text)) {
-      const verdict = unknownArgsForResource(schema, block.resourceType, block.args);
+      const verdict = unknownArgsForResource(
+        schema,
+        block.resourceType,
+        block.args,
+      );
       if (!verdict.unknownResourceType && verdict.unknown.length > 0) {
         out.push({
           resource_type: block.resourceType,
@@ -516,6 +512,32 @@ export function checkArgumentsAgainstSchema(cwd: string): {
     }
   }
   return { checked: true, unknown_arguments: out };
+}
+
+/** A parsed resource block plus the file it came from. `parseResourceArguments`
+ *  works on one file's text and so cannot carry a location; the transform-pack
+ *  matcher (TC-2.2) needs one to tell the agent WHERE to edit. */
+export interface LocatedResource extends ResourceArguments {
+  /** repo-relative file the resource is declared in. */
+  file: string;
+}
+
+/** Every `resource` block under `cwd`, with its file. Best-effort in the same
+ *  way as `collectProviderRequirements` — an unreadable file is skipped rather
+ *  than failing the walk. */
+export function collectResourceArguments(cwd: string): LocatedResource[] {
+  const out: LocatedResource[] = [];
+  for (const f of walkTfFiles(cwd)) {
+    let text: string;
+    try {
+      text = readFileSync(join(cwd, f), "utf8");
+    } catch {
+      continue;
+    }
+    for (const block of parseResourceArguments(text))
+      out.push({ ...block, file: f });
+  }
+  return out;
 }
 
 // --- tflint ---------------------------------------------------------------
@@ -544,13 +566,18 @@ const tflintInitedDirs = new Set<string>();
  * repo. Best-effort and network-dependent: a failed init just leaves tflint
  * running its core rules, exactly as before.
  */
-function ensureTflintInit(cwd: string): void {
+function ensureTflintInit(
+  cwd: string,
+  extraEnv?: Record<string, string>,
+): void {
   if (tflintInitedDirs.has(cwd)) return;
   // mark first: a failed init won't succeed on retry within the same run, and
   // we don't want to re-attempt the network fetch on every scanner call.
   tflintInitedDirs.add(cwd);
   if (!existsSync(join(cwd, ".tflint.hcl"))) return;
-  const r = run("tflint", ["--init"], cwd);
+  // under egress denial the overlay still admits GitHub's release hosts, so
+  // ruleset plugins install; everything else dies at the blackhole proxy.
+  const r = run("tflint", ["--init"], cwd, extraEnv);
   if (r.status !== 0 && !r.missing) {
     log.info(
       "» tflint --init did not complete cleanly — provider ruleset plugins may be unavailable",
@@ -558,12 +585,27 @@ function ensureTflintInit(cwd: string): void {
   }
 }
 
-export function scanTflint(cwd: string): ScannerOutcome {
-  ensureTflintInit(cwd);
-  const r = run("tflint", ["--format", "json", "--recursive"], cwd);
+export function scanTflint(
+  cwd: string,
+  network?: ToolsNetworkDirective,
+): ScannerOutcome {
+  assertToolchainIntegrity("tflint", cwd);
+  const egress = egressEnvFor("tflint", network);
+  ensureTflintInit(cwd, egress ?? undefined);
+  const r = run(
+    "tflint",
+    ["--format", "json", "--recursive"],
+    cwd,
+    egress ?? undefined,
+  );
   if (r.missing) return skipped("tflint", "tflint not installed");
   try {
-    return { source: "tflint", ran: true, concerns: parseTflintOutput(r.stdout, cwd) };
+    return {
+      source: "tflint",
+      ran: true,
+      concerns: parseTflintOutput(r.stdout, cwd),
+      ...(egress ? { egress_isolation: "partial" as const } : {}),
+    };
   } catch {
     return skipped("tflint", "could not parse tflint json output");
   }
@@ -599,11 +641,28 @@ const TflintOutput = type({ "issues?": TflintIssue.array().or("null") });
 // tfsec was archived by Aqua and folded into Trivy; `trivy config` is its
 // maintained successor with a larger ruleset (the AVD-* checks). `--quiet`
 // keeps Trivy's progress chatter off stdout so the JSON parses cleanly.
-function scanTrivy(cwd: string): ScannerOutcome {
-  const r = run("trivy", ["config", "--format", "json", "--quiet", "."], cwd);
+function scanTrivy(
+  cwd: string,
+  network?: ToolsNetworkDirective,
+): ScannerOutcome {
+  // Supply-chain gate: refuse to execute a known-compromised trivy build
+  // (GHSA-69fq-xp46-6x23). Throws — a backdoored scanner is not a 'skip'.
+  assertToolchainIntegrity("trivy", cwd);
+  const egress = egressEnvFor("trivy", network);
+  const r = run(
+    "trivy",
+    ["config", "--format", "json", "--quiet", "."],
+    cwd,
+    egress ?? undefined,
+  );
   if (r.missing) return skipped("trivy", "trivy not installed");
   try {
-    return { source: "trivy", ran: true, concerns: parseTrivyOutput(r.stdout, cwd) };
+    return {
+      source: "trivy",
+      ran: true,
+      concerns: parseTrivyOutput(r.stdout, cwd),
+      ...(egress ? { egress_isolation: "partial" as const } : {}),
+    };
   } catch {
     return skipped("trivy", "could not parse trivy json output");
   }
@@ -681,13 +740,14 @@ const SNIPPET_MAX_CHARS = 1000;
 /** The offending source from a trivy finding's `CauseMetadata.Code.Lines`:
  *  prefer the lines trivy marked as the cause, else the whole shown window.
  *  Returns null when trivy attached no code (older trivy / `--quiet` edge). */
-function trivyCodeSnippet(lines: TrivyCodeLine[] | null | undefined): string | null {
+function trivyCodeSnippet(
+  lines: TrivyCodeLine[] | null | undefined,
+): string | null {
   if (!lines?.length) return null;
   const cause = lines.filter((l) => l.IsCause && !l.Truncated);
-  const picked = (cause.length ? cause : lines.filter((l) => !l.Truncated)).slice(
-    0,
-    SNIPPET_MAX_LINES,
-  );
+  const picked = (
+    cause.length ? cause : lines.filter((l) => !l.Truncated)
+  ).slice(0, SNIPPET_MAX_LINES);
   return tidySnippet(picked.map((l) => l.Content ?? ""));
 }
 
@@ -698,7 +758,10 @@ function trivyCodeSnippet(lines: TrivyCodeLine[] | null | undefined): string | n
  * read the flagged line from disk. Files are read once and cached; a missing or
  * unreadable file just leaves the snippet null. Pure-ish (read-only I/O).
  */
-export function attachSourceSnippets(concerns: Concern[], cwd: string): Concern[] {
+export function attachSourceSnippets(
+  concerns: Concern[],
+  cwd: string,
+): Concern[] {
   const cache = new Map<string, string[] | null>();
   const fileLines = (file: string): string[] | null => {
     const cached = cache.get(file);
@@ -730,7 +793,9 @@ function tidySnippet(rawLines: string[]): string | null {
   while (lines.length && lines[lines.length - 1]?.trim() === "") lines.pop();
   if (!lines.length) return null;
   const indent = Math.min(
-    ...lines.filter((l) => l.trim() !== "").map((l) => l.length - l.trimStart().length),
+    ...lines
+      .filter((l) => l.trim() !== "")
+      .map((l) => l.length - l.trimStart().length),
   );
   const text = lines.map((l) => l.slice(indent)).join("\n");
   return text.trim() ? text.slice(0, SNIPPET_MAX_CHARS) : null;
@@ -750,6 +815,7 @@ function scanCheckov(
   cwd: string,
   downloadExternalModules = false,
   frameworks: string[] = ["terraform", "terraform_json"],
+  network?: ToolsNetworkDirective,
 ): ScannerOutcome {
   // `--framework` pins checkov to EXACTLY the languages this run scopes to
   // (derived from `iac_languages` ∩ what the tree contains — see
@@ -767,12 +833,31 @@ function scanCheckov(
   // naive re-scan with it off stops looking inside the adopted module, so a pile
   // of findings would vanish without being fixed — a false ✗→✓ ("finding-
   // laundering"). Off by default keeps the normal scan fast and offline.
-  const args = ["-d", ".", "--framework", ...frameworks, "-o", "json", "--quiet"];
+  // Same integrity gate as trivy/tflint. No checkov advisory exists today, so
+  // this is a no-op denylist check — but it also probes the version, which the
+  // evidence bundle's provenance block records (A.3): the signed bundle names
+  // the exact scanner builds that produced its findings.
+  assertToolchainIntegrity("checkov", cwd);
+  const egress = egressEnvFor("checkov", network);
+  const args = [
+    "-d",
+    ".",
+    "--framework",
+    ...frameworks,
+    "-o",
+    "json",
+    "--quiet",
+  ];
   if (downloadExternalModules) args.push("--download-external-modules", "true");
-  const r = run("checkov", args, cwd);
+  const r = run("checkov", args, cwd, egress ?? undefined);
   if (r.missing) return skipped("checkov", "checkov not installed");
   try {
-    return { source: "checkov", ran: true, concerns: parseCheckovOutput(r.stdout, cwd) };
+    return {
+      source: "checkov",
+      ran: true,
+      concerns: parseCheckovOutput(r.stdout, cwd),
+      ...(egress ? { egress_isolation: "partial" as const } : {}),
+    };
   } catch {
     return skipped("checkov", "could not parse checkov json output");
   }
@@ -798,7 +883,8 @@ export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
           source: "checkov",
           rule,
           file: toRepoRelative(check.file_path, cwd),
-          line: typeof startLine === "number" && startLine > 0 ? startLine : null,
+          line:
+            typeof startLine === "number" && startLine > 0 ? startLine : null,
           severity: lowerSeverity(check.severity ?? undefined),
           category: "security",
           evidence: check.check_name ?? rule,
@@ -814,9 +900,13 @@ export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
 
 /** The offending source from a checkov finding's `code_block` — an array of
  *  `[lineNumber, content]` pairs for the flagged resource block. */
-function checkovCodeSnippet(block: [number, string][] | null | undefined): string | null {
+function checkovCodeSnippet(
+  block: [number, string][] | null | undefined,
+): string | null {
   if (!block?.length) return null;
-  return tidySnippet(block.slice(0, SNIPPET_MAX_LINES).map(([, content]) => content ?? ""));
+  return tidySnippet(
+    block.slice(0, SNIPPET_MAX_LINES).map(([, content]) => content ?? ""),
+  );
 }
 
 const CheckovFailedCheck = type({
@@ -843,7 +933,10 @@ export function changedTerraformFiles(cwd: string): Set<string> | null {
   const base = resolveBaseRef(cwd);
   if (!base) return null;
   const mergeBase = run("git", ["merge-base", base, "HEAD"], cwd);
-  const from = mergeBase.status === 0 && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : base;
+  const from =
+    mergeBase.status === 0 && mergeBase.stdout.trim()
+      ? mergeBase.stdout.trim()
+      : base;
   const diff = run("git", ["diff", "--name-only", from, "HEAD"], cwd);
   if (diff.status !== 0) return null;
   // `git diff` reports paths relative to the repo ROOT, but a concern's
@@ -855,7 +948,10 @@ export function changedTerraformFiles(cwd: string): Set<string> | null {
   // stripping the cwd→root prefix and discarding anything outside it, so both
   // sides are cwd-relative.
   const prefixResult = run("git", ["rev-parse", "--show-prefix"], cwd);
-  const prefix = prefixResult.status === 0 ? prefixResult.stdout.trim().replace(/\\/g, "/") : "";
+  const prefix =
+    prefixResult.status === 0
+      ? prefixResult.stdout.trim().replace(/\\/g, "/")
+      : "";
   const files: string[] = [];
   for (const raw of diff.stdout.split("\n")) {
     let f = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "");
@@ -886,29 +982,62 @@ export interface RunScannersOptions {
    * Terraform-only pair — the fix loop never widens; the read-only Assess path
    * passes the language-scope-derived set for multi-language breadth. */
   checkovFrameworks?: string[] | undefined;
+  /** per-scanner egress policy (supply-chain 0.2, the `tools_network` input).
+   * A denied tool runs under the blackhole-proxy env overlay and its outcome
+   * records `egress_isolation: "partial"`. Absent ⇒ open egress (today's
+   * behaviour) — deny is opt-in. */
+  toolsNetwork?: ToolsNetworkDirective | undefined;
 }
 
 /** run every scanner once over `cwd`. shared by `terraform_scan` and the
  * deterministic remediation verifier so both see the identical toolchain. A
  * scanner the selection has turned off is emitted as `skipped` (never run), so
  * the gate applies identically to the scan and its verification re-scan. */
-export function runScanners(cwd: string, opts: RunScannersOptions = {}): ScannerOutcome[] {
-  const { selection, terraformEnv, downloadExternalModules, checkovFrameworks } = opts;
-  const gate = (source: Concern["source"], runner: () => ScannerOutcome): ScannerOutcome => {
+export function runScanners(
+  cwd: string,
+  opts: RunScannersOptions = {},
+): ScannerOutcome[] {
+  const {
+    selection,
+    terraformEnv,
+    downloadExternalModules,
+    checkovFrameworks,
+    toolsNetwork,
+  } = opts;
+  const gate = (
+    source: Concern["source"],
+    runner: () => ScannerOutcome,
+  ): ScannerOutcome => {
     if (!selection) return runner();
     const id = scannerToolId(source);
     if (id && !selection.enabled(id)) {
-      return skipped(source, selection.offReason(id) ?? "disabled by tools_enabled");
+      return skipped(
+        source,
+        selection.offReason(id) ?? "disabled by tools_enabled",
+      );
     }
     return runner();
   };
-  return [
+  const upstream = [
+    // validate runs first so its `terraform init` has happened by the time the
+    // native pack asks for the provider schema — otherwise the persisted-secret
+    // rule would report a coverage gap on a tree that could in fact be judged.
     gate("terraform-fmt", () => scanFmt(cwd)),
     gate("terraform-validate", () => scanValidate(cwd, terraformEnv)),
-    gate("tflint", () => scanTflint(cwd)),
-    gate("trivy", () => scanTrivy(cwd)),
-    gate("checkov", () => scanCheckov(cwd, downloadExternalModules, checkovFrameworks)),
+    gate("tflint", () => scanTflint(cwd, toolsNetwork)),
+    gate("trivy", () => scanTrivy(cwd, toolsNetwork)),
+    gate("checkov", () =>
+      scanCheckov(
+        cwd,
+        downloadExternalModules,
+        checkovFrameworks,
+        toolsNetwork,
+      ),
+    ),
   ];
+  // The native pack is never gated: it is our own code, carries no third-party
+  // licence, and shells out to nothing (`scannerToolId` returns null for it).
+  return [...upstream, scanNative(cwd)];
 }
 
 export interface RemediationVerdict {
