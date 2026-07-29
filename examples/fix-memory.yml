@@ -45,6 +45,9 @@ jobs:
           terraform_wrapper: false
       - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
+          version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
       - name: Run Terramend (with proven-fix memory)

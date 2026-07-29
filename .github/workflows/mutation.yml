@@ -2,14 +2,41 @@ name: Mutation tests
 
 # Stryker mutation testing over the guardrail surface (see stryker.config.json
 # `mutate`): the signal that the tests would actually CATCH a broken guardrail,
-# not merely execute it. Scheduled weekly (too slow for per-PR) + manual
-# dispatch. The run fails when the mutation score drops below the configured
+# not merely execute it. Too slow for per-PR, so it runs weekly by schedule when
+# healthy (see the parked note below). The run fails when the score drops below the
 # `thresholds.break` floor — seeded from the first green run (70.56% on
 # 2026-07-02, floor 68); ratchet it up as survivors are killed, never down.
+#
+# ⚠️ CURRENTLY BLOCKED, AND DELIBERATELY PARKED — this job cannot produce a score
+# today, for two reasons that both PREDATE the 2026-07-27 audit remediation
+# (verified 2026-07-28 by running it locally). Decision 2026-07-28: park it until
+# Stryker supports TypeScript 7 rather than pin an old TS or patch the config —
+# either would make the job pass while still scoring zero mutants, turning a known
+# gap into a false guarantee. The weekly `schedule` is therefore REMOVED (a cron
+# that is red by construction trains everyone to ignore red); the workflow and its
+# stryker.config.json surface stay put, and `workflow_dispatch` is the one-click
+# re-test when upstream lands support. Do not read this as a guardrail regression:
+#
+#   1. Stryker 9.6.1 is incompatible with TypeScript 7. Its sandbox
+#      TSConfigPreprocessor calls `ts.parseConfigFileTextToJson`, one of the
+#      legacy JS compiler APIs that the Go-native TS 7 removed (`typescript@7.0.2`
+#      exports neither it nor `readConfigFile`), so the run dies before any
+#      mutant executes. 9.6.1 IS the latest release — there is no version to
+#      upgrade to. THIS is the unblock condition: when a Stryker release supports
+#      TS 7, re-enable the `schedule` below and re-baseline `thresholds.break`.
+#   2. Bypassing (1) locally, the DRY RUN still fails: `refactor.test.ts`'s
+#      "refuses a vacuous pass…" case shells out to real git and reports
+#      `Command failed: git add -A` inside Stryker's sandbox copy. Needs the
+#      git-backed fixtures made sandbox-safe before a score is trustworthy.
+#
+# The guardrail modules added to `mutate` in the audit (secrets/shell/git/token)
+# are correct and stay — they take effect the moment the above is unblocked. The
+# `thresholds.break` floor of 68 is from the last green run and will need
+# re-baselining against the widened surface on the first successful run.
 
 on:
-  schedule:
-    - cron: "0 3 * * 1" # weekly, Mondays 03:00 UTC
+  # Weekly schedule intentionally disabled while blocker (1) above stands — restore
+  # `schedule: - cron: "0 3 * * 1"` (Mondays 03:00 UTC) once Stryker supports TS 7.
   workflow_dispatch:
 
 # Least-privilege default token: this job only reads the checkout (same

@@ -13,7 +13,7 @@ permissions:
 
 # Cancel a superseded run on the same ref — a new push/PR-update makes the
 # in-flight CI obsolete, so don't burn a runner finishing it. (Releases use the
-# opposite policy; see the release workflow.)
+# opposite policy — cancel-in-progress: false.)
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -36,7 +36,28 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # LINT ONLY — `lint:rules` is `biome lint .`, deliberately not `biome check`
+      # / `biome ci`, which also enforce formatting.
+      #
+      # The reason is NOT Biome version drift (the version is exact-pinned in
+      # package.json and the lockfile is frozen, so CI runs the identical binary
+      # as local). It is that this tree predates the current formatter config:
+      # `biome ci` reports ~376 formatting errors across ~400 files today. Turning
+      # it on means one mass-reformat commit that rewrites most of the repo and
+      # destroys `git blame`, on a CRLF checkout — a deliberate, standalone change,
+      # not a side effect of tightening CI. Until then, formatting is advisory via
+      # `pnpm format`, and this gate stays honest about what it does and doesn't
+      # enforce.
+      - run: pnpm lint:rules
       - run: pnpm check:entrypoints
+      # Dead-code / dead-dependency gate. Scoped (knip.json `exclude`) to the
+      # high-signal categories — unused FILES, unused and unlisted DEPENDENCIES,
+      # unlisted BINARIES — and green today. Unused *exports* are deliberately
+      # excluded: there are ~160, mostly types and constants held for tests or the
+      # internal API surface, and gating on that backlog would train people to
+      # ignore the tool. This is the check that would have caught the five unused
+      # devDependencies Renovate had been bumping for nothing.
+      - run: pnpm knip
       # Fail fast if a committed generated doc (action-inputs / models /
       # security-model) is stale — actionable in seconds rather than surfacing
       # deep in the instrumented coverage run.
@@ -65,3 +86,25 @@ jobs:
         with:
           skip_push: "true"
           fix: "false"
+
+  # Static analysis of the workflows themselves. pinact proves every `uses:` is
+  # SHA-pinned; zizmor covers the rest of the Actions threat model that pinning
+  # does not — overbroad `permissions:`, template injection via untrusted
+  # `github.*` interpolation, credential persistence, `pull_request_target`
+  # misuse (this repo has one, in cla.yml). Report-only on first landing so an
+  # existing-workflow baseline doesn't red-wall PRs; the same rollout posture the
+  # Cloud repo's security-scan.yml uses.
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@6fc4b006235f201fdab3722e17240ab420d580e5 # v0.6.1
+        with:
+          advanced-security: false
+          persona: regular

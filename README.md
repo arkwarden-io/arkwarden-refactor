@@ -51,6 +51,9 @@ jobs:
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
       - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
+          version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
       - name: Run Terramend
@@ -162,21 +165,49 @@ with the Cloud MCP server's `terramend_verify_keyless` tool.
 [fulcio]: https://github.com/sigstore/fulcio
 [rekor]: https://github.com/sigstore/rekor
 
+#### Verifying Terramend itself
+
+Evidence over trust applies to us too: don't take the code on faith, check it. Terramend is consumed
+from `main`, so there are no published release artefacts — you verify the tree you're running and the
+inventory it builds.
+
+```bash
+# 1. Build the CycloneDX SBOM from the same lockfile CI installs from, then
+#    Ed25519-sign it with your own key.
+pnpm sbom && pnpm sign:sbom
+
+# 2. Verify the signature offline — no network, no trust in npm or GitHub,
+#    using the public key shipped beside it.
+node -e "const s=require('./terramend.cdx.json.sig.json');require('node:fs').writeFileSync('pub.pem',s.public_key)"
+terramend verify-evidence terramend.cdx.json terramend.cdx.json.sig pub.pem
+```
+
+`terramend.cdx.json` is a **CycloneDX 1.7 SBOM of the locked dependency tree** — generated from
+`pnpm-lock.yaml` (what CI actually installed from), so it describes exactly what a run installs
+rather than a re-resolution of it. If you need it for a CRA or procurement dossier, that file plus
+the verification step above is the artefact set.
+
+> **What this does and does not prove.** The signature binds the inventory to bytes. It does not
+> assert the dependencies are free of vulnerabilities — that's what the SBOM is *for*: feed it to
+> your own scanner.
+
 ## Documentation
 
 The full guides live on the docs site, **<https://terramend.dev/docs>**. The repo keeps the
 machine-generated references next to the code.
 
-| Doc                                                         | What's in it                                                                                                                |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| [Action inputs & outputs](docs/action-inputs.md)            | The complete `action.yml` reference (generated — never drifts)                                                              |
-| [Modes](https://terramend.dev/docs/modes)                   | Every run mode — what it does, whether it commits, and how it proves its change                                             |
-| [Configuration](https://terramend.dev/docs/configuration)   | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules |
-| [Security model](https://terramend.dev/docs/security-model) | The code-level guardrails and the trust/data-privacy story                                                                  |
-| [MCP server (local)](https://terramend.dev/docs/mcp)        | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 |
-| [MCP server (Cloud)](https://terramend.dev/docs/mcp-cloud)  | `@terramend/mcp-server` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent        |
-| [Tools](https://terramend.dev/docs/tools)                   | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       |
-| [Supported models](docs/models.md)                          | The model catalog and how selection works (generated)                                                                       |
+| Doc                                              | What's in it                                                                                                                | Full guide                                 |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts)                                                              | —                                          |
+| Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://terramend.dev/docs/modes>          |
+| [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://terramend.dev/docs/configuration>  |
+| [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://terramend.dev/docs/security-model> |
+| [Native rules](docs/native-rules.md)             | The `source: terramend` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
+| [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
+| [MCP server (local)](docs/mcp.md)                | `terramend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://terramend.dev/docs/mcp>            |
+| MCP server (Cloud)                               | `@terramend/mcp-server` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent        | <https://terramend.dev/docs/mcp-cloud>      |
+| [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://terramend.dev/docs/tools>          |
+| [Supported models](docs/models.md)               | The model catalog and how selection works (generated)                                                                       | —                                          |
 
 ## Support
 
@@ -196,9 +227,10 @@ pnpm test
 ```
 
 All contributions are accepted under the [Contributor License Agreement](CLA.md) (enforced by the CLA
-Assistant on your first PR), and releases are automated from [Conventional Commits](https://www.conventionalcommits.org)
-See[`CONTRIBUTING.md`](CONTRIBUTING.md) for the full development, commit, and
-action-pinning conventions.
+Assistant on your first PR). There are no tagged releases — consumers reference the action at
+`@main`, and [Conventional Commits](https://www.conventionalcommits.org) prefixes keep the history
+readable. See
+[`CONTRIBUTING.md`](CONTRIBUTING.md) for the full development, commit, and action-pinning conventions.
 
 ## Security
 

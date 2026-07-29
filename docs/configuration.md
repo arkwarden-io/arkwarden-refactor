@@ -18,6 +18,35 @@ via `terraform_module_docs`. Enabling it extends the push allow-list by exactly
 stay blocked, and with `docs` unset every `.md` write is rejected at push (see the generated
 [security model](security-model.md)).
 
+## `.terramend.yml` on a pull request: gate keys come from the base ref
+
+The repo config sits **under** the action inputs (a workflow input always wins) and it deliberately
+cannot set the run's shape — `push`, `shell`, `allow_replace` and the `*_instructions` are not
+file-readable at all. On a **pull-request run** there is a second boundary, because the checked-out
+file is the PR's own: the keys that decide how strictly the run judges the code are read from the
+**base ref** instead.
+
+| Read from the base ref (gate-relevant) | Read from the PR's own head |
+| --- | --- |
+| `allowed_paths`, `protected_paths`, `required_controls`, `severity_threshold`, `autonomy_threshold`, `tools_enabled`, `scan_scope`, `iac_languages`, and the `suppressions:` block | `language`, `grouping`, `module_catalogue` |
+
+Without this, a PR could widen `allowed_paths`, empty `required_controls`, raise
+`severity_threshold`, disable a scanner, or add a `suppressions:` entry — and the run reviewing that
+PR would honour it. The rule is the file-shaped counterpart of the two-person separation of duties
+on waivers: **a change to a gate takes effect when it is merged, not while it is being reviewed.** A
+PR that adds a waiver still sees the finding it waives; the waiver applies from the next run on the
+merged base.
+
+Direction is not inspected — a PR that *tightens* a gate also takes effect on merge, so that "which
+value applies" never depends on a per-key notion of stricter-or-looser.
+
+> **Shallow clones.** Reading the base ref needs it to be fetched. With `fetch-depth: 1` (the
+> `actions/checkout` default) Terramend keeps the head values, logs a warning naming the affected
+> keys, and carries on — a hardening measure must not become an outage. Set `fetch-depth: 0`, or
+> fetch the base branch, to have the check actually apply. Nothing is silently preferred either way.
+
+## Zero-credential ingestion paths
+
 Two zero-credential ingestion paths are pointed at a file via env var (both read-only, no cloud
 access — Terramend only consumes output another tool produced):
 
@@ -25,6 +54,10 @@ access — Terramend only consumes output another tool produced):
   tool). Remediate calls `ingest_external_findings` to map each cloud alert back to the offending
   Terraform resource and fix it. See the [ingestion guide](https://terramend.dev/docs/configuration#external-findings)
   and [`examples/ingest-cspm.yml`](../examples/ingest-cspm.yml).
+  **Its text is untrusted:** a finding's `title` / `message` / `remediation` come from a third-party
+  tool, so Markdown and HTML in them are neutralised at ingestion (they render as literal text in PR
+  bodies, review comments and SARIF rather than as structure), and the tool result states the
+  instruction/data boundary explicitly. See [tools](tools.md#the-native-rule-pack-terramend-findings).
 - `TERRAMEND_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
   DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
   See [`examples/drift-detect.yml`](../examples/drift-detect.yml).

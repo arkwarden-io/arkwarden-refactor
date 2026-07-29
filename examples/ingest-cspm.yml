@@ -29,6 +29,17 @@
 #     ]
 #   }
 #
+# PROWLER: no transcoding needed. Point TERRAMEND_EXTERNAL_FINDINGS_PATH at a
+# Prowler OCSF file (`prowler ... --output-formats json-ocsf`, suffix
+# `.ocsf.json`) and the format is auto-detected. Run Prowler in a separate job
+# with YOUR cloud credentials, upload the file as an artifact, then download it
+# in the Terramend job — the credential boundary is the job boundary, and
+# Terramend never invokes Prowler nor sees a cloud credential. Only `FAIL`
+# findings become concerns; PASS/MANUAL and mutelisted findings are counted in
+# the `feed` summary but never reported as defects. Compliance references are
+# carried for FREE frameworks only (ENS, NIS2, GDPR, C5, NIST 800-53, NIST CSF);
+# CIS/ISO/PCI references are dropped at parse time and never stored.
+#
 # A mapped alert becomes a `reviewer`-source concern at the resource's file:line,
 # so — like other reviewer findings — it is not re-verifiable by Terramend's own
 # scanners (rely on terraform_validate + the PR explanation) unless the same

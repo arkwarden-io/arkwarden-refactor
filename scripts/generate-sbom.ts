@@ -1,5 +1,5 @@
 /**
- * Generates a CycloneDX 1.6 SBOM (`terramend.cdx.json`) for Terramend's own
+ * Generates a CycloneDX 1.7 SBOM (`terramend.cdx.json`) for Terramend's own
  * supply chain, from `pnpm-lock.yaml` — the machine-readable list of every
  * locked dependency + version + integrity hash, so a downstream scanner can
  * answer "does the newly-announced CVE in package X affect Terramend?" without
@@ -14,8 +14,10 @@
  * set is exactly the code that can end up in the artefact or the build.
  *
  * - generate: `pnpm run sbom` (or `node scripts/generate-sbom.ts`) → terramend.cdx.json
- * - validated offline in `test/sbom.test.ts` against the CycloneDX 1.6 schema
- *   fixture (the same one the VEX emitter validates against).
+ * - validated offline in `test/sbom.test.ts` against the CycloneDX 1.7 schema
+ *   fixture AND the 1.6 one (the same pair the VEX emitter validates against):
+ *   the document stays inside the 1.6 structural subset so a consumer that has
+ *   not moved to ECMA-424 2nd ed. can still read our supply chain.
  *
  * Deterministic: the serial number derives from the lockfile bytes and no
  * timestamp is embedded, so the same lockfile ⇒ byte-identical SBOM.
@@ -30,6 +32,10 @@ import packageJson from "#package.json" with { type: "json" };
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
+/** Kept in step with the VEX emitter's `CYCLONEDX_SPEC_VERSION` — one product,
+ *  one CycloneDX version across every artefact it signs. */
+export const CYCLONEDX_SBOM_SPEC_VERSION = "1.7" as const;
+
 interface SbomComponent {
   type: "library";
   "bom-ref": string;
@@ -41,11 +47,13 @@ interface SbomComponent {
 
 export interface CycloneDxSbom {
   bomFormat: "CycloneDX";
-  specVersion: "1.6";
+  specVersion: typeof CYCLONEDX_SBOM_SPEC_VERSION;
   serialNumber: string;
   version: number;
   metadata: {
-    tools: { components: { type: "application"; name: string; version: string }[] };
+    tools: {
+      components: { type: "application"; name: string; version: string }[];
+    };
     component: {
       type: "application";
       "bom-ref": string;
@@ -60,13 +68,16 @@ export interface CycloneDxSbom {
 /** split a pnpm lock `packages:` key (`name@version`, possibly `@scope/name@version`,
  * possibly with a `(peer)` suffix) into name + version; null for git/link deps
  * whose version isn't a bare semver-ish token. */
-export function splitLockKey(key: string): { name: string; version: string } | null {
+export function splitLockKey(
+  key: string,
+): { name: string; version: string } | null {
   const bare = key.replace(/\(.*$/, "").trim();
   const at = bare.lastIndexOf("@");
   if (at <= 0) return null; // no version, or a bare @scope
   const name = bare.slice(0, at);
   const version = bare.slice(at + 1);
-  if (!name || !version || version.includes("/") || version.includes(":")) return null;
+  if (!name || !version || version.includes("/") || version.includes(":"))
+    return null;
   return { name, version };
 }
 
@@ -89,7 +100,10 @@ function purlOf(name: string, version: string): string {
   return `pkg:npm/${encoded}@${version}`;
 }
 
-export function buildSbomFromLockfile(lockText: string, appVersion: string): CycloneDxSbom {
+export function buildSbomFromLockfile(
+  lockText: string,
+  appVersion: string,
+): CycloneDxSbom {
   const lock = parse(lockText) as {
     packages?: Record<string, { resolution?: { integrity?: string } }>;
   };
@@ -116,12 +130,14 @@ export function buildSbomFromLockfile(lockText: string, appVersion: string): Cyc
   const lockDigest = createHash("sha256").update(lockText).digest("hex");
   return {
     bomFormat: "CycloneDX",
-    specVersion: "1.6",
+    specVersion: CYCLONEDX_SBOM_SPEC_VERSION,
     serialNumber: `urn:uuid:${deterministicUuid(`sbom|${lockDigest}|${appVersion}`)}`,
     version: 1,
     metadata: {
       tools: {
-        components: [{ type: "application", name: "terramend", version: appVersion }],
+        components: [
+          { type: "application", name: "terramend", version: appVersion },
+        ],
       },
       component: {
         type: "application",
@@ -136,13 +152,17 @@ export function buildSbomFromLockfile(lockText: string, appVersion: string): Cyc
 }
 
 export function renderSbom(): string {
-  const lockText = readFileSync(join(scriptDir, "..", "pnpm-lock.yaml"), "utf8");
+  const lockText = readFileSync(
+    join(scriptDir, "..", "pnpm-lock.yaml"),
+    "utf8",
+  );
   return `${JSON.stringify(buildSbomFromLockfile(lockText, packageJson.version), null, 2)}\n`;
 }
 
 // pathToFileURL (not a `file://${argv[1]}` template) so the check also works
 // on Windows, where argv[1] is a backslashed path with a drive letter.
-const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isDirectRun =
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
   const outPath = join(scriptDir, "..", "terramend.cdx.json");
   writeFileSync(outPath, renderSbom());

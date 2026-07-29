@@ -8,14 +8,16 @@ const body = process.env.PR_BODY ?? "";
 
 const errors = [];
 
-// Conventional Commits — the release tooling derives the changelog + version bump from
-// the squash-merge title, so a non-conforming title silently breaks releases.
+// Conventional Commits — the PR-title check buckets the squash-merge titles into
+// the changelog sections at release time (feat/fix/perf/refactor/docs; everything
+// else is dropped), so a non-conforming title silently vanishes from the release
+// notes. It does NOT derive the version — the maintainer passes that explicitly.
 const CONVENTIONAL =
   /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9 ,_./-]+\))?!?: .+/i;
 if (!CONVENTIONAL.test(title)) {
   errors.push(
     `Title is not a Conventional Commit: "${title}". ` +
-      `Use e.g. "fix(mcp): handle stale git lock" — the release tooling depends on it.` +
+      `Use e.g. "fix(mcp): handle stale git lock" — the changelog generator depends on it. ` +
       `Allowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.`,
   );
 }
@@ -35,7 +37,7 @@ if (meaningful.length < 15) {
 }
 
 if (errors.length > 0) {
-  console.error("✗ PR validation failed:\n" + errors.map((e) => `  • ${e}`).join("\n"));
+  console.error(`✗ PR validation failed:\n${errors.map((e) => `  • ${e}`).join("\n")}`);
   process.exit(1);
 }
 console.log("✓ PR title and description look good.");

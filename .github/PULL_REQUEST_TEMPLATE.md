@@ -17,7 +17,7 @@ one concern. See CONTRIBUTING.md for the full guide.
 
 ## Checklist
 
-- [ ] Title follows [Conventional Commits](https://www.conventionalcommits.org/) (e.g. `fix(mcp): ...`) — the changelog generator relies on it.
+- [ ] Title follows [Conventional Commits](https://www.conventionalcommits.org/) (e.g. `fix(mcp): ...`) — the release changelog generator relies on it.
 - [ ] `pnpm typecheck` passes.
 - [ ] `pnpm check:entrypoints` passes.
 - [ ] `pnpm test` passes (added/updated tests for the change where it makes sense).

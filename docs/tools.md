@@ -15,14 +15,43 @@ compliance/documentation tool family (until the site page catches up):
   `languages` block reports what was scanned and any detected-but-unscannable language (e.g. Pulumi)
   as an honest coverage gap. Remediate stays Terraform-only. See
   [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
-- `terraform_emit_evidence` — the backend-free evidence bundle (`terramend-evidence/v0.3`); each
+- `terraform_emit_evidence` — the backend-free evidence bundle (`terramend-evidence/v0.8`); each
   control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
-  dashboard finding deep-links to its entry. Signed with a detached Ed25519 `.sig` when
-  `TERRAMEND_SIGNING_KEY` is set, verifiable offline with
-  `terramend verify-evidence <bundle> <sig> <pubkey>`.
-- `terraform_emit_vex` — the same assessment as CycloneDX 1.6 VEX
+  dashboard finding deep-links to its entry. Always carries a `provenance` block — WHO produced the
+  evidence: the resolved model driving the agent, the runtime, and the exact scanner versions the
+  integrity gate observed before executing them (the layer the Trivy compromise exploited) — and a
+  `suppressions` block recording what the posture **excludes** because a human accepted it (count,
+  per-mechanism tally, never-expiring count, and every entry with its reason and expiry). That block
+  is present even at `count: 0`, so a genuinely clean repo is distinguishable from a quiet one using
+  the signed bytes alone. When `detect_plan_drift` ran this session, the bundle also carries its
+  `drift` statement (see below), and when `terraform_provider_upgrade` matched a pack, its `upgrade`
+  statement. Signed with a detached Ed25519 `.sig` when `TERRAMEND_SIGNING_KEY`
+  is set, verifiable offline with `terramend verify-evidence <bundle> <sig> <pubkey>`.
+- `terraform_provider_upgrade` — codified provider-major migrations (transform packs). Reads the
+  pinned majors from `required_providers`, selects the built-in pack for that boundary (`azurerm`
+  v3→v4, `cloudflare` v4→v5) and reports the documented breaking changes this configuration
+  actually contains, each with its file. The two signals a diff cannot give you: which changes
+  **move state** — a removed resource type, or a rename the vendor marks manual, where a
+  config-only edit destroys and recreates the live resource, so they never run unattended — and
+  which changes are **not pure renames** (`disable_bgp_route_propagation` → `bgp_route_propagation_enabled`
+  inverts the boolean; copying the value across silently reverses routing on a live network while
+  validate, plan shape and every scanner stay green). Entries are cross-checked against the
+  INSTALLED provider schema, so a stale table entry comes back `unverified` and stays inert rather
+  than becoming a bad edit. Packs are explicitly **not exhaustive** — `terraform_validate`'s
+  `unknown_arguments` remains the authoritative completeness check — and where the vendor ships its
+  own migration tool (Cloudflare's `tf-migrate`), the pack points at it instead of re-implementing
+  it. A clean, stable plan afterwards becomes the `upgrade` statement in the signed bundle.
+  Read-only.
+- `terraform_emit_vex` — the same assessment as CycloneDX 1.7 VEX (ECMA-424 2nd ed., written
+  inside the 1.6 structural subset so older consumers still parse it)
   (`compliance/terramend-vex.cdx.json`); honest statuses only (`exploitable` / `in_triage`, never
   `not_affected` for an unfired control); signed the same way.
+- `terraform_emit_cost` — credential-free **idle-floor** cost analysis (`cost.md`): what the config
+  bills at ZERO traffic, priced from a bundled snapshot of public Azure list prices. No cloud
+  credentials, no pricing key, no network call at scan time. Reports only the deterministic portion —
+  reserved compute, provisioned gateways/caches — never a monthly total, because usage-dependent
+  lines (data processed, requests, egress) are not derivable from Terraform. Also lands as the
+  optional `cost` block in the signed evidence bundle. Writes are fenced to `cost.md`.
 - `terraform_module_docs` — evidence-backed module README on the Refactor flow (opt-in via the
   `docs` input): interface table parsed from the module's real variables/outputs, moved-address
   list, and the equivalence verdict — never hand-written prose. Writes are fenced to
@@ -30,10 +59,73 @@ compliance/documentation tool family (until the site page catches up):
 - `ingest_external_findings` — zero-credential CSPM / external-findings ingestion. Reads a feed your
   own cloud-security tool produced (`$TERRAMEND_EXTERNAL_FINDINGS_PATH`) and maps each cloud alert
   back to the offending Terraform resource (by address, then type+name, then a cloud id / ARN
-  correlated against the resource block), returning the same `{concerns, groups}` shape so Remediate
-  can fix it. Mapped alerts are `reviewer`-source (not re-verifiable by our scanners); unmatched
-  alerts come back under `unmapped`. Terramend never touches the cloud — the CSPM already did.
+  correlated against the resource block, then a cloud tag value that identifies exactly one
+  resource), returning the same `{concerns, groups}` shape so Remediate can fix it. Two formats,
+  auto-detected: the native `terramend.external-findings/v1` and **Prowler OCSF** (`*.ocsf.json`) —
+  for Prowler only `FAIL` findings become concerns, while PASS/MANUAL/mutelisted are tallied in the
+  `feed` summary, and compliance references are kept for free frameworks only (ENS, NIS2, GDPR, C5,
+  NIST 800-53, NIST CSF), never CIS/ISO/PCI. Mapped alerts are `reviewer`-source (not re-verifiable
+  by our scanners); unmatched alerts come back under `unmapped`. Terramend never touches the cloud —
+  the CSPM already did, and Terramend never runs Prowler.
 - `detect_plan_drift` — zero-credential drift detection. Reads a `terraform show -json` plan artifact
   the CI already produced (`$TERRAMEND_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
   entry as drift at its `file:line`. Detection only (never applies); the sovereign companion to
   running `terraform_plan` against live state. Drift not found in code is surfaced under `unlocated`.
+  A **provider-noise filter** excludes an update whose *entire* diff is provider-computed
+  bookkeeping (aws `tags_all`, google `effective_labels`/`terraform_labels`; extend with
+  `noise_fields`, disable with `noise_filter: false`) — excluded items are listed field-by-field
+  under `noise_filtered`, never silently dropped. `forgotten` lists resources the plan drops from
+  management (the standing drift blind spot); a **stateful** forget sets `needs_human: true` with
+  per-resource reasons. `action_invocations` reports the provider actions THIS apply will run
+  (TF 1.15) with a `declared_in_code` flag — the runtime counterpart of the static
+  `imperative-action-trigger` finding. Ephemeral `open`/`renew`/`close` ops never classify as drift.
+  The whole statement (items, filters, blind spots, coverage gaps) rides the signed evidence bundle
+  as its `drift` block, each bound stated inside the signed bytes.
+- `policy_author` — **authoring** the customer's own policy-as-code from a written standard (§5.2);
+  the inverse of `policy_check`, which *enforces* it. One requirement in, four artifacts out: an
+  OPA/Rego file conftest can run, a HashiCorp tfpolicy `.policy.hcl`, a `.policytest.hcl` of
+  fixtures, and a plan-JSON fixture — plus the crosswalk controls the rule evidences.
+  **The model does not write Rego.** It fills in a closed rule spec (one resource type, one
+  attribute path, one operator from a fixed set, and a required `when_absent`), and every artifact
+  is a deterministic function of that spec. Before emitting anything the tool **self-tests the rule
+  against violating / compliant / attribute-absent fixtures and refuses a spec that fails or that
+  denies nothing** — a policy that never fires is the failure mode that matters, because it reads as
+  enforced and passes everything. It writes no files: the output is reviewed code a human commits.
+  What it does **not** claim: that the emitted text was *executed*. No OPA or tfpolicy binary is
+  bundled, so the tool states that boundary (`asserts` / `does_not_assert`) and ships the fixtures
+  that let you close it — `conftest test` / `policy_check` for the Rego, `tfpolicy validate` +
+  `tfpolicy test` for the HCL. Authored rules carry a `policy:` rule id, never the native
+  `terramend:` source, because the finding is produced by your conftest running your committed
+  policy. See [authoring policy from a standard](policy-authoring.md).
+- `terraform_query_inventory` — read-only inventory of the repo's `*.tfquery.hcl` **query files**
+  (Terraform 1.14 `list` blocks): per file, each block's resource type, local name, `provider`,
+  `limit` and `include_resource`. Discovery input for Assess only — a `list` block describes
+  infrastructure that is *not* under Terraform management, so its results **never** produce findings
+  and **never** drive remediation. Enforced three ways: the module has no concern-builder,
+  `.tfquery.hcl` is not a `.tf` (so the fix loop drops it), and it matches no `allowed_paths` glob
+  (so the push guardrail refuses to write one).
+
+## The native rule pack (`terramend:` findings)
+
+Three findings Terramend produces itself, because no upstream scanner can. They appear as ordinary
+concerns with `source: terramend`, are re-derived on every scan (so the ✗→✓ loop and `fix_memory`
+work normally), and are gated by nothing — our own code, no third-party licence.
+
+Each rule declares a **band**, and the band — not the severity — decides what the five-status verdict
+may claim. See [`docs/native-rules.md`](native-rules.md) for the full statement of what each rule
+asserts and what it deliberately does not.
+
+| Rule | Band | Verdict | What fires it |
+| --- | --- | --- | --- |
+| `secret-persisted-to-state` | verified | `fail` | An argument is written where the **installed provider's schema** declares a write-only (`_wo`) counterpart, so the value lands in state in plain text. `medium` for a referenced value (mechanical fix: rename + `_wo_version = 1`), `high` for a hardcoded literal (rotate first — a rename would leave the secret committed). |
+| `imperative-action-trigger` | review-required | `not-code-verifiable` | A `lifecycle.action_trigger` invokes a provider `action`, so an apply does work that is outside the resource graph and absent from state. A change-control fact, not a defect. |
+| `dynamic-destroy-protection` | advisory | `not-code-verifiable` | `prevent_destroy` on a **stateful** resource is bound to an expression (OpenTofu 1.12), so protection depends on plan-time input. Legitimate for multi-environment stacks — reported as unverifiable, never as a failure. |
+
+`secret-persisted-to-state` does not fire on a resource that has **already** migrated to `_wo`. It
+deliberately stops there: it does not suppress other scanners' stale "password stored in plaintext"
+findings on the same block, because deciding another tool's finding is stale would mean pattern-matching
+its message text, and waving away a real finding is a worse failure than leaving a stale one visible.
+
+When the provider schema is unavailable (the directory is not `terraform init`-ed), the
+persisted-secret half does not run and the scan reports `terramend:write-only` as an explicit
+**coverage gap** rather than an empty pass.

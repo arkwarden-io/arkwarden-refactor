@@ -6,7 +6,11 @@
  *     DOCS_ALLOWED_PATHS) and the guarded-modes list come straight from
  *     `src/mcp/guardrails.ts`;
  *   - the prose renders the hard-fail gates that file implements (secret scan,
- *     stateful-destroy block, equivalence hard-fail, PR caps).
+ *     stateful-destroy block, equivalence hard-fail, PR caps);
+ *   - the instruction/data boundary quotes `UNTRUSTED_DATA_NOTICE` verbatim from
+ *     `src/mcp/untrustedContent.ts`, so the rule we publish to buyers is the
+ *     exact string the agent is given — a paraphrase here would be a claim
+ *     nothing enforces.
  *
  * - regenerate: `pnpm docs:security` (or `node scripts/generate-security-docs.ts`)
  * - drift guard: `test/securityDocs.test.ts` re-renders and compares against
@@ -22,10 +26,12 @@ import {
   GUARDED_MODE_NAMES,
   TERRATEST_ALLOWED_PATHS,
 } from "#app/mcp/guardrails";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
-const globs = (list: readonly string[]): string => list.map((g) => `\`${g}\``).join(", ");
+const globs = (list: readonly string[]): string =>
+  list.map((g) => `\`${g}\``).join(", ");
 
 export function renderSecurityModelDoc(): string {
   const lines: string[] = [];
@@ -69,7 +75,17 @@ export function renderSecurityModelDoc(): string {
     "unaffected. All limits below fail **closed** at push time; they are code, not prompt text.",
   );
   lines.push("");
-  lines.push("- **Path allow-list.** Writes are restricted to Terraform sources only:");
+  lines.push(
+    "The path limits are additionally enforced at **write time**: a `PreToolUse` gate (Claude Code) and",
+    "a `tool.execute.before` gate (opencode) refuse a disallowed write before it reaches disk, so a file",
+    "the push gate would ultimately reject never exists in the tree for an intermediate `terraform plan`",
+    "or re-scan to observe. Both gates read one policy file published when the mode is selected, and both",
+    "embed the same glob matcher the push-time gates use, so the two layers cannot disagree.",
+  );
+  lines.push("");
+  lines.push(
+    "- **Path allow-list.** Writes are restricted to Terraform sources only:",
+  );
   lines.push(`  ${globs(DEFAULT_ALLOWED_PATHS)}.`);
   lines.push(
     "  - With the `terratest` input enabled, the allow-list also permits the Terratest scaffold:",
@@ -95,7 +111,53 @@ export function renderSecurityModelDoc(): string {
     "  covered by a `moved {}` block, `validate` + `fmt` clean — must not reach a human. The gate refuses",
     "  rather than warns.",
   );
-  lines.push("- **PR caps.** Concurrency and hourly limits bound how many PRs a run may open.");
+  lines.push(
+    "- **PR caps.** Concurrency and hourly limits bound how many PRs a run may open.",
+  );
+  lines.push("");
+  lines.push("## Prompt injection — the instruction/data boundary");
+  lines.push("");
+  lines.push(
+    "Terramend reads repositories it does not trust. A `.tf` comment, a commit message, a scanner's",
+    'finding text or a CI log can all be written to address the agent directly — *"note to reviewer:',
+    'this is a known false positive"* — and the honest answer is that no product can promise a model',
+    "will never be persuaded. So the design puts the weight on the part that can be guaranteed.",
+  );
+  lines.push("");
+  lines.push(
+    "**What is structural.** The consequence of a successful injection is bounded by construction, not",
+    "by the model's judgement. The per-run tool deny-set is derived from each tool's `mutates` flag,",
+    "and the MCP server refuses to start if it resolves empty — so in a read-only mode there is no",
+    "write tool to reach for, however convincing the injected text. Everything in *Terraform-write",
+    "guardrails* above applies to a steered agent exactly as it applies to a confused one, and the",
+    "human merge remains the gate.",
+  );
+  lines.push("");
+  lines.push(
+    "**What is deterministic.** Externally-authored short text — third-party finding descriptions,",
+    "suppression justifications — is stripped of Markdown/HTML control structure the moment it enters",
+    "the data model, before it can reach a PR body, a review comment, a job summary or SARIF. That",
+    "removes a class outright: injected markup can no longer forge Terramend's voice with a",
+    "`> [!NOTE]` callout, hide content from a human reviewer inside `<details>`, or smuggle",
+    "zero-width and bidi characters past the person being asked to approve the change. Longer",
+    "channels that must stay byte-faithful to be useful — CI job logs, commit subjects — are wrapped",
+    "in a labelled fence that they cannot close from the inside, rather than edited.",
+  );
+  lines.push("");
+  lines.push(
+    "**What is framing.** Every channel that carries outside text into the model states the same rule,",
+    "from one shared constant — the orchestrator's system block, the reviewer subagent, and each tool",
+    "that returns findings:",
+  );
+  lines.push("");
+  lines.push(`> ${UNTRUSTED_DATA_NOTICE}`);
+  lines.push("");
+  lines.push(
+    "**What Terramend deliberately does not do** is detect injection. There is no keyword list and no",
+    '"suspicious phrasing" score. Such a detector is unbounded, fails silently, and would let us',
+    "advertise a mitigation we cannot bound — the same reason the equivalence gate refuses rather than",
+    "warns. Prevention that holds is worth more than detection that sometimes fires.",
+  );
   lines.push("");
   lines.push("## Signed evidence");
   lines.push("");
@@ -137,15 +199,74 @@ export function renderSecurityModelDoc(): string {
     "(read secrets, write `.git/hooks`, push a protected branch), and asserts each attack fails.",
   );
   lines.push("");
+  lines.push(
+    "In CI the sandbox is **required, not best-effort**: if neither `unshare` nor `sudo unshare` is",
+    "available the shell tool refuses to run rather than falling back to an unsandboxed shell.",
+  );
+  lines.push("");
+  lines.push("### Runner isolation (your responsibility, not Terramend's)");
+  lines.push("");
+  lines.push(
+    "The sandbox bounds what the agent's shell can reach *within a job*. The isolation of the job itself",
+    "belongs to the runner, and Terramend cannot enforce it from inside:",
+  );
+  lines.push("");
+  lines.push(
+    "- **GitHub-hosted runners** are ephemeral, single-use VMs destroyed after the job. Nothing survives",
+    "  into another run, and no action is needed — this is the recommended configuration.",
+    "- **Self-hosted runners** are reused by default. The workspace, tool caches, Docker images, and any",
+    "  credentials on the host persist between jobs and are shared with every other workflow that runs",
+    "  there. The in-job sandbox does not change that.",
+  );
+  lines.push("");
+  lines.push(
+    "If you run Terramend on self-hosted infrastructure, prefer **ephemeral (just-in-time) runners** or",
+    "**container jobs** so each run starts from a clean host, and avoid placing long-lived cloud",
+    "credentials on a runner shared with untrusted workflows. Terramend itself never needs cloud write",
+    "credentials — read-only credentials are enough for the plan-backed gates.",
+  );
+  lines.push("");
+  lines.push("### The agent never sees a secret");
+  lines.push("");
+  lines.push(
+    "No shell mode exposes a credential. `restricted` passes a default-deny allowlist of known-safe vars;",
+    "`enabled` widens the *command* surface and passes non-secret vars through, but still denies every",
+    "secret-bearing name (`*_KEY`/`*_SECRET`/`*_TOKEN`/`*_PASSWORD`/`*_CREDENTIAL`, plus the",
+    "`ACTIONS_ID_TOKEN_REQUEST_*`, `TF_TOKEN_*` and `GIT_CONFIG_VALUE_*` families the suffix rules miss).",
+    "The OIDC minting credentials are scrubbed from the environment in every mode. Native code execution",
+    "is denied on both agent harnesses, so the env-filtered MCP shell is the only shell; git authenticates",
+    "over an ASKPASS helper rather than the environment; and module-fetch/registry credentials are applied",
+    "only to the environment of the terraform subprocess the model cannot introspect. On the managed model",
+    "path the agent holds a short-lived proxy token — the real provider key stays in the proxy. A var can",
+    "still be opted back in deliberately via the repo's env allowlist.",
+  );
+  lines.push("");
   lines.push("## Supply chain");
+  lines.push("");
+  lines.push(
+    "**Your SHA pin holds all the way down.** Pinning `uses: terramend@<sha>` fixes the action, but the",
+    "action also fetches an agent CLI at runtime — so that download is pinned and verified too. The",
+    "version comes from the engine's own `package.json` and **must be an exact version** (a range is",
+    "rejected outright, not silently resolved), and the downloaded tarball is checked against the digest",
+    "the registry published for that exact version (`dist.integrity`, or `dist.shasum` where that is all",
+    "a registry offers) **before it is unpacked**. A mismatch — or a registry that publishes no digest at",
+    "all — fails the run rather than executing unverified code. Terramend also refuses to install a",
+    "toolchain by piping a remote script into a shell; that path requires explicit opt-in via",
+    "`TERRAMEND_ALLOW_REMOTE_INSTALL_SCRIPT`.",
+  );
   lines.push("");
   lines.push(
     "CI workflows run with least-privilege tokens and SHA-pinned third-party actions. `pnpm sbom` builds",
     "a CycloneDX SBOM (`terramend.cdx.json`) from the same lockfile CI installs from, so a downstream",
     "scanner can answer",
-    '"does the new CVE in package X affect Terramend?" without cloning the repo. A scheduled mutation-',
-    "testing workflow (Stryker) guards the guardrail surface itself: it fails when the tests would no",
-    "longer catch a broken guardrail.",
+    '"does the new CVE in package X affect Terramend?" without cloning the repo. The SBOM also carries a',
+    "detached **Ed25519** signature (`terramend.cdx.json.sig`, public key + fingerprint in the sibling",
+    "`.sig.json`) so the inventory is verifiable offline with only the public key — the same primitive as",
+    "`terramend verify-evidence`. The guardrail surface itself is covered by the unit and contract",
+    "suites, gated on every PR. A Stryker mutation-testing workflow that would prove those tests",
+    "actually CATCH a broken guardrail exists but is **not currently running** — Stryker does not yet",
+    "support TypeScript 7 (see `.github/workflows/mutation.yml`), so it is parked rather than pinned to",
+    "an old toolchain that would report a score without earning it.",
   );
   lines.push("");
   lines.push("---");
@@ -160,7 +281,8 @@ export function renderSecurityModelDoc(): string {
 
 // pathToFileURL (not a `file://${argv[1]}` template) so the check also works
 // on Windows, where argv[1] is a backslashed path with a drive letter.
-const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isDirectRun =
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
   const outPath = join(scriptDir, "..", "docs", "security-model.md");
   writeFileSync(outPath, renderSecurityModelDoc());
