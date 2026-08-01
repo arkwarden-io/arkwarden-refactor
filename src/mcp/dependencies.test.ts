@@ -15,10 +15,19 @@ vi.mock("#app/prep/index", () => ({
 
 const runPrepPhaseMock = vi.mocked(runPrepPhase);
 
-type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
+type ToolResultShape = {
+  content: [{ type: "text"; text: string }];
+  isError?: boolean;
+};
 
-async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
-  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
+async function runTool(
+  t: { execute?: unknown },
+  params: unknown,
+): Promise<ToolResultShape> {
+  const exec = t.execute as (
+    p: unknown,
+    c: unknown,
+  ) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -75,7 +84,11 @@ const pythonFailedNoIssues: PrepResult = {
   dependenciesInstalled: false,
   issues: [],
 };
-const unknownLang: PrepResult = { language: "unknown", dependenciesInstalled: false, issues: [] };
+const unknownLang: PrepResult = {
+  language: "unknown",
+  dependenciesInstalled: false,
+  issues: [],
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -211,7 +224,9 @@ describe("StartDependencyInstallationTool", () => {
     const result = await runTool(StartDependencyInstallationTool(ctx), {});
 
     expect(result.content[0].text).toContain("status: completed");
-    expect(result.content[0].text).toContain("Node.js dependencies installed successfully");
+    expect(result.content[0].text).toContain(
+      "Node.js dependencies installed successfully",
+    );
     expect(result.content[0].text).toContain("via pip (from requirements.txt)");
     expect(runPrepPhaseMock).not.toHaveBeenCalled();
   });
@@ -219,7 +234,11 @@ describe("StartDependencyInstallationTool", () => {
   it("summarizes a failed run with undefined results as no-language-detected", async () => {
     const { ctx } = makeCtx({
       toolState: {
-        dependencyInstallation: { status: "failed", promise: undefined, results: undefined },
+        dependencyInstallation: {
+          status: "failed",
+          promise: undefined,
+          results: undefined,
+        },
       },
     });
     const result = await runTool(StartDependencyInstallationTool(ctx), {});
@@ -237,13 +256,19 @@ describe("AwaitDependencyInstallationTool", () => {
 
     expect(result.isError).toBeUndefined();
     expect(runPrepPhaseMock).toHaveBeenCalledTimes(1);
-    expect(result.content[0].text).toContain("Node.js dependencies installed successfully");
+    expect(result.content[0].text).toContain(
+      "Node.js dependencies installed successfully",
+    );
   });
 
   it("returns cached results when the installation already completed", async () => {
     const { ctx } = makeCtx({
       toolState: {
-        dependencyInstallation: { status: "completed", promise: undefined, results: [pythonOk] },
+        dependencyInstallation: {
+          status: "completed",
+          promise: undefined,
+          results: [pythonOk],
+        },
       },
     });
     const result = await runTool(AwaitDependencyInstallationTool(ctx), {});
@@ -264,9 +289,13 @@ describe("AwaitDependencyInstallationTool", () => {
     });
     const result = await runTool(AwaitDependencyInstallationTool(ctx), {});
 
-    expect(result.content[0].text).toContain("dependency installation failed via npm");
+    expect(result.content[0].text).toContain(
+      "dependency installation failed via npm",
+    );
     expect(result.content[0].text).toContain("ERESOLVE");
-    expect(result.content[0].text).toContain("via poetry (from pyproject.toml)");
+    expect(result.content[0].text).toContain(
+      "via poetry (from pyproject.toml)",
+    );
     expect(result.content[0].text).toContain("unknown error");
   });
 
@@ -281,7 +310,11 @@ describe("AwaitDependencyInstallationTool", () => {
   it("errors when the in-progress state lost its promise (corrupted)", async () => {
     const { ctx } = makeCtx({
       toolState: {
-        dependencyInstallation: { status: "in_progress", promise: undefined, results: undefined },
+        dependencyInstallation: {
+          status: "in_progress",
+          promise: undefined,
+          results: undefined,
+        },
       },
     });
     const result = await runTool(AwaitDependencyInstallationTool(ctx), {});

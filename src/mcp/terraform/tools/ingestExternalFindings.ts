@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { walkTfFiles } from "#app/mcp/modules";
+import { readTextCapped, walkTfFiles } from "#app/mcp/modules";
 import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
@@ -42,15 +42,18 @@ export const IngestExternalFindingsParams = type({
   ),
 });
 
+/** the findings feed is untrusted third-party output parsed with JSON.parse in
+ * one shot — cap it well below V8's ~1 GiB string limit so a hostile or
+ * runaway feed degrades to a named skip instead of an OOM crash. */
+export const MAX_FEED_BYTES = 100 * 1024 * 1024;
+
 /** Read every `.tf` file under `cwd` into `{ file, hcl }` pairs for the resource index. */
 function readTfFiles(cwd: string): { file: string; hcl: string }[] {
   const out: { file: string; hcl: string }[] = [];
   for (const file of walkTfFiles(cwd)) {
-    try {
-      out.push({ file, hcl: readFileSync(join(cwd, file), "utf8") });
-    } catch {
-      // unreadable file — skip, the index just won't include it
-    }
+    // byte-capped: an unreadable OR oversize file is skipped from the index
+    const hcl = readTextCapped(join(cwd, file));
+    if (hcl !== null) out.push({ file, hcl });
   }
   return out;
 }
@@ -80,10 +83,34 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         ? resolveWithinCwd(cwd, path)
         : process.env.TERRAMEND_EXTERNAL_FINDINGS_PATH ||
           join(cwd, "external-findings.json");
-      let raw: string;
+      // size gate BEFORE the read: the feed is untrusted input and JSON.parse
+      // needs the whole string in memory — refuse oversized feeds by name.
       try {
-        raw = readFileSync(feedPath, "utf8");
+        const size = statSync(feedPath).size;
+        if (size > MAX_FEED_BYTES) {
+          return skipResult(
+            "external_findings_too_large",
+            `the findings file at ${feedPath} is ${size} bytes, over the ${MAX_FEED_BYTES}-byte cap — split the feed or filter it before ingestion`,
+            {
+              key: "found",
+              reasonKey: "reason",
+              extra: { concerns: [], groups: [], unmapped: [] },
+            },
+          );
+        }
       } catch {
+        return skipResult(
+          "external_findings_not_found",
+          `no external-findings file at ${feedPath} (set the path arg or $TERRAMEND_EXTERNAL_FINDINGS_PATH)`,
+          {
+            key: "found",
+            reasonKey: "reason",
+            extra: { concerns: [], groups: [], unmapped: [] },
+          },
+        );
+      }
+      const raw = readTextCapped(feedPath, MAX_FEED_BYTES);
+      if (raw === null) {
         return skipResult(
           "external_findings_not_found",
           `no external-findings file at ${feedPath} (set the path arg or $TERRAMEND_EXTERNAL_FINDINGS_PATH)`,
@@ -118,9 +145,9 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
           "external_findings_parse_error",
           `could not parse JSON at ${feedPath}`,
           {
-          key: "found",
-          reasonKey: "reason",
-          extra: { concerns: [], groups: [], unmapped: [] },
+            key: "found",
+            reasonKey: "reason",
+            extra: { concerns: [], groups: [], unmapped: [] },
           },
         );
       }
@@ -136,20 +163,20 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         prowler = result.summary;
         if (prowler.schema_warning) {
           log.warning(`» ingest_external_findings: ${prowler.schema_warning}`);
-      }
+        }
       } else {
-      const feed = ExternalFindingsFile(parsed);
-      if (feed instanceof type.errors) {
-        return skipResult(
-          "external_findings_invalid",
+        const feed = ExternalFindingsFile(parsed);
+        if (feed instanceof type.errors) {
+          return skipResult(
+            "external_findings_invalid",
             `external-findings file at ${feedPath} does not match a supported shape (terramend.external-findings/v1 or Prowler OCSF): ${feed.summary}`,
             {
               key: "found",
               reasonKey: "reason",
               extra: { concerns: [], groups: [], unmapped: [] },
             },
-        );
-      }
+          );
+        }
         findings = feed.findings;
       }
 

@@ -21,7 +21,20 @@ interface ShellOptions {
    */
   env?: EnvMode;
   onError?: (result: { status: number; stdout: string; stderr: string }) => void;
+  /** wall-clock cap in ms; defaults to DEFAULT_TIMEOUT_MS. a stalled remote or
+   * wedged repo hook would otherwise hang until the run-level idle watchdog. */
+  timeoutMs?: number;
+  /** stdout/stderr cap in bytes; defaults to DEFAULT_MAX_BUFFER. node's 1 MiB
+   * spawnSync default silently truncates large `git diff` output into a
+   * generic failure. */
+  maxBuffer?: number;
 }
+
+/** every `$` caller is a git invocation; the longest legitimate one is a
+ * clone/fetch of a large repo, well under this. */
+export const DEFAULT_TIMEOUT_MS = 10 * 60_000;
+/** big-PR `git diff` output can far exceed node's 1 MiB default. */
+export const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
 
 /**
  * Execute a shell command safely using spawnSync with argument arrays.
@@ -43,11 +56,14 @@ export function $(cmd: string, args: string[], options?: ShellOptions): string {
 
   // CRITICAL: use "ignore" for stdin instead of "inherit" to avoid breaking MCP transport
   // when running inside an MCP server, stdin is used for JSON-RPC protocol
+  const timeout = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const result = spawnSync(cmd, args, {
     stdio: ["ignore", "pipe", "pipe"],
     encoding,
     cwd: options?.cwd,
     env,
+    timeout,
+    maxBuffer: options?.maxBuffer ?? DEFAULT_MAX_BUFFER,
   });
 
   const stdout = result.stdout ?? "";
@@ -86,12 +102,25 @@ export function $(cmd: string, args: string[], options?: ShellOptions): string {
       return stdout.trim();
     }
 
+    // spawn-level failures (timeout, output-cap overflow, missing binary)
+    // report through result.error with status null — name the cause instead
+    // of a generic failure so the agent can react (narrow the diff, retry).
+    const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "ETIMEDOUT") {
+      throw new Error(`Command timed out after ${timeout}ms: ${cmd} ${args.join(" ")}`);
+    }
+    if (code === "ENOBUFS") {
+      throw new Error(
+        `Command output exceeded the ${options?.maxBuffer ?? DEFAULT_MAX_BUFFER}-byte cap: ${cmd} ${args.join(" ")} — narrow the invocation (e.g. path-limit the diff)`,
+      );
+    }
+
     // many git subcommands write context-bearing diagnostics to stdout, not
     // stderr (merge conflicts, cherry-pick rejections, diff --exit-code,
     // ls-files --error-unmatch). Falling back to "Unknown error" robbed the
     // agent of any signal and forced an extra MCP round-trip. see #766.
-    const detail = [stderr, stdout]
-      .map((s) => s.trim())
+    const detail = [stderr, stdout, result.error?.message]
+      .map((s) => s?.trim())
       .filter(Boolean)
       .join("\n");
     throw new Error(

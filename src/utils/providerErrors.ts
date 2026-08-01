@@ -20,7 +20,10 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   { regex: /\bCreditsError\b/, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   { regex: /\bFreeUsageLimitError\b/, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   { regex: /Insufficient balance/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
-  { regex: /credit balance is too low/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
+  {
+    regex: /credit balance is too low/i,
+    label: PROVIDER_BILLING_EXHAUSTED_LABEL,
+  },
   { regex: /spending cap/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   // auth patterns must come BEFORE rate-limit patterns. OpenRouter 401 error
   // payloads carry `x-ratelimit-*` response headers in the dump, and the
@@ -31,11 +34,20 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   { regex: new RegExp(`${statusKey}401\\b`, "i"), label: "auth error (401)" },
   { regex: new RegExp(`${statusKey}403\\b`, "i"), label: "auth error (403)" },
   { regex: /\bUser not found\b/i, label: "auth error (invalid/disabled key)" },
-  { regex: /\bInvalid authentication\b/i, label: "auth error (invalid credentials)" },
-  { regex: /\bNo auth credentials found\b/i, label: "auth error (missing credentials)" },
+  {
+    regex: /\bInvalid authentication\b/i,
+    label: "auth error (invalid credentials)",
+  },
+  {
+    regex: /\bNo auth credentials found\b/i,
+    label: "auth error (missing credentials)",
+  },
   { regex: new RegExp(`${statusKey}429\\b`, "i"), label: "rate limited (429)" },
   { regex: new RegExp(`${statusKey}500\\b`, "i"), label: "provider 500 error" },
-  { regex: new RegExp(`${statusKey}503\\b`, "i"), label: "provider unavailable (503)" },
+  {
+    regex: new RegExp(`${statusKey}503\\b`, "i"),
+    label: "provider unavailable (503)",
+  },
   // matches `rate limit`, `rate limited`, `rate limits exceeded`,
   // `rate_limit_error`, `rate_limit_exceeded`. the leading `\b` + `[_ ]`
   // separator rejects `x-ratelimit-*` / `anthropic-ratelimit-*` response
@@ -75,7 +87,9 @@ const EXCERPT_MAX_BYTES = 600;
 const LINES_BEFORE = 1;
 const LINES_AFTER = 2;
 
-export function findProviderErrorMatch(text: string): ProviderErrorMatch | null {
+export function findProviderErrorMatch(
+  text: string,
+): ProviderErrorMatch | null {
   for (const entry of PROVIDER_ERROR_PATTERNS) {
     const m = entry.regex.exec(text);
     if (!m) continue;
@@ -117,7 +131,8 @@ function extractExcerpt(text: string, matchIndex: number): string {
   let excerpt = text.slice(start, end);
   if (excerpt.length > EXCERPT_MAX_BYTES) {
     excerpt = text.slice(lineStart, lineEnd);
-    if (excerpt.length > EXCERPT_MAX_BYTES) excerpt = excerpt.slice(0, EXCERPT_MAX_BYTES);
+    if (excerpt.length > EXCERPT_MAX_BYTES)
+      excerpt = excerpt.slice(0, EXCERPT_MAX_BYTES);
   }
   return excerpt.trim();
 }
@@ -157,7 +172,9 @@ export function isRouterKeylimitExhaustedError(text: string): boolean {
  * is the user's own provider account.
  */
 export function isProviderBillingExhausted(text: string): boolean {
-  return findProviderErrorMatch(text)?.label === PROVIDER_BILLING_EXHAUSTED_LABEL;
+  return (
+    findProviderErrorMatch(text)?.label === PROVIDER_BILLING_EXHAUSTED_LABEL
+  );
 }
 
 /**

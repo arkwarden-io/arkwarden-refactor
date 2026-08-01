@@ -30,11 +30,20 @@ const PROXY_AUTH_TOKEN_ENV = "ANTHROPIC_AUTH_TOKEN";
 
 /** A resolved model decision plus the env patch (if any) the caller must apply to
  *  route the run. `envToApply` is set only when the managed proxy engaged. */
-export type RoutedModel = ModelGateResult & { envToApply?: Record<string, string> };
+export type RoutedModel = ModelGateResult & {
+  envToApply?: Record<string, string>;
+};
 
 export type ProxyMintResult =
   | { ok: true; token: string; endpoint: string }
-  | { ok: false; reason: "requires_card" | "requires_upgrade" | "unconfigured" | "transient" };
+  | {
+      ok: false;
+      reason:
+        | "requires_card"
+        | "requires_upgrade"
+        | "unconfigured"
+        | "transient";
+    };
 
 /**
  * The proxy `endpoint` becomes `ANTHROPIC_BASE_URL` and receives the bearer on every
@@ -85,7 +94,10 @@ export function classifyProxyMint(
 }
 
 /** The env that points the Anthropic-compatible harness at the managed proxy. Pure. */
-export function managedProxyEnv(token: string, endpoint: string): Record<string, string> {
+export function managedProxyEnv(
+  token: string,
+  endpoint: string,
+): Record<string, string> {
   return { [PROXY_BASE_URL_ENV]: endpoint, [PROXY_AUTH_TOKEN_ENV]: token };
 }
 
@@ -107,7 +119,10 @@ export async function mintProxyToken(opts: {
     const res = await doFetch({
       path: "/api/proxy-token",
       method: "POST",
-      headers: { Authorization: `Bearer ${opts.credential}`, "content-type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${opts.credential}`,
+        "content-type": "application/json",
+      },
       body: JSON.stringify(opts.model ? { model: opts.model } : {}),
     });
     let body: { token?: unknown; endpoint?: unknown } | null = null;
@@ -148,7 +163,9 @@ export type ProxyMint = typeof mintProxyToken;
  * else to its default Claude model anyway). Returns undefined when there is no
  * usable Anthropic override, so the caller keeps `gate.fallback.from`.
  */
-export function managedProxyModel(slug: string | undefined): string | undefined {
+export function managedProxyModel(
+  slug: string | undefined,
+): string | undefined {
   if (!slug?.startsWith("anthropic/")) return undefined;
   return resolveModelSlug(slug);
 }
@@ -176,7 +193,10 @@ export async function applyManagedProxy(input: {
   // BYOK fallback-collapsed model — see {@link managedProxyModel}.
   const requested = managedProxyModel(input.slug) ?? gate.fallback.from;
   const mintFn = input.mint ?? mintProxyToken;
-  const result = await mintFn({ credential: input.credential, model: requested });
+  const result = await mintFn({
+    credential: input.credential,
+    model: requested,
+  });
 
   if (result.ok) {
     const model = requested;
@@ -193,9 +213,12 @@ export async function applyManagedProxy(input: {
   }
 
   if (result.reason === "requires_card") {
-    throw new BillingError("Managed models require a payment method on this organisation.", {
-      code: "router_requires_card",
-    });
+    throw new BillingError(
+      "Managed models require a payment method on this organisation.",
+      {
+        code: "router_requires_card",
+      },
+    );
   }
 
   if (result.reason === "requires_upgrade") {

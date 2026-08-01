@@ -17,7 +17,10 @@ import type { StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { $git, $gitFetchWithDeepen } from "#app/utils/gitAuth";
-import { executeLifecycleHook, type LifecycleHookFailure } from "#app/utils/lifecycle";
+import {
+  executeLifecycleHook,
+  type LifecycleHookFailure,
+} from "#app/utils/lifecycle";
 import { $ } from "#app/utils/shell";
 
 type PushDestination = {
@@ -41,24 +44,42 @@ function getPushDestination(
 ): PushDestination {
   // prefer stored destination from checkout_pr when it matches the current branch
   if (storedDest && storedDest.localBranch === branch) {
-    log.debug(`using stored push destination: ${storedDest.remoteName}/${storedDest.remoteBranch}`);
-    const url = $("git", ["remote", "get-url", "--push", storedDest.remoteName], {
-      log: false,
-    }).trim();
-    return { remoteName: storedDest.remoteName, remoteBranch: storedDest.remoteBranch, url };
+    log.debug(
+      `using stored push destination: ${storedDest.remoteName}/${storedDest.remoteBranch}`,
+    );
+    const url = $(
+      "git",
+      ["remote", "get-url", "--push", storedDest.remoteName],
+      {
+        log: false,
+      },
+    ).trim();
+    return {
+      remoteName: storedDest.remoteName,
+      remoteBranch: storedDest.remoteBranch,
+      url,
+    };
   }
 
   // fall back to git config (for branches not created by checkout_pr)
   try {
-    const pushRemote = $("git", ["config", `branch.${branch}.pushRemote`], { log: false }).trim();
-    const merge = $("git", ["config", `branch.${branch}.merge`], { log: false }).trim();
+    const pushRemote = $("git", ["config", `branch.${branch}.pushRemote`], {
+      log: false,
+    }).trim();
+    const merge = $("git", ["config", `branch.${branch}.merge`], {
+      log: false,
+    }).trim();
     const remoteBranch = merge.replace(/^refs\/heads\//, "");
-    const url = $("git", ["remote", "get-url", "--push", pushRemote], { log: false }).trim();
+    const url = $("git", ["remote", "get-url", "--push", pushRemote], {
+      log: false,
+    }).trim();
     return { remoteName: pushRemote, remoteBranch, url };
   } catch {
     // no push config - branch was created locally without checkout_pr
     log.debug(`no push config for ${branch}, falling back to origin/${branch}`);
-    const url = $("git", ["remote", "get-url", "--push", "origin"], { log: false }).trim();
+    const url = $("git", ["remote", "get-url", "--push", "origin"], {
+      log: false,
+    }).trim();
     return { remoteName: "origin", remoteBranch: branch, url };
   }
 }
@@ -75,7 +96,9 @@ function normalizeUrl(url: string): string {
 // "--upload-pack=evil" could be interpreted as a flag rather than a refspec.
 export function rejectIfLeadingDash(value: string, kind: string): void {
   if (value.startsWith("-")) {
-    throw new Error(`Blocked: ${kind} '${value}' starts with '-' — git could parse it as a flag.`);
+    throw new Error(
+      `Blocked: ${kind} '${value}' starts with '-' — git could parse it as a flag.`,
+    );
   }
 }
 
@@ -87,7 +110,12 @@ export function rejectIfLeadingDash(value: string, kind: string): void {
 // protected branches even under push: restricted. checkout_pr only ever
 // stores bare names like "pr-123", so nothing legitimate relies on the
 // refs/... form here.
-const SYMBOLIC_REFS = new Set(["HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD"]);
+const SYMBOLIC_REFS = new Set([
+  "HEAD",
+  "FETCH_HEAD",
+  "ORIG_HEAD",
+  "MERGE_HEAD",
+]);
 export function rejectSpecialRef(value: string, kind: string): void {
   rejectIfLeadingDash(value, kind);
   if (value.startsWith("refs/")) {
@@ -141,9 +169,13 @@ export function validateTagName(tag: string): void {
  * validate that the push destination matches expected URL.
  * pushUrl is set by setupGit (base repo) and updated by checkout_pr (fork repo).
  */
-function validatePushDestination(ctx: GitToolContext, branch: string): PushDestination {
+function validatePushDestination(
+  ctx: GitToolContext,
+  branch: string,
+): PushDestination {
   const pushUrl = ctx.toolState.pushUrl;
-  if (!pushUrl) throw new Error("pushUrl not set - setupGit must run before push_branch");
+  if (!pushUrl)
+    throw new Error("pushUrl not set - setupGit must run before push_branch");
 
   const dest = getPushDestination(branch, ctx.toolState.pushDest);
 
@@ -185,9 +217,17 @@ export const PushBranch = type({
 // reverse (true transient labeled `unknown`) just falls back to current
 // behavior. so we only mark as transient when the error string is
 // unambiguously a network/server-side fault, not a refusal.
-export type PushErrorKind = "concurrent-push" | "transient" | "transient-auth" | "unknown";
+export type PushErrorKind =
+  | "concurrent-push"
+  | "transient"
+  | "transient-auth"
+  | "unknown";
 
-const CONCURRENT_PUSH_PATTERNS = ["fetch first", "non-fast-forward", "cannot lock ref"] as const;
+const CONCURRENT_PUSH_PATTERNS = [
+  "fetch first",
+  "non-fast-forward",
+  "cannot lock ref",
+] as const;
 
 // network/server-side faults — the token is fine, the wire blipped. backoff-retry
 // the SAME token.
@@ -228,7 +268,8 @@ const TRANSIENT_AUTH_PATTERNS: RegExp[] = [
 ];
 
 export function classifyPushError(msg: string): PushErrorKind {
-  if (CONCURRENT_PUSH_PATTERNS.some((p) => msg.includes(p))) return "concurrent-push";
+  if (CONCURRENT_PUSH_PATTERNS.some((p) => msg.includes(p)))
+    return "concurrent-push";
   if (TRANSIENT_AUTH_PATTERNS.some((p) => p.test(msg))) return "transient-auth";
   if (TRANSIENT_PATTERNS.some((p) => p.test(msg))) return "transient";
   return "unknown";
@@ -270,7 +311,11 @@ async function pushWithRetry(
 ): Promise<void> {
   let currentToken = token;
   let lastErr: unknown;
-  for (let attempt = 0; attempt <= TRANSIENT_RETRY_DELAYS_MS.length; attempt++) {
+  for (
+    let attempt = 0;
+    attempt <= TRANSIENT_RETRY_DELAYS_MS.length;
+    attempt++
+  ) {
     try {
       await $git("push", args, { token: currentToken, disableHooks });
       if (attempt > 0) log.info(`push succeeded on attempt ${attempt + 1}`);
@@ -343,10 +388,14 @@ export function PushBranchTool(ctx: GitToolContext) {
     execute: execute(async ({ branchName, force }) => {
       // permission check
       if (pushPermission === "disabled") {
-        throw new Error("Push is disabled. This repository is configured for read-only access.");
+        throw new Error(
+          "Push is disabled. This repository is configured for read-only access.",
+        );
       }
 
-      const branch = branchName || $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
+      const branch =
+        branchName ||
+        $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
       // check the resolved branch too — rev-parse could surface a weird current
       // branch name that would otherwise bypass the user-facing check. use
       // rejectSpecialRef so "refs/heads/main" and symbolic refs like HEAD
@@ -406,7 +455,8 @@ export function PushBranchTool(ctx: GitToolContext) {
       if (prBranchMatch && pushDest.remoteBranch !== branch) {
         const prNumber = Number(prBranchMatch[1]);
         const event = ctx.payload.event;
-        const runScoped = event.is_pr === true && event.issue_number === prNumber;
+        const runScoped =
+          event.is_pr === true && event.issue_number === prNumber;
         if (!runScoped) {
           throw new Error(
             `push blocked: local branch '${branch}' would push to '${pushDest.remoteName}/${pushDest.remoteBranch}', ` +
@@ -420,7 +470,10 @@ export function PushBranchTool(ctx: GitToolContext) {
       }
 
       // block pushes to default branch in restricted mode
-      if (pushPermission === "restricted" && pushDest.remoteBranch === defaultBranch) {
+      if (
+        pushPermission === "restricted" &&
+        pushDest.remoteBranch === defaultBranch
+      ) {
         throw new Error(
           `Push blocked: cannot push directly to default branch '${pushDest.remoteBranch}'. ` +
             `Create a feature branch and open a PR instead.`,
@@ -429,7 +482,9 @@ export function PushBranchTool(ctx: GitToolContext) {
 
       // use refspec when local and remote branch names differ
       const refspec =
-        branch === pushDest.remoteBranch ? branch : `${branch}:${pushDest.remoteBranch}`;
+        branch === pushDest.remoteBranch
+          ? branch
+          : `${branch}:${pushDest.remoteBranch}`;
       const pushArgs = force
         ? ["--force", "-u", pushDest.remoteName, refspec]
         : ["-u", pushDest.remoteName, refspec];
@@ -444,7 +499,9 @@ export function PushBranchTool(ctx: GitToolContext) {
         });
         if (prepushHook.failure) {
           ctx.toolState.prepushFailureCount += 1;
-          throw new Error(buildPrepushFailureMessage(prepushHook.failure, ctx.payload.shell));
+          throw new Error(
+            buildPrepushFailureMessage(prepushHook.failure, ctx.payload.shell),
+          );
         }
 
         // re-verify clean working tree after prepush. a hook that writes tracked
@@ -452,7 +509,9 @@ export function PushBranchTool(ctx: GitToolContext) {
         // changes uncommitted — pushing now would silently drop them, and the
         // agent would report a "successful push" of code the hook had expected
         // to be included.
-        const postHookStatus = $("git", ["status", "--porcelain"], { log: false });
+        const postHookStatus = $("git", ["status", "--porcelain"], {
+          log: false,
+        });
         if (postHookStatus) {
           throw new Error(
             `push blocked: the prepush hook modified the working tree. those changes are not included in the push. commit or discard them (or change the hook to not mutate tracked files) before retrying.\n\n` +
@@ -461,7 +520,9 @@ export function PushBranchTool(ctx: GitToolContext) {
         }
       }
 
-      log.debug(`pushing ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch}`);
+      log.debug(
+        `pushing ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch}`,
+      );
       if (force) {
         log.warning(`force pushing - this will overwrite remote history`);
       }
@@ -552,11 +613,11 @@ function buildPrepushFailureMessage(
 // exported so tests can exercise the same table the runtime uses.
 //
 // note: the `pull` redirect intentionally does not mention `rebase` — under
-// shell=disabled rebase is itself blocked by NOSHELL_BLOCKED_SUBCOMMANDS, so
-// advertising it here would just send the agent into a second block. agents
-// under shell=restricted/enabled who prefer rebase can invoke it directly;
-// the redirect's job is to name the canonical alternative (merge), which
-// works in all modes.
+// shell=disabled/restricted rebase is itself blocked by
+// NOSHELL_BLOCKED_SUBCOMMANDS, so advertising it here would just send the
+// agent into a second block. agents under shell=enabled who prefer rebase can
+// invoke it directly; the redirect's job is to name the canonical alternative
+// (merge), which works in all modes.
 export const AUTH_REQUIRED_REDIRECT: Record<string, string> = {
   push: "use the push_branch tool instead — it handles authentication and permission checks.",
   fetch: "use the git_fetch tool instead — it handles authentication.",
@@ -564,18 +625,29 @@ export const AUTH_REQUIRED_REDIRECT: Record<string, string> = {
   clone: "the repository is already cloned. use checkout_pr for PR branches.",
 };
 
-// SECURITY: subcommands blocked when shell is disabled.
-// in disabled mode the agent has no shell access, so these subcommands are the
-// primary escape vectors for arbitrary code execution. in restricted mode the
-// agent already has shell in a stripped sandbox, so blocking these is redundant.
+// SECURITY: subcommands blocked unless shell is "enabled" (full operator trust).
+// these subcommands are the primary escape vectors for arbitrary code execution.
+// they must be blocked in RESTRICTED mode too, not just disabled: the restricted
+// shell tool runs its children under `unshare --pid --fork --mount-proc` with a
+// stripped env, but this git tool's `$` is a bare spawnSync in the parent node
+// process's PID namespace — a `rebase --exec`/config-driver child spawned here
+// can read /proc/<node-pid>/environ, which still holds live credentials
+// (INPUT_TOKEN, GITHUB_TOKEN, the installation token, the model key). "the
+// agent already has shell" is therefore NOT an equivalence argument in
+// restricted mode; it only holds in enabled mode, where the operator granted
+// unsandboxed shell anyway. blocking here also keeps `git config` from writing
+// hook/filter/alias drivers into the real .git/config, which would otherwise
+// fire unsandboxed in downstream workflow steps.
 // exported so tests stay in sync with the runtime table.
 export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
-  config: "Blocked: git config can set up filter drivers or hooks that execute arbitrary code.",
+  config:
+    "Blocked: git config can set up filter drivers or hooks that execute arbitrary code.",
   submodule:
     "Blocked: git submodule can reference malicious repositories and execute code on update.",
   "update-index":
     "Blocked: git update-index can modify index entries in ways that bypass file protections.",
-  "filter-branch": "Blocked: git filter-branch executes arbitrary code on repository history.",
+  "filter-branch":
+    "Blocked: git filter-branch executes arbitrary code on repository history.",
   replace: "Blocked: git replace can redirect object lookups.",
   // subcommands that accept --exec or similar flags for arbitrary code execution
   rebase:
@@ -597,8 +669,9 @@ export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
 };
 
 // SECURITY: subcommand-specific arg flags that execute code.
-// only blocked when shell is disabled — in restricted mode the agent already
-// has shell access in a stripped sandbox, so these provide no additional security.
+// blocked unless shell is "enabled" — see the rationale on
+// NOSHELL_BLOCKED_SUBCOMMANDS above (the restricted shell sandbox does not
+// extend to this tool's spawnSync, so these flags would run unsandboxed).
 //
 // NOTE: global git flags like -c and --config-env are NOT included here
 // because they only work before the subcommand. in the MCP tool, the
@@ -609,7 +682,36 @@ export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
 // matched as: arg === flag OR arg starts with flag + "="
 // (avoids false positives like --exclude matching --exec).
 // exported so tests stay in sync with the runtime flag set.
-export const NOSHELL_BLOCKED_ARGS = ["--exec", "--extcmd", "--upload-pack", "--receive-pack"];
+export const NOSHELL_BLOCKED_ARGS = [
+  "--exec",
+  "--extcmd",
+  "--upload-pack",
+  "--receive-pack",
+];
+
+// SECURITY: arg flags that make git write an arbitrary file natively
+// (`git diff --output=<path>`, `git log --output <path>`, `format-patch -o<dir>`).
+// these bypass every write gate — the pretool write block and the read-only
+// .git bind — so they get the same not-"enabled" gate as the code-exec flags.
+// `-o` is matched as a PREFIX (git accepts the attached form `-o<path>`);
+// double-dash flags like `--oneline`/`--orphan` don't match a single-dash
+// prefix, so the only collateral is short-form `-o` itself (e.g. `git commit
+// -o` — use the long form `--only` if genuinely needed).
+// exported so tests stay in sync with the runtime flag set.
+export const NOSHELL_BLOCKED_WRITE_ARGS = ["--output"];
+
+/** true when `arg` is a native-file-write flag: `--output`, `--output=<path>`,
+ * `-o`, or attached `-o<path>`. */
+export function isBlockedWriteArg(arg: string): boolean {
+  if (
+    NOSHELL_BLOCKED_WRITE_ARGS.some(
+      (flag) => arg === flag || arg.startsWith(`${flag}=`),
+    )
+  ) {
+    return true;
+  }
+  return arg.startsWith("-o") && !arg.startsWith("--");
+}
 
 const COLLAPSE_THRESHOLD = 200;
 
@@ -681,7 +783,9 @@ function detectSymmetricDiffTrap(
  * null if either ref is unresolvable (probably a pathspec). */
 function countAhead(head: string, base: string): number | null {
   try {
-    const out = $("git", ["rev-list", "--count", `${head}..${base}`], { log: false }).trim();
+    const out = $("git", ["rev-list", "--count", `${head}..${base}`], {
+      log: false,
+    }).trim();
     const n = parseInt(out, 10);
     return Number.isFinite(n) ? n : null;
   } catch {
@@ -699,9 +803,15 @@ function spillGitOutput(params: {
   lineCount: number;
 }): { output: string; outputPath: string } {
   const tempDir = getTempDir();
-  const outputPath = join(tempDir, `git-${params.command}-${randomUUID().slice(0, 8)}.txt`);
+  const outputPath = join(
+    tempDir,
+    `git-${params.command}-${randomUUID().slice(0, 8)}.txt`,
+  );
   writeFileSync(outputPath, params.output);
-  const previewByLines = params.output.split("\n").slice(0, OVERFLOW_PREVIEW_LINES).join("\n");
+  const previewByLines = params.output
+    .split("\n")
+    .slice(0, OVERFLOW_PREVIEW_LINES)
+    .join("\n");
   const preview =
     previewByLines.length <= OVERFLOW_PREVIEW_MAX_CHARS
       ? previewByLines
@@ -724,8 +834,13 @@ function spillGitOutput(params: {
 const subcommandPattern = regex("^[a-z][a-z0-9-]*$");
 
 const Git = type({
-  command: type(subcommandPattern).describe("Git command (e.g., 'status', 'log', 'diff')"),
-  args: type.string.array().describe("Additional arguments for the git command").optional(),
+  command: type(subcommandPattern).describe(
+    "Git command (e.g., 'status', 'log', 'diff')",
+  ),
+  args: type.string
+    .array()
+    .describe("Additional arguments for the git command")
+    .optional(),
 });
 
 export function GitTool(ctx: GitToolContext) {
@@ -765,16 +880,26 @@ export function GitTool(ctx: GitToolContext) {
 
       const redirect = AUTH_REQUIRED_REDIRECT[command];
       if (redirect) {
-        throw new Error(`git ${command} is not available through this tool — ${redirect}`);
+        throw new Error(
+          `git ${command} is not available through this tool — ${redirect}`,
+        );
       }
 
-      // SECURITY: block dangerous subcommands when shell is disabled.
-      // in restricted mode the agent has shell in a stripped sandbox, so blocking
-      // these through the MCP tool is redundant (agent can do it via shell).
-      if (ctx.payload.shell === "disabled") {
+      // SECURITY: block code-executing subcommands/flags unless shell is
+      // "enabled". this applies in RESTRICTED mode too: the restricted shell
+      // tool sandboxes its children (`unshare --pid --mount-proc`, stripped
+      // env), but this tool's `$` is a bare spawnSync in the parent process's
+      // PID namespace — a child spawned via `rebase --exec` or a config-driven
+      // hook could read /proc/<node-pid>/environ and exfiltrate the live
+      // tokens the action process still holds. see NOSHELL_BLOCKED_SUBCOMMANDS.
+      if (ctx.payload.shell !== "enabled") {
         const blocked = NOSHELL_BLOCKED_SUBCOMMANDS[command];
         if (blocked) {
-          throw new Error(blocked);
+          const hint =
+            ctx.payload.shell === "restricted"
+              ? " If you genuinely need this, run it via the sandboxed shell tool instead."
+              : "";
+          throw new Error(`${blocked}${hint}`);
         }
 
         // block subcommand-specific flags that execute arbitrary code
@@ -785,6 +910,13 @@ export function GitTool(ctx: GitToolContext) {
           if (isBlocked) {
             throw new Error(
               `Blocked: '${arg}' flag can execute arbitrary code and is not allowed.`,
+            );
+          }
+          // block native-file-write flags (`--output`, `-o<path>`) — they
+          // bypass the write gates and the read-only .git bind.
+          if (isBlockedWriteArg(arg)) {
+            throw new Error(
+              `Blocked: '${arg}' makes git write an arbitrary file, bypassing write protections, and is not allowed.`,
             );
           }
         }
@@ -836,7 +968,11 @@ export function GitTool(ctx: GitToolContext) {
       const lineCount = output.split("\n").length;
       if (output.length > MAX_GIT_OUTPUT_CHARS) {
         const spilled = spillGitOutput({ command, args, output, lineCount });
-        return { success: true, output: spilled.output, outputPath: spilled.outputPath };
+        return {
+          success: true,
+          output: spilled.output,
+          outputPath: spilled.outputPath,
+        };
       }
       if (lineCount > COLLAPSE_THRESHOLD) {
         log.group(`git ${command} output (${lineCount} lines)`, () => {
@@ -852,7 +988,9 @@ export function GitTool(ctx: GitToolContext) {
 }
 
 const GitFetch = type({
-  ref: type.string.describe("Ref to fetch: branch name, tag, or 'pull/N/head' for PRs"),
+  ref: type.string.describe(
+    "Ref to fetch: branch name, tag, or 'pull/N/head' for PRs",
+  ),
   depth: type.number.describe("Fetch depth (for shallow clones)").optional(),
 });
 
@@ -869,7 +1007,11 @@ export function GitFetchTool(ctx: GitToolContext) {
       if (params.depth !== undefined) {
         fetchArgs.push(`--depth=${params.depth}`);
       }
-      await $gitFetchWithDeepen(fetchArgs, { token: ctx.gitToken }, "git_fetch");
+      await $gitFetchWithDeepen(
+        fetchArgs,
+        { token: ctx.gitToken },
+        "git_fetch",
+      );
       return { success: true, ref: params.ref };
     }),
   });
@@ -956,7 +1098,11 @@ export function PushTagsTool(ctx: GitToolContext) {
       }
 
       validateTagName(params.tag);
-      const pushArgs = [...(params.force ? ["-f"] : []), "origin", `refs/tags/${params.tag}`];
+      const pushArgs = [
+        ...(params.force ? ["-f"] : []),
+        "origin",
+        `refs/tags/${params.tag}`,
+      ];
       await pushWithRetry(
         pushArgs,
         ctx.gitToken,

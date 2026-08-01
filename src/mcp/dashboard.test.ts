@@ -9,9 +9,18 @@ import {
 } from "#app/mcp/dashboard";
 import type { ToolContext } from "#app/mcp/server";
 
-type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
-async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
-  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
+type ToolResultShape = {
+  content: [{ type: "text"; text: string }];
+  isError?: boolean;
+};
+async function runTool(
+  t: { execute?: unknown },
+  params: unknown,
+): Promise<ToolResultShape> {
+  const exec = t.execute as (
+    p: unknown,
+    c: unknown,
+  ) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -19,7 +28,12 @@ describe("buildDashboardBody", () => {
   const base: DashboardData = {
     open_prs: [
       { number: 12, title: "encrypt S3 state bucket", url: "https://gh/pr/12" },
-      { number: 13, title: "tighten IAM", url: "https://gh/pr/13", zombie: true },
+      {
+        number: 13,
+        title: "tighten IAM",
+        url: "https://gh/pr/13",
+        zombie: true,
+      },
     ],
     pending: [
       {
@@ -30,7 +44,9 @@ describe("buildDashboardBody", () => {
         reason: "held back by max_prs",
       },
     ],
-    suppressed: [{ title: "public bucket (intentional)", reason: "static site" }],
+    suppressed: [
+      { title: "public bucket (intentional)", reason: "static site" },
+    ],
   };
 
   it("renders every section with counts, links and the marker", () => {
@@ -39,7 +55,9 @@ describe("buildDashboardBody", () => {
     expect(body).toContain("[#12](https://gh/pr/12) — encrypt S3 state bucket");
     expect(body).toContain("⚠️ stale"); // zombie PR annotated
     expect(body).toContain("## Waiting — not yet opened (1)");
-    expect(body).toContain("- **add tags everywhere** `low` — 8 files _(held back by max_prs)_");
+    expect(body).toContain(
+      "- **add tags everywhere** `low` — 8 files _(held back by max_prs)_",
+    );
     // A plain list, not a tickable checkbox — nothing reads a ticked box back yet.
     expect(body).not.toContain("- [ ]");
     expect(body).toContain("<!-- group:abc123 -->"); // reserved anchor for a future consumer
@@ -76,7 +94,9 @@ describe("buildDashboardBody", () => {
 function makeCtx(opts: { existing?: unknown[]; push?: string } = {}) {
   const listForRepo = vi.fn();
   const paginate = vi.fn(async () => opts.existing ?? []);
-  const update = vi.fn(async (_p: unknown) => ({ data: { html_url: "https://gh/issue/7" } }));
+  const update = vi.fn(async (_p: unknown) => ({
+    data: { html_url: "https://gh/issue/7" },
+  }));
   const create = vi.fn(async (_p: unknown) => ({
     data: { number: 7, html_url: "https://gh/issue/7" },
   }));
@@ -98,7 +118,10 @@ describe("UpsertRemediationDashboardTool", () => {
     expect(res.isError).toBeUndefined();
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ title: DASHBOARD_TITLE, labels: [DASHBOARD_LABEL] }),
+      expect.objectContaining({
+        title: DASHBOARD_TITLE,
+        labels: [DASHBOARD_LABEL],
+      }),
     );
     expect(update).not.toHaveBeenCalled();
     expect(res.content[0].text).toContain("created");
@@ -106,11 +129,17 @@ describe("UpsertRemediationDashboardTool", () => {
 
   it("updates the existing dashboard issue instead of filing a new one", async () => {
     const existing = [
-      { number: 7, body: `state\n${DASHBOARD_MARKER}`, labels: [{ name: DASHBOARD_LABEL }] },
+      {
+        number: 7,
+        body: `state\n${DASHBOARD_MARKER}`,
+        labels: [{ name: DASHBOARD_LABEL }],
+      },
     ];
     const { ctx, create, update } = makeCtx({ existing });
     const res = await runTool(UpsertRemediationDashboardTool(ctx), data);
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ issue_number: 7 }));
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 7 }),
+    );
     expect(create).not.toHaveBeenCalled();
     expect(res.content[0].text).toContain("updated");
   });

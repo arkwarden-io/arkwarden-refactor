@@ -1,4 +1,4 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addFooter,
   CreateCommentTool,
@@ -19,10 +19,19 @@ vi.mock("#app/utils/patchWorkflowRunFields", () => ({
   patchWorkflowRunFields: vi.fn(async () => undefined),
 }));
 
-type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
+type ToolResultShape = {
+  content: [{ type: "text"; text: string }];
+  isError?: boolean;
+};
 
-async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
-  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
+async function runTool(
+  t: { execute?: unknown },
+  params: unknown,
+): Promise<ToolResultShape> {
+  const exec = t.execute as (
+    p: unknown,
+    c: unknown,
+  ) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -72,7 +81,10 @@ function makeOctokit() {
   };
 }
 
-function makeCtx(overrides?: { toolState?: Partial<ToolState>; event?: Record<string, unknown> }): {
+function makeCtx(overrides?: {
+  toolState?: Partial<ToolState>;
+  event?: Record<string, unknown>;
+}): {
   ctx: ToolContext;
   octokit: ReturnType<typeof makeOctokit>;
   toolState: ToolState;
@@ -106,7 +118,9 @@ afterEach(() => {
 describe("addFooter", () => {
   it("throws when <br/> is followed by a non-blank line", () => {
     const { ctx } = makeCtx();
-    expect(() => addFooter(ctx, "before<br/>\nnext line")).toThrow(/blank line after <br\/> tags/);
+    expect(() => addFooter(ctx, "before<br/>\nnext line")).toThrow(
+      /blank line after <br\/> tags/,
+    );
   });
 
   it("accepts <br/> followed by a blank line and appends the footer", () => {
@@ -123,7 +137,9 @@ describe("addFooter", () => {
     const result = addFooter(ctx, body);
     expect(result.startsWith("hello world")).toBe(true);
     expect(result).not.toContain("stale footer");
-    expect(result.indexOf(TERRAMEND_DIVIDER)).toBe(result.lastIndexOf(TERRAMEND_DIVIDER));
+    expect(result.indexOf(TERRAMEND_DIVIDER)).toBe(
+      result.lastIndexOf(TERRAMEND_DIVIDER),
+    );
   });
 
   it("repairs double-escaped newlines in the body", () => {
@@ -136,7 +152,9 @@ describe("addFooter", () => {
 
 describe("duplicateReplyDecision", () => {
   it("returns null when there is no prior reply", () => {
-    expect(duplicateReplyDecision({ existing: undefined, bodyWithFooter: "x" })).toBeNull();
+    expect(
+      duplicateReplyDecision({ existing: undefined, bodyWithFooter: "x" }),
+    ).toBeNull();
   });
 
   it("returns null when the prior reply has a different body", () => {
@@ -165,14 +183,23 @@ describe("duplicateReplyDecision", () => {
 describe("CreateCommentTool", () => {
   it("creates a regular comment with footer and marks wasUpdated", async () => {
     const { ctx, octokit, toolState } = makeCtx();
-    const result = await runTool(CreateCommentTool(ctx), { issueNumber: 12, body: "hi there" });
+    const result = await runTool(CreateCommentTool(ctx), {
+      issueNumber: 12,
+      body: "hi there",
+    });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("success: true");
     expect(octokit.rest.issues.createComment).toHaveBeenCalledWith(
-      expect.objectContaining({ owner: "octo", repo: "repo", issue_number: 12 }),
+      expect.objectContaining({
+        owner: "octo",
+        repo: "repo",
+        issue_number: 12,
+      }),
     );
-    const createBody = octokit.rest.issues.createComment.mock.calls[0]?.[0] as { body: string };
+    const createBody = octokit.rest.issues.createComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(createBody.body).toContain(TERRAMEND_DIVIDER);
     expect(octokit.rest.issues.updateComment).not.toHaveBeenCalled();
     expect(toolState.wasUpdated).toBe(true);
@@ -187,13 +214,19 @@ describe("CreateCommentTool", () => {
     });
 
     expect(result.isError).toBeUndefined();
-    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, { planCommentNodeId: "NODE_101" });
+    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, {
+      planCommentNodeId: "NODE_101",
+    });
     expect(octokit.rest.issues.updateComment).toHaveBeenCalledWith(
       expect.objectContaining({ comment_id: 101 }),
     );
-    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as { body: string };
+    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(updateBody.body).toContain("Implement plan");
-    expect(updateBody.body).toContain("/trigger/octo/repo/12?action=implement&comment_id=101");
+    expect(updateBody.body).toContain(
+      "/trigger/octo/repo/12?action=implement&comment_id=101",
+    );
     // the returned payload is the UPDATED comment (with the plan link), not the
     // initial create — pin the fields so a regression to the create result (or
     // an empty object) is caught.
@@ -205,9 +238,18 @@ describe("CreateCommentTool", () => {
   it("Plan type without node_id skips the workflow-run patch", async () => {
     const { ctx, octokit } = makeCtx();
     octokit.rest.issues.createComment.mockResolvedValueOnce({
-      data: { id: 101, node_id: "", html_url: "https://gh/comment/101", body: "b" },
+      data: {
+        id: 101,
+        node_id: "",
+        html_url: "https://gh/comment/101",
+        body: "b",
+      },
     });
-    await runTool(CreateCommentTool(ctx), { issueNumber: 12, body: "the plan", type: "Plan" });
+    await runTool(CreateCommentTool(ctx), {
+      issueNumber: 12,
+      body: "the plan",
+      type: "Plan",
+    });
 
     expect(patchWorkflowRunFields).not.toHaveBeenCalled();
     expect(octokit.rest.issues.updateComment).toHaveBeenCalled();
@@ -229,22 +271,32 @@ describe("CreateCommentTool", () => {
 describe("EditCommentTool", () => {
   it("updates the comment in place with a footer", async () => {
     const { ctx, octokit } = makeCtx();
-    const result = await runTool(EditCommentTool(ctx), { commentId: 101, body: "new text" });
+    const result = await runTool(EditCommentTool(ctx), {
+      commentId: 101,
+      body: "new text",
+    });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("success: true");
     expect(octokit.rest.issues.updateComment).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "octo", repo: "repo", comment_id: 101 }),
     );
-    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as { body: string };
+    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(updateBody.body).toContain("new text");
     expect(updateBody.body).toContain(TERRAMEND_DIVIDER);
   });
 
   it("propagates API failures as tool errors", async () => {
     const { ctx, octokit } = makeCtx();
-    octokit.rest.issues.updateComment.mockRejectedValueOnce(new Error("API down"));
-    const result = await runTool(EditCommentTool(ctx), { commentId: 101, body: "new text" });
+    octokit.rest.issues.updateComment.mockRejectedValueOnce(
+      new Error("API down"),
+    );
+    const result = await runTool(EditCommentTool(ctx), {
+      commentId: 101,
+      body: "new text",
+    });
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("API down");
@@ -265,10 +317,15 @@ describe("EditCommentTool", () => {
       tmpdir: "/tmp",
     } as unknown as ToolContext;
 
-    const result = await runTool(EditCommentTool(ctx), { commentId: 999, body: "x" });
+    const result = await runTool(EditCommentTool(ctx), {
+      commentId: 999,
+      body: "x",
+    });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(/scoped to #5; refusing to edit a comment on #6/);
+    expect(result.content[0].text).toMatch(
+      /scoped to #5; refusing to edit a comment on #6/,
+    );
     expect(updateComment).not.toHaveBeenCalled();
   });
 
@@ -294,10 +351,15 @@ describe("EditCommentTool", () => {
       tmpdir: "/tmp",
     } as unknown as ToolContext;
 
-    const result = await runTool(EditCommentTool(ctx), { commentId: 101, body: "x" });
+    const result = await runTool(EditCommentTool(ctx), {
+      commentId: 101,
+      body: "x",
+    });
 
     expect(result.isError).toBeUndefined();
-    expect(updateComment).toHaveBeenCalledWith(expect.objectContaining({ comment_id: 101 }));
+    expect(updateComment).toHaveBeenCalledWith(
+      expect.objectContaining({ comment_id: 101 }),
+    );
   });
 });
 
@@ -312,7 +374,12 @@ describe("ReplyToReviewCommentTool", () => {
 
     expect(result.isError).toBeUndefined();
     expect(octokit.rest.pulls.createReplyForReviewComment).toHaveBeenCalledWith(
-      expect.objectContaining({ owner: "octo", repo: "repo", pull_number: 9, comment_id: 42 }),
+      expect.objectContaining({
+        owner: "octo",
+        repo: "repo",
+        pull_number: 9,
+        comment_id: 42,
+      }),
     );
     expect(toolState.wasUpdated).toBe(true);
     expect(toolState.reviewReplies?.get(42)).toMatchObject({
@@ -324,13 +391,19 @@ describe("ReplyToReviewCommentTool", () => {
   it("skips an identical second reply to the same parent comment", async () => {
     const { ctx, octokit } = makeCtx();
     const tool = ReplyToReviewCommentTool(ctx);
-    const params = { pull_number: 9, comment_id: 42, body: "Fixed by renaming." };
+    const params = {
+      pull_number: 9,
+      comment_id: 42,
+      body: "Fixed by renaming.",
+    };
     await runTool(tool, params);
     const second = await runTool(tool, params);
 
     expect(second.isError).toBeUndefined();
     expect(second.content[0].text).toContain("skipped: true");
-    expect(octokit.rest.pulls.createReplyForReviewComment).toHaveBeenCalledTimes(1);
+    expect(
+      octokit.rest.pulls.createReplyForReviewComment,
+    ).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -339,7 +412,10 @@ describe("reportProgress", () => {
     const { ctx, octokit, toolState } = makeCtx({
       toolState: { progressComment: { id: 9, type: "issue" } },
     });
-    const result = await reportProgress(ctx, { body: "live checklist", liveProgress: true });
+    const result = await reportProgress(ctx, {
+      body: "live checklist",
+      liveProgress: true,
+    });
 
     expect(result.action).toBe("updated");
     expect(octokit.rest.issues.updateComment).toHaveBeenCalledWith(
@@ -350,7 +426,9 @@ describe("reportProgress", () => {
   });
 
   it("silent events are skipped but the body is still tracked for the summary", async () => {
-    const { ctx, octokit, toolState } = makeCtx({ event: { silent: true, issue_number: 7 } });
+    const { ctx, octokit, toolState } = makeCtx({
+      event: { silent: true, issue_number: 7 },
+    });
     const result = await reportProgress(ctx, { body: "quiet" });
 
     expect(result).toEqual({ body: "quiet", action: "skipped" });
@@ -360,7 +438,10 @@ describe("reportProgress", () => {
 
   it("updates an existing issue comment; plan mode patches planCommentNodeId", async () => {
     const { ctx, octokit, toolState } = makeCtx({
-      toolState: { progressComment: { id: 9, type: "issue" }, selectedMode: "Plan" },
+      toolState: {
+        progressComment: { id: 9, type: "issue" },
+        selectedMode: "Plan",
+      },
       event: { issue_number: 7 },
     });
     const result = await reportProgress(ctx, { body: "progress" });
@@ -369,8 +450,12 @@ describe("reportProgress", () => {
     expect(result.commentId).toBe(101);
     expect(toolState.wasUpdated).toBe(true);
     expect(toolState.lastProgressBody).toBe("progress");
-    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, { planCommentNodeId: "NODE_101" });
-    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as { body: string };
+    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, {
+      planCommentNodeId: "NODE_101",
+    });
+    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(updateBody.body).toContain("Implement plan");
   });
 
@@ -381,7 +466,10 @@ describe("reportProgress", () => {
     });
     const warnSpy = vi.spyOn(log, "warning").mockImplementation(() => {});
     try {
-      const result = await reportProgress(ctx, { body: "revise", target_plan_comment: true });
+      const result = await reportProgress(ctx, {
+        body: "revise",
+        target_plan_comment: true,
+      });
 
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining("no existingPlanCommentId in tool state"),
@@ -406,7 +494,9 @@ describe("reportProgress", () => {
 
     expect(result.action).toBe("updated");
     expect(patchWorkflowRunFields).not.toHaveBeenCalled();
-    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as { body: string };
+    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(updateBody.body).not.toContain("Implement plan");
   });
 
@@ -448,9 +538,17 @@ describe("reportProgress", () => {
   it("liveProgress creation writes the comment without flipping wasUpdated", async () => {
     const { ctx, octokit, toolState } = makeCtx({ event: { issue_number: 7 } });
     octokit.rest.issues.createComment.mockResolvedValueOnce({
-      data: { id: 101, node_id: "NODE_101", html_url: "https://gh/comment/101", body: null },
+      data: {
+        id: 101,
+        node_id: "NODE_101",
+        html_url: "https://gh/comment/101",
+        body: null,
+      },
     });
-    const result = await reportProgress(ctx, { body: "live checklist", liveProgress: true });
+    const result = await reportProgress(ctx, {
+      body: "live checklist",
+      liveProgress: true,
+    });
 
     expect(result.action).toBe("created");
     expect(result.body).toBe("");
@@ -490,9 +588,13 @@ describe("reportProgress", () => {
     expect(result.action).toBe("created");
     expect(octokit.rest.issues.createComment).toHaveBeenCalledTimes(1);
     expect(octokit.rest.issues.updateComment).toHaveBeenCalledTimes(1);
-    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as { body: string };
+    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(updateBody.body).toContain("Implement plan");
-    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, { planCommentNodeId: "NODE_101" });
+    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, {
+      planCommentNodeId: "NODE_101",
+    });
   });
 
   it("plan mode creation without a node_id skips the workflow-run patch", async () => {
@@ -521,9 +623,16 @@ describe("reportProgress", () => {
       toolState: { progressComment: { id: 33, type: "review" } },
       event: { issue_number: 7 },
     });
-    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(new Error("Not Found"));
+    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(
+      new Error("Not Found"),
+    );
     octokit.rest.issues.createComment.mockResolvedValueOnce({
-      data: { id: 101, node_id: "NODE_101", html_url: "https://gh/comment/101", body: null },
+      data: {
+        id: 101,
+        node_id: "NODE_101",
+        html_url: "https://gh/comment/101",
+        body: null,
+      },
     });
     const result = await reportProgress(ctx, { body: "final answer" });
 
@@ -542,11 +651,13 @@ describe("reportProgress", () => {
       toolState: { progressComment: { id: 33, type: "review" } },
       event: { issue_number: 7 },
     });
-    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(new Error("Not Found"));
-
-    await expect(reportProgress(ctx, { body: "checklist", liveProgress: true })).rejects.toThrow(
-      "Not Found",
+    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(
+      new Error("Not Found"),
     );
+
+    await expect(
+      reportProgress(ctx, { body: "checklist", liveProgress: true }),
+    ).rejects.toThrow("Not Found");
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -555,9 +666,13 @@ describe("reportProgress", () => {
       toolState: { progressComment: { id: 9, type: "issue" } },
       event: { issue_number: 7 },
     });
-    octokit.rest.issues.updateComment.mockRejectedValueOnce(new Error("Not Found"));
+    octokit.rest.issues.updateComment.mockRejectedValueOnce(
+      new Error("Not Found"),
+    );
 
-    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow("Not Found");
+    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow(
+      "Not Found",
+    );
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -566,9 +681,13 @@ describe("reportProgress", () => {
       toolState: { progressComment: { id: 33, type: "review" } },
       event: { issue_number: 7 },
     });
-    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(new Error("rate limited"));
+    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(
+      new Error("rate limited"),
+    );
 
-    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow("rate limited");
+    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow(
+      "rate limited",
+    );
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -576,9 +695,13 @@ describe("reportProgress", () => {
     const { ctx, octokit } = makeCtx({
       toolState: { progressComment: { id: 33, type: "review" } },
     });
-    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(new Error("Not Found"));
+    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(
+      new Error("Not Found"),
+    );
 
-    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow("Not Found");
+    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow(
+      "Not Found",
+    );
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -587,27 +710,39 @@ describe("reportProgress", () => {
       toolState: { existingPlanCommentId: 88, selectedMode: "Plan" },
       event: { issue_number: 7 },
     });
-    const result = await reportProgress(ctx, { body: "revised plan", target_plan_comment: true });
+    const result = await reportProgress(ctx, {
+      body: "revised plan",
+      target_plan_comment: true,
+    });
 
     expect(result.action).toBe("updated");
     expect(toolState.wasUpdated).toBe(true);
     expect(octokit.rest.issues.updateComment).toHaveBeenCalledWith(
       expect.objectContaining({ comment_id: 88 }),
     );
-    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as { body: string };
+    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(updateBody.body).toContain("comment_id=88");
-    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, { planCommentNodeId: "NODE_101" });
+    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, {
+      planCommentNodeId: "NODE_101",
+    });
   });
 
   it("target_plan_comment without issue number omits the link and patch", async () => {
     const { ctx, octokit } = makeCtx({
       toolState: { existingPlanCommentId: 88 },
     });
-    const result = await reportProgress(ctx, { body: "revised plan", target_plan_comment: true });
+    const result = await reportProgress(ctx, {
+      body: "revised plan",
+      target_plan_comment: true,
+    });
 
     expect(result.action).toBe("updated");
     expect(patchWorkflowRunFields).not.toHaveBeenCalled();
-    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as { body: string };
+    const updateBody = octokit.rest.issues.updateComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(updateBody.body).not.toContain("Implement plan");
   });
 
@@ -638,7 +773,10 @@ describe("reportProgress", () => {
 
   it("target_plan_comment without a stored plan comment warns and falls through", async () => {
     const { ctx, octokit, toolState } = makeCtx({ event: { issue_number: 7 } });
-    const result = await reportProgress(ctx, { body: "plan", target_plan_comment: true });
+    const result = await reportProgress(ctx, {
+      body: "plan",
+      target_plan_comment: true,
+    });
 
     expect(result.action).toBe("created");
     expect(toolState.progressComment).toEqual({ id: 101, type: "issue" });
@@ -658,7 +796,9 @@ describe("ReportProgressTool", () => {
   it("appends the completed task list and marks finalSummaryWritten", async () => {
     const tracker = makeTodoTracker("<details>tasks</details>");
     const { ctx, octokit, toolState } = makeCtx({
-      toolState: { todoTracker: tracker as unknown as ToolState["todoTracker"] },
+      toolState: {
+        todoTracker: tracker as unknown as ToolState["todoTracker"],
+      },
       event: { issue_number: 7 },
     });
     const result = await runTool(ReportProgressTool(ctx), { body: "done" });
@@ -666,8 +806,12 @@ describe("ReportProgressTool", () => {
     expect(result.isError).toBeUndefined();
     expect(tracker.cancel).toHaveBeenCalledTimes(1);
     expect(tracker.settled).toHaveBeenCalledTimes(1);
-    expect(tracker.renderCollapsible).toHaveBeenCalledWith({ completeInProgress: true });
-    const createBody = octokit.rest.issues.createComment.mock.calls[0]?.[0] as { body: string };
+    expect(tracker.renderCollapsible).toHaveBeenCalledWith({
+      completeInProgress: true,
+    });
+    const createBody = octokit.rest.issues.createComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(createBody.body).toContain("done\n\n<details>tasks</details>");
     expect(toolState.finalSummaryWritten).toBe(true);
   });
@@ -675,12 +819,16 @@ describe("ReportProgressTool", () => {
   it("skips the collapsible when the tracker renders nothing", async () => {
     const tracker = makeTodoTracker("");
     const { ctx, octokit } = makeCtx({
-      toolState: { todoTracker: tracker as unknown as ToolState["todoTracker"] },
+      toolState: {
+        todoTracker: tracker as unknown as ToolState["todoTracker"],
+      },
       event: { issue_number: 7 },
     });
     await runTool(ReportProgressTool(ctx), { body: "done" });
 
-    const createBody = octokit.rest.issues.createComment.mock.calls[0]?.[0] as { body: string };
+    const createBody = octokit.rest.issues.createComment.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(createBody.body).not.toContain("<details>");
   });
 
@@ -754,7 +902,9 @@ describe("deleteProgressComment", () => {
     const { ctx, octokit, toolState } = makeCtx({
       toolState: { progressComment: { id: 9, type: "issue" } },
     });
-    octokit.rest.issues.deleteComment.mockRejectedValueOnce(new Error("Not Found"));
+    octokit.rest.issues.deleteComment.mockRejectedValueOnce(
+      new Error("Not Found"),
+    );
 
     await expect(deleteProgressComment(ctx)).resolves.toBe(true);
     expect(toolState.progressComment).toBeNull();
@@ -764,7 +914,9 @@ describe("deleteProgressComment", () => {
     const { ctx, octokit, toolState } = makeCtx({
       toolState: { progressComment: { id: 9, type: "issue" } },
     });
-    octokit.rest.issues.deleteComment.mockRejectedValueOnce(new Error("forbidden"));
+    octokit.rest.issues.deleteComment.mockRejectedValueOnce(
+      new Error("forbidden"),
+    );
 
     await expect(deleteProgressComment(ctx)).rejects.toThrow("forbidden");
     expect(toolState.progressComment).toEqual({ id: 9, type: "issue" });

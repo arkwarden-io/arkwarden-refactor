@@ -23,7 +23,12 @@ afterEach(() => {
 });
 
 /** write a signed bundle + sig + pubkey into a temp dir; returns the paths. */
-function signedFixture(): { bundle: string; sig: string; pubkey: string; dir: string } {
+function signedFixture(): {
+  bundle: string;
+  sig: string;
+  pubkey: string;
+  dir: string;
+} {
   const dir = mkdtempSync(join(tmpdir(), "terramend-verify-"));
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -34,14 +39,20 @@ function signedFixture(): { bundle: string; sig: string; pubkey: string; dir: st
   const pubkey = join(dir, "signer.pub.pem");
   writeFileSync(bundle, bytes);
   writeFileSync(sig, `${signBytes(bytes, key)}\n`);
-  writeFileSync(pubkey, publicKey.export({ type: "spki", format: "pem" }).toString());
+  writeFileSync(
+    pubkey,
+    publicKey.export({ type: "spki", format: "pem" }).toString(),
+  );
   return { bundle, sig, pubkey, dir };
 }
 
 describe("runVerifyEvidenceCli", () => {
   it("verifies a signed bundle and reports the key fingerprint", async () => {
     const f = signedFixture();
-    await runVerifyEvidenceCli({ args: [f.bundle, f.sig, f.pubkey], prog: "terramend" });
+    await runVerifyEvidenceCli({
+      args: [f.bundle, f.sig, f.pubkey],
+      prog: "terramend",
+    });
     const out = logSpy.mock.calls.map((c: unknown[]) => c.join(" ")).join("\n");
     expect(out).toContain("signature OK");
     expect(out).toMatch(/key sha256:[0-9a-f]{64}/);
@@ -50,23 +61,33 @@ describe("runVerifyEvidenceCli", () => {
 
   it("fails (exit 1) when the bundle bytes were modified after signing", async () => {
     const f = signedFixture();
-    writeFileSync(f.bundle, `{"schema":"terramend-evidence/v0.2","posture":"clean"}\n`);
+    writeFileSync(
+      f.bundle,
+      `{"schema":"terramend-evidence/v0.2","posture":"clean"}\n`,
+    );
     await expect(
-      runVerifyEvidenceCli({ args: [f.bundle, f.sig, f.pubkey], prog: "terramend" }),
+      runVerifyEvidenceCli({
+        args: [f.bundle, f.sig, f.pubkey],
+        prog: "terramend",
+      }),
     ).rejects.toThrow("process.exit:1");
     expect(errorSpy.mock.calls.join("\n")).toContain("FAILED");
   });
 
   it("fails (exit 1) with usage when arguments are missing", async () => {
-    await expect(runVerifyEvidenceCli({ args: ["only-one"], prog: "terramend" })).rejects.toThrow(
-      "process.exit:1",
+    await expect(
+      runVerifyEvidenceCli({ args: ["only-one"], prog: "terramend" }),
+    ).rejects.toThrow("process.exit:1");
+    expect(errorSpy.mock.calls.join("\n")).toContain(
+      "usage: terramend verify-evidence",
     );
-    expect(errorSpy.mock.calls.join("\n")).toContain("usage: terramend verify-evidence");
   });
 
   it("prints usage on --help without verifying anything", async () => {
     await runVerifyEvidenceCli({ args: ["--help"], prog: "terramend" });
-    expect(logSpy.mock.calls.join("\n")).toContain("usage: terramend verify-evidence");
+    expect(logSpy.mock.calls.join("\n")).toContain(
+      "usage: terramend verify-evidence",
+    );
     expect(exitSpy).not.toHaveBeenCalled();
   });
 });

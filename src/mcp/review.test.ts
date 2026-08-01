@@ -7,7 +7,9 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(
+      fn: (params: T) => Promise<R>,
+    ): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -37,14 +39,29 @@ describe("commentableLinesForFile", () => {
   });
 
   it("collects added lines on RIGHT, removed lines on LEFT, context on both", () => {
-    const patch = ["@@ -10,3 +10,4 @@", " ctx1", "-old", "+new", "+new2", " ctx2"].join("\n");
+    const patch = [
+      "@@ -10,3 +10,4 @@",
+      " ctx1",
+      "-old",
+      "+new",
+      "+new2",
+      " ctx2",
+    ].join("\n");
     const { LEFT, RIGHT } = commentableLinesForFile(patch);
     expect([...LEFT].sort((a, b) => a - b)).toEqual([10, 11, 12]);
     expect([...RIGHT].sort((a, b) => a - b)).toEqual([10, 11, 12, 13]);
   });
 
   it("handles multiple hunks", () => {
-    const patch = ["@@ -1,2 +1,2 @@", " a", "-b", "+B", "@@ -20,1 +20,2 @@", " x", "+y"].join("\n");
+    const patch = [
+      "@@ -1,2 +1,2 @@",
+      " a",
+      "-b",
+      "+B",
+      "@@ -20,1 +20,2 @@",
+      " x",
+      "+y",
+    ].join("\n");
     const { LEFT, RIGHT } = commentableLinesForFile(patch);
     expect(RIGHT.has(2)).toBe(true); // +B
     expect(RIGHT.has(21)).toBe(true); // +y
@@ -54,7 +71,12 @@ describe("commentableLinesForFile", () => {
   });
 
   it("ignores the 'no newline at end of file' marker", () => {
-    const patch = ["@@ -1,1 +1,1 @@", "-old", "\\ No newline at end of file", "+new"].join("\n");
+    const patch = [
+      "@@ -1,1 +1,1 @@",
+      "-old",
+      "\\ No newline at end of file",
+      "+new",
+    ].join("\n");
     const { LEFT, RIGHT } = commentableLinesForFile(patch);
     expect(LEFT.has(1)).toBe(true);
     expect(RIGHT.has(1)).toBe(true);
@@ -71,7 +93,9 @@ describe("commentableLinesForFile", () => {
   });
 });
 
-function buildMap(entries: Array<[string, string]>): Map<string, CommentableLines> {
+function buildMap(
+  entries: Array<[string, string]>,
+): Map<string, CommentableLines> {
   const map = new Map<string, CommentableLines>();
   for (const [file, patch] of entries) {
     map.set(file, commentableLinesForFile(patch));
@@ -80,10 +104,14 @@ function buildMap(entries: Array<[string, string]>): Map<string, CommentableLine
 }
 
 describe("validateInlineComments", () => {
-  const patch = ["@@ -10,2 +10,3 @@", " ctx", "-old", "+new", "+new2"].join("\n");
+  const patch = ["@@ -10,2 +10,3 @@", " ctx", "-old", "+new", "+new2"].join(
+    "\n",
+  );
   const diffMap = buildMap([["src/foo.ts", patch]]);
 
-  const base = (overrides: Partial<ReviewCommentInput>): ReviewCommentInput => ({
+  const base = (
+    overrides: Partial<ReviewCommentInput>,
+  ): ReviewCommentInput => ({
     path: "src/foo.ts",
     line: 11,
     side: "RIGHT",
@@ -98,13 +126,19 @@ describe("validateInlineComments", () => {
   });
 
   it("keeps comments anchored to removed lines on LEFT", () => {
-    const result = validateInlineComments([base({ line: 11, side: "LEFT" })], diffMap);
+    const result = validateInlineComments(
+      [base({ line: 11, side: "LEFT" })],
+      diffMap,
+    );
     expect(result.valid).toHaveLength(1);
     expect(result.dropped).toHaveLength(0);
   });
 
   it("drops comments on files not in the diff", () => {
-    const result = validateInlineComments([base({ path: "other/bar.ts" })], diffMap);
+    const result = validateInlineComments(
+      [base({ path: "other/bar.ts" })],
+      diffMap,
+    );
     expect(result.valid).toHaveLength(0);
     expect(result.dropped).toHaveLength(1);
     expect(result.dropped[0]!.reason).toContain("file not in PR diff");
@@ -116,7 +150,10 @@ describe("validateInlineComments", () => {
       ["src/foo.ts", patch],
       ["assets/logo.png", undefined as unknown as string],
     ]);
-    const result = validateInlineComments([base({ path: "assets/logo.png", line: 1 })], binaryMap);
+    const result = validateInlineComments(
+      [base({ path: "assets/logo.png", line: 1 })],
+      binaryMap,
+    );
     expect(result.valid).toHaveLength(0);
     expect(result.dropped).toHaveLength(1);
     expect(result.dropped[0]!.reason).toContain("no textual diff");
@@ -133,20 +170,29 @@ describe("validateInlineComments", () => {
 
   it("drops comments whose side mismatches the hunk (added line on LEFT)", () => {
     // line 12 is "+new" — only in RIGHT. Asking for it on LEFT should drop.
-    const result = validateInlineComments([base({ line: 12, side: "LEFT" })], diffMap);
+    const result = validateInlineComments(
+      [base({ line: 12, side: "LEFT" })],
+      diffMap,
+    );
     expect(result.valid).toHaveLength(0);
     expect(result.dropped).toHaveLength(1);
   });
 
   it("drops multi-line comments where start_line is out of range", () => {
-    const result = validateInlineComments([base({ line: 12, start_line: 3 })], diffMap);
+    const result = validateInlineComments(
+      [base({ line: 12, start_line: 3 })],
+      diffMap,
+    );
     expect(result.valid).toHaveLength(0);
     expect(result.dropped).toHaveLength(1);
     expect(result.dropped[0]!.reason).toContain("start_line 3");
   });
 
   it("keeps multi-line comments fully inside a hunk", () => {
-    const result = validateInlineComments([base({ line: 12, start_line: 11 })], diffMap);
+    const result = validateInlineComments(
+      [base({ line: 12, start_line: 11 })],
+      diffMap,
+    );
     expect(result.valid).toHaveLength(1);
     expect(result.dropped).toHaveLength(0);
   });
@@ -155,7 +201,10 @@ describe("validateInlineComments", () => {
     // both 11 and 12 anchor in the hunk, but GitHub 422s with "invalid line
     // numbers" when start_line > line. dropping locally avoids the opaque
     // remote failure and tells the agent exactly what to fix.
-    const result = validateInlineComments([base({ line: 11, start_line: 12 })], diffMap);
+    const result = validateInlineComments(
+      [base({ line: 11, start_line: 12 })],
+      diffMap,
+    );
     expect(result.valid).toHaveLength(0);
     expect(result.dropped).toHaveLength(1);
     expect(result.dropped[0]!.reason).toMatch(/start_line 12 is after line 11/);
@@ -172,7 +221,10 @@ describe("validateInlineComments", () => {
   });
 
   it("defaults side to RIGHT when omitted", () => {
-    const result = validateInlineComments([{ path: "src/foo.ts", line: 12, body: "" }], diffMap);
+    const result = validateInlineComments(
+      [{ path: "src/foo.ts", line: 12, body: "" }],
+      diffMap,
+    );
     expect(result.valid).toHaveLength(1);
   });
 });
@@ -209,7 +261,13 @@ describe("formatDroppedCommentsNote", () => {
 
   it("falls back to single-line format when startLine equals line", () => {
     const dropped: DroppedComment[] = [
-      { path: "src/baz.ts", line: 7, startLine: 7, side: "RIGHT", reason: "file not in PR diff" },
+      {
+        path: "src/baz.ts",
+        line: 7,
+        startLine: 7,
+        side: "RIGHT",
+        reason: "file not in PR diff",
+      },
     ];
     const note = formatDroppedCommentsNote(dropped);
     expect(note).toContain("`src/baz.ts:7` (RIGHT)");
@@ -218,12 +276,15 @@ describe("formatDroppedCommentsNote", () => {
 
   it("caps detail lines and reports the remainder so body stays under GitHub's size limit", () => {
     const overflow = MAX_DROPPED_COMMENT_LINES + 7;
-    const dropped: DroppedComment[] = Array.from({ length: overflow }, (_, i) => ({
-      path: `src/file${i}.ts`,
-      line: i + 1,
-      side: "RIGHT" as const,
-      reason: "file not in PR diff",
-    }));
+    const dropped: DroppedComment[] = Array.from(
+      { length: overflow },
+      (_, i) => ({
+        path: `src/file${i}.ts`,
+        line: i + 1,
+        side: "RIGHT" as const,
+        reason: "file not in PR diff",
+      }),
+    );
     const note = formatDroppedCommentsNote(dropped);
     expect(note).toContain(`**Note:** ${overflow} inline comment(s) dropped`);
     // still reports the full count in the header
@@ -235,12 +296,15 @@ describe("formatDroppedCommentsNote", () => {
   });
 
   it("does not add a truncation line when drops fit under the cap", () => {
-    const dropped: DroppedComment[] = Array.from({ length: MAX_DROPPED_COMMENT_LINES }, (_, i) => ({
-      path: `src/f${i}.ts`,
-      line: i + 1,
-      side: "RIGHT" as const,
-      reason: "file not in PR diff",
-    }));
+    const dropped: DroppedComment[] = Array.from(
+      { length: MAX_DROPPED_COMMENT_LINES },
+      (_, i) => ({
+        path: `src/f${i}.ts`,
+        line: i + 1,
+        side: "RIGHT" as const,
+        reason: "file not in PR diff",
+      }),
+    );
     const note = formatDroppedCommentsNote(dropped);
     expect(note).not.toContain("more dropped comment(s) not shown");
   });
@@ -456,18 +520,27 @@ describe("duplicateReviewDecision", () => {
 
 // --- network-boundary helpers (fake octokit) --------------------------------
 
-function octokitErr(status: number, message: string): Error & { status: number } {
+function octokitErr(
+  status: number,
+  message: string,
+): Error & { status: number } {
   return Object.assign(new Error(message), { status });
 }
 
-const TRANSIENT_422 = () => octokitErr(422, "An internal error occurred, please try again.");
+const TRANSIENT_422 = () =>
+  octokitErr(422, "An internal error occurred, please try again.");
 
 /** an empty outstanding-threads GraphQL page — the approval gate sees 0
  *  Terramend threads and lets an approval through. Tests exercising the gate
  *  override `octokit.graphql`. */
 const noOutstandingThreadsPage = () => ({
   repository: {
-    pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } },
+    pullRequest: {
+      reviewThreads: {
+        pageInfo: { hasNextPage: false, endCursor: null },
+        nodes: [],
+      },
+    },
   },
 });
 
@@ -495,12 +568,18 @@ describe("isTransientReviewError", () => {
   });
 
   it("rejects a 422 that cites a specific cause", () => {
-    expect(isTransientReviewError(octokitErr(422, "Validation Failed: invalid line"))).toBe(false);
+    expect(
+      isTransientReviewError(
+        octokitErr(422, "Validation Failed: invalid line"),
+      ),
+    ).toBe(false);
   });
 
   it("rejects other statuses and non-error values", () => {
     expect(
-      isTransientReviewError(octokitErr(500, "An internal error occurred, please try again.")),
+      isTransientReviewError(
+        octokitErr(500, "An internal error occurred, please try again."),
+      ),
     ).toBe(false);
     expect(isTransientReviewError(new Error("plain"))).toBe(false);
     expect(isTransientReviewError(null)).toBe(false);
@@ -518,10 +597,14 @@ describe("clearStrandedPendingReview", () => {
 
   it("rethrows the original error when it is not a pending-review 422", async () => {
     const original = octokitErr(500, "server exploded");
-    await expect(clearStrandedPendingReview(makeCtx(), params(original))).rejects.toBe(original);
+    await expect(
+      clearStrandedPendingReview(makeCtx(), params(original)),
+    ).rejects.toBe(original);
 
     const wrong422 = octokitErr(422, "Validation Failed");
-    await expect(clearStrandedPendingReview(makeCtx(), params(wrong422))).rejects.toBe(wrong422);
+    await expect(
+      clearStrandedPendingReview(makeCtx(), params(wrong422)),
+    ).rejects.toBe(wrong422);
   });
 
   it("deletes the leftover PENDING review and resolves", async () => {
@@ -536,8 +619,13 @@ describe("clearStrandedPendingReview", () => {
       },
     });
 
-    const original = octokitErr(422, "User can only have one pending review per pull request");
-    await expect(clearStrandedPendingReview(ctx, params(original))).resolves.toBeUndefined();
+    const original = octokitErr(
+      422,
+      "User can only have one pending review per pull request",
+    );
+    await expect(
+      clearStrandedPendingReview(ctx, params(original)),
+    ).resolves.toBeUndefined();
     expect(deletePendingReview).toHaveBeenCalledWith(
       expect.objectContaining({ pull_number: 7, review_id: 9 }),
     );
@@ -551,7 +639,9 @@ describe("clearStrandedPendingReview", () => {
       },
     });
     const original = octokitErr(422, "already has a pending review");
-    await expect(clearStrandedPendingReview(ctx, params(original))).rejects.toBe(original);
+    await expect(
+      clearStrandedPendingReview(ctx, params(original)),
+    ).rejects.toBe(original);
   });
 
   it("surfaces the original 422 when listReviews itself fails", async () => {
@@ -562,7 +652,9 @@ describe("clearStrandedPendingReview", () => {
       },
     });
     const original = octokitErr(422, "already has a pending review");
-    await expect(clearStrandedPendingReview(ctx, params(original))).rejects.toBe(original);
+    await expect(
+      clearStrandedPendingReview(ctx, params(original)),
+    ).rejects.toBe(original);
   });
 
   it("swallows a 404/422 from the delete but rethrows anything else", async () => {
@@ -584,11 +676,16 @@ describe("clearStrandedPendingReview", () => {
       clearStrandedPendingReview(mk(octokitErr(404, "gone")), params(original)),
     ).resolves.toBeUndefined();
     await expect(
-      clearStrandedPendingReview(mk(octokitErr(422, "already submitted")), params(original)),
+      clearStrandedPendingReview(
+        mk(octokitErr(422, "already submitted")),
+        params(original),
+      ),
     ).resolves.toBeUndefined();
 
     const hardErr = octokitErr(500, "delete exploded");
-    await expect(clearStrandedPendingReview(mk(hardErr), params(original))).rejects.toBe(hardErr);
+    await expect(
+      clearStrandedPendingReview(mk(hardErr), params(original)),
+    ).rejects.toBe(hardErr);
   });
 });
 
@@ -605,7 +702,9 @@ describe("createReviewWithStrandedRecovery", () => {
     const createReview = vi.fn().mockResolvedValue(response);
     const ctx = makeCtx({ octokit: { rest: { pulls: { createReview } } } });
 
-    await expect(createReviewWithStrandedRecovery(ctx, params)).resolves.toBe(response);
+    await expect(createReviewWithStrandedRecovery(ctx, params)).resolves.toBe(
+      response,
+    );
     expect(createReview).toHaveBeenCalledTimes(1);
   });
 
@@ -613,17 +712,23 @@ describe("createReviewWithStrandedRecovery", () => {
     const response = { data: { id: 2 } };
     const createReview = vi
       .fn()
-      .mockRejectedValueOnce(octokitErr(422, "user already has a pending review"))
+      .mockRejectedValueOnce(
+        octokitErr(422, "user already has a pending review"),
+      )
       .mockResolvedValueOnce(response);
     const deletePendingReview = vi.fn().mockResolvedValue({});
     const ctx = makeCtx({
       octokit: {
         paginate: vi.fn().mockResolvedValue([{ id: 9, state: "PENDING" }]),
-        rest: { pulls: { createReview, listReviews: vi.fn(), deletePendingReview } },
+        rest: {
+          pulls: { createReview, listReviews: vi.fn(), deletePendingReview },
+        },
       },
     });
 
-    await expect(createReviewWithStrandedRecovery(ctx, params)).resolves.toBe(response);
+    await expect(createReviewWithStrandedRecovery(ctx, params)).resolves.toBe(
+      response,
+    );
     expect(createReview).toHaveBeenCalledTimes(2);
     expect(deletePendingReview).toHaveBeenCalledTimes(1);
   });
@@ -672,14 +777,18 @@ describe("buildCommentableMap", () => {
 
 describe("CreatePullRequestReviewTool", () => {
   const FULL_SHA = "a".repeat(40);
-  const patch = ["@@ -10,2 +10,3 @@", " ctx", "-old", "+new", "+new2"].join("\n");
+  const patch = ["@@ -10,2 +10,3 @@", " ctx", "-old", "+new", "+new2"].join(
+    "\n",
+  );
 
   type RawResult = Record<string, unknown>;
   function runTool(
     toolDef: { execute: unknown },
     params: Record<string, unknown>,
   ): Promise<RawResult> {
-    const fn = toolDef.execute as (p: Record<string, unknown>) => Promise<RawResult>;
+    const fn = toolDef.execute as (
+      p: Record<string, unknown>,
+    ) => Promise<RawResult>;
     return fn(params);
   }
 
@@ -710,7 +819,10 @@ describe("CreatePullRequestReviewTool", () => {
   it("short-circuits a duplicate submission in the same session", async () => {
     const createReview = vi.fn();
     const ctx = makeCtx({
-      toolState: { review: { id: 100, reviewedSha: "sha1" }, checkoutSha: "sha1" },
+      toolState: {
+        review: { id: 100, reviewedSha: "sha1" },
+        checkoutSha: "sha1",
+      },
       octokit: { rest: { pulls: { createReview } } },
     });
 
@@ -719,14 +831,20 @@ describe("CreatePullRequestReviewTool", () => {
       body: "second call",
     });
 
-    expect(result).toMatchObject({ success: true, skipped: true, reviewId: 100 });
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      reviewId: 100,
+    });
     expect(createReview).not.toHaveBeenCalled();
     expect(ctx.toolState.issueNumber).toBe(5);
   });
 
   it("skips an empty non-approve review before any GitHub call", async () => {
     const ctx = makeCtx({ octokit: {} });
-    const result = await runTool(CreatePullRequestReviewTool(ctx), { pull_number: 5 });
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+    });
     expect(result).toMatchObject({ success: true, skipped: true });
     expect(result.reason).toMatch(/nothing to post/);
   });
@@ -740,7 +858,12 @@ describe("CreatePullRequestReviewTool", () => {
         pullRequest: {
           reviewThreads: {
             pageInfo: { hasNextPage: false, endCursor: null },
-            nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: "terramend[bot]" } }] } }],
+            nodes: [
+              {
+                isResolved: false,
+                comments: { nodes: [{ author: { login: "terramend[bot]" } }] },
+              },
+            ],
           },
         },
       },
@@ -751,7 +874,10 @@ describe("CreatePullRequestReviewTool", () => {
     });
 
     await expect(
-      runTool(CreatePullRequestReviewTool(ctx), { pull_number: 5, approved: true }),
+      runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        approved: true,
+      }),
     ).rejects.toThrow(/cannot approve: 1 unresolved Terramend review thread/);
     expect(createReview).not.toHaveBeenCalled();
   });
@@ -770,7 +896,9 @@ describe("CreatePullRequestReviewTool", () => {
       approved: true,
     });
     expect(result).toMatchObject({ success: true, reviewId: 70 });
-    expect(createReview).toHaveBeenCalledWith(expect.objectContaining({ event: "APPROVE" }));
+    expect(createReview).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "APPROVE" }),
+    );
   });
 
   it("rejects a review that is both approved and request_changes", async () => {
@@ -803,7 +931,10 @@ describe("CreatePullRequestReviewTool", () => {
       body: "this must be fixed before merge",
     });
     expect(result).toMatchObject({ success: true, reviewId: 71 });
-    const submitted = submitReview.mock.calls[0]?.[0] as { event: string; body: string };
+    const submitted = submitReview.mock.calls[0]?.[0] as {
+      event: string;
+      body: string;
+    };
     expect(submitted.event).toBe("REQUEST_CHANGES");
     // a change request is actionable → the Fix footer affordance is present
     expect(submitted.body).toContain("Fix it ➔");
@@ -875,13 +1006,27 @@ describe("CreatePullRequestReviewTool", () => {
       pull_number: 5,
       commit_id: FULL_SHA,
       comments: [
-        { path: "src/foo.ts", line: 12, start_line: 11, suggestion: "  fixed();", body: "tidy" },
+        {
+          path: "src/foo.ts",
+          line: 12,
+          start_line: 11,
+          suggestion: "  fixed();",
+          body: "tidy",
+        },
       ],
     });
 
-    expect(result).toMatchObject({ success: true, reviewId: 42, state: "COMMENTED" });
+    expect(result).toMatchObject({
+      success: true,
+      reviewId: 42,
+      state: "COMMENTED",
+    });
     expect(result.droppedComments).toBeUndefined();
-    expect(ctx.toolState.review).toEqual({ id: 42, nodeId: "node-42", reviewedSha: "sha1" });
+    expect(ctx.toolState.review).toEqual({
+      id: 42,
+      nodeId: "node-42",
+      reviewedSha: "sha1",
+    });
     expect(ctx.toolState.wasUpdated).toBe(true);
 
     expect(createReview).toHaveBeenCalledTimes(1);
@@ -899,7 +1044,9 @@ describe("CreatePullRequestReviewTool", () => {
       side: "RIGHT",
       start_side: "RIGHT",
     });
-    expect(String(sent.comments[0]?.body)).toContain("tidy\n\n```suggestion\n  fixed();\n```");
+    expect(String(sent.comments[0]?.body)).toContain(
+      "tidy\n\n```suggestion\n  fixed();\n```",
+    );
   });
 
   it("submits a body review via pending+submit, appending the Fix-it footer", async () => {
@@ -924,7 +1071,10 @@ describe("CreatePullRequestReviewTool", () => {
     // pending draft created WITHOUT the event…
     expect(createReview.mock.calls[0]?.[0]).not.toHaveProperty("event");
     // …then submitted with it, body + footer affordance included.
-    const submitted = submitReview.mock.calls[0]?.[0] as { event: string; body: string };
+    const submitted = submitReview.mock.calls[0]?.[0] as {
+      event: string;
+      body: string;
+    };
     expect(submitted.event).toBe("COMMENT");
     expect(submitted.body).toContain("Found two issues.");
     expect(submitted.body).toContain("Fix it ➔");
@@ -953,7 +1103,10 @@ describe("CreatePullRequestReviewTool", () => {
       approved: true,
     });
 
-    const submitted = submitReview.mock.calls[0]?.[0] as { event: string; body: string };
+    const submitted = submitReview.mock.calls[0]?.[0] as {
+      event: string;
+      body: string;
+    };
     expect(submitted.event).toBe("COMMENT");
     // approving reviews suppress Fix buttons even after the downgrade.
     expect(submitted.body).not.toContain("Fix it ➔");
@@ -981,7 +1134,9 @@ describe("CreatePullRequestReviewTool", () => {
     await expect(
       runTool(CreatePullRequestReviewTool(ctx), { pull_number: 5, body: "B" }),
     ).rejects.toBe(submitErr);
-    expect(deletePendingReview).toHaveBeenCalledWith(expect.objectContaining({ review_id: 7 }));
+    expect(deletePendingReview).toHaveBeenCalledWith(
+      expect.objectContaining({ review_id: 7 }),
+    );
   });
 
   it("reports new commits pushed mid-review WITHOUT advancing the checkout sha, and dedupes a re-submit that skips checkout_pr", async () => {
@@ -1011,19 +1166,27 @@ describe("CreatePullRequestReviewTool", () => {
     // skips checkout_pr can't post a second review against an un-refetched diff.
     expect(ctx.toolState.checkoutSha).toBe("sha1");
     // the review anchors to the sha the agent actually analyzed.
-    expect(createReview.mock.calls[0]?.[0]).toMatchObject({ commit_id: "sha1" });
+    expect(createReview.mock.calls[0]?.[0]).toMatchObject({
+      commit_id: "sha1",
+    });
 
     // re-submitting without calling checkout_pr first is deduped, not posted.
     const second = await runTool(CreatePullRequestReviewTool(ctx), {
       pull_number: 5,
       comments: [{ path: "src/foo.ts", line: 12, body: "x" }],
     });
-    expect(second).toMatchObject({ success: true, skipped: true, reviewId: 43 });
+    expect(second).toMatchObject({
+      success: true,
+      skipped: true,
+      reviewId: 43,
+    });
     expect(createReview).toHaveBeenCalledTimes(1);
   });
 
   it("enriches a non-transient 422 with the affected comments and GitHub's message", async () => {
-    const createReview = vi.fn().mockRejectedValue(octokitErr(422, "Validation Failed: line"));
+    const createReview = vi
+      .fn()
+      .mockRejectedValue(octokitErr(422, "Validation Failed: line"));
     const ctx = makeCtx({
       toolState: snapshotState(),
       octokit: { rest: { pulls: { createReview } } },
@@ -1035,12 +1198,16 @@ describe("CreatePullRequestReviewTool", () => {
         commit_id: FULL_SHA,
         comments: [{ path: "src/foo.ts", line: 12, body: "x" }],
       }),
-    ).rejects.toThrow(/Affected comments: src\/foo\.ts:12 \(RIGHT\).*Validation Failed: line/s);
+    ).rejects.toThrow(
+      /Affected comments: src\/foo\.ts:12 \(RIGHT\).*Validation Failed: line/s,
+    );
   });
 
   it("retries GitHub's transient 422 in-tool and surfaces dedicated guidance after exhaustion", async () => {
     vi.useFakeTimers();
-    const createReview = vi.fn().mockImplementation(() => Promise.reject(TRANSIENT_422()));
+    const createReview = vi
+      .fn()
+      .mockImplementation(() => Promise.reject(TRANSIENT_422()));
     const ctx = makeCtx({
       toolState: snapshotState(),
       octokit: { rest: { pulls: { createReview } } },
@@ -1059,7 +1226,9 @@ describe("CreatePullRequestReviewTool", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     const err = await pending;
 
-    expect(String(err)).toMatch(/transient 422 "internal error".*after 3 attempts/s);
+    expect(String(err)).toMatch(
+      /transient 422 "internal error".*after 3 attempts/s,
+    );
     expect(String(err)).toMatch(/Do NOT modify or drop inline comments/);
     expect(createReview).toHaveBeenCalledTimes(3);
     // explicit headroom: this fake-timer test drives three jittered backoffs and,
@@ -1087,7 +1256,9 @@ describe("CreatePullRequestReviewTool", () => {
       comments: [{ path: "src/foo.ts", line: 12, body: "x" }],
     };
 
-    await expect(runTool(CreatePullRequestReviewTool(ctx), params)).rejects.toThrow(
+    await expect(
+      runTool(CreatePullRequestReviewTool(ctx), params),
+    ).rejects.toThrow(
       /diff coverage pre-flight.*src\/foo\.ts \(10 lines, 1-10\)/s,
     );
     // one-time nudge: the same call goes through on retry.
@@ -1098,13 +1269,19 @@ describe("CreatePullRequestReviewTool", () => {
   it("refuses to submit/approve a review on a PR outside the run's scope", async () => {
     const createReview = vi.fn();
     const ctx = makeCtx({
-      payload: { event: { trigger: "pull_request_opened", is_pr: true, issue_number: 5 } },
+      payload: {
+        event: { trigger: "pull_request_opened", is_pr: true, issue_number: 5 },
+      },
       toolState: { createdTargets: new Set<number>() },
       octokit: { rest: { pulls: { createReview } } },
     });
 
     await expect(
-      runTool(CreatePullRequestReviewTool(ctx), { pull_number: 6, approved: true, body: "lgtm" }),
+      runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 6,
+        approved: true,
+        body: "lgtm",
+      }),
     ).rejects.toThrow(/scoped to #5; refusing to submit a review on #6/);
     // the guard fires before any GitHub call — no review is ever created.
     expect(createReview).not.toHaveBeenCalled();

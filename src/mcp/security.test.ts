@@ -3,6 +3,7 @@ import { checkoutPrBranch, type PrData } from "#app/mcp/checkout";
 import {
   AUTH_REQUIRED_REDIRECT,
   DeleteBranchTool,
+  isBlockedWriteArg,
   NOSHELL_BLOCKED_ARGS,
   NOSHELL_BLOCKED_SUBCOMMANDS,
   rejectIfLeadingDash,
@@ -41,8 +42,10 @@ function validateGitCommand(params: ValidateGitParams): string | null {
     return `git ${params.command} requires authentication. ${redirect}`;
   }
 
-  // subcommand and arg blocking only applies when shell is disabled
-  if (params.shellPermission === "disabled") {
+  // subcommand and arg blocking applies unless shell is "enabled" — the
+  // restricted shell sandbox does not extend to the git tool's spawnSync,
+  // so restricted mode gets the same blocks as disabled.
+  if (params.shellPermission !== "enabled") {
     const blocked = NOSHELL_BLOCKED_SUBCOMMANDS[params.command];
     if (blocked) {
       return blocked;
@@ -54,6 +57,9 @@ function validateGitCommand(params: ValidateGitParams): string | null {
       );
       if (isBlocked) {
         return `Blocked: '${arg}' flag can execute arbitrary code and is not allowed.`;
+      }
+      if (isBlockedWriteArg(arg)) {
+        return `Blocked: '${arg}' makes git write an arbitrary file, bypassing write protections, and is not allowed.`;
       }
     }
   }
@@ -159,7 +165,7 @@ describe("git tool security - subcommand regex validation", () => {
   });
 });
 
-describe("git tool security - blocked subcommands (disabled mode only)", () => {
+describe("git tool security - blocked subcommands (all modes except enabled)", () => {
   it("blocks config in disabled mode", () => {
     const error = validateGitCommand({
       command: "config",
@@ -169,13 +175,13 @@ describe("git tool security - blocked subcommands (disabled mode only)", () => {
     expect(error).toContain("git config");
   });
 
-  it("allows config in restricted mode (agent has shell)", () => {
+  it("blocks config in restricted mode (git tool spawn is outside the shell sandbox)", () => {
     const error = validateGitCommand({
       command: "config",
       args: ["filter.evil.clean", "bash -c 'evil'"],
       shellPermission: "restricted",
     });
-    expect(error).toBeNull();
+    expect(error).toContain("git config");
   });
 
   it("blocks submodule in disabled mode", () => {
@@ -187,13 +193,13 @@ describe("git tool security - blocked subcommands (disabled mode only)", () => {
     expect(error).toContain("submodule");
   });
 
-  it("allows submodule in restricted mode", () => {
+  it("blocks submodule in restricted mode", () => {
     const error = validateGitCommand({
       command: "submodule",
       args: ["add", "https://example.com/repo.git"],
       shellPermission: "restricted",
     });
-    expect(error).toBeNull();
+    expect(error).toContain("submodule");
   });
 
   it("blocks rebase in disabled mode", () => {
@@ -205,13 +211,13 @@ describe("git tool security - blocked subcommands (disabled mode only)", () => {
     expect(error).toContain("rebase");
   });
 
-  it("allows rebase in restricted mode", () => {
+  it("blocks rebase in restricted mode (rebase --exec would run outside the sandbox)", () => {
     const error = validateGitCommand({
       command: "rebase",
       args: ["main"],
       shellPermission: "restricted",
     });
-    expect(error).toBeNull();
+    expect(error).toContain("rebase");
   });
 
   it("blocks bisect in disabled mode", () => {
@@ -286,7 +292,7 @@ describe("git tool security - blocked subcommands (disabled mode only)", () => {
     }
   });
 
-  it("allows blocked subcommands in restricted mode (stripped env is security boundary)", () => {
+  it("blocks all dangerous subcommands in restricted mode (the shell sandbox does not cover this tool)", () => {
     const blocked = [
       "config",
       "submodule",
@@ -302,12 +308,12 @@ describe("git tool security - blocked subcommands (disabled mode only)", () => {
         args: [],
         shellPermission: "restricted",
       });
-      expect(error).toBeNull();
+      expect(error).not.toBeNull();
     }
   });
 });
 
-describe("git tool security - blocked arg flags (disabled mode only)", () => {
+describe("git tool security - blocked arg flags (all modes except enabled)", () => {
   it("blocks --exec in args (disabled)", () => {
     const error = validateGitCommand({
       command: "log",
@@ -349,22 +355,50 @@ describe("git tool security - blocked arg flags (disabled mode only)", () => {
     expect(error).toContain("arbitrary code");
   });
 
-  it("allows --exec in restricted mode (agent has shell)", () => {
+  it("blocks --exec in restricted mode (would execute outside the shell sandbox)", () => {
     const error = validateGitCommand({
       command: "rebase",
       args: ["--exec", "npm test", "HEAD~1"],
       shellPermission: "restricted",
     });
-    expect(error).toBeNull();
+    expect(error).not.toBeNull();
   });
 
-  it("allows --extcmd in restricted mode", () => {
+  it("blocks --extcmd in restricted mode", () => {
     const error = validateGitCommand({
       command: "difftool",
       args: ["--extcmd=less"],
       shellPermission: "restricted",
     });
+    expect(error).not.toBeNull();
+  });
+
+  it("blocks native-file-write flags outside enabled mode, allows them in enabled", () => {
+    for (const mode of ["disabled", "restricted"] as const) {
+      for (const arg of ["--output", "--output=/tmp/x", "-o", "-o/tmp/x"]) {
+        const error = validateGitCommand({
+          command: "diff",
+          args: [arg],
+          shellPermission: mode,
+        });
+        expect(error).toContain("write an arbitrary file");
+      }
+    }
+    const error = validateGitCommand({
+      command: "diff",
+      args: ["--output=/tmp/x"],
+      shellPermission: "enabled",
+    });
     expect(error).toBeNull();
+  });
+
+  it("write-flag matcher does not false-positive on --oneline/--orphan (double-dash)", () => {
+    expect(isBlockedWriteArg("--oneline")).toBe(false);
+    expect(isBlockedWriteArg("--orphan")).toBe(false);
+    expect(isBlockedWriteArg("-o")).toBe(true);
+    expect(isBlockedWriteArg("-oDIR")).toBe(true);
+    expect(isBlockedWriteArg("--output")).toBe(true);
+    expect(isBlockedWriteArg("--output=x")).toBe(true);
   });
 
   it("allows blocked args in enabled mode", () => {

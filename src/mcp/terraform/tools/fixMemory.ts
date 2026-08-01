@@ -30,7 +30,7 @@ export function runFixMemory(ctx: LocalToolContext) {
     return toolOk({
       enabled: false,
       patterns: [],
-      note: "Proven-fix memory is off. Enable it with the `fix_memory: \"true\"` input.",
+      note: 'Proven-fix memory is off. Enable it with the `fix_memory: "true"` input.',
     });
   }
 
@@ -43,7 +43,10 @@ export function runFixMemory(ctx: LocalToolContext) {
     });
   }
 
-  const matched = matchPatternsForConcerns(effectiveLibrary(ctx), session.lastScanConcerns);
+  const matched = matchPatternsForConcerns(
+    effectiveLibrary(ctx),
+    session.lastScanConcerns,
+  );
   return toolOk({
     enabled: true,
     patterns: matched.map((p) => ({

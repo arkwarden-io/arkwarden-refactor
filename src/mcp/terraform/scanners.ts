@@ -1,7 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
-import { walkTfFiles } from "#app/mcp/modules";
+import {
+  MAX_TF_TOTAL_BYTES,
+  readTextCapped,
+  walkTfFiles,
+} from "#app/mcp/modules";
 import {
   loadProvidersSchema,
   unknownArgsForResource,
@@ -340,11 +344,11 @@ export function collectProviderRequirements(
 ): ProviderRequirement[] {
   let text = "";
   for (const f of walkTfFiles(cwd)) {
-    try {
-      text += `${readFileSync(join(cwd, f), "utf8")}\n`;
-    } catch {
-      /* skip unreadable file */
-    }
+    // byte-capped per file and in aggregate: a hostile repo with one multi-GB
+    // `.tf` would otherwise OOM the run near V8's string limit.
+    if (text.length >= MAX_TF_TOTAL_BYTES) break;
+    const t = readTextCapped(join(cwd, f));
+    if (t !== null) text += `${t}\n`;
   }
   return parseRequiredProviders(text);
 }
@@ -489,12 +493,8 @@ export function checkArgumentsAgainstSchema(cwd: string): {
   if (!schema) return { checked: false, unknown_arguments: [] };
   const out: UnknownArgument[] = [];
   for (const f of walkTfFiles(cwd)) {
-    let text: string;
-    try {
-      text = readFileSync(join(cwd, f), "utf8");
-    } catch {
-      continue;
-    }
+    const text = readTextCapped(join(cwd, f));
+    if (text === null) continue;
     for (const block of parseResourceArguments(text)) {
       const verdict = unknownArgsForResource(
         schema,
@@ -528,12 +528,8 @@ export interface LocatedResource extends ResourceArguments {
 export function collectResourceArguments(cwd: string): LocatedResource[] {
   const out: LocatedResource[] = [];
   for (const f of walkTfFiles(cwd)) {
-    let text: string;
-    try {
-      text = readFileSync(join(cwd, f), "utf8");
-    } catch {
-      continue;
-    }
+    const text = readTextCapped(join(cwd, f));
+    if (text === null) continue;
     for (const block of parseResourceArguments(text))
       out.push({ ...block, file: f });
   }
@@ -769,7 +765,7 @@ export function attachSourceSnippets(
     let lines: string[] | null = null;
     try {
       const abs = join(cwd, file);
-      if (existsSync(abs)) lines = readFileSync(abs, "utf8").split(/\r?\n/);
+      if (existsSync(abs)) lines = readTextCapped(abs)?.split(/\r?\n/) ?? null;
     } catch {
       lines = null;
     }

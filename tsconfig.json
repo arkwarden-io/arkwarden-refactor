@@ -7,6 +7,11 @@
     "target": "ESNext",
     "moduleResolution": "NodeNext",
     "lib": ["ESNext"],
+    // Tests are colocated in src/ (foo.ts next to foo.test.ts) and many rely on
+    // vitest's ambient globals, so this project must load them. The known cost is
+    // that a stray `expect(...)` in non-test src/ would also typecheck; the
+    // published declaration emit does NOT inherit this — tsconfig.exports.json
+    // resets `types` so `pnpm build` never needs vitest's ambient types present.
     "types": ["vitest/globals"],
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,

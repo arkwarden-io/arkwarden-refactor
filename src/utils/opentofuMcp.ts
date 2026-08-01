@@ -28,7 +28,10 @@
  *     tools, so there is nothing mutating for the agent to reach.
  */
 
-import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/toolSelection";
+import {
+  resolveToolSelection,
+  type ToolSelectionFlags,
+} from "#app/utils/toolSelection";
 
 /** OpenTofu's hosted streamable-HTTP MCP endpoint (first-party; public registry
  *  data; no credentials). The zero-install path — no docker, no npm pin. */
@@ -39,7 +42,9 @@ export const OPENTOFU_MCP_URL = "https://mcp.opentofu.org/mcp";
  *  written against "the opentofu MCP server" finds it under the expected key. */
 export const OPENTOFU_MCP_SERVER_NAME = "opentofu";
 
-export type OpenTofuMcpResolution = { kind: "disabled" } | { kind: "available"; url: string };
+export type OpenTofuMcpResolution =
+  | { kind: "disabled" }
+  | { kind: "available"; url: string };
 
 /**
  * Decide whether the run gets the OpenTofu registry MCP server. Unlike
@@ -47,7 +52,10 @@ export type OpenTofuMcpResolution = { kind: "disabled" } | { kind: "available"; 
  * endpoint, so it's either opted-in (available) or off. A discriminated union so
  * every harness handles both outcomes explicitly.
  */
-export function resolveOpenTofuMcp(payload: ToolSelectionFlags): OpenTofuMcpResolution {
-  if (!resolveToolSelection(payload).enabled("opentofu_mcp")) return { kind: "disabled" };
+export function resolveOpenTofuMcp(
+  payload: ToolSelectionFlags,
+): OpenTofuMcpResolution {
+  if (!resolveToolSelection(payload).enabled("opentofu_mcp"))
+    return { kind: "disabled" };
   return { kind: "available", url: OPENTOFU_MCP_URL };
 }

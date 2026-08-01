@@ -49,7 +49,9 @@ describe("classifyByPath", () => {
     expect(classifyByPath("Pulumi.yaml")).toBe("pulumi");
     expect(classifyByPath("Pulumi.dev.yaml")).toBe("pulumi");
     // CDK synth output is CloudFormation regardless of dir.
-    expect(classifyByPath("cdk.out/AppStack.template.json")).toBe("cloudformation");
+    expect(classifyByPath("cdk.out/AppStack.template.json")).toBe(
+      "cloudformation",
+    );
   });
 
   it("defers ambiguous yaml/json to content sniffing", () => {
@@ -65,18 +67,24 @@ describe("classifyByPath", () => {
 
 describe("classifyByContent", () => {
   it("detects CloudFormation (yaml + json)", () => {
-    expect(classifyByContent("t.yaml", "AWSTemplateFormatVersion: '2010-09-09'\nResources:\n")).toBe(
-      "cloudformation",
-    );
     expect(
-      classifyByContent("t.json", '{"AWSTemplateFormatVersion":"2010-09-09","Resources":{}}'),
+      classifyByContent(
+        "t.yaml",
+        "AWSTemplateFormatVersion: '2010-09-09'\nResources:\n",
+      ),
+    ).toBe("cloudformation");
+    expect(
+      classifyByContent(
+        "t.json",
+        '{"AWSTemplateFormatVersion":"2010-09-09","Resources":{}}',
+      ),
     ).toBe("cloudformation");
   });
 
   it("detects Kubernetes by apiVersion + kind", () => {
-    expect(classifyByContent("d.yaml", "apiVersion: apps/v1\nkind: Deployment\n")).toBe(
-      "kubernetes",
-    );
+    expect(
+      classifyByContent("d.yaml", "apiVersion: apps/v1\nkind: Deployment\n"),
+    ).toBe("kubernetes");
   });
 
   it("detects ARM by the deploymentTemplate schema", () => {
@@ -87,12 +95,16 @@ describe("classifyByContent", () => {
   it("does NOT classify a Go-templated Helm chart template as Kubernetes", () => {
     // a Helm template carries apiVersion/kind but is un-rendered (`{{ }}`) — the
     // helm framework renders it; sniffing it as k8s would double-count the chart.
-    const tmpl = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n";
-    expect(classifyByContent("charts/app/templates/deploy.yaml", tmpl)).toBeNull();
+    const tmpl =
+      "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n";
+    expect(
+      classifyByContent("charts/app/templates/deploy.yaml", tmpl),
+    ).toBeNull();
   });
 
   it("does NOT classify a GitHub Actions workflow as Kubernetes/CFN", () => {
-    const wf = "name: ci\non:\n  push:\njobs:\n  build:\n    runs-on: ubuntu-latest\n";
+    const wf =
+      "name: ci\non:\n  push:\njobs:\n  build:\n    runs-on: ubuntu-latest\n";
     expect(classifyByContent(".github/workflows/ci.yml", wf)).toBeNull();
   });
 
@@ -104,8 +116,12 @@ describe("classifyByContent", () => {
   });
 
   it("returns null for plain yaml/json with no IaC markers", () => {
-    expect(classifyByContent("config.yaml", "name: app\nport: 8080\n")).toBeNull();
-    expect(classifyByContent("package.json", '{"name":"x","version":"1.0.0"}')).toBeNull();
+    expect(
+      classifyByContent("config.yaml", "name: app\nport: 8080\n"),
+    ).toBeNull();
+    expect(
+      classifyByContent("package.json", '{"name":"x","version":"1.0.0"}'),
+    ).toBeNull();
   });
 });
 
@@ -113,9 +129,10 @@ describe("detectIacLanguages", () => {
   it("detects a mixed-language tree and counts files", () => {
     const dir = workspace({
       "main.tf": 'resource "aws_s3_bucket" "b" {}',
-      "Dockerfile": "FROM alpine\n",
+      Dockerfile: "FROM alpine\n",
       "k8s/deploy.yaml": "apiVersion: apps/v1\nkind: Deployment\n",
-      "template.yaml": "AWSTemplateFormatVersion: '2010-09-09'\nResources: {}\n",
+      "template.yaml":
+        "AWSTemplateFormatVersion: '2010-09-09'\nResources: {}\n",
       "README.md": "# docs",
     });
     const { detected, fileCounts } = detectIacLanguages(dir);
@@ -184,7 +201,11 @@ describe("resolveLanguageScope", () => {
       detected: [...detection.detected],
       fileCounts: detection.fileCounts,
     });
-    expect(scope.scanned).toEqual(["terraform", "cloudformation", "dockerfile"]);
+    expect(scope.scanned).toEqual([
+      "terraform",
+      "cloudformation",
+      "dockerfile",
+    ]);
   });
 
   it("surfaces pulumi as unsupported even when explicitly named in a comma list", () => {
@@ -224,27 +245,39 @@ describe("applyScannerAvailability", () => {
 
   it("moves a language to unsupported when its only covering scanner didn't run", () => {
     // bicep is checkov-only; kubernetes is covered by trivy too.
-    const applied = applyScannerAvailability(scope, { trivy: true, checkov: false });
+    const applied = applyScannerAvailability(scope, {
+      trivy: true,
+      checkov: false,
+    });
     expect(applied.scanned).toEqual(["terraform", "kubernetes"]);
     expect(applied.unsupported.map((u) => u.language)).toContain("bicep");
-    expect(applied.unsupported.find((u) => u.language === "bicep")?.reason).toMatch(
-      /did not run/,
-    );
+    expect(
+      applied.unsupported.find((u) => u.language === "bicep")?.reason,
+    ).toMatch(/did not run/);
   });
 
   it("keeps terraform in scope even when trivy and checkov are both down", () => {
-    const applied = applyScannerAvailability(scope, { trivy: false, checkov: false });
+    const applied = applyScannerAvailability(scope, {
+      trivy: false,
+      checkov: false,
+    });
     expect(applied.scanned).toEqual(["terraform"]);
   });
 
   it("is a no-op when every covering scanner ran", () => {
-    expect(applyScannerAvailability(scope, { trivy: true, checkov: true })).toBe(scope);
+    expect(
+      applyScannerAvailability(scope, { trivy: true, checkov: true }),
+    ).toBe(scope);
   });
 });
 
 describe("checkovFrameworksFor", () => {
   it("always includes the terraform pair and adds the scoped languages", () => {
-    const fws = checkovFrameworksFor(["terraform", "cloudformation", "dockerfile"]);
+    const fws = checkovFrameworksFor([
+      "terraform",
+      "cloudformation",
+      "dockerfile",
+    ]);
     expect(fws).toContain("terraform");
     expect(fws).toContain("terraform_json");
     expect(fws).toContain("cloudformation");
@@ -276,21 +309,34 @@ describe("scanner type → language maps", () => {
 
 describe("languageOfConcern + inLanguageScope", () => {
   it("prefers the scanner-reported language, else path, else terraform", () => {
-    expect(languageOfConcern({ language: "kubernetes", location: { file: "d.yaml" } })).toBe(
-      "kubernetes",
+    expect(
+      languageOfConcern({
+        language: "kubernetes",
+        location: { file: "d.yaml" },
+      }),
+    ).toBe("kubernetes");
+    expect(languageOfConcern({ location: { file: "Dockerfile" } })).toBe(
+      "dockerfile",
     );
-    expect(languageOfConcern({ location: { file: "Dockerfile" } })).toBe("dockerfile");
     // fmt/validate/tflint concerns carry no language + a .tf file → terraform.
-    expect(languageOfConcern({ location: { file: "main.tf" } })).toBe("terraform");
+    expect(languageOfConcern({ location: { file: "main.tf" } })).toBe(
+      "terraform",
+    );
     // a reviewer concern with an unknowable file stays in the core scope.
-    expect(languageOfConcern({ location: { file: "(unknown)" } })).toBe("terraform");
+    expect(languageOfConcern({ location: { file: "(unknown)" } })).toBe(
+      "terraform",
+    );
   });
 
   it("in-scope filter keeps only the scanned languages", () => {
     const scope = { scanned: ["terraform", "dockerfile"] as const };
     const keep = inLanguageScope({ scanned: [...scope.scanned] });
-    expect(keep({ language: "dockerfile", location: { file: "Dockerfile" } })).toBe(true);
+    expect(
+      keep({ language: "dockerfile", location: { file: "Dockerfile" } }),
+    ).toBe(true);
     expect(keep({ location: { file: "main.tf" } })).toBe(true);
-    expect(keep({ language: "kubernetes", location: { file: "d.yaml" } })).toBe(false);
+    expect(keep({ language: "kubernetes", location: { file: "d.yaml" } })).toBe(
+      false,
+    );
   });
 });

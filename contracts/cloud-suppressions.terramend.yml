@@ -1,0 +1,11 @@
+suppressions:
+  - rule: trivy:AVD-AWS-0088
+    reason: "encryption handled by the platform KMS default"
+    paths:
+      - modules/legacy/**
+    expires: 2027-01-01
+  - rule: CKV_AWS_18
+    reason: "legacy log bucket, accepted"
+    expires: 2020-01-01
+  - rule: checkov:CKV_AWS_21
+    reason: "versioning intentionally disabled for ephemeral state"

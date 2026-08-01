@@ -204,6 +204,15 @@ export function renderSecurityModelDoc(): string {
     "available the shell tool refuses to run rather than falling back to an unsandboxed shell.",
   );
   lines.push("");
+  lines.push(
+    "The MCP `git` tool spawns git *outside* that namespace sandbox, so it enforces its own gate: in",
+    "every mode except `shell: enabled`, subcommands and flags that execute code (`rebase --exec`,",
+    "`bisect run`, `config` hook/filter/alias drivers, `difftool`/`mergetool`, `submodule`,",
+    "`filter-branch`, `--exec`/`--extcmd`/`--upload-pack`/`--receive-pack`) or write arbitrary files",
+    "natively (`--output`, `-o<path>`) are refused. In `restricted` mode the sandboxed shell tool remains",
+    "the sanctioned way to run such commands, inside the namespace and the stripped environment.",
+  );
+  lines.push("");
   lines.push("### Runner isolation (your responsibility, not Terramend's)");
   lines.push("");
   lines.push(

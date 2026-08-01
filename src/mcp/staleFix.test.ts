@@ -24,7 +24,9 @@ describe("isRemediationBranch / groupIdFromBranch", () => {
 
   it("extracts the group id from a remediate branch only", () => {
     expect(groupIdFromBranch("remediate/abc123")).toBe("abc123");
-    expect(groupIdFromBranch("remediate/batch-deadbeef")).toBe("batch-deadbeef");
+    expect(groupIdFromBranch("remediate/batch-deadbeef")).toBe(
+      "batch-deadbeef",
+    );
     expect(groupIdFromBranch("terramend/generate-s3")).toBeNull();
     expect(groupIdFromBranch("main")).toBeNull();
   });
@@ -59,13 +61,19 @@ describe("isBotCommit", () => {
       isBotCommit({
         author: { login: null },
         commit: {
-          author: { name: "terramend[bot]", email: "terramend[bot]@users.noreply.github.com" },
+          author: {
+            name: "terramend[bot]",
+            email: "terramend[bot]@users.noreply.github.com",
+          },
         },
       }),
     ).toBe(true);
-    expect(isBotCommit({ author: null, commit: { author: { name: "github-actions[bot]" } } })).toBe(
-      true,
-    );
+    expect(
+      isBotCommit({
+        author: null,
+        commit: { author: { name: "github-actions[bot]" } },
+      }),
+    ).toBe(true);
   });
 
   it("treats an absent login with a HUMAN git identity as a human edit (never force-overwritten)", () => {
@@ -105,7 +113,11 @@ describe("assessStaleFix", () => {
   });
 
   it("marks a stale, untouched, long-open PR as a zombie (past the age threshold)", () => {
-    const a = assessStaleFix({ baseBehindBy: 2, hasNonBotCommits: false, ageDays: 45 });
+    const a = assessStaleFix({
+      baseBehindBy: 2,
+      hasNonBotCommits: false,
+      ageDays: 45,
+    });
     expect(a.status).toBe("stale");
     expect(a.action).toBe("refresh"); // action is unchanged — only a re-scan can close
     expect(a.zombie).toBe(true);
@@ -113,32 +125,50 @@ describe("assessStaleFix", () => {
   });
 
   it("does not mark a recently-opened stale PR as a zombie", () => {
-    const a = assessStaleFix({ baseBehindBy: 2, hasNonBotCommits: false, ageDays: 3 });
+    const a = assessStaleFix({
+      baseBehindBy: 2,
+      hasNonBotCommits: false,
+      ageDays: 3,
+    });
     expect(a.zombie).toBe(false);
   });
 
   it("respects a custom staleAfterDays threshold", () => {
     expect(
-      assessStaleFix({ baseBehindBy: 1, hasNonBotCommits: false, ageDays: 8, staleAfterDays: 7 })
-        .zombie,
+      assessStaleFix({
+        baseBehindBy: 1,
+        hasNonBotCommits: false,
+        ageDays: 8,
+        staleAfterDays: 7,
+      }).zombie,
     ).toBe(true);
     expect(
-      assessStaleFix({ baseBehindBy: 1, hasNonBotCommits: false, ageDays: 6, staleAfterDays: 7 })
-        .zombie,
+      assessStaleFix({
+        baseBehindBy: 1,
+        hasNonBotCommits: false,
+        ageDays: 6,
+        staleAfterDays: 7,
+      }).zombie,
     ).toBe(false);
   });
 
   it("never flags a human-touched or current PR as a zombie even if ancient", () => {
-    expect(assessStaleFix({ baseBehindBy: 5, hasNonBotCommits: true, ageDays: 365 }).zombie).toBe(
-      false,
-    );
-    expect(assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, ageDays: 365 }).zombie).toBe(
-      false,
-    );
+    expect(
+      assessStaleFix({ baseBehindBy: 5, hasNonBotCommits: true, ageDays: 365 })
+        .zombie,
+    ).toBe(false);
+    expect(
+      assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, ageDays: 365 })
+        .zombie,
+    ).toBe(false);
   });
 
   it("refreshes a PR whose own checks are failing even when the base is current (self-heal)", () => {
-    const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true });
+    const a = assessStaleFix({
+      baseBehindBy: 0,
+      hasNonBotCommits: false,
+      checksFailing: true,
+    });
     expect(a.status).toBe("checks_failing");
     expect(a.action).toBe("refresh");
     expect(a.reason).toContain("re-prove");
@@ -172,21 +202,37 @@ describe("assessStaleFix", () => {
   });
 
   it("a human-touched branch still escalates, even with failing checks", () => {
-    const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: true, checksFailing: true });
+    const a = assessStaleFix({
+      baseBehindBy: 0,
+      hasNonBotCommits: true,
+      checksFailing: true,
+    });
     expect(a.action).toBe("escalate");
     expect(a.status).toBe("human_touched");
   });
 
   it("self-heals while under the retry cap (attempt n of 3)", () => {
     for (const attempts of [0, 1, 2]) {
-      const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: attempts });
+      const a = assessStaleFix({
+        baseBehindBy: 0,
+        hasNonBotCommits: false,
+        checksFailing: true,
+        selfHealAttempts: attempts,
+      });
       expect(a.action).toBe("refresh");
-      expect(a.reason).toContain(`attempt ${attempts + 1} of ${DEFAULT_SELF_HEAL_MAX_ATTEMPTS}`);
+      expect(a.reason).toContain(
+        `attempt ${attempts + 1} of ${DEFAULT_SELF_HEAL_MAX_ATTEMPTS}`,
+      );
     }
   });
 
   it("STOPS auto-retrying once the cap (3) is reached — escalates instead of looping", () => {
-    const a = assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: 3 });
+    const a = assessStaleFix({
+      baseBehindBy: 0,
+      hasNonBotCommits: false,
+      checksFailing: true,
+      selfHealAttempts: 3,
+    });
     expect(a.action).toBe("escalate");
     expect(a.status).toBe("checks_failing");
     expect(a.reason).toContain("exhausted");
@@ -194,26 +240,50 @@ describe("assessStaleFix", () => {
 
   it("does NOT count a genuine base move against the self-heal cap", () => {
     // a base move is a fresh reason to re-derive; the cap only bounds checks-failing self-heal.
-    const a = assessStaleFix({ baseBehindBy: 2, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: 9 });
+    const a = assessStaleFix({
+      baseBehindBy: 2,
+      hasNonBotCommits: false,
+      checksFailing: true,
+      selfHealAttempts: 9,
+    });
     expect(a.action).toBe("refresh");
     expect(a.status).toBe("stale");
   });
 
   it("honours a custom maxSelfHealAttempts", () => {
     expect(
-      assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: 1, maxSelfHealAttempts: 1 }).action,
+      assessStaleFix({
+        baseBehindBy: 0,
+        hasNonBotCommits: false,
+        checksFailing: true,
+        selfHealAttempts: 1,
+        maxSelfHealAttempts: 1,
+      }).action,
     ).toBe("escalate");
     expect(
-      assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, checksFailing: true, selfHealAttempts: 0, maxSelfHealAttempts: 1 }).action,
+      assessStaleFix({
+        baseBehindBy: 0,
+        hasNonBotCommits: false,
+        checksFailing: true,
+        selfHealAttempts: 0,
+        maxSelfHealAttempts: 1,
+      }).action,
     ).toBe("refresh");
   });
 });
 
 describe("selfHealAttempts / nextSelfHealLabel", () => {
   it("counts only the attempt labels and proposes the next", () => {
-    const labels = ["needs-human", "terramend-self-heal-attempt-1", "terramend-self-heal-attempt-2", "enhancement"];
+    const labels = [
+      "needs-human",
+      "terramend-self-heal-attempt-1",
+      "terramend-self-heal-attempt-2",
+      "enhancement",
+    ];
     expect(selfHealAttempts(labels)).toBe(2);
-    expect(nextSelfHealLabel(selfHealAttempts(labels))).toBe("terramend-self-heal-attempt-3");
+    expect(nextSelfHealLabel(selfHealAttempts(labels))).toBe(
+      "terramend-self-heal-attempt-3",
+    );
   });
 
   it("is zero when no attempt labels are present", () => {
@@ -228,13 +298,19 @@ function execText(t: ReturnType<typeof ListRemediationPrsTool>) {
   return t.execute as (
     p: unknown,
     c: unknown,
-  ) => Promise<{ content: [{ type: "text"; text: string }]; isError?: boolean }>;
+  ) => Promise<{
+    content: [{ type: "text"; text: string }];
+    isError?: boolean;
+  }>;
 }
 
 describe("ListRemediationPrsTool", () => {
   function makeCtx(
     openPrs: unknown[],
-    compares: Record<string, { ahead_by: number; behind_by: number; commits: unknown[] }>,
+    compares: Record<
+      string,
+      { ahead_by: number; behind_by: number; commits: unknown[] }
+    >,
   ): ToolContext {
     return {
       repo: { owner: "o", name: "r" },
@@ -247,7 +323,11 @@ describe("ListRemediationPrsTool", () => {
           pulls: { list: vi.fn() },
           repos: {
             compareCommits: vi.fn(async ({ head }: { head: string }) => ({
-              data: compares[head] ?? { ahead_by: 1, behind_by: 0, commits: [] },
+              data: compares[head] ?? {
+                ahead_by: 1,
+                behind_by: 0,
+                commits: [],
+              },
             })),
           },
         },
@@ -322,7 +402,10 @@ describe("ListRemediationPrsTool", () => {
       "remediate/ccc": {
         ahead_by: 2,
         behind_by: 3,
-        commits: [{ author: { login: "terramend[bot]" } }, { author: { login: "alice" } }],
+        commits: [
+          { author: { login: "terramend[bot]" } },
+          { author: { login: "alice" } },
+        ],
       },
     };
     const ctx = makeCtx(openPrs, compares);
@@ -347,7 +430,9 @@ describe("ListRemediationPrsTool", () => {
     const listForRef = vi.fn(async ({ ref }: { ref: string }) => ({
       data: {
         check_runs:
-          ref === "sha-ddd" ? [{ status: "completed", conclusion: "failure" }] : [],
+          ref === "sha-ddd"
+            ? [{ status: "completed", conclusion: "failure" }]
+            : [],
       },
     }));
     const ctx = {
@@ -360,7 +445,11 @@ describe("ListRemediationPrsTool", () => {
           repos: {
             // base unchanged (behind_by 0): only the failing checks should drive refresh.
             compareCommits: vi.fn(async () => ({
-              data: { ahead_by: 1, behind_by: 0, commits: [{ author: { login: "terramend[bot]" } }] },
+              data: {
+                ahead_by: 1,
+                behind_by: 0,
+                commits: [{ author: { login: "terramend[bot]" } }],
+              },
             })),
           },
           checks: { listForRef },
@@ -370,7 +459,9 @@ describe("ListRemediationPrsTool", () => {
 
     const text = await execText(ListRemediationPrsTool(ctx))({}, {});
     const out = text.content[0].text;
-    expect(listForRef).toHaveBeenCalledWith(expect.objectContaining({ ref: "sha-ddd" }));
+    expect(listForRef).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: "sha-ddd" }),
+    );
     expect(out).toContain("checks_failing"); // status, not the default "current"/"skip"
     expect(out).toContain("refresh");
   });
@@ -399,12 +490,18 @@ describe("ListRemediationPrsTool", () => {
           pulls: { list: vi.fn() },
           repos: {
             compareCommits: vi.fn(async () => ({
-              data: { ahead_by: 1, behind_by: 0, commits: [{ author: { login: "terramend[bot]" } }] },
+              data: {
+                ahead_by: 1,
+                behind_by: 0,
+                commits: [{ author: { login: "terramend[bot]" } }],
+              },
             })),
           },
           checks: {
             listForRef: vi.fn(async () => ({
-              data: { check_runs: [{ status: "completed", conclusion: "failure" }] },
+              data: {
+                check_runs: [{ status: "completed", conclusion: "failure" }],
+              },
             })),
           },
         },
@@ -429,7 +526,11 @@ describe("ClosePullRequestTool", () => {
     _comment: ReturnType<typeof vi.fn>;
   } {
     const update = vi.fn(async ({ pull_number }: { pull_number: number }) => ({
-      data: { number: pull_number, state: "closed", html_url: `u${pull_number}` },
+      data: {
+        number: pull_number,
+        state: "closed",
+        html_url: `u${pull_number}`,
+      },
     }));
     const comment = vi.fn(async () => ({ data: { id: 1 } }));
     const ctx = {
@@ -467,7 +568,10 @@ describe("ClosePullRequestTool", () => {
 
   it("is blocked under push: disabled", async () => {
     const ctx = makeCtx({ push: "disabled" });
-    const text = await execText(ClosePullRequestTool(ctx) as never)({ pull_number: 7 }, {});
+    const text = await execText(ClosePullRequestTool(ctx) as never)(
+      { pull_number: 7 },
+      {},
+    );
     expect(text.isError).toBe(true);
     expect(text.content[0].text).toContain("read-only");
     expect(ctx._update).not.toHaveBeenCalled();
@@ -475,7 +579,10 @@ describe("ClosePullRequestTool", () => {
 
   it("refuses to close a PR outside the run's scope", async () => {
     const ctx = makeCtx({ issueNumber: 42 });
-    const text = await execText(ClosePullRequestTool(ctx) as never)({ pull_number: 7 }, {});
+    const text = await execText(ClosePullRequestTool(ctx) as never)(
+      { pull_number: 7 },
+      {},
+    );
     expect(text.isError).toBe(true);
     expect(text.content[0].text).toContain("scoped to #42");
     expect(ctx._update).not.toHaveBeenCalled();

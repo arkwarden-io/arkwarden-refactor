@@ -117,6 +117,13 @@ restrictions). The `security-tests` workflow spawns a real agent, instructs it t
 In CI the sandbox is **required, not best-effort**: if neither `unshare` nor `sudo unshare` is
 available the shell tool refuses to run rather than falling back to an unsandboxed shell.
 
+The MCP `git` tool spawns git *outside* that namespace sandbox, so it enforces its own gate: in
+every mode except `shell: enabled`, subcommands and flags that execute code (`rebase --exec`,
+`bisect run`, `config` hook/filter/alias drivers, `difftool`/`mergetool`, `submodule`,
+`filter-branch`, `--exec`/`--extcmd`/`--upload-pack`/`--receive-pack`) or write arbitrary files
+natively (`--output`, `-o<path>`) are refused. In `restricted` mode the sandboxed shell tool remains
+the sanctioned way to run such commands, inside the namespace and the stripped environment.
+
 ### Runner isolation (your responsibility, not Terramend's)
 
 The sandbox bounds what the agent's shell can reach *within a job*. The isolation of the job itself
@@ -172,5 +179,5 @@ an old toolchain that would report a score without earning it.
 
 ---
 
-*Maintained on the Terramend docs site as the fuller narrative; this in-repo copy is the
-source-generated guardrail reference.*
+_Maintained on the Terramend docs site as the fuller narrative; this in-repo copy is the
+source-generated guardrail reference._

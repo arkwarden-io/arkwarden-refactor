@@ -5,10 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommitInfoTool } from "#app/mcp/commitInfo";
 import type { ToolContext } from "#app/mcp/server";
 
-type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
+type ToolResultShape = {
+  content: [{ type: "text"; text: string }];
+  isError?: boolean;
+};
 
-async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
-  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
+async function runTool(
+  t: { execute?: unknown },
+  params: unknown,
+): Promise<ToolResultShape> {
+  const exec = t.execute as (
+    p: unknown,
+    c: unknown,
+  ) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -56,10 +65,16 @@ describe("CommitInfoTool", () => {
 
   it("returns commit metadata and writes the formatted diff to disk", async () => {
     const { ctx, getCommit } = makeCtx(fullCommit);
-    const result = await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
+    const result = await runTool(CommitInfoTool(ctx), {
+      sha: "abc1234def5678",
+    });
 
     expect(result.isError).toBeUndefined();
-    expect(getCommit).toHaveBeenCalledWith({ owner: "octo", repo: "repo", ref: "abc1234def5678" });
+    expect(getCommit).toHaveBeenCalledWith({
+      owner: "octo",
+      repo: "repo",
+      ref: "abc1234def5678",
+    });
 
     const text = result.content[0].text;
     expect(text).toContain("fix: tighten bucket policy");
@@ -83,7 +98,9 @@ describe("CommitInfoTool", () => {
       files: undefined,
       parents: [],
     });
-    const result = await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
+    const result = await runTool(CommitInfoTool(ctx), {
+      sha: "abc1234def5678",
+    });
 
     expect(result.isError).toBeUndefined();
     const text = result.content[0].text;
@@ -100,7 +117,9 @@ describe("CommitInfoTool", () => {
       commit: { message: "chore" },
       files: [{ filename: "image.png" }],
     });
-    const result = await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
+    const result = await runTool(CommitInfoTool(ctx), {
+      sha: "abc1234def5678",
+    });
 
     expect(result.isError).toBeUndefined();
     const diff = readFileSync(join(tempDir, "commit-abc1234.diff"), "utf-8");
@@ -110,7 +129,9 @@ describe("CommitInfoTool", () => {
   it("errors when TERRAMEND_TEMP_DIR is not set", async () => {
     vi.stubEnv("TERRAMEND_TEMP_DIR", "");
     const { ctx } = makeCtx(fullCommit);
-    const result = await runTool(CommitInfoTool(ctx), { sha: "abc1234def5678" });
+    const result = await runTool(CommitInfoTool(ctx), {
+      sha: "abc1234def5678",
+    });
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("TERRAMEND_TEMP_DIR not set");

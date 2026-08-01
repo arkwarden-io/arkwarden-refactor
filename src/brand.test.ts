@@ -22,8 +22,8 @@ import {
 
 // Old-brand fragments are assembled from pieces so this file never trips its
 // own scans.
-const OLD_NAME = ["terra", "mend"].join("");
-const OLD_TOKEN = ["tm", "nd"].join("");
+const OLD_NAME = ["infra", "mend"].join("");
+const OLD_TOKEN = ["im", "nd_"].join("");
 const AGENT_NAME_RE = /loupe/;
 
 const trackedFiles = (): string[] =>

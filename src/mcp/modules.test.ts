@@ -14,6 +14,7 @@ import {
   parseModuleBlocks,
   parseModuleCatalogue,
   parseModuleInterface,
+  readTextCapped,
   splitModuleSource,
   TerraformModuleGraphTool,
   TerraformModuleInterfaceTool,
@@ -662,6 +663,36 @@ output "arn" {
       expect(text).toContain("module_dir: modules/cloudwatch_logs");
       expect(text).toContain("required_variables[1]: name");
       expect(text).toContain("arn");
+    });
+  });
+
+  describe("readTextCapped", () => {
+    it("reads a normal file and skips (null) a file over the byte cap", () => {
+      const small = join(root, "small.txt");
+      const big = join(root, "big.txt");
+      writeFileSync(small, "content");
+      writeFileSync(big, "x".repeat(2048));
+      expect(readTextCapped(small)).toBe("content");
+      // a 2 KiB file with a 1 KiB cap is skipped like an unreadable one —
+      // this is the OOM guard for hostile multi-GB `.tf`/feed files
+      expect(readTextCapped(big, 1024)).toBeNull();
+      expect(readTextCapped(join(root, "missing.txt"))).toBeNull();
+    });
+
+    it("skips oversize .tf files during module-graph collection instead of reading them", () => {
+      const capRoot = mkdtempSync(join(tmpdir(), "tf-cap-"));
+      try {
+        writeFileSync(join(capRoot, "ok.tf"), 'module "a" { source = "./modules/a" }');
+        // over the per-file cap: its module block must NOT appear in the graph
+        writeFileSync(
+          join(capRoot, "huge.tf"),
+          `module "evil" { source = "./modules/evil" }\n${"#".repeat(6 * 1024 * 1024)}`,
+        );
+        const graph = collectModuleGraph(capRoot);
+        expect(graph.modules.map((m) => m.name)).toEqual(["a"]);
+      } finally {
+        rmSync(capRoot, { recursive: true, force: true });
+      }
     });
   });
 });

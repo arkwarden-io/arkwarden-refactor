@@ -45,26 +45,39 @@ describe("pickBaseBranch (deterministic base: declared → default → main → 
   });
 
   it("uses the repository default branch when nothing is declared", () => {
-    expect(pickBaseBranch({ defaultBranch: "master", mainExists: true, masterExists: true })).toBe(
+    expect(
+      pickBaseBranch({
+        defaultBranch: "master",
+        mainExists: true,
+        masterExists: true,
+      }),
+    ).toBe("master");
+  });
+
+  it("prefers main when neither a declaration nor a default branch is known", () => {
+    expect(pickBaseBranch({ mainExists: true, masterExists: true })).toBe(
+      "main",
+    );
+  });
+
+  it("falls back to master when main does not exist", () => {
+    expect(pickBaseBranch({ mainExists: false, masterExists: true })).toBe(
       "master",
     );
   });
 
-  it("prefers main when neither a declaration nor a default branch is known", () => {
-    expect(pickBaseBranch({ mainExists: true, masterExists: true })).toBe("main");
-  });
-
-  it("falls back to master when main does not exist", () => {
-    expect(pickBaseBranch({ mainExists: false, masterExists: true })).toBe("master");
-  });
-
   it("ultimately defaults to main", () => {
-    expect(pickBaseBranch({ mainExists: false, masterExists: false })).toBe("main");
+    expect(pickBaseBranch({ mainExists: false, masterExists: false })).toBe(
+      "main",
+    );
   });
 });
 
 describe("resolveBaseBranch (ctx wiring; git not probed when a declaration or default exists)", () => {
-  const ctx = (over: { baseBranch?: string; defaultBranch?: string }): ToolContext =>
+  const ctx = (over: {
+    baseBranch?: string;
+    defaultBranch?: string;
+  }): ToolContext =>
     ({
       payload: { baseBranch: over.baseBranch },
       repo: { data: { default_branch: over.defaultBranch } },
@@ -75,16 +88,18 @@ describe("resolveBaseBranch (ctx wiring; git not probed when a declaration or de
   });
 
   it("prefers the explicit base_branch override", () => {
-    expect(resolveBaseBranch(ctx({ baseBranch: "release", defaultBranch: "main" }))).toBe(
-      "release",
-    );
+    expect(
+      resolveBaseBranch(ctx({ baseBranch: "release", defaultBranch: "main" })),
+    ).toBe("release");
     expect(shellMock).not.toHaveBeenCalled();
   });
 
   it("trims the override", () => {
-    expect(resolveBaseBranch(ctx({ baseBranch: "  release  ", defaultBranch: "main" }))).toBe(
-      "release",
-    );
+    expect(
+      resolveBaseBranch(
+        ctx({ baseBranch: "  release  ", defaultBranch: "main" }),
+      ),
+    ).toBe("release");
   });
 
   it("uses the repository default branch when no override is set", () => {
@@ -120,10 +135,19 @@ describe("resolveBaseBranch (ctx wiring; git not probed when a declaration or de
 
 // ── the octokit-backed tools ─────────────────────────────────────────────────
 
-type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
+type ToolResultShape = {
+  content: [{ type: "text"; text: string }];
+  isError?: boolean;
+};
 
-async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
-  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
+async function runTool(
+  t: { execute?: unknown },
+  params: unknown,
+): Promise<ToolResultShape> {
+  const exec = t.execute as (
+    p: unknown,
+    c: unknown,
+  ) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -157,13 +181,24 @@ function makeToolCtx(overrides?: {
   baseBranch?: string;
   push?: "disabled" | "restricted" | "enabled";
   eventIssueNumber?: number;
-}): { ctx: ToolContext; octokit: ReturnType<typeof makeOctokit>; toolState: ToolState } {
+}): {
+  ctx: ToolContext;
+  octokit: ReturnType<typeof makeOctokit>;
+  toolState: ToolState;
+} {
   const octokit = makeOctokit();
-  const toolState = { createdTargets: new Set<number>(), ...overrides?.toolState } as ToolState;
+  const toolState = {
+    createdTargets: new Set<number>(),
+    ...overrides?.toolState,
+  } as ToolState;
   const event =
     overrides?.eventIssueNumber === undefined
       ? { trigger: "unknown" }
-      : { trigger: "pull_request_opened", is_pr: true, issue_number: overrides.eventIssueNumber };
+      : {
+          trigger: "pull_request_opened",
+          is_pr: true,
+          issue_number: overrides.eventIssueNumber,
+        };
   const ctx = {
     octokit,
     repo: { owner: "octo", name: "repo", data: { default_branch: "main" } },
@@ -195,7 +230,9 @@ describe("UpdatePullRequestBodyTool", () => {
     expect(octokit.rest.pulls.update).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "octo", repo: "repo", pull_number: 12 }),
     );
-    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as { body: string };
+    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(sent.body).toContain("new description");
     expect(sent.body).toContain(TERRAMEND_DIVIDER);
     expect(toolState.wasUpdated).toBe(true);
@@ -208,17 +245,26 @@ describe("UpdatePullRequestBodyTool", () => {
       body: `body text\n\n${TERRAMEND_DIVIDER}\n<sup>stale</sup>`,
     });
 
-    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as { body: string };
+    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(sent.body.startsWith("body text")).toBe(true);
     expect(sent.body).not.toContain("stale");
-    expect(sent.body.indexOf(TERRAMEND_DIVIDER)).toBe(sent.body.lastIndexOf(TERRAMEND_DIVIDER));
+    expect(sent.body.indexOf(TERRAMEND_DIVIDER)).toBe(
+      sent.body.lastIndexOf(TERRAMEND_DIVIDER),
+    );
   });
 
   it("repairs a double-escaped body (no real newlines) before sending", async () => {
     const { ctx, octokit } = makeToolCtx();
-    await runTool(UpdatePullRequestBodyTool(ctx), { pull_number: 12, body: "line1\\nline2" });
+    await runTool(UpdatePullRequestBodyTool(ctx), {
+      pull_number: 12,
+      body: "line1\\nline2",
+    });
 
-    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as { body: string };
+    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as {
+      body: string;
+    };
     expect(sent.body).toContain("line1\nline2");
     expect(sent.body).not.toContain("line1\\nline2");
   });
@@ -226,7 +272,10 @@ describe("UpdatePullRequestBodyTool", () => {
   it("propagates API failures as tool errors", async () => {
     const { ctx, octokit } = makeToolCtx();
     octokit.rest.pulls.update.mockRejectedValueOnce(new Error("API down"));
-    const result = await runTool(UpdatePullRequestBodyTool(ctx), { pull_number: 12, body: "b" });
+    const result = await runTool(UpdatePullRequestBodyTool(ctx), {
+      pull_number: 12,
+      body: "b",
+    });
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("API down");
@@ -241,7 +290,10 @@ describe("CreatePullRequestTool", () => {
 
   it("creates the PR from the current branch against the resolved base", async () => {
     const { ctx, octokit } = makeToolCtx();
-    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+    });
 
     expect(result.isError).toBeUndefined();
     expect(assertUnderPrCap).toHaveBeenCalledWith(ctx);
@@ -255,7 +307,9 @@ describe("CreatePullRequestTool", () => {
         draft: false,
       }),
     );
-    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, { prNodeId: "PR_NODE" });
+    expect(patchWorkflowRunFields).toHaveBeenCalledWith(ctx, {
+      prNodeId: "PR_NODE",
+    });
     expect(recordRemediationPrOpened).toHaveBeenCalledWith(ctx);
     const text = result.content[0].text;
     expect(text).toContain("success: true");
@@ -289,8 +343,13 @@ describe("CreatePullRequestTool", () => {
 
   it("swallows a failed review request and still succeeds", async () => {
     const { ctx, octokit } = makeToolCtx({ triggerer: "octocat" });
-    octokit.rest.pulls.requestReviewers.mockRejectedValueOnce(new Error("cannot review own PR"));
-    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    octokit.rest.pulls.requestReviewers.mockRejectedValueOnce(
+      new Error("cannot review own PR"),
+    );
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+    });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("success: true");
@@ -316,7 +375,10 @@ describe("CreatePullRequestTool", () => {
         base: { ref: "main" },
       },
     });
-    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+    });
 
     expect(result.isError).toBeUndefined();
     expect(patchWorkflowRunFields).not.toHaveBeenCalled();
@@ -327,7 +389,10 @@ describe("CreatePullRequestTool", () => {
       throw new Error("max_prs reached (3)");
     });
     const { ctx, octokit } = makeToolCtx();
-    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+    });
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("max_prs reached");
@@ -337,7 +402,10 @@ describe("CreatePullRequestTool", () => {
 
   it("is blocked under push: disabled (read-only access)", async () => {
     const { ctx, octokit } = makeToolCtx({ push: "disabled" });
-    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+    const result = await runTool(CreatePullRequestTool(ctx), {
+      title: "t",
+      body: "b",
+    });
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/read-only access/);
@@ -360,7 +428,9 @@ describe("REST write-tool scope binding", () => {
     });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(/scoped to #5; refusing to update the body of #6/);
+    expect(result.content[0].text).toMatch(
+      /scoped to #5; refusing to update the body of #6/,
+    );
     expect(octokit.rest.pulls.update).not.toHaveBeenCalled();
   });
 

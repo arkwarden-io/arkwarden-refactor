@@ -36,7 +36,12 @@ export function parseProgressComment(
 // can be called from both the action package (@octokit/rest v22) and the root project
 // (@octokit/rest v21) without a nominal type clash. only the methods used here are listed.
 interface CommentResponse {
-  data: { id: number; body?: string | null | undefined; html_url: string; node_id?: string };
+  data: {
+    id: number;
+    body?: string | null | undefined;
+    html_url: string;
+    node_id?: string;
+  };
 }
 export interface ProgressCommentOctokit {
   rest: {

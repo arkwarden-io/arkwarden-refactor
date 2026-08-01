@@ -292,6 +292,25 @@ export interface ModuleGraph {
   externalCount: number;
 }
 
+// per-file byte cap for HCL reads. real .tf files are a few KB; anything this
+// large is generated or hostile, and concatenating unbounded files risks V8's
+// ~1 GiB string limit — an OOM-crash vector on attacker-supplied repos. an
+// oversize file is skipped exactly like an unreadable one.
+export const MAX_TF_FILE_BYTES = 5 * 1024 * 1024;
+// aggregate cap for call sites that concatenate many files into one string.
+export const MAX_TF_TOTAL_BYTES = 50 * 1024 * 1024;
+
+/** read a text file, returning null for unreadable OR oversize (> cap bytes)
+ * files — the byte-cap complement of the walk's "unreadable ⇒ skip". */
+export function readTextCapped(path: string, cap = MAX_TF_FILE_BYTES): string | null {
+  try {
+    if (statSync(path).size > cap) return null;
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 // directories never worth descending into when walking for `.tf` (caches, VCS,
 // venvs, deps). Keeps the recursive walk fast and noise-free.
 const SKIP_DIRS = new Set([
@@ -369,12 +388,8 @@ export function collectModuleGraph(cwd: string): ModuleGraph {
   const modules: ModuleBlock[] = [];
   const files = walkTfFiles(cwd);
   for (const f of files) {
-    let text: string;
-    try {
-      text = readFileSync(join(cwd, f), "utf8");
-    } catch {
-      continue;
-    }
+    const text = readTextCapped(join(cwd, f));
+    if (text === null) continue;
     for (const block of parseModuleBlocks(text)) {
       modules.push({ ...block, declaredIn: f });
     }
@@ -595,11 +610,9 @@ export function collectModuleInterface(cwd: string, moduleDir: string): ModuleIn
   try {
     for (const f of readdirSync(full)) {
       if (!f.endsWith(".tf")) continue;
-      try {
-        text += `${readFileSync(join(full, f), "utf8")}\n`;
-      } catch {
-        /* skip */
-      }
+      if (text.length >= MAX_TF_TOTAL_BYTES) break;
+      const t = readTextCapped(join(full, f));
+      if (t !== null) text += `${t}\n`;
     }
   } catch {
     return { variables: [], outputs: [] };

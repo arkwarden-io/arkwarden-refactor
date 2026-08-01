@@ -11,7 +11,9 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(
+      fn: (params: T) => Promise<R>,
+    ): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -20,11 +22,16 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 // structural equivalence logic under test is independent of these — they only
 // affect the `validate_passed`/`fmt_clean` fields, which these tests don't assert.
 vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/mcp/terraform/scanners")>();
+  const actual =
+    await importOriginal<typeof import("#app/mcp/terraform/scanners")>();
   return {
     ...actual,
     scanFmt: () => ({ source: "terraform-fmt", ran: false, concerns: [] }),
-    scanValidate: () => ({ source: "terraform-validate", ran: false, concerns: [] }),
+    scanValidate: () => ({
+      source: "terraform-validate",
+      ran: false,
+      concerns: [],
+    }),
   };
 });
 
@@ -47,11 +54,14 @@ import { initToolState } from "#app/toolState";
 const tempDirs: string[] = [];
 
 afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
 const ref = (address: string, argNames: string[] = []): ResourceRef => {
-  const key = address.replace(/^(?:module\.[^.]+\.)+/, "").replace(/\[[^\]]*\]$/, "");
+  const key = address
+    .replace(/^(?:module\.[^.]+\.)+/, "")
+    .replace(/\[[^\]]*\]$/, "");
   const [type = "", name = ""] = key.split(".");
   return { address, key, type, name, argNames };
 };
@@ -109,14 +119,20 @@ describe("generateMovedBlocks", () => {
     );
     expect(expected_moves).toEqual([
       { from: "aws_s3_bucket.logs", to: "module.storage.aws_s3_bucket.logs" },
-      { from: "aws_s3_bucket_policy.logs", to: "module.storage.aws_s3_bucket_policy.logs" },
+      {
+        from: "aws_s3_bucket_policy.logs",
+        to: "module.storage.aws_s3_bucket_policy.logs",
+      },
     ]);
     expect(hcl).toContain("from = aws_s3_bucket.logs");
     expect(hcl).toContain("to   = module.storage.aws_s3_bucket.logs");
   });
 
   it("strips an existing module prefix for module→module relocation", () => {
-    const { expected_moves } = generateMovedBlocks(["module.old.aws_vpc.main"], "network");
+    const { expected_moves } = generateMovedBlocks(
+      ["module.old.aws_vpc.main"],
+      "network",
+    );
     expect(expected_moves).toEqual([
       { from: "module.old.aws_vpc.main", to: "module.network.aws_vpc.main" },
     ]);
@@ -128,8 +144,14 @@ describe("generateMovedBlocks", () => {
 describe("attributeAddresses", () => {
   it("prefixes module-dir resources with their single caller, leaves root bare", () => {
     const files: SourceFile[] = [
-      { path: "main.tf", hcl: `module "storage" { source = "./modules/storage" }` },
-      { path: "modules/storage/main.tf", hcl: `resource "aws_s3_bucket" "logs" {}` },
+      {
+        path: "main.tf",
+        hcl: `module "storage" { source = "./modules/storage" }`,
+      },
+      {
+        path: "modules/storage/main.tf",
+        hcl: `resource "aws_s3_bucket" "logs" {}`,
+      },
       { path: "vpc.tf", hcl: `resource "aws_vpc" "main" {}` },
     ];
     const { resources, ambiguous } = attributeAddresses(files);
@@ -169,8 +191,14 @@ describe("computeEquivalence", () => {
   ];
   const fullMoves = [
     { from: "aws_s3_bucket.logs", to: "module.storage.aws_s3_bucket.logs" },
-    { from: "aws_s3_bucket_policy.logs", to: "module.storage.aws_s3_bucket_policy.logs" },
-    { from: "aws_s3_bucket_versioning.logs", to: "module.storage.aws_s3_bucket_versioning.logs" },
+    {
+      from: "aws_s3_bucket_policy.logs",
+      to: "module.storage.aws_s3_bucket_policy.logs",
+    },
+    {
+      from: "aws_s3_bucket_versioning.logs",
+      to: "module.storage.aws_s3_bucket_versioning.logs",
+    },
   ];
 
   it("proves equivalence when every relocation has a moved block (the happy path)", () => {
@@ -189,7 +217,10 @@ describe("computeEquivalence", () => {
     expect(r.moves_exhaustive).toBe(false);
     expect(r.equivalent).toBe(false);
     expect(r.uncovered_moves).toEqual([
-      { from: "aws_s3_bucket_versioning.logs", to: "module.storage.aws_s3_bucket_versioning.logs" },
+      {
+        from: "aws_s3_bucket_versioning.logs",
+        to: "module.storage.aws_s3_bucket_versioning.logs",
+      },
     ]);
     expect(r.reasons.join(" ")).toMatch(/DESTROY and RECREATE/);
   });
@@ -198,17 +229,27 @@ describe("computeEquivalence", () => {
     const wrong = [
       fullMoves[0]!,
       fullMoves[1]!,
-      { from: "aws_s3_bucket_versioning.logs", to: "module.WRONG.aws_s3_bucket_versioning.logs" },
+      {
+        from: "aws_s3_bucket_versioning.logs",
+        to: "module.WRONG.aws_s3_bucket_versioning.logs",
+      },
     ];
     const r = computeEquivalence(before, afterMoved, wrong);
     expect(r.moves_exhaustive).toBe(false);
-    expect(r.uncovered_moves[0]?.to).toBe("module.storage.aws_s3_bucket_versioning.logs");
-    expect(r.spurious_moved_blocks[0]?.to).toBe("module.WRONG.aws_s3_bucket_versioning.logs");
+    expect(r.uncovered_moves[0]?.to).toBe(
+      "module.storage.aws_s3_bucket_versioning.logs",
+    );
+    expect(r.spurious_moved_blocks[0]?.to).toBe(
+      "module.WRONG.aws_s3_bucket_versioning.logs",
+    );
     expect(r.equivalent).toBe(false);
   });
 
   it("rejects a refactor that GAINED a resource (b.4 'adopting a module adds a KMS key' is NOT equivalence)", () => {
-    const afterPlusKms = [...afterMoved, ref("module.storage.aws_kms_key.this", ["description"])];
+    const afterPlusKms = [
+      ...afterMoved,
+      ref("module.storage.aws_kms_key.this", ["description"]),
+    ];
     const r = computeEquivalence(before, afterPlusKms, fullMoves);
     expect(r.resource_set_equivalent).toBe(false);
     expect(r.resource_set_diff.added).toEqual(["aws_kms_key.this"]);
@@ -216,9 +257,15 @@ describe("computeEquivalence", () => {
   });
 
   it("rejects a refactor that LOST a resource (finding-laundering by deletion)", () => {
-    const r = computeEquivalence(before, afterMoved.slice(0, 2), fullMoves.slice(0, 2));
+    const r = computeEquivalence(
+      before,
+      afterMoved.slice(0, 2),
+      fullMoves.slice(0, 2),
+    );
     expect(r.resource_set_equivalent).toBe(false);
-    expect(r.resource_set_diff.removed).toEqual(["aws_s3_bucket_versioning.logs"]);
+    expect(r.resource_set_diff.removed).toEqual([
+      "aws_s3_bucket_versioning.logs",
+    ]);
     expect(r.equivalent).toBe(false);
   });
 
@@ -318,7 +365,10 @@ function git(cwd: string, args: string): void {
   execSync(`git ${args}`, { cwd, stdio: "ignore" });
 }
 
-function makeRepo(beforeFiles: Record<string, string>): { dir: string; baseSha: string } {
+function makeRepo(beforeFiles: Record<string, string>): {
+  dir: string;
+  baseSha: string;
+} {
   const dir = mkdtempSync(join(tmpdir(), "terramend-refactor-"));
   tempDirs.push(dir);
   git(dir, "init -q");
@@ -331,8 +381,11 @@ function makeRepo(beforeFiles: Record<string, string>): { dir: string; baseSha: 
     writeFileSync(abs, content);
   }
   git(dir, "add -A");
-  git(dir, 'commit -q -m before');
-  const baseSha = execSync("git rev-parse HEAD", { cwd: dir, encoding: "utf8" }).trim();
+  git(dir, "commit -q -m before");
+  const baseSha = execSync("git rev-parse HEAD", {
+    cwd: dir,
+    encoding: "utf8",
+  }).trim();
   return { dir, baseSha };
 }
 
@@ -351,12 +404,17 @@ function writeFiles(dir: string, files: Record<string, string | null>): void {
 function localCtx(dir: string, baseSha: string): LocalToolContext {
   return {
     payload: { cwd: dir },
-    toolState: { ...initToolState({ progressComment: undefined }), initialHead: { kind: "detached", sha: baseSha } },
+    toolState: {
+      ...initToolState({ progressComment: undefined }),
+      initialHead: { kind: "detached", sha: baseSha },
+    },
     tmpdir: dir,
   } as unknown as LocalToolContext;
 }
 
-type ToolFn = (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+type ToolFn = (
+  args: Record<string, unknown>,
+) => Promise<Record<string, unknown>>;
 
 describe("terraform_equivalence_check (tool, git-backed)", () => {
   it("records the verdict and blocks when a moved block is missing (terraform-independent)", async () => {
@@ -382,11 +440,18 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
     expect(out.moves_exhaustive).toBe(false);
     expect(out.equivalent).toBe(false);
     expect(out.uncovered_moves).toEqual([
-      { from: "aws_s3_bucket_versioning.logs", to: "module.storage.aws_s3_bucket_versioning.logs" },
+      {
+        from: "aws_s3_bucket_versioning.logs",
+        to: "module.storage.aws_s3_bucket_versioning.logs",
+      },
     ]);
     // the verdict is recorded for the push-time guardrail.
-    expect(ctx.toolState.scanSession?.refactorEquivalence?.equivalent).toBe(false);
-    expect(ctx.toolState.scanSession?.refactorEquivalence?.uncovered_moves).toHaveLength(1);
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.equivalent).toBe(
+      false,
+    );
+    expect(
+      ctx.toolState.scanSession?.refactorEquivalence?.uncovered_moves,
+    ).toHaveLength(1);
   });
 
   it("detects a complete relocation as structurally equivalent (resource set + moves)", async () => {
@@ -415,8 +480,14 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
   });
 
   it("degrades to a no_baseline skip when the run-start commit is unknown", async () => {
-    const { dir } = makeRepo({ "main.tf": `resource "aws_s3_bucket" "logs" {}` });
-    const ctx = { payload: { cwd: dir }, toolState: initToolState({ progressComment: undefined }), tmpdir: dir } as unknown as LocalToolContext;
+    const { dir } = makeRepo({
+      "main.tf": `resource "aws_s3_bucket" "logs" {}`,
+    });
+    const ctx = {
+      payload: { cwd: dir },
+      toolState: initToolState({ progressComment: undefined }),
+      tmpdir: dir,
+    } as unknown as LocalToolContext;
     const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
     const out = await fn({});
     expect(out.ok).toBe(false);
@@ -462,7 +533,9 @@ moved { from = aws_s3_bucket_server_side_encryption_configuration.logs  to = mod
 
   it("refuses a vacuous pass when the refactor edits are not left uncommitted", async () => {
     // committed fix == HEAD, working tree clean: there is nothing to prove yet.
-    const { dir, baseSha } = makeRepo({ "main.tf": `resource "aws_s3_bucket" "logs" {}\n` });
+    const { dir, baseSha } = makeRepo({
+      "main.tf": `resource "aws_s3_bucket" "logs" {}\n`,
+    });
     const ctx = localCtx(dir, baseSha);
     ctx.toolState.selectedMode = "RemediateAndRefactor";
     const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
@@ -474,9 +547,16 @@ moved { from = aws_s3_bucket_server_side_encryption_configuration.logs  to = mod
 
 describe("terraform_generate_moved (tool)", () => {
   it("returns the exhaustive mapping and ready-to-paste HCL", async () => {
-    const ctx = { payload: {}, toolState: initToolState({ progressComment: undefined }), tmpdir: "." } as unknown as LocalToolContext;
+    const ctx = {
+      payload: {},
+      toolState: initToolState({ progressComment: undefined }),
+      tmpdir: ".",
+    } as unknown as LocalToolContext;
     const fn = TerraformGenerateMovedTool(ctx).execute as unknown as ToolFn;
-    const out = await fn({ resources: ["aws_s3_bucket.logs"], to_module: "storage" });
+    const out = await fn({
+      resources: ["aws_s3_bucket.logs"],
+      to_module: "storage",
+    });
     expect(out.ok).toBe(true);
     expect(out.count).toBe(1);
     expect(out.expected_moves).toEqual([
