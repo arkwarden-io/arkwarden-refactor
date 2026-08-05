@@ -19,7 +19,7 @@ export interface SetupOptions {
  */
 export function createTempDirectory(): string {
   const sharedTempDir = mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-`));
-  process.env.INFRAMEND_TEMP_DIR = sharedTempDir;
+  process.env.INFRAWEAVER_TEMP_DIR = sharedTempDir;
   log.info(`» created temp dir at ${sharedTempDir}`);
   return sharedTempDir;
 }
@@ -30,7 +30,7 @@ export function createTempDirectory(): string {
  * can grep:
  *   - `_runner_file_commands/set_output_*` for `core.setOutput('token', ghs_…)`
  *     calls made by earlier composite-action steps (e.g.
- *     IgnatG/inframend-action/get-installation-token);
+ *     infraweaver-io/infraweaver-action/get-installation-token);
  *   - `<uuid>.sh` rendered step scripts whose `run: |` body embeds
  *     `${{ steps.token.outputs.token }}` literally (GHA expands BEFORE writing);
  *   - `git-credentials-*.config` written by `actions/checkout@v6` for the
@@ -43,7 +43,7 @@ export function createTempDirectory(): string {
  * for OUR step — `$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH`,
  * `$GITHUB_STATE`, `$GITHUB_STEP_SUMMARY`. those are read by the runner
  * AFTER we exit (or by our own `post:` hook), and wiping them would break
- * inframend's `result` output, `post:` state handoff, and job summary.
+ * infraweaver's `result` output, `post:` state handoff, and job summary.
  *
  * silent no-op when `$RUNNER_TEMP` is unset (local dev, `pnpm dev:run`).
  * per-file errors are tolerated — the runner may delete files between

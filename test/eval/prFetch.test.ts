@@ -3,8 +3,8 @@ import { parsePrRef } from "./prFetch.ts";
 
 describe("parsePrRef", () => {
   it("parses owner/repo#number", () => {
-    expect(parsePrRef("inframend/test-repo#7")).toEqual({
-      owner: "inframend",
+    expect(parsePrRef("infraweaver/test-repo#7")).toEqual({
+      owner: "infraweaver",
       repo: "test-repo",
       number: 7,
     });

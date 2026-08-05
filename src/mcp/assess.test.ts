@@ -305,12 +305,12 @@ describe("renderAssessmentMarkdown", () => {
   it("ends with the in-comment Remediate CTA when there are open concerns", () => {
     const md = renderAssessmentMarkdown(assess([concern("high")]));
     expect(md).toContain("Fix it from here");
-    expect(md).toContain("@inframend fix all high-severity");
+    expect(md).toContain("@infraweaver fix all high-severity");
   });
 
   it("omits the Remediate CTA on a clean report (nothing to fix)", () => {
     const md = renderAssessmentMarkdown(assess([]));
-    expect(md).not.toContain("@inframend fix");
+    expect(md).not.toContain("@infraweaver fix");
   });
 });
 
@@ -410,7 +410,7 @@ describe("multi-language Assess (§5.9)", () => {
     expect(md).toContain("assessed, not auto-remediated");
   });
 
-  it("suppresses the '@inframend fix' CTA when the open findings are all non-Terraform", () => {
+  it("suppresses the '@infraweaver fix' CTA when the open findings are all non-Terraform", () => {
     // the fix loop is Terraform-only, so a repo whose findings are all Dockerfile/
     // Kubernetes must NOT be told to run a fix command that would be a no-op.
     const s = assessLang(
@@ -430,7 +430,7 @@ describe("multi-language Assess (§5.9)", () => {
       }),
     );
     const md = renderAssessmentMarkdown(s);
-    expect(md).not.toContain("@inframend fix");
+    expect(md).not.toContain("@infraweaver fix");
     // but the honest "fix by hand" caveat is still present.
     expect(md).toContain("assessed, not auto-remediated");
   });
@@ -449,7 +449,7 @@ describe("multi-language Assess (§5.9)", () => {
         detected: ["terraform", "dockerfile"],
       }),
     );
-    expect(renderAssessmentMarkdown(s)).toContain("@inframend fix");
+    expect(renderAssessmentMarkdown(s)).toContain("@infraweaver fix");
   });
 
   it("keeps the Terraform-only report byte-for-byte (no breadth block, Terraform title)", () => {

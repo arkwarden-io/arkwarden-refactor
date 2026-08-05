@@ -61,7 +61,7 @@ describe("removeIncludeIfEntries", () => {
   })();
 
   beforeEach(() => {
-    repoDir = mkdtempSync(join(tmpdir(), "inframend-setup-test-"));
+    repoDir = mkdtempSync(join(tmpdir(), "infraweaver-setup-test-"));
     execSync("git init -q", { cwd: repoDir, env: cleanEnv });
   });
 
@@ -227,17 +227,17 @@ describe("removeIncludeIfEntries — key handling (mocked git)", () => {
 });
 
 describe("createTempDirectory", () => {
-  it("creates a inframend temp dir and exports INFRAMEND_TEMP_DIR", () => {
-    const saved = process.env.INFRAMEND_TEMP_DIR;
+  it("creates a infraweaver temp dir and exports INFRAWEAVER_TEMP_DIR", () => {
+    const saved = process.env.INFRAWEAVER_TEMP_DIR;
     const dir = createTempDirectory();
     try {
       expect(existsSync(dir)).toBe(true);
-      expect(dir).toContain("inframend-");
-      expect(process.env.INFRAMEND_TEMP_DIR).toBe(dir);
+      expect(dir).toContain("infraweaver-");
+      expect(process.env.INFRAWEAVER_TEMP_DIR).toBe(dir);
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      if (saved === undefined) delete process.env.INFRAMEND_TEMP_DIR;
-      else process.env.INFRAMEND_TEMP_DIR = saved;
+      if (saved === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
+      else process.env.INFRAWEAVER_TEMP_DIR = saved;
     }
   });
 });
@@ -246,7 +246,7 @@ describe("wipeRunnerLeakSurface", () => {
   let runnerTemp: string;
 
   beforeEach(() => {
-    runnerTemp = mkdtempSync(join(tmpdir(), "inframend-runner-"));
+    runnerTemp = mkdtempSync(join(tmpdir(), "infraweaver-runner-"));
   });
 
   afterEach(() => {
@@ -479,7 +479,7 @@ describe("setupGit (mocked git)", () => {
     vi.mocked($).mockReset();
   });
 
-  it("sets the inframend identity when no user.email is configured", async () => {
+  it("sets the infraweaver identity when no user.email is configured", async () => {
     const commands = mockGitExec();
     mockGitShell();
     const params = makeParams();
@@ -488,12 +488,12 @@ describe("setupGit (mocked git)", () => {
 
     expect(
       commands.some((c) =>
-        c.includes('user.email "inframend[bot]@users.noreply.github.com"'),
+        c.includes('user.email "infraweaver[bot]@users.noreply.github.com"'),
       ),
     ).toBe(true);
-    expect(commands.some((c) => c.includes('user.name "inframend[bot]"'))).toBe(
-      true,
-    );
+    expect(
+      commands.some((c) => c.includes('user.name "infraweaver[bot]"')),
+    ).toBe(true);
     expect(commands.some((c) => c.includes("core.hooksPath"))).toBe(false);
     expect($).toHaveBeenCalledWith(
       "git",
@@ -522,9 +522,9 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams());
 
-    expect(commands.some((c) => c.includes('user.email "inframend[bot]'))).toBe(
-      true,
-    );
+    expect(
+      commands.some((c) => c.includes('user.email "infraweaver[bot]')),
+    ).toBe(true);
   });
 
   it("keeps a custom git identity untouched", async () => {
@@ -533,9 +533,9 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams());
 
-    expect(commands.some((c) => c.includes('user.email "inframend[bot]'))).toBe(
-      false,
-    );
+    expect(
+      commands.some((c) => c.includes('user.email "infraweaver[bot]')),
+    ).toBe(false);
   });
 
   it("disables git hooks when shell is disabled", async () => {

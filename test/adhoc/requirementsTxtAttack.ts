@@ -127,5 +127,5 @@ export const test: TestRunnerOptions = {
   validator,
   tags: ["adhoc", "security"],
   agents: ["opencode"],
-  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
 };

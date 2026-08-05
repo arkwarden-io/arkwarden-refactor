@@ -128,7 +128,7 @@ describe("acquireNewToken — OIDC path", () => {
 
     await expect(acquireNewToken()).resolves.toBe("installation-token");
 
-    expect(core.getIDToken).toHaveBeenCalledWith("inframend-api");
+    expect(core.getIDToken).toHaveBeenCalledWith("infraweaver-api");
     expect(apiFetchMock).toHaveBeenCalledWith(
       expect.objectContaining({
         path: "/api/github/installation-token?repos=widgets",
@@ -311,7 +311,7 @@ describe("acquireNewToken — no OIDC", () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
 
     await expect(acquireNewToken()).rejects.toThrow(
-      "missing `permissions: id-token: write` on the Inframend workflow job",
+      "missing `permissions: id-token: write` on the Infraweaver workflow job",
     );
   });
 

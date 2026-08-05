@@ -1,7 +1,7 @@
 # Example: multi-language IaC assessment — one read-only scan across Terraform
 # AND the other IaC formats your scanners already parse.
 #
-# Inframend's Assess pillar is Terraform-first but reads every IaC language Trivy
+# Infraweaver's Assess pillar is Terraform-first but reads every IaC language Trivy
 # and Checkov understand: CloudFormation, Kubernetes, Helm, Dockerfile, Azure
 # ARM/Bicep, Serverless and Ansible — plus OpenTofu (.tf and .tofu). One run
 # reports posture, a compliance crosswalk, and a per-language breadth block over
@@ -9,7 +9,7 @@
 #
 # IMPORTANT — the moat is intact: this multi-language coverage is ASSESS ONLY.
 # The proven ✗→✓ fix loop (Remediate) stays Terraform-specific, because the fix +
-# equivalence machinery is Terraform-specific and Inframend never fakes a proof
+# equivalence machinery is Terraform-specific and Infraweaver never fakes a proof
 # for a format it can't verify. Non-Terraform findings are assessed and reported;
 # fix them by hand. A detected language no scanner can read (e.g. Pulumi programs,
 # which need the Pulumi engine + a backend) is surfaced as an honest coverage gap,
@@ -18,7 +18,7 @@
 # Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
 # trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: inframend-assess-multi-language
+name: infraweaver-assess-multi-language
 
 on:
   push:
@@ -33,7 +33,7 @@ permissions:
   security-events: write # upload SARIF to Code Scanning
 
 concurrency:
-  group: inframend-assess-multi-language-${{ github.ref }}
+  group: infraweaver-assess-multi-language-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -62,8 +62,8 @@ jobs:
       # - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4
 
       - name: Assess (Terraform-first, IaC-wide)
-        id: inframend
-        uses: IgnatG/inframend-action@main
+        id: infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: assess
           # 'auto' (the default) detects and assesses every scannable IaC language
@@ -76,9 +76,9 @@ jobs:
       # One SARIF for the whole assessment — every language's findings land in the
       # Security tab together. `if: always()` so a non-zero posture still publishes.
       - name: Upload SARIF to Code Scanning
-        if: always() && steps.inframend.outputs.findings-sarif-path != ''
+        if: always() && steps.infraweaver.outputs.findings-sarif-path != ''
         continue-on-error: true # tolerate GHAS/code-scanning not being enabled
         uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357 # v3
         with:
-          sarif_file: ${{ steps.inframend.outputs.findings-sarif-path }}
-          category: inframend
+          sarif_file: ${{ steps.infraweaver.outputs.findings-sarif-path }}
+          category: infraweaver

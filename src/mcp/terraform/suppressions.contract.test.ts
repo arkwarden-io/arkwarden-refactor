@@ -1,13 +1,13 @@
 /**
- * Contract (engine side): the engine must honour `.inframend.yml` exactly as the
+ * Contract (engine side): the engine must honour `.infraweaver.yml` exactly as the
  * Cloud UI authors it. This parses THIS repo's copy of the fixture
- * `contracts/cloud-suppressions.inframend.yml` — the exact output of inframend-ui's
+ * `contracts/cloud-suppressions.infraweaver.yml` — the exact output of infraweaver-ui's
  * `policyToYaml` — and runs it through the real suppression pipeline, asserting the
  * suppression a user authored in Cloud actually silences the matching finding (and,
  * crucially, that an expired or out-of-scope one does NOT).
  *
  * The UI pins its own copy from the other side
- * (inframend-ui/tests/suppression-yaml.test.ts). Together they make the format seam
+ * (infraweaver-ui/tests/suppression-yaml.test.ts). Together they make the format seam
  * loud: if the UI serializer or this parser drifts, one of the two tests fails
  * instead of a user's suppression silently failing their PR. See contracts/README.md
  * for why the fixture is committed in both repos.
@@ -26,12 +26,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // This repo's own copy — always present, so this guard is a real gate in isolated CI.
 const FIXTURE = resolve(
   HERE,
-  "../../../contracts/cloud-suppressions.inframend.yml",
+  "../../../contracts/cloud-suppressions.infraweaver.yml",
 );
 // The Cloud UI's copy, only when it's checked out as a sibling (local dev).
 const SIBLING_FIXTURE = resolve(
   HERE,
-  "../../../../inframend-ui/contracts/cloud-suppressions.inframend.yml",
+  "../../../../infraweaver-ui/contracts/cloud-suppressions.infraweaver.yml",
 );
 const CLOUD_AUTHORED_YAML = readFileSync(FIXTURE, "utf8");
 
@@ -64,7 +64,7 @@ function apply(concerns: Concern[]) {
   });
 }
 
-describe("Cloud-authored .inframend.yml → engine contract", () => {
+describe("Cloud-authored .infraweaver.yml → engine contract", () => {
   it("parses every entry the UI emitted, with no warnings", () => {
     const { suppressions, warnings } = parseSuppressionPolicy(
       CLOUD_AUTHORED_YAML,
@@ -135,8 +135,8 @@ describe.skipIf(!siblingPresent)("cross-repo fixture copies", () => {
   it("this repo's fixture is byte-identical to the Cloud UI's copy", () => {
     expect(
       norm(readFileSync(SIBLING_FIXTURE, "utf8")),
-      "contracts/cloud-suppressions.inframend.yml differs between inframend-action and " +
-        "inframend-ui — regenerate from policyToYaml and copy it to both repos.",
+      "contracts/cloud-suppressions.infraweaver.yml differs between infraweaver-action and " +
+        "infraweaver-ui — regenerate from policyToYaml and copy it to both repos.",
     ).toBe(norm(CLOUD_AUTHORED_YAML));
   });
 });
@@ -144,8 +144,8 @@ describe.skipIf(!siblingPresent)("cross-repo fixture copies", () => {
 describe("cross-repo fixture drift guard", () => {
   it(
     siblingPresent
-      ? "ran against the sibling inframend-ui checkout"
-      : "skipped (no ../inframend-ui sibling)",
+      ? "ran against the sibling infraweaver-ui checkout"
+      : "skipped (no ../infraweaver-ui sibling)",
     () => {
       expect(typeof siblingPresent).toBe("boolean");
     },

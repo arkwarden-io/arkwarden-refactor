@@ -44,10 +44,10 @@ export function skipResult(
 export interface Concern {
   /** stable content id: sha1(source|rule_id|file|line). idempotency key for branch/PR naming. */
   id: string;
-  /** producing tool. `inframend` is the NATIVE rule pack ([[nativeRules]]) — the
+  /** producing tool. `infraweaver` is the NATIVE rule pack ([[nativeRules]]) — the
    * findings no upstream scanner can produce, re-derived on every scan so they stay
    * ✗→✓ verifiable. `reviewer` marks a concern loaded from a terraform-reviewer
-   * findings.json whose original tool isn't one Inframend re-runs (tfsec / infracost
+   * findings.json whose original tool isn't one Infraweaver re-runs (tfsec / infracost
    * / llm) — its provenance lives in `rule_id`. */
   source:
     | "terraform-fmt"
@@ -55,7 +55,7 @@ export interface Concern {
     | "tflint"
     | "trivy"
     | "checkov"
-    | "inframend"
+    | "infraweaver"
     | "reviewer";
   /** original namespaced rule, e.g. "trivy:AVD-AWS-0088" */
   rule_id: string;
@@ -293,7 +293,7 @@ export function rebaseConcern(c: Concern, relDir: string): Concern {
   };
 }
 
-/** true when a path is a Terraform source file Inframend may remediate. */
+/** true when a path is a Terraform source file Infraweaver may remediate. */
 export function isTerraformFile(file: string): boolean {
   const f = file.toLowerCase();
   return f.endsWith(".tf") || f.endsWith(".tfvars");

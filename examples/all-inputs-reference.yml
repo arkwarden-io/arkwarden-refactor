@@ -1,11 +1,11 @@
-# REFERENCE: every Inframend action input + environment variable, in one place.
+# REFERENCE: every Infraweaver action input + environment variable, in one place.
 #
 # This is NOT a minimal starter (use remediate.yml for that) — it's the kitchen
 # sink, so you can see everything available and copy only the lines you need.
 # Every input is OPTIONAL; the value shown is the DEFAULT (or a representative
 # example for free-form inputs). Anything you leave out falls back to its default.
 
-name: inframend-all-inputs-reference
+name: infraweaver-all-inputs-reference
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ permissions:
   # security-events: write # only if you upload SARIF to code scanning
 
 jobs:
-  inframend:
+  infraweaver:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -44,8 +44,8 @@ jobs:
       # - run: |   # optional: gitleaks for the deep secret-diff scan
       #     curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | sudo tar xz -C /usr/local/bin gitleaks
 
-      - name: Run Inframend
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           # ── core ─────────────────────────────────────────────────────────────
           mode: remediate # remediate | assess (omit to let the agent choose)
@@ -75,7 +75,7 @@ jobs:
           cost_increase_block_usd: "" # escalate to needs-human when monthly spend rises by ≥ $N (needs infracost)
 
           # ── compliance gate ──────────────────────────────────────────────────
-          required_controls: "" # crosswalk controls that MUST stay clean — any OPEN finding mapping to one fails `findings-gate` at ANY severity. Comma/newline list; each entry matches a framework ("Cyber Essentials"), a control or pack id ("Secure Configuration" / "Cyber Essentials|Secure Configuration" / "A2.1"), or a theme ("encryption-at-rest"). Also settable in .inframend.yml (input wins). An org's Cloud "Required controls" policy is merged in automatically over run-context. Default: none.
+          required_controls: "" # crosswalk controls that MUST stay clean — any OPEN finding mapping to one fails `findings-gate` at ANY severity. Comma/newline list; each entry matches a framework ("Cyber Essentials"), a control or pack id ("Secure Configuration" / "Cyber Essentials|Secure Configuration" / "A2.1"), or a theme ("encryption-at-rest"). Also settable in .infraweaver.yml (input wins). An org's Cloud "Required controls" policy is merged in automatically over run-context. Default: none.
 
           # ── modules & generation ─────────────────────────────────────────────
           module_catalogue:
@@ -86,7 +86,7 @@ jobs:
           terratest: "false" # "true" scaffolds plan-only Terratest + native *.tftest.hcl tests for a generated module
           terraform_mcp: "false" # "true" pairs HashiCorp's terraform-mcp-server (registry toolset, version-pinned Docker image) so the agent gets live provider/resource docs + argument shapes; needs docker on the runner; degrades green when absent. MPL-2.0, opt-in (we don't bundle it). Built-in terraform_module_lookup / terraform_module_search already cover published-module interfaces without it.
           opentofu_mcp: "false" # "true" pairs the OpenTofu project's registry MCP server (the MPL-2.0 sibling to terraform_mcp) for OpenTofu Registry provider/resource/module docs. Reached at OpenTofu's hosted endpoint (mcp.opentofu.org) — NO docker, NO credentials. Independent of terraform_mcp; enable whichever registry your repo targets.
-          fix_memory: "false" # "true" captures each finding-type that passes the ✗→✓ proof as a reusable pattern and offers it as a proven prior when that finding-type recurs (via the terraform_fix_memory tool). The fixer still adapts it to this repo and re-scans ✗→✓ per target — never blind-applied. Fleet reuse rides Cloud (Team plan); a committed .inframend.fix-memory.json gives in-repo reuse standalone. See examples/fix-memory.yml.
+          fix_memory: "false" # "true" captures each finding-type that passes the ✗→✓ proof as a reusable pattern and offers it as a proven prior when that finding-type recurs (via the terraform_fix_memory tool). The fixer still adapts it to this repo and re-scans ✗→✓ per target — never blind-applied. Fleet reuse rides Cloud (Team plan); a committed .infraweaver.fix-memory.json gives in-repo reuse standalone. See examples/fix-memory.yml.
 
           # ── structured output (advanced) ─────────────────────────────────────
           # output_schema: '{"type":"object","properties":{"summary":{"type":"string"}}}'
@@ -104,31 +104,31 @@ jobs:
           # ── optional lenses / gates ──────────────────────────────────────────
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens + cost escalation
           # AWS_*, ARM_*, GOOGLE_* (or an OIDC role) — unlock the terraform plan gate (plan-only, least-privilege)
-          # INFRAMEND_SIGNING_KEY: ${{ secrets.INFRAMEND_SIGNING_KEY }}  # sign evidence/VEX artefacts (detached Ed25519 .sig;
+          # INFRAWEAVER_SIGNING_KEY: ${{ secrets.INFRAWEAVER_SIGNING_KEY }}  # sign evidence/VEX artefacts (detached Ed25519 .sig;
           #   base64-encoded PKCS#8 private-key PEM). Unset ⇒ artefacts record "signature": null. Verify offline with
-          #   `inframend verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
+          #   `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 
           # ── zero-credential ingestion (read a file another tool produced) ─────
-          # INFRAMEND_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json  # a CSPM / external
-          #   feed (Wiz/Orca/Prisma, inframend.external-findings/v1). Remediate maps each cloud alert to the
+          # INFRAWEAVER_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json  # a CSPM / external
+          #   feed (Wiz/Orca/Prisma, infraweaver.external-findings/v1). Remediate maps each cloud alert to the
           #   offending Terraform resource and fixes it — no cloud creds. See examples/ingest-cspm.yml.
-          # INFRAMEND_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json  # a `terraform show -json` plan artifact.
+          # INFRAWEAVER_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json  # a `terraform show -json` plan artifact.
           #   DriftDetect reports drift from it without holding cloud creds. See examples/drift-detect.yml.
-          # INFRAMEND_FINDINGS_PATH: ${{ github.workspace }}/findings.json  # a reviewer findings.json or SARIF for
+          # INFRAWEAVER_FINDINGS_PATH: ${{ github.workspace }}/findings.json  # a reviewer findings.json or SARIF for
           #   read_findings (remediate someone else's scanner output instead of scanning).
 
           # ── hosted (open-core) backend — leave unset for standalone BYOK ──────
           # API_URL: ${{ secrets.API_URL }}   # enables learnings + human-edit-capture persistence
-          # api_token (an INPUT, not env): set `api_token: ${{ secrets.INFRAMEND_API_TOKEN }}` under `with:`
-          #   above — a tmnd_ org token (report:write) that POSTs this run's findings/posture to the Inframend
+          # api_token (an INPUT, not env): set `api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}` under `with:`
+          #   above — a tmnd_ org token (report:write) that POSTs this run's findings/posture to the Infraweaver
           #   Cloud dashboard after a successful run. Omit for pure OSS (results stay in CI). The GitHub App path
           #   is tokenless and reports separately.
 
       # Optional: publish the scan to the Security tab. The scan emits
-      # ./inframend.sarif automatically (see the findings-sarif-path output);
+      # ./infraweaver.sarif automatically (see the findings-sarif-path output);
       # upload it below. Needs security-events: write.
       # - name: Upload SARIF
-      #   if: always() && hashFiles('inframend.sarif') != ''
+      #   if: always() && hashFiles('infraweaver.sarif') != ''
       #   uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
       #   with:
-      #     sarif_file: inframend.sarif
+      #     sarif_file: infraweaver.sarif

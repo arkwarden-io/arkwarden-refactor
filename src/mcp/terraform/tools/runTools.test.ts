@@ -27,7 +27,7 @@ import { parseToolSelection } from "#app/utils/toolSelection";
 const tempDirs: string[] = [];
 
 function makeTmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), "inframend-run-tools-"));
+  const dir = mkdtempSync(join(tmpdir(), "infraweaver-run-tools-"));
   tempDirs.push(dir);
   return dir;
 }

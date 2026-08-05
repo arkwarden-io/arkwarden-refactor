@@ -72,7 +72,10 @@ describe("isProwlerOcsf", () => {
 
   it("never claims the native external-findings feed or junk", () => {
     expect(
-      isProwlerOcsf({ schema: "inframend.external-findings/v1", findings: [] }),
+      isProwlerOcsf({
+        schema: "infraweaver.external-findings/v1",
+        findings: [],
+      }),
     ).toBe(false);
     expect(isProwlerOcsf([])).toBe(false);
     expect(isProwlerOcsf(null)).toBe(false);

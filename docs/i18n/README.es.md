@@ -1,14 +1,14 @@
-<!-- INFRAMEND_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
+<!-- INFRAWEAVER_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
 
-# Inframend
+# Infraweaver
 
 > 🌐 **Idiomas:** [English (original)](../../README.md) · [Deutsch](README.de.md) · **Español** · [Polski](README.pl.md) · [Română](README.ro.md)
 >
-> _Esta traducción es un resumen abreviado, solo orientativo. La versión vinculante y completa es el [README en inglés](../../README.md); la documentación íntegra está en <https://inframend.dev/docs>._
+> _Esta traducción es un resumen abreviado, solo orientativo. La versión vinculante y completa es el [README en inglés](../../README.md); la documentación íntegra está en <https://infraweaver.dev/docs>._
 
-**Inframend lleva tu Terraform a las buenas prácticas automáticamente — como pull requests revisables.**
+**Infraweaver lleva tu Terraform a las buenas prácticas automáticamente — como pull requests revisables.**
 
-Inframend es una GitHub Action y un runtime de agente de código abierto ([AGPL-3.0](../../README.md#licence)). Apúntalo a un repositorio y escanea el Terraform con herramientas deterministas estándar; después abre **un único pull request acotado y revisable por cada concern** que corrige el problema y **demuestra la corrección** volviendo a escanear la rama (✗ → ✓). Nunca hace auto-merge — siempre revisa una persona.
+Infraweaver es una GitHub Action y un runtime de agente de código abierto ([AGPL-3.0](../../README.md#licence)). Apúntalo a un repositorio y escanea el Terraform con herramientas deterministas estándar; después abre **un único pull request acotado y revisable por cada concern** que corrige el problema y **demuestra la corrección** volviendo a escanear la rama (✗ → ✓). Nunca hace auto-merge — siempre revisa una persona.
 
 - **Demuestra sus propias correcciones.** El cuerpo del PR registra `✗ → ✓ <rule> resolved`, producido al reejecutar los mismos scanners deterministas sobre la rama. Cualquiera puede reproducirlo — evidencia, no una afirmación.
 - **Las herramientas deciden, el LLM asiste.** Los findings vienen de `terraform fmt`/`validate`, tflint, Trivy y Checkov — no de la opinión del modelo. El agente solo aplica la corrección mínima y acotada.
@@ -20,7 +20,7 @@ Inframend es una GitHub Action y un runtime de agente de código abierto ([AGPL-
 ## Inicio rápido
 
 ```yaml
-name: Inframend — Terraform remediation
+name: Infraweaver — Terraform remediation
 on:
   workflow_dispatch:
   schedule:
@@ -46,8 +46,8 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Inframend
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: remediate
           severity_threshold: medium # actuar solo en concerns medium+
@@ -73,8 +73,8 @@ flowchart LR
   G -.->|regression / needs-human| H[Label for a human]
 ```
 
-**Los scanners encuentran el problema, el agente aplica la corrección mínima y los scanners la verifican** antes de abrir un solo PR. La cobertura es heredada, no reinventada: los findings vienen de los scanners que Inframend ejecuta (las 1.000+ policies de Checkov, los checks AVD de Trivy, los rulesets de proveedor de tflint, `fmt`/`validate`), así que los nuevos checks upstream aparecen el mismo día en que actualizas el scanner. La sección **Validation (✗ → ✓)** del PR es la parte en la que puedes confiar sin confiar en Inframend — reejecuta los mismos scanners sobre la rama y reprodúcelo. Las correcciones de mayor riesgo (una regresión, un destroy/replace con estado, un blast radius grande, un plan no determinista) reciben un banner `> [!CAUTION]` y una etiqueta `needs-human`.
+**Los scanners encuentran el problema, el agente aplica la corrección mínima y los scanners la verifican** antes de abrir un solo PR. La cobertura es heredada, no reinventada: los findings vienen de los scanners que Infraweaver ejecuta (las 1.000+ policies de Checkov, los checks AVD de Trivy, los rulesets de proveedor de tflint, `fmt`/`validate`), así que los nuevos checks upstream aparecen el mismo día en que actualizas el scanner. La sección **Validation (✗ → ✓)** del PR es la parte en la que puedes confiar sin confiar en Infraweaver — reejecuta los mismos scanners sobre la rama y reprodúcelo. Las correcciones de mayor riesgo (una regresión, un destroy/replace con estado, un blast radius grande, un plan no determinista) reciben un banner `> [!CAUTION]` y una etiqueta `needs-human`.
 
 ---
 
-**Documentación completa (en inglés):** <https://inframend.dev/docs> — modes, inputs, crosswalk de cumplimiento y ejemplos. Para todo lo que este resumen no cubre, consulta el [README en inglés](../../README.md).
+**Documentación completa (en inglés):** <https://infraweaver.dev/docs> — modes, inputs, crosswalk de cumplimiento y ejemplos. Para todo lo que este resumen no cubre, consulta el [README en inglés](../../README.md).

@@ -1,4 +1,4 @@
-# Example: GitHub-native integration — surface Inframend's findings in the
+# Example: GitHub-native integration — surface Infraweaver's findings in the
 # Security tab (Code Scanning), as inline PR annotations, and as a PR gate that
 # fails ONLY on NEW high/critical findings (never the pre-existing backlog).
 #
@@ -7,18 +7,18 @@
 #     tab + inline annotations on the PR's "Files changed" view.
 #   • The action itself also emits inline ::error/::warning annotations per finding.
 #   • A gate step that fails the check on `findings-gate == fail` — i.e. a NEW
-#     high/critical finding relative to a committed `.inframend.baseline.json`.
+#     high/critical finding relative to a committed `.infraweaver.baseline.json`.
 #     A messy first scan (no baseline yet) won't bury you: commit the baseline once
 #     (the findings-count/SARIF make the backlog visible) and the gate then tracks
 #     only what's newly introduced.
 #
-# Inframend NEVER merges or deploys — this gate is for HUMAN review, and the
+# Infraweaver NEVER merges or deploys — this gate is for HUMAN review, and the
 # ✗→✓ re-scan proof is the evidence, not a trigger.
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: inframend-code-scanning
+name: infraweaver-code-scanning
 
 on:
   pull_request:
@@ -32,7 +32,7 @@ permissions:
   checks: write # check run + annotations
 
 concurrency:
-  group: inframend-code-scanning-${{ github.event.pull_request.number }}
+  group: infraweaver-code-scanning-${{ github.event.pull_request.number }}
   cancel-in-progress: true # a newer push supersedes the in-flight scan
 
 jobs:
@@ -57,8 +57,8 @@ jobs:
       - run: pipx install checkov
 
       - name: Assess (read-only scan)
-        id: inframend
-        uses: IgnatG/inframend-action@main
+        id: infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: assess
           scan_scope: diff # only the Terraform changed in this PR
@@ -67,19 +67,19 @@ jobs:
       # Upload the normalised SARIF so findings land in the Security tab + as inline
       # annotations. `if: always()` so a failing gate later still publishes them.
       - name: Upload SARIF to Code Scanning
-        if: always() && steps.inframend.outputs.findings-sarif-path != ''
+        if: always() && steps.infraweaver.outputs.findings-sarif-path != ''
         continue-on-error: true # don't fail the gate if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357 # v3
         with:
-          sarif_file: ${{ steps.inframend.outputs.findings-sarif-path }}
-          category: inframend
+          sarif_file: ${{ steps.infraweaver.outputs.findings-sarif-path }}
+          category: infraweaver
 
       # Gate the PR on NEW high/critical findings only (the baseline keeps the
       # pre-existing backlog from failing every PR).
       - name: Gate on new high/critical findings
-        if: steps.inframend.outputs.findings-gate == 'fail'
+        if: steps.infraweaver.outputs.findings-gate == 'fail'
         env:
-          NEW_COUNT: ${{ steps.inframend.outputs.findings-new-count }}
+          NEW_COUNT: ${{ steps.infraweaver.outputs.findings-new-count }}
         run: |
-          echo "::error::Inframend gate failed — $NEW_COUNT new finding(s), high/critical present. See the Security tab + inline annotations."
+          echo "::error::Infraweaver gate failed — $NEW_COUNT new finding(s), high/critical present. See the Security tab + inline annotations."
           exit 1

@@ -38,7 +38,7 @@ import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 const apiFetchMock = vi.mocked(apiFetch);
 const patchMock = vi.mocked(patchWorkflowRunFields);
 
-const TEMP = mkdtempSync(join(tmpdir(), "inframend-pr-summary-"));
+const TEMP = mkdtempSync(join(tmpdir(), "infraweaver-pr-summary-"));
 
 afterAll(() => {
   rmSync(TEMP, { recursive: true, force: true });

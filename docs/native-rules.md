@@ -1,10 +1,10 @@
 # The native rule pack
 
-Almost everything Inframend reports is normalised out of somebody else's scanner — Trivy, Checkov,
+Almost everything Infraweaver reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
 Four findings are the exception, because no upstream scanner can produce them. They carry
-`source: inframend` and a `rule_id` of `inframend:<rule>`, and they behave like any other concern —
+`source: infraweaver` and a `rule_id` of `infraweaver:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
 
@@ -210,8 +210,8 @@ of them would be worse than citing nothing.
 The standard inline directive works, in either the namespaced or bare form:
 
 ```hcl
-# inframend:ignore:inframend:dynamic-destroy-protection: protection is set per-environment in tfvars
-# inframend:ignore:dynamic-destroy-protection: protection is set per-environment in tfvars
+# infraweaver:ignore:infraweaver:dynamic-destroy-protection: protection is set per-environment in tfvars
+# infraweaver:ignore:dynamic-destroy-protection: protection is set per-environment in tfvars
 ```
 
 A reason is mandatory, as everywhere else.
@@ -220,6 +220,6 @@ A reason is mandatory, as everywhere else.
 
 The governance rules need only the source text, so they always run. The persisted-secret rule needs
 the provider schema; when that is unavailable (the directory is not `terraform init`-ed, or
-Terraform is not installed) it does not run, and the scan reports `inframend:write-only` as an
+Terraform is not installed) it does not run, and the scan reports `infraweaver:write-only` as an
 explicit **inconclusive** entry in the verification summary rather than folding it into a silent
 "found nothing".

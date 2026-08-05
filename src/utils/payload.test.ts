@@ -194,19 +194,19 @@ describe("parseAllowReplace", () => {
 });
 
 describe("JsonPayload schema", () => {
-  it("requires ~inframend and version and prompt", () => {
+  it("requires ~infraweaver and version and prompt", () => {
     const result = JsonPayload.assert({
-      "~inframend": true,
+      "~infraweaver": true,
       version: "1.2.3",
       prompt: "test prompt",
     });
     expect(result).toMatchObject({
-      "~inframend": true,
+      "~infraweaver": true,
       version: "1.2.3",
       prompt: "test prompt",
     });
     expect(() => JsonPayload.assert({})).toThrow();
-    expect(() => JsonPayload.assert({ "~inframend": true })).toThrow();
+    expect(() => JsonPayload.assert({ "~infraweaver": true })).toThrow();
     expect(() => JsonPayload.assert({ version: "1.2.3" })).toThrow();
   });
 
@@ -218,7 +218,7 @@ describe("JsonPayload schema", () => {
     ["event", { trigger: "unknown" }],
   ] as const)("should accept optional %s with value %s", (prop, value) => {
     const input = {
-      "~inframend": true,
+      "~infraweaver": true,
       version: "1.2.3",
       prompt: "test prompt",
       [prop]: value,
@@ -238,7 +238,7 @@ describe("resolvePromptInput", () => {
     expect(resolvePromptInput()).toBe("{not json");
   });
 
-  it("returns JSON without the ~inframend marker as the plain-text prompt", () => {
+  it("returns JSON without the ~infraweaver marker as the plain-text prompt", () => {
     setInputs({ prompt: '{"version":"1.0.0","prompt":"x"}' });
     expect(resolvePromptInput()).toBe('{"version":"1.0.0","prompt":"x"}');
   });
@@ -250,25 +250,25 @@ describe("resolvePromptInput", () => {
     expect(resolvePromptInput()).toBe("123");
   });
 
-  it("parses a compatible inframend JSON payload", () => {
+  it("parses a compatible infraweaver JSON payload", () => {
     setInputs({
       prompt: JSON.stringify({
-        "~inframend": true,
+        "~infraweaver": true,
         version: packageJson.version,
         prompt: "dispatched prompt",
       }),
     });
     expect(resolvePromptInput()).toMatchObject({
-      "~inframend": true,
+      "~infraweaver": true,
       version: packageJson.version,
       prompt: "dispatched prompt",
     });
   });
 
-  it("throws on a inframend payload that fails schema validation", () => {
+  it("throws on a infraweaver payload that fails schema validation", () => {
     setInputs({
       prompt: JSON.stringify({
-        "~inframend": true,
+        "~infraweaver": true,
         version: packageJson.version,
       }),
     });
@@ -278,7 +278,7 @@ describe("resolvePromptInput", () => {
   it("throws on an incompatible payload version", () => {
     setInputs({
       prompt: JSON.stringify({
-        "~inframend": true,
+        "~infraweaver": true,
         version: "0.0.1",
         prompt: "old dispatch",
       }),
@@ -332,15 +332,15 @@ describe("resolveEffectivePrompt — engine-owned prompt for pinned vetted modes
     }
   });
 
-  it("does NOT override a recognised @inframend fix command (comment-driven flow)", () => {
+  it("does NOT override a recognised @infraweaver fix command (comment-driven flow)", () => {
     expect(
       resolveEffectivePrompt(
-        "@inframend fix all high-severity",
+        "@infraweaver fix all high-severity",
         false,
         "Remediate",
         true,
       ),
-    ).toBe("@inframend fix all high-severity");
+    ).toBe("@infraweaver fix all high-severity");
   });
 
   it("does NOT override the trusted JSON dispatch payload", () => {
@@ -406,13 +406,13 @@ describe("resolvePayload — pinned vetted mode owns the prompt", () => {
     );
   });
 
-  it("keeps a @inframend fix command so the comment flow still scopes", () => {
+  it("keeps a @infraweaver fix command so the comment flow still scopes", () => {
     setInputs({ mode: "remediate" });
     const payload = resolvePayload(
-      "@inframend fix rule CKV_AWS_23",
+      "@infraweaver fix rule CKV_AWS_23",
       makeRepoSettings(),
     );
-    expect(payload.prompt).toBe("@inframend fix rule CKV_AWS_23");
+    expect(payload.prompt).toBe("@infraweaver fix rule CKV_AWS_23");
     expect(payload.remediationCommand).toEqual({
       kind: "rule",
       ruleId: "CKV_AWS_23",
@@ -623,7 +623,7 @@ describe("withLanguageDirective", () => {
     expect(out).toContain("German");
     // it must fence off identifiers/code and keep the product names verbatim.
     expect(out).toMatch(/PROSE ONLY/);
-    expect(out).toMatch(/Inframend, Remediate/);
+    expect(out).toMatch(/Infraweaver, Remediate/);
   });
 });
 
@@ -654,7 +654,7 @@ describe("resolvePayload — string prompt defaults", () => {
     const payload = resolvePayload("hello world", makeRepoSettings());
 
     expect(payload).toMatchObject({
-      "~inframend": true,
+      "~infraweaver": true,
       version: packageJson.version,
       model: undefined,
       mode: undefined,
@@ -675,7 +675,7 @@ describe("resolvePayload — string prompt defaults", () => {
     expect(payload.allowReplace).toBeUndefined();
   });
 
-  it.each(["inframend[bot]", "inframenddev"])(
+  it.each(["infraweaver[bot]", "infraweaverdev"])(
     "suppresses the triggerer when GITHUB_ACTOR is %s",
     (actor) => {
       setInputs({});
@@ -694,7 +694,7 @@ describe("resolvePayload — string prompt defaults", () => {
 
 describe("resolvePayload — JSON payload precedence", () => {
   const jsonInput = JsonPayload.assert({
-    "~inframend": true,
+    "~infraweaver": true,
     version: "9.9.9",
     model: "anthropic/payload-model",
     prompt: "from payload",
@@ -739,7 +739,7 @@ describe("resolvePayload — JSON payload precedence", () => {
 
   it("falls back model: input over repo settings when the payload has none", () => {
     const noModel = JsonPayload.assert({
-      "~inframend": true,
+      "~infraweaver": true,
       version: "9.9.9",
       prompt: "p",
     });
@@ -758,7 +758,7 @@ describe("resolvePayload — JSON payload precedence", () => {
 
 describe("resolvePayload — shell permission resolution", () => {
   const collaboratorEvent = JsonPayload.assert({
-    "~inframend": true,
+    "~infraweaver": true,
     version: "1.0.0",
     prompt: "p",
     event: { trigger: "unknown", authorPermission: "write" },
@@ -847,13 +847,13 @@ describe("resolvePayload — cwd resolution", () => {
   });
 });
 
-describe("resolvePayload — .inframend.yml layering (input wins, file fills gaps)", () => {
+describe("resolvePayload — .infraweaver.yml layering (input wins, file fills gaps)", () => {
   const dirs: string[] = [];
-  /** write a `.inframend.yml` to a temp dir and point GITHUB_WORKSPACE at it. */
+  /** write a `.infraweaver.yml` to a temp dir and point GITHUB_WORKSPACE at it. */
   const withConfig = (yml: string): void => {
-    const dir = mkdtempSync(join(tmpdir(), "inframend-payload-"));
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-payload-"));
     dirs.push(dir);
-    writeFileSync(join(dir, ".inframend.yml"), yml);
+    writeFileSync(join(dir, ".infraweaver.yml"), yml);
     vi.stubEnv("GITHUB_WORKSPACE", dir);
   };
   afterEach(() => {
@@ -890,8 +890,8 @@ describe("resolvePayload — .inframend.yml layering (input wins, file fills gap
     expect(p.protectedPaths).toEqual(["iam/**"]); // input beats the file's prod/**
   });
 
-  it("is a clean no-op when the repo has no .inframend.yml", () => {
-    const dir = mkdtempSync(join(tmpdir(), "inframend-payload-"));
+  it("is a clean no-op when the repo has no .infraweaver.yml", () => {
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-payload-"));
     dirs.push(dir);
     vi.stubEnv("GITHUB_WORKSPACE", dir);
     setInputs({});

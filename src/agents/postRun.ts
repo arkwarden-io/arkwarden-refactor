@@ -363,7 +363,7 @@ export function shouldRunReflection(mode: string | undefined): boolean {
  * `Repo.learnings`.
  *
  * the prompt copy is shaped by repo-wide audits of the actual content the
- * agent has been writing (issue #619 in inframend/app). recurring failure
+ * agent has been writing (issue #619 in infraweaver/app). recurring failure
  * modes the framing pushes back on:
  *  - massive multi-paragraph "bullets" that are really mini-articles
  *  - facts anchored to moving repo state (PR / review / commit / branch

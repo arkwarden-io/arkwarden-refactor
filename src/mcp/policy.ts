@@ -13,7 +13,7 @@ import { resolveEnv } from "#app/utils/secrets";
  * Policy-as-code gate (OPA/Conftest). An optional, opt-in tool that runs
  * the operator's own Rego policies against the Terraform plan JSON (or the HCL),
  * so an org's policy-as-code can gate a remediation/generation the same way the
- * deterministic scanners do — pairs with prevent recurrence. Inframend is
+ * deterministic scanners do — pairs with prevent recurrence. Infraweaver is
  * an ORCHESTRATOR here, never a redistributor: it invokes the external
  * `conftest` (OPA) binary as a separate process and consumes its normalized
  * output. Degrades green — when conftest isn't installed or no policy dir

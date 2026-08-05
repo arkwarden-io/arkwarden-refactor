@@ -20,9 +20,9 @@ describe("renderRunError BYOK provider billing exhausted (#835)", () => {
     });
     expect(result.summary).toContain("`deepseek` account is out of credit");
     expect(result.summary).toContain("https://platform.deepseek.com/top_up");
-    expect(result.summary).toContain("### ❌ Inframend failed");
+    expect(result.summary).toContain("### ❌ Infraweaver failed");
     expect(result.comment).toContain("`deepseek` account is out of credit");
-    expect(result.comment).not.toContain("### ❌ Inframend failed");
+    expect(result.comment).not.toContain("### ❌ Infraweaver failed");
   });
 
   it("matches Anthropic 'credit balance is too low' (#835 Anthropic case)", () => {
@@ -70,7 +70,7 @@ describe("renderRunError ProviderModelNotFoundError (#816)", () => {
       agentDiagnostic: undefined,
     });
     expect(result.summary).toContain(
-      "Inframend's free fallback model is no longer available",
+      "Infraweaver's free fallback model is no longer available",
     );
     expect(result.summary).toContain("`acme/widget`");
     expect(result.summary).toContain("retired-free-model");
@@ -84,7 +84,7 @@ describe("renderRunError ProviderModelNotFoundError (#816)", () => {
       agentDiagnostic: undefined,
     });
     expect(result.summary).toContain(
-      "Inframend's free fallback model is no longer available",
+      "Infraweaver's free fallback model is no longer available",
     );
     expect(result.summary).toContain("big-pickle");
   });

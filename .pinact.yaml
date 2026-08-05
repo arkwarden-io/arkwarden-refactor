@@ -4,8 +4,8 @@
 version: 3
 
 ignore_actions:
-  # IgnatG/inframend-action@main is OUR OWN action — the dogfood workflow
+  # infraweaver-io/infraweaver-action@main is OUR OWN action — the dogfood workflow
   # tracks the default branch deliberately, so a SHA pin would defeat the
   # purpose. First-party, not third-party supply chain.
-  - name: IgnatG/inframend-action
+  - name: infraweaver-io/infraweaver-action
     ref: main

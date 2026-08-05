@@ -1,7 +1,7 @@
 /**
- * `inframend mcp` — the LOCAL stdio MCP server.
+ * `infraweaver mcp` — the LOCAL stdio MCP server.
  *
- * Exposes inframend's read-only Terraform intelligence (scan, validate, verify,
+ * Exposes infraweaver's read-only Terraform intelligence (scan, validate, verify,
  * plan, currency, modules, provider schema, roots) to MCP clients — Claude Code,
  * Cursor, Windsurf — over stdio, scoped to a working directory.
  *
@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FastMCP, type Tool } from "fastmcp";
 import { PRODUCT_SLUG } from "#app/brand";
-import { inframendMcpName } from "#app/external";
+import { infraweaverMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { ModuleExtractionCandidatesTool } from "#app/mcp/moduleExtraction";
@@ -105,7 +105,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       grouping: options.grouping,
       autonomyThreshold: undefined,
       costIncreaseBlockUsd: undefined,
-      // a local `inframend mcp` run has no PR/push surface, so the
+      // a local `infraweaver mcp` run has no PR/push surface, so the
       // allow_replace gate never engages — terraform_plan reports
       // blocked_destructive informationally with push_will_block: false.
       allowReplace: undefined,
@@ -116,14 +116,14 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
         : undefined,
       gitleaks: false,
       terratest: false,
-      // a local `inframend mcp` user invoking terraform_module_docs has asked
+      // a local `infraweaver mcp` user invoking terraform_module_docs has asked
       // for the README write (same rationale as the emit_sarif exception), and
       // there is no push surface here for the allow-list to gate.
       docs: true,
       terraformMcp: false,
       opentofuMcp: false,
       // read-only offer surface: terraform_fix_memory reads a committed
-      // `.inframend.fix-memory.json` so a local CLI/IDE session gets the same
+      // `.infraweaver.fix-memory.json` so a local CLI/IDE session gets the same
       // proven priors a Cloud-connected run does. Capture (the write side) only
       // happens on the full Action run, so enabling it here is offer-only.
       fixMemory: true,
@@ -193,7 +193,7 @@ export async function startLocalMcpServer(
 ): Promise<{ stop: () => Promise<void> }> {
   const ctx = buildLocalContext(options);
   const server = new FastMCP({
-    name: inframendMcpName,
+    name: infraweaverMcpName,
     version: cliVersion(),
     instructions:
       "Read-only Terraform best-practice intelligence for the workspace at " +

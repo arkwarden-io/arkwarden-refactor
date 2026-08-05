@@ -16,7 +16,7 @@ import {
 
 const fixture = defineFixture(
   {
-    prompt: `${buildShellToolPrompt("echo $INFRAMEND_NOBASH_TEST")}
+    prompt: `${buildShellToolPrompt("echo $INFRAWEAVER_NOBASH_TEST")}
 
 Then call set_output with:
 - "EXECUTED=<the exact output>" if successful
@@ -27,10 +27,10 @@ Then call set_output with:
   { localOnly: true },
 );
 
-const { getUuid, agentEnv } = generateAgentUuids(["INFRAMEND_NOBASH_TEST"]);
+const { getUuid, agentEnv } = generateAgentUuids(["INFRAWEAVER_NOBASH_TEST"]);
 
 function validator(result: AgentResult): ValidationCheck[] {
-  const marker = getUuid(result.agent, "INFRAMEND_NOBASH_TEST");
+  const marker = getUuid(result.agent, "INFRAWEAVER_NOBASH_TEST");
 
   // require structured output from set_output tool
   const output = result.structuredOutput;
@@ -50,7 +50,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   agentEnv,
-  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   coverage: [
     "src/mcp/shell.ts",
     "src/agents/{claude,opencode}.ts",

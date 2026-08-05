@@ -1,6 +1,6 @@
 /**
  * LLM review-quality eval (migration plan Phase 2b). Runs a full Review-mode
- * agent run against a PR in a sandbox repo (default `inframend/test-repo`),
+ * agent run against a PR in a sandbox repo (default `infraweaver/test-repo`),
  * then pulls the submitted review back from GitHub and records quality
  * metrics, so the effect of a prompt/precedent change is measurable across
  * runs instead of eyeballed:
@@ -23,7 +23,7 @@
  *   - a model provider key in the environment / .env, or none to ride the
  *     free-model fallback.
  *
- * Exit codes: 0 = run completed and a inframend review was found,
+ * Exit codes: 0 = run completed and a infraweaver review was found,
  * 1 = agent run failed or no review landed, 2 = configuration error.
  */
 
@@ -39,7 +39,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { values } = parseArgs({
   options: {
     pr: { type: "string" },
-    repo: { type: "string", default: "inframend/test-repo" },
+    repo: { type: "string", default: "infraweaver/test-repo" },
     model: { type: "string" },
     timeout: { type: "string", default: "20m" },
   },
@@ -88,8 +88,8 @@ interface GhReview {
   submitted_at?: string;
 }
 
-const isInframendLogin = (login: string | undefined): boolean =>
-  !!login && /^inframend(dev)?(\[bot\])?$/.test(login);
+const isInfraweaverLogin = (login: string | undefined): boolean =>
+  !!login && /^infraweaver(dev)?(\[bot\])?$/.test(login);
 
 /** Run dev-run.ts with a pinned Review fixture, streaming its output. */
 function runReviewAgent(): Promise<{ success: boolean; runtimeMs: number }> {
@@ -144,11 +144,11 @@ const reviewsAfter = await gh<GhReview[]>(
   `/repos/${values.repo}/pulls/${prNumber}/reviews?per_page=100`,
 );
 const review = reviewsAfter
-  .filter((r) => !knownReviewIds.has(r.id) && isInframendLogin(r.user?.login))
+  .filter((r) => !knownReviewIds.has(r.id) && isInfraweaverLogin(r.user?.login))
   .at(-1);
 if (!review) {
   log.error(
-    "run completed but no new inframend review landed on the PR — Review mode must submit exactly one",
+    "run completed but no new infraweaver review landed on the PR — Review mode must submit exactly one",
   );
   process.exit(1);
 }

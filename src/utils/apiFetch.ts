@@ -4,7 +4,7 @@ import { type CloudFetchOptions, cloudFetch } from "#app/utils/cloudFetchCore";
 export type ApiFetchOptions = CloudFetchOptions;
 
 /**
- * fetch wrapper for hitting the Inframend API. the transport concerns —
+ * fetch wrapper for hitting the Infraweaver API. the transport concerns —
  * default host, host allowlist, Vercel bypass secret, default timeout —
  * live in cloudFetchCore.ts, shared with the stdlib-only post hook.
  *

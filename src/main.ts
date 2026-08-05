@@ -35,7 +35,7 @@ import {
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
 import { log } from "#app/utils/cli";
-import { INFRAMEND_DATA_DIR } from "#app/utils/codexHome";
+import { INFRAWEAVER_DATA_DIR } from "#app/utils/codexHome";
 import { recordDiffReadFromToolUse } from "#app/utils/diffCoverage";
 import { onExitSignal } from "#app/utils/exitHandler";
 import { resolveGit, setGitAuthServer } from "#app/utils/gitAuth";
@@ -142,7 +142,7 @@ export async function main(): Promise<MainResult> {
   }
 
   // write usage summary on SIGINT/SIGTERM so the worker can read it after sandbox.exec
-  const usageSummaryPath = process.env.INFRAMEND_USAGE_SUMMARY_PATH;
+  const usageSummaryPath = process.env.INFRAWEAVER_USAGE_SUMMARY_PATH;
   if (usageSummaryPath) {
     onExitSignal(() => writeGitHubUsageSummaryToFile(usageSummaryPath));
   }
@@ -173,7 +173,7 @@ export async function main(): Promise<MainResult> {
   });
   timer.checkpoint("runContextData");
 
-  // Called for its side effect: `createTempDirectory()` sets INFRAMEND_TEMP_DIR,
+  // Called for its side effect: `createTempDirectory()` sets INFRAWEAVER_TEMP_DIR,
   // which `installFromNpmTarball` reads when the opencode CLI install runs below
   // for BYOK introspection, and which agent + mcp server setup further down also
   // consume. The returned path isn't needed directly here.
@@ -209,7 +209,7 @@ export async function main(): Promise<MainResult> {
 
   // §5.12 seed the proven-fix library so the terraform_fix_memory tool can offer
   // proven priors during Remediate: the org's Cloud fleet library (has reuse
-  // stats) first, then any committed local `.inframend.fix-memory.json`. Deduped
+  // stats) first, then any committed local `.infraweaver.fix-memory.json`. Deduped
   // by finding-type at match time (Cloud wins on a tie). Only when opted in.
   if (payload.fixMemory) {
     scanSessionOf(toolState).fixMemoryLibrary = [
@@ -447,7 +447,7 @@ export async function main(): Promise<MainResult> {
     //
     // wrapped in best-effort try/catch: an unwrapped filesystem failure
     // (ENOSPC, EACCES, hostile sandbox) would unwind into the outer main()
-    // catch and flip an otherwise-successful run to "❌ Inframend failed".
+    // catch and flip an otherwise-successful run to "❌ Infraweaver failed".
     if (isBackendConfigured()) {
       try {
         const learningsPath = await seedLearningsFile({
@@ -635,12 +635,12 @@ export async function main(): Promise<MainResult> {
       mcpServerUrl: mcpHttpServer.url,
       mcpServerToken: mcpHttpServer.token,
       tmpdir,
-      // INFRAMEND_DATA_DIR (/var/lib/inframend) holds codex auth.json + any
-      // future inframend-managed on-disk secrets. bash via MCP tmpfs-overlays
+      // INFRAWEAVER_DATA_DIR (/var/lib/infraweaver) holds codex auth.json + any
+      // future infraweaver-managed on-disk secrets. bash via MCP tmpfs-overlays
       // it; agent native FS tools deny it via the same secretDenyPaths plumbing
       // used for vertex creds. see wiki/security.md "Filesystem Sandbox".
       secretDenyPaths: [
-        INFRAMEND_DATA_DIR,
+        INFRAWEAVER_DATA_DIR,
         ...(vertexCredentials ? [vertexCredentials.secretDir] : []),
       ],
       subagentDeniedTools,

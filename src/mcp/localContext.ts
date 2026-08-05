@@ -7,7 +7,7 @@ import type { ResolvedPayload } from "#app/utils/payload";
  *
  *   - the GitHub Action run: the full `ToolContext` (structurally assignable —
  *     it carries these fields plus the GitHub/auth surface), and
- *   - `inframend mcp` (the local stdio MCP server): exactly this shape, built
+ *   - `infraweaver mcp` (the local stdio MCP server): exactly this shape, built
  *     from CLI flags — no octokit, no tokens, no event payload.
  *
  * Keep this interface to fields a LOCAL run can genuinely provide. A tool that
@@ -50,14 +50,14 @@ export interface LocalToolContext {
     // §5.12 reusable proven-fix memory: capture proven transformations + offer
     // them as priors (via the read-only terraform_fix_memory tool). Honoured on
     // the local stdio MCP server too, so a CLI/IDE session benefits from a
-    // committed `.inframend.fix-memory.json`.
+    // committed `.infraweaver.fix-memory.json`.
     | "fixMemory"
   >;
   toolState: ToolState;
   tmpdir: string;
   /** resolved upstream model specifier driving this run's agent (e.g.
    * "anthropic/claude-opus-4-8"). The Action's full `ToolContext` carries it
-   * (structurally assignable); a local `inframend mcp` session has no agent of
+   * (structurally assignable); a local `infraweaver mcp` session has no agent of
    * its own, so it is absent there. Read by `terraform_emit_evidence` for the
    * bundle's PROVENANCE block (A.3) — recording WHO produced the evidence, not
    * just what was found. */

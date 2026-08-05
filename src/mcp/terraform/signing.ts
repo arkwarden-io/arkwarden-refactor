@@ -9,7 +9,7 @@
  *   - **`node:crypto` only** (`sign`/`verify` with a `null` digest — Ed25519 is
  *     a pure signature scheme); no new dependency.
  *   - **Honest when unsigned.** The private key arrives via env only
- *     (`INFRAMEND_SIGNING_KEY`, a base64-encoded PKCS#8 PEM). Unset ⇒ the
+ *     (`INFRAWEAVER_SIGNING_KEY`, a base64-encoded PKCS#8 PEM). Unset ⇒ the
  *     artefact records an explicit `"signature": null` — never a fake or
  *     self-referential signature. A key that is SET but malformed throws (a
  *     mis-configured signer must fail loudly, not silently emit unsigned).
@@ -17,7 +17,7 @@
  *     SENSITIVE_PATTERNS, so it is redacted from logs and stripped from every
  *     subprocess env by the default-deny filter.
  *
- * Verify side: `inframend verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
+ * Verify side: `infraweaver verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
  * commands/verifyEvidence.ts) re-checks a bundle offline with only the public key.
  */
 import {
@@ -29,7 +29,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-export const SIGNING_KEY_ENV = "INFRAMEND_SIGNING_KEY";
+export const SIGNING_KEY_ENV = "INFRAWEAVER_SIGNING_KEY";
 export const SIGNATURE_ALGORITHM = "Ed25519" as const;
 
 export interface SigningKey {

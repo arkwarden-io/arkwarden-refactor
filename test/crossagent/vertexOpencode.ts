@@ -30,8 +30,8 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   env: {
-    INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1",
-    INFRAMEND_MODEL: "vertex/byok",
+    INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1",
+    INFRAWEAVER_MODEL: "vertex/byok",
     VERTEX_MODEL_ID: "gemini-2.5-flash",
     VERTEX_LOCATION: "global",
   },

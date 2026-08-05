@@ -13,7 +13,7 @@
  *   - Scanner rule ids ride in `id`/`source`; file/line in the affected `file`
  *     components + per-vulnerability properties.
  *
- * Signed via [[signing]] when INFRAMEND_SIGNING_KEY is present, exactly like
+ * Signed via [[signing]] when INFRAWEAVER_SIGNING_KEY is present, exactly like
  * the evidence bundle (detached `.sig` beside the file).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -118,7 +118,7 @@ export interface CycloneDxVexDocument {
   vulnerabilities: VexVulnerability[];
 }
 
-const SUBJECT_REF = "inframend:workspace";
+const SUBJECT_REF = "infraweaver:workspace";
 
 const HONESTY_NOTE =
   "Indicative, scanner-derived VEX from a deterministic rule-pack — statuses are code-verified " +
@@ -185,10 +185,10 @@ export function buildVexDocument(args: {
       },
       affects: [{ ref: fileRef }],
       properties: [
-        { name: "inframend:concern_id", value: c.id },
-        { name: "inframend:file", value: file },
-        { name: "inframend:line", value: String(c.location.line ?? "") },
-        { name: "inframend:verification_status", value: status },
+        { name: "infraweaver:concern_id", value: c.id },
+        { name: "infraweaver:file", value: file },
+        { name: "infraweaver:line", value: String(c.location.line ?? "") },
+        { name: "infraweaver:verification_status", value: status },
       ],
     });
   }
@@ -215,23 +215,23 @@ export function buildVexDocument(args: {
         name: subjectName(subject),
       },
       properties: [
-        { name: "inframend:honesty", value: HONESTY_NOTE },
+        { name: "infraweaver:honesty", value: HONESTY_NOTE },
         ...(args.signature
           ? [
               {
-                name: "inframend:signature:algorithm",
+                name: "infraweaver:signature:algorithm",
                 value: args.signature.algorithm,
               },
               {
-                name: "inframend:signature:public_key",
+                name: "infraweaver:signature:public_key",
                 value: args.signature.public_key,
               },
               {
-                name: "inframend:signature:fingerprint_sha256",
+                name: "infraweaver:signature:fingerprint_sha256",
                 value: args.signature.fingerprint_sha256,
               },
               {
-                name: "inframend:signature:detached_signature",
+                name: "infraweaver:signature:detached_signature",
                 value: args.signature.detached_signature,
               },
             ]
@@ -267,7 +267,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       "affected `file` component + properties, and an HONEST `analysis.state` from the five-status verdict " +
       "(`exploitable` for a code-verified violation, `in_triage` for a human-decision control) — " +
       "`not_affected` is NEVER emitted for an unfired control. UUIDs are name-based (deterministic for " +
-      "the same commit + generation time); when INFRAMEND_SIGNING_KEY is set the document is signed " +
+      "the same commit + generation time); when INFRAWEAVER_SIGNING_KEY is set the document is signed " +
       "(detached Ed25519 `.sig` beside the file, public key + fingerprint embedded in the metadata " +
       "properties so it verifies offline). It NEVER modifies Terraform or opens a PR. Pairs with " +
       `\`terraform_emit_evidence\` (${PRODUCT_NAME}'s own schema) and \`terraform_emit_oscal\` (GRC import).`,

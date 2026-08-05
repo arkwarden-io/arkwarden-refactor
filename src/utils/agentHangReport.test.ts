@@ -8,7 +8,7 @@ function makeDiagnostic(
   overrides: Partial<AgentDiagnostic> = {},
 ): AgentDiagnostic {
   return {
-    label: "Inframend",
+    label: "Infraweaver",
     recentStderr: [],
     lastProviderError: undefined,
     eventCount: 0,
@@ -32,7 +32,7 @@ describe("formatAgentHangBody", () => {
       isHang: true,
       errorMessage: "activity timeout: no output for 301s",
     });
-    expect(body).toContain("**Inframend stalled**");
+    expect(body).toContain("**Infraweaver stalled**");
     expect(body).toContain("stopped emitting events for 301s");
     expect(body).toContain("12 events were processed before the failure.");
   });
@@ -54,7 +54,7 @@ describe("formatAgentHangBody", () => {
       isHang: false,
       errorMessage: "spawn exited with code 7",
     });
-    expect(body).toContain("**Inframend failed**");
+    expect(body).toContain("**Infraweaver failed**");
     expect(body).toContain(
       "The agent exited unexpectedly: spawn exited with code 7",
     );
@@ -139,7 +139,7 @@ describe("formatAgentHangBody billing-exhausted branch", () => {
       isHang: true,
       errorMessage: "no output for 300s",
     });
-    expect(body).toContain("**Inframend stopped**");
+    expect(body).toContain("**Infraweaver stopped**");
     expect(body).toContain("billing-exhausted response");
     expect(body).toContain("Top up your model-provider balance");
     expect(body).not.toContain("stalled");

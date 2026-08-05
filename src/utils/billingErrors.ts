@@ -72,7 +72,7 @@ function billingConsoleUrl(
   owner: string,
   anchor: "billing" | "model-access",
 ): string {
-  return `https://inframend.dev/console/${encodeURIComponent(owner)}#${anchor}`;
+  return `https://infraweaver.dev/console/${encodeURIComponent(owner)}#${anchor}`;
 }
 
 /**
@@ -80,7 +80,7 @@ function billingConsoleUrl(
  * and the PR progress comment). Goals:
  *
  *   - quiet, not alarmist — bold first line instead of an `### ❌` H3, since
- *     the comment already has Inframend branding in the footer
+ *     the comment already has Infraweaver branding in the footer
  *   - actionable — every branch ends in a single CTA deep-linked to the
  *     correct section of the owner's console
  *   - honest — say what actually went wrong (card declined vs. balance

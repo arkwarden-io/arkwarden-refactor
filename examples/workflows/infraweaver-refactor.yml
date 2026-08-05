@@ -1,6 +1,6 @@
-name: Inframend Refactor
+name: Infraweaver Refactor
 
-# Propose a behaviour-PRESERVING modularisation (the Refactor verb). Inframend lifts
+# Propose a behaviour-PRESERVING modularisation (the Refactor verb). Infraweaver lifts
 # a cluster of resources into a module (a house/catalogue module, a private cross-repo
 # module, or one it authors mechanically), rewrites the root to call it, and authors a
 # `moved {}` block for EVERY relocated address — then PROVES the change is a no-op with
@@ -12,7 +12,7 @@ name: Inframend Refactor
 # Adopting a THIRD-PARTY registry module is behaviour-ALTERING, so it is never wrapped
 # in an equivalence claim: it ships labelled `proposed — unproven` (review the plan
 # yourself) unless you supply read-only state for a reviewed plan-delta. Like every
-# Inframend verb, this OPENS A PR for a human — it never merges and never deploys.
+# Infraweaver verb, this OPENS A PR for a human — it never merges and never deploys.
 
 on:
   workflow_dispatch:
@@ -22,19 +22,19 @@ on:
         type: string
         default: "1"
       refactor_source:
-        description: "Where the extracted module comes from (auto = let Inframend pick the lowest-risk behaviour-preserving source)."
+        description: "Where the extracted module comes from (auto = let Infraweaver pick the lowest-risk behaviour-preserving source)."
         type: choice
         default: "auto"
         options: ["auto", "same-repo", "org-repo", "author", "third-party"]
 
 permissions:
-  contents: write # push the inframend/refactor-* branch
+  contents: write # push the infraweaver/refactor-* branch
   pull-requests: write # open the modularisation PR
-  # id-token: write # uncomment to report this run to Inframend Cloud via the GitHub
+  # id-token: write # uncomment to report this run to Infraweaver Cloud via the GitHub
   #                 # App (tokenless — mints an OIDC identity, no api_token/secret needed)
 
 concurrency:
-  group: inframend-refactor
+  group: infraweaver-refactor
   cancel-in-progress: false
 
 jobs:
@@ -63,8 +63,8 @@ jobs:
       - name: Install checkov
         run: pipx install checkov || pip3 install --user checkov
 
-      - name: Inframend refactor
-        uses: IgnatG/inframend-action@main
+      - name: Infraweaver refactor
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: Refactor
           max_prs: ${{ inputs.max_prs || '1' }}
@@ -76,7 +76,7 @@ jobs:
           model: opencode/big-pickle
           # Strongly recommended when adopting a third-party module: pair HashiCorp's
           # terraform-mcp-server for live provider/resource docs. ubuntu-latest has
-          # docker; degrades green if absent. MPL-2.0, opt-in (not bundled). Inframend's
+          # docker; degrades green if absent. MPL-2.0, opt-in (not bundled). Infraweaver's
           # built-in terraform_module_lookup / terraform_module_search already read a
           # published module's inputs/outputs from the registry without it.
           # terraform_mcp: "true"

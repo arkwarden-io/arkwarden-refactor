@@ -2,7 +2,7 @@
  * HashiCorp terraform-mcp-server integration.
  *
  * When the `terraform_mcp` input is on, the agent harness registers a SECOND
- * MCP server next to inframend's: HashiCorp's terraform-mcp-server, run as a
+ * MCP server next to infraweaver's: HashiCorp's terraform-mcp-server, run as a
  * Docker container over stdio. It gives the fixing agent live Terraform
  * Registry knowledge — current module versions, provider argument shapes —
  * which directly powers module-source-aware fixes and generation.

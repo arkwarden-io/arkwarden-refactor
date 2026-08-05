@@ -1,8 +1,8 @@
 /**
- * Generates a CycloneDX 1.7 SBOM (`inframend.cdx.json`) for Inframend's own
+ * Generates a CycloneDX 1.7 SBOM (`infraweaver.cdx.json`) for Infraweaver's own
  * supply chain, from `pnpm-lock.yaml` — the machine-readable list of every
  * locked dependency + version + integrity hash, so a downstream scanner can
- * answer "does the newly-announced CVE in package X affect Inframend?" without
+ * answer "does the newly-announced CVE in package X affect Infraweaver?" without
  * cloning and installing.
  *
  * Why hand-rolled: `npm sbom` cannot read a pnpm-installed tree (it reports
@@ -13,7 +13,7 @@
  * published action BUNDLES its dependencies (esbuild → dist/), so the locked
  * set is exactly the code that can end up in the artefact or the build.
  *
- * - generate: `pnpm run sbom` (or `node scripts/generate-sbom.ts`) → inframend.cdx.json
+ * - generate: `pnpm run sbom` (or `node scripts/generate-sbom.ts`) → infraweaver.cdx.json
  * - validated offline in `test/sbom.test.ts` against the CycloneDX 1.7 schema
  *   fixture AND the 1.6 one (the same pair the VEX emitter validates against):
  *   the document stays inside the 1.6 structural subset so a consumer that has
@@ -136,15 +136,15 @@ export function buildSbomFromLockfile(
     metadata: {
       tools: {
         components: [
-          { type: "application", name: "inframend", version: appVersion },
+          { type: "application", name: "infraweaver", version: appVersion },
         ],
       },
       component: {
         type: "application",
-        "bom-ref": purlOf("inframend", appVersion),
-        name: "inframend",
+        "bom-ref": purlOf("infraweaver", appVersion),
+        name: "infraweaver",
         version: appVersion,
-        purl: purlOf("inframend", appVersion),
+        purl: purlOf("infraweaver", appVersion),
       },
     },
     components,
@@ -164,7 +164,7 @@ export function renderSbom(): string {
 const isDirectRun =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
-  const outPath = join(scriptDir, "..", "inframend.cdx.json");
+  const outPath = join(scriptDir, "..", "infraweaver.cdx.json");
   writeFileSync(outPath, renderSbom());
   process.stdout.write(`wrote ${outPath}\n`);
 }

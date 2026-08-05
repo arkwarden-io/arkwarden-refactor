@@ -336,7 +336,7 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "interface) and the operator's `module_catalogue` (by service keyword). Each candidate carries " +
       "`expected_moves` — the EXHAUSTIVE `moved {}` mapping for adopting it (every cluster resource → its " +
       "new module address). Files already inside a local module dir are never re-extracted. Refactor " +
-      "contract: ONE PR per cluster on a `inframend/refactor-*` branch; replace the raw resources with the " +
+      "contract: ONE PR per cluster on a `infraweaver/refactor-*` branch; replace the raw resources with the " +
       "candidate module call; emit every `moved {}` block (use `terraform_generate_moved`, or the " +
       "candidate's `expected_moves`) so state is preserved; then PROVE behaviour-equivalence with " +
       "`terraform_equivalence_check` (keys-free — zero uncovered moves, resource set + argument names " +

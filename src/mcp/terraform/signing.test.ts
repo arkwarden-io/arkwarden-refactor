@@ -60,7 +60,7 @@ describe("signBytes / verifyBytes", () => {
   it("round-trips a detached signature over the exact bytes", () => {
     const { b64, publicPem } = freshKey();
     const key = loadSigningKey(b64)!;
-    const bytes = `{"schema":"inframend-evidence/v0.2"}\n`;
+    const bytes = `{"schema":"infraweaver-evidence/v0.2"}\n`;
     const sig = signBytes(bytes, key);
     expect(verifyBytes(bytes, sig, publicPem)).toBe(true);
     // whitespace around the base64 (a file with a trailing newline) still verifies.
@@ -98,12 +98,12 @@ describe("signatureMetadata", () => {
   it("embeds the public half + fingerprint, never the signature itself", () => {
     const { b64, publicPem } = freshKey();
     const key = loadSigningKey(b64)!;
-    const meta = signatureMetadata(key, "inframend-evidence.json.sig");
+    const meta = signatureMetadata(key, "infraweaver-evidence.json.sig");
     expect(meta).toEqual({
       algorithm: SIGNATURE_ALGORITHM,
       public_key: publicPem,
       fingerprint_sha256: key.fingerprint,
-      detached_signature: "inframend-evidence.json.sig",
+      detached_signature: "infraweaver-evidence.json.sig",
     });
   });
 });

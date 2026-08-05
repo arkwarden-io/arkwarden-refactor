@@ -8,7 +8,7 @@ import {
 } from "#app/agents/shared";
 
 const entry = (overrides: Partial<AgentUsage>): AgentUsage => ({
-  agent: "inframend",
+  agent: "infraweaver",
   inputTokens: 0,
   outputTokens: 0,
   ...overrides,
@@ -132,18 +132,18 @@ describe("buildAgentUsage", () => {
 
 describe("agentHomeEnv / baseAgentEnv", () => {
   it("redirects HOME/XDG into the tmpdir", () => {
-    const home = agentHomeEnv("/tmp/inframend-xyz");
-    expect(home.HOME).toBe("/tmp/inframend-xyz");
+    const home = agentHomeEnv("/tmp/infraweaver-xyz");
+    expect(home.HOME).toBe("/tmp/infraweaver-xyz");
     expect(home.XDG_CONFIG_HOME.replace(/\\/g, "/")).toBe(
-      "/tmp/inframend-xyz/.config",
+      "/tmp/infraweaver-xyz/.config",
     );
   });
 
   it("pins PWD to the repo dir and layers the home redirect over process.env", () => {
-    const home = agentHomeEnv("/tmp/inframend-xyz");
+    const home = agentHomeEnv("/tmp/infraweaver-xyz");
     const env = baseAgentEnv(home, "/work/repo");
     expect(env.PWD).toBe("/work/repo");
-    expect(env.HOME).toBe("/tmp/inframend-xyz");
+    expect(env.HOME).toBe("/tmp/infraweaver-xyz");
     // carries the ambient env through
     expect(env.PATH).toBe(process.env.PATH);
   });

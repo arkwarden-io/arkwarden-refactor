@@ -76,7 +76,7 @@ export const test: TestRunnerOptions = {
   name: "push-enabled",
   fixture,
   validator,
-  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic"],
   coverage: [
     "src/utils/gitAuth.ts",

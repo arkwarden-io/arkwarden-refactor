@@ -26,7 +26,7 @@ export async function run(
   process.env.GIT_CONFIG_GLOBAL = devNull;
   process.env.GIT_CONFIG_SYSTEM = devNull;
 
-  const tempParent = await mkdtemp(join(tmpdir(), "inframend-dev-run-"));
+  const tempParent = await mkdtemp(join(tmpdir(), "infraweaver-dev-run-"));
   const tempDir = join(tempParent, "repo");
   const originalCwd = process.cwd();
 
@@ -35,9 +35,9 @@ export async function run(
     process.chdir(tempDir);
 
     // optional pre-agent setup (e.g. seed symlinks for adversarial fixtures).
-    if (process.env.INFRAMEND_TEST_REPO_SETUP) {
+    if (process.env.INFRAWEAVER_TEST_REPO_SETUP) {
       log.info("» running repo setup commands...");
-      execSync(process.env.INFRAMEND_TEST_REPO_SETUP, {
+      execSync(process.env.INFRAWEAVER_TEST_REPO_SETUP, {
         cwd: tempDir,
         stdio: "pipe",
       });

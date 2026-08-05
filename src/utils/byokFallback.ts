@@ -132,6 +132,6 @@ export function buildUnavailableModelError(input: {
     ``,
     list,
     ``,
-    `Set the model (the \`model\` input, or \`INFRAMEND_MODEL\`) to one of the slugs above.`,
+    `Set the model (the \`model\` input, or \`INFRAWEAVER_MODEL\`) to one of the slugs above.`,
   ].join("\n");
 }

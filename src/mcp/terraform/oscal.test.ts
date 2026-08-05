@@ -55,7 +55,7 @@ describe("buildOscalAssessmentResults", () => {
     expect(ar.metadata["oscal-version"]).toBe(OSCAL_VERSION);
     expect(ar.uuid).toMatch(UUID_RE);
     expect(ar["import-ap"].href).toBe(
-      "urn:inframend:indicative-assessment-plan",
+      "urn:infraweaver:indicative-assessment-plan",
     );
     expect(ar.metadata.props).toContainEqual(
       expect.objectContaining({ name: "posture", value: "action-required" }),

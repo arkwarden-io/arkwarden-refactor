@@ -87,7 +87,7 @@ async function dispatchFollowUpReReview(
   }
 
   const payload: WriteablePayload = {
-    "~inframend": true,
+    "~infraweaver": true,
     version: ctx.payload.version,
     model: ctx.payload.model,
     prompt: "",
@@ -106,8 +106,8 @@ async function dispatchFollowUpReReview(
 
 /**
  * derive the running workflow's filename from `GITHUB_WORKFLOW_REF`, which has the form
- * `<owner>/<repo>/.github/workflows/<filename>@<ref>` (e.g. `.../inframend.yaml@refs/heads/main`).
- * falls back to `inframend.yml` if the env var is missing or malformed (shouldn't happen in CI).
+ * `<owner>/<repo>/.github/workflows/<filename>@<ref>` (e.g. `.../infraweaver.yaml@refs/heads/main`).
+ * falls back to `infraweaver.yml` if the env var is missing or malformed (shouldn't happen in CI).
  */
 function getCurrentWorkflowFilename(): string {
   const ref = process.env.GITHUB_WORKFLOW_REF ?? "";

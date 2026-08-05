@@ -1,4 +1,4 @@
-# Contributing to Inframend
+# Contributing to Infraweaver
 
 By participating in this project you agree to abide by the
 [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -6,7 +6,7 @@ By participating in this project you agree to abide by the
 ## Contributor License Agreement (required)
 
 All contributions are accepted under the [Contributor License Agreement](CLA.md).
-Inframend is **AGPL-3.0-or-later today, with commercial dual-licensing planned** —
+Infraweaver is **AGPL-3.0-or-later today, with commercial dual-licensing planned** —
 that model only holds if the Project Owner can relicense every contribution, which
 is exactly the right the CLA grants. A plain DCO sign-off is _not_ sufficient: it
 attests you had the right to submit, but does not grant the relicensing rights the
@@ -23,7 +23,7 @@ can't merge) until you do. See [`CLA.md`](CLA.md) for the full agreement.
 
 ## Development setup
 
-Inframend standardises on **Node 24** and **pnpm 11** (enforced by `engines` and
+Infraweaver standardises on **Node 24** and **pnpm 11** (enforced by `engines` and
 the `packageManager` pin in [`package.json`](package.json)). Use Corepack so the
 right pnpm is selected automatically:
 
@@ -105,7 +105,7 @@ prefixes every commit `deps:`:
   packages (`@anthropic-ai/claude-code`, `opencode-ai`, `@modelcontextprotocol/sdk`,
   `typescript`, `arktype`, …) and every npm **major** each get their own PR.
 - **GitHub Actions** are grouped, and Dependabot rewrites both the commit SHA and
-  the trailing `# vX` comment. `IgnatG/inframend-action@main` stays unpinned on
+  the trailing `# vX` comment. `infraweaver-io/infraweaver-action@main` stays unpinned on
   purpose — it's our own action, and `.pinact.yaml` exempts it from the pin gate.
 - Security advisories are raised at any time and bypass the weekly window.
 

@@ -1,13 +1,13 @@
-name: Inframend Daily Security Scan
+name: Infraweaver Daily Security Scan
 
 # A scheduled Terraform security sweep that opens a scoped, reviewable fix PR for
-# the most serious issues every morning — the Inframend answer to a generic agent's
+# the most serious issues every morning — the Infraweaver answer to a generic agent's
 # "daily security scan".
 #
 # ── HOW THIS DIFFERS FROM A FREE-TEXT "security agent" PROMPT ─────────────────
 # Generic coding agents take a paragraph of English ("you are a security agent,
 # find vulnerabilities and fix them") as the instruction. That is non-deterministic
-# and prompt-injectable. Inframend is the opposite: `mode: remediate` runs a VETTED,
+# and prompt-injectable. Infraweaver is the opposite: `mode: remediate` runs a VETTED,
 # engine-owned Terraform-security standard (encryption, public-exposure, least-
 # privilege IAM, host hardening, no plaintext secrets, ...). The deterministic
 # scanners decide what is wrong; the engine applies the minimal fix and PROVES it
@@ -38,11 +38,11 @@ on:
 permissions:
   contents: write # push the remediate/<group-id> branch
   pull-requests: write # open the remediation PR
-  security-events: write # upload inframend.sarif into Security → Code scanning
+  security-events: write # upload infraweaver.sarif into Security → Code scanning
 
 # Don't let an overlapping scheduled run and a manual dispatch open duplicate PRs.
 concurrency:
-  group: inframend-daily-security-scan
+  group: infraweaver-daily-security-scan
   cancel-in-progress: false
 
 jobs:
@@ -56,7 +56,7 @@ jobs:
           fetch-depth: 0 # full history so base-ref / diff-scope resolution works
           persist-credentials: false
 
-      # ── scanner toolchain (the deterministic scanners inframend shells out to) ─
+      # ── scanner toolchain (the deterministic scanners infraweaver shells out to) ─
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
@@ -69,8 +69,8 @@ jobs:
       - name: Install checkov
         run: pipx install checkov || pip3 install --user checkov
 
-      - name: Inframend daily security remediation
-        uses: IgnatG/inframend-action@main # or a commit SHA for stricter supply-chain control
+      - name: Infraweaver daily security remediation
+        uses: infraweaver-io/infraweaver-action@main # or a commit SHA for stricter supply-chain control
         with:
           # `mode: remediate` ships the engine-owned vetted standard — no prompt.
           mode: remediate
@@ -93,8 +93,8 @@ jobs:
       # Publish the full scan to the Security tab — complementary to the fix PR, and
       # still useful on a clean day when no PR was opened.
       - name: Upload SARIF to code scanning
-        if: always() && hashFiles('inframend.sarif') != ''
+        if: always() && hashFiles('infraweaver.sarif') != ''
         continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
-          sarif_file: inframend.sarif
+          sarif_file: infraweaver.sarif

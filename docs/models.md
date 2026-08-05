@@ -3,7 +3,7 @@
 <!-- GENERATED FILE — do not edit by hand. -->
 <!-- Regenerate with `pnpm docs:models` after changing src/models.ts. -->
 
-Inframend resolves models through the curated alias registry in
+Infraweaver resolves models through the curated alias registry in
 [`src/models.ts`](../src/models.ts). Users select a model by **alias slug**
 (e.g. `anthropic/claude-fable`), which resolves to a concrete model id —
 so version bumps happen in the catalog, not in every workflow file.
@@ -12,7 +12,7 @@ so version bumps happen in the catalog, not in every workflow file.
 
 The effective model for a run is resolved with this priority:
 
-1. **`INFRAMEND_MODEL` env var** — highest priority, an escape hatch that
+1. **`INFRAWEAVER_MODEL` env var** — highest priority, an escape hatch that
    overrides everything (including Bedrock/Vertex routing). Accepts an alias
    slug or a raw specifier.
 2. **Dispatch payload `model`** — set per-run by `workflow_dispatch` JSON.
@@ -37,7 +37,7 @@ value.
 - `anthropic/*` models with Claude Code auth (`ANTHROPIC_API_KEY` or
   `CLAUDE_CODE_OAUTH_TOKEN`) run on the **Claude Code** harness.
 - Everything else runs on the **OpenCode** harness.
-- `INFRAMEND_AGENT=claude|opencode` overrides the routing.
+- `INFRAWEAVER_AGENT=claude|opencode` overrides the routing.
 
 ## Anthropic (`anthropic/`)
 

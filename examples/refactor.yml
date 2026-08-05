@@ -1,8 +1,8 @@
 # Example: on-demand (+ optional scheduled) Terraform modularisation — the Refactor verb.
 #
-# Inframend lifts a cluster of raw resources into a module call WITHOUT changing
+# Infraweaver lifts a cluster of raw resources into a module call WITHOUT changing
 # behaviour, authoring a `moved {}` block for every relocated address, and opens
-# ONE `inframend/refactor-*` PR — but only when the keys-free equivalence check
+# ONE `infraweaver/refactor-*` PR — but only when the keys-free equivalence check
 # passes (same resource set + identical argument names + every move covered +
 # `validate` + `fmt`, no cloud credentials). An uncovered move is a silent
 # destroy/recreate, so it HARD-FAILS the push. A change it can't prove
@@ -15,10 +15,10 @@
 # Copy this into .github/workflows/ and set the BYOK model secret (here
 # ANTHROPIC_API_KEY). Third-party actions are pinned to a commit SHA (version in the
 # trailing comment) — the supply-chain-safe default; bump the SHA when you bump the
-# version. `IgnatG/inframend-action@main` tracks the default branch; pin to a SHA too
+# version. `infraweaver-io/infraweaver-action@main` tracks the default branch; pin to a SHA too
 # if your policy requires it.
 
-name: inframend-refactor
+name: infraweaver-refactor
 
 on:
   workflow_dispatch:
@@ -32,13 +32,13 @@ on:
   #   - cron: "0 5 1 * *" # monthly, 1st at 05:00 UTC
 
 permissions:
-  contents: write # push the inframend/refactor-* branch
+  contents: write # push the infraweaver/refactor-* branch
   pull-requests: write # open the modularisation PR
-  id-token: write # uncomment to report this run to Inframend Cloud via the GitHub
+  id-token: write # uncomment to report this run to Infraweaver Cloud via the GitHub
   #                 # App (tokenless — mints an OIDC identity, no api_token/secret needed)
 
 concurrency:
-  group: inframend-refactor
+  group: infraweaver-refactor
   cancel-in-progress: false
 
 jobs:
@@ -63,19 +63,19 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Inframend
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           # mode: Refactor ships a vetted built-in prompt — no `prompt:` is needed.
           mode: Refactor
           max_prs: ${{ inputs.max_prs || '1' }}
-          # restricted = push the inframend/refactor-* feature branch only (enough to
+          # restricted = push the infraweaver/refactor-* feature branch only (enough to
           # open a PR); the default branch, tags, and branch deletes stay blocked.
           push: restricted
           # Strongly recommended for module-heavy refactors: pair HashiCorp's
           # terraform-mcp-server so adopting a third-party module uses its real
           # provider arguments. ubuntu-latest has docker; degrades green if absent.
-          # MPL-2.0, opt-in (we don't bundle it). Inframend's built-in
+          # MPL-2.0, opt-in (we don't bundle it). Infraweaver's built-in
           # terraform_module_lookup / terraform_module_search already read a published
           # module's inputs/outputs from the registry without it.
           # terraform_mcp: "true"

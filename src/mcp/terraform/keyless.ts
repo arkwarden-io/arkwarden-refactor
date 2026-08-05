@@ -2,7 +2,7 @@
  * KEYLESS (Sigstore) signing — the SECOND evidence tier, alongside the Ed25519
  * detached signature in [[signing]].
  *
- * Where the Ed25519 tier proves "signed by whoever holds INFRAMEND_SIGNING_KEY"
+ * Where the Ed25519 tier proves "signed by whoever holds INFRAWEAVER_SIGNING_KEY"
  * (and needs that key distributed to verifiers), the keyless tier signs with the
  * workflow's ephemeral GitHub Actions OIDC identity: Fulcio issues a short-lived
  * X.509 cert bound to "this repo, this workflow, this run", the signature +
@@ -16,7 +16,7 @@
  * artifact (by sha256 digest) and whose `predicate` is a compact summary — the
  * same shape that slots into a CycloneDX/VEX attestation pipeline.
  *
- * OPT-IN + best-effort: enabled by `INFRAMEND_KEYLESS_SIGNING=true` and only when
+ * OPT-IN + best-effort: enabled by `INFRAWEAVER_KEYLESS_SIGNING=true` and only when
  * an ambient OIDC identity was captured (CI with `id-token: write`). It performs
  * live network calls to Fulcio + Rekor, so a failure is logged and the emit still
  * succeeds with the deterministic bundle + optional Ed25519 `.sig` — a transient
@@ -31,11 +31,11 @@ import {
   keylessOidcAvailable,
 } from "#app/utils/keylessOidc";
 
-export const KEYLESS_SIGNING_ENV = "INFRAMEND_KEYLESS_SIGNING";
+export const KEYLESS_SIGNING_ENV = "INFRAWEAVER_KEYLESS_SIGNING";
 
-/** The in-toto predicateType for a Inframend evidence attestation. */
-export const INFRAMEND_ATTESTATION_PREDICATE_TYPE =
-  "https://inframend.dev/attestations/evidence/v1" as const;
+/** The in-toto predicateType for a Infraweaver evidence attestation. */
+export const INFRAWEAVER_ATTESTATION_PREDICATE_TYPE =
+  "https://infraweaver.dev/attestations/evidence/v1" as const;
 
 /** DSSE payloadType for an in-toto statement (the Sigstore/in-toto convention). */
 const IN_TOTO_PAYLOAD_TYPE = "application/vnd.in-toto+json";
@@ -85,7 +85,7 @@ export function buildInTotoStatement(args: {
   return {
     _type: "https://in-toto.io/Statement/v1",
     subject: [{ name: args.subjectName, digest: { sha256 } }],
-    predicateType: args.predicateType ?? INFRAMEND_ATTESTATION_PREDICATE_TYPE,
+    predicateType: args.predicateType ?? INFRAWEAVER_ATTESTATION_PREDICATE_TYPE,
     predicate: args.predicate,
   };
 }

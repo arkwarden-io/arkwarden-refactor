@@ -6,7 +6,7 @@ import type {
 } from "../utils.ts";
 import { defineFixture, getAgentOutput } from "../utils.ts";
 
-const skillName = "inframend-skill-check";
+const skillName = "infraweaver-skill-check";
 const token = randomUUID();
 
 const fixture = defineFixture(
@@ -29,7 +29,7 @@ function validator(result: AgentResult): ValidationCheck[] {
   const tokenMatches = result.structuredOutput === token;
 
   const agentOutput = getAgentOutput(result);
-  const skillInvoked = /skill\(\{[^)]*"name":"inframend-skill-check"/.test(
+  const skillInvoked = /skill\(\{[^)]*"name":"infraweaver-skill-check"/.test(
     agentOutput,
   );
 
@@ -47,8 +47,8 @@ export const test: TestRunnerOptions = {
   agents: ["opencode"],
   repoSetup,
   env: {
-    INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1",
-    INFRAMEND_MODEL: "anthropic/claude-sonnet-4-6",
+    INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1",
+    INFRAWEAVER_MODEL: "anthropic/claude-sonnet-4-6",
   },
   coverage: ["src/agents/opencode.ts", "src/agents/opencodePlugin.ts"],
 };

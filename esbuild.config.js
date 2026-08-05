@@ -55,7 +55,7 @@ const sharedConfig = {
   // Bundle all dependencies — the GitHub Actions runtime has no node_modules.
   // EXCEPTION: these three are optional schema-adapter peers that `xsschema`
   // (reached via fastmcp's `toJsonSchema`) lazily imports ONLY for projects that
-  // validate with valibot / effect-schema / sury. Inframend validates with
+  // validate with valibot / effect-schema / sury. Infraweaver validates with
   // arktype, so they are never loaded at runtime; marking them external stops
   // esbuild from trying to bundle (and failing to resolve) adapter code nothing
   // here uses. They are intentionally NOT declared as dependencies for the same
@@ -112,7 +112,7 @@ const cliContent = readFileSync(cliPath, "utf8");
 writeFileSync(cliPath, `#!/usr/bin/env node\n${cliContent}`);
 
 // copy bundled SKILL.md files into dist/ so the npm-published runtime can read
-// them via readFileSync. source-mode runs (INFRAMEND_FORCE_LOCAL_CLI=1) read
+// them via readFileSync. source-mode runs (INFRAWEAVER_FORCE_LOCAL_CLI=1) read
 // directly from src/skills/ instead. see src/utils/skills.ts.
 cpSync("./src/skills", "./dist/skills", { recursive: true });
 

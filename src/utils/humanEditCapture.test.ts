@@ -9,7 +9,7 @@ describe("computeHumanEditDelta", () => {
   const diff = (...added: string[]) =>
     ["+++ b/main.tf", "@@ -0,0 +1 @@", ...added.map((l) => `+${l}`)].join("\n");
 
-  it("flags no intervention when the merged diff matches Inframend's fix", () => {
+  it("flags no intervention when the merged diff matches Infraweaver's fix", () => {
     const r = computeHumanEditDelta({
       concernIds: ["a"],
       originalFixDiff: diff("  encrypted = true"),
@@ -66,7 +66,7 @@ describe("deriveRemediationOutcome", () => {
     ).toBe("merged_with_edits");
   });
 
-  it("classifies a merge that dropped a Inframend line as merged_with_edits", () => {
+  it("classifies a merge that dropped a Infraweaver line as merged_with_edits", () => {
     expect(
       deriveRemediationOutcome(true, diff("x = 1", "y = 2"), diff("x = 1")),
     ).toBe("merged_with_edits");

@@ -10,7 +10,7 @@
 # This is the "production" shape. The plan gate needs a least-privilege,
 # PLAN-ONLY cloud role (see the README's "Plan-gate: the minimal OIDC role").
 
-name: inframend-remediate-advanced
+name: infraweaver-remediate-advanced
 
 on:
   workflow_dispatch:
@@ -21,11 +21,11 @@ permissions:
   contents: write # push the remediation branch
   pull-requests: write # open the PR
   id-token: write # mint the OIDC token for the plan-only cloud role
-  security-events: write # upload inframend.sarif into Security → Code scanning
+  security-events: write # upload infraweaver.sarif into Security → Code scanning
 
 # Don't let an overlapping scheduled run and a manual dispatch open duplicate PRs.
 concurrency:
-  group: inframend-remediate-advanced
+  group: infraweaver-remediate-advanced
   cancel-in-progress: false
 
 jobs:
@@ -67,7 +67,7 @@ jobs:
           rm -f "$file" checksums.txt
 
       # Plan-only cloud credentials, federated via GitHub OIDC — no cloud
-      # credentials stored. Inframend never holds a cloud key: the runner assumes
+      # credentials stored. Infraweaver never holds a cloud key: the runner assumes
       # a short-lived, least-privilege role YOU control and discards it when the
       # job ends; nothing persists between runs. (Azure/GCP: use azure/login or
       # google-github-actions/auth with workload identity — same posture, no
@@ -76,11 +76,11 @@ jobs:
       - name: Configure AWS credentials (plan-only, OIDC)
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
-          role-to-assume: arn:aws:iam::<acct>:role/inframend-plan-readonly
+          role-to-assume: arn:aws:iam::<acct>:role/infraweaver-plan-readonly
           aws-region: eu-west-2
 
-      - name: Run Inframend
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: remediate
           severity_threshold: medium
@@ -95,10 +95,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens
 
-      # Publish the scan to the Security tab (Inframend wrote ./inframend.sarif).
+      # Publish the scan to the Security tab (Infraweaver wrote ./infraweaver.sarif).
       - name: Upload SARIF
-        if: always() && hashFiles('inframend.sarif') != ''
+        if: always() && hashFiles('infraweaver.sarif') != ''
         continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
-          sarif_file: inframend.sarif
+          sarif_file: infraweaver.sarif

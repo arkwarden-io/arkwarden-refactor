@@ -3,17 +3,17 @@
 #
 # Many security programs ORIGINATE alerts in a runtime cloud-security tool (Wiz,
 # Orca, Prisma, or any CSPM), not in a code scanner. This workflow feeds that
-# tool's output to Inframend, which maps each cloud alert back to the offending
+# tool's output to Infraweaver, which maps each cloud alert back to the offending
 # Terraform resource (by address, then type+name, then by correlating a cloud id /
 # ARN against the resource block) and opens the normal scoped, proven fix PR.
 #
-# Inframend NEVER touches your cloud here: your CSPM already holds the credentials
-# and produced the JSON; Inframend only reads the file. Point it at the feed with
-# INFRAMEND_EXTERNAL_FINDINGS_PATH.
+# Infraweaver NEVER touches your cloud here: your CSPM already holds the credentials
+# and produced the JSON; Infraweaver only reads the file. Point it at the feed with
+# INFRAWEAVER_EXTERNAL_FINDINGS_PATH.
 #
-# Feed shape (inframend.external-findings/v1):
+# Feed shape (infraweaver.external-findings/v1):
 #   {
-#     "schema": "inframend.external-findings/v1",
+#     "schema": "infraweaver.external-findings/v1",
 #     "findings": [
 #       {
 #         "rule_id": "aws-s3-public",
@@ -29,19 +29,19 @@
 #     ]
 #   }
 #
-# PROWLER: no transcoding needed. Point INFRAMEND_EXTERNAL_FINDINGS_PATH at a
+# PROWLER: no transcoding needed. Point INFRAWEAVER_EXTERNAL_FINDINGS_PATH at a
 # Prowler OCSF file (`prowler ... --output-formats json-ocsf`, suffix
 # `.ocsf.json`) and the format is auto-detected. Run Prowler in a separate job
 # with YOUR cloud credentials, upload the file as an artifact, then download it
-# in the Inframend job — the credential boundary is the job boundary, and
-# Inframend never invokes Prowler nor sees a cloud credential. Only `FAIL`
+# in the Infraweaver job — the credential boundary is the job boundary, and
+# Infraweaver never invokes Prowler nor sees a cloud credential. Only `FAIL`
 # findings become concerns; PASS/MANUAL and mutelisted findings are counted in
 # the `feed` summary but never reported as defects. Compliance references are
 # carried for FREE frameworks only (ENS, NIS2, GDPR, C5, NIST 800-53, NIST CSF);
 # CIS/ISO/PCI references are dropped at parse time and never stored.
 #
 # A mapped alert becomes a `reviewer`-source concern at the resource's file:line,
-# so — like other reviewer findings — it is not re-verifiable by Inframend's own
+# so — like other reviewer findings — it is not re-verifiable by Infraweaver's own
 # scanners (rely on terraform_validate + the PR explanation) unless the same
 # misconfig also fires a local scanner rule. An alert with no matching resource in
 # the repo is reported under `unmapped`, never dropped or invented.
@@ -49,7 +49,7 @@
 # Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
 # trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: inframend-ingest-cspm
+name: infraweaver-ingest-cspm
 
 on:
   schedule:
@@ -60,10 +60,10 @@ on:
 permissions:
   contents: write # open the remediation branch + PR
   pull-requests: write
-  id-token: write # report to Inframend Cloud via the GitHub App (no secret needed)
+  id-token: write # report to Infraweaver Cloud via the GitHub App (no secret needed)
 
 concurrency:
-  group: inframend-ingest-cspm
+  group: infraweaver-ingest-cspm
   cancel-in-progress: true
 
 jobs:
@@ -81,7 +81,7 @@ jobs:
         with:
           terraform_wrapper: false
 
-      # Fetch your CSPM's findings and write them as inframend.external-findings/v1
+      # Fetch your CSPM's findings and write them as infraweaver.external-findings/v1
       # to cspm-findings.json. This step is yours to implement — pull from the Wiz /
       # Orca / Prisma API (the token is the CSPM's, NOT a cloud credential), or
       # download an artifact a prior job produced, then transform to the shape above.
@@ -90,16 +90,16 @@ jobs:
         env:
           WIZ_API_TOKEN: ${{ secrets.WIZ_API_TOKEN }} # your CSPM's token, not a cloud cred
         run: |
-          # e.g. curl your CSPM API, then `jq` into inframend.external-findings/v1.
+          # e.g. curl your CSPM API, then `jq` into infraweaver.external-findings/v1.
           # Placeholder — emits an empty feed so the example runs as a no-op until wired.
-          echo '{"schema":"inframend.external-findings/v1","findings":[]}' > cspm-findings.json
+          echo '{"schema":"infraweaver.external-findings/v1","findings":[]}' > cspm-findings.json
 
-      - name: Inframend — remediate CSPM findings
-        uses: IgnatG/inframend-action@main
+      - name: Infraweaver — remediate CSPM findings
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: remediate # opens one scoped, proven fix PR per mapped concern
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Zero-credential: Inframend maps these alerts to Terraform resources and
+          # Zero-credential: Infraweaver maps these alerts to Terraform resources and
           # fixes them; it never authenticates to the cloud.
-          INFRAMEND_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json
+          INFRAWEAVER_EXTERNAL_FINDINGS_PATH: ${{ github.workspace }}/cspm-findings.json

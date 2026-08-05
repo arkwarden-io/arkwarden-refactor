@@ -178,7 +178,7 @@ describe("isExternalFindings", () => {
     ).toBe(true);
     expect(
       isExternalFindings({
-        schema: "inframend.external-findings/v1",
+        schema: "infraweaver.external-findings/v1",
         findings: [],
       }),
     ).toBe(true);

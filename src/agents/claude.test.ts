@@ -116,7 +116,7 @@ function buildSettings(params?: {
   return buildManagedSettings({
     ctx: makeCtx(params?.secretDenyPaths),
     stopHookPath: params?.stopHookPath ?? null,
-    pretoolGateScriptPath: "/tmp/run/inframend-pretool-gate.mjs",
+    pretoolGateScriptPath: "/tmp/run/infraweaver-pretool-gate.mjs",
   });
 }
 
@@ -140,17 +140,17 @@ describe("writeMcpConfig", () => {
     ).mcpServers;
   }
 
-  it("writes only the inframend HTTP server by default", () => {
-    const dir = mkdtempSync(join(tmpdir(), "inframend-mcpconf-"));
+  it("writes only the infraweaver HTTP server by default", () => {
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-mcpconf-"));
     try {
       const servers = writeConfigIn(dir);
       expect(servers).toEqual({
-        inframend: {
+        infraweaver: {
           type: "http",
           url: "http://127.0.0.1:7777/mcp",
           // env-expansion placeholder — Claude Code resolves ${VAR} from its env.
           // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
-          headers: { Authorization: "Bearer ${INFRAMEND_MCP_TOKEN}" },
+          headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
         },
       });
     } finally {
@@ -159,7 +159,7 @@ describe("writeMcpConfig", () => {
   });
 
   it("adds the terraform stdio server when terraform-mcp resolves available", () => {
-    const dir = mkdtempSync(join(tmpdir(), "inframend-mcpconf-"));
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-mcpconf-"));
     terraformMcpState.resolution = {
       kind: "available",
       command: "docker",
@@ -172,11 +172,11 @@ describe("writeMcpConfig", () => {
         command: "docker",
         args: ["run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
       });
-      expect(servers.inframend).toEqual({
+      expect(servers.infraweaver).toEqual({
         type: "http",
         url: "http://127.0.0.1:7777/mcp",
         // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
-        headers: { Authorization: "Bearer ${INFRAMEND_MCP_TOKEN}" },
+        headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
       });
     } finally {
       terraformMcpState.resolution = { kind: "disabled" };
@@ -185,7 +185,7 @@ describe("writeMcpConfig", () => {
   });
 
   it("adds the opentofu HTTP server (hosted, no docker) when opentofu_mcp is opted in", () => {
-    const dir = mkdtempSync(join(tmpdir(), "inframend-mcpconf-"));
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-mcpconf-"));
     const ctx = {
       tmpdir: dir,
       mcpServerUrl: "http://127.0.0.1:7777/mcp",
@@ -284,7 +284,7 @@ describe("buildManagedSettings", () => {
   });
 
   it("maps every secretDenyPath onto all four FS tools and the bash sandbox", () => {
-    const path = "/var/lib/inframend/opencode";
+    const path = "/var/lib/infraweaver/opencode";
     const settings = buildSettings({ secretDenyPaths: [path] });
     const deny = denyRules(settings);
     for (const tool of ["Read", "Grep", "Edit", "Glob"]) {
@@ -301,7 +301,7 @@ describe("buildManagedSettings", () => {
     expect(settings.allowManagedHooksOnly).toBe(true);
   });
 
-  it("registers the PreToolUse gate against inframend MCP tools and native writes", () => {
+  it("registers the PreToolUse gate against infraweaver MCP tools and native writes", () => {
     const settings = buildSettings();
     const hooks = settings.hooks as {
       PreToolUse: Array<{
@@ -316,17 +316,17 @@ describe("buildManagedSettings", () => {
     // time rather than only at push time.
     expect(hooks.PreToolUse).toHaveLength(2);
     const matchers = hooks.PreToolUse.map((h) => h.matcher);
-    expect(matchers).toContain("^mcp__inframend__");
+    expect(matchers).toContain("^mcp__infraweaver__");
     expect(matchers).toContain(`^(${CLAUDE_WRITE_TOOL_NAMES.join("|")})$`);
     for (const entry of hooks.PreToolUse) {
-      expect(entry.hooks[0]?.command).toContain("inframend-pretool-gate.mjs");
+      expect(entry.hooks[0]?.command).toContain("infraweaver-pretool-gate.mjs");
     }
     expect(hooks.Stop).toBeUndefined();
   });
 
   it("layers the Stop hook in when a stop hook path is provided", () => {
     const settings = buildSettings({
-      stopHookPath: "/tmp/run/inframend-stop-hook.sh",
+      stopHookPath: "/tmp/run/infraweaver-stop-hook.sh",
     });
     const hooks = settings.hooks as {
       Stop: Array<{ hooks: Array<{ type: string; command: string }> }>;
@@ -334,7 +334,7 @@ describe("buildManagedSettings", () => {
     expect(hooks.Stop).toEqual([
       {
         hooks: [
-          { type: "command", command: "/tmp/run/inframend-stop-hook.sh" },
+          { type: "command", command: "/tmp/run/infraweaver-stop-hook.sh" },
         ],
       },
     ]);
@@ -395,8 +395,8 @@ describe("buildStopHookScript", () => {
   it("reads the gate URL/token from env and emits a block decision", () => {
     const script = buildStopHookScript();
     expect(script.startsWith("#!/usr/bin/env bash")).toBe(true);
-    expect(script).toContain("INFRAMEND_GATE_URL");
-    expect(script).toContain("INFRAMEND_GATE_TOKEN");
+    expect(script).toContain("INFRAWEAVER_GATE_URL");
+    expect(script).toContain("INFRAWEAVER_GATE_TOKEN");
     expect(script).toContain('{decision: "block", reason: $reason}');
     // absent gate URL must disable the hook (non-CI local dev path).
     expect(script).toContain('if [ -z "$url" ]; then exit 0; fi');
@@ -633,7 +633,7 @@ describe("runClaude", () => {
               {
                 type: "tool_use",
                 id: "tu_1",
-                name: "mcp__inframend__shell",
+                name: "mcp__infraweaver__shell",
                 input: { command: "ls" },
               },
               {
@@ -691,7 +691,7 @@ describe("runClaude", () => {
     expect(result.output).toBe("orchestrator answer");
     expect(onToolUse).toHaveBeenCalledTimes(2);
     expect(onToolUse).toHaveBeenCalledWith({
-      toolName: "mcp__inframend__shell",
+      toolName: "mcp__infraweaver__shell",
       input: { command: "ls" },
     });
   });
@@ -752,7 +752,7 @@ describe("runClaude", () => {
               {
                 type: "tool_use",
                 id: "tu_1",
-                name: "mcp__inframend__report_progress",
+                name: "mcp__infraweaver__report_progress",
                 input: {},
               },
             ],
@@ -1032,7 +1032,7 @@ describe("claude.run", () => {
   let gateDispose: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
   function makeRunCtx(overrides?: Partial<AgentRunContext>): AgentRunContext {
-    const dir = mkdtempSync(join(tmpdir(), "inframend-claude-run-"));
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-claude-run-"));
     tempDirs.push(dir);
     const ctx = {
       payload: {},
@@ -1115,28 +1115,28 @@ describe("claude.run", () => {
         { type: string; url: string; headers?: Record<string, string> }
       >;
     };
-    expect(mcpConfig.mcpServers.inframend).toEqual({
+    expect(mcpConfig.mcpServers.infraweaver).toEqual({
       type: "http",
       url: "http://127.0.0.1:7777/mcp",
       // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
-      headers: { Authorization: "Bearer ${INFRAMEND_MCP_TOKEN}" },
+      headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
     });
 
     // flag settings + pretool gate script + stop hook all land in tmpdir
     const settingsPath = args[args.indexOf("--settings") + 1] ?? "";
     expect(settingsPath).toBe(
-      join(ctx.tmpdir, "inframend-claude-settings.json"),
+      join(ctx.tmpdir, "infraweaver-claude-settings.json"),
     );
     expect(existsSync(settingsPath)).toBe(true);
-    expect(existsSync(join(ctx.tmpdir, "inframend-stop-hook.sh"))).toBe(true);
+    expect(existsSync(join(ctx.tmpdir, "infraweaver-stop-hook.sh"))).toBe(true);
 
     // gate server env wiring + HOME redirect
     const env = opts.env ?? {};
-    expect(env.INFRAMEND_GATE_URL).toBe("http://127.0.0.1:9999/gates");
-    expect(env.INFRAMEND_GATE_TOKEN).toBe("gate-token");
+    expect(env.INFRAWEAVER_GATE_URL).toBe("http://127.0.0.1:9999/gates");
+    expect(env.INFRAWEAVER_GATE_TOKEN).toBe("gate-token");
     // the MCP bearer token is delivered via env so Claude Code can expand
-    // ${INFRAMEND_MCP_TOKEN} in the mcp.json Authorization header.
-    expect(env.INFRAMEND_MCP_TOKEN).toBe("test-mcp-token");
+    // ${INFRAWEAVER_MCP_TOKEN} in the mcp.json Authorization header.
+    expect(env.INFRAWEAVER_MCP_TOKEN).toBe("test-mcp-token");
     expect(env.HOME).toBe(ctx.tmpdir);
     expect(env.PWD).toBe(process.cwd());
     expect(env.CLAUDE_CODE_USE_BEDROCK).toBeUndefined();

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { accessSync, existsSync, mkdtempSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runInframendCli } from "#app/runCli";
+import { runInfraweaverCli } from "#app/runCli";
 import actionPackageJson from "#package.json" with { type: "json" };
 
 vi.mock("node:child_process", async (importOriginal) => {
@@ -15,7 +15,7 @@ vi.mock("node:fs", async (importOriginal) => {
     ...actual,
     accessSync: vi.fn(),
     existsSync: vi.fn(() => true),
-    mkdtempSync: vi.fn(() => "/tmp/inframend-bootstrap-xyz"),
+    mkdtempSync: vi.fn(() => "/tmp/infraweaver-bootstrap-xyz"),
   };
 });
 
@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.stubEnv("GITHUB_WORKSPACE", "");
   vi.stubEnv("GITHUB_ACTION_REF", "");
   vi.stubEnv("GITHUB_ACTION_REPOSITORY", "");
-  vi.stubEnv("INFRAMEND_FORCE_LOCAL_CLI", "");
+  vi.stubEnv("INFRAWEAVER_FORCE_LOCAL_CLI", "");
 });
 
 afterEach(() => {
@@ -60,21 +60,21 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("runInframendCli – npx bootstrap path", () => {
+describe("runInfraweaverCli – npx bootstrap path", () => {
   it("runs the exact-pinned npm package via npx in a fresh tmpdir", () => {
-    runInframendCli({ cliArgs: ["gha", "token"] });
+    runInfraweaverCli({ cliArgs: ["gha", "token"] });
 
     const { command, args, options } = execCall();
     expect(command).toContain("npx");
     expect(args).toEqual([
       "--yes",
-      `inframend@${actionPackageJson.version}`,
+      `infraweaver@${actionPackageJson.version}`,
       "gha",
       "token",
     ]);
-    expect(options.cwd).toBe("/tmp/inframend-bootstrap-xyz");
+    expect(options.cwd).toBe("/tmp/infraweaver-bootstrap-xyz");
     expect(mkdtempSync).toHaveBeenCalledWith(
-      expect.stringContaining("inframend-bootstrap-"),
+      expect.stringContaining("infraweaver-bootstrap-"),
     );
 
     const env = options.env as NodeJS.ProcessEnv;
@@ -89,7 +89,7 @@ describe("runInframendCli – npx bootstrap path", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     allowExecutables((path) => path.includes("corepack"));
 
-    runInframendCli({ cliArgs: ["gha"] });
+    runInfraweaverCli({ cliArgs: ["gha"] });
 
     expect(warnSpy).toHaveBeenCalledWith(
       "» npx not found, using corepack pnpm dlx",
@@ -99,7 +99,7 @@ describe("runInframendCli – npx bootstrap path", () => {
     expect(args).toEqual([
       "pnpm",
       "dlx",
-      `inframend@${actionPackageJson.version}`,
+      `infraweaver@${actionPackageJson.version}`,
       "gha",
     ]);
   });
@@ -107,7 +107,7 @@ describe("runInframendCli – npx bootstrap path", () => {
   it("throws when neither npx nor corepack can be found", () => {
     allowExecutables(() => false);
 
-    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
       /could not find npx or corepack on PATH/,
     );
     expect(execFileSync).not.toHaveBeenCalled();
@@ -125,17 +125,17 @@ describe("runInframendCli – npx bootstrap path", () => {
       (path) => path.startsWith(workspace) || !path.includes(nodeBinDir),
     );
 
-    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
       /could not find npx or corepack on PATH/,
     );
   });
 });
 
-describe("runInframendCli – local CLI path", () => {
-  it("runs the checked-out cli.ts when INFRAMEND_FORCE_LOCAL_CLI=1", () => {
-    vi.stubEnv("INFRAMEND_FORCE_LOCAL_CLI", "1");
+describe("runInfraweaverCli – local CLI path", () => {
+  it("runs the checked-out cli.ts when INFRAWEAVER_FORCE_LOCAL_CLI=1", () => {
+    vi.stubEnv("INFRAWEAVER_FORCE_LOCAL_CLI", "1");
 
-    runInframendCli({ cliArgs: ["gha"] });
+    runInfraweaverCli({ cliArgs: ["gha"] });
 
     const { command, args, options } = execCall();
     expect(command).toBe(process.execPath);
@@ -143,20 +143,20 @@ describe("runInframendCli – local CLI path", () => {
     expect(String(options.cwd)).toContain("src");
   });
 
-  it("runs locally when the action ref is main on IgnatG/inframend-action", () => {
+  it("runs locally when the action ref is main on infraweaver-io/infraweaver-action", () => {
     vi.stubEnv("GITHUB_ACTION_REF", "main");
-    vi.stubEnv("GITHUB_ACTION_REPOSITORY", "IgnatG/inframend-action");
+    vi.stubEnv("GITHUB_ACTION_REPOSITORY", "infraweaver-io/infraweaver-action");
 
-    runInframendCli({ cliArgs: ["gha"] });
+    runInfraweaverCli({ cliArgs: ["gha"] });
 
     expect(execCall().command).toBe(process.execPath);
   });
 
   it("installs action dependencies via corepack pnpm when node_modules is missing", () => {
-    vi.stubEnv("INFRAMEND_FORCE_LOCAL_CLI", "1");
+    vi.stubEnv("INFRAWEAVER_FORCE_LOCAL_CLI", "1");
     vi.mocked(existsSync).mockReturnValue(false);
 
-    runInframendCli({ cliArgs: ["gha"] });
+    runInfraweaverCli({ cliArgs: ["gha"] });
 
     expect(execFileSync).toHaveBeenCalledTimes(2);
     const install = execCall(0);
@@ -171,11 +171,11 @@ describe("runInframendCli – local CLI path", () => {
   });
 
   it("throws a descriptive error when corepack is required but missing", () => {
-    vi.stubEnv("INFRAMEND_FORCE_LOCAL_CLI", "1");
+    vi.stubEnv("INFRAWEAVER_FORCE_LOCAL_CLI", "1");
     vi.mocked(existsSync).mockReturnValue(false);
     allowExecutables(() => false);
 
-    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
       /could not find corepack on PATH \(needed to install action dependencies via pnpm\)/,
     );
   });
@@ -189,7 +189,7 @@ function mockProcessExit() {
   }) as never);
 }
 
-describe("runInframendCli – child exit propagation", () => {
+describe("runInfraweaverCli – child exit propagation", () => {
   let exitSpy: ReturnType<typeof mockProcessExit>;
 
   beforeEach(() => {
@@ -204,7 +204,7 @@ describe("runInframendCli – child exit propagation", () => {
       throw childError;
     });
 
-    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
       "process.exit:3",
     );
     expect(exitSpy).toHaveBeenCalledWith(3);
@@ -219,7 +219,7 @@ describe("runInframendCli – child exit propagation", () => {
       throw childError;
     });
 
-    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
       "process.exit:1",
     );
     expect(exitSpy).toHaveBeenCalledWith(1);
@@ -230,7 +230,9 @@ describe("runInframendCli – child exit propagation", () => {
       throw new Error("spawn ENOENT");
     });
 
-    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow("spawn ENOENT");
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
+      "spawn ENOENT",
+    );
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -241,10 +243,10 @@ describe("runInframendCli – child exit propagation", () => {
     });
 
     expect(() =>
-      runInframendCli({ cliArgs: ["gha"], swallowErrors: true }),
+      runInfraweaverCli({ cliArgs: ["gha"], swallowErrors: true }),
     ).not.toThrow();
     expect(warnSpy).toHaveBeenCalledWith(
-      "» inframend cleanup bootstrap failed: cleanup blew up",
+      "» infraweaver cleanup bootstrap failed: cleanup blew up",
     );
   });
 });

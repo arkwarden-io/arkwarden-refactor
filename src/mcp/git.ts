@@ -732,7 +732,7 @@ const OVERFLOW_PREVIEW_MAX_CHARS = 5_000;
  * unmerged commits, or null if the call is safe. silently ignores args that
  * aren't refs (paths, pathspecs), three-dot ranges (those are merge-base
  * diffs, the correct shape), and any call passing `--merge-base` (git's own
- * shorthand for a merge-base diff, also safe). see [run 26545933188](https://github.com/inframend/app/actions/runs/26545933188)
+ * shorthand for a merge-base diff, also safe). see [run 26545933188](https://github.com/infraweaver/app/actions/runs/26545933188)
  * for the failure mode this guards against. */
 function detectSymmetricDiffTrap(
   args: string[],

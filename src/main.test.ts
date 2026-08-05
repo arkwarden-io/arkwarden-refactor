@@ -11,7 +11,7 @@ import type { ToolState } from "#app/toolState";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
 import { log } from "#app/utils/cli";
-import { INFRAMEND_DATA_DIR } from "#app/utils/codexHome";
+import { INFRAWEAVER_DATA_DIR } from "#app/utils/codexHome";
 import { recordDiffReadFromToolUse } from "#app/utils/diffCoverage";
 import { onExitSignal } from "#app/utils/exitHandler";
 import { resolveGit } from "#app/utils/gitAuth";
@@ -131,7 +131,7 @@ vi.mock("#app/utils/cli", () => ({
 }));
 vi.mock("#app/utils/codexHome", () => ({
   installCodexAuth: vi.fn(),
-  INFRAMEND_DATA_DIR: "/var/lib/inframend",
+  INFRAWEAVER_DATA_DIR: "/var/lib/infraweaver",
 }));
 vi.mock("#app/utils/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
@@ -224,7 +224,7 @@ vi.mock("#app/utils/runLifecycle", () => ({
 vi.mock("#app/utils/runStartupLog", () => ({ logRunStartup: vi.fn() }));
 vi.mock("#app/utils/secrets", () => ({ setEnvAllowlist: vi.fn() }));
 vi.mock("#app/utils/setup", () => ({
-  createTempDirectory: vi.fn(() => "/tmp/inframend-test"),
+  createTempDirectory: vi.fn(() => "/tmp/infraweaver-test"),
   setupGit: vi.fn(async () => {}),
   wipeRunnerLeakSurface: vi.fn(),
 }));
@@ -262,7 +262,7 @@ vi.mock("#app/utils/workflow", () => ({
 
 function makePayload(overrides: Record<string, unknown> = {}): ResolvedPayload {
   return {
-    "~inframend": true,
+    "~infraweaver": true,
     version: "0.0.0",
     model: undefined,
     mode: undefined,
@@ -420,7 +420,7 @@ describe("main – happy path", () => {
   });
 
   it("registers a usage-summary exit handler and writes the summary in finally", async () => {
-    vi.stubEnv("INFRAMEND_USAGE_SUMMARY_PATH", "/tmp/usage.json");
+    vi.stubEnv("INFRAWEAVER_USAGE_SUMMARY_PATH", "/tmp/usage.json");
 
     const result = await main();
 
@@ -436,7 +436,7 @@ describe("main – happy path", () => {
   });
 
   it("logs instead of failing when the finally usage-summary write rejects", async () => {
-    vi.stubEnv("INFRAMEND_USAGE_SUMMARY_PATH", "/tmp/usage.json");
+    vi.stubEnv("INFRAWEAVER_USAGE_SUMMARY_PATH", "/tmp/usage.json");
     vi.mocked(writeGitHubUsageSummaryToFile).mockRejectedValueOnce(
       new Error("ENOSPC"),
     );
@@ -621,7 +621,7 @@ describe("main – BYOK model gate", () => {
       model: "google/gemini-3",
     });
     expect(lastRunParams(agent).secretDenyPaths).toEqual([
-      INFRAMEND_DATA_DIR,
+      INFRAWEAVER_DATA_DIR,
       "/tmp/vertex-secret",
     ]);
     expect(cleanupVertexCredentials).toHaveBeenCalledWith(creds);
@@ -651,7 +651,7 @@ describe("main – setup hook and package manager", () => {
 
     expect(ensurePackageManager).toHaveBeenCalledWith({
       spec,
-      binDir: "/tmp/inframend-test/pm-bin",
+      binDir: "/tmp/infraweaver-test/pm-bin",
     });
   });
 });
@@ -666,7 +666,7 @@ describe("main – learnings and summary seeding", () => {
     await main();
 
     expect(seedLearningsFile).toHaveBeenCalledWith({
-      tmpdir: "/tmp/inframend-test",
+      tmpdir: "/tmp/infraweaver-test",
       current: "  existing learnings  ",
     });
     expect(getToolState().learningsFilePath).toBe("/tmp/learnings.md");
@@ -710,7 +710,7 @@ describe("main – learnings and summary seeding", () => {
 
     expect(fetchPreviousSnapshot).toHaveBeenCalledWith(getToolContext(), 7);
     expect(seedSummaryFile).toHaveBeenCalledWith({
-      tmpdir: "/tmp/inframend-test",
+      tmpdir: "/tmp/infraweaver-test",
       previousSnapshot: "previous snapshot",
     });
     expect(getToolState().summaryFilePath).toBe("/tmp/summary.md");

@@ -86,7 +86,7 @@ Nothing is written to disk. The tool returns content; a human commits it.
 
 ## Verify it yourself
 
-The tool self-tested the rule's **semantics**. It did not *execute* the emitted text — Inframend
+The tool self-tested the rule's **semantics**. It did not *execute* the emitted text — Infraweaver
 bundles neither OPA nor tfpolicy, so it says so (`asserts` / `does_not_assert`) rather than implying
 otherwise. Closing that gap is two commands:
 
@@ -105,7 +105,7 @@ configuration.
 ## The control citation comes from the reviewed table
 
 The spec names a **theme**, not a control. The controls are then looked up through the same
-[compliance crosswalk](https://inframend.dev/docs/compliance) every other finding uses — the 800-53
+[compliance crosswalk](https://infraweaver.dev/docs/compliance) every other finding uses — the 800-53
 spine plus the CSF 2.0 and DORA RTS layers riding on it.
 
 That is deliberate: a generated rule does not get to invent a control mapping. `encryption-at-rest`
@@ -135,6 +135,6 @@ runtime state has no attribute to read, and the honest answer is that it cannot 
 not a rule that quietly evaluates to nothing. The closed operator set is what makes that boundary
 visible instead of discovering it in production.
 
-Authored rules carry a `policy:` rule id rather than the native `inframend:` source, because the
+Authored rules carry a `policy:` rule id rather than the native `infraweaver:` source, because the
 finding is produced by your conftest running your committed policy. We helped write it; we did not
 find it.

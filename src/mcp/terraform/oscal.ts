@@ -1,8 +1,8 @@
 /**
  * Strict OSCAL Assessment Results emitter (the buyer-gated follow-up to the
- * Inframend-native evidence bundle in [[evidence]]).
+ * Infraweaver-native evidence bundle in [[evidence]]).
  *
- * The native bundle is Inframend's own schema; this renders the SAME assessment as
+ * The native bundle is Infraweaver's own schema; this renders the SAME assessment as
  * NIST **OSCAL 1.1.2 Assessment Results** JSON, so a buyer whose GRC tooling
  * imports OSCAL (compliance-trestle / C2P / Auditree) can ingest it directly. It
  * is INDICATIVE (crosswalk-derived, no formal assessment plan) and honest: every
@@ -96,7 +96,7 @@ export interface OscalAssessmentResults {
   };
 }
 
-const NS = "https://inframend.dev/ns/oscal";
+const NS = "https://infraweaver.dev/ns/oscal";
 
 /** name-based (v5-shaped) UUID from a seed, so output is reproducible.
  * Shared with the CycloneDX VEX emitter ([[vex]]) — both artefacts keep the
@@ -191,7 +191,7 @@ export function buildOscalAssessmentResults(args: {
       "import-ap": {
         // No formal assessment plan exists; OSCAL requires import-ap, so we point
         // at a self-describing URN and explain the indicative basis in remarks.
-        href: "urn:inframend:indicative-assessment-plan",
+        href: "urn:infraweaver:indicative-assessment-plan",
         remarks: INDICATIVE_REMARK,
       },
       results: [

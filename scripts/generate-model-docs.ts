@@ -58,7 +58,7 @@ export function renderModelDocs(): string {
   );
   lines.push("");
   lines.push(
-    "Inframend resolves models through the curated alias registry in",
+    "Infraweaver resolves models through the curated alias registry in",
     "[`src/models.ts`](../src/models.ts). Users select a model by **alias slug**",
     "(e.g. `anthropic/claude-fable`), which resolves to a concrete model id —",
     "so version bumps happen in the catalog, not in every workflow file.",
@@ -69,7 +69,7 @@ export function renderModelDocs(): string {
   lines.push("The effective model for a run is resolved with this priority:");
   lines.push("");
   lines.push(
-    "1. **`INFRAMEND_MODEL` env var** — highest priority, an escape hatch that",
+    "1. **`INFRAWEAVER_MODEL` env var** — highest priority, an escape hatch that",
   );
   lines.push(
     "   overrides everything (including Bedrock/Vertex routing). Accepts an alias",
@@ -123,7 +123,7 @@ export function renderModelDocs(): string {
     "  `CLAUDE_CODE_OAUTH_TOKEN`) run on the **Claude Code** harness.",
   );
   lines.push("- Everything else runs on the **OpenCode** harness.");
-  lines.push("- `INFRAMEND_AGENT=claude|opencode` overrides the routing.");
+  lines.push("- `INFRAWEAVER_AGENT=claude|opencode` overrides the routing.");
   lines.push("");
 
   for (const [key, config] of Object.entries(providers)) {

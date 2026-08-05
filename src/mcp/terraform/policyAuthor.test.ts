@@ -383,10 +383,10 @@ describe("emitRego", () => {
     expect(rego).toContain("\\n");
   });
 
-  it("names the rule with the policy: prefix, never the native inframend: source", () => {
+  it("names the rule with the policy: prefix, never the native infraweaver: source", () => {
     const rego = emitRego(spec());
     expect(rego).toContain(authoredRuleId("s3-encryption-aes256"));
-    expect(rego).not.toContain("inframend:s3-encryption-aes256");
+    expect(rego).not.toContain("infraweaver:s3-encryption-aes256");
   });
 
   it("states in the file that the Rego itself was not executed", () => {

@@ -1,6 +1,6 @@
 /**
  * Definition of the `loupe` named subagent — the constrained
- * read-only worker dispatched by Build mode self-review and the in-Inframend
+ * read-only worker dispatched by Build mode self-review and the in-Infraweaver
  * /anneal multi-lens review.
  *
  * The contract: non-mutative + non-recursive.

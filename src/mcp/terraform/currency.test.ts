@@ -28,7 +28,7 @@ import { TerraformVersionCurrencyTool } from "#app/mcp/terraform/tools";
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "inframend-currency-"));
+  const dir = mkdtempSync(join(tmpdir(), "infraweaver-currency-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);

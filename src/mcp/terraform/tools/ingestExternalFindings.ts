@@ -30,7 +30,7 @@ import { log } from "#app/utils/cli";
 
 export const IngestExternalFindingsParams = type({
   "path?": type.string.describe(
-    "path to a CSPM / external-findings JSON file. Defaults to $INFRAMEND_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
+    "path to a CSPM / external-findings JSON file. Defaults to $INFRAWEAVER_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
   ),
   "severity_threshold?": type(
     "'critical' | 'high' | 'medium' | 'low' | 'info'",
@@ -62,7 +62,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
   return tool({
     name: "ingest_external_findings",
     description:
-      "Ingest a CSPM / external cloud-security feed — native `inframend.external-findings/v1` OR a Prowler " +
+      "Ingest a CSPM / external cloud-security feed — native `infraweaver.external-findings/v1` OR a Prowler " +
       "OCSF file (`*.ocsf.json`), auto-detected — and map each alert " +
       "to the exact Terraform resource in the repo, so a runtime cloud finding can enter Remediate WITHOUT " +
       `${PRODUCT_NAME} holding cloud credentials — the customer's tool holds them and emits the JSON; we only read ` +
@@ -81,7 +81,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       // file read); the env-var fallback is operator-controlled, so it stays free.
       const feedPath = path
         ? resolveWithinCwd(cwd, path)
-        : process.env.INFRAMEND_EXTERNAL_FINDINGS_PATH ||
+        : process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH ||
           join(cwd, "external-findings.json");
       // size gate BEFORE the read: the feed is untrusted input and JSON.parse
       // needs the whole string in memory — refuse oversized feeds by name.
@@ -101,7 +101,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       } catch {
         return skipResult(
           "external_findings_not_found",
-          `no external-findings file at ${feedPath} (set the path arg or $INFRAMEND_EXTERNAL_FINDINGS_PATH)`,
+          `no external-findings file at ${feedPath} (set the path arg or $INFRAWEAVER_EXTERNAL_FINDINGS_PATH)`,
           {
             key: "found",
             reasonKey: "reason",
@@ -113,7 +113,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       if (raw === null) {
         return skipResult(
           "external_findings_not_found",
-          `no external-findings file at ${feedPath} (set the path arg or $INFRAMEND_EXTERNAL_FINDINGS_PATH)`,
+          `no external-findings file at ${feedPath} (set the path arg or $INFRAWEAVER_EXTERNAL_FINDINGS_PATH)`,
           {
             key: "found",
             reasonKey: "reason",
@@ -169,7 +169,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         if (feed instanceof type.errors) {
           return skipResult(
             "external_findings_invalid",
-            `external-findings file at ${feedPath} does not match a supported shape (inframend.external-findings/v1 or Prowler OCSF): ${feed.summary}`,
+            `external-findings file at ${feedPath} does not match a supported shape (infraweaver.external-findings/v1 or Prowler OCSF): ${feed.summary}`,
             {
               key: "found",
               reasonKey: "reason",

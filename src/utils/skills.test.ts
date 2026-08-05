@@ -18,7 +18,7 @@ import { log } from "#app/utils/cli";
 
 const successMock = vi.mocked(log.success);
 
-const TEMP = mkdtempSync(join(tmpdir(), "inframend-skills-"));
+const TEMP = mkdtempSync(join(tmpdir(), "infraweaver-skills-"));
 
 afterAll(() => {
   rmSync(TEMP, { recursive: true, force: true });

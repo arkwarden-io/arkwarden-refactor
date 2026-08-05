@@ -12,7 +12,7 @@ import {
 } from "#app/mcp/pr";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
-import { INFRAMEND_DIVIDER } from "#app/utils/buildInframendFooter";
+import { INFRAWEAVER_DIVIDER } from "#app/utils/buildInfraweaverFooter";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 import { $ } from "#app/utils/shell";
 
@@ -234,7 +234,7 @@ describe("UpdatePullRequestBodyTool", () => {
       body: string;
     };
     expect(sent.body).toContain("new description");
-    expect(sent.body).toContain(INFRAMEND_DIVIDER);
+    expect(sent.body).toContain(INFRAWEAVER_DIVIDER);
     expect(toolState.wasUpdated).toBe(true);
   });
 
@@ -242,7 +242,7 @@ describe("UpdatePullRequestBodyTool", () => {
     const { ctx, octokit } = makeToolCtx();
     await runTool(UpdatePullRequestBodyTool(ctx), {
       pull_number: 12,
-      body: `body text\n\n${INFRAMEND_DIVIDER}\n<sup>stale</sup>`,
+      body: `body text\n\n${INFRAWEAVER_DIVIDER}\n<sup>stale</sup>`,
     });
 
     const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as {
@@ -250,8 +250,8 @@ describe("UpdatePullRequestBodyTool", () => {
     };
     expect(sent.body.startsWith("body text")).toBe(true);
     expect(sent.body).not.toContain("stale");
-    expect(sent.body.indexOf(INFRAMEND_DIVIDER)).toBe(
-      sent.body.lastIndexOf(INFRAMEND_DIVIDER),
+    expect(sent.body.indexOf(INFRAWEAVER_DIVIDER)).toBe(
+      sent.body.lastIndexOf(INFRAWEAVER_DIVIDER),
     );
   });
 

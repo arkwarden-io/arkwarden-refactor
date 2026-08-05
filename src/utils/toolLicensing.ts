@@ -2,7 +2,7 @@
  * Tool-licence classification (dependency posture; the "non-permissive-tool
  * confirmation gate").
  *
- * Inframend ORCHESTRATES external tools — it never bundles or redistributes
+ * Infraweaver ORCHESTRATES external tools — it never bundles or redistributes
  * their binaries ("be an orchestrator, not a redistributor"). This module
  * makes the licence of every selectable tool explicit so the engine can DEFAULT
  * to the permissively-licensed tools and treat a non-permissive one (tflint's

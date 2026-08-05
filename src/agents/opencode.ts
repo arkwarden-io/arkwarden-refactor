@@ -4,7 +4,7 @@
  *
  * Architecture, post v2-in-process migration:
  *
- *   1. Spawn ONE `opencode serve --port <p>` subprocess per Inframend run via
+ *   1. Spawn ONE `opencode serve --port <p>` subprocess per Infraweaver run via
  *      `node:child_process.spawn` directly (NOT our `spawn()` wrapper — see
  *      `bootOpencodeServer` for why: long-lived stdio streaming, manual
  *      activity gating against the SDK event loop, killGroup teardown).
@@ -35,7 +35,7 @@
  * What stays identical:
  *   - bash: "deny" via OPENCODE_CONFIG_CONTENT
  *   - OPENCODE_PERMISSION filesystem sandbox — deny-all + allow /tmp
- *   - MCP Inframend server injected via `mcp.<name> = { type: "remote", url }`
+ *   - MCP Infraweaver server injected via `mcp.<name> = { type: "remote", url }`
  *   - ASKPASS for git auth
  *   - codex auth materialization + post-hook writeback
  *   - loupe subagent config / model derivation
@@ -64,7 +64,7 @@ import {
 } from "#app/agents/nativeFsDenies";
 import {
   buildOpencodeSubagentGateSource,
-  INFRAMEND_OPENCODE_GATE_PLUGIN_FILENAME,
+  INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME,
 } from "#app/agents/opencodePlugin";
 import {
   autoSelectModel,
@@ -102,7 +102,7 @@ import {
   TokenQuotaExceededError,
 } from "#app/agents/tokenQuota";
 import { PRODUCT_NAME } from "#app/brand";
-import { inframendMcpName } from "#app/external";
+import { infraweaverMcpName } from "#app/external";
 import { BEDROCK_MODEL_ID_ENV } from "#app/models";
 import type { ToolState } from "#app/toolState";
 import { AGENT_ACTIVITY_TIMEOUT_MS, markActivity } from "#app/utils/activity";
@@ -163,7 +163,7 @@ export function buildSecurityConfig(
       // `{env:VAR}` in remote-MCP header values (opencode.ai/docs/mcp-servers),
       // so the config holds only the placeholder; the raw token reaches the
       // opencode server via MCP_SERVER_TOKEN_ENV on its spawn env (below).
-      [inframendMcpName]: {
+      [infraweaverMcpName]: {
         type: "remote",
         url: ctx.mcpServerUrl,
         headers: { Authorization: `Bearer {env:${MCP_SERVER_TOKEN_ENV}}` },
@@ -1139,7 +1139,7 @@ async function aggregateTurnUsage(
   if (total === 0 && outputTokens === 0 && costUsd === 0) return undefined;
 
   return {
-    agent: "inframend",
+    agent: "infraweaver",
     inputTokens: total,
     outputTokens,
     cacheReadTokens: cacheReadTokens || undefined,
@@ -1161,7 +1161,7 @@ export function buildUsage(
   // errored before any step-finish events landed).
   const t = turn.tokens;
   const fromAccumulator = buildAgentUsage({
-    agent: "inframend",
+    agent: "infraweaver",
     input: t.input,
     output: t.output,
     cacheRead: t.cacheRead,
@@ -1172,7 +1172,7 @@ export function buildUsage(
   if (assistant) {
     const at = assistant.tokens;
     return buildAgentUsage({
-      agent: "inframend",
+      agent: "infraweaver",
       input: at.input || 0,
       output: at.output || 0,
       cacheRead: at.cache?.read || 0,
@@ -1308,7 +1308,7 @@ export const opencode = agent({
     );
     mkdirSync(opencodePluginDir, { recursive: true });
     writeFileSync(
-      join(opencodePluginDir, INFRAMEND_OPENCODE_GATE_PLUGIN_FILENAME),
+      join(opencodePluginDir, INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME),
       buildOpencodeSubagentGateSource(
         ctx.subagentDeniedTools,
         writePolicyPath(ctx.tmpdir),
@@ -1325,7 +1325,7 @@ export const opencode = agent({
     // OPENCODE_PERMISSION has absolute highest precedence (merged after managed/MDM configs).
     // external_directory gates ALL native filesystem tools (Read, Write, Edit, Glob, Grep, etc.)
     // for paths outside the project root. last-match-wins: deny everything, then allow /tmp.
-    // codex auth lives at /var/lib/inframend/opencode/auth.json in CI (see codexHome.ts),
+    // codex auth lives at /var/lib/infraweaver/opencode/auth.json in CI (see codexHome.ts),
     // which is outside /tmp/* — deny-default protects it from native FS tools.
     //
     // read + edit rules deny git surfaces INSIDE the project root, where
@@ -1352,7 +1352,7 @@ export const opencode = agent({
       ...baseAgentEnv(homeEnv, repoDir),
       OPENCODE_CONFIG_CONTENT: buildSecurityConfig(ctx, model),
       OPENCODE_PERMISSION: permissionOverride,
-      // the opencode server expands {env:INFRAMEND_MCP_TOKEN} in the MCP header
+      // the opencode server expands {env:INFRAWEAVER_MCP_TOKEN} in the MCP header
       // from here; set only on this spawn env (not process.env) so the MCP shell
       // sandbox + any dependency-install subprocess never inherit it.
       [MCP_SERVER_TOKEN_ENV]: ctx.mcpServerToken,

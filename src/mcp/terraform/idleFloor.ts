@@ -297,7 +297,7 @@ export function renderCostMarkdown(
     "",
     "---",
     "",
-    `generated-by: inframend ${toolVersion} · prices: Azure list, ${report.region}, ${report.priced_at}`,
+    `generated-by: infraweaver ${toolVersion} · prices: Azure list, ${report.region}, ${report.priced_at}`,
     "",
   );
   return lines.join("\n");

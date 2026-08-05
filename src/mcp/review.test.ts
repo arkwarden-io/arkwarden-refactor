@@ -313,7 +313,7 @@ describe("formatDroppedCommentsNote", () => {
 describe("reviewSkipDecision", () => {
   // GitHub 422s `event: "COMMENT"` reviews with no body + no comments
   // ("{\"message\":\"Unprocessable Entity\",\"errors\":[\"\"]}"). verified
-  // empirically against repos/inframend/preview-546-run-issues-fixes/pulls/1
+  // empirically against repos/infraweaver/preview-546-run-issues-fixes/pulls/1
   // with and without commit_id set. the skip function must return a decision
   // for every shape that lands on that API call.
 
@@ -531,7 +531,7 @@ const TRANSIENT_422 = () =>
   octokitErr(422, "An internal error occurred, please try again.");
 
 /** an empty outstanding-threads GraphQL page — the approval gate sees 0
- *  Inframend threads and lets an approval through. Tests exercising the gate
+ *  Infraweaver threads and lets an approval through. Tests exercising the gate
  *  override `octokit.graphql`. */
 const noOutstandingThreadsPage = () => ({
   repository: {
@@ -807,7 +807,7 @@ describe("CreatePullRequestReviewTool", () => {
       node_id: `node-${id}`,
       html_url: `https://github.test/review/${id}`,
       state: "COMMENTED",
-      user: { login: "inframend[bot]" },
+      user: { login: "infraweaver[bot]" },
       submitted_at: "2026-06-10T00:00:00Z",
     },
   });
@@ -849,8 +849,8 @@ describe("CreatePullRequestReviewTool", () => {
     expect(result.reason).toMatch(/nothing to post/);
   });
 
-  it("blocks an approval while an unresolved Inframend review thread remains open (#990)", async () => {
-    // graphql reports one unresolved inframend-authored root thread → the gate
+  it("blocks an approval while an unresolved Infraweaver review thread remains open (#990)", async () => {
+    // graphql reports one unresolved infraweaver-authored root thread → the gate
     // must reject the approval before any createReview call.
     const createReview = vi.fn();
     const graphql = vi.fn(async () => ({
@@ -861,7 +861,9 @@ describe("CreatePullRequestReviewTool", () => {
             nodes: [
               {
                 isResolved: false,
-                comments: { nodes: [{ author: { login: "inframend[bot]" } }] },
+                comments: {
+                  nodes: [{ author: { login: "infraweaver[bot]" } }],
+                },
               },
             ],
           },
@@ -878,11 +880,11 @@ describe("CreatePullRequestReviewTool", () => {
         pull_number: 5,
         approved: true,
       }),
-    ).rejects.toThrow(/cannot approve: 1 unresolved Inframend review thread/);
+    ).rejects.toThrow(/cannot approve: 1 unresolved Infraweaver review thread/);
     expect(createReview).not.toHaveBeenCalled();
   });
 
-  it("allows an approval once all Inframend threads are resolved (gate passes)", async () => {
+  it("allows an approval once all Infraweaver threads are resolved (gate passes)", async () => {
     // default makeCtx graphql returns no outstanding threads.
     const createReview = vi.fn().mockResolvedValue(reviewResponse(70));
     const ctx = makeCtx({

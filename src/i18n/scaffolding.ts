@@ -12,7 +12,7 @@
  *
  * Translation provenance: the non-English entries are machine translations pending
  * a native-speaker review pass (same posture as the website catalogs). The glossary
- * is honoured — the product names Inframend / Remediate and the `@inframend fix`
+ * is honoured — the product names Infraweaver / Remediate and the `@infraweaver fix`
  * command, plus Terraform / PR, stay verbatim in every language.
  */
 
@@ -120,7 +120,7 @@ export function dashboardStrings(
 }
 
 /**
- * Fixed "chrome" labels Inframend renders around its comments/PRs/reviews: the
+ * Fixed "chrome" labels Infraweaver renders around its comments/PRs/reviews: the
  * footer's model prefix and the action-link labels (the `[… ➔](url)` buttons in a
  * comment footer). The link TARGET and the `➔` glyph are the caller's; only the
  * label text is localized. Model names and product names stay verbatim.

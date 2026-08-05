@@ -9,10 +9,10 @@
 # TWO WAYS to measure drift:
 #   1. Sovereign / zero-credential (this file's default): your CI runs
 #      `terraform plan` where the cloud creds already live and writes the plan out
-#      as JSON; Inframend reads that artifact via `detect_plan_drift` and never
+#      as JSON; Infraweaver reads that artifact via `detect_plan_drift` and never
 #      holds a cloud credential itself. Point it at the file with
-#      INFRAMEND_PLAN_JSON_PATH.
-#   2. Inframend plans against live state itself (needs a plan-only cloud role via
+#      INFRAWEAVER_PLAN_JSON_PATH.
+#   2. Infraweaver plans against live state itself (needs a plan-only cloud role via
 #      OIDC). Use this when your CI isn't already producing a plan — see the
 #      commented block at the bottom.
 #
@@ -22,7 +22,7 @@
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: inframend-drift-detect
+name: infraweaver-drift-detect
 
 on:
   schedule:
@@ -35,7 +35,7 @@ permissions:
   id-token: write # OIDC → plan-only cloud role (used to PRODUCE the plan artifact)
 
 concurrency:
-  group: inframend-drift-detect
+  group: infraweaver-drift-detect
   cancel-in-progress: true
 
 jobs:
@@ -59,32 +59,32 @@ jobs:
       # credentials stored (a short-lived role, discarded when the job ends). The
       # role is read-only + state-backend access ONLY — `terraform plan` never
       # mutates infrastructure. These creds are used HERE (to produce the plan
-      # artifact), NOT by Inframend — Inframend only reads the JSON output.
+      # artifact), NOT by Infraweaver — Infraweaver only reads the JSON output.
       - name: Configure AWS credentials (plan-only, OIDC)
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
-          role-to-assume: arn:aws:iam::<acct>:role/inframend-plan-readonly
+          role-to-assume: arn:aws:iam::<acct>:role/infraweaver-plan-readonly
           aws-region: eu-west-2
 
       # Produce the plan artifact. `-refresh-only` surfaces exactly the drift
       # between live state and the (unchanged) code; `terraform show -json` writes
-      # the machine-readable plan document Inframend reads.
+      # the machine-readable plan document Infraweaver reads.
       - name: Plan + export JSON
         run: |
           terraform init -input=false
           terraform plan -refresh-only -out plan.out
           terraform show -json plan.out > plan.json
 
-      - name: Inframend drift detect
+      - name: Infraweaver drift detect
         id: drift
-        uses: IgnatG/inframend-action@main
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: driftdetect # vetted, read-only — reports drift, opens no PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Zero-credential: Inframend reads the plan artifact produced above and
+          # Zero-credential: Infraweaver reads the plan artifact produced above and
           # never touches the cloud itself.
-          INFRAMEND_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json
+          INFRAWEAVER_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json
 
       # Optional: fail the scheduled run (and surface a notification) on drift.
       - name: Flag drift
@@ -92,10 +92,10 @@ jobs:
         env:
           DRIFTED: ${{ steps.drift.outputs.drifted_resources }}
         run: |
-          echo "::warning::Inframend detected infrastructure drift — $DRIFTED resource(s) differ from the committed Terraform. Review the run summary."
+          echo "::warning::Infraweaver detected infrastructure drift — $DRIFTED resource(s) differ from the committed Terraform. Review the run summary."
 
-# ── Alternative: let Inframend plan against live state itself ──────────────────
+# ── Alternative: let Infraweaver plan against live state itself ──────────────────
 # If your CI isn't already producing a plan artifact, drop the "Plan + export
-# JSON" step and the INFRAMEND_PLAN_JSON_PATH env var, and keep the OIDC
-# credentials step — Inframend will run the read-only plan against live state
+# JSON" step and the INFRAWEAVER_PLAN_JSON_PATH env var, and keep the OIDC
+# credentials step — Infraweaver will run the read-only plan against live state
 # (`terraform_plan`) as the fallback path. Everything else stays the same.

@@ -177,7 +177,7 @@ describe("renderCostMarkdown", () => {
     expect(md).toContain(IDLE_FLOOR_DOES_NOT_ASSERT);
     expect(md).toContain("azurerm_service_plan.api");
     expect(md).toContain("main.tf:2");
-    expect(md).toContain("generated-by: inframend 1.2.3");
+    expect(md).toContain("generated-by: infraweaver 1.2.3");
   });
 
   it("is deterministic — an unchanged config re-renders byte-identically", () => {

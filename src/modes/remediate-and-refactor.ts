@@ -31,7 +31,7 @@ This mode composes the **Remediate** and **Refactor** verbs into a single run. I
 
 4. **push + ONE PR with TWO proofs**: \`${t("push_branch")}\` the branch, then \`${t("create_pull_request")}\` (omit \`base\`). Build the body with the **Refactor PR format** below, and use its **Composition** section: a \`## Validation\` section for the fix (the ✗→✓ result + per-concern Was/Changed/Safe-because) AND a \`## Equivalence proof\` section for the refactor — distinct, never entangled. Never auto-merge.
 
-5. **guardrails** (always): one fix group + one refactor per PR; only modify \`*.tf\`/\`*.tfvars\` (documentation writes limited to \`modules/**/README.md\` and \`docs/inframend/**\`, and only when \`docs\` is enabled); a separate-repo module is READ-ONLY (never write to it, never edit vendored module code); never auto-merge.
+5. **guardrails** (always): one fix group + one refactor per PR; only modify \`*.tf\`/\`*.tfvars\` (documentation writes limited to \`modules/**/README.md\` and \`docs/infraweaver/**\`, and only when \`docs\` is enabled); a separate-repo module is READ-ONLY (never write to it, never edit vendored module code); never auto-merge.
 
 6. **finalize**: \`${t("report_progress")}\` once with a summary — the group fixed (resolved ✅ / still-open), what was modularised + the equivalence verdict, and the PR link (or the exact tool error if a step failed). If only one half was possible (clean scan → pure refactor, or unprovable refactor → fix only), say so honestly.
 

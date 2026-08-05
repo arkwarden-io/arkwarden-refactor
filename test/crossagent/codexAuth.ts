@@ -22,7 +22,7 @@ import { defineFixture } from "../utils.ts";
  *   - the refresh chain advances during the run (proving the refresh path
  *     works end-to-end against live Codex auth servers).
  *   - detectCodexRefresh() would surface the rotation to entryPost.ts for
- *     write-back to Inframend's secret store.
+ *     write-back to Infraweaver's secret store.
  *
  * the post-hook itself runs in a separate GHA `post:` step and is not
  * invoked by `pnpm runtest`. instead, this test asserts the on-disk auth.json
@@ -100,8 +100,8 @@ export const test: TestRunnerOptions = {
   validator,
   agents: ["opencode"],
   env: {
-    INFRAMEND_MODEL: "openai/gpt",
-    INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1",
+    INFRAWEAVER_MODEL: "openai/gpt",
+    INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1",
   },
   coverage: [
     "src/utils/codexHome.ts",
@@ -111,7 +111,7 @@ export const test: TestRunnerOptions = {
   ],
   // forks + contributors without the Codex secret skip cleanly rather than
   // failing on `auth_materialized=✗` and (with fail-fast: true) cascading
-  // cancellation across the rest of the matrix. CI on `inframend/app` and
+  // cancellation across the rest of the matrix. CI on `infraweaver/app` and
   // dev-local with `.env` both have the secret and run the test as normal.
   skipIf: () => (process.env.CODEX_AUTH_JSON ? null : "CODEX_AUTH_JSON unset"),
 };

@@ -8,10 +8,11 @@ import {
 } from "#app/models";
 import type { UserFacingLanguage } from "#app/utils/payload";
 
-export const INFRAMEND_DIVIDER = "<!-- INFRAMEND_DIVIDER_DO_NOT_REMOVE_PLZ -->";
+export const INFRAWEAVER_DIVIDER =
+  "<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->";
 
-export interface BuildInframendFooterParams {
-  /** add "via Inframend" link */
+export interface BuildInfraweaverFooterParams {
+  /** add "via Infraweaver" link */
   triggeredBy?: boolean;
   /** arbitrary custom parts (e.g., action links) */
   customParts?: string[] | undefined;
@@ -65,11 +66,11 @@ function formatModelLabel(params: {
 }
 
 /**
- * build a inframend footer with configurable parts
+ * build a infraweaver footer with configurable parts
  * order: action links (customParts) > model > attribution
  */
-export function buildInframendFooter(
-  params: BuildInframendFooterParams,
+export function buildInfraweaverFooter(
+  params: BuildInfraweaverFooterParams,
 ): string {
   const parts: string[] = [];
 
@@ -88,14 +89,14 @@ export function buildInframendFooter(
     );
   }
 
-  return `\n\n${INFRAMEND_DIVIDER}\n<sup>${parts.join(" ｜ ")}</sup>`;
+  return `\n\n${INFRAWEAVER_DIVIDER}\n<sup>${parts.join(" ｜ ")}</sup>`;
 }
 
 /**
- * strip any existing inframend footer from a comment body
+ * strip any existing infraweaver footer from a comment body
  */
 export function stripExistingFooter(body: string): string {
-  const dividerIndex = body.indexOf(INFRAMEND_DIVIDER);
+  const dividerIndex = body.indexOf(INFRAWEAVER_DIVIDER);
   if (dividerIndex === -1) {
     return body;
   }

@@ -30,7 +30,7 @@ import { log } from "#app/utils/cli";
 
 export const DetectPlanDriftParams = type({
   "path?": type.string.describe(
-    "path to a `terraform show -json` plan artifact. Defaults to $INFRAMEND_PLAN_JSON_PATH, then ./plan.json.",
+    "path to a `terraform show -json` plan artifact. Defaults to $INFRAWEAVER_PLAN_JSON_PATH, then ./plan.json.",
   ),
   "severity_threshold?": type(
     "'critical' | 'high' | 'medium' | 'low' | 'info'",
@@ -83,7 +83,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         // fallback is operator-controlled, so it stays unconfined.
         const planPath = path
           ? resolveWithinCwd(cwd, path)
-          : process.env.INFRAMEND_PLAN_JSON_PATH || join(cwd, "plan.json");
+          : process.env.INFRAWEAVER_PLAN_JSON_PATH || join(cwd, "plan.json");
         let raw: string;
         try {
           raw = readFileSync(planPath, "utf8");
@@ -91,7 +91,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
           return skipResult(
             "plan_artifact_not_found",
             `no plan artifact at ${planPath} (write one with \`terraform show -json plan.out > plan.json\`, ` +
-              `or set the path arg / $INFRAMEND_PLAN_JSON_PATH)`,
+              `or set the path arg / $INFRAWEAVER_PLAN_JSON_PATH)`,
             {
               key: "found",
               reasonKey: "reason",

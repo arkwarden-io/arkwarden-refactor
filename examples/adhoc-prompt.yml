@@ -11,9 +11,9 @@
 # vetted CI run. Use `prompt:` only for un-pinned ad-hoc work; use the
 # composable instruction inputs (review_instructions / remediation_instructions
 # / refactor_instructions) to add org policy to the vetted modes; use the
-# `@inframend fix …` comment for comment-driven fixes.
+# `@infraweaver fix …` comment for comment-driven fixes.
 
-name: inframend-adhoc
+name: infraweaver-adhoc
 
 on:
   workflow_dispatch:
@@ -28,7 +28,7 @@ permissions:
   pull-requests: write # only needed if the task should open a PR
 
 concurrency:
-  group: inframend-adhoc
+  group: infraweaver-adhoc
   cancel-in-progress: false
 
 jobs:
@@ -41,8 +41,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Run Inframend (un-pinned, free-form)
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver (un-pinned, free-form)
+        uses: infraweaver-io/infraweaver-action@main
         with:
           # NO `mode:` here — that's what makes the prompt effective. Pinning a
           # vetted mode alongside `prompt:` runs the mode's built-in standard

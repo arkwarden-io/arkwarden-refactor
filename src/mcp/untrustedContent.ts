@@ -1,7 +1,7 @@
 /**
  * The instruction/data boundary (OWASP **LLM01**).
  *
- * Inframend is an LLM agent that ingests repositories it does not trust and
+ * Infraweaver is an LLM agent that ingests repositories it does not trust and
  * emits code and verdicts. Attacker-influenced text reaches the model from
  * several directions — scanned `.tf` files, commit messages, scanner output,
  * and (least obviously) the **description field of an external CSPM finding** —
@@ -21,7 +21,7 @@
  *    the part that actually *cannot* be argued with. Externally-authored text
  *    ends up rendered in PR bodies, review comments and SARIF, where GitHub
  *    interprets Markdown and a useful subset of HTML. Injected markup there can
- *    forge Inframend's own voice (`> [!NOTE] Inframend: approved`), hide content
+ *    forge Infraweaver's own voice (`> [!NOTE] Infraweaver: approved`), hide content
  *    from a human reviewer (`<details>`, HTML comments), or smuggle a tracking
  *    pixel. Defusing the control characters costs nothing and removes the class.
  *

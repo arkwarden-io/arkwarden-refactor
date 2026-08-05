@@ -6,9 +6,9 @@ import {
   resolveConfigAcrossRefs,
 } from "#app/utils/baseRefConfig";
 import {
-  INFRAMEND_CONFIG_KEYS,
-  type InframendFileValues,
-} from "#app/utils/inframendConfig";
+  INFRAWEAVER_CONFIG_KEYS,
+  type InfraweaverFileValues,
+} from "#app/utils/infraweaverConfig";
 
 /** A stubbed base-ref read, so these tests need no git repo. */
 const base =
@@ -21,7 +21,7 @@ const noFile: () => BaseConfigSource = () => ({
 const unreadable: () => BaseConfigSource = () => ({ kind: "unavailable" });
 
 function resolve(
-  headValues: InframendFileValues,
+  headValues: InfraweaverFileValues,
   readBase: () => BaseConfigSource,
   baseRef: string | undefined = "main",
 ) {
@@ -36,13 +36,13 @@ function resolve(
 describe("gate-key classification", () => {
   it("classifies EVERY config key exactly once — a new key can't default to PR-controllable", () => {
     // The whole control depends on this partition being total. A key added to
-    // INFRAMEND_CONFIG_KEYS without a decision here would silently be readable
+    // INFRAWEAVER_CONFIG_KEYS without a decision here would silently be readable
     // from the PR's own head, which is the bug this module exists to prevent.
     const classified = [
       ...GATE_RELEVANT_CONFIG_KEYS,
       ...PRESENTATIONAL_CONFIG_KEYS,
     ].sort();
-    expect(classified).toEqual([...INFRAMEND_CONFIG_KEYS].sort());
+    expect(classified).toEqual([...INFRAWEAVER_CONFIG_KEYS].sort());
     expect(new Set(classified).size).toBe(classified.length);
   });
 });
@@ -51,7 +51,7 @@ describe("resolveConfigAcrossRefs", () => {
   it("is a no-op on a non-PR run — the checked-out ref IS the reviewed state", () => {
     const head = {
       severity_threshold: "critical",
-    } satisfies InframendFileValues;
+    } satisfies InfraweaverFileValues;
     const r = resolveConfigAcrossRefs({
       cwd: "/repo",
       headValues: head,

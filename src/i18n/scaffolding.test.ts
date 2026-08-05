@@ -17,9 +17,9 @@ describe("dashboardStrings", () => {
   it("keeps the product/command glossary verbatim in every language", () => {
     for (const lang of LANGS) {
       const t = dashboardStrings(lang);
-      // Inframend + @inframend fix are never translated (the A.3 glossary rule).
-      expect(t.maintainedBy).toContain("Inframend");
-      expect(t.openOnDemand).toContain("`@inframend fix …`");
+      // Infraweaver + @infraweaver fix are never translated (the A.3 glossary rule).
+      expect(t.maintainedBy).toContain("Infraweaver");
+      expect(t.openOnDemand).toContain("`@infraweaver fix …`");
       expect(t.openOnDemand).toContain("Remediate");
     }
   });

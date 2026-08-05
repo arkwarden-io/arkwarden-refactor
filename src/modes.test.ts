@@ -61,10 +61,12 @@ describe("computeModes", () => {
     const opencodeBuild = computeModes("opencode").find(
       (m) => m.name === "Build",
     );
-    expect(claudeBuild?.prompt).toContain("mcp__inframend__checkout_pr");
-    expect(claudeBuild?.prompt).not.toContain("inframend_checkout_pr");
-    expect(opencodeBuild?.prompt).toContain("inframend_checkout_pr");
-    expect(opencodeBuild?.prompt).not.toContain("mcp__inframend__checkout_pr");
+    expect(claudeBuild?.prompt).toContain("mcp__infraweaver__checkout_pr");
+    expect(claudeBuild?.prompt).not.toContain("infraweaver_checkout_pr");
+    expect(opencodeBuild?.prompt).toContain("infraweaver_checkout_pr");
+    expect(opencodeBuild?.prompt).not.toContain(
+      "mcp__infraweaver__checkout_pr",
+    );
   });
 
   it("embeds the review summary format into both review modes", () => {
@@ -157,7 +159,7 @@ describe("static mode exports", () => {
   it("modes is the opencode-rendered list", () => {
     expect(modes.map((m) => m.name)).toEqual(EXPECTED_MODE_NAMES);
     const task = modes.find((m) => m.name === "Task");
-    expect(task?.prompt).toContain("inframend_report_progress");
+    expect(task?.prompt).toContain("infraweaver_report_progress");
   });
 
   it("BUILTIN_MODE_NAMES mirrors the mode list and has no duplicates", () => {
@@ -167,7 +169,7 @@ describe("static mode exports", () => {
 
   it("every mode prompt interpolates its shared constants (no stringified objects)", () => {
     // Guards the src/modes/ split: each mode factory imports the shared
-    // constants (PR formats, headings, inframendMcpName) itself. Interpolating
+    // constants (PR formats, headings, infraweaverMcpName) itself. Interpolating
     // an object/array/function by mistake would surface as `[object Object]`
     // in the rendered prompt — a broken-wiring signature this catches for both
     // agents, on top of the per-mode content assertions above.

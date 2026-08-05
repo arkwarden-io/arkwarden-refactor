@@ -10,12 +10,12 @@ import type { UserFacingLanguage } from "#app/utils/payload";
 
 /**
  * The per-repo "Remediation Dashboard" issue (Renovate's single pinned
- * Dependency Dashboard, mapped to Inframend). ONE issue per repo gives the
+ * Dependency Dashboard, mapped to Infraweaver). ONE issue per repo gives the
  * maintainer a stable, at-a-glance view of the Terraform remediation state:
  * which remediation PRs are open, which concern-groups are waiting (held back by
  * the per-run/concurrency caps), and which findings are suppressed. A waiting
  * group is opened on demand from the dashboard's Remediate button or a
- * `@inframend fix …` comment — the surfaces that actually dispatch a run.
+ * `@infraweaver fix …` comment — the surfaces that actually dispatch a run.
  *
  * This file is the engine seam: a pure body renderer (`buildDashboardBody`) and
  * an upsert tool that finds-or-creates the single issue. Each waiting row carries
@@ -27,9 +27,9 @@ import type { UserFacingLanguage } from "#app/utils/payload";
  */
 
 /** trailing marker that identifies the dashboard issue when we search for it. */
-export const DASHBOARD_MARKER = "<!-- inframend:remediation-dashboard -->";
+export const DASHBOARD_MARKER = "<!-- infraweaver:remediation-dashboard -->";
 /** label applied to the dashboard issue (the primary find key + a pin target). */
-export const DASHBOARD_LABEL = "inframend-dashboard";
+export const DASHBOARD_LABEL = "infraweaver-dashboard";
 export const DASHBOARD_TITLE = `${PRODUCT_NAME} — Remediation Dashboard`;
 
 export interface DashboardOpenPr {

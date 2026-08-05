@@ -1,9 +1,9 @@
-# Inframend MCP server (IDE integration)
+# Infraweaver MCP server (IDE integration)
 
-`inframend mcp` runs a **local, read-only MCP server over stdio** that exposes Inframend's Terraform
+`infraweaver mcp` runs a **local, read-only MCP server over stdio** that exposes Infraweaver's Terraform
 intelligence to any MCP client (Claude Code, Cursor, Windsurf). It holds no cloud or GitHub
 credentials — it can't push, comment, or open PRs.
 
-📖 **Full guide:** <https://inframend.dev/docs/mcp>
+📖 **Full guide:** <https://infraweaver.dev/docs/mcp>
 
-Maintained on the Inframend docs site (the single source of truth).
+Maintained on the Infraweaver docs site (the single source of truth).

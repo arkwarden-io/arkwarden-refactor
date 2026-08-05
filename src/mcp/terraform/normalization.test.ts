@@ -26,7 +26,7 @@ import {
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "inframend-normalize-"));
+  const dir = mkdtempSync(join(tmpdir(), "infraweaver-normalize-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);

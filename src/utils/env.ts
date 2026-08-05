@@ -19,10 +19,10 @@ export function readEnv(name: string): string | undefined {
   return value && value.length > 0 ? value : undefined;
 }
 
-/** The action's shared temp dir, or undefined outside a Inframend action run
- *  (created by `createTempDirectory()` in setup.ts, which sets INFRAMEND_TEMP_DIR). */
+/** The action's shared temp dir, or undefined outside a Infraweaver action run
+ *  (created by `createTempDirectory()` in setup.ts, which sets INFRAWEAVER_TEMP_DIR). */
 export function readTempDir(): string | undefined {
-  return process.env.INFRAMEND_TEMP_DIR || undefined;
+  return process.env.INFRAWEAVER_TEMP_DIR || undefined;
 }
 
 /**
@@ -68,7 +68,7 @@ export function githubContext(): GitHubContext {
 /**
  * The action's shared temp dir, throwing when it isn't set — the single home for
  * the guard that ~9 call sites previously re-implemented with drifting messages.
- * Pass `context` (a tool name) to keep the "must run in inframend action context"
+ * Pass `context` (a tool name) to keep the "must run in infraweaver action context"
  * hint the checkout/commit tools surfaced.
  */
 export function getTempDir(context?: string): string {
@@ -76,8 +76,8 @@ export function getTempDir(context?: string): string {
   if (!tempDir) {
     throw new Error(
       context
-        ? `INFRAMEND_TEMP_DIR not set - ${context} must run in inframend action context`
-        : "INFRAMEND_TEMP_DIR not set",
+        ? `INFRAWEAVER_TEMP_DIR not set - ${context} must run in infraweaver action context`
+        : "INFRAWEAVER_TEMP_DIR not set",
     );
   }
   return tempDir;

@@ -50,12 +50,12 @@ export async function resolveCloudCredential(
 }
 
 /**
- * Ingest seam — POST a finished run's findings/posture to Inframend Cloud
+ * Ingest seam — POST a finished run's findings/posture to Infraweaver Cloud
  * so the dashboard reflects this repo. This is the explicit ORG-TOKEN path: the
  * caller passes the `tmnd_` token (the `api_token` input); the tokenless GitHub
  * App path reports differently and standalone OSS runs don't report at all.
  *
- * The wire shape matches inframend-ui `reportSchema`
+ * The wire shape matches infraweaver-ui `reportSchema`
  * (src/features/api/schemas.ts) — kept in sync by hand across the action ⇄ cloud
  * JSON boundary (the two codebases can't share types).
  */
@@ -113,7 +113,7 @@ function normalizeMode(mode: string | undefined): string | undefined {
   return RUN_MODES.has(aliased) ? aliased : undefined;
 }
 
-/** the Cloud-bound refactor (modularise) verdict, mirrors inframend-ui
+/** the Cloud-bound refactor (modularise) verdict, mirrors infraweaver-ui
  *  reportSchema.run.refactor.equivalence_verdict. */
 export type RefactorVerdict =
   | "equivalence-proven"
@@ -126,7 +126,7 @@ export type RefactorVerdict =
  * EQUIVALENCE proof when one ran (b.1/b.2/b.3), else the b.4 `proposed — unproven`
  * marker — an equivalence proof always wins, so a change is never both. Asserts
  * only what the engine proved: a failed/absent proof is reported as such, never
- * upgraded. Pure over `toolState`. Mirrors inframend-ui reportSchema.run.refactor.
+ * upgraded. Pure over `toolState`. Mirrors infraweaver-ui reportSchema.run.refactor.
  */
 export function buildRefactorReport(toolState: ToolState):
   | {
@@ -187,7 +187,7 @@ export function buildReportBody(toolState: ToolState) {
     // The maintained-pack control ids this concern evidences (CE / ISO 27001 /
     // NCSC), the engine⇄Cloud join key the dashboard's per-control verdicts and
     // required-control gate key on (empty array = no mapping). See
-    // crosswalk.packControlsForConcern — hand-synced with inframend-ui pack.ts.
+    // crosswalk.packControlsForConcern — hand-synced with infraweaver-ui pack.ts.
     compliance: packControlsForConcern(c),
     // 2b-viii: the composite risk score (CVSS anchor + exposure + fix-with-proof
     // boost) so the Cloud dashboard can surface the "top N that matter".
@@ -260,7 +260,7 @@ export function buildReportBody(toolState: ToolState) {
 }
 
 /**
- * Best-effort report of this run to Inframend Cloud. No-ops (silently) when:
+ * Best-effort report of this run to Infraweaver Cloud. No-ops (silently) when:
  *   - `API_URL` unset — standalone BYOK; don't POST into the marketing host.
  *   - no scan ran (`lastScanConcerns` undefined) — nothing to report.
  *   - no credential — neither an `api_token` nor a mintable GitHub Actions OIDC

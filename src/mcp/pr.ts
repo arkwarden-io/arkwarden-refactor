@@ -8,9 +8,9 @@ import {
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import {
-  buildInframendFooter,
+  buildInfraweaverFooter,
   stripExistingFooter,
-} from "#app/utils/buildInframendFooter";
+} from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
@@ -95,7 +95,7 @@ function buildPrBodyWithFooter(
   ctx: GitHubWriteToolContext,
   body: string,
 ): string {
-  const footer = buildInframendFooter({
+  const footer = buildInfraweaverFooter({
     triggeredBy: true,
     model: ctx.toolState.model,
     fallbackFrom: ctx.toolState.modelFallback?.from,

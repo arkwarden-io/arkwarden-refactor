@@ -298,7 +298,7 @@ function planSignature(s: PlanSummary): string {
 }
 
 /**
- * Compare two consecutive plans for stability. Inframend never `apply`s (it only
+ * Compare two consecutive plans for stability. Infraweaver never `apply`s (it only
  * opens PRs), so a true "no perpetual diff after apply" cannot be proven here —
  * but a fix whose plan is non-deterministic (e.g. `timestamp()`, `uuid()`, an
  * unkeyed `random_*`, or a data source that varies run-to-run) yields a DIFFERENT

@@ -65,7 +65,7 @@ import {
   TokenQuotaExceededError,
 } from "#app/agents/tokenQuota";
 import { PRODUCT_NAME } from "#app/brand";
-import { inframendMcpName } from "#app/external";
+import { infraweaverMcpName } from "#app/external";
 import {
   BEDROCK_MODEL_ID_ENV,
   isBedrockAnthropicId,
@@ -116,7 +116,7 @@ async function installClaudeCli(): Promise<string> {
 
 /**
  * Native claude-code tools that execute arbitrary shell/code and therefore
- * bypass Inframend's security boundary (the restricted MCP `shell` tool with a
+ * bypass Infraweaver's security boundary (the restricted MCP `shell` tool with a
  * filtered, secret-free env). These run inside the agent process with full env,
  * so leaving any of them enabled defeats both `shell: "disabled"` AND the
  * env-filtering that the MCP shell relies on even when shell is enabled.
@@ -149,7 +149,7 @@ const CLAUDE_DISALLOWED_TOOLS = CLAUDE_EXEC_TOOL_DENY_RULES.join(",");
 // `headers` (code.claude.com/docs/en/mcp-configuration "Environment variable
 // expansion"), so the on-disk mcp.json carries only this placeholder — never the
 // raw token, which travels via MCP_SERVER_TOKEN_ENV on the agent's spawn env.
-const INFRAMEND_MCP_AUTH_HEADER = `Bearer \${${MCP_SERVER_TOKEN_ENV}}`;
+const INFRAWEAVER_MCP_AUTH_HEADER = `Bearer \${${MCP_SERVER_TOKEN_ENV}}`;
 
 export function writeMcpConfig(ctx: AgentRunContext): string {
   const configDir = join(ctx.tmpdir, ".claude");
@@ -167,10 +167,10 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
     configPath,
     JSON.stringify({
       mcpServers: {
-        [inframendMcpName]: {
+        [infraweaverMcpName]: {
           type: "http",
           url: ctx.mcpServerUrl,
-          headers: { Authorization: INFRAMEND_MCP_AUTH_HEADER },
+          headers: { Authorization: INFRAWEAVER_MCP_AUTH_HEADER },
         },
         ...(terraformMcp.kind === "available"
           ? {
@@ -231,7 +231,7 @@ function writePretoolGateAssets(
     ),
   );
   chmodSync(scriptPath, 0o755);
-  const settingsPath = join(ctx.tmpdir, "inframend-claude-settings.json");
+  const settingsPath = join(ctx.tmpdir, "infraweaver-claude-settings.json");
   const settings = buildClaudePretoolGateSettings(
     scriptPath,
     CLAUDE_EXEC_TOOL_DENY_RULES,
@@ -1200,11 +1200,11 @@ const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
  * hook curls it on every stop; an absent value disables the hook (e.g.
  * non-CI local dev paths that don't install managed settings either).
  */
-const STOP_HOOK_GATE_URL_ENV = "INFRAMEND_GATE_URL";
+const STOP_HOOK_GATE_URL_ENV = "INFRAWEAVER_GATE_URL";
 // `_TOKEN` suffix is intentional: filterEnv() strips it from the agent's shell
 // sandbox, so only the Stop hook (a child of this process) can authenticate to
 // the gate server. See gateServer.ts.
-const STOP_HOOK_GATE_TOKEN_ENV = "INFRAMEND_GATE_TOKEN";
+const STOP_HOOK_GATE_TOKEN_ENV = "INFRAWEAVER_GATE_TOKEN";
 
 /**
  * managed Stop hook. swaps the old `--resume <sessionId>` follow-up
@@ -1234,7 +1234,7 @@ export function buildStopHookScript(): string {
     // silent allow). fail the same way, but say why — the gate server's
     // delivery accounting (commit-on-flush) keeps its state consistent either
     // way, this is purely for operator visibility.
-    'command -v jq >/dev/null 2>&1 || { echo "inframend-stop-hook: jq not found — allowing stop" >&2; exit 0; }',
+    'command -v jq >/dev/null 2>&1 || { echo "infraweaver-stop-hook: jq not found — allowing stop" >&2; exit 0; }',
     "cat >/dev/null",
     // a curl failure (timeout, refused) falls back to an allow. the gate
     // server only commits budget/one-shot state once the response has flushed
@@ -1243,7 +1243,7 @@ export function buildStopHookScript(): string {
     'response=$(curl -fsS --max-time 30 -H "Authorization: Bearer $tok" "$url" 2>/dev/null || printf \'{"block":false}\')',
     // tolerate an unparseable body (proxy interference, truncation): fall
     // back to an allow with a stderr note instead of dying under `set -e`.
-    'block=$(printf "%s" "$response" | jq -r ".block // false" 2>/dev/null || { echo "inframend-stop-hook: unparseable gate response — allowing stop" >&2; printf "false"; })',
+    'block=$(printf "%s" "$response" | jq -r ".block // false" 2>/dev/null || { echo "infraweaver-stop-hook: unparseable gate response — allowing stop" >&2; printf "false"; })',
     'if [ "$block" != "true" ]; then exit 0; fi',
     'reason=$(printf "%s" "$response" | jq -r ".reason // \\"\\"")',
     'if [ -z "$reason" ]; then exit 0; fi',
@@ -1407,7 +1407,7 @@ export const claude = agent({
     // `buildStopHookScript` for the cost rationale (PR #792 audit) and
     // `gateServer.ts` for the decision policy. Written before the gate assets
     // so its path can be registered in the flag settings too (non-CI parity).
-    const stopHookPath = join(ctx.tmpdir, "inframend-stop-hook.sh");
+    const stopHookPath = join(ctx.tmpdir, "infraweaver-stop-hook.sh");
     writeFileSync(stopHookPath, buildStopHookScript(), { mode: 0o755 });
 
     // PreToolUse gate that hard-blocks state-mutating MCP tool calls from
@@ -1455,7 +1455,7 @@ export const claude = agent({
     // AWS_REGION are already in process.env from the workflow's `env:` block.
     // see https://docs.claude.com/en/docs/claude-code/amazon-bedrock.
     //
-    // we only force CLAUDE_CODE_USE_BEDROCK=1 when this is a Inframend-routed
+    // we only force CLAUDE_CODE_USE_BEDROCK=1 when this is a Infraweaver-routed
     // bedrock run; if the user has set the env var manually for some other
     // reason (e.g. always-Bedrock org policy), `...process.env` already
     // carries it through and we don't disturb it.
@@ -1523,7 +1523,7 @@ export const claude = agent({
         ...env,
         [STOP_HOOK_GATE_URL_ENV]: gateServer.url,
         [STOP_HOOK_GATE_TOKEN_ENV]: gateServer.token,
-        // the MCP client (this Claude process) expands ${INFRAMEND_MCP_TOKEN}
+        // the MCP client (this Claude process) expands ${INFRAWEAVER_MCP_TOKEN}
         // in mcp.json headers from here; filterEnv() strips it from the MCP
         // shell sandbox so a sandboxed command can't read it.
         [MCP_SERVER_TOKEN_ENV]: ctx.mcpServerToken,

@@ -1,23 +1,23 @@
 /**
- * Ed25519-signs the SBOM (`inframend.cdx.json`) so a consumer can prove the dependency
+ * Ed25519-signs the SBOM (`infraweaver.cdx.json`) so a consumer can prove the dependency
  * inventory they hold is the one this tree produces — the signing companion to
  * `generate-sbom.ts`. It is an offline, key-based signature verifiable
  * with nothing but the public key, mirroring Cloud's `EVIDENCE_SIGNING_KEY` story and
  * reusing the exact same primitive as the action's runtime evidence signing
- * (`src/mcp/terraform/signing.ts`, verified by `inframend verify-evidence`).
+ * (`src/mcp/terraform/signing.ts`, verified by `infraweaver verify-evidence`).
  *
  * Produces two sibling files next to the SBOM:
- *   - `inframend.cdx.json.sig`      — the base64 detached Ed25519 signature over the
+ *   - `infraweaver.cdx.json.sig`      — the base64 detached Ed25519 signature over the
  *                                     exact SBOM bytes.
- *   - `inframend.cdx.json.sig.json` — the public key (SPKI PEM) + sha256 fingerprint +
+ *   - `infraweaver.cdx.json.sig.json` — the public key (SPKI PEM) + sha256 fingerprint +
  *                                     algorithm, so a verifier needs no side channel.
  *
- * Key: `INFRAMEND_SIGNING_KEY` (base64-encoded PKCS#8 Ed25519 PEM) — the same env var
+ * Key: `INFRAWEAVER_SIGNING_KEY` (base64-encoded PKCS#8 Ed25519 PEM) — the same env var
  * the runtime signer reads. **Fail-closed**: an unset key aborts (a "sign" step that
  * silently produces nothing is a footgun), a set-but-malformed key throws loudly. Pass
  * `--allow-unsigned` to skip when no key is configured (local runs / pre-secret rollout).
  *
- * - run: `pnpm run sign:sbom` (after `pnpm run sbom`) → inframend.cdx.json.sig(.json)
+ * - run: `pnpm run sign:sbom` (after `pnpm run sbom`) → infraweaver.cdx.json.sig(.json)
  * - core signing is covered offline in `test/sign-sbom.test.ts`.
  */
 import { writeFileSync } from "node:fs";
@@ -35,7 +35,7 @@ import {
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
-const SBOM_FILE = "inframend.cdx.json";
+const SBOM_FILE = "infraweaver.cdx.json";
 const SIG_FILE = `${SBOM_FILE}.sig`;
 const SIG_META_FILE = `${SBOM_FILE}.sig.json`;
 

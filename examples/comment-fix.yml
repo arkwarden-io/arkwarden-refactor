@@ -1,15 +1,15 @@
 # Example: trigger a fix from a PR/issue comment.
 #
-# Comment `@inframend fix …` on an issue or PR and Inframend scopes the run to
+# Comment `@infraweaver fix …` on an issue or PR and Infraweaver scopes the run to
 # what you asked:
-#   @inframend fix #<concern-id>        — fix exactly one concern
-#   @inframend fix all high-severity    — fix every concern at/above a severity
-#   @inframend fix main.tf              — fix one file's group
-#   @inframend fix all                  — fix everything (still bounded by max_prs)
+#   @infraweaver fix #<concern-id>        — fix exactly one concern
+#   @infraweaver fix all high-severity    — fix every concern at/above a severity
+#   @infraweaver fix main.tf              — fix one file's group
+#   @infraweaver fix all                  — fix everything (still bounded by max_prs)
 #
-# The comment body is forwarded as `command`; Inframend parses the `@inframend fix …` scope.
+# The comment body is forwarded as `command`; Infraweaver parses the `@infraweaver fix …` scope.
 
-name: inframend-comment-fix
+name: infraweaver-comment-fix
 
 on:
   issue_comment:
@@ -19,16 +19,16 @@ permissions:
   contents: write
   pull-requests: write
 
-# Serialise repeat `@inframend fix` comments on the same issue/PR.
+# Serialise repeat `@infraweaver fix` comments on the same issue/PR.
 concurrency:
-  group: inframend-comment-fix-${{ github.event.issue.number }}
+  group: infraweaver-comment-fix-${{ github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
   comment-fix:
-    # Only run on an actual @inframend fix command from a collaborator.
+    # Only run on an actual @infraweaver fix command from a collaborator.
     if: >-
-      contains(github.event.comment.body, '@inframend fix') &&
+      contains(github.event.comment.body, '@infraweaver fix') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -48,11 +48,11 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Inframend
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: remediate
-          # Forward the comment — Inframend reads the `@inframend fix …` scope from it.
+          # Forward the comment — Infraweaver reads the `@infraweaver fix …` scope from it.
           command: ${{ github.event.comment.body }}
           # restricted: feature-branch push only — enough to open a PR. The comment
           # body is untrusted text, so keep the blast radius narrow (no direct

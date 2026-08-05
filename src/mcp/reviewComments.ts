@@ -6,10 +6,10 @@ import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/body";
-import { stripExistingFooter } from "#app/utils/buildInframendFooter";
+import { stripExistingFooter } from "#app/utils/buildInfraweaverFooter";
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
-import { isInframend } from "#app/utils/payload";
+import { isInfraweaver } from "#app/utils/payload";
 import { isTransientServerError, retry } from "#app/utils/retry";
 
 /**
@@ -77,7 +77,7 @@ query ($owner: String!, $name: String!, $prNumber: Int!) {
 /**
  * Lightweight PAGINATED query for the approval gate. It fetches only each
  * thread's resolved state and its ROOT author (oldest comment, hence
- * `comments(first: 1)`) — everything {@link countOutstandingInframendThreads}
+ * `comments(first: 1)`) — everything {@link countOutstandingInfraweaverThreads}
  * needs and nothing more. Distinct from {@link REVIEW_THREADS_QUERY} (a single
  * `first: 100` page with full comment bodies) precisely because the invariant
  * must hold on PRs with more than 100 threads: a silent first-page cap would let
@@ -119,7 +119,7 @@ export type OutstandingThreadsResponse = {
 
 /**
  * Count unresolved review threads on a PR whose ROOT comment was authored by
- * Inframend's bot — the full set of open Inframend findings on the PR. Basis
+ * Infraweaver's bot — the full set of open Infraweaver findings on the PR. Basis
  * for the never-approve-with-outstanding-findings invariant (see the approval
  * gate in `create_pull_request_review`).
  *
@@ -131,7 +131,7 @@ export type OutstandingThreadsResponse = {
  * reviewers to resolve. Walks every page (bounded) so a long-lived PR with >100
  * threads can't hide an outstanding finding. #990.
  */
-export async function countOutstandingInframendThreads(input: {
+export async function countOutstandingInfraweaverThreads(input: {
   octokit: Octokit;
   owner: string;
   name: string;
@@ -163,7 +163,7 @@ export async function countOutstandingInframendThreads(input: {
     for (const thread of conn?.nodes ?? []) {
       if (!thread || thread.isResolved) continue;
       const root = thread.comments?.nodes?.find((c) => c != null);
-      if (root && isInframend(root.author?.login)) count += 1;
+      if (root && isInfraweaver(root.author?.login)) count += 1;
     }
     if (!conn?.pageInfo.hasNextPage) break;
     cursor = conn.pageInfo.endCursor;
@@ -464,7 +464,7 @@ function threadHasThumbsUpFrom(
 
 /**
  * render 👍/👎 totals as a `reactions=` tag attribute so the agent sees
- * human feedback on its findings inline with the thread (a 👎 on a inframend
+ * human feedback on its findings inline with the thread (a 👎 on a infraweaver
  * root comment is false-positive signal; see the IncrementalReview prompt).
  * Only the thumbs contents — the other six reaction types carry no
  * accept/reject semantics — and only when at least one is nonzero, so the

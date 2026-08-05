@@ -345,7 +345,7 @@ describe("validateAgentApiKey — Vertex project resolution", () => {
 
 describe("isApiKeyAuthError", () => {
   it("matches the missing-key marker thrown by validateAgentApiKey", () => {
-    expect(isApiKeyAuthError("no API key found. Inframend needs ...")).toBe(
+    expect(isApiKeyAuthError("no API key found. Infraweaver needs ...")).toBe(
       true,
     );
   });
@@ -372,7 +372,7 @@ describe("isApiKeyAuthError", () => {
     ).toBe(true);
     expect(
       isApiKeyAuthError(
-        "» Inframend result error: subtype=success, api_error_status=401, message=Failed to authenticate.",
+        "» Infraweaver result error: subtype=success, api_error_status=401, message=Failed to authenticate.",
       ),
     ).toBe(true);
   });

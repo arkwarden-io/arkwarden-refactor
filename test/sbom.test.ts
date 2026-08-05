@@ -65,7 +65,7 @@ describe("buildSbomFromLockfile", () => {
     const scoped = sbom.components.find((c) => c.name === "@types/node");
     expect(scoped?.purl).toBe("pkg:npm/%40types/node@26.0.1");
     expect(scoped?.hashes?.[0]?.alg).toBe("SHA-512");
-    expect(sbom.metadata.component.name).toBe("inframend");
+    expect(sbom.metadata.component.name).toBe("infraweaver");
   });
 
   it("is deterministic for the same lockfile bytes", () => {
@@ -86,7 +86,7 @@ describe("the real SBOM", () => {
 
   // Validated against BOTH schemas: the SBOM is emitted as 1.7 but stays inside
   // the 1.6 structural subset, so a scanner that has not moved to ECMA-424 2nd
-  // ed. can still answer "does this CVE affect Inframend?" from our own SBOM.
+  // ed. can still answer "does this CVE affect Infraweaver?" from our own SBOM.
   for (const spec of [
     CYCLONEDX_SPEC_VERSION,
     CYCLONEDX_COMPATIBLE_SPEC_VERSION,

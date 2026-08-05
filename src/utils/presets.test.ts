@@ -2,21 +2,21 @@ import { describe, expect, it } from "vitest";
 import {
   normalizeExtends,
   resolvePresets,
-  INFRAMEND_PRESETS,
+  INFRAWEAVER_PRESETS,
 } from "#app/utils/presets";
-import { parseInframendConfig } from "#app/utils/inframendConfig";
+import { parseInfraweaverConfig } from "#app/utils/infraweaverConfig";
 
 describe("resolvePresets", () => {
   it("resolves a known preset to its bundle", () => {
-    const { values, warnings } = resolvePresets(["inframend:recommended"]);
+    const { values, warnings } = resolvePresets(["infraweaver:recommended"]);
     expect(warnings).toEqual([]);
-    expect(values).toEqual(INFRAMEND_PRESETS["inframend:recommended"]);
+    expect(values).toEqual(INFRAWEAVER_PRESETS["infraweaver:recommended"]);
   });
 
   it("later preset wins over earlier on overlapping keys", () => {
     const { values } = resolvePresets([
-      "inframend:recommended",
-      "inframend:strict",
+      "infraweaver:recommended",
+      "infraweaver:strict",
     ]);
     // strict sets severity_threshold low (recommended set medium)
     expect(values.severity_threshold).toBe("low");
@@ -24,7 +24,7 @@ describe("resolvePresets", () => {
   });
 
   it("warns and skips an unknown preset", () => {
-    const { values, warnings } = resolvePresets(["inframend:nope"]);
+    const { values, warnings } = resolvePresets(["infraweaver:nope"]);
     expect(values).toEqual({});
     expect(warnings[0]).toContain("unknown preset");
   });
@@ -38,14 +38,14 @@ describe("normalizeExtends", () => {
   });
 });
 
-describe("parseInframendConfig with extends", () => {
+describe("parseInfraweaverConfig with extends", () => {
   it("applies a preset, with the file's own keys overriding it", () => {
     const raw = [
-      "extends: [inframend:strict]",
+      "extends: [infraweaver:strict]",
       "severity_threshold: high",
       "grouping: file",
     ].join("\n");
-    const { values, warnings } = parseInframendConfig(raw, "yaml");
+    const { values, warnings } = parseInfraweaverConfig(raw, "yaml");
     expect(warnings).toEqual([]);
     // strict would set severity_threshold low + grouping rule + tools all, but the
     // file's explicit keys win where present; the rest comes from the preset.
@@ -56,8 +56,8 @@ describe("parseInframendConfig with extends", () => {
   });
 
   it("works via the JSON form too", () => {
-    const raw = JSON.stringify({ extends: ["inframend:ukCyberEssentials"] });
-    const { values } = parseInframendConfig(raw, "json");
+    const raw = JSON.stringify({ extends: ["infraweaver:ukCyberEssentials"] });
+    const { values } = parseInfraweaverConfig(raw, "json");
     expect(values.tools_enabled).toBe("checkov,trivy");
     expect(values.severity_threshold).toBe("low");
   });

@@ -18,7 +18,7 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 import {
   buildThreadBlocks,
   countLines,
-  countOutstandingInframendThreads,
+  countOutstandingInfraweaverThreads,
   type FormatReviewDataInput,
   formatReactionCounts,
   formatReviewData,
@@ -52,7 +52,7 @@ function loadFixture(file: string): ReviewFixture {
 
 describe("formatReviewData", () => {
   it("formats thread blocks with TOC and correct line numbers", () => {
-    const fx = loadFixture("inframend-scratch-pr-49-review-3485940013.json");
+    const fx = loadFixture("infraweaver-scratch-pr-49-review-3485940013.json");
     const result = formatReviewData(fx);
     expect(result).toBeDefined();
     if (!result) return;
@@ -62,7 +62,7 @@ describe("formatReviewData", () => {
   });
 
   it("formats body-only review", () => {
-    const fx = loadFixture("inframend-scratch-pr-64-review-3531000326.json");
+    const fx = loadFixture("infraweaver-scratch-pr-64-review-3531000326.json");
     const result = formatReviewData(fx);
     expect(result).toBeDefined();
     if (!result) return;
@@ -83,10 +83,10 @@ describe("formatReviewData", () => {
     ).toBeUndefined();
   });
 
-  it("strips an existing inframend footer from the review body", () => {
+  it("strips an existing infraweaver footer from the review body", () => {
     const result = formatReviewData({
       review: {
-        body: "Real feedback.\n\n<!-- INFRAMEND_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup>via Inframend</sup>",
+        body: "Real feedback.\n\n<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->\n<sup>via Infraweaver</sup>",
         user: null,
       },
       threads: [],
@@ -97,7 +97,7 @@ describe("formatReviewData", () => {
     expect(result).toBeDefined();
     expect(result?.reviewer).toBe("unknown");
     expect(result?.formatted.content).toContain("Real feedback.");
-    expect(result?.formatted.content).not.toContain("via Inframend");
+    expect(result?.formatted.content).not.toContain("via Infraweaver");
   });
 });
 
@@ -343,18 +343,18 @@ function makeCtx(over: Record<string, unknown> = {}): ToolContext {
 }
 
 describe("GetReviewCommentsTool", () => {
-  const savedTempDir = process.env.INFRAMEND_TEMP_DIR;
+  const savedTempDir = process.env.INFRAWEAVER_TEMP_DIR;
   const scratchDirs: string[] = [];
 
   function scratch(): string {
-    const dir = mkdtempSync(join(tmpdir(), "inframend-review-"));
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-review-"));
     scratchDirs.push(dir);
     return dir;
   }
 
   afterEach(() => {
-    if (savedTempDir === undefined) delete process.env.INFRAMEND_TEMP_DIR;
-    else process.env.INFRAMEND_TEMP_DIR = savedTempDir;
+    if (savedTempDir === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
+    else process.env.INFRAWEAVER_TEMP_DIR = savedTempDir;
     for (const dir of scratchDirs.splice(0))
       rmSync(dir, { recursive: true, force: true });
   });
@@ -383,8 +383,8 @@ describe("GetReviewCommentsTool", () => {
     },
   });
 
-  it("writes the formatted threads to INFRAMEND_TEMP_DIR and returns the TOC", async () => {
-    process.env.INFRAMEND_TEMP_DIR = scratch();
+  it("writes the formatted threads to INFRAWEAVER_TEMP_DIR and returns the TOC", async () => {
+    process.env.INFRAWEAVER_TEMP_DIR = scratch();
     const ctx = makeCtx({ octokit: octokitFor([thread()]) });
 
     const result = await runTool(GetReviewCommentsTool(ctx), {
@@ -401,7 +401,7 @@ describe("GetReviewCommentsTool", () => {
     const commentsPath = String(result.commentsPath);
     expect(commentsPath).toBe(
       join(
-        process.env.INFRAMEND_TEMP_DIR ?? "",
+        process.env.INFRAWEAVER_TEMP_DIR ?? "",
         `review-${TARGET_REVIEW_ID}-threads.md`,
       ),
     );
@@ -412,7 +412,7 @@ describe("GetReviewCommentsTool", () => {
   });
 
   it("drops threads that belong to a different review", async () => {
-    process.env.INFRAMEND_TEMP_DIR = scratch();
+    process.env.INFRAWEAVER_TEMP_DIR = scratch();
     const foreign = thread({
       comments: {
         nodes: [
@@ -438,7 +438,7 @@ describe("GetReviewCommentsTool", () => {
   });
 
   it("keeps only 👍-approved threads on a fix_review run with approved_only", async () => {
-    process.env.INFRAMEND_TEMP_DIR = scratch();
+    process.env.INFRAWEAVER_TEMP_DIR = scratch();
     const approved = thread({
       id: "T_approved",
       path: "approved.ts",
@@ -488,7 +488,7 @@ describe("GetReviewCommentsTool", () => {
   });
 
   it("reports the 👍 filter when nothing matches", async () => {
-    process.env.INFRAMEND_TEMP_DIR = scratch();
+    process.env.INFRAWEAVER_TEMP_DIR = scratch();
     const ctx = makeCtx({
       payload: {
         event: { trigger: "fix_review", approved_only: true },
@@ -675,7 +675,7 @@ describe("formatReactionCounts", () => {
   });
 });
 
-describe("countOutstandingInframendThreads", () => {
+describe("countOutstandingInfraweaverThreads", () => {
   type ThreadNode = {
     isResolved: boolean;
     comments: {
@@ -715,36 +715,36 @@ describe("countOutstandingInframendThreads", () => {
     pullNumber: 1,
   });
 
-  it("counts unresolved threads whose ROOT comment is inframend-authored", async () => {
+  it("counts unresolved threads whose ROOT comment is infraweaver-authored", async () => {
     const { octokit } = octokitWith([
-      page([outThread("inframend[bot]"), outThread("inframend[bot]")]),
+      page([outThread("infraweaver[bot]"), outThread("infraweaver[bot]")]),
     ]);
-    expect(await countOutstandingInframendThreads(args(octokit))).toBe(2);
+    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(2);
   });
 
-  it("excludes resolved inframend threads", async () => {
+  it("excludes resolved infraweaver threads", async () => {
     const { octokit } = octokitWith([
       page([
-        outThread("inframend[bot]", true),
-        outThread("inframend[bot]", false),
+        outThread("infraweaver[bot]", true),
+        outThread("infraweaver[bot]", false),
       ]),
     ]);
-    expect(await countOutstandingInframendThreads(args(octokit))).toBe(1);
+    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(1);
   });
 
   it("excludes human-reviewer threads — they belong to those reviewers to resolve", async () => {
     const { octokit } = octokitWith([
-      page([outThread("alice"), outThread("inframend[bot]")]),
+      page([outThread("alice"), outThread("infraweaver[bot]")]),
     ]);
-    expect(await countOutstandingInframendThreads(args(octokit))).toBe(1);
+    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(1);
   });
 
   it("walks every page so a finding beyond thread #100 still counts", async () => {
     const { octokit, graphql } = octokitWith([
-      page([outThread("inframend[bot]")], true, "cursor-1"),
-      page([outThread("inframend[bot]")], false, null),
+      page([outThread("infraweaver[bot]")], true, "cursor-1"),
+      page([outThread("infraweaver[bot]")], false, null),
     ]);
-    expect(await countOutstandingInframendThreads(args(octokit))).toBe(2);
+    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(2);
     expect(graphql).toHaveBeenCalledTimes(2);
     // the second page request carries page 1's endCursor
     expect(graphql.mock.calls[1]?.[1]?.cursor).toBe("cursor-1");
@@ -752,12 +752,12 @@ describe("countOutstandingInframendThreads", () => {
 
   it("returns 0 for a PR with no threads", async () => {
     const { octokit } = octokitWith([page([])]);
-    expect(await countOutstandingInframendThreads(args(octokit))).toBe(0);
+    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(0);
   });
 
   it("tolerates a null/empty root comment", async () => {
     const { octokit } = octokitWith([page([outThread(null)])]);
-    expect(await countOutstandingInframendThreads(args(octokit))).toBe(0);
+    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(0);
   });
 });
 

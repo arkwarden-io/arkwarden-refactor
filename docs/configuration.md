@@ -1,12 +1,12 @@
-# Configuring Inframend
+# Configuring Infraweaver
 
 How to shape a run: modes, scoping, cloud credentials & the plan-only OIDC role, BYOK, SARIF
-reporting, the `.inframend.yml`/`.inframend.json` repo config, scheduling & PR-flood control, and
+reporting, the `.infraweaver.yml`/`.infraweaver.json` repo config, scheduling & PR-flood control, and
 modules.
 
-📖 **Full guide:** <https://inframend.dev/docs/configuration>
+📖 **Full guide:** <https://infraweaver.dev/docs/configuration>
 
-The configuration guide is maintained on the Inframend docs site (the single source of truth) so it
+The configuration guide is maintained on the Infraweaver docs site (the single source of truth) so it
 isn't kept in two places. This repo still ships the machine-generated references —
 [action inputs & outputs](action-inputs.md) and [supported models](models.md) — and the runnable
 [`examples/`](../examples/) workflows.
@@ -14,11 +14,11 @@ isn't kept in two places. This repo still ships the machine-generated references
 One input worth calling out here because it widens a security boundary: the `docs` input
 (default off) lets a Refactor / RemediateAndRefactor run write an evidence-backed module README
 via `terraform_module_docs`. Enabling it extends the push allow-list by exactly
-`modules/**/README.md` and `docs/inframend/**/*.md` — the repo root README and arbitrary `docs/**`
+`modules/**/README.md` and `docs/infraweaver/**/*.md` — the repo root README and arbitrary `docs/**`
 stay blocked, and with `docs` unset every `.md` write is rejected at push (see the generated
 [security model](security-model.md)).
 
-## `.inframend.yml` on a pull request: gate keys come from the base ref
+## `.infraweaver.yml` on a pull request: gate keys come from the base ref
 
 The repo config sits **under** the action inputs (a workflow input always wins) and it deliberately
 cannot set the run's shape — `push`, `shell`, `allow_replace` and the `*_instructions` are not
@@ -41,24 +41,24 @@ Direction is not inspected — a PR that *tightens* a gate also takes effect on 
 value applies" never depends on a per-key notion of stricter-or-looser.
 
 > **Shallow clones.** Reading the base ref needs it to be fetched. With `fetch-depth: 1` (the
-> `actions/checkout` default) Inframend keeps the head values, logs a warning naming the affected
+> `actions/checkout` default) Infraweaver keeps the head values, logs a warning naming the affected
 > keys, and carries on — a hardening measure must not become an outage. Set `fetch-depth: 0`, or
 > fetch the base branch, to have the check actually apply. Nothing is silently preferred either way.
 
 ## Zero-credential ingestion paths
 
 Two zero-credential ingestion paths are pointed at a file via env var (both read-only, no cloud
-access — Inframend only consumes output another tool produced):
+access — Infraweaver only consumes output another tool produced):
 
-- `INFRAMEND_EXTERNAL_FINDINGS_PATH` — a CSPM / external findings feed (Wiz / Orca / Prisma, or any
+- `INFRAWEAVER_EXTERNAL_FINDINGS_PATH` — a CSPM / external findings feed (Wiz / Orca / Prisma, or any
   tool). Remediate calls `ingest_external_findings` to map each cloud alert back to the offending
-  Terraform resource and fix it. See the [ingestion guide](https://inframend.dev/docs/configuration#external-findings)
+  Terraform resource and fix it. See the [ingestion guide](https://infraweaver.dev/docs/configuration#external-findings)
   and [`examples/ingest-cspm.yml`](../examples/ingest-cspm.yml).
   **Its text is untrusted:** a finding's `title` / `message` / `remediation` come from a third-party
   tool, so Markdown and HTML in them are neutralised at ingestion (they render as literal text in PR
   bodies, review comments and SARIF rather than as structure), and the tool result states the
-  instruction/data boundary explicitly. See [tools](tools.md#the-native-rule-pack-inframend-findings).
-- `INFRAMEND_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
+  instruction/data boundary explicitly. See [tools](tools.md#the-native-rule-pack-infraweaver-findings).
+- `INFRAWEAVER_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
   DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
   See [`examples/drift-detect.yml`](../examples/drift-detect.yml).
 
@@ -71,6 +71,6 @@ Kubernetes, Helm, Dockerfile, Azure ARM/Bicep, Serverless and Ansible, and OpenT
 scans every detected scannable language; `terraform` restores Terraform-only; or a comma list).
 A detected-but-unscannable language (e.g. Pulumi) is reported as an honest coverage gap, never
 silently dropped. **Remediate (the proven `✗→✓` fix loop) is always Terraform-first regardless of
-this setting** — Inframend never fakes a fix proof for a format the machinery can't verify. See the
-[multi-language guide](https://inframend.dev/docs/configuration#multi-language-assess) and
+this setting** — Infraweaver never fakes a fix proof for a format the machinery can't verify. See the
+[multi-language guide](https://infraweaver.dev/docs/configuration#multi-language-assess) and
 [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).

@@ -52,11 +52,11 @@ describe("isSensitiveEnvName", () => {
 describe("filterEnv GITHUB_* exact allowlist (fail-closed)", () => {
   it("passes through known runner context vars", () => {
     process.env.GITHUB_WORKSPACE = "/work";
-    process.env.GITHUB_REPOSITORY = "IgnatG/inframend-action";
+    process.env.GITHUB_REPOSITORY = "infraweaver-io/infraweaver-action";
     process.env.RUNNER_TEMP = "/tmp/runner";
     const env = filterEnv();
     expect(env.GITHUB_WORKSPACE).toBe("/work");
-    expect(env.GITHUB_REPOSITORY).toBe("IgnatG/inframend-action");
+    expect(env.GITHUB_REPOSITORY).toBe("infraweaver-io/infraweaver-action");
     expect(env.RUNNER_TEMP).toBe("/tmp/runner");
   });
 

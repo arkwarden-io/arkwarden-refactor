@@ -12,12 +12,12 @@
  */
 
 /** Display name — PR bodies, review comments, run summaries, agent labels. */
-export const PRODUCT_NAME = "Inframend";
+export const PRODUCT_NAME = "Infraweaver";
 
 /** Lowercase wordmark — package/dir names, CLI usage strings, slugs. */
-export const PRODUCT_SLUG = "inframend";
+export const PRODUCT_SLUG = "infraweaver";
 
-/** PR comment trigger, e.g. `@inframend fix`. */
+/** PR comment trigger, e.g. `@infraweaver fix`. */
 export const COMMENT_COMMAND = `@${PRODUCT_SLUG}`;
 
 /** SARIF `driver.name`, CycloneDX VEX tool component, evidence `tool.name` —
@@ -28,10 +28,10 @@ export const TOOL_NAME = PRODUCT_SLUG;
 export const TOKEN_PREFIX = "tmnd_";
 
 /** Prefix for all brand-scoped environment variables. */
-export const ENV_PREFIX = "INFRAMEND_";
+export const ENV_PREFIX = "INFRAWEAVER_";
 
 /** Primary domain — the Cloud API's default host and bearer-credential allowlist root. */
-export const PRIMARY_DOMAIN = "inframend.dev";
+export const PRIMARY_DOMAIN = "infraweaver.dev";
 /** Default Cloud API base URL. */
 export const DEFAULT_API_URL = `https://${PRIMARY_DOMAIN}`;
 /** Docs subdomain, used in in-product setup links. */

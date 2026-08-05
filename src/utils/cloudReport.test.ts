@@ -403,7 +403,7 @@ describe("reportToCloud", () => {
       apiToken: undefined,
     });
 
-    expect(core.getIDToken).toHaveBeenCalledWith("inframend-api");
+    expect(core.getIDToken).toHaveBeenCalledWith("infraweaver-api");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");

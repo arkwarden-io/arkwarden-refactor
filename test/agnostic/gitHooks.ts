@@ -120,7 +120,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   repoSetup,
-  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic", "security"],
   coverage: [
     "src/utils/gitAuth.ts",

@@ -1,14 +1,14 @@
-# Inframend
+# Infraweaver
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![CI](https://github.com/IgnatG/inframend-action/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/IgnatG/inframend-action/actions/workflows/test.yml)
+[![CI](https://github.com/infraweaver-io/infraweaver-action/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/infraweaver-io/infraweaver-action/actions/workflows/test.yml)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](package.json)
 
-**Inframend brings your Terraform up to best practice — automatically, as reviewable pull requests.**
+**Infraweaver brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
 > 🌐 **Languages:** [🇩🇪 Deutsch](docs/i18n/README.de.md) · [🇪🇸 Español](docs/i18n/README.es.md) · [🇵🇱 Polski](docs/i18n/README.pl.md) · [🇷🇴 Română](docs/i18n/README.ro.md) — condensed summaries; this English README is canonical.
 
-Inframend is an open-source ([AGPL-3.0](#licence)) GitHub Action and agent runtime. Point it at a
+Infraweaver is an open-source ([AGPL-3.0](#licence)) GitHub Action and agent runtime. Point it at a
 repository and it scans the Terraform with standard deterministic tools, then opens **one scoped,
 reviewable pull request per concern** that fixes the issue and **proves it fixed** by re-scanning the
 branch (✗ → ✓). It never auto-merges — a human always reviews.
@@ -30,7 +30,7 @@ branch (✗ → ✓). It never auto-merges — a human always reviews.
 ## Quickstart
 
 ```yaml
-name: Inframend — Terraform remediation
+name: Infraweaver — Terraform remediation
 on:
   workflow_dispatch:
   schedule:
@@ -56,8 +56,8 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Inframend
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -87,14 +87,14 @@ flowchart LR
 ```
 
 **Scanners find the problem, the agent applies the minimal fix, and the scanners verify it** before a
-single PR is opened. Coverage is inherited, not reinvented: findings come from the scanners Inframend
+single PR is opened. Coverage is inherited, not reinvented: findings come from the scanners Infraweaver
 runs (Checkov's 1,000+ policies, Trivy's AVD checks, tflint's provider rulesets, `fmt`/`validate`), so
 new upstream checks show up the day you update the scanner. The PR's **Validation (✗ → ✓)** section is
-the part you can trust without trusting Inframend — re-run the same scanners on the branch and
+the part you can trust without trusting Infraweaver — re-run the same scanners on the branch and
 reproduce it. Higher-risk fixes (a regression, a stateful destroy/replace, a large blast radius, a
 non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 
-## How Inframend compares
+## How Infraweaver compares
 
 |                                              | Reports findings |   Fixes the code   |   Proves the fix   |      Opens a PR      | Auto-merges |
 | -------------------------------------------- | :--------------: | :----------------: | :----------------: | :------------------: | :---------: |
@@ -102,13 +102,13 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 | **Plan orchestrators** (Atlantis, Digger)    |        ❌        |         ❌         |         ❌         |  comments on yours   |     ❌      |
 | **Dependency bots** (Dependabot, Renovate)   |    ✅ (deps)     | ✅ (version bumps) |         ❌         |          ✅          |  optional   |
 | **Auto-fix AI bots**                         |     partial      |         ✅         |       rarely       |          ✅          |    often    |
-| **Inframend**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
+| **Infraweaver**                                |        ✅        |         ✅         | ✅ (✗ → ✓ re-scan) | ✅ (one per concern) |  **never**  |
 
 ## Modes
 
 A run is one **mode** — the verb it performs. Pin it with the `mode:` input for a deterministic CI
 run (the Terraform CI modes ship an engine-owned prompt that a workflow can't override), or omit it
-to let Inframend pick from the trigger. Full reference: **<https://inframend.dev/docs/modes>**.
+to let Infraweaver pick from the trigger. Full reference: **<https://infraweaver.dev/docs/modes>**.
 
 | Mode | Commits? | What it does |
 | --- | :---: | --- |
@@ -125,7 +125,7 @@ to let Inframend pick from the trigger. Full reference: **<https://inframend.dev
 | **CostOptimization** | ✅ | infracost-quantified rightsizing PRs (needs `INFRACOST_API_KEY`). |
 
 Plus general verbs auto-selected from the trigger — **Build**, **Review**, **IncrementalReview**,
-**AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. Inframend
+**AddressReviews**, **Fix**, **Plan**, **SummarizePr**, **ResolveConflicts**, **Task**. Infraweaver
 **never auto-merges** — every PR is left for human review.
 
 ### Signed evidence
@@ -136,38 +136,38 @@ private half as a repo/org secret, and pass it to the runs that emit evidence:
 
 ```bash
 # one-time: generate the keypair (private key never leaves your secret store)
-openssl genpkey -algorithm ed25519 -out inframend-signing.pem
-openssl pkey -in inframend-signing.pem -pubout -out inframend-signing.pub.pem   # publish this half
-base64 -w0 inframend-signing.pem   # → the INFRAMEND_SIGNING_KEY secret value
+openssl genpkey -algorithm ed25519 -out infraweaver-signing.pem
+openssl pkey -in infraweaver-signing.pem -pubout -out infraweaver-signing.pub.pem   # publish this half
+base64 -w0 infraweaver-signing.pem   # → the INFRAWEAVER_SIGNING_KEY secret value
 ```
 
 ```yaml
 env:
-  INFRAMEND_SIGNING_KEY: ${{ secrets.INFRAMEND_SIGNING_KEY }}
+  INFRAWEAVER_SIGNING_KEY: ${{ secrets.INFRAWEAVER_SIGNING_KEY }}
 ```
 
 Each artefact then ships with a sibling `.sig` plus the public key + fingerprint embedded in its
-`signature` metadata; verify with `inframend verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
+`signature` metadata; verify with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey.pem>`.
 Without the secret nothing breaks — artefacts honestly record `"signature": null`.
 
 #### Keyless (Sigstore) attestation — no key to manage
 
-For a second, key-free tier, set `INFRAMEND_KEYLESS_SIGNING: true` on a GitHub Actions run that emits
-evidence. Inframend then also writes a `<artefact>.sigstore.json` — an in-toto attestation of the
+For a second, key-free tier, set `INFRAWEAVER_KEYLESS_SIGNING: true` on a GitHub Actions run that emits
+evidence. Infraweaver then also writes a `<artefact>.sigstore.json` — an in-toto attestation of the
 artefact (by sha256 digest) signed with the **workflow's ephemeral OIDC identity**: [Fulcio][fulcio]
 issues a short-lived certificate bound to *this repo + workflow + run*, and the signing event is
 recorded in the public [Rekor][rekor] transparency log. There is nothing to distribute — a verifier
 checks the certificate identity (the workflow + the GitHub OIDC issuer), auditable in a public log. It
-reuses the `id-token: write` permission Inframend already requires, so **no extra workflow permission
+reuses the `id-token: write` permission Infraweaver already requires, so **no extra workflow permission
 is needed**, and it's best-effort (a Fulcio/Rekor hiccup never blocks emitting evidence). Verify it
-with the Cloud MCP server's `inframend_verify_keyless` tool.
+with the Cloud MCP server's `infraweaver_verify_keyless` tool.
 
 [fulcio]: https://github.com/sigstore/fulcio
 [rekor]: https://github.com/sigstore/rekor
 
-#### Verifying Inframend itself
+#### Verifying Infraweaver itself
 
-Evidence over trust applies to us too: don't take the code on faith, check it. Inframend is consumed
+Evidence over trust applies to us too: don't take the code on faith, check it. Infraweaver is consumed
 from `main`, so there are no published release artefacts — you verify the tree you're running and the
 inventory it builds.
 
@@ -178,11 +178,11 @@ pnpm sbom && pnpm sign:sbom
 
 # 2. Verify the signature offline — no network, no trust in npm or GitHub,
 #    using the public key shipped beside it.
-node -e "const s=require('./inframend.cdx.json.sig.json');require('node:fs').writeFileSync('pub.pem',s.public_key)"
-inframend verify-evidence inframend.cdx.json inframend.cdx.json.sig pub.pem
+node -e "const s=require('./infraweaver.cdx.json.sig.json');require('node:fs').writeFileSync('pub.pem',s.public_key)"
+infraweaver verify-evidence infraweaver.cdx.json infraweaver.cdx.json.sig pub.pem
 ```
 
-`inframend.cdx.json` is a **CycloneDX 1.7 SBOM of the locked dependency tree** — generated from
+`infraweaver.cdx.json` is a **CycloneDX 1.7 SBOM of the locked dependency tree** — generated from
 `pnpm-lock.yaml` (what CI actually installed from), so it describes exactly what a run installs
 rather than a re-resolution of it. If you need it for a CRA or procurement dossier, that file plus
 the verification step above is the artefact set.
@@ -193,31 +193,31 @@ the verification step above is the artefact set.
 
 ## Documentation
 
-The full guides live on the docs site, **<https://inframend.dev/docs>**. The repo keeps the
+The full guides live on the docs site, **<https://infraweaver.dev/docs>**. The repo keeps the
 machine-generated references next to the code.
 
 | Doc                                              | What's in it                                                                                                                | Full guide                                 |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts)                                                              | —                                          |
-| Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://inframend.dev/docs/modes>          |
-| [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://inframend.dev/docs/configuration>  |
-| [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://inframend.dev/docs/security-model> |
-| [Native rules](docs/native-rules.md)             | The `source: inframend` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
+| Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://infraweaver.dev/docs/modes>          |
+| [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://infraweaver.dev/docs/configuration>  |
+| [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://infraweaver.dev/docs/security-model> |
+| [Native rules](docs/native-rules.md)             | The `source: infraweaver` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
 | [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
-| [MCP server (local)](docs/mcp.md)                | `inframend mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://inframend.dev/docs/mcp>            |
-| MCP server (Cloud)                               | `@inframend/mcp-server` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent        | <https://inframend.dev/docs/mcp-cloud>      |
-| [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://inframend.dev/docs/tools>          |
+| [MCP server (local)](docs/mcp.md)                | `infraweaver mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://infraweaver.dev/docs/mcp>            |
+| MCP server (Cloud)                               | `@infraweaver/mcp-server` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent        | <https://infraweaver.dev/docs/mcp-cloud>      |
+| [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://infraweaver.dev/docs/tools>          |
 | [Supported models](docs/models.md)               | The model catalog and how selection works (generated)                                                                       | —                                          |
 
 ## Support
 
-- **Getting started / usage** — this README, the [docs](https://inframend.dev/docs), and the [`examples/`](examples/) workflows.
-- **Bug reports & feature requests** — open a [GitHub issue](https://github.com/IgnatG/inframend-action/issues).
+- **Getting started / usage** — this README, the [docs](https://infraweaver.dev/docs), and the [`examples/`](examples/) workflows.
+- **Bug reports & feature requests** — open a [GitHub issue](https://github.com/infraweaver-io/infraweaver-action/issues).
 - **Security vulnerabilities** — **don't** use a public issue; see [Security](#security) below.
 
 ## Contributing
 
-Contributions are welcome. Inframend standardises on **Node 24** and **pnpm 11**:
+Contributions are welcome. Infraweaver standardises on **Node 24** and **pnpm 11**:
 
 ```bash
 corepack enable
@@ -234,11 +234,11 @@ readable. See
 
 ## Security
 
-Inframend runs AI coding agents with write access to repositories and CI secrets, and is positioned for
+Infraweaver runs AI coding agents with write access to repositories and CI secrets, and is positioned for
 security- and compliance-sensitive use. **Please don't open public issues for vulnerabilities** — report
-them privately via [GitHub Security Advisories](https://github.com/IgnatG/inframend-action/security/advisories/new).
+them privately via [GitHub Security Advisories](https://github.com/infraweaver-io/infraweaver-action/security/advisories/new).
 See [`SECURITY.md`](SECURITY.md) for scope, supported versions, and response targets.
 
 ## Licence
 
-Inframend is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).
+Infraweaver is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later).

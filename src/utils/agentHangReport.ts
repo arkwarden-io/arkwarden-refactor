@@ -14,7 +14,7 @@ const MAX_STDERR_BYTES = 3000;
  * buffer, so the diagnostic always reflects the latest captured tail.
  */
 export type AgentDiagnostic = {
-  /** display label for the agent, e.g. "Inframend". used in the headline. */
+  /** display label for the agent, e.g. "Infraweaver". used in the headline. */
   label: string;
   /** shared reference to the harness's bounded stderr ring buffer. */
   recentStderr: string[];

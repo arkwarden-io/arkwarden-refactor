@@ -88,12 +88,12 @@ export const TERRATEST_ALLOWED_PATHS = [
 
 /** doc paths writable only when the `docs` input is enabled — the
  * terraform_module_docs surface. Deliberately narrow: module READMEs and the
- * inframend docs dir only; the repo root README and arbitrary `docs/**` stay
+ * infraweaver docs dir only; the repo root README and arbitrary `docs/**` stay
  * blocked even with the input on (fail-closed, mirroring the Terratest
  * carve-out above). */
 export const DOCS_ALLOWED_PATHS = [
   "modules/**/README.md",
-  "docs/inframend/**/*.md",
+  "docs/infraweaver/**/*.md",
 ] as const;
 
 /** the cost artifact, writable only by the CostOptimization mode (§5.19). A

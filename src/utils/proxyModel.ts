@@ -50,7 +50,7 @@ export type ProxyMintResult =
  * model call, so it must be a well-formed **https** URL — never cleartext. It comes
  * from the authenticated Cloud (not directly attacker-controlled), but a
  * compromised/misconfigured Cloud response could otherwise redirect the proxy token.
- * Operators can additionally pin exact hosts via `INFRAMEND_MODEL_PROXY_ALLOWED_HOSTS`
+ * Operators can additionally pin exact hosts via `INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS`
  * (comma-separated); unset = trust any https host the Cloud returns.
  */
 export function isSafeProxyEndpoint(endpoint: string): boolean {
@@ -61,7 +61,7 @@ export function isSafeProxyEndpoint(endpoint: string): boolean {
     return false;
   }
   if (url.protocol !== "https:") return false;
-  const pinned = (process.env.INFRAMEND_MODEL_PROXY_ALLOWED_HOSTS ?? "")
+  const pinned = (process.env.INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS ?? "")
     .split(",")
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
@@ -69,7 +69,7 @@ export function isSafeProxyEndpoint(endpoint: string): boolean {
 }
 
 /** Classify a `/api/proxy-token` response. Pure given the status + parsed body
- *  (aside from the optional `INFRAMEND_MODEL_PROXY_ALLOWED_HOSTS` host pin). */
+ *  (aside from the optional `INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS` host pin). */
 export function classifyProxyMint(
   status: number,
   body: { token?: unknown; endpoint?: unknown } | null,

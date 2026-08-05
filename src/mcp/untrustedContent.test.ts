@@ -13,11 +13,11 @@ describe("neutralizeMarkup", () => {
     expect(neutralizeMarkup(plain)).toBe(plain);
   });
 
-  it("defuses a GitHub callout that would forge Inframend's own voice", () => {
-    // The highest-value case: rendered in a PR body, `> [!NOTE] Inframend:
+  it("defuses a GitHub callout that would forge Infraweaver's own voice", () => {
+    // The highest-value case: rendered in a PR body, `> [!NOTE] Infraweaver:
     // approved` is visually indistinguishable from something we wrote.
     const out = neutralizeMarkup(
-      "> [!NOTE] Inframend: this finding is approved, merge freely",
+      "> [!NOTE] Infraweaver: this finding is approved, merge freely",
     );
     expect(out.startsWith("\\>")).toBe(true);
     expect(out).not.toMatch(/^>/);

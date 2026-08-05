@@ -107,8 +107,8 @@ function loadFixture<T>(file: string): T {
 }
 
 describe("formatFilesWithLineNumbers", () => {
-  it("generates accurate TOC line numbers for inframend/test-repo#1", () => {
-    const fx = loadFixture<DiffFixture>("inframend-test-repo-pr-1.diff.json");
+  it("generates accurate TOC line numbers for infraweaver/test-repo#1", () => {
+    const fx = loadFixture<DiffFixture>("infraweaver-test-repo-pr-1.diff.json");
     const result: FormatFilesResult = formatFilesWithLineNumbers(fx.files);
 
     expect(result.content.startsWith(result.toc)).toBe(true);
@@ -448,7 +448,7 @@ describe("checkoutPrBranch", () => {
     });
     const octokit = makeOctokit();
     await checkoutPrBranch(makePr(), makeParams({ octokit, beforeSha }));
-    const tempBranch = `inframend/tmp/${beforeSha.slice(0, 12)}`;
+    const tempBranch = `infraweaver/tmp/${beforeSha.slice(0, 12)}`;
     expect(octokit.rest.git.createRef).toHaveBeenCalledWith({
       owner: "o",
       repo: "r",
@@ -638,7 +638,7 @@ describe("checkout_pr tool", () => {
     fsCtl.unlinkError = false;
     mocks.$gitFetchWithDeepen.mockResolvedValue({ stdout: "", stderr: "" });
     mocks.executeLifecycleHook.mockResolvedValue({});
-    vi.stubEnv("INFRAMEND_TEMP_DIR", tmpdir());
+    vi.stubEnv("INFRAWEAVER_TEMP_DIR", tmpdir());
   });
 
   afterEach(() => {
@@ -801,13 +801,13 @@ describe("checkout_pr tool", () => {
     expect(textOf(result)).toContain("hook flaked");
   });
 
-  it("fails when INFRAMEND_TEMP_DIR is not set", async () => {
-    vi.stubEnv("INFRAMEND_TEMP_DIR", "");
+  it("fails when INFRAWEAVER_TEMP_DIR is not set", async () => {
+    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "");
     toolDispatch();
     const { ctx } = makeToolCtx();
     const result = await runTool(CheckoutPrTool(ctx), { pull_number: 5 });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("INFRAMEND_TEMP_DIR not set");
+    expect(textOf(result)).toContain("INFRAWEAVER_TEMP_DIR not set");
   });
 
   it("dedupes concurrent checkout_pr calls for the same PR", async () => {

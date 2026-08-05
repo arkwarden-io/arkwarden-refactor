@@ -19,7 +19,7 @@ import { log } from "#app/utils/cli";
 
 export const ReadFindingsParams = type({
   "path?": type.string.describe(
-    "path to the Assessor's findings.json. Defaults to $INFRAMEND_FINDINGS_PATH, then ./findings.json in the workspace.",
+    "path to the Assessor's findings.json. Defaults to $INFRAWEAVER_FINDINGS_PATH, then ./findings.json in the workspace.",
   ),
   "severity_threshold?": type(
     "'critical' | 'high' | 'medium' | 'low' | 'info'",
@@ -50,14 +50,14 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       // operator-controlled (not agent-controlled), so it stays unconfined.
       const findingsPath = path
         ? resolveWithinCwd(cwd, path)
-        : process.env.INFRAMEND_FINDINGS_PATH || join(cwd, "findings.json");
+        : process.env.INFRAWEAVER_FINDINGS_PATH || join(cwd, "findings.json");
       let raw: string;
       try {
         raw = readFileSync(findingsPath, "utf8");
       } catch {
         return skipResult(
           "findings_not_found",
-          `no findings.json at ${findingsPath} (set the path arg or $INFRAMEND_FINDINGS_PATH)`,
+          `no findings.json at ${findingsPath} (set the path arg or $INFRAWEAVER_FINDINGS_PATH)`,
           {
             key: "found",
             reasonKey: "reason",

@@ -23,7 +23,7 @@ describe("docs/security-model.md", () => {
   it("keeps the load-bearing buyer-facing claims", () => {
     const doc = renderSecurityModelDoc();
     // the OIDC / no-credential-store posture (the Infracodebase counter).
-    expect(doc).toContain("Inframend never holds cloud credentials");
+    expect(doc).toContain("Infraweaver never holds cloud credentials");
     expect(doc).toContain("GitHub OIDC");
     // fail-closed guardrails + the real allow-lists.
     expect(doc).toContain("fail **closed**");
@@ -31,7 +31,7 @@ describe("docs/security-model.md", () => {
     expect(doc).toContain("`modules/**/README.md`");
     // signed evidence + supply chain.
     expect(doc).toContain("Ed25519");
-    expect(doc).toContain("inframend.cdx.json");
+    expect(doc).toContain("infraweaver.cdx.json");
     expect(doc).toContain("conftest");
   });
 });

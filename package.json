@@ -1,5 +1,5 @@
 {
-  "name": "inframend",
+  "name": "infraweaver",
   "version": "0.1.0",
   "description": "GitHub Action that remediates Terraform to best practices and opens one scoped pull request per concern.",
   "keywords": [
@@ -10,18 +10,18 @@
     "remediation",
     "terraform"
   ],
-  "homepage": "https://github.com/IgnatG/inframend-action#readme",
+  "homepage": "https://github.com/infraweaver-io/infraweaver-action#readme",
   "bugs": {
-    "url": "https://github.com/IgnatG/inframend-action/issues"
+    "url": "https://github.com/infraweaver-io/infraweaver-action/issues"
   },
   "license": "AGPL-3.0-or-later",
   "author": "Gabriel Ignat",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/IgnatG/inframend-action.git"
+    "url": "git+https://github.com/infraweaver-io/infraweaver-action.git"
   },
   "bin": {
-    "inframend": "dist/cli.mjs"
+    "infraweaver": "dist/cli.mjs"
   },
   "files": [
     "dist/",
@@ -39,13 +39,13 @@
   },
   "exports": {
     ".": {
-      "@inframend/source": "./src/index.ts",
+      "@infraweaver/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./internal": {
-      "@inframend/source": "./src/internal/index.ts",
+      "@infraweaver/source": "./src/internal/index.ts",
       "types": "./dist/internal/index.d.ts",
       "import": "./dist/internal.js",
       "default": "./dist/internal.js"

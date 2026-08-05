@@ -36,21 +36,21 @@ describe("readEnv", () => {
 
 describe("getTempDir / readTempDir", () => {
   it("returns the shared temp dir when set", () => {
-    vi.stubEnv("INFRAMEND_TEMP_DIR", "/tmp/inframend-abc");
-    expect(readTempDir()).toBe("/tmp/inframend-abc");
-    expect(getTempDir()).toBe("/tmp/inframend-abc");
+    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "/tmp/infraweaver-abc");
+    expect(readTempDir()).toBe("/tmp/infraweaver-abc");
+    expect(getTempDir()).toBe("/tmp/infraweaver-abc");
   });
 
   it("readTempDir is undefined when unset; getTempDir throws", () => {
-    vi.stubEnv("INFRAMEND_TEMP_DIR", undefined);
+    vi.stubEnv("INFRAWEAVER_TEMP_DIR", undefined);
     expect(readTempDir()).toBeUndefined();
-    expect(() => getTempDir()).toThrow("INFRAMEND_TEMP_DIR not set");
+    expect(() => getTempDir()).toThrow("INFRAWEAVER_TEMP_DIR not set");
   });
 
   it("getTempDir surfaces the tool context in its message", () => {
-    vi.stubEnv("INFRAMEND_TEMP_DIR", undefined);
+    vi.stubEnv("INFRAWEAVER_TEMP_DIR", undefined);
     expect(() => getTempDir("checkout_pr")).toThrow(
-      "INFRAMEND_TEMP_DIR not set - checkout_pr must run in inframend action context",
+      "INFRAWEAVER_TEMP_DIR not set - checkout_pr must run in infraweaver action context",
     );
   });
 });

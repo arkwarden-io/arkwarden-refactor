@@ -11,7 +11,7 @@ import {
 import { isGitHubActions } from "#app/utils/globals";
 import { stashKeylessOidcCreds } from "#app/utils/keylessOidc";
 
-// re-export for `inframend gha token` subcommand
+// re-export for `infraweaver gha token` subcommand
 export {
   acquireNewToken as acquireInstallationToken,
   revokeGitHubInstallationToken as revokeInstallationToken,

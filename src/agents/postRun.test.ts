@@ -40,7 +40,7 @@ beforeEach(() => {
   getGitStatusMock.mockReturnValue("");
 });
 
-const tempDir = mkdtempSync(join(tmpdir(), "inframend-postrun-"));
+const tempDir = mkdtempSync(join(tmpdir(), "infraweaver-postrun-"));
 
 afterAll(() => {
   rmSync(tempDir, { recursive: true, force: true });

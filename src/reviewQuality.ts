@@ -19,7 +19,7 @@
  *     verdict is what the orchestrator acts on and the number alone invites
  *     anchoring.
  *   - CCSR drops "secrets stored on disk" findings (handled by a separate
- *     pipeline there). Inframend reviews IaC where a hardcoded credential is
+ *     pipeline there). Infraweaver reviews IaC where a hardcoded credential is
  *     a core finding, so that exclusion is intentionally NOT inherited.
  * Kept as-is from upstream: fail-open semantics (a broken verifier must
  * never silently swallow a true positive) and suppression auditability

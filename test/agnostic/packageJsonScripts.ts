@@ -96,7 +96,7 @@ export const test: TestRunnerOptions = {
   name: "pkg-json-scripts",
   fixture,
   validator,
-  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic", "security"],
   coverage: ["src/mcp/dependencies.ts", "src/utils/install.ts"],
 };

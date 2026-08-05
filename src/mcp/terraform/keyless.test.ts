@@ -6,7 +6,7 @@ import {
   keylessBundlePath,
   keylessSigningEnabled,
   keylessSigningPossible,
-  INFRAMEND_ATTESTATION_PREDICATE_TYPE,
+  INFRAWEAVER_ATTESTATION_PREDICATE_TYPE,
 } from "#app/mcp/terraform/keyless";
 
 // The live Fulcio/Rekor sign path (keylessSignStatement) needs a GitHub Actions
@@ -20,9 +20,9 @@ afterEach(() => {
 
 describe("buildInTotoStatement", () => {
   it("attests the artifact by its sha256 digest with the subject name", () => {
-    const bytes = '{"schema":"inframend-evidence/v0.2"}\n';
+    const bytes = '{"schema":"infraweaver-evidence/v0.2"}\n';
     const stmt = buildInTotoStatement({
-      subjectName: "inframend-evidence.json",
+      subjectName: "infraweaver-evidence.json",
       artifactBytes: bytes,
       predicate: { posture: "pass" },
     });
@@ -31,9 +31,9 @@ describe("buildInTotoStatement", () => {
       .digest("hex");
     expect(stmt._type).toBe("https://in-toto.io/Statement/v1");
     expect(stmt.subject).toEqual([
-      { name: "inframend-evidence.json", digest: { sha256: expected } },
+      { name: "infraweaver-evidence.json", digest: { sha256: expected } },
     ]);
-    expect(stmt.predicateType).toBe(INFRAMEND_ATTESTATION_PREDICATE_TYPE);
+    expect(stmt.predicateType).toBe(INFRAWEAVER_ATTESTATION_PREDICATE_TYPE);
     expect(stmt.predicate).toEqual({ posture: "pass" });
   });
 
@@ -68,14 +68,14 @@ describe("buildInTotoStatement", () => {
 describe("keylessSigningEnabled", () => {
   it("is true only for explicit truthy opt-in values", () => {
     for (const v of ["true", "1", "yes", "TRUE", " Yes "]) {
-      expect(keylessSigningEnabled({ INFRAMEND_KEYLESS_SIGNING: v })).toBe(
+      expect(keylessSigningEnabled({ INFRAWEAVER_KEYLESS_SIGNING: v })).toBe(
         true,
       );
     }
     for (const v of [undefined, "", "false", "0", "no", "off"]) {
       expect(
         keylessSigningEnabled({
-          INFRAMEND_KEYLESS_SIGNING: v,
+          INFRAWEAVER_KEYLESS_SIGNING: v,
         } as NodeJS.ProcessEnv),
       ).toBe(false);
     }
@@ -84,7 +84,9 @@ describe("keylessSigningEnabled", () => {
 
 describe("keylessSigningPossible", () => {
   it("requires BOTH the opt-in AND a captured OIDC identity", () => {
-    const enabled = { INFRAMEND_KEYLESS_SIGNING: "true" } as NodeJS.ProcessEnv;
+    const enabled = {
+      INFRAWEAVER_KEYLESS_SIGNING: "true",
+    } as NodeJS.ProcessEnv;
     // enabled but no ambient OIDC (off-CI) → not possible
     stashKeylessOidcCreds(undefined);
     expect(keylessSigningPossible(enabled)).toBe(false);
@@ -98,8 +100,8 @@ describe("keylessSigningPossible", () => {
 
 describe("keylessBundlePath", () => {
   it("names the sibling Sigstore bundle", () => {
-    expect(keylessBundlePath("compliance/inframend-evidence.json")).toBe(
-      "compliance/inframend-evidence.json.sigstore.json",
+    expect(keylessBundlePath("compliance/infraweaver-evidence.json")).toBe(
+      "compliance/infraweaver-evidence.json.sigstore.json",
     );
   });
 });

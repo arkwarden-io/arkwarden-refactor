@@ -22,15 +22,15 @@
 //      refresh_token, id_token?, account_id? } }` into OpenCode's shape
 //      `{ openai: { type: "oauth", refresh, access, expires, accountId } }`
 //   4. materializes it to disk under a path the MCP-shell mount-namespace
-//      sandbox can hide from bash: `/var/lib/inframend/opencode/auth.json` in
+//      sandbox can hide from bash: `/var/lib/infraweaver/opencode/auth.json` in
 //      CI (sudo-bootstrapped, fail-closed if sudo unavailable),
 //      `$HOME/.local/share/opencode/auth.json` locally (sandbox is no-op
 //      locally so the path is irrelevant to security)
 //   5. returns the path + the original refresh token so the post-run hook
-//      can detect a mid-run rotation and write back to Inframend
+//      can detect a mid-run rotation and write back to Infraweaver
 //
-// Why `/var/lib/inframend/` and not `$HOME` in CI: bash via MCP runs inside a
-// mount namespace that overlays tmpfs on `/var/lib/inframend/` (see FS_MOUNTS
+// Why `/var/lib/infraweaver/` and not `$HOME` in CI: bash via MCP runs inside a
+// mount namespace that overlays tmpfs on `/var/lib/infraweaver/` (see FS_MOUNTS
 // in action/mcp/shell.ts), so bash sees an empty dir while opencode's
 // internal auth module — which runs in the agent process outside that
 // namespace — reads/writes the real file. `$HOME` can't be tmpfs-overlaid
@@ -48,14 +48,14 @@ import { decodeJwtExpMs, parseCodexAuthBody } from "#app/utils/codexOAuth";
 
 const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
 
-/** sandbox-hidden home for inframend-managed on-disk secrets in CI. bash via
+/** sandbox-hidden home for infraweaver-managed on-disk secrets in CI. bash via
  * MCP shell tmpfs-overlays this path; opencode's internal auth module
  * bypasses external_directory and reaches the real file. mirrors the
  * pattern in action/agents/claude.ts installManagedSettings.
  *
  * not used for codex auth in local dev — the sandbox is no-op there, so
  * the path doesn't matter. local dev keeps the existing $HOME path. */
-export const INFRAMEND_DATA_DIR = "/var/lib/inframend";
+export const INFRAWEAVER_DATA_DIR = "/var/lib/infraweaver";
 
 interface OpenCodeAuthFile {
   openai: {
@@ -143,7 +143,7 @@ export function installCodexAuth(): InstalledCodexAuth | null {
  * - **local dev (CI != true)**: use $HOME. mount-namespace sandbox is no-op
  *   locally so the file isn't protected from bash either way; codex auth on
  *   a developer's machine is the developer's responsibility.
- * - **CI**: bootstrap /var/lib/inframend via sudo. MCP shell's mount namespace
+ * - **CI**: bootstrap /var/lib/infraweaver via sudo. MCP shell's mount namespace
  *   tmpfs-overlays this path, and claude managed-settings + opencode
  *   external_directory both deny it — three independent layers.
  *
@@ -156,11 +156,11 @@ export function installCodexAuth(): InstalledCodexAuth | null {
  * `CODEX_AUTH_JSON` from the run entirely. */
 function resolveDataHome(): string {
   if (process.env.CI !== "true") return join(homedir(), ".local", "share");
-  bootstrapInframendDataDir();
-  return INFRAMEND_DATA_DIR;
+  bootstrapInfraweaverDataDir();
+  return INFRAWEAVER_DATA_DIR;
 }
 
-function bootstrapInframendDataDir(): void {
+function bootstrapInfraweaverDataDir(): void {
   const user = userInfo().username;
   // `id -gn $user` resolves the user's primary group name correctly even on
   // self-hosted images where the group isn't `<user>:<user>` (e.g., `runner`
@@ -179,22 +179,22 @@ function bootstrapInframendDataDir(): void {
   // `-n` (non-interactive) makes sudo fail-fast on locked-down runners
   // instead of prompting and timing out.
   try {
-    execFileSync("sudo", ["-n", "mkdir", "-p", INFRAMEND_DATA_DIR], {
+    execFileSync("sudo", ["-n", "mkdir", "-p", INFRAWEAVER_DATA_DIR], {
       stdio: "pipe",
     });
     execFileSync(
       "sudo",
-      ["-n", "chown", `${user}:${primaryGroup}`, INFRAMEND_DATA_DIR],
+      ["-n", "chown", `${user}:${primaryGroup}`, INFRAWEAVER_DATA_DIR],
       {
         stdio: "pipe",
       },
     );
-    execFileSync("sudo", ["-n", "chmod", "700", INFRAMEND_DATA_DIR], {
+    execFileSync("sudo", ["-n", "chmod", "700", INFRAWEAVER_DATA_DIR], {
       stdio: "pipe",
     });
   } catch (err) {
     throw new Error(
-      `failed to bootstrap ${INFRAMEND_DATA_DIR} (required for codex auth in CI): ${err instanceof Error ? err.message : String(err)}. ` +
+      `failed to bootstrap ${INFRAWEAVER_DATA_DIR} (required for codex auth in CI): ${err instanceof Error ? err.message : String(err)}. ` +
         `the MCP shell's mount-namespace sandbox cannot protect the auth file when it lives under $HOME, ` +
         `and silently falling back would contradict the "three independent layers" claim in wiki/codex-auth.md. ` +
         `passwordless sudo is required for codex auth on this runner — either configure it, or remove ` +

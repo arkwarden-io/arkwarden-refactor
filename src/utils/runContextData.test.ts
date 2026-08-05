@@ -20,7 +20,7 @@ vi.mock("#app/utils/github", () => ({
   parseRepoContext: () => ({ owner: "acme", name: "infra" }),
 }));
 vi.mock("#app/utils/apiUrl", () => ({
-  cloudOidcAudience: () => "inframend-api",
+  cloudOidcAudience: () => "infraweaver-api",
 }));
 vi.mock("#app/utils/cli", () => ({ log: { info: vi.fn(), warning: vi.fn() } }));
 

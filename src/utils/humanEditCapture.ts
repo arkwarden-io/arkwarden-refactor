@@ -1,8 +1,8 @@
 /**
  * Human-edit capture — the data flywheel.
  *
- * When a human edits or rejects a Inframend remediation PR, the delta between
- * what Inframend originally committed and what was actually merged is the single
+ * When a human edits or rejects a Infraweaver remediation PR, the delta between
+ * what Infraweaver originally committed and what was actually merged is the single
  * most valuable training/eval signal we can collect: it tells us exactly where a
  * fix was wrong, over-reaching, or stylistically off. This module computes that
  * delta as a structured record AND persists it (when a backend is configured).
@@ -22,9 +22,9 @@ import { isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 
 export interface RemediationOutcome {
-  /** the concern id(s) the original Inframend PR targeted. */
+  /** the concern id(s) the original Infraweaver PR targeted. */
   concernIds: string[];
-  /** Inframend's original committed patch (unified diff of its commit). */
+  /** Infraweaver's original committed patch (unified diff of its commit). */
   originalFixDiff: string;
   /** the patch that was actually merged (HEAD of the PR at merge), unified diff. */
   mergedDiff: string;
@@ -35,11 +35,11 @@ export interface RemediationOutcome {
 export interface HumanEditRecord {
   concernIds: string[];
   outcome: RemediationOutcome["outcome"];
-  /** true when the human changed Inframend's fix before merging (or rejected). */
+  /** true when the human changed Infraweaver's fix before merging (or rejected). */
   humanIntervened: boolean;
-  /** the lines the human ADDED on top of / instead of Inframend's fix. */
+  /** the lines the human ADDED on top of / instead of Infraweaver's fix. */
   humanAddedLines: string[];
-  /** the lines from Inframend's original fix the human REMOVED/replaced. */
+  /** the lines from Infraweaver's original fix the human REMOVED/replaced. */
   removedFromOriginal: string[];
 }
 
@@ -53,11 +53,11 @@ function addedLines(diff: string): string[] {
 
 /**
  * Build the structured human-edit record from a finished remediation PR. Pure:
- * the caller supplies Inframend's original diff and the merged diff; this diffs
+ * the caller supplies Infraweaver's original diff and the merged diff; this diffs
  * the two added-line sets to isolate what the human changed. `rejected` (PR
  * closed unmerged) is always an intervention; `merged_clean` never is; for a
  * merge, intervention is inferred from whether the merged added-lines differ
- * from Inframend's.
+ * from Infraweaver's.
  */
 export function computeHumanEditDelta(o: RemediationOutcome): HumanEditRecord {
   const original = addedLines(o.originalFixDiff);
@@ -84,7 +84,7 @@ export function computeHumanEditDelta(o: RemediationOutcome): HumanEditRecord {
 
 /**
  * Derive the PR outcome from the raw close event: an unmerged close is
- * `rejected`; a merge whose final added-lines differ from Inframend's original
+ * `rejected`; a merge whose final added-lines differ from Infraweaver's original
  * is `merged_with_edits`; an identical merge is `merged_clean`. Pure — the same
  * added-line comparison `computeHumanEditDelta` uses, lifted so a caller can
  * classify the event before (or without) building the full delta.
@@ -99,8 +99,8 @@ export function deriveRemediationOutcome(
   const mergedSet = new Set(addedLines(mergedDiff));
   const originalSet = new Set(original);
   const addedByHuman = addedLines(mergedDiff).some((l) => !originalSet.has(l));
-  const removedInframend = original.some((l) => !mergedSet.has(l));
-  return addedByHuman || removedInframend
+  const removedInfraweaver = original.some((l) => !mergedSet.has(l));
+  return addedByHuman || removedInfraweaver
     ? "merged_with_edits"
     : "merged_clean";
 }
@@ -111,9 +111,9 @@ export interface RemediationPrClose {
   prNumber: number;
   /** whether the PR was merged (vs closed unmerged → rejected). */
   merged: boolean;
-  /** the concern id(s) the original Inframend PR targeted. */
+  /** the concern id(s) the original Infraweaver PR targeted. */
   concernIds: string[];
-  /** Inframend's original committed patch (unified diff of its first commit). */
+  /** Infraweaver's original committed patch (unified diff of its first commit). */
   originalFixDiff: string;
   /** the patch that was actually merged (HEAD of the PR at merge). */
   mergedDiff: string;

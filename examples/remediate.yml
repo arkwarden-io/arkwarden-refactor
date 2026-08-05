@@ -1,6 +1,6 @@
 # Example: scheduled + on-demand Terraform remediation.
 #
-# Inframend scans the repo's Terraform, fixes the highest-severity concern with
+# Infraweaver scans the repo's Terraform, fixes the highest-severity concern with
 # the minimal correct change, validates it, and opens ONE scoped PR that proves
 # the fix ✗ → ✓ by re-scanning the branch. It never auto-merges.
 #
@@ -8,10 +8,10 @@
 # ANTHROPIC_API_KEY). Third-party actions below are pinned to a commit SHA (with
 # the human-readable version in the trailing comment) — the supply-chain-safe
 # default for a security product; bump the SHA when you bump the version. The
-# first-party `IgnatG/inframend-action@main` is shown at a major tag so you get patches;
+# first-party `infraweaver-io/infraweaver-action@main` is shown at a major tag so you get patches;
 # pin it to a release SHA too if your policy requires it.
 
-name: inframend-remediate
+name: infraweaver-remediate
 
 on:
   workflow_dispatch:
@@ -33,7 +33,7 @@ permissions:
 
 # Don't let an overlapping scheduled run and a manual dispatch open duplicate PRs.
 concurrency:
-  group: inframend-remediate
+  group: infraweaver-remediate
   cancel-in-progress: false
 
 jobs:
@@ -58,8 +58,8 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Inframend
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver
+        uses: infraweaver-io/infraweaver-action@main
         with:
           # mode: remediate ships a vetted built-in prompt, so no `prompt:` is needed
           # (anything passed here would be ignored for this mode).

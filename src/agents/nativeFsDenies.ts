@@ -105,7 +105,7 @@ const CLAUDE_ALL_WRITE_TOOLS = [
 ] as const;
 
 /** Claude `permissions.deny` entries protecting the harness-owned files in the
- * per-run tmpdir (`inframend-*`: the PreToolUse gate script, the Stop hook
+ * per-run tmpdir (`infraweaver-*`: the PreToolUse gate script, the Stop hook
  * script, the write-policy JSON, the flag settings). The tmpdir doubles as the
  * agent's $HOME, so these paths are discoverable; the hook scripts are
  * re-executed by claude-code with the full process env, which makes
@@ -118,8 +118,8 @@ export function harnessTmpdirWriteDenyClaude(
   if (!tmpdir) return [];
   const dir = tmpdir.replace(/\\/g, "/").replace(/\/+$/, "");
   return CLAUDE_ALL_WRITE_TOOLS.flatMap((tool) => [
-    `${tool}(${dir}/inframend-*)`,
-    `${tool}(/${dir}/inframend-*)`,
+    `${tool}(${dir}/infraweaver-*)`,
+    `${tool}(/${dir}/infraweaver-*)`,
   ]);
 }
 

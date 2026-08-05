@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  loadInframendConfig,
-  parseInframendConfig,
-} from "#app/utils/inframendConfig";
+  loadInfraweaverConfig,
+  parseInfraweaverConfig,
+} from "#app/utils/infraweaverConfig";
 
-describe("parseInframendConfig", () => {
+describe("parseInfraweaverConfig", () => {
   it("reads scalar values verbatim", () => {
-    const { values, warnings } = parseInframendConfig(
+    const { values, warnings } = parseInfraweaverConfig(
       [
         "scan_scope: diff",
         "severity_threshold: high",
@@ -25,7 +25,7 @@ describe("parseInframendConfig", () => {
   });
 
   it("joins list values with newlines (so the input parsers split them)", () => {
-    const { values } = parseInframendConfig(
+    const { values } = parseInfraweaverConfig(
       [
         "tools_enabled:",
         "  - trivy",
@@ -40,7 +40,7 @@ describe("parseInframendConfig", () => {
   });
 
   it("warns and skips an unrecognised key", () => {
-    const { values, warnings } = parseInframendConfig(
+    const { values, warnings } = parseInfraweaverConfig(
       "nope: 1\ntools_enabled: trivy",
     );
     expect(values).toEqual({ tools_enabled: "trivy" });
@@ -50,7 +50,9 @@ describe("parseInframendConfig", () => {
   });
 
   it("warns and skips a value of the wrong shape (a mapping)", () => {
-    const { values, warnings } = parseInframendConfig("tools_enabled:\n  a: 1");
+    const { values, warnings } = parseInfraweaverConfig(
+      "tools_enabled:\n  a: 1",
+    );
     expect(values).toEqual({});
     expect(warnings).toEqual([
       expect.stringContaining("expected a string or a list"),
@@ -58,22 +60,22 @@ describe("parseInframendConfig", () => {
   });
 
   it("ignores blank list entries, dropping the key when nothing remains", () => {
-    const { values } = parseInframendConfig(
+    const { values } = parseInfraweaverConfig(
       "allowed_paths:\n  - ''\n  - '   '",
     );
     expect(values.allowed_paths).toBeUndefined();
   });
 
   it("treats an empty / comment-only file as a valid no-op", () => {
-    expect(parseInframendConfig("# just a comment\n")).toEqual({
+    expect(parseInfraweaverConfig("# just a comment\n")).toEqual({
       values: {},
       warnings: [],
     });
-    expect(parseInframendConfig("")).toEqual({ values: {}, warnings: [] });
+    expect(parseInfraweaverConfig("")).toEqual({ values: {}, warnings: [] });
   });
 
   it("warns on malformed YAML instead of throwing", () => {
-    const { values, warnings } = parseInframendConfig(
+    const { values, warnings } = parseInfraweaverConfig(
       "tools_enabled: [unterminated",
     );
     expect(values).toEqual({});
@@ -81,7 +83,7 @@ describe("parseInframendConfig", () => {
   });
 
   it("warns when the document is a list, not a mapping", () => {
-    const { values, warnings } = parseInframendConfig("- trivy\n- checkov");
+    const { values, warnings } = parseInfraweaverConfig("- trivy\n- checkov");
     expect(values).toEqual({});
     expect(warnings).toEqual([
       expect.stringContaining("must be a YAML mapping"),
@@ -89,9 +91,9 @@ describe("parseInframendConfig", () => {
   });
 });
 
-describe("parseInframendConfig (json)", () => {
+describe("parseInfraweaverConfig (json)", () => {
   it("reads recognised keys from a JSON object (scalars and arrays)", () => {
-    const { values, warnings } = parseInframendConfig(
+    const { values, warnings } = parseInfraweaverConfig(
       JSON.stringify({
         tools_enabled: "trivy",
         allowed_paths: ["infra/**", "modules/**"],
@@ -106,16 +108,16 @@ describe("parseInframendConfig (json)", () => {
   });
 
   it("warns on unrecognised keys but keeps the valid ones (json wording)", () => {
-    const { values, warnings } = parseInframendConfig(
+    const { values, warnings } = parseInfraweaverConfig(
       JSON.stringify({ nope: 1, scan_scope: "diff" }),
       "json",
     );
     expect(values).toEqual({ scan_scope: "diff" });
-    expect(warnings).toEqual([expect.stringContaining(".inframend.json")]);
+    expect(warnings).toEqual([expect.stringContaining(".infraweaver.json")]);
   });
 
   it("warns on malformed JSON instead of throwing", () => {
-    const { values, warnings } = parseInframendConfig(
+    const { values, warnings } = parseInfraweaverConfig(
       "{ not valid json",
       "json",
     );
@@ -124,7 +126,7 @@ describe("parseInframendConfig (json)", () => {
   });
 
   it("warns when the JSON document is an array, not an object", () => {
-    const { values, warnings } = parseInframendConfig(
+    const { values, warnings } = parseInfraweaverConfig(
       JSON.stringify(["trivy"]),
       "json",
     );
@@ -135,21 +137,21 @@ describe("parseInframendConfig (json)", () => {
   });
 
   it("treats an empty JSON file as a valid no-op (would otherwise throw)", () => {
-    expect(parseInframendConfig("", "json")).toEqual({
+    expect(parseInfraweaverConfig("", "json")).toEqual({
       values: {},
       warnings: [],
     });
-    expect(parseInframendConfig("   \n", "json")).toEqual({
+    expect(parseInfraweaverConfig("   \n", "json")).toEqual({
       values: {},
       warnings: [],
     });
   });
 });
 
-describe("loadInframendConfig", () => {
+describe("loadInfraweaverConfig", () => {
   const dirs: string[] = [];
   const makeDir = (files: Record<string, string>): string => {
-    const dir = mkdtempSync(join(tmpdir(), "inframend-cfg-"));
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-cfg-"));
     dirs.push(dir);
     for (const [name, content] of Object.entries(files))
       writeFileSync(join(dir, name), content);
@@ -159,44 +161,44 @@ describe("loadInframendConfig", () => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
-  it("reads a .inframend.yml from the given dir", () => {
+  it("reads a .infraweaver.yml from the given dir", () => {
     const dir = makeDir({
-      ".inframend.yml": "tools_enabled: tflint\nscan_scope: diff",
+      ".infraweaver.yml": "tools_enabled: tflint\nscan_scope: diff",
     });
-    expect(loadInframendConfig(dir)).toEqual({
+    expect(loadInfraweaverConfig(dir)).toEqual({
       tools_enabled: "tflint",
       scan_scope: "diff",
     });
   });
 
   it("falls back to the .yaml spelling", () => {
-    const dir = makeDir({ ".inframend.yaml": "severity_threshold: high" });
-    expect(loadInframendConfig(dir)).toEqual({ severity_threshold: "high" });
+    const dir = makeDir({ ".infraweaver.yaml": "severity_threshold: high" });
+    expect(loadInfraweaverConfig(dir)).toEqual({ severity_threshold: "high" });
   });
 
-  it("reads a .inframend.json from the given dir", () => {
+  it("reads a .infraweaver.json from the given dir", () => {
     const dir = makeDir({
-      ".inframend.json": JSON.stringify({
+      ".infraweaver.json": JSON.stringify({
         tools_enabled: "tflint",
         scan_scope: "diff",
       }),
     });
-    expect(loadInframendConfig(dir)).toEqual({
+    expect(loadInfraweaverConfig(dir)).toEqual({
       tools_enabled: "tflint",
       scan_scope: "diff",
     });
   });
 
-  it("prefers .inframend.json over .inframend.yml when both exist", () => {
+  it("prefers .infraweaver.json over .infraweaver.yml when both exist", () => {
     const dir = makeDir({
-      ".inframend.json": JSON.stringify({ scan_scope: "diff" }),
-      ".inframend.yml": "scan_scope: full",
+      ".infraweaver.json": JSON.stringify({ scan_scope: "diff" }),
+      ".infraweaver.yml": "scan_scope: full",
     });
-    expect(loadInframendConfig(dir)).toEqual({ scan_scope: "diff" });
+    expect(loadInfraweaverConfig(dir)).toEqual({ scan_scope: "diff" });
   });
 
   it("returns {} when no config file is present", () => {
     const dir = makeDir({ "main.tf": "" });
-    expect(loadInframendConfig(dir)).toEqual({});
+    expect(loadInfraweaverConfig(dir)).toEqual({});
   });
 });

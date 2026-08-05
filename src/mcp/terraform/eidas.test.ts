@@ -11,7 +11,7 @@ const signed: SignatureMetadata = {
   public_key:
     "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----\n",
   fingerprint_sha256: "a".repeat(64),
-  detached_signature: "inframend-evidence.json.sig",
+  detached_signature: "infraweaver-evidence.json.sig",
 };
 
 describe("eidasSealFor", () => {

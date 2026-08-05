@@ -29,7 +29,7 @@ let dir: string;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  dir = mkdtempSync(path.join(tmpdir(), "inframend-assets-test-"));
+  dir = mkdtempSync(path.join(tmpdir(), "infraweaver-assets-test-"));
   fetchMock = vi.fn(async () => makeResponse());
   vi.stubGlobal("fetch", fetchMock);
 });

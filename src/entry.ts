@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { runInframendCli } from "#app/runCli";
+import { runInfraweaverCli } from "#app/runCli";
 
-runInframendCli({
+runInfraweaverCli({
   cliArgs: ["gha"],
 });

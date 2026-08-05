@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FastMCP } from "fastmcp";
-import { type AgentId, inframendMcpName } from "#app/external";
+import { type AgentId, infraweaverMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";
 import { TerraformChangeSummaryTool } from "#app/mcp/changeSummary";
 import { CheckoutPrTool } from "#app/mcp/checkout";
@@ -54,7 +54,7 @@ import {
 } from "#app/mcp/reviewComments";
 import { TerraformRootsTool } from "#app/mcp/roots";
 import { SelectModeTool } from "#app/mcp/selectMode";
-import { addTools, type InframendTool } from "#app/mcp/shared";
+import { addTools, type InfraweaverTool } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
 import {
   ClosePullRequestTool,
@@ -126,7 +126,7 @@ export interface ToolContext {
   mcpServerToken: string;
   tmpdir: string;
   // repo-level OSS flag + account-level billing plan. together they decide
-  // whether inframend is paying for marginal infra — see `isInfraCovered` in
+  // whether infraweaver is paying for marginal infra — see `isInfraCovered` in
   // the server's `utils/billing.ts`. plan gating for endpoints like the
   // learnings PATCH is enforced server-side via 402, so we pass plan along
   // mostly for future use / observability. see wiki/pricing.md.
@@ -144,11 +144,11 @@ const mcpHost = "127.0.0.1";
 const mcpEndpoint = "/mcp";
 
 function readEnvPort(): number | null {
-  const rawPort = process.env.INFRAMEND_MCP_PORT;
+  const rawPort = process.env.INFRAWEAVER_MCP_PORT;
   if (!rawPort) return null;
   const parsed = Number.parseInt(rawPort, 10);
   if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 65535) {
-    throw new Error(`invalid INFRAMEND_MCP_PORT: ${rawPort}`);
+    throw new Error(`invalid INFRAWEAVER_MCP_PORT: ${rawPort}`);
   }
   return parsed;
 }
@@ -182,8 +182,8 @@ type JsonSchema = Record<string, unknown>;
 function buildCommonTools(
   ctx: ToolContext,
   outputSchema?: JsonSchema,
-): InframendTool[] {
-  const tools: InframendTool[] = [
+): InfraweaverTool[] {
+  const tools: InfraweaverTool[] = [
     StartDependencyInstallationTool(ctx),
     AwaitDependencyInstallationTool(ctx),
     CreateCommentTool(ctx),
@@ -264,7 +264,7 @@ function buildCommonTools(
 function buildOrchestratorTools(
   ctx: ToolContext,
   outputSchema?: JsonSchema,
-): InframendTool[] {
+): InfraweaverTool[] {
   return [
     ...buildCommonTools(ctx, outputSchema),
     ReportProgressTool(ctx),
@@ -353,12 +353,12 @@ function timingSafeEqualStr(a: string, b: string): boolean {
 
 async function tryStartMcpServer(
   ctx: ToolContext,
-  tools: InframendTool[],
+  tools: InfraweaverTool[],
   port: number,
   token: string,
 ): Promise<McpStartResult | null> {
   const server = new FastMCP({
-    name: inframendMcpName,
+    name: infraweaverMcpName,
     version: packageJson.version as `${number}.${number}.${number}`,
     authenticate: buildAuthenticate(token),
   });
@@ -390,7 +390,7 @@ async function tryStartMcpServer(
 
 async function selectMcpPort(
   ctx: ToolContext,
-  tools: InframendTool[],
+  tools: InfraweaverTool[],
   token: string,
 ): Promise<McpStartResult> {
   let lastError: unknown = null;

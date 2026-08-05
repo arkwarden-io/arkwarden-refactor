@@ -60,7 +60,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   agentEnv,
-  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   coverage: [
     "src/utils/normalizeEnv.ts",
     "src/mcp/shell.ts",

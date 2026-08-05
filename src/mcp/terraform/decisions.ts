@@ -434,7 +434,7 @@ export function classifyRefusal(
 }
 
 /**
- * format a structured non-fix for a concern Inframend won't auto-fix. The
+ * format a structured non-fix for a concern Infraweaver won't auto-fix. The
  * output is a Markdown issue body: what's wrong, why it isn't auto-fixed, and
  * the concrete next step for a human. Pure (string in → string out).
  */
@@ -524,9 +524,9 @@ export function preventiveControlFor(
         // PR and fail the check on `findings-gate`, which trips on any NEW
         // high/critical finding relative to the committed baseline.
         snippet: [
-          "# .github/workflows/inframend-pr-gate.yml",
+          "# .github/workflows/infraweaver-pr-gate.yml",
           "- id: assess",
-          "  uses: IgnatG/inframend-action@main",
+          "  uses: infraweaver-io/infraweaver-action@main",
           "  with:",
           "    mode: assess",
           "- if: steps.assess.outputs.findings-gate == 'fail'",
@@ -534,7 +534,7 @@ export function preventiveControlFor(
         ].join("\n"),
         note:
           `${bareRule} comes from ${PRODUCT_NAME}'s own rule pack, which runs on every scan — no rule to ` +
-          "enable, so the gate is the control. Commit a `.inframend.baseline.json` first so the gate fires " +
+          "enable, so the gate is the control. Commit a `.infraweaver.baseline.json` first so the gate fires " +
           "on NEW findings only.",
       };
     default:

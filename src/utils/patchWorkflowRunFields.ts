@@ -50,7 +50,7 @@ const NUMBER_KEYS: WorkflowRunUsagePatchKey[] = [
   "costUsd",
 ];
 
-/** PATCH workflow-run fields (Inframend JWT, not GitHub). */
+/** PATCH workflow-run fields (Infraweaver JWT, not GitHub). */
 export async function patchWorkflowRunFields(
   ctx: CloudToolContext,
   fields: WorkflowRunPatch,

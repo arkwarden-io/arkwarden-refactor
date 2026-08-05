@@ -5,12 +5,12 @@ import { formatMcpToolRef } from "#app/external";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
-import { countOutstandingInframendThreads } from "#app/mcp/reviewComments";
+import { countOutstandingInfraweaverThreads } from "#app/mcp/reviewComments";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import type { CommentableLines } from "#app/toolState";
 import { getApiUrl } from "#app/utils/apiUrl";
-import { buildInframendFooter } from "#app/utils/buildInframendFooter";
+import { buildInfraweaverFooter } from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
 import {
   countLinesInRanges,
@@ -464,17 +464,17 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       // INVARIANT: never approve a PR while ANY outstanding, unaddressed
-      // Inframend finding remains open — even on an incremental commit that
+      // Infraweaver finding remains open — even on an incremental commit that
       // introduces no NEW issues. The approval verdict is otherwise just the
       // agent's `approved` boolean with zero verification, and the
       // incremental-review framing biases the agent toward the latest diff, so a
       // prior unresolved thread outside the delta could slip an approval through.
-      // Enforce it mechanically against the FULL set of open Inframend-originated
+      // Enforce it mechanically against the FULL set of open Infraweaver-originated
       // review threads. Applies regardless of prApproveEnabled — a downgrade to
       // COMMENT would still leave a misleading "no issues" body on a PR that has
       // unresolved findings. see #990.
       if (approved) {
-        const outstanding = await countOutstandingInframendThreads({
+        const outstanding = await countOutstandingInfraweaverThreads({
           octokit: ctx.octokit,
           owner: ctx.repo.owner,
           name: ctx.repo.name,
@@ -1027,7 +1027,7 @@ async function createAndSubmitWithFooter(
       }
     }
 
-    const footer = buildInframendFooter({
+    const footer = buildInfraweaverFooter({
       customParts,
       model: ctx.toolState.model,
       fallbackFrom: ctx.toolState.modelFallback?.from,

@@ -46,7 +46,7 @@ import {
 import { resolveRepoRoot } from "#app/mcp/shell";
 import { log } from "#app/utils/cli";
 
-export const WRITE_POLICY_FILENAME = "inframend-write-policy.json" as const;
+export const WRITE_POLICY_FILENAME = "infraweaver-write-policy.json" as const;
 
 /**
  * What the gate scripts read. Deliberately a flat, dependency-free shape: the

@@ -260,20 +260,20 @@ describe("subagentDeniedToolNames", () => {
 });
 
 describe("port selection", () => {
-  it("honors INFRAMEND_MCP_PORT when the port is free", async () => {
+  it("honors INFRAWEAVER_MCP_PORT when the port is free", async () => {
     // find a free port, then release it for the server to claim
     const { server, port } = await occupyPort();
     await closeServer(server);
 
-    vi.stubEnv("INFRAMEND_MCP_PORT", String(port));
+    vi.stubEnv("INFRAWEAVER_MCP_PORT", String(port));
     handle = await startMcpHttpServer(makeCtx());
     expect(handle.url).toBe(`http://127.0.0.1:${port}/mcp`);
   });
 
-  it("falls back to scanning when INFRAMEND_MCP_PORT is occupied", async () => {
+  it("falls back to scanning when INFRAWEAVER_MCP_PORT is occupied", async () => {
     const { server, port } = await occupyPort();
     try {
-      vi.stubEnv("INFRAMEND_MCP_PORT", String(port));
+      vi.stubEnv("INFRAWEAVER_MCP_PORT", String(port));
       handle = await startMcpHttpServer(makeCtx());
       expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
       expect(handle.url).not.toContain(`:${port}/`);
@@ -282,17 +282,17 @@ describe("port selection", () => {
     }
   });
 
-  it("rejects an invalid INFRAMEND_MCP_PORT", async () => {
-    vi.stubEnv("INFRAMEND_MCP_PORT", "not-a-port");
+  it("rejects an invalid INFRAWEAVER_MCP_PORT", async () => {
+    vi.stubEnv("INFRAWEAVER_MCP_PORT", "not-a-port");
     await expect(startMcpHttpServer(makeCtx())).rejects.toThrow(
-      "invalid INFRAMEND_MCP_PORT: not-a-port",
+      "invalid INFRAWEAVER_MCP_PORT: not-a-port",
     );
   });
 
-  it("rejects an out-of-range INFRAMEND_MCP_PORT", async () => {
-    vi.stubEnv("INFRAMEND_MCP_PORT", "70000");
+  it("rejects an out-of-range INFRAWEAVER_MCP_PORT", async () => {
+    vi.stubEnv("INFRAWEAVER_MCP_PORT", "70000");
     await expect(startMcpHttpServer(makeCtx())).rejects.toThrow(
-      "invalid INFRAMEND_MCP_PORT: 70000",
+      "invalid INFRAWEAVER_MCP_PORT: 70000",
     );
   });
 

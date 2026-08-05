@@ -1,8 +1,8 @@
-name: Inframend Self-Heal Remediation PRs
+name: Infraweaver Self-Heal Remediation PRs
 
-# When CI goes RED on one of Inframend's own remediation PRs (a `remediate/*`
+# When CI goes RED on one of Infraweaver's own remediation PRs (a `remediate/*`
 # branch — e.g. a `terraform plan` regressed after the base moved, or a module
-# test broke), this re-runs Inframend in `RefreshRemediation` mode to re-derive the
+# test broke), this re-runs Infraweaver in `RefreshRemediation` mode to re-derive the
 # fix on the current base, re-PROVE it (✗→✓), and force-update the PR in place — or
 # escalate it to `needs-human` if it can't be made green. Self-healing fix PRs,
 # specialised for Terraform.
@@ -11,7 +11,7 @@ name: Inframend Self-Heal Remediation PRs
 # `workflow_run` runs on the DEFAULT branch with write access to the token. The
 # documented risk is checking out and EXECUTING untrusted head-branch code. This
 # workflow does neither:
-#   • It only acts when the failing branch is one of Inframend's OWN bot branches
+#   • It only acts when the failing branch is one of Infraweaver's OWN bot branches
 #     (`startsWith(head_branch, 'remediate/')`) — never an arbitrary contributor
 #     branch.
 #   • It checks out the DEFAULT branch (not the PR head). RefreshRemediation
@@ -24,21 +24,21 @@ name: Inframend Self-Heal Remediation PRs
 #
 # ── BOUNDED RETRIES (on by default) ──────────────────────────────────────────
 # Self-heal is enabled by default in RefreshRemediation, but capped: the engine
-# auto re-derives a red PR at most 3 times (tracked via `inframend-self-heal-attempt-N`
+# auto re-derives a red PR at most 3 times (tracked via `infraweaver-self-heal-attempt-N`
 # labels on the PR). After the cap it labels the PR `needs-human` and stops — a fix
 # that keeps failing the consumer's CI is handed to a human, never retried forever.
 #
 # ── ONE-TIME SETUP ───────────────────────────────────────────────────────────
 #  1. Replace the `workflows:` list below with the EXACT name(s) of the CI
 #     workflow(s) that run on your PRs (the `name:` at the top of those files) —
-#     e.g. your Terraform plan/test workflow and/or "Inframend PR Security Gate".
+#     e.g. your Terraform plan/test workflow and/or "Infraweaver PR Security Gate".
 #  2. Settings → Actions → General → enable "Allow GitHub Actions to create and
 #     approve pull requests".
 
 on:
   workflow_run:
     # 👇 EDIT: the CI workflow name(s) whose failure should trigger a self-heal.
-    workflows: ["Terraform CI", "Inframend PR Security Gate"]
+    workflows: ["Terraform CI", "Infraweaver PR Security Gate"]
     types: [completed]
 
 # Least-privilege for the heal job.
@@ -46,17 +46,17 @@ permissions:
   contents: write # force-update the remediate/<id> branch
   pull-requests: write # update / close / label the remediation PR
   checks: read # read the PR's check conclusions (which fixes are red)
-  security-events: write # optional: re-publish inframend.sarif
+  security-events: write # optional: re-publish infraweaver.sarif
 
 concurrency:
-  group: inframend-self-heal-${{ github.event.workflow_run.head_branch }}
+  group: infraweaver-self-heal-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
   heal:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    # Only when the watched CI FAILED, and only on Inframend's own remediation branches.
+    # Only when the watched CI FAILED, and only on Infraweaver's own remediation branches.
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
       startsWith(github.event.workflow_run.head_branch, 'remediate/')
@@ -81,8 +81,8 @@ jobs:
       - name: Install checkov
         run: pipx install checkov || pip3 install --user checkov
 
-      - name: Inframend self-heal (RefreshRemediation)
-        uses: IgnatG/inframend-action@main
+      - name: Infraweaver self-heal (RefreshRemediation)
+        uses: infraweaver-io/infraweaver-action@main
         with:
           # Vetted, engine-owned sweep: finds open remediation PRs, re-derives the
           # ones whose base moved OR whose CI is red, re-proves green or escalates.
@@ -96,8 +96,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload SARIF to code scanning
-        if: always() && hashFiles('inframend.sarif') != ''
+        if: always() && hashFiles('infraweaver.sarif') != ''
         continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
-          sarif_file: inframend.sarif
+          sarif_file: infraweaver.sarif

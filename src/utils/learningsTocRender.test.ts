@@ -82,11 +82,11 @@ describe("buildLearningsSection", () => {
 
   it("renders the no-headings affordance when the body has no structure", () => {
     const out = buildLearningsSection({
-      filePath: "/tmp/run-1/inframend-learnings.md",
+      filePath: "/tmp/run-1/infraweaver-learnings.md",
       headings: [],
     });
     expect(out).toContain("************* LEARNINGS *************");
-    expect(out).toContain("/tmp/run-1/inframend-learnings.md");
+    expect(out).toContain("/tmp/run-1/infraweaver-learnings.md");
     expect(out).toContain("no headings yet");
     expect(out).toContain("structure it with");
     // does not include a TOC list when there are no headings
@@ -95,7 +95,7 @@ describe("buildLearningsSection", () => {
 
   it("intro phrasing does not assert prior runs — works for fresh empty repos too", () => {
     const out = buildLearningsSection({
-      filePath: "/tmp/run-1/inframend-learnings.md",
+      filePath: "/tmp/run-1/infraweaver-learnings.md",
       headings: [],
     });
     // load-bearing: fresh repos have zero previous runs. the prior copy
@@ -106,11 +106,11 @@ describe("buildLearningsSection", () => {
 
   it("renders the TOC inline with the file path and heading guidance", () => {
     const out = buildLearningsSection({
-      filePath: "/tmp/run-1/inframend-learnings.md",
+      filePath: "/tmp/run-1/infraweaver-learnings.md",
       headings: [h(2, "Build & test", 1, 18), h(2, "Architecture", 19, 60)],
     });
     expect(out).toContain("************* LEARNINGS *************");
-    expect(out).toContain("/tmp/run-1/inframend-learnings.md");
+    expect(out).toContain("/tmp/run-1/infraweaver-learnings.md");
     expect(out).toContain("- Build & test (L1-L18)");
     expect(out).toContain("- Architecture (L19-L60)");
     expect(out).toContain("Each range starts at the section heading line");

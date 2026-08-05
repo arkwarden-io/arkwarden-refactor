@@ -1,5 +1,5 @@
 <!--
-Thanks for contributing to Inframend! Please keep the diff minimal and scoped to
+Thanks for contributing to Infraweaver! Please keep the diff minimal and scoped to
 one concern. See CONTRIBUTING.md for the full guide.
 -->
 

@@ -35,7 +35,7 @@ const SIGNATURE = {
   public_key:
     "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----\n",
   fingerprint_sha256: "ab".repeat(32),
-  detached_signature: "inframend-vex.cdx.json.sig",
+  detached_signature: "infraweaver-vex.cdx.json.sig",
 };
 
 function doc(concerns: Concern[]) {
@@ -74,7 +74,7 @@ describe("buildVexDocument", () => {
     ]);
     expect(v.affects).toEqual([{ ref: "file:networking/main.tf" }]);
     expect(v.properties).toContainEqual({
-      name: "inframend:line",
+      name: "infraweaver:line",
       value: "42",
     });
   });
@@ -117,26 +117,26 @@ describe("buildVexDocument", () => {
       signature: SIGNATURE,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "inframend:signature:algorithm",
+      name: "infraweaver:signature:algorithm",
       value: "Ed25519",
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "inframend:signature:public_key",
+      name: "infraweaver:signature:public_key",
       value: SIGNATURE.public_key,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "inframend:signature:fingerprint_sha256",
+      name: "infraweaver:signature:fingerprint_sha256",
       value: SIGNATURE.fingerprint_sha256,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "inframend:signature:detached_signature",
+      name: "infraweaver:signature:detached_signature",
       value: SIGNATURE.detached_signature,
     });
   });
 
   it("carries no signature properties when unsigned", () => {
     const names = doc([concern()]).metadata.properties.map((p) => p.name);
-    expect(names.filter((x) => x.startsWith("inframend:signature"))).toEqual(
+    expect(names.filter((x) => x.startsWith("infraweaver:signature"))).toEqual(
       [],
     );
   });

@@ -1,7 +1,7 @@
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { ToolState } from "#app/toolState";
 import { getApiUrl } from "#app/utils/apiUrl";
-import { buildInframendFooter } from "#app/utils/buildInframendFooter";
+import { buildInfraweaverFooter } from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
 import { createOctokit, parseRepoContext } from "#app/utils/github";
 import { updateProgressComment } from "#app/utils/progressComment";
@@ -48,7 +48,7 @@ export async function reportErrorToComment(
     );
   }
 
-  const footer = buildInframendFooter({
+  const footer = buildInfraweaverFooter({
     triggeredBy: true,
     customParts,
     model: ctx.toolState.model,

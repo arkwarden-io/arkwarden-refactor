@@ -29,16 +29,16 @@ export {
   resolveDisplayAlias,
   resolveModelSlug,
   resolveOpenRouterModel,
-  inframendMcpName,
+  infraweaverMcpName,
 } from "#app/external";
 export type { Mode } from "#app/modes";
 export { modes } from "#app/modes";
-export type { BuildInframendFooterParams } from "#app/utils/buildInframendFooter";
+export type { BuildInfraweaverFooterParams } from "#app/utils/buildInfraweaverFooter";
 export {
-  buildInframendFooter,
+  buildInfraweaverFooter,
   stripExistingFooter,
-  INFRAMEND_DIVIDER,
-} from "#app/utils/buildInframendFooter";
+  INFRAWEAVER_DIVIDER,
+} from "#app/utils/buildInfraweaverFooter";
 export type { CodexAuthBody } from "#app/utils/codexOAuth";
 export {
   decodeJwtExpMs,

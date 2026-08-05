@@ -1,23 +1,23 @@
 # Reusable proven-fix memory (§5.12) — "deterministic where safe, proven every time".
 #
-# When a Inframend remediation passes its ✗→✓ proof, the finding-TYPE it fixed
+# When a Infraweaver remediation passes its ✗→✓ proof, the finding-TYPE it fixed
 # (the scanner + rule, independent of the file) and the approach that cleared it
 # are captured as a reusable pattern. The next time the same finding-type appears
-# — in this repo, or anywhere in your org's fleet when Cloud-connected — Inframend
+# — in this repo, or anywhere in your org's fleet when Cloud-connected — Infraweaver
 # offers that proven approach as a STARTING POINT.
 #
-# The moat is untouched: a pattern is a PRIOR, never a patch. Inframend adapts it
+# The moat is untouched: a pattern is a PRIOR, never a patch. Infraweaver adapts it
 # to this repo's own resources and STILL re-scans ✗→✓ on every target before it
-# opens a PR — a pattern is never applied blind, and Inframend never auto-merges.
+# opens a PR — a pattern is never applied blind, and Infraweaver never auto-merges.
 #
 # Two scopes of reuse:
-#   - In-repo (no backend): a committed `.inframend.fix-memory.json` lets a repo
+#   - In-repo (no backend): a committed `.infraweaver.fix-memory.json` lets a repo
 #     reuse its own proven fixes. Works in pure OSS.
 #   - Fleet-wide (Cloud-connected): a fix proven on one repo is offered across the
 #     whole org — a Team-plan capability. Manage the library on the dashboard's
 #     "Fix library" page (retire or delete a pattern you no longer trust).
 
-name: inframend-fix-memory
+name: infraweaver-fix-memory
 
 on:
   schedule:
@@ -27,10 +27,10 @@ on:
 permissions:
   contents: write # push the remediation branch
   pull-requests: write # open / update the PR
-  id-token: write # tokenless Inframend Cloud (fleet library) — omit for in-repo-only
+  id-token: write # tokenless Infraweaver Cloud (fleet library) — omit for in-repo-only
 
 jobs:
-  inframend:
+  infraweaver:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -50,14 +50,14 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Inframend (with proven-fix memory)
-        uses: IgnatG/inframend-action@main
+      - name: Run Infraweaver (with proven-fix memory)
+        uses: infraweaver-io/infraweaver-action@main
         with:
           mode: remediate
           fix_memory: "true" # capture proven fixes; offer them as priors on later runs
-          # api_token: ${{ secrets.INFRAMEND_API_TOKEN }}  # OR the tokenless App path
+          # api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}  # OR the tokenless App path
           #   (id-token: write above) to share the library across the fleet. Omit both
-          #   for in-repo-only reuse via a committed .inframend.fix-memory.json.
+          #   for in-repo-only reuse via a committed .infraweaver.fix-memory.json.
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildInframendFooter } from "#app/utils/buildInframendFooter";
+import { buildInfraweaverFooter } from "#app/utils/buildInfraweaverFooter";
 
-describe("buildInframendFooter — fallbackFrom annotation", () => {
+describe("buildInfraweaverFooter — fallbackFrom annotation", () => {
   it("renders the provider display name when fallbackFrom is set", () => {
-    const footer = buildInframendFooter({
+    const footer = buildInfraweaverFooter({
       model: "opencode/big-pickle",
       fallbackFrom: "anthropic/claude-opus",
     });
@@ -13,7 +13,7 @@ describe("buildInframendFooter — fallbackFrom annotation", () => {
   });
 
   it("works for OpenAI's display name too", () => {
-    const footer = buildInframendFooter({
+    const footer = buildInfraweaverFooter({
       model: "opencode/big-pickle",
       fallbackFrom: "openai/gpt",
     });
@@ -21,7 +21,7 @@ describe("buildInframendFooter — fallbackFrom annotation", () => {
   });
 
   it("falls back to the raw provider key when the slug provider is unknown to the catalog", () => {
-    const footer = buildInframendFooter({
+    const footer = buildInfraweaverFooter({
       model: "opencode/big-pickle",
       fallbackFrom: "some-unknown/model",
     });
@@ -29,7 +29,7 @@ describe("buildInframendFooter — fallbackFrom annotation", () => {
   });
 
   it("omits the annotation when fallbackFrom is not set", () => {
-    const footer = buildInframendFooter({
+    const footer = buildInfraweaverFooter({
       model: "anthropic/claude-opus",
     });
     expect(footer).toContain("Using `Claude Opus`");
@@ -37,7 +37,7 @@ describe("buildInframendFooter — fallbackFrom annotation", () => {
   });
 
   it("localizes the model prefix while keeping the model name verbatim", () => {
-    const footer = buildInframendFooter({
+    const footer = buildInfraweaverFooter({
       model: "anthropic/claude-opus",
       language: "de",
     });
@@ -47,7 +47,10 @@ describe("buildInframendFooter — fallbackFrom annotation", () => {
 
   it("keeps the English prefix for the default language", () => {
     expect(
-      buildInframendFooter({ model: "anthropic/claude-opus", language: "en" }),
+      buildInfraweaverFooter({
+        model: "anthropic/claude-opus",
+        language: "en",
+      }),
     ).toContain("Using `Claude Opus`");
   });
 });

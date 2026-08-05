@@ -4,7 +4,7 @@
  * One `FrameworkDef` per compliance framework the crosswalk references, shared
  * by the engine's indicative crosswalk (`crosswalk.ts`) and — by hand-sync,
  * exactly like the report wire schema — the Cloud pack
- * (inframend-ui `src/features/crosswalk/pack.ts`). Before this registry the
+ * (infraweaver-ui `src/features/crosswalk/pack.ts`). Before this registry the
  * engine used free-text framework names and the Cloud pack used slug ids: two
  * hand-synced naming systems with nothing enforcing either.
  *
@@ -121,7 +121,7 @@ export const FRAMEWORKS: readonly FrameworkDef[] = [
     // emits Arts. 6-14, 20-21; the pack additionally authors 18-19, 22 and 25 as
     // org-band honesty rows. Stating the emitted subset here made the same
     // auditor-facing provenance field read differently on the two sides, so it
-    // now mirrors inframend-ui/src/features/crosswalk/pack.ts verbatim. The
+    // now mirrors infraweaver-ui/src/features/crosswalk/pack.ts verbatim. The
     // hand-synced revision strings are pinned by that repo's crosswalk-pack test.
     revision: "Delegated Reg. (EU) 2024/1774, Arts. 6-14, 18-22, 25",
     reviewed: "2026-07-25",

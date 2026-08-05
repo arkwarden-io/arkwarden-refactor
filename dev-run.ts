@@ -1,4 +1,4 @@
-// dev-run.ts — developer harness to run the Inframend action against an
+// dev-run.ts — developer harness to run the Infraweaver action against an
 // ad-hoc fixture locally, without GitHub. It's a CI emulator for fast manual
 // iteration / dogfooding; it is NOT part of the published action or CI.
 //
@@ -49,7 +49,7 @@ if (isDirectExecution) {
 Usage: pnpm dev:run            [--raw <input>]   (host, in-process; this entry)
        pnpm docker dev-run.ts  [--raw <input>]   (local docker container that mocks GHA)
 
-Run the Inframend action against an inline fixture.
+Run the Infraweaver action against an inline fixture.
 
 Options:
   --raw <input>    raw string used as the prompt, or JSON object as full fixture
