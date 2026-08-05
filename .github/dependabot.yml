@@ -42,9 +42,6 @@ updates:
           - typescript
           - arktype
         update-types: [minor, patch]
-    # The agent-loop and type-system packages steer runtime behaviour, so they
-    # stay ungrouped and get reviewed one at a time.
-    ignore: []
 
   - package-ecosystem: github-actions
     directory: /
