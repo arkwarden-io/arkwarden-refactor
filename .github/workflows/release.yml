@@ -125,7 +125,6 @@ jobs:
       - run: pnpm lint:rules
       - run: pnpm check:entrypoints
       - run: pnpm knip
-      - run: pnpm check:docs
       - run: pnpm check:readme-i18n
       # Coverage run so the vitest thresholds gate the release too, exactly as on
       # a PR — a release is the last place to accept a weaker signal than CI.

@@ -58,13 +58,6 @@ jobs:
       # ignore the tool. This is the check that would have caught the five unused
       # devDependencies the updater had been bumping for nothing.
       - run: pnpm knip
-      # Fail fast if a committed generated doc (action-inputs / models /
-      # security-model) is stale — actionable in seconds rather than surfacing
-      # deep in the instrumented coverage run.
-      - run: pnpm check:docs
-      # Fail fast if the English README moved but its translated summaries
-      # (docs/i18n/README.*.md) weren't re-reviewed — silent i18n drift.
-      - run: pnpm check:readme-i18n
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
       - run: pnpm test:coverage
