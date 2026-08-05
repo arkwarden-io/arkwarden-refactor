@@ -130,13 +130,20 @@ describe("validateAgentApiKey — claude (static Anthropic check)", () => {
 });
 
 describe("validateAgentApiKey — Bedrock routing", () => {
-  const params = { agent: opencode, authorized: new Set<string>(), owner, name };
+  const params = {
+    agent: opencode,
+    authorized: new Set<string>(),
+    owner,
+    name,
+  };
 
   it("passes with AWS_BEARER_TOKEN_BEDROCK + AWS_REGION + BEDROCK_MODEL_ID", () => {
     process.env.AWS_BEARER_TOKEN_BEDROCK = "bedrock-token";
     process.env.AWS_REGION = "eu-west-2";
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-    expect(() => validateAgentApiKey({ ...params, model: "bedrock/byok" })).not.toThrow();
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "bedrock/byok" }),
+    ).not.toThrow();
   });
 
   it("passes with AWS access keys + region + model id", () => {
@@ -144,15 +151,17 @@ describe("validateAgentApiKey — Bedrock routing", () => {
     process.env.AWS_SECRET_ACCESS_KEY = "secret-test";
     process.env.AWS_REGION = "eu-west-2";
     process.env.BEDROCK_MODEL_ID = "amazon.nova-pro-v1:0";
-    expect(() => validateAgentApiKey({ ...params, model: "bedrock/byok" })).not.toThrow();
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "bedrock/byok" }),
+    ).not.toThrow();
   });
 
   it("throws when BEDROCK_MODEL_ID is missing", () => {
     process.env.AWS_BEARER_TOKEN_BEDROCK = "bedrock-token";
     process.env.AWS_REGION = "eu-west-2";
-    expect(() => validateAgentApiKey({ ...params, model: "bedrock/byok" })).toThrow(
-      "BEDROCK_MODEL_ID",
-    );
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "bedrock/byok" }),
+    ).toThrow("BEDROCK_MODEL_ID");
   });
 
   // regression: main.ts passes the post-resolveModel value into
@@ -162,7 +171,10 @@ describe("validateAgentApiKey — Bedrock routing", () => {
     process.env.AWS_REGION = "eu-west-2";
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-6-v1";
     expect(() =>
-      validateAgentApiKey({ ...params, model: "eu.anthropic.claude-opus-4-6-v1" }),
+      validateAgentApiKey({
+        ...params,
+        model: "eu.anthropic.claude-opus-4-6-v1",
+      }),
     ).not.toThrow();
   });
 
@@ -170,29 +182,39 @@ describe("validateAgentApiKey — Bedrock routing", () => {
     process.env.AWS_REGION = "eu-west-2";
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-6-v1";
     expect(() =>
-      validateAgentApiKey({ ...params, model: "eu.anthropic.claude-opus-4-6-v1" }),
+      validateAgentApiKey({
+        ...params,
+        model: "eu.anthropic.claude-opus-4-6-v1",
+      }),
     ).toThrow("AWS_BEARER_TOKEN_BEDROCK");
   });
 });
 
 describe("validateAgentApiKey — Vertex routing", () => {
-  const params = { agent: opencode, authorized: new Set<string>(), owner, name };
+  const params = {
+    agent: opencode,
+    authorized: new Set<string>(),
+    owner,
+    name,
+  };
 
   it("passes with service-account JSON + project + location + model id", () => {
     process.env.VERTEX_SERVICE_ACCOUNT_JSON = "{}";
     process.env.GOOGLE_CLOUD_PROJECT = "test-project";
     process.env.VERTEX_LOCATION = "europe-west2";
     process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
-    expect(() => validateAgentApiKey({ ...params, model: "vertex/byok" })).not.toThrow();
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "vertex/byok" }),
+    ).not.toThrow();
   });
 
   it("throws when VERTEX_MODEL_ID is missing", () => {
     process.env.VERTEX_SERVICE_ACCOUNT_JSON = "{}";
     process.env.GOOGLE_CLOUD_PROJECT = "test-project";
     process.env.VERTEX_LOCATION = "europe-west2";
-    expect(() => validateAgentApiKey({ ...params, model: "vertex/byok" })).toThrow(
-      "VERTEX_MODEL_ID",
-    );
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "vertex/byok" }),
+    ).toThrow("VERTEX_MODEL_ID");
   });
 
   it("accepts a raw Vertex model ID without throwing", () => {
@@ -200,16 +222,18 @@ describe("validateAgentApiKey — Vertex routing", () => {
     process.env.GOOGLE_CLOUD_PROJECT = "test-project";
     process.env.VERTEX_LOCATION = "europe-west2";
     process.env.VERTEX_MODEL_ID = "gemini-2.5-pro";
-    expect(() => validateAgentApiKey({ ...params, model: "gemini-2.5-pro" })).not.toThrow();
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "gemini-2.5-pro" }),
+    ).not.toThrow();
   });
 
   it("throws on raw Vertex model ID when auth is missing", () => {
     process.env.GOOGLE_CLOUD_PROJECT = "test-project";
     process.env.VERTEX_LOCATION = "europe-west2";
     process.env.VERTEX_MODEL_ID = "gemini-2.5-pro";
-    expect(() => validateAgentApiKey({ ...params, model: "gemini-2.5-pro" })).toThrow(
-      "VERTEX_SERVICE_ACCOUNT_JSON",
-    );
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "gemini-2.5-pro" }),
+    ).toThrow("VERTEX_SERVICE_ACCOUNT_JSON");
   });
 });
 
@@ -217,32 +241,57 @@ describe("validateAgentApiKey — claude auto-select (no model)", () => {
   it("passes when ANTHROPIC_API_KEY is set", () => {
     process.env.ANTHROPIC_API_KEY = "sk-test";
     expect(() =>
-      validateAgentApiKey({ agent: claude, model: undefined, authorized: new Set(), owner, name }),
+      validateAgentApiKey({
+        agent: claude,
+        model: undefined,
+        authorized: new Set(),
+        owner,
+        name,
+      }),
     ).not.toThrow();
   });
 
   it("passes when CLAUDE_CODE_OAUTH_TOKEN is set", () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-test";
     expect(() =>
-      validateAgentApiKey({ agent: claude, model: undefined, authorized: new Set(), owner, name }),
+      validateAgentApiKey({
+        agent: claude,
+        model: undefined,
+        authorized: new Set(),
+        owner,
+        name,
+      }),
     ).not.toThrow();
   });
 
   it("throws when neither Anthropic credential is set", () => {
     expect(() =>
-      validateAgentApiKey({ agent: claude, model: undefined, authorized: new Set(), owner, name }),
+      validateAgentApiKey({
+        agent: claude,
+        model: undefined,
+        authorized: new Set(),
+        owner,
+        name,
+      }),
     ).toThrow("no API key found");
   });
 });
 
 describe("validateAgentApiKey — Bedrock auth shape edge cases", () => {
-  const params = { agent: opencode, authorized: new Set<string>(), owner, name };
+  const params = {
+    agent: opencode,
+    authorized: new Set<string>(),
+    owner,
+    name,
+  };
 
   it("treats an access key without its secret as missing auth", () => {
     process.env.AWS_ACCESS_KEY_ID = "AKIA-test";
     process.env.AWS_REGION = "eu-west-2";
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-    expect(() => validateAgentApiKey({ ...params, model: "bedrock/byok" })).toThrow(
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "bedrock/byok" }),
+    ).toThrow(
       "AWS_BEARER_TOKEN_BEDROCK (or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY)",
     );
   });
@@ -250,45 +299,61 @@ describe("validateAgentApiKey — Bedrock auth shape edge cases", () => {
   it("lists AWS_REGION when only the region is missing", () => {
     process.env.AWS_BEARER_TOKEN_BEDROCK = "bedrock-token";
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-    expect(() => validateAgentApiKey({ ...params, model: "bedrock/byok" })).toThrow("AWS_REGION");
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "bedrock/byok" }),
+    ).toThrow("AWS_REGION");
   });
 });
 
 describe("validateAgentApiKey — Vertex project resolution", () => {
-  const params = { agent: opencode, authorized: new Set<string>(), owner, name };
+  const params = {
+    agent: opencode,
+    authorized: new Set<string>(),
+    owner,
+    name,
+  };
 
   it("accepts the project id embedded in the service-account JSON", () => {
-    process.env.VERTEX_SERVICE_ACCOUNT_JSON = '{"project_id":"embedded-project"}';
+    process.env.VERTEX_SERVICE_ACCOUNT_JSON =
+      '{"project_id":"embedded-project"}';
     process.env.VERTEX_LOCATION = "europe-west2";
     process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
-    expect(() => validateAgentApiKey({ ...params, model: "vertex/byok" })).not.toThrow();
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "vertex/byok" }),
+    ).not.toThrow();
   });
 
   it("lists VERTEX_LOCATION when only the location is missing", () => {
-    process.env.VERTEX_SERVICE_ACCOUNT_JSON = '{"project_id":"embedded-project"}';
+    process.env.VERTEX_SERVICE_ACCOUNT_JSON =
+      '{"project_id":"embedded-project"}';
     process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
-    expect(() => validateAgentApiKey({ ...params, model: "vertex/byok" })).toThrow(
-      "VERTEX_LOCATION",
-    );
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "vertex/byok" }),
+    ).toThrow("VERTEX_LOCATION");
   });
 
   it("lists GOOGLE_CLOUD_PROJECT when neither env nor the JSON carries a project id", () => {
-    process.env.VERTEX_SERVICE_ACCOUNT_JSON = '{"client_email":"sa@example.iam"}';
+    process.env.VERTEX_SERVICE_ACCOUNT_JSON =
+      '{"client_email":"sa@example.iam"}';
     process.env.VERTEX_LOCATION = "europe-west2";
     process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
-    expect(() => validateAgentApiKey({ ...params, model: "vertex/byok" })).toThrow(
-      "GOOGLE_CLOUD_PROJECT",
-    );
+    expect(() =>
+      validateAgentApiKey({ ...params, model: "vertex/byok" }),
+    ).toThrow("GOOGLE_CLOUD_PROJECT");
   });
 });
 
 describe("isApiKeyAuthError", () => {
   it("matches the missing-key marker thrown by validateAgentApiKey", () => {
-    expect(isApiKeyAuthError("no API key found. Terramend needs ...")).toBe(true);
+    expect(isApiKeyAuthError("no API key found. Inframend needs ...")).toBe(
+      true,
+    );
   });
 
   it("matches Claude CLI 401 strings", () => {
-    expect(isApiKeyAuthError("Invalid API key · Fix external API key")).toBe(true);
+    expect(isApiKeyAuthError("Invalid API key · Fix external API key")).toBe(
+      true,
+    );
   });
 
   it("matches OpenAI / OpenRouter 401 phrasings", () => {
@@ -307,7 +372,7 @@ describe("isApiKeyAuthError", () => {
     ).toBe(true);
     expect(
       isApiKeyAuthError(
-        "» Terramend result error: subtype=success, api_error_status=401, message=Failed to authenticate.",
+        "» Inframend result error: subtype=success, api_error_status=401, message=Failed to authenticate.",
       ),
     ).toBe(true);
   });
@@ -322,7 +387,9 @@ describe("isApiKeyAuthError", () => {
       ),
     ).toBe(true);
     expect(
-      isApiKeyAuthError("Your authentication token has expired. Please try signing in again."),
+      isApiKeyAuthError(
+        "Your authentication token has expired. Please try signing in again.",
+      ),
     ).toBe(true);
     expect(isApiKeyAuthError("Token refresh failed: 401")).toBe(true);
     expect(isApiKeyAuthError("Your api key: sk-xxxx is invalid")).toBe(true);
@@ -332,10 +399,14 @@ describe("isApiKeyAuthError", () => {
     expect(isApiKeyAuthError("git fetch failed")).toBe(false);
     expect(isApiKeyAuthError("")).toBe(false);
     // GitHub-side installation-token expiry is not an LLM key problem
-    expect(isApiKeyAuthError("This installation access token has expired.")).toBe(false);
+    expect(
+      isApiKeyAuthError("This installation access token has expired."),
+    ).toBe(false);
     // generic auth chatter (e.g. a customer test suite in agent stderr) must not
     // match — only the anchored "Failed to authenticate. API Error:" shape does
-    expect(isApiKeyAuthError("Failed to authenticate with internal-service")).toBe(false);
+    expect(
+      isApiKeyAuthError("Failed to authenticate with internal-service"),
+    ).toBe(false);
   });
 });
 
@@ -347,7 +418,9 @@ describe("formatApiKeyErrorSummary", () => {
       raw: "no API key found in this run",
     });
     expect(msg).toContain("no API key found");
-    expect(msg).toContain("https://github.com/acme/repo/settings/secrets/actions");
+    expect(msg).toContain(
+      "https://github.com/acme/repo/settings/secrets/actions",
+    );
     expect(msg).toContain("/console/acme/repo");
     expect(msg).toContain("https://discord.gg/8y96raFg8e");
   });
@@ -359,7 +432,9 @@ describe("formatApiKeyErrorSummary", () => {
       raw: "Invalid API key · Fix external API key",
     });
     expect(msg).toContain("rejected");
-    expect(msg).toContain("https://github.com/acme/repo/settings/secrets/actions");
+    expect(msg).toContain(
+      "https://github.com/acme/repo/settings/secrets/actions",
+    );
     expect(msg).toContain("https://discord.gg/8y96raFg8e");
   });
 

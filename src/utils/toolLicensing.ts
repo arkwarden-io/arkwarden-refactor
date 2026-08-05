@@ -2,7 +2,7 @@
  * Tool-licence classification (dependency posture; the "non-permissive-tool
  * confirmation gate").
  *
- * Terramend ORCHESTRATES external tools — it never bundles or redistributes
+ * Inframend ORCHESTRATES external tools — it never bundles or redistributes
  * their binaries ("be an orchestrator, not a redistributor"). This module
  * makes the licence of every selectable tool explicit so the engine can DEFAULT
  * to the permissively-licensed tools and treat a non-permissive one (tflint's
@@ -65,13 +65,48 @@ export const TOOL_LICENSES: Readonly<Record<ToolId, ToolLicense>> = {
   },
   // tflint is MPL-2.0, but it embeds a BUSL Terraform fork — flagged as the
   // canonical "never bundle/redistribute; invoke as an external process" case.
-  tflint: { id: "tflint", name: "TFLint", license: "MPL-2.0", class: "copyleft" },
-  trivy: { id: "trivy", name: "Trivy", license: "Apache-2.0", class: "permissive" },
-  checkov: { id: "checkov", name: "Checkov", license: "Apache-2.0", class: "permissive" },
-  infracost: { id: "infracost", name: "Infracost CLI", license: "Apache-2.0", class: "permissive" },
-  gitleaks: { id: "gitleaks", name: "gitleaks", license: "MIT", class: "permissive" },
-  conftest: { id: "conftest", name: "Conftest (OPA)", license: "Apache-2.0", class: "permissive" },
-  terratest: { id: "terratest", name: "Terratest", license: "Apache-2.0", class: "permissive" },
+  tflint: {
+    id: "tflint",
+    name: "TFLint",
+    license: "MPL-2.0",
+    class: "copyleft",
+  },
+  trivy: {
+    id: "trivy",
+    name: "Trivy",
+    license: "Apache-2.0",
+    class: "permissive",
+  },
+  checkov: {
+    id: "checkov",
+    name: "Checkov",
+    license: "Apache-2.0",
+    class: "permissive",
+  },
+  infracost: {
+    id: "infracost",
+    name: "Infracost CLI",
+    license: "Apache-2.0",
+    class: "permissive",
+  },
+  gitleaks: {
+    id: "gitleaks",
+    name: "gitleaks",
+    license: "MIT",
+    class: "permissive",
+  },
+  conftest: {
+    id: "conftest",
+    name: "Conftest (OPA)",
+    license: "Apache-2.0",
+    class: "permissive",
+  },
+  terratest: {
+    id: "terratest",
+    name: "Terratest",
+    license: "Apache-2.0",
+    class: "permissive",
+  },
   // HashiCorp's terraform-mcp-server, run as a Docker image — a redistribution-
   // sensitive HashiCorp surface, so it is gated like tflint.
   terraform_mcp: {
@@ -113,4 +148,5 @@ export function isLicenseGated(id: ToolId): boolean {
 }
 
 /** every tool currently behind the licence gate (for docs / reporting). */
-export const LICENSE_GATED_TOOLS: ToolId[] = ALL_TOOL_IDS.filter(isLicenseGated);
+export const LICENSE_GATED_TOOLS: ToolId[] =
+  ALL_TOOL_IDS.filter(isLicenseGated);

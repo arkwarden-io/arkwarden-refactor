@@ -1,8 +1,8 @@
 /**
  * Human-edit capture — the data flywheel.
  *
- * When a human edits or rejects a Terramend remediation PR, the delta between
- * what Terramend originally committed and what was actually merged is the single
+ * When a human edits or rejects a Inframend remediation PR, the delta between
+ * what Inframend originally committed and what was actually merged is the single
  * most valuable training/eval signal we can collect: it tells us exactly where a
  * fix was wrong, over-reaching, or stylistically off. This module computes that
  * delta as a structured record AND persists it (when a backend is configured).
@@ -22,9 +22,9 @@ import { isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
 
 export interface RemediationOutcome {
-  /** the concern id(s) the original Terramend PR targeted. */
+  /** the concern id(s) the original Inframend PR targeted. */
   concernIds: string[];
-  /** Terramend's original committed patch (unified diff of its commit). */
+  /** Inframend's original committed patch (unified diff of its commit). */
   originalFixDiff: string;
   /** the patch that was actually merged (HEAD of the PR at merge), unified diff. */
   mergedDiff: string;
@@ -35,11 +35,11 @@ export interface RemediationOutcome {
 export interface HumanEditRecord {
   concernIds: string[];
   outcome: RemediationOutcome["outcome"];
-  /** true when the human changed Terramend's fix before merging (or rejected). */
+  /** true when the human changed Inframend's fix before merging (or rejected). */
   humanIntervened: boolean;
-  /** the lines the human ADDED on top of / instead of Terramend's fix. */
+  /** the lines the human ADDED on top of / instead of Inframend's fix. */
   humanAddedLines: string[];
-  /** the lines from Terramend's original fix the human REMOVED/replaced. */
+  /** the lines from Inframend's original fix the human REMOVED/replaced. */
   removedFromOriginal: string[];
 }
 
@@ -53,11 +53,11 @@ function addedLines(diff: string): string[] {
 
 /**
  * Build the structured human-edit record from a finished remediation PR. Pure:
- * the caller supplies Terramend's original diff and the merged diff; this diffs
+ * the caller supplies Inframend's original diff and the merged diff; this diffs
  * the two added-line sets to isolate what the human changed. `rejected` (PR
  * closed unmerged) is always an intervention; `merged_clean` never is; for a
  * merge, intervention is inferred from whether the merged added-lines differ
- * from Terramend's.
+ * from Inframend's.
  */
 export function computeHumanEditDelta(o: RemediationOutcome): HumanEditRecord {
   const original = addedLines(o.originalFixDiff);
@@ -84,7 +84,7 @@ export function computeHumanEditDelta(o: RemediationOutcome): HumanEditRecord {
 
 /**
  * Derive the PR outcome from the raw close event: an unmerged close is
- * `rejected`; a merge whose final added-lines differ from Terramend's original
+ * `rejected`; a merge whose final added-lines differ from Inframend's original
  * is `merged_with_edits`; an identical merge is `merged_clean`. Pure — the same
  * added-line comparison `computeHumanEditDelta` uses, lifted so a caller can
  * classify the event before (or without) building the full delta.
@@ -99,8 +99,10 @@ export function deriveRemediationOutcome(
   const mergedSet = new Set(addedLines(mergedDiff));
   const originalSet = new Set(original);
   const addedByHuman = addedLines(mergedDiff).some((l) => !originalSet.has(l));
-  const removedTerramend = original.some((l) => !mergedSet.has(l));
-  return addedByHuman || removedTerramend ? "merged_with_edits" : "merged_clean";
+  const removedInframend = original.some((l) => !mergedSet.has(l));
+  return addedByHuman || removedInframend
+    ? "merged_with_edits"
+    : "merged_clean";
 }
 
 /** the input an event handler hands to `captureRemediationOutcome`: the closed
@@ -109,9 +111,9 @@ export interface RemediationPrClose {
   prNumber: number;
   /** whether the PR was merged (vs closed unmerged → rejected). */
   merged: boolean;
-  /** the concern id(s) the original Terramend PR targeted. */
+  /** the concern id(s) the original Inframend PR targeted. */
   concernIds: string[];
-  /** Terramend's original committed patch (unified diff of its first commit). */
+  /** Inframend's original committed patch (unified diff of its first commit). */
   originalFixDiff: string;
   /** the patch that was actually merged (HEAD of the PR at merge). */
   mergedDiff: string;
@@ -131,7 +133,9 @@ export async function persistHumanEditRecord(params: {
   record: HumanEditRecord;
 }): Promise<{ persisted: boolean; reason?: string }> {
   if (!isBackendConfigured()) {
-    log.debug("no backend configured (API_URL unset) — skipping human-edit capture persist");
+    log.debug(
+      "no backend configured (API_URL unset) — skipping human-edit capture persist",
+    );
     return { persisted: false, reason: "no_backend" };
   }
   try {
@@ -144,10 +148,14 @@ export async function persistHumanEditRecord(params: {
     });
     if (!response.ok) {
       const error = await response.text().catch(() => "(no body)");
-      log.warning(`human-edit capture persist failed (${response.status}): ${error}`);
+      log.warning(
+        `human-edit capture persist failed (${response.status}): ${error}`,
+      );
       return { persisted: false, reason: `http_${response.status}` };
     }
-    log.info(`» human-edit record captured for PR #${params.prNumber} (${params.record.outcome})`);
+    log.info(
+      `» human-edit record captured for PR #${params.prNumber} (${params.record.outcome})`,
+    );
     return { persisted: true };
   } catch (err) {
     log.warning(

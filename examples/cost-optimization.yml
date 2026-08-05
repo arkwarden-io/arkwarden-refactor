@@ -1,12 +1,12 @@
 # Example: open infracost-quantified Terraform rightsizing PRs.
 #
-# Terramend finds cost waste — oversized instances, gp2 → gp3, idle/unattached
+# Inframend finds cost waste — oversized instances, gp2 → gp3, idle/unattached
 # resources, missing lifecycle/retention — and opens ONE scoped PR per
 # opportunity, each headlined by the infracost MONTHLY SAVING. It's the cost
 # counterpart to the security remediation flow: a minimal, reviewable change,
 # quantified, never auto-applied.
 #
-# ── REQUIRES INFRACOST (a tool Terramend does not bundle or pay for) ──────────
+# ── REQUIRES INFRACOST (a tool Inframend does not bundle or pay for) ──────────
 # Cost analysis needs infracost. The operator connects it by setting the
 # INFRACOST_API_KEY secret (its free tier covers pricing). Without the key the run
 # reports that cost data is unavailable and stops — it never guesses costs.
@@ -14,7 +14,7 @@
 # `mode: costoptimization` ships a vetted, engine-owned standard — no `prompt:`.
 # Third-party actions are SHA-pinned (version in the trailing comment).
 
-name: terramend-cost-optimization
+name: inframend-cost-optimization
 
 on:
   workflow_dispatch:
@@ -27,12 +27,12 @@ on:
     - cron: "0 6 1 * *" # monthly, 1st at 06:00 UTC
 
 permissions:
-  contents: write # push the terramend/cost-* branch
+  contents: write # push the inframend/cost-* branch
   pull-requests: write # open the rightsizing PR
   # id-token: write # uncomment if you add OIDC plan creds below (a plan sharpens blast-radius/safety)
 
 concurrency:
-  group: terramend-cost-optimization
+  group: inframend-cost-optimization
   cancel-in-progress: false
 
 jobs:
@@ -66,11 +66,11 @@ jobs:
       # - name: Configure AWS credentials (plan-only)
       #   uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
       #   with:
-      #     role-to-assume: arn:aws:iam::<acct>:role/terramend-plan-readonly
+      #     role-to-assume: arn:aws:iam::<acct>:role/inframend-plan-readonly
       #     aws-region: eu-west-2
 
-      - name: Run Terramend
-        uses: IgnatG/terramend-action@main
+      - name: Run Inframend
+        uses: IgnatG/inframend-action@main
         with:
           mode: costoptimization
           max_prs: ${{ inputs.max_prs || '1' }}

@@ -38,7 +38,7 @@ import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 const apiFetchMock = vi.mocked(apiFetch);
 const patchMock = vi.mocked(patchWorkflowRunFields);
 
-const TEMP = mkdtempSync(join(tmpdir(), "terramend-pr-summary-"));
+const TEMP = mkdtempSync(join(tmpdir(), "inframend-pr-summary-"));
 
 afterAll(() => {
   rmSync(TEMP, { recursive: true, force: true });
@@ -49,7 +49,8 @@ beforeEach(() => {
 });
 
 // long enough to clear the 60-char minimum snapshot length
-const LONG_SNAPSHOT = `# PR summary\n\n${"meaningful cross-run context. ".repeat(4)}`.trim();
+const LONG_SNAPSHOT =
+  `# PR summary\n\n${"meaningful cross-run context. ".repeat(4)}`.trim();
 
 let dirCounter = 0;
 function freshDir(): string {
@@ -59,7 +60,9 @@ function freshDir(): string {
 
 describe("summaryFilePath", () => {
   it("joins the tmpdir with the well-known file name", () => {
-    expect(summaryFilePath("/tmp/run")).toBe(join("/tmp/run", SUMMARY_FILE_NAME));
+    expect(summaryFilePath("/tmp/run")).toBe(
+      join("/tmp/run", SUMMARY_FILE_NAME),
+    );
   });
 });
 
@@ -73,13 +76,19 @@ describe("seedSummaryFile", () => {
 
   it("seeds with the previous snapshot when it is substantive", async () => {
     const dir = freshDir();
-    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: LONG_SNAPSHOT });
+    const path = await seedSummaryFile({
+      tmpdir: dir,
+      previousSnapshot: LONG_SNAPSHOT,
+    });
     await expect(readFile(path, "utf8")).resolves.toBe(LONG_SNAPSHOT);
   });
 
   it("falls back to the scaffold when the previous snapshot is too short", async () => {
     const dir = freshDir();
-    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: "tiny" });
+    const path = await seedSummaryFile({
+      tmpdir: dir,
+      previousSnapshot: "tiny",
+    });
     await expect(readFile(path, "utf8")).resolves.toBe(SUMMARY_SCAFFOLD);
   });
 });
@@ -100,7 +109,10 @@ describe("readSummaryFile", () => {
 
   it("returns the trimmed content for valid snapshots", async () => {
     const dir = freshDir();
-    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: `${LONG_SNAPSHOT}\n\n` });
+    const path = await seedSummaryFile({
+      tmpdir: dir,
+      previousSnapshot: `${LONG_SNAPSHOT}\n\n`,
+    });
     await expect(readSummaryFile(path)).resolves.toBe(LONG_SNAPSHOT);
   });
 
@@ -123,7 +135,9 @@ describe("fetchPreviousSnapshot", () => {
   }
 
   it("returns null without an installation token", async () => {
-    await expect(fetchPreviousSnapshot(ctxWith(undefined), 7)).resolves.toBeNull();
+    await expect(
+      fetchPreviousSnapshot(ctxWith(undefined), 7),
+    ).resolves.toBeNull();
     expect(apiFetchMock).not.toHaveBeenCalled();
   });
 
@@ -138,7 +152,9 @@ describe("fetchPreviousSnapshot", () => {
       json: async () => ({ snapshot: "previous summary" }),
     } as Response);
 
-    await expect(fetchPreviousSnapshot(ctxWith("tok"), 7)).resolves.toBe("previous summary");
+    await expect(fetchPreviousSnapshot(ctxWith("tok"), 7)).resolves.toBe(
+      "previous summary",
+    );
     expect(apiFetchMock).toHaveBeenCalledWith(
       expect.objectContaining({
         path: "/api/repo/acme/infra/pr/7/summary-comment",
@@ -155,7 +171,10 @@ describe("fetchPreviousSnapshot", () => {
     } as Response);
     await expect(fetchPreviousSnapshot(ctxWith("tok"), 7)).resolves.toBeNull();
 
-    apiFetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) } as Response);
+    apiFetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({}),
+    } as Response);
     await expect(fetchPreviousSnapshot(ctxWith("tok"), 7)).resolves.toBeNull();
   });
 
@@ -176,7 +195,9 @@ describe("persistSummary", () => {
   });
 
   it("does nothing when persistence was already attempted", async () => {
-    await persistSummary(ctxWith({ summaryFilePath: "/tmp/x.md", summaryPersistAttempted: true }));
+    await persistSummary(
+      ctxWith({ summaryFilePath: "/tmp/x.md", summaryPersistAttempted: true }),
+    );
     expect(patchMock).not.toHaveBeenCalled();
   });
 
@@ -191,16 +212,27 @@ describe("persistSummary", () => {
 
   it("skips the PATCH when the agent never edited the seed", async () => {
     const dir = freshDir();
-    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: LONG_SNAPSHOT });
-    await persistSummary(ctxWith({ summaryFilePath: path, summarySeed: `${LONG_SNAPSHOT}\n` }));
+    const path = await seedSummaryFile({
+      tmpdir: dir,
+      previousSnapshot: LONG_SNAPSHOT,
+    });
+    await persistSummary(
+      ctxWith({ summaryFilePath: path, summarySeed: `${LONG_SNAPSHOT}\n` }),
+    );
     expect(patchMock).not.toHaveBeenCalled();
   });
 
   it("persists the snapshot when the agent edited the file", async () => {
     const dir = freshDir();
     const edited = `${LONG_SNAPSHOT}\n\n## What changed\n\n- reviewed the auth flow end to end`;
-    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: edited });
-    const ctx = ctxWith({ summaryFilePath: path, summarySeed: SUMMARY_SCAFFOLD });
+    const path = await seedSummaryFile({
+      tmpdir: dir,
+      previousSnapshot: edited,
+    });
+    const ctx = ctxWith({
+      summaryFilePath: path,
+      summarySeed: SUMMARY_SCAFFOLD,
+    });
 
     await persistSummary(ctx);
 
@@ -209,16 +241,24 @@ describe("persistSummary", () => {
 
   it("persists even without a recorded seed", async () => {
     const dir = freshDir();
-    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: LONG_SNAPSHOT });
+    const path = await seedSummaryFile({
+      tmpdir: dir,
+      previousSnapshot: LONG_SNAPSHOT,
+    });
     await persistSummary(ctxWith({ summaryFilePath: path }));
     expect(patchMock).toHaveBeenCalledTimes(1);
   });
 
   it("swallows PATCH failures (best-effort)", async () => {
     const dir = freshDir();
-    const path = await seedSummaryFile({ tmpdir: dir, previousSnapshot: LONG_SNAPSHOT });
+    const path = await seedSummaryFile({
+      tmpdir: dir,
+      previousSnapshot: LONG_SNAPSHOT,
+    });
     patchMock.mockRejectedValueOnce(new Error("api down"));
 
-    await expect(persistSummary(ctxWith({ summaryFilePath: path }))).resolves.toBeUndefined();
+    await expect(
+      persistSummary(ctxWith({ summaryFilePath: path })),
+    ).resolves.toBeUndefined();
   });
 });

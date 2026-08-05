@@ -142,7 +142,12 @@ describe("parseTrivyOutput", () => {
 
   it("treats a zero/absent StartLine as a null line", () => {
     const noLine = JSON.stringify({
-      Results: [{ Target: "main.tf", Misconfigurations: [{ AVDID: "AVD-X", Severity: "LOW" }] }],
+      Results: [
+        {
+          Target: "main.tf",
+          Misconfigurations: [{ AVDID: "AVD-X", Severity: "LOW" }],
+        },
+      ],
     });
     expect(parseTrivyOutput(noLine)[0]!.location.line).toBeNull();
   });
@@ -196,7 +201,9 @@ describe("parseCheckovOutput", () => {
   it("normalizes a 0 start line to null (matches the reviewer, so the id is stable)", () => {
     const zeroLine = JSON.stringify({
       results: {
-        failed_checks: [{ check_id: "CKV_X", file_path: "a.tf", file_line_range: [0, 0] }],
+        failed_checks: [
+          { check_id: "CKV_X", file_path: "a.tf", file_line_range: [0, 0] },
+        ],
       },
     });
     expect(parseCheckovOutput(zeroLine)[0]!.location.line).toBeNull();
@@ -208,7 +215,11 @@ describe("parseTflintOutput", () => {
     const sample = JSON.stringify({
       issues: [
         {
-          rule: { name: "terraform_unused_declarations", severity: "warning", link: "https://x" },
+          rule: {
+            name: "terraform_unused_declarations",
+            severity: "warning",
+            link: "https://x",
+          },
           message: 'variable "unused" is declared but not used',
           range: { filename: "main.tf", start: { line: 9 } },
         },
@@ -289,7 +300,12 @@ describe("concern ids", () => {
         {
           Target: file,
           Misconfigurations: [
-            { AVDID: "r", Severity: "low", Status: "FAIL", CauseMetadata: { StartLine: line } },
+            {
+              AVDID: "r",
+              Severity: "low",
+              Status: "FAIL",
+              CauseMetadata: { StartLine: line },
+            },
           ],
         },
       ],
@@ -302,7 +318,8 @@ describe("concern ids", () => {
   });
 
   it("differ when the location differs", () => {
-    const mk = (line: number): Concern => parseTrivyOutput(trivy("f.tf", line))[0]!;
+    const mk = (line: number): Concern =>
+      parseTrivyOutput(trivy("f.tf", line))[0]!;
     expect(mk(2).id).not.toBe(mk(3).id);
   });
 });
@@ -314,7 +331,12 @@ describe("path normalization (Bug 1 — portable, repo-relative paths)", () => {
         {
           Target: target,
           Misconfigurations: [
-            { AVDID: "r", Severity: "high", Status: "FAIL", CauseMetadata: { StartLine: 5 } },
+            {
+              AVDID: "r",
+              Severity: "high",
+              Status: "FAIL",
+              CauseMetadata: { StartLine: 5 },
+            },
           ],
         },
       ],
@@ -324,14 +346,18 @@ describe("path normalization (Bug 1 — portable, repo-relative paths)", () => {
 
   it("rewrites an absolute scanner path to repo-relative posix", () => {
     expect(trivyFile("/repo/sub/main.tf", "/repo/sub")).toBe("main.tf");
-    expect(trivyFile("D:\\repo\\sub\\net\\vpc.tf", "D:\\repo\\sub")).toBe("net/vpc.tf");
+    expect(trivyFile("D:\\repo\\sub\\net\\vpc.tf", "D:\\repo\\sub")).toBe(
+      "net/vpc.tf",
+    );
   });
 
   it("strips checkov's leading-slash path", () => {
     const file = parseCheckovOutput(
       JSON.stringify({
         results: {
-          failed_checks: [{ check_id: "CKV_X", file_path: "/main.tf", file_line_range: [5] }],
+          failed_checks: [
+            { check_id: "CKV_X", file_path: "/main.tf", file_line_range: [5] },
+          ],
         },
       }),
       "/repo",
@@ -357,7 +383,11 @@ describe("path normalization (Bug 1 — portable, repo-relative paths)", () => {
 });
 
 describe("groupConcerns (Bug 2 — one scoped group per file)", () => {
-  const concern = (file: string, severity: Concern["severity"], rule_id: string): Concern => ({
+  const concern = (
+    file: string,
+    severity: Concern["severity"],
+    rule_id: string,
+  ): Concern => ({
     id: `${rule_id}|${file}`,
     source: "trivy",
     rule_id,
@@ -375,8 +405,16 @@ describe("groupConcerns (Bug 2 — one scoped group per file)", () => {
       concern("vpc.tf", "medium", "trivy:c"),
     ]);
     expect(groups).toHaveLength(2);
-    expect(groups[0]).toMatchObject({ file: "main.tf", severity: "high", concern_count: 2 });
-    expect(groups[1]).toMatchObject({ file: "vpc.tf", severity: "medium", concern_count: 1 });
+    expect(groups[0]).toMatchObject({
+      file: "main.tf",
+      severity: "high",
+      concern_count: 2,
+    });
+    expect(groups[1]).toMatchObject({
+      file: "vpc.tf",
+      severity: "medium",
+      concern_count: 1,
+    });
     expect(groups[0]!.rule_ids).toEqual(["tflint:a", "trivy:b"]);
     expect(groups[0]!.concern_ids).toHaveLength(2);
   });
@@ -389,7 +427,11 @@ describe("groupConcerns (Bug 2 — one scoped group per file)", () => {
 });
 
 describe("groupConcernsByRule (one group per rule across files)", () => {
-  const concern = (file: string, severity: Concern["severity"], rule_id: string): Concern => ({
+  const concern = (
+    file: string,
+    severity: Concern["severity"],
+    rule_id: string,
+  ): Concern => ({
     id: `${rule_id}|${file}`,
     source: "trivy",
     rule_id,
@@ -407,7 +449,9 @@ describe("groupConcernsByRule (one group per rule across files)", () => {
       concern("c.tf", "high", "trivy:AVD-1"),
     ]);
     expect(groups).toHaveLength(2);
-    const tagGroup = groups.find((g) => g.rule_ids[0] === "tflint:missing_tags")!;
+    const tagGroup = groups.find(
+      (g) => g.rule_ids[0] === "tflint:missing_tags",
+    )!;
     expect(tagGroup.grouping).toBe("rule");
     expect(tagGroup.files).toEqual(["a.tf", "b.tf"]);
     expect(tagGroup.concern_count).toBe(2);
@@ -421,7 +465,9 @@ describe("groupConcernsByRule (one group per rule across files)", () => {
   });
 
   it("gives a stable, rule-derived group id distinct from the by-file id", () => {
-    const byRule = groupConcernsByRule([concern("a.tf", "low", "tflint:x")])[0]!;
+    const byRule = groupConcernsByRule([
+      concern("a.tf", "low", "tflint:x"),
+    ])[0]!;
     const byFile = groupConcerns([concern("a.tf", "low", "tflint:x")])[0]!;
     expect(byRule.id).not.toBe(byFile.id);
     // same rule → same id regardless of which files it spans
@@ -462,12 +508,18 @@ describe("annotateGroups (autonomy by concern membership, both groupings)", () =
 
   it("marks a low-severity style group auto", () => {
     const all = [concern("1", "a.tf", "low", "style")];
-    expect(annotateGroups(groupConcerns(all), all, "high")[0]!.autonomy).toBe("auto");
+    expect(annotateGroups(groupConcerns(all), all, "high")[0]!.autonomy).toBe(
+      "auto",
+    );
   });
 });
 
 describe("planBatches (atomic vs batched PRs)", () => {
-  const grp = (id: string, severity: Concern["severity"], autonomy: "auto" | "needs-human") => ({
+  const grp = (
+    id: string,
+    severity: Concern["severity"],
+    autonomy: "auto" | "needs-human",
+  ) => ({
     id,
     file: `${id}.tf`,
     severity,
@@ -491,24 +543,34 @@ describe("planBatches (atomic vs batched PRs)", () => {
 
   it("does not create a batch branch for fewer than two batchable groups", () => {
     expect(
-      planBatches([grp("a", "low", "auto"), grp("c", "high", "auto")]).batch_branch,
+      planBatches([grp("a", "low", "auto"), grp("c", "high", "auto")])
+        .batch_branch,
     ).toBeNull();
   });
 
   it("is deterministic for the same member set regardless of order", () => {
-    const a = planBatches([grp("x", "low", "auto"), grp("y", "info", "auto")]).batch_branch;
-    const b = planBatches([grp("y", "info", "auto"), grp("x", "low", "auto")]).batch_branch;
+    const a = planBatches([
+      grp("x", "low", "auto"),
+      grp("y", "info", "auto"),
+    ]).batch_branch;
+    const b = planBatches([
+      grp("y", "info", "auto"),
+      grp("x", "low", "auto"),
+    ]).batch_branch;
     expect(a).toBe(b);
   });
 });
 
 describe("ruleDocUrl", () => {
-  const c = (rule_id: string, remediation_hint: string | null) => ({ rule_id, remediation_hint });
+  const c = (rule_id: string, remediation_hint: string | null) => ({
+    rule_id,
+    remediation_hint,
+  });
 
   it("prefers an explicit URL remediation_hint", () => {
-    expect(ruleDocUrl(c("checkov:CKV_AWS_18", "https://docs.example/ckv"))).toBe(
-      "https://docs.example/ckv",
-    );
+    expect(
+      ruleDocUrl(c("checkov:CKV_AWS_18", "https://docs.example/ckv")),
+    ).toBe("https://docs.example/ckv");
   });
 
   it("derives the Aqua AVD page for a trivy rule with no hint URL", () => {
@@ -540,7 +602,12 @@ describe("parseRequiredProviders", () => {
       }`;
     expect(parseRequiredProviders(hcl)).toEqual([
       { name: "aws", source: "hashicorp/aws", version: "~> 5.0", major: 5 },
-      { name: "random", source: "hashicorp/random", version: ">= 3.1, < 4.0", major: 3 },
+      {
+        name: "random",
+        source: "hashicorp/random",
+        version: ">= 3.1, < 4.0",
+        major: 3,
+      },
     ]);
   });
 
@@ -558,7 +625,9 @@ describe("parseRequiredProviders", () => {
   });
 
   it("returns nothing when there is no required_providers block", () => {
-    expect(parseRequiredProviders('resource "aws_s3_bucket" "b" {}')).toEqual([]);
+    expect(parseRequiredProviders('resource "aws_s3_bucket" "b" {}')).toEqual(
+      [],
+    );
   });
 
   it("dedups a provider declared in more than one block (first wins)", () => {
@@ -628,7 +697,10 @@ describe("aggregatePlans (multi-root plan aggregation)", () => {
     const roots: RootPlan[] = [
       {
         dir: "terraform",
-        summary: ps({ add: 1, changed: [{ address: "aws_s3_bucket.a", action: "create" }] }),
+        summary: ps({
+          add: 1,
+          changed: [{ address: "aws_s3_bucket.a", action: "create" }],
+        }),
         stable: true,
       },
       {
@@ -643,13 +715,21 @@ describe("aggregatePlans (multi-root plan aggregation)", () => {
       },
     ];
     const agg = aggregatePlans(roots);
-    expect(agg).toMatchObject({ add: 1, destroy: 1, hasDestroyOrReplace: true });
+    expect(agg).toMatchObject({
+      add: 1,
+      destroy: 1,
+      hasDestroyOrReplace: true,
+    });
     expect(agg.changed).toHaveLength(2);
-    expect(agg.destructive).toEqual([{ address: "aws_db_instance.db", action: "delete" }]);
+    expect(agg.destructive).toEqual([
+      { address: "aws_db_instance.db", action: "delete" },
+    ]);
   });
 
   it("is non-idempotent if ANY root's plan was unstable", () => {
-    expect(aggregatePlans([{ dir: "a", summary: ps({}), stable: true }]).idempotent).toBe(true);
+    expect(
+      aggregatePlans([{ dir: "a", summary: ps({}), stable: true }]).idempotent,
+    ).toBe(true);
     expect(
       aggregatePlans([
         { dir: "a", summary: ps({}), stable: true },
@@ -659,8 +739,15 @@ describe("aggregatePlans (multi-root plan aggregation)", () => {
   });
 
   it("passes a single root straight through", () => {
-    const agg = aggregatePlans([{ dir: ".", summary: ps({ add: 3, change: 2 }), stable: true }]);
-    expect(agg).toMatchObject({ add: 3, change: 2, destroy: 0, idempotent: true });
+    const agg = aggregatePlans([
+      { dir: ".", summary: ps({ add: 3, change: 2 }), stable: true },
+    ]);
+    expect(agg).toMatchObject({
+      add: 3,
+      change: 2,
+      destroy: 0,
+      idempotent: true,
+    });
   });
 });
 
@@ -670,7 +757,10 @@ describe("resolveRoots (multi-root discovery → operate list)", () => {
     mkdirSync(join(root, "terraform"), { recursive: true });
     mkdirSync(join(root, "terraform", "core"), { recursive: true });
     writeFileSync(join(root, "terraform", "providers.tf"), 'provider "aws" {}');
-    writeFileSync(join(root, "terraform", "core", "providers.tf"), 'provider "aws" {}');
+    writeFileSync(
+      join(root, "terraform", "core", "providers.tf"),
+      'provider "aws" {}',
+    );
     const roots = resolveRoots(root);
     expect(roots.map((r) => r.relDir)).toEqual(["terraform", "terraform/core"]);
     expect(roots[0]!.absDir).toBe(join(root, "terraform"));
@@ -687,8 +777,15 @@ describe("resolveRoots (multi-root discovery → operate list)", () => {
 
 describe("computeRemediationVerdict (independently re-verifiable ✗→✓)", () => {
   it("verifies when every original concern id is gone from the re-scan", () => {
-    const verdict = computeRemediationVerdict(["a", "b", "c"], new Set(["x", "y"]));
-    expect(verdict).toEqual({ verified: true, resolved: ["a", "b", "c"], remaining: [] });
+    const verdict = computeRemediationVerdict(
+      ["a", "b", "c"],
+      new Set(["x", "y"]),
+    );
+    expect(verdict).toEqual({
+      verified: true,
+      resolved: ["a", "b", "c"],
+      remaining: [],
+    });
   });
 
   it("does NOT verify when a concern is still present — the claim can't outrun the re-scan", () => {
@@ -701,7 +798,10 @@ describe("computeRemediationVerdict (independently re-verifiable ✗→✓)", ()
   });
 
   it("reports all remaining when nothing was fixed", () => {
-    const verdict = computeRemediationVerdict(["a", "b"], new Set(["a", "b", "c"]));
+    const verdict = computeRemediationVerdict(
+      ["a", "b"],
+      new Set(["a", "b", "c"]),
+    );
     expect(verdict.verified).toBe(false);
     expect(verdict.remaining).toEqual(["a", "b"]);
     expect(verdict.resolved).toEqual([]);
@@ -728,7 +828,8 @@ describe("parseReviewerFindings", () => {
     remediation_hint: "enable access logging",
     ...over,
   });
-  const report = (findings: unknown[]) => JSON.stringify({ schema_version: "1.0", findings });
+  const report = (findings: unknown[]) =>
+    JSON.stringify({ schema_version: "1.0", findings });
 
   it("maps a finding to a Concern, keeping the namespaced rule_id", () => {
     const [c] = parseReviewerFindings(report([finding()]));
@@ -743,8 +844,8 @@ describe("parseReviewerFindings", () => {
     });
   });
 
-  it("reproduces the SAME content id Terramend's own checkov scan produces (✗→✓ verifiable)", () => {
-    // a reviewer checkov finding and Terramend's own checkov output for the same
+  it("reproduces the SAME content id Inframend's own checkov scan produces (✗→✓ verifiable)", () => {
+    // a reviewer checkov finding and Inframend's own checkov output for the same
     // rule/file/line must hash to the same id, or verify can never confirm it.
     const [reviewer] = parseReviewerFindings(report([finding()]));
     const [own] = parseCheckovOutput(
@@ -768,16 +869,21 @@ describe("parseReviewerFindings", () => {
     const [namespaced] = parseReviewerFindings(
       report([finding({ rule_id: "checkov:CKV_AWS_18" })]),
     );
-    const [bare] = parseReviewerFindings(report([finding({ rule_id: "CKV_AWS_18" })]));
+    const [bare] = parseReviewerFindings(
+      report([finding({ rule_id: "CKV_AWS_18" })]),
+    );
     expect(namespaced!.id).toBe(bare!.id);
   });
 
   it("collapses reviewer-exclusive sources (tfsec/infracost/llm) to `reviewer`", () => {
     expect(
-      parseReviewerFindings(report([finding({ source: "tfsec", rule_id: "tfsec:AWS017" })]))[0]!
-        .source,
+      parseReviewerFindings(
+        report([finding({ source: "tfsec", rule_id: "tfsec:AWS017" })]),
+      )[0]!.source,
     ).toBe("reviewer");
-    expect(parseReviewerFindings(report([finding({ source: "llm" })]))[0]!.source).toBe("reviewer");
+    expect(
+      parseReviewerFindings(report([finding({ source: "llm" })]))[0]!.source,
+    ).toBe("reviewer");
   });
 
   it("keeps known scanners (trivy/tflint) as themselves", () => {
@@ -787,14 +893,18 @@ describe("parseReviewerFindings", () => {
       )[0]!.source,
     ).toBe("trivy");
     expect(
-      parseReviewerFindings(report([finding({ source: "tflint", rule_id: "tflint:foo" })]))[0]!
-        .source,
+      parseReviewerFindings(
+        report([finding({ source: "tflint", rule_id: "tflint:foo" })]),
+      )[0]!.source,
     ).toBe("tflint");
   });
 
   it("drops human_only findings (out of scope — not auto-remediable)", () => {
     const concerns = parseReviewerFindings(
-      report([finding(), finding({ state: "human_only", rule_id: "checkov:CKV_AWS_99" })]),
+      report([
+        finding(),
+        finding({ state: "human_only", rule_id: "checkov:CKV_AWS_99" }),
+      ]),
     );
     expect(concerns).toHaveLength(1);
     expect(concerns[0]!.rule_id).toBe("checkov:CKV_AWS_18");
@@ -802,12 +912,14 @@ describe("parseReviewerFindings", () => {
 
   it("maps the cost category and defaults unknown categories to correctness", () => {
     expect(
-      parseReviewerFindings(report([finding({ category: "cost", source: "infracost" })]))[0]!
-        .category,
+      parseReviewerFindings(
+        report([finding({ category: "cost", source: "infracost" })]),
+      )[0]!.category,
     ).toBe("cost");
-    expect(parseReviewerFindings(report([finding({ category: "weird" })]))[0]!.category).toBe(
-      "correctness",
-    );
+    expect(
+      parseReviewerFindings(report([finding({ category: "weird" })]))[0]!
+        .category,
+    ).toBe("correctness");
   });
 
   it("drops findings not keyed to a Terraform file (e.g. infracost cost findings on a directory)", () => {
@@ -836,7 +948,9 @@ describe("parseReviewerFindings", () => {
 
   it("returns nothing for an empty or findings-less report", () => {
     expect(parseReviewerFindings("")).toEqual([]);
-    expect(parseReviewerFindings(JSON.stringify({ schema_version: "1.0" }))).toEqual([]);
+    expect(
+      parseReviewerFindings(JSON.stringify({ schema_version: "1.0" })),
+    ).toEqual([]);
   });
 });
 
@@ -864,12 +978,20 @@ describe("SARIF ingestion (read_findings)", () => {
           message: { text: "Bucket is not encrypted" },
           locations: [
             {
-              physicalLocation: { artifactLocation: { uri: "main.tf" }, region: { startLine: 5 } },
+              physicalLocation: {
+                artifactLocation: { uri: "main.tf" },
+                region: { startLine: 5 },
+              },
             },
           ],
         },
       ],
-      [{ id: "AVD-AWS-0088", helpUri: "https://avd.aquasec.com/misconfig/avd-aws-0088" }],
+      [
+        {
+          id: "AVD-AWS-0088",
+          helpUri: "https://avd.aquasec.com/misconfig/avd-aws-0088",
+        },
+      ],
     );
     const [c] = parseSarifFindings(report);
     expect(c).toMatchObject({
@@ -880,7 +1002,7 @@ describe("SARIF ingestion (read_findings)", () => {
       location: { file: "main.tf", line: 5 },
       remediation_hint: "https://avd.aquasec.com/misconfig/avd-aws-0088",
     });
-    // same id Terramend's own trivy scan of the same rule/file/line produces.
+    // same id Inframend's own trivy scan of the same rule/file/line produces.
     const [own] = parseTrivyOutput(
       JSON.stringify({
         Results: [
@@ -909,7 +1031,12 @@ describe("SARIF ingestion (read_findings)", () => {
         message: { text: "x" },
         properties: { "security-severity": "9.1" },
         locations: [
-          { physicalLocation: { artifactLocation: { uri: "a.tf" }, region: { startLine: 1 } } },
+          {
+            physicalLocation: {
+              artifactLocation: { uri: "a.tf" },
+              region: { startLine: 1 },
+            },
+          },
         ],
       },
     ]);
@@ -922,7 +1049,9 @@ describe("SARIF ingestion (read_findings)", () => {
         ruleId: "X",
         level: "error",
         message: { text: "y" },
-        locations: [{ physicalLocation: { artifactLocation: { uri: "Dockerfile" } } }],
+        locations: [
+          { physicalLocation: { artifactLocation: { uri: "Dockerfile" } } },
+        ],
       },
     ]);
     expect(parseSarifFindings(report)).toEqual([]);
@@ -936,7 +1065,12 @@ describe("SARIF ingestion (read_findings)", () => {
         level: "error",
         message: { text: "z" },
         locations: [
-          { physicalLocation: { artifactLocation: { uri: "main.tf" }, region: { startLine: 2 } } },
+          {
+            physicalLocation: {
+              artifactLocation: { uri: "main.tf" },
+              region: { startLine: 2 },
+            },
+          },
         ],
       },
     ]);
@@ -981,7 +1115,9 @@ describe("parseInfracostResources (resource-level cost breakdown)", () => {
   it("tolerates empty / malformed input", () => {
     expect(parseInfracostResources("")).toEqual([]);
     expect(parseInfracostResources("not json")).toEqual([]);
-    expect(parseInfracostResources(JSON.stringify({ projects: [] }))).toEqual([]);
+    expect(parseInfracostResources(JSON.stringify({ projects: [] }))).toEqual(
+      [],
+    );
   });
 });
 
@@ -1064,7 +1200,9 @@ describe("resourceTypeOf", () => {
   });
 
   it("strips module prefixes and index/key suffixes", () => {
-    expect(resourceTypeOf("module.db.aws_db_instance.main")).toBe("aws_db_instance");
+    expect(resourceTypeOf("module.db.aws_db_instance.main")).toBe(
+      "aws_db_instance",
+    );
     expect(resourceTypeOf('aws_s3_bucket.data["prod"]')).toBe("aws_s3_bucket");
     expect(resourceTypeOf("module.a.module.b.google_storage_bucket.x[0]")).toBe(
       "google_storage_bucket",
@@ -1087,8 +1225,13 @@ describe("classifyDestructive (stateful vs ephemeral destroy/replace)", () => {
       "aws_db_instance.main",
       'aws_s3_bucket.data["prod"]',
     ]);
-    expect(out.stateful[0]).toMatchObject({ type: "aws_db_instance", action: "delete" });
-    expect(out.ephemeral.map((r) => r.address)).toEqual(["module.web.aws_instance.app"]);
+    expect(out.stateful[0]).toMatchObject({
+      type: "aws_db_instance",
+      action: "delete",
+    });
+    expect(out.ephemeral.map((r) => r.address)).toEqual([
+      "module.web.aws_instance.app",
+    ]);
   });
 
   it("returns empty partitions for an empty destructive set", () => {
@@ -1097,15 +1240,24 @@ describe("classifyDestructive (stateful vs ephemeral destroy/replace)", () => {
 });
 
 describe("parseTerraformPlanJson", () => {
-  const lines = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join("\n");
+  const lines = (...objs: unknown[]) =>
+    objs.map((o) => JSON.stringify(o)).join("\n");
 
   it("reads add/change/destroy from change_summary", () => {
     const out = lines(
       { "@level": "info", type: "version" },
-      { type: "change_summary", changes: { add: 2, change: 1, remove: 0, operation: "plan" } },
+      {
+        type: "change_summary",
+        changes: { add: 2, change: 1, remove: 0, operation: "plan" },
+      },
     );
     const s = parseTerraformPlanJson(out);
-    expect(s).toMatchObject({ add: 2, change: 1, destroy: 0, hasDestroyOrReplace: false });
+    expect(s).toMatchObject({
+      add: 2,
+      change: 1,
+      destroy: 0,
+      hasDestroyOrReplace: false,
+    });
     expect(s.destructive).toEqual([]);
   });
 
@@ -1137,13 +1289,18 @@ describe("parseTerraformPlanJson", () => {
   it("treats *-then-delete forms as destructive", () => {
     const out = lines({
       type: "planned_change",
-      change: { action: "create-then-delete", resource: { addr: "aws_instance.web" } },
+      change: {
+        action: "create-then-delete",
+        resource: { addr: "aws_instance.web" },
+      },
     });
     expect(parseTerraformPlanJson(out).hasDestroyOrReplace).toBe(true);
   });
 
   it("ignores non-JSON / non-plan lines and tolerates empty output", () => {
-    expect(parseTerraformPlanJson("not json\n\nProviders required...\n")).toEqual({
+    expect(
+      parseTerraformPlanJson("not json\n\nProviders required...\n"),
+    ).toEqual({
       add: 0,
       change: 0,
       destroy: 0,
@@ -1152,7 +1309,10 @@ describe("parseTerraformPlanJson", () => {
       hasDestroyOrReplace: false,
       moved: [],
     });
-    expect(parseTerraformPlanJson("")).toMatchObject({ add: 0, hasDestroyOrReplace: false });
+    expect(parseTerraformPlanJson("")).toMatchObject({
+      add: 0,
+      hasDestroyOrReplace: false,
+    });
   });
 
   it("tracks `move` actions separately — never in `changed`", () => {
@@ -1170,7 +1330,10 @@ describe("parseTerraformPlanJson", () => {
     const s = parseTerraformPlanJson(out);
     expect(s.changed).toEqual([]);
     expect(s.moved).toEqual([
-      { address: "module.logging.aws_s3_bucket.this", previousAddress: "aws_s3_bucket.logs" },
+      {
+        address: "module.logging.aws_s3_bucket.this",
+        previousAddress: "aws_s3_bucket.logs",
+      },
     ]);
   });
 
@@ -1184,7 +1347,10 @@ describe("parseTerraformPlanJson", () => {
         type: "planned_change",
         change: { action: "update", resource: { addr: "aws_instance.web" } },
       },
-      { type: "planned_change", change: { action: "no-op", resource: { addr: "aws_vpc.main" } } },
+      {
+        type: "planned_change",
+        change: { action: "no-op", resource: { addr: "aws_vpc.main" } },
+      },
       {
         type: "planned_change",
         change: { action: "read", resource: { addr: "data.aws_ami.ubuntu" } },
@@ -1201,8 +1367,14 @@ describe("parseTerraformPlanJson", () => {
     // a `move` / `import` / `forget` is a state-only op that doesn't mutate live
     // infra. None should land in `changed` (they'd inflate the blast radius).
     const out = lines(
-      { type: "planned_change", change: { action: "noop", resource: { addr: "aws_vpc.main" } } },
-      { type: "planned_change", change: { action: "move", resource: { addr: "aws_s3_bucket.a" } } },
+      {
+        type: "planned_change",
+        change: { action: "noop", resource: { addr: "aws_vpc.main" } },
+      },
+      {
+        type: "planned_change",
+        change: { action: "move", resource: { addr: "aws_s3_bucket.a" } },
+      },
       {
         type: "planned_change",
         change: { action: "import", resource: { addr: "aws_s3_bucket.b" } },
@@ -1232,7 +1404,11 @@ describe("computeRegressions", () => {
   });
 
   it("sorts and de-dups its output for a stable PR body", () => {
-    expect(computeRegressions(new Set(["a"]), ["z", "c", "c", "m"])).toEqual(["c", "m", "z"]);
+    expect(computeRegressions(new Set(["a"]), ["z", "c", "c", "m"])).toEqual([
+      "c",
+      "m",
+      "z",
+    ]);
   });
 
   it("treats an empty baseline as everything-new", () => {
@@ -1241,7 +1417,9 @@ describe("computeRegressions", () => {
 });
 
 describe("concernKeyOf (line-independent identity — verification integrity)", () => {
-  const at = (line: number | null): Pick<Concern, "source" | "rule_id" | "location"> => ({
+  const at = (
+    line: number | null,
+  ): Pick<Concern, "source" | "rule_id" | "location"> => ({
     source: "checkov",
     rule_id: "checkov:CKV_AWS_23",
     location: { file: "main.tf", line },
@@ -1303,7 +1481,10 @@ describe("partitionByKey (✗→✓ on line-independent keys)", () => {
     // The fix added lines above an unfixed concern, so its id changed (line 76 →
     // 95) but its KEY (source|rule|file) is stable. Requesting the old id with the
     // old key, and the re-scan still carrying that key, must report it REMAINING.
-    const v = partitionByKey([{ id: "id-line76", key: "k-cidr" }], new Set(["k-cidr"]));
+    const v = partitionByKey(
+      [{ id: "id-line76", key: "k-cidr" }],
+      new Set(["k-cidr"]),
+    );
     expect(v.resolved).toEqual([]);
     expect(v.remaining).toEqual(["id-line76"]);
   });
@@ -1358,8 +1539,12 @@ describe("classifyAutonomy", () => {
   });
 
   it("escalates a high/critical security finding (default threshold high)", () => {
-    expect(classifyAutonomy([c("high", "security")]).autonomy).toBe("needs-human");
-    expect(classifyAutonomy([c("critical", "security")]).autonomy).toBe("needs-human");
+    expect(classifyAutonomy([c("high", "security")]).autonomy).toBe(
+      "needs-human",
+    );
+    expect(classifyAutonomy([c("critical", "security")]).autonomy).toBe(
+      "needs-human",
+    );
   });
 
   it("does NOT escalate a medium/low security finding at the default threshold", () => {
@@ -1368,11 +1553,15 @@ describe("classifyAutonomy", () => {
   });
 
   it("respects a lowered threshold", () => {
-    expect(classifyAutonomy([c("medium", "security")], "medium").autonomy).toBe("needs-human");
+    expect(classifyAutonomy([c("medium", "security")], "medium").autonomy).toBe(
+      "needs-human",
+    );
   });
 
   it("a non-security finding never escalates on severity alone", () => {
-    expect(classifyAutonomy([c("critical", "correctness")]).autonomy).toBe("auto");
+    expect(classifyAutonomy([c("critical", "correctness")]).autonomy).toBe(
+      "auto",
+    );
   });
 
   it("a high blast radius escalates regardless of severity (override)", () => {
@@ -1382,7 +1571,9 @@ describe("classifyAutonomy", () => {
   });
 
   it("medium/low blast radius does not escalate", () => {
-    expect(classifyAutonomy([c("low", "style")], "high", "medium").autonomy).toBe("auto");
+    expect(
+      classifyAutonomy([c("low", "style")], "high", "medium").autonomy,
+    ).toBe("auto");
   });
 });
 
@@ -1391,27 +1582,39 @@ describe("classifyRefusal (honest refusal)", () => {
 
   it("flags IAM least-privilege / wildcard concerns", () => {
     expect(
-      classifyRefusal(c("checkov:CKV_AWS_1", 'IAM policy allows all actions with "*"')).refuse,
+      classifyRefusal(
+        c("checkov:CKV_AWS_1", 'IAM policy allows all actions with "*"'),
+      ).refuse,
     ).toBe(true);
-    expect(classifyRefusal(c("trivy:AVD-AWS-9", "ensure least-privilege IAM")).refuse).toBe(true);
+    expect(
+      classifyRefusal(c("trivy:AVD-AWS-9", "ensure least-privilege IAM"))
+        .refuse,
+    ).toBe(true);
   });
 
   it("flags KMS key-policy and real-CIDR decisions", () => {
     expect(
-      classifyRefusal(c("checkov:CKV_AWS_2", "the KMS key policy is too permissive")).refuse,
+      classifyRefusal(
+        c("checkov:CKV_AWS_2", "the KMS key policy is too permissive"),
+      ).refuse,
     ).toBe(true);
     expect(
-      classifyRefusal(c("trivy:AVD-AWS-3", "restrict ingress to an allowed CIDR")).refuse,
+      classifyRefusal(
+        c("trivy:AVD-AWS-3", "restrict ingress to an allowed CIDR"),
+      ).refuse,
     ).toBe(true);
   });
 
   it("does NOT flag a mechanical secure-default fix", () => {
     expect(
-      classifyRefusal(c("trivy:AVD-AWS-0088", "S3 bucket is not encrypted at rest")).refuse,
+      classifyRefusal(
+        c("trivy:AVD-AWS-0088", "S3 bucket is not encrypted at rest"),
+      ).refuse,
     ).toBe(false);
-    expect(classifyRefusal(c("checkov:CKV_AWS_18", "S3 access logging is disabled")).refuse).toBe(
-      false,
-    );
+    expect(
+      classifyRefusal(c("checkov:CKV_AWS_18", "S3 access logging is disabled"))
+        .refuse,
+    ).toBe(false);
   });
 });
 
@@ -1434,7 +1637,11 @@ describe("buildRefusalReport", () => {
 
   it("omits the line when there is none", () => {
     const body = buildRefusalReport({
-      concern: { rule_id: "r", evidence: "e", location: { file: "main.tf", line: null } },
+      concern: {
+        rule_id: "r",
+        evidence: "e",
+        location: { file: "main.tf", line: null },
+      },
       whyNoAutoFix: "w",
       humanAction: "h",
     });
@@ -1445,22 +1652,31 @@ describe("buildRefusalReport", () => {
 
 describe("preventiveControlFor (fix once, prevent forever)", () => {
   it("suggests a Checkov hard-fail for a checkov rule", () => {
-    const p = preventiveControlFor({ source: "checkov", rule_id: "checkov:CKV_AWS_18" })!;
+    const p = preventiveControlFor({
+      source: "checkov",
+      rule_id: "checkov:CKV_AWS_18",
+    })!;
     expect(p.mechanism).toMatch(/Checkov/);
     expect(p.snippet).toContain("CKV_AWS_18");
   });
 
   it("suggests a tflint rule block and a trivy gate", () => {
     expect(
-      preventiveControlFor({ source: "tflint", rule_id: "tflint:terraform_unused" })!.snippet,
+      preventiveControlFor({
+        source: "tflint",
+        rule_id: "tflint:terraform_unused",
+      })!.snippet,
     ).toContain('rule "terraform_unused"');
     expect(
-      preventiveControlFor({ source: "trivy", rule_id: "trivy:AVD-AWS-1" })!.mechanism,
+      preventiveControlFor({ source: "trivy", rule_id: "trivy:AVD-AWS-1" })!
+        .mechanism,
     ).toMatch(/Trivy/);
   });
 
   it("returns null for the reviewer source (no natural CI gate)", () => {
-    expect(preventiveControlFor({ source: "reviewer", rule_id: "reviewer:x" })).toBeNull();
+    expect(
+      preventiveControlFor({ source: "reviewer", rule_id: "reviewer:x" }),
+    ).toBeNull();
   });
 });
 
@@ -1488,16 +1704,26 @@ describe("clusterByLocation (cross-tool co-location)", () => {
       mk("3", "tflint", "vpc.tf", 9),
     ]);
     expect(clusters).toHaveLength(1);
-    expect(clusters[0]).toMatchObject({ file: "main.tf", line: 5, sources: ["checkov", "trivy"] });
+    expect(clusters[0]).toMatchObject({
+      file: "main.tf",
+      line: 5,
+      sources: ["checkov", "trivy"],
+    });
     expect(clusters[0]!.concern_ids).toEqual(["1", "2"]);
   });
 
   it("does not cluster a single scanner's concerns or null-line concerns", () => {
     expect(
-      clusterByLocation([mk("1", "trivy", "main.tf", 5), mk("2", "trivy", "main.tf", 5)]),
+      clusterByLocation([
+        mk("1", "trivy", "main.tf", 5),
+        mk("2", "trivy", "main.tf", 5),
+      ]),
     ).toEqual([]);
     expect(
-      clusterByLocation([mk("1", "trivy", "main.tf", null), mk("2", "checkov", "main.tf", null)]),
+      clusterByLocation([
+        mk("1", "trivy", "main.tf", null),
+        mk("2", "checkov", "main.tf", null),
+      ]),
     ).toEqual([]);
   });
 });
@@ -1513,16 +1739,24 @@ describe("shouldSuggestInline", () => {
 
   it("suggests inline for a single-hunk low-risk fix on an existing PR", () => {
     expect(shouldSuggestInline(base).suggest).toBe(true);
-    expect(shouldSuggestInline({ ...base, severity: "info" }).suggest).toBe(true);
+    expect(shouldSuggestInline({ ...base, severity: "info" }).suggest).toBe(
+      true,
+    );
   });
 
   it("does not suggest without an existing PR context", () => {
-    expect(shouldSuggestInline({ ...base, hasPrContext: false }).suggest).toBe(false);
+    expect(shouldSuggestInline({ ...base, hasPrContext: false }).suggest).toBe(
+      false,
+    );
   });
 
   it("does not suggest for higher-severity fixes", () => {
-    expect(shouldSuggestInline({ ...base, severity: "high" }).suggest).toBe(false);
-    expect(shouldSuggestInline({ ...base, severity: "medium" }).suggest).toBe(false);
+    expect(shouldSuggestInline({ ...base, severity: "high" }).suggest).toBe(
+      false,
+    );
+    expect(shouldSuggestInline({ ...base, severity: "medium" }).suggest).toBe(
+      false,
+    );
   });
 
   it("does not suggest for multi-hunk / multi-file fixes", () => {
@@ -1531,12 +1765,18 @@ describe("shouldSuggestInline", () => {
   });
 
   it("does not suggest for a medium/high blast radius", () => {
-    expect(shouldSuggestInline({ ...base, blastTier: "high" }).suggest).toBe(false);
-    expect(shouldSuggestInline({ ...base, blastTier: "medium" }).suggest).toBe(false);
+    expect(shouldSuggestInline({ ...base, blastTier: "high" }).suggest).toBe(
+      false,
+    );
+    expect(shouldSuggestInline({ ...base, blastTier: "medium" }).suggest).toBe(
+      false,
+    );
   });
 
   it("tolerates an unknown blast tier (plan didn't run)", () => {
-    expect(shouldSuggestInline({ ...base, blastTier: undefined }).suggest).toBe(true);
+    expect(shouldSuggestInline({ ...base, blastTier: undefined }).suggest).toBe(
+      true,
+    );
   });
 });
 
@@ -1554,11 +1794,15 @@ describe("computeConfidence", () => {
   });
 
   it("is low when the fix did not verify", () => {
-    expect(computeConfidence({ verified: false, regressionCount: 0 }).level).toBe("low");
+    expect(
+      computeConfidence({ verified: false, regressionCount: 0 }).level,
+    ).toBe("low");
   });
 
   it("is low when the fix introduced a regression, even if verified", () => {
-    expect(computeConfidence({ verified: true, regressionCount: 2 }).level).toBe("low");
+    expect(
+      computeConfidence({ verified: true, regressionCount: 2 }).level,
+    ).toBe("low");
   });
 
   it("caps at medium for a non-deterministic plan", () => {
@@ -1596,7 +1840,9 @@ describe("computeConfidence", () => {
 
   it("caps at medium when plan/cost evidence is missing (no cloud creds) — high needs the full stack", () => {
     // verified + no regressions but no plan/infracost ran: honest medium, not high.
-    expect(computeConfidence({ verified: true, regressionCount: 0 }).level).toBe("medium");
+    expect(
+      computeConfidence({ verified: true, regressionCount: 0 }).level,
+    ).toBe("medium");
   });
 });
 
@@ -1608,15 +1854,17 @@ describe("moduleAddressOf", () => {
 
   it("extracts the module call path, stripping the resource instance index", () => {
     expect(moduleAddressOf("module.db.aws_db_instance.main")).toBe("module.db");
-    expect(moduleAddressOf("module.a.module.b.google_storage_bucket.x[0]")).toBe(
-      "module.a.module.b",
-    );
+    expect(
+      moduleAddressOf("module.a.module.b.google_storage_bucket.x[0]"),
+    ).toBe("module.a.module.b");
   });
 
   it("collapses count/for_each module instances to a single module address", () => {
     expect(moduleAddressOf("module.net[0].aws_vpc.main")).toBe("module.net");
     expect(moduleAddressOf("module.net[1].aws_vpc.main")).toBe("module.net");
-    expect(moduleAddressOf('module.net["prod"].aws_vpc.main')).toBe("module.net");
+    expect(moduleAddressOf('module.net["prod"].aws_vpc.main')).toBe(
+      "module.net",
+    );
   });
 });
 
@@ -1625,21 +1873,29 @@ describe("computeBlastRadius", () => {
 
   it("tiers by resource count: 0-2 low, 3-10 medium, >10 high", () => {
     expect(computeBlastRadius(res()).tier).toBe("low");
-    expect(computeBlastRadius(res("aws_s3_bucket.a", "aws_s3_bucket.b")).tier).toBe("low");
+    expect(
+      computeBlastRadius(res("aws_s3_bucket.a", "aws_s3_bucket.b")).tier,
+    ).toBe("low");
     expect(computeBlastRadius(res("a.1", "a.2", "a.3")).tier).toBe("medium");
-    const eleven = Array.from({ length: 11 }, (_, i) => ({ address: `aws_instance.n${i}` }));
+    const eleven = Array.from({ length: 11 }, (_, i) => ({
+      address: `aws_instance.n${i}`,
+    }));
     expect(computeBlastRadius(eleven).tier).toBe("high");
   });
 
   it("escalates to high when the change spans more than one module", () => {
-    const out = computeBlastRadius(res("aws_s3_bucket.a", "module.net.aws_vpc.main"));
+    const out = computeBlastRadius(
+      res("aws_s3_bucket.a", "module.net.aws_vpc.main"),
+    );
     expect(out.tier).toBe("high");
     expect(out.modules).toEqual(["module.net", "root"]);
     expect(out.resourceCount).toBe(2);
   });
 
   it("does NOT escalate when count/for_each instances of ONE module change", () => {
-    const out = computeBlastRadius(res("module.net[0].aws_vpc.main", "module.net[1].aws_vpc.main"));
+    const out = computeBlastRadius(
+      res("module.net[0].aws_vpc.main", "module.net[1].aws_vpc.main"),
+    );
     expect(out.modules).toEqual(["module.net"]);
     expect(out.tier).toBe("low");
   });
@@ -1649,9 +1905,12 @@ describe("isPureMovePlan (modularization gate)", () => {
   const base = { add: 0, change: 0, destroy: 0, changed: [], moved: [] };
 
   it("is true only for ≥1 move and zero mutations", () => {
-    expect(isPureMovePlan({ ...base, moved: [{ address: "module.x.aws_s3_bucket.this" }] })).toBe(
-      true,
-    );
+    expect(
+      isPureMovePlan({
+        ...base,
+        moved: [{ address: "module.x.aws_s3_bucket.this" }],
+      }),
+    ).toBe(true);
   });
 
   it("is false without moves, or when anything mutates", () => {
@@ -1664,7 +1923,11 @@ describe("isPureMovePlan (modularization gate)", () => {
       }),
     ).toBe(false);
     expect(
-      isPureMovePlan({ ...base, add: 1, moved: [{ address: "module.x.aws_s3_bucket.this" }] }),
+      isPureMovePlan({
+        ...base,
+        add: 1,
+        moved: [{ address: "module.x.aws_s3_bucket.this" }],
+      }),
     ).toBe(false);
   });
 });
@@ -1683,14 +1946,26 @@ describe("comparePlanStability", () => {
     }) as ReturnType<typeof parseTerraformPlanJson>;
 
   it("is stable when both plans have the same change set", () => {
-    const a = plan({ change: 1, changed: [{ address: "aws_instance.web", action: "update" }] });
-    const b = plan({ change: 1, changed: [{ address: "aws_instance.web", action: "update" }] });
+    const a = plan({
+      change: 1,
+      changed: [{ address: "aws_instance.web", action: "update" }],
+    });
+    const b = plan({
+      change: 1,
+      changed: [{ address: "aws_instance.web", action: "update" }],
+    });
     expect(comparePlanStability(a, b).stable).toBe(true);
   });
 
   it("is unstable when the counts or addresses differ (perpetual-diff smell)", () => {
-    const a = plan({ change: 1, changed: [{ address: "aws_instance.web", action: "update" }] });
-    const b = plan({ change: 2, changed: [{ address: "aws_instance.web", action: "update" }] });
+    const a = plan({
+      change: 1,
+      changed: [{ address: "aws_instance.web", action: "update" }],
+    });
+    const b = plan({
+      change: 2,
+      changed: [{ address: "aws_instance.web", action: "update" }],
+    });
     const out = comparePlanStability(a, b);
     expect(out.stable).toBe(false);
     expect(out.reason).toMatch(/not deterministic/);
@@ -1717,13 +1992,22 @@ describe("comparePlanStability", () => {
 
 describe("parseInfracostBreakdown", () => {
   it("parses the decimal-string totalMonthlyCost and currency", () => {
-    const json = JSON.stringify({ currency: "USD", totalMonthlyCost: "123.45" });
-    expect(parseInfracostBreakdown(json)).toEqual({ totalMonthlyCost: 123.45, currency: "USD" });
+    const json = JSON.stringify({
+      currency: "USD",
+      totalMonthlyCost: "123.45",
+    });
+    expect(parseInfracostBreakdown(json)).toEqual({
+      totalMonthlyCost: 123.45,
+      currency: "USD",
+    });
   });
 
   it("accepts a numeric totalMonthlyCost and a non-USD currency", () => {
     const json = JSON.stringify({ currency: "GBP", totalMonthlyCost: 10 });
-    expect(parseInfracostBreakdown(json)).toEqual({ totalMonthlyCost: 10, currency: "GBP" });
+    expect(parseInfracostBreakdown(json)).toEqual({
+      totalMonthlyCost: 10,
+      currency: "GBP",
+    });
   });
 
   it("yields null cost (not 0) when nothing is priced, defaulting currency to USD", () => {
@@ -1731,14 +2015,19 @@ describe("parseInfracostBreakdown", () => {
       totalMonthlyCost: null,
       currency: "USD",
     });
-    expect(parseInfracostBreakdown(JSON.stringify({ totalMonthlyCost: null }))).toEqual({
+    expect(
+      parseInfracostBreakdown(JSON.stringify({ totalMonthlyCost: null })),
+    ).toEqual({
       totalMonthlyCost: null,
       currency: "USD",
     });
   });
 
   it("treats empty output as no breakdown", () => {
-    expect(parseInfracostBreakdown("")).toEqual({ totalMonthlyCost: null, currency: "USD" });
+    expect(parseInfracostBreakdown("")).toEqual({
+      totalMonthlyCost: null,
+      currency: "USD",
+    });
   });
 });
 
@@ -1777,7 +2066,9 @@ describe("computeCostDelta", () => {
   });
 
   it("is unknown when there is no baseline", () => {
-    expect(computeCostDelta(null, { totalMonthlyCost: 30, currency: "USD" })).toEqual({
+    expect(
+      computeCostDelta(null, { totalMonthlyCost: 30, currency: "USD" }),
+    ).toEqual({
       currency: "USD",
       baselineMonthly: null,
       currentMonthly: 30,
@@ -1792,7 +2083,11 @@ describe("computeCostDelta", () => {
         { totalMonthlyCost: 5, currency: "GBP" },
         { totalMonthlyCost: null, currency: "" },
       ),
-    ).toMatchObject({ currency: "GBP", deltaMonthly: null, direction: "unknown" });
+    ).toMatchObject({
+      currency: "GBP",
+      deltaMonthly: null,
+      direction: "unknown",
+    });
   });
 });
 
@@ -1904,13 +2199,17 @@ describe("parseResourceArguments", () => {
 });
 
 describe("parseTerraformPlanJson (address + summary fallbacks)", () => {
-  const lines = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join("\n");
+  const lines = (...objs: unknown[]) =>
+    objs.map((o) => JSON.stringify(o)).join("\n");
 
   it("falls back to resource.resource, then '(unknown)', for the address", () => {
     const out = lines(
       {
         type: "planned_change",
-        change: { action: "update", resource: { resource: "aws_instance.web" } },
+        change: {
+          action: "update",
+          resource: { resource: "aws_instance.web" },
+        },
       },
       { type: "planned_change", change: { action: "update", resource: {} } },
     );
@@ -1925,7 +2224,11 @@ describe("parseTerraformPlanJson (address + summary fallbacks)", () => {
       type: "change_summary",
       changes: { add: "nope", change: null, remove: undefined },
     });
-    expect(parseTerraformPlanJson(out)).toMatchObject({ add: 0, change: 0, destroy: 0 });
+    expect(parseTerraformPlanJson(out)).toMatchObject({
+      add: 0,
+      change: 0,
+      destroy: 0,
+    });
   });
 
   it("skips a planned_change with no action", () => {
@@ -1975,12 +2278,16 @@ describe("parseRequiredProviders (constraint edge cases)", () => {
 
 describe("parseTflintOutput (severity + fallbacks)", () => {
   const issue = (rule: Record<string, unknown> | undefined, message?: string) =>
-    JSON.stringify({ issues: [{ rule, message, range: { filename: "a.tf" } }] });
+    JSON.stringify({
+      issues: [{ rule, message, range: { filename: "a.tf" } }],
+    });
 
   it("maps error to high and an unknown severity to low", () => {
     const [error] = parseTflintOutput(issue({ name: "r", severity: "error" }));
     expect(error).toMatchObject({ severity: "high" });
-    const [notice] = parseTflintOutput(issue({ name: "r", severity: "notice" }));
+    const [notice] = parseTflintOutput(
+      issue({ name: "r", severity: "notice" }),
+    );
     expect(notice).toMatchObject({ severity: "low" });
   });
 
@@ -1996,7 +2303,9 @@ describe("parseTflintOutput (severity + fallbacks)", () => {
 
 describe("parseCheckovOutput (missing check id)", () => {
   it("falls back to 'issue' for the rule and evidence", () => {
-    const json = JSON.stringify({ results: { failed_checks: [{ file_path: "a.tf" }] } });
+    const json = JSON.stringify({
+      results: { failed_checks: [{ file_path: "a.tf" }] },
+    });
     const [c] = parseCheckovOutput(json);
     expect(c).toMatchObject({ rule_id: "checkov:issue", evidence: "issue" });
   });
@@ -2044,21 +2353,27 @@ describe("buildSarifReport (SARIF emit)", () => {
     ...over,
   });
 
-  it("emits a valid SARIF 2.1.0 shape with a terramend driver", () => {
+  it("emits a valid SARIF 2.1.0 shape with a inframend driver", () => {
     const report = buildSarifReport([concern()]);
     expect(report.version).toBe("2.1.0");
-    expect(report.runs?.[0]?.tool?.driver?.name).toBe("terramend");
+    expect(report.runs?.[0]?.tool?.driver?.name).toBe("inframend");
     const result = report.runs?.[0]?.results?.[0];
     expect(result?.ruleId).toBe("trivy:AVD-AWS-0088");
     expect(result?.level).toBe("error"); // high → error
-    expect(result?.locations?.[0]?.physicalLocation?.artifactLocation?.uri).toBe("main.tf");
-    expect(result?.locations?.[0]?.physicalLocation?.region?.startLine).toBe(12);
+    expect(
+      result?.locations?.[0]?.physicalLocation?.artifactLocation?.uri,
+    ).toBe("main.tf");
+    expect(result?.locations?.[0]?.physicalLocation?.region?.startLine).toBe(
+      12,
+    );
     expect(result?.properties?.["security-severity"]).toBe("8.0");
   });
 
   it("maps severities to SARIF levels", () => {
     const levels = (["critical", "high", "medium", "low", "info"] as const).map(
-      (severity) => buildSarifReport([concern({ severity })]).runs?.[0]?.results?.[0]?.level,
+      (severity) =>
+        buildSarifReport([concern({ severity })]).runs?.[0]?.results?.[0]
+          ?.level,
     );
     expect(levels).toEqual(["error", "error", "warning", "note", "note"]);
   });
@@ -2067,14 +2382,20 @@ describe("buildSarifReport (SARIF emit)", () => {
     const report = buildSarifReport([
       concern({ rule_id: "trivy:Z", id: "1" }),
       concern({ rule_id: "trivy:A", id: "2" }),
-      concern({ rule_id: "trivy:Z", id: "3", location: { file: "b.tf", line: 1 } }),
+      concern({
+        rule_id: "trivy:Z",
+        id: "3",
+        location: { file: "b.tf", line: 1 },
+      }),
     ]);
     const ruleIds = report.runs?.[0]?.tool?.driver?.rules?.map((r) => r.id);
     expect(ruleIds).toEqual(["trivy:A", "trivy:Z"]);
   });
 
   it("omits the region when the concern has no line", () => {
-    const report = buildSarifReport([concern({ location: { file: "main.tf", line: null } })]);
+    const report = buildSarifReport([
+      concern({ location: { file: "main.tf", line: null } }),
+    ]);
     expect(
       report.runs?.[0]?.results?.[0]?.locations?.[0]?.physicalLocation?.region,
     ).toBeUndefined();
@@ -2082,19 +2403,29 @@ describe("buildSarifReport (SARIF emit)", () => {
 
   it("is deterministic (re-emit is identical)", () => {
     const cs = [concern(), concern({ rule_id: "checkov:CKV_AWS_19", id: "x" })];
-    expect(JSON.stringify(buildSarifReport(cs))).toBe(JSON.stringify(buildSarifReport(cs)));
+    expect(JSON.stringify(buildSarifReport(cs))).toBe(
+      JSON.stringify(buildSarifReport(cs)),
+    );
   });
 
   it("emits a SARIF suppression for a suppressed concern", () => {
     const inline = buildSarifReport([
-      concern({ suppression: { source: "inline", reason: "ALB TLS", expires: null } }),
+      concern({
+        suppression: { source: "inline", reason: "ALB TLS", expires: null },
+      }),
     ]).runs?.[0]?.results?.[0];
-    expect(inline?.suppressions).toEqual([{ kind: "inSource", justification: "ALB TLS" }]);
+    expect(inline?.suppressions).toEqual([
+      { kind: "inSource", justification: "ALB TLS" },
+    ]);
 
     const policy = buildSarifReport([
-      concern({ suppression: { source: "policy", reason: "org policy", expires: null } }),
+      concern({
+        suppression: { source: "policy", reason: "org policy", expires: null },
+      }),
     ]).runs?.[0]?.results?.[0];
-    expect(policy?.suppressions).toEqual([{ kind: "external", justification: "org policy" }]);
+    expect(policy?.suppressions).toEqual([
+      { kind: "external", justification: "org policy" },
+    ]);
   });
 
   it("omits suppressions for an unsuppressed concern", () => {

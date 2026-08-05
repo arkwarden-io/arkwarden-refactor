@@ -51,7 +51,7 @@ jobs:
           # PERSONAL_ACCESS_TOKEN: ${{ secrets.CLA_SIGNATURES_TOKEN }}
         with:
           path-to-signatures: signatures/version1/cla.json
-          path-to-document: https://github.com/IgnatG/terramend-action/blob/main/CLA.md
+          path-to-document: https://github.com/IgnatG/inframend-action/blob/main/CLA.md
           branch: cla-signatures
           # Exact bots only — NOT a `*[bot]` wildcard, which would exempt every
           # third-party GitHub App that happens to author a PR from signing the
@@ -67,5 +67,5 @@ jobs:
           custom-pr-sign-comment: I have read the CLA Document and I hereby sign the CLA
           custom-notsigned-prcomment: >-
             Thanks for your contribution! Before we can merge it, please read our
-            [Contributor License Agreement](https://github.com/IgnatG/terramend-action/blob/main/CLA.md)
+            [Contributor License Agreement](https://github.com/IgnatG/inframend-action/blob/main/CLA.md)
             and sign it by posting the comment below in this PR.

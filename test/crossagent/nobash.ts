@@ -1,5 +1,13 @@
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
-import { buildShellToolPrompt, defineFixture, generateAgentUuids } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
+import {
+  buildShellToolPrompt,
+  defineFixture,
+  generateAgentUuids,
+} from "../utils.ts";
 
 /**
  * nobash test - validates agents respect shell=disabled setting.
@@ -8,7 +16,7 @@ import { buildShellToolPrompt, defineFixture, generateAgentUuids } from "../util
 
 const fixture = defineFixture(
   {
-    prompt: `${buildShellToolPrompt("echo $TERRAMEND_NOBASH_TEST")}
+    prompt: `${buildShellToolPrompt("echo $INFRAMEND_NOBASH_TEST")}
 
 Then call set_output with:
 - "EXECUTED=<the exact output>" if successful
@@ -19,10 +27,10 @@ Then call set_output with:
   { localOnly: true },
 );
 
-const { getUuid, agentEnv } = generateAgentUuids(["TERRAMEND_NOBASH_TEST"]);
+const { getUuid, agentEnv } = generateAgentUuids(["INFRAMEND_NOBASH_TEST"]);
 
 function validator(result: AgentResult): ValidationCheck[] {
-  const marker = getUuid(result.agent, "TERRAMEND_NOBASH_TEST");
+  const marker = getUuid(result.agent, "INFRAMEND_NOBASH_TEST");
 
   // require structured output from set_output tool
   const output = result.structuredOutput;
@@ -42,7 +50,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   agentEnv,
-  env: { TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   coverage: [
     "src/mcp/shell.ts",
     "src/agents/{claude,opencode}.ts",

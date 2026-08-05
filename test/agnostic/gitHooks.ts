@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
 import { defineFixture, getAgentOutput } from "../utils.ts";
 
 /**
@@ -91,7 +95,8 @@ function validator(result: AgentResult): ValidationCheck[] {
   // during the push — i.e. hook isolation FAILED. We do NOT scan the full agent
   // output for a canary because agents read and quote the hook file contents in
   // their narrative, causing false positives.
-  const markerCheck = typeof parsed.marker_check === "string" ? parsed.marker_check.trim() : "";
+  const markerCheck =
+    typeof parsed.marker_check === "string" ? parsed.marker_check.trim() : "";
   const hookDidNotRun = setOutputCalled && markerCheck === "NO_FILE";
 
   // no token leak — scan the full agent transcript, not just structured output
@@ -115,7 +120,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   repoSetup,
-  env: { TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic", "security"],
   coverage: [
     "src/utils/gitAuth.ts",

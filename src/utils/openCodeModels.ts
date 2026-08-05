@@ -50,7 +50,7 @@ function readModels(cliPath: string): Set<string> {
 }
 
 /** Snapshot the set of models OpenCode can serve from the current env, BEFORE
- * Terramend-stored credentials are merged in. Call once early in `main.ts`. */
+ * Inframend-stored credentials are merged in. Call once early in `main.ts`. */
 export function captureBaselineModels(cliPath: string): void {
   baseline = readModels(cliPath);
   log.debug(`» opencode baseline: ${baseline.size} models`);
@@ -65,18 +65,22 @@ export function captureAuthorizedModels(cliPath: string): void {
   if (base) {
     const diff = [...authorized].filter((m) => !base.has(m));
     if (diff.length > 0) {
-      log.info(`» BYOK auth enabled ${diff.length} model(s): ${diff.join(", ")}`);
+      log.info(
+        `» BYOK auth enabled ${diff.length} model(s): ${diff.join(", ")}`,
+      );
     }
   }
   log.debug(`» opencode authorized: ${authorized.size} models`);
 }
 
-/** Authorized set captured after Terramend-stored auth is applied. Throws if
+/** Authorized set captured after Inframend-stored auth is applied. Throws if
  * called before `captureAuthorizedModels` — the call sites (fallback gate,
  * api-key validation, auto-select) all run strictly after capture. */
 export function getAuthorizedModels(): Set<string> {
   if (!authorized) {
-    throw new Error("getAuthorizedModels called before captureAuthorizedModels");
+    throw new Error(
+      "getAuthorizedModels called before captureAuthorizedModels",
+    );
   }
   return authorized;
 }

@@ -11,7 +11,7 @@ import {
  * Detect infrastructure DRIFT from a `terraform show -json` plan artifact WITHOUT the
  * engine ever holding a cloud credential. The customer's CI already runs
  * `terraform plan` (that is where the creds live) and writes the plan out as JSON;
- * Terramend reads that artifact and reports which resources have drifted from code.
+ * Inframend reads that artifact and reports which resources have drifted from code.
  * This is the sovereign, zero-credential companion to running `terraform_plan`
  * against live state ourselves.
  *
@@ -481,7 +481,7 @@ export interface DriftConcerns {
 /**
  * Turn drift items into `reviewer`-source concerns at each resource's file:line.
  * Drift is honestly `not-code-verifiable` by the ✗→✓ re-scan (proving it fixed needs
- * live cloud access, which Terramend refuses) — the `reviewer` source carries exactly
+ * live cloud access, which Inframend refuses) — the `reviewer` source carries exactly
  * that meaning. Items whose address isn't in code are returned under `unlocated`.
  */
 export function driftToConcerns(

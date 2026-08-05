@@ -1,6 +1,6 @@
 # Example: upgrade stale Terraform provider/module versions, with a proof.
 #
-# Terramend turns the version-currency ADVISORY into action: it bumps outdated or
+# Inframend turns the version-currency ADVISORY into action: it bumps outdated or
 # unpinned provider + module versions and opens ONE scoped PR per provider/module
 # that PROVES the bump is safe. A constraint-only bump (patch/minor, or pinning a
 # floating version) is behaviour-preserving and proven by the keys-free
@@ -10,10 +10,10 @@
 #
 # `mode: updatedependencies` ships a vetted, engine-owned standard — no `prompt:`.
 # Copy into .github/workflows/ and set the BYOK model secret. Third-party actions
-# are SHA-pinned (version in the trailing comment); pin `IgnatG/terramend-action` to a
+# are SHA-pinned (version in the trailing comment); pin `IgnatG/inframend-action` to a
 # release tag or SHA too.
 
-name: terramend-update-dependencies
+name: inframend-update-dependencies
 
 on:
   workflow_dispatch:
@@ -26,11 +26,11 @@ on:
     - cron: "0 5 1 * *" # monthly, 1st at 05:00 UTC
 
 permissions:
-  contents: write # push the terramend/update-deps-* branch
+  contents: write # push the inframend/update-deps-* branch
   pull-requests: write # open the upgrade PR
 
 concurrency:
-  group: terramend-update-dependencies
+  group: inframend-update-dependencies
   cancel-in-progress: false
 
 jobs:
@@ -55,12 +55,12 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Terramend
-        uses: IgnatG/terramend-action@main # or a commit SHA for stricter supply-chain control
+      - name: Run Inframend
+        uses: IgnatG/inframend-action@main # or a commit SHA for stricter supply-chain control
         with:
           mode: updatedependencies
           max_prs: ${{ inputs.max_prs || '1' }}
-          # restricted = push the terramend/update-deps-* feature branch only.
+          # restricted = push the inframend/update-deps-* feature branch only.
           push: restricted
           # A major bump can change behaviour. With read-only cloud creds present
           # (e.g. via OIDC, like remediate-advanced.yml) the PR carries a reviewed

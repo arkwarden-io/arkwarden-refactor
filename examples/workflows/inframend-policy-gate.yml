@@ -1,7 +1,7 @@
-name: Terramend Policy Gate
+name: Inframend Policy Gate
 
 # Runs the repository's OWN policy-as-code (OPA/conftest Rego) as a read-only CI
-# gate — the policy counterpart to the Terramend PR Security Gate. conftest
+# gate — the policy counterpart to the Inframend PR Security Gate. conftest
 # evaluates a Terraform PLAN, so this is meaningful when the job can produce a
 # plan (cloud credentials present, e.g. via OIDC); without a plan the gate reports
 # INCONCLUSIVE rather than a false green.
@@ -33,7 +33,7 @@ permissions:
   #                 # off by default so the gate can't mint an OIDC token it doesn't use
 
 concurrency:
-  group: terramend-policy-gate-${{ github.event.pull_request.number || github.ref }}
+  group: inframend-policy-gate-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -72,12 +72,12 @@ jobs:
       # - name: Configure AWS credentials (plan-only)
       #   uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
       #   with:
-      #     role-to-assume: arn:aws:iam::<acct>:role/terramend-plan-readonly
+      #     role-to-assume: arn:aws:iam::<acct>:role/inframend-plan-readonly
       #     aws-region: eu-west-2
 
-      - name: Terramend policy gate
+      - name: Inframend policy gate
         id: policy
-        uses: IgnatG/terramend-action@main # or a commit SHA for stricter supply-chain control
+        uses: IgnatG/inframend-action@main # or a commit SHA for stricter supply-chain control
         with:
           mode: policygate # vetted, read-only — produces a plan, runs conftest, reports the verdict
           # Require the structured verdict so the gate step below can read it.
@@ -93,6 +93,6 @@ jobs:
         env:
           RESULT: ${{ steps.policy.outputs.result }}
         run: |
-          echo "::error::Terramend policy gate failed — the repo's OPA/conftest policies returned violations."
+          echo "::error::Inframend policy gate failed — the repo's OPA/conftest policies returned violations."
           echo "Result: $RESULT"
           exit 1

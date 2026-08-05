@@ -11,7 +11,7 @@ import type { ToolState } from "#app/toolState";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
 import { log } from "#app/utils/cli";
-import { TERRAMEND_DATA_DIR } from "#app/utils/codexHome";
+import { INFRAMEND_DATA_DIR } from "#app/utils/codexHome";
 import { recordDiffReadFromToolUse } from "#app/utils/diffCoverage";
 import { onExitSignal } from "#app/utils/exitHandler";
 import { resolveGit } from "#app/utils/gitAuth";
@@ -131,7 +131,7 @@ vi.mock("#app/utils/cli", () => ({
 }));
 vi.mock("#app/utils/codexHome", () => ({
   installCodexAuth: vi.fn(),
-  TERRAMEND_DATA_DIR: "/var/lib/terramend",
+  INFRAMEND_DATA_DIR: "/var/lib/inframend",
 }));
 vi.mock("#app/utils/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
@@ -224,7 +224,7 @@ vi.mock("#app/utils/runLifecycle", () => ({
 vi.mock("#app/utils/runStartupLog", () => ({ logRunStartup: vi.fn() }));
 vi.mock("#app/utils/secrets", () => ({ setEnvAllowlist: vi.fn() }));
 vi.mock("#app/utils/setup", () => ({
-  createTempDirectory: vi.fn(() => "/tmp/terramend-test"),
+  createTempDirectory: vi.fn(() => "/tmp/inframend-test"),
   setupGit: vi.fn(async () => {}),
   wipeRunnerLeakSurface: vi.fn(),
 }));
@@ -262,7 +262,7 @@ vi.mock("#app/utils/workflow", () => ({
 
 function makePayload(overrides: Record<string, unknown> = {}): ResolvedPayload {
   return {
-    "~terramend": true,
+    "~inframend": true,
     version: "0.0.0",
     model: undefined,
     mode: undefined,
@@ -420,7 +420,7 @@ describe("main – happy path", () => {
   });
 
   it("registers a usage-summary exit handler and writes the summary in finally", async () => {
-    vi.stubEnv("TERRAMEND_USAGE_SUMMARY_PATH", "/tmp/usage.json");
+    vi.stubEnv("INFRAMEND_USAGE_SUMMARY_PATH", "/tmp/usage.json");
 
     const result = await main();
 
@@ -436,7 +436,7 @@ describe("main – happy path", () => {
   });
 
   it("logs instead of failing when the finally usage-summary write rejects", async () => {
-    vi.stubEnv("TERRAMEND_USAGE_SUMMARY_PATH", "/tmp/usage.json");
+    vi.stubEnv("INFRAMEND_USAGE_SUMMARY_PATH", "/tmp/usage.json");
     vi.mocked(writeGitHubUsageSummaryToFile).mockRejectedValueOnce(
       new Error("ENOSPC"),
     );
@@ -621,7 +621,7 @@ describe("main – BYOK model gate", () => {
       model: "google/gemini-3",
     });
     expect(lastRunParams(agent).secretDenyPaths).toEqual([
-      TERRAMEND_DATA_DIR,
+      INFRAMEND_DATA_DIR,
       "/tmp/vertex-secret",
     ]);
     expect(cleanupVertexCredentials).toHaveBeenCalledWith(creds);
@@ -651,7 +651,7 @@ describe("main – setup hook and package manager", () => {
 
     expect(ensurePackageManager).toHaveBeenCalledWith({
       spec,
-      binDir: "/tmp/terramend-test/pm-bin",
+      binDir: "/tmp/inframend-test/pm-bin",
     });
   });
 });
@@ -666,7 +666,7 @@ describe("main – learnings and summary seeding", () => {
     await main();
 
     expect(seedLearningsFile).toHaveBeenCalledWith({
-      tmpdir: "/tmp/terramend-test",
+      tmpdir: "/tmp/inframend-test",
       current: "  existing learnings  ",
     });
     expect(getToolState().learningsFilePath).toBe("/tmp/learnings.md");
@@ -710,7 +710,7 @@ describe("main – learnings and summary seeding", () => {
 
     expect(fetchPreviousSnapshot).toHaveBeenCalledWith(getToolContext(), 7);
     expect(seedSummaryFile).toHaveBeenCalledWith({
-      tmpdir: "/tmp/terramend-test",
+      tmpdir: "/tmp/inframend-test",
       previousSnapshot: "previous snapshot",
     });
     expect(getToolState().summaryFilePath).toBe("/tmp/summary.md");

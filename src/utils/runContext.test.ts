@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the network + env + logger so we can assert the auth hint the engine logs
-// when Terramend Cloud rejects a run-context call (the #1 setup mistake: a
+// when Inframend Cloud rejects a run-context call (the #1 setup mistake: a
 // Cloud-connected workflow that grants neither `id-token: write` nor `api_token`).
 const apiFetchMock = vi.fn();
 vi.mock("#app/utils/apiFetch", () => ({
@@ -9,7 +9,7 @@ vi.mock("#app/utils/apiFetch", () => ({
 }));
 vi.mock("#app/utils/apiUrl", () => ({
   isBackendConfigured: () => true,
-  cloudOidcAudience: () => "terramend-api",
+  cloudOidcAudience: () => "inframend-api",
 }));
 const warnMock = vi.fn();
 vi.mock("#app/utils/cli", () => ({

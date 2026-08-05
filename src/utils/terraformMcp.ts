@@ -2,7 +2,7 @@
  * HashiCorp terraform-mcp-server integration.
  *
  * When the `terraform_mcp` input is on, the agent harness registers a SECOND
- * MCP server next to terramend's: HashiCorp's terraform-mcp-server, run as a
+ * MCP server next to inframend's: HashiCorp's terraform-mcp-server, run as a
  * Docker container over stdio. It gives the fixing agent live Terraform
  * Registry knowledge — current module versions, provider argument shapes —
  * which directly powers module-source-aware fixes and generation.
@@ -19,7 +19,10 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/toolSelection";
+import {
+  resolveToolSelection,
+  type ToolSelectionFlags,
+} from "#app/utils/toolSelection";
 
 /** pinned release of hashicorp/terraform-mcp-server — tag for humans, digest for
  * integrity (the multi-arch index digest of `0.5.2`). Bump both deliberately. */
@@ -71,11 +74,14 @@ function dockerAvailable(): boolean {
  * server (`available`), log the degrade-green note (`docker_missing`), or do
  * nothing (`disabled`).
  */
-export function resolveTerraformMcp(payload: ToolSelectionFlags): TerraformMcpResolution {
+export function resolveTerraformMcp(
+  payload: ToolSelectionFlags,
+): TerraformMcpResolution {
   // terraform-mcp-server is licence-gated (HashiCorp): on via the
   // `terraform_mcp` input OR by naming "terraform_mcp" in tools_enabled; an
   // explicit `-terraform_mcp` there turns it off.
-  if (!resolveToolSelection(payload).enabled("terraform_mcp")) return { kind: "disabled" };
+  if (!resolveToolSelection(payload).enabled("terraform_mcp"))
+    return { kind: "disabled" };
   if (!dockerAvailable()) {
     return {
       kind: "docker_missing",
@@ -85,5 +91,9 @@ export function resolveTerraformMcp(payload: ToolSelectionFlags): TerraformMcpRe
         "back to the registry HTTP lookups in terraform_version_currency)",
     };
   }
-  return { kind: "available", command: "docker", args: [...TERRAFORM_MCP_DOCKER_ARGS] };
+  return {
+    kind: "available",
+    command: "docker",
+    args: [...TERRAFORM_MCP_DOCKER_ARGS],
+  };
 }

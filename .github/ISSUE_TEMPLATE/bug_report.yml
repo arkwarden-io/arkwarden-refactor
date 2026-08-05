@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with the Terramend action or CLI.
+description: Report a problem with the Inframend action or CLI.
 labels: ["bug"]
 body:
   - type: markdown
@@ -27,8 +27,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Terramend version
-      description: The action ref or `terramend` CLI version (e.g. `@v0.1.1` or `main`).
+      label: Inframend version
+      description: The action ref or `inframend` CLI version (e.g. `@v0.1.1` or `main`).
     validations:
       required: true
   - type: dropdown

@@ -1,11 +1,11 @@
 /**
- * Trust boundary for the repo-committed `.terramend.yml` on a PULL-REQUEST run.
+ * Trust boundary for the repo-committed `.inframend.yml` on a PULL-REQUEST run.
  *
- * THE PROBLEM. `.terramend.yml` is read from the checked-out ref, which on a PR
+ * THE PROBLEM. `.inframend.yml` is read from the checked-out ref, which on a PR
  * run is the PR's own head. Most of the run's shape is already out of reach —
  * `push`, `shell`, `allow_replace` and the `*_instructions` are deliberately not
  * file-readable, because "the run's shape belongs to the workflow that
- * dispatches it" ([[terramendConfig]]). But several keys that ARE file-readable
+ * dispatches it" ([[inframendConfig]]). But several keys that ARE file-readable
  * decide how strictly the run judges the code, and a PR that edits them is
  * editing the gates that judge that same PR:
  *
@@ -54,17 +54,17 @@ import { CONFIG_FILE } from "#app/brand";
 import { run } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
 import {
-  type TerramendConfigKey,
-  type TerramendFileValues,
-  TERRAMEND_CONFIG_FILENAMES,
-  parseTerramendConfig,
-} from "#app/utils/terramendConfig";
+  type InframendConfigKey,
+  type InframendFileValues,
+  INFRAMEND_CONFIG_FILENAMES,
+  parseInframendConfig,
+} from "#app/utils/inframendConfig";
 
 /**
  * The file-readable keys that can weaken a verdict. Deliberately enumerated
  * rather than derived by exclusion, and paired with
  * {@link PRESENTATIONAL_CONFIG_KEYS} so that every key in
- * `TERRAMEND_CONFIG_KEYS` is classified exactly once — `baseRefConfig.test.ts`
+ * `INFRAMEND_CONFIG_KEYS` is classified exactly once — `baseRefConfig.test.ts`
  * asserts that partition, so a key added later cannot silently default to
  * "PR-controllable".
  */
@@ -77,7 +77,7 @@ export const GATE_RELEVANT_CONFIG_KEYS = [
   "tools_enabled",
   "scan_scope",
   "iac_languages",
-] as const satisfies readonly TerramendConfigKey[];
+] as const satisfies readonly InframendConfigKey[];
 
 /**
  * Keys a PR may set from its own head: none can hide a finding, relax a
@@ -89,13 +89,13 @@ export const PRESENTATIONAL_CONFIG_KEYS = [
   "language",
   "grouping",
   "module_catalogue",
-] as const satisfies readonly TerramendConfigKey[];
+] as const satisfies readonly InframendConfigKey[];
 
 const GATE_KEY_SET: ReadonlySet<string> = new Set<string>(
   GATE_RELEVANT_CONFIG_KEYS,
 );
 
-/** What the base ref had to say about `.terramend.*`. */
+/** What the base ref had to say about `.inframend.*`. */
 export type BaseConfigSource =
   /** the base ref itself could not be resolved (shallow clone, no git, non-PR). */
   | { kind: "unavailable" }
@@ -125,7 +125,7 @@ export function resetBaseConfigCache(): void {
 }
 
 /**
- * Read `.terramend.*` as it exists on the PR's base ref.
+ * Read `.inframend.*` as it exists on the PR's base ref.
  *
  * The `absent` / `unavailable` distinction is load-bearing: "the base has no
  * config" legitimately means *no file-level policy applies*, so a PR that ADDS
@@ -152,7 +152,7 @@ export function readConfigAtBaseRef(
       continue;
     }
     result = { kind: "absent", ref };
-    for (const name of TERRAMEND_CONFIG_FILENAMES) {
+    for (const name of INFRAMEND_CONFIG_FILENAMES) {
       const raw = showAtRef(cwd, ref, name);
       if (raw === null) continue;
       result = {
@@ -171,19 +171,19 @@ export function readConfigAtBaseRef(
 
 export interface BaseRefConfigResult {
   /** the config to use, gate keys taken from the base ref where available. */
-  values: TerramendFileValues;
+  values: InframendFileValues;
   /** human-readable notes for the run log: what was overridden, or why not. */
   notes: string[];
 }
 
 /**
  * Layer the base ref's gate-relevant keys over the head's config. `headValues`
- * is what `loadTerramendConfig` already read from the checked-out tree; on a
+ * is what `loadInframendConfig` already read from the checked-out tree; on a
  * non-PR run (or when the base can't be resolved) it comes back unchanged.
  */
 export function resolveConfigAcrossRefs(args: {
   cwd: string | undefined;
-  headValues: TerramendFileValues;
+  headValues: InframendFileValues;
   /** the PR's base branch — `GITHUB_BASE_REF`; empty/undefined on a non-PR run. */
   baseRef: string | undefined;
   /** injectable for tests; defaults to the real git read. */
@@ -216,9 +216,9 @@ export function resolveConfigAcrossRefs(args: {
 
   const baseValues =
     source.kind === "file"
-      ? parseTerramendConfig(source.raw, source.format).values
+      ? parseInframendConfig(source.raw, source.format).values
       : {};
-  const values: TerramendFileValues = { ...headValues };
+  const values: InframendFileValues = { ...headValues };
   const changed: string[] = [];
   for (const key of GATE_RELEVANT_CONFIG_KEYS) {
     if (headValues[key] === baseValues[key]) continue;
@@ -245,9 +245,9 @@ export function resolveConfigAcrossRefs(args: {
  */
 export function applyBaseRefConfigPolicy(args: {
   cwd: string | undefined;
-  headValues: TerramendFileValues;
+  headValues: InframendFileValues;
   baseRef: string | undefined;
-}): TerramendFileValues {
+}): InframendFileValues {
   const { values, notes } = resolveConfigAcrossRefs(args);
   for (const n of notes) log.warning(`» ${CONFIG_FILE}: ${n}`);
   return values;

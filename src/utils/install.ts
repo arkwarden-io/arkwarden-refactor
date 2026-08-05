@@ -54,7 +54,7 @@ function encodePackageName(packageName: string): string {
  * Verify a downloaded tarball against the digest the registry published for
  * that exact version, and throw if it doesn't match.
  *
- * This is what makes a consumer's `uses: terramend@<sha>` pin mean something:
+ * This is what makes a consumer's `uses: inframend@<sha>` pin mean something:
  * the action itself is pinned by SHA, but it then fetches an agent CLI at
  * runtime. Without this check a compromised registry/CDN — or anything able to
  * intercept the download — could serve arbitrary code into a run that reads the
@@ -156,7 +156,7 @@ export async function installFromNpmTarball(
       }
       const registryData = (await registryResponse.json()) as NpmRegistryData;
       if (params.version === "latest") {
-      resolvedVersion = registryData["dist-tags"].latest;
+        resolvedVersion = registryData["dist-tags"].latest;
       } else {
         // honour the range. previously this took `dist-tags.latest` for ANY
         // range, so `^1.2.3` could install 3.x — a silent major bump.

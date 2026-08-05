@@ -7,7 +7,7 @@ import { isAbsolute, relative, resolve } from "node:path";
  * both `..` traversal and absolute paths that point outside `cwd` (including a
  * different drive on Windows, where `relative` returns an absolute path).
  *
- * Terramend treats the agent as semi-trusted (attacker-controlled PR content can
+ * Inframend treats the agent as semi-trusted (attacker-controlled PR content can
  * prompt-inject it), so any tool that reads or writes a file path the agent
  * controls — read_findings, terraform_emit_sarif, terraform_module_interface —
  * must confine that path to the workspace. Without it the agent has an arbitrary

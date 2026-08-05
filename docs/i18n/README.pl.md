@@ -1,14 +1,14 @@
-<!-- TERRAMEND_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
+<!-- INFRAMEND_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
 
-# Terramend
+# Inframend
 
 > 🌐 **Języki:** [English (oryginał)](../../README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · **Polski** · [Română](README.ro.md)
 >
-> _To tłumaczenie jest skróconą wersją poglądową. Wiążąca i pełna jest [README po angielsku](../../README.md); pełna dokumentacja znajduje się pod adresem <https://terramend.dev/docs>._
+> _To tłumaczenie jest skróconą wersją poglądową. Wiążąca i pełna jest [README po angielsku](../../README.md); pełna dokumentacja znajduje się pod adresem <https://inframend.dev/docs>._
 
-**Terramend automatycznie doprowadza Twój Terraform do najlepszych praktyk — jako możliwe do przejrzenia pull requesty.**
+**Inframend automatycznie doprowadza Twój Terraform do najlepszych praktyk — jako możliwe do przejrzenia pull requesty.**
 
-Terramend to otwartoźródłowa ([AGPL-3.0](../../README.md#licence)) GitHub Action i środowisko uruchomieniowe agenta. Skieruj je na repozytorium, a przeskanuje Terraform standardowymi deterministycznymi narzędziami, po czym otworzy **jeden wąsko zakresowy, możliwy do przejrzenia pull request na każdy concern**, który naprawia problem i **dowodzi naprawy**, ponownie skanując gałąź (✗ → ✓). Nigdy nie scala automatycznie — zawsze sprawdza człowiek.
+Inframend to otwartoźródłowa ([AGPL-3.0](../../README.md#licence)) GitHub Action i środowisko uruchomieniowe agenta. Skieruj je na repozytorium, a przeskanuje Terraform standardowymi deterministycznymi narzędziami, po czym otworzy **jeden wąsko zakresowy, możliwy do przejrzenia pull request na każdy concern**, który naprawia problem i **dowodzi naprawy**, ponownie skanując gałąź (✗ → ✓). Nigdy nie scala automatycznie — zawsze sprawdza człowiek.
 
 - **Dowodzi własnych napraw.** Treść PR zapisuje `✗ → ✓ <rule> resolved`, wytworzone przez ponowne uruchomienie tych samych deterministycznych skanerów na gałęzi. Każdy może to odtworzyć — dowód, nie deklaracja.
 - **Narzędzia decydują, LLM asystuje.** Findings pochodzą z `terraform fmt`/`validate`, tflint, Trivy i Checkov — nie z opinii modelu. Agent stosuje tylko minimalną, ściśle ograniczoną naprawę.
@@ -20,7 +20,7 @@ Terramend to otwartoźródłowa ([AGPL-3.0](../../README.md#licence)) GitHub Act
 ## Szybki start
 
 ```yaml
-name: Terramend — Terraform remediation
+name: Inframend — Terraform remediation
 on:
   workflow_dispatch:
   schedule:
@@ -46,8 +46,8 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Terramend
-        uses: IgnatG/terramend-action@main
+      - name: Run Inframend
+        uses: IgnatG/inframend-action@main
         with:
           mode: remediate
           severity_threshold: medium # reaguj tylko na concerny medium+
@@ -73,8 +73,8 @@ flowchart LR
   G -.->|regression / needs-human| H[Label for a human]
 ```
 
-**Skanery znajdują problem, agent stosuje minimalną naprawę, a skanery ją weryfikują** — zanim zostanie otwarty choćby jeden PR. Pokrycie jest dziedziczone, nie wymyślane od nowa: findings pochodzą ze skanerów, które uruchamia Terramend (1000+ policy Checkova, checki AVD Trivy, zestawy reguł providerów tflint, `fmt`/`validate`), więc nowe checki upstream pojawiają się tego samego dnia, w którym zaktualizujesz skaner. Sekcja **Validation (✗ → ✓)** w PR to część, której możesz zaufać bez ufania Terramendowi — uruchom te same skanery na gałęzi i odtwórz wynik. Naprawy wyższego ryzyka (regresja, destroy/replace zasobu ze stanem, duży blast radius, niedeterministyczny plan) dostają baner `> [!CAUTION]` i etykietę `needs-human`.
+**Skanery znajdują problem, agent stosuje minimalną naprawę, a skanery ją weryfikują** — zanim zostanie otwarty choćby jeden PR. Pokrycie jest dziedziczone, nie wymyślane od nowa: findings pochodzą ze skanerów, które uruchamia Inframend (1000+ policy Checkova, checki AVD Trivy, zestawy reguł providerów tflint, `fmt`/`validate`), więc nowe checki upstream pojawiają się tego samego dnia, w którym zaktualizujesz skaner. Sekcja **Validation (✗ → ✓)** w PR to część, której możesz zaufać bez ufania Inframendowi — uruchom te same skanery na gałęzi i odtwórz wynik. Naprawy wyższego ryzyka (regresja, destroy/replace zasobu ze stanem, duży blast radius, niedeterministyczny plan) dostają baner `> [!CAUTION]` i etykietę `needs-human`.
 
 ---
 
-**Pełna dokumentacja (po angielsku):** <https://terramend.dev/docs> — modes, inputs, crosswalk zgodności i przykłady. Wszystko, czego ta skrócona wersja nie obejmuje, znajdziesz w [README po angielsku](../../README.md).
+**Pełna dokumentacja (po angielsku):** <https://inframend.dev/docs> — modes, inputs, crosswalk zgodności i przykłady. Wszystko, czego ta skrócona wersja nie obejmuje, znajdziesz w [README po angielsku](../../README.md).

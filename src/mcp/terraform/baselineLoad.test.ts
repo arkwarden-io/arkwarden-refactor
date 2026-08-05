@@ -14,11 +14,11 @@ import {
  * whole backlog. Both loaders must fail SOFT (null) on absent/unreadable/
  * malformed input — never throw mid-scan.
  */
-const BASELINE_FILENAME = ".terramend.baseline.json";
+const BASELINE_FILENAME = ".inframend.baseline.json";
 const dirs: string[] = [];
 
 function tempRepo(contents?: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "terramend-baseline-"));
+  const dir = mkdtempSync(join(tmpdir(), "inframend-baseline-"));
   dirs.push(dir);
   if (contents !== undefined)
     writeFileSync(join(dir, BASELINE_FILENAME), contents, "utf-8");

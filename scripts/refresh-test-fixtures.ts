@@ -57,13 +57,13 @@ type ReviewFixture = {
 };
 
 const DIFF_TARGETS: Array<Pick<DiffFixture, "owner" | "name" | "pullNumber">> =
-  [{ owner: "terramend", name: "test-repo", pullNumber: 1 }];
+  [{ owner: "inframend", name: "test-repo", pullNumber: 1 }];
 
 const REVIEW_TARGETS: Array<
   Pick<ReviewFixture, "owner" | "name" | "pullNumber" | "reviewId">
 > = [
-  { owner: "terramend", name: "scratch", pullNumber: 49, reviewId: 3485940013 },
-  { owner: "terramend", name: "scratch", pullNumber: 64, reviewId: 3531000326 },
+  { owner: "inframend", name: "scratch", pullNumber: 49, reviewId: 3485940013 },
+  { owner: "inframend", name: "scratch", pullNumber: 64, reviewId: 3531000326 },
 ];
 
 async function getToken(): Promise<string> {

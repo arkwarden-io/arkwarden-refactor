@@ -10,7 +10,7 @@
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: terramend-compliance-audit
+name: inframend-compliance-audit
 
 on:
   schedule:
@@ -19,13 +19,13 @@ on:
 
 # Least privilege: read the code; no write scopes — the audit opens nothing.
 # (To enable the keyless Sigstore attestation below, also grant `id-token: write`
-# here — it lets Terramend sign evidence with the workflow's OIDC identity.)
+# here — it lets Inframend sign evidence with the workflow's OIDC identity.)
 permissions:
   contents: read
-  # id-token: write   # uncomment for TERRAMEND_KEYLESS_SIGNING (Sigstore) below
+  # id-token: write   # uncomment for INFRAMEND_KEYLESS_SIGNING (Sigstore) below
 
 concurrency:
-  group: terramend-compliance-audit
+  group: inframend-compliance-audit
   cancel-in-progress: true
 
 jobs:
@@ -51,9 +51,9 @@ jobs:
       - name: Install checkov
         run: pipx install checkov || pip3 install --user checkov
 
-      - name: Terramend compliance audit
+      - name: Inframend compliance audit
         id: audit
-        uses: IgnatG/terramend-action@main
+        uses: IgnatG/inframend-action@main
         with:
           mode: complianceaudit # vetted, read-only — emits OSCAL, opens no PR
           # The controls your org must evidence; the audit leads with these.
@@ -63,23 +63,23 @@ jobs:
           # Sign the emitted evidence bundle / CycloneDX VEX with a detached
           # Ed25519 .sig (base64-encoded PKCS#8 private-key PEM; see the README
           # "Signed evidence" note). Unset ⇒ artefacts record "signature": null.
-          # TERRAMEND_SIGNING_KEY: ${{ secrets.TERRAMEND_SIGNING_KEY }}
+          # INFRAMEND_SIGNING_KEY: ${{ secrets.INFRAMEND_SIGNING_KEY }}
           #
           # Second tier — keyless Sigstore attestation: also writes
           # <artefact>.sigstore.json signed with THIS workflow's OIDC identity
           # (Fulcio cert + Rekor transparency log), verified by certificate
           # identity, no key to manage. Requires `id-token: write` above.
-          # TERRAMEND_KEYLESS_SIGNING: "true"
+          # INFRAMEND_KEYLESS_SIGNING: "true"
 
       # The audit writes the OSCAL assessment-results document to
-      # `compliance/terramend-oscal.json`. To retain it for your GRC pipeline /
+      # `compliance/inframend-oscal.json`. To retain it for your GRC pipeline /
       # evidence store, add an upload-artifact step pinned to a commit SHA, e.g.:
       #
       #   - uses: actions/upload-artifact@<sha>  # pin to a v4 release SHA
-      #     if: always() && hashFiles('compliance/terramend-oscal.json') != ''
+      #     if: always() && hashFiles('compliance/inframend-oscal.json') != ''
       #     with:
-      #       name: terramend-oscal
-      #       path: compliance/terramend-oscal.json
+      #       name: inframend-oscal
+      #       path: compliance/inframend-oscal.json
       #
       # (left commented so this example introduces no third-party action you
       # haven't vetted — SHA-pin it yourself before enabling.)

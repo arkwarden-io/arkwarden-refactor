@@ -3,8 +3,8 @@ import { parsePrRef } from "./prFetch.ts";
 
 describe("parsePrRef", () => {
   it("parses owner/repo#number", () => {
-    expect(parsePrRef("terramend/test-repo#7")).toEqual({
-      owner: "terramend",
+    expect(parsePrRef("inframend/test-repo#7")).toEqual({
+      owner: "inframend",
       repo: "test-repo",
       number: 7,
     });
@@ -16,7 +16,14 @@ describe("parsePrRef", () => {
   });
 
   it("rejects malformed refs", () => {
-    for (const bad of ["", "repo#7", "owner/repo", "owner/repo#0", "owner/repo#abc", "a/b#7#8"]) {
+    for (const bad of [
+      "",
+      "repo#7",
+      "owner/repo",
+      "owner/repo#0",
+      "owner/repo#abc",
+      "a/b#7#8",
+    ]) {
       expect(parsePrRef(bad), bad).toBeNull();
     }
   });

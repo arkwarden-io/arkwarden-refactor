@@ -3,7 +3,7 @@ import { log } from "#app/utils/cli";
 import { resolveApiUrl } from "#app/utils/cloudFetchCore";
 
 /**
- * resolve the Terramend API base URL. validation (https enforcement, the
+ * resolve the Inframend API base URL. validation (https enforcement, the
  * bearer-credential host allowlist, API_ALLOWED_HOSTS) lives in
  * cloudFetchCore.ts so the stdlib-only post hook enforces the same policy.
  */
@@ -14,7 +14,7 @@ export function getApiUrl(): string {
 }
 
 /**
- * Whether a real Terramend backend is configured.
+ * Whether a real Inframend backend is configured.
  *
  * Standalone BYOK runs (the OSS default) leave `API_URL` unset — `getApiUrl`
  * then falls back to the marketing host, which serves no API. The dormant
@@ -30,7 +30,7 @@ export function isBackendConfigured(): boolean {
 /**
  * The OIDC audience the tokenless path requests via `core.getIDToken(...)`.
  *
- * The default `"terramend-api"` is NOT the security boundary (the GitHub App
+ * The default `"inframend-api"` is NOT the security boundary (the GitHub App
  * install-consent gate is — Cloud only mints for an owner that installed the App). It
  * is defence-in-depth, and is operator-overridable per deployment: set
  * `GITHUB_OIDC_AUDIENCE` on BOTH the Cloud (its `expectedOidcAudience()` reads the same

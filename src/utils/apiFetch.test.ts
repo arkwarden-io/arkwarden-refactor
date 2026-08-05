@@ -48,7 +48,7 @@ describe("apiFetch", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("falls back to https://terramend.dev when API_URL is unset", async () => {
+  it("falls back to https://inframend.dev when API_URL is unset", async () => {
     vi.stubEnv("API_URL", "");
     vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "");
     const fetchMock = stubFetch();
@@ -56,7 +56,7 @@ describe("apiFetch", () => {
     await apiFetch({ path: "/api/foo" });
 
     const [url] = lastFetchCall(fetchMock);
-    expect(url).toBe("https://terramend.dev/api/foo");
+    expect(url).toBe("https://inframend.dev/api/foo");
   });
 
   it("adds the Vercel bypass secret as both a query param and a header", async () => {
@@ -67,7 +67,9 @@ describe("apiFetch", () => {
     await apiFetch({ path: "/api/foo", method: "POST", body: "{}" });
 
     const [url, init] = lastFetchCall(fetchMock);
-    expect(new URL(url).searchParams.get("x-vercel-protection-bypass")).toBe("shh");
+    expect(new URL(url).searchParams.get("x-vercel-protection-bypass")).toBe(
+      "shh",
+    );
     expect(init.headers).toMatchObject({ "x-vercel-protection-bypass": "shh" });
   });
 
@@ -79,7 +81,10 @@ describe("apiFetch", () => {
     await apiFetch({
       path: "/api/foo",
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer tok" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer tok",
+      },
     });
 
     const [, init] = lastFetchCall(fetchMock);
@@ -111,7 +116,9 @@ describe("apiFetch", () => {
     vi.stubEnv("API_URL", "https://evil.example.com");
     const fetchMock = stubFetch();
 
-    await expect(apiFetch({ path: "/api/foo" })).rejects.toThrow("is not allowed");
+    await expect(apiFetch({ path: "/api/foo" })).rejects.toThrow(
+      "is not allowed",
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

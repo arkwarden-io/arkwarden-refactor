@@ -72,7 +72,7 @@ import { PRODUCT_NAME } from "#app/brand";
 export const CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION = "2.1.220" as const;
 
 /**
- * Source written to `<ctx.tmpdir>/terramend-pretool-gate.mjs`. Plain ESM,
+ * Source written to `<ctx.tmpdir>/inframend-pretool-gate.mjs`. Plain ESM,
  * no TypeScript, no dependencies — node executes it directly via the
  * `#!/usr/bin/env node` shebang and the executable bit set by the harness.
  *
@@ -82,7 +82,7 @@ export const CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION = "2.1.220" as const;
  * hand-maintained list to drift.
  */
 export const CLAUDE_PRETOOL_GATE_FILENAME =
-  "terramend-pretool-gate.mjs" as const;
+  "inframend-pretool-gate.mjs" as const;
 
 /**
  * Claude Code's native file-writing tools. The gate intercepts these to enforce
@@ -115,7 +115,7 @@ const WRITE_TOOLS = new Set(${JSON.stringify(CLAUDE_WRITE_TOOL_NAMES)});
 const WRITE_POLICY_PATH = ${JSON.stringify(writePolicyAbsolutePath)};
 ${WRITE_GATE_HELPERS_SOURCE}
 function stripMcpPrefix(toolName) {
-  if (toolName.startsWith("mcp__terramend__")) return toolName.slice("mcp__terramend__".length);
+  if (toolName.startsWith("mcp__inframend__")) return toolName.slice("mcp__inframend__".length);
   return toolName;
 }
 
@@ -139,7 +139,7 @@ process.stdin.on("end", () => {
   } catch {
     // malformed input — exit non-blocking so the run continues. user-only
     // stderr per the hook contract.
-    process.stderr.write("terramend-pretool-gate: malformed stdin JSON\\n");
+    process.stderr.write("inframend-pretool-gate: malformed stdin JSON\\n");
     process.exit(1);
   }
   const toolName = typeof payload?.tool_name === "string" ? payload.tool_name : "";
@@ -213,10 +213,10 @@ process.stdin.on("end", () => {
 
 /**
  * Settings JSON shape registered via `claude --settings <path>`. The
- * matcher `^mcp__terramend__` is treated as a regex by claude-code's
+ * matcher `^mcp__inframend__` is treated as a regex by claude-code's
  * `matchesPattern` helper (anything outside `[a-zA-Z0-9_|]` triggers the
  * regex branch — verified in src/utils/hooks.ts), so this anchors at the
- * start of the tool name and fires for every Terramend MCP tool. We narrow
+ * start of the tool name and fires for every Inframend MCP tool. We narrow
  * inside the script itself rather than declaring per-tool matchers because
  * the deny list is the source of truth.
  *
@@ -264,9 +264,9 @@ export function buildClaudePretoolGateSettings(
     hooks: {
       PreToolUse: [
         {
-          matcher: "^mcp__terramend__",
+          matcher: "^mcp__inframend__",
           hooks: invoke,
-            },
+        },
         {
           // the native write tools, gated for allowed_paths / protected_paths.
           // Built from CLAUDE_WRITE_TOOL_NAMES so the matcher and the set the

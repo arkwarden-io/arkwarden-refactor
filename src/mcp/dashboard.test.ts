@@ -85,7 +85,7 @@ describe("buildDashboardBody", () => {
     // …while the data, the markers and the product/command glossary stay put.
     expect(body).toContain("[#12](https://gh/pr/12) — encrypt S3 state bucket");
     expect(body).toContain("<!-- group:abc123 -->");
-    expect(body).toContain("`@terramend fix …`");
+    expect(body).toContain("`@inframend fix …`");
     expect(body).toContain("Remediate"); // the button name is a product term, not translated
     expect(body.trimEnd().endsWith(DASHBOARD_MARKER)).toBe(true);
   });

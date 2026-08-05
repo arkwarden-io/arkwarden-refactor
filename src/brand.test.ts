@@ -42,21 +42,21 @@ const stripComments = (src: string): string =>
 
 describe("brand constants", () => {
   it("pins the brand values (a rebrand edits src/brand.ts, action.yml, and this pin)", () => {
-    expect(PRODUCT_NAME).toBe("Terramend");
-    expect(PRODUCT_SLUG).toBe("terramend");
-    expect(COMMENT_COMMAND).toBe("@terramend");
+    expect(PRODUCT_NAME).toBe("Inframend");
+    expect(PRODUCT_SLUG).toBe("inframend");
+    expect(COMMENT_COMMAND).toBe("@inframend");
     // Emitted artifacts (SARIF `driver.name`, SBOM/VEX component, evidence
     // `tool.name`) carry the lowercase wordmark, not the display name.
     expect(TOOL_NAME).toBe(PRODUCT_SLUG);
     expect(TOKEN_PREFIX).toBe("tmnd_");
-    expect(ENV_PREFIX).toBe("TERRAMEND_");
-    expect(CONFIG_FILE).toBe(".terramend.yml");
-    expect(CONFIG_FILE_JSON).toBe(".terramend.json");
-    expect(EVIDENCE_FILE).toBe("terramend-evidence.json");
-    expect(EVIDENCE_SIG_FILE).toBe("terramend-evidence.json.sig");
-    expect(SARIF_FILE).toBe("terramend.sarif");
-    expect(VEX_FILE).toBe("terramend-vex.cdx.json");
-    expect(OSCAL_FILE).toBe("terramend-oscal.json");
+    expect(ENV_PREFIX).toBe("INFRAMEND_");
+    expect(CONFIG_FILE).toBe(".inframend.yml");
+    expect(CONFIG_FILE_JSON).toBe(".inframend.json");
+    expect(EVIDENCE_FILE).toBe("inframend-evidence.json");
+    expect(EVIDENCE_SIG_FILE).toBe("inframend-evidence.json.sig");
+    expect(SARIF_FILE).toBe("inframend.sarif");
+    expect(VEX_FILE).toBe("inframend-vex.cdx.json");
+    expect(OSCAL_FILE).toBe("inframend-oscal.json");
     // Not brand-prefixed on purpose: `cost.md` is a conventional repo artifact
     // name developers expect at a glance, like README.md.
     expect(COST_FILE).toBe("cost.md");
@@ -96,11 +96,11 @@ describe("brand constants", () => {
   });
 
   it("routes the display name through PRODUCT_NAME in non-test source", () => {
-    // Identifiers like `TerramendConfig` are fine (mechanical rename); what
+    // Identifiers like `InframendConfig` are fine (mechanical rename); what
     // this bans is the display word appearing standalone (strings, prose) in
     // executable code outside brand.ts.
     const allowed = new Set<string>(["src/brand.ts"]);
-    const displayWord = /(?<![A-Za-z0-9_])Terramend(?![A-Za-z0-9_])/;
+    const displayWord = /(?<![A-Za-z0-9_])Inframend(?![A-Za-z0-9_])/;
     const offenders: string[] = [];
     for (const file of trackedFiles()) {
       if (!file.startsWith("src/") || !file.endsWith(".ts")) continue;

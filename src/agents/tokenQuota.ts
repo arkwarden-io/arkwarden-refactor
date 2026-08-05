@@ -3,7 +3,7 @@
  *
  * WHAT WAS ACTUALLY UNBOUNDED. The engine already bounds a run in *time* — an
  * outer process-output timer, an inner event-silence watchdog, one agent per
- * run — and Terramend Cloud already bounds *spend* per run and per tenant. What
+ * run — and Inframend Cloud already bounds *spend* per run and per tenant. What
  * neither bounds is **tokens inside a single, continuously-progressing run**: an
  * agent that keeps emitting tokens never trips an activity watchdog, because it
  * is not idle. A hostile repository can steer a remediation loop into exactly
@@ -25,7 +25,7 @@
  * key and the quota charges only the increase — correct whether the harness
  * accumulates, replaces, or restarts, and never decreasing.
  *
- * INPUT-ONLY, NEVER `.terramend.yml`. This is a safety limit, so it is settable
+ * INPUT-ONLY, NEVER `.inframend.yml`. This is a safety limit, so it is settable
  * from the workflow input alone. A quota a pull request could raise in the run
  * that reviews it would not be a quota — the A.1 lesson, applied at birth (the
  * same call TC-0.2 made for `tools_network`).

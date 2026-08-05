@@ -4,13 +4,13 @@
 # pull request: it flags security misconfig, state-destroying edits, version-pin
 # drift, and module-hygiene issues, then submits ONE PR review. It is READ-ONLY —
 # it never edits files, commits, pushes, or opens a PR; the review is the only
-# output. Pin `mode: terraformcodereview` so the run uses Terramend's engine-owned
+# output. Pin `mode: terraformcodereview` so the run uses Inframend's engine-owned
 # review standard (a free-form `prompt` is ignored for this vetted mode).
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: terramend-terraform-code-review
+name: inframend-terraform-code-review
 
 on:
   pull_request:
@@ -28,7 +28,7 @@ permissions:
   pull-requests: write # submit the review + inline comments
 
 concurrency:
-  group: terramend-tf-review-${{ github.event.pull_request.number }}
+  group: inframend-tf-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true # a newer push supersedes the in-flight review
 
 jobs:
@@ -49,8 +49,8 @@ jobs:
         with:
           terraform_wrapper: false
 
-      - name: Terramend Terraform code review
-        uses: IgnatG/terramend-action@main # or a commit SHA for stricter supply-chain control
+      - name: Inframend Terraform code review
+        uses: IgnatG/inframend-action@main # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
         env:

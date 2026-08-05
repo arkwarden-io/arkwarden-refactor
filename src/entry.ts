@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { runTerramendCli } from "#app/runCli";
+import { runInframendCli } from "#app/runCli";
 
-runTerramendCli({
+runInframendCli({
   cliArgs: ["gha"],
 });

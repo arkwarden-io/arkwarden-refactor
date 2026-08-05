@@ -1,4 +1,4 @@
-// run any node script inside the terramend local docker container that
+// run any node script inside the inframend local docker container that
 // mocks the GHA `ubuntu-24.04` runner environment. NOT a real GitHub
 // Actions runner — for the real thing, see `.github/workflows/*.yml`
 // and `src/commands/gha.ts` (the action's GHA entry point).
@@ -83,8 +83,8 @@ const HOST_ONLY_VARS = new Set([
   "ITERM_PROFILE",
   "ITERM_SESSION_ID",
   // outer-CI workflow-run identifiers — when the test suite runs inside
-  // terramend/app's CI, these refer to terramend/app's run, NOT the test repo
-  // the harness is acting against (e.g. terramend/test-repo). Anything inside
+  // inframend/app's CI, these refer to inframend/app's run, NOT the test repo
+  // the harness is acting against (e.g. inframend/test-repo). Anything inside
   // the action that uses them as keys to look up state on the test repo (most
   // notably `resolveRun()`'s `actions.listJobsForWorkflowRun(...)` call) will
   // 404. Filtering them here means the action sees them as undefined and
@@ -162,7 +162,7 @@ function showHelp(): void {
        pnpm docker --clean
        pnpm docker --doctor
 
-Run a node script inside the terramend local docker container that mocks
+Run a node script inside the inframend local docker container that mocks
 the GHA ubuntu-24.04 runner toolset (gh, jq, python3, sudo, +
 build-essential / wget / xz / file). Host env passes through verbatim.
 The host is reachable from inside the container at host.docker.internal
@@ -182,7 +182,7 @@ Options:
                useful when an apt mirror or base image changed.
   --shell      drop into an interactive bash inside the container.
                requires a TTY.
-  --clean      prune orphaned terramend-docker:* images and node_modules
+  --clean      prune orphaned inframend-docker:* images and node_modules
                volumes whose hash doesn't match the current Dockerfile.
   --doctor     print version info for tools inside the container (node,
                pnpm, gh, jq, git, python3, ssh, …). useful for diagnosing
@@ -233,15 +233,15 @@ function imageRefFor(ctx: {
     .digest("hex")
     .slice(0, 12);
   return {
-    tag: `terramend-docker:${hash}`,
+    tag: `inframend-docker:${hash}`,
     // version the volume by image hash so a stale node_modules cache from
     // an old image (e.g. different node major) can't poison a new image.
-    volumeName: `terramend-docker-node-modules-${hash}`,
+    volumeName: `inframend-docker-node-modules-${hash}`,
   };
 }
 
 /**
- * remove terramend-docker:* images and terramend-docker-node-modules-* volumes
+ * remove inframend-docker:* images and inframend-docker-node-modules-* volumes
  * whose hash doesn't match the current Dockerfile + entrypoint. each
  * Dockerfile/entrypoint edit creates a fresh hash and orphans the prior
  * pair; without periodic cleanup these accumulate (~600MB image + ~200MB
@@ -257,7 +257,7 @@ function cleanOrphans(currentRef: ImageRef): void {
   );
   const images = (imgList.stdout ?? "")
     .split("\n")
-    .filter((s) => s.startsWith("terramend-docker:") && s !== currentRef.tag);
+    .filter((s) => s.startsWith("inframend-docker:") && s !== currentRef.tag);
   if (images.length > 0) {
     process.stderr.write(
       `» removing ${images.length} orphan image(s): ${images.join(", ")}\n`,
@@ -271,7 +271,7 @@ function cleanOrphans(currentRef: ImageRef): void {
     .split("\n")
     .filter(
       (s) =>
-        s.startsWith("terramend-docker-node-modules-") &&
+        s.startsWith("inframend-docker-node-modules-") &&
         s !== currentRef.volumeName,
     );
   if (volumes.length > 0) {
@@ -412,7 +412,7 @@ function initVolumeOwnership(ctx: {
 type EnvParts = { envFile: string; multiLineFlags: string[] };
 
 function buildEnvParts(env: NodeJS.ProcessEnv): EnvParts {
-  const dir = join(tmpdir(), "terramend-docker");
+  const dir = join(tmpdir(), "inframend-docker");
   mkdirSync(dir, { recursive: true });
   const envFile = join(dir, `env-${process.pid}-${Date.now()}.list`);
   const lines: string[] = [];

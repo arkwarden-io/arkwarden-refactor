@@ -4,7 +4,7 @@
  *
  * Architecture, post v2-in-process migration:
  *
- *   1. Spawn ONE `opencode serve --port <p>` subprocess per Terramend run via
+ *   1. Spawn ONE `opencode serve --port <p>` subprocess per Inframend run via
  *      `node:child_process.spawn` directly (NOT our `spawn()` wrapper — see
  *      `bootOpencodeServer` for why: long-lived stdio streaming, manual
  *      activity gating against the SDK event loop, killGroup teardown).
@@ -35,7 +35,7 @@
  * What stays identical:
  *   - bash: "deny" via OPENCODE_CONFIG_CONTENT
  *   - OPENCODE_PERMISSION filesystem sandbox — deny-all + allow /tmp
- *   - MCP Terramend server injected via `mcp.<name> = { type: "remote", url }`
+ *   - MCP Inframend server injected via `mcp.<name> = { type: "remote", url }`
  *   - ASKPASS for git auth
  *   - codex auth materialization + post-hook writeback
  *   - loupe subagent config / model derivation
@@ -64,7 +64,7 @@ import {
 } from "#app/agents/nativeFsDenies";
 import {
   buildOpencodeSubagentGateSource,
-  TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME,
+  INFRAMEND_OPENCODE_GATE_PLUGIN_FILENAME,
 } from "#app/agents/opencodePlugin";
 import {
   autoSelectModel,
@@ -102,7 +102,7 @@ import {
   TokenQuotaExceededError,
 } from "#app/agents/tokenQuota";
 import { PRODUCT_NAME } from "#app/brand";
-import { terramendMcpName } from "#app/external";
+import { inframendMcpName } from "#app/external";
 import { BEDROCK_MODEL_ID_ENV } from "#app/models";
 import type { ToolState } from "#app/toolState";
 import { AGENT_ACTIVITY_TIMEOUT_MS, markActivity } from "#app/utils/activity";
@@ -163,7 +163,7 @@ export function buildSecurityConfig(
       // `{env:VAR}` in remote-MCP header values (opencode.ai/docs/mcp-servers),
       // so the config holds only the placeholder; the raw token reaches the
       // opencode server via MCP_SERVER_TOKEN_ENV on its spawn env (below).
-      [terramendMcpName]: {
+      [inframendMcpName]: {
         type: "remote",
         url: ctx.mcpServerUrl,
         headers: { Authorization: `Bearer {env:${MCP_SERVER_TOKEN_ENV}}` },
@@ -263,15 +263,15 @@ export function bootOpencodeServer(params: {
     params.cliPath,
     ["serve", "--port", "0", "--hostname", "127.0.0.1"],
     {
-    cwd: params.cwd,
-    env: params.env,
-    stdio: ["ignore", "pipe", "pipe"],
-    // detached + killGroup so SIGKILL nukes the whole tree: node_modules/
-    // opencode-ai/bin/opencode is a Node shim that spawnSync's the native
-    // binary; without process-group kill the native binary is reparented
-    // to PID 1 and never dies. mirrors the same fix in runOpenCode's
-    // original spawn().
-    detached: true,
+      cwd: params.cwd,
+      env: params.env,
+      stdio: ["ignore", "pipe", "pipe"],
+      // detached + killGroup so SIGKILL nukes the whole tree: node_modules/
+      // opencode-ai/bin/opencode is a Node shim that spawnSync's the native
+      // binary; without process-group kill the native binary is reparented
+      // to PID 1 and never dies. mirrors the same fix in runOpenCode's
+      // original spawn().
+      detached: true,
     },
   );
   trackChild({ child: proc, killGroup: true });
@@ -294,15 +294,15 @@ export function bootOpencodeServer(params: {
     // before this listener could attach, so awaiting `proc.once("close")`
     // would hang forever. nothing left to kill — return immediately.
     if (proc.exitCode !== null || proc.signalCode !== null || !proc.pid) return;
-      try {
-        process.kill(-proc.pid, "SIGTERM");
-      } catch {
-        proc.kill("SIGTERM");
-      }
+    try {
+      process.kill(-proc.pid, "SIGTERM");
+    } catch {
+      proc.kill("SIGTERM");
+    }
     // give the server 2s to exit cleanly, then SIGKILL the group. resolve on
     // whichever comes first — the `close` event OR the escalation timer — so a
     // handle whose `close` never re-fires (dead process) can't wedge teardown.
-      await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -310,18 +310,18 @@ export function bootOpencodeServer(params: {
         clearTimeout(escalator);
         resolve();
       };
-        const escalator = setTimeout(() => {
+      const escalator = setTimeout(() => {
         if (proc.exitCode === null && proc.signalCode === null) {
-            try {
-              process.kill(-proc.pid!, "SIGKILL");
-            } catch {
-              proc.kill("SIGKILL");
-            }
+          try {
+            process.kill(-proc.pid!, "SIGKILL");
+          } catch {
+            proc.kill("SIGKILL");
           }
+        }
         done();
-        }, 2000);
+      }, 2000);
       proc.once("close", done);
-      });
+    });
   };
 
   return new Promise<ServerHandle>((resolve, reject) => {
@@ -561,16 +561,16 @@ export async function consumeEvents(
   let reconnectAttempt = 0;
   while (!signal.aborted) {
     try {
-  // wire the abort signal into the SSE request itself. without it the
-  // generated client falls back to an internal never-aborting signal
-  // (serverSentEvents.gen.js: `options.signal ?? new AbortController().signal`),
-  // so `reader.read()` parks forever once the session goes idle and the stream
-  // falls silent. the teardown `await eventLoopPromise` in the run() finally
-  // then blocks — `abortController.abort()` can't interrupt a `for await` that
-  // never advances — until the outer process-output watchdog kills the
-  // already-succeeded run once the flat idle budget elapses and reports a false
-  // "stalled" (PR #876).
-  const result = await ctx.client.event.subscribe({}, { signal });
+      // wire the abort signal into the SSE request itself. without it the
+      // generated client falls back to an internal never-aborting signal
+      // (serverSentEvents.gen.js: `options.signal ?? new AbortController().signal`),
+      // so `reader.read()` parks forever once the session goes idle and the stream
+      // falls silent. the teardown `await eventLoopPromise` in the run() finally
+      // then blocks — `abortController.abort()` can't interrupt a `for await` that
+      // never advances — until the outer process-output watchdog kills the
+      // already-succeeded run once the flat idle budget elapses and reports a false
+      // "stalled" (PR #876).
+      const result = await ctx.client.event.subscribe({}, { signal });
       const stream = result.stream as
         | AsyncGenerator<EventSubscribeResponse>
         | undefined;
@@ -585,21 +585,21 @@ export async function consumeEvents(
       for await (const event of stream) {
         if (signal.aborted) return;
         reconnectAttempt = 0;
-    ctx.eventCount += 1;
-    ctx.diagnostic.eventCount = ctx.eventCount;
-    // NB: `lastEventAt` (the inner-watchdog clock) is intentionally NOT bumped
-    // here — opencode's keepalive/lifecycle/idle events would otherwise mask a
-    // provider stall (the model going silent mid-turn looks like steady event
-    // flow). it is refreshed only on meaningful progress in `dispatchEvent`.
-    markActivity();
-    try {
-      await dispatchEvent(ctx, event);
-    } catch (err) {
-      log.debug(
-        `» event dispatch threw for type=${(event as { type?: string }).type ?? "?"}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
+        ctx.eventCount += 1;
+        ctx.diagnostic.eventCount = ctx.eventCount;
+        // NB: `lastEventAt` (the inner-watchdog clock) is intentionally NOT bumped
+        // here — opencode's keepalive/lifecycle/idle events would otherwise mask a
+        // provider stall (the model going silent mid-turn looks like steady event
+        // flow). it is refreshed only on meaningful progress in `dispatchEvent`.
+        markActivity();
+        try {
+          await dispatchEvent(ctx, event);
+        } catch (err) {
+          log.debug(
+            `» event dispatch threw for type=${(event as { type?: string }).type ?? "?"}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
       if (signal.aborted) return;
       log.debug("» opencode event stream ended — resubscribing");
     } catch (err) {
@@ -846,7 +846,7 @@ export function processTerminalToolPart(
     // completion times and skip anything older than the newest applied.
     if (state.time.end >= ctx.lastTodoUpdateEndMs) {
       ctx.lastTodoUpdateEndMs = state.time.end;
-    ctx.todoTracker.update(input);
+      ctx.todoTracker.update(input);
     } else {
       log.debug(`» skipping stale todowrite replay (callID ${toolId})`);
     }
@@ -951,32 +951,32 @@ export async function runPromptTurn(
     assistant = undefined;
     returnedParts = undefined;
     networkError = null;
-  try {
-    const response = await ctx.client.session.prompt(
-      {
-        sessionID: ctx.sessionID,
-        parts: [part],
-        ...(params.model ? { model: params.model } : {}),
-      },
-      // wire the inner activity watchdog's abort signal into the SDK request
-      // — without this a hung HTTP keeps the run stuck even after the
-      // watchdog fires.
-      { signal: params.signal },
-    );
-    if (response.error) {
-      networkError = formatPromptError(response.error);
-    } else if (response.data) {
-      assistant = response.data.info;
-      returnedParts = response.data.parts;
-    } else {
-      // neither error nor data — malformed/partial SDK response. don't silently
-      // succeed with an empty AgentResult; treat as a failure so the gate loop
-      // surfaces it instead of looping on a "successful" no-op.
-      networkError = "opencode prompt returned neither data nor error";
+    try {
+      const response = await ctx.client.session.prompt(
+        {
+          sessionID: ctx.sessionID,
+          parts: [part],
+          ...(params.model ? { model: params.model } : {}),
+        },
+        // wire the inner activity watchdog's abort signal into the SDK request
+        // — without this a hung HTTP keeps the run stuck even after the
+        // watchdog fires.
+        { signal: params.signal },
+      );
+      if (response.error) {
+        networkError = formatPromptError(response.error);
+      } else if (response.data) {
+        assistant = response.data.info;
+        returnedParts = response.data.parts;
+      } else {
+        // neither error nor data — malformed/partial SDK response. don't silently
+        // succeed with an empty AgentResult; treat as a failure so the gate loop
+        // surfaces it instead of looping on a "successful" no-op.
+        networkError = "opencode prompt returned neither data nor error";
+      }
+    } catch (err) {
+      networkError = err instanceof Error ? err.message : String(err);
     }
-  } catch (err) {
-    networkError = err instanceof Error ? err.message : String(err);
-  }
     const delayMs = PROMPT_TRANSPORT_RETRY_DELAYS_MS[attempt];
     if (!networkError || params.signal.aborted || delayMs === undefined) break;
     log.warning(
@@ -1043,8 +1043,8 @@ export async function runPromptTurn(
           // much would be reported as one that went silent.
           (ctx.tokenQuota?.gap() ?? "run token quota exhausted")
         : params.signal.aborted
-        ? `activity timeout: the model went silent and the turn was aborted by the activity watchdog (${networkError})`
-        : `opencode prompt failed: ${networkError}`,
+          ? `activity timeout: the model went silent and the turn was aborted by the activity watchdog (${networkError})`
+          : `opencode prompt failed: ${networkError}`,
       usage,
     };
   }
@@ -1139,7 +1139,7 @@ async function aggregateTurnUsage(
   if (total === 0 && outputTokens === 0 && costUsd === 0) return undefined;
 
   return {
-    agent: "terramend",
+    agent: "inframend",
     inputTokens: total,
     outputTokens,
     cacheReadTokens: cacheReadTokens || undefined,
@@ -1161,7 +1161,7 @@ export function buildUsage(
   // errored before any step-finish events landed).
   const t = turn.tokens;
   const fromAccumulator = buildAgentUsage({
-    agent: "terramend",
+    agent: "inframend",
     input: t.input,
     output: t.output,
     cacheRead: t.cacheRead,
@@ -1172,7 +1172,7 @@ export function buildUsage(
   if (assistant) {
     const at = assistant.tokens;
     return buildAgentUsage({
-      agent: "terramend",
+      agent: "inframend",
       input: at.input || 0,
       output: at.output || 0,
       cacheRead: at.cache?.read || 0,
@@ -1308,7 +1308,7 @@ export const opencode = agent({
     );
     mkdirSync(opencodePluginDir, { recursive: true });
     writeFileSync(
-      join(opencodePluginDir, TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME),
+      join(opencodePluginDir, INFRAMEND_OPENCODE_GATE_PLUGIN_FILENAME),
       buildOpencodeSubagentGateSource(
         ctx.subagentDeniedTools,
         writePolicyPath(ctx.tmpdir),
@@ -1325,7 +1325,7 @@ export const opencode = agent({
     // OPENCODE_PERMISSION has absolute highest precedence (merged after managed/MDM configs).
     // external_directory gates ALL native filesystem tools (Read, Write, Edit, Glob, Grep, etc.)
     // for paths outside the project root. last-match-wins: deny everything, then allow /tmp.
-    // codex auth lives at /var/lib/terramend/opencode/auth.json in CI (see codexHome.ts),
+    // codex auth lives at /var/lib/inframend/opencode/auth.json in CI (see codexHome.ts),
     // which is outside /tmp/* — deny-default protects it from native FS tools.
     //
     // read + edit rules deny git surfaces INSIDE the project root, where
@@ -1352,7 +1352,7 @@ export const opencode = agent({
       ...baseAgentEnv(homeEnv, repoDir),
       OPENCODE_CONFIG_CONTENT: buildSecurityConfig(ctx, model),
       OPENCODE_PERMISSION: permissionOverride,
-      // the opencode server expands {env:TERRAMEND_MCP_TOKEN} in the MCP header
+      // the opencode server expands {env:INFRAMEND_MCP_TOKEN} in the MCP header
       // from here; set only on this spawn env (not process.env) so the MCP shell
       // sandbox + any dependency-install subprocess never inherit it.
       [MCP_SERVER_TOKEN_ENV]: ctx.mcpServerToken,

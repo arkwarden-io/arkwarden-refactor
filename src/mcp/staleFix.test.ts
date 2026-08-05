@@ -17,7 +17,7 @@ describe("isRemediationBranch / groupIdFromBranch", () => {
   it("recognises remediate and generate branches, rejects others", () => {
     expect(isRemediationBranch("remediate/abc123")).toBe(true);
     expect(isRemediationBranch("remediate/batch-deadbeef")).toBe(true);
-    expect(isRemediationBranch("terramend/generate-s3-site")).toBe(true);
+    expect(isRemediationBranch("inframend/generate-s3-site")).toBe(true);
     expect(isRemediationBranch("feature/foo")).toBe(false);
     expect(isRemediationBranch("main")).toBe(false);
   });
@@ -27,15 +27,15 @@ describe("isRemediationBranch / groupIdFromBranch", () => {
     expect(groupIdFromBranch("remediate/batch-deadbeef")).toBe(
       "batch-deadbeef",
     );
-    expect(groupIdFromBranch("terramend/generate-s3")).toBeNull();
+    expect(groupIdFromBranch("inframend/generate-s3")).toBeNull();
     expect(groupIdFromBranch("main")).toBeNull();
   });
 });
 
 describe("isBotActor", () => {
-  it("treats terramend logins and any [bot] as bot; a null login as non-human", () => {
-    expect(isBotActor("terramend[bot]")).toBe(true);
-    expect(isBotActor("terramenddev")).toBe(true);
+  it("treats inframend logins and any [bot] as bot; a null login as non-human", () => {
+    expect(isBotActor("inframend[bot]")).toBe(true);
+    expect(isBotActor("inframenddev")).toBe(true);
     expect(isBotActor("dependabot[bot]")).toBe(true);
     expect(isBotActor(null)).toBe(true); // unmapped author → not provably human
     expect(isBotActor(undefined)).toBe(true);
@@ -49,21 +49,21 @@ describe("isBotActor", () => {
 
 describe("isBotCommit", () => {
   it("uses a resolved login when present: bot login → bot, human login → human", () => {
-    expect(isBotCommit({ author: { login: "terramend[bot]" } })).toBe(true);
+    expect(isBotCommit({ author: { login: "inframend[bot]" } })).toBe(true);
     expect(isBotCommit({ author: { login: "dependabot[bot]" } })).toBe(true);
     expect(isBotCommit({ author: { login: "alice" } })).toBe(false);
   });
 
-  it("classifies an absent login by git identity — Terramend's own commit is a bot", () => {
-    // Terramend's `[bot]` noreply email doesn't map to a GitHub account, so its
+  it("classifies an absent login by git identity — Inframend's own commit is a bot", () => {
+    // Inframend's `[bot]` noreply email doesn't map to a GitHub account, so its
     // own commits arrive with a null login; the git author identity identifies them.
     expect(
       isBotCommit({
         author: { login: null },
         commit: {
           author: {
-            name: "terramend[bot]",
-            email: "terramend[bot]@users.noreply.github.com",
+            name: "inframend[bot]",
+            email: "inframend[bot]@users.noreply.github.com",
           },
         },
       }),
@@ -276,19 +276,19 @@ describe("selfHealAttempts / nextSelfHealLabel", () => {
   it("counts only the attempt labels and proposes the next", () => {
     const labels = [
       "needs-human",
-      "terramend-self-heal-attempt-1",
-      "terramend-self-heal-attempt-2",
+      "inframend-self-heal-attempt-1",
+      "inframend-self-heal-attempt-2",
       "enhancement",
     ];
     expect(selfHealAttempts(labels)).toBe(2);
     expect(nextSelfHealLabel(selfHealAttempts(labels))).toBe(
-      "terramend-self-heal-attempt-3",
+      "inframend-self-heal-attempt-3",
     );
   });
 
   it("is zero when no attempt labels are present", () => {
     expect(selfHealAttempts(["needs-human", "bug"])).toBe(0);
-    expect(nextSelfHealLabel(0)).toBe("terramend-self-heal-attempt-1");
+    expect(nextSelfHealLabel(0)).toBe("inframend-self-heal-attempt-1");
   });
 });
 
@@ -343,7 +343,7 @@ describe("ListRemediationPrsTool", () => {
         title: "fix a",
         head: { ref: "remediate/aaa" },
         base: { ref: "main" },
-        labels: [{ name: "terramend" }],
+        labels: [{ name: "inframend" }],
       },
       {
         number: 2,
@@ -366,12 +366,12 @@ describe("ListRemediationPrsTool", () => {
       "remediate/aaa": {
         ahead_by: 1,
         behind_by: 0,
-        commits: [{ author: { login: "terramend[bot]" } }],
+        commits: [{ author: { login: "inframend[bot]" } }],
       },
       "remediate/bbb": {
         ahead_by: 1,
         behind_by: 4,
-        commits: [{ author: { login: "terramend[bot]" } }],
+        commits: [{ author: { login: "inframend[bot]" } }],
       },
     };
     const ctx = makeCtx(openPrs, compares);
@@ -403,7 +403,7 @@ describe("ListRemediationPrsTool", () => {
         ahead_by: 2,
         behind_by: 3,
         commits: [
-          { author: { login: "terramend[bot]" } },
+          { author: { login: "inframend[bot]" } },
           { author: { login: "alice" } },
         ],
       },
@@ -448,7 +448,7 @@ describe("ListRemediationPrsTool", () => {
               data: {
                 ahead_by: 1,
                 behind_by: 0,
-                commits: [{ author: { login: "terramend[bot]" } }],
+                commits: [{ author: { login: "inframend[bot]" } }],
               },
             })),
           },
@@ -475,9 +475,9 @@ describe("ListRemediationPrsTool", () => {
         head: { ref: "remediate/eee", sha: "sha-eee" },
         base: { ref: "main" },
         labels: [
-          { name: "terramend-self-heal-attempt-1" },
-          { name: "terramend-self-heal-attempt-2" },
-          { name: "terramend-self-heal-attempt-3" },
+          { name: "inframend-self-heal-attempt-1" },
+          { name: "inframend-self-heal-attempt-2" },
+          { name: "inframend-self-heal-attempt-3" },
         ],
       },
     ];
@@ -493,7 +493,7 @@ describe("ListRemediationPrsTool", () => {
               data: {
                 ahead_by: 1,
                 behind_by: 0,
-                commits: [{ author: { login: "terramend[bot]" } }],
+                commits: [{ author: { login: "inframend[bot]" } }],
               },
             })),
           },

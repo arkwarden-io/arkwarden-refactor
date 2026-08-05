@@ -39,7 +39,7 @@ function makeCtx(overrides?: {
   const ctx = {
     payload: { shell: overrides?.shell ?? "restricted" },
     toolState,
-    tmpdir: join("/tmp", "terramend"),
+    tmpdir: join("/tmp", "inframend"),
   } as unknown as ToolContext;
   return { ctx, toolState };
 }
@@ -101,7 +101,7 @@ describe("startInstallation", () => {
     startInstallation(ctx);
     expect(runPrepPhaseMock).toHaveBeenCalledWith({
       ignoreScripts: true,
-      binDir: join(join("/tmp", "terramend"), "pm-bin"),
+      binDir: join(join("/tmp", "inframend"), "pm-bin"),
     });
   });
 
@@ -332,7 +332,7 @@ describe("AwaitDependencyInstallationTool", () => {
     const ctx = {
       payload: { shell: "restricted" },
       toolState,
-      tmpdir: join("/tmp", "terramend"),
+      tmpdir: join("/tmp", "inframend"),
     } as unknown as ToolContext;
     const result = await runTool(AwaitDependencyInstallationTool(ctx), {});
 

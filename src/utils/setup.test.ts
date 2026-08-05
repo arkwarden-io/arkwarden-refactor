@@ -61,7 +61,7 @@ describe("removeIncludeIfEntries", () => {
   })();
 
   beforeEach(() => {
-    repoDir = mkdtempSync(join(tmpdir(), "terramend-setup-test-"));
+    repoDir = mkdtempSync(join(tmpdir(), "inframend-setup-test-"));
     execSync("git init -q", { cwd: repoDir, env: cleanEnv });
   });
 
@@ -73,17 +73,17 @@ describe("removeIncludeIfEntries", () => {
     execSync(
       'git config --local "includeIf.gitdir:/work/.gitconfig" "/tmp/included-config"',
       {
-      cwd: repoDir,
-      env: cleanEnv,
+        cwd: repoDir,
+        env: cleanEnv,
       },
     );
     expect(
       execSync(
         'git config --local --get-all "includeIf.gitdir:/work/.gitconfig"',
         {
-        cwd: repoDir,
-        encoding: "utf-8",
-        env: cleanEnv,
+          cwd: repoDir,
+          encoding: "utf-8",
+          env: cleanEnv,
         },
       ).trim(),
     ).toBe("/tmp/included-config");
@@ -94,9 +94,9 @@ describe("removeIncludeIfEntries", () => {
       execSync(
         'git config --local --get-all "includeIf.gitdir:/work/.gitconfig"',
         {
-        cwd: repoDir,
-        stdio: "pipe",
-        env: cleanEnv,
+          cwd: repoDir,
+          stdio: "pipe",
+          env: cleanEnv,
         },
       ),
     ).toThrow();
@@ -157,10 +157,10 @@ describe("removeIncludeIfEntries", () => {
       const remaining = execSync(
         "git config --local --get-regexp ^includeif\\. || true",
         {
-        cwd: repoDir,
-        encoding: "utf-8",
-        shell: "/bin/bash",
-        env: cleanEnv,
+          cwd: repoDir,
+          encoding: "utf-8",
+          shell: "/bin/bash",
+          env: cleanEnv,
         },
       );
       expect(remaining.trim()).toBe("");
@@ -227,17 +227,17 @@ describe("removeIncludeIfEntries — key handling (mocked git)", () => {
 });
 
 describe("createTempDirectory", () => {
-  it("creates a terramend temp dir and exports TERRAMEND_TEMP_DIR", () => {
-    const saved = process.env.TERRAMEND_TEMP_DIR;
+  it("creates a inframend temp dir and exports INFRAMEND_TEMP_DIR", () => {
+    const saved = process.env.INFRAMEND_TEMP_DIR;
     const dir = createTempDirectory();
     try {
       expect(existsSync(dir)).toBe(true);
-      expect(dir).toContain("terramend-");
-      expect(process.env.TERRAMEND_TEMP_DIR).toBe(dir);
+      expect(dir).toContain("inframend-");
+      expect(process.env.INFRAMEND_TEMP_DIR).toBe(dir);
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      if (saved === undefined) delete process.env.TERRAMEND_TEMP_DIR;
-      else process.env.TERRAMEND_TEMP_DIR = saved;
+      if (saved === undefined) delete process.env.INFRAMEND_TEMP_DIR;
+      else process.env.INFRAMEND_TEMP_DIR = saved;
     }
   });
 });
@@ -246,7 +246,7 @@ describe("wipeRunnerLeakSurface", () => {
   let runnerTemp: string;
 
   beforeEach(() => {
-    runnerTemp = mkdtempSync(join(tmpdir(), "terramend-runner-"));
+    runnerTemp = mkdtempSync(join(tmpdir(), "inframend-runner-"));
   });
 
   afterEach(() => {
@@ -479,7 +479,7 @@ describe("setupGit (mocked git)", () => {
     vi.mocked($).mockReset();
   });
 
-  it("sets the terramend identity when no user.email is configured", async () => {
+  it("sets the inframend identity when no user.email is configured", async () => {
     const commands = mockGitExec();
     mockGitShell();
     const params = makeParams();
@@ -488,10 +488,10 @@ describe("setupGit (mocked git)", () => {
 
     expect(
       commands.some((c) =>
-        c.includes('user.email "terramend[bot]@users.noreply.github.com"'),
+        c.includes('user.email "inframend[bot]@users.noreply.github.com"'),
       ),
     ).toBe(true);
-    expect(commands.some((c) => c.includes('user.name "terramend[bot]"'))).toBe(
+    expect(commands.some((c) => c.includes('user.name "inframend[bot]"'))).toBe(
       true,
     );
     expect(commands.some((c) => c.includes("core.hooksPath"))).toBe(false);
@@ -504,7 +504,7 @@ describe("setupGit (mocked git)", () => {
       "git",
       ["config", "--local", "credential.helper", ""],
       {
-      cwd: process.cwd(),
+        cwd: process.cwd(),
       },
     );
     expect(params.toolState.pushUrl).toBe("https://github.com/acme/repo.git");
@@ -522,7 +522,7 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams());
 
-    expect(commands.some((c) => c.includes('user.email "terramend[bot]'))).toBe(
+    expect(commands.some((c) => c.includes('user.email "inframend[bot]'))).toBe(
       true,
     );
   });
@@ -533,7 +533,7 @@ describe("setupGit (mocked git)", () => {
 
     await setupGit(makeParams());
 
-    expect(commands.some((c) => c.includes('user.email "terramend[bot]'))).toBe(
+    expect(commands.some((c) => c.includes('user.email "inframend[bot]'))).toBe(
       false,
     );
   });

@@ -1,15 +1,15 @@
 /**
- * Generates the terramend-ui website's action-inputs data module from
+ * Generates the inframend-ui website's action-inputs data module from
  * `action.yml`, so the public `/docs/action-inputs` page can't silently drift
  * from what the action actually accepts. `action.yml` is the single source of
  * truth; the website table is a render of it — the same guarantee
  * `generate-input-docs.ts` gives the in-repo `docs/action-inputs.md`.
  *
  * The website is a SEPARATE, independently-deployed repo (a sibling checkout,
- * `../terramend-ui`), so it can't read `action.yml` at its own build time. This
+ * `../inframend-ui`), so it can't read `action.yml` at its own build time. This
  * engine script (the repo that OWNS `action.yml`) writes a committed TS data
  * module into that sibling instead:
- *   ../terramend-ui/src/app/(marketing)/docs/action-inputs/generated-manifest.ts
+ *   ../inframend-ui/src/app/(marketing)/docs/action-inputs/generated-manifest.ts
  *
  * - regenerate: `pnpm docs:ui-inputs` (writes only when the sibling exists)
  * - drift guard: `test/uiInputDocs.test.ts` re-renders and compares against the
@@ -40,7 +40,7 @@ interface ActionManifest {
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const actionYmlPath = join(scriptDir, "..", "action.yml");
 
-/** the committed data module inside the sibling terramend-ui checkout. The
+/** the committed data module inside the sibling inframend-ui checkout. The
  * marketing docs moved under a `[locale]` segment in the next-intl restructure —
  * keep this path in step with the app tree or the manifest silently stops
  * regenerating (it did: `iac_languages`/`opentofu_mcp` were missing until this
@@ -49,7 +49,7 @@ export const UI_MANIFEST_PATH = join(
   scriptDir,
   "..",
   "..",
-  "terramend-ui",
+  "inframend-ui",
   "src",
   "app",
   "[locale]",
@@ -84,8 +84,8 @@ export function renderUiInputsModule(): string {
 
   return `${[
     "// GENERATED FILE — do not edit by hand.",
-    "// Source of truth: terramend/action.yml. Regenerate from the terramend engine",
-    "// repo with `pnpm docs:ui-inputs`; drift-guarded by terramend's",
+    "// Source of truth: inframend/action.yml. Regenerate from the inframend engine",
+    "// repo with `pnpm docs:ui-inputs`; drift-guarded by inframend's",
     "// test/uiInputDocs.test.ts (which fails locally when both repos are checked out",
     "// side by side and action.yml changed without a re-render).",
     "",
@@ -114,11 +114,12 @@ export function renderUiInputsModule(): string {
 
 // pathToFileURL (not a `file://${argv[1]}` template) so the check also works on
 // Windows, where argv[1] is a backslashed path with a drive letter.
-const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isDirectRun =
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
   if (!existsSync(dirname(UI_MANIFEST_PATH))) {
     process.stdout.write(
-      `skipped: sibling terramend-ui not found at ${dirname(UI_MANIFEST_PATH)}\n`,
+      `skipped: sibling inframend-ui not found at ${dirname(UI_MANIFEST_PATH)}\n`,
     );
   } else {
     writeFileSync(UI_MANIFEST_PATH, renderUiInputsModule());

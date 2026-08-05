@@ -3,7 +3,7 @@ import type { AgentUsage } from "#app/agents/shared";
 import { aggregateUsage } from "#app/utils/patchWorkflowRunFields";
 
 const entry = (overrides: Partial<AgentUsage>): AgentUsage => ({
-  agent: "terramend",
+  agent: "inframend",
   inputTokens: 0,
   outputTokens: 0,
   ...overrides,
@@ -17,7 +17,9 @@ describe("aggregateUsage", () => {
   it("drops fields that sum to zero so NULL stays 'not reported'", () => {
     // a run that only recorded input tokens shouldn't write zero into output/cache/cost —
     // those columns stay NULL so dashboards can tell 'zero' from 'never reported'.
-    expect(aggregateUsage([entry({ inputTokens: 42 })])).toEqual({ inputTokens: 42 });
+    expect(aggregateUsage([entry({ inputTokens: 42 })])).toEqual({
+      inputTokens: 42,
+    });
   });
 
   it("sums a single entry with all fields present", () => {
@@ -51,7 +53,7 @@ describe("aggregateUsage", () => {
           costUsd: 0.1,
         }),
         entry({
-          agent: "terramend",
+          agent: "inframend",
           inputTokens: 200,
           outputTokens: 80,
           cacheReadTokens: 2000,
@@ -83,7 +85,11 @@ describe("aggregateUsage", () => {
     // keep the small ones, producing a row with a NULL for the missing metric.
     // clamping client-side guarantees the wire payload is self-consistent.
     const result = aggregateUsage([
-      entry({ inputTokens: 3_000_000_000, outputTokens: 42, cacheReadTokens: 5 }),
+      entry({
+        inputTokens: 3_000_000_000,
+        outputTokens: 42,
+        cacheReadTokens: 5,
+      }),
     ]);
     expect(result.inputTokens).toBe(2_147_483_647);
     expect(result.outputTokens).toBe(42);

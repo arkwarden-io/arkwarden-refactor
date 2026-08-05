@@ -1,8 +1,20 @@
 import { dirname } from "node:path";
 import * as core from "@actions/core";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { main } from "#app/main";
-import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/token";
+import {
+  acquireInstallationToken,
+  revokeInstallationToken,
+} from "#app/utils/token";
 
 vi.mock("@actions/core", () => ({
   getInput: vi.fn(() => ""),
@@ -63,34 +75,38 @@ describe("gha module import", () => {
 
 describe("runCli – help and arg handling", () => {
   it("prints gha usage when showHelp is set", async () => {
-    await gha.runCli({ args: [], prog: "terramend", showHelp: true });
+    await gha.runCli({ args: [], prog: "inframend", showHelp: true });
 
-    expect(loggedLines(logSpy)).toContain("usage: terramend gha [subcommand]");
+    expect(loggedLines(logSpy)).toContain("usage: inframend gha [subcommand]");
     expect(main).not.toHaveBeenCalled();
   });
 
   it("prints gha usage on --help", async () => {
-    await gha.runCli({ args: ["--help"], prog: "terramend" });
+    await gha.runCli({ args: ["--help"], prog: "inframend" });
 
-    expect(loggedLines(logSpy)).toContain("usage: terramend gha [subcommand]");
+    expect(loggedLines(logSpy)).toContain("usage: inframend gha [subcommand]");
   });
 
   it("errors with usage and exits 1 on an unknown option", async () => {
-    await expect(gha.runCli({ args: ["--bogus"], prog: "terramend" })).rejects.toThrow(
-      "process.exit:1",
+    await expect(
+      gha.runCli({ args: ["--bogus"], prog: "inframend" }),
+    ).rejects.toThrow("process.exit:1");
+    expect(loggedLines(errorSpy)).toContain(
+      "usage: inframend gha [subcommand]",
     );
-    expect(loggedLines(errorSpy)).toContain("usage: terramend gha [subcommand]");
   });
 
   it("errors and exits 1 on an unknown subcommand", async () => {
-    await expect(gha.runCli({ args: ["frobnicate"], prog: "terramend" })).rejects.toThrow(
-      "process.exit:1",
+    await expect(
+      gha.runCli({ args: ["frobnicate"], prog: "inframend" }),
+    ).rejects.toThrow("process.exit:1");
+    expect(loggedLines(errorSpy)).toContain(
+      "unknown gha subcommand: frobnicate",
     );
-    expect(loggedLines(errorSpy)).toContain("unknown gha subcommand: frobnicate");
   });
 
   it("runs the main action flow when no subcommand is given", async () => {
-    await gha.runCli({ args: [], prog: "terramend" });
+    await gha.runCli({ args: [], prog: "inframend" });
 
     expect(main).toHaveBeenCalledOnce();
     expect(core.setFailed).not.toHaveBeenCalled();
@@ -99,42 +115,52 @@ describe("runCli – help and arg handling", () => {
 
 describe("runCli – gha token", () => {
   it("prints token usage on gha token --help", async () => {
-    await gha.runCli({ args: ["token", "--help"], prog: "terramend" });
+    await gha.runCli({ args: ["token", "--help"], prog: "inframend" });
 
-    expect(loggedLines(logSpy)).toContain("usage: terramend gha token [--post]");
+    expect(loggedLines(logSpy)).toContain(
+      "usage: inframend gha token [--post]",
+    );
     expect(acquireInstallationToken).not.toHaveBeenCalled();
   });
 
   it("rejects unexpected positional arguments", async () => {
-    await expect(gha.runCli({ args: ["token", "extra"], prog: "terramend" })).rejects.toThrow(
-      "process.exit:1",
+    await expect(
+      gha.runCli({ args: ["token", "extra"], prog: "inframend" }),
+    ).rejects.toThrow("process.exit:1");
+    expect(loggedLines(errorSpy)).toContain(
+      "unexpected positional arguments for gha token: extra",
     );
-    expect(loggedLines(errorSpy)).toContain("unexpected positional arguments for gha token: extra");
   });
 
   it("errors with token usage on an unknown token option", async () => {
-    await expect(gha.runCli({ args: ["token", "--bogus"], prog: "terramend" })).rejects.toThrow(
-      "process.exit:1",
+    await expect(
+      gha.runCli({ args: ["token", "--bogus"], prog: "inframend" }),
+    ).rejects.toThrow("process.exit:1");
+    expect(loggedLines(errorSpy)).toContain(
+      "usage: inframend gha token [--post]",
     );
-    expect(loggedLines(errorSpy)).toContain("usage: terramend gha token [--post]");
   });
 
   it("acquires a token scoped to the current repo by default", async () => {
-    await gha.runCli({ args: ["token"], prog: "terramend" });
+    await gha.runCli({ args: ["token"], prog: "inframend" });
 
     expect(acquireInstallationToken).toHaveBeenCalledWith({ repos: [] });
     expect(core.setSecret).toHaveBeenCalledWith("inst-token");
     expect(core.saveState).toHaveBeenCalledWith("token", "inst-token");
     expect(core.setOutput).toHaveBeenCalledWith("token", "inst-token");
-    expect(core.info).toHaveBeenCalledWith("» installation token acquired (current repo only)");
+    expect(core.info).toHaveBeenCalledWith(
+      "» installation token acquired (current repo only)",
+    );
   });
 
   it("acquires a token for additional repos from the repos input", async () => {
     vi.mocked(core.getInput).mockReturnValueOnce("octo/a, octo/b ,");
 
-    await gha.runCli({ args: ["token"], prog: "terramend" });
+    await gha.runCli({ args: ["token"], prog: "inframend" });
 
-    expect(acquireInstallationToken).toHaveBeenCalledWith({ repos: ["octo/a", "octo/b"] });
+    expect(acquireInstallationToken).toHaveBeenCalledWith({
+      repos: ["octo/a", "octo/b"],
+    });
     expect(core.info).toHaveBeenCalledWith(
       "» installation token acquired (current repo + octo/a, octo/b)",
     );
@@ -143,23 +169,28 @@ describe("runCli – gha token", () => {
   it("revokes the saved token in the post step", async () => {
     vi.mocked(core.getState).mockReturnValueOnce("saved-token");
 
-    await gha.runCli({ args: ["token", "--post"], prog: "terramend" });
+    await gha.runCli({ args: ["token", "--post"], prog: "inframend" });
 
     expect(revokeInstallationToken).toHaveBeenCalledWith("saved-token");
     expect(core.info).toHaveBeenCalledWith("» installation token revoked");
   });
 
   it("skips revocation when no token was saved", async () => {
-    await gha.runCli({ args: ["token", "--post"], prog: "terramend" });
+    await gha.runCli({ args: ["token", "--post"], prog: "inframend" });
 
     expect(revokeInstallationToken).not.toHaveBeenCalled();
-    expect(core.debug).toHaveBeenCalledWith("no token found in state, skipping revocation");
+    expect(core.debug).toHaveBeenCalledWith(
+      "no token found in state, skipping revocation",
+    );
   });
 });
 
 describe("run – failure reporting", () => {
   it("setFailed when main reports an unsuccessful run", async () => {
-    vi.mocked(main).mockResolvedValueOnce({ success: false, error: "agent gave up" });
+    vi.mocked(main).mockResolvedValueOnce({
+      success: false,
+      error: "agent gave up",
+    });
 
     await gha.run([]);
 
@@ -171,7 +202,9 @@ describe("run – failure reporting", () => {
 
     await gha.run([]);
 
-    expect(core.setFailed).toHaveBeenCalledWith("action failed: agent execution failed");
+    expect(core.setFailed).toHaveBeenCalledWith(
+      "action failed: agent execution failed",
+    );
   });
 
   it("setFailed when main throws", async () => {
@@ -183,7 +216,9 @@ describe("run – failure reporting", () => {
   });
 
   it("setFailed when token acquisition throws", async () => {
-    vi.mocked(acquireInstallationToken).mockRejectedValueOnce(new Error("no app key"));
+    vi.mocked(acquireInstallationToken).mockRejectedValueOnce(
+      new Error("no app key"),
+    );
 
     await gha.run(["token"]);
 

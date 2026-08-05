@@ -1,14 +1,14 @@
-<!-- TERRAMEND_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
+<!-- INFRAMEND_README_I18N: curated subset of ../../README.md — see scripts/check-readme-i18n.ts -->
 
-# Terramend
+# Inframend
 
 > 🌐 **Limbi:** [English (original)](../../README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Polski](README.pl.md) · **Română**
 >
-> _Această traducere este un rezumat prescurtat, doar orientativ. Versiunea obligatorie și completă este [README-ul în engleză](../../README.md); documentația integrală se află la <https://terramend.dev/docs>._
+> _Această traducere este un rezumat prescurtat, doar orientativ. Versiunea obligatorie și completă este [README-ul în engleză](../../README.md); documentația integrală se află la <https://inframend.dev/docs>._
 
-**Terramend îți aduce Terraform-ul la cele mai bune practici automat — sub formă de pull request-uri care pot fi revizuite.**
+**Inframend îți aduce Terraform-ul la cele mai bune practici automat — sub formă de pull request-uri care pot fi revizuite.**
 
-Terramend este o GitHub Action și un runtime de agent open-source ([AGPL-3.0](../../README.md#licence)). Îndreaptă-l către un repository și scanează Terraform-ul cu unelte deterministe standard, apoi deschide **un singur pull request delimitat și revizuibil pentru fiecare concern**, care rezolvă problema și **dovedește rezolvarea** rescanând ramura (✗ → ✓). Nu face niciodată auto-merge — întotdeauna revizuiește un om.
+Inframend este o GitHub Action și un runtime de agent open-source ([AGPL-3.0](../../README.md#licence)). Îndreaptă-l către un repository și scanează Terraform-ul cu unelte deterministe standard, apoi deschide **un singur pull request delimitat și revizuibil pentru fiecare concern**, care rezolvă problema și **dovedește rezolvarea** rescanând ramura (✗ → ✓). Nu face niciodată auto-merge — întotdeauna revizuiește un om.
 
 - **Își dovedește propriile rezolvări.** Corpul PR-ului consemnează `✗ → ✓ <rule> resolved`, produs prin rerularea acelorași scanere deterministe pe ramură. Oricine îl poate reproduce — dovadă, nu o afirmație.
 - **Uneltele decid, LLM-ul asistă.** Findings-urile provin din `terraform fmt`/`validate`, tflint, Trivy și Checkov — nu din opinia modelului. Agentul aplică doar rezolvarea minimă și strict delimitată.
@@ -20,7 +20,7 @@ Terramend este o GitHub Action și un runtime de agent open-source ([AGPL-3.0](.
 ## Pornire rapidă
 
 ```yaml
-name: Terramend — Terraform remediation
+name: Inframend — Terraform remediation
 on:
   workflow_dispatch:
   schedule:
@@ -46,8 +46,8 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Terramend
-        uses: IgnatG/terramend-action@main
+      - name: Run Inframend
+        uses: IgnatG/inframend-action@main
         with:
           mode: remediate
           severity_threshold: medium # acționează doar pe concern-uri medium+
@@ -73,8 +73,8 @@ flowchart LR
   G -.->|regression / needs-human| H[Label for a human]
 ```
 
-**Scanerele găsesc problema, agentul aplică rezolvarea minimă, iar scanerele o verifică** înainte să se deschidă un singur PR. Acoperirea este moștenită, nu reinventată: findings-urile provin din scanerele pe care le rulează Terramend (cele 1.000+ de policy-uri Checkov, verificările AVD Trivy, seturile de reguli de provider tflint, `fmt`/`validate`), așa că verificările noi din upstream apar în aceeași zi în care actualizezi scanerul. Secțiunea **Validation (✗ → ✓)** a PR-ului este partea în care poți avea încredere fără să ai încredere în Terramend — rerulează aceleași scanere pe ramură și reprodu rezultatul. Rezolvările cu risc mai mare (o regresie, un destroy/replace cu stare, un blast radius mare, un plan nedeterminist) primesc un banner `> [!CAUTION]` și o etichetă `needs-human`.
+**Scanerele găsesc problema, agentul aplică rezolvarea minimă, iar scanerele o verifică** înainte să se deschidă un singur PR. Acoperirea este moștenită, nu reinventată: findings-urile provin din scanerele pe care le rulează Inframend (cele 1.000+ de policy-uri Checkov, verificările AVD Trivy, seturile de reguli de provider tflint, `fmt`/`validate`), așa că verificările noi din upstream apar în aceeași zi în care actualizezi scanerul. Secțiunea **Validation (✗ → ✓)** a PR-ului este partea în care poți avea încredere fără să ai încredere în Inframend — rerulează aceleași scanere pe ramură și reprodu rezultatul. Rezolvările cu risc mai mare (o regresie, un destroy/replace cu stare, un blast radius mare, un plan nedeterminist) primesc un banner `> [!CAUTION]` și o etichetă `needs-human`.
 
 ---
 
-**Documentația completă (în engleză):** <https://terramend.dev/docs> — modes, inputs, crosswalk de conformitate și exemple. Pentru tot ce nu acoperă acest rezumat, vezi [README-ul în engleză](../../README.md).
+**Documentația completă (în engleză):** <https://inframend.dev/docs> — modes, inputs, crosswalk de conformitate și exemple. Pentru tot ce nu acoperă acest rezumat, vezi [README-ul în engleză](../../README.md).

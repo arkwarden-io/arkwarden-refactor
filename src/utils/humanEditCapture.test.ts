@@ -9,7 +9,7 @@ describe("computeHumanEditDelta", () => {
   const diff = (...added: string[]) =>
     ["+++ b/main.tf", "@@ -0,0 +1 @@", ...added.map((l) => `+${l}`)].join("\n");
 
-  it("flags no intervention when the merged diff matches Terramend's fix", () => {
+  it("flags no intervention when the merged diff matches Inframend's fix", () => {
     const r = computeHumanEditDelta({
       concernIds: ["a"],
       originalFixDiff: diff("  encrypted = true"),
@@ -25,7 +25,10 @@ describe("computeHumanEditDelta", () => {
     const r = computeHumanEditDelta({
       concernIds: ["a"],
       originalFixDiff: diff("  encrypted = true"),
-      mergedDiff: diff("  encrypted   = true", "  kms_key_id = aws_kms_key.this.arn"),
+      mergedDiff: diff(
+        "  encrypted   = true",
+        "  kms_key_id = aws_kms_key.this.arn",
+      ),
       outcome: "merged_with_edits",
     });
     expect(r.humanIntervened).toBe(true);
@@ -52,19 +55,21 @@ describe("deriveRemediationOutcome", () => {
   });
 
   it("classifies an identical merge as merged_clean", () => {
-    expect(deriveRemediationOutcome(true, diff("x = 1"), diff("x = 1"))).toBe("merged_clean");
+    expect(deriveRemediationOutcome(true, diff("x = 1"), diff("x = 1"))).toBe(
+      "merged_clean",
+    );
   });
 
   it("classifies a merge with added lines as merged_with_edits", () => {
-    expect(deriveRemediationOutcome(true, diff("x = 1"), diff("x = 1", "y = 2"))).toBe(
-      "merged_with_edits",
-    );
+    expect(
+      deriveRemediationOutcome(true, diff("x = 1"), diff("x = 1", "y = 2")),
+    ).toBe("merged_with_edits");
   });
 
-  it("classifies a merge that dropped a Terramend line as merged_with_edits", () => {
-    expect(deriveRemediationOutcome(true, diff("x = 1", "y = 2"), diff("x = 1"))).toBe(
-      "merged_with_edits",
-    );
+  it("classifies a merge that dropped a Inframend line as merged_with_edits", () => {
+    expect(
+      deriveRemediationOutcome(true, diff("x = 1", "y = 2"), diff("x = 1")),
+    ).toBe("merged_with_edits");
   });
 });
 

@@ -115,7 +115,7 @@ describe("deprecatedStateLockingToConcerns", () => {
   it("reports in the advisory band — a working mechanism with an end date", () => {
     expect(concerns).toHaveLength(1);
     const c = concerns[0];
-    expect(c?.rule_id).toBe(`terramend:${DEPRECATED_STATE_LOCKING}`);
+    expect(c?.rule_id).toBe(`inframend:${DEPRECATED_STATE_LOCKING}`);
     expect(nativeRuleOf(c?.rule_id ?? "")?.band).toBe("advisory");
     expect(c?.severity).toBe("low");
   });

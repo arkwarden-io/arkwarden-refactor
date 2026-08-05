@@ -8,7 +8,7 @@ import type { Concern, ConcernSuppression } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { readConfigAtBaseRef } from "#app/utils/baseRefConfig";
 import { log } from "#app/utils/cli";
-import { TERRAMEND_CONFIG_FILENAMES } from "#app/utils/terramendConfig";
+import { INFRAMEND_CONFIG_FILENAMES } from "#app/utils/inframendConfig";
 
 export type SuppressionSource = ConcernSuppression["source"];
 
@@ -20,7 +20,7 @@ export interface Suppression {
   paths: string[];
   file: string | null;
   /** Set when this came from a NATIVE scanner skip directive (checkov/tfsec/trivy)
-   *  rather than a `#terramend:ignore`. The owning scanner already honours it; we
+   *  rather than a `#inframend:ignore`. The owning scanner already honours it; we
    *  carry the provenance so the unified audit trail shows where it came from. */
   tool?: string;
 }
@@ -37,13 +37,13 @@ const NAMESPACES: ReadonlySet<string> = new Set([
   "tfsec",
   "terraform-fmt",
   "terraform-validate",
-  // the native rule pack — `#terramend:ignore:terramend:<rule>: reason`. The bare
-  // form (`#terramend:ignore:<rule>: reason`) also works via `ruleMatches`.
+  // the native rule pack — `#inframend:ignore:inframend:<rule>: reason`. The bare
+  // form (`#inframend:ignore:<rule>: reason`) also works via `ruleMatches`.
   NATIVE_SOURCE,
 ]);
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const INLINE_DIRECTIVE = /#\s*terramend:ignore:(.+)$/i;
+const INLINE_DIRECTIVE = /#\s*inframend:ignore:(.+)$/i;
 const EXPIRES_TOKEN = /\b(?:expires|until)=(\d{4}-\d{2}-\d{2})\b/i;
 
 function splitRuleAndReason(
@@ -93,7 +93,7 @@ export function parseInlineSuppressions(
     const split = splitRuleAndReason((directive[1] ?? "").trim());
     if (!split) {
       warnings.push(
-        `${file}:${i + 1}: #terramend:ignore needs <rule>:<reason> — "${line.trim()}" ignored`,
+        `${file}:${i + 1}: #inframend:ignore needs <rule>:<reason> — "${line.trim()}" ignored`,
       );
       continue;
     }
@@ -109,7 +109,7 @@ export function parseInlineSuppressions(
     const reason = neutralizeMarkup(rawReason);
     if (!reason) {
       warnings.push(
-        `${file}:${i + 1}: #terramend:ignore needs a reason — ignored`,
+        `${file}:${i + 1}: #inframend:ignore needs a reason — ignored`,
       );
       continue;
     }
@@ -131,9 +131,9 @@ interface NativePattern {
 }
 
 // Native scanner skip directives. The owning scanner already honours these (so the
-// finding never reaches Terramend), but we parse them too so a native skip is
-// VISIBLE in Terramend's unified audit trail — carrying the scanner provenance —
-// instead of silently vanishing. `#terramend:ignore` (above) remains the portable,
+// finding never reaches Inframend), but we parse them too so a native skip is
+// VISIBLE in Inframend's unified audit trail — carrying the scanner provenance —
+// instead of silently vanishing. `#inframend:ignore` (above) remains the portable,
 // reason-mandatory form; these stay honoured by their own scanners (pass-through).
 const NATIVE_PATTERNS: readonly NativePattern[] = [
   // checkov:skip=CKV_AWS_20[:optional reason]
@@ -206,7 +206,7 @@ export function collectNativeSkips(
 /**
  * Parse native scanner skip directives (`#checkov:skip=…`, `#tfsec:ignore:…`,
  * `#trivy:ignore:…`) into the unified `Suppression` shape so they can be honoured
- * and audited alongside `#terramend:ignore`. Native skips don't mandate a reason
+ * and audited alongside `#inframend:ignore`. Native skips don't mandate a reason
  * (their tools don't), so a synthetic one records the provenance. The rule is
  * namespaced (`checkov:CKV_AWS_20`) so it matches a surviving concern's `rule_id`.
  */
@@ -216,13 +216,13 @@ export function parseNativeSuppressions(
 ): ParsedSuppressions {
   const suppressions: Suppression[] = collectNativeSkips(content, file).map(
     (s) => ({
-    source: "inline",
-    tool: s.tool,
-    rule: s.rule,
-    reason: s.reason,
-    expires: s.expires,
-    paths: [],
-    file: s.file,
+      source: "inline",
+      tool: s.tool,
+      rule: s.rule,
+      reason: s.reason,
+      expires: s.expires,
+      paths: [],
+      file: s.file,
     }),
   );
   return { suppressions, warnings: [] };
@@ -230,7 +230,7 @@ export function parseNativeSuppressions(
 
 /**
  * Native skips that NO concern corresponds to — the owning scanner already dropped
- * the finding (or the rule never fired), so the skip is invisible to Terramend's
+ * the finding (or the rule never fired), so the skip is invisible to Inframend's
  * gate and posture. Surfacing these keeps scanner-native suppressions auditable
  * (a `#checkov:skip` can silently hide a real issue forever). A skip "matches" a
  * concern when its rule matches (exact / bare / `:suffix`) AND the file is the same.
@@ -375,7 +375,7 @@ export function loadSuppressionPolicy(
   cwd: string | undefined,
 ): ParsedSuppressions {
   const root = cwd ?? process.cwd();
-  for (const name of TERRAMEND_CONFIG_FILENAMES) {
+  for (const name of INFRAMEND_CONFIG_FILENAMES) {
     let raw: string;
     try {
       raw = readFileSync(join(root, name), "utf-8");

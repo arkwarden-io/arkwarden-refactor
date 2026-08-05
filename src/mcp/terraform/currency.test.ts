@@ -9,7 +9,9 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(
+      fn: (params: T) => Promise<R>,
+    ): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -26,7 +28,7 @@ import { TerraformVersionCurrencyTool } from "#app/mcp/terraform/tools";
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "terramend-currency-"));
+  const dir = mkdtempSync(join(tmpdir(), "inframend-currency-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);
@@ -45,7 +47,9 @@ function makeCtx(cwd: string): LocalToolContext {
 }
 
 /** stub global fetch with a per-URL dispatcher returning JSON bodies. */
-function stubFetch(dispatch: (url: string) => { status: number; body?: unknown } | "reject") {
+function stubFetch(
+  dispatch: (url: string) => { status: number; body?: unknown } | "reject",
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL) => {
@@ -134,7 +138,10 @@ describe("classifyCurrency", () => {
   });
 
   it("degrades green when the registry publishes nothing stable", () => {
-    const verdict = classifyCurrency({ constraint: "~> 1.0", available: ["2.0.0-rc1"] });
+    const verdict = classifyCurrency({
+      constraint: "~> 1.0",
+      available: ["2.0.0-rc1"],
+    });
     expect(verdict).toEqual({
       latest: null,
       newestSatisfying: null,
@@ -153,7 +160,9 @@ describe("classifyCurrency", () => {
 describe("registry fetchers", () => {
   it("fetches provider versions from the v1 providers endpoint", async () => {
     stubFetch((url) => {
-      expect(url).toBe("https://registry.terraform.io/v1/providers/hashicorp/aws/versions");
+      expect(url).toBe(
+        "https://registry.terraform.io/v1/providers/hashicorp/aws/versions",
+      );
       return { status: 200, body: providerBody(["5.0.0", "5.1.0"]) };
     });
     await expect(fetchProviderVersions("hashicorp/aws")).resolves.toEqual({
@@ -170,7 +179,9 @@ describe("registry fetchers", () => {
     await expect(
       fetchProviderVersions("registry.terraform.io/hashicorp/aws"),
     ).resolves.toMatchObject({ status: "ok" });
-    await expect(fetchProviderVersions("tfe.example.com/org/aws")).resolves.toEqual({
+    await expect(
+      fetchProviderVersions("tfe.example.com/org/aws"),
+    ).resolves.toEqual({
       status: "unsupported_source",
       versions: [],
     });
@@ -183,7 +194,9 @@ describe("registry fetchers", () => {
       );
       return { status: 200, body: moduleBody(["5.0.0", "5.8.1"]) };
     });
-    await expect(fetchModuleVersions("terraform-aws-modules/vpc/aws")).resolves.toEqual({
+    await expect(
+      fetchModuleVersions("terraform-aws-modules/vpc/aws"),
+    ).resolves.toEqual({
       status: "ok",
       versions: ["5.0.0", "5.8.1"],
     });
@@ -191,17 +204,23 @@ describe("registry fetchers", () => {
 
   it("maps 404 / network failure / bad body to per-lookup statuses", async () => {
     stubFetch(() => ({ status: 404 }));
-    await expect(fetchProviderVersions("hashicorp/gone")).resolves.toMatchObject({
+    await expect(
+      fetchProviderVersions("hashicorp/gone"),
+    ).resolves.toMatchObject({
       status: "not_found",
     });
     stubFetch(() => "reject");
-    await expect(fetchProviderVersions("hashicorp/aws")).resolves.toMatchObject({
-      status: "error",
-    });
+    await expect(fetchProviderVersions("hashicorp/aws")).resolves.toMatchObject(
+      {
+        status: "error",
+      },
+    );
     stubFetch(() => ({ status: 200, body: { unexpected: true } }));
-    await expect(fetchProviderVersions("hashicorp/aws")).resolves.toMatchObject({
-      status: "error",
-    });
+    await expect(fetchProviderVersions("hashicorp/aws")).resolves.toMatchObject(
+      {
+        status: "error",
+      },
+    );
   });
 });
 
@@ -286,7 +305,10 @@ describe("checkVersionCurrency", () => {
 
     const report = await checkVersionCurrency(cwd);
 
-    expect(report.providers[0]).toMatchObject({ lookup: "error", outdated: false });
+    expect(report.providers[0]).toMatchObject({
+      lookup: "error",
+      outdated: false,
+    });
     expect(report.modules.every((m) => m.lookup === "ok")).toBe(true);
     expect(report.lookups_failed).toBe(1);
     expect(report.lookups_attempted).toBe(3);
@@ -307,7 +329,11 @@ describe("TerraformVersionCurrencyTool", () => {
 
     const result = await fn({});
 
-    expect(result).toMatchObject({ ok: true, outdated_count: 2, unpinned_count: 1 });
+    expect(result).toMatchObject({
+      ok: true,
+      outdated_count: 2,
+      unpinned_count: 1,
+    });
   });
 
   it("returns the registry_unreachable skip envelope when every lookup fails", async () => {
@@ -333,6 +359,10 @@ describe("TerraformVersionCurrencyTool", () => {
 
     const result = await fn({});
 
-    expect(result).toMatchObject({ ok: true, outdated_count: 0, unpinned_count: 0 });
+    expect(result).toMatchObject({
+      ok: true,
+      outdated_count: 0,
+      unpinned_count: 0,
+    });
   });
 });

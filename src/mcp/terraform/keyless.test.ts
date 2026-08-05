@@ -6,7 +6,7 @@ import {
   keylessBundlePath,
   keylessSigningEnabled,
   keylessSigningPossible,
-  TERRAMEND_ATTESTATION_PREDICATE_TYPE,
+  INFRAMEND_ATTESTATION_PREDICATE_TYPE,
 } from "#app/mcp/terraform/keyless";
 
 // The live Fulcio/Rekor sign path (keylessSignStatement) needs a GitHub Actions
@@ -20,30 +20,38 @@ afterEach(() => {
 
 describe("buildInTotoStatement", () => {
   it("attests the artifact by its sha256 digest with the subject name", () => {
-    const bytes = '{"schema":"terramend-evidence/v0.2"}\n';
+    const bytes = '{"schema":"inframend-evidence/v0.2"}\n';
     const stmt = buildInTotoStatement({
-      subjectName: "terramend-evidence.json",
+      subjectName: "inframend-evidence.json",
       artifactBytes: bytes,
       predicate: { posture: "pass" },
     });
-    const expected = createHash("sha256").update(Buffer.from(bytes, "utf8")).digest("hex");
+    const expected = createHash("sha256")
+      .update(Buffer.from(bytes, "utf8"))
+      .digest("hex");
     expect(stmt._type).toBe("https://in-toto.io/Statement/v1");
     expect(stmt.subject).toEqual([
-      { name: "terramend-evidence.json", digest: { sha256: expected } },
+      { name: "inframend-evidence.json", digest: { sha256: expected } },
     ]);
-    expect(stmt.predicateType).toBe(TERRAMEND_ATTESTATION_PREDICATE_TYPE);
+    expect(stmt.predicateType).toBe(INFRAMEND_ATTESTATION_PREDICATE_TYPE);
     expect(stmt.predicate).toEqual({ posture: "pass" });
   });
 
   it("hashes string and Buffer inputs identically", () => {
     const s = "hello";
-    const fromString = buildInTotoStatement({ subjectName: "x", artifactBytes: s, predicate: {} });
+    const fromString = buildInTotoStatement({
+      subjectName: "x",
+      artifactBytes: s,
+      predicate: {},
+    });
     const fromBuffer = buildInTotoStatement({
       subjectName: "x",
       artifactBytes: Buffer.from(s, "utf8"),
       predicate: {},
     });
-    expect(fromString.subject[0]?.digest.sha256).toBe(fromBuffer.subject[0]?.digest.sha256);
+    expect(fromString.subject[0]?.digest.sha256).toBe(
+      fromBuffer.subject[0]?.digest.sha256,
+    );
   });
 
   it("allows overriding the predicateType", () => {
@@ -60,17 +68,23 @@ describe("buildInTotoStatement", () => {
 describe("keylessSigningEnabled", () => {
   it("is true only for explicit truthy opt-in values", () => {
     for (const v of ["true", "1", "yes", "TRUE", " Yes "]) {
-      expect(keylessSigningEnabled({ TERRAMEND_KEYLESS_SIGNING: v })).toBe(true);
+      expect(keylessSigningEnabled({ INFRAMEND_KEYLESS_SIGNING: v })).toBe(
+        true,
+      );
     }
     for (const v of [undefined, "", "false", "0", "no", "off"]) {
-      expect(keylessSigningEnabled({ TERRAMEND_KEYLESS_SIGNING: v } as NodeJS.ProcessEnv)).toBe(false);
+      expect(
+        keylessSigningEnabled({
+          INFRAMEND_KEYLESS_SIGNING: v,
+        } as NodeJS.ProcessEnv),
+      ).toBe(false);
     }
   });
 });
 
 describe("keylessSigningPossible", () => {
   it("requires BOTH the opt-in AND a captured OIDC identity", () => {
-    const enabled = { TERRAMEND_KEYLESS_SIGNING: "true" } as NodeJS.ProcessEnv;
+    const enabled = { INFRAMEND_KEYLESS_SIGNING: "true" } as NodeJS.ProcessEnv;
     // enabled but no ambient OIDC (off-CI) → not possible
     stashKeylessOidcCreds(undefined);
     expect(keylessSigningPossible(enabled)).toBe(false);
@@ -84,8 +98,8 @@ describe("keylessSigningPossible", () => {
 
 describe("keylessBundlePath", () => {
   it("names the sibling Sigstore bundle", () => {
-    expect(keylessBundlePath("compliance/terramend-evidence.json")).toBe(
-      "compliance/terramend-evidence.json.sigstore.json",
+    expect(keylessBundlePath("compliance/inframend-evidence.json")).toBe(
+      "compliance/inframend-evidence.json.sigstore.json",
     );
   });
 });

@@ -8,7 +8,7 @@ import {
 } from "#app/agents/shared";
 
 const entry = (overrides: Partial<AgentUsage>): AgentUsage => ({
-  agent: "terramend",
+  agent: "inframend",
   inputTokens: 0,
   outputTokens: 0,
   ...overrides,
@@ -40,7 +40,10 @@ describe("mergeAgentUsage", () => {
 
   it("keeps cache/cost fields undefined when both sides lack them", () => {
     // this matters so downstream aggregateUsage doesn't persist spurious 0s into the DB
-    const merged = mergeAgentUsage(entry({ inputTokens: 10 }), entry({ inputTokens: 20 }));
+    const merged = mergeAgentUsage(
+      entry({ inputTokens: 10 }),
+      entry({ inputTokens: 20 }),
+    );
     expect(merged?.cacheReadTokens).toBeUndefined();
     expect(merged?.cacheWriteTokens).toBeUndefined();
     expect(merged?.costUsd).toBeUndefined();
@@ -97,7 +100,9 @@ describe("buildAgentUsage", () => {
   });
 
   it("folds cache read/write into the billable inputTokens total", () => {
-    const usage = buildAgentUsage(parts({ input: 10, cacheRead: 100, cacheWrite: 5, output: 7 }));
+    const usage = buildAgentUsage(
+      parts({ input: 10, cacheRead: 100, cacheWrite: 5, output: 7 }),
+    );
     expect(usage).toEqual({
       agent: "claude",
       inputTokens: 115,
@@ -118,22 +123,27 @@ describe("buildAgentUsage", () => {
   });
 
   it("emits usage for a cost-only run (no tokens reported)", () => {
-    expect(buildAgentUsage(parts({ costUsd: 0.02 }))?.costUsd).toBeCloseTo(0.02, 10);
+    expect(buildAgentUsage(parts({ costUsd: 0.02 }))?.costUsd).toBeCloseTo(
+      0.02,
+      10,
+    );
   });
 });
 
 describe("agentHomeEnv / baseAgentEnv", () => {
   it("redirects HOME/XDG into the tmpdir", () => {
-    const home = agentHomeEnv("/tmp/terramend-xyz");
-    expect(home.HOME).toBe("/tmp/terramend-xyz");
-    expect(home.XDG_CONFIG_HOME.replace(/\\/g, "/")).toBe("/tmp/terramend-xyz/.config");
+    const home = agentHomeEnv("/tmp/inframend-xyz");
+    expect(home.HOME).toBe("/tmp/inframend-xyz");
+    expect(home.XDG_CONFIG_HOME.replace(/\\/g, "/")).toBe(
+      "/tmp/inframend-xyz/.config",
+    );
   });
 
   it("pins PWD to the repo dir and layers the home redirect over process.env", () => {
-    const home = agentHomeEnv("/tmp/terramend-xyz");
+    const home = agentHomeEnv("/tmp/inframend-xyz");
     const env = baseAgentEnv(home, "/work/repo");
     expect(env.PWD).toBe("/work/repo");
-    expect(env.HOME).toBe("/tmp/terramend-xyz");
+    expect(env.HOME).toBe("/tmp/inframend-xyz");
     // carries the ambient env through
     expect(env.PATH).toBe(process.env.PATH);
   });

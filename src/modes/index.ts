@@ -1,7 +1,7 @@
 // changes to mode definitions should be reflected in action.yml's `mode:` input,
 // the regenerated docs/action-inputs.md (`pnpm docs:inputs` — this repo uses pnpm),
-// and the human-facing modes reference on the website (terramend.dev/docs/modes —
-// terramend-ui src/app/[locale]/(marketing)/docs/modes/page.tsx; the [locale]
+// and the human-facing modes reference on the website (inframend.dev/docs/modes —
+// inframend-ui src/app/[locale]/(marketing)/docs/modes/page.tsx; the [locale]
 // segment came in with next-intl, and a stale path here is exactly how the
 // generated action-inputs manifest silently missed inputs before — see the header
 // of scripts/generate-ui-inputs.ts).

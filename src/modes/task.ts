@@ -1,4 +1,4 @@
-import { terramendMcpName } from "#app/external";
+import { inframendMcpName } from "#app/external";
 import type { Mode, ToolRef } from "./types.ts";
 
 export function taskMode(t: ToolRef): Mode {
@@ -15,7 +15,7 @@ export function taskMode(t: ToolRef): Mode {
 3. For substantial work — code changes across multiple files, multi-step investigations:
    - plan your approach before starting
    - use native file and shell tools for local operations
-   - use ${terramendMcpName} MCP tools for GitHub/git operations
+   - use ${inframendMcpName} MCP tools for GitHub/git operations
    - if code changes are needed: review your own diff before committing — verify only intended changes are present, no debug artifacts remain, and the changes are clean enough that a senior engineer would approve without hesitation
 
 4. Finalize:

@@ -9,7 +9,7 @@
  *   - **`node:crypto` only** (`sign`/`verify` with a `null` digest — Ed25519 is
  *     a pure signature scheme); no new dependency.
  *   - **Honest when unsigned.** The private key arrives via env only
- *     (`TERRAMEND_SIGNING_KEY`, a base64-encoded PKCS#8 PEM). Unset ⇒ the
+ *     (`INFRAMEND_SIGNING_KEY`, a base64-encoded PKCS#8 PEM). Unset ⇒ the
  *     artefact records an explicit `"signature": null` — never a fake or
  *     self-referential signature. A key that is SET but malformed throws (a
  *     mis-configured signer must fail loudly, not silently emit unsigned).
@@ -17,7 +17,7 @@
  *     SENSITIVE_PATTERNS, so it is redacted from logs and stripped from every
  *     subprocess env by the default-deny filter.
  *
- * Verify side: `terramend verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
+ * Verify side: `inframend verify-evidence <bundle> <sig> <pubkey>` (src/cli.ts →
  * commands/verifyEvidence.ts) re-checks a bundle offline with only the public key.
  */
 import {
@@ -29,7 +29,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-export const SIGNING_KEY_ENV = "TERRAMEND_SIGNING_KEY";
+export const SIGNING_KEY_ENV = "INFRAMEND_SIGNING_KEY";
 export const SIGNATURE_ALGORITHM = "Ed25519" as const;
 
 export interface SigningKey {
@@ -83,9 +83,13 @@ export function loadSigningKey(
   }
   // derive the public half via a PEM round-trip (the KeyObject overload isn't
   // in the current @types/node surface; the bytes are identical either way).
-  const publicKey = createPublicKey(privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+  const publicKey = createPublicKey(
+    privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  );
   const spkiDer = publicKey.export({ type: "spki", format: "der" });
-  const publicKeyPem = publicKey.export({ type: "spki", format: "pem" }).toString();
+  const publicKeyPem = publicKey
+    .export({ type: "spki", format: "pem" })
+    .toString();
   return {
     privateKey,
     publicKeyPem,
@@ -111,7 +115,12 @@ export function verifyBytes(
   try {
     const data = typeof bytes === "string" ? Buffer.from(bytes, "utf8") : bytes;
     const publicKey = createPublicKey(publicKeyPem);
-    return cryptoVerify(null, data, publicKey, Buffer.from(signatureB64.trim(), "base64"));
+    return cryptoVerify(
+      null,
+      data,
+      publicKey,
+      Buffer.from(signatureB64.trim(), "base64"),
+    );
   } catch {
     return false;
   }
@@ -120,13 +129,19 @@ export function verifyBytes(
 /** sha256 fingerprint (hex) of an SPKI PEM public key — the same handle
  * {@link loadSigningKey} derives, computable by a verifier from the PEM alone. */
 export function publicKeyFingerprint(publicKeyPem: string): string {
-  const der = createPublicKey(publicKeyPem).export({ type: "spki", format: "der" });
+  const der = createPublicKey(publicKeyPem).export({
+    type: "spki",
+    format: "der",
+  });
   return createHash("sha256").update(der).digest("hex");
 }
 
 /** the metadata block an artefact embeds when this key signs it. `sigFile` is
  * the sibling `.sig` filename (relative — beside the artefact). */
-export function signatureMetadata(key: SigningKey, sigFile: string): SignatureMetadata {
+export function signatureMetadata(
+  key: SigningKey,
+  sigFile: string,
+): SignatureMetadata {
   return {
     algorithm: SIGNATURE_ALGORITHM,
     public_key: key.publicKeyPem,

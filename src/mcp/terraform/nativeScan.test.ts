@@ -26,7 +26,7 @@ const { buildVerificationSummary } =
 const { NATIVE_SOURCE } = await import("#app/mcp/terraform/nativeRules");
 
 function makeDir(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "terramend-native-"));
+  const dir = mkdtempSync(join(tmpdir(), "inframend-native-"));
   for (const [name, body] of Object.entries(files))
     writeFileSync(join(dir, name), body);
   return dir;
@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 describe("scanNative", () => {
-  it("produces both rule families as one `terramend` outcome", () => {
+  it("produces both rule families as one `inframend` outcome", () => {
     mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
     const outcome = scanNative(
       makeDir({ "db.tf": DB_TF, "web.tf": TRIGGER_TF }),
@@ -65,8 +65,8 @@ describe("scanNative", () => {
     expect(
       outcome.concerns.map((c: { rule_id: string }) => c.rule_id).sort(),
     ).toEqual([
-      "terramend:imperative-action-trigger",
-      "terramend:secret-persisted-to-state",
+      "inframend:imperative-action-trigger",
+      "inframend:secret-persisted-to-state",
     ]);
     expect(outcome.partial).toBeUndefined();
   });
@@ -80,9 +80,9 @@ describe("scanNative", () => {
     );
     expect(outcome.ran).toBe(true);
     expect(outcome.concerns.map((c: { rule_id: string }) => c.rule_id)).toEqual(
-      ["terramend:imperative-action-trigger"],
+      ["inframend:imperative-action-trigger"],
     );
-    expect(outcome.partial?.check).toBe("terramend:write-only");
+    expect(outcome.partial?.check).toBe("inframend:write-only");
     expect(outcome.partial?.reason).toMatch(/provider schema unavailable/);
   });
 

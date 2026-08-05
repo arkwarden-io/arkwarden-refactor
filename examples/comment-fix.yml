@@ -1,15 +1,15 @@
 # Example: trigger a fix from a PR/issue comment.
 #
-# Comment `@terramend fix …` on an issue or PR and Terramend scopes the run to
+# Comment `@inframend fix …` on an issue or PR and Inframend scopes the run to
 # what you asked:
-#   @terramend fix #<concern-id>        — fix exactly one concern
-#   @terramend fix all high-severity    — fix every concern at/above a severity
-#   @terramend fix main.tf              — fix one file's group
-#   @terramend fix all                  — fix everything (still bounded by max_prs)
+#   @inframend fix #<concern-id>        — fix exactly one concern
+#   @inframend fix all high-severity    — fix every concern at/above a severity
+#   @inframend fix main.tf              — fix one file's group
+#   @inframend fix all                  — fix everything (still bounded by max_prs)
 #
-# The comment body is forwarded as `command`; Terramend parses the `@terramend fix …` scope.
+# The comment body is forwarded as `command`; Inframend parses the `@inframend fix …` scope.
 
-name: terramend-comment-fix
+name: inframend-comment-fix
 
 on:
   issue_comment:
@@ -19,16 +19,16 @@ permissions:
   contents: write
   pull-requests: write
 
-# Serialise repeat `@terramend fix` comments on the same issue/PR.
+# Serialise repeat `@inframend fix` comments on the same issue/PR.
 concurrency:
-  group: terramend-comment-fix-${{ github.event.issue.number }}
+  group: inframend-comment-fix-${{ github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
   comment-fix:
-    # Only run on an actual @terramend fix command from a collaborator.
+    # Only run on an actual @inframend fix command from a collaborator.
     if: >-
-      contains(github.event.comment.body, '@terramend fix') &&
+      contains(github.event.comment.body, '@inframend fix') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -48,11 +48,11 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov
 
-      - name: Run Terramend
-        uses: IgnatG/terramend-action@main
+      - name: Run Inframend
+        uses: IgnatG/inframend-action@main
         with:
           mode: remediate
-          # Forward the comment — Terramend reads the `@terramend fix …` scope from it.
+          # Forward the comment — Inframend reads the `@inframend fix …` scope from it.
           command: ${{ github.event.comment.body }}
           # restricted: feature-branch push only — enough to open a PR. The comment
           # body is untrusted text, so keep the blast radius narrow (no direct

@@ -1,7 +1,7 @@
 import { encode } from "@toon-format/toon";
 
 /**
- * TOON encoding for terramend, hardened against a behaviour change in
+ * TOON encoding for inframend, hardened against a behaviour change in
  * `@toon-format/toon` 4.1.0.
  *
  * 4.1.0 made `encode` **throw** `TypeError` on any string value — or object

@@ -1,5 +1,5 @@
 /**
- * Repo-committed `.terramend.yml` / `.terramend.json` config (the follow-up
+ * Repo-committed `.inframend.yml` / `.inframend.json` config (the follow-up
  * to the unified `tools_enabled` input). A thin layer that sits **under** the
  * action inputs: an
  * explicit workflow input always wins; the file only fills the gaps. It versions
@@ -14,7 +14,7 @@
  * intentionally NOT read from the file: a committed file is the wrong place for a
  * credential, and the run's shape belongs to the workflow that dispatches it.
  *
- * Trust boundary: `.terramend.yml` is controlled by whoever can push to the repo
+ * Trust boundary: `.inframend.yml` is controlled by whoever can push to the repo
  * — the same surface as the Terraform being remediated. It can only RELAX within
  * the licence gate's structure (naming a non-permissive tool is the repo owner's
  * licence acknowledgement, exactly as on the input) and it can never disable the
@@ -33,18 +33,18 @@ import { CONFIG_FILE, CONFIG_FILE_JSON, CONFIG_FILE_YAML } from "#app/brand";
 import { log } from "#app/utils/cli";
 import { normalizeExtends, resolvePresets } from "#app/utils/presets";
 
-/** filenames checked, in order; the first that exists wins. `.terramend.json` is
+/** filenames checked, in order; the first that exists wins. `.inframend.json` is
  * listed first so the JSON form takes precedence if a repo (mis)commits both. */
-export const TERRAMEND_CONFIG_FILENAMES = [
+export const INFRAMEND_CONFIG_FILENAMES = [
   CONFIG_FILE_JSON,
   CONFIG_FILE,
   CONFIG_FILE_YAML,
 ] as const;
 
-/** the repo-level keys `.terramend.yml` may set. Each is the snake_case name of
+/** the repo-level keys `.inframend.yml` may set. Each is the snake_case name of
  * the matching action input, so the file value can be fed straight through the
  * input's own parser in `resolvePayload`. */
-export const TERRAMEND_CONFIG_KEYS = [
+export const INFRAMEND_CONFIG_KEYS = [
   "tools_enabled",
   "protected_paths",
   "allowed_paths",
@@ -58,18 +58,18 @@ export const TERRAMEND_CONFIG_KEYS = [
   "required_controls",
 ] as const;
 
-export type TerramendConfigKey = (typeof TERRAMEND_CONFIG_KEYS)[number];
+export type InframendConfigKey = (typeof INFRAMEND_CONFIG_KEYS)[number];
 
 /** normalized string values (lists newline-joined), keyed by input name. */
-export type TerramendFileValues = Partial<Record<TerramendConfigKey, string>>;
+export type InframendFileValues = Partial<Record<InframendConfigKey, string>>;
 
-export interface ParsedTerramendConfig {
-  values: TerramendFileValues;
+export interface ParsedInframendConfig {
+  values: InframendFileValues;
   /** non-fatal problems (malformed value, unknown key) for the caller to log. */
   warnings: string[];
 }
 
-const KEY_SET: ReadonlySet<string> = new Set(TERRAMEND_CONFIG_KEYS);
+const KEY_SET: ReadonlySet<string> = new Set(INFRAMEND_CONFIG_KEYS);
 // Keys parsed by a dedicated path, not the scalar value pipeline: `suppressions`
 // (the suppression-policy block) and `extends` (shareable presets).
 const STRUCTURED_KEYS: ReadonlySet<string> = new Set([
@@ -100,16 +100,16 @@ function normalizeValue(value: unknown): string | null {
 }
 
 /**
- * Parse raw `.terramend.yml`/`.terramend.json` text into normalized string values
+ * Parse raw `.inframend.yml`/`.inframend.json` text into normalized string values
  * + warnings. Pure — no I/O, no logging — so the parsing/validation is
  * unit-testable. `format` selects the syntax (and shapes the warning wording);
  * everything after the document is parsed is identical, since JSON and YAML both
  * yield a plain object here.
  */
-export function parseTerramendConfig(
+export function parseInframendConfig(
   raw: string,
   format: "yaml" | "json" = "yaml",
-): ParsedTerramendConfig {
+): ParsedInframendConfig {
   const label = format === "json" ? CONFIG_FILE_JSON : CONFIG_FILE;
   let doc: unknown;
   if (format === "json") {
@@ -150,7 +150,7 @@ export function parseTerramendConfig(
   // override them. Precedence: file key > later preset > earlier preset.
   const presets = resolvePresets(normalizeExtends(record.extends));
   warnings.push(...presets.warnings);
-  const values: TerramendFileValues = { ...presets.values };
+  const values: InframendFileValues = { ...presets.values };
 
   for (const [key, value] of Object.entries(record)) {
     if (STRUCTURED_KEYS.has(key)) continue;
@@ -165,28 +165,28 @@ export function parseTerramendConfig(
       );
       continue;
     }
-    values[key as TerramendConfigKey] = normalized;
+    values[key as InframendConfigKey] = normalized;
   }
   return { values, warnings };
 }
 
 /**
- * Read + parse the repo's `.terramend.yml` (first of the supported filenames
+ * Read + parse the repo's `.inframend.yml` (first of the supported filenames
  * found under `cwd`). Returns the normalized values, logging any warnings. A
  * missing file resolves to `{}` silently — the common, valid case.
  */
-export function loadTerramendConfig(
+export function loadInframendConfig(
   cwd: string | undefined,
-): TerramendFileValues {
+): InframendFileValues {
   const root = cwd ?? process.cwd();
-  for (const name of TERRAMEND_CONFIG_FILENAMES) {
+  for (const name of INFRAMEND_CONFIG_FILENAMES) {
     let raw: string;
     try {
       raw = readFileSync(join(root, name), "utf-8");
     } catch {
       continue; // not this filename — try the next, or fall through to {}.
     }
-    const { values, warnings } = parseTerramendConfig(
+    const { values, warnings } = parseInframendConfig(
       raw,
       name.endsWith(".json") ? "json" : "yaml",
     );

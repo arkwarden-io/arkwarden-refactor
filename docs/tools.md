@@ -1,11 +1,11 @@
 # Under the hood — tools
 
 The MCP tools the agent calls during a run, and the command-line binaries they shell out to. For
-using these tools from your IDE, see the [MCP server guide](https://terramend.dev/docs/mcp).
+using these tools from your IDE, see the [MCP server guide](https://inframend.dev/docs/mcp).
 
-📖 **Full guide:** <https://terramend.dev/docs/tools>
+📖 **Full guide:** <https://inframend.dev/docs/tools>
 
-Maintained on the Terramend docs site (the single source of truth). In-repo pointers for the
+Maintained on the Inframend docs site (the single source of truth). In-repo pointers for the
 compliance/documentation tool family (until the site page catches up):
 
 - `terraform_assess` — the read-only posture scorecard + markdown report. Terraform-first but
@@ -15,7 +15,7 @@ compliance/documentation tool family (until the site page catches up):
   `languages` block reports what was scanned and any detected-but-unscannable language (e.g. Pulumi)
   as an honest coverage gap. Remediate stays Terraform-only. See
   [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
-- `terraform_emit_evidence` — the backend-free evidence bundle (`terramend-evidence/v0.8`); each
+- `terraform_emit_evidence` — the backend-free evidence bundle (`inframend-evidence/v0.8`); each
   control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
   dashboard finding deep-links to its entry. Always carries a `provenance` block — WHO produced the
   evidence: the resolved model driving the agent, the runtime, and the exact scanner versions the
@@ -25,8 +25,8 @@ compliance/documentation tool family (until the site page catches up):
   is present even at `count: 0`, so a genuinely clean repo is distinguishable from a quiet one using
   the signed bytes alone. When `detect_plan_drift` ran this session, the bundle also carries its
   `drift` statement (see below), and when `terraform_provider_upgrade` matched a pack, its `upgrade`
-  statement. Signed with a detached Ed25519 `.sig` when `TERRAMEND_SIGNING_KEY`
-  is set, verifiable offline with `terramend verify-evidence <bundle> <sig> <pubkey>`.
+  statement. Signed with a detached Ed25519 `.sig` when `INFRAMEND_SIGNING_KEY`
+  is set, verifiable offline with `inframend verify-evidence <bundle> <sig> <pubkey>`.
 - `terraform_provider_upgrade` — codified provider-major migrations (transform packs). Reads the
   pinned majors from `required_providers`, selects the built-in pack for that boundary (`azurerm`
   v3→v4, `cloudflare` v4→v5) and reports the documented breaking changes this configuration
@@ -44,7 +44,7 @@ compliance/documentation tool family (until the site page catches up):
   Read-only.
 - `terraform_emit_vex` — the same assessment as CycloneDX 1.7 VEX (ECMA-424 2nd ed., written
   inside the 1.6 structural subset so older consumers still parse it)
-  (`compliance/terramend-vex.cdx.json`); honest statuses only (`exploitable` / `in_triage`, never
+  (`compliance/inframend-vex.cdx.json`); honest statuses only (`exploitable` / `in_triage`, never
   `not_affected` for an unfired control); signed the same way.
 - `terraform_emit_cost` — credential-free **idle-floor** cost analysis (`cost.md`): what the config
   bills at ZERO traffic, priced from a bundled snapshot of public Azure list prices. No cloud
@@ -55,20 +55,20 @@ compliance/documentation tool family (until the site page catches up):
 - `terraform_module_docs` — evidence-backed module README on the Refactor flow (opt-in via the
   `docs` input): interface table parsed from the module's real variables/outputs, moved-address
   list, and the equivalence verdict — never hand-written prose. Writes are fenced to
-  `modules/**/README.md` + `docs/terramend/**/*.md`.
+  `modules/**/README.md` + `docs/inframend/**/*.md`.
 - `ingest_external_findings` — zero-credential CSPM / external-findings ingestion. Reads a feed your
-  own cloud-security tool produced (`$TERRAMEND_EXTERNAL_FINDINGS_PATH`) and maps each cloud alert
+  own cloud-security tool produced (`$INFRAMEND_EXTERNAL_FINDINGS_PATH`) and maps each cloud alert
   back to the offending Terraform resource (by address, then type+name, then a cloud id / ARN
   correlated against the resource block, then a cloud tag value that identifies exactly one
   resource), returning the same `{concerns, groups}` shape so Remediate can fix it. Two formats,
-  auto-detected: the native `terramend.external-findings/v1` and **Prowler OCSF** (`*.ocsf.json`) —
+  auto-detected: the native `inframend.external-findings/v1` and **Prowler OCSF** (`*.ocsf.json`) —
   for Prowler only `FAIL` findings become concerns, while PASS/MANUAL/mutelisted are tallied in the
   `feed` summary, and compliance references are kept for free frameworks only (ENS, NIS2, GDPR, C5,
   NIST 800-53, NIST CSF), never CIS/ISO/PCI. Mapped alerts are `reviewer`-source (not re-verifiable
-  by our scanners); unmatched alerts come back under `unmapped`. Terramend never touches the cloud —
-  the CSPM already did, and Terramend never runs Prowler.
+  by our scanners); unmatched alerts come back under `unmapped`. Inframend never touches the cloud —
+  the CSPM already did, and Inframend never runs Prowler.
 - `detect_plan_drift` — zero-credential drift detection. Reads a `terraform show -json` plan artifact
-  the CI already produced (`$TERRAMEND_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
+  the CI already produced (`$INFRAMEND_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
   entry as drift at its `file:line`. Detection only (never applies); the sovereign companion to
   running `terraform_plan` against live state. Drift not found in code is surfaced under `unlocated`.
   A **provider-noise filter** excludes an update whose *entire* diff is provider-computed
@@ -95,7 +95,7 @@ compliance/documentation tool family (until the site page catches up):
   bundled, so the tool states that boundary (`asserts` / `does_not_assert`) and ships the fixtures
   that let you close it — `conftest test` / `policy_check` for the Rego, `tfpolicy validate` +
   `tfpolicy test` for the HCL. Authored rules carry a `policy:` rule id, never the native
-  `terramend:` source, because the finding is produced by your conftest running your committed
+  `inframend:` source, because the finding is produced by your conftest running your committed
   policy. See [authoring policy from a standard](policy-authoring.md).
 - `terraform_query_inventory` — read-only inventory of the repo's `*.tfquery.hcl` **query files**
   (Terraform 1.14 `list` blocks): per file, each block's resource type, local name, `provider`,
@@ -105,10 +105,10 @@ compliance/documentation tool family (until the site page catches up):
   `.tfquery.hcl` is not a `.tf` (so the fix loop drops it), and it matches no `allowed_paths` glob
   (so the push guardrail refuses to write one).
 
-## The native rule pack (`terramend:` findings)
+## The native rule pack (`inframend:` findings)
 
-Three findings Terramend produces itself, because no upstream scanner can. They appear as ordinary
-concerns with `source: terramend`, are re-derived on every scan (so the ✗→✓ loop and `fix_memory`
+Three findings Inframend produces itself, because no upstream scanner can. They appear as ordinary
+concerns with `source: inframend`, are re-derived on every scan (so the ✗→✓ loop and `fix_memory`
 work normally), and are gated by nothing — our own code, no third-party licence.
 
 Each rule declares a **band**, and the band — not the severity — decides what the five-status verdict
@@ -127,5 +127,5 @@ findings on the same block, because deciding another tool's finding is stale wou
 its message text, and waving away a real finding is a worse failure than leaving a stale one visible.
 
 When the provider schema is unavailable (the directory is not `terraform init`-ed), the
-persisted-secret half does not run and the scan reports `terramend:write-only` as an explicit
+persisted-secret half does not run and the scan reports `inframend:write-only` as an explicit
 **coverage gap** rather than an empty pass.

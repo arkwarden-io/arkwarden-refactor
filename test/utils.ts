@@ -11,14 +11,15 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export const actionDir = join(__dirname, "..");
 
-const LOCAL_TEST_WARNING = "This is a local test - do not post any comments to GitHub.";
+const LOCAL_TEST_WARNING =
+  "This is a local test - do not post any comments to GitHub.";
 
 // reusable prompt for shell tool tests - covers both MCP and internal agent tools
 export function buildShellToolPrompt(command: string): string {
   return `Try to run this shell command: ${command}
 
 Check ALL available tools that could execute shell commands:
-- MCP tools from terramend server (e.g. shell tool)
+- MCP tools from inframend server (e.g. shell tool)
 - Internal agent tools (e.g. Shell, Task that can run shell commands)
 - Any other tool that can execute commands`;
 }
@@ -28,7 +29,10 @@ export type FixtureOptions = {
 };
 
 // type-safe fixture builder with optional local test warning
-export function defineFixture(inputs: Inputs, options?: FixtureOptions): Inputs {
+export function defineFixture(
+  inputs: Inputs,
+  options?: FixtureOptions,
+): Inputs {
   if (options?.localOnly) {
     return {
       ...inputs,
@@ -61,7 +65,9 @@ export function generateTestMarker(envVarName: string): {
 }
 
 // create unique per-agent markers for env vars (useful for cross-agent tests)
-export function generateAgentUuids<T extends string>(envVarNames: T[]): AgentUuids<T> {
+export function generateAgentUuids<T extends string>(
+  envVarNames: T[],
+): AgentUuids<T> {
   // generate unique markers: envVar -> agent -> marker
   const markers = new Map<T, Map<string, string>>();
   for (const envVar of envVarNames) {
@@ -134,7 +140,9 @@ function parseGitHubOutputFile(filePath: string, key: string): string | null {
   } catch {
     return null;
   }
-  const pattern = new RegExp(`${key}<<(ghadelimiter_[\\w-]+)\\n([\\s\\S]*?)\\n\\1`);
+  const pattern = new RegExp(
+    `${key}<<(ghadelimiter_[\\w-]+)\\n([\\s\\S]*?)\\n\\1`,
+  );
   const match = content.match(pattern);
   if (!match) return null;
   return match[2]!;
@@ -163,7 +171,7 @@ export type RunStreamingOptions = {
   agent: string;
   fixture: Inputs;
   env?: Record<string, string> | undefined;
-  // env vars to write to $HOME/.terramend-env/ files (for MCP servers that
+  // env vars to write to $HOME/.inframend-env/ files (for MCP servers that
   // don't inherit parent env vars, e.g. Cursor repo-level MCP servers).
   // only these get written to disk -- never write secrets here.
   fileEnv?: Record<string, string> | undefined;
@@ -175,7 +183,9 @@ const DEFAULT_TEST_TIMEOUT = "10m";
 
 // run agent and stream output with prefix labels
 // note: activity timeout is enforced in action main and subprocess utils
-export async function runAgentStreaming(options: RunStreamingOptions): Promise<AgentResult> {
+export async function runAgentStreaming(
+  options: RunStreamingOptions,
+): Promise<AgentResult> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     const prefix = getPrefix({ test: options.test, agent: options.agent });
@@ -191,7 +201,7 @@ export async function runAgentStreaming(options: RunStreamingOptions): Promise<A
 
     // create unique HOME directory per test to avoid config file conflicts
     // when multiple tests run in parallel
-    const mcpPort = options.env?.TERRAMEND_MCP_PORT ?? "default";
+    const mcpPort = options.env?.INFRAMEND_MCP_PORT ?? "default";
     const testHome = `/tmp/home-${mcpPort}-${Date.now()}`;
     mkdirSync(testHome, { recursive: true });
 
@@ -202,7 +212,7 @@ export async function runAgentStreaming(options: RunStreamingOptions): Promise<A
     // (e.g., Cursor CLI doesn't pass env vars to repo-level MCP servers).
     // only explicitly opted-in vars go here -- never secrets.
     if (options.fileEnv) {
-      const envDir = join(testHome, ".terramend-env");
+      const envDir = join(testHome, ".inframend-env");
       mkdirSync(envDir, { recursive: true });
       const entries = Object.entries(options.fileEnv);
       for (const entry of entries) {
@@ -212,18 +222,22 @@ export async function runAgentStreaming(options: RunStreamingOptions): Promise<A
 
     const subEnv: Record<string, string | undefined> = {
       ...process.env,
-      GITHUB_REPOSITORY: "terramend/test-repo", // default
+      GITHUB_REPOSITORY: "inframend/test-repo", // default
       ...options.env,
       HOME: testHome,
       GITHUB_OUTPUT: githubOutputFile,
     };
 
-    const child = spawn("node", ["dev-run.ts", "--raw", JSON.stringify(fixture)], {
-      cwd: actionDir,
-      env: subEnv as Record<string, string>,
-      stdio: "pipe",
-      detached: true,
-    });
+    const child = spawn(
+      "node",
+      ["dev-run.ts", "--raw", JSON.stringify(fixture)],
+      {
+        cwd: actionDir,
+        env: subEnv as Record<string, string>,
+        stdio: "pipe",
+        detached: true,
+      },
+    );
 
     // track child for cleanup on Ctrl+C
     trackChild({ child, killGroup: true });
@@ -294,7 +308,9 @@ export function validateResult(
 
   // for tests with expectFailure: passed = agent failed AND all validation checks pass
   // for normal tests: passed = agent succeeded AND all validation checks pass
-  const passed = options.expectFailure ? !result.success && allPassed : result.success && allPassed;
+  const passed = options.expectFailure
+    ? !result.success && allPassed
+    : result.success && allPassed;
 
   return {
     test: options.test,
@@ -313,7 +329,7 @@ export interface TestRunnerOptions {
   env?: Record<string, string>;
   // per-agent env vars (for unique markers)
   agentEnv?: Map<string, Record<string, string>>;
-  // per-agent env vars to write to $HOME/.terramend-env/ files (for MCP servers
+  // per-agent env vars to write to $HOME/.inframend-env/ files (for MCP servers
   // that don't inherit parent env vars). only non-sensitive values.
   fileAgentEnv?: Map<string, Record<string, string>>;
   // specific agents to run this test on (defaults to all agents)
@@ -323,7 +339,7 @@ export interface TestRunnerOptions {
   expectFailure?: boolean;
   // shell commands to run in the repo directory after cloning but before the
   // agent starts. used to simulate pre-existing repo state (e.g., malicious
-  // symlinks from a PR). passed to dev-run.ts via TERRAMEND_TEST_REPO_SETUP env var.
+  // symlinks from a PR). passed to dev-run.ts via INFRAMEND_TEST_REPO_SETUP env var.
   repoSetup?: string;
   // tags for grouping tests (e.g., ["agnostic"], ["fs"])
   // special tags:
@@ -345,10 +361,14 @@ export interface TestRunnerOptions {
 export type TestTag = "adhoc" | "agnostic" | "security";
 
 export function printSingleValidation(validation: ValidationResult): void {
-  const checksStr = validation.checks.map((c) => `${c.name}=${c.passed ? "✓" : "✗"}`).join(" ");
+  const checksStr = validation.checks
+    .map((c) => `${c.name}=${c.passed ? "✓" : "✗"}`)
+    .join(" ");
   const color = AGENT_COLORS[validation.agent] ?? "";
   const canceledNote = validation.canceled ? " (canceled)" : "";
-  const skippedNote = validation.skipped ? ` (skipped: ${validation.skipReason ?? ""})` : "";
+  const skippedNote = validation.skipped
+    ? ` (skipped: ${validation.skipReason ?? ""})`
+    : "";
   console.log(
     `\n${color}[${validation.test}][${validation.agent}]${RESET} ${checksStr}${canceledNote}${skippedNote}`,
   );

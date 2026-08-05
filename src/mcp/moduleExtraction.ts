@@ -26,7 +26,10 @@ import {
   walkTfFiles,
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor";
+import {
+  generateMovedBlocks,
+  type MovedBlock,
+} from "#app/mcp/terraform/refactor";
 import { log } from "#app/utils/cli";
 
 // --- resource parsing (pure) -------------------------------------------------
@@ -88,7 +91,10 @@ function namePrefix(name: string): string {
  *     (a single-type pile is usually `count`/`for_each` material, not a module).
  * Prefix clusters that would equal the whole-file cluster collapse into one.
  */
-export function clusterResources(file: string, resources: ParsedResource[]): ExtractionCluster[] {
+export function clusterResources(
+  file: string,
+  resources: ParsedResource[],
+): ExtractionCluster[] {
   if (resources.length < MIN_CLUSTER_SIZE) return [];
 
   const byPrefix = new Map<string, ParsedResource[]>();
@@ -99,7 +105,9 @@ export function clusterResources(file: string, resources: ParsedResource[]): Ext
     byPrefix.set(prefix, list);
   }
   const clusters: ExtractionCluster[] = [];
-  for (const [prefix, members] of [...byPrefix.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [prefix, members] of [...byPrefix.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
     if (members.length < MIN_CLUSTER_SIZE) continue;
     clusters.push({
       file,
@@ -112,7 +120,12 @@ export function clusterResources(file: string, resources: ParsedResource[]): Ext
   if (clusters.length === 0) {
     const types = distinctTypes(resources);
     if (resources.length > MIN_CLUSTER_SIZE && types.length >= 2) {
-      clusters.push({ file, name_prefix: null, resources, resource_types: types });
+      clusters.push({
+        file,
+        name_prefix: null,
+        resources,
+        resource_types: types,
+      });
     }
   }
   return clusters;
@@ -144,7 +157,14 @@ export interface CandidateModule {
 const MIN_OVERLAP = 0.5;
 
 /** provider prefixes carry no service meaning for keyword matching. */
-const PROVIDER_PREFIXES = new Set(["aws", "azurerm", "google", "azuread", "kubernetes", "helm"]);
+const PROVIDER_PREFIXES = new Set([
+  "aws",
+  "azurerm",
+  "google",
+  "azuread",
+  "kubernetes",
+  "helm",
+]);
 
 /** service keywords of a resource type: `aws_s3_bucket` → ["s3", "bucket"]. */
 export function serviceKeywords(resourceType: string): string[] {
@@ -161,7 +181,10 @@ export interface HouseModuleSignature {
 }
 
 /** fraction of cluster types present in the module's own resource-type set. */
-function signatureOverlap(clusterTypes: string[], moduleTypes: string[]): number {
+function signatureOverlap(
+  clusterTypes: string[],
+  moduleTypes: string[],
+): number {
   if (clusterTypes.length === 0) return 0;
   const moduleSet = new Set(moduleTypes);
   const hit = clusterTypes.filter((t) => moduleSet.has(t)).length;
@@ -191,7 +214,10 @@ export function matchCluster(
 
   const out: CandidateModule[] = [];
   for (const house of houseModules) {
-    const overlap = signatureOverlap(cluster.resource_types, house.resourceTypes);
+    const overlap = signatureOverlap(
+      cluster.resource_types,
+      house.resourceTypes,
+    );
     if (overlap < MIN_OVERLAP) continue;
     const name = house.dir.split("/").filter(Boolean).pop() ?? house.dir;
     out.push({
@@ -208,7 +234,10 @@ export function matchCluster(
   for (const entry of catalogue) {
     // local catalogue entries are house modules — already covered by signature.
     if (entry.kind === "local") continue;
-    const overlap = keywordOverlap(cluster.resource_types, `${entry.name} ${entry.source}`);
+    const overlap = keywordOverlap(
+      cluster.resource_types,
+      `${entry.name} ${entry.source}`,
+    );
     if (overlap < MIN_OVERLAP) continue;
     out.push({
       name: entry.name,
@@ -266,7 +295,9 @@ export function findExtractionCandidates(
   rawCatalogue: string | undefined,
 ): ExtractionCandidate[] {
   const graph = collectModuleGraph(cwd);
-  const houseModules = graph.localModuleDirs.map((d) => houseModuleSignature(cwd, d.dir));
+  const houseModules = graph.localModuleDirs.map((d) =>
+    houseModuleSignature(cwd, d.dir),
+  );
   const catalogue = parseModuleCatalogue(rawCatalogue);
 
   const out: ExtractionCandidate[] = [];
@@ -280,7 +311,10 @@ export function findExtractionCandidates(
       continue;
     }
     for (const cluster of clusterResources(file, parseResourceBlocks(text))) {
-      out.push({ cluster, candidates: matchCluster(cluster, houseModules, catalogue) });
+      out.push({
+        cluster,
+        candidates: matchCluster(cluster, houseModules, catalogue),
+      });
       if (out.length >= MAX_CANDIDATES) return out;
     }
   }
@@ -302,7 +336,7 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "interface) and the operator's `module_catalogue` (by service keyword). Each candidate carries " +
       "`expected_moves` — the EXHAUSTIVE `moved {}` mapping for adopting it (every cluster resource → its " +
       "new module address). Files already inside a local module dir are never re-extracted. Refactor " +
-      "contract: ONE PR per cluster on a `terramend/refactor-*` branch; replace the raw resources with the " +
+      "contract: ONE PR per cluster on a `inframend/refactor-*` branch; replace the raw resources with the " +
       "candidate module call; emit every `moved {}` block (use `terraform_generate_moved`, or the " +
       "candidate's `expected_moves`) so state is preserved; then PROVE behaviour-equivalence with " +
       "`terraform_equivalence_check` (keys-free — zero uncovered moves, resource set + argument names " +
@@ -312,7 +346,10 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
     parameters: ModuleExtractionCandidatesParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      const candidates = findExtractionCandidates(cwd, ctx.payload.moduleCatalogue);
+      const candidates = findExtractionCandidates(
+        cwd,
+        ctx.payload.moduleCatalogue,
+      );
       const matched = candidates.filter((c) => c.candidates.length > 0);
       log.info(
         `» module_extraction_candidates: ${candidates.length} cluster(s), ${matched.length} with a module match`,

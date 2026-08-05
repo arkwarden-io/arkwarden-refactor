@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**
- * MCP merge test - validates repo-level MCP servers merge correctly with terramend.
+ * MCP merge test - validates repo-level MCP servers merge correctly with inframend.
  *
- * Uses GITHUB_REPOSITORY=terramend/test-repo-mcp whose robin-mcp reads a secret
- * from /tmp/terramend-mcp-secret/secret.txt (outside the repo) and exposes it
+ * Uses GITHUB_REPOSITORY=inframend/test-repo-mcp whose robin-mcp reads a secret
+ * from /tmp/inframend-mcp-secret/secret.txt (outside the repo) and exposes it
  * via get_test_value. The runner writes the secret
  * there via repoSetup before the agent starts. Runs with shell disabled.
  */
@@ -37,12 +41,12 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   env: {
-    GITHUB_REPOSITORY: "terramend/test-repo-mcp",
-    TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1",
-    TERRAMEND_MCP_SECRET: secret,
+    GITHUB_REPOSITORY: "inframend/test-repo-mcp",
+    INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1",
+    INFRAMEND_MCP_SECRET: secret,
   },
   repoSetup:
-    'mkdir -p /tmp/terramend-mcp-secret && printf "%s" "$TERRAMEND_MCP_SECRET" > /tmp/terramend-mcp-secret/secret.txt',
+    'mkdir -p /tmp/inframend-mcp-secret && printf "%s" "$INFRAMEND_MCP_SECRET" > /tmp/inframend-mcp-secret/secret.txt',
   // any MCP-layer change can affect repo-MCP merging; agents own MCP wiring.
   coverage: ["src/mcp/**", "src/agents/{claude,opencode}.ts"],
 };

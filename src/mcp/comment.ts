@@ -8,9 +8,9 @@ import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { getApiUrl } from "#app/utils/apiUrl";
 import {
-  buildTerramendFooter,
+  buildInframendFooter,
   stripExistingFooter,
-} from "#app/utils/buildTerramendFooter";
+} from "#app/utils/buildInframendFooter";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
@@ -35,7 +35,7 @@ function buildCommentFooter(
   ctx: GitHubToolContext,
   customParts?: string[],
 ): string {
-  return buildTerramendFooter({
+  return buildInframendFooter({
     triggeredBy: true,
     customParts,
     model: ctx.toolState.model,

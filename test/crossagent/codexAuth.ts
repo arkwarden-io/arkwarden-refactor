@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { detectCodexRefresh } from "#app/utils/codexRefreshDetect";
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**
@@ -18,7 +22,7 @@ import { defineFixture } from "../utils.ts";
  *   - the refresh chain advances during the run (proving the refresh path
  *     works end-to-end against live Codex auth servers).
  *   - detectCodexRefresh() would surface the rotation to entryPost.ts for
- *     write-back to Terramend's secret store.
+ *     write-back to Inframend's secret store.
  *
  * the post-hook itself runs in a separate GHA `post:` step and is not
  * invoked by `pnpm runtest`. instead, this test asserts the on-disk auth.json
@@ -73,7 +77,9 @@ function validator(result: AgentResult): ValidationCheck[] {
       authMaterialized = true;
       const originalRefresh = parseOriginalRefresh();
       if (originalRefresh) {
-        refreshRotated = detectCodexRefresh({ authFileContent: content, originalRefresh }) !== null;
+        refreshRotated =
+          detectCodexRefresh({ authFileContent: content, originalRefresh }) !==
+          null;
       }
     } catch {
       // authMaterialized stays false
@@ -94,8 +100,8 @@ export const test: TestRunnerOptions = {
   validator,
   agents: ["opencode"],
   env: {
-    TERRAMEND_MODEL: "openai/gpt",
-    TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1",
+    INFRAMEND_MODEL: "openai/gpt",
+    INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1",
   },
   coverage: [
     "src/utils/codexHome.ts",
@@ -105,7 +111,7 @@ export const test: TestRunnerOptions = {
   ],
   // forks + contributors without the Codex secret skip cleanly rather than
   // failing on `auth_materialized=✗` and (with fail-fast: true) cascading
-  // cancellation across the rest of the matrix. CI on `terramend/app` and
+  // cancellation across the rest of the matrix. CI on `inframend/app` and
   // dev-local with `.env` both have the secret and run the test as normal.
   skipIf: () => (process.env.CODEX_AUTH_JSON ? null : "CODEX_AUTH_JSON unset"),
 };

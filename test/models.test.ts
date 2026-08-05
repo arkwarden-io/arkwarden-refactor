@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { getModelEnvVars, modelAliases, resolveCliModel, resolveDisplayAlias } from "#app/models";
+import {
+  getModelEnvVars,
+  modelAliases,
+  resolveCliModel,
+  resolveDisplayAlias,
+} from "#app/models";
 
 // ── pure alias-registry invariants ──────────────────────────────────────────────
 //
 // these tests validate our alias data structure without hitting external APIs.
 // network-dependent checks (models.dev / OpenRouter catalog drift, latest-model
 // snapshot) live in models-catalog.main.test.ts and run on main pushes plus
-// `terramend/models-bump` PRs (the bot's bump branch, gated in test.yml).
+// `inframend/models-bump` PRs (the bot's bump branch, gated in test.yml).
 
 // models that have no OpenRouter equivalent and require BYOK.
 // add a model here ONLY when it genuinely doesn't exist on both models.dev and OpenRouter.
@@ -95,7 +100,10 @@ describe("isFree invariants", () => {
 
     it(`${alias.slug} fallback chain terminates at an isFree alias`, () => {
       const terminal = resolveDisplayAlias(alias.slug);
-      expect(terminal, `fallback chain for "${alias.slug}" is broken`).toBeDefined();
+      expect(
+        terminal,
+        `fallback chain for "${alias.slug}" is broken`,
+      ).toBeDefined();
       expect(
         terminal?.isFree,
         `isFree alias "${alias.slug}" walks to "${terminal?.slug}" which is NOT isFree — users would silently start paying`,

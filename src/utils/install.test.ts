@@ -38,7 +38,7 @@ vi.mock("#app/utils/cli", () => ({
   },
 }));
 
-const TEMP = join("tmp", "terramend-install-test");
+const TEMP = join("tmp", "inframend-install-test");
 
 const existsSyncMock = vi.mocked(existsSync);
 const spawnSyncMock = vi.mocked(spawnSync);
@@ -107,7 +107,7 @@ function fetchUrl(fetchMock: ReturnType<typeof vi.fn>, index: number): string {
 }
 
 beforeEach(() => {
-  vi.stubEnv("TERRAMEND_TEMP_DIR", TEMP);
+  vi.stubEnv("INFRAMEND_TEMP_DIR", TEMP);
   vi.stubEnv("NPM_REGISTRY", "");
   spawnSyncMock.mockReturnValue(spawnResult());
   readFileSyncMock.mockReturnValue(TARBALL_BYTES);
@@ -127,10 +127,10 @@ describe("installFromNpmTarball", () => {
   };
   const cliPath = join(TEMP, "package", "bin/cli.js");
 
-  it("throws when TERRAMEND_TEMP_DIR is not set", async () => {
-    vi.stubEnv("TERRAMEND_TEMP_DIR", undefined);
+  it("throws when INFRAMEND_TEMP_DIR is not set", async () => {
+    vi.stubEnv("INFRAMEND_TEMP_DIR", undefined);
     await expect(installFromNpmTarball(params)).rejects.toThrow(
-      "TERRAMEND_TEMP_DIR not set",
+      "INFRAMEND_TEMP_DIR not set",
     );
   });
 

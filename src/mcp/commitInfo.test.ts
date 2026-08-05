@@ -54,8 +54,8 @@ describe("CommitInfoTool", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "terramend-commitinfo-"));
-    vi.stubEnv("TERRAMEND_TEMP_DIR", tempDir);
+    tempDir = mkdtempSync(join(tmpdir(), "inframend-commitinfo-"));
+    vi.stubEnv("INFRAMEND_TEMP_DIR", tempDir);
   });
 
   afterEach(() => {
@@ -126,15 +126,15 @@ describe("CommitInfoTool", () => {
     expect(diff).toContain("(binary file or no changes)");
   });
 
-  it("errors when TERRAMEND_TEMP_DIR is not set", async () => {
-    vi.stubEnv("TERRAMEND_TEMP_DIR", "");
+  it("errors when INFRAMEND_TEMP_DIR is not set", async () => {
+    vi.stubEnv("INFRAMEND_TEMP_DIR", "");
     const { ctx } = makeCtx(fullCommit);
     const result = await runTool(CommitInfoTool(ctx), {
       sha: "abc1234def5678",
     });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("TERRAMEND_TEMP_DIR not set");
+    expect(result.content[0].text).toContain("INFRAMEND_TEMP_DIR not set");
   });
 
   it("surfaces API failures as tool errors", async () => {

@@ -98,7 +98,7 @@ export async function fetchOidcIdToken(
         Authorization: `Bearer ${creds.requestToken}`,
         Accept: "application/json",
       },
-    signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(10_000),
     },
   );
   if (!res.ok) {
@@ -315,7 +315,7 @@ const checkRepositoryAccess = async (
     const response = await githubRequest<RepositoriesResponse>(
       "/installation/repositories",
       {
-      headers: { Authorization: `token ${token}` },
+        headers: { Authorization: `token ${token}` },
       },
     );
 
@@ -363,7 +363,7 @@ const findInstallationId = async (
   const installations = await githubRequest<Installation[]>(
     "/app/installations",
     {
-    headers: { Authorization: `Bearer ${jwt}` },
+      headers: { Authorization: `Bearer ${jwt}` },
     },
   );
 
@@ -446,8 +446,8 @@ async function acquireTokenViaGitHubApp(
 export async function ensureGitHubToken(): Promise<void> {
   // when OIDC is available, always mint a fresh token scoped to
   // GITHUB_REPOSITORY. the inherited GITHUB_TOKEN may be scoped to a
-  // different repo (e.g., runner token for terramend/app when tests
-  // target terramend/test-repo).
+  // different repo (e.g., runner token for inframend/app when tests
+  // target inframend/test-repo).
   if (isOIDCAvailable()) {
     const token = await acquireNewToken();
     process.env.GITHUB_TOKEN = token;

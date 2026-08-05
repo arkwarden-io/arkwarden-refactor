@@ -75,7 +75,7 @@ describe("buildEvidenceBundle", () => {
     expect(b.schema).toBe(EVIDENCE_SCHEMA);
     expect(b.schema).not.toMatch(/oscal/i);
     expect(b.generated_at).toBe("2026-06-13T00:00:00.000Z");
-    expect(b.tool).toEqual({ name: "terramend", version: "0.2.0" });
+    expect(b.tool).toEqual({ name: "inframend", version: "0.2.0" });
     expect(b.subject).toMatchObject({
       repo: "acme/infra",
       ref: "main",
@@ -168,7 +168,7 @@ describe("buildEvidenceBundle", () => {
 
   it("records an explicit signature: null when no signing key is configured — never fake", () => {
     const b = bundleFor([concern()]);
-    expect(b.schema).toBe("terramend-evidence/v0.8");
+    expect(b.schema).toBe("inframend-evidence/v0.8");
     expect(b.signature).toBeNull();
     // the field must be PRESENT (explicit null), not merely absent.
     expect(Object.hasOwn(b, "signature")).toBe(true);
@@ -191,7 +191,7 @@ describe("buildEvidenceBundle", () => {
         algorithm: "Ed25519",
         public_key: "-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----\n",
         fingerprint_sha256: "b".repeat(64),
-        detached_signature: "terramend-evidence.json.sig",
+        detached_signature: "inframend-evidence.json.sig",
       },
     });
     expect(signed.seal.level).toBe("simple");
@@ -345,12 +345,12 @@ describe("buildSuppressionSummary (v0.6 — what the posture excludes)", () => {
         public_key:
           "-----BEGIN PUBLIC KEY-----\nMCow…\n-----END PUBLIC KEY-----\n",
         fingerprint_sha256: "ab".repeat(32),
-        detached_signature: "terramend-evidence.json.sig",
+        detached_signature: "inframend-evidence.json.sig",
       },
     });
     expect(b.signature?.algorithm).toBe("Ed25519");
     expect(b.signature?.fingerprint_sha256).toBe("ab".repeat(32));
-    expect(b.signature?.detached_signature).toBe("terramend-evidence.json.sig");
+    expect(b.signature?.detached_signature).toBe("inframend-evidence.json.sig");
   });
 });
 

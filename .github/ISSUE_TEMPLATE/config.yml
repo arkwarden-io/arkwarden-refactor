@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/IgnatG/terramend-action/security/advisories/new
-    about: Do NOT open a public issue for security problems. Report privately via GitHub's private vulnerability reporting (or email security@terramend.dev). See SECURITY.md.
+    url: https://github.com/IgnatG/inframend-action/security/advisories/new
+    about: Do NOT open a public issue for security problems. Report privately via GitHub's private vulnerability reporting (or email security@inframend.dev). See SECURITY.md.
   - name: Question / discussion
-    url: https://github.com/IgnatG/terramend-action/issues
+    url: https://github.com/IgnatG/inframend-action/issues
     about: For general questions and usage help, please search existing issues first.

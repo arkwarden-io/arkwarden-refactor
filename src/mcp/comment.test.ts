@@ -11,7 +11,7 @@ import {
 } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
 import { initToolState, type ToolState } from "#app/toolState";
-import { TERRAMEND_DIVIDER } from "#app/utils/buildTerramendFooter";
+import { INFRAMEND_DIVIDER } from "#app/utils/buildInframendFooter";
 import { log } from "#app/utils/cli";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 
@@ -108,7 +108,7 @@ function makeCtx(overrides?: {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("API_URL", "https://terramend.dev");
+  vi.stubEnv("API_URL", "https://inframend.dev");
 });
 
 afterEach(() => {
@@ -127,18 +127,18 @@ describe("addFooter", () => {
     const { ctx } = makeCtx();
     const result = addFooter(ctx, "before<br/>\n\nafter");
     expect(result).toContain("before<br/>\n\nafter");
-    expect(result).toContain(TERRAMEND_DIVIDER);
-    expect(result).toContain("via Terramend");
+    expect(result).toContain(INFRAMEND_DIVIDER);
+    expect(result).toContain("via Inframend");
   });
 
   it("strips an existing footer before appending a fresh one", () => {
     const { ctx } = makeCtx();
-    const body = `hello world\n\n${TERRAMEND_DIVIDER}\n<sup>stale footer</sup>`;
+    const body = `hello world\n\n${INFRAMEND_DIVIDER}\n<sup>stale footer</sup>`;
     const result = addFooter(ctx, body);
     expect(result.startsWith("hello world")).toBe(true);
     expect(result).not.toContain("stale footer");
-    expect(result.indexOf(TERRAMEND_DIVIDER)).toBe(
-      result.lastIndexOf(TERRAMEND_DIVIDER),
+    expect(result.indexOf(INFRAMEND_DIVIDER)).toBe(
+      result.lastIndexOf(INFRAMEND_DIVIDER),
     );
   });
 
@@ -200,7 +200,7 @@ describe("CreateCommentTool", () => {
     const createBody = octokit.rest.issues.createComment.mock.calls[0]?.[0] as {
       body: string;
     };
-    expect(createBody.body).toContain(TERRAMEND_DIVIDER);
+    expect(createBody.body).toContain(INFRAMEND_DIVIDER);
     expect(octokit.rest.issues.updateComment).not.toHaveBeenCalled();
     expect(toolState.wasUpdated).toBe(true);
   });
@@ -285,7 +285,7 @@ describe("EditCommentTool", () => {
       body: string;
     };
     expect(updateBody.body).toContain("new text");
-    expect(updateBody.body).toContain(TERRAMEND_DIVIDER);
+    expect(updateBody.body).toContain(INFRAMEND_DIVIDER);
   });
 
   it("propagates API failures as tool errors", async () => {

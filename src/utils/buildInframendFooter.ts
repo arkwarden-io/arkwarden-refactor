@@ -8,10 +8,10 @@ import {
 } from "#app/models";
 import type { UserFacingLanguage } from "#app/utils/payload";
 
-export const TERRAMEND_DIVIDER = "<!-- TERRAMEND_DIVIDER_DO_NOT_REMOVE_PLZ -->";
+export const INFRAMEND_DIVIDER = "<!-- INFRAMEND_DIVIDER_DO_NOT_REMOVE_PLZ -->";
 
-export interface BuildTerramendFooterParams {
-  /** add "via Terramend" link */
+export interface BuildInframendFooterParams {
+  /** add "via Inframend" link */
   triggeredBy?: boolean;
   /** arbitrary custom parts (e.g., action links) */
   customParts?: string[] | undefined;
@@ -65,11 +65,11 @@ function formatModelLabel(params: {
 }
 
 /**
- * build a terramend footer with configurable parts
+ * build a inframend footer with configurable parts
  * order: action links (customParts) > model > attribution
  */
-export function buildTerramendFooter(
-  params: BuildTerramendFooterParams,
+export function buildInframendFooter(
+  params: BuildInframendFooterParams,
 ): string {
   const parts: string[] = [];
 
@@ -88,14 +88,14 @@ export function buildTerramendFooter(
     );
   }
 
-  return `\n\n${TERRAMEND_DIVIDER}\n<sup>${parts.join(" ｜ ")}</sup>`;
+  return `\n\n${INFRAMEND_DIVIDER}\n<sup>${parts.join(" ｜ ")}</sup>`;
 }
 
 /**
- * strip any existing terramend footer from a comment body
+ * strip any existing inframend footer from a comment body
  */
 export function stripExistingFooter(body: string): string {
-  const dividerIndex = body.indexOf(TERRAMEND_DIVIDER);
+  const dividerIndex = body.indexOf(INFRAMEND_DIVIDER);
   if (dividerIndex === -1) {
     return body;
   }

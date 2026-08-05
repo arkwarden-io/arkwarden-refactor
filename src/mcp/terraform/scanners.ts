@@ -824,7 +824,7 @@ function scanCheckov(
   // location"). `--quiet` already suppresses the progress banner.
   //
   // `--download-external-modules true` (off by default in checkov, and in
-  // Terramend) makes checkov resolve and scan INSIDE registry/git modules. The
+  // Inframend) makes checkov resolve and scan INSIDE registry/git modules. The
   // refactor `b.4` path (adopting a third-party module) MUST turn this on: a
   // naive re-scan with it off stops looking inside the adopted module, so a pile
   // of findings would vanish without being fixed — a false ✗→✓ ("finding-

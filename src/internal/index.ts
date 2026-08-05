@@ -29,16 +29,16 @@ export {
   resolveDisplayAlias,
   resolveModelSlug,
   resolveOpenRouterModel,
-  terramendMcpName,
+  inframendMcpName,
 } from "#app/external";
 export type { Mode } from "#app/modes";
 export { modes } from "#app/modes";
-export type { BuildTerramendFooterParams } from "#app/utils/buildTerramendFooter";
+export type { BuildInframendFooterParams } from "#app/utils/buildInframendFooter";
 export {
-  buildTerramendFooter,
+  buildInframendFooter,
   stripExistingFooter,
-  TERRAMEND_DIVIDER,
-} from "#app/utils/buildTerramendFooter";
+  INFRAMEND_DIVIDER,
+} from "#app/utils/buildInframendFooter";
 export type { CodexAuthBody } from "#app/utils/codexOAuth";
 export {
   decodeJwtExpMs,
@@ -52,7 +52,10 @@ export {
   isLeapingIntoActionCommentBody,
   LEAPING_INTO_ACTION_PREFIX,
 } from "#app/utils/leapingComment";
-export { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary } from "#app/utils/learningsTruncate";
+export {
+  MAX_LEARNINGS_LENGTH,
+  truncateAtLineBoundary,
+} from "#app/utils/learningsTruncate";
 export type {
   CreateProgressCommentTarget,
   ProgressComment,
@@ -64,4 +67,8 @@ export {
   getProgressComment,
   updateProgressComment,
 } from "#app/utils/progressComment";
-export { isValidTimeString, parseTimeString, TIMEOUT_DISABLED } from "#app/utils/time";
+export {
+  isValidTimeString,
+  parseTimeString,
+  TIMEOUT_DISABLED,
+} from "#app/utils/time";

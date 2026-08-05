@@ -1,6 +1,6 @@
 # Security Policy
 
-Terramend runs AI coding agents with write access to repositories and CI
+Inframend runs AI coding agents with write access to repositories and CI
 secrets, and is positioned for security- and compliance-sensitive (incl.
 UK/EU public-sector) use. We take vulnerability reports seriously.
 
@@ -8,8 +8,8 @@ UK/EU public-sector) use. We take vulnerability reports seriously.
 
 **Do not open a public issue for security vulnerabilities.**
 
-Report privately via GitHub's [private vulnerability reporting](https://github.com/IgnatG/terramend-action/security/advisories/new)
-(Security → Report a vulnerability), or email **<security@terramend.dev>**.
+Report privately via GitHub's [private vulnerability reporting](https://github.com/IgnatG/inframend-action/security/advisories/new)
+(Security → Report a vulnerability), or email **<security@inframend.dev>**.
 
 Please include:
 
@@ -49,7 +49,7 @@ means: only test against your own repositories and installations, do not access,
 modify or retain data that is not yours, do not degrade the service for others,
 give us reasonable time to fix before public disclosure, and stop as soon as you
 have enough to write the report. If you are unsure whether something is in
-bounds, ask first at <security@terramend.dev> — asking is always in bounds.
+bounds, ask first at <security@inframend.dev> — asking is always in bounds.
 
 This is not a bug-bounty programme; we pay no monetary rewards. We do credit
 researchers in the advisory unless you would rather we didn't.
@@ -60,7 +60,7 @@ In scope: the action runtime, the MCP tool surface, the dependency-bootstrap
 path, the guardrails (push/shell/secret/path enforcement), and the credential
 handling in CI. Out of scope: vulnerabilities in third-party scanners
 (`terraform`, `tflint`, `trivy`, `checkov`, …) or LLM providers — report those
-upstream, though we welcome a heads-up if Terramend's use amplifies them.
+upstream, though we welcome a heads-up if Inframend's use amplifies them.
 
 ## Supported versions and support period
 
@@ -80,7 +80,7 @@ purposes — cite the `package.json` version together with the commit SHA.
 
 ## Regulatory reporting
 
-Terramend is developed as a product placed on the market, so an
+Inframend is developed as a product placed on the market, so an
 **actively-exploited** vulnerability may carry statutory reporting duties on a
 **24-hour** clock in addition to the coordinated-disclosure process above. That
 clock starts when we hold credible evidence that a vulnerability in a released
@@ -91,7 +91,7 @@ depends on any of that — report first, we handle the rest.
 
 ## Related products
 
-`terramend-mcp` (published to npm) is covered by this policy and the same
-contact. Terramend Cloud has its own policy in the `terramend-ui` repository,
+`inframend-mcp` (published to npm) is covered by this policy and the same
+contact. Inframend Cloud has its own policy in the `inframend-ui` repository,
 sharing the same security address, the same 3-working-day acknowledgement, and
 the same safe-harbour terms.

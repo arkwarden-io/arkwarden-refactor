@@ -1,11 +1,11 @@
-# Example: the DOGFOOD recipe — run Terramend on a real Terraform repo on a
+# Example: the DOGFOOD recipe — run Inframend on a real Terraform repo on a
 # schedule and measure the P1 "done-when": ≥80% of merged remediation PRs need NO
 # hand-edit, sustained over two consecutive weeks.
 #
 # Point this at the sanctioned dogfood target (terraform-aws-repo-examples), NOT
 # at production infra. Each run opens a small, bounded batch of fix PRs; a human
 # reviews + merges them; the 6.20 human-edit capture records whether each merge
-# needed edits. `npm run dogfood:metrics` (in terramend-ui) reads those outcomes
+# needed edits. `npm run dogfood:metrics` (in inframend-ui) reads those outcomes
 # and prints the gate verdict.
 #
 # The merge-without-edit RATE is what proves the engine is good enough to ship the
@@ -15,7 +15,7 @@
 # Copy into .github/workflows/ of the dogfood repo. Third-party actions below are
 # SHA-pinned (version in the trailing comment); bump the SHA with the version.
 
-name: terramend-dogfood
+name: inframend-dogfood
 
 on:
   workflow_dispatch: {}
@@ -30,7 +30,7 @@ permissions:
 
 # Don't let an overlapping scheduled run and a manual dispatch open duplicate PRs.
 concurrency:
-  group: terramend-dogfood
+  group: inframend-dogfood
   cancel-in-progress: false
 
 jobs:
@@ -53,7 +53,7 @@ jobs:
       - run: pipx install checkov
 
       - name: Remediate the dogfood repo (bounded batch, module-aware)
-        uses: IgnatG/terramend-action@main
+        uses: IgnatG/inframend-action@main
         with:
           mode: remediate
           severity_threshold: medium
@@ -63,7 +63,7 @@ jobs:
           pr_concurrent_limit: "8"
           push: restricted
           # report the run + its outcomes to Cloud so dogfood:metrics can read them.
-          api_token: ${{ secrets.TERRAMEND_API_TOKEN }}
+          api_token: ${{ secrets.INFRAMEND_API_TOKEN }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

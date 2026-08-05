@@ -10,7 +10,7 @@ import { applyBaseRefConfigPolicy } from "#app/utils/baseRefConfig";
 import { log } from "#app/utils/cli";
 import { parseRemediationCommand } from "#app/utils/remediationCommand";
 import type { RepoSettings } from "#app/utils/runContext";
-import { loadTerramendConfig } from "#app/utils/terramendConfig";
+import { loadInframendConfig } from "#app/utils/inframendConfig";
 import { parseToolSelection } from "#app/utils/toolSelection";
 import { validateCompatibility } from "#app/utils/versioning";
 import packageJson from "#package.json" with { type: "json" };
@@ -31,7 +31,7 @@ const PushPermissionInput = type.enumerated(
 // note: permissions are intentionally NOT included here to prevent injection attacks
 // permissions are derived from event.authorPermission instead
 export const JsonPayload = type({
-  "~terramend": "true",
+  "~inframend": "true",
   version: "string",
   "model?": "string | undefined",
   prompt: "string",
@@ -116,7 +116,7 @@ export const Inputs = type({
   "fp_filtering_instructions?": type.string.or("undefined"),
   "remediation_instructions?": type.string.or("undefined"),
   "refactor_instructions?": type.string.or("undefined"),
-  // Terramend Cloud org token (tmnd_...) — when present, the run reports its
+  // Inframend Cloud org token (tmnd_...) — when present, the run reports its
   // findings/posture to Cloud after success (utils/cloudReport.ts). Optional.
   "api_token?": type.string.or("undefined"),
 });
@@ -358,7 +358,7 @@ export function resolvePromptInput(): ResolvedPromptInput {
   // action.yml): the free-form task for an un-pinned OSS/self-hosted run — the
   // only way to task the action when no vetted mode is pinned and there is no
   // dispatch UI. `command` is internal plumbing (NOT declared): the
-  // `@terramend fix …` comment flow (comment-fix.yml) forwards the comment
+  // `@inframend fix …` comment flow (comment-fix.yml) forwards the comment
   // body through it. A pinned vetted mode (remediate/assess/…) supplies its own
   // task and IGNORES a free-form prompt — see resolveEffectivePrompt, the
   // security boundary — so those runs send neither; resolvePayload validates
@@ -374,8 +374,8 @@ export function resolvePromptInput(): ResolvedPromptInput {
     return command;
   }
 
-  if (!parsed || typeof parsed !== "object" || !("~terramend" in parsed)) {
-    // if it doesn't look like a terramend payload, return the plain text command
+  if (!parsed || typeof parsed !== "object" || !("~inframend" in parsed)) {
+    // if it doesn't look like a inframend payload, return the plain text command
     return command;
   }
 
@@ -391,7 +391,7 @@ export function resolvePromptInput(): ResolvedPromptInput {
  * prompt: a FREE-FORM workflow prompt is IGNORED (and warned) so it can't steer a
  * managed/CI run — this is the security boundary. Two things are deliberately NOT
  * overridden: the internal JSON dispatch payload (trusted), and a recognised
- * `@terramend fix …` command (`isRemediationCommand`) — the comment-driven flow
+ * `@inframend fix …` command (`isRemediationCommand`) — the comment-driven flow
  * needs the structured command to reach the agent. Otherwise the workflow prompt is
  * used, and is required when no vetted mode supplies one.
  */
@@ -474,7 +474,7 @@ function resolveNonPromptInputs() {
 /**
  * Short aliases the control plane may send for a mode, mapped to the canonical
  * built-in name. The Cloud dispatch contract uses the terse `refresh` for the
- * RefreshRemediation sweep (see terramend-ui `remediation-dispatch.ts`'s
+ * RefreshRemediation sweep (see inframend-ui `remediation-dispatch.ts`'s
  * `DispatchMode`); accepting it here lets a listener workflow forward
  * `client_payload.mode` verbatim instead of every consumer having to know the
  * engine's exact casing. Keyed lowercase.
@@ -808,7 +808,7 @@ function parseCostIncreaseBlock(raw: string | undefined): number | undefined {
 /** parse a comma- or newline-separated glob list (allowed_paths /
  * protected_paths); undefined when unset or empty after trimming. Newlines are
  * accepted so a YAML block scalar in the workflow — and a list in
- * `.terramend.yml` (joined with newlines) — parse the same as a comma list. */
+ * `.inframend.yml` (joined with newlines) — parse the same as a comma list. */
 function parseGlobList(raw: string | undefined): string[] | undefined {
   if (!raw) return undefined;
   const globs = raw
@@ -846,18 +846,18 @@ export function parseAllowReplace(
 }
 
 /**
- * true when `actor` is Terramend's own GitHub identity — the bot login
- * (`terramend[bot]` / `terramenddev[bot]`) or the bare account. used to skip
- * self-triggered events and to recognise Terramend-originated review threads
+ * true when `actor` is Inframend's own GitHub identity — the bot login
+ * (`inframend[bot]` / `inframenddev[bot]`) or the bare account. used to skip
+ * self-triggered events and to recognise Inframend-originated review threads
  * (the never-approve-with-outstanding-findings gate). matches with or without
  * the `[bot]` suffix since GraphQL and REST report the login differently.
  */
-export const isTerramend = (actor: string | null | undefined): boolean => {
+export const isInframend = (actor: string | null | undefined): boolean => {
   actor = actor?.replace("[bot]", "");
   return !!actor && (actor === PRODUCT_SLUG || actor === `${PRODUCT_SLUG}dev`);
 };
 
-/** Union the locally-configured required controls (action input / `.terramend.yml`)
+/** Union the locally-configured required controls (action input / `.inframend.yml`)
  *  with the org's Cloud "required controls" policy (delivered over run-context).
  *  Either source can mandate a control; both are the org's own settings. Undefined
  *  when both are empty, to preserve the "no policy" shape the gate treats as a no-op. */
@@ -891,7 +891,7 @@ export function resolvePayload(
   // can be locked to the mode's vetted standard below.
   const mode = parseMode(inputs.mode);
 
-  // A `@terramend fix …` command parsed from the (raw) prompt — parse from rawPrompt
+  // A `@inframend fix …` command parsed from the (raw) prompt — parse from rawPrompt
   // so the comment-driven flow survives the vetted-prompt override below.
   const remediationCommand = parseRemediationCommand(rawPrompt);
 
@@ -966,10 +966,10 @@ export function resolvePayload(
   }
 
   const cwd = resolveCwd(inputs.cwd);
-  // repo-committed `.terramend.yml` policy, layered UNDER the
+  // repo-committed `.inframend.yml` policy, layered UNDER the
   // action inputs: a workflow input always wins; the file fills the gaps. Read
   // from the checked-out repo root; a missing file is a silent no-op. See
-  // utils/terramendConfig.ts for the trust boundary + supported keys.
+  // utils/inframendConfig.ts for the trust boundary + supported keys.
   //
   // On a PULL-REQUEST run the checked-out ref is the PR's own head, so the
   // GATE-relevant keys are re-resolved from the base ref: a PR must not be able
@@ -979,21 +979,21 @@ export function resolvePayload(
   // head value + logs) when the base ref isn't fetched. See utils/baseRefConfig.ts.
   const fileConfig = applyBaseRefConfigPolicy({
     cwd,
-    headValues: loadTerramendConfig(cwd),
+    headValues: loadInframendConfig(cwd),
     baseRef: process.env.GITHUB_BASE_REF?.trim() || undefined,
   });
 
-  // Language for user-facing prose (input wins, then `.terramend.yml`). Appended
+  // Language for user-facing prose (input wins, then `.inframend.yml`). Appended
   // as an engine-owned directive to the run's task (all modes + free-form), since
   // it only governs the language of the explanations the run writes back. A no-op
   // for the default English, so existing runs are byte-for-byte unchanged.
   const language = parseLanguage(inputs.language ?? fileConfig.language);
   prompt = withLanguageDirective(prompt, language);
 
-  // build payload - precedence: inputs > .terramend.yml > repoSettings > fallbacks
+  // build payload - precedence: inputs > .inframend.yml > repoSettings > fallbacks
   // note: modes are NOT in payload - they come from repoSettings in main()
   return {
-    "~terramend": true as const,
+    "~inframend": true as const,
     version: jsonPayload?.version ?? packageJson.version,
     model,
     // deterministic mode pin for CI (action input only — not accepted from the
@@ -1004,7 +1004,7 @@ export function resolvePayload(
     triggerer:
       jsonPayload?.triggerer ??
       // it's not a common use case but GITHUB_ACTOR can be a user when the workflow is manually triggered by a user through GitHub Actions UI
-      (!isTerramend(process.env.GITHUB_ACTOR)
+      (!isInframend(process.env.GITHUB_ACTOR)
         ? process.env.GITHUB_ACTOR
         : undefined),
     eventInstructions: jsonPayload?.eventInstructions,
@@ -1022,11 +1022,11 @@ export function resolvePayload(
     // Terraform remediation config — consumed by mcp/terraform.ts + the
     // Remediate mode. Defaults are applied at the consumer, not here, so
     // "unset" stays distinguishable from an explicit value.
-    // Terraform policy fields accept a `.terramend.yml` fallback (input wins).
+    // Terraform policy fields accept a `.inframend.yml` fallback (input wins).
     scanScope: parseScanScope(inputs.scan_scope ?? fileConfig.scan_scope),
     // multi-language Assess scope for the READ-ONLY surfaces only. Raw string
     // ("auto" | "terraform" | comma list); resolved against the tree by
-    // resolveLanguageScope at scan time. Input wins, then `.terramend.yml`.
+    // resolveLanguageScope at scan time. Input wins, then `.inframend.yml`.
     // undefined → "auto" at the consumer. The fix loop ignores this (Terraform-first).
     iacLanguages:
       (inputs.iac_languages ?? fileConfig.iac_languages)?.trim() || undefined,
@@ -1034,7 +1034,7 @@ export function resolvePayload(
       inputs.severity_threshold ?? fileConfig.severity_threshold,
     ),
     // repo-wide default remediation grouping (input wins, then the
-    // `.terramend.yml`/`.json` file). A per-scan `group_by` tool arg still wins
+    // `.inframend.yml`/`.json` file). A per-scan `group_by` tool arg still wins
     // over this. undefined → the consumer default ("file").
     grouping: parseGrouping(inputs.grouping ?? fileConfig.grouping),
     // specific concern ids a dashboard "Remediate" dispatch targets — narrows the
@@ -1045,7 +1045,7 @@ export function resolvePayload(
     maxPrs: parseMaxPrs(inputs.max_prs),
     // LLM10 per-run token ceiling. Action-input only, like the PR-flood guards
     // below and TC-0.2's `tools_network`: a safety limit a pull request could
-    // raise from `.terramend.yml` in the run that reviews it is not a limit.
+    // raise from `.inframend.yml` in the run that reviews it is not a limit.
     maxRunTokens: parseRunTokenQuota(inputs.max_run_tokens),
     // Cross-run PR-flood guards (action-input only, like max_prs — deliberately
     // NOT read from the untrusted repo file, so a malicious PR can't loosen them).
@@ -1069,7 +1069,7 @@ export function resolvePayload(
     // one fails the gate regardless of severity (the "required controls" policy:
     // binds the crosswalk to the gate). Matched by framework / control /
     // `framework|control` / title / theme / Cloud pack id. The local config (input
-    // > `.terramend.yml`) is UNIONED with the org's Cloud policy (run-context).
+    // > `.inframend.yml`) is UNIONED with the org's Cloud policy (run-context).
     requiredControls: mergeRequiredControls(
       parseGlobList(inputs.required_controls ?? fileConfig.required_controls),
       orgRequiredControls,
@@ -1092,7 +1092,7 @@ export function resolvePayload(
     terratest: parseBooleanInput(inputs.terratest),
     // opt in to evidence-backed module README generation on the refactor
     // flow (terraform_module_docs); also widens the push allow-list to the
-    // DOCS_ALLOWED_PATHS carve-out (module READMEs + docs/terramend only).
+    // DOCS_ALLOWED_PATHS carve-out (module READMEs + docs/inframend only).
     docs: parseBooleanInput(inputs.docs),
     // opt in to HashiCorp's terraform-mcp-server as a second MCP server
     // for the agent (live Terraform Registry knowledge: current module versions
@@ -1107,14 +1107,14 @@ export function resolvePayload(
     // language for user-facing prose the run authors (PR bodies, review text, run
     // summary, dashboard note). Folded into the engine-owned task by
     // withLanguageDirective above; also threaded to the fixed-scaffolding renderers
-    // (buildDashboardBody) so section headers match. Input wins, then `.terramend.yml`.
+    // (buildDashboardBody) so section headers match. Input wins, then `.inframend.yml`.
     // "en" default → no behaviour change. Never governs the Terraform itself.
     language,
     // §5.12 opt in to reusable proven-fix memory: capture the transformation of
     // each finding-type that goes ✗→✓, and offer it as a proven prior when the
     // same finding-type recurs (still re-scanning ✗→✓ per target, never
     // blind-applying). The fleet library rides the Cloud report/run-context;
-    // a local `.terramend.fix-memory.json` is also read when present.
+    // a local `.inframend.fix-memory.json` is also read when present.
     fixMemory: parseBooleanInput(inputs.fix_memory),
     // the unified tool-selection allow/deny list. Parsed once here into a
     // ToolDirective; resolveToolSelection(payload) combines it with the dedicated
@@ -1123,7 +1123,7 @@ export function resolvePayload(
       inputs.tools_enabled ?? fileConfig.tools_enabled,
     ),
     // per-scanner egress policy (supply-chain 0.2). Deliberately INPUT-ONLY,
-    // never `.terramend.yml`: a security posture must belong to the workflow
+    // never `.inframend.yml`: a security posture must belong to the workflow
     // that dispatches the run, not to a file the scanned ref can edit.
     toolsNetwork: inputs.tools_network
       ? parseToolsNetwork(inputs.tools_network)
@@ -1152,7 +1152,7 @@ export function resolvePayload(
     // Refactor mode for the b.4 consent gate. undefined → auto. Action-input/
     // trusted-dispatch only (not the untrusted repo file).
     refactorSource,
-    // a `@terramend fix …` command parsed from the triggering comment
+    // a `@inframend fix …` command parsed from the triggering comment
     // body (the raw prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.
     remediationCommand,
@@ -1174,7 +1174,7 @@ export function resolvePayload(
     // standard and does not reopen the free-form-prompt path.
     remediationInstructions: inputs.remediation_instructions,
     refactorInstructions: inputs.refactor_instructions,
-    // Terramend Cloud org token — read by finalizeSuccessRun to report this run
+    // Inframend Cloud org token — read by finalizeSuccessRun to report this run
     // to Cloud (utils/cloudReport.ts). Already masked above.
     cloudApiToken: inputs.api_token,
   };

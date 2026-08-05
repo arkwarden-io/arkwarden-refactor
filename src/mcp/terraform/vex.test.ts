@@ -35,7 +35,7 @@ const SIGNATURE = {
   public_key:
     "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----\n",
   fingerprint_sha256: "ab".repeat(32),
-  detached_signature: "terramend-vex.cdx.json.sig",
+  detached_signature: "inframend-vex.cdx.json.sig",
 };
 
 function doc(concerns: Concern[]) {
@@ -74,7 +74,7 @@ describe("buildVexDocument", () => {
     ]);
     expect(v.affects).toEqual([{ ref: "file:networking/main.tf" }]);
     expect(v.properties).toContainEqual({
-      name: "terramend:line",
+      name: "inframend:line",
       value: "42",
     });
   });
@@ -117,26 +117,26 @@ describe("buildVexDocument", () => {
       signature: SIGNATURE,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "terramend:signature:algorithm",
+      name: "inframend:signature:algorithm",
       value: "Ed25519",
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "terramend:signature:public_key",
+      name: "inframend:signature:public_key",
       value: SIGNATURE.public_key,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "terramend:signature:fingerprint_sha256",
+      name: "inframend:signature:fingerprint_sha256",
       value: SIGNATURE.fingerprint_sha256,
     });
     expect(d.metadata.properties).toContainEqual({
-      name: "terramend:signature:detached_signature",
+      name: "inframend:signature:detached_signature",
       value: SIGNATURE.detached_signature,
     });
   });
 
   it("carries no signature properties when unsigned", () => {
     const names = doc([concern()]).metadata.properties.map((p) => p.name);
-    expect(names.filter((x) => x.startsWith("terramend:signature"))).toEqual(
+    expect(names.filter((x) => x.startsWith("inframend:signature"))).toEqual(
       [],
     );
   });
@@ -166,9 +166,9 @@ describe("buildVexDocument", () => {
       );
       const load = (name: string) =>
         JSON.parse(readFileSync(join(fixtures, name), "utf8"));
-    // strict: false + no format validation: the CycloneDX schema carries
-    // vendor keywords (meta:enum) and formats (iri-reference) ajv doesn't ship.
-    const ajv = new Ajv({ strict: false, validateFormats: false });
+      // strict: false + no format validation: the CycloneDX schema carries
+      // vendor keywords (meta:enum) and formats (iri-reference) ajv doesn't ship.
+      const ajv = new Ajv({ strict: false, validateFormats: false });
       ajv.addSchema(load("spdx.schema.json"), "spdx.schema.json");
       ajv.addSchema(load("jsf-0.82.schema.json"), "jsf-0.82.schema.json");
       // 1.7 splits the cryptographic-asset definitions into their own file.
@@ -177,27 +177,27 @@ describe("buildVexDocument", () => {
         "cryptography-defs.schema.json",
       );
       const validate = ajv.compile(load(`bom-${spec}.schema.json`));
-    const d = doc([
-      concern(),
-      concern({
-        id: "iam",
-        rule_id: "checkov:CKV_AWS_1",
-        evidence: "IAM wildcard * policy",
-        severity: "critical",
-      }),
-    ]);
-    const valid = validate(JSON.parse(JSON.stringify(d)));
-    expect(validate.errors ?? []).toEqual([]);
-    expect(valid).toBe(true);
-    // the signed variant (extra metadata properties) must stay schema-valid too.
-    const signed = buildVexDocument({
-      concerns: [concern()],
-      subject: SUBJECT,
-      generatedAt: WHEN,
-      signature: SIGNATURE,
+      const d = doc([
+        concern(),
+        concern({
+          id: "iam",
+          rule_id: "checkov:CKV_AWS_1",
+          evidence: "IAM wildcard * policy",
+          severity: "critical",
+        }),
+      ]);
+      const valid = validate(JSON.parse(JSON.stringify(d)));
+      expect(validate.errors ?? []).toEqual([]);
+      expect(valid).toBe(true);
+      // the signed variant (extra metadata properties) must stay schema-valid too.
+      const signed = buildVexDocument({
+        concerns: [concern()],
+        subject: SUBJECT,
+        generatedAt: WHEN,
+        signature: SIGNATURE,
+      });
+      expect(validate(JSON.parse(JSON.stringify(signed)))).toBe(true);
+      expect(validate.errors ?? []).toEqual([]);
     });
-    expect(validate(JSON.parse(JSON.stringify(signed)))).toBe(true);
-    expect(validate.errors ?? []).toEqual([]);
-  });
   }
 });

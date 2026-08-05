@@ -7,7 +7,7 @@ import {
 } from "#app/mcp/frameworks";
 
 /**
- * The framework registry is HAND-SYNCED with terramend-ui's
+ * The framework registry is HAND-SYNCED with inframend-ui's
  * src/features/crosswalk/pack.ts. The Cloud side pins the shared `revision`
  * strings from its own suite (tests/crosswalk-pack.test.ts); this side pins the
  * invariants that live here — lookup keys and the licence gate that decides

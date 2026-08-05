@@ -1,8 +1,8 @@
 /**
  * Strict OSCAL Assessment Results emitter (the buyer-gated follow-up to the
- * Terramend-native evidence bundle in [[evidence]]).
+ * Inframend-native evidence bundle in [[evidence]]).
  *
- * The native bundle is Terramend's own schema; this renders the SAME assessment as
+ * The native bundle is Inframend's own schema; this renders the SAME assessment as
  * NIST **OSCAL 1.1.2 Assessment Results** JSON, so a buyer whose GRC tooling
  * imports OSCAL (compliance-trestle / C2P / Auditree) can ingest it directly. It
  * is INDICATIVE (crosswalk-derived, no formal assessment plan) and honest: every
@@ -96,7 +96,7 @@ export interface OscalAssessmentResults {
   };
 }
 
-const NS = "https://terramend.dev/ns/oscal";
+const NS = "https://inframend.dev/ns/oscal";
 
 /** name-based (v5-shaped) UUID from a seed, so output is reproducible.
  * Shared with the CycloneDX VEX emitter ([[vex]]) — both artefacts keep the
@@ -191,7 +191,7 @@ export function buildOscalAssessmentResults(args: {
       "import-ap": {
         // No formal assessment plan exists; OSCAL requires import-ap, so we point
         // at a self-describing URN and explain the indicative basis in remarks.
-        href: "urn:terramend:indicative-assessment-plan",
+        href: "urn:inframend:indicative-assessment-plan",
         remarks: INDICATIVE_REMARK,
       },
       results: [

@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getTempDir, githubContext, hasEnvVar, readEnv, readTempDir } from "#app/utils/env";
+import {
+  getTempDir,
+  githubContext,
+  hasEnvVar,
+  readEnv,
+  readTempDir,
+} from "#app/utils/env";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -30,21 +36,21 @@ describe("readEnv", () => {
 
 describe("getTempDir / readTempDir", () => {
   it("returns the shared temp dir when set", () => {
-    vi.stubEnv("TERRAMEND_TEMP_DIR", "/tmp/terramend-abc");
-    expect(readTempDir()).toBe("/tmp/terramend-abc");
-    expect(getTempDir()).toBe("/tmp/terramend-abc");
+    vi.stubEnv("INFRAMEND_TEMP_DIR", "/tmp/inframend-abc");
+    expect(readTempDir()).toBe("/tmp/inframend-abc");
+    expect(getTempDir()).toBe("/tmp/inframend-abc");
   });
 
   it("readTempDir is undefined when unset; getTempDir throws", () => {
-    vi.stubEnv("TERRAMEND_TEMP_DIR", undefined);
+    vi.stubEnv("INFRAMEND_TEMP_DIR", undefined);
     expect(readTempDir()).toBeUndefined();
-    expect(() => getTempDir()).toThrow("TERRAMEND_TEMP_DIR not set");
+    expect(() => getTempDir()).toThrow("INFRAMEND_TEMP_DIR not set");
   });
 
   it("getTempDir surfaces the tool context in its message", () => {
-    vi.stubEnv("TERRAMEND_TEMP_DIR", undefined);
+    vi.stubEnv("INFRAMEND_TEMP_DIR", undefined);
     expect(() => getTempDir("checkout_pr")).toThrow(
-      "TERRAMEND_TEMP_DIR not set - checkout_pr must run in terramend action context",
+      "INFRAMEND_TEMP_DIR not set - checkout_pr must run in inframend action context",
     );
   });
 });

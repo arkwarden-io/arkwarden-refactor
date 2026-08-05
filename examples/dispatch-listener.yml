@@ -1,14 +1,14 @@
-# Example: the Terramend Cloud control-plane listener.
+# Example: the Inframend Cloud control-plane listener.
 #
 # This is the mode-pinned workflow the Cloud dashboard's "Remediate" button (and,
-# later, the in-repo Remediation-Dashboard checkbox and the `@terramend remediate`
-# PR-comment command) dispatches to. Terramend Cloud holds your GitHub App
+# later, the in-repo Remediation-Dashboard checkbox and the `@inframend remediate`
+# PR-comment command) dispatches to. Inframend Cloud holds your GitHub App
 # installation token and fires a `repository_dispatch` event of type
-# `terramend_dispatch_run`, carrying the scope to act on in `client_payload`.
+# `inframend_dispatch_run`, carrying the scope to act on in `client_payload`.
 #
 # The contract is fixed on both sides — the event type MUST be
-# `terramend_dispatch_run` (Cloud's DISPATCH_RUN_EVENT in
-# terramend-ui/src/features/jobs/handlers.ts). `repository_dispatch` (vs
+# `inframend_dispatch_run` (Cloud's DISPATCH_RUN_EVENT in
+# inframend-ui/src/features/jobs/handlers.ts). `repository_dispatch` (vs
 # `workflow_dispatch`) carries an arbitrary JSON `client_payload` and needs no
 # pre-declared inputs, so one workflow powers every mode the Cloud can trigger.
 #
@@ -16,29 +16,29 @@
 # merges or deploys — that invariant is the whole point of the control plane.
 #
 # ── ONE-TIME SETUP ───────────────────────────────────────────────────────────
-#  1. Commit this file as .github/workflows/terramend-dispatch.yml on your
+#  1. Commit this file as .github/workflows/inframend-dispatch.yml on your
 #     repo's DEFAULT branch (repository_dispatch only runs workflows on default).
 #  2. Add the BYOK model secret (here ANTHROPIC_API_KEY; swap for your provider).
 #  3. Settings → Actions → General → Workflow permissions → enable
 #     "Allow GitHub Actions to create and approve pull requests".
-#  4. Install the Terramend GitHub App on the repo (the dashboard's connect flow)
+#  4. Install the Inframend GitHub App on the repo (the dashboard's connect flow)
 #     so Cloud can dispatch to it.
 
-name: terramend-dispatch
+name: inframend-dispatch
 
 on:
   repository_dispatch:
-    types: [terramend_dispatch_run]
+    types: [inframend_dispatch_run]
 
 # Least privilege: enough to push a feature branch and open the PR + publish the
 # scan. The App token that CREATED the dispatch is separate from this run token.
 permissions:
   contents: write # push the remediate/<group-id> branch
   pull-requests: write # open the remediation PR
-  security-events: write # upload terramend.sarif into Security → Code scanning
+  security-events: write # upload inframend.sarif into Security → Code scanning
   # REQUIRED for Cloud reporting on this path: the dashboard dispatches with NO
-  # api_token, so the run authenticates to Terramend Cloud the tokenless way — it
-  # mints a GitHub Actions OIDC token that proves the Terramend App's repo identity,
+  # api_token, so the run authenticates to Inframend Cloud the tokenless way — it
+  # mints a GitHub Actions OIDC token that proves the Inframend App's repo identity,
   # and Cloud mints a short-lived run token back. Without this the run can't reach
   # Cloud (run-context 401, dashboard never updates). No secret needed.
   id-token: write
@@ -49,7 +49,7 @@ jobs:
     timeout-minutes: 90
     # Echoes the addressing scope into the run name so the Actions UI shows which
     # request this run is servicing (the dashboard correlates by the opened PR).
-    name: "terramend ${{ github.event.client_payload.mode || 'remediate' }} · ${{ github.event.client_payload.concern_id || 'repo-wide' }}"
+    name: "inframend ${{ github.event.client_payload.mode || 'remediate' }} · ${{ github.event.client_payload.concern_id || 'repo-wide' }}"
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -68,8 +68,8 @@ jobs:
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov || pip3 install --user checkov
 
-      - name: Terramend (Cloud-dispatched)
-        uses: IgnatG/terramend-action@main # pin a SHA in your own setup
+      - name: Inframend (Cloud-dispatched)
+        uses: IgnatG/inframend-action@main # pin a SHA in your own setup
         with:
           mode: ${{ github.event.client_payload.mode || 'remediate' }}
           # The task is engine-owned (the vetted Remediate standard). The dashboard
@@ -96,15 +96,15 @@ jobs:
           # A refactor variant may need a credential (a read-only PAT for an
           # `org-repo` b.1 module, or a token for a private `third-party` b.4
           # registry). Two ways to supply one — pick EITHER:
-          #   (1) Easiest — save it on the dashboard's API/PAT Tokens page. Terramend
+          #   (1) Easiest — save it on the dashboard's API/PAT Tokens page. Inframend
           #       seals it (AES-256-GCM) in its vault and delivers it to the run over
           #       the authenticated run-context call — never via this payload or a
-          #       log. (Needs RUNTIME_SECRETS_KEY set on your Terramend Cloud.)
+          #       log. (Needs RUNTIME_SECRETS_KEY set on your Inframend Cloud.)
           #   (2) Self-managed — set the repo Actions secrets below. When present,
           #       the action INPUT wins over the dashboard-managed credential.
           # Both are unset-safe: a same-repo/author/public refactor needs neither.
-          module_fetch_token: ${{ secrets.TERRAMEND_MODULE_FETCH_TOKEN }}
-          registry_token: ${{ secrets.TERRAMEND_REGISTRY_TOKEN }}
+          module_fetch_token: ${{ secrets.INFRAMEND_MODULE_FETCH_TOKEN }}
+          registry_token: ${{ secrets.INFRAMEND_REGISTRY_TOKEN }}
           push: restricted # feature-branch push only — enough to open the PR
           autonomy_threshold: high # escalate high-blast-radius fixes to needs-human
         env:
@@ -113,8 +113,8 @@ jobs:
 
       # ── publish the scan to the Security tab ─────────────────────────────────
       - name: Upload SARIF to code scanning
-        if: always() && hashFiles('terramend.sarif') != ''
+        if: always() && hashFiles('inframend.sarif') != ''
         continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
-          sarif_file: terramend.sarif
+          sarif_file: inframend.sarif

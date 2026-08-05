@@ -14,7 +14,7 @@ export function buildMode(t: ToolRef): Mode {
 
 3. **setup**: checkout or create the branch:
    - **PR event, modifying the existing PR**: call \`${t("checkout_pr")}\`
-   - **new branch**: use \`${t("git")}\` to create a branch (\`git checkout -b terramend/branch-name\`)
+   - **new branch**: use \`${t("git")}\` to create a branch (\`git checkout -b inframend/branch-name\`)
 
 4. **build**: implement changes using your native file and shell tools:
    - follow the plan (if you ran a plan phase)

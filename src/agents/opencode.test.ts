@@ -39,7 +39,7 @@ import {
   runTurnGuarded,
   startInnerActivityWatchdog,
 } from "#app/agents/opencode";
-import { TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME } from "#app/agents/opencodePlugin";
+import { INFRAMEND_OPENCODE_GATE_PLUGIN_FILENAME } from "#app/agents/opencodePlugin";
 import { runPostRunRetryLoop } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { SessionLabeler } from "#app/agents/sessionLabeler";
@@ -183,13 +183,13 @@ describe("buildSecurityConfig", () => {
     });
   });
 
-  it("injects the terramend MCP server with the extended tool timeout and bearer auth", () => {
+  it("injects the inframend MCP server with the extended tool timeout and bearer auth", () => {
     const config = parseConfig(undefined);
-    expect(config.mcp.terramend).toEqual({
+    expect(config.mcp.inframend).toEqual({
       type: "remote",
       url: MCP_URL,
       // env-expansion placeholder — opencode resolves {env:VAR} from its env.
-      headers: { Authorization: "Bearer {env:TERRAMEND_MCP_TOKEN}" },
+      headers: { Authorization: "Bearer {env:INFRAMEND_MCP_TOKEN}" },
       timeout: 300_000,
     });
   });
@@ -218,11 +218,11 @@ describe("buildSecurityConfig", () => {
         ],
         enabled: true,
       });
-      // the terramend server is unaffected by the second registration.
-      expect(config.mcp.terramend).toEqual({
+      // the inframend server is unaffected by the second registration.
+      expect(config.mcp.inframend).toEqual({
         type: "remote",
         url: MCP_URL,
-        headers: { Authorization: "Bearer {env:TERRAMEND_MCP_TOKEN}" },
+        headers: { Authorization: "Bearer {env:INFRAMEND_MCP_TOKEN}" },
         timeout: 300_000,
       });
     } finally {
@@ -1144,7 +1144,7 @@ describe("processTerminalToolPart", () => {
     processTerminalToolPart(
       ctx,
       sdkToolPart({
-        tool: "terramend_report_progress",
+        tool: "inframend_report_progress",
         callID: "call_rp",
         status: "completed",
       }),
@@ -1322,54 +1322,54 @@ describe("runPromptTurn", () => {
     });
     client.session.messages.mockImplementation(
       async (args: { sessionID: string }) => {
-      // a subagent session whose read fails must not poison the aggregate.
+        // a subagent session whose read fails must not poison the aggregate.
         if (args.sessionID === "ses_sub")
           throw new Error("session store unavailable");
-      return {
-        data: [
-          {
-            info: {
-              role: "assistant",
-              time: { created: Date.now() + 60_000 },
+        return {
+          data: [
+            {
+              info: {
+                role: "assistant",
+                time: { created: Date.now() + 60_000 },
                 tokens: {
                   input: 100,
                   output: 25,
                   reasoning: 0,
                   cache: { read: 10, write: 5 },
                 },
-              cost: 0.7,
+                cost: 0.7,
+              },
+              parts: [
+                sdkToolPart({
+                  tool: "grep",
+                  callID: "call_missed",
+                  status: "completed",
+                  input: { pattern: "needle" },
+                }),
+                sdkTextPart("not a tool part", ORCH_SESSION, 3),
+              ],
             },
-            parts: [
-              sdkToolPart({
-                tool: "grep",
-                callID: "call_missed",
-                status: "completed",
-                input: { pattern: "needle" },
-              }),
-              sdkTextPart("not a tool part", ORCH_SESSION, 3),
-            ],
-          },
-          {
-            info: { role: "user", time: { created: Date.now() + 60_000 } },
-            parts: [],
-          },
-          {
-            // landed before this turn started — excluded from the aggregate
-            info: {
-              role: "assistant",
-              time: { created: Date.now() - 60_000 },
+            {
+              info: { role: "user", time: { created: Date.now() + 60_000 } },
+              parts: [],
+            },
+            {
+              // landed before this turn started — excluded from the aggregate
+              info: {
+                role: "assistant",
+                time: { created: Date.now() - 60_000 },
                 tokens: {
                   input: 999,
                   output: 999,
                   reasoning: 0,
                   cache: { read: 0, write: 0 },
                 },
-              cost: 9,
+                cost: 9,
+              },
+              parts: [],
             },
-            parts: [],
-          },
-        ],
-      };
+          ],
+        };
       },
     );
     const ctx = makeRunnerCtx(client, { onToolUse });
@@ -1384,7 +1384,7 @@ describe("runPromptTurn", () => {
     expect(result.success).toBe(true);
     expect(result.output).toBe("turn answer");
     expect(result.usage).toEqual({
-      agent: "terramend",
+      agent: "inframend",
       inputTokens: 115,
       outputTokens: 25,
       cacheReadTokens: 10,
@@ -1419,7 +1419,7 @@ describe("runPromptTurn", () => {
 
     expect(result.success).toBe(true);
     expect(result.usage).toEqual({
-      agent: "terramend",
+      agent: "inframend",
       inputTokens: 57, // 50 + cache read 3 + cache write 4
       outputTokens: 9,
       cacheReadTokens: 3,
@@ -1595,7 +1595,7 @@ describe("buildUsage", () => {
     turn.costUsd = 1.5;
 
     expect(buildUsage(turn, assistantInfo())).toEqual({
-      agent: "terramend",
+      agent: "inframend",
       inputTokens: 130,
       outputTokens: 30,
       cacheReadTokens: 20,
@@ -1687,7 +1687,7 @@ describe("opencode.run", () => {
     todoTracker: ReturnType<typeof makeTodoTracker>;
     onToolUse: ReturnType<typeof vi.fn>;
   } {
-    const dir = mkdtempSync(join(tmpdir(), "terramend-opencode-run-"));
+    const dir = mkdtempSync(join(tmpdir(), "inframend-opencode-run-"));
     tempDirs.push(dir);
     const toolState = {
       dispatchMetrics: new DispatchRecorder(),
@@ -1796,7 +1796,7 @@ describe("opencode.run", () => {
     expect(result.success).toBe(true);
     expect(result.output).toBe("all done");
     expect(result.usage).toEqual({
-      agent: "terramend",
+      agent: "inframend",
       inputTokens: 115,
       outputTokens: 25,
       cacheReadTokens: 10,
@@ -1827,8 +1827,8 @@ describe("opencode.run", () => {
     expect(spawnOptions.env.HOME).toBe(ctx.tmpdir);
     expect(spawnOptions.env.PWD).toBe(process.cwd());
     // the MCP bearer token reaches the opencode server via env so it can expand
-    // {env:TERRAMEND_MCP_TOKEN} in the remote-MCP Authorization header.
-    expect(spawnOptions.env.TERRAMEND_MCP_TOKEN).toBe(MCP_TOKEN);
+    // {env:INFRAMEND_MCP_TOKEN} in the remote-MCP Authorization header.
+    expect(spawnOptions.env.INFRAMEND_MCP_TOKEN).toBe(MCP_TOKEN);
     const securityConfig = JSON.parse(
       spawnOptions.env.OPENCODE_CONFIG_CONTENT ?? "{}",
     ) as ParsedSecurityConfig;
@@ -1852,7 +1852,7 @@ describe("opencode.run", () => {
           ".config",
           "opencode",
           "plugin",
-          TERRAMEND_OPENCODE_GATE_PLUGIN_FILENAME,
+          INFRAMEND_OPENCODE_GATE_PLUGIN_FILENAME,
         ),
       ),
     ).toBe(true);
@@ -1898,8 +1898,8 @@ describe("opencode.run", () => {
   it("redirects XDG_DATA_HOME and strips OPENAI_API_KEY when codex auth is installed", async () => {
     vi.stubEnv("OPENAI_API_KEY", "sk-should-be-stripped");
     installCodexAuthMock.mockReturnValue({
-      authPath: "/var/lib/terramend/opencode/auth.json",
-      xdgDataHome: "/var/lib/terramend",
+      authPath: "/var/lib/inframend/opencode/auth.json",
+      xdgDataHome: "/var/lib/inframend",
       originalRefresh: "refresh-token-1",
     });
     const { ctx } = makeRunCtx();
@@ -1910,7 +1910,7 @@ describe("opencode.run", () => {
     const spawnOptions = nodeSpawnMock.mock.calls[0]?.[2] as {
       env: NodeJS.ProcessEnv;
     };
-    expect(spawnOptions.env.XDG_DATA_HOME).toBe("/var/lib/terramend");
+    expect(spawnOptions.env.XDG_DATA_HOME).toBe("/var/lib/inframend");
     expect("OPENAI_API_KEY" in spawnOptions.env).toBe(false);
   });
 

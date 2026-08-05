@@ -26,7 +26,7 @@ describe("the native rule registry", () => {
     expect(nativeRuleOf("secret-persisted-to-state")?.id).toBe(
       "secret-persisted-to-state",
     );
-    expect(nativeRuleOf("terramend:secret-persisted-to-state")?.id).toBe(
+    expect(nativeRuleOf("inframend:secret-persisted-to-state")?.id).toBe(
       "secret-persisted-to-state",
     );
     expect(nativeRuleOf("trivy:AVD-AWS-0088")).toBeNull();

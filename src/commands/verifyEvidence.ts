@@ -1,5 +1,5 @@
 /**
- * `terramend verify-evidence <bundle> <sig> <pubkey>` — offline verification of
+ * `inframend verify-evidence <bundle> <sig> <pubkey>` — offline verification of
  * a signed compliance artefact (the evidence bundle or the CycloneDX VEX).
  *
  * Checks the detached Ed25519 signature (`<bundle>.sig`, base64) over the

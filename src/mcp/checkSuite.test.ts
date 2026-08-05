@@ -64,7 +64,7 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("TERRAMEND_TEMP_DIR", join("/tmp", "terramend-test"));
+  vi.stubEnv("INFRAMEND_TEMP_DIR", join("/tmp", "inframend-test"));
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => ({ ok: true, text: async () => "##[error] boom" })),
@@ -184,15 +184,15 @@ describe("GetCheckSuiteLogsTool", () => {
     expect(mkdirSync).not.toHaveBeenCalled();
   });
 
-  it("errors when TERRAMEND_TEMP_DIR is not set", async () => {
-    vi.stubEnv("TERRAMEND_TEMP_DIR", "");
+  it("errors when INFRAMEND_TEMP_DIR is not set", async () => {
+    vi.stubEnv("INFRAMEND_TEMP_DIR", "");
     const { ctx } = makeCtx([{ id: 1, conclusion: "failure" }], []);
     const result = await runTool(GetCheckSuiteLogsTool(ctx), {
       check_suite_id: 77,
     });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("TERRAMEND_TEMP_DIR not set");
+    expect(result.content[0].text).toContain("INFRAMEND_TEMP_DIR not set");
   });
 
   it("downloads, persists, and analyzes the logs of each failed job", async () => {
@@ -229,14 +229,14 @@ describe("GetCheckSuiteLogsTool", () => {
       expect.objectContaining({ owner: "octo", repo: "repo", job_id: 11 }),
     );
     const logPath = join(
-      join("/tmp", "terramend-test"),
+      join("/tmp", "inframend-test"),
       "ci-logs",
       "job-11.log",
     );
     expect(mkdirSync).toHaveBeenCalledWith(
-      join(join("/tmp", "terramend-test"), "ci-logs"),
+      join(join("/tmp", "inframend-test"), "ci-logs"),
       {
-      recursive: true,
+        recursive: true,
       },
     );
     expect(writeFileSync).toHaveBeenCalledWith(logPath, "##[error] boom");

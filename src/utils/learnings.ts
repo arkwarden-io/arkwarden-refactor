@@ -18,7 +18,7 @@ export { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary };
  * back into future runs as durable context. Modeled on the PR-summary tmpfile
  * pattern (see action/utils/prSummary.ts):
  *
- *   1. server seeds `terramend-learnings.md` with the verbatim body of
+ *   1. server seeds `inframend-learnings.md` with the verbatim body of
  *      `Repo.learnings` (or empty for fresh repos), and parses headings
  *      server-side (`utils/learningsToc.ts`) — the parsed TOC is rendered
  *      into the LEARNINGS prompt section, not into the file

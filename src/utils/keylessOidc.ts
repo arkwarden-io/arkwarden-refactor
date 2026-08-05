@@ -5,13 +5,13 @@
  * The `terraform_emit_evidence` / `terraform_emit_vex` tools run DURING the agent
  * loop — after `main.ts` scrubs `ACTIONS_ID_TOKEN_REQUEST_*` from the env (in
  * every shell mode) — so they can't call `core.getIDToken()` / read those vars
- * themselves. Terramend already snapshots the request creds early (see
+ * themselves. Inframend already snapshots the request creds early (see
  * `resolveTokens` in `utils/token.ts`, which reads them for mid-run token
  * re-mints); this module lets that same snapshot feed a `sigstore`-audience OIDC
  * token to Fulcio at emit time.
  *
  * Fulcio requires the OIDC token's `aud` to be exactly `sigstore` (its configured
- * audience), distinct from Terramend Cloud's own `cloudOidcAudience()`.
+ * audience), distinct from Inframend Cloud's own `cloudOidcAudience()`.
  */
 
 import { fetchOidcIdToken, type OidcCreds } from "#app/utils/github";

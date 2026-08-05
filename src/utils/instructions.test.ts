@@ -9,7 +9,7 @@ import type { ResolvedPayload } from "#app/utils/payload";
 // field (timeout, scanScope, etc.) that this prompt path never touches.
 function makePayload(overrides: Partial<ResolvedPayload>): ResolvedPayload {
   return {
-    "~terramend": true,
+    "~inframend": true,
     version: "0.0.0",
     prompt: "do the thing",
     event: { trigger: "workflow_dispatch", is_pr: false },
@@ -339,16 +339,16 @@ describe("resolveInstructions — instruction/data boundary (LLM01)", () => {
   });
 
   it("drops with the rest of the security block under the test escape hatch", () => {
-    const previous = process.env.TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS;
-    process.env.TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS = "1";
+    const previous = process.env.INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS;
+    process.env.INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS = "1";
     try {
       const { full } = resolve(makePayload({}));
       expect(full).toContain("(security instructions disabled for testing)");
       expect(full).not.toContain(UNTRUSTED_DATA_NOTICE);
     } finally {
       if (previous === undefined)
-        delete process.env.TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS;
-      else process.env.TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS = previous;
+        delete process.env.INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS;
+      else process.env.INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS = previous;
     }
   });
 });

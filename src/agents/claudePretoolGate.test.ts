@@ -123,7 +123,7 @@ describe("write-path gate", () => {
   };
 
   function harness(policy: Record<string, unknown> | null) {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "terramend-gate-")));
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "inframend-gate-")));
     const policyPath = join(dir, "policy.json");
     if (policy !== null) {
       // the repo root the gate resolves every glob against defaults to this
@@ -266,7 +266,7 @@ describe("write-path gate", () => {
   it("registers both the MCP and write-tool matchers", () => {
     const settings = buildClaudePretoolGateSettings("/tmp/gate.mjs", []);
     const matchers = settings.hooks.PreToolUse.map((h) => h.matcher);
-    expect(matchers).toContain("^mcp__terramend__");
+    expect(matchers).toContain("^mcp__inframend__");
     expect(matchers).toContain(`^(${CLAUDE_WRITE_TOOL_NAMES.join("|")})$`);
   });
 
@@ -275,7 +275,7 @@ describe("write-path gate", () => {
     // work tree, so `git diff --name-only` never reports it and the push gates
     // cannot see it. Purely lexical resolve() would accept `link/pwn.tf`.
     const outside = realpathSync(
-      mkdtempSync(join(tmpdir(), "terramend-outside-")),
+      mkdtempSync(join(tmpdir(), "inframend-outside-")),
     );
     let linked = false;
     const { status, stderr } = runGate(guarded, write("link/pwn.tf"), (dir) => {

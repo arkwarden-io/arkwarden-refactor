@@ -79,7 +79,7 @@ export type PlanCommentResponsePayload =
   | { commentId: number; body: string };
 
 // IMPORTANT: this route authenticates via GitHub installation token (getEnrichedRepo),
-// NOT the Terramend API JWT (ctx.apiToken). use ctx.githubInstallationToken here.
+// NOT the Inframend API JWT (ctx.apiToken). use ctx.githubInstallationToken here.
 // see wiki/api-auth.md for the two auth patterns.
 async function fetchExistingPlanComment(
   ctx: ToolContext,

@@ -1,5 +1,5 @@
 /** Convert an on-disk OpenCode auth.json back to the Codex CLI shape so the
- * post-hook can write it to the Terramend secret store. Returns null when the
+ * post-hook can write it to the Inframend secret store. Returns null when the
  * file's `openai` entry is missing, has the wrong type, or hasn't actually
  * refreshed (refresh token unchanged from `originalRefresh`). Lives in its
  * own module so `entryPost.ts` can import it without pulling in `codexHome.ts`
@@ -19,7 +19,8 @@ export function detectCodexRefresh(params: {
   if (!oauth || typeof oauth !== "object") return null;
   const o = oauth as Record<string, unknown>;
   if (o.type !== "oauth") return null;
-  if (typeof o.refresh !== "string" || typeof o.access !== "string") return null;
+  if (typeof o.refresh !== "string" || typeof o.access !== "string")
+    return null;
   if (o.refresh === params.originalRefresh) return null;
 
   const codexShape = {

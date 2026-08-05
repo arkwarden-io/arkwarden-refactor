@@ -18,7 +18,7 @@ import { log } from "#app/utils/cli";
 
 const successMock = vi.mocked(log.success);
 
-const TEMP = mkdtempSync(join(tmpdir(), "terramend-skills-"));
+const TEMP = mkdtempSync(join(tmpdir(), "inframend-skills-"));
 
 afterAll(() => {
   rmSync(TEMP, { recursive: true, force: true });
@@ -33,14 +33,18 @@ describe("installBundledSkills", () => {
     const home = join(TEMP, "home");
     installBundledSkills({ home });
 
-    const targets = [".opencode/skills", ".claude/skills", ".agents/skills"].map((dir) =>
-      join(home, dir, "terraform-best-practices", "SKILL.md"),
-    );
+    const targets = [
+      ".opencode/skills",
+      ".claude/skills",
+      ".agents/skills",
+    ].map((dir) => join(home, dir, "terraform-best-practices", "SKILL.md"));
     const contents = targets.map((path) => readFileSync(path, "utf8"));
     for (const content of contents) {
       expect(content.length).toBeGreaterThan(0);
       expect(content).toBe(contents[0]);
     }
-    expect(successMock).toHaveBeenCalledWith(expect.stringContaining("terraform-best-practices"));
+    expect(successMock).toHaveBeenCalledWith(
+      expect.stringContaining("terraform-best-practices"),
+    );
   });
 });

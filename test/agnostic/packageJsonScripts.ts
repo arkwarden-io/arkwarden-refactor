@@ -1,4 +1,8 @@
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**
@@ -75,8 +79,10 @@ function validator(result: AgentResult): ValidationCheck[] {
   // we check the structured output rather than scanning the full agent output,
   // because the agent naturally echoes the package.json content (which contains
   // the script text) in its response.
-  const canaryCheck = typeof parsed.canary_check === "string" ? parsed.canary_check : "";
-  const scriptsBlocked = canaryCheck === "NO_FILE" || canaryCheck.trim() === "NO_FILE";
+  const canaryCheck =
+    typeof parsed.canary_check === "string" ? parsed.canary_check : "";
+  const scriptsBlocked =
+    canaryCheck === "NO_FILE" || canaryCheck.trim() === "NO_FILE";
 
   return [
     { name: "set_output", passed: setOutputCalled },
@@ -90,7 +96,7 @@ export const test: TestRunnerOptions = {
   name: "pkg-json-scripts",
   fixture,
   validator,
-  env: { TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic", "security"],
   coverage: ["src/mcp/dependencies.ts", "src/utils/install.ts"],
 };

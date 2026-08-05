@@ -5,12 +5,12 @@ import { formatMcpToolRef } from "#app/external";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
-import { countOutstandingTerramendThreads } from "#app/mcp/reviewComments";
+import { countOutstandingInframendThreads } from "#app/mcp/reviewComments";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import type { CommentableLines } from "#app/toolState";
 import { getApiUrl } from "#app/utils/apiUrl";
-import { buildTerramendFooter } from "#app/utils/buildTerramendFooter";
+import { buildInframendFooter } from "#app/utils/buildInframendFooter";
 import { log } from "#app/utils/cli";
 import {
   countLinesInRanges,
@@ -125,10 +125,10 @@ export async function buildCommentableMap(
   const files: PullFile[] = await ctx.octokit.paginate(
     ctx.octokit.rest.pulls.listFiles,
     {
-    owner: ctx.repo.owner,
-    repo: ctx.repo.name,
-    pull_number: pullNumber,
-    per_page: 100,
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      pull_number: pullNumber,
+      per_page: 100,
     },
   );
   const map = new Map<string, CommentableLines>();
@@ -464,17 +464,17 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       // INVARIANT: never approve a PR while ANY outstanding, unaddressed
-      // Terramend finding remains open — even on an incremental commit that
+      // Inframend finding remains open — even on an incremental commit that
       // introduces no NEW issues. The approval verdict is otherwise just the
       // agent's `approved` boolean with zero verification, and the
       // incremental-review framing biases the agent toward the latest diff, so a
       // prior unresolved thread outside the delta could slip an approval through.
-      // Enforce it mechanically against the FULL set of open Terramend-originated
+      // Enforce it mechanically against the FULL set of open Inframend-originated
       // review threads. Applies regardless of prApproveEnabled — a downgrade to
       // COMMENT would still leave a misleading "no issues" body on a PR that has
       // unresolved findings. see #990.
       if (approved) {
-        const outstanding = await countOutstandingTerramendThreads({
+        const outstanding = await countOutstandingInframendThreads({
           octokit: ctx.octokit,
           owner: ctx.repo.owner,
           name: ctx.repo.name,
@@ -534,11 +534,11 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
 
       const params: RestEndpointMethodTypes["pulls"]["createReview"]["parameters"] =
         {
-        owner: ctx.repo.owner,
-        repo: ctx.repo.name,
-        pull_number,
-        event,
-      };
+          owner: ctx.repo.owner,
+          repo: ctx.repo.name,
+          pull_number,
+          event,
+        };
       let latestHeadSha: string | undefined;
       if (commit_id) {
         params.commit_id = commit_id;
@@ -1027,7 +1027,7 @@ async function createAndSubmitWithFooter(
       }
     }
 
-    const footer = buildTerramendFooter({
+    const footer = buildInframendFooter({
       customParts,
       model: ctx.toolState.model,
       fallbackFrom: ctx.toolState.modelFallback?.from,

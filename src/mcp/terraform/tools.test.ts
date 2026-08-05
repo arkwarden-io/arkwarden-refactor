@@ -71,7 +71,7 @@ let dispatch: SpawnDispatch = () => MISSING;
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "terramend-tools-"));
+  const dir = mkdtempSync(join(tmpdir(), "inframend-tools-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);
@@ -142,22 +142,22 @@ beforeEach(() => {
   spawnSyncMock.mockReset();
   spawnSyncMock.mockImplementation(
     (cmd: unknown, args: unknown, opts: unknown) => {
-    const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");
+      const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");
       const r = dispatch(
         String(cmd),
         Array.isArray(args) ? (args as string[]) : [],
         cwd,
       );
-    if (r.missing) {
-      return {
+      if (r.missing) {
+        return {
           error: Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), {
             code: "ENOENT",
           }),
-        status: null,
-        stdout: "",
-        stderr: "",
-      };
-    }
+          status: null,
+          stdout: "",
+          stderr: "",
+        };
+      }
       return {
         status: r.status ?? 0,
         stdout: r.stdout ?? "",
@@ -266,14 +266,14 @@ describe("TerraformScanTool", () => {
       scope: "full",
       grouping: "file",
     });
-    // `terramend` is the native rule pack — it needs no binary, so it always runs
+    // `inframend` is the native rule pack — it needs no binary, so it always runs
     // and always reports last.
     expect(result.scanners_ran).toEqual([
       "terraform-fmt",
       "terraform-validate",
       "tflint",
       "trivy",
-      "terramend",
+      "inframend",
     ]);
     expect(result.scanners_skipped).toEqual([
       { source: "checkov", reason: "checkov not installed" },
@@ -769,7 +769,7 @@ describe("TerraformVerifyRemediationTool", () => {
     expect(result.scanners_ran).toEqual([
       "terraform-fmt",
       "terraform-validate",
-      "terramend",
+      "inframend",
     ]);
   });
 
@@ -974,7 +974,7 @@ describe("TerraformEmitSarifTool", () => {
 
     const result = await runTool(TerraformEmitSarifTool(makeCtx(cwd)));
 
-    const target = join(cwd, "terramend.sarif");
+    const target = join(cwd, "inframend.sarif");
     expect(result).toMatchObject({
       ok: true,
       sarif_path: target,
@@ -1298,15 +1298,15 @@ describe("TerraformPlanTool", () => {
 });
 
 describe("ReadFindingsTool", () => {
-  const savedPath = process.env.TERRAMEND_FINDINGS_PATH;
+  const savedPath = process.env.INFRAMEND_FINDINGS_PATH;
 
   beforeEach(() => {
-    delete process.env.TERRAMEND_FINDINGS_PATH;
+    delete process.env.INFRAMEND_FINDINGS_PATH;
   });
 
   afterEach(() => {
-    if (savedPath === undefined) delete process.env.TERRAMEND_FINDINGS_PATH;
-    else process.env.TERRAMEND_FINDINGS_PATH = savedPath;
+    if (savedPath === undefined) delete process.env.INFRAMEND_FINDINGS_PATH;
+    else process.env.INFRAMEND_FINDINGS_PATH = savedPath;
   });
 
   const reviewerReport = JSON.stringify({
@@ -1420,9 +1420,9 @@ describe("ReadFindingsTool", () => {
     ).rejects.toThrow(/escapes the workspace/);
   });
 
-  it("falls back to $TERRAMEND_FINDINGS_PATH when no path arg is given (operator-set, unconfined)", async () => {
+  it("falls back to $INFRAMEND_FINDINGS_PATH when no path arg is given (operator-set, unconfined)", async () => {
     const dir = makeDir({ "elsewhere.json": reviewerReport });
-    process.env.TERRAMEND_FINDINGS_PATH = join(dir, "elsewhere.json");
+    process.env.INFRAMEND_FINDINGS_PATH = join(dir, "elsewhere.json");
     const result = await runTool(ReadFindingsTool(makeCtx(makeDir())));
     expect(result).toMatchObject({
       found: true,

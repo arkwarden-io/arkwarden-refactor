@@ -1,4 +1,8 @@
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**
@@ -27,7 +31,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   expectFailure: true,
-  env: { TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic"],
   coverage: [
     "src/utils/timer.ts",

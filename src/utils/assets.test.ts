@@ -29,7 +29,7 @@ let dir: string;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  dir = mkdtempSync(path.join(tmpdir(), "terramend-assets-test-"));
+  dir = mkdtempSync(path.join(tmpdir(), "inframend-assets-test-"));
   fetchMock = vi.fn(async () => makeResponse());
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -41,7 +41,8 @@ afterEach(() => {
 
 describe("downloadAssetsInMarkdown", () => {
   it("returns the markdown unchanged and skips fetch when no asset urls are present", async () => {
-    const markdown = "plain text ![alt](https://example.com/image.png) not a github asset";
+    const markdown =
+      "plain text ![alt](https://example.com/image.png) not a github asset";
     const result = await downloadAssetsInMarkdown(markdown, dir, TOKEN);
     expect(result).toBe(markdown);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -49,9 +50,15 @@ describe("downloadAssetsInMarkdown", () => {
 
   it("downloads a github.com asset with the installation token and rewrites the url", async () => {
     const url = "https://github.com/user-attachments/assets/abc-123";
-    fetchMock.mockResolvedValueOnce(makeResponse({ contentType: "image/png", body: "png-data" }));
+    fetchMock.mockResolvedValueOnce(
+      makeResponse({ contentType: "image/png", body: "png-data" }),
+    );
 
-    const result = await downloadAssetsInMarkdown(`before ![shot](${url}) after`, dir, TOKEN);
+    const result = await downloadAssetsInMarkdown(
+      `before ![shot](${url}) after`,
+      dir,
+      TOKEN,
+    );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -68,7 +75,8 @@ describe("downloadAssetsInMarkdown", () => {
   });
 
   it("fetches signed CDN urls WITHOUT an Authorization header", async () => {
-    const url = "https://private-user-images.githubusercontent.com/1/2.png?jwt=sig";
+    const url =
+      "https://private-user-images.githubusercontent.com/1/2.png?jwt=sig";
     await downloadAssetsInMarkdown(`![cdn](${url})`, dir, TOKEN);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -112,7 +120,10 @@ describe("downloadAssetsInMarkdown", () => {
 });
 
 describe("extension resolution", () => {
-  async function localPathFor(url: string, contentType: string | null): Promise<string> {
+  async function localPathFor(
+    url: string,
+    contentType: string | null,
+  ): Promise<string> {
     fetchMock.mockResolvedValueOnce(makeResponse({ contentType }));
     const result = await downloadAssetsInMarkdown(`![x](${url})`, dir, TOKEN);
     const match = /!\[x\]\((.+)\)/.exec(result);
@@ -138,16 +149,26 @@ describe("extension resolution", () => {
     ["video/mp4", ".mp4"],
     ["video/quicktime", ".mov"],
     ["video/webm", ".webm"],
-  ])("derives %s from the response content-type as %s", async (contentType, ext) => {
-    const localPath = await localPathFor(`${base}/raw-${ext.slice(1)}`, contentType);
-    expect(localPath.endsWith(ext)).toBe(true);
-  });
+  ])(
+    "derives %s from the response content-type as %s",
+    async (contentType, ext) => {
+      const localPath = await localPathFor(
+        `${base}/raw-${ext.slice(1)}`,
+        contentType,
+      );
+      expect(localPath.endsWith(ext)).toBe(true);
+    },
+  );
 
   it("defaults to .png when neither path nor content-type resolve", async () => {
-    expect(await localPathFor(`${base}/opaque-blob`, "application/octet-stream")).toMatch(/\.png$/);
+    expect(
+      await localPathFor(`${base}/opaque-blob`, "application/octet-stream"),
+    ).toMatch(/\.png$/);
   });
 
   it("defaults to .png when the response has no content-type header at all", async () => {
-    expect(await localPathFor(`${base}/headerless-blob`, null)).toMatch(/\.png$/);
+    expect(await localPathFor(`${base}/headerless-blob`, null)).toMatch(
+      /\.png$/,
+    );
   });
 });

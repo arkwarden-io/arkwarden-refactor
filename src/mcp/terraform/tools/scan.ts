@@ -153,7 +153,7 @@ export async function runScan(
     scanSessionOf(ctx.toolState).noiseProfile ?? EMPTY_NOISE_PROFILE;
 
   // Native scanner-skip directives (#checkov:skip / #tfsec:ignore / #trivy:ignore)
-  // are honoured by their OWN scanner — so the finding never reaches Terramend's
+  // are honoured by their OWN scanner — so the finding never reaches Inframend's
   // gate or posture. Surface the ORPHANS (a skip with no corresponding concern)
   // so a directive that silently hides a real issue stays auditable. Matched
   // against the raw scan set (pre-threshold) so a below-threshold concern that
@@ -239,8 +239,8 @@ export async function runScan(
     concerns: active.map((c) => {
       const risk = scoreConcern(c, noiseProfile);
       return {
-      ...c,
-      doc_url: ruleDocUrl(c),
+        ...c,
+        doc_url: ruleDocUrl(c),
         risk_score: risk.score,
         // G7: never demote silently — the reason travels with the finding.
         ...(risk.noise

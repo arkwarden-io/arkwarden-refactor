@@ -1,6 +1,6 @@
 /**
  * LLM review-quality eval (migration plan Phase 2b). Runs a full Review-mode
- * agent run against a PR in a sandbox repo (default `terramend/test-repo`),
+ * agent run against a PR in a sandbox repo (default `inframend/test-repo`),
  * then pulls the submitted review back from GitHub and records quality
  * metrics, so the effect of a prompt/precedent change is measurable across
  * runs instead of eyeballed:
@@ -23,7 +23,7 @@
  *   - a model provider key in the environment / .env, or none to ride the
  *     free-model fallback.
  *
- * Exit codes: 0 = run completed and a terramend review was found,
+ * Exit codes: 0 = run completed and a inframend review was found,
  * 1 = agent run failed or no review landed, 2 = configuration error.
  */
 
@@ -39,7 +39,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { values } = parseArgs({
   options: {
     pr: { type: "string" },
-    repo: { type: "string", default: "terramend/test-repo" },
+    repo: { type: "string", default: "inframend/test-repo" },
     model: { type: "string" },
     timeout: { type: "string", default: "20m" },
   },
@@ -88,8 +88,8 @@ interface GhReview {
   submitted_at?: string;
 }
 
-const isTerramendLogin = (login: string | undefined): boolean =>
-  !!login && /^terramend(dev)?(\[bot\])?$/.test(login);
+const isInframendLogin = (login: string | undefined): boolean =>
+  !!login && /^inframend(dev)?(\[bot\])?$/.test(login);
 
 /** Run dev-run.ts with a pinned Review fixture, streaming its output. */
 function runReviewAgent(): Promise<{ success: boolean; runtimeMs: number }> {
@@ -101,24 +101,34 @@ function runReviewAgent(): Promise<{ success: boolean; runtimeMs: number }> {
   };
   const startedAt = Date.now();
   return new Promise((resolvePromise) => {
-    const child = spawn("node", ["dev-run.ts", "--raw", JSON.stringify(fixture)], {
-      cwd: repoRoot,
-      env: { ...process.env, GITHUB_REPOSITORY: values.repo },
-      stdio: "inherit",
-    });
+    const child = spawn(
+      "node",
+      ["dev-run.ts", "--raw", JSON.stringify(fixture)],
+      {
+        cwd: repoRoot,
+        env: { ...process.env, GITHUB_REPOSITORY: values.repo },
+        stdio: "inherit",
+      },
+    );
     child.on("error", (err) => {
       log.error(`spawn failed: ${err.message}`);
       resolvePromise({ success: false, runtimeMs: Date.now() - startedAt });
     });
     child.on("close", (code) => {
-      resolvePromise({ success: code === 0, runtimeMs: Date.now() - startedAt });
+      resolvePromise({
+        success: code === 0,
+        runtimeMs: Date.now() - startedAt,
+      });
     });
   });
 }
 
-const countMatches = (text: string, re: RegExp): number => text.match(re)?.length ?? 0;
+const countMatches = (text: string, re: RegExp): number =>
+  text.match(re)?.length ?? 0;
 
-log.info(`» reviewing ${values.repo}#${prNumber} (timeout ${values.timeout}) ...`);
+log.info(
+  `» reviewing ${values.repo}#${prNumber} (timeout ${values.timeout}) ...`,
+);
 const reviewsBefore = await gh<GhReview[]>(
   `/repos/${values.repo}/pulls/${prNumber}/reviews?per_page=100`,
 );
@@ -134,11 +144,11 @@ const reviewsAfter = await gh<GhReview[]>(
   `/repos/${values.repo}/pulls/${prNumber}/reviews?per_page=100`,
 );
 const review = reviewsAfter
-  .filter((r) => !knownReviewIds.has(r.id) && isTerramendLogin(r.user?.login))
+  .filter((r) => !knownReviewIds.has(r.id) && isInframendLogin(r.user?.login))
   .at(-1);
 if (!review) {
   log.error(
-    "run completed but no new terramend review landed on the PR — Review mode must submit exactly one",
+    "run completed but no new inframend review landed on the PR — Review mode must submit exactly one",
   );
   process.exit(1);
 }
@@ -148,7 +158,8 @@ const comments = await gh<Array<{ body: string }>>(
 );
 
 const allText = [review.body, ...comments.map((c) => c.body)].join("\n");
-const suppressedMatch = /<summary>🗑️ Suppressed findings \((\d+)\)<\/summary>/.exec(review.body);
+const suppressedMatch =
+  /<summary>🗑️ Suppressed findings \((\d+)\)<\/summary>/.exec(review.body);
 
 const metrics = {
   repo: values.repo,
@@ -165,7 +176,9 @@ const metrics = {
     important: countMatches(allText, /⚠️/g),
     informational: countMatches(allText, /ℹ️/g),
   },
-  suppressedFindings: suppressedMatch ? Number.parseInt(suppressedMatch[1] as string, 10) : 0,
+  suppressedFindings: suppressedMatch
+    ? Number.parseInt(suppressedMatch[1] as string, 10)
+    : 0,
   hasSuppressedBlock: suppressedMatch !== null,
 };
 
@@ -177,7 +190,9 @@ const outPath = join(
 );
 writeFileSync(outPath, `${JSON.stringify(metrics, null, 2)}\n`);
 
-log.info(`» review ${review.id} (${review.state}): ${comments.length} inline comment(s)`);
+log.info(
+  `» review ${review.id} (${review.state}): ${comments.length} inline comment(s)`,
+);
 log.info(
   `» severity marks: 🚨${metrics.severityCounts.critical} ⚠️${metrics.severityCounts.important} ℹ️${metrics.severityCounts.informational} · suppressed: ${metrics.suppressedFindings}`,
 );

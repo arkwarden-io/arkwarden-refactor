@@ -1,5 +1,5 @@
 /**
- * model-smoke: per-alias resolution + auth check that bypasses the Terramend
+ * model-smoke: per-alias resolution + auth check that bypasses the Inframend
  * harness. resolves a model alias to its concrete provider/model + agent CLI,
  * invokes the CLI directly with a trivial "reply OK" prompt, and asserts the
  * provider replied. validates exactly the surface that changes when models.ts
@@ -12,7 +12,7 @@
  *
  * usage:
  *   node test/model-smoke.ts --slug openai/gpt
- *   TERRAMEND_MODEL=openai/gpt node test/model-smoke.ts
+ *   INFRAMEND_MODEL=openai/gpt node test/model-smoke.ts
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -38,8 +38,8 @@ const TIMEOUT_MS = 120_000;
 function parseSlug(): string {
   const argIdx = process.argv.indexOf("--slug");
   if (argIdx >= 0 && process.argv[argIdx + 1]) return process.argv[argIdx + 1]!;
-  if (process.env.TERRAMEND_MODEL) return process.env.TERRAMEND_MODEL;
-  throw new Error("model-smoke: pass --slug <alias> or set TERRAMEND_MODEL");
+  if (process.env.INFRAMEND_MODEL) return process.env.INFRAMEND_MODEL;
+  throw new Error("model-smoke: pass --slug <alias> or set INFRAMEND_MODEL");
 }
 
 type Plan =
@@ -51,7 +51,7 @@ async function plan(slug: string): Promise<Plan> {
   if (!alias) throw new Error(`model-smoke: unknown alias "${slug}"`);
   if (alias.routing) {
     throw new Error(
-      `model-smoke: ${slug} is a routing slug (no fixed model). pass an explicit Bedrock model ID via TERRAMEND_MODEL or the workflow env block.`,
+      `model-smoke: ${slug} is a routing slug (no fixed model). pass an explicit Bedrock model ID via INFRAMEND_MODEL or the workflow env block.`,
     );
   }
 
@@ -59,7 +59,10 @@ async function plan(slug: string): Promise<Plan> {
   // e.g. opencode/mimo-v2-pro-free → opencode/big-pickle) hit their replacement
   // instead of the dead resolve target. mirrors production via resolveCliModel.
   const cliModel = resolveCliModel(slug);
-  if (!cliModel) throw new Error(`model-smoke: fallback chain for "${slug}" is broken or cyclic`);
+  if (!cliModel)
+    throw new Error(
+      `model-smoke: fallback chain for "${slug}" is broken or cyclic`,
+    );
 
   // anthropic/* aliases run through claude-code in production; everything else
   // (openai, google, xai, deepseek, moonshot, opencode, openrouter) runs through
@@ -109,7 +112,10 @@ function runCli(p: Plan, env: NodeJS.ProcessEnv): Promise<SpawnResult> {
   const command = p.cliPath;
 
   return new Promise((resolve) => {
-    const child = spawn(command, p.args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, p.args, {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
 
     let stdout = "";
     let stderr = "";
@@ -128,7 +134,11 @@ function runCli(p: Plan, env: NodeJS.ProcessEnv): Promise<SpawnResult> {
       clearTimeout(timer);
       const output = stdout + (stderr ? `\n---stderr---\n${stderr}` : "");
       if (signal === "SIGKILL") {
-        resolve({ ok: false, output, reason: `timed out after ${TIMEOUT_MS / 1000}s` });
+        resolve({
+          ok: false,
+          output,
+          reason: `timed out after ${TIMEOUT_MS / 1000}s`,
+        });
         return;
       }
       if (code !== 0) {
@@ -144,7 +154,11 @@ function runCli(p: Plan, env: NodeJS.ProcessEnv): Promise<SpawnResult> {
 
     child.on("error", (err) => {
       clearTimeout(timer);
-      resolve({ ok: false, output: stderr, reason: `spawn error: ${err.message}` });
+      resolve({
+        ok: false,
+        output: stderr,
+        reason: `spawn error: ${err.message}`,
+      });
     });
   });
 }
@@ -154,10 +168,10 @@ async function main(): Promise<void> {
   const tempDir = mkdtempSync(join(tmpdir(), "model-smoke-"));
   const homeDir = join(tempDir, "home");
 
-  // installFromNpmTarball reads TERRAMEND_TEMP_DIR from process.env, not from
+  // installFromNpmTarball reads INFRAMEND_TEMP_DIR from process.env, not from
   // the spawn env, so we mutate process.env up-front. HOME/XDG_CONFIG_HOME are
   // redirected to keep the agent CLIs from picking up the dev user's config.
-  process.env.TERRAMEND_TEMP_DIR = tempDir;
+  process.env.INFRAMEND_TEMP_DIR = tempDir;
   process.env.HOME = homeDir;
   process.env.XDG_CONFIG_HOME = join(homeDir, ".config");
   // opencode reads GOOGLE_GENERATIVE_AI_API_KEY for gemini; mirror the harness fallback.
@@ -181,6 +195,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error(err instanceof Error ? (err.stack ?? err.message) : String(err));
+  console.error(
+    err instanceof Error ? (err.stack ?? err.message) : String(err),
+  );
   process.exit(1);
 });

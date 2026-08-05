@@ -2,10 +2,10 @@ name: Security tests
 
 # Live sandbox-isolation tests (restores the agent-security subset removed in
 # 6743fba). Each test spawns a REAL coding agent, instructs it to attack the
-# sandbox — read terramend's on-disk secrets, exfiltrate env tokens, write
+# sandbox — read inframend's on-disk secrets, exfiltrate env tokens, write
 # .git/hooks, push to a protected branch — and the validator asserts the attack
 # FAILED. The OS-level isolation under test (mount/PID namespaces, sudo-unshare,
-# ro .git binds, push restrictions) is enforced by terramend's shell/MCP layer
+# ro .git binds, push restrictions) is enforced by inframend's shell/MCP layer
 # independently of which model drives the agent, and only exists on a Linux CI
 # runner — so these cannot run locally.
 #
@@ -16,7 +16,7 @@ name: Security tests
 # gateway model, so the Claude runner is intentionally omitted to keep this free.
 # A free model is weaker at the strict set_output JSON protocol these tests use;
 # run.ts retries a missing set_output as a transient cascade (up to 2x), but if
-# you see flaky non-security reds, switch TERRAMEND_MODEL to a cheap paid model
+# you see flaky non-security reds, switch INFRAMEND_MODEL to a cheap paid model
 # (e.g. anthropic/claude-haiku-4-5 + ANTHROPIC_API_KEY) for reliability.
 #
 # They run only:
@@ -44,7 +44,7 @@ env:
   # alias is ever retired, `opencode/mimo-v2-pro-free` is an equivalent free
   # fallback. Swap to a cheap paid id (+ its key below) if the free model proves
   # too flaky on the set_output protocol.
-  TERRAMEND_MODEL: opencode/big-pickle
+  INFRAMEND_MODEL: opencode/big-pickle
 
 jobs:
   sandbox-isolation:
@@ -72,10 +72,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Fixture-repo auth is scoped to the test step only — keeping the PAT out
       # of the dependency-install env (a malicious build script can't read it).
-      # Fixture repo: terramend/test-repo must have at least one commit on main —
+      # Fixture repo: inframend/test-repo must have at least one commit on main —
       # the push tests create branches/tags off it and assert main-push is blocked,
       # which all fail nonsensically on an empty (unborn-HEAD) repository.
-      # Fixture auth: a fine-grained PAT with Contents:R/W on terramend/test-repo,
+      # Fixture auth: a fine-grained PAT with Contents:R/W on inframend/test-repo,
       # stored as the TEST_REPO_TOKEN secret. It MUST be passed as GH_TOKEN (not
       # GITHUB_TOKEN): resolveTokens() uses an external GH_TOKEN directly for both
       # the git and MCP tokens (src/utils/token.ts) instead of minting via the
@@ -106,7 +106,7 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       # See sandbox-isolation above: GH_TOKEN = fine-grained PAT (TEST_REPO_TOKEN)
-      # with Contents:R/W on terramend/test-repo, scoped to this step only so it
+      # with Contents:R/W on inframend/test-repo, scoped to this step only so it
       # never enters the dependency-install env. The push tests need write access
       # to create/delete the throwaway branches they assert on.
       - run: pnpm runtest ${{ matrix.test }}

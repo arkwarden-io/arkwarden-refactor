@@ -13,7 +13,7 @@ describe("learnings tmpfile round-trip", () => {
   let dir: string;
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "terramend-learnings-test-"));
+    dir = await mkdtemp(join(tmpdir(), "inframend-learnings-test-"));
   });
 
   afterEach(async () => {

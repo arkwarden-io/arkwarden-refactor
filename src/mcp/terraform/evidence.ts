@@ -61,7 +61,7 @@ import packageJson from "#package.json" with { type: "json" };
  * per-control statements with their five-status verdict ([[verification]]), the
  * crosswalk index, and the scanner coverage — into one deterministic JSON file.
  *
- * SCHEMA / HONESTY: this is Terramend's OWN structured schema, NOT OSCAL. A
+ * SCHEMA / HONESTY: this is Inframend's OWN structured schema, NOT OSCAL. A
  * strict OSCAL (or compliance-trestle / C2P) emitter is a deliberate follow-up,
  * gated on a buyer who actually needs OSCAL — emitting OSCAL nobody consumes is
  * cost without value. The bundle is INDICATIVE alignment guidance, never an audit
@@ -109,7 +109,7 @@ import packageJson from "#package.json" with { type: "json" };
 //     codified transforms the configuration contained, and the plan that backs
 //     it. Carries the pack's own non-exhaustiveness into the signed bytes so a
 //     reader cannot mistake the transform list for a complete migration.
-export const EVIDENCE_SCHEMA = "terramend-evidence/v0.8" as const;
+export const EVIDENCE_SCHEMA = "inframend-evidence/v0.8" as const;
 export const DEFAULT_EVIDENCE_PATH = `compliance/${EVIDENCE_FILE}`;
 
 export interface EvidenceControlStatement {
@@ -287,7 +287,7 @@ export interface RefactorEquivalenceInput {
 /**
  * Build the refactor evidence statement (pure). Returns undefined when nothing
  * refactor-related happened (no equivalence proof, not a proposed-unproven b.4,
- * no external module) so the bundle omits the section entirely. Terramend asserts
+ * no external module) so the bundle omits the section entirely. Inframend asserts
  * only what the inputs prove — a failed or absent proof asserts nothing.
  */
 export function buildRefactorStatement(args: {
@@ -360,7 +360,7 @@ export function buildRefactorStatement(args: {
  *
  * A note on `source`. It records the two things the suppression pipeline
  * actually models: `inline` (a directive in the source file) and `policy` (the
- * `.terramend.yml` block). A skip written for ANOTHER scanner
+ * `.inframend.yml` block). A skip written for ANOTHER scanner
  * (`# checkov:skip=…`) is honoured and lands under `inline`, with the pipeline's
  * own `[via <tool> skip]` marker appended to its reason — so the distinction is
  * visible in the entry without this block claiming a structured tally the
@@ -374,7 +374,7 @@ export interface EvidenceSuppressionRecord {
   /** mandatory everywhere; carries the `[via <tool> skip]` marker when the
    *  directive was another scanner's rather than ours. */
   reason: string;
-  /** `inline` = a directive in the source file; `policy` = the `.terramend.yml` block. */
+  /** `inline` = a directive in the source file; `policy` = the `.inframend.yml` block. */
   source: string;
   /** ISO date the waiver lapses, or null for an open-ended one. */
   expires: string | null;
@@ -403,7 +403,7 @@ export interface EvidenceSuppressionSummary {
  */
 export interface EvidenceProvenance {
   /** resolved model specifier that drove the agent, or null (auto/unknown —
-   * e.g. a local `terramend mcp` session has no agent of its own). */
+   * e.g. a local `inframend mcp` session has no agent of its own). */
   model: string | null;
   /** the Node.js runtime the engine executed on (`process.version`). */
   node: string;
@@ -413,7 +413,7 @@ export interface EvidenceProvenance {
 }
 
 export interface EvidenceBundle {
-  /** Terramend's own schema id — explicitly NOT OSCAL (see module note). */
+  /** Inframend's own schema id — explicitly NOT OSCAL (see module note). */
   schema: typeof EVIDENCE_SCHEMA;
   /** caller-supplied ISO timestamp (kept out of the builder so it stays pure). */
   generated_at: string;
@@ -469,7 +469,7 @@ export interface EvidenceBundle {
   upgrade?: UpgradeEvidenceStatement | undefined;
   /** Ed25519 signing metadata (public key + fingerprint + the sibling `.sig`
    * carrying the detached signature over this file's exact bytes), or an
-   * explicit null when no TERRAMEND_SIGNING_KEY is configured — never fake. */
+   * explicit null when no INFRAMEND_SIGNING_KEY is configured — never fake. */
   signature: SignatureMetadata | null;
   /** §5.16 always-present eIDAS assurance declaration: which electronic-seal
    * tier the `signature` above actually reaches, and — the load-bearing half —
@@ -538,21 +538,21 @@ export function buildEvidenceBundle(args: {
   const concernById = new Map((args.concerns ?? []).map((c) => [c.id, c]));
   const control_statements: EvidenceControlStatement[] = crosswalk.entries.map(
     (e) => {
-    const concern = concernById.get(e.concern_id);
-    return {
-      concern_id: e.concern_id,
-      rule_id: e.rule_id,
-      status: e.status,
-      ...(concern
-        ? {
-            concern_key: concernKeyOf(concern),
-            severity: concern.severity,
-            file: concern.location.file,
-            line: concern.location.line,
-          }
-        : {}),
-      controls: e.controls,
-    };
+      const concern = concernById.get(e.concern_id);
+      return {
+        concern_id: e.concern_id,
+        rule_id: e.rule_id,
+        status: e.status,
+        ...(concern
+          ? {
+              concern_key: concernKeyOf(concern),
+              severity: concern.severity,
+              file: concern.location.file,
+              line: concern.location.line,
+            }
+          : {}),
+        controls: e.controls,
+      };
     },
   );
   return {
@@ -624,23 +624,23 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         const configured = ctx.payload.severityThreshold as
           | Severity
           | undefined;
-      const threshold: Severity = severity_threshold ?? configured ?? "low";
+        const threshold: Severity = severity_threshold ?? configured ?? "low";
         const { cwd, open, scorecard, crosswalk } = runAssessmentPipeline(
           ctx,
           threshold,
         );
 
-      // refactor statement (omitted on a non-refactor run): the recorded keys-free
-      // equivalence proof + adopted-module provenance + the proposed-unproven marker.
-      const session = scanSessionOf(ctx.toolState);
-      const refactor = buildRefactorStatement({
-        equivalence: session.refactorEquivalence,
-        provenance: collectWorkspaceProvenance(cwd),
-        proposedUnproven: proposed_unproven ?? false,
-      });
-      // surface the proposed-unproven verdict to the Cloud report (cloudReport.ts):
-      // an equivalence proof, when present, takes precedence, so only record the
-      // flag when the statement actually resolved to proposed-unproven.
+        // refactor statement (omitted on a non-refactor run): the recorded keys-free
+        // equivalence proof + adopted-module provenance + the proposed-unproven marker.
+        const session = scanSessionOf(ctx.toolState);
+        const refactor = buildRefactorStatement({
+          equivalence: session.refactorEquivalence,
+          provenance: collectWorkspaceProvenance(cwd),
+          proposedUnproven: proposed_unproven ?? false,
+        });
+        // surface the proposed-unproven verdict to the Cloud report (cloudReport.ts):
+        // an equivalence proof, when present, takes precedence, so only record the
+        // flag when the statement actually resolved to proposed-unproven.
         if (refactor?.proposed_unproven)
           session.refactorProposedUnproven = true;
         // cost statement (omitted unless terraform_emit_cost ran): the SAME idle-floor
@@ -657,29 +657,29 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         // no plan becomes the `no-plan` verdict rather than a silent omission.
         const upgrade = upgradeStatementOf(session);
 
-      // SECURITY: confine the agent-supplied path to the workspace (same guard as
-      // terraform_emit_sarif) so it can't clobber arbitrary files on the runner.
+        // SECURITY: confine the agent-supplied path to the workspace (same guard as
+        // terraform_emit_sarif) so it can't clobber arbitrary files on the runner.
         const target = resolveWithinCwd(
           cwd,
           output_path ?? DEFAULT_EVIDENCE_PATH,
         );
-      // Ed25519 signing (opt-in via TERRAMEND_SIGNING_KEY). A set-but-malformed
-      // key throws here — a configured signer must never silently emit unsigned.
-      const signingKey = loadSigningKey();
-      const sigPath = `${target}.sig`;
-      const gh = githubContext();
-      const bundle = buildEvidenceBundle({
-        scorecard,
-        crosswalk,
-        concerns: open,
-        subject: {
-          scanned_dir: cwd,
-          repo: gh.repository,
-          ref: gh.refName,
-          commit: gh.sha,
-        },
-        generatedAt: new Date().toISOString(),
-        refactor,
+        // Ed25519 signing (opt-in via INFRAMEND_SIGNING_KEY). A set-but-malformed
+        // key throws here — a configured signer must never silently emit unsigned.
+        const signingKey = loadSigningKey();
+        const sigPath = `${target}.sig`;
+        const gh = githubContext();
+        const bundle = buildEvidenceBundle({
+          scorecard,
+          crosswalk,
+          concerns: open,
+          subject: {
+            scanned_dir: cwd,
+            repo: gh.repository,
+            ref: gh.refName,
+            commit: gh.sha,
+          },
+          generatedAt: new Date().toISOString(),
+          refactor,
           cost,
           drift,
           upgrade,
@@ -694,38 +694,38 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
           signature: signingKey
             ? signatureMetadata(signingKey, basename(sigPath))
             : null,
-      });
-      const bytes = `${JSON.stringify(bundle, null, 2)}\n`;
-      // the default compliance/ dir may not exist yet on a first run.
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, bytes);
-      // detached signature over the EXACT bytes written (builder is deterministic,
-      // so no canonicaliser) — verify with `terramend verify-evidence`.
+        });
+        const bytes = `${JSON.stringify(bundle, null, 2)}\n`;
+        // the default compliance/ dir may not exist yet on a first run.
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, bytes);
+        // detached signature over the EXACT bytes written (builder is deterministic,
+        // so no canonicaliser) — verify with `inframend verify-evidence`.
         if (signingKey)
           writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
 
-      // Second tier: keyless Sigstore attestation (opt-in via TERRAMEND_KEYLESS_SIGNING,
-      // CI-only). Best-effort — a Fulcio/Rekor failure logs and leaves the evidence
-      // (+ Ed25519 sig) intact rather than aborting the emit. The in-toto statement's
-      // subject is this file (by sha256 digest), so the attestation binds the exact
-      // bytes to the workflow's OIDC identity, auditable in the public Rekor log.
-      let keylessBundleFile: string | undefined;
-      if (keylessSigningPossible()) {
-        try {
-          const statement = buildInTotoStatement({
-            subjectName: basename(target),
-            artifactBytes: bytes,
-            predicate: {
-              posture: bundle.posture,
-              control_statements: bundle.control_statements.length,
-              verification: bundle.summary.verification,
-              tool: bundle.tool,
-              generated_at: bundle.generated_at,
-              subject: bundle.subject,
-            },
-          });
-          const sigstoreBundle = await keylessSignStatement(statement);
-          keylessBundleFile = keylessBundlePath(target);
+        // Second tier: keyless Sigstore attestation (opt-in via INFRAMEND_KEYLESS_SIGNING,
+        // CI-only). Best-effort — a Fulcio/Rekor failure logs and leaves the evidence
+        // (+ Ed25519 sig) intact rather than aborting the emit. The in-toto statement's
+        // subject is this file (by sha256 digest), so the attestation binds the exact
+        // bytes to the workflow's OIDC identity, auditable in the public Rekor log.
+        let keylessBundleFile: string | undefined;
+        if (keylessSigningPossible()) {
+          try {
+            const statement = buildInTotoStatement({
+              subjectName: basename(target),
+              artifactBytes: bytes,
+              predicate: {
+                posture: bundle.posture,
+                control_statements: bundle.control_statements.length,
+                verification: bundle.summary.verification,
+                tool: bundle.tool,
+                generated_at: bundle.generated_at,
+                subject: bundle.subject,
+              },
+            });
+            const sigstoreBundle = await keylessSignStatement(statement);
+            keylessBundleFile = keylessBundlePath(target);
             writeFileSync(
               keylessBundleFile,
               `${JSON.stringify(sigstoreBundle, null, 2)}\n`,
@@ -733,38 +733,38 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
             log.info(
               `» terraform_emit_evidence: keyless Sigstore attestation → ${keylessBundleFile}`,
             );
-        } catch (e) {
-          log.warning(
-            `» terraform_emit_evidence: keyless signing failed (evidence still emitted): ${e instanceof Error ? e.message : String(e)}`,
-          );
+          } catch (e) {
+            log.warning(
+              `» terraform_emit_evidence: keyless signing failed (evidence still emitted): ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
         }
-      }
-      log.info(
-        `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}` +
-          (signingKey
-            ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)`
-            : " (unsigned — no TERRAMEND_SIGNING_KEY)"),
-      );
-      return toolOk({
-        output_path: target,
-        posture: bundle.posture,
-        statements: bundle.control_statements.length,
-        verification: bundle.summary.verification,
+        log.info(
+          `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}` +
+            (signingKey
+              ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)`
+              : " (unsigned — no INFRAMEND_SIGNING_KEY)"),
+        );
+        return toolOk({
+          output_path: target,
+          posture: bundle.posture,
+          statements: bundle.control_statements.length,
+          verification: bundle.summary.verification,
           ...(bundle.refactor
             ? { refactor_verdict: bundle.refactor.verdict }
             : {}),
-        signed: signingKey !== null,
-        ...(signingKey
+          signed: signingKey !== null,
+          ...(signingKey
             ? {
                 signature_path: sigPath,
                 key_fingerprint_sha256: signingKey.fingerprint,
               }
-          : {}),
-        keyless_signed: keylessBundleFile !== undefined,
+            : {}),
+          keyless_signed: keylessBundleFile !== undefined,
           ...(keylessBundleFile
             ? { keyless_bundle_path: keylessBundleFile }
             : {}),
-      });
+        });
       },
     ),
   });

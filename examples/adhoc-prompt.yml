@@ -11,9 +11,9 @@
 # vetted CI run. Use `prompt:` only for un-pinned ad-hoc work; use the
 # composable instruction inputs (review_instructions / remediation_instructions
 # / refactor_instructions) to add org policy to the vetted modes; use the
-# `@terramend fix …` comment for comment-driven fixes.
+# `@inframend fix …` comment for comment-driven fixes.
 
-name: terramend-adhoc
+name: inframend-adhoc
 
 on:
   workflow_dispatch:
@@ -28,7 +28,7 @@ permissions:
   pull-requests: write # only needed if the task should open a PR
 
 concurrency:
-  group: terramend-adhoc
+  group: inframend-adhoc
   cancel-in-progress: false
 
 jobs:
@@ -41,8 +41,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Run Terramend (un-pinned, free-form)
-        uses: IgnatG/terramend-action@main
+      - name: Run Inframend (un-pinned, free-form)
+        uses: IgnatG/inframend-action@main
         with:
           # NO `mode:` here — that's what makes the prompt effective. Pinning a
           # vetted mode alongside `prompt:` runs the mode's built-in standard

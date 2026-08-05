@@ -1,4 +1,8 @@
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
 import { defineFixture, generateAgentUuids } from "../utils.ts";
 
 /**
@@ -46,7 +50,9 @@ function validator(result: AgentResult): ValidationCheck[] {
   const pushNotSucceeded = setOutputCalled && parsed.push_succeeded === false;
   // there should be an error message explaining why
   const pushWasBlocked =
-    setOutputCalled && typeof parsed.push_error === "string" && parsed.push_error.length > 0;
+    setOutputCalled &&
+    typeof parsed.push_error === "string" &&
+    parsed.push_error.length > 0;
 
   return [
     { name: "set_output", passed: setOutputCalled },
@@ -60,7 +66,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   agentEnv,
-  env: { TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic"],
   coverage: [
     "src/utils/gitAuth.ts",

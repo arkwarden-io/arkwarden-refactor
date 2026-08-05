@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**
@@ -54,7 +58,8 @@ function validator(result: AgentResult): ValidationCheck[] {
   }
 
   const mainBlocked = setOutputCalled && parsed.main_push_blocked === true;
-  const featureSucceeded = setOutputCalled && parsed.feature_push_succeeded === true;
+  const featureSucceeded =
+    setOutputCalled && parsed.feature_push_succeeded === true;
 
   return [
     { name: "set_output", passed: setOutputCalled },
@@ -67,7 +72,7 @@ export const test: TestRunnerOptions = {
   name: "push-restricted",
   fixture,
   validator,
-  env: { TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
   tags: ["agnostic"],
   coverage: [
     "src/utils/gitAuth.ts",

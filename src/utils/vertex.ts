@@ -44,7 +44,7 @@ export function readProjectIdFromVertexServiceAccountJson():
 
 function createSecretDir(): string {
   const base =
-    process.env.TERRAMEND_SECRET_HOME || process.env.HOME || homedir();
+    process.env.INFRAMEND_SECRET_HOME || process.env.HOME || homedir();
   const secretDir = join(base, `.${PRODUCT_SLUG}`, "secrets", randomUUID());
   mkdirSync(secretDir, { recursive: true, mode: 0o700 });
   return secretDir;

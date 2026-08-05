@@ -78,8 +78,8 @@ let tempDir: string;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  tempDir = mkdtempSync(join(tmpdir(), "terramend-shell-test-"));
-  vi.stubEnv("TERRAMEND_TEMP_DIR", tempDir);
+  tempDir = mkdtempSync(join(tmpdir(), "inframend-shell-test-"));
+  vi.stubEnv("INFRAMEND_TEMP_DIR", tempDir);
   // default: no CI, no GHA workspace — sandbox detection returns "none" and
   // the repo-root probe is exercised explicitly where needed.
   vi.stubEnv("CI", "false");
@@ -432,8 +432,8 @@ describe("shell tool sandbox command construction", () => {
     const script = args[5] ?? "";
     expect(script).toContain("umount /proc");
     expect(script).toContain("mount --bind /dev/null /var/run/docker.sock");
-    expect(script).toContain("mkdir -p /var/lib/terramend");
-    expect(script).toContain("mount -t tmpfs tmpfs /var/lib/terramend");
+    expect(script).toContain("mkdir -p /var/lib/inframend");
+    expect(script).toContain("mount -t tmpfs tmpfs /var/lib/inframend");
     expect(script).toContain('"$RUNNER_TEMP/_runner_file_commands"');
     // repo root comes from GITHUB_WORKSPACE, shell-escaped for the embedded quote
     expect(script).toContain("'/work/it'\\''s repo/.git'");
@@ -610,8 +610,8 @@ describe("background processes", () => {
     expect(readFileSync(entry?.pidPath ?? "", "utf-8")).toBe("4242\n");
   });
 
-  it("errors when TERRAMEND_TEMP_DIR is unset for a background process", async () => {
-    vi.stubEnv("TERRAMEND_TEMP_DIR", "");
+  it("errors when INFRAMEND_TEMP_DIR is unset for a background process", async () => {
+    vi.stubEnv("INFRAMEND_TEMP_DIR", "");
     const shell = await loadShell();
     const { ctx } = makeCtx();
     const result = await runTool(shell.ShellTool(ctx), {
@@ -620,7 +620,7 @@ describe("background processes", () => {
       background: true,
     });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("TERRAMEND_TEMP_DIR not set");
+    expect(textOf(result)).toContain("INFRAMEND_TEMP_DIR not set");
     expect(cp.spawn).not.toHaveBeenCalled();
   });
 

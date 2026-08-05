@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { assessPosture, buildAssessment, renderAssessmentMarkdown } from "#app/mcp/assess";
+import {
+  assessPosture,
+  buildAssessment,
+  renderAssessmentMarkdown,
+} from "#app/mcp/assess";
 import { buildCrosswalkReport } from "#app/mcp/crosswalk";
 import type { LanguageScope } from "#app/mcp/terraform/iacLanguages";
-import type { Concern, ScannerOutcome, Severity } from "#app/mcp/terraform/types";
+import type {
+  Concern,
+  ScannerOutcome,
+  Severity,
+} from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 
 /** build a scorecard with the verification summary the tool would attach. An
@@ -11,11 +19,19 @@ import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 function assess(
   concerns: Concern[],
   crosswalk = buildCrosswalkReport(
-    concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+    concerns.map((c) => ({
+      id: c.id,
+      rule_id: c.rule_id,
+      evidence: c.evidence,
+    })),
   ),
   outcomes: ScannerOutcome[] = [],
 ) {
-  return buildAssessment(concerns, crosswalk, buildVerificationSummary(concerns, outcomes));
+  return buildAssessment(
+    concerns,
+    crosswalk,
+    buildVerificationSummary(concerns, outcomes),
+  );
 }
 
 let n = 0;
@@ -60,10 +76,17 @@ describe("buildAssessment", () => {
         rule_id: "trivy:AVD-AWS-0088",
         evidence: "S3 bucket is unencrypted at rest",
       }),
-      concern("high", { rule_id: "checkov:CKV_AWS_260", evidence: "0.0.0.0/0 ingress is public" }),
+      concern("high", {
+        rule_id: "checkov:CKV_AWS_260",
+        evidence: "0.0.0.0/0 ingress is public",
+      }),
     ];
     const crosswalk = buildCrosswalkReport(
-      concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+      concerns.map((c) => ({
+        id: c.id,
+        rule_id: c.rule_id,
+        evidence: c.evidence,
+      })),
     );
     const s = assess(concerns, crosswalk);
 
@@ -73,7 +96,11 @@ describe("buildAssessment", () => {
     expect(s.by_severity.high).toBe(1);
     expect(s.by_severity.low).toBe(1);
     // top risks are severity-ordered (critical → high → low)
-    expect(s.top_risks.map((r) => r.severity)).toEqual(["critical", "high", "low"]);
+    expect(s.top_risks.map((r) => r.severity)).toEqual([
+      "critical",
+      "high",
+      "low",
+    ]);
     // encryption + public-exposure concerns map to controls; the required_version
     // one doesn't → unmapped. frameworks touched is non-empty.
     expect(s.compliance.frameworks.length).toBeGreaterThan(0);
@@ -118,9 +145,18 @@ describe("buildAssessment", () => {
       },
     };
     const crosswalk = buildCrosswalkReport(
-      [open].map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+      [open].map((c) => ({
+        id: c.id,
+        rule_id: c.rule_id,
+        evidence: c.evidence,
+      })),
     );
-    const s = buildAssessment([open], crosswalk, buildVerificationSummary([open], []), [waived]);
+    const s = buildAssessment(
+      [open],
+      crosswalk,
+      buildVerificationSummary([open], []),
+      [waived],
+    );
     expect(s.total).toBe(1); // the waived concern is not counted in the posture
     expect(s.waivers).toHaveLength(1);
     expect(s.waivers[0]).toMatchObject({
@@ -133,13 +169,24 @@ describe("buildAssessment", () => {
 
   it("attaches the five-status verification summary (fail vs not-code-verifiable + coverage)", () => {
     const concerns = [
-      concern("critical", { rule_id: "trivy:AVD-AWS-0088", evidence: "S3 unencrypted at rest" }),
+      concern("critical", {
+        rule_id: "trivy:AVD-AWS-0088",
+        evidence: "S3 unencrypted at rest",
+      }),
       // an IAM least-privilege concern is a human decision → not-code-verifiable.
-      concern("high", { rule_id: "checkov:CKV_AWS_1", evidence: "IAM policy uses a wildcard *" }),
+      concern("high", {
+        rule_id: "checkov:CKV_AWS_1",
+        evidence: "IAM policy uses a wildcard *",
+      }),
     ];
     const outcomes: ScannerOutcome[] = [
       { source: "trivy", ran: true, concerns: [] },
-      { source: "tflint", ran: false, skipped_reason: "licence-gated", concerns: [] },
+      {
+        source: "tflint",
+        ran: false,
+        skipped_reason: "licence-gated",
+        concerns: [],
+      },
     ];
     const s = assess(concerns, undefined, outcomes);
     expect(s.verification.counts.fail).toBe(1);
@@ -154,10 +201,17 @@ describe("buildAssessment", () => {
 describe("renderAssessmentMarkdown", () => {
   it("renders the posture banner, counts, top risks and the indicative-crosswalk note", () => {
     const concerns = [
-      concern("critical", { rule_id: "trivy:AVD-AWS-0088", evidence: "unencrypted at rest" }),
+      concern("critical", {
+        rule_id: "trivy:AVD-AWS-0088",
+        evidence: "unencrypted at rest",
+      }),
     ];
     const crosswalk = buildCrosswalkReport(
-      concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+      concerns.map((c) => ({
+        id: c.id,
+        rule_id: c.rule_id,
+        evidence: c.evidence,
+      })),
     );
     const md = renderAssessmentMarkdown(assess(concerns, crosswalk));
     expect(md).toContain("[!CAUTION]");
@@ -179,7 +233,10 @@ describe("renderAssessmentMarkdown", () => {
   it("leads with the Cyber Essentials posture headline", () => {
     const md = renderAssessmentMarkdown(
       assess([
-        concern("critical", { rule_id: "trivy:AVD-AWS-0088", evidence: "unencrypted at rest" }),
+        concern("critical", {
+          rule_id: "trivy:AVD-AWS-0088",
+          evidence: "unencrypted at rest",
+        }),
       ]),
     );
     expect(md).toMatch(/Cyber Essentials posture: \d+ \/ 100/);
@@ -188,7 +245,10 @@ describe("renderAssessmentMarkdown", () => {
 
   it("renders the run-to-run delta line when a baseline delta is supplied", () => {
     const md = renderAssessmentMarkdown(assess([concern("high")]), {
-      delta: { delta: { added: 2, fixed: 3, unchanged: 12 }, since: "2026-06-01" },
+      delta: {
+        delta: { added: 2, fixed: 3, unchanged: 12 },
+        since: "2026-06-01",
+      },
     });
     expect(md).toContain("Since baseline (2026-06-01)");
     expect(md).toContain("2 new");
@@ -198,21 +258,43 @@ describe("renderAssessmentMarkdown", () => {
 
   it("reads 'no status changes' when nothing was added or fixed since baseline", () => {
     const md = renderAssessmentMarkdown(assess([concern("high")]), {
-      delta: { delta: { added: 0, fixed: 0, unchanged: 5 }, since: "2026-06-01" },
+      delta: {
+        delta: { added: 0, fixed: 0, unchanged: 5 },
+        since: "2026-06-01",
+      },
     });
     expect(md).toContain("no status changes");
   });
 
   it("renders the waiver audit block with reason, source and expiry honesty", () => {
-    const open = concern("high", { rule_id: "checkov:CKV_AWS_260", evidence: "public ingress" });
+    const open = concern("high", {
+      rule_id: "checkov:CKV_AWS_260",
+      evidence: "public ingress",
+    });
     const waived: Concern = {
-      ...concern("critical", { rule_id: "trivy:AVD-AWS-0088", evidence: "unencrypted" }),
-      suppression: { source: "inline", reason: "accepted by security", expires: null },
+      ...concern("critical", {
+        rule_id: "trivy:AVD-AWS-0088",
+        evidence: "unencrypted",
+      }),
+      suppression: {
+        source: "inline",
+        reason: "accepted by security",
+        expires: null,
+      },
     };
     const crosswalk = buildCrosswalkReport(
-      [open].map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+      [open].map((c) => ({
+        id: c.id,
+        rule_id: c.rule_id,
+        evidence: c.evidence,
+      })),
     );
-    const s = buildAssessment([open], crosswalk, buildVerificationSummary([open], []), [waived]);
+    const s = buildAssessment(
+      [open],
+      crosswalk,
+      buildVerificationSummary([open], []),
+      [waived],
+    );
     const md = renderAssessmentMarkdown(s);
     expect(md).toContain("Accepted / waived findings (1)");
     expect(md).toContain("accepted by security");
@@ -223,12 +305,12 @@ describe("renderAssessmentMarkdown", () => {
   it("ends with the in-comment Remediate CTA when there are open concerns", () => {
     const md = renderAssessmentMarkdown(assess([concern("high")]));
     expect(md).toContain("Fix it from here");
-    expect(md).toContain("@terramend fix all high-severity");
+    expect(md).toContain("@inframend fix all high-severity");
   });
 
   it("omits the Remediate CTA on a clean report (nothing to fix)", () => {
     const md = renderAssessmentMarkdown(assess([]));
-    expect(md).not.toContain("@terramend fix");
+    expect(md).not.toContain("@inframend fix");
   });
 });
 
@@ -244,7 +326,11 @@ describe("multi-language Assess (§5.9)", () => {
 
   function assessLang(concerns: Concern[], languageScope: LanguageScope) {
     const crosswalk = buildCrosswalkReport(
-      concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+      concerns.map((c) => ({
+        id: c.id,
+        rule_id: c.rule_id,
+        evidence: c.evidence,
+      })),
     );
     return buildAssessment(
       concerns,
@@ -279,7 +365,11 @@ describe("multi-language Assess (§5.9)", () => {
     expect(s.languages.by_language.terraform).toBe(1);
     expect(s.languages.by_language.dockerfile).toBe(1);
     expect(s.languages.by_language.kubernetes).toBe(1);
-    expect(s.languages.scanned).toEqual(["terraform", "dockerfile", "kubernetes"]);
+    expect(s.languages.scanned).toEqual([
+      "terraform",
+      "dockerfile",
+      "kubernetes",
+    ]);
   });
 
   it("surfaces an unscannable detected language honestly (never scanned-and-silent)", () => {
@@ -287,7 +377,9 @@ describe("multi-language Assess (§5.9)", () => {
       [concern("high")],
       scope({
         detected: ["terraform", "pulumi"],
-        unsupported: [{ language: "pulumi", reason: "no static scanner covers Pulumi" }],
+        unsupported: [
+          { language: "pulumi", reason: "no static scanner covers Pulumi" },
+        ],
       }),
     );
     expect(s.languages.unsupported).toEqual([
@@ -300,7 +392,12 @@ describe("multi-language Assess (§5.9)", () => {
 
   it("renders the breadth block + the Remediate-scope caveat when a non-TF language is scanned", () => {
     const s = assessLang(
-      [concern("high", { language: "dockerfile", location: { file: "Dockerfile", line: 1 } })],
+      [
+        concern("high", {
+          language: "dockerfile",
+          location: { file: "Dockerfile", line: 1 },
+        }),
+      ],
       scope({
         scanned: ["terraform", "dockerfile"],
         detected: ["terraform", "dockerfile"],
@@ -313,12 +410,15 @@ describe("multi-language Assess (§5.9)", () => {
     expect(md).toContain("assessed, not auto-remediated");
   });
 
-  it("suppresses the '@terramend fix' CTA when the open findings are all non-Terraform", () => {
+  it("suppresses the '@inframend fix' CTA when the open findings are all non-Terraform", () => {
     // the fix loop is Terraform-only, so a repo whose findings are all Dockerfile/
     // Kubernetes must NOT be told to run a fix command that would be a no-op.
     const s = assessLang(
       [
-        concern("high", { language: "dockerfile", location: { file: "Dockerfile", line: 1 } }),
+        concern("high", {
+          language: "dockerfile",
+          location: { file: "Dockerfile", line: 1 },
+        }),
         concern("medium", {
           language: "kubernetes",
           location: { file: "k8s/deploy.yaml", line: 2 },
@@ -330,7 +430,7 @@ describe("multi-language Assess (§5.9)", () => {
       }),
     );
     const md = renderAssessmentMarkdown(s);
-    expect(md).not.toContain("@terramend fix");
+    expect(md).not.toContain("@inframend fix");
     // but the honest "fix by hand" caveat is still present.
     expect(md).toContain("assessed, not auto-remediated");
   });
@@ -339,18 +439,23 @@ describe("multi-language Assess (§5.9)", () => {
     const s = assessLang(
       [
         concern("high", { location: { file: "main.tf", line: 1 } }),
-        concern("high", { language: "dockerfile", location: { file: "Dockerfile", line: 2 } }),
+        concern("high", {
+          language: "dockerfile",
+          location: { file: "Dockerfile", line: 2 },
+        }),
       ],
       scope({
         scanned: ["terraform", "dockerfile"],
         detected: ["terraform", "dockerfile"],
       }),
     );
-    expect(renderAssessmentMarkdown(s)).toContain("@terramend fix");
+    expect(renderAssessmentMarkdown(s)).toContain("@inframend fix");
   });
 
   it("keeps the Terraform-only report byte-for-byte (no breadth block, Terraform title)", () => {
-    const withScope = renderAssessmentMarkdown(assessLang([concern("high")], scope()));
+    const withScope = renderAssessmentMarkdown(
+      assessLang([concern("high")], scope()),
+    );
     const withoutScope = renderAssessmentMarkdown(assess([concern("high")]));
     expect(withScope).toContain("## Terraform best-practice assessment");
     expect(withScope).not.toContain("IaC languages scanned");

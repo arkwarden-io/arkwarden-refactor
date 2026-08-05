@@ -1,7 +1,7 @@
-name: Terramend (self-hosted runner)
+name: Inframend (self-hosted runner)
 
-# Run Terramend on YOUR OWN self-hosted GitHub Actions runner instead of a
-# GitHub-hosted one. Terramend is a standard Action, so this is just a different
+# Run Inframend on YOUR OWN self-hosted GitHub Actions runner instead of a
+# GitHub-hosted one. Inframend is a standard Action, so this is just a different
 # `runs-on:` — but it unlocks the fully-sovereign setup: pair a self-hosted runner
 # with a self-hosted model and the run never leaves your network.
 #
@@ -9,11 +9,11 @@ name: Terramend (self-hosted runner)
 #  - Your Terraform / state lives behind a private network the GitHub-hosted
 #    runners can't reach.
 #  - Compliance requires the run (and the model) to stay inside your perimeter.
-#  - You want zero model egress: point Terramend at a self-hosted OpenAI-compatible
+#  - You want zero model egress: point Inframend at a self-hosted OpenAI-compatible
 #    server (vLLM / Ollama / TGI) running on the same network.
 #
 # ── RUNNER PREREQUISITES ─────────────────────────────────────────────────────
-#  The runner needs the deterministic scanners Terramend shells out to: terraform,
+#  The runner needs the deterministic scanners Inframend shells out to: terraform,
 #  trivy, checkov (and optionally tflint). Two ways to provide them:
 #    A. Internet-connected runner — keep the `Setup *` steps below (they download
 #       the tools per run, same as a GitHub-hosted runner).
@@ -38,10 +38,10 @@ on:
 permissions:
   contents: write # push the remediate/<group-id> branch
   pull-requests: write # open the remediation PR
-  security-events: write # upload terramend.sarif into Security → Code scanning
+  security-events: write # upload inframend.sarif into Security → Code scanning
 
 concurrency:
-  group: terramend-self-hosted-runner
+  group: inframend-self-hosted-runner
   cancel-in-progress: false
 
 jobs:
@@ -71,8 +71,8 @@ jobs:
       - name: Install checkov
         run: pipx install checkov || pip3 install --user checkov
 
-      - name: Terramend remediation (self-hosted)
-        uses: IgnatG/terramend-action@main # or a commit SHA for stricter supply-chain control
+      - name: Inframend remediation (self-hosted)
+        uses: IgnatG/inframend-action@main # or a commit SHA for stricter supply-chain control
         with:
           # `mode: remediate` ships the engine-owned vetted standard — no prompt.
           mode: remediate
@@ -87,7 +87,7 @@ jobs:
           model: openai-compatible/byok
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # ── sovereign, no-egress model ─ point Terramend at YOUR endpoint ──────
+          # ── sovereign, no-egress model ─ point Inframend at YOUR endpoint ──────
           # Any OpenAI-compatible server works: a self-hosted vLLM / Ollama / TGI, a
           # HuggingFace Inference Endpoint, or Azure OpenAI. OPENAI_COMPATIBLE_API_KEY
           # is optional — omit it for a keyless local server (e.g. Ollama).
@@ -96,8 +96,8 @@ jobs:
           OPENAI_COMPATIBLE_API_KEY: ${{ secrets.OPENAI_COMPATIBLE_API_KEY }} # optional — omit for keyless servers
 
       - name: Upload SARIF to code scanning
-        if: always() && hashFiles('terramend.sarif') != ''
+        if: always() && hashFiles('inframend.sarif') != ''
         continue-on-error: true # don't fail the run if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
-          sarif_file: terramend.sarif
+          sarif_file: inframend.sarif

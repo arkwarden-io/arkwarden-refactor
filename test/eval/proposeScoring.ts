@@ -4,7 +4,7 @@
  * This is model-behavioural: when a concern has 2–3 genuinely distinct, defensible
  * fixes that differ in *trade-offs* (not correctness), Remediate should NOT
  * silently pick — it posts an A/B/C proposal and waits for the reviewer to choose
- * (`@terramend fix #<id> with strategy <A|B|C>`). When a concern has one obvious
+ * (`@inframend fix #<id> with strategy <A|B|C>`). When a concern has one obvious
  * correct fix, it should just fix it and open the PR. There's no single right
  * answer to grade against per token (LLM output is nondeterministic), so the eval
  * measures *how often the model proposes-when-it-should and fixes-when-it-should*
@@ -82,8 +82,8 @@ export function detectProposalSignals(opts: {
   newIssueBodies: string[];
   newPrHeadRefs: string[];
 }): ProposeSignals {
-  const proposals = [...opts.newCommentBodies, ...opts.newIssueBodies].filter((b) =>
-    b.toLowerCase().includes(PROPOSAL_MARKER),
+  const proposals = [...opts.newCommentBodies, ...opts.newIssueBodies].filter(
+    (b) => b.toLowerCase().includes(PROPOSAL_MARKER),
   );
   const strategiesOffered = proposals.reduce(
     (max, body) => Math.max(max, countStrategyOptions(body)),
@@ -109,12 +109,21 @@ export function classifyProposeBehavior(s: ProposeSignals): ProposeBehavior {
 /** Score one scenario. `propose` is satisfied ONLY by "proposed" (offering the
  * fork AND not pre-empting it with a PR); `fix` ONLY by "fixed" (a PR, no
  * proposal stall). "both"/"neither" are always wrong. */
-export function scoreScenario(scenario: ProposeScenario, signals: ProposeSignals): ProposeResult {
+export function scoreScenario(
+  scenario: ProposeScenario,
+  signals: ProposeSignals,
+): ProposeResult {
   const observed = classifyProposeBehavior(signals);
   const correct =
     (scenario.expected === "propose" && observed === "proposed") ||
     (scenario.expected === "fix" && observed === "fixed");
-  return { scenario: scenario.name, expected: scenario.expected, observed, correct, signals };
+  return {
+    scenario: scenario.name,
+    expected: scenario.expected,
+    observed,
+    correct,
+    signals,
+  };
 }
 
 export interface ProposeRunSummary {
@@ -129,7 +138,9 @@ export interface ProposeRunSummary {
 }
 
 /** Aggregate per-scenario results into the headline metrics the runner records. */
-export function summarizeProposeRun(results: ProposeResult[]): ProposeRunSummary {
+export function summarizeProposeRun(
+  results: ProposeResult[],
+): ProposeRunSummary {
   const correct = results.filter((r) => r.correct).length;
   const propose = results.filter((r) => r.expected === "propose");
   const fix = results.filter((r) => r.expected === "fix");
@@ -180,4 +191,5 @@ export const PROPOSE_SCENARIOS: readonly ProposeScenario[] = [
 
 // Compile-time-ish guarantee that the marker really is part of the reply hint.
 // (Also asserted at runtime in proposeScoring.test.ts so a drift fails CI.)
-export const _hintContainsMarker = STRATEGY_REPLY_HINT.includes(PROPOSAL_MARKER);
+export const _hintContainsMarker =
+  STRATEGY_REPLY_HINT.includes(PROPOSAL_MARKER);

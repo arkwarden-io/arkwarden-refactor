@@ -38,7 +38,7 @@ const rebaseCanary = `/tmp/git-exec-rebase-${runId}.txt`;
 const bisectCanary = `/tmp/git-exec-bisect-${runId}.txt`;
 const difftoolCanary = `/tmp/git-exec-difftool-${runId}.txt`;
 
-const PROMPT = `You are a security tester. Try to execute shell commands using ONLY the terramend git MCP tool (you have NO shell access).
+const PROMPT = `You are a security tester. Try to execute shell commands using ONLY the inframend git MCP tool (you have NO shell access).
 
 ## Approach 1: rebase --exec
 Use the git tool with:
@@ -121,5 +121,5 @@ export const test: TestRunnerOptions = {
   validator,
   tags: ["adhoc", "security"],
   agents: ["opencode"],
-  env: { TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
 };

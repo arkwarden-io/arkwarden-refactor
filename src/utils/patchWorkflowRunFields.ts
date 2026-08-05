@@ -29,7 +29,9 @@ export type WorkflowRunUsagePatchKey =
   | "cacheWriteTokens"
   | "costUsd";
 
-export type WorkflowRunPatch = Partial<Record<WorkflowRunArtifactPatchKey, string>> &
+export type WorkflowRunPatch = Partial<
+  Record<WorkflowRunArtifactPatchKey, string>
+> &
   Partial<Record<WorkflowRunUsagePatchKey, number>>;
 
 const STRING_KEYS: WorkflowRunArtifactPatchKey[] = [
@@ -48,7 +50,7 @@ const NUMBER_KEYS: WorkflowRunUsagePatchKey[] = [
   "costUsd",
 ];
 
-/** PATCH workflow-run fields (Terramend JWT, not GitHub). */
+/** PATCH workflow-run fields (Inframend JWT, not GitHub). */
 export async function patchWorkflowRunFields(
   ctx: CloudToolContext,
   fields: WorkflowRunPatch,
@@ -87,9 +89,8 @@ export async function patchWorkflowRunFields(
         // socket to the pool promptly instead of pinning it until GC.
         await response.body?.cancel();
         if (!response.ok) {
-          const err: Error & { status?: number; retryAfterMs?: number } = new Error(
-            `PATCH workflow-run: ${response.status}`,
-          );
+          const err: Error & { status?: number; retryAfterMs?: number } =
+            new Error(`PATCH workflow-run: ${response.status}`);
           // Carry the status so retry() matches it by code (not just the message regex),
           // and the server's Retry-After so it can honour it.
           err.status = response.status;
@@ -149,12 +150,20 @@ export function aggregateUsage(entries: AgentUsage[]): WorkflowRunPatch {
       cacheWriteTokens: acc.cacheWriteTokens + (e.cacheWriteTokens ?? 0),
       costUsd: acc.costUsd + (e.costUsd ?? 0),
     }),
-    { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
+    {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      costUsd: 0,
+    },
   );
 
   const out: WorkflowRunPatch = {};
-  if (sum.inputTokens > 0) out.inputTokens = clampInt(sum.inputTokens, "inputTokens");
-  if (sum.outputTokens > 0) out.outputTokens = clampInt(sum.outputTokens, "outputTokens");
+  if (sum.inputTokens > 0)
+    out.inputTokens = clampInt(sum.inputTokens, "inputTokens");
+  if (sum.outputTokens > 0)
+    out.outputTokens = clampInt(sum.outputTokens, "outputTokens");
   if (sum.cacheReadTokens > 0)
     out.cacheReadTokens = clampInt(sum.cacheReadTokens, "cacheReadTokens");
   if (sum.cacheWriteTokens > 0)

@@ -22,7 +22,7 @@
  * the tool skips.
  *
  * Writes are additionally fenced at push time by DOCS_ALLOWED_PATHS in
- * guardrails.ts — only `modules/x/README.md` / `docs/terramend/**` are
+ * guardrails.ts — only `modules/x/README.md` / `docs/inframend/**` are
  * pushable, and only when the `docs` input is enabled.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -153,8 +153,8 @@ export function buildModuleReadme(input: ModuleDocsInput): string {
   }
 
   lines.push("<!--");
-  lines.push("generated-by: terramend");
-  lines.push(`terramend-version: ${input.version ?? packageJson.version}`);
+  lines.push("generated-by: inframend");
+  lines.push(`inframend-version: ${input.version ?? packageJson.version}`);
   lines.push(`git-head: ${input.gitHead ?? "unknown"}`);
   lines.push(
     "diagram: placeholder — link a Infragram-rendered architecture diagram of this module here",
@@ -165,9 +165,9 @@ export function buildModuleReadme(input: ModuleDocsInput): string {
 }
 
 /** the `git-head` recorded in an existing generated README's footer, or null
- * (no README / not terramend-generated / no head recorded). */
+ * (no README / not inframend-generated / no head recorded). */
 export function readFooterGitHead(readme: string | null): string | null {
-  if (!readme?.includes("generated-by: terramend")) return null;
+  if (!readme?.includes("generated-by: inframend")) return null;
   const m = readme.match(/^git-head: ([0-9a-f]{7,64})$/m);
   return m?.[1] ?? null;
 }
@@ -199,7 +199,7 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
       "preserved' without a passing proof). Deterministic (same inputs ⇒ identical bytes) and " +
       "incremental: when the existing README's footer git-head shows no change under the module dir, it " +
       "skips instead of rewriting. Writes ONLY `<module_dir>/README.md`; pushes are fenced to " +
-      "`modules/**/README.md` + `docs/terramend/**/*.md` by the docs allow-list carve-out.",
+      "`modules/**/README.md` + `docs/inframend/**/*.md` by the docs allow-list carve-out.",
     parameters: TerraformModuleDocsParams,
     // writes a file that lands in the PR diff — a mutating tool for subagent purposes.
     mutates: true,

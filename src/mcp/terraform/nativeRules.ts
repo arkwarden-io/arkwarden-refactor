@@ -1,5 +1,5 @@
 /**
- * The NATIVE rule pack — the small set of findings Terramend produces itself,
+ * The NATIVE rule pack — the small set of findings Inframend produces itself,
  * rather than normalising out of trivy / checkov / tflint.
  *
  * WHY A NATIVE SOURCE AT ALL. Everything else here is deliberately a
@@ -40,7 +40,7 @@ export const NATIVE_SOURCE = TOOL_NAME;
 export type NativeBand = "verified" | "review-required" | "advisory";
 
 export interface NativeRule {
-  /** bare rule id — the `rule_id` is `terramend:<id>` and the content hash uses
+  /** bare rule id — the `rule_id` is `inframend:<id>` and the content hash uses
    *  this bare form (see `buildConcern`). */
   id: string;
   title: string;
@@ -120,7 +120,7 @@ const BY_ID: ReadonlyMap<string, NativeRule> = new Map(
 
 /**
  * The native rule a concern belongs to, or null when it isn't one of ours.
- * Accepts both the namespaced `terramend:<id>` and the bare `<id>` form so it
+ * Accepts both the namespaced `inframend:<id>` and the bare `<id>` form so it
  * works on a concern before and after `buildConcern` namespaces it.
  */
 export function nativeRuleOf(ruleId: string): NativeRule | null {

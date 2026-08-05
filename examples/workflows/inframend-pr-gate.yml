@@ -1,4 +1,4 @@
-name: Terramend PR Security Gate
+name: Inframend PR Security Gate
 
 # Blocks a pull request that INTRODUCES a new high/critical Terraform security
 # finding — without flooding on a messy repo's pre-existing backlog. Runs a
@@ -7,7 +7,7 @@ name: Terramend PR Security Gate
 #
 # ── HOW THE GATE WORKS (won't block on legacy debt) ──────────────────────────
 # The action emits a `findings-gate` output that is `fail` when a finding is NEW
-# relative to a committed `.terramend.baseline.json` AND is high/critical, OR maps
+# relative to a committed `.inframend.baseline.json` AND is high/critical, OR maps
 # to a `required_controls` control. Pre-existing findings never fail the gate, so a
 # team can adopt this on day one without a red wall. Commit a baseline to "accept"
 # today's backlog; everything new is then gated.
@@ -27,7 +27,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: terramend-pr-gate-${{ github.event.pull_request.number }}
+  group: inframend-pr-gate-${{ github.event.pull_request.number }}
   cancel-in-progress: true # a newer push supersedes the in-flight gate
 
 jobs:
@@ -55,9 +55,9 @@ jobs:
       - name: Install checkov
         run: pipx install checkov || pip3 install --user checkov
 
-      - name: Terramend assess
+      - name: Inframend assess
         id: assess
-        uses: IgnatG/terramend-action@main
+        uses: IgnatG/inframend-action@main
         with:
           mode: assess # vetted, read-only — opens no PRs, modifies nothing
           scan_scope: full
@@ -66,11 +66,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload SARIF to code scanning
-        if: always() && hashFiles('terramend.sarif') != ''
+        if: always() && hashFiles('inframend.sarif') != ''
         continue-on-error: true # don't fail the gate if GitHub code scanning (GHAS) isn't enabled
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
         with:
-          sarif_file: terramend.sarif
+          sarif_file: inframend.sarif
 
       # Fail the check ONLY on the engine's gate (new high/critical, or a
       # required-control regression). `findings-gate` is unset when no scan ran.
@@ -80,7 +80,7 @@ jobs:
           NEW_COUNT: ${{ steps.assess.outputs.findings-new-count }}
           TOTAL_COUNT: ${{ steps.assess.outputs.findings-count }}
         run: |
-          echo "::error::Terramend gate failed — this PR introduces a new high/critical Terraform finding."
+          echo "::error::Inframend gate failed — this PR introduces a new high/critical Terraform finding."
           echo "New findings: $NEW_COUNT (total: $TOTAL_COUNT)"
           echo "See the Security → Code scanning tab for details, or run the Remediate workflow to open a fix PR."
           exit 1

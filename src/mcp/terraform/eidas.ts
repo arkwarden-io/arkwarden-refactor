@@ -96,7 +96,7 @@ const NONE_ASSERTS =
 
 const NONE_DOES_NOT_ASSERT =
   "any eIDAS seal level, including the simple one: with no signing key configured " +
-  "(TERRAMEND_SIGNING_KEY unset) the bytes carry no cryptographic protection at all and may have " +
+  "(INFRAMEND_SIGNING_KEY unset) the bytes carry no cryptographic protection at all and may have " +
   "been altered after generation without detection";
 
 /**

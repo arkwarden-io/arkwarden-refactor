@@ -18,8 +18,8 @@ function resolveModelForLog(ctx: {
   payload: ResolvedPayload;
   resolvedModel: string | undefined;
 }): string {
-  const envModel = process.env.TERRAMEND_MODEL?.trim();
-  if (envModel) return `${envModel} (override via TERRAMEND_MODEL)`;
+  const envModel = process.env.INFRAMEND_MODEL?.trim();
+  if (envModel) return `${envModel} (override via INFRAMEND_MODEL)`;
   if (
     ctx.resolvedModel &&
     ctx.payload.model &&
@@ -36,9 +36,9 @@ function resolveAgentForLog(ctx: {
   agentName: string;
   resolvedModel: string | undefined;
 }): string {
-  const envAgent = process.env.TERRAMEND_AGENT?.trim();
+  const envAgent = process.env.INFRAMEND_AGENT?.trim();
   if (envAgent && envAgent === ctx.agentName) {
-    return `${ctx.agentName} (override via TERRAMEND_AGENT)`;
+    return `${ctx.agentName} (override via INFRAMEND_AGENT)`;
   }
   if (ctx.agentName === "claude" && ctx.resolvedModel) {
     return `${ctx.agentName} (auto-selected for ${ctx.resolvedModel})`;

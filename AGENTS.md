@@ -1,8 +1,8 @@
-## This repo (terramend-action — the engine)
+## This repo (inframend-action — the engine)
 
 TypeScript ESM GitHub Action + CLI, bundled with esbuild, **pnpm**, Biome, Vitest,
 Stryker mutation testing, Docker for local dogfooding. AGPL-3.0. Sibling repo:
-`../terramend-ui` (Terramend Cloud). Node **24**, pnpm **11** (`engines`).
+`../inframend-ui` (Inframend Cloud). Node **24**, pnpm **11** (`engines`).
 
 **Package manager is pnpm here, npm in the Cloud repo** — intentional, not drift.
 Install with `pnpm install --frozen-lockfile`.
@@ -29,7 +29,7 @@ off-pin; keep it.
 - `src/mcp/frameworks.ts` ⇄ UI `src/features/crosswalk/pack.ts` (framework registry;
   `revision` is auditor-facing and pinned by the UI's `crosswalk-pack.test.ts`).
 - `src/utils/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts` (report wire contract).
-- `contracts/cloud-suppressions.terramend.yml` — committed in BOTH repos; see
+- `contracts/cloud-suppressions.inframend.yml` — committed in BOTH repos; see
   `contracts/README.md`.
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.

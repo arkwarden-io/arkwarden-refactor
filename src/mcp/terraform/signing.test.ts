@@ -42,13 +42,17 @@ describe("loadSigningKey", () => {
   it("throws on a set-but-malformed key rather than silently emitting unsigned", () => {
     expect(() => loadSigningKey("not-a-pem-at-all")).toThrow(SIGNING_KEY_ENV);
     // a valid base64 of something that isn't a PEM
-    expect(() => loadSigningKey(Buffer.from("hello").toString("base64"))).toThrow(SIGNING_KEY_ENV);
+    expect(() =>
+      loadSigningKey(Buffer.from("hello").toString("base64")),
+    ).toThrow(SIGNING_KEY_ENV);
   });
 
   it("rejects a non-Ed25519 key", () => {
     const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-    expect(() => loadSigningKey(Buffer.from(pem).toString("base64"))).toThrow(/Ed25519/);
+    expect(() => loadSigningKey(Buffer.from(pem).toString("base64"))).toThrow(
+      /Ed25519/,
+    );
   });
 });
 
@@ -56,7 +60,7 @@ describe("signBytes / verifyBytes", () => {
   it("round-trips a detached signature over the exact bytes", () => {
     const { b64, publicPem } = freshKey();
     const key = loadSigningKey(b64)!;
-    const bytes = `{"schema":"terramend-evidence/v0.2"}\n`;
+    const bytes = `{"schema":"inframend-evidence/v0.2"}\n`;
     const sig = signBytes(bytes, key);
     expect(verifyBytes(bytes, sig, publicPem)).toBe(true);
     // whitespace around the base64 (a file with a trailing newline) still verifies.
@@ -69,7 +73,9 @@ describe("signBytes / verifyBytes", () => {
     const key = loadSigningKey(a.b64)!;
     const bytes = "artefact bytes";
     const sig = signBytes(bytes, key);
-    expect(verifyBytes("artefact bytes (tampered)", sig, a.publicPem)).toBe(false);
+    expect(verifyBytes("artefact bytes (tampered)", sig, a.publicPem)).toBe(
+      false,
+    );
     expect(verifyBytes(bytes, sig, b.publicPem)).toBe(false);
   });
 
@@ -79,7 +85,11 @@ describe("signBytes / verifyBytes", () => {
     const sig = signBytes("x", key);
     expect(verifyBytes("x", "%%% not base64 %%%", publicPem)).toBe(false);
     expect(
-      verifyBytes("x", sig, "-----BEGIN PUBLIC KEY-----\ngarbage\n-----END PUBLIC KEY-----"),
+      verifyBytes(
+        "x",
+        sig,
+        "-----BEGIN PUBLIC KEY-----\ngarbage\n-----END PUBLIC KEY-----",
+      ),
     ).toBe(false);
   });
 });
@@ -88,12 +98,12 @@ describe("signatureMetadata", () => {
   it("embeds the public half + fingerprint, never the signature itself", () => {
     const { b64, publicPem } = freshKey();
     const key = loadSigningKey(b64)!;
-    const meta = signatureMetadata(key, "terramend-evidence.json.sig");
+    const meta = signatureMetadata(key, "inframend-evidence.json.sig");
     expect(meta).toEqual({
       algorithm: SIGNATURE_ALGORITHM,
       public_key: publicPem,
       fingerprint_sha256: key.fingerprint,
-      detached_signature: "terramend-evidence.json.sig",
+      detached_signature: "inframend-evidence.json.sig",
     });
   });
 });

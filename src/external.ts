@@ -7,22 +7,22 @@
 import type { PullRequest } from "@octokit/webhooks-types";
 
 // mcp name constant
-export const terramendMcpName = "terramend";
+export const inframendMcpName = "inframend";
 
 /** @see {@link file://./agents/shared.ts} Agent interface that uses this type */
 export type AgentId = "claude" | "opencode";
 
 /**
  * format a tool name the way each agent's MCP client presents it to the model.
- * claude code: mcp__terramend__select_mode
- * opencode:    terramend_select_mode
+ * claude code: mcp__inframend__select_mode
+ * opencode:    inframend_select_mode
  */
 export function formatMcpToolRef(agentId: AgentId, toolName: string): string {
   switch (agentId) {
     case "claude":
-      return `mcp__${terramendMcpName}__${toolName}`;
+      return `mcp__${inframendMcpName}__${toolName}`;
     case "opencode":
-      return `${terramendMcpName}_${toolName}`;
+      return `${inframendMcpName}_${toolName}`;
     default:
       return agentId satisfies never;
   }
@@ -274,12 +274,12 @@ export type PayloadEvent =
 
 // writeable payload type for building payloads
 export interface WriteablePayload {
-  "~terramend": true;
+  "~inframend": true;
   /** semantic version of the payload to ensure compatibility */
   version: string;
   /** provider/model slug (e.g. "anthropic/claude-opus") */
   model?: string | undefined;
-  /** the user's actual request (body if @terramend tagged) */
+  /** the user's actual request (body if @inframend tagged) */
   prompt: string;
   /** github username of the human who triggered this workflow run */
   triggerer?: string | undefined;
@@ -287,7 +287,7 @@ export interface WriteablePayload {
   eventInstructions?: string | undefined;
   /**
    * system-injected note about prior superseded runs (e.g. when the
-   * triggering @terramend comment is edited). rendered alongside the user's
+   * triggering @inframend comment is edited). rendered alongside the user's
    * prompt rather than via eventInstructions so it survives user-prompt
    * precedence.
    */

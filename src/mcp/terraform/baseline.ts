@@ -1,7 +1,7 @@
 /**
  * Baseline + gate (2c).
  *
- * A committed `.terramend.baseline.json` records the line-independent keys of the
+ * A committed `.inframend.baseline.json` records the line-independent keys of the
  * concerns that already existed when the baseline was taken. With a baseline in
  * place the check fails only on findings that are NEW relative to it (and at or
  * above the gate severity) — so a first scan on a messy repo doesn't fail the
@@ -60,7 +60,7 @@ export function parseBaseline(raw: string): Set<string> | null {
   return new Set(keys.filter((k): k is string => typeof k === "string"));
 }
 
-/** Load `.terramend.baseline.json` under `cwd`; null when absent/unreadable/malformed. */
+/** Load `.inframend.baseline.json` under `cwd`; null when absent/unreadable/malformed. */
 export function loadBaseline(cwd: string | undefined): Set<string> | null {
   const root = cwd ?? process.cwd();
   let raw: string;

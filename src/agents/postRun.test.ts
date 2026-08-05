@@ -40,7 +40,7 @@ beforeEach(() => {
   getGitStatusMock.mockReturnValue("");
 });
 
-const tempDir = mkdtempSync(join(tmpdir(), "terramend-postrun-"));
+const tempDir = mkdtempSync(join(tmpdir(), "inframend-postrun-"));
 
 afterAll(() => {
   rmSync(tempDir, { recursive: true, force: true });
@@ -363,7 +363,7 @@ describe("finalizeAgentResult", () => {
     expect(
       await finalizeAgentResult({
         ctx: makeCtx({ selectedMode: "Review" }),
-      result,
+        result,
       }),
     ).toBe(result);
   });
@@ -373,7 +373,7 @@ describe("finalizeAgentResult", () => {
     expect(
       await finalizeAgentResult({
         ctx: makeCtx({ selectedMode: "Build" }),
-      result,
+        result,
       }),
     ).toBe(result);
   });

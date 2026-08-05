@@ -142,7 +142,7 @@ function fellBackToDefaults(reason: string): RunContext {
 
 /**
  * Actionable hint for a 401/403 from the run-context call — by far the most common
- * setup mistake. A Cloud-connected workflow authenticates to Terramend Cloud one of
+ * setup mistake. A Cloud-connected workflow authenticates to Inframend Cloud one of
  * two ways: the tokenless GitHub App path (the engine mints a GitHub Actions OIDC
  * token, which needs `permissions: id-token: write`), or an org token passed as the
  * `api_token` input. With neither, Cloud only sees the workflow's GitHub job token —
@@ -184,7 +184,7 @@ export function parseModuleCredentials(
 }
 
 /**
- * fetch run context from Terramend API
+ * fetch run context from Inframend API
  * returns settings + API token for subsequent calls
  * returns defaults if fetch fails (warns when a backend was configured)
  */

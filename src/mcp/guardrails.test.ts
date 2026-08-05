@@ -228,7 +228,7 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
         ...remediate(2),
         "feature/x",
         "dependabot/npm/y",
-        "terramend/generate-z",
+        "inframend/generate-z",
       ],
     });
     // only the 2 `remediate/*` count → under the cap of 3.
@@ -659,10 +659,10 @@ describe("docs carve-out at push time (fail-closed)", () => {
     );
   });
 
-  it("allows a module README (and docs/terramend) when the docs input is enabled", () => {
+  it("allows a module README (and docs/inframend) when the docs input is enabled", () => {
     gitStub({
       diffNames:
-        "main.tf\nmodules/logging/README.md\ndocs/terramend/refactor.md\n",
+        "main.tf\nmodules/logging/README.md\ndocs/inframend/refactor.md\n",
     });
     expect(() =>
       enforceRemediationPaths(gitCtx({ payload: { docs: true } })),
@@ -822,7 +822,7 @@ describe("assertNoSecretsInDiff (at push time)", () => {
 
   it("merges gitleaks hits on top of the built-in baseline", () => {
     gitStub({ diff: cleanDiff });
-    const dir = mkdtempSync(join(tmpdir(), "terramend-gitleaks-"));
+    const dir = mkdtempSync(join(tmpdir(), "inframend-gitleaks-"));
     try {
       spawnSyncMock.mockImplementation((cmd: unknown, args: unknown) => {
         if (cmd !== "gitleaks")
@@ -853,7 +853,7 @@ describe("assertNoSecretsInDiff (at push time)", () => {
       stdout: "",
       stderr: "",
     }));
-    const dir = mkdtempSync(join(tmpdir(), "terramend-gitleaks-"));
+    const dir = mkdtempSync(join(tmpdir(), "inframend-gitleaks-"));
     try {
       const ctx = gitCtx({ payload: { gitleaks: true }, tmpdir: dir });
       expect(() => assertNoSecretsInDiff(ctx)).not.toThrow();

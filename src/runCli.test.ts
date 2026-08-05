@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { accessSync, existsSync, mkdtempSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runTerramendCli } from "#app/runCli";
+import { runInframendCli } from "#app/runCli";
 import actionPackageJson from "#package.json" with { type: "json" };
 
 vi.mock("node:child_process", async (importOriginal) => {
@@ -15,7 +15,7 @@ vi.mock("node:fs", async (importOriginal) => {
     ...actual,
     accessSync: vi.fn(),
     existsSync: vi.fn(() => true),
-    mkdtempSync: vi.fn(() => "/tmp/terramend-bootstrap-xyz"),
+    mkdtempSync: vi.fn(() => "/tmp/inframend-bootstrap-xyz"),
   };
 });
 
@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.stubEnv("GITHUB_WORKSPACE", "");
   vi.stubEnv("GITHUB_ACTION_REF", "");
   vi.stubEnv("GITHUB_ACTION_REPOSITORY", "");
-  vi.stubEnv("TERRAMEND_FORCE_LOCAL_CLI", "");
+  vi.stubEnv("INFRAMEND_FORCE_LOCAL_CLI", "");
 });
 
 afterEach(() => {
@@ -60,15 +60,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("runTerramendCli – npx bootstrap path", () => {
+describe("runInframendCli – npx bootstrap path", () => {
   it("runs the exact-pinned npm package via npx in a fresh tmpdir", () => {
-    runTerramendCli({ cliArgs: ["gha", "token"] });
+    runInframendCli({ cliArgs: ["gha", "token"] });
 
     const { command, args, options } = execCall();
     expect(command).toContain("npx");
-    expect(args).toEqual(["--yes", `terramend@${actionPackageJson.version}`, "gha", "token"]);
-    expect(options.cwd).toBe("/tmp/terramend-bootstrap-xyz");
-    expect(mkdtempSync).toHaveBeenCalledWith(expect.stringContaining("terramend-bootstrap-"));
+    expect(args).toEqual([
+      "--yes",
+      `inframend@${actionPackageJson.version}`,
+      "gha",
+      "token",
+    ]);
+    expect(options.cwd).toBe("/tmp/inframend-bootstrap-xyz");
+    expect(mkdtempSync).toHaveBeenCalledWith(
+      expect.stringContaining("inframend-bootstrap-"),
+    );
 
     const env = options.env as NodeJS.ProcessEnv;
     expect(env.npm_config_registry).toBe("https://registry.npmjs.org");
@@ -82,18 +89,25 @@ describe("runTerramendCli – npx bootstrap path", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     allowExecutables((path) => path.includes("corepack"));
 
-    runTerramendCli({ cliArgs: ["gha"] });
+    runInframendCli({ cliArgs: ["gha"] });
 
-    expect(warnSpy).toHaveBeenCalledWith("» npx not found, using corepack pnpm dlx");
+    expect(warnSpy).toHaveBeenCalledWith(
+      "» npx not found, using corepack pnpm dlx",
+    );
     const { command, args } = execCall();
     expect(command).toContain("corepack");
-    expect(args).toEqual(["pnpm", "dlx", `terramend@${actionPackageJson.version}`, "gha"]);
+    expect(args).toEqual([
+      "pnpm",
+      "dlx",
+      `inframend@${actionPackageJson.version}`,
+      "gha",
+    ]);
   });
 
   it("throws when neither npx nor corepack can be found", () => {
     allowExecutables(() => false);
 
-    expect(() => runTerramendCli({ cliArgs: ["gha"] })).toThrow(
+    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
       /could not find npx or corepack on PATH/,
     );
     expect(execFileSync).not.toHaveBeenCalled();
@@ -102,21 +116,26 @@ describe("runTerramendCli – npx bootstrap path", () => {
   it("ignores PATH entries inside the customer workspace and relative entries", () => {
     const workspace = join(nodeBinDir, "workspace-checkout");
     vi.stubEnv("GITHUB_WORKSPACE", workspace);
-    vi.stubEnv("PATH", `${join(workspace, "bin")}${process.platform === "win32" ? ";" : ":"}bin`);
+    vi.stubEnv(
+      "PATH",
+      `${join(workspace, "bin")}${process.platform === "win32" ? ";" : ":"}bin`,
+    );
     // every candidate is "accessible" — only the untrusted-path filter can reject
-    allowExecutables((path) => path.startsWith(workspace) || !path.includes(nodeBinDir));
+    allowExecutables(
+      (path) => path.startsWith(workspace) || !path.includes(nodeBinDir),
+    );
 
-    expect(() => runTerramendCli({ cliArgs: ["gha"] })).toThrow(
+    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
       /could not find npx or corepack on PATH/,
     );
   });
 });
 
-describe("runTerramendCli – local CLI path", () => {
-  it("runs the checked-out cli.ts when TERRAMEND_FORCE_LOCAL_CLI=1", () => {
-    vi.stubEnv("TERRAMEND_FORCE_LOCAL_CLI", "1");
+describe("runInframendCli – local CLI path", () => {
+  it("runs the checked-out cli.ts when INFRAMEND_FORCE_LOCAL_CLI=1", () => {
+    vi.stubEnv("INFRAMEND_FORCE_LOCAL_CLI", "1");
 
-    runTerramendCli({ cliArgs: ["gha"] });
+    runInframendCli({ cliArgs: ["gha"] });
 
     const { command, args, options } = execCall();
     expect(command).toBe(process.execPath);
@@ -124,46 +143,53 @@ describe("runTerramendCli – local CLI path", () => {
     expect(String(options.cwd)).toContain("src");
   });
 
-  it("runs locally when the action ref is main on IgnatG/terramend-action", () => {
+  it("runs locally when the action ref is main on IgnatG/inframend-action", () => {
     vi.stubEnv("GITHUB_ACTION_REF", "main");
-    vi.stubEnv("GITHUB_ACTION_REPOSITORY", "IgnatG/terramend-action");
+    vi.stubEnv("GITHUB_ACTION_REPOSITORY", "IgnatG/inframend-action");
 
-    runTerramendCli({ cliArgs: ["gha"] });
+    runInframendCli({ cliArgs: ["gha"] });
 
     expect(execCall().command).toBe(process.execPath);
   });
 
   it("installs action dependencies via corepack pnpm when node_modules is missing", () => {
-    vi.stubEnv("TERRAMEND_FORCE_LOCAL_CLI", "1");
+    vi.stubEnv("INFRAMEND_FORCE_LOCAL_CLI", "1");
     vi.mocked(existsSync).mockReturnValue(false);
 
-    runTerramendCli({ cliArgs: ["gha"] });
+    runInframendCli({ cliArgs: ["gha"] });
 
     expect(execFileSync).toHaveBeenCalledTimes(2);
     const install = execCall(0);
     expect(install.command).toContain("corepack");
-    expect(install.args).toEqual(["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]);
+    expect(install.args).toEqual([
+      "pnpm",
+      "install",
+      "--frozen-lockfile",
+      "--ignore-scripts",
+    ]);
     expect(execCall(1).args).toEqual(["cli.ts", "gha"]);
   });
 
   it("throws a descriptive error when corepack is required but missing", () => {
-    vi.stubEnv("TERRAMEND_FORCE_LOCAL_CLI", "1");
+    vi.stubEnv("INFRAMEND_FORCE_LOCAL_CLI", "1");
     vi.mocked(existsSync).mockReturnValue(false);
     allowExecutables(() => false);
 
-    expect(() => runTerramendCli({ cliArgs: ["gha"] })).toThrow(
+    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
       /could not find corepack on PATH \(needed to install action dependencies via pnpm\)/,
     );
   });
 });
 
 function mockProcessExit() {
-  return vi.spyOn(process, "exit").mockImplementation(((code?: number | string | null) => {
+  return vi.spyOn(process, "exit").mockImplementation(((
+    code?: number | string | null,
+  ) => {
     throw new Error(`process.exit:${code}`);
   }) as never);
 }
 
-describe("runTerramendCli – child exit propagation", () => {
+describe("runInframendCli – child exit propagation", () => {
   let exitSpy: ReturnType<typeof mockProcessExit>;
 
   beforeEach(() => {
@@ -171,12 +197,16 @@ describe("runTerramendCli – child exit propagation", () => {
   });
 
   it("propagates a numeric child exit status silently", () => {
-    const childError = Object.assign(new Error("Command failed"), { status: 3 });
+    const childError = Object.assign(new Error("Command failed"), {
+      status: 3,
+    });
     vi.mocked(execFileSync).mockImplementationOnce(() => {
       throw childError;
     });
 
-    expect(() => runTerramendCli({ cliArgs: ["gha"] })).toThrow("process.exit:3");
+    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
+      "process.exit:3",
+    );
     expect(exitSpy).toHaveBeenCalledWith(3);
   });
 
@@ -189,7 +219,9 @@ describe("runTerramendCli – child exit propagation", () => {
       throw childError;
     });
 
-    expect(() => runTerramendCli({ cliArgs: ["gha"] })).toThrow("process.exit:1");
+    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow(
+      "process.exit:1",
+    );
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
@@ -198,7 +230,7 @@ describe("runTerramendCli – child exit propagation", () => {
       throw new Error("spawn ENOENT");
     });
 
-    expect(() => runTerramendCli({ cliArgs: ["gha"] })).toThrow("spawn ENOENT");
+    expect(() => runInframendCli({ cliArgs: ["gha"] })).toThrow("spawn ENOENT");
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -208,7 +240,11 @@ describe("runTerramendCli – child exit propagation", () => {
       throw new Error("cleanup blew up");
     });
 
-    expect(() => runTerramendCli({ cliArgs: ["gha"], swallowErrors: true })).not.toThrow();
-    expect(warnSpy).toHaveBeenCalledWith("» terramend cleanup bootstrap failed: cleanup blew up");
+    expect(() =>
+      runInframendCli({ cliArgs: ["gha"], swallowErrors: true }),
+    ).not.toThrow();
+    expect(warnSpy).toHaveBeenCalledWith(
+      "» inframend cleanup bootstrap failed: cleanup blew up",
+    );
   });
 });

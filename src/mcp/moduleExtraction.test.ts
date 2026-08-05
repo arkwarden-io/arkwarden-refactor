@@ -9,7 +9,9 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(
+      fn: (params: T) => Promise<R>,
+    ): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -26,7 +28,7 @@ import {
 const tempDirs: string[] = [];
 
 function makeDir(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "terramend-extract-"));
+  const dir = mkdtempSync(join(tmpdir(), "inframend-extract-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);
@@ -42,7 +44,10 @@ afterEach(() => {
   }
 });
 
-const res = (resourceType: string, name: string) => ({ type: resourceType, name });
+const res = (resourceType: string, name: string) => ({
+  type: resourceType,
+  name,
+});
 
 describe("parseResourceBlocks", () => {
   it("parses resource headers and ignores nested braces + other block kinds", () => {
@@ -94,7 +99,10 @@ describe("clusterResources", () => {
 
   it("ignores small files and single-type piles", () => {
     expect(
-      clusterResources("a.tf", [res("aws_s3_bucket", "x"), res("aws_s3_bucket", "y")]),
+      clusterResources("a.tf", [
+        res("aws_s3_bucket", "x"),
+        res("aws_s3_bucket", "y"),
+      ]),
     ).toEqual([]);
     expect(
       clusterResources("b.tf", [
@@ -110,14 +118,20 @@ describe("clusterResources", () => {
 describe("serviceKeywords / matchCluster", () => {
   it("derives service keywords without provider prefixes", () => {
     expect(serviceKeywords("aws_s3_bucket")).toEqual(["s3", "bucket"]);
-    expect(serviceKeywords("google_storage_bucket")).toEqual(["storage", "bucket"]);
+    expect(serviceKeywords("google_storage_bucket")).toEqual([
+      "storage",
+      "bucket",
+    ]);
   });
 
   it("ranks a house-module signature match above a catalogue keyword match", () => {
     const cluster = {
       file: "main.tf",
       name_prefix: "logs",
-      resources: [res("aws_s3_bucket", "logs"), res("aws_s3_bucket_versioning", "logs")],
+      resources: [
+        res("aws_s3_bucket", "logs"),
+        res("aws_s3_bucket_versioning", "logs"),
+      ],
       resource_types: ["aws_s3_bucket", "aws_s3_bucket_versioning"],
     };
     const candidates = matchCluster(
@@ -145,16 +159,25 @@ describe("serviceKeywords / matchCluster", () => {
       overlap: 1,
       required_variables: ["bucket_name"],
     });
-    expect(candidates[1]).toMatchObject({ match: "name_keyword", kind: "registry" });
+    expect(candidates[1]).toMatchObject({
+      match: "name_keyword",
+      kind: "registry",
+    });
     // each candidate carries the exhaustive moved-block mapping for adopting it —
     // the denominator terraform_equivalence_check verifies coverage against.
     expect(candidates[0]?.expected_moves).toEqual([
       { from: "aws_s3_bucket.logs", to: "module.bucket.aws_s3_bucket.logs" },
-      { from: "aws_s3_bucket_versioning.logs", to: "module.bucket.aws_s3_bucket_versioning.logs" },
+      {
+        from: "aws_s3_bucket_versioning.logs",
+        to: "module.bucket.aws_s3_bucket_versioning.logs",
+      },
     ]);
     expect(candidates[1]?.expected_moves).toEqual([
       { from: "aws_s3_bucket.logs", to: "module.s3-bucket.aws_s3_bucket.logs" },
-      { from: "aws_s3_bucket_versioning.logs", to: "module.s3-bucket.aws_s3_bucket_versioning.logs" },
+      {
+        from: "aws_s3_bucket_versioning.logs",
+        to: "module.s3-bucket.aws_s3_bucket_versioning.logs",
+      },
     ]);
   });
 
@@ -162,12 +185,22 @@ describe("serviceKeywords / matchCluster", () => {
     const cluster = {
       file: "main.tf",
       name_prefix: null,
-      resources: [res("aws_vpc", "x"), res("aws_subnet", "y"), res("aws_route_table", "z")],
+      resources: [
+        res("aws_vpc", "x"),
+        res("aws_subnet", "y"),
+        res("aws_route_table", "z"),
+      ],
       resource_types: ["aws_route_table", "aws_subnet", "aws_vpc"],
     };
     const candidates = matchCluster(
       cluster,
-      [{ dir: "modules/bucket", resourceTypes: ["aws_s3_bucket"], requiredVariables: [] }],
+      [
+        {
+          dir: "modules/bucket",
+          resourceTypes: ["aws_s3_bucket"],
+          requiredVariables: [],
+        },
+      ],
       [],
     );
     expect(candidates).toEqual([]);
@@ -207,7 +240,10 @@ describe("findExtractionCandidates", () => {
 
     expect(found).toHaveLength(1);
     // all three resources share the prefix, so the cluster covers the whole file.
-    expect(found[0]?.cluster).toMatchObject({ file: "main.tf", name_prefix: null });
+    expect(found[0]?.cluster).toMatchObject({
+      file: "main.tf",
+      name_prefix: null,
+    });
     expect(found[0]?.candidates[0]).toMatchObject({
       match: "resource_signature",
       source: "./modules/bucket",
@@ -218,10 +254,16 @@ describe("findExtractionCandidates", () => {
 
   it("matches catalogue entries by service keyword when no house module fits", () => {
     const cwd = makeDir({
-      "main.tf": ROOT_TF.replace(`module "existing" { source = "./modules/bucket" }`, ""),
+      "main.tf": ROOT_TF.replace(
+        `module "existing" { source = "./modules/bucket" }`,
+        "",
+      ),
     });
 
-    const found = findExtractionCandidates(cwd, "terraform-aws-modules/s3-bucket/aws ~> 4.0");
+    const found = findExtractionCandidates(
+      cwd,
+      "terraform-aws-modules/s3-bucket/aws ~> 4.0",
+    );
 
     expect(found).toHaveLength(1);
     expect(found[0]?.candidates[0]).toMatchObject({
@@ -249,7 +291,11 @@ describe("ModuleExtractionCandidatesTool", () => {
 
     const result = await fn({});
 
-    expect(result).toMatchObject({ ok: true, cluster_count: 1, matched_count: 1 });
+    expect(result).toMatchObject({
+      ok: true,
+      cluster_count: 1,
+      matched_count: 1,
+    });
     expect(String(result.note)).toContain("refactor_safe");
   });
 
@@ -266,6 +312,10 @@ describe("ModuleExtractionCandidatesTool", () => {
 
     const result = await fn({});
 
-    expect(result).toMatchObject({ ok: true, cluster_count: 0, matched_count: 0 });
+    expect(result).toMatchObject({
+      ok: true,
+      cluster_count: 0,
+      matched_count: 0,
+    });
   });
 });

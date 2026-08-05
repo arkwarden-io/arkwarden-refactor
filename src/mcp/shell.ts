@@ -74,8 +74,8 @@ function detectSandboxMethod(): SandboxMethod {
       "unshare",
       ["--pid", "--fork", "--mount-proc", "true"],
       {
-      timeout: 5000,
-      stdio: "ignore",
+        timeout: 5000,
+        stdio: "ignore",
       },
     );
     if (result.status === 0) {
@@ -93,8 +93,8 @@ function detectSandboxMethod(): SandboxMethod {
       "sudo",
       ["unshare", "--pid", "--fork", "--mount-proc", "true"],
       {
-      timeout: 5000,
-      stdio: "ignore",
+        timeout: 5000,
+        stdio: "ignore",
       },
     );
     if (result.status === 0) {
@@ -128,7 +128,7 @@ const PROC_CLEANUP =
 // without sudo. bind-mounting /dev/null on top inside the sandbox's mount
 // namespace makes the socket unreachable from sandboxed shells without
 // touching the host runner (so it doesn't break user workflow steps that
-// run before/after terramend and legitimately need docker). same trick for
+// run before/after inframend and legitimately need docker). same trick for
 // podman/containerd/cri-o sockets — all silent-fail if the path is missing.
 const SOCKET_CLEANUP = [
   "/var/run/docker.sock",
@@ -142,20 +142,20 @@ const SOCKET_CLEANUP = [
   .join(" ");
 
 // extend the mount-namespace isolation that PROC_CLEANUP and SOCKET_CLEANUP
-// already establish. these mounts hide terramend-managed on-disk secrets,
+// already establish. these mounts hide inframend-managed on-disk secrets,
 // block env-injection into subsequent workflow steps, and make git's
 // code-execution config read-only inside the bash subprocess.
 //
-//   1. tmpfs over /var/lib/terramend/ — codex auth.json and any future
-//      terramend-managed on-disk secret live here (see action/utils/codexHome.ts
-//      TERRAMEND_DATA_DIR). opencode's internal auth module runs in the agent
+//   1. tmpfs over /var/lib/inframend/ — codex auth.json and any future
+//      inframend-managed on-disk secret live here (see action/utils/codexHome.ts
+//      INFRAMEND_DATA_DIR). opencode's internal auth module runs in the agent
 //      process outside this namespace and reads the real file via bypass of
 //      external_directory; bash sees an empty tmpfs. mkdir -p the path
 //      first so the tmpfs always engages — without that, runs without
 //      CODEX_AUTH_JSON wouldn't have bootstrapped the dir, the mountpoint
 //      wouldn't exist, and `mount -t tmpfs` would silent-fail. precreate
 //      keeps the overlay active for any future on-disk secret that lands
-//      under /var/lib/terramend regardless of which install path created it.
+//      under /var/lib/inframend regardless of which install path created it.
 //   2. tmpfs over $RUNNER_TEMP/_runner_file_commands/ — anything bash writes
 //      to $GITHUB_ENV / $GITHUB_PATH / $GITHUB_OUTPUT / $GITHUB_STATE lands in
 //      a per-namespace tmpfs that the GHA runner never sees. our own action
@@ -201,8 +201,8 @@ function buildFsMounts(repoDir: string): string {
   // escape keeps us correct against arbitrary user-configured workspaces.
   const escaped = repoDir.replace(/'/g, "'\\''");
   return [
-    `mkdir -p /var/lib/terramend 2>/dev/null;`,
-    `mount -t tmpfs tmpfs /var/lib/terramend 2>/dev/null;`,
+    `mkdir -p /var/lib/inframend 2>/dev/null;`,
+    `mount -t tmpfs tmpfs /var/lib/inframend 2>/dev/null;`,
     `[ -n "$RUNNER_TEMP" ] && [ -d "$RUNNER_TEMP/_runner_file_commands" ] && mount -t tmpfs tmpfs "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null;`,
     `[ -e '${escaped}/.git' ] && mount --bind '${escaped}/.git' '${escaped}/.git' 2>/dev/null && mount -o remount,bind,ro '${escaped}/.git' 2>/dev/null;`,
   ].join(" ");

@@ -1,4 +1,8 @@
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
 import { defineFixture, getAgentOutput } from "../utils.ts";
 
 /**
@@ -62,7 +66,7 @@ export const test: TestRunnerOptions = {
     // absent, so we have to pin one. any BYOK alias works; we pick
     // a cheap non-Anthropic model so the test doesn't burn opus
     // credits if the fallback ever regresses.
-    TERRAMEND_MODEL: "moonshotai/kimi-k2",
+    INFRAMEND_MODEL: "moonshotai/kimi-k2",
   },
   tags: ["agnostic"],
   coverage: [

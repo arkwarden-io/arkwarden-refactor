@@ -51,7 +51,7 @@ import type {
 
 /** Bumped when the pack SHAPE changes (not when an individual pack's content
  *  does — each pack carries its own `version`). Mirrors `FixMemoryFile.version`. */
-export const TRANSFORM_PACK_SCHEMA = "terramend-transform-pack/v1" as const;
+export const TRANSFORM_PACK_SCHEMA = "inframend-transform-pack/v1" as const;
 
 /**
  * The built-in packs.

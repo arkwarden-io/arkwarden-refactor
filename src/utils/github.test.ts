@@ -128,7 +128,7 @@ describe("acquireNewToken — OIDC path", () => {
 
     await expect(acquireNewToken()).resolves.toBe("installation-token");
 
-    expect(core.getIDToken).toHaveBeenCalledWith("terramend-api");
+    expect(core.getIDToken).toHaveBeenCalledWith("inframend-api");
     expect(apiFetchMock).toHaveBeenCalledWith(
       expect.objectContaining({
         path: "/api/github/installation-token?repos=widgets",
@@ -311,7 +311,7 @@ describe("acquireNewToken — no OIDC", () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
 
     await expect(acquireNewToken()).rejects.toThrow(
-      "missing `permissions: id-token: write` on the Terramend workflow job",
+      "missing `permissions: id-token: write` on the Inframend workflow job",
     );
   });
 
@@ -714,8 +714,8 @@ describe("writeGitHubUsageSummaryToFile", () => {
           new Response(
             '{"message":"You have exceeded a secondary rate limit"}',
             {
-            status: 403,
-            // "0" is falsy and makes the plugin fall back to a 60s wait — use 1s
+              status: 403,
+              // "0" is falsy and makes the plugin fall back to a 60s wait — use 1s
               headers: {
                 "content-type": "application/json",
                 "retry-after": "1",

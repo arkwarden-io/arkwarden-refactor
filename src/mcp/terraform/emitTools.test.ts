@@ -19,7 +19,7 @@ import { TerraformEmitVexTool } from "#app/mcp/terraform/vex";
 /**
  * End-to-end acceptance for the signed-evidence story: run the EMIT tools
  * against a real (empty) workspace, then verify the detached signature over
- * the exact bytes on disk — the same check `terramend verify-evidence` does.
+ * the exact bytes on disk — the same check `inframend verify-evidence` does.
  * The workspace has no Terraform on purpose: every scanner skips instantly,
  * so the pipeline is exercised without any external binary or network.
  */
@@ -35,7 +35,7 @@ function freshKey(): { b64: string; publicPem: string } {
 }
 
 function workspace(): string {
-  return mkdtempSync(join(tmpdir(), "terramend-emit-"));
+  return mkdtempSync(join(tmpdir(), "inframend-emit-"));
 }
 
 type ExecutableTool = {
@@ -47,9 +47,9 @@ afterEach(() => {
 });
 
 describe("terraform_emit_evidence (signing integration)", () => {
-  it("with TERRAMEND_SIGNING_KEY: writes bundle + .sig, and the signature verifies", async () => {
+  it("with INFRAMEND_SIGNING_KEY: writes bundle + .sig, and the signature verifies", async () => {
     const key = freshKey();
-    vi.stubEnv("TERRAMEND_SIGNING_KEY", key.b64);
+    vi.stubEnv("INFRAMEND_SIGNING_KEY", key.b64);
     const cwd = workspace();
     const tool = TerraformEmitEvidenceTool(
       buildLocalContext({ cwd }),
@@ -58,15 +58,15 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const result = await tool.execute({});
     expect(result.isError).toBeUndefined();
 
-    const bundlePath = join(cwd, "compliance", "terramend-evidence.json");
+    const bundlePath = join(cwd, "compliance", "inframend-evidence.json");
     const sigPath = `${bundlePath}.sig`;
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
-    expect(bundle.schema).toBe("terramend-evidence/v0.8");
+    expect(bundle.schema).toBe("inframend-evidence/v0.8");
     expect(bundle.signature.algorithm).toBe("Ed25519");
     expect(bundle.signature.public_key).toBe(key.publicPem);
     expect(bundle.signature.detached_signature).toBe(
-      "terramend-evidence.json.sig",
+      "inframend-evidence.json.sig",
     );
     // the detached signature covers the EXACT bytes written to disk.
     const sig = readFileSync(sigPath, "utf8");
@@ -78,27 +78,27 @@ describe("terraform_emit_evidence (signing integration)", () => {
   });
 
   it("without a key: explicit signature null and no .sig beside the bundle", async () => {
-    vi.stubEnv("TERRAMEND_SIGNING_KEY", "");
+    vi.stubEnv("INFRAMEND_SIGNING_KEY", "");
     const cwd = workspace();
     const tool = TerraformEmitEvidenceTool(
       buildLocalContext({ cwd }),
     ) as unknown as ExecutableTool;
     await tool.execute({});
-    const bundlePath = join(cwd, "compliance", "terramend-evidence.json");
+    const bundlePath = join(cwd, "compliance", "inframend-evidence.json");
     const bundle = JSON.parse(readFileSync(bundlePath, "utf8"));
     expect(bundle.signature).toBeNull();
     expect(existsSync(`${bundlePath}.sig`)).toBe(false);
   });
 
   it("always records provenance — who produced the evidence, not just what was found (A.3)", async () => {
-    vi.stubEnv("TERRAMEND_SIGNING_KEY", "");
+    vi.stubEnv("INFRAMEND_SIGNING_KEY", "");
     const cwd = workspace();
     const tool = TerraformEmitEvidenceTool(
       buildLocalContext({ cwd }),
     ) as unknown as ExecutableTool;
     await tool.execute({});
     const bundle = JSON.parse(
-      readFileSync(join(cwd, "compliance", "terramend-evidence.json"), "utf8"),
+      readFileSync(join(cwd, "compliance", "inframend-evidence.json"), "utf8"),
     );
     // a local MCP session has no agent of its own — the honest value is null,
     // never a fabricated model id.
@@ -111,7 +111,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
 
   it("carries the drift statement into the signed bundle after detect_plan_drift ran (TC-2.1)", async () => {
     const key = freshKey();
-    vi.stubEnv("TERRAMEND_SIGNING_KEY", key.b64);
+    vi.stubEnv("INFRAMEND_SIGNING_KEY", key.b64);
     // NB: no .tf files on purpose (matching the rest of this suite) — every
     // scanner skips instantly. The drifted address therefore reports as
     // `unlocated`, which the statement carries just as honestly as a located one.
@@ -159,7 +159,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const emit = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
     await emit.execute({});
 
-    const bundlePath = join(cwd, "compliance", "terramend-evidence.json");
+    const bundlePath = join(cwd, "compliance", "inframend-evidence.json");
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
     // the drift block is INSIDE the signed bytes — the TC-2.1 claim.
@@ -188,7 +188,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
 describe("terraform_emit_vex (tool path)", () => {
   it("writes a signed CycloneDX 1.7 document when the key is present", async () => {
     const key = freshKey();
-    vi.stubEnv("TERRAMEND_SIGNING_KEY", key.b64);
+    vi.stubEnv("INFRAMEND_SIGNING_KEY", key.b64);
     const cwd = workspace();
     const tool = TerraformEmitVexTool(
       buildLocalContext({ cwd }),
@@ -197,7 +197,7 @@ describe("terraform_emit_vex (tool path)", () => {
     const result = await tool.execute({});
     expect(result.isError).toBeUndefined();
 
-    const vexPath = join(cwd, "compliance", "terramend-vex.cdx.json");
+    const vexPath = join(cwd, "compliance", "inframend-vex.cdx.json");
     const bytes = readFileSync(vexPath);
     const doc = JSON.parse(bytes.toString("utf8"));
     expect(doc.bomFormat).toBe("CycloneDX");
@@ -206,7 +206,7 @@ describe("terraform_emit_vex (tool path)", () => {
     // the signed document is self-contained: the public key + fingerprint ride
     // inside the signed bytes, so an auditor holding only the file + .sig can verify.
     expect(doc.metadata.properties).toContainEqual({
-      name: "terramend:signature:public_key",
+      name: "inframend:signature:public_key",
       value: key.publicPem,
     });
     expect(
@@ -216,7 +216,7 @@ describe("terraform_emit_vex (tool path)", () => {
 
   it("a set-but-malformed key fails BEFORE any artefact is written — never an unsigned file left behind", async () => {
     vi.stubEnv(
-      "TERRAMEND_SIGNING_KEY",
+      "INFRAMEND_SIGNING_KEY",
       Buffer.from("not a pem at all").toString("base64"),
     );
     const cwd = workspace();
@@ -225,7 +225,7 @@ describe("terraform_emit_vex (tool path)", () => {
     ) as unknown as ExecutableTool;
     const result = await tool.execute({});
     expect(result.isError).toBe(true);
-    expect(existsSync(join(cwd, "compliance", "terramend-vex.cdx.json"))).toBe(
+    expect(existsSync(join(cwd, "compliance", "inframend-vex.cdx.json"))).toBe(
       false,
     );
   });
@@ -275,7 +275,7 @@ output "bucket_arn" {
     expect(readme).toContain(
       "- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`",
     );
-    expect(readme).toContain("generated-by: terramend");
+    expect(readme).toContain("generated-by: inframend");
   });
 
   it("skips as module_unchanged on a cross-run refresh, and regenerates on a real module change", async () => {

@@ -11,7 +11,9 @@ import { log } from "#app/utils/cli";
 import { ensureGitHubToken } from "#app/utils/github";
 import { setupTestRepo } from "#app/utils/setup";
 
-export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult> {
+export async function run(
+  inputsOrPrompt: Inputs | string,
+): Promise<AgentResult> {
   await ensureGitHubToken();
 
   // dev-run.ts is a CI-emulator — isolate it from the developer's user- and
@@ -24,7 +26,7 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
   process.env.GIT_CONFIG_GLOBAL = devNull;
   process.env.GIT_CONFIG_SYSTEM = devNull;
 
-  const tempParent = await mkdtemp(join(tmpdir(), "terramend-dev-run-"));
+  const tempParent = await mkdtemp(join(tmpdir(), "inframend-dev-run-"));
   const tempDir = join(tempParent, "repo");
   const originalCwd = process.cwd();
 
@@ -33,16 +35,21 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
     process.chdir(tempDir);
 
     // optional pre-agent setup (e.g. seed symlinks for adversarial fixtures).
-    if (process.env.TERRAMEND_TEST_REPO_SETUP) {
+    if (process.env.INFRAMEND_TEST_REPO_SETUP) {
       log.info("» running repo setup commands...");
-      execSync(process.env.TERRAMEND_TEST_REPO_SETUP, { cwd: tempDir, stdio: "pipe" });
+      execSync(process.env.INFRAMEND_TEST_REPO_SETUP, {
+        cwd: tempDir,
+        stdio: "pipe",
+      });
     }
 
     // tell main() to use the cloned tempDir instead of the GHA workspace path.
     process.env.GITHUB_WORKSPACE = tempDir;
 
     const inputs: Inputs =
-      typeof inputsOrPrompt === "string" ? { prompt: inputsOrPrompt } : inputsOrPrompt;
+      typeof inputsOrPrompt === "string"
+        ? { prompt: inputsOrPrompt }
+        : inputsOrPrompt;
 
     for (const [key, value] of Object.entries(inputs)) {
       if (value !== undefined && value !== null) {
@@ -55,10 +62,18 @@ export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult>
 
     if (result.success) {
       log.success("Action completed successfully");
-      return { success: true, output: result.output || undefined, error: undefined };
+      return {
+        success: true,
+        output: result.output || undefined,
+        error: undefined,
+      };
     }
     log.error(`Action failed: ${result.error || "Unknown error"}`);
-    return { success: false, error: result.error || undefined, output: undefined };
+    return {
+      success: false,
+      error: result.error || undefined,
+      output: undefined,
+    };
   } catch (err) {
     const errorMessage = (err as Error).message;
     log.error(`Error: ${errorMessage}`);

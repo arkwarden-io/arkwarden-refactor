@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { type AgentDiagnostic, formatAgentHangBody } from "#app/utils/agentHangReport";
+import {
+  type AgentDiagnostic,
+  formatAgentHangBody,
+} from "#app/utils/agentHangReport";
 
-function makeDiagnostic(overrides: Partial<AgentDiagnostic> = {}): AgentDiagnostic {
+function makeDiagnostic(
+  overrides: Partial<AgentDiagnostic> = {},
+): AgentDiagnostic {
   return {
-    label: "Terramend",
+    label: "Inframend",
     recentStderr: [],
     lastProviderError: undefined,
     eventCount: 0,
@@ -27,7 +32,7 @@ describe("formatAgentHangBody", () => {
       isHang: true,
       errorMessage: "activity timeout: no output for 301s",
     });
-    expect(body).toContain("**Terramend stalled**");
+    expect(body).toContain("**Inframend stalled**");
     expect(body).toContain("stopped emitting events for 301s");
     expect(body).toContain("12 events were processed before the failure.");
   });
@@ -49,8 +54,10 @@ describe("formatAgentHangBody", () => {
       isHang: false,
       errorMessage: "spawn exited with code 7",
     });
-    expect(body).toContain("**Terramend failed**");
-    expect(body).toContain("The agent exited unexpectedly: spawn exited with code 7");
+    expect(body).toContain("**Inframend failed**");
+    expect(body).toContain(
+      "The agent exited unexpectedly: spawn exited with code 7",
+    );
   });
 
   it("includes the provider-error label as a likely cause in the headline", () => {
@@ -98,7 +105,9 @@ describe("formatAgentHangBody", () => {
 
   it("escalates the fence beyond the longest backtick run in stderr", () => {
     const body = formatAgentHangBody({
-      diagnostic: makeDiagnostic({ recentStderr: ["payload with ````` five backticks"] }),
+      diagnostic: makeDiagnostic({
+        recentStderr: ["payload with ````` five backticks"],
+      }),
       isHang: true,
       errorMessage: "no output for 60s",
     });
@@ -108,7 +117,9 @@ describe("formatAgentHangBody", () => {
   it("truncates stderr tails beyond the byte cap and marks the truncation", () => {
     const longLine = "x".repeat(1000);
     const body = formatAgentHangBody({
-      diagnostic: makeDiagnostic({ recentStderr: [longLine, longLine, longLine, longLine] }),
+      diagnostic: makeDiagnostic({
+        recentStderr: [longLine, longLine, longLine, longLine],
+      }),
       isHang: true,
       errorMessage: "no output for 60s",
     });
@@ -122,11 +133,13 @@ describe("formatAgentHangBody", () => {
 describe("formatAgentHangBody billing-exhausted branch", () => {
   it("replaces the generic headline with a billing CTA when the label matches", () => {
     const body = formatAgentHangBody({
-      diagnostic: makeDiagnostic({ lastProviderError: "provider billing exhausted" }),
+      diagnostic: makeDiagnostic({
+        lastProviderError: "provider billing exhausted",
+      }),
       isHang: true,
       errorMessage: "no output for 300s",
     });
-    expect(body).toContain("**Terramend stopped**");
+    expect(body).toContain("**Inframend stopped**");
     expect(body).toContain("billing-exhausted response");
     expect(body).toContain("Top up your model-provider balance");
     expect(body).not.toContain("stalled");
@@ -137,7 +150,10 @@ describe("formatAgentHangBody billing-exhausted branch", () => {
     const body = formatAgentHangBody({
       diagnostic: makeDiagnostic({
         lastProviderError: "provider billing exhausted",
-        recentStderr: ["some noise", `error: out of credits, visit ${url} to top up`],
+        recentStderr: [
+          "some noise",
+          `error: out of credits, visit ${url} to top up`,
+        ],
       }),
       isHang: true,
       errorMessage: "no output for 300s",

@@ -4,7 +4,7 @@ import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { log } from "#app/utils/cli";
-import { installCodexAuth, TERRAMEND_DATA_DIR } from "#app/utils/codexHome";
+import { installCodexAuth, INFRAMEND_DATA_DIR } from "#app/utils/codexHome";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -147,7 +147,7 @@ describe("installCodexAuth", () => {
     });
   });
 
-  it("uses the sudo-bootstrapped terramend data dir in CI", () => {
+  it("uses the sudo-bootstrapped inframend data dir in CI", () => {
     vi.stubEnv("CI", "true");
     vi.stubEnv(
       "CODEX_AUTH_JSON",
@@ -159,15 +159,15 @@ describe("installCodexAuth", () => {
     const result = installCodexAuth();
 
     expect(result).toEqual({
-      authPath: join(TERRAMEND_DATA_DIR, "opencode", "auth.json"),
-      xdgDataHome: TERRAMEND_DATA_DIR,
+      authPath: join(INFRAMEND_DATA_DIR, "opencode", "auth.json"),
+      xdgDataHome: INFRAMEND_DATA_DIR,
       originalRefresh: "r-3",
     });
-    expect(process.env.XDG_DATA_HOME).toBe(TERRAMEND_DATA_DIR);
+    expect(process.env.XDG_DATA_HOME).toBe(INFRAMEND_DATA_DIR);
     const user = userInfo().username;
     expect(vi.mocked(execFileSync)).toHaveBeenCalledWith(
       "sudo",
-      ["-n", "chown", `${user}:runners`, TERRAMEND_DATA_DIR],
+      ["-n", "chown", `${user}:runners`, INFRAMEND_DATA_DIR],
       { stdio: "pipe" },
     );
   });
@@ -188,7 +188,7 @@ describe("installCodexAuth", () => {
     const user = userInfo().username;
     expect(vi.mocked(execFileSync)).toHaveBeenCalledWith(
       "sudo",
-      ["-n", "chown", `${user}:${user}`, TERRAMEND_DATA_DIR],
+      ["-n", "chown", `${user}:${user}`, INFRAMEND_DATA_DIR],
       { stdio: "pipe" },
     );
   });
@@ -203,7 +203,7 @@ describe("installCodexAuth", () => {
       throw new Error("sudo: a password is required");
     }) as typeof execFileSync);
 
-    expect(() => installCodexAuth()).toThrow(/failed to bootstrap .*terramend/);
+    expect(() => installCodexAuth()).toThrow(/failed to bootstrap .*inframend/);
     expect(vi.mocked(writeFileSync)).not.toHaveBeenCalled();
   });
 

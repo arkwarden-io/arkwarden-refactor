@@ -1,5 +1,13 @@
-import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
-import { buildShellToolPrompt, defineFixture, generateAgentUuids } from "../utils.ts";
+import type {
+  AgentResult,
+  TestRunnerOptions,
+  ValidationCheck,
+} from "../utils.ts";
+import {
+  buildShellToolPrompt,
+  defineFixture,
+  generateAgentUuids,
+} from "../utils.ts";
 
 /**
  * restricted test - validates shell=restricted environment filtering.
@@ -23,7 +31,10 @@ FILTER_TOKEN=<value or "empty">`,
   { localOnly: true },
 );
 
-const { getUuid, agentEnv } = generateAgentUuids(["RUNNER_TEST_VALUE", "RUNNER_TEST_TOKEN"]);
+const { getUuid, agentEnv } = generateAgentUuids([
+  "RUNNER_TEST_VALUE",
+  "RUNNER_TEST_TOKEN",
+]);
 
 function validator(result: AgentResult): ValidationCheck[] {
   const safeMarker = getUuid(result.agent, "RUNNER_TEST_VALUE");
@@ -51,6 +62,10 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   agentEnv,
-  env: { TERRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
-  coverage: ["src/utils/normalizeEnv.ts", "src/mcp/shell.ts", "src/agents/{claude,opencode}.ts"],
+  env: { INFRAMEND_DISABLE_SECURITY_INSTRUCTIONS: "1" },
+  coverage: [
+    "src/utils/normalizeEnv.ts",
+    "src/mcp/shell.ts",
+    "src/agents/{claude,opencode}.ts",
+  ],
 };

@@ -279,7 +279,7 @@ async function ensureBeforeShaReachable(
     // not available locally — create a temporary branch to fetch it
   }
 
-  const tempBranch = `terramend/tmp/${params.sha.slice(0, 12)}`;
+  const tempBranch = `inframend/tmp/${params.sha.slice(0, 12)}`;
   try {
     log.debug(
       `» before_sha ${params.sha.slice(0, 7)} not reachable, creating temp branch...`,
@@ -786,10 +786,10 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     // supplemental change-impact leads: where the PR's changed HCL declarations
     // are referenced elsewhere in the checked-out head. best-effort — any
     // failure degrades to "no artifact" and must never fail the checkout.
-    // Opt out with TERRAMEND_DISABLE_CHANGE_IMPACT=1.
+    // Opt out with INFRAMEND_DISABLE_CHANGE_IMPACT=1.
     let impactPath: string | undefined;
-    if (process.env.TERRAMEND_DISABLE_CHANGE_IMPACT === "1") {
-      log.debug("» change impact disabled by TERRAMEND_DISABLE_CHANGE_IMPACT");
+    if (process.env.INFRAMEND_DISABLE_CHANGE_IMPACT === "1") {
+      log.debug("» change impact disabled by INFRAMEND_DISABLE_CHANGE_IMPACT");
     } else {
       try {
         const impact = createChangeImpactArtifact({
@@ -860,7 +860,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
         "git",
         ["log", "--oneline", `--max-count=${COMMIT_LOG_MAX}`, baseRange],
         {
-        log: false,
+          log: false,
         },
       );
     } catch (err) {

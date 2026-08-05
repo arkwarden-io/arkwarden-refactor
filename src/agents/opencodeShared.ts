@@ -97,7 +97,7 @@ export async function installOpencodeCli(params: {
 
 // ── model auto-select fallback ──────────────────────────────────────────────────
 //
-// steps 1–2 of model resolution (TERRAMEND_MODEL env, slug resolution) happen
+// steps 1–2 of model resolution (INFRAMEND_MODEL env, slug resolution) happen
 // in resolveModel() in utils/agent.ts before the agent runs. this is step 3:
 // auto-select using the authorized model set captured in main.ts via
 // `opencode models` introspection.

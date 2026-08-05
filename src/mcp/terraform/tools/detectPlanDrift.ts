@@ -30,7 +30,7 @@ import { log } from "#app/utils/cli";
 
 export const DetectPlanDriftParams = type({
   "path?": type.string.describe(
-    "path to a `terraform show -json` plan artifact. Defaults to $TERRAMEND_PLAN_JSON_PATH, then ./plan.json.",
+    "path to a `terraform show -json` plan artifact. Defaults to $INFRAMEND_PLAN_JSON_PATH, then ./plan.json.",
   ),
   "severity_threshold?": type(
     "'critical' | 'high' | 'medium' | 'low' | 'info'",
@@ -78,54 +78,54 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
     parameters: DetectPlanDriftParams,
     execute: execute(
       async ({ path, severity_threshold, noise_fields, noise_filter }) => {
-      const cwd = ctx.payload.cwd ?? process.cwd();
-      // SECURITY: confine the agent-supplied `path` to the workspace; the env-var
-      // fallback is operator-controlled, so it stays unconfined.
-      const planPath = path
-        ? resolveWithinCwd(cwd, path)
-        : process.env.TERRAMEND_PLAN_JSON_PATH || join(cwd, "plan.json");
-      let raw: string;
-      try {
-        raw = readFileSync(planPath, "utf8");
-      } catch {
-        return skipResult(
-          "plan_artifact_not_found",
-          `no plan artifact at ${planPath} (write one with \`terraform show -json plan.out > plan.json\`, ` +
-            `or set the path arg / $TERRAMEND_PLAN_JSON_PATH)`,
+        const cwd = ctx.payload.cwd ?? process.cwd();
+        // SECURITY: confine the agent-supplied `path` to the workspace; the env-var
+        // fallback is operator-controlled, so it stays unconfined.
+        const planPath = path
+          ? resolveWithinCwd(cwd, path)
+          : process.env.INFRAMEND_PLAN_JSON_PATH || join(cwd, "plan.json");
+        let raw: string;
+        try {
+          raw = readFileSync(planPath, "utf8");
+        } catch {
+          return skipResult(
+            "plan_artifact_not_found",
+            `no plan artifact at ${planPath} (write one with \`terraform show -json plan.out > plan.json\`, ` +
+              `or set the path arg / $INFRAMEND_PLAN_JSON_PATH)`,
             {
               key: "found",
               reasonKey: "reason",
               extra: { concerns: [], groups: [], unlocated: [] },
             },
-        );
-      }
+          );
+        }
 
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw || "{}");
-      } catch {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(raw || "{}");
+        } catch {
           return skipResult(
             "plan_artifact_parse_error",
             `could not parse JSON at ${planPath}`,
             {
-          key: "found",
-          reasonKey: "reason",
-          extra: { concerns: [], groups: [], unlocated: [] },
+              key: "found",
+              reasonKey: "reason",
+              extra: { concerns: [], groups: [], unlocated: [] },
             },
           );
-      }
-      const document = PlanDocument(parsed);
-      if (document instanceof type.errors) {
-        return skipResult(
-          "plan_artifact_invalid",
-          `plan artifact at ${planPath} is not a terraform show -json document: ${document.summary}`,
+        }
+        const document = PlanDocument(parsed);
+        if (document instanceof type.errors) {
+          return skipResult(
+            "plan_artifact_invalid",
+            `plan artifact at ${planPath} is not a terraform show -json document: ${document.summary}`,
             {
               key: "found",
               reasonKey: "reason",
               extra: { concerns: [], groups: [], unlocated: [] },
             },
-        );
-      }
+          );
+        }
 
         // Forward-compat: an unknown MAJOR schema means we may be reading a
         // document we do not understand, so say so rather than report a
@@ -147,12 +147,12 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         const statefulForgotten = forgotten.filter((f) => f.stateful);
         const tfFiles = readTfFiles(cwd);
         const index = indexTfResources(tfFiles);
-      const byAddress = new Map(index.map((e) => [e.address, e]));
+        const byAddress = new Map(index.map((e) => [e.address, e]));
         const { concerns: driftConcerns, unlocated } = driftToConcerns(
           drift,
           (address) => {
-        const e = byAddress.get(address);
-        return e ? { file: e.file, line: e.line } : null;
+            const e = byAddress.get(address);
+            return e ? { file: e.file, line: e.line } : null;
           },
         );
         // Runtime↔static correlation (TC-2.1 ∘ TC-3.2): `action_invocations` is
@@ -175,38 +175,38 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         const configured = ctx.payload.severityThreshold as
           | Severity
           | undefined;
-      const threshold: Severity = severity_threshold ?? configured ?? "low";
-      const minRank = SEVERITY_RANK[threshold];
+        const threshold: Severity = severity_threshold ?? configured ?? "low";
+        const minRank = SEVERITY_RANK[threshold];
         const autonomyThreshold =
           (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
 
-      const {
-        active,
-        suppressed,
-        groups,
-        batchPlan,
-        bySeverity: by_severity,
-      } = buildConcernResult(ctx, driftConcerns, {
-        cwd,
-        minRank,
-        grouping: "file",
-        autonomyThreshold,
-        // drift is a narrow concern source — join any prior scan baseline so a
-        // later ✗→✓ verify doesn't read the whole workspace as regressions.
-        baselineMode: "merge",
-      });
+        const {
+          active,
+          suppressed,
+          groups,
+          batchPlan,
+          bySeverity: by_severity,
+        } = buildConcernResult(ctx, driftConcerns, {
+          cwd,
+          minRank,
+          grouping: "file",
+          autonomyThreshold,
+          // drift is a narrow concern source — join any prior scan baseline so a
+          // later ✗→✓ verify doesn't read the whole workspace as regressions.
+          baselineMode: "merge",
+        });
 
-      log.info(
-        `» detect_plan_drift: ${active.length} drifted resource(s) ≥ ${threshold} from ${planPath}` +
+        log.info(
+          `» detect_plan_drift: ${active.length} drifted resource(s) ≥ ${threshold} from ${planPath}` +
             (noiseFiltered.length
               ? `, ${noiseFiltered.length} noise-filtered`
               : "") +
-          (unlocated.length ? `, ${unlocated.length} unlocated` : "") +
+            (unlocated.length ? `, ${unlocated.length} unlocated` : "") +
             (statefulForgotten.length
               ? `, ${statefulForgotten.length} STATEFUL forget(s)`
               : "") +
-          (suppressed.length ? ` (${suppressed.length} suppressed)` : ""),
-      );
+            (suppressed.length ? ` (${suppressed.length} suppressed)` : ""),
+        );
 
         const coverageGap = formatSupported
           ? undefined
@@ -233,27 +233,27 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
             "with no destroy protection and no drift visibility; confirm the removal is intentional",
         );
 
-      return toolOk({
-        found: true,
-        source_file: planPath,
-        drift: active.length > 0,
-        summary: {
-          drifted: active.length,
-          suppressed: suppressed.length,
+        return toolOk({
+          found: true,
+          source_file: planPath,
+          drift: active.length > 0,
+          summary: {
+            drifted: active.length,
+            suppressed: suppressed.length,
             noise_filtered: noiseFiltered.length,
-          unlocated: unlocated.length,
-          groups: groups.length,
-          by_severity,
-        },
+            unlocated: unlocated.length,
+            groups: groups.length,
+            by_severity,
+          },
           groups: groups.map((g) => ({
             ...g,
             doc_urls: docUrlsForGroup(g, active),
           })),
-        batch_plan: batchPlan,
-        concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
-        // A resource that drifted but isn't in code (e.g. deleted from the config but
-        // still in state) — surfaced honestly, not hidden.
-        unlocated,
+          batch_plan: batchPlan,
+          concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+          // A resource that drifted but isn't in code (e.g. deleted from the config but
+          // still in state) — surfaced honestly, not hidden.
+          unlocated,
           // Drift excluded as provider-computed bookkeeping (aws tags_all, …) —
           // listed field-by-field so the filtering is auditable, never silent.
           noise_filtered: noiseFiltered,
@@ -272,7 +272,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
           needs_human: needsHumanReasons.length > 0,
           needs_human_reasons: needsHumanReasons,
           ...(coverageGap ? { coverage_gap: coverageGap } : {}),
-      });
+        });
       },
     ),
   });

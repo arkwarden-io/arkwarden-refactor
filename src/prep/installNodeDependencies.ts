@@ -28,7 +28,7 @@ async function isCommandAvailable(command: string): Promise<boolean> {
  * Escape hatch for the one installer we cannot verify (see `installFallback`).
  * Opt-in by name so enabling it is a deliberate, auditable choice.
  */
-const ALLOW_REMOTE_INSTALL_SCRIPT = "TERRAMEND_ALLOW_REMOTE_INSTALL_SCRIPT";
+const ALLOW_REMOTE_INSTALL_SCRIPT = "INFRAMEND_ALLOW_REMOTE_INSTALL_SCRIPT";
 
 // fallback installers for managers corepack doesn't ship shims for.
 // pnpm and yarn are handled by `ensurePackageManager` (corepack); bun and

@@ -1,24 +1,24 @@
-# Example: localized user-facing output — Terramend writes its PR bodies, review
+# Example: localized user-facing output — Inframend writes its PR bodies, review
 # comments, run summaries and dashboard headers in your team's language.
 #
-# The `language:` input sets the language of the PROSE Terramend authors for a
+# The `language:` input sets the language of the PROSE Inframend authors for a
 # human reader. It is glossary-aware and does NOT touch the infrastructure: every
 # Terraform identifier, resource address, code block, file path, rule id, severity
 # and compliance-control name stays verbatim in English, and the product names
-# Terramend / Remediate are never translated — so a German PR body never corrupts
+# Inframend / Remediate are never translated — so a German PR body never corrupts
 # the Terraform it describes. Supported: en (default) | de | es | pl | ro.
 #
 # The moat is untouched: the ✗→✓ proof, the scanners, and every guardrail run
 # exactly as before — only the explanations change language. `en` is a no-op.
 #
-# You can also set it once in .terramend.yml (repo-level default):
+# You can also set it once in .inframend.yml (repo-level default):
 #   language: de
 # An explicit workflow input always wins over the file.
 #
 # Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
 # trailing comment) — the supply-chain-safe default; see SECURITY.md.
 
-name: terramend-remediate-localized
+name: inframend-remediate-localized
 
 on:
   workflow_dispatch: {}
@@ -30,7 +30,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: terramend-remediate-localized-${{ github.ref }}
+  group: inframend-remediate-localized-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -47,7 +47,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Remediate (German prose)
-        uses: IgnatG/terramend-action@main
+        uses: IgnatG/inframend-action@main
         with:
           mode: remediate
           # Everything a human reads comes back in German; the Terraform, the

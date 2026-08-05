@@ -230,7 +230,7 @@ export function isProvenFixPattern(value: unknown): value is ProvenFixPattern {
   );
 }
 
-/** Load `.terramend.fix-memory.json` under `cwd`; [] when absent/unreadable/malformed. */
+/** Load `.inframend.fix-memory.json` under `cwd`; [] when absent/unreadable/malformed. */
 export function loadFixMemory(cwd: string | undefined): ProvenFixPattern[] {
   const root = cwd ?? process.cwd();
   let raw: string;

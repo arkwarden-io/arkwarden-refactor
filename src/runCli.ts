@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { PRODUCT_SLUG } from "#app/brand";
 import actionPackageJson from "#package.json" with { type: "json" };
 
-interface RunTerramendCliParams {
+interface RunInframendCliParams {
   cliArgs: string[];
   swallowErrors?: boolean;
 }
@@ -21,7 +21,7 @@ interface RuntimeContext {
 
 const NPM_REGISTRY = "https://registry.npmjs.org";
 // Pin the EXACT version baked into this action ref, not a `^` range. A consumer
-// who SHA-pins `uses: IgnatG/terramend-action@<sha>` is pinning this file; resolving
+// who SHA-pins `uses: IgnatG/inframend-action@<sha>` is pinning this file; resolving
 // `^x.y.z` at runtime would silently run a newer npm publish than the pinned
 // ref, so a single malicious/compromised publish would reach every consumer
 // despite their pin. Exact-pinning makes the executed code match the vetted ref.
@@ -49,7 +49,7 @@ function canAccessExecutable(path: string): boolean {
   }
 }
 
-// reject PATH entries that an attacker can plausibly write to before terramend
+// reject PATH entries that an attacker can plausibly write to before inframend
 // runs. specifically: relative entries (., bin, etc., which resolve against
 // cwd), and anything inside the customer's checkout. an attacker who can land
 // a malicious `npx` in the repo and prepend `$GITHUB_WORKSPACE/bin` to
@@ -125,7 +125,7 @@ function createRuntimeContext(): RuntimeContext {
   env.COREPACK_NPM_REGISTRY = NPM_REGISTRY;
   // bypass customer-side release-age gates (npm's `min-release-age`, pnpm's
   // `minimumReleaseAge`) so our bootstrap can resolve the latest publish.
-  // terramend's npm version is server-stamped from a SHA-pinned action ref the
+  // inframend's npm version is server-stamped from a SHA-pinned action ref the
   // customer already vets at the action layer — not a customer-vetted dep, so
   // the gate is the wrong affordance here. env beats .npmrc in both tools.
   // npm uses `npm_config_*`; pnpm v11+ requires `pnpm_config_*` (the v10→v11
@@ -146,7 +146,7 @@ function createRuntimeContext(): RuntimeContext {
   };
 }
 
-// $GITHUB_WORKSPACE is the customer's repo. running `npx --yes terramend@…`
+// $GITHUB_WORKSPACE is the customer's repo. running `npx --yes inframend@…`
 // there makes npm read THEIR `package.json` first, which on npm v11+ enforces
 // `devEngines.packageManager` and aborts the bootstrap with EBADDEVENGINES
 // before the agent ever boots. our bootstrap doesn't need anything from the
@@ -155,8 +155,8 @@ function createRuntimeContext(): RuntimeContext {
 //
 // `mkdtempSync` (vs raw `tmpdir()`): `$TMPDIR` is overridable from a prior
 // `$GITHUB_ENV` step, and a customer-authored or compromised prior step
-// could plant `node_modules/terramend/` in the resolved tmpdir to hijack
-// `npx --yes terramend@<version>` resolution. a fresh per-invocation
+// could plant `node_modules/inframend/` in the resolved tmpdir to hijack
+// `npx --yes inframend@<version>` resolution. a fresh per-invocation
 // subdirectory is mode 0700 and not pre-writable by anything earlier in
 // the job.
 function runCommand(params: {
@@ -256,9 +256,9 @@ function ensureActionDependencies(context: RuntimeContext): void {
     corepackPath,
     ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"],
     {
-    cwd: context.actionRoot,
-    stdio: "inherit",
-    env: context.env,
+      cwd: context.actionRoot,
+      stdio: "inherit",
+      env: context.env,
     },
   );
 }
@@ -272,18 +272,18 @@ function runLocalCli(context: RuntimeContext, cliArgs: string[]): void {
   });
 }
 
-function runTerramendCliInner(
+function runInframendCliInner(
   context: RuntimeContext,
   cliArgs: string[],
 ): void {
-  if (process.env.TERRAMEND_FORCE_LOCAL_CLI === "1") {
+  if (process.env.INFRAMEND_FORCE_LOCAL_CLI === "1") {
     runLocalCli(context, cliArgs);
     return;
   }
 
   if (
     context.actionRef === "main" &&
-    context.actionRepository === "IgnatG/terramend-action"
+    context.actionRepository === "IgnatG/inframend-action"
   ) {
     runLocalCli(context, cliArgs);
     return;
@@ -312,12 +312,12 @@ function propagateChildExit(error: unknown): never {
   throw error;
 }
 
-export function runTerramendCli(params: RunTerramendCliParams): void {
+export function runInframendCli(params: RunInframendCliParams): void {
   const context = createRuntimeContext();
 
   if (params.swallowErrors) {
     try {
-      runTerramendCliInner(context, params.cliArgs);
+      runInframendCliInner(context, params.cliArgs);
     } catch (error) {
       console.warn(
         `» ${PRODUCT_SLUG} cleanup bootstrap failed: ${getErrorMessage(error)}`,
@@ -328,7 +328,7 @@ export function runTerramendCli(params: RunTerramendCliParams): void {
   }
 
   try {
-    runTerramendCliInner(context, params.cliArgs);
+    runInframendCliInner(context, params.cliArgs);
   } catch (error) {
     propagateChildExit(error);
   }

@@ -13,7 +13,7 @@ import { resolveEnv } from "#app/utils/secrets";
  * Policy-as-code gate (OPA/Conftest). An optional, opt-in tool that runs
  * the operator's own Rego policies against the Terraform plan JSON (or the HCL),
  * so an org's policy-as-code can gate a remediation/generation the same way the
- * deterministic scanners do — pairs with prevent recurrence. Terramend is
+ * deterministic scanners do — pairs with prevent recurrence. Inframend is
  * an ORCHESTRATOR here, never a redistributor: it invokes the external
  * `conftest` (OPA) binary as a separate process and consumes its normalized
  * output. Degrades green — when conftest isn't installed or no policy dir
@@ -72,7 +72,11 @@ export function parseConftestOutput(stdout: string): PolicyResult {
     const warns = entry.warnings ?? [];
     tested += (entry.successes ?? 0) + fails.length + warns.length;
     for (const f of fails)
-      failures.push({ msg: f.msg || "policy violation", file, level: "failure" });
+      failures.push({
+        msg: f.msg || "policy violation",
+        file,
+        level: "failure",
+      });
     for (const w of warns)
       warnings.push({ msg: w.msg || "policy warning", file, level: "warning" });
   }
@@ -84,7 +88,10 @@ const DEFAULT_POLICY_DIRS = ["policy", "policies", ".conftest"];
 
 /** resolve the policy dir to use: the explicit arg, else the first default dir
  * that exists. Returns null when none is found. */
-function resolvePolicyDir(cwd: string, explicit: string | undefined): string | null {
+function resolvePolicyDir(
+  cwd: string,
+  explicit: string | undefined,
+): string | null {
   if (explicit) {
     // Confine the agent-supplied dir to the workspace so it can't load Rego from
     // outside the repo; escape degrades to a skip (same doctrine as the siblings).
@@ -164,15 +171,19 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
           );
         }
       }
-      const r = spawnSync("conftest", ["test", "--output", "json", "-p", policyDir, targetFile], {
-        cwd,
-        encoding: "utf-8",
-        env: resolveEnv("restricted") as NodeJS.ProcessEnv,
-        stdio: ["ignore", "pipe", "pipe"],
-        maxBuffer: 64 * 1024 * 1024,
-        // bound a hung conftest (e.g. a policy that pulls a remote bundle).
-        timeout: SUBPROCESS_TIMEOUT_MS,
-      });
+      const r = spawnSync(
+        "conftest",
+        ["test", "--output", "json", "-p", policyDir, targetFile],
+        {
+          cwd,
+          encoding: "utf-8",
+          env: resolveEnv("restricted") as NodeJS.ProcessEnv,
+          stdio: ["ignore", "pipe", "pipe"],
+          maxBuffer: 64 * 1024 * 1024,
+          // bound a hung conftest (e.g. a policy that pulls a remote bundle).
+          timeout: SUBPROCESS_TIMEOUT_MS,
+        },
+      );
       if (r.error && (r.error as NodeJS.ErrnoException).code === "ENOENT") {
         return toolSkip(
           "conftest_not_installed",
@@ -188,7 +199,9 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
       // failures > 0 and flows through to `passed: false`.
       const result = parseConftestOutput(r.stdout);
       const evaluated =
-        result.tested > 0 || result.failures.length > 0 || result.warnings.length > 0;
+        result.tested > 0 ||
+        result.failures.length > 0 ||
+        result.warnings.length > 0;
       if (r.status !== 0 && !evaluated) {
         return toolSkip(
           "conftest_failed",

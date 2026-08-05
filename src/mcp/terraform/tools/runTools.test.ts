@@ -9,7 +9,10 @@ import {
   runInfracostDiff,
 } from "#app/mcp/terraform/tools/infracostDiff";
 import { type PlanRunners, runPlan } from "#app/mcp/terraform/tools/plan";
-import { runValidate, type ValidateScanners } from "#app/mcp/terraform/tools/validate";
+import {
+  runValidate,
+  type ValidateScanners,
+} from "#app/mcp/terraform/tools/validate";
 import {
   buildConcern,
   type Concern,
@@ -24,13 +27,14 @@ import { parseToolSelection } from "#app/utils/toolSelection";
 const tempDirs: string[] = [];
 
 function makeTmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), "terramend-run-tools-"));
+  const dir = mkdtempSync(join(tmpdir(), "inframend-run-tools-"));
   tempDirs.push(dir);
   return dir;
 }
 
 afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
 
@@ -63,10 +67,17 @@ describe("runValidate (injected scanners)", () => {
   it("passes a clean workspace and reports the checks that ran", async () => {
     const scanners: ValidateScanners = {
       scanFmt: () => ran("terraform-fmt", []),
-      scanValidate: () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+      scanValidate: () => ({
+        source: "terraform-validate",
+        ran: true,
+        concerns: [],
+      }),
       scanTflint: () => ran("tflint", []),
       collectProviderRequirements: () => [],
-      checkArgumentsAgainstSchema: () => ({ checked: true, unknown_arguments: [] }),
+      checkArgumentsAgainstSchema: () => ({
+        checked: true,
+        unknown_arguments: [],
+      }),
     };
 
     const result = await runValidate(makeCtx(), scanners);
@@ -78,18 +89,30 @@ describe("runValidate (injected scanners)", () => {
       schema_checked: true,
       unknown_arguments: [],
     });
-    expect(result.checks_ran).toEqual(["terraform-fmt", "terraform-validate", "tflint"]);
+    expect(result.checks_ran).toEqual([
+      "terraform-fmt",
+      "terraform-validate",
+      "tflint",
+    ]);
     expect(result.preexisting_fmt_drift).toEqual([]);
   });
 
   it("carves pre-existing fmt drift out of the gate but gates on new drift", async () => {
     const scanners: ValidateScanners = {
       // one file drifted before this run (old.tf), one the fix left dirty (new.tf).
-      scanFmt: () => ran("terraform-fmt", [fmtConcern("old.tf"), fmtConcern("new.tf")]),
-      scanValidate: () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+      scanFmt: () =>
+        ran("terraform-fmt", [fmtConcern("old.tf"), fmtConcern("new.tf")]),
+      scanValidate: () => ({
+        source: "terraform-validate",
+        ran: true,
+        concerns: [],
+      }),
       scanTflint: () => ran("tflint", []),
       collectProviderRequirements: () => [],
-      checkArgumentsAgainstSchema: () => ({ checked: false, unknown_arguments: [] }),
+      checkArgumentsAgainstSchema: () => ({
+        checked: false,
+        unknown_arguments: [],
+      }),
     };
     const ctx = makeCtx({ scanSession: { baselineFmtDriftFiles: ["old.tf"] } });
 
@@ -97,7 +120,9 @@ describe("runValidate (injected scanners)", () => {
 
     expect(result.passed).toBe(false);
     expect(result.preexisting_fmt_drift).toEqual(["old.tf"]);
-    expect(result.remaining_issues.map((c: Concern) => c.location.file)).toEqual(["new.tf"]);
+    expect(
+      result.remaining_issues.map((c: Concern) => c.location.file),
+    ).toEqual(["new.tf"]);
     // the schema cross-check was unavailable → advisory omitted, never blocks.
     expect(result.schema_checked).toBe(false);
   });
@@ -113,7 +138,10 @@ describe("runValidate (injected scanners)", () => {
       }),
       scanTflint: () => ran("tflint", []),
       collectProviderRequirements: () => [],
-      checkArgumentsAgainstSchema: () => ({ checked: true, unknown_arguments: [] }),
+      checkArgumentsAgainstSchema: () => ({
+        checked: true,
+        unknown_arguments: [],
+      }),
     };
 
     const result = await runValidate(makeCtx(), scanners);
@@ -124,11 +152,19 @@ describe("runValidate (injected scanners)", () => {
 });
 
 describe("runInfracostDiff (injected runners)", () => {
-  const breakdownJson = JSON.stringify({ totalMonthlyCost: "12.50", currency: "USD" });
+  const breakdownJson = JSON.stringify({
+    totalMonthlyCost: "12.50",
+    currency: "USD",
+  });
 
   function runners(over: Partial<InfracostRunners> = {}): InfracostRunners {
     return {
-      runInfracostBreakdown: () => ({ status: 0, stdout: breakdownJson, stderr: "", missing: false }),
+      runInfracostBreakdown: () => ({
+        status: 0,
+        stdout: breakdownJson,
+        stderr: "",
+        missing: false,
+      }),
       infracostBaseline: () => null,
       ...over,
     };
@@ -137,7 +173,11 @@ describe("runInfracostDiff (injected runners)", () => {
   it("skips (opt-in) when INFRACOST_API_KEY is unset", async () => {
     vi.stubEnv("INFRACOST_API_KEY", "");
     const result = await runInfracostDiff(makeCtx(), runners());
-    expect(result).toMatchObject({ ok: false, code: "infracost_key_unset", ran: false });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "infracost_key_unset",
+      ran: false,
+    });
   });
 
   it("skips when the infracost CLI is absent", async () => {
@@ -145,10 +185,18 @@ describe("runInfracostDiff (injected runners)", () => {
     const result = await runInfracostDiff(
       makeCtx(),
       runners({
-        runInfracostBreakdown: () => ({ status: 0, stdout: "", stderr: "", missing: true }),
+        runInfracostBreakdown: () => ({
+          status: 0,
+          stdout: "",
+          stderr: "",
+          missing: true,
+        }),
       }),
     );
-    expect(result).toMatchObject({ ok: false, code: "infracost_not_installed" });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "infracost_not_installed",
+    });
   });
 
   it("skips on unparseable infracost json", async () => {
@@ -156,7 +204,12 @@ describe("runInfracostDiff (injected runners)", () => {
     const result = await runInfracostDiff(
       makeCtx(),
       runners({
-        runInfracostBreakdown: () => ({ status: 0, stdout: "not json", stderr: "", missing: false }),
+        runInfracostBreakdown: () => ({
+          status: 0,
+          stdout: "not json",
+          stderr: "",
+          missing: false,
+        }),
       }),
     );
     expect(result).toMatchObject({ ok: false, code: "infracost_parse_error" });
@@ -203,8 +256,15 @@ describe("runPlan (injected runners)", () => {
   }
 
   it("skips when no cloud credentials are detected", async () => {
-    const result = await runPlan(makeCtx(), runners({ hasCloudCredentials: () => false }));
-    expect(result).toMatchObject({ ok: false, code: "no_cloud_credentials", ran: false });
+    const result = await runPlan(
+      makeCtx(),
+      runners({ hasCloudCredentials: () => false }),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      code: "no_cloud_credentials",
+      ran: false,
+    });
   });
 
   it("aggregates a clean plan and records blast tier + idempotency on toolState", async () => {
@@ -223,7 +283,10 @@ describe("runPlan (injected runners)", () => {
     });
     expect(ctx.toolState.scanSession?.lastBlastTier).toBeDefined();
     expect(ctx.toolState.scanSession?.lastIdempotent).toBe(true);
-    expect(ctx.toolState.scanSession?.plannedDestroy).toEqual({ stateful: [], ephemeral: [] });
+    expect(ctx.toolState.scanSession?.plannedDestroy).toEqual({
+      stateful: [],
+      ephemeral: [],
+    });
   });
 
   it("escalates to human review when a stateful resource would be destroyed", async () => {
@@ -243,15 +306,27 @@ describe("runPlan (injected runners)", () => {
 
     const result = await runPlan(ctx, runner);
 
-    expect(result).toMatchObject({ ok: true, has_destroy_or_replace: true, needs_human: true });
+    expect(result).toMatchObject({
+      ok: true,
+      has_destroy_or_replace: true,
+      needs_human: true,
+    });
     expect(result.stateful_destructive.length).toBeGreaterThan(0);
   });
 
   it("skips when every root fails to plan and maps the reason to a code", async () => {
     const result = await runPlan(
       makeCtx(),
-      runners({ planOneRoot: () => ({ ran: false, skipReason: "terraform not installed" }) }),
+      runners({
+        planOneRoot: () => ({
+          ran: false,
+          skipReason: "terraform not installed",
+        }),
+      }),
     );
-    expect(result).toMatchObject({ ok: false, code: "terraform_not_installed" });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "terraform_not_installed",
+    });
   });
 });

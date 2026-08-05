@@ -65,7 +65,7 @@ describe("buildSbomFromLockfile", () => {
     const scoped = sbom.components.find((c) => c.name === "@types/node");
     expect(scoped?.purl).toBe("pkg:npm/%40types/node@26.0.1");
     expect(scoped?.hashes?.[0]?.alg).toBe("SHA-512");
-    expect(sbom.metadata.component.name).toBe("terramend");
+    expect(sbom.metadata.component.name).toBe("inframend");
   });
 
   it("is deterministic for the same lockfile bytes", () => {
@@ -86,33 +86,33 @@ describe("the real SBOM", () => {
 
   // Validated against BOTH schemas: the SBOM is emitted as 1.7 but stays inside
   // the 1.6 structural subset, so a scanner that has not moved to ECMA-424 2nd
-  // ed. can still answer "does this CVE affect Terramend?" from our own SBOM.
+  // ed. can still answer "does this CVE affect Inframend?" from our own SBOM.
   for (const spec of [
     CYCLONEDX_SPEC_VERSION,
     CYCLONEDX_COMPATIBLE_SPEC_VERSION,
   ]) {
     it(`renders from pnpm-lock.yaml and validates against the CycloneDX ${spec} schema`, () => {
-    const fixtures = new URL("../fixtures/cyclonedx/", import.meta.url);
+      const fixtures = new URL("../fixtures/cyclonedx/", import.meta.url);
       const load = (f: string) =>
         JSON.parse(readFileSync(new URL(f, fixtures), "utf8"));
-    const ajv = new Ajv({ strict: false, validateFormats: false });
-    ajv.addSchema(load("spdx.schema.json"), "spdx.schema.json");
-    ajv.addSchema(load("jsf-0.82.schema.json"), "jsf-0.82.schema.json");
+      const ajv = new Ajv({ strict: false, validateFormats: false });
+      ajv.addSchema(load("spdx.schema.json"), "spdx.schema.json");
+      ajv.addSchema(load("jsf-0.82.schema.json"), "jsf-0.82.schema.json");
       ajv.addSchema(
         load("cryptography-defs.schema.json"),
         "cryptography-defs.schema.json",
       );
       const validate = ajv.compile(load(`bom-${spec}.schema.json`));
 
-    const sbom = JSON.parse(renderSbom());
-    const valid = validate(sbom);
-    expect(validate.errors ?? []).toEqual([]);
-    expect(valid).toBe(true);
-    // sanity: the inventory is non-trivial and covers known direct deps.
-    expect(sbom.components.length).toBeGreaterThan(100);
-    const names = sbom.components.map((c: { name: string }) => c.name);
-    expect(names).toContain("arktype");
-    expect(names).toContain("esbuild");
-  });
+      const sbom = JSON.parse(renderSbom());
+      const valid = validate(sbom);
+      expect(validate.errors ?? []).toEqual([]);
+      expect(valid).toBe(true);
+      // sanity: the inventory is non-trivial and covers known direct deps.
+      expect(sbom.components.length).toBeGreaterThan(100);
+      const names = sbom.components.map((c: { name: string }) => c.name);
+      expect(names).toContain("arktype");
+      expect(names).toContain("esbuild");
+    });
   }
 });
