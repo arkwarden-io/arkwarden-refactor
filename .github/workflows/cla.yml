@@ -47,11 +47,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # The bot guard is belt-and-braces with the `allowlist:` below, which already
+      # exempts these two. The allowlist is evaluated INSIDE the action, after it has
+      # fetched the signature store and diffed the committers — so a bot-authored PR
+      # can still fail the job before the exemption is ever consulted (release PRs
+      # did exactly that: "Committers of Pull Request N have to sign the CLA").
+      # Skipping the step outright is deterministic and costs nothing: a CLA is a
+      # human-contributor instrument, and neither release-please nor Dependabot can
+      # sign one.
+      #
+      # NOTE: a skipped step leaves the job green but posts NO status check. That is
+      # fine today; if `license/cla` is ever made a REQUIRED check on main, bot PRs
+      # would then sit unmergeable with a missing check and this needs revisiting.
       - name: CLA Assistant
         if: >-
-          (github.event.comment.body == 'recreate-cla' ||
-           github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA') ||
-          github.event_name == 'pull_request_target'
+          github.actor != 'github-actions[bot]' &&
+          github.actor != 'dependabot[bot]' &&
+          ((github.event.comment.body == 'recreate-cla' ||
+            github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA') ||
+           github.event_name == 'pull_request_target')
         uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
