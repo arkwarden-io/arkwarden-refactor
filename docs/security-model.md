@@ -179,4 +179,5 @@ an old toolchain that would report a score without earning it.
 
 ---
 
-*Maintained on the Infraweaver docs site as the fuller narrative; this in-repo copy is the source-generated guardrail reference.*
+_Maintained on the Infraweaver docs site as the fuller narrative; this in-repo copy is the
+source-generated guardrail reference._

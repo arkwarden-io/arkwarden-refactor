@@ -506,7 +506,7 @@ describe("TerraformScanTool", () => {
 
       const result = await runTool(TerraformScanTool(ctx));
 
-      expect(result.scanners_ran).toEqual(["terraform-fmt"]);
+      expect(result.scanners_ran).toEqual(["terraform-fmt", "infraweaver"]);
       expect(result.scanners_skipped).toEqual(
         expect.arrayContaining([
           {

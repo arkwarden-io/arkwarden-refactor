@@ -53,7 +53,7 @@ jobs:
       - run: pipx install checkov
 
       - name: Remediate the dogfood repo (bounded batch, module-aware)
-        uses: infraweaver-io/infraweaver-action@main
+        uses: infraweaver-io/infraweaver-action@v0.2
         with:
           mode: remediate
           severity_threshold: medium

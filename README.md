@@ -2,7 +2,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![CI](https://github.com/infraweaver-io/infraweaver-action/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/infraweaver-io/infraweaver-action/actions/workflows/test.yml)
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](package.json) <!-- x-release-please-version -->
 
 **Infraweaver brings your Terraform up to best practice — automatically, as reviewable pull requests.**
 
@@ -57,7 +57,7 @@ jobs:
       - run: pipx install checkov
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@main
+        uses: infraweaver-io/infraweaver-action@v0.2
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -227,10 +227,39 @@ pnpm test
 ```
 
 All contributions are accepted under the [Contributor License Agreement](CLA.md) (enforced by the CLA
-Assistant on your first PR). There are no tagged releases — consumers reference the action at
-`@main`, and [Conventional Commits](https://www.conventionalcommits.org) prefixes keep the history
-readable. See
+Assistant on your first PR). Releases are cut automatically from
+[Conventional Commits](https://www.conventionalcommits.org) prefixes, so the prefix on your PR title
+decides both the changelog section and the version bump. See
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full development, commit, and action-pinning conventions.
+
+## Versioning and pinning
+
+Reference the action at a **tag**, never at `@main`. `main` is the development branch: it moves with every merge, is not release-gated, and can contain changes that were never published.
+
+```yaml
+- uses: infraweaver-io/infraweaver-action@v0.2 # recommended
+```
+
+Three tags are published for every release, and which one you pick is a real trade-off:
+
+| Pin        | Example                | Picks up                          | Use when                                        |
+| ---------- | ---------------------- | --------------------------------- | ----------------------------------------------- |
+| Minor      | `@v0.2`                | patches only (0.2.0 → 0.2.1)      | **Default.** Fixes without surprises.           |
+| Major      | `@v0`                  | every 0.x release                 | After 1.0. See the pre-1.0 warning below.       |
+| Exact      | `@v0.2.0`              | nothing — frozen                  | You bump deliberately, without a bot.           |
+| Commit SHA | `@a1b2c3d… # v0.2.0`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
+
+```yaml
+- uses: infraweaver-io/infraweaver-action@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.2.0
+```
+
+Dependabot and Renovate both understand this form and will raise a PR that rewrites the SHA and the
+comment together — so a SHA pin costs you nothing in upkeep but does mean you receive fixes only when
+you merge that PR.
+
+Every release is published to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers)
+and ships a signed CycloneDX SBOM as a release asset. See [`SECURITY.md`](SECURITY.md) for verification
+steps and the supported-version window.
 
 ## Security
 

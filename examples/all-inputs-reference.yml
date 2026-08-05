@@ -45,7 +45,7 @@ jobs:
       #     curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | sudo tar xz -C /usr/local/bin gitleaks
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@main
+        uses: infraweaver-io/infraweaver-action@v0.2
         with:
           # ── core ─────────────────────────────────────────────────────────────
           mode: remediate # remediate | assess (omit to let the agent choose)

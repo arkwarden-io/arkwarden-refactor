@@ -59,9 +59,11 @@ make a feature work**.
 
 ## Conventional Commits → the changelog
 
-There are no tagged releases — consumers reference the action at `@main`. Commit
-prefixes still matter: the PR-title check enforces them and they keep the history
-readable. Your
+Releases are automated: release-please reads the Conventional Commit subjects on
+`main` and opens a release PR that bumps `package.json` and `CHANGELOG.md`.
+Merging that PR cuts the tag, publishes to npm and moves the `vN` / `vN.M` float
+tags consumers pin to. So your prefix decides both the changelog section **and**
+the version bump — the PR-title check enforces the format. Your
 [Conventional Commits](https://www.conventionalcommits.org) prefix decides which
 section (if any) your change appears in:
 
@@ -78,10 +80,14 @@ is parsed and then deliberately **dropped**, so routine maintenance doesn't chur
 the release notes. An optional scope renders as a bold lead-in (`fix(mcp): …`
 becomes **mcp:** …) and each entry links its short commit SHA.
 
-Note what the prefix does _not_ do: it does not choose a version. There is no
-automated semver bump and no version tag. `feat!:` / `BREAKING CHANGE:` are still
-the right way to flag a breaking change for reviewers, but nothing derives a
-version from them. **Don't hand-edit the version in a feature PR.**
+The prefix **does** choose the version: `fix:` → patch, `feat:` → minor, and
+`feat!:` / `BREAKING CHANGE:` → major once past 1.0. While the version is still
+`0.x`, a breaking change bumps the **minor** instead (there is no major number to
+spend), which is why the docs tell consumers to pin `@v0.2` rather than `@v0`.
+
+**Don't hand-edit the version in a feature PR.** release-please owns
+`package.json`'s `version`, `CHANGELOG.md` and `.release-please-manifest.json`;
+editing them by hand puts the manifest and the tags out of sync.
 
 ## The stdlib-only entrypoint guard
 
@@ -105,8 +111,13 @@ prefixes every commit `deps:`:
   packages (`@anthropic-ai/claude-code`, `opencode-ai`, `@modelcontextprotocol/sdk`,
   `typescript`, `arktype`, …) and every npm **major** each get their own PR.
 - **GitHub Actions** are grouped, and Dependabot rewrites both the commit SHA and
-  the trailing `# vX` comment. `infraweaver-io/infraweaver-action@main` stays unpinned on
-  purpose — it's our own action, and `.pinact.yaml` exempts it from the pin gate.
+  the trailing `# vX` comment. The dogfood workflow's own
+  `infraweaver-io/infraweaver-action@main` stays unpinned on purpose — it tracks the
+  default branch so a release can't skip being exercised against this repo, and it's
+  first-party, not third-party supply chain. Both `.pinact.yaml` and
+  `.github/zizmor.yml` carve it out. Note this is the OPPOSITE of what we tell
+  consumers: they pin `@v0.2` (see the README), because they want release-gated code
+  and we want the unreleased kind.
 - Security advisories are raised at any time and bypass the weekly window.
 
 **Tool pins are hand-maintained.** Renovate carried a custom regex manager that

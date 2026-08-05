@@ -47,7 +47,7 @@ jobs:
       - run: pipx install checkov
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@main
+        uses: infraweaver-io/infraweaver-action@v0.2
         with:
           mode: remediate
           severity_threshold: medium # acționează doar pe concern-uri medium+
@@ -57,6 +57,8 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
 ```
+
+> **Versionare:** folosește întotdeauna un tag, niciodată `@main`. `@v0.2` este float-ul de minor — aduce patch-uri (0.2.0 → 0.2.1), dar nu trece niciodată peste o modificare incompatibilă: înainte de 1.0 o astfel de modificare incrementează versiunea minor, motiv pentru care `@v0` ar fi float-ul greșit. Detalii: [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 > **Workflow-uri gata de folosit:** [`examples/`](../../examples/) conține workflow-uri de copiat — [remediation](../../examples/remediate.yml) programată, [refactorizări care păstrează comportamentul](../../examples/refactor.yml), [fix-uri declanșate din comentariu](../../examples/comment-fix.yml) și [configurația completă SARIF + plan-gate + policy](../../examples/remediate-advanced.yml).
 

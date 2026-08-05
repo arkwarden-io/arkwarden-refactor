@@ -9,6 +9,7 @@
       "release-type": "node",
       "package-name": "infraweaver",
       "changelog-path": "CHANGELOG.md",
+      "extra-files": ["README.md"],
       "include-v-in-tag": true,
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": false,

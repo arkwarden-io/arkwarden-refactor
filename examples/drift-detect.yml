@@ -77,7 +77,7 @@ jobs:
 
       - name: Infraweaver drift detect
         id: drift
-        uses: infraweaver-io/infraweaver-action@main
+        uses: infraweaver-io/infraweaver-action@v0.2
         with:
           mode: driftdetect # vetted, read-only — reports drift, opens no PR
         env:

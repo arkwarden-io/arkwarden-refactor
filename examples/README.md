@@ -1,10 +1,9 @@
 # Infraweaver examples
 
 Copy-pasteable GitHub Actions workflows. Drop one into `.github/workflows/` and set
-your BYOK model secret (e.g. `ANTHROPIC_API_KEY`). They reference the published action,
-`infraweaver-io/infraweaver-action@main` — the default branch; pin a
-commit SHA for stricter reproducibility. (Self-hosting a fork of the AGPL action? Swap in
-`<your-org>/infraweaver`.)
+your BYOK model secret (e.g. `ANTHROPIC_API_KEY`). They reference the published action at `infraweaver-io/infraweaver-action@v0.2` — the **minor** float, which picks up patches (0.2.0 → 0.2.1) but never crosses a breaking change. See
+[Versioning and pinning](../README.md#versioning-and-pinning) for why `@v0` is the wrong float before 1.0, and pin a commit SHA if your policy requires it.
+(Self-hosting a fork of the AGPL action? Swap in `<your-org>/infraweaver`.)
 
 **This directory is the catalogue** — one file per mode or feature, plus an all-inputs reference. For a
 smaller curated set of end-to-end production starters (daily scan, PR gate, policy gate, self-heal,

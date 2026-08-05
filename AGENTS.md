@@ -7,9 +7,13 @@ Stryker mutation testing, Docker for local dogfooding. AGPL-3.0. Sibling repo:
 **Package manager is pnpm here, npm in the Cloud repo** — intentional, not drift.
 Install with `pnpm install --frozen-lockfile`.
 
-**There are no releases and no tags.** Consumers reference the action at `@main`;
-there is no release script, no publish workflow and no version tag. Conventional-
-Commit prefixes only pick the change-log section — they never derive a version.
+**Releases are automated by release-please** (`.github/workflows/release.yml`).
+Conventional-Commit prefixes DERIVE the version — merging the release PR on `main`
+cuts the tag, publishes to npm via OIDC trusted publishing, and moves the `vN` /
+`vN.M` float tags. Never hand-edit `version` in package.json, `CHANGELOG.md` or
+`.release-please-manifest.json`; release-please owns all three. Consumers pin
+`@v0.2` (the MINOR float) — pre-1.0 a breaking change bumps the minor, so `@v0`
+would drag them across breaking changes. Only the dogfood workflow uses `@main`.
 Dependencies come from **Dependabot** (`.github/dependabot.yml`), not Renovate.
 
 **`biome lint` is enforced in CI; the FORMATTER is not.** This tree predates the
