@@ -10,7 +10,7 @@ Install with `pnpm install --frozen-lockfile`.
 **There are no releases and no tags.** Consumers reference the action at `@main`;
 there is no release script, no publish workflow and no version tag. Conventional-
 Commit prefixes only pick the change-log section — they never derive a version.
-Dependencies come from **Renovate** (`renovate.json`), not Dependabot.
+Dependencies come from **Dependabot** (`.github/dependabot.yml`), not Renovate.
 
 **`biome lint` is enforced in CI; the FORMATTER is not.** This tree predates the
 current formatter config (`biome ci` reports ~376 errors across ~400 files). Never

@@ -6,7 +6,7 @@ name: CLA Assistant
 # the `cla-signatures` branch. The check stays green for that contributor on all
 # future PRs. This is what makes the CLA real — without it CLA.md is just text.
 #
-# Bots (Renovate, Dependabot security updates) are allow-listed so automated PRs
+# Bots (Dependabot version and security updates) are allow-listed so automated PRs
 # aren't blocked. Re-trigger a stuck check by commenting `recreate-cla`.
 #
 # Maintainer setup (one-time): signatures are written to
@@ -55,11 +55,10 @@ jobs:
           branch: cla-signatures
           # Exact bots only — NOT a `*[bot]` wildcard, which would exempt every
           # third-party GitHub App that happens to author a PR from signing the
-          # CLA. renovate covers routine dep bumps (renovate.json is this repo's
-          # updater); dependabot remains listed because GitHub's automatic
-          # SECURITY updates still author as dependabot[bot] even with no
-          # dependabot.yml; github-actions covers PRs opened by our own workflows.
-          allowlist: renovate[bot],dependabot[bot],github-actions[bot]
+          # CLA. dependabot covers routine dep bumps and GitHub's automatic
+          # security updates (.github/dependabot.yml is this repo's updater);
+          # github-actions covers PRs opened by our own workflows.
+          allowlist: dependabot[bot],github-actions[bot]
           # This action locks a PR's conversation on merge by DEFAULT
           # (lock-pullrequest-aftermerge=true). Keep merged PR conversations open
           # so post-merge follow-ups and bot comments still land — locking a

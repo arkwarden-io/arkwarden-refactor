@@ -27,6 +27,6 @@ allowBuilds:
 # discipline the soak period exists to enforce.
 #
 # Add an entry ONLY for a version you are landing inside its 24h window, and
-# delete it in the next change that touches this file — a Renovate bump replaces
+# delete it in the next change that touches this file — a dependency bump replaces
 # the entry so the new version is re-reviewed before it is exempted.
 minimumReleaseAgeExclude: []

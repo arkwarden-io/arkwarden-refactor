@@ -56,7 +56,7 @@ jobs:
       # excluded: there are ~160, mostly types and constants held for tests or the
       # internal API surface, and gating on that backlog would train people to
       # ignore the tool. This is the check that would have caught the five unused
-      # devDependencies Renovate had been bumping for nothing.
+      # devDependencies the updater had been bumping for nothing.
       - run: pnpm knip
       # Fail fast if a committed generated doc (action-inputs / models /
       # security-model) is stale — actionable in seconds rather than surfacing

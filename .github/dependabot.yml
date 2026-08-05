@@ -1,0 +1,49 @@
+# Dependency updates. This repo used Renovate until 2026-08-05; Dependabot is now
+# the only updater, so there is no `renovate.json` — see CONTRIBUTING.md.
+#
+# What Dependabot cannot carry over from the Renovate config: the custom regex
+# manager that bumped the scanner tool pins in the Dockerfile ARGs and the
+# `version:` pins in README.md / examples/**. Those are hand-maintained now; the
+# Dockerfile's build-time assertion fails the image if a tool resolves off-pin,
+# so a stale pin surfaces loudly rather than silently.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "deps:"
+    groups:
+      # Minor/patch for everything else lands as one PR, mirroring the grouped
+      # weekly PR Renovate used to open.
+      npm-minor-patch:
+        patterns: ["*"]
+        exclude-patterns:
+          - "@anthropic-ai/claude-code"
+          - "opencode-ai"
+          - "@modelcontextprotocol/sdk"
+          - typescript
+          - arktype
+        update-types: [minor, patch]
+    # The agent-loop and type-system packages steer runtime behaviour, so they
+    # stay ungrouped and get reviewed one at a time.
+    ignore: []
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    commit-message:
+      prefix: "deps:"
+    groups:
+      github-actions:
+        patterns: ["*"]

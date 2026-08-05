@@ -94,27 +94,30 @@ may import only `node:*` builtins, relative siblings, and the `#app/*` /
 this — a stray `@actions/core`/third-party import there breaks every consumer's
 run with `ERR_MODULE_NOT_FOUND`.
 
-## Dependencies (Renovate)
+## Dependencies (Dependabot)
 
-Dependency updates come from **Renovate** — [`renovate.json`](renovate.json) is
-the only config; there is no `dependabot.yml` in this repo. Renovate opens PRs on
-a weekly schedule (before 06:00 Europe/London on Monday), never automerges, and
+Dependency updates come from **Dependabot** — [`.github/dependabot.yml`](.github/dependabot.yml)
+is the only config; there is no `renovate.json` in this repo. Dependabot opens PRs
+on a weekly schedule (06:00 Europe/London on Monday), never automerges, and
 prefixes every commit `deps:`:
 
 - **npm** minor/patch land as one grouped PR, but the agent-loop and type-system
   packages (`@anthropic-ai/claude-code`, `opencode-ai`, `@modelcontextprotocol/sdk`,
   `typescript`, `arktype`, …) and every npm **major** each get their own PR.
-- **GitHub Actions** are digest-pinned (`helpers:pinGitHubActionDigests`) and
-  grouped; `IgnatG/terramend-action@main` is deliberately excluded, because that's
-  our own action.
-- A **custom regex manager** keeps the Trivy _tool_ pin current wherever the
-  templates install it — `README.md`, the translated `docs/i18n/README.<lang>.md`,
-  and `examples/**/*.yml` — via the `# renovate: datasource=… depName=…` marker
-  above each `version:`. The dogfood `Dockerfile`'s inline `TRIVY_REF=` is not
-  covered by any manager; keep it in step by hand.
-- Security PRs are raised at any time, labelled `security`, with no minimum
-  release age.
-- Lockfile maintenance runs monthly.
+- **GitHub Actions** are grouped, and Dependabot rewrites both the commit SHA and
+  the trailing `# vX` comment. `IgnatG/terramend-action@main` stays unpinned on
+  purpose — it's our own action, and `.pinact.yaml` exempts it from the pin gate.
+- Security advisories are raised at any time and bypass the weekly window.
+
+**Tool pins are hand-maintained.** Renovate carried a custom regex manager that
+bumped the scanner versions in the `Dockerfile` ARGs (`TF_VERSION`,
+`TFLINT_VERSION`, `TRIVY_VERSION`, `CHECKOV_VERSION`) and the matching `version:`
+pins in `README.md`, `docs/i18n/README.<lang>.md` and `examples/**/*.yml`.
+Dependabot has no equivalent — its Docker support covers `FROM` images only, not
+ARG-shaped version pins. Bump those by hand and keep the Dockerfile and the
+templates in step. The Dockerfile's build-time assertion fails the image if a tool
+resolves off-pin, so a stale pin fails the build rather than silently installing
+floating-latest.
 
 ## Pinning GitHub Actions
 
@@ -125,5 +128,5 @@ comment, never a moving tag:
 - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 ```
 
-A SHA can't be force-moved; a tag can. Renovate rewrites both the SHA and the
+A SHA can't be force-moved; a tag can. Dependabot rewrites both the SHA and the
 `# vX` comment on each upstream release.

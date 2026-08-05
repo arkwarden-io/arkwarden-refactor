@@ -73,20 +73,20 @@ RUN mkdir -p /etc/apt/keyrings \
 # from the ENVIRONMENT (a plain shell assignment here would NOT reach it — it must
 # be exported onto the `bash` child), and trivy's takes the tag as a trailing
 # POSITIONAL argument. Without both, this RUN installs whatever shipped today —
-# exactly the exposure that made the March 2026 backdoored-trivy window dangerous
-# (see renovate.json). checkov is pinned with `==` for the same reason.
+# exactly the exposure that made the March 2026 backdoored-trivy window dangerous.
+# checkov is pinned with `==` for the same reason.
 #
-# The pins live in ARGs (not shell assignments inside the RUN) so Renovate's
-# custom manager can bump them in place — a hand-maintained pin rots, and this
-# one already had. TRIVY_VERSION must stay in step with the `version:` pin the
-# templates ship (README.md, examples/); the same manager updates both.
-# renovate: datasource=github-releases depName=hashicorp/terraform
+# These four pins are HAND-MAINTAINED. Renovate's custom regex manager used to
+# bump them in place; Dependabot has no equivalent (its Docker support covers
+# `FROM` images, not ARG-shaped version pins), so bumping them is a manual step —
+# and a hand-maintained pin rots, as this one already did once. The build-time
+# assertion below fails the image when a tool resolves off-pin, so a stale pin
+# breaks the build instead of silently installing floating-latest.
+# TRIVY_VERSION must stay in step with the `version:` pin the templates ship
+# (README.md, docs/i18n/README.<lang>.md, examples/**); update both together.
 ARG TF_VERSION=1.9.8
-# renovate: datasource=github-releases depName=terraform-linters/tflint
 ARG TFLINT_VERSION=v0.52.0
-# renovate: datasource=github-releases depName=aquasecurity/trivy
 ARG TRIVY_VERSION=v0.72.0
-# renovate: datasource=pypi depName=checkov
 ARG CHECKOV_VERSION=3.3.8
 
 RUN ARCH="$(dpkg --print-architecture)" \
