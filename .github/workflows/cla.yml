@@ -9,12 +9,22 @@ name: CLA Assistant
 # Bots (Dependabot version and security updates) are allow-listed so automated PRs
 # aren't blocked. Re-trigger a stuck check by commenting `recreate-cla`.
 #
-# Maintainer setup (one-time): signatures are written to
-# `signatures/version1/cla.json` on a `cla-signatures` branch this workflow
-# creates on first run via GITHUB_TOKEN — so Settings -> Actions -> General ->
-# Workflow permissions must be "Read and write" with "Allow GitHub Actions to
-# create and approve pull requests" enabled. To keep signatures in a SEPARATE
-# private repo, set a CLA_SIGNATURES_TOKEN PAT (see PERSONAL_ACCESS_TOKEN below).
+# Maintainer setup (one-time): the `cla-signatures` branch must ALREADY EXIST —
+# the action writes `signatures/version1/cla.json` onto it but does not create the
+# branch itself, and every run fails with "Branch cla-signatures not found" until
+# it does. Create it empty and never commit the signatures file by hand (the
+# action creates that; a hand-written one makes it fail):
+#
+#   tree=$(git hash-object -t tree /dev/null)
+#   commit=$(git commit-tree "$tree" -m "chore(cla): initialise the signature store")
+#   git push origin "$commit":refs/heads/cla-signatures
+#
+# The branch must NOT be protected, or the action can't push signatures to it.
+#
+# The repo's default workflow permissions can stay read-only: the `permissions:`
+# block below raises this workflow's token above that default, which is the whole
+# point of declaring it. To keep signatures in a SEPARATE private repo, set a PAT
+# as CLA_SIGNATURES_TOKEN (see PERSONAL_ACCESS_TOKEN below).
 
 on:
   issue_comment:

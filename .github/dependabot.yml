@@ -19,6 +19,17 @@ updates:
     open-pull-requests-limit: 10
     commit-message:
       prefix: "deps:"
+    # Supply-chain quarantine. A freshly published version is the window in which
+    # a compromised or hijacked release is still undetected; waiting lets the
+    # registry, the maintainers and the wider ecosystem catch it before it lands
+    # in a PR here. Majors wait longest because they get the least review
+    # attention per line changed. Enforced by zizmor's `dependabot-cooldown`
+    # audit in test.yml, which requires at least 7 days.
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 14
+      semver-patch-days: 7
     groups:
       # Minor/patch for everything else lands as one PR, mirroring the grouped
       # weekly PR Renovate used to open.
@@ -44,6 +55,14 @@ updates:
       timezone: Europe/London
     commit-message:
       prefix: "deps:"
+    # Same quarantine rationale as the npm ecosystem above. Actions are pinned to
+    # SHAs, so a bump here rewrites the pin — exactly the mechanism a hijacked
+    # action release would ride in on.
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 14
+      semver-patch-days: 7
     groups:
       github-actions:
         patterns: ["*"]

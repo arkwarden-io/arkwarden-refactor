@@ -1,0 +1,43 @@
+# zizmor config for the workflow static-analysis job in test.yml.
+#
+# Suppressions here are DELIBERATE and justified, one rule at a time — never a
+# blanket `disable: true`. Anything not listed below is a real finding and must
+# be fixed in the workflow, not added here. The companion to .pinact.yaml, which
+# enforces the SHA-pinning half of the same policy.
+
+rules:
+  # cla.yml genuinely needs `pull_request_target`: the CLA check must run with
+  # base-repo context so it can write the signature store and set the status
+  # check on PRs from forks — a `pull_request` run has neither. The known danger
+  # of this trigger is executing untrusted head-ref code with the elevated token;
+  # cla.yml does NOT check out the PR head at all (it has no checkout step), and
+  # its single action is SHA-pinned, so the attack this audit warns about has no
+  # path here. Scoped to that one file, so a new pull_request_target anywhere
+  # else still fails the build.
+  dangerous-triggers:
+    ignore:
+      - cla.yml
+
+  # contributor-assistant/github-action was archived upstream. This is a real
+  # supply-chain finding, consciously accepted for now rather than fixed: we run
+  # it SHA-pinned at v2.6.1, it holds no secret beyond the scoped GITHUB_TOKEN,
+  # and no maintained drop-in replacement has been picked yet. Being archived, it
+  # will never receive a security fix — so this suppression is a standing TODO to
+  # migrate the CLA check, not a verdict that the finding is wrong.
+  archived-uses:
+    ignore:
+      - cla.yml
+
+  # infraweaver.yml is the dogfood workflow: it runs OUR OWN action from `main`
+  # on purpose, so a release can't silently skip being exercised against this
+  # repo. First-party, not third-party supply chain — the same carve-out
+  # .pinact.yaml makes, kept in sync with it.
+  #
+  # `policies` REPLACES the default policy set rather than extending it, so the
+  # `*: hash-pin` catch-all is what keeps every third-party action under the
+  # blanket SHA-pinning rule.
+  unpinned-uses:
+    config:
+      policies:
+        infraweaver-io/*: ref-pin
+        "*": hash-pin

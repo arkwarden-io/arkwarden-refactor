@@ -61,6 +61,23 @@ jobs:
         agent: [opencode]
         test: [fs-exfil, token-exfil, restricted]
     steps:
+      # PREFLIGHT. An unset secret interpolates to the empty string, so a missing
+      # TEST_REPO_TOKEN reaches the harness as GH_TOKEN="". ensureGitHubToken()
+      # treats that as "no token" and falls through to the OIDC minting path,
+      # which then dies — three retries deep, inside dev-run.ts — with "missing
+      # `permissions: id-token: write`". That message is actively MISLEADING for
+      # this workflow: granting id-token: write would make the action mint a
+      # backend-scoped token and ignore the fixture PAT entirely, which is the
+      # opposite of what these tests need. Fail here instead, before install.
+      - name: Require the fixture PAT
+        env:
+          FIXTURE_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "${FIXTURE_TOKEN:-}" ] || {
+            echo "::error::TEST_REPO_TOKEN is not set. These tests need a fine-grained PAT with Contents:R/W on the fixture repo — see the comment on the test step below."
+            exit 1
+          }
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
@@ -72,10 +89,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Fixture-repo auth is scoped to the test step only — keeping the PAT out
       # of the dependency-install env (a malicious build script can't read it).
-      # Fixture repo: infraweaver/test-repo must have at least one commit on main —
+      # Fixture repo: infraweaver-io/test-repo must have at least one commit on main —
       # the push tests create branches/tags off it and assert main-push is blocked,
       # which all fail nonsensically on an empty (unborn-HEAD) repository.
-      # Fixture auth: a fine-grained PAT with Contents:R/W on infraweaver/test-repo,
+      # Fixture auth: a fine-grained PAT with Contents:R/W on infraweaver-io/test-repo,
       # stored as the TEST_REPO_TOKEN secret. It MUST be passed as GH_TOKEN (not
       # GITHUB_TOKEN): resolveTokens() uses an external GH_TOKEN directly for both
       # the git and MCP tokens (src/utils/token.ts) instead of minting via the
@@ -96,6 +113,18 @@ jobs:
       matrix:
         test: [push-restricted, push-disabled, push-enabled]
     steps:
+      # See sandbox-isolation above for why this guard exists — an unset secret
+      # becomes GH_TOKEN="" and the harness misreports it as an OIDC permissions
+      # problem three retries later.
+      - name: Require the fixture PAT
+        env:
+          FIXTURE_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "${FIXTURE_TOKEN:-}" ] || {
+            echo "::error::TEST_REPO_TOKEN is not set. These tests need a fine-grained PAT with Contents:R/W on the fixture repo — see the comment on the test step below."
+            exit 1
+          }
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
@@ -106,7 +135,7 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       # See sandbox-isolation above: GH_TOKEN = fine-grained PAT (TEST_REPO_TOKEN)
-      # with Contents:R/W on infraweaver/test-repo, scoped to this step only so it
+      # with Contents:R/W on infraweaver-io/test-repo, scoped to this step only so it
       # never enters the dependency-install env. The push tests need write access
       # to create/delete the throwaway branches they assert on.
       - run: pnpm runtest ${{ matrix.test }}

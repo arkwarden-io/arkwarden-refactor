@@ -222,7 +222,7 @@ export async function runAgentStreaming(
 
     const subEnv: Record<string, string | undefined> = {
       ...process.env,
-      GITHUB_REPOSITORY: "infraweaver/test-repo", // default
+      GITHUB_REPOSITORY: "infraweaver-io/test-repo", // default
       ...options.env,
       HOME: testHome,
       GITHUB_OUTPUT: githubOutputFile,

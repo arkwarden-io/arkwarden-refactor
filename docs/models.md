@@ -183,3 +183,4 @@ model id, they read the concrete id from a per-run env var —
 `eu.anthropic.claude-opus-4-8`) or `VERTEX_MODEL_ID` (a Vertex Model Garden
 id). Anthropic ids route to the Claude Code harness; everything else goes
 through OpenCode's `amazon-bedrock` / `google-vertex` provider.
+
