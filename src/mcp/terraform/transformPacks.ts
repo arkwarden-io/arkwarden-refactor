@@ -41,13 +41,12 @@
  * answer to "what did I miss". A pack's job is to say what to replace a thing
  * WITH — the direction `unknown_arguments` can't give you.
  */
+import { AWS_5_TO_6 } from "#app/mcp/terraform/packs/aws-5-6";
 import { AZURERM_3_TO_4 } from "#app/mcp/terraform/packs/azurerm-3-4";
 import { CLOUDFLARE_4_TO_5 } from "#app/mcp/terraform/packs/cloudflare-4-5";
+import { GOOGLE_6_TO_7 } from "#app/mcp/terraform/packs/google-6-7";
 import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
-import type {
-  LocatedResource,
-  ProviderRequirement,
-} from "#app/mcp/terraform/scanners";
+import type { LocatedResource, ProviderRequirement } from "#app/mcp/terraform/scanners";
 
 /** Bumped when the pack SHAPE changes (not when an individual pack's content
  *  does — each pack carries its own `version`). Mirrors `FixMemoryFile.version`. */
@@ -65,8 +64,10 @@ export const TRANSFORM_PACK_SCHEMA = "infraweaver-transform-pack/v1" as const;
  * Cloud-gated part of TC-2.2 is the fleet-wide *proven* counters.
  */
 export const BUILTIN_TRANSFORM_PACKS: readonly TransformPack[] = [
+  AWS_5_TO_6,
   AZURERM_3_TO_4,
   CLOUDFLARE_4_TO_5,
+  GOOGLE_6_TO_7,
 ];
 
 /**
@@ -250,12 +251,8 @@ export type SchemaLookup = (resourceType: string) => ReadonlySet<string> | null;
  * consistent with "removed in v4" and "this provider isn't installed"), so those
  * return `unverified` and lean on the deterministic type match instead.
  */
-export function verifyEntry(
-  entry: TransformEntry,
-  lookup: SchemaLookup,
-): SchemaAgreement {
-  if (entry.kind !== "argument_renamed" && entry.kind !== "argument_removed")
-    return "unverified";
+export function verifyEntry(entry: TransformEntry, lookup: SchemaLookup): SchemaAgreement {
+  if (entry.kind !== "argument_renamed" && entry.kind !== "argument_removed") return "unverified";
   if (!entry.resource_type) return "unverified";
   const known = lookup(entry.resource_type);
   if (!known) return "unverified";
@@ -319,42 +316,24 @@ export function matchTransforms(
       needs_human_reason: reason,
     };
 
-    if (
-      entry.kind === "resource_renamed" ||
-      entry.kind === "resource_removed"
-    ) {
+    if (entry.kind === "resource_renamed" || entry.kind === "resource_removed") {
       for (const r of resources) {
         if (r.resourceType !== entry.from) continue;
-        matches.push({
-          ...base,
-          file: r.file,
-          resource_name: r.name,
-          confidence: "confirmed",
-        });
+        matches.push({ ...base, file: r.file, resource_name: r.name, confidence: "confirmed" });
       }
       continue;
     }
     if (entry.kind === "provider_setting") {
       // Provider-block settings aren't resources; they are reported once, without
       // a location, because `parseResourceArguments` doesn't see provider blocks.
-      matches.push({
-        ...base,
-        file: "",
-        resource_name: "",
-        confidence: "nested",
-      });
+      matches.push({ ...base, file: "", resource_name: "", confidence: "nested" });
       continue;
     }
     // argument-level
     for (const r of resources) {
       if (r.resourceType !== entry.resource_type) continue;
       if (isNestedPath(entry.from)) {
-        matches.push({
-          ...base,
-          file: r.file,
-          resource_name: r.name,
-          confidence: "nested",
-        });
+        matches.push({ ...base, file: r.file, resource_name: r.name, confidence: "nested" });
         continue;
       }
       // `argument_required` is the one entry kind whose trigger is ABSENCE: the
@@ -364,19 +343,9 @@ export function matchTransforms(
       const present = r.args.includes(entry.from);
       const requiredAndMissing = entry.kind === "argument_required" && !present;
       if (requiredAndMissing) {
-        matches.push({
-          ...base,
-          file: r.file,
-          resource_name: r.name,
-          confidence: "absent",
-        });
+        matches.push({ ...base, file: r.file, resource_name: r.name, confidence: "absent" });
       } else if (present && entry.kind !== "argument_required") {
-        matches.push({
-          ...base,
-          file: r.file,
-          resource_name: r.name,
-          confidence: "confirmed",
-        });
+        matches.push({ ...base, file: r.file, resource_name: r.name, confidence: "confirmed" });
       }
     }
   }
@@ -561,11 +530,7 @@ export function captureProvenTransforms(
     // An entry the installed schema did not corroborate must not become fleet
     // evidence. `unverified` is the honest "we could not check this"; promoting
     // it to a proven counter would launder the doubt away.
-    if (
-      m.schema_agreement === "unverified" &&
-      m.entry.kind !== "resource_renamed"
-    )
-      continue;
+    if (m.schema_agreement === "unverified" && m.entry.kind !== "resource_renamed") continue;
     if (seen.has(m.entry.id)) continue;
     seen.add(m.entry.id);
     // Coordinates come from the match's OWN pack, not the statement's. A repo

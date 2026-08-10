@@ -42,26 +42,13 @@ function bundleFor(
   extra: Partial<Parameters<typeof buildEvidenceBundle>[0]> = {},
 ) {
   const crosswalk = buildCrosswalkReport(
-    concerns.map((c) => ({
-      id: c.id,
-      rule_id: c.rule_id,
-      evidence: c.evidence,
-    })),
+    concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
   );
-  const scorecard = buildAssessment(
-    concerns,
-    crosswalk,
-    buildVerificationSummary(concerns, []),
-  );
+  const scorecard = buildAssessment(concerns, crosswalk, buildVerificationSummary(concerns, []));
   return buildEvidenceBundle({
     scorecard,
     crosswalk,
-    subject: {
-      scanned_dir: "/repo",
-      repo: "acme/infra",
-      ref: "main",
-      commit: "abc123",
-    },
+    subject: { scanned_dir: "/repo", repo: "acme/infra", ref: "main", commit: "abc123" },
     generatedAt: "2026-06-13T00:00:00.000Z",
     version: "0.2.0",
     provenance: PROVENANCE,
@@ -76,30 +63,16 @@ describe("buildEvidenceBundle", () => {
     expect(b.schema).not.toMatch(/oscal/i);
     expect(b.generated_at).toBe("2026-06-13T00:00:00.000Z");
     expect(b.tool).toEqual({ name: "infraweaver", version: "0.2.0" });
-    expect(b.subject).toMatchObject({
-      repo: "acme/infra",
-      ref: "main",
-      commit: "abc123",
-    });
+    expect(b.subject).toMatchObject({ repo: "acme/infra", ref: "main", commit: "abc123" });
     expect(b.posture).toBe("action-required");
   });
 
   it("emits one control statement per mapped concern, each carrying its status + controls", () => {
     const b = bundleFor([
-      concern({
-        id: "enc",
-        rule_id: "trivy:AVD-AWS-0088",
-        evidence: "unencrypted at rest",
-      }),
-      concern({
-        id: "iam",
-        rule_id: "checkov:CKV_AWS_1",
-        evidence: "IAM wildcard * policy",
-      }),
+      concern({ id: "enc", rule_id: "trivy:AVD-AWS-0088", evidence: "unencrypted at rest" }),
+      concern({ id: "iam", rule_id: "checkov:CKV_AWS_1", evidence: "IAM wildcard * policy" }),
     ]);
-    const byId = Object.fromEntries(
-      b.control_statements.map((s) => [s.concern_id, s]),
-    );
+    const byId = Object.fromEntries(b.control_statements.map((s) => [s.concern_id, s]));
     expect(byId.enc?.status).toBe("fail");
     expect(byId.iam?.status).toBe("not-code-verifiable");
     expect(byId.enc?.controls.length).toBeGreaterThan(0);
@@ -115,17 +88,9 @@ describe("buildEvidenceBundle", () => {
       }),
     ];
     const crosswalk = buildCrosswalkReport(
-      concerns.map((c) => ({
-        id: c.id,
-        rule_id: c.rule_id,
-        evidence: c.evidence,
-      })),
+      concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
     );
-    const scorecard = buildAssessment(
-      concerns,
-      crosswalk,
-      buildVerificationSummary(concerns, []),
-    );
+    const scorecard = buildAssessment(concerns, crosswalk, buildVerificationSummary(concerns, []));
     const b = buildEvidenceBundle({
       scorecard,
       crosswalk,
@@ -168,7 +133,7 @@ describe("buildEvidenceBundle", () => {
 
   it("records an explicit signature: null when no signing key is configured — never fake", () => {
     const b = bundleFor([concern()]);
-    expect(b.schema).toBe("infraweaver-evidence/v0.8");
+    expect(b.schema).toBe("infraweaver-evidence/v0.9");
     expect(b.signature).toBeNull();
     // the field must be PRESENT (explicit null), not merely absent.
     expect(Object.hasOwn(b, "signature")).toBe(true);
@@ -208,31 +173,19 @@ describe("buildEvidenceBundle", () => {
     const b = bundleFor([concern()]);
     expect(b.provenance.model).toBe("anthropic/claude-opus-4-8");
     expect(b.provenance.node).toBe("v22.0.0");
-    expect(b.provenance.scanners).toEqual([
-      { tool: "trivy", version: "0.72.0" },
-    ]);
+    expect(b.provenance.scanners).toEqual([{ tool: "trivy", version: "0.72.0" }]);
   });
 
   it("carries the drift statement into the signed bundle when drift ran (TC-2.1)", () => {
     const crosswalk = buildCrosswalkReport([]);
-    const scorecard = buildAssessment(
-      [],
-      crosswalk,
-      buildVerificationSummary([], []),
-    );
+    const scorecard = buildAssessment([], crosswalk, buildVerificationSummary([], []));
     const drift = {
       source_file: "plan.json",
       detected: 1,
       by_kind: { modified: 1, deleted: 0, recreated: 0, replaced: 0 },
       items: [{ address: "aws_s3_bucket.a", kind: "modified" as const }],
       noise_filtered: [],
-      forgotten: [
-        {
-          address: "aws_db_instance.d",
-          type: "aws_db_instance",
-          stateful: true,
-        },
-      ],
+      forgotten: [{ address: "aws_db_instance.d", type: "aws_db_instance", stateful: true }],
       unlocated: 0,
       coverage_gaps: [],
       asserts: "1 resource(s) had drifted…",
@@ -293,19 +246,14 @@ describe("buildSuppressionSummary (v0.6 — what the posture excludes)", () => {
     // The pipeline appends `[via <tool> skip]` when it honours ANOTHER scanner's
     // directive. `ConcernSuppression.source` has no `native` member, so the
     // bundle surfaces what is actually recorded rather than inventing a tally.
-    const s = buildSuppressionSummary([
-      waiver({ reason: "public assets [via checkov skip]" }),
-    ]);
+    const s = buildSuppressionSummary([waiver({ reason: "public assets [via checkov skip]" })]);
     expect(s.by_source).toEqual({ inline: 1 });
     expect(s.entries[0]?.reason).toContain("[via checkov skip]");
     expect(s.does_not_assert).toMatch(/neither authored nor reviewed here/);
   });
 
   it("counts open-ended waivers — the ones with no review date", () => {
-    const s = buildSuppressionSummary([
-      waiver(),
-      waiver({ expires: "2027-01-01" }),
-    ]);
+    const s = buildSuppressionSummary([waiver(), waiver({ expires: "2027-01-01" })]);
     expect(s.never_expire).toBe(1);
   });
 
@@ -329,11 +277,7 @@ describe("buildSuppressionSummary (v0.6 — what the posture excludes)", () => {
 
   it("embeds the signing metadata (public key + fingerprint + sibling .sig) when supplied", () => {
     const crosswalk = buildCrosswalkReport([]);
-    const scorecard = buildAssessment(
-      [],
-      crosswalk,
-      buildVerificationSummary([], []),
-    );
+    const scorecard = buildAssessment([], crosswalk, buildVerificationSummary([], []));
     const b = buildEvidenceBundle({
       scorecard,
       crosswalk,
@@ -342,17 +286,14 @@ describe("buildSuppressionSummary (v0.6 — what the posture excludes)", () => {
       provenance: PROVENANCE,
       signature: {
         algorithm: "Ed25519",
-        public_key:
-          "-----BEGIN PUBLIC KEY-----\nMCow…\n-----END PUBLIC KEY-----\n",
+        public_key: "-----BEGIN PUBLIC KEY-----\nMCow…\n-----END PUBLIC KEY-----\n",
         fingerprint_sha256: "ab".repeat(32),
         detached_signature: "infraweaver-evidence.json.sig",
       },
     });
     expect(b.signature?.algorithm).toBe("Ed25519");
     expect(b.signature?.fingerprint_sha256).toBe("ab".repeat(32));
-    expect(b.signature?.detached_signature).toBe(
-      "infraweaver-evidence.json.sig",
-    );
+    expect(b.signature?.detached_signature).toBe("infraweaver-evidence.json.sig");
   });
 });
 
@@ -379,11 +320,7 @@ describe("buildRefactorStatement", () => {
 
   it("returns undefined when nothing refactor-related happened (omits the section)", () => {
     expect(
-      buildRefactorStatement({
-        equivalence: undefined,
-        provenance: [],
-        proposedUnproven: false,
-      }),
+      buildRefactorStatement({ equivalence: undefined, provenance: [], proposedUnproven: false }),
     ).toBeUndefined();
   });
 
@@ -434,11 +371,7 @@ describe("buildRefactorStatement", () => {
   });
 
   it("an equivalence proof takes precedence over the proposed_unproven flag", () => {
-    const s = buildRefactorStatement({
-      equivalence: proven,
-      provenance,
-      proposedUnproven: true,
-    });
+    const s = buildRefactorStatement({ equivalence: proven, provenance, proposedUnproven: true });
     expect(s?.verdict).toBe("equivalence-proven");
   });
 });
@@ -447,10 +380,7 @@ describe("buildCostStatement (§5.19 cost block)", () => {
   const report = () =>
     detectIdleFloor(
       indexTfResources([
-        {
-          file: "main.tf",
-          hcl: `resource "azurerm_firewall" "f" { sku_tier = "Standard" }`,
-        },
+        { file: "main.tf", hcl: `resource "azurerm_firewall" "f" { sku_tier = "Standard" }` },
       ]),
     );
 
@@ -467,7 +397,7 @@ describe("buildCostStatement (§5.19 cost block)", () => {
   it("carries the same floor the cost.md artifact shows, with both honesty clauses", () => {
     const r = report();
     const s = buildCostStatement(r);
-    expect(s?.monthly_floor).toBe(r.monthly_floor);
+    expect(s?.monthly_floor).toBe(r.providers[0]?.monthly_floor);
     expect(s?.resources).toHaveLength(r.items.length);
     expect(s?.asserts).toMatch(/list prices/);
     expect(s?.does_not_assert).toMatch(/NOT a total cost estimate/);
@@ -486,8 +416,6 @@ resource "azurerm_service_plan" "p" { sku_name = "F1" }`,
       ]),
     );
     const s = buildCostStatement(r);
-    expect(s?.unpriced.map((u) => u.address)).toEqual([
-      "azurerm_service_plan.p",
-    ]);
+    expect(s?.unpriced.map((u) => u.address)).toEqual(["azurerm_service_plan.p"]);
   });
 });

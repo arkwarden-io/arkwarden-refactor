@@ -13,9 +13,9 @@ import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { type EidasSeal, eidasSealFor } from "#app/mcp/terraform/eidas";
 import {
-  IDLE_FLOOR_ASSERTS,
   IDLE_FLOOR_DOES_NOT_ASSERT,
   type IdleFloorReport,
+  idleFloorAsserts,
 } from "#app/mcp/terraform/idleFloor";
 import {
   buildInTotoStatement,
@@ -24,14 +24,8 @@ import {
   keylessSignStatement,
 } from "#app/mcp/terraform/keyless";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
-import {
-  collectWorkspaceProvenance,
-  type ModuleProvenance,
-} from "#app/mcp/terraform/refactor";
-import {
-  scanSessionOf,
-  upgradeStatementOf,
-} from "#app/mcp/terraform/scanSession";
+import { collectWorkspaceProvenance, type ModuleProvenance } from "#app/mcp/terraform/refactor";
+import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import {
   loadSigningKey,
   type SignatureMetadata,
@@ -40,11 +34,7 @@ import {
 } from "#app/mcp/terraform/signing";
 import { probedToolVersions } from "#app/mcp/terraform/toolchainIntegrity";
 import type { UpgradeEvidenceStatement } from "#app/mcp/terraform/transformPacks";
-import {
-  type Concern,
-  concernKeyOf,
-  type Severity,
-} from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, type Severity } from "#app/mcp/terraform/types";
 import {
   VERIFICATION_STATUS_LABEL,
   type VerificationStatus,
@@ -109,7 +99,21 @@ import packageJson from "#package.json" with { type: "json" };
 //     codified transforms the configuration contained, and the plan that backs
 //     it. Carries the pack's own non-exhaustiveness into the signed bytes so a
 //     reader cannot mistake the transform list for a complete migration.
-export const EVIDENCE_SCHEMA = "infraweaver-evidence/v0.8" as const;
+// v0.9 is ADDITIVE over v0.8, inside the `cost` block only (COST-1):
+//   - `cost.providers[]` — a per-cloud subtotal, each in its OWN currency. AWS
+//     joins Azure in the idle-floor catalog, and the two vendors quote in
+//     different currencies (the AWS bulk API is USD for every region; the Azure
+//     snapshot is EUR). `EUR 120 + USD 90` is not a number, so no cross-provider
+//     total exists anywhere in the bundle — the schema makes the mistake
+//     unrepresentable instead of warning against it.
+//   - `cost.resources[].provider` / `.currency` — a resources list spanning two
+//     clouds would otherwise carry two currencies with nothing distinguishing them.
+//   - `cost.currency` / `.region` / `.priced_at` / `.monthly_floor` become
+//     OPTIONAL: present exactly when one cloud priced everything (which is every
+//     bundle produced before this version, so v0.4-era consumers are unaffected),
+//     absent in a multi-cloud estate rather than describing one cloud and
+//     silently omitting the other.
+export const EVIDENCE_SCHEMA = "infraweaver-evidence/v0.9" as const;
 export const DEFAULT_EVIDENCE_PATH = `compliance/${EVIDENCE_FILE}`;
 
 export interface EvidenceControlStatement {
@@ -165,18 +169,41 @@ export interface EvidenceRefactorStatement {
  * only cost figure this bundle is willing to sign.
  */
 export interface EvidenceCostStatement {
-  /** Currency of every figure below (from the bundled price snapshot). */
-  currency: string;
-  /** Cloud region the list prices were captured for. */
-  region: string;
-  /** ISO date the bundled price snapshot was captured — makes staleness visible. */
-  priced_at: string;
-  /** Monthly cost that accrues at zero traffic. */
-  monthly_floor: number;
+  /**
+   * Per-cloud subtotals, each in its OWN currency (COST-1). Vendors quote in
+   * different currencies — the Azure snapshot is EUR, the AWS bulk API is USD —
+   * and `EUR 120 + USD 90` is not a number, so no cross-provider total exists
+   * anywhere in this bundle.
+   */
+  providers: {
+    provider: string;
+    currency: string;
+    region: string;
+    /** ISO date the bundled price snapshot was captured — makes staleness visible. */
+    priced_at: string;
+    monthly_floor: number;
+  }[];
+  /**
+   * Currency / region / priced_at / monthly_floor for the SINGLE-cloud case.
+   *
+   * Present only when exactly one provider priced anything — which is every
+   * bundle produced before COST-1, so a v0.4-era consumer keeps reading the same
+   * fields. In a multi-cloud estate they are ABSENT rather than filled with one
+   * cloud's figures: an omitted field is honest, a field describing the wrong
+   * cloud is not.
+   */
+  currency?: string | undefined;
+  region?: string | undefined;
+  priced_at?: string | undefined;
+  monthly_floor?: number | undefined;
   /** One entry per resource contributing to the floor. */
   resources: {
     address: string;
     resource_type: string;
+    /** Which cloud priced it — a `resources` list spanning two clouds would
+     *  otherwise carry two currencies with no way to tell them apart. */
+    provider: string;
+    currency: string;
     file: string;
     line: number;
     monthly_cost: number;
@@ -186,6 +213,7 @@ export interface EvidenceCostStatement {
   unpriced: {
     address: string;
     resource_type: string;
+    provider: string;
     file: string;
     line: number;
     reason: string;
@@ -245,14 +273,31 @@ export function buildCostStatement(
   report: IdleFloorReport | undefined,
 ): EvidenceCostStatement | undefined {
   if (!report || report.items.length === 0) return undefined;
+  // The scalar fields describe ONE cloud, so they are emitted only when there is
+  // exactly one to describe. Filling them from the first provider in a
+  // multi-cloud estate would sign a figure that silently excludes the others.
+  const only = report.providers.length === 1 ? report.providers[0] : undefined;
   return {
-    currency: report.currency,
-    region: report.region,
-    priced_at: report.priced_at,
-    monthly_floor: report.monthly_floor,
+    providers: report.providers.map((p) => ({
+      provider: p.provider,
+      currency: p.currency,
+      region: p.region,
+      priced_at: p.priced_at,
+      monthly_floor: p.monthly_floor,
+    })),
+    ...(only
+      ? {
+          currency: only.currency,
+          region: only.region,
+          priced_at: only.priced_at,
+          monthly_floor: only.monthly_floor,
+        }
+      : {}),
     resources: report.items.map((i) => ({
       address: i.address,
       resource_type: i.resourceType,
+      provider: i.provider,
+      currency: i.currency,
       file: i.file,
       line: i.line,
       monthly_cost: i.monthly_cost,
@@ -262,11 +307,12 @@ export function buildCostStatement(
     unpriced: report.unpriced.map((u) => ({
       address: u.address,
       resource_type: u.resourceType,
+      provider: u.provider,
       file: u.file,
       line: u.line,
       reason: u.reason,
     })),
-    asserts: IDLE_FLOOR_ASSERTS,
+    asserts: idleFloorAsserts(report),
     does_not_assert: IDLE_FLOOR_DOES_NOT_ASSERT,
   };
 }
@@ -296,8 +342,7 @@ export function buildRefactorStatement(args: {
   proposedUnproven: boolean;
 }): EvidenceRefactorStatement | undefined {
   const { equivalence, provenance, proposedUnproven } = args;
-  if (!equivalence && !proposedUnproven && provenance.length === 0)
-    return undefined;
+  if (!equivalence && !proposedUnproven && provenance.length === 0) return undefined;
 
   let verdict: EvidenceRefactorStatement["verdict"];
   let asserts: string;
@@ -312,8 +357,7 @@ export function buildRefactorStatement(args: {
     verdict = "equivalence-failed";
     asserts =
       "nothing — the equivalence proof did NOT pass, so this change must not be treated as behaviour-preserving.";
-    doesNotAssert =
-      "behaviour-equivalence (the proof failed; see the run reasons).";
+    doesNotAssert = "behaviour-equivalence (the proof failed; see the run reasons).";
   } else {
     // proposed-unproven b.4 (or provenance recorded with no proof context).
     verdict = "proposed-unproven";
@@ -525,36 +569,25 @@ export function buildEvidenceBundle(args: {
    * `"signature": null` (the honest-unsigned marker). */
   signature?: SignatureMetadata | null;
 }): EvidenceBundle {
-  const {
-    scorecard,
-    crosswalk,
-    subject,
-    generatedAt,
-    refactor,
-    cost,
-    drift,
-    upgrade,
-  } = args;
+  const { scorecard, crosswalk, subject, generatedAt, refactor, cost, drift, upgrade } = args;
   const concernById = new Map((args.concerns ?? []).map((c) => [c.id, c]));
-  const control_statements: EvidenceControlStatement[] = crosswalk.entries.map(
-    (e) => {
-      const concern = concernById.get(e.concern_id);
-      return {
-        concern_id: e.concern_id,
-        rule_id: e.rule_id,
-        status: e.status,
-        ...(concern
-          ? {
-              concern_key: concernKeyOf(concern),
-              severity: concern.severity,
-              file: concern.location.file,
-              line: concern.location.line,
-            }
-          : {}),
-        controls: e.controls,
-      };
-    },
-  );
+  const control_statements: EvidenceControlStatement[] = crosswalk.entries.map((e) => {
+    const concern = concernById.get(e.concern_id);
+    return {
+      concern_id: e.concern_id,
+      rule_id: e.rule_id,
+      status: e.status,
+      ...(concern
+        ? {
+            concern_key: concernKeyOf(concern),
+            severity: concern.severity,
+            file: concern.location.file,
+            line: concern.location.line,
+          }
+        : {}),
+      controls: e.controls,
+    };
+  });
   return {
     schema: EVIDENCE_SCHEMA,
     generated_at: generatedAt,
@@ -596,9 +629,7 @@ export const TerraformEmitEvidenceParams = type({
   "output_path?": type.string.describe(
     `where to write the evidence bundle (default: ./${DEFAULT_EVIDENCE_PATH} in the workspace). Commit it so the compliance/ path is the auditable evidence trail.`,
   ),
-  "severity_threshold?": type(
-    "'critical' | 'high' | 'medium' | 'low' | 'info'",
-  ).describe(
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
   "proposed_unproven?": type("boolean").describe(
@@ -619,153 +650,129 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       "the bundle is indicative alignment guidance, never an audit verdict, and never claims a pass it can't " +
       "code-verify. Pairs with `terraform_assess` (the human-readable report) and `terraform_emit_sarif`.",
     parameters: TerraformEmitEvidenceParams,
-    execute: execute(
-      async ({ output_path, severity_threshold, proposed_unproven }) => {
-        const configured = ctx.payload.severityThreshold as
-          | Severity
-          | undefined;
-        const threshold: Severity = severity_threshold ?? configured ?? "low";
-        const { cwd, open, scorecard, crosswalk } = runAssessmentPipeline(
-          ctx,
-          threshold,
-        );
+    execute: execute(async ({ output_path, severity_threshold, proposed_unproven }) => {
+      const configured = ctx.payload.severityThreshold as Severity | undefined;
+      const threshold: Severity = severity_threshold ?? configured ?? "low";
+      const { cwd, open, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
 
-        // refactor statement (omitted on a non-refactor run): the recorded keys-free
-        // equivalence proof + adopted-module provenance + the proposed-unproven marker.
-        const session = scanSessionOf(ctx.toolState);
-        const refactor = buildRefactorStatement({
-          equivalence: session.refactorEquivalence,
-          provenance: collectWorkspaceProvenance(cwd),
-          proposedUnproven: proposed_unproven ?? false,
-        });
-        // surface the proposed-unproven verdict to the Cloud report (cloudReport.ts):
-        // an equivalence proof, when present, takes precedence, so only record the
-        // flag when the statement actually resolved to proposed-unproven.
-        if (refactor?.proposed_unproven)
-          session.refactorProposedUnproven = true;
-        // cost statement (omitted unless terraform_emit_cost ran): the SAME idle-floor
-        // numbers cost.md shows, so the artifact and the signed bundle can't disagree.
-        const cost = buildCostStatement(session.lastIdleFloor);
-        // drift statement (omitted unless detect_plan_drift ran): drift — with the
-        // forgotten blind-spot list and any coverage gap — enters the SIGNED bundle
-        // instead of dying as a run verdict (TC-2.1).
-        const drift = session.lastDrift;
-        // upgrade statement (TC-2.2; omitted unless terraform_provider_upgrade
-        // matched a pack): binds the detected transforms to the plan that came
-        // after them. The plan facts are read from the session rather than taken
-        // from the agent, so a "proven" verdict cannot be self-reported. A run with
-        // no plan becomes the `no-plan` verdict rather than a silent omission.
-        const upgrade = upgradeStatementOf(session);
+      // refactor statement (omitted on a non-refactor run): the recorded keys-free
+      // equivalence proof + adopted-module provenance + the proposed-unproven marker.
+      const session = scanSessionOf(ctx.toolState);
+      const refactor = buildRefactorStatement({
+        equivalence: session.refactorEquivalence,
+        provenance: collectWorkspaceProvenance(cwd),
+        proposedUnproven: proposed_unproven ?? false,
+      });
+      // surface the proposed-unproven verdict to the Cloud report (cloudReport.ts):
+      // an equivalence proof, when present, takes precedence, so only record the
+      // flag when the statement actually resolved to proposed-unproven.
+      if (refactor?.proposed_unproven) session.refactorProposedUnproven = true;
+      // cost statement (omitted unless terraform_emit_cost ran): the SAME idle-floor
+      // numbers cost.md shows, so the artifact and the signed bundle can't disagree.
+      const cost = buildCostStatement(session.lastIdleFloor);
+      // drift statement (omitted unless detect_plan_drift ran): drift — with the
+      // forgotten blind-spot list and any coverage gap — enters the SIGNED bundle
+      // instead of dying as a run verdict (TC-2.1).
+      const drift = session.lastDrift;
+      // upgrade statement (TC-2.2; omitted unless terraform_provider_upgrade
+      // matched a pack): binds the detected transforms to the plan that came
+      // after them. The plan facts are read from the session rather than taken
+      // from the agent, so a "proven" verdict cannot be self-reported. A run with
+      // no plan becomes the `no-plan` verdict rather than a silent omission.
+      const upgrade = upgradeStatementOf(session);
 
-        // SECURITY: confine the agent-supplied path to the workspace (same guard as
-        // terraform_emit_sarif) so it can't clobber arbitrary files on the runner.
-        const target = resolveWithinCwd(
-          cwd,
-          output_path ?? DEFAULT_EVIDENCE_PATH,
-        );
-        // Ed25519 signing (opt-in via INFRAWEAVER_SIGNING_KEY). A set-but-malformed
-        // key throws here — a configured signer must never silently emit unsigned.
-        const signingKey = loadSigningKey();
-        const sigPath = `${target}.sig`;
-        const gh = githubContext();
-        const bundle = buildEvidenceBundle({
-          scorecard,
-          crosswalk,
-          concerns: open,
-          subject: {
-            scanned_dir: cwd,
-            repo: gh.repository,
-            ref: gh.refName,
-            commit: gh.sha,
-          },
-          generatedAt: new Date().toISOString(),
-          refactor,
-          cost,
-          drift,
-          upgrade,
-          // WHO produced this evidence (A.3): the resolved model (absent on a
-          // local MCP session), the runtime, and the exact scanner builds the
-          // integrity gate observed before executing them this session.
-          provenance: {
-            model: ctx.resolvedModel ?? null,
-            node: process.version,
-            scanners: probedToolVersions(),
-          },
-          signature: signingKey
-            ? signatureMetadata(signingKey, basename(sigPath))
-            : null,
-        });
-        const bytes = `${JSON.stringify(bundle, null, 2)}\n`;
-        // the default compliance/ dir may not exist yet on a first run.
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, bytes);
-        // detached signature over the EXACT bytes written (builder is deterministic,
-        // so no canonicaliser) — verify with `infraweaver verify-evidence`.
-        if (signingKey)
-          writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
+      // SECURITY: confine the agent-supplied path to the workspace (same guard as
+      // terraform_emit_sarif) so it can't clobber arbitrary files on the runner.
+      const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_EVIDENCE_PATH);
+      // Ed25519 signing (opt-in via INFRAWEAVER_SIGNING_KEY). A set-but-malformed
+      // key throws here — a configured signer must never silently emit unsigned.
+      const signingKey = loadSigningKey();
+      const sigPath = `${target}.sig`;
+      const gh = githubContext();
+      const bundle = buildEvidenceBundle({
+        scorecard,
+        crosswalk,
+        concerns: open,
+        subject: {
+          scanned_dir: cwd,
+          repo: gh.repository,
+          ref: gh.refName,
+          commit: gh.sha,
+        },
+        generatedAt: new Date().toISOString(),
+        refactor,
+        cost,
+        drift,
+        upgrade,
+        // WHO produced this evidence (A.3): the resolved model (absent on a
+        // local MCP session), the runtime, and the exact scanner builds the
+        // integrity gate observed before executing them this session.
+        provenance: {
+          model: ctx.resolvedModel ?? null,
+          node: process.version,
+          scanners: probedToolVersions(),
+        },
+        signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,
+      });
+      const bytes = `${JSON.stringify(bundle, null, 2)}\n`;
+      // the default compliance/ dir may not exist yet on a first run.
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, bytes);
+      // detached signature over the EXACT bytes written (builder is deterministic,
+      // so no canonicaliser) — verify with `infraweaver verify-evidence`.
+      if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
 
-        // Second tier: keyless Sigstore attestation (opt-in via INFRAWEAVER_KEYLESS_SIGNING,
-        // CI-only). Best-effort — a Fulcio/Rekor failure logs and leaves the evidence
-        // (+ Ed25519 sig) intact rather than aborting the emit. The in-toto statement's
-        // subject is this file (by sha256 digest), so the attestation binds the exact
-        // bytes to the workflow's OIDC identity, auditable in the public Rekor log.
-        let keylessBundleFile: string | undefined;
-        if (keylessSigningPossible()) {
-          try {
-            const statement = buildInTotoStatement({
-              subjectName: basename(target),
-              artifactBytes: bytes,
-              predicate: {
-                posture: bundle.posture,
-                control_statements: bundle.control_statements.length,
-                verification: bundle.summary.verification,
-                tool: bundle.tool,
-                generated_at: bundle.generated_at,
-                subject: bundle.subject,
-              },
-            });
-            const sigstoreBundle = await keylessSignStatement(statement);
-            keylessBundleFile = keylessBundlePath(target);
-            writeFileSync(
-              keylessBundleFile,
-              `${JSON.stringify(sigstoreBundle, null, 2)}\n`,
-            );
-            log.info(
-              `» terraform_emit_evidence: keyless Sigstore attestation → ${keylessBundleFile}`,
-            );
-          } catch (e) {
-            log.warning(
-              `» terraform_emit_evidence: keyless signing failed (evidence still emitted): ${e instanceof Error ? e.message : String(e)}`,
-            );
-          }
+      // Second tier: keyless Sigstore attestation (opt-in via INFRAWEAVER_KEYLESS_SIGNING,
+      // CI-only). Best-effort — a Fulcio/Rekor failure logs and leaves the evidence
+      // (+ Ed25519 sig) intact rather than aborting the emit. The in-toto statement's
+      // subject is this file (by sha256 digest), so the attestation binds the exact
+      // bytes to the workflow's OIDC identity, auditable in the public Rekor log.
+      let keylessBundleFile: string | undefined;
+      if (keylessSigningPossible()) {
+        try {
+          const statement = buildInTotoStatement({
+            subjectName: basename(target),
+            artifactBytes: bytes,
+            predicate: {
+              posture: bundle.posture,
+              control_statements: bundle.control_statements.length,
+              verification: bundle.summary.verification,
+              tool: bundle.tool,
+              generated_at: bundle.generated_at,
+              subject: bundle.subject,
+            },
+          });
+          const sigstoreBundle = await keylessSignStatement(statement);
+          keylessBundleFile = keylessBundlePath(target);
+          writeFileSync(keylessBundleFile, `${JSON.stringify(sigstoreBundle, null, 2)}\n`);
+          log.info(
+            `» terraform_emit_evidence: keyless Sigstore attestation → ${keylessBundleFile}`,
+          );
+        } catch (e) {
+          log.warning(
+            `» terraform_emit_evidence: keyless signing failed (evidence still emitted): ${e instanceof Error ? e.message : String(e)}`,
+          );
         }
-        log.info(
-          `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}` +
-            (signingKey
-              ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)`
-              : " (unsigned — no INFRAWEAVER_SIGNING_KEY)"),
-        );
-        return toolOk({
-          output_path: target,
-          posture: bundle.posture,
-          statements: bundle.control_statements.length,
-          verification: bundle.summary.verification,
-          ...(bundle.refactor
-            ? { refactor_verdict: bundle.refactor.verdict }
-            : {}),
-          signed: signingKey !== null,
-          ...(signingKey
-            ? {
-                signature_path: sigPath,
-                key_fingerprint_sha256: signingKey.fingerprint,
-              }
-            : {}),
-          keyless_signed: keylessBundleFile !== undefined,
-          ...(keylessBundleFile
-            ? { keyless_bundle_path: keylessBundleFile }
-            : {}),
-        });
-      },
-    ),
+      }
+      log.info(
+        `» terraform_emit_evidence: ${scorecard.posture} — ${bundle.control_statements.length} control statement(s) → ${target}` +
+          (signingKey
+            ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)`
+            : " (unsigned — no INFRAWEAVER_SIGNING_KEY)"),
+      );
+      return toolOk({
+        output_path: target,
+        posture: bundle.posture,
+        statements: bundle.control_statements.length,
+        verification: bundle.summary.verification,
+        ...(bundle.refactor ? { refactor_verdict: bundle.refactor.verdict } : {}),
+        signed: signingKey !== null,
+        ...(signingKey
+          ? { signature_path: sigPath, key_fingerprint_sha256: signingKey.fingerprint }
+          : {}),
+        keyless_signed: keylessBundleFile !== undefined,
+        ...(keylessBundleFile ? { keyless_bundle_path: keylessBundleFile } : {}),
+      });
+    }),
   });
 }

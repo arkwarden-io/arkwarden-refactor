@@ -2,4 +2,4 @@
 // Pinned sha256 of the reviewed compliance crosswalk (LLM04 integrity gate). It is
 // verified fail-closed before any compliance verdict is produced; see crosswalk.ts.
 // Regenerate this file whenever the crosswalk tables in crosswalk.ts change intentionally.
-export const EXPECTED_CROSSWALK_DIGEST = "a42bd438bbc32ba302c3bc7a74238adb97560e534f5c94d908f4e81ffe7c6a05";
+export const EXPECTED_CROSSWALK_DIGEST = "9fe302ba4dee201a9ca996276635b3dba31be8e2d573e060a89825604b8ef436";

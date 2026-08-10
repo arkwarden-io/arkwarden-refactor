@@ -10,7 +10,8 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { walkTfFiles } from "#app/mcp/modules";
+import { walkFilesBySuffix, walkTfFiles } from "#app/mcp/modules";
+import { scanDialect } from "#app/mcp/terraform/dialect";
 import { scanGovernanceFile } from "#app/mcp/terraform/governance";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import {
@@ -39,6 +40,25 @@ function readTree(cwd: string): [string, string][] {
 }
 
 /**
+ * The OpenTofu-only half of the tree (TOFU-1). Read separately because
+ * `walkTfFiles` is a `.tf` suffix walk and every other rule in this pack assumes
+ * "`.tf` ⇒ Terraform-loaded, remediable" — widening that walk would sweep
+ * `.tofu` files into paths that reason about Terraform's view of the repo. Only
+ * [[dialect]] needs both, and it needs them labelled.
+ */
+function readTofuTree(cwd: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const rel of walkFilesBySuffix(cwd, ".tofu")) {
+    try {
+      out.push([rel.replace(/\\/g, "/"), readFileSync(join(cwd, rel), "utf8")]);
+    } catch {
+      /* skip unreadable file */
+    }
+  }
+  return out;
+}
+
+/**
  * Run the native pack over `cwd`.
  *
  * `ran` is always true: the governance rules need nothing but the source text, so
@@ -55,6 +75,10 @@ export function scanNative(cwd: string): ScannerOutcome {
     concerns.push(...scanGovernanceFile(text, file).concerns);
     concerns.push(...deprecatedStateLockingToConcerns(findDeprecatedStateLocking(text), file));
   }
+  // TOFU-1 — whole-tree, and the only rule here that needs the `.tofu` half:
+  // shadowing is a fact about a PAIR of files, so it cannot be derived one file
+  // at a time.
+  concerns.push(...scanDialect([...files, ...readTofuTree(cwd)]));
 
   return {
     source: NATIVE_SOURCE,

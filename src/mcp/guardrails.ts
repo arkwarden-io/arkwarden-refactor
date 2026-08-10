@@ -2,7 +2,13 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
+import { walkFilesBySuffix, walkTfFiles } from "#app/mcp/modules";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
+import {
+  type DialectMarker,
+  findDialectMarkers,
+  foreignDialectIntroductions,
+} from "#app/mcp/terraform/dialect";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -91,10 +97,7 @@ export const TERRATEST_ALLOWED_PATHS = [
  * infraweaver docs dir only; the repo root README and arbitrary `docs/**` stay
  * blocked even with the input on (fail-closed, mirroring the Terratest
  * carve-out above). */
-export const DOCS_ALLOWED_PATHS = [
-  "modules/**/README.md",
-  "docs/infraweaver/**/*.md",
-] as const;
+export const DOCS_ALLOWED_PATHS = ["modules/**/README.md", "docs/infraweaver/**/*.md"] as const;
 
 /** the cost artifact, writable only by the CostOptimization mode (§5.19). A
  * single exact filename rather than a glob — the same fail-closed narrowness as
@@ -128,23 +131,18 @@ function isGuardedMode(ctx: GuardrailContext): boolean {
 
 export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
   const configured = ctx.payload.allowedPaths;
-  const base =
-    configured && configured.length > 0
-      ? [...configured]
-      : [...DEFAULT_ALLOWED_PATHS];
+  const base = configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
   // when Terratest scaffolding is opted in (the `terratest` input OR the
   // unified tools_enabled list), also permit the Go test + example-fixture
   // paths the scaffold writes (they're outside the .tf default).
-  if (resolveToolSelection(ctx.payload).enabled("terratest"))
-    base.push(...TERRATEST_ALLOWED_PATHS);
+  if (resolveToolSelection(ctx.payload).enabled("terratest")) base.push(...TERRATEST_ALLOWED_PATHS);
   // when the `docs` input is opted in, also permit the evidence-backed module
   // README paths terraform_module_docs writes. A plain payload flag (not a
   // tools_enabled token): docs generation is built-in, not an external tool.
   if (ctx.payload.docs) base.push(...DOCS_ALLOWED_PATHS);
   // the cost artifact is only ever written by the cost verb, so the carve-out is
   // scoped to that mode rather than opened for every guarded mode.
-  if (ctx.toolState.selectedMode === COST_OPTIMIZATION_MODE)
-    base.push(...COST_ALLOWED_PATHS);
+  if (ctx.toolState.selectedMode === COST_OPTIMIZATION_MODE) base.push(...COST_ALLOWED_PATHS);
   return base;
 }
 
@@ -285,9 +283,7 @@ export function enforceProtectedPaths(ctx: GuardrailContext): void {
         violations.map((v) => `  - ${v}`).join("\n"),
     );
   }
-  log.info(
-    `» protected-paths guardrail ok (no change matched [${protectedGlobs.join(", ")}])`,
-  );
+  log.info(`» protected-paths guardrail ok (no change matched [${protectedGlobs.join(", ")}])`);
 }
 
 // --- read-only (vendored) module guard --------------------------------
@@ -322,9 +318,7 @@ export function assertNoVendoredModuleEdits(ctx: GuardrailContext): void {
     );
   }
   const changed = changedFilesSinceRunStart(ctx);
-  const violations = changed.filter((f) =>
-    isPathAllowed(f, [...VENDORED_MODULE_PATHS]),
-  );
+  const violations = changed.filter((f) => isPathAllowed(f, [...VENDORED_MODULE_PATHS]));
   if (violations.length > 0) {
     throw new Error(
       "push blocked (read-only module guardrail): this run modified FETCHED module code under the local " +
@@ -334,9 +328,7 @@ export function assertNoVendoredModuleEdits(ctx: GuardrailContext): void {
         violations.map((v) => `  - ${v}`).join("\n"),
     );
   }
-  log.info(
-    "» read-only module guardrail ok (no vendored module code was edited)",
-  );
+  log.info("» read-only module guardrail ok (no vendored module code was edited)");
 }
 
 // --- secrets-safe diff scan -------------------------------------------
@@ -354,14 +346,8 @@ export interface SecretHit {
  * secret), not to be a general-purpose scanner. Each entry is [rule, regex].
  */
 const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
-  [
-    "aws-access-key-id",
-    /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b/,
-  ],
-  [
-    "pem-private-key",
-    /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/,
-  ],
+  ["aws-access-key-id", /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b/],
+  ["pem-private-key", /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/],
   ["gcp-api-key", /\bAIza[0-9A-Za-z_-]{35}\b/],
   ["github-token", /\bgh[pousr]_[0-9A-Za-z]{36,}\b/],
   ["slack-token", /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/],
@@ -393,11 +379,7 @@ export function scanDiffForSecrets(diff: string): SecretHit[] {
       file = path === "/dev/null" ? "(deleted)" : path;
       continue;
     }
-    if (
-      raw.startsWith("--- ") ||
-      raw.startsWith("diff --git") ||
-      raw.startsWith("index ")
-    )
+    if (raw.startsWith("--- ") || raw.startsWith("diff --git") || raw.startsWith("index "))
       continue;
     const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
     if (hunk) {
@@ -461,10 +443,7 @@ export function parseGitleaksReport(json: string): SecretHit[] {
  * `--exit-code 0` so a leak doesn't make the process exit non-zero — we read the
  * JSON report instead. Restricted env, so no secret leaks into the subprocess.
  */
-function scanWithGitleaks(
-  ctx: GuardrailContext,
-  base: string,
-): SecretHit[] | null {
+function scanWithGitleaks(ctx: GuardrailContext, base: string): SecretHit[] | null {
   const reportPath = join(ctx.tmpdir, `gitleaks-report-${process.pid}.json`);
   const cwd = ctx.payload.cwd ?? process.cwd();
   const result = spawnSync(
@@ -559,18 +538,86 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
   );
 }
 
+/**
+ * Block a push that introduces IaC syntax exclusive to a binary this repo shows
+ * no sign of using (TOFU-1).
+ *
+ * The `.tf`/`.tofu` write allow-list already stops us CREATING a file the
+ * customer's runner would ignore; this is the other half — writing OpenTofu-only
+ * syntax into a repo that runs Terraform (or Terraform 1.14-only syntax into one
+ * that runs OpenTofu), which parses fine here and fails at their `init`.
+ *
+ * The test is relative, never absolute: whatever dialect the repo already
+ * demonstrates, we may keep using. A repo that demonstrates neither gets the
+ * conservative answer — introduce nothing exclusive — because at that point a
+ * choice is a guess about someone else's pipeline.
+ *
+ * Fails OPEN on a missing run-start baseline, unlike the secret gate: an inlined
+ * secret is unrecoverable once pushed, whereas a dialect slip fails loudly and
+ * harmlessly in the customer's own `init`, and blocking every push on a baseline
+ * we could not read would trade a real fix for a hypothetical one.
+ */
+export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const base = runStartSha(ctx);
+  if (!base) {
+    log.info("» dialect guardrail skipped — no run-start baseline to compare against");
+    return;
+  }
+  const names = $("git", ["diff", "--name-only", base, "HEAD"], { log: false })
+    .split("\n")
+    .map((l) => l.trim().replace(/\\/g, "/"))
+    .filter((l) => l.endsWith(".tf") || l.endsWith(".tofu"));
+  if (names.length === 0) return;
+
+  const changedSet = new Set(names);
+  const show = (ref: string, file: string): string => {
+    try {
+      return $("git", ["show", `${ref}:${file}`], { log: false });
+    } catch {
+      // absent at that ref — a file this run created (or deleted).
+      return "";
+    }
+  };
+  const changed = names.map((file) => ({
+    file,
+    before: show(base, file),
+    after: show("HEAD", file),
+  }));
+
+  // what the repo already demonstrated, from the files this run did NOT touch.
+  const established: DialectMarker[] = [];
+  const cwd = process.cwd();
+  for (const rel of [...walkTfFiles(cwd), ...walkFilesBySuffix(cwd, ".tofu")]) {
+    const file = rel.replace(/\\/g, "/");
+    if (changedSet.has(file)) continue;
+    try {
+      established.push(...findDialectMarkers(readFileSync(join(cwd, rel), "utf8"), file));
+    } catch {
+      /* unreadable file — smaller evidence set, never a wrong one */
+    }
+  }
+
+  const introduced = foreignDialectIntroductions(changed, established);
+  if (introduced.length > 0) {
+    throw new Error(
+      "push blocked (dialect guardrail): the change introduces syntax exclusive to a binary this " +
+        "repository shows no sign of using, so it would parse here and fail in the customer's own " +
+        "`init`. Rewrite these using constructs the repo already uses:\n" +
+        introduced.map((m) => `  - ${m.file}:${m.line} ${m.detail} — ${m.dialect}-only`).join("\n"),
+    );
+  }
+  log.info("» dialect guardrail ok (no cross-dialect syntax introduced)");
+}
+
 /** resource addresses the operator has explicitly allowed to be destroyed/replaced. */
 export function resolveAllowReplace(ctx: GuardrailContext): string[] {
   return ctx.payload.allowReplace ?? [];
 }
 
-export function isReplaceAllowed(
-  address: string,
-  allowList: string[],
-): boolean {
+export function isReplaceAllowed(address: string, allowList: string[]): boolean {
   return allowList.some(
-    (a) =>
-      a === "*" || a === "all" || a === address || globToRegex(a).test(address),
+    (a) => a === "*" || a === "all" || a === address || globToRegex(a).test(address),
   );
 }
 
@@ -619,9 +666,7 @@ export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
       `${blocked.length} stateful resource(s), which would likely cause data loss — a best-practice ` +
       `remediation should not. Abandon this change, or, ONLY if the replacement is genuinely intended, ` +
       `set the \`allow_replace\` input to include the resource address(es):\n` +
-      blocked
-        .map((r) => `  - ${r.address} (${r.action}, ${r.type})`)
-        .join("\n"),
+      blocked.map((r) => `  - ${r.address} (${r.action}, ${r.type})`).join("\n"),
   );
 }
 
@@ -641,9 +686,7 @@ export function assertRefactorEquivalence(ctx: GuardrailContext): void {
   const proof = scanSessionOf(ctx.toolState).refactorEquivalence;
   if (!proof || proof.equivalent) {
     if (proof?.equivalent)
-      log.info(
-        "» refactor equivalence guardrail ok (behaviour-preserving proven)",
-      );
+      log.info("» refactor equivalence guardrail ok (behaviour-preserving proven)");
     return;
   }
   const uncovered =
@@ -685,8 +728,7 @@ export function assertUnderPrCap(ctx: GuardrailContext): void {
 /** record that a guarded-mode PR was opened (after create_pull_request succeeds). */
 export function recordRemediationPrOpened(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
-  ctx.toolState.remediationPrsOpened =
-    (ctx.toolState.remediationPrsOpened ?? 0) + 1;
+  ctx.toolState.remediationPrsOpened = (ctx.toolState.remediationPrsOpened ?? 0) + 1;
 }
 
 /** max simultaneously-open remediation PRs before new ones are held back
@@ -709,9 +751,7 @@ export function resolvePrHourlyLimit(ctx: GuardrailContext): number {
  * the maintainer under remediation PRs. Engages only in a guarded mode; a 0 limit
  * disables that check. Throws with an agent-actionable message, before creation.
  */
-export async function assertUnderOpenPrCaps(
-  ctx: OpenPrCapContext,
-): Promise<void> {
+export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void> {
   if (!isGuardedMode(ctx)) return;
   const concurrentLimit = resolvePrConcurrentLimit(ctx);
   const hourlyLimit = resolvePrHourlyLimit(ctx);
@@ -729,9 +769,7 @@ export async function assertUnderOpenPrCaps(
       state: "open",
       per_page: 100,
     });
-    const openRemediation = open.filter(
-      (pr) => groupIdFromBranch(pr.head.ref) !== null,
-    );
+    const openRemediation = open.filter((pr) => groupIdFromBranch(pr.head.ref) !== null);
     if (openRemediation.length >= concurrentLimit) {
       throw new Error(
         `Open remediation PR cap reached (Terraform-only guardrail): ${openRemediation.length} ${PRODUCT_NAME} ` +
@@ -757,8 +795,7 @@ export async function assertUnderOpenPrCaps(
     });
     const recentRemediation = recent.data.filter(
       (pr) =>
-        groupIdFromBranch(pr.head.ref) !== null &&
-        new Date(pr.created_at).getTime() >= cutoffMs,
+        groupIdFromBranch(pr.head.ref) !== null && new Date(pr.created_at).getTime() >= cutoffMs,
     );
     if (recentRemediation.length >= hourlyLimit) {
       throw new Error(

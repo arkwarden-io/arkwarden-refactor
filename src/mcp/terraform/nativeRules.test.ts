@@ -23,9 +23,7 @@ describe("the native rule registry", () => {
   });
 
   it("looks up by both the bare and the namespaced form", () => {
-    expect(nativeRuleOf("secret-persisted-to-state")?.id).toBe(
-      "secret-persisted-to-state",
-    );
+    expect(nativeRuleOf("secret-persisted-to-state")?.id).toBe("secret-persisted-to-state");
     expect(nativeRuleOf("infraweaver:secret-persisted-to-state")?.id).toBe(
       "secret-persisted-to-state",
     );
@@ -45,9 +43,7 @@ describe("the native rule registry", () => {
   it("never lets a non-verified band present as a high/critical violation", () => {
     for (const [band, severity] of Object.entries(BAND_SEVERITY)) {
       if (band === "verified") continue;
-      expect(SEVERITY_RANK[severity], band).toBeLessThanOrEqual(
-        SEVERITY_RANK.medium,
-      );
+      expect(SEVERITY_RANK[severity], band).toBeLessThanOrEqual(SEVERITY_RANK.medium);
     }
   });
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { AWS_5_TO_6 as AWS } from "#app/mcp/terraform/packs/aws-5-6";
 import { AZURERM_3_TO_4 as AZ } from "#app/mcp/terraform/packs/azurerm-3-4";
 import { CLOUDFLARE_4_TO_5 as CF } from "#app/mcp/terraform/packs/cloudflare-4-5";
+import { GOOGLE_6_TO_7 as GOOGLE } from "#app/mcp/terraform/packs/google-6-7";
 import type { LocatedResource, ProviderRequirement } from "#app/mcp/terraform/scanners";
 import { type ScanSession, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import {
@@ -577,5 +579,138 @@ describe("pack content invariants", () => {
       if (e.kind === "argument_required") continue;
       if (e.to !== null) expect(e.to).not.toBe(e.from);
     }
+  });
+});
+
+describe("aws 5→6 — the region collision is the whole point of this pack", () => {
+  it("selects the pack for a repo pinned to aws 5.x", () => {
+    expect(packsForRequirements(BUILTIN_TRANSFORM_PACKS, [req("aws", 5)])).toEqual([AWS]);
+    expect(packsForRequirements(BUILTIN_TRANSFORM_PACKS, [req("aws", 6)])).toEqual([]);
+  });
+
+  it("never presents a renamed `region` as a plain rename", () => {
+    // v6 gave nearly every resource a top-level `region`, so an untouched
+    // `region = "eu-west-2"` still parses and still plans — it just silently
+    // means "manage this here" instead of what it meant in v5. Anything the UI
+    // could render as a safe mechanical rename would be actively harmful.
+    const collisions = AWS.entries.filter((e) => e.from === "region");
+    expect(collisions.length).toBeGreaterThan(0);
+    for (const e of collisions) {
+      expect(e.value_change).toBeTruthy();
+      expect(e.value_change).toContain("NOT A SAFE RENAME TO SKIP");
+    }
+  });
+
+  it("fires on a real v5 config that would silently change meaning", () => {
+    const matches = matchTransforms(
+      AWS,
+      [res("aws_config_aggregate_authorization", "org", ["account_id", "region"])],
+      noSchema,
+    );
+    const hit = matches.find((m) => m.entry.from === "region" && m.confidence === "confirmed");
+    expect(hit?.entry.to).toBe("authorized_aws_region");
+  });
+
+  it("routes every removed OpsWorks resource to a human, with no invented replacement", () => {
+    const opsworks = AWS.entries.filter((e) => e.resource_type?.startsWith("aws_opsworks_"));
+    expect(opsworks.length).toBe(17);
+    for (const e of opsworks) {
+      expect(e.kind).toBe("resource_removed");
+      expect(e.to).toBeNull();
+      expect(transformNeedsHuman(e).needs).toBe(true);
+    }
+  });
+
+  it("keeps DATA-SOURCE-only changes out — they could never match a resource block", () => {
+    // `collectResourceArguments` parses `resource` blocks only. v6's
+    // `aws_region.name` → `region` and the `aws_s3_bucket` DATA SOURCE's
+    // `region` → `bucket_region` are real changes that belong to `data` blocks;
+    // filed here they would read as coverage while detecting nothing.
+    expect(AWS.entries.some((e) => e.resource_type === "aws_region")).toBe(false);
+    expect(AWS.entries.some((e) => e.to === "bucket_region")).toBe(false);
+  });
+
+  it("fires on entries written as BLOCKS, not just assignments", () => {
+    // Several v6 removals are nested blocks (`s3_settings { … }`,
+    // `snapshot_copy { … }`). `topLevelArgNames` records a depth-0 block by its
+    // name, so these match — but only because they are filed WITHOUT a dotted
+    // path. Written as `aws_dms_endpoint.s3_settings` they would have been
+    // treated as nested and degraded to an unconfirmable lead.
+    const matches = matchTransforms(
+      AWS,
+      [res("aws_dms_endpoint", "src", ["endpoint_id", "s3_settings"])],
+      noSchema,
+    );
+    const hit = matches.find((m) => m.entry.from === "s3_settings");
+    expect(hit?.confidence).toBe("confirmed");
+    expect(hit?.entry.state_move).toBe("manual_import");
+  });
+
+  it("marks the type-changing edits so nothing copies the old value across", () => {
+    const eip = AWS.entries.find((e) => e.id === "aws.5-6.arg.aws_eip.vpc");
+    expect(eip?.value_change).toContain("THE TYPE CHANGES");
+    const queue = AWS.entries.find((e) => e.from === "compute_environments");
+    expect(queue?.value_change).toContain("NOT A RENAME");
+  });
+
+  it("treats the two changed redshift defaults as things to state, not accept", () => {
+    // `argument_required` triggers on ABSENCE, which is exactly the config at
+    // risk: one that never stated the value and inherits a different one.
+    const changed = AWS.entries.filter((e) => e.id.startsWith("aws.5-6.default.aws_redshift"));
+    expect(changed.map((e) => e.from).sort()).toEqual(["encrypted", "publicly_accessible"]);
+    for (const e of changed) {
+      expect(e.kind).toBe("argument_required");
+      expect(e.value_change).toContain("DEFAULT FLIPPED");
+    }
+    const matches = matchTransforms(AWS, [res("aws_redshift_cluster", "warehouse", [])], noSchema);
+    expect(matches.some((m) => m.entry.from === "encrypted")).toBe(true);
+  });
+});
+
+describe("google 6→7", () => {
+  it("selects the pack for a repo pinned to google 6.x", () => {
+    expect(packsForRequirements(BUILTIN_TRANSFORM_PACKS, [req("google", 6)])).toEqual([GOOGLE]);
+  });
+
+  it("sends every removed resource through state rm + import, never a moved block", () => {
+    const removed = GOOGLE.entries.filter(
+      (e) => e.kind === "resource_removed" || e.kind === "resource_renamed",
+    );
+    expect(removed.length).toBeGreaterThan(0);
+    for (const e of removed) {
+      expect(e.state_move).toBe("manual_import");
+      expect(transformNeedsHuman(e).needs).toBe(true);
+    }
+  });
+
+  it("does not let the flow-logs removal read as a deletion", () => {
+    // Deleting `enable_flow_logs` without adding `log_config` turns VPC flow
+    // logs off on a live subnet — and flow logs are often the evidence a
+    // security control depends on.
+    const e = GOOGLE.entries.find((x) => x.from === "enable_flow_logs");
+    expect(e?.kind).toBe("argument_renamed");
+    expect(e?.to).toBe("log_config");
+    expect(e?.value_change).toContain("NOT A RENAME");
+  });
+
+  it("flags the deletion-protection defaults on the resources that omit them", () => {
+    const matches = matchTransforms(GOOGLE, [res("google_alloydb_cluster", "main", [])], noSchema);
+    const guard = matches.find((m) => m.entry.from === "deletion_protection");
+    expect(guard?.entry.value_change).toContain("NEW GUARD");
+  });
+
+  it("says nothing about a resource that already states the changed default", () => {
+    const matches = matchTransforms(
+      GOOGLE,
+      [res("google_project_service", "api", ["service", "disable_on_destroy"])],
+      noSchema,
+    );
+    expect(matches.some((m) => m.entry.from === "disable_on_destroy")).toBe(false);
+  });
+
+  it("keeps the data-source-only change out", () => {
+    expect(GOOGLE.entries.some((e) => e.resource_type === "google_service_account_key")).toBe(
+      false,
+    );
   });
 });

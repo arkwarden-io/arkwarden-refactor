@@ -469,6 +469,12 @@ const CROSSWALK: CrosswalkRule[] = [
       "drift-deleted",
       "drift-recreated",
       "drift-replaced",
+      // TOFU-1 ([[dialect]]). Both are baseline-configuration facts: a tree no
+      // binary can apply, and a file the runner never loads, are cases where the
+      // declared baseline is not what gets deployed — CM-2 territory. Exact rule
+      // tokens again; "dialect" or "shadowed" as prose must not match.
+      "cross-dialect-syntax",
+      "shadowed-configuration-file",
     ],
     controls: [
       {

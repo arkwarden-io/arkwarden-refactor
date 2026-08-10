@@ -45,14 +45,15 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
     description:
       "Compute the credential-free IDLE FLOOR — what this configuration bills at ZERO traffic — and write " +
       `it as a \`${COST_FILE}\` artifact for the PR. Needs NO cloud credentials, NO pricing API key and makes ` +
-      "NO network call: prices come from a bundled snapshot of public Azure list prices, so it works offline " +
+      "NO network call: prices come from bundled snapshots of public AWS and Azure list prices, so it works offline " +
       "in the free tier. Reports only the DETERMINISTIC portion of cost (reserved compute, provisioned " +
       "gateways, provisioned cache) — never a monthly total, because usage-dependent lines (data processed, " +
       "requests, egress) are not derivable from Terraform and quoting them would be a guess; a resource whose " +
       "tier it cannot identify is listed as unpriced rather than estimated. Use it to justify a " +
       "CostOptimization fix: the floor is the part a right-sizing PR actually removes. CostOptimization mode " +
-      "only (that is the one mode whose push allows the artifact). Azure resource types today; returns " +
-      "`found: false` (never an error) when nothing is priced.",
+      "only (that is the one mode whose push allows the artifact). Returns " +
+      "`found: false` (never an error) when nothing is priced. AWS and Azure resource types today; each cloud is " +
+      "subtotalled in its OWN currency and the two are never converted or added together.",
     parameters: TerraformEmitCostParams,
     // writes a file that lands in the PR diff — mutating for subagent purposes.
     mutates: true,
@@ -65,7 +66,7 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
         return skipResult(
           "cost_mode_only",
           `the cost artifact is written by the ${COST_OPTIMIZATION_MODE} mode only (this run is ${mode ?? "unset"}) — its push allow-list is the one that permits ${COST_FILE}`,
-          { key: "found", reasonKey: "reason", extra: { items: [], monthly_floor: 0 } },
+          { key: "found", reasonKey: "reason", extra: { items: [], providers: [] } },
         );
       }
 
@@ -85,7 +86,7 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
           {
             key: "found",
             reasonKey: "reason",
-            extra: { items: [], monthly_floor: 0, unpriced: report.unpriced },
+            extra: { items: [], providers: [], unpriced: report.unpriced },
           },
         );
       }
@@ -97,7 +98,7 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
         return skipResult(
           "cost_write_failed",
           `could not write the cost artifact to ${target}: ${e instanceof Error ? e.message : String(e)}`,
-          { key: "found", reasonKey: "reason", extra: { items: [], monthly_floor: 0 } },
+          { key: "found", reasonKey: "reason", extra: { items: [], providers: [] } },
         );
       }
 
@@ -105,18 +106,26 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
       // numbers without recomputing them (one source, one set of bytes signed).
       session.lastIdleFloor = report;
 
+      // One subtotal per cloud, joined for display — never summed, because the
+      // vendors quote in different currencies (COST-1).
+      const floors = report.providers
+        .map((p) => `${p.currency} ${p.monthly_floor.toFixed(2)}`)
+        .join(" + ");
       log.info(
-        `» terraform_emit_cost: ${report.currency} ${report.monthly_floor.toFixed(2)}/mo idle floor ` +
+        `» terraform_emit_cost: ${floors}/mo idle floor ` +
           `across ${report.items.length} resource(s) → ${target}` +
           (report.unpriced.length ? ` (${report.unpriced.length} unpriced)` : ""),
       );
       return toolOk({
         found: true,
         output_path: target,
-        currency: report.currency,
-        monthly_floor: report.monthly_floor,
-        priced_at: report.priced_at,
-        region: report.region,
+        providers: report.providers.map((p) => ({
+          provider: p.provider,
+          currency: p.currency,
+          region: p.region,
+          priced_at: p.priced_at,
+          monthly_floor: p.monthly_floor,
+        })),
         items: report.items,
         // Catalogued resources whose tier wasn't identifiable — the floor is a
         // lower bound by exactly these, and saying so is the point.

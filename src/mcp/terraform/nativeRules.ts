@@ -57,12 +57,13 @@ export const SECRET_PERSISTED_TO_STATE = "secret-persisted-to-state";
 export const IMPERATIVE_ACTION_TRIGGER = "imperative-action-trigger";
 export const DYNAMIC_DESTROY_PROTECTION = "dynamic-destroy-protection";
 export const DEPRECATED_STATE_LOCKING = "deprecated-state-locking";
+export const CROSS_DIALECT_SYNTAX = "cross-dialect-syntax";
+export const SHADOWED_CONFIGURATION_FILE = "shadowed-configuration-file";
 
 export const NATIVE_RULES: readonly NativeRule[] = [
   {
     id: SECRET_PERSISTED_TO_STATE,
-    title:
-      "Secret argument persisted to state where a write-only equivalent exists",
+    title: "Secret argument persisted to state where a write-only equivalent exists",
     band: "verified",
     category: "security",
     asserts:
@@ -74,8 +75,7 @@ export const NATIVE_RULES: readonly NativeRule[] = [
   },
   {
     id: IMPERATIVE_ACTION_TRIGGER,
-    title:
-      "Imperative side-effect invoked from declarative IaC (action / action_trigger)",
+    title: "Imperative side-effect invoked from declarative IaC (action / action_trigger)",
     band: "review-required",
     category: "correctness",
     asserts:
@@ -87,8 +87,7 @@ export const NATIVE_RULES: readonly NativeRule[] = [
   },
   {
     id: DYNAMIC_DESTROY_PROTECTION,
-    title:
-      "Destroy protection on a stateful resource is bound to an input variable",
+    title: "Destroy protection on a stateful resource is bound to an input variable",
     band: "advisory",
     category: "correctness",
     asserts:
@@ -112,11 +111,37 @@ export const NATIVE_RULES: readonly NativeRule[] = [
       "finding about a mechanism with an end date, not a security failure, and the backend block cannot " +
       "be changed without an operator running `terraform init -migrate-state`",
   },
+  {
+    id: CROSS_DIALECT_SYNTAX,
+    title: "No IaC binary can apply this tree — it excludes both Terraform and OpenTofu",
+    band: "verified",
+    category: "correctness",
+    asserts:
+      "the files Terraform loads use OpenTofu-exclusive syntax AND the files OpenTofu loads use " +
+      "Terraform-exclusive syntax — accounting for `.tofu` shadowing `.tf` — so neither binary can parse " +
+      "this configuration, whichever one the pipeline runs",
+    doesNotAssert:
+      "anything about a tree only ONE binary can apply: a repo of `.tf` files using OpenTofu-exclusive " +
+      "syntax is a normal OpenTofu repo (OpenTofu reads `.tf` natively), and the rule stays silent rather " +
+      "than guess which binary the customer runs",
+  },
+  {
+    id: SHADOWED_CONFIGURATION_FILE,
+    title: "A `.tf` and a `.tofu` file share a base name, so one is never loaded",
+    band: "advisory",
+    category: "correctness",
+    asserts:
+      "two files in the same directory share a base name across the `.tf`/`.tofu` extensions, and the " +
+      "loading rules mean exactly one of them is read: OpenTofu prefers the `.tofu` and ignores the `.tf`, " +
+      "while Terraform never reads `.tofu` at all",
+    doesNotAssert:
+      "that this is a mistake — it is the documented way to ship one module both binaries can apply; it is " +
+      "reported so that an edit landing in the file the runner ignores is a visible risk rather than a " +
+      "silent no-op",
+  },
 ];
 
-const BY_ID: ReadonlyMap<string, NativeRule> = new Map(
-  NATIVE_RULES.map((r) => [r.id, r]),
-);
+const BY_ID: ReadonlyMap<string, NativeRule> = new Map(NATIVE_RULES.map((r) => [r.id, r]));
 
 /**
  * The native rule a concern belongs to, or null when it isn't one of ours.

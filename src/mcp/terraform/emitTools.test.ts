@@ -1,12 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,9 +21,9 @@ import { TerraformEmitVexTool } from "#app/mcp/terraform/vex";
 function freshKey(): { b64: string; publicPem: string } {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   return {
-    b64: Buffer.from(
-      privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-    ).toString("base64"),
+    b64: Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" }).toString()).toString(
+      "base64",
+    ),
     publicPem: publicKey.export({ type: "spki", format: "pem" }).toString(),
   };
 }
@@ -38,9 +32,7 @@ function workspace(): string {
   return mkdtempSync(join(tmpdir(), "infraweaver-emit-"));
 }
 
-type ExecutableTool = {
-  execute: (args: object) => Promise<{ isError?: boolean }>;
-};
+type ExecutableTool = { execute: (args: object) => Promise<{ isError?: boolean }> };
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -51,9 +43,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const key = freshKey();
     vi.stubEnv("INFRAWEAVER_SIGNING_KEY", key.b64);
     const cwd = workspace();
-    const tool = TerraformEmitEvidenceTool(
-      buildLocalContext({ cwd }),
-    ) as unknown as ExecutableTool;
+    const tool = TerraformEmitEvidenceTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
 
     const result = await tool.execute({});
     expect(result.isError).toBeUndefined();
@@ -62,27 +52,21 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const sigPath = `${bundlePath}.sig`;
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
-    expect(bundle.schema).toBe("infraweaver-evidence/v0.8");
+    expect(bundle.schema).toBe("infraweaver-evidence/v0.9");
     expect(bundle.signature.algorithm).toBe("Ed25519");
     expect(bundle.signature.public_key).toBe(key.publicPem);
-    expect(bundle.signature.detached_signature).toBe(
-      "infraweaver-evidence.json.sig",
-    );
+    expect(bundle.signature.detached_signature).toBe("infraweaver-evidence.json.sig");
     // the detached signature covers the EXACT bytes written to disk.
     const sig = readFileSync(sigPath, "utf8");
     expect(verifyBytes(bytes, sig, key.publicPem)).toBe(true);
     // tamper → fails (what verify-evidence would report as FAILED).
-    expect(
-      verifyBytes(Buffer.concat([bytes, Buffer.from(" ")]), sig, key.publicPem),
-    ).toBe(false);
+    expect(verifyBytes(Buffer.concat([bytes, Buffer.from(" ")]), sig, key.publicPem)).toBe(false);
   });
 
   it("without a key: explicit signature null and no .sig beside the bundle", async () => {
     vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
     const cwd = workspace();
-    const tool = TerraformEmitEvidenceTool(
-      buildLocalContext({ cwd }),
-    ) as unknown as ExecutableTool;
+    const tool = TerraformEmitEvidenceTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
     await tool.execute({});
     const bundlePath = join(cwd, "compliance", "infraweaver-evidence.json");
     const bundle = JSON.parse(readFileSync(bundlePath, "utf8"));
@@ -93,15 +77,10 @@ describe("terraform_emit_evidence (signing integration)", () => {
   it("always records provenance — who produced the evidence, not just what was found (A.3)", async () => {
     vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
     const cwd = workspace();
-    const tool = TerraformEmitEvidenceTool(
-      buildLocalContext({ cwd }),
-    ) as unknown as ExecutableTool;
+    const tool = TerraformEmitEvidenceTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
     await tool.execute({});
     const bundle = JSON.parse(
-      readFileSync(
-        join(cwd, "compliance", "infraweaver-evidence.json"),
-        "utf8",
-      ),
+      readFileSync(join(cwd, "compliance", "infraweaver-evidence.json"), "utf8"),
     );
     // a local MCP session has no agent of its own — the honest value is null,
     // never a fabricated model id.
@@ -125,11 +104,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
         format_version: "1.2",
         resource_changes: [
           // real drift, located in code:
-          {
-            address: "aws_instance.web",
-            type: "aws_instance",
-            change: { actions: ["update"] },
-          },
+          { address: "aws_instance.web", type: "aws_instance", change: { actions: ["update"] } },
           // a STATEFUL forget — the blind spot the signed claim must carry:
           {
             address: "aws_db_instance.main",
@@ -150,15 +125,12 @@ describe("terraform_emit_evidence (signing integration)", () => {
       }),
     );
     const ctx = buildLocalContext({ cwd });
-    const { DetectPlanDriftTool } =
-      await import("#app/mcp/terraform/tools/detectPlanDrift");
+    const { DetectPlanDriftTool } = await import("#app/mcp/terraform/tools/detectPlanDrift");
     const driftTool = DetectPlanDriftTool(ctx) as unknown as ExecutableTool;
     const driftResult = await driftTool.execute({ path: "plan.json" });
     // the stateful forget escalates the DRIFT TOOL response itself to needs-human.
     expect(JSON.stringify(driftResult)).toContain("needs_human: true");
-    expect(JSON.stringify(driftResult)).toContain(
-      "plan forgets STATEFUL resource",
-    );
+    expect(JSON.stringify(driftResult)).toContain("plan forgets STATEFUL resource");
     const emit = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
     await emit.execute({});
 
@@ -167,16 +139,10 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const bundle = JSON.parse(bytes.toString("utf8"));
     // the drift block is INSIDE the signed bytes — the TC-2.1 claim.
     expect(bundle.drift.detected).toBe(1);
-    expect(bundle.drift.items).toEqual([
-      { address: "aws_instance.web", kind: "modified" },
-    ]);
+    expect(bundle.drift.items).toEqual([{ address: "aws_instance.web", kind: "modified" }]);
     expect(bundle.drift.unlocated).toBe(1);
     expect(bundle.drift.forgotten).toEqual([
-      {
-        address: "aws_db_instance.main",
-        type: "aws_db_instance",
-        stateful: true,
-      },
+      { address: "aws_db_instance.main", type: "aws_db_instance", stateful: true },
     ]);
     expect(bundle.drift.noise_filtered).toEqual([
       { address: "aws_s3_bucket.logs", kind: "modified", fields: ["tags_all"] },
@@ -193,9 +159,7 @@ describe("terraform_emit_vex (tool path)", () => {
     const key = freshKey();
     vi.stubEnv("INFRAWEAVER_SIGNING_KEY", key.b64);
     const cwd = workspace();
-    const tool = TerraformEmitVexTool(
-      buildLocalContext({ cwd }),
-    ) as unknown as ExecutableTool;
+    const tool = TerraformEmitVexTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
 
     const result = await tool.execute({});
     expect(result.isError).toBeUndefined();
@@ -212,25 +176,16 @@ describe("terraform_emit_vex (tool path)", () => {
       name: "infraweaver:signature:public_key",
       value: key.publicPem,
     });
-    expect(
-      verifyBytes(bytes, readFileSync(`${vexPath}.sig`, "utf8"), key.publicPem),
-    ).toBe(true);
+    expect(verifyBytes(bytes, readFileSync(`${vexPath}.sig`, "utf8"), key.publicPem)).toBe(true);
   });
 
   it("a set-but-malformed key fails BEFORE any artefact is written — never an unsigned file left behind", async () => {
-    vi.stubEnv(
-      "INFRAWEAVER_SIGNING_KEY",
-      Buffer.from("not a pem at all").toString("base64"),
-    );
+    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", Buffer.from("not a pem at all").toString("base64"));
     const cwd = workspace();
-    const tool = TerraformEmitVexTool(
-      buildLocalContext({ cwd }),
-    ) as unknown as ExecutableTool;
+    const tool = TerraformEmitVexTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
     const result = await tool.execute({});
     expect(result.isError).toBe(true);
-    expect(
-      existsSync(join(cwd, "compliance", "infraweaver-vex.cdx.json")),
-    ).toBe(false);
+    expect(existsSync(join(cwd, "compliance", "infraweaver-vex.cdx.json"))).toBe(false);
   });
 });
 
@@ -253,38 +208,26 @@ output "bucket_arn" {
     writeFileSync(join(cwd, "modules", "logging", "main.tf"), MODULE_HCL);
     // buildLocalContext enables docs (a local user invoking the tool asked for
     // the write; there is no push surface for the allow-list to gate).
-    const tool = TerraformModuleDocsTool(
-      buildLocalContext({ cwd }),
-    ) as unknown as ExecutableTool;
+    const tool = TerraformModuleDocsTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
 
     const result = await tool.execute({
       module_dir: "modules/logging",
-      moves: [
-        { from: "aws_s3_bucket.logs", to: "module.logging.aws_s3_bucket.logs" },
-      ],
+      moves: [{ from: "aws_s3_bucket.logs", to: "module.logging.aws_s3_bucket.logs" }],
       proposed_unproven: true,
     });
     expect(result.isError).toBeUndefined();
 
-    const readme = readFileSync(
-      join(cwd, "modules", "logging", "README.md"),
-      "utf8",
-    );
+    const readme = readFileSync(join(cwd, "modules", "logging", "README.md"), "utf8");
     expect(readme).toContain("# `logging` module");
-    expect(readme).toContain(
-      "| `bucket_name` | `string` | **yes** | Name of the log bucket |",
-    );
+    expect(readme).toContain("| `bucket_name` | `string` | **yes** | Name of the log bucket |");
     expect(readme).toContain("Verdict: `proposed-unproven`");
-    expect(readme).toContain(
-      "- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`",
-    );
+    expect(readme).toContain("- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`");
     expect(readme).toContain("generated-by: infraweaver");
   });
 
   it("skips as module_unchanged on a cross-run refresh, and regenerates on a real module change", async () => {
     const cwd = workspace();
-    const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd, stdio: "pipe" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
     git("init", "-q");
     git("config", "user.email", "test@example.com");
     git("config", "user.name", "test");
@@ -292,15 +235,11 @@ output "bucket_arn" {
     writeFileSync(join(cwd, "modules", "logging", "main.tf"), MODULE_HCL);
     git("add", "-A");
     git("commit", "-qm", "module");
-    const tool = TerraformModuleDocsTool(
-      buildLocalContext({ cwd }),
-    ) as unknown as ExecutableTool;
+    const tool = TerraformModuleDocsTool(buildLocalContext({ cwd })) as unknown as ExecutableTool;
 
     const first = await tool.execute({
       module_dir: "modules/logging",
-      moves: [
-        { from: "aws_s3_bucket.logs", to: "module.logging.aws_s3_bucket.logs" },
-      ],
+      moves: [{ from: "aws_s3_bucket.logs", to: "module.logging.aws_s3_bucket.logs" }],
       proposed_unproven: true,
     });
     expect(first.isError).toBeUndefined();
@@ -350,8 +289,6 @@ output "bucket_arn" {
     };
     expect(result.isError).toBeUndefined();
     expect(result.content[0]?.text).toContain("docs_disabled");
-    expect(existsSync(join(cwd, "modules", "logging", "README.md"))).toBe(
-      false,
-    );
+    expect(existsSync(join(cwd, "modules", "logging", "README.md"))).toBe(false);
   });
 });
