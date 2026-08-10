@@ -61,7 +61,7 @@ jobs:
       #     aws-region: eu-west-2
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: modernizedeprecated
           max_prs: ${{ inputs.max_prs || '1' }}

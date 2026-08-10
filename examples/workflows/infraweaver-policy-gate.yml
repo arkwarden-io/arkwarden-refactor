@@ -77,7 +77,7 @@ jobs:
 
       - name: Infraweaver policy gate
         id: policy
-        uses: infraweaver-io/infraweaver-action@v0.2 # or a commit SHA for stricter supply-chain control
+        uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
         with:
           mode: policygate # vetted, read-only — produces a plan, runs conftest, reports the verdict
           # Require the structured verdict so the gate step below can read it.

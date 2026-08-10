@@ -95,7 +95,7 @@ jobs:
           echo '{"schema":"infraweaver.external-findings/v1","findings":[]}' > cspm-findings.json
 
       - name: Infraweaver — remediate CSPM findings
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: remediate # opens one scoped, proven fix PR per mapped concern
         env:

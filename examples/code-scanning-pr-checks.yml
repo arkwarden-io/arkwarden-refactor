@@ -58,7 +58,7 @@ jobs:
 
       - name: Assess (read-only scan)
         id: infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: assess
           scan_scope: diff # only the Terraform changed in this PR

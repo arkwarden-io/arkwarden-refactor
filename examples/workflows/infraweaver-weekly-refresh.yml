@@ -53,7 +53,7 @@ jobs:
         run: pipx install checkov || pip3 install --user checkov
 
       - name: Infraweaver refresh sweep
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: RefreshRemediation
           max_prs: ${{ inputs.max_prs || '5' }}

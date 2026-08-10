@@ -83,7 +83,7 @@ becomes **mcp:** …) and each entry links its short commit SHA.
 The prefix **does** choose the version: `fix:` → patch, `feat:` → minor, and
 `feat!:` / `BREAKING CHANGE:` → major once past 1.0. While the version is still
 `0.x`, a breaking change bumps the **minor** instead (there is no major number to
-spend), which is why the docs tell consumers to pin `@v0.2` rather than `@v0`.
+spend), which is why the docs tell consumers to pin `@v0.3` rather than `@v0`.
 
 **Don't hand-edit the version in a feature PR.** release-please owns
 `package.json`'s `version`, `CHANGELOG.md` and `.release-please-manifest.json`;
@@ -116,7 +116,7 @@ prefixes every commit `deps:`:
   default branch so a release can't skip being exercised against this repo, and it's
   first-party, not third-party supply chain. Both `.pinact.yaml` and
   `.github/zizmor.yml` carve it out. Note this is the OPPOSITE of what we tell
-  consumers: they pin `@v0.2` (see the README), because they want release-gated code
+  consumers: they pin `@v0.3` (see the README), because they want release-gated code
   and we want the unreleased kind.
 - Security advisories are raised at any time and bypass the weekly window.
 

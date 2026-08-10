@@ -47,7 +47,7 @@ jobs:
       - run: pipx install checkov
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: remediate
           severity_threshold: medium # actuar solo en concerns medium+
@@ -58,7 +58,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
-> **Versionado:** usa siempre una etiqueta, nunca `@main`. `@v0.2` es el float de minor — recibe parches (0.2.0 → 0.2.1) pero nunca cruza un cambio incompatible: antes de 1.0 un cambio incompatible incrementa la minor, por lo que `@v0` sería el float equivocado. Detalles: [Versioning and pinning](../../README.md#versioning-and-pinning).
+> **Versionado:** usa siempre una etiqueta, nunca `@main`. `@v0.3` es el float de minor — recibe parches (0.3.0 → 0.3.1) pero nunca cruza un cambio incompatible: antes de 1.0 un cambio incompatible incrementa la minor, por lo que `@v0` sería el float equivocado. Detalles: [Versioning and pinning](../../README.md#versioning-and-pinning).
 
 > **Workflows listos para usar:** [`examples/`](../../examples/) tiene workflows para copiar y pegar — [remediation](../../examples/remediate.yml) programada, [refactors que preservan el comportamiento](../../examples/refactor.yml), [fixes por comentario](../../examples/comment-fix.yml) y la [configuración completa de SARIF + plan-gate + policy](../../examples/remediate-advanced.yml).
 

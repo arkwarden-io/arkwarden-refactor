@@ -57,7 +57,7 @@ jobs:
       - run: pipx install checkov
 
       - name: Run Infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: remediate
           severity_threshold: medium # only act on medium+ concerns
@@ -237,20 +237,20 @@ decides both the changelog section and the version bump. See
 Reference the action at a **tag**, never at `@main`. `main` is the development branch: it moves with every merge, is not release-gated, and can contain changes that were never published.
 
 ```yaml
-- uses: infraweaver-io/infraweaver-action@v0.2 # recommended
+- uses: infraweaver-io/infraweaver-action@v0.3 # recommended
 ```
 
 Three tags are published for every release, and which one you pick is a real trade-off:
 
 | Pin        | Example                | Picks up                          | Use when                                        |
 | ---------- | ---------------------- | --------------------------------- | ----------------------------------------------- |
-| Minor      | `@v0.2`                | patches only (0.2.0 → 0.2.1)      | **Default.** Fixes without surprises.           |
+| Minor      | `@v0.3`                | patches only (0.3.0 → 0.3.1)      | **Default.** Fixes without surprises.           |
 | Major      | `@v0`                  | every 0.x release                 | After 1.0. See the pre-1.0 warning below.       |
-| Exact      | `@v0.2.0`              | nothing — frozen                  | You bump deliberately, without a bot.           |
-| Commit SHA | `@a1b2c3d… # v0.2.0`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
+| Exact      | `@v0.3.0`              | nothing — frozen                  | You bump deliberately, without a bot.           |
+| Commit SHA | `@a1b2c3d… # v0.3.0`   | nothing — frozen, tamper-evident  | Strictest supply-chain policy.                  |
 
 ```yaml
-- uses: infraweaver-io/infraweaver-action@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.2.0
+- uses: infraweaver-io/infraweaver-action@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v0.3.0
 ```
 
 Dependabot and Renovate both understand this form and will raise a PR that rewrites the SHA and the

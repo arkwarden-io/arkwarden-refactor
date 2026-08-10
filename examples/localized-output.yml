@@ -47,7 +47,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Remediate (German prose)
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: remediate
           # Everything a human reads comes back in German; the Terraform, the

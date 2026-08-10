@@ -57,7 +57,7 @@ jobs:
 
       - name: Infraweaver assess
         id: assess
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: assess # vetted, read-only — opens no PRs, modifies nothing
           scan_scope: full

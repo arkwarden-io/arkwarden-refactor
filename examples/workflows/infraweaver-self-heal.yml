@@ -82,7 +82,7 @@ jobs:
         run: pipx install checkov || pip3 install --user checkov
 
       - name: Infraweaver self-heal (RefreshRemediation)
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           # Vetted, engine-owned sweep: finds open remediation PRs, re-derives the
           # ones whose base moved OR whose CI is red, re-proves green or escalates.

@@ -63,7 +63,7 @@ jobs:
 
       - name: Assess (Terraform-first, IaC-wide)
         id: infraweaver
-        uses: infraweaver-io/infraweaver-action@v0.2
+        uses: infraweaver-io/infraweaver-action@v0.3
         with:
           mode: assess
           # 'auto' (the default) detects and assesses every scannable IaC language
