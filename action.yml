@@ -135,7 +135,7 @@ inputs:
     description: "Review modes: org-specific false-positive precedents appended to the built-in Finding precedents (e.g. 'we terminate TLS at the ALB — don't flag plain HTTP on target groups'). Travels verbatim into every adversarial-verification dispatch. Inline text; use a YAML block scalar (|) for multi-line. Default: none."
     required: false
   api_token:
-    description: "Infraweaver Cloud org token (tmnd_...) with the report:write scope. When set, the run's findings/posture are POSTed to Infraweaver Cloud after a successful run so the dashboard reflects this repo — the 'org token' connection path (the GitHub App path is tokenless and reports separately). Omit to run as pure OSS: results stay in CI. Pass a secret (e.g. secrets.INFRAWEAVER_API_TOKEN); never hardcode."
+    description: "Infraweaver Cloud org token (iwvr_...) with the report:write scope. When set, the run's findings/posture are POSTed to Infraweaver Cloud after a successful run so the dashboard reflects this repo — the 'org token' connection path (the GitHub App path is tokenless and reports separately). Omit to run as pure OSS: results stay in CI. Pass a secret (e.g. secrets.INFRAWEAVER_API_TOKEN); never hardcode."
     required: false
   token:
     description: "GitHub-provided token with job-scoped permissions. Do not set this unless you know what you are doing."

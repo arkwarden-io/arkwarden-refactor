@@ -1,5 +1,5 @@
 /**
- * Regenerates the pinned crosswalk integrity digest (`src/mcp/crosswalkDigest.ts`)
+ * Regenerates the pinned crosswalk integrity digest (`src/mcp/crosswalk-digest.ts`)
  * — the fail-closed golden value the compliance crosswalk is verified against on every
  * verdict (LLM04). Run this whenever the crosswalk tables in `crosswalk.ts` change
  * intentionally; the drift is otherwise caught by `crosswalk.test.ts` (the pinned digest
@@ -26,7 +26,7 @@ export const EXPECTED_CROSSWALK_DIGEST = "${digest}";
 const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
   const digest = crosswalkDigest();
-  const outPath = join(scriptDir, "..", "src", "mcp", "crosswalkDigest.ts");
+  const outPath = join(scriptDir, "..", "src", "mcp", "crosswalk-digest.ts");
   writeFileSync(outPath, renderCrosswalkDigestModule(digest));
   process.stdout.write(`wrote ${outPath} (${digest})\n`);
 }

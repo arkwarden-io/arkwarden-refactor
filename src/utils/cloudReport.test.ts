@@ -420,12 +420,12 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({ lastScanConcerns: [concern()] }),
       repo: { owner: "o", name: "r" },
-      apiToken: "tmnd_secret",
+      apiToken: "iwvr_secret",
     });
 
     expect(core.getIDToken).not.toHaveBeenCalled();
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.headers).toMatchObject({ Authorization: "Bearer tmnd_secret" });
+    expect(init.headers).toMatchObject({ Authorization: "Bearer iwvr_secret" });
   });
 
   it("no-ops when the backend is not configured (no API_URL)", async () => {
@@ -434,7 +434,7 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({ lastScanConcerns: [concern()] }),
       repo: { owner: "o", name: "r" },
-      apiToken: "tmnd_x",
+      apiToken: "iwvr_x",
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -445,7 +445,7 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({}),
       repo: { owner: "o", name: "r" },
-      apiToken: "tmnd_x",
+      apiToken: "iwvr_x",
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -461,7 +461,7 @@ describe("reportToCloud", () => {
         selectedMode: "Remediate",
       }),
       repo: { owner: "acme", name: "infra" },
-      apiToken: "tmnd_secret",
+      apiToken: "iwvr_secret",
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -469,7 +469,7 @@ describe("reportToCloud", () => {
     expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");
     expect(init.method).toBe("POST");
     expect(init.headers).toMatchObject({
-      Authorization: "Bearer tmnd_secret",
+      Authorization: "Bearer iwvr_secret",
       "content-type": "application/json",
     });
     const parsed = JSON.parse(init.body as string);
@@ -484,7 +484,7 @@ describe("reportToCloud", () => {
       reportToCloud({
         toolState: toolState({ lastScanConcerns: [concern()] }),
         repo: { owner: "o", name: "r" },
-        apiToken: "tmnd_x",
+        apiToken: "iwvr_x",
       }),
     ).resolves.toBeUndefined();
   });
@@ -495,7 +495,7 @@ describe("reportToCloud", () => {
     await reportToCloud({
       toolState: toolState({ lastScanConcerns: [] }),
       repo: { owner: "o", name: "r" },
-      apiToken: "tmnd_x",
+      apiToken: "iwvr_x",
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];

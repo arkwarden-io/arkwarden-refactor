@@ -1,0 +1,729 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`assemblePrompt — outline snapshot per built-in mode > every built-in mode's section structure and tool references 1`] = `
+{
+  "AddressReviews": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_checkout_pr",
+      "infraweaver_get_review_comments",
+      "infraweaver_git",
+      "infraweaver_push_branch",
+      "infraweaver_reply_to_review_comment",
+      "infraweaver_report_progress",
+      "infraweaver_resolve_review_thread",
+    ],
+  },
+  "Assess": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_infracost_diff",
+      "infraweaver_report_progress",
+      "infraweaver_set_output",
+      "infraweaver_terraform_assess",
+      "infraweaver_terraform_emit_sarif",
+      "infraweaver_terraform_version_currency",
+    ],
+  },
+  "Build": {
+    "headings": [
+      "### Checklist",
+      "### Notes",
+    ],
+    "toolRefs": [
+      "infraweaver_checkout_pr",
+      "infraweaver_create_pull_request",
+      "infraweaver_git",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+    ],
+  },
+  "ComplianceAudit": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_report_progress",
+      "infraweaver_set_output",
+      "infraweaver_terraform_assess",
+      "infraweaver_terraform_compliance_crosswalk",
+      "infraweaver_terraform_emit_evidence",
+      "infraweaver_terraform_emit_oscal",
+      "infraweaver_terraform_emit_vex",
+    ],
+  },
+  "CostOptimization": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_create_pull_request",
+      "infraweaver_infracost_diff",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+      "infraweaver_terraform_emit_cost",
+      "infraweaver_terraform_plan",
+      "infraweaver_terraform_validate",
+    ],
+  },
+  "DriftDetect": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_detect_plan_drift",
+      "infraweaver_report_progress",
+      "infraweaver_set_output",
+      "infraweaver_terraform_plan",
+    ],
+  },
+  "Fix": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_checkout_pr",
+      "infraweaver_get_check_suite_logs",
+      "infraweaver_git",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+    ],
+  },
+  "IncrementalReview": {
+    "headings": [
+      "### Checklist",
+      "### Finding precedents (false-positive control)",
+      "### Default format",
+      "## 1. Reviewed changes preamble",
+      "## 2. Cross-cutting issue sections (zero or more)",
+      "### {emoji} {short, descriptive title — what's wrong, not what to do}",
+      "## Affected sites",
+      "## Required outcome",
+      "## Suggested approach (optional)",
+      "## Open questions for the human (optional)",
+      "### ℹ️ Legacy \`opencode.ts\` has no documented deletion plan",
+      "## Inline technical details",
+      "## 3. \`### ℹ️ Nitpicks\` (optional, last content section)",
+      "### ℹ️ Nitpicks",
+      "## 4. \`Suppressed findings\` (optional, very last)",
+      "## Inline comment shape",
+      "## Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_checkout_pr",
+      "infraweaver_create_pull_request_review",
+      "infraweaver_get_review_comments",
+      "infraweaver_list_pull_request_reviews",
+      "infraweaver_reply_to_review_comment",
+      "infraweaver_report_progress",
+      "infraweaver_resolve_review_thread",
+    ],
+  },
+  "ModernizeDeprecated": {
+    "headings": [
+      "### Checklist",
+      "### Refactor PR format",
+      "#### 1. Status banner (first line)",
+      "#### 2. Title line",
+      "#### 3. \`## What changed\`",
+      "#### 4a. \`## Equivalence proof\` (b.1 / b.2 / b.3 — built ONLY from \`terraform_equivalence_check\`)",
+      "#### 4b. \`## Proposed change — unproven\` (b.4 default — adopting a third-party module, no read creds)",
+      "#### 5. Composition (when this PR also carries a remediation fix)",
+      "#### Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_add_labels",
+      "infraweaver_create_pull_request",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+      "infraweaver_terraform_emit_evidence",
+      "infraweaver_terraform_equivalence_check",
+      "infraweaver_terraform_generate_moved",
+      "infraweaver_terraform_module_tests",
+      "infraweaver_terraform_plan",
+      "infraweaver_terraform_provider_schema",
+      "infraweaver_terraform_validate",
+      "infraweaver_terraform_version_currency",
+    ],
+  },
+  "Plan": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_report_progress",
+      "infraweaver_select_mode",
+    ],
+  },
+  "PolicyGate": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_policy_check",
+      "infraweaver_report_progress",
+      "infraweaver_set_output",
+      "infraweaver_terraform_plan",
+    ],
+  },
+  "Refactor": {
+    "headings": [
+      "### Checklist",
+      "### b.4 path — adopting a third-party module (behaviour-ALTERING, a DIFFERENT proof)",
+      "### Guardrails (always)",
+      "### Refactor PR format",
+      "#### 1. Status banner (first line)",
+      "#### 2. Title line",
+      "#### 3. \`## What changed\`",
+      "#### 4a. \`## Equivalence proof\` (b.1 / b.2 / b.3 — built ONLY from \`terraform_equivalence_check\`)",
+      "#### 4b. \`## Proposed change — unproven\` (b.4 default — adopting a third-party module, no read creds)",
+      "#### 5. Composition (when this PR also carries a remediation fix)",
+      "#### Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_add_labels",
+      "infraweaver_create_pull_request",
+      "infraweaver_git",
+      "infraweaver_module_extraction_candidates",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+      "infraweaver_terraform_emit_evidence",
+      "infraweaver_terraform_equivalence_check",
+      "infraweaver_terraform_generate_moved",
+      "infraweaver_terraform_module_docs",
+      "infraweaver_terraform_module_graph",
+      "infraweaver_terraform_module_interface",
+      "infraweaver_terraform_module_lookup",
+      "infraweaver_terraform_module_search",
+      "infraweaver_terraform_module_tests",
+      "infraweaver_terraform_normalization_candidates",
+      "infraweaver_terraform_plan",
+      "infraweaver_terraform_scan",
+      "infraweaver_terraform_validate",
+      "infraweaver_terraform_verify_remediation",
+    ],
+  },
+  "RefreshRemediation": {
+    "headings": [
+      "### Checklist",
+      "### Remediation PR format",
+      "#### 1. Status banner (first line)",
+      "#### 2. Title line + badges",
+      "#### 3. \`## What changed\`",
+      "### 🔒 [\\\`trivy:AVD-AWS-0088\\\`](https://avd.aquasec.com/misconfig/avd-aws-0088) — S3 bucket not encrypted",
+      "#### 4. \`## Validation\`",
+      "## Validation",
+      "#### 5. \`<details><summary>Plan</summary>\` (when \`terraform_plan\` ran)",
+      "#### 6. \`## 🛡️ Prevent recurrence\` (optional follow-up)",
+      "#### 7. \`## Compliance\` (optional, when a crosswalk was run)",
+      "#### Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_add_labels",
+      "infraweaver_checkout_pr",
+      "infraweaver_close_pull_request",
+      "infraweaver_create_issue_comment",
+      "infraweaver_get_pull_request",
+      "infraweaver_git",
+      "infraweaver_list_remediation_prs",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+      "infraweaver_terraform_module_tests",
+      "infraweaver_terraform_plan",
+      "infraweaver_terraform_scan",
+      "infraweaver_terraform_validate",
+      "infraweaver_terraform_verify_remediation",
+      "infraweaver_update_pull_request_body",
+    ],
+  },
+  "Remediate": {
+    "headings": [
+      "### Checklist",
+      "### Remediation PR format",
+      "#### 1. Status banner (first line)",
+      "#### 2. Title line + badges",
+      "#### 3. \`## What changed\`",
+      "### 🔒 [\\\`trivy:AVD-AWS-0088\\\`](https://avd.aquasec.com/misconfig/avd-aws-0088) — S3 bucket not encrypted",
+      "#### 4. \`## Validation\`",
+      "## Validation",
+      "#### 5. \`<details><summary>Plan</summary>\` (when \`terraform_plan\` ran)",
+      "#### 6. \`## 🛡️ Prevent recurrence\` (optional follow-up)",
+      "#### 7. \`## Compliance\` (optional, when a crosswalk was run)",
+      "#### Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_add_labels",
+      "infraweaver_create_issue",
+      "infraweaver_create_issue_comment",
+      "infraweaver_create_pull_request",
+      "infraweaver_get_pull_request",
+      "infraweaver_git",
+      "infraweaver_infracost_diff",
+      "infraweaver_ingest_external_findings",
+      "infraweaver_list_modules",
+      "infraweaver_list_remediation_prs",
+      "infraweaver_policy_check",
+      "infraweaver_push_branch",
+      "infraweaver_read_findings",
+      "infraweaver_report_progress",
+      "infraweaver_terraform_compliance_crosswalk",
+      "infraweaver_terraform_emit_sarif",
+      "infraweaver_terraform_fix_memory",
+      "infraweaver_terraform_module_graph",
+      "infraweaver_terraform_module_interface",
+      "infraweaver_terraform_module_tests",
+      "infraweaver_terraform_plan",
+      "infraweaver_terraform_provider_schema",
+      "infraweaver_terraform_provider_upgrade",
+      "infraweaver_terraform_roots",
+      "infraweaver_terraform_scan",
+      "infraweaver_terraform_validate",
+      "infraweaver_terraform_verify_remediation",
+      "infraweaver_terraform_version_currency",
+      "infraweaver_update_pull_request_body",
+      "infraweaver_upsert_remediation_dashboard",
+    ],
+  },
+  "RemediateAndRefactor": {
+    "headings": [
+      "### Checklist",
+      "### Refactor PR format",
+      "#### 1. Status banner (first line)",
+      "#### 2. Title line",
+      "#### 3. \`## What changed\`",
+      "#### 4a. \`## Equivalence proof\` (b.1 / b.2 / b.3 — built ONLY from \`terraform_equivalence_check\`)",
+      "#### 4b. \`## Proposed change — unproven\` (b.4 default — adopting a third-party module, no read creds)",
+      "#### 5. Composition (when this PR also carries a remediation fix)",
+      "#### Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_create_pull_request",
+      "infraweaver_git",
+      "infraweaver_module_extraction_candidates",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+      "infraweaver_terraform_equivalence_check",
+      "infraweaver_terraform_generate_moved",
+      "infraweaver_terraform_module_docs",
+      "infraweaver_terraform_module_interface",
+      "infraweaver_terraform_module_lookup",
+      "infraweaver_terraform_normalization_candidates",
+      "infraweaver_terraform_scan",
+      "infraweaver_terraform_validate",
+      "infraweaver_terraform_verify_remediation",
+    ],
+  },
+  "ResolveConflicts": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_checkout_pr",
+      "infraweaver_get_pull_request",
+      "infraweaver_git",
+      "infraweaver_git_fetch",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+    ],
+  },
+  "Review": {
+    "headings": [
+      "### Checklist",
+      "### Finding precedents (false-positive control)",
+      "### Default format",
+      "## 1. Reviewed changes preamble",
+      "## 2. Cross-cutting issue sections (zero or more)",
+      "### {emoji} {short, descriptive title — what's wrong, not what to do}",
+      "## Affected sites",
+      "## Required outcome",
+      "## Suggested approach (optional)",
+      "## Open questions for the human (optional)",
+      "### ℹ️ Legacy \`opencode.ts\` has no documented deletion plan",
+      "## Inline technical details",
+      "## 3. \`### ℹ️ Nitpicks\` (optional, last content section)",
+      "### ℹ️ Nitpicks",
+      "## 4. \`Suppressed findings\` (optional, very last)",
+      "## Inline comment shape",
+      "## Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_checkout_pr",
+      "infraweaver_create_pull_request_review",
+    ],
+  },
+  "SummarizePr": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_checkout_pr",
+      "infraweaver_create_issue_comment",
+      "infraweaver_create_pull_request_review",
+      "infraweaver_git_fetch",
+      "infraweaver_report_progress",
+      "infraweaver_terraform_change_summary",
+    ],
+  },
+  "Task": {
+    "headings": [
+      "### Checklist",
+    ],
+    "toolRefs": [
+      "infraweaver_create_pull_request",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+    ],
+  },
+  "TerraformCodeReview": {
+    "headings": [
+      "### Checklist",
+      "### Finding precedents (false-positive control)",
+      "### Default format",
+      "## 1. Reviewed changes preamble",
+      "## 2. Cross-cutting issue sections (zero or more)",
+      "### {emoji} {short, descriptive title — what's wrong, not what to do}",
+      "## Affected sites",
+      "## Required outcome",
+      "## Suggested approach (optional)",
+      "## Open questions for the human (optional)",
+      "### ℹ️ Legacy \`opencode.ts\` has no documented deletion plan",
+      "## Inline technical details",
+      "## 3. \`### ℹ️ Nitpicks\` (optional, last content section)",
+      "### ℹ️ Nitpicks",
+      "## 4. \`Suppressed findings\` (optional, very last)",
+      "## Inline comment shape",
+      "## Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_checkout_pr",
+      "infraweaver_create_pull_request_review",
+    ],
+  },
+  "UpdateDependencies": {
+    "headings": [
+      "### Checklist",
+      "### Refactor PR format",
+      "#### 1. Status banner (first line)",
+      "#### 2. Title line",
+      "#### 3. \`## What changed\`",
+      "#### 4a. \`## Equivalence proof\` (b.1 / b.2 / b.3 — built ONLY from \`terraform_equivalence_check\`)",
+      "#### 4b. \`## Proposed change — unproven\` (b.4 default — adopting a third-party module, no read creds)",
+      "#### 5. Composition (when this PR also carries a remediation fix)",
+      "#### Body-wide rules",
+    ],
+    "toolRefs": [
+      "infraweaver_add_labels",
+      "infraweaver_create_pull_request",
+      "infraweaver_push_branch",
+      "infraweaver_report_progress",
+      "infraweaver_terraform_emit_evidence",
+      "infraweaver_terraform_equivalence_check",
+      "infraweaver_terraform_module_tests",
+      "infraweaver_terraform_plan",
+      "infraweaver_terraform_provider_schema",
+      "infraweaver_terraform_provider_upgrade",
+      "infraweaver_terraform_validate",
+      "infraweaver_terraform_version_currency",
+    ],
+  },
+}
+`;
+
+exports[`assemblePrompt — outline snapshot per built-in mode > tool references under the claude ref format 1`] = `
+{
+  "AddressReviews": [
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__get_review_comments",
+    "mcp__infraweaver__git",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__reply_to_review_comment",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__resolve_review_thread",
+  ],
+  "Assess": [
+    "mcp__infraweaver__infracost_diff",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__set_output",
+    "mcp__infraweaver__terraform_assess",
+    "mcp__infraweaver__terraform_emit_sarif",
+    "mcp__infraweaver__terraform_version_currency",
+  ],
+  "Build": [
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__create_pull_request",
+    "mcp__infraweaver__git",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+  ],
+  "ComplianceAudit": [
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__set_output",
+    "mcp__infraweaver__terraform_assess",
+    "mcp__infraweaver__terraform_compliance_crosswalk",
+    "mcp__infraweaver__terraform_emit_evidence",
+    "mcp__infraweaver__terraform_emit_oscal",
+    "mcp__infraweaver__terraform_emit_vex",
+  ],
+  "CostOptimization": [
+    "mcp__infraweaver__create_pull_request",
+    "mcp__infraweaver__infracost_diff",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__terraform_emit_cost",
+    "mcp__infraweaver__terraform_plan",
+    "mcp__infraweaver__terraform_validate",
+  ],
+  "DriftDetect": [
+    "mcp__infraweaver__detect_plan_drift",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__set_output",
+    "mcp__infraweaver__terraform_plan",
+  ],
+  "Fix": [
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__get_check_suite_logs",
+    "mcp__infraweaver__git",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+  ],
+  "IncrementalReview": [
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__create_pull_request_review",
+    "mcp__infraweaver__get_review_comments",
+    "mcp__infraweaver__list_pull_request_reviews",
+    "mcp__infraweaver__reply_to_review_comment",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__resolve_review_thread",
+  ],
+  "ModernizeDeprecated": [
+    "mcp__infraweaver__add_labels",
+    "mcp__infraweaver__create_pull_request",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__terraform_emit_evidence",
+    "mcp__infraweaver__terraform_equivalence_check",
+    "mcp__infraweaver__terraform_generate_moved",
+    "mcp__infraweaver__terraform_module_tests",
+    "mcp__infraweaver__terraform_plan",
+    "mcp__infraweaver__terraform_provider_schema",
+    "mcp__infraweaver__terraform_validate",
+    "mcp__infraweaver__terraform_version_currency",
+  ],
+  "Plan": [
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__select_mode",
+  ],
+  "PolicyGate": [
+    "mcp__infraweaver__policy_check",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__set_output",
+    "mcp__infraweaver__terraform_plan",
+  ],
+  "Refactor": [
+    "mcp__infraweaver__add_labels",
+    "mcp__infraweaver__create_pull_request",
+    "mcp__infraweaver__git",
+    "mcp__infraweaver__module_extraction_candidates",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__terraform_emit_evidence",
+    "mcp__infraweaver__terraform_equivalence_check",
+    "mcp__infraweaver__terraform_generate_moved",
+    "mcp__infraweaver__terraform_module_docs",
+    "mcp__infraweaver__terraform_module_graph",
+    "mcp__infraweaver__terraform_module_interface",
+    "mcp__infraweaver__terraform_module_lookup",
+    "mcp__infraweaver__terraform_module_search",
+    "mcp__infraweaver__terraform_module_tests",
+    "mcp__infraweaver__terraform_normalization_candidates",
+    "mcp__infraweaver__terraform_plan",
+    "mcp__infraweaver__terraform_scan",
+    "mcp__infraweaver__terraform_validate",
+    "mcp__infraweaver__terraform_verify_remediation",
+  ],
+  "RefreshRemediation": [
+    "mcp__infraweaver__add_labels",
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__close_pull_request",
+    "mcp__infraweaver__create_issue_comment",
+    "mcp__infraweaver__get_pull_request",
+    "mcp__infraweaver__git",
+    "mcp__infraweaver__list_remediation_prs",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__terraform_module_tests",
+    "mcp__infraweaver__terraform_plan",
+    "mcp__infraweaver__terraform_scan",
+    "mcp__infraweaver__terraform_validate",
+    "mcp__infraweaver__terraform_verify_remediation",
+    "mcp__infraweaver__update_pull_request_body",
+  ],
+  "Remediate": [
+    "mcp__infraweaver__add_labels",
+    "mcp__infraweaver__create_issue",
+    "mcp__infraweaver__create_issue_comment",
+    "mcp__infraweaver__create_pull_request",
+    "mcp__infraweaver__get_pull_request",
+    "mcp__infraweaver__git",
+    "mcp__infraweaver__infracost_diff",
+    "mcp__infraweaver__ingest_external_findings",
+    "mcp__infraweaver__list_modules",
+    "mcp__infraweaver__list_remediation_prs",
+    "mcp__infraweaver__policy_check",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__read_findings",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__terraform_compliance_crosswalk",
+    "mcp__infraweaver__terraform_emit_sarif",
+    "mcp__infraweaver__terraform_fix_memory",
+    "mcp__infraweaver__terraform_module_graph",
+    "mcp__infraweaver__terraform_module_interface",
+    "mcp__infraweaver__terraform_module_tests",
+    "mcp__infraweaver__terraform_plan",
+    "mcp__infraweaver__terraform_provider_schema",
+    "mcp__infraweaver__terraform_provider_upgrade",
+    "mcp__infraweaver__terraform_roots",
+    "mcp__infraweaver__terraform_scan",
+    "mcp__infraweaver__terraform_validate",
+    "mcp__infraweaver__terraform_verify_remediation",
+    "mcp__infraweaver__terraform_version_currency",
+    "mcp__infraweaver__update_pull_request_body",
+    "mcp__infraweaver__upsert_remediation_dashboard",
+  ],
+  "RemediateAndRefactor": [
+    "mcp__infraweaver__create_pull_request",
+    "mcp__infraweaver__git",
+    "mcp__infraweaver__module_extraction_candidates",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__terraform_equivalence_check",
+    "mcp__infraweaver__terraform_generate_moved",
+    "mcp__infraweaver__terraform_module_docs",
+    "mcp__infraweaver__terraform_module_interface",
+    "mcp__infraweaver__terraform_module_lookup",
+    "mcp__infraweaver__terraform_normalization_candidates",
+    "mcp__infraweaver__terraform_scan",
+    "mcp__infraweaver__terraform_validate",
+    "mcp__infraweaver__terraform_verify_remediation",
+  ],
+  "ResolveConflicts": [
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__get_pull_request",
+    "mcp__infraweaver__git",
+    "mcp__infraweaver__git_fetch",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+  ],
+  "Review": [
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__create_pull_request_review",
+  ],
+  "SummarizePr": [
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__create_issue_comment",
+    "mcp__infraweaver__create_pull_request_review",
+    "mcp__infraweaver__git_fetch",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__terraform_change_summary",
+  ],
+  "Task": [
+    "mcp__infraweaver__create_pull_request",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+  ],
+  "TerraformCodeReview": [
+    "mcp__infraweaver__checkout_pr",
+    "mcp__infraweaver__create_pull_request_review",
+  ],
+  "UpdateDependencies": [
+    "mcp__infraweaver__add_labels",
+    "mcp__infraweaver__create_pull_request",
+    "mcp__infraweaver__push_branch",
+    "mcp__infraweaver__report_progress",
+    "mcp__infraweaver__terraform_emit_evidence",
+    "mcp__infraweaver__terraform_equivalence_check",
+    "mcp__infraweaver__terraform_module_tests",
+    "mcp__infraweaver__terraform_plan",
+    "mcp__infraweaver__terraform_provider_schema",
+    "mcp__infraweaver__terraform_provider_upgrade",
+    "mcp__infraweaver__terraform_validate",
+    "mcp__infraweaver__terraform_version_currency",
+  ],
+}
+`;
+
+exports[`assemblePrompt — the layered cases, in full > Remediate — the org remediation addendum lands under its contract heading 1`] = `
+"
+
+### Remediation policy — org addendum
+
+Apply this org policy alongside (never instead of) the built-in standard above. The engine-owned core, the push-time guardrails, and every proof gate still apply unchanged.
+
+ORG REMEDIATION POLICY: never touch prod state."
+`;
+
+exports[`assemblePrompt — the layered cases, in full > RemediateAndRefactor — BOTH addenda, remediation before refactor 1`] = `
+"
+
+### Remediation policy — org addendum
+
+Apply this org policy alongside (never instead of) the built-in standard above. The engine-owned core, the push-time guardrails, and every proof gate still apply unchanged.
+
+ORG REMEDIATION POLICY: never touch prod state.
+
+### Refactor policy — org addendum
+
+Apply this org policy alongside (never instead of) the built-in standard above. The engine-owned core, the push-time guardrails, and every proof gate still apply unchanged.
+
+ORG REFACTOR POLICY: keep module interfaces stable."
+`;
+
+exports[`assemblePrompt — the layered cases, in full > Review with the PR-summary snapshot addendum appended last 1`] = `
+"
+
+REPO-SETTINGS REVIEW INSTRUCTIONS
+
+ORG REVIEW INSTRUCTIONS
+
+### Finding precedents — org addendum
+
+Apply these alongside the built-in Finding precedents, and include this whole section verbatim in every verification dispatch.
+
+ORG FP PRECEDENT: ignore findings in examples/.
+
+### PR summary snapshot — required step
+
+A rolling summary lives at /tmp/s.md."
+`;
+
+exports[`assemblePrompt — the layered cases, in full > Review — repo-settings instructions, org review instructions, FP addendum 1`] = `
+"
+
+REPO-SETTINGS REVIEW INSTRUCTIONS
+
+ORG REVIEW INSTRUCTIONS
+
+### Finding precedents — org addendum
+
+Apply these alongside the built-in Finding precedents, and include this whole section verbatim in every verification dispatch.
+
+ORG FP PRECEDENT: ignore findings in examples/."
+`;
+
+exports[`assemblePrompt — the layered cases, in full > TerraformCodeReview — inherits Review's org text without Review's own prompt 1`] = `
+"
+
+REPO-SETTINGS REVIEW INSTRUCTIONS
+
+ORG REVIEW INSTRUCTIONS
+
+### Finding precedents — org addendum
+
+Apply these alongside the built-in Finding precedents, and include this whole section verbatim in every verification dispatch.
+
+ORG FP PRECEDENT: ignore findings in examples/."
+`;

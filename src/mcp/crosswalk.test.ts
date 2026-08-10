@@ -15,7 +15,7 @@ import {
   requiredControlViolations,
   THEME_TO_NIST,
 } from "#app/mcp/crosswalk";
-import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalkDigest";
+import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalk-digest";
 import { canEmbedControlText, FRAMEWORKS } from "#app/mcp/frameworks";
 import type { ToolContext } from "#app/mcp/server";
 import type { Concern } from "#app/mcp/terraform/types";

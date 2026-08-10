@@ -66,7 +66,7 @@ Infraweaver Cloud dashboard, the run has to authenticate to Cloud one of two way
   a short-lived run token back — **no secret, no `api_token`**. This is the path the
   dashboard‑dispatched listener uses, so it's required there.
 - **Org token.** Pass `api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}` under `with:`
-  (a `tmnd_…` token from the Cloud **Tokens** page). Use this when you can't grant
+  (a `iwvr_…` token from the Cloud **Tokens** page). Use this when you can't grant
   `id-token: write` or aren't using the App.
 
 If you grant neither, the run can't reach Cloud and logs a one-line hint saying so

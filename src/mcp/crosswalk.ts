@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type } from "arktype";
-import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalkDigest";
+import { EXPECTED_CROSSWALK_DIGEST } from "#app/mcp/crosswalk-digest";
 import { FRAMEWORKS } from "#app/mcp/frameworks";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";

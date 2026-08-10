@@ -47,13 +47,13 @@ beforeEach(() => {
 describe("resolveRunContextData — Cloud bearer selection", () => {
   it("uses the api_token as the run-context bearer when set (org-token path)", async () => {
     getInput.mockImplementation((n) =>
-      n === "api_token" ? "tmnd_orgtoken" : "",
+      n === "api_token" ? "iwvr_orgtoken" : "",
     );
 
     await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
 
     expect(fetchRunContext).toHaveBeenCalledWith(
-      expect.objectContaining({ token: "tmnd_orgtoken" }),
+      expect.objectContaining({ token: "iwvr_orgtoken" }),
     );
   });
 

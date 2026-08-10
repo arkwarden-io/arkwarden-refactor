@@ -71,7 +71,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
       ok: true,
       json: async () => ({
         settings: null,
-        apiToken: "tmnd_minted",
+        apiToken: "iwvr_minted",
         oss: false,
         plan: "none",
         requiredControls: ["A2.1"],
@@ -84,7 +84,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
       oidcToken: "eyJ.jwt",
     });
 
-    expect(ctx.apiToken).toBe("tmnd_minted");
+    expect(ctx.apiToken).toBe("iwvr_minted");
     expect(ctx.requiredControls).toEqual(["A2.1"]);
     expect(warnMock).not.toHaveBeenCalled();
   });
@@ -94,7 +94,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
       ok: true,
       json: async () => ({
         settings: null,
-        apiToken: "tmnd_minted",
+        apiToken: "iwvr_minted",
         moduleCredentials: {
           moduleFetchToken: "pat_xyz",
           registryToken: "reg_abc",
@@ -117,7 +117,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
   it("omits managed credentials when the field is absent (back-compat)", async () => {
     apiFetchMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ settings: null, apiToken: "tmnd_minted" }),
+      json: async () => ({ settings: null, apiToken: "iwvr_minted" }),
     });
 
     const ctx = await fetchRunContext({

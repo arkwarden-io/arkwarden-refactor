@@ -25,7 +25,7 @@ export const COMMENT_COMMAND = `@${PRODUCT_SLUG}`;
 export const TOOL_NAME = PRODUCT_SLUG;
 
 /** Cloud API token prefix — must match the Cloud UI's `TOKEN_PREFIX`. */
-export const TOKEN_PREFIX = "tmnd_";
+export const TOKEN_PREFIX = "iwvr_";
 
 /** Prefix for all brand-scoped environment variables. */
 export const ENV_PREFIX = "INFRAWEAVER_";

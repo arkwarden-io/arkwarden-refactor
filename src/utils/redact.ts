@@ -12,7 +12,7 @@
  * Two layers, applied in order:
  *  1. Registered literals — exact values handed to {@link registerSecret} (e.g. the
  *     minted managed-proxy token). Caught even when their shape is unusual.
- *  2. Shape patterns — known token formats (`tmnd_`/`tmpx_` org + proxy tokens, the
+ *  2. Shape patterns — known token formats (`iwvr_`/`tmpx_` org + proxy tokens, the
  *     GitHub `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` family + fine-grained PATs, Anthropic
  *     keys, AWS access-key ids, `Bearer …` headers) plus any JSON property whose NAME
  *     matches the sensitive-env patterns (reuses {@link isSensitiveEnvName}, so an

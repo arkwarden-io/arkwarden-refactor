@@ -7,8 +7,8 @@ afterEach(() => {
 });
 
 describe("redactSecrets — token shapes", () => {
-  it("masks tmnd_ org tokens and tmpx_ proxy tokens, keeping the scheme", () => {
-    expect(redactSecrets("token=tmnd_abcDEF1234567890")).toBe("token=tmnd_***");
+  it("masks iwvr_ org tokens and tmpx_ proxy tokens, keeping the scheme", () => {
+    expect(redactSecrets("token=iwvr_abcDEF1234567890")).toBe("token=iwvr_***");
     // a dotted tmpx_ proxy token (payload.signature) is consumed whole
     expect(redactSecrets("tmpx_eyJvcmciOiJhYmMifQ.ZmFrZXNpZw")).toBe("tmpx_***");
   });

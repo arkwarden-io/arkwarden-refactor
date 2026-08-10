@@ -48,7 +48,7 @@ describe("brand constants", () => {
     // Emitted artifacts (SARIF `driver.name`, SBOM/VEX component, evidence
     // `tool.name`) carry the lowercase wordmark, not the display name.
     expect(TOOL_NAME).toBe(PRODUCT_SLUG);
-    expect(TOKEN_PREFIX).toBe("tmnd_");
+    expect(TOKEN_PREFIX).toBe("iwvr_");
     expect(ENV_PREFIX).toBe("INFRAWEAVER_");
     expect(CONFIG_FILE).toBe(".infraweaver.yml");
     expect(CONFIG_FILE_JSON).toBe(".infraweaver.json");

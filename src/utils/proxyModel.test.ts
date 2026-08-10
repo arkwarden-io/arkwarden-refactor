@@ -74,7 +74,7 @@ describe("applyManagedProxy", () => {
     const out = await applyManagedProxy({
       gate,
       plan: "payg",
-      credential: "tmnd_x",
+      credential: "iwvr_x",
       resolveAgent,
       mint: mintWith({ ok: true, token: "t", endpoint: "e" }),
     });
@@ -86,7 +86,7 @@ describe("applyManagedProxy", () => {
     const out = await applyManagedProxy({
       gate,
       plan: "none",
-      credential: "tmnd_x",
+      credential: "iwvr_x",
       resolveAgent,
       mint: mintWith({ ok: true, token: "t", endpoint: "e" }),
     });
@@ -97,7 +97,7 @@ describe("applyManagedProxy", () => {
     const out = await applyManagedProxy({
       gate: fallbackGate(),
       plan: "payg",
-      credential: "tmnd_x",
+      credential: "iwvr_x",
       resolveAgent,
       mint: mintWith({ ok: true, token: "tmpx_t", endpoint: "https://proxy" }),
     });
@@ -116,7 +116,7 @@ describe("applyManagedProxy", () => {
     const out = await applyManagedProxy({
       gate: fallbackGate(),
       plan: "payg",
-      credential: "tmnd_x",
+      credential: "iwvr_x",
       resolveAgent,
       slug: "anthropic/claude-fable",
       mint: async ({ model }) => {
@@ -135,7 +135,7 @@ describe("applyManagedProxy", () => {
       applyManagedProxy({
         gate: fallbackGate(),
         plan: "payg",
-        credential: "tmnd_x",
+        credential: "iwvr_x",
         resolveAgent,
         slug: "anthropic/claude-fable",
         mint: mintWith({ ok: false, reason: "requires_upgrade" }),
@@ -148,7 +148,7 @@ describe("applyManagedProxy", () => {
       applyManagedProxy({
         gate: fallbackGate(),
         plan: "payg",
-        credential: "tmnd_x",
+        credential: "iwvr_x",
         resolveAgent,
         mint: mintWith({ ok: false, reason: "requires_card" }),
       }),
@@ -161,7 +161,7 @@ describe("applyManagedProxy", () => {
       const out = await applyManagedProxy({
         gate,
         plan: "payg",
-        credential: "tmnd_x",
+        credential: "iwvr_x",
         resolveAgent,
         mint: mintWith({ ok: false, reason }),
       });

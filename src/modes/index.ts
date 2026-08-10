@@ -36,6 +36,13 @@ import type { Mode } from "./types.ts";
 import { updateDependenciesMode } from "./update-dependencies.ts";
 
 export {
+  type AssembledPrompt,
+  assemblePrompt,
+  MODE_INSTRUCTION_PARENT,
+  modeInstructionKey,
+  type PromptAssemblyContext,
+} from "./assemblePrompt.ts";
+export {
   PR_SUMMARY_FORMAT,
   REFACTOR_PR_FORMAT,
   REMEDIATION_PR_FORMAT,

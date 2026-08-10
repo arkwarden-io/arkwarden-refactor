@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe("bearer", () => {
   it("builds the canonical Authorization header", () => {
-    expect(bearer("tmnd_secret")).toEqual({ Authorization: "Bearer tmnd_secret" });
+    expect(bearer("iwvr_secret")).toEqual({ Authorization: "Bearer iwvr_secret" });
   });
 });
 
@@ -24,14 +24,14 @@ describe("cloudRequest", () => {
     await cloudRequest({
       path: "/api/repo/o/r/report",
       method: "POST",
-      credential: "tmnd_secret",
+      credential: "iwvr_secret",
       json: { hello: "world" },
     });
     const opts = apiFetchMock.mock.calls[0]?.[0];
     expect(opts?.path).toBe("/api/repo/o/r/report");
     expect(opts?.method).toBe("POST");
     expect(opts?.headers).toMatchObject({
-      Authorization: "Bearer tmnd_secret",
+      Authorization: "Bearer iwvr_secret",
       "content-type": "application/json",
     });
     expect(opts?.body).toBe(JSON.stringify({ hello: "world" }));

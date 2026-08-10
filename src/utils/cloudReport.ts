@@ -30,7 +30,7 @@ export { cloudOidcAudience };
 /**
  * Resolve the credential to authenticate the Cloud report with, in order of
  * preference:
- *   1. An explicit `tmnd_` org token (the `api_token` input).
+ *   1. An explicit `iwvr_` org token (the `api_token` input).
  *   2. A GitHub Actions OIDC token — the tokenless GitHub App path. Requires
  *      `permissions: id-token: write`; the App installation is the consent gate
  *      Cloud checks. Returns undefined when neither is available (pure OSS run).
@@ -52,7 +52,7 @@ export async function resolveCloudCredential(
 /**
  * Ingest seam — POST a finished run's findings/posture to Infraweaver Cloud
  * so the dashboard reflects this repo. This is the explicit ORG-TOKEN path: the
- * caller passes the `tmnd_` token (the `api_token` input); the tokenless GitHub
+ * caller passes the `iwvr_` token (the `api_token` input); the tokenless GitHub
  * App path reports differently and standalone OSS runs don't report at all.
  *
  * The wire shape matches infraweaver-ui `reportSchema`

@@ -240,13 +240,13 @@ describe("resolveInstructions — runtime context", () => {
         moduleFetchSshKey:
           "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----",
         registryToken: "tfr_registry_secret",
-        cloudApiToken: "tmnd_cloud_secret",
+        cloudApiToken: "iwvr_cloud_secret",
       } as Partial<ResolvedPayload>),
     );
     expect(resolved.full).not.toContain("ghp_supersecret_module_token");
     expect(resolved.full).not.toContain("OPENSSH PRIVATE KEY");
     expect(resolved.full).not.toContain("tfr_registry_secret");
-    expect(resolved.full).not.toContain("tmnd_cloud_secret");
+    expect(resolved.full).not.toContain("iwvr_cloud_secret");
     expect(resolved.full).not.toContain("moduleFetchToken");
     expect(resolved.full).not.toContain("registryToken");
     expect(resolved.full).not.toContain("cloudApiToken");
