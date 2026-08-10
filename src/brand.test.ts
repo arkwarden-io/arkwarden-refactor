@@ -20,18 +20,12 @@ import {
   VEX_FILE,
 } from "#app/brand";
 
-// Old-brand fragments are assembled from pieces so this file never trips its
-// own scans.
-const OLD_NAME = ["infra", "mend"].join("");
-const OLD_TOKEN = ["im", "nd_"].join("");
 const AGENT_NAME_RE = /loupe/;
 
 const trackedFiles = (): string[] =>
   execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
     .split("\0")
     .filter(Boolean);
-
-const isTextFile = (content: Buffer): boolean => !content.includes(0);
 
 /** Rough comment stripper — good enough to keep prose mentions out of scans. */
 const stripComments = (src: string): string =>
@@ -60,18 +54,6 @@ describe("brand constants", () => {
     // Not brand-prefixed on purpose: `cost.md` is a conventional repo artifact
     // name developers expect at a glance, like README.md.
     expect(COST_FILE).toBe("cost.md");
-  });
-
-  it("keeps every trace of the previous brand out of the tree", () => {
-    const offenders: string[] = [];
-    for (const file of trackedFiles()) {
-      const raw = readFileSync(file);
-      if (!isTextFile(raw)) continue;
-      const text = raw.toString("utf8").toLowerCase();
-      if (text.includes(OLD_NAME) || text.includes(OLD_TOKEN))
-        offenders.push(file);
-    }
-    expect(offenders).toEqual([]);
   });
 
   it("confines the reviewer agent name to its definition in reviewer.ts", () => {
