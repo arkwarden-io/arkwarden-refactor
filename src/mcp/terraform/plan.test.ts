@@ -1,0 +1,399 @@
+/**
+ * `terraform/plan.ts` — plan JSON parsing, destructiveness, blast radius, move
+ * detection, stability comparison and multi-root aggregation. Migrated verbatim
+ * from the `mcp/terraform.test.ts` monolith (E12).
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  aggregatePlans,
+  classifyDestructive,
+  comparePlanStability,
+  computeBlastRadius,
+  isPureMovePlan,
+  moduleAddressOf,
+  parseTerraformPlanJson,
+  type RootPlan,
+  resourceTypeOf,
+} from "#app/mcp/terraform/plan";
+
+describe("aggregatePlans (multi-root plan aggregation)", () => {
+  const ps = (over: Partial<ReturnType<typeof parseTerraformPlanJson>>) =>
+    ({
+      add: 0,
+      change: 0,
+      destroy: 0,
+      changed: [],
+      destructive: [],
+      hasDestroyOrReplace: false,
+      moved: [],
+      ...over,
+    }) as ReturnType<typeof parseTerraformPlanJson>;
+
+  it("sums counts and unions changed/destructive across roots", () => {
+    const roots: RootPlan[] = [
+      {
+        dir: "terraform",
+        summary: ps({ add: 1, changed: [{ address: "aws_s3_bucket.a", action: "create" }] }),
+        stable: true,
+      },
+      {
+        dir: "terraform/core",
+        summary: ps({
+          destroy: 1,
+          changed: [{ address: "aws_db_instance.db", action: "delete" }],
+          destructive: [{ address: "aws_db_instance.db", action: "delete" }],
+          hasDestroyOrReplace: true,
+        }),
+        stable: true,
+      },
+    ];
+    const agg = aggregatePlans(roots);
+    expect(agg).toMatchObject({ add: 1, destroy: 1, hasDestroyOrReplace: true });
+    expect(agg.changed).toHaveLength(2);
+    expect(agg.destructive).toEqual([{ address: "aws_db_instance.db", action: "delete" }]);
+  });
+
+  it("is non-idempotent if ANY root's plan was unstable", () => {
+    expect(aggregatePlans([{ dir: "a", summary: ps({}), stable: true }]).idempotent).toBe(true);
+    expect(
+      aggregatePlans([
+        { dir: "a", summary: ps({}), stable: true },
+        { dir: "b", summary: ps({ change: 1 }), stable: false },
+      ]).idempotent,
+    ).toBe(false);
+  });
+
+  it("passes a single root straight through", () => {
+    const agg = aggregatePlans([{ dir: ".", summary: ps({ add: 3, change: 2 }), stable: true }]);
+    expect(agg).toMatchObject({ add: 3, change: 2, destroy: 0, idempotent: true });
+  });
+});
+
+describe("resourceTypeOf", () => {
+  it("extracts the type from a plain address", () => {
+    expect(resourceTypeOf("aws_db_instance.main")).toBe("aws_db_instance");
+  });
+
+  it("strips module prefixes and index/key suffixes", () => {
+    expect(resourceTypeOf("module.db.aws_db_instance.main")).toBe("aws_db_instance");
+    expect(resourceTypeOf('aws_s3_bucket.data["prod"]')).toBe("aws_s3_bucket");
+    expect(resourceTypeOf("module.a.module.b.google_storage_bucket.x[0]")).toBe(
+      "google_storage_bucket",
+    );
+  });
+
+  it("returns '' for an unparseable address", () => {
+    expect(resourceTypeOf("nodots")).toBe("");
+  });
+});
+
+describe("classifyDestructive (stateful vs ephemeral destroy/replace)", () => {
+  it("routes data-bearing types to stateful and recreatable types to ephemeral", () => {
+    const out = classifyDestructive([
+      { address: "aws_db_instance.main", action: "delete" },
+      { address: "module.web.aws_instance.app", action: "replace" },
+      { address: 'aws_s3_bucket.data["prod"]', action: "replace" },
+    ]);
+    expect(out.stateful.map((r) => r.address)).toEqual([
+      "aws_db_instance.main",
+      'aws_s3_bucket.data["prod"]',
+    ]);
+    expect(out.stateful[0]).toMatchObject({ type: "aws_db_instance", action: "delete" });
+    expect(out.ephemeral.map((r) => r.address)).toEqual(["module.web.aws_instance.app"]);
+  });
+
+  it("returns empty partitions for an empty destructive set", () => {
+    expect(classifyDestructive([])).toEqual({ stateful: [], ephemeral: [] });
+  });
+});
+
+describe("parseTerraformPlanJson", () => {
+  const lines = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join("\n");
+
+  it("reads add/change/destroy from change_summary", () => {
+    const out = lines(
+      { "@level": "info", type: "version" },
+      { type: "change_summary", changes: { add: 2, change: 1, remove: 0, operation: "plan" } },
+    );
+    const s = parseTerraformPlanJson(out);
+    expect(s).toMatchObject({ add: 2, change: 1, destroy: 0, hasDestroyOrReplace: false });
+    expect(s.destructive).toEqual([]);
+  });
+
+  it("collects deleted and replaced resources as destructive", () => {
+    const out = lines(
+      {
+        type: "planned_change",
+        change: { action: "create", resource: { addr: "aws_s3_bucket.a" } },
+      },
+      {
+        type: "planned_change",
+        change: { action: "delete", resource: { addr: "aws_db_instance.db" } },
+      },
+      {
+        type: "planned_change",
+        change: { action: "replace", resource: { addr: "aws_instance.web" } },
+      },
+      { type: "change_summary", changes: { add: 1, change: 0, remove: 2 } },
+    );
+    const s = parseTerraformPlanJson(out);
+    expect(s.destroy).toBe(2);
+    expect(s.hasDestroyOrReplace).toBe(true);
+    expect(s.destructive).toEqual([
+      { address: "aws_db_instance.db", action: "delete" },
+      { address: "aws_instance.web", action: "replace" },
+    ]);
+  });
+
+  it("treats *-then-delete forms as destructive", () => {
+    const out = lines({
+      type: "planned_change",
+      change: { action: "create-then-delete", resource: { addr: "aws_instance.web" } },
+    });
+    expect(parseTerraformPlanJson(out).hasDestroyOrReplace).toBe(true);
+  });
+
+  it("ignores non-JSON / non-plan lines and tolerates empty output", () => {
+    expect(parseTerraformPlanJson("not json\n\nProviders required...\n")).toEqual({
+      add: 0,
+      change: 0,
+      destroy: 0,
+      changed: [],
+      destructive: [],
+      hasDestroyOrReplace: false,
+      moved: [],
+    });
+    expect(parseTerraformPlanJson("")).toMatchObject({ add: 0, hasDestroyOrReplace: false });
+  });
+
+  it("tracks `move` actions separately — never in `changed`", () => {
+    const out = lines(
+      {
+        type: "planned_change",
+        change: {
+          action: "move",
+          resource: { addr: "module.logging.aws_s3_bucket.this" },
+          previous_resource: { addr: "aws_s3_bucket.logs" },
+        },
+      },
+      { type: "change_summary", changes: { add: 0, change: 0, remove: 0 } },
+    );
+    const s = parseTerraformPlanJson(out);
+    expect(s.changed).toEqual([]);
+    expect(s.moved).toEqual([
+      { address: "module.logging.aws_s3_bucket.this", previousAddress: "aws_s3_bucket.logs" },
+    ]);
+  });
+
+  it("collects every real action into `changed`, ignoring no-op / read", () => {
+    const out = lines(
+      {
+        type: "planned_change",
+        change: { action: "create", resource: { addr: "aws_s3_bucket.a" } },
+      },
+      {
+        type: "planned_change",
+        change: { action: "update", resource: { addr: "aws_instance.web" } },
+      },
+      { type: "planned_change", change: { action: "no-op", resource: { addr: "aws_vpc.main" } } },
+      {
+        type: "planned_change",
+        change: { action: "read", resource: { addr: "data.aws_ami.ubuntu" } },
+      },
+    );
+    expect(parseTerraformPlanJson(out).changed).toEqual([
+      { address: "aws_s3_bucket.a", action: "create" },
+      { address: "aws_instance.web", action: "update" },
+    ]);
+  });
+
+  it("ignores terraform's REAL no-op spelling `noop` (bug: was checking `no-op` only)", () => {
+    // the machine-readable UI emits `"noop"` (no hyphen) for unchanged resources;
+    // a `move` / `import` / `forget` is a state-only op that doesn't mutate live
+    // infra. None should land in `changed` (they'd inflate the blast radius).
+    const out = lines(
+      { type: "planned_change", change: { action: "noop", resource: { addr: "aws_vpc.main" } } },
+      { type: "planned_change", change: { action: "move", resource: { addr: "aws_s3_bucket.a" } } },
+      {
+        type: "planned_change",
+        change: { action: "import", resource: { addr: "aws_s3_bucket.b" } },
+      },
+      {
+        type: "planned_change",
+        change: { action: "forget", resource: { addr: "aws_s3_bucket.c" } },
+      },
+      {
+        type: "planned_change",
+        change: { action: "update", resource: { addr: "aws_instance.web" } },
+      },
+    );
+    expect(parseTerraformPlanJson(out).changed).toEqual([
+      { address: "aws_instance.web", action: "update" },
+    ]);
+  });
+});
+
+describe("moduleAddressOf", () => {
+  it("returns root for a top-level resource", () => {
+    expect(moduleAddressOf("aws_s3_bucket.b")).toBe("root");
+    expect(moduleAddressOf("aws_s3_bucket.b[0]")).toBe("root");
+  });
+
+  it("extracts the module call path, stripping the resource instance index", () => {
+    expect(moduleAddressOf("module.db.aws_db_instance.main")).toBe("module.db");
+    expect(moduleAddressOf("module.a.module.b.google_storage_bucket.x[0]")).toBe(
+      "module.a.module.b",
+    );
+  });
+
+  it("collapses count/for_each module instances to a single module address", () => {
+    expect(moduleAddressOf("module.net[0].aws_vpc.main")).toBe("module.net");
+    expect(moduleAddressOf("module.net[1].aws_vpc.main")).toBe("module.net");
+    expect(moduleAddressOf('module.net["prod"].aws_vpc.main')).toBe("module.net");
+  });
+});
+
+describe("computeBlastRadius", () => {
+  const res = (...addrs: string[]) => addrs.map((address) => ({ address }));
+
+  it("tiers by resource count: 0-2 low, 3-10 medium, >10 high", () => {
+    expect(computeBlastRadius(res()).tier).toBe("low");
+    expect(computeBlastRadius(res("aws_s3_bucket.a", "aws_s3_bucket.b")).tier).toBe("low");
+    expect(computeBlastRadius(res("a.1", "a.2", "a.3")).tier).toBe("medium");
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ address: `aws_instance.n${i}` }));
+    expect(computeBlastRadius(eleven).tier).toBe("high");
+  });
+
+  it("escalates to high when the change spans more than one module", () => {
+    const out = computeBlastRadius(res("aws_s3_bucket.a", "module.net.aws_vpc.main"));
+    expect(out.tier).toBe("high");
+    expect(out.modules).toEqual(["module.net", "root"]);
+    expect(out.resourceCount).toBe(2);
+  });
+
+  it("does NOT escalate when count/for_each instances of ONE module change", () => {
+    const out = computeBlastRadius(res("module.net[0].aws_vpc.main", "module.net[1].aws_vpc.main"));
+    expect(out.modules).toEqual(["module.net"]);
+    expect(out.tier).toBe("low");
+  });
+});
+
+describe("isPureMovePlan (modularization gate)", () => {
+  const base = { add: 0, change: 0, destroy: 0, changed: [], moved: [] };
+
+  it("is true only for ≥1 move and zero mutations", () => {
+    expect(isPureMovePlan({ ...base, moved: [{ address: "module.x.aws_s3_bucket.this" }] })).toBe(
+      true,
+    );
+  });
+
+  it("is false without moves, or when anything mutates", () => {
+    expect(isPureMovePlan(base)).toBe(false);
+    expect(
+      isPureMovePlan({
+        ...base,
+        moved: [{ address: "module.x.aws_s3_bucket.this" }],
+        changed: [{ address: "aws_s3_bucket.other" }],
+      }),
+    ).toBe(false);
+    expect(
+      isPureMovePlan({ ...base, add: 1, moved: [{ address: "module.x.aws_s3_bucket.this" }] }),
+    ).toBe(false);
+  });
+});
+
+describe("comparePlanStability", () => {
+  const plan = (over: Partial<ReturnType<typeof parseTerraformPlanJson>>) =>
+    ({
+      add: 0,
+      change: 0,
+      destroy: 0,
+      changed: [],
+      destructive: [],
+      hasDestroyOrReplace: false,
+      moved: [],
+      ...over,
+    }) as ReturnType<typeof parseTerraformPlanJson>;
+
+  it("is stable when both plans have the same change set", () => {
+    const a = plan({ change: 1, changed: [{ address: "aws_instance.web", action: "update" }] });
+    const b = plan({ change: 1, changed: [{ address: "aws_instance.web", action: "update" }] });
+    expect(comparePlanStability(a, b).stable).toBe(true);
+  });
+
+  it("is unstable when the counts or addresses differ (perpetual-diff smell)", () => {
+    const a = plan({ change: 1, changed: [{ address: "aws_instance.web", action: "update" }] });
+    const b = plan({ change: 2, changed: [{ address: "aws_instance.web", action: "update" }] });
+    const out = comparePlanStability(a, b);
+    expect(out.stable).toBe(false);
+    expect(out.reason).toMatch(/not deterministic/);
+  });
+
+  it("ignores `changed` ordering", () => {
+    const a = plan({
+      add: 2,
+      changed: [
+        { address: "aws_s3_bucket.a", action: "create" },
+        { address: "aws_s3_bucket.b", action: "create" },
+      ],
+    });
+    const b = plan({
+      add: 2,
+      changed: [
+        { address: "aws_s3_bucket.b", action: "create" },
+        { address: "aws_s3_bucket.a", action: "create" },
+      ],
+    });
+    expect(comparePlanStability(a, b).stable).toBe(true);
+  });
+});
+
+describe("parseTerraformPlanJson (address + summary fallbacks)", () => {
+  const lines = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join("\n");
+
+  it("falls back to resource.resource, then '(unknown)', for the address", () => {
+    const out = lines(
+      {
+        type: "planned_change",
+        change: { action: "update", resource: { resource: "aws_instance.web" } },
+      },
+      { type: "planned_change", change: { action: "update", resource: {} } },
+    );
+    expect(parseTerraformPlanJson(out).changed).toEqual([
+      { address: "aws_instance.web", action: "update" },
+      { address: "(unknown)", action: "update" },
+    ]);
+  });
+
+  it("coerces non-numeric change_summary counts to 0", () => {
+    const out = lines({
+      type: "change_summary",
+      changes: { add: "nope", change: null, remove: undefined },
+    });
+    expect(parseTerraformPlanJson(out)).toMatchObject({ add: 0, change: 0, destroy: 0 });
+  });
+
+  it("skips a planned_change with no action", () => {
+    const out = lines({
+      type: "planned_change",
+      change: { resource: { addr: "aws_s3_bucket.a" } },
+    });
+    expect(parseTerraformPlanJson(out).changed).toEqual([]);
+  });
+});
+
+describe("aggregatePlans (empty input)", () => {
+  it("returns a zeroed, idempotent aggregate for no roots", () => {
+    expect(aggregatePlans([])).toEqual({
+      add: 0,
+      change: 0,
+      destroy: 0,
+      changed: [],
+      destructive: [],
+      hasDestroyOrReplace: false,
+      idempotent: true,
+      moved: [],
+    });
+  });
+});

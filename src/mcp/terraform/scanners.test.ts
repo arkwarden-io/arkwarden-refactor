@@ -4,11 +4,17 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   attachSourceSnippets,
+  computeRegressions,
+  computeRemediationVerdict,
   parseCheckovOutput,
   parseFmtOutput,
+  parseRequiredProviders,
+  parseResourceArguments,
   parseTflintOutput,
   parseTrivyOutput,
   parseValidateOutput,
+  partitionByKey,
+  regressionIdsByKey,
 } from "#app/mcp/terraform/scanners";
 import { type Concern, concernId } from "#app/mcp/terraform/types";
 
@@ -75,12 +81,16 @@ describe("scanner language tagging (§5.9)", () => {
     });
     const concerns = parseTrivyOutput(stdout);
     expect(concerns.find((c) => c.location.file === "Dockerfile")?.language).toBe("dockerfile");
-    expect(concerns.find((c) => c.location.file === "k8s/deploy.yaml")?.language).toBe("kubernetes");
+    expect(concerns.find((c) => c.location.file === "k8s/deploy.yaml")?.language).toBe(
+      "kubernetes",
+    );
   });
 
   it("leaves language undefined for an unmodelled trivy Type", () => {
     const stdout = JSON.stringify({
-      Results: [{ Target: "x.yaml", Type: "rbac", Misconfigurations: [{ ID: "R1", Status: "FAIL" }] }],
+      Results: [
+        { Target: "x.yaml", Type: "rbac", Misconfigurations: [{ ID: "R1", Status: "FAIL" }] },
+      ],
     });
     expect(parseTrivyOutput(stdout)[0]?.language).toBeUndefined();
   });
@@ -90,7 +100,9 @@ describe("scanner language tagging (§5.9)", () => {
       {
         check_type: "cloudformation",
         results: {
-          failed_checks: [{ check_id: "CKV_AWS_20", file_path: "/t.yaml", file_line_range: [1, 2] }],
+          failed_checks: [
+            { check_id: "CKV_AWS_20", file_path: "/t.yaml", file_line_range: [1, 2] },
+          ],
         },
       },
       {
@@ -180,7 +192,9 @@ describe("concern id invariant (source|rule|file|line)", () => {
         Results: [
           {
             Target: "main.tf",
-            Misconfigurations: [{ AVDID: "AVD-AWS-0088", Status: "FAIL", CauseMetadata: { StartLine: 5 } }],
+            Misconfigurations: [
+              { AVDID: "AVD-AWS-0088", Status: "FAIL", CauseMetadata: { StartLine: 5 } },
+            ],
           },
         ],
       }),
@@ -191,7 +205,9 @@ describe("concern id invariant (source|rule|file|line)", () => {
     const checkov = parseCheckovOutput(
       JSON.stringify({
         results: {
-          failed_checks: [{ check_id: "CKV_AWS_18", file_path: "/s3.tf", file_line_range: [9, 12] }],
+          failed_checks: [
+            { check_id: "CKV_AWS_18", file_path: "/s3.tf", file_line_range: [9, 12] },
+          ],
         },
       }),
     )[0];
@@ -216,21 +232,21 @@ describe("attachSourceSnippets", () => {
   }
 
   it("reads the flagged line from disk for a concern with no scanner snippet", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tmnd-snip-"));
+    const dir = mkdtempSync(join(tmpdir(), "imnd-snip-"));
     writeFileSync(join(dir, "main.tf"), 'resource "x" "y" {\n  ami = "ami-123"\n}\n');
     const [out] = attachSourceSnippets([concern()], dir);
     expect(out?.code_snippet).toBe('ami = "ami-123"');
   });
 
   it("leaves an existing scanner snippet untouched", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tmnd-snip-"));
+    const dir = mkdtempSync(join(tmpdir(), "imnd-snip-"));
     writeFileSync(join(dir, "main.tf"), "line1\nline2\n");
     const [out] = attachSourceSnippets([concern({ code_snippet: "kept" })], dir);
     expect(out?.code_snippet).toBe("kept");
   });
 
   it("no-ops when the concern has no line or the file is missing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tmnd-snip-"));
+    const dir = mkdtempSync(join(tmpdir(), "imnd-snip-"));
     const [noLine] = attachSourceSnippets(
       [concern({ location: { file: "main.tf", line: null } })],
       dir,
@@ -263,5 +279,539 @@ describe("scanner output shape validation", () => {
     expect(parseTrivyOutput(JSON.stringify({ Results: null }))).toEqual([]);
     expect(parseValidateOutput("")).toEqual([]);
     expect(parseCheckovOutput(JSON.stringify([{}, { results: {} }]))).toEqual([]);
+  });
+});
+
+describe("parseFmtOutput", () => {
+  it("emits one low-severity style concern per unformatted file", () => {
+    const concerns = parseFmtOutput("main.tf\nmodules/net/vpc.tf\n");
+    expect(concerns).toHaveLength(2);
+    expect(concerns[0]).toMatchObject({
+      source: "terraform-fmt",
+      rule_id: "terraform-fmt:unformatted",
+      severity: "low",
+      category: "style",
+      location: { file: "main.tf", line: null },
+    });
+    expect(concerns[1]!.location.file).toBe("modules/net/vpc.tf");
+  });
+
+  it("returns nothing for empty output", () => {
+    expect(parseFmtOutput("\n  \n")).toEqual([]);
+  });
+});
+
+describe("parseTrivyOutput", () => {
+  const sample = JSON.stringify({
+    Results: [
+      {
+        Target: "main.tf",
+        Class: "config",
+        Type: "terraform",
+        Misconfigurations: [
+          {
+            ID: "AVD-AWS-0088",
+            AVDID: "AVD-AWS-0088",
+            Title: "S3 Data should be encrypted",
+            Description: "S3 encryption should be enabled for buckets at rest.",
+            Message: "Bucket does not have encryption enabled",
+            Resolution: "Enable server-side encryption",
+            Severity: "CRITICAL",
+            References: ["https://avd.aquasec.com/misconfig/avd-aws-0088"],
+            Status: "FAIL",
+            CauseMetadata: { StartLine: 1, EndLine: 1 },
+          },
+        ],
+      },
+    ],
+  });
+
+  it("maps a trivy misconfiguration to a security concern with lowercased severity", () => {
+    const [concern] = parseTrivyOutput(sample);
+    expect(concern).toMatchObject({
+      source: "trivy",
+      rule_id: "trivy:AVD-AWS-0088",
+      severity: "critical",
+      category: "security",
+      // the instance-specific Message is preferred over the generic Description
+      evidence: "Bucket does not have encryption enabled",
+      remediation_hint: "Enable server-side encryption",
+      location: { file: "main.tf", line: 1 },
+    });
+  });
+
+  it("drops Status: PASS misconfigurations (defensive against --include-non-failures)", () => {
+    const withPass = JSON.stringify({
+      Results: [
+        {
+          Target: "main.tf",
+          Misconfigurations: [
+            {
+              AVDID: "AVD-AWS-0001",
+              Severity: "HIGH",
+              Status: "PASS",
+              CauseMetadata: { StartLine: 4 },
+            },
+            {
+              AVDID: "AVD-AWS-0002",
+              Severity: "HIGH",
+              Status: "FAIL",
+              CauseMetadata: { StartLine: 9 },
+            },
+          ],
+        },
+      ],
+    });
+    const concerns = parseTrivyOutput(withPass);
+    expect(concerns).toHaveLength(1);
+    expect(concerns[0]!.rule_id).toBe("trivy:AVD-AWS-0002");
+  });
+
+  it("treats a zero/absent StartLine as a null line", () => {
+    const noLine = JSON.stringify({
+      Results: [{ Target: "main.tf", Misconfigurations: [{ AVDID: "AVD-X", Severity: "LOW" }] }],
+    });
+    expect(parseTrivyOutput(noLine)[0]!.location.line).toBeNull();
+  });
+
+  it("tolerates a null/empty Results array", () => {
+    expect(parseTrivyOutput(JSON.stringify({ Results: null }))).toEqual([]);
+    expect(parseTrivyOutput("{}")).toEqual([]);
+  });
+});
+
+describe("parseCheckovOutput", () => {
+  const single = JSON.stringify({
+    results: {
+      failed_checks: [
+        {
+          check_id: "CKV_AWS_18",
+          check_name: "Ensure the S3 bucket has access logging enabled",
+          severity: "HIGH",
+          file_path: "main.tf",
+          file_line_range: [3, 7],
+          guideline: "https://docs.example/s3-logging",
+        },
+      ],
+    },
+  });
+
+  it("maps a failed check to a concern using the range start line", () => {
+    const [concern] = parseCheckovOutput(single);
+    expect(concern).toMatchObject({
+      source: "checkov",
+      rule_id: "checkov:CKV_AWS_18",
+      severity: "high",
+      category: "security",
+      location: { file: "main.tf", line: 3 },
+      remediation_hint: "https://docs.example/s3-logging",
+    });
+  });
+
+  it("handles checkov's multi-framework array form", () => {
+    const arr = `[${single},${single}]`;
+    expect(parseCheckovOutput(arr)).toHaveLength(2);
+  });
+
+  it("defaults missing severity to medium", () => {
+    const noSev = JSON.stringify({
+      results: { failed_checks: [{ check_id: "CKV_X", file_path: "a.tf" }] },
+    });
+    expect(parseCheckovOutput(noSev)[0]!.severity).toBe("medium");
+  });
+
+  it("normalizes a 0 start line to null (matches the reviewer, so the id is stable)", () => {
+    const zeroLine = JSON.stringify({
+      results: {
+        failed_checks: [{ check_id: "CKV_X", file_path: "a.tf", file_line_range: [0, 0] }],
+      },
+    });
+    expect(parseCheckovOutput(zeroLine)[0]!.location.line).toBeNull();
+  });
+});
+
+describe("parseTflintOutput", () => {
+  it("maps tflint severities to the concern scale", () => {
+    const sample = JSON.stringify({
+      issues: [
+        {
+          rule: { name: "terraform_unused_declarations", severity: "warning", link: "https://x" },
+          message: 'variable "unused" is declared but not used',
+          range: { filename: "main.tf", start: { line: 9 } },
+        },
+      ],
+    });
+    const [concern] = parseTflintOutput(sample);
+    expect(concern).toMatchObject({
+      source: "tflint",
+      rule_id: "tflint:terraform_unused_declarations",
+      severity: "medium",
+      category: "style",
+      location: { file: "main.tf", line: 9 },
+    });
+  });
+});
+
+describe("parseValidateOutput", () => {
+  it("keeps real errors as high-severity correctness concerns", () => {
+    const sample = JSON.stringify({
+      diagnostics: [
+        {
+          severity: "error",
+          summary: "Reference to undeclared resource",
+          detail: "A managed resource has not been declared.",
+          range: { filename: "main.tf", start: { line: 12 } },
+        },
+      ],
+    });
+    const [concern] = parseValidateOutput(sample);
+    expect(concern).toMatchObject({
+      source: "terraform-validate",
+      severity: "high",
+      category: "correctness",
+      location: { file: "main.tf", line: 12 },
+    });
+  });
+
+  it("drops uninitialized-directory noise (not a real best-practice issue)", () => {
+    const sample = JSON.stringify({
+      diagnostics: [
+        {
+          severity: "error",
+          summary: "Missing required provider",
+          detail: "please run terraform init",
+        },
+      ],
+    });
+    expect(parseValidateOutput(sample)).toEqual([]);
+  });
+
+  it("ignores warning-level diagnostics", () => {
+    const sample = JSON.stringify({
+      diagnostics: [{ severity: "warning", summary: "Deprecated attribute" }],
+    });
+    expect(parseValidateOutput(sample)).toEqual([]);
+  });
+
+  it("drops environmental plugin-load errors (Bug 3 — not a best-practice defect)", () => {
+    // after `terraform init`, a crashed/absent provider plugin surfaces as an
+    // error diagnostic; it must not become a false-positive correctness concern.
+    const sample = JSON.stringify({
+      diagnostics: [
+        {
+          severity: "error",
+          summary: "Failed to load plugin schemas",
+          detail: "plugin did not respond",
+        },
+      ],
+    });
+    expect(parseValidateOutput(sample)).toEqual([]);
+  });
+});
+
+describe("parseRequiredProviders", () => {
+  it("parses the object form with source + version and resolves the major", () => {
+    const hcl = `
+      terraform {
+        required_providers {
+          aws = {
+            source  = "hashicorp/aws"
+            version = "~> 5.0"
+          }
+          random = {
+            source  = "hashicorp/random"
+            version = ">= 3.1, < 4.0"
+          }
+        }
+      }`;
+    expect(parseRequiredProviders(hcl)).toEqual([
+      { name: "aws", source: "hashicorp/aws", version: "~> 5.0", major: 5 },
+      { name: "random", source: "hashicorp/random", version: ">= 3.1, < 4.0", major: 3 },
+    ]);
+  });
+
+  it("parses the legacy string form", () => {
+    const hcl = `required_providers { aws = "~> 4.0" }`;
+    expect(parseRequiredProviders(hcl)).toEqual([
+      { name: "aws", source: null, version: "~> 4.0", major: 4 },
+    ]);
+  });
+
+  it("does not mistake an object's inner source/version lines for providers", () => {
+    const hcl = `required_providers { aws = { source = "hashicorp/aws", version = "~> 5.0" } }`;
+    const out = parseRequiredProviders(hcl);
+    expect(out.map((p) => p.name)).toEqual(["aws"]);
+  });
+
+  it("returns nothing when there is no required_providers block", () => {
+    expect(parseRequiredProviders('resource "aws_s3_bucket" "b" {}')).toEqual([]);
+  });
+
+  it("dedups a provider declared in more than one block (first wins)", () => {
+    const hcl = `
+      required_providers { aws = { version = "~> 5.0" } }
+      required_providers { aws = { version = "~> 4.0" } }`;
+    const out = parseRequiredProviders(hcl);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.major).toBe(5);
+  });
+});
+
+describe("computeRemediationVerdict (independently re-verifiable ✗→✓)", () => {
+  it("verifies when every original concern id is gone from the re-scan", () => {
+    const verdict = computeRemediationVerdict(["a", "b", "c"], new Set(["x", "y"]));
+    expect(verdict).toEqual({ verified: true, resolved: ["a", "b", "c"], remaining: [] });
+  });
+
+  it("does NOT verify when a concern is still present — the claim can't outrun the re-scan", () => {
+    // the core C2 regression: even if the agent asserts success, a concern still
+    // present in the fresh scan lands in `remaining` and `verified` is false.
+    const verdict = computeRemediationVerdict(["a", "b"], new Set(["b"]));
+    expect(verdict.verified).toBe(false);
+    expect(verdict.resolved).toEqual(["a"]);
+    expect(verdict.remaining).toEqual(["b"]);
+  });
+
+  it("reports all remaining when nothing was fixed", () => {
+    const verdict = computeRemediationVerdict(["a", "b"], new Set(["a", "b", "c"]));
+    expect(verdict.verified).toBe(false);
+    expect(verdict.remaining).toEqual(["a", "b"]);
+    expect(verdict.resolved).toEqual([]);
+  });
+
+  it("verifies vacuously for an empty concern set", () => {
+    expect(computeRemediationVerdict([], new Set(["a"]))).toEqual({
+      verified: true,
+      resolved: [],
+      remaining: [],
+    });
+  });
+});
+
+describe("computeRegressions", () => {
+  it("returns ids present now but absent from the baseline (current − baseline)", () => {
+    expect(computeRegressions(["a", "b"], ["b", "c", "d"])).toEqual(["c", "d"]);
+  });
+
+  it("is empty when the fix introduced nothing new (even if it didn't resolve everything)", () => {
+    expect(computeRegressions(["a", "b", "c"], ["a", "b"])).toEqual([]);
+  });
+
+  it("sorts and de-dups its output for a stable PR body", () => {
+    expect(computeRegressions(new Set(["a"]), ["z", "c", "c", "m"])).toEqual(["c", "m", "z"]);
+  });
+
+  it("treats an empty baseline as everything-new", () => {
+    expect(computeRegressions([], ["a", "b"])).toEqual(["a", "b"]);
+  });
+});
+
+describe("partitionByKey (✗→✓ on line-independent keys)", () => {
+  it("marks a concern RESOLVED only when its key is gone from the re-scan", () => {
+    const v = partitionByKey(
+      [
+        { id: "id-imds", key: "k-imds" },
+        { id: "id-cidr", key: "k-cidr" },
+      ],
+      new Set(["k-cidr"]), // imds key gone (fixed), cidr key still present
+    );
+    expect(v.resolved).toEqual(["id-imds"]);
+    expect(v.remaining).toEqual(["id-cidr"]);
+    expect(v.verified).toBe(false);
+  });
+
+  it("the regression-bug scenario: a line-SHIFTED unfixed concern is NOT falsely resolved", () => {
+    // The fix added lines above an unfixed concern, so its id changed (line 76 →
+    // 95) but its KEY (source|rule|file) is stable. Requesting the old id with the
+    // old key, and the re-scan still carrying that key, must report it REMAINING.
+    const v = partitionByKey([{ id: "id-line76", key: "k-cidr" }], new Set(["k-cidr"]));
+    expect(v.resolved).toEqual([]);
+    expect(v.remaining).toEqual(["id-line76"]);
+  });
+});
+
+describe("regressionIdsByKey (on line-independent keys)", () => {
+  it("does NOT flag a pre-existing concern that merely shifted lines", () => {
+    // baseline had key k-cidr; after the fix it's still present (at a new line/id)
+    // — same key, so NOT a regression (the raw-id diff would have flagged it).
+    const regressions = regressionIdsByKey(
+      [{ id: "id-line95", key: "k-cidr" }],
+      new Set(["k-cidr"]),
+    );
+    expect(regressions).toEqual([]);
+  });
+
+  it("flags a genuinely new (rule, file) defect the fix introduced", () => {
+    const regressions = regressionIdsByKey(
+      [
+        { id: "id-old", key: "k-old" },
+        { id: "id-new", key: "k-new" },
+      ],
+      new Set(["k-old"]),
+    );
+    expect(regressions).toEqual(["id-new"]);
+  });
+
+  it("returns one representative id per new key (dedups by key) and sorts", () => {
+    const regressions = regressionIdsByKey(
+      [
+        { id: "id-b", key: "k-new" },
+        { id: "id-a", key: "k-new" },
+        { id: "id-z", key: "k-other" },
+      ],
+      new Set<string>(),
+    );
+    // one id per new key, sorted; k-new keeps its FIRST-seen id (id-b)
+    expect(regressions).toEqual(["id-b", "id-z"]);
+  });
+});
+
+describe("parseResourceArguments", () => {
+  it("extracts top-level attribute + nested-block names, excluding meta-args", () => {
+    const hcl = `
+      resource "aws_s3_bucket" "b" {
+        bucket = "my-bucket"
+        count  = 2
+        tags   = { Env = "prod" }
+        versioning {
+          enabled = true
+        }
+        lifecycle {
+          prevent_destroy = true
+        }
+      }`;
+    const r = parseResourceArguments(hcl)[0]!;
+    expect(r.resourceType).toBe("aws_s3_bucket");
+    expect(r.name).toBe("b");
+    expect([...r.args].sort()).toEqual(["bucket", "tags", "versioning"]);
+    // count + lifecycle are meta-arguments, never schema args.
+    expect(r.args).not.toContain("count");
+    expect(r.args).not.toContain("lifecycle");
+  });
+
+  it("reads a dynamic block's label as the generated block name", () => {
+    const hcl = `
+      resource "aws_security_group" "sg" {
+        name = "sg"
+        dynamic "ingress" {
+          for_each = var.rules
+          content { from_port = ingress.value.port }
+        }
+      }`;
+    const r = parseResourceArguments(hcl)[0]!;
+    expect(r.args).toContain("ingress");
+    expect(r.args).toContain("name");
+    expect(r.args).not.toContain("dynamic");
+  });
+
+  it("is not fooled by interpolation braces or commented lines", () => {
+    const hcl = `
+      resource "aws_instance" "i" {
+        ami           = "\${data.aws_ami.x.id}"
+        # bogus = "commented out"
+        instance_type = "t3.micro"
+      }`;
+    const r = parseResourceArguments(hcl)[0]!;
+    expect([...r.args].sort()).toEqual(["ami", "instance_type"]);
+    expect(r.args).not.toContain("bogus");
+  });
+
+  it("does not pick up nested-block attributes as top-level args", () => {
+    const hcl = `
+      resource "aws_s3_bucket" "b" {
+        bucket = "x"
+        server_side_encryption_configuration {
+          rule {
+            apply_server_side_encryption_by_default {
+              sse_algorithm = "aws:kms"
+            }
+          }
+        }
+      }`;
+    const r = parseResourceArguments(hcl)[0]!;
+    expect(r.args).toContain("bucket");
+    expect(r.args).toContain("server_side_encryption_configuration");
+    expect(r.args).not.toContain("sse_algorithm");
+    expect(r.args).not.toContain("rule");
+  });
+
+  it("handles multiple resources and ignores non-resource blocks", () => {
+    const hcl = `
+      variable "x" { type = string }
+      resource "aws_s3_bucket" "a" { bucket = "a" }
+      resource "aws_s3_bucket" "b" { bucket = "b" }`;
+    const rs = parseResourceArguments(hcl);
+    expect(rs.map((r) => r.name)).toEqual(["a", "b"]);
+  });
+
+  it("is not fooled by an escaped quote inside a string value", () => {
+    const hcl = `
+      resource "aws_iam_role" "r" {
+        description = "a \\"quoted\\" word { not a block"
+        name        = "r"
+      }`;
+    const r = parseResourceArguments(hcl)[0]!;
+    expect([...r.args].sort()).toEqual(["description", "name"]);
+  });
+
+  it("skips a heredoc body (no fabricated args, no brace corruption)", () => {
+    const hcl = `
+      resource "aws_iam_role" "r" {
+        name               = "r"
+        assume_role_policy = <<-EOT
+          {
+            "Version": "2012-10-17",
+            "fake_arg": "should not be parsed"
+          }
+        EOT
+        tags = { Env = "prod" }
+      }`;
+    const r = parseResourceArguments(hcl)[0]!;
+    expect([...r.args].sort()).toEqual(["assume_role_policy", "name", "tags"]);
+    expect(r.args).not.toContain("fake_arg");
+    expect(r.args).not.toContain("Version");
+  });
+});
+
+describe("parseRequiredProviders (constraint edge cases)", () => {
+  it("yields a null major for an unconstrained provider", () => {
+    const hcl = `required_providers { aws = { source = "hashicorp/aws" } }`;
+    expect(parseRequiredProviders(hcl)).toEqual([
+      { name: "aws", source: "hashicorp/aws", version: null, major: null },
+    ]);
+  });
+
+  it("reads a bare integer constraint's major", () => {
+    const hcl = `required_providers { aws = { version = "5" } }`;
+    expect(parseRequiredProviders(hcl)[0]).toMatchObject({ major: 5 });
+  });
+});
+
+describe("parseTflintOutput (severity + fallbacks)", () => {
+  const issue = (rule: Record<string, unknown> | undefined, message?: string) =>
+    JSON.stringify({ issues: [{ rule, message, range: { filename: "a.tf" } }] });
+
+  it("maps error to high and an unknown severity to low", () => {
+    const [error] = parseTflintOutput(issue({ name: "r", severity: "error" }));
+    expect(error).toMatchObject({ severity: "high" });
+    const [notice] = parseTflintOutput(issue({ name: "r", severity: "notice" }));
+    expect(notice).toMatchObject({ severity: "low" });
+  });
+
+  it("falls back to 'issue' for a missing rule name and a null line", () => {
+    const [c] = parseTflintOutput(issue(undefined));
+    expect(c).toMatchObject({
+      rule_id: "tflint:issue",
+      evidence: "issue",
+      location: { file: "a.tf", line: null },
+    });
+  });
+});
+
+describe("parseCheckovOutput (missing check id)", () => {
+  it("falls back to 'issue' for the rule and evidence", () => {
+    const json = JSON.stringify({ results: { failed_checks: [{ file_path: "a.tf" }] } });
+    const [c] = parseCheckovOutput(json);
+    expect(c).toMatchObject({ rule_id: "checkov:issue", evidence: "issue" });
   });
 });

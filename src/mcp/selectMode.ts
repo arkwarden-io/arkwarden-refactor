@@ -3,7 +3,8 @@ import { refreshWritePolicy } from "#app/agents/writePolicy";
 import { formatMcpToolRef } from "#app/external";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
-import type { Mode } from "#app/modes";
+import { type AssembledPrompt, assemblePrompt, type Mode } from "#app/modes";
+import { emitActivity } from "#app/utils/activityFeed";
 import { cloudRequest } from "#app/utils/cloudClient";
 
 export const SelectModeParams = type({
@@ -16,14 +17,10 @@ export const SelectModeParams = type({
 });
 
 function resolveMode(modes: Mode[], modeName: string): Mode | null {
-  return (
-    modes.find((m) => m.name.toLowerCase() === modeName.toLowerCase()) ?? null
-  );
+  return modes.find((m) => m.name.toLowerCase() === modeName.toLowerCase()) ?? null;
 }
 
-function buildModeOverrides(
-  t: (name: string) => string,
-): Record<string, string> {
+function buildModeOverrides(t: (name: string) => string): Record<string, string> {
   return {
     PlanEdit: `### Checklist (editing existing plan)
 
@@ -40,43 +37,26 @@ An existing plan comment was found for this issue. Update that comment with the 
   };
 }
 
-type OrchestratorGuidance = {
-  modeName: string;
-  description: string;
-  orchestratorGuidance: string;
-};
-
-// IncrementalReview and TerraformCodeReview inherit Review's user instructions
-// (the org review_instructions + fp_filtering_instructions land on the "Review"
-// key), Fix inherits Build's. Without TerraformCodeReview here its FP addendum
-// never reaches the mode, so its FINDING_VERIFICATION_PASS asks the orchestrator
-// to include a `### Finding precedents — org addendum` section that doesn't exist.
-const modeInstructionParent: Record<string, string> = {
-  IncrementalReview: "Review",
-  TerraformCodeReview: "Review",
-  Fix: "Build",
-};
-
+/**
+ * Composition of a mode's guidance lives in `modes/assemblePrompt.ts` (E12) —
+ * one seam for all four contributing layers, snapshot-tested there. This wrapper
+ * only supplies the run-scoped pieces the tool knows about.
+ */
 function buildOrchestratorGuidance(
   ctx: ToolContext,
   mode: Mode,
   overrideGuidance?: string,
-): OrchestratorGuidance {
-  const hardcoded = overrideGuidance ?? mode.prompt ?? "";
-  const lookupKey = modeInstructionParent[mode.name] ?? mode.name;
-  const userInstructions = ctx.modeInstructions[lookupKey] ?? "";
-  const guidance = [hardcoded, userInstructions].filter(Boolean).join("\n\n");
-  return {
-    modeName: mode.name,
-    description: mode.description,
-    orchestratorGuidance: guidance,
-  };
+  summaryAddendum?: string,
+): AssembledPrompt {
+  return assemblePrompt(mode, {
+    modeInstructions: ctx.modeInstructions,
+    overrideGuidance,
+    summaryAddendum,
+  });
 }
 
 // matches the API response for /repo/[owner]/[repo]/issue/[issueNumber]/plan-comment
-export type PlanCommentResponsePayload =
-  | { error: string }
-  | { commentId: number; body: string };
+export type PlanCommentResponsePayload = { error: string } | { commentId: number; body: string };
 
 // IMPORTANT: this route authenticates via GitHub installation token (getEnrichedRepo),
 // NOT the Infraweaver API JWT (ctx.apiToken). use ctx.githubInstallationToken here.
@@ -109,10 +89,7 @@ const SUMMARY_MODES = new Set(["Review", "IncrementalReview", "Task"]);
  * the durable agent context. user-facing summarization (e.g. the review body's
  * "Reviewed changes" section) is governed by review-mode prompts and review
  * instructions, separately from this snapshot. */
-function buildSummaryAddendum(
-  t: (name: string) => string,
-  ctx: ToolContext,
-): string {
+function buildSummaryAddendum(t: (name: string) => string, ctx: ToolContext): string {
   const filePath = ctx.toolState.summaryFilePath;
   if (!filePath) return "";
   return `### PR summary snapshot — required step
@@ -163,6 +140,13 @@ export function SelectModeTool(ctx: ToolContext) {
       }
 
       ctx.toolState.selectedMode = selectedMode.name;
+      // ACT-1 — the run's shape is decided here and nowhere else. Mode selection
+      // is final, so this is the one place the dashboard can learn what the run
+      // is actually going to DO, before it starts doing it.
+      emitActivity(ctx, {
+        phase: "planning",
+        message: `Mode selected: ${selectedMode.name} — ${selectedMode.description}`,
+      });
       // publish the write-time path policy for the agent gates. mode selection
       // is final (see the guard above), so this runs exactly once per run — and
       // it must run HERE rather than at agent launch, because an auto-selected
@@ -170,19 +154,14 @@ export function SelectModeTool(ctx: ToolContext) {
       refreshWritePolicy(ctx);
 
       if (selectedMode.name === "Plan") {
-        const issueNumber =
-          params.issue_number ?? ctx.payload.event.issue_number;
+        const issueNumber = params.issue_number ?? ctx.payload.event.issue_number;
         if (issueNumber !== undefined) {
           const existing = await fetchExistingPlanComment(ctx, issueNumber);
           if (existing !== null) {
             ctx.toolState.existingPlanCommentId = existing.commentId;
             ctx.toolState.previousPlanBody = existing.body;
             return {
-              ...buildOrchestratorGuidance(
-                ctx,
-                selectedMode,
-                overrides.PlanEdit,
-              ),
+              ...buildOrchestratorGuidance(ctx, selectedMode, overrides.PlanEdit),
               previousPlanBody: existing.body,
             };
           }
@@ -193,13 +172,9 @@ export function SelectModeTool(ctx: ToolContext) {
         ? buildSummaryAddendum(t, ctx)
         : "";
 
-      const base = buildOrchestratorGuidance(ctx, selectedMode);
+      const base = buildOrchestratorGuidance(ctx, selectedMode, undefined, summaryAddendum);
       if (summaryAddendum.length > 0) {
-        return {
-          ...base,
-          orchestratorGuidance: `${base.orchestratorGuidance}\n\n${summaryAddendum}`,
-          summaryFilePath: ctx.toolState.summaryFilePath,
-        };
+        return { ...base, summaryFilePath: ctx.toolState.summaryFilePath };
       }
       return base;
     }),
