@@ -12,14 +12,18 @@
  *   ../infraweaver-ui/src/app/(marketing)/docs/action-inputs/generated-manifest.ts
  *
  * - regenerate: `pnpm docs:ui-inputs` (writes only when the sibling exists)
- * - drift guard: `test/uiInputDocs.test.ts` re-renders and compares against the
- *   committed sibling file, and SKIPS when the sibling isn't checked out (e.g.
- *   the engine's own isolated CI). Run the engine test suite locally, where both
- *   repos live side by side, to catch an `action.yml` change that wasn't
- *   regenerated into the website.
+ * - drift guard: `test/uiInputDocs.test.ts` imports the committed sibling module
+ *   and deep-equals its rows against `actionRows()`, and SKIPS when the sibling
+ *   isn't checked out (e.g. the engine's own isolated CI). Run the engine test
+ *   suite locally, where both repos live side by side, to catch an `action.yml`
+ *   change that wasn't regenerated into the website.
  *
- * The renderer is exported so the drift test exercises the exact code path that
- * writes the file.
+ * The guard compares DATA, not bytes. It used to string-compare the committed
+ * file against a fresh render, which made it fail on formatting alone: the
+ * website repo reflows the generated file (its Prettier breaks long description
+ * lines) and every reflow looked like drift. Formatting is not a correctness
+ * property of a table of inputs, and a guard that cries wolf about indentation
+ * gets ignored — so `actionRows()` is the seam both sides agree on.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -66,21 +70,62 @@ function flatten(text: string | undefined): string {
   return text.replaceAll(/\s*\n\s*/g, " ").trim();
 }
 
+/** one row of the website's inputs table, as the generated module declares it. */
+export interface ActionInputRow {
+  name: string;
+  required: boolean;
+  default: string | null;
+  description: string;
+}
+
+/** one row of the website's outputs table. */
+export interface ActionOutputRow {
+  name: string;
+  description: string;
+}
+
+/**
+ * The DATA the website's table is made of, read straight from `action.yml`.
+ *
+ * Split out from the renderer because this — not the file's byte layout — is
+ * what the drift guard compares. `test/uiInputDocs.test.ts` imports the
+ * committed module and deep-equals it against these rows, so the sibling repo
+ * stays free to format the generated file however it likes (its Prettier setup
+ * reflows long descriptions; ours does not) while a renamed, added, removed or
+ * reworded input still fails the build.
+ */
+export function actionRows(): {
+  inputs: ActionInputRow[];
+  outputs: ActionOutputRow[];
+} {
+  const manifest = parse(readFileSync(actionYmlPath, "utf8")) as ActionManifest;
+  return {
+    inputs: Object.entries(manifest.inputs ?? {}).map(([name, input]) => ({
+      name,
+      required: input.required === true,
+      default: input.default === undefined ? null : String(input.default),
+      description: flatten(input.description),
+    })),
+    outputs: Object.entries(manifest.outputs ?? {}).map(([name, output]) => ({
+      name,
+      description: flatten(output.description),
+    })),
+  };
+}
+
 /** Render the website's generated TS data module from `action.yml`. Values are
  * serialized with JSON.stringify, so any quote/newline/backtick/`${` in a
  * description becomes a correctly-escaped double-quoted string literal. */
 export function renderUiInputsModule(): string {
-  const manifest = parse(readFileSync(actionYmlPath, "utf8")) as ActionManifest;
-  const inputs = Object.entries(manifest.inputs ?? {});
-  const outputs = Object.entries(manifest.outputs ?? {});
+  const { inputs, outputs } = actionRows();
 
-  const inputRow = ([name, input]: [string, ActionInput]) =>
-    `  { name: ${JSON.stringify(name)}, required: ${input.required === true}, ` +
-    `default: ${input.default === undefined ? "null" : JSON.stringify(String(input.default))}, ` +
-    `description: ${JSON.stringify(flatten(input.description))} },`;
+  const inputRow = (row: ActionInputRow) =>
+    `  { name: ${JSON.stringify(row.name)}, required: ${row.required}, ` +
+    `default: ${row.default === null ? "null" : JSON.stringify(row.default)}, ` +
+    `description: ${JSON.stringify(row.description)} },`;
 
-  const outputRow = ([name, output]: [string, { description?: string }]) =>
-    `  { name: ${JSON.stringify(name)}, description: ${JSON.stringify(flatten(output.description))} },`;
+  const outputRow = (row: ActionOutputRow) =>
+    `  { name: ${JSON.stringify(row.name)}, description: ${JSON.stringify(row.description)} },`;
 
   return `${[
     "// GENERATED FILE — do not edit by hand.",
