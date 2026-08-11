@@ -6,7 +6,7 @@
 The code-level guardrails and the trust / data-privacy story — what happens to your code and who's in
 control. For vulnerability reporting and supported versions, see [SECURITY.md](../SECURITY.md).
 
-📖 **Full guide:** <https://infraweaver.dev/docs/security-model>
+📖 **Full guide:** <https://infraweaver.io/docs/security-model>
 
 > This page is generated from source by `pnpm docs:security` (see
 > `scripts/generate-security-docs.ts`). Edit the code, not this file — CI fails if it drifts.
@@ -41,6 +41,10 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
 - **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected.
 - **No stateful destroy.** A change that would destroy/replace stateful data is blocked (the plan
   gate, when creds are present, backs this with a real plan).
+- **No foreign IaC dialect.** A change that introduces syntax exclusive to a binary the repository
+  shows no sign of using — OpenTofu-only constructs in a Terraform estate, or Terraform 1.14-only
+  ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so
+  the gate never guesses which binary your pipeline runs.
 - **Never auto-merges.** A human always reviews; Infraweaver only ever opens a PR.
 - **Equivalence hard-fail (Refactor / config-preserving dependency bumps).** A refactor that cannot
   prove behaviour-preservation — same resource set, identical arguments, every relocated address
@@ -165,9 +169,9 @@ all — fails the run rather than executing unverified code. Infraweaver also re
 toolchain by piping a remote script into a shell; that path requires explicit opt-in via
 `INFRAWEAVER_ALLOW_REMOTE_INSTALL_SCRIPT`.
 
-CI workflows run with least-privilege tokens and SHA-pinned third-party actions. `pnpm sbom` builds
-a CycloneDX SBOM (`infraweaver.cdx.json`) from the same lockfile CI installs from, so a downstream
-scanner can answer
+CI workflows run with least-privilege tokens and SHA-pinned third-party actions. Each release ships
+a CycloneDX SBOM (`infraweaver.cdx.json`) alongside a signed build-provenance attestation
+(`npm publish --provenance` + `actions/attest-build-provenance`), so a downstream scanner can answer
 "does the new CVE in package X affect Infraweaver?" without cloning the repo. The SBOM also carries a
 detached **Ed25519** signature (`infraweaver.cdx.json.sig`, public key + fingerprint in the sibling
 `.sig.json`) so the inventory is verifiable offline with only the public key — the same primitive as

@@ -200,7 +200,7 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
  * tmpdir and return the absolute path to the settings file. The script
  * blocks state-mutating MCP tool calls when `agent_id` is non-empty (i.e.,
  * the call originates inside a Task/Agent subagent dispatch). See
- * action/agents/claudePretoolGate.ts for the contract.
+ * src/agents/claudePretoolGate.ts for the contract.
  *
  * Two paths register the gate:
  *   1. flag settings (`--settings <path>`) — covers non-CI runs (`pnpm dev:run`,
@@ -277,7 +277,7 @@ function writePretoolGateAssets(
  * path derives the same target via deriveSubagentModels); bump both together.
  *
  * The non-mutative + non-recursive contract is enforced by the prose system
- * prompt baked into the agent — see action/agents/reviewer.ts for why we
+ * prompt baked into the agent — see src/agents/reviewer.ts for why we
  * no longer wire per-agent `disallowedTools` here.
  */
 export function buildAgentsJson(routeAware?: {
@@ -1192,8 +1192,8 @@ const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
 // our deny rules — safe in CI because --dangerously-skip-permissions makes allow/ask irrelevant.
 // allowManagedHooksOnly prevents malicious project hooks from bypassing deny rules.
 // Per Claude Code permissions docs, Read(...) deny ALSO blocks file-reading Bash commands
-// (cat, head, tail, sed) and survives bypassPermissions mode. See wiki/security.md and
-// wiki/codex-auth.md.
+// (cat, head, tail, sed) and survives bypassPermissions mode. See
+// docs/security-model.md "Sandbox isolation".
 
 /**
  * env var carrying the gate-server URL to the Claude subprocess. the Stop
@@ -1302,7 +1302,7 @@ export function buildManagedSettings(
         // writes .git via native tools; real commits go through MCP git tools
         // outside this gate) + narrow Read/Grep/Glob(.git/config) read deny.
         // mirrors opencode's edit-blanket / read-narrow split. canonical:
-        // action/agents/nativeFsDenies.ts.
+        // src/agents/nativeFsDenies.ts.
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(process.env.HOME),
@@ -1371,7 +1371,7 @@ export const claude = agent({
     // to strip, since the ID is already in `provider.model` form (e.g.
     // `eu.anthropic.claude-opus-4-7`). detect via the env-var sentinel: if
     // BEDROCK_MODEL_ID is set and matches the resolved specifier, this is a
-    // bedrock route. see `wiki/model-resolution.md` for the routing pattern.
+    // bedrock route. see docs/models.md "Routing entries (Bedrock / Vertex)".
     const bedrockModelId = process.env[BEDROCK_MODEL_ID_ENV]?.trim();
     const isBedrockRoute =
       specifier !== undefined &&

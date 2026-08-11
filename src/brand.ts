@@ -31,7 +31,7 @@ export const TOKEN_PREFIX = "iwvr_";
 export const ENV_PREFIX = "INFRAWEAVER_";
 
 /** Primary domain — the Cloud API's default host and bearer-credential allowlist root. */
-export const PRIMARY_DOMAIN = "infraweaver.dev";
+export const PRIMARY_DOMAIN = "infraweaver.io";
 /** Default Cloud API base URL. */
 export const DEFAULT_API_URL = `https://${PRIMARY_DOMAIN}`;
 /** Docs subdomain, used in in-product setup links. */

@@ -164,7 +164,7 @@ runs:
   main: "src/entry.ts"
   # Always-run post step persists best-effort state that must survive
   # cancellation, timeouts, and unhandled errors in the main step. Today's
-  # only consumer: Codex auth.json refresh write-back. See wiki/codex-auth.md.
+  # only consumer: Codex auth.json refresh write-back.
   post: "src/entryPost.ts"
   post-if: "always()"
 

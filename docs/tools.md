@@ -1,9 +1,9 @@
 # Under the hood — tools
 
 The MCP tools the agent calls during a run, and the command-line binaries they shell out to. For
-using these tools from your IDE, see the [MCP server guide](https://infraweaver.dev/docs/mcp).
+using these tools from your IDE, see the [MCP server guide](https://infraweaver.io/docs/mcp).
 
-📖 **Full guide:** <https://infraweaver.dev/docs/tools>
+📖 **Full guide:** <https://infraweaver.io/docs/tools>
 
 Maintained on the Infraweaver docs site (the single source of truth). In-repo pointers for the
 compliance/documentation tool family (until the site page catches up):
@@ -47,11 +47,13 @@ compliance/documentation tool family (until the site page catches up):
   (`compliance/infraweaver-vex.cdx.json`); honest statuses only (`exploitable` / `in_triage`, never
   `not_affected` for an unfired control); signed the same way.
 - `terraform_emit_cost` — credential-free **idle-floor** cost analysis (`cost.md`): what the config
-  bills at ZERO traffic, priced from a bundled snapshot of public Azure list prices. No cloud
-  credentials, no pricing key, no network call at scan time. Reports only the deterministic portion —
-  reserved compute, provisioned gateways/caches — never a monthly total, because usage-dependent
-  lines (data processed, requests, egress) are not derivable from Terraform. Also lands as the
-  optional `cost` block in the signed evidence bundle. Writes are fenced to `cost.md`.
+  bills at ZERO traffic, priced from bundled snapshots of public **AWS and Azure** list prices. No
+  cloud credentials, no pricing key, no network call at scan time. Reports only the deterministic
+  portion — reserved compute, provisioned gateways/caches, load balancers, an EKS control plane —
+  never a monthly total, because usage-dependent lines (data processed, requests, egress) are not
+  derivable from Terraform. Each cloud is subtotalled in its **own currency** and the two are never
+  converted or added together. Also lands as the optional `cost` block in the signed evidence
+  bundle. Writes are fenced to `cost.md`. → [cost analysis](cost-analysis.md)
 - `terraform_module_docs` — evidence-backed module README on the Refactor flow (opt-in via the
   `docs` input): interface table parsed from the module's real variables/outputs, moved-address
   list, and the equivalence verdict — never hand-written prose. Writes are fenced to

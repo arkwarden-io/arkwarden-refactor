@@ -86,7 +86,7 @@ export interface ProviderConfig {
   /** credentials authored only via `infraweaver auth <provider>` — never
    * user-facing in `init`, never documented as a manual GHA secret. counted
    * for hasAnyKey / log-redaction purposes but excluded from any prompt /
-   * paste flow. CLI-managed magic. see wiki/codex-auth.md. */
+   * paste flow. CLI-managed magic. */
   managedCredentials?: readonly string[];
   models: Record<string, ModelDef>;
 }
@@ -597,7 +597,7 @@ export function getModelEnvVars(slug: string): string[] {
 /** managed credentials are authored only via `infraweaver auth <provider>` — they
  * count as "configured" for hasAnyKey-style UI checks but are never offered as
  * a manual-paste option in `init` or the AgentSettings env-var button row.
- * see `provider.managedCredentials` and wiki/codex-auth.md. */
+ * see `provider.managedCredentials`. */
 export function getModelManagedCredentials(slug: string): string[] {
   const parsed = parseModel(slug);
   const providerConfig = (providers as Record<string, ProviderConfig>)[

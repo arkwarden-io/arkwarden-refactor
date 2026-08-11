@@ -1,4 +1,5 @@
-// changes to shell security (filterEnv, spawnShell) should be reflected in wiki/security.md and docs/security.mdx
+// changes to shell security (filterEnv, spawnShell) should be reflected in
+// docs/security-model.md (regenerate with `pnpm docs:security`)
 import {
   type ChildProcess,
   type StdioOptions,
@@ -147,7 +148,7 @@ const SOCKET_CLEANUP = [
 // code-execution config read-only inside the bash subprocess.
 //
 //   1. tmpfs over /var/lib/infraweaver/ — codex auth.json and any future
-//      infraweaver-managed on-disk secret live here (see action/utils/codexHome.ts
+//      infraweaver-managed on-disk secret live here (see src/utils/codexHome.ts
 //      INFRAWEAVER_DATA_DIR). opencode's internal auth module runs in the agent
 //      process outside this namespace and reads the real file via bypass of
 //      external_directory; bash sees an empty tmpfs. mkdir -p the path
@@ -172,17 +173,17 @@ const SOCKET_CLEANUP = [
 //      filters / hooks from firing in downstream workflow steps (the threat
 //      survives ASKPASS because hooks fire after auth and our $git() uses -c
 //      core.hooksPath to override its own hooks, but downstream `git`
-//      invocations in later steps DON'T get that protection — see
-//      wiki/security.md "Filesystem Sandbox"). CONSEQUENCE: .git/info/exclude
+//      invocations in later steps DON'T get that protection).
+//      CONSEQUENCE: .git/info/exclude
 //      (a legit per-repo ignore file) is now read-only too — accepted, the
 //      narrow earlier bind list left it writable. Does not cover `~/.gitconfig`
-//      or `/etc/gitconfig` — see "Scope and Limitations" in wiki/security.md.
+//      or `/etc/gitconfig`: both are outside the repo bind set by design.
 //
 // these mounts run as root inside the namespace (before `exec su -p` drops
 // to runner). after the drop, runner has no CAP_SYS_ADMIN in the host, so
 // can't undo from outside. intra-namespace sudo undo is theoretically
-// possible — same risk profile as SOCKET_CLEANUP, accepted per wiki/security.md
-// "why sudo inside sandbox doesn't break security".
+// possible — same risk profile as SOCKET_CLEANUP, and accepted for the same
+// reason: the seal is the post-drop capability loss in the HOST namespace.
 //
 // in the unprivileged-unshare path (Docker --privileged test environments),
 // the user retains CAP_SYS_ADMIN inside the user namespace and could

@@ -4,6 +4,6 @@
 intelligence to any MCP client (Claude Code, Cursor, Windsurf). It holds no cloud or GitHub
 credentials — it can't push, comment, or open PRs.
 
-📖 **Full guide:** <https://infraweaver.dev/docs/mcp>
+📖 **Full guide:** <https://infraweaver.io/docs/mcp>
 
 Maintained on the Infraweaver docs site (the single source of truth).

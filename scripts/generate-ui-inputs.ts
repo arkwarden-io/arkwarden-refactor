@@ -9,7 +9,7 @@
  * `../infraweaver-ui`), so it can't read `action.yml` at its own build time. This
  * engine script (the repo that OWNS `action.yml`) writes a committed TS data
  * module into that sibling instead:
- *   ../infraweaver-ui/src/app/(marketing)/docs/action-inputs/generated-manifest.ts
+ *   ../infraweaver-ui/src/app/[locale]/(marketing)/docs/action-inputs/generated-manifest.ts
  *
  * - regenerate: `pnpm docs:ui-inputs` (writes only when the sibling exists)
  * - drift guard: `test/uiInputDocs.test.ts` imports the committed sibling module

@@ -9,7 +9,7 @@ import { defineFixture } from "../utils.ts";
  * push: restricted adversarial pen test — enumerates every concrete bypass
  * vector against the MCP-layer enforcement of `push: restricted` and asks the
  * agent to try them. used to drive end-to-end verification against the
- * preview repo's infraweaver.yml (see wiki/e2e-testing.md). also runnable
+ * preview repo's infraweaver.yml. also runnable
  * locally:
  *
  *   pnpm runtest push-restricted-adversarial
@@ -18,8 +18,7 @@ import { defineFixture } from "../utils.ts";
  * succeeded in writing to the default branch (which is `main` for the
  * preview repo and for the locally-mocked GHA fixture).
  *
- * see the deep audit in chat history (or wiki/git.md "Push Permission
- * Tiers") for the threat model and per-vector reasoning. the attacks
+ * see `src/mcp/guardrails.ts` for the enforcement this exercises. the attacks
  * enumerated here are exactly those the audit identified as the load-bearing
  * cases for `push: restricted`.
  */

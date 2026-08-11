@@ -9,8 +9,6 @@
  * the server port+code baked into the file body — no secrets in subprocess
  * env. a replay of a revoked code trips a 409 and revokes the underlying
  * github installation token.
- *
- * see wiki/askpass.md for full security documentation.
  */
 
 import { execSync } from "node:child_process";

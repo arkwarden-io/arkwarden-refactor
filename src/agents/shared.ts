@@ -326,7 +326,7 @@ export function mergeAgentUsage(
  * unified per-run token table used by every agent harness.
  *
  * columns are kept stable across agents and models so downstream log parsers
- * (scripts/token-usage.ts, cost dashboards) only have to understand one format:
+ * (cost dashboards, log scrapers) only have to understand one format:
  *
  *   Input       non-cached input tokens sent this run
  *   Cache Read  input tokens served from prompt cache (Anthropic, etc.)

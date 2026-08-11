@@ -5,7 +5,7 @@ import { log } from "#app/utils/cli";
 
 /**
  * skills bundled with the action runtime. the SKILL.md files live in
- * `action/skills/<name>/SKILL.md` and are read at runtime — no esbuild loader,
+ * `src/skills/<name>/SKILL.md` and are read at runtime — no esbuild loader,
  * no codegen. this matters because the preview / oss path runs `cli.ts` from
  * source (see `runCli.ts#runLocalCli`) where esbuild loaders don't apply.
  */

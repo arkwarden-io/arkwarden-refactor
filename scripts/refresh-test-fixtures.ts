@@ -5,14 +5,14 @@
  *
  * those tests used to hit live GitHub on every run, which made them
  * cred-gated (GH_TOKEN or GITHUB_APP_ID + GITHUB_PRIVATE_KEY) and
- * non-deterministic. they now read from action/mcp/__fixtures__/*.json,
+ * non-deterministic. they now read from src/mcp/__fixtures__/*.json,
  * which this script regenerates on demand.
  *
  * run with creds set (locally via .env, or in a CI cron with secrets):
  *
- *   GH_TOKEN=… node action/scripts/refresh-test-fixtures.ts
+ *   GH_TOKEN=… node scripts/refresh-test-fixtures.ts
  *   # or
- *   GITHUB_APP_ID=… GITHUB_PRIVATE_KEY=… node action/scripts/refresh-test-fixtures.ts
+ *   GITHUB_APP_ID=… GITHUB_PRIVATE_KEY=… node scripts/refresh-test-fixtures.ts
  *
  * commit the resulting fixture changes; review the diff before merging
  * (anything unexpected indicates real GitHub API drift).

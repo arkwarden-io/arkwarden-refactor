@@ -16,7 +16,7 @@ export { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary };
  * Repo-level learnings — operational facts about a repo (setup steps, test
  * commands, conventions, gotchas) that accumulate across agent runs and feed
  * back into future runs as durable context. Modeled on the PR-summary tmpfile
- * pattern (see action/utils/prSummary.ts):
+ * pattern (see src/utils/prSummary.ts):
  *
  *   1. server seeds `infraweaver-learnings.md` with the verbatim body of
  *      `Repo.learnings` (or empty for fresh repos), and parses headings
@@ -26,7 +26,7 @@ export { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary };
  *      to read just the sections relevant to the current task — file can
  *      grow large, but only targeted ranges hit the agent's context
  *   3. agent edits the file in place at end-of-run during the reflection
- *      turn (see action/agents/postRun.ts buildLearningsReflectionPrompt)
+ *      turn (see src/agents/postRun.ts buildLearningsReflectionPrompt)
  *   4. main.ts reads the file back at end-of-run and PATCHes
  *      `/api/repo/[owner]/[repo]/learnings` if the body changed
  *

@@ -446,8 +446,8 @@ async function acquireTokenViaGitHubApp(
 export async function ensureGitHubToken(): Promise<void> {
   // when OIDC is available, always mint a fresh token scoped to
   // GITHUB_REPOSITORY. the inherited GITHUB_TOKEN may be scoped to a
-  // different repo (e.g., runner token for infraweaver/app when tests
-  // target infraweaver-io/test-repo).
+  // different repo (e.g., this repo's own runner token when tests target
+  // infraweaver-io/test-repo).
   if (isOIDCAvailable()) {
     const token = await acquireNewToken();
     process.env.GITHUB_TOKEN = token;

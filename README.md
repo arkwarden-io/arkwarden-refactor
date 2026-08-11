@@ -108,7 +108,7 @@ non-deterministic plan) get a `> [!CAUTION]` banner and a `needs-human` label.
 
 A run is one **mode** — the verb it performs. Pin it with the `mode:` input for a deterministic CI
 run (the Terraform CI modes ship an engine-owned prompt that a workflow can't override), or omit it
-to let Infraweaver pick from the trigger. Full reference: **<https://infraweaver.dev/docs/modes>**.
+to let Infraweaver pick from the trigger. Full reference: **<https://infraweaver.io/docs/modes>**.
 
 | Mode | Commits? | What it does |
 | --- | :---: | --- |
@@ -167,14 +167,12 @@ with the Cloud MCP server's `infraweaver_verify_keyless` tool.
 
 #### Verifying Infraweaver itself
 
-Evidence over trust applies to us too: don't take the code on faith, check it. Infraweaver is consumed
-from `main`, so there are no published release artefacts — you verify the tree you're running and the
-inventory it builds.
+Evidence over trust applies to us too: don't take the release on faith, check it. Every version tag
+publishes a signed inventory of what went into it, attached to the GitHub Release.
 
 ```bash
-# 1. Build the CycloneDX SBOM from the same lockfile CI installs from, then
-#    Ed25519-sign it with your own key.
-pnpm sbom && pnpm sign:sbom
+# 1. Download the SBOM and its detached signature from the release.
+gh release download vX.Y.Z -p 'infraweaver.cdx.json*'
 
 # 2. Verify the signature offline — no network, no trust in npm or GitHub,
 #    using the public key shipped beside it.
@@ -183,35 +181,44 @@ infraweaver verify-evidence infraweaver.cdx.json infraweaver.cdx.json.sig pub.pe
 ```
 
 `infraweaver.cdx.json` is a **CycloneDX 1.7 SBOM of the locked dependency tree** — generated from
-`pnpm-lock.yaml` (what CI actually installed from), so it describes exactly what a run installs
+`pnpm-lock.yaml` (what CI actually installed from), so it describes exactly what a release installs
 rather than a re-resolution of it. If you need it for a CRA or procurement dossier, that file plus
-the verification step above is the artefact set.
+the verification above is the artefact set.
 
 > **What this does and does not prove.** The signature binds the inventory to bytes. It does not
 > assert the dependencies are free of vulnerabilities — that's what the SBOM is *for*: feed it to
 > your own scanner.
 
+<!-- -->
+
+> **Build provenance is not available yet.** GitHub artifact attestations and npm `--provenance`
+> both require a **public** source repository; this one is private today, so the release workflow
+> skips them deliberately rather than failing every release, and switches them on automatically if
+> the repo goes public. Until then the Ed25519 signature above is the verification path — it needs
+> no sigstore, no transparency log, and no trust in npm. npm **trusted publishing** (OIDC) is in
+> force regardless: this repo holds no long-lived npm token.
+
 ## Documentation
 
-The full guides live on the docs site, **<https://infraweaver.dev/docs>**. The repo keeps the
+The full guides live on the docs site, **<https://infraweaver.io/docs>**. The repo keeps the
 machine-generated references next to the code.
 
 | Doc                                              | What's in it                                                                                                                | Full guide                                 |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts)                                                              | —                                          |
-| Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://infraweaver.dev/docs/modes>          |
-| [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://infraweaver.dev/docs/configuration>  |
-| [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://infraweaver.dev/docs/security-model> |
+| Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://infraweaver.io/docs/modes>          |
+| [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://infraweaver.io/docs/configuration>  |
+| [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://infraweaver.io/docs/security-model> |
 | [Native rules](docs/native-rules.md)             | The `source: infraweaver` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |
 | [Policy authoring](docs/policy-authoring.md)     | Turning a written standard into reviewable Rego with `policy_author`, enforced by `policy_check`                            | —                                          |
-| [MCP server (local)](docs/mcp.md)                | `infraweaver mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://infraweaver.dev/docs/mcp>            |
-| MCP server (Cloud)                               | `@infraweaver/mcp-server` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent        | <https://infraweaver.dev/docs/mcp-cloud>      |
-| [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://infraweaver.dev/docs/tools>          |
+| [MCP server (local)](docs/mcp.md)                | `infraweaver mcp` in your IDE + pairing with HashiCorp's terraform-mcp-server                                                 | <https://infraweaver.io/docs/mcp>            |
+| MCP server (Cloud)                               | `npx -y infraweaver-mcp` — read a connected repo's Cloud findings, health score & signed evidence from your IDE agent         | <https://infraweaver.io/docs/mcp-cloud>      |
+| [Tools](docs/tools.md)                           | Every MCP tool the agent uses, and the CLI binaries they shell out to                                                       | <https://infraweaver.io/docs/tools>          |
 | [Supported models](docs/models.md)               | The model catalog and how selection works (generated)                                                                       | —                                          |
 
 ## Support
 
-- **Getting started / usage** — this README, the [docs](https://infraweaver.dev/docs), and the [`examples/`](examples/) workflows.
+- **Getting started / usage** — this README, the [docs](https://infraweaver.io/docs), and the [`examples/`](examples/) workflows.
 - **Bug reports & feature requests** — open a [GitHub issue](https://github.com/infraweaver-io/infraweaver-action/issues).
 - **Security vulnerabilities** — **don't** use a public issue; see [Security](#security) below.
 

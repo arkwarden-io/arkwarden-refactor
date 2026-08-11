@@ -1,7 +1,8 @@
 /**
- * Ed25519-signs the SBOM (`infraweaver.cdx.json`) so a consumer can prove the dependency
- * inventory they hold is the one this tree produces — the signing companion to
- * `generate-sbom.ts`. It is an offline, key-based signature verifiable
+ * Ed25519-signs the release SBOM (`infraweaver.cdx.json`) so a consumer can prove the
+ * dependency inventory they hold is the one Infraweaver published — the signing companion
+ * to `generate-sbom.ts`. `npm publish --provenance` + `attest-build-provenance` already
+ * bind the SBOM to *this build*; this adds an offline, key-based signature verifiable
  * with nothing but the public key, mirroring Cloud's `EVIDENCE_SIGNING_KEY` story and
  * reusing the exact same primitive as the action's runtime evidence signing
  * (`src/mcp/terraform/signing.ts`, verified by `infraweaver verify-evidence`).

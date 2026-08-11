@@ -45,12 +45,12 @@ describe("getApiUrl host allowlist", () => {
     else process.env.API_ALLOWED_HOSTS = savedHosts;
   });
 
-  it("allows infraweaver.dev and its subdomains", () => {
+  it("allows infraweaver.io and its subdomains", () => {
     delete process.env.API_ALLOWED_HOSTS;
-    process.env.API_URL = "https://infraweaver.dev";
-    expect(getApiUrl()).toBe("https://infraweaver.dev");
-    process.env.API_URL = "https://app.infraweaver.dev";
-    expect(getApiUrl()).toBe("https://app.infraweaver.dev");
+    process.env.API_URL = "https://infraweaver.io";
+    expect(getApiUrl()).toBe("https://infraweaver.io");
+    process.env.API_URL = "https://app.infraweaver.io";
+    expect(getApiUrl()).toBe("https://app.infraweaver.io");
   });
 
   it("allows localhost over http (local dev exemption)", () => {

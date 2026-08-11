@@ -1300,7 +1300,7 @@ export const opencode = agent({
     // install the subagent gate into opencode's auto-discovered plugin dir
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,
-    // so the re-emitter would be dead weight. see action/agents/opencodePlugin.ts.
+    // so the re-emitter would be dead weight. see src/agents/opencodePlugin.ts.
     const opencodePluginDir = join(
       homeEnv.XDG_CONFIG_HOME,
       "opencode",
@@ -1319,7 +1319,7 @@ export const opencode = agent({
 
     // materialize CODEX_AUTH_JSON into the runner's real $HOME/.local/share/
     // opencode/auth.json so OpenCode's CodexAuthPlugin picks it up. see
-    // action/utils/codexHome.ts and wiki/codex-auth.md.
+    // src/utils/codexHome.ts.
     const codexAuth = installCodexAuth();
 
     // OPENCODE_PERMISSION has absolute highest precedence (merged after managed/MDM configs).
@@ -1335,8 +1335,8 @@ export const opencode = agent({
     // only .git/config (narrow — broad .git read-blocks break orientation reads
     // like .git/HEAD, and ASKPASS keeps live tokens out of .git/config). `*` is
     // recursive in opencode's Wildcard dialect. grep/glob match the search
-    // pattern not a filepath, so they can't be path-denied (documented in
-    // wiki/security.md). canonical surfaces: action/agents/nativeFsDenies.ts.
+    // pattern not a filepath, so they can't be path-denied. canonical
+    // surfaces: src/agents/nativeFsDenies.ts.
     const permissionOverride = JSON.stringify({
       external_directory: { "*": "deny", "/tmp/*": "allow" },
       read: { "*": "allow", ...GIT_NATIVE_READ_DENY_OPENCODE },

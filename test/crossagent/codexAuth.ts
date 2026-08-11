@@ -111,7 +111,7 @@ export const test: TestRunnerOptions = {
   ],
   // forks + contributors without the Codex secret skip cleanly rather than
   // failing on `auth_materialized=✗` and (with fail-fast: true) cascading
-  // cancellation across the rest of the matrix. CI on `infraweaver/app` and
+  // cancellation across the rest of the matrix. CI on this repo and
   // dev-local with `.env` both have the secret and run the test as normal.
   skipIf: () => (process.env.CODEX_AUTH_JSON ? null : "CODEX_AUTH_JSON unset"),
 };

@@ -2,14 +2,14 @@
  * pure string helpers for capping and line-boundary-truncating the
  * `Repo.learnings` body. lives in its own module (vs alongside
  * `learnings.ts`) so the proprietary root app can re-export it through
- * `action/internal/index.ts` without dragging the entire MCP type graph
+ * `src/internal/index.ts` without dragging the entire MCP type graph
  * along — `learnings.ts` imports `ToolContext` for its runtime helpers,
  * and pulling that into the SDK-facing `internal` barrel expands the
  * type graph reachable from root `tsc` and `cf-worker-indexing` to every
- * tool module under `action/mcp/`. keeping these helpers MCP-free is the
+ * tool module under `src/mcp/`. keeping these helpers MCP-free is the
  * cheap structural fix.
  *
- * see `action/utils/learnings.ts` for the full learnings-file lifecycle.
+ * see `src/utils/learnings.ts` for the full learnings-file lifecycle.
  */
 
 /** maximum size of `Repo.learnings` body in chars. action truncates the

@@ -2,10 +2,10 @@
 //
 // The agent's NATIVE FS tools (Read/Write/Edit/Glob/Grep) run in the agent
 // process OUTSIDE the bash mount-namespace sandbox (FS_MOUNTS in
-// action/mcp/shell.ts), so they need an independent deny — without it a
+// src/mcp/shell.ts), so they need an independent deny — without it a
 // prompt-injected agent could plant a git filter or hook via the native edit
-// tool, bypassing the shell sandbox entirely. See wiki/security.md "Native
-// Tool Filesystem Sandbox".
+// tool, bypassing the shell sandbox entirely. See docs/security-model.md
+// "Sandbox isolation" for the layer this sits in.
 //
 // WRITES are denied across ALL of .git, READS only on .git/config:
 //   - nothing legitimately WRITES under .git via native tools — real commits

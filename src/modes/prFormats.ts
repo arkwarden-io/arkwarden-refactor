@@ -4,7 +4,7 @@ import { PRODUCT_NAME } from "#app/brand";
 // IncrementalReview review bodies. The two modes share the preamble +
 // cross-cutting + nitpicks shape; the only difference is scope (full PR for
 // Review vs delta against the prior infraweaver review for IncrementalReview).
-// Distinct from the agent-internal snapshot (action/utils/prSummary.ts) which
+// Distinct from the agent-internal snapshot (src/utils/prSummary.ts) which
 // has its own stable scaffold and is never shaped by user instructions — see
 // selectMode.ts for the firewall.
 export const PR_SUMMARY_FORMAT = `### Default format

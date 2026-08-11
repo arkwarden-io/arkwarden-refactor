@@ -1,4 +1,3 @@
-// changes to prompt assembly should be reflected in wiki/prompt.md
 import { execSync } from "node:child_process";
 import {
   type AgentId,
@@ -546,7 +545,7 @@ function assembleFullPrompt(ctx: {
   // server-parsed TOC is rendered inline so the agent can target line
   // ranges via its native file tool. the file body itself is never
   // inlined — that would re-inflate context every run and clutter CI
-  // logs. post-run reflection (action/agents/postRun.ts) is where
+  // logs. post-run reflection (src/agents/postRun.ts) is where
   // editing is encouraged.
   const learningsSection = buildLearningsSection({
     filePath: ctx.learningsFilePath,

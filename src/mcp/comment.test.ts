@@ -108,7 +108,7 @@ function makeCtx(overrides?: {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("API_URL", "https://infraweaver.dev");
+  vi.stubEnv("API_URL", "https://infraweaver.io");
 });
 
 afterEach(() => {

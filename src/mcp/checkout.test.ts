@@ -89,7 +89,7 @@ function parseTocEntries(toc: string) {
   return entries;
 }
 
-// fixture captured by action/scripts/refresh-test-fixtures.ts. running
+// fixture captured by scripts/refresh-test-fixtures.ts. running
 // the formatter against checked-in JSON keeps this test offline and
 // deterministic — re-fetch the fixture (with creds) when GitHub's
 // pulls.listFiles response shape changes, then review the snapshot diff.

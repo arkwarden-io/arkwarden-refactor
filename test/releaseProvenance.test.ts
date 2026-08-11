@@ -1,0 +1,175 @@
+/**
+ * Guard for our OWN release provenance.
+ *
+ * "Evidence over trust" is the product's whole pitch, so the release that ships
+ * it has to hold to the same standard. `release.yml` signs the SBOM with
+ * Ed25519, attests the build (`actions/attest-build-provenance`), and publishes
+ * to npm over OIDC trusted publishing. What was missing is what keeps it true: a
+ * check that a future edit can't quietly drop a link in that chain.
+ *
+ * The realistic regression is not "someone deletes the attestation step" — it is
+ * someone adding a NEW release asset to `gh release upload` and forgetting to add
+ * it to `subject-path`. The result is a release where some artefacts are attested
+ * and some are not, which looks fine and is worse than not attesting at all,
+ * because nobody re-checks a chain they believe is complete.
+ *
+ * ⚠️ Two links are gated on `repository.visibility == 'public'` and are INERT
+ * today, because this repo is private: GitHub artifact attestations need
+ * Enterprise Cloud on a private repo, and npm has refused `--provenance` from a
+ * private source repo since 2023-07-25. The workflow skips them rather than
+ * failing every release, and switches them on by itself if the repo goes public.
+ * That is exactly why they need a test — an inert step is the one nobody notices
+ * has rotted, and it must be correct on the day the visibility flips.
+ *
+ * This reads the workflow as text rather than parsing YAML: the assertions are
+ * about which strings appear in which step, and a parser would add a dependency
+ * to check a five-line property.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+import { ENV_PREFIX, PRODUCT_SLUG } from "#app/brand";
+
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const workflow = readFileSync(join(repoRoot, ".github", "workflows", "release.yml"), "utf8");
+
+const SBOM = `${PRODUCT_SLUG}.cdx.json`;
+
+/** The workflow with `#` comment lines dropped — for "must NOT appear" checks. */
+const executableLines = workflow
+  .split("\n")
+  .filter((l) => !l.trimStart().startsWith("#"))
+  .join("\n");
+
+/** Files listed on the `gh release upload` line (and its continuations). */
+function releaseAssets(): string[] {
+  const start = workflow.indexOf("gh release upload");
+  expect(start, "gh release upload step must exist").toBeGreaterThan(-1);
+  // the command spans continuation lines; take until the first line that ends
+  // without a trailing backslash.
+  const parts: string[] = [];
+  for (const line of workflow.slice(start).split("\n")) {
+    parts.push(line);
+    if (!line.trimEnd().endsWith("\\")) break;
+  }
+  return parts
+    .join(" ")
+    .split(/\s+/)
+    .filter((t) => /\.(json|sig|mjs|js|tgz)$/.test(t));
+}
+
+/** Paths inside the `attest-build-provenance` step's `subject-path` block. */
+function attestedSubjects(): string[] {
+  const step = workflow.indexOf("attest-build-provenance");
+  expect(step, "the release must be provenance-attested").toBeGreaterThan(-1);
+  const after = workflow.slice(workflow.indexOf("subject-path:", step));
+  const out: string[] = [];
+  for (const line of after.split("\n").slice(1)) {
+    const t = line.trim();
+    // the block ends at the next step / comment / key
+    if (!t || t.startsWith("- ") || t.startsWith("#") || /^[a-z-]+:/.test(t)) break;
+    out.push(t);
+  }
+  return out;
+}
+
+describe("release.yml provenance chain", () => {
+  it("attests every artefact it publishes as a release asset", () => {
+    // The regression this catches: a new asset added to the release but not to
+    // subject-path — a partially-attested release, which reads as a whole one.
+    const assets = releaseAssets();
+    expect(assets.length, "expected release assets to be listed").toBeGreaterThan(0);
+    const attested = attestedSubjects();
+    for (const asset of assets) {
+      expect(attested, `release asset ${asset} must be provenance-attested`).toContain(asset);
+    }
+  });
+
+  it("attests the built entrypoints consumers actually execute", () => {
+    // The SBOM describes the release; these are the release. Attesting the
+    // inventory but not the code would be the wrong half.
+    const attested = attestedSubjects();
+    for (const dist of ["dist/cli.mjs", "dist/index.js", "dist/internal.js"]) {
+      expect(attested).toContain(dist);
+    }
+  });
+
+  it("keeps the OIDC + attestation permissions the chain depends on", () => {
+    // Dropping either silently disables provenance: the attest step fails soft
+    // in some configurations, and npm trusted publishing needs id-token too.
+    expect(workflow).toMatch(/id-token:\s*write/);
+    expect(workflow).toMatch(/attestations:\s*write/);
+  });
+
+  it("gates the two public-repo-only links on visibility, and only those", () => {
+    // The honest shape while private: attestation and `npm publish --provenance`
+    // are conditional; everything else in the chain runs on every release. A
+    // future edit that drops the condition would fail every release; one that
+    // adds a condition elsewhere would silently skip a link.
+    const attestStep = workflow.slice(
+      workflow.lastIndexOf("- if:", workflow.indexOf("attest-build-provenance")),
+      workflow.indexOf("attest-build-provenance"),
+    );
+    expect(attestStep).toMatch(/repository\.visibility\s*==\s*'public'/);
+    expect(workflow).toMatch(
+      /if:.*repository\.visibility\s*==\s*'public'[\s\S]{0,200}npm publish[^\n]*--provenance/,
+    );
+    // ...and the private fallback still publishes, just unattested.
+    expect(workflow).toMatch(
+      /repository\.visibility\s*!=\s*'public'[\s\S]{0,120}npm publish(?![^\n]*--provenance)/,
+    );
+  });
+
+  it("never passes a long-lived npm credential — publishing is OIDC-only", () => {
+    // An empty NODE_AUTH_TOKEN is still a value, and npm prefers it over OIDC,
+    // so re-adding one silently breaks trusted publishing instead of erroring.
+    // Comment lines are excluded on purpose: the workflow NAMES both variables
+    // in a comment telling the next person not to add them back, and a guard
+    // that fired on its own warning would be deleted rather than obeyed.
+    expect(executableLines).not.toMatch(/NODE_AUTH_TOKEN|NPM_TOKEN/);
+  });
+
+  it("signs the SBOM fail-closed — a release never ships an unsigned inventory", () => {
+    // `sign:sbom` aborts when the signing key is unset (--allow-unsigned is the
+    // local-only escape hatch); the workflow must not pass that flag. This one
+    // is NOT visibility-gated: it is the verification path while private.
+    expect(workflow).toMatch(/pnpm run sign:sbom/);
+    expect(workflow).not.toMatch(/sign:sbom[^\n]*--allow-unsigned/);
+    expect(workflow).toMatch(new RegExp(`${ENV_PREFIX}SIGNING_KEY:\\s*\\$\\{\\{\\s*secrets\\.`));
+  });
+
+  it("pins every action it uses to a full commit SHA", () => {
+    // A release workflow resolving a float tag is the exact shape of the
+    // trivy-action half of the TeamPCP compromise.
+    const uses = [...workflow.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1] ?? "");
+    expect(uses.length).toBeGreaterThan(0);
+    for (const ref of uses) {
+      expect(ref, `${ref} must be SHA-pinned`).toMatch(/@[0-9a-f]{40}$/);
+    }
+  });
+});
+
+describe("README documents how to verify a release", () => {
+  const readme = readFileSync(join(repoRoot, "README.md"), "utf8");
+
+  it("gives the signature verification commands", () => {
+    // A signature nobody knows how to check is decoration. This is also the
+    // artefact set a CRA / procurement dossier points at.
+    expect(readme).toContain(`${PRODUCT_SLUG} verify-evidence ${SBOM}`);
+    expect(readme).toMatch(/gh release download/);
+  });
+
+  it("states what the signature does NOT prove", () => {
+    expect(readme).toMatch(/does not prove|do not prove|Neither asserts/i);
+  });
+
+  it("does not promise build provenance the private repo cannot produce", () => {
+    // The trap: copying the public-repo verification story would hand users a
+    // `gh attestation verify` that always fails, and claim an assurance this
+    // release does not carry. Say so instead.
+    expect(readme).not.toMatch(/gh attestation verify/);
+    expect(readme).toMatch(/provenance is not available yet/i);
+  });
+});

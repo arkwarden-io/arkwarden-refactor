@@ -30,7 +30,7 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  * to bootstrap /var/lib/infraweaver + place the sentinel; CI has passwordless
  * sudo.
  *
- * see wiki/security.md "Filesystem Sandbox" and src/mcp/shell.ts FS_MOUNTS.
+ * see FS_MOUNTS in src/mcp/shell.ts.
  */
 
 // module-level UUID interpolated into both the host-stage (repoSetup) and the

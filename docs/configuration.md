@@ -4,7 +4,7 @@ How to shape a run: modes, scoping, cloud credentials & the plan-only OIDC role,
 reporting, the `.infraweaver.yml`/`.infraweaver.json` repo config, scheduling & PR-flood control, and
 modules.
 
-📖 **Full guide:** <https://infraweaver.dev/docs/configuration>
+📖 **Full guide:** <https://infraweaver.io/docs/configuration>
 
 The configuration guide is maintained on the Infraweaver docs site (the single source of truth) so it
 isn't kept in two places. This repo still ships the machine-generated references —
@@ -52,7 +52,7 @@ access — Infraweaver only consumes output another tool produced):
 
 - `INFRAWEAVER_EXTERNAL_FINDINGS_PATH` — a CSPM / external findings feed (Wiz / Orca / Prisma, or any
   tool). Remediate calls `ingest_external_findings` to map each cloud alert back to the offending
-  Terraform resource and fix it. See the [ingestion guide](https://infraweaver.dev/docs/configuration#external-findings)
+  Terraform resource and fix it. See the [ingestion guide](https://infraweaver.io/docs/configuration#external-findings)
   and [`examples/ingest-cspm.yml`](../examples/ingest-cspm.yml).
   **Its text is untrusted:** a finding's `title` / `message` / `remediation` come from a third-party
   tool, so Markdown and HTML in them are neutralised at ingestion (they render as literal text in PR
@@ -72,5 +72,5 @@ scans every detected scannable language; `terraform` restores Terraform-only; or
 A detected-but-unscannable language (e.g. Pulumi) is reported as an honest coverage gap, never
 silently dropped. **Remediate (the proven `✗→✓` fix loop) is always Terraform-first regardless of
 this setting** — Infraweaver never fakes a fix proof for a format the machinery can't verify. See the
-[multi-language guide](https://infraweaver.dev/docs/configuration#multi-language-assess) and
+[multi-language guide](https://infraweaver.io/docs/configuration#multi-language-assess) and
 [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).

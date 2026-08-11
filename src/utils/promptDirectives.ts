@@ -164,8 +164,8 @@ export function withRefactorSource(prompt: string, source: RefactorSource | unde
 
 /**
  * The languages a run's user-facing PROSE can be written in. English is the
- * source/default; the others are the L1 marketing languages (see
- * `docs/I18N-AND-MULTI-REGION-PLAN.md` A.5). This governs LLM-authored
+ * source/default; the others are the L1 marketing languages — the same five
+ * the Cloud ships translations for. This governs LLM-authored
  * explanations only — never the Terraform, the identifiers, or the evidence.
  */
 export type UserFacingLanguage = "en" | "de" | "es" | "pl" | "ro";

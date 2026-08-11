@@ -21,8 +21,7 @@ import {
  *
  * invoke from the repo root:
  *   pnpm runtest [filters…]            # host, in-process — fast iteration (default)
- *   pnpm runtest:docker [filters…]     # local docker container that mocks GHA
- *   pnpm docker test/run.ts [filters…] # explicit container form (equivalent to `pnpm runtest:docker`)
+ *   pnpm docker test/run.ts [filters…] # local docker container that mocks GHA
  *
  * filters can be test names, tags, or agent names:
  *   pnpm runtest                    # run all tests (excludes adhoc-tagged tests)
@@ -37,7 +36,8 @@ import {
  *   - "agnostic": runs with opencode only, excluded when filtering by agent
  *   - "adhoc": excluded from default runs, must be explicitly requested
  *
- * see wiki/docker.md for when host vs container matters.
+ * the container matters when a test depends on the runner toolset (gh, jq,
+ * python3, sudo) or on Linux namespace behaviour the host can't reproduce.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

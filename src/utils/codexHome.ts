@@ -11,7 +11,7 @@
 // refresh (~1h). Codex auth is therefore best for short runs; longer runs rely
 // on OpenCode's in-process CodexAuthPlugin to refresh mid-run. `entryPost.ts`
 // still detects a mid-run rotation, but its hosted write-back is now a no-op
-// without a backend to persist to. See wiki/codex-auth.md.
+// without a backend to persist to.
 //
 // This utility then:
 //   1. parses + validates the env value
@@ -31,13 +31,11 @@
 //
 // Why `/var/lib/infraweaver/` and not `$HOME` in CI: bash via MCP runs inside a
 // mount namespace that overlays tmpfs on `/var/lib/infraweaver/` (see FS_MOUNTS
-// in action/mcp/shell.ts), so bash sees an empty dir while opencode's
+// in src/mcp/shell.ts), so bash sees an empty dir while opencode's
 // internal auth module — which runs in the agent process outside that
 // namespace — reads/writes the real file. `$HOME` can't be tmpfs-overlaid
 // without breaking the agent's legitimate need to access ~/.npm, ~/.cache,
 // etc.
-//
-// See [wiki/codex-auth.md] for the full data-flow picture.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -51,7 +49,7 @@ const CODEX_AUTH_ENV = "CODEX_AUTH_JSON";
 /** sandbox-hidden home for infraweaver-managed on-disk secrets in CI. bash via
  * MCP shell tmpfs-overlays this path; opencode's internal auth module
  * bypasses external_directory and reaches the real file. mirrors the
- * pattern in action/agents/claude.ts installManagedSettings.
+ * pattern in src/agents/claude.ts installManagedSettings.
  *
  * not used for codex auth in local dev — the sandbox is no-op there, so
  * the path doesn't matter. local dev keeps the existing $HOME path. */
@@ -76,7 +74,7 @@ export interface InstalledCodexAuth {
   /** refresh_token from the env at materialization time. post-hook
    * compares against the on-disk file after the run to detect whether
    * OpenCode refreshed during the session (only happens on long runs
-   * that span >50min — see wiki/codex-auth.md "Concurrency"). */
+   * that span >50min). */
   originalRefresh: string;
 }
 
@@ -196,7 +194,7 @@ function bootstrapInfraweaverDataDir(): void {
     throw new Error(
       `failed to bootstrap ${INFRAWEAVER_DATA_DIR} (required for codex auth in CI): ${err instanceof Error ? err.message : String(err)}. ` +
         `the MCP shell's mount-namespace sandbox cannot protect the auth file when it lives under $HOME, ` +
-        `and silently falling back would contradict the "three independent layers" claim in wiki/codex-auth.md. ` +
+        `and silently falling back would leave the auth file unprotected. ` +
         `passwordless sudo is required for codex auth on this runner — either configure it, or remove ` +
         `CODEX_AUTH_JSON from the run.`,
     );

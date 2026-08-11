@@ -164,7 +164,7 @@ export interface SpawnOptions {
  */
 export class TailBuffer {
   // explicit field declarations rather than constructor parameter properties:
-  // node's strip-only TS loader (used by action/test/run.ts in CI) rejects
+  // node's strip-only TS loader (used by test/run.ts in CI) rejects
   // `constructor(private readonly cap: number)` with ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX.
   private readonly cap: number;
   private buffer = "";

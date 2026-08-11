@@ -17,8 +17,14 @@ updates:
       time: "06:00"
       timezone: Europe/London
     open-pull-requests-limit: 10
+    # Conventional Commits, because `pr-validation.yml` gates the PR TITLE and
+    # Dependabot's prefix becomes that title. A bare `deps:` is not one of the
+    # allowed types, so every Dependabot PR failed the check. `prefix` + `include:
+    # scope` yields `build(deps): …` / `build(deps-dev): …`, which passes and lands
+    # in release-please's "Build & Dependencies" changelog section.
     commit-message:
-      prefix: "deps:"
+      prefix: "build"
+      include: "scope"
     # Supply-chain quarantine. A freshly published version is the window in which
     # a compromised or hijacked release is still undetected; waiting lets the
     # registry, the maintainers and the wider ecosystem catch it before it lands
@@ -50,8 +56,10 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/London
+    # `ci(deps): …` — same reason as above, routed to the CI changelog section.
     commit-message:
-      prefix: "deps:"
+      prefix: "ci"
+      include: "scope"
     # Same quarantine rationale as the npm ecosystem above. Actions are pinned to
     # SHAs, so a bump here rewrites the pin — exactly the mechanism a hijacked
     # action release would ride in on.

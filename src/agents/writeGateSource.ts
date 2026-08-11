@@ -1,14 +1,14 @@
 /**
  * The path-decision half of the write-time gates, emitted as source text that
  * both agent runtimes embed into the standalone scripts they drop in the run
- * tmpdir (see action/agents/claudePretoolGate.ts and
- * action/agents/opencodePlugin.ts).
+ * tmpdir (see src/agents/claudePretoolGate.ts and
+ * src/agents/opencodePlugin.ts).
  *
  * It lives in one place because the two runtimes previously derived their base
  * directory differently (the hook payload's `cwd` vs `process.cwd()`), which
  * would silently misalign every glob the moment one of them changed. Sharing
  * the source keeps a single definition of "is this write allowed", and keeps it
- * aligned with the push-time gates in action/mcp/guardrails.ts that re-check
+ * aligned with the push-time gates in src/mcp/guardrails.ts that re-check
  * the same globs.
  *
  * The emitted code is dependency-free (node builtins only) because the scripts
@@ -26,7 +26,7 @@ export const WRITE_GATE_HELPERS_SOURCE = `
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-// embedded verbatim from globToRegex in action/mcp/guardrails.ts via
+// embedded verbatim from globToRegex in src/mcp/guardrails.ts via
 // Function.prototype.toString, so these gates and the push-time guardrails
 // share one definition of glob membership rather than a copy that can drift.
 // The function is a self-contained named declaration, which is what keeps this

@@ -11,11 +11,11 @@
 //   pnpm docker --doctor            # versions of every baked tool
 //
 // the action's two main entrypoints default to the host (fast iteration).
-// `:docker` suffix wraps this script:
-//   pnpm dev:run [args…]               # host (this is the fast default)
-//   pnpm docker dev-run.ts [args…]        # === pnpm docker dev-run.ts [args…]
-//   pnpm runtest [filters…]         # host
-//   pnpm runtest:docker [filters…]  # === pnpm docker test/run.ts [filters…]
+// pass the script to this wrapper to run it in the container instead:
+//   pnpm dev:run [args…]                # host (this is the fast default)
+//   pnpm docker dev-run.ts [args…]      # container
+//   pnpm runtest [filters…]             # host
+//   pnpm docker test/run.ts [filters…]  # container
 //
 // the container is a baked ubuntu:24.04 image (see Dockerfile) with the
 // same toolset as GHA `ubuntu-24.04` runners. host env passes through
@@ -27,7 +27,6 @@
 //
 // rebuild is content-hash gated on Dockerfile + docker-entrypoint.sh.
 //
-// design rationale + gaps: wiki/docker.md.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -83,8 +82,8 @@ const HOST_ONLY_VARS = new Set([
   "ITERM_PROFILE",
   "ITERM_SESSION_ID",
   // outer-CI workflow-run identifiers — when the test suite runs inside
-  // infraweaver/app's CI, these refer to infraweaver/app's run, NOT the test repo
-  // the harness is acting against (e.g. infraweaver/test-repo). Anything inside
+  // this repo's own CI, these refer to THAT run, NOT the test repo the
+  // harness is acting against (e.g. infraweaver-io/test-repo). Anything inside
   // the action that uses them as keys to look up state on the test repo (most
   // notably `resolveRun()`'s `actions.listJobsForWorkflowRun(...)` call) will
   // 404. Filtering them here means the action sees them as undefined and
@@ -169,10 +168,10 @@ The host is reachable from inside the container at host.docker.internal
 (useful for scripts that hit your local dev server).
 
 The action's two main entrypoints have host (fast) and docker variants:
-  pnpm dev:run [args…]               # host — the fast default
-  pnpm docker dev-run.ts [args…]        # === pnpm docker dev-run.ts [args…]
-  pnpm runtest [filters…]         # host
-  pnpm runtest:docker [filters…]  # === pnpm docker test/run.ts [filters…]
+  pnpm dev:run [args…]                # host — the fast default
+  pnpm docker dev-run.ts [args…]      # container
+  pnpm runtest [filters…]             # host
+  pnpm docker test/run.ts [filters…]  # container
 
 Options:
   --build      rebuild the current image (otherwise rebuilt automatically

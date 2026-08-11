@@ -11,8 +11,7 @@
 // hook PUTs the rotated chain back to Infraweaver Postgres so the next run starts
 // from a fresh token. GH Actions secrets are read-only at runtime — there is
 // no API to write them back from inside a job — so a token stashed there
-// silently goes stale on the first refresh and the next run fails. See
-// wiki/codex-auth.md.
+// silently goes stale on the first refresh and the next run fails.
 //
 // Today's only job: detect a Codex auth refresh by diffing the on-disk
 // auth.json against the original refresh token (saved to GH Actions state

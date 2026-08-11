@@ -3,7 +3,7 @@
 Almost everything Infraweaver reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Four findings are the exception, because no upstream scanner can produce them. They carry
+Six findings are the exception, because no upstream scanner can produce them. They carry
 `source: infraweaver` and a `rule_id` of `infraweaver:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -192,11 +192,63 @@ and module inputs of the same name are ordinary and are never matched.
 
 ---
 
+## `cross-dialect-syntax` — band `verified`
+
+**Asserts:** the files Terraform loads use OpenTofu-exclusive syntax **and** the files OpenTofu
+loads use Terraform-exclusive syntax, so neither binary can parse this configuration — whichever one
+the pipeline runs.
+
+**Does not assert:** anything about a tree only *one* binary can apply. A repo of `.tf` files using
+`terraform { encryption { … } }` is a perfectly normal OpenTofu repo — OpenTofu reads `.tf` natively
+and `.tofu` is optional — so the rule stays silent there rather than guess which binary you run.
+
+The loading rule this turns on is the one most people do not know: **`.tofu` shadows `.tf`.** With
+`main.tf` and `main.tofu` in one directory, OpenTofu loads the `.tofu` and ignores the `.tf`
+entirely; Terraform never reads `.tofu` at all. That is the documented way to ship a module both
+binaries can apply, so the rule reasons about each binary's own *view* of the tree — a naive
+"this repo mixes dialects" check would fire on exactly the authors who did the compatible thing.
+
+The exclusive constructs, each taken from the upstream release notes rather than recall:
+
+| Construct | Exclusive to | Since |
+| --- | --- | --- |
+| `terraform { encryption { … } }` — client-side state encryption | OpenTofu | 1.7 |
+| `provider "x" { for_each = … }` — provider iteration | OpenTofu | 1.9 |
+| `source = "oci://…"` — OCI registry module source | OpenTofu | 1.10 |
+| `lifecycle { enabled = … }` — the `enabled` meta-argument | OpenTofu | 1.11 |
+| top-level `action "…" "…" { … }` blocks | Terraform | 1.14 |
+| `lifecycle { action_trigger { … } }` | Terraform | 1.14 |
+
+A bare `enabled = …` resource argument is **never** matched. OpenTofu nested its meta-argument inside
+`lifecycle` precisely so it could not collide with the hundreds of provider arguments already called
+`enabled`; matching the bare form would flag valid configuration in both dialects.
+
+The same construct list drives a **push-time guardrail**: a remediation that introduces syntax
+exclusive to a binary the repository shows no sign of using is refused before the push. The test is
+relative to what the repo already does — writing OpenTofu syntax into a demonstrably OpenTofu repo is
+fine — so the gate never guesses a runner either.
+
+---
+
+## `shadowed-configuration-file` — band `advisory`
+
+**Asserts:** two files in one directory share a base name across `.tf`/`.tofu`, and the loading rules
+mean exactly one of them is read.
+
+**Does not assert:** that this is a mistake. It is the documented way to ship one module both
+binaries can apply. It is reported so that an edit landing in the file the runner ignores is a
+*visible* risk rather than a silent no-op — the fix looks applied, the finding does not clear, and
+nothing in the diff explains why.
+
+---
+
 ## Compliance mapping
 
-All four map through the crosswalk like any other finding. `secret-persisted-to-state` lands on the
+All six map through the crosswalk like any other finding. `secret-persisted-to-state` lands on the
 existing `secrets-management` theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`); the two governance rules
-land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`); `deprecated-state-locking` lands on
+land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`), as do the two dialect rules — a tree no
+binary can apply, and a file the runner never loads, are both cases where the declared baseline is
+not what gets deployed; `deprecated-state-locking` lands on
 `patch-currency` (`SI-2`, `SA-22`) — a mechanism with an announced end date is exactly what `SA-22`
 (unsupported components) is for. Each fans out to CSF 2.0, the DORA RTS and the NCSC CAF
 automatically through the 800-53 spine.

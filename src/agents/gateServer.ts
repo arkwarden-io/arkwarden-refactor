@@ -1,6 +1,6 @@
 /**
  * gate server — localhost HTTP sidecar that returns Stop-hook decisions for
- * the Claude harness. the managed Stop hook (see `action/agents/claude.ts`)
+ * the Claude harness. the managed Stop hook (see `src/agents/claude.ts`)
  * curls this server on every stop and writes back the resulting
  * `{decision: "block", reason}` to inject a follow-up turn inside the live
  * `queryLoop`, replacing the pre-PR-#795 `--resume <sessionId>` subprocess.

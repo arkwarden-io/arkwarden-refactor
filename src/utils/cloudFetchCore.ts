@@ -26,7 +26,7 @@ function isLocalUrl(url: URL): boolean {
 /**
  * Operator-pinned extra hosts (comma-separated, exact hostnames) for a
  * self-hosted / alternate Cloud deployment — e.g. a Railway or custom-domain
- * backend that isn't under `*.infraweaver.dev`. This preserves the security
+ * backend that isn't under `*.infraweaver.io`. This preserves the security
  * property: the operator must *explicitly name the exact host* in
  * `API_ALLOWED_HOSTS` before any bearer credential is sent there; it only widens
  * the allowlist for hosts the operator already controls and configured.

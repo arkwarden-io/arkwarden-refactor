@@ -9,7 +9,7 @@ UK/EU public-sector) use. We take vulnerability reports seriously.
 **Do not open a public issue for security vulnerabilities.**
 
 Report privately via GitHub's [private vulnerability reporting](https://github.com/infraweaver-io/infraweaver-action/security/advisories/new)
-(Security → Report a vulnerability), or email **<security@infraweaver.dev>**.
+(Security → Report a vulnerability), or email **<security@infraweaver.io>**.
 
 Please include:
 
@@ -49,7 +49,7 @@ means: only test against your own repositories and installations, do not access,
 modify or retain data that is not yours, do not degrade the service for others,
 give us reasonable time to fix before public disclosure, and stop as soon as you
 have enough to write the report. If you are unsure whether something is in
-bounds, ask first at <security@infraweaver.dev> — asking is always in bounds.
+bounds, ask first at <security@infraweaver.io> — asking is always in bounds.
 
 This is not a bug-bounty programme; we pay no monetary rewards. We do credit
 researchers in the advisory unless you would rather we didn't.

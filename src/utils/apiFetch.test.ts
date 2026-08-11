@@ -48,7 +48,7 @@ describe("apiFetch", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("falls back to https://infraweaver.dev when API_URL is unset", async () => {
+  it("falls back to https://infraweaver.io when API_URL is unset", async () => {
     vi.stubEnv("API_URL", "");
     vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "");
     const fetchMock = stubFetch();
@@ -56,7 +56,7 @@ describe("apiFetch", () => {
     await apiFetch({ path: "/api/foo" });
 
     const [url] = lastFetchCall(fetchMock);
-    expect(url).toBe("https://infraweaver.dev/api/foo");
+    expect(url).toBe("https://infraweaver.io/api/foo");
   });
 
   it("adds the Vercel bypass secret as both a query param and a header", async () => {

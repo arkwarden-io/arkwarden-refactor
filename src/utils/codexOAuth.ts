@@ -1,13 +1,11 @@
 /**
  * Pure-stdlib (fetch + Buffer) Codex OAuth refresh + JWT exp decoding.
  *
- * Lives here (not in codexAuth.ts) so the Next.js server side can import it
- * via infraweaver/internal without dragging in node:child_process / spawn /
- * mkdtemp from the rest of codexAuth.ts. Used by:
- *   - action/utils/codexAuth.ts (re-exports refreshCodexAuthBody)
- *   - utils/codexSecretRotation.ts (server-side maybeRotate at run-context)
- *
- * See wiki/codex-auth.md for the end-to-end refresh lifecycle.
+ * Deliberately free of node:child_process / spawn / mkdtemp: the Cloud's
+ * Next.js server imports `refreshCodexAuthBody` through the
+ * `infraweaver/internal` entrypoint (`src/internal/index.ts`), and the
+ * process-spawning half of the Codex auth plumbing has no business in a server
+ * bundle. `src/utils/codexHome.ts` is the in-runner consumer.
  */
 
 export interface CodexAuthBody {

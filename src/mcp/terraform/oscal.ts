@@ -96,7 +96,7 @@ export interface OscalAssessmentResults {
   };
 }
 
-const NS = "https://infraweaver.dev/ns/oscal";
+const NS = "https://infraweaver.io/ns/oscal";
 
 /** name-based (v5-shaped) UUID from a seed, so output is reproducible.
  * Shared with the CycloneDX VEX emitter ([[vex]]) — both artefacts keep the

@@ -1,7 +1,7 @@
 /**
  * Fixed engine scaffolding strings, keyed by the run's user-facing `language`
  * (the `language:` action input — see `utils/payload.ts`). This is the small
- * message table the i18n plan (docs/I18N-AND-MULTI-REGION-PLAN.md A.5) calls for:
+ * message table the i18n design calls for:
  * the LLM-authored PROSE is localized by the vetted directive, but the fixed
  * wrapper text a renderer emits (section headers, empty-state notes) lives here.
  *

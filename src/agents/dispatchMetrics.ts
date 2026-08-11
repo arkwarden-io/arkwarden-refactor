@@ -7,7 +7,7 @@
  * The evaluation that adopted it named its own risk plainly: the bar to
  * dispatch *something* drops, each specialist re-reads the diff, so cost is
  * "plausibly neutral-to-slightly-up" — and the recommendation was to ship it
- * "behind a close watch on dispatch-rate/cost". See `docs/AGENT-HARDENING.md`.
+ * "behind a close watch on dispatch-rate/cost".
  *
  * That watch never existed. Tokens were summed for the whole run with no split
  * between the orchestrator and the subagents it dispatched, so the one number

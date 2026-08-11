@@ -29,4 +29,4 @@ allowBuilds:
 # Add an entry ONLY for a version you are landing inside its 24h window, and
 # delete it in the next change that touches this file — a dependency bump replaces
 # the entry so the new version is re-reviewed before it is exempted.
-minimumReleaseAgeExclude: []
+minimumReleaseAgeExclude: [ fastmcp@4.14.2, '@biomejs/biome@2.5.8', '@biomejs/cli-darwin-arm64@2.5.8', '@biomejs/cli-darwin-x64@2.5.8', '@biomejs/cli-linux-arm64-musl@2.5.8', '@biomejs/cli-linux-arm64@2.5.8', '@biomejs/cli-linux-x64-musl@2.5.8', '@biomejs/cli-linux-x64@2.5.8', '@biomejs/cli-win32-arm64@2.5.8', '@biomejs/cli-win32-x64@2.5.8' ]

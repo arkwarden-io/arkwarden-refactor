@@ -4,7 +4,7 @@
 
 > 🌐 **Sprachen:** [English (Original)](../../README.md) · **Deutsch** · [Español](README.es.md) · [Polski](README.pl.md) · [Română](README.ro.md)
 >
-> _Diese Übersetzung ist eine gekürzte Kurzfassung, die nur der Orientierung dient. Verbindlich und vollständig ist die [englische README](../../README.md); die gesamte Dokumentation liegt unter <https://infraweaver.dev/docs> vor._
+> _Diese Übersetzung ist eine gekürzte Kurzfassung, die nur der Orientierung dient. Verbindlich und vollständig ist die [englische README](../../README.md); die gesamte Dokumentation liegt unter <https://infraweaver.io/docs> vor._
 
 **Infraweaver bringt Ihr Terraform automatisch auf Best Practice — als überprüfbare Pull Requests.**
 
@@ -79,4 +79,4 @@ flowchart LR
 
 ---
 
-**Vollständige Dokumentation (Englisch):** <https://infraweaver.dev/docs> — Modes, Inputs, Compliance-Crosswalk und Beispiele. Für alles, was diese Kurzfassung nicht abdeckt, siehe die [englische README](../../README.md).
+**Vollständige Dokumentation (Englisch):** <https://infraweaver.io/docs> — Modes, Inputs, Compliance-Crosswalk und Beispiele. Für alles, was diese Kurzfassung nicht abdeckt, siehe die [englische README](../../README.md).

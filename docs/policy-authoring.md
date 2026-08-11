@@ -105,7 +105,7 @@ configuration.
 ## The control citation comes from the reviewed table
 
 The spec names a **theme**, not a control. The controls are then looked up through the same
-[compliance crosswalk](https://infraweaver.dev/docs/compliance) every other finding uses — the 800-53
+[compliance crosswalk](https://infraweaver.io/docs/compliance) every other finding uses — the 800-53
 spine plus the CSF 2.0 and DORA RTS layers riding on it.
 
 That is deliberate: a generated rule does not get to invent a control mapping. `encryption-at-rest`

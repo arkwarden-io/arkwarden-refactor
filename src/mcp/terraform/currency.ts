@@ -8,7 +8,7 @@
  *
  * Deliberately NOT a scanner source: results are advisory intelligence the
  * Remediate mode turns into `chore(deps)` upgrade PRs, not `Concern`s — the
- * finding baseline stays scanner-owned (see docs/workplan/04-implementation-plan.md).
+ * finding baseline stays scanner-owned.
  *
  * Degrades green everywhere: a per-source lookup failure is reported on that
  * row (`lookup: "error" | "not_found" | "unsupported_source"`), and only a

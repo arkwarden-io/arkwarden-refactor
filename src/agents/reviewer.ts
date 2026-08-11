@@ -13,9 +13,9 @@
  *   1. Machine-enforced PreToolUse gates intercept every state-mutating MCP
  *      tool call originating from a subagent session and refuse it before
  *      MCP runs. The deny set is derived per-run from each MCP tool's `mutates`
- *      flag (`subagentDeniedToolNames` in action/mcp/server.ts), embedded into
- *      action/agents/claudePretoolGate.ts (Claude Code's PreToolUse hook),
- *      and action/agents/opencodePlugin.ts (opencode's tool.execute.before
+ *      flag (`subagentDeniedToolNames` in src/mcp/server.ts), embedded into
+ *      src/agents/claudePretoolGate.ts (Claude Code's PreToolUse hook),
+ *      and src/agents/opencodePlugin.ts (opencode's tool.execute.before
  *      hook). Followed PR #796 which added runtime backstops inside
  *      checkout_pr / push_branch after a subagent-originated tool call
  *      clobbered an unrelated PR branch in zed-industries/cloud.

@@ -36,7 +36,7 @@ import {
 import type { ToolContext } from "#app/mcp/server";
 import type { Octokit } from "@octokit/rest";
 
-// fixtures captured by action/scripts/refresh-test-fixtures.ts; re-run
+// fixtures captured by scripts/refresh-test-fixtures.ts; re-run
 // (with creds) when GitHub's review/threads/listFiles response shape
 // changes, then review the snapshot diff.
 type ReviewFixture = FormatReviewDataInput & {

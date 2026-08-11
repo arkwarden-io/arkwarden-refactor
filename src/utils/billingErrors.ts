@@ -10,7 +10,7 @@
  *
  * Lives outside `main.ts` so adding a new error `code` branch is a one-file
  * edit that does not retrigger the full LLM CI matrix (`action/main.ts` is
- * in `action/test/coverage.ts::ALWAYS_RUN_ALL`).
+ * in `test/coverage.ts::ALWAYS_RUN_ALL`).
  */
 
 import { PRIMARY_DOMAIN, PRODUCT_NAME, STATUS_URL } from "#app/brand";
@@ -72,7 +72,7 @@ function billingConsoleUrl(
   owner: string,
   anchor: "billing" | "model-access",
 ): string {
-  return `https://infraweaver.dev/console/${encodeURIComponent(owner)}#${anchor}`;
+  return `https://infraweaver.io/console/${encodeURIComponent(owner)}#${anchor}`;
 }
 
 /**

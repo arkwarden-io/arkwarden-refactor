@@ -1,6 +1,6 @@
 /**
  * The write-time counterpart to the push-time path guardrails in
- * `action/mcp/guardrails.ts`.
+ * `src/mcp/guardrails.ts`.
  *
  * Those gates (`enforceRemediationPaths`, `enforceProtectedPaths`,
  * `assertNoVendoredModuleEdits`) all read `git diff <run-start> HEAD` — so they
@@ -13,7 +13,7 @@
  * SCOPE — this covers the agent's file-writing TOOLS, not every possible write.
  * It deliberately does not cover:
  *   - the MCP `shell` tool (`cat > f`, `tee`, `sed -i`), which is bounded by
- *     the OS sandbox in `action/mcp/shell.ts` rather than by these globs;
+ *     the OS sandbox in `src/mcp/shell.ts` rather than by these globs;
  *   - the file-emitting MCP tools (`terraform_emit_sarif`, `_emit_evidence`,
  *     `_emit_oscal`, `_emit_vex`, `terraform_module_docs`), whose output paths
  *     are confined to the workspace by `resolveWithinCwd` but not to
@@ -23,14 +23,14 @@
  *
  * The policy is published as a small JSON file in the run's tmpdir rather than
  * baked into the agent's gate script, because `select_mode` sets
- * `toolState.selectedMode` DURING the run (see action/mcp/selectMode.ts) while
+ * `toolState.selectedMode` DURING the run (see src/mcp/selectMode.ts) while
  * the gate script is written before the agent launches. The gate re-reads this
  * file on every tool call, so an auto-selected mode is picked up without
  * restarting the agent. No file (or a non-guarded mode) means no restriction —
  * exactly matching the push-time gates, which no-op outside a guarded mode.
  *
- * Both agent runtimes consume it: action/agents/claudePretoolGate.ts (Claude
- * Code `PreToolUse`) and action/agents/opencodePlugin.ts
+ * Both agent runtimes consume it: src/agents/claudePretoolGate.ts (Claude
+ * Code `PreToolUse`) and src/agents/opencodePlugin.ts
  * (`tool.execute.before`).
  */
 

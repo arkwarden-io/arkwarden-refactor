@@ -35,7 +35,7 @@ export const KEYLESS_SIGNING_ENV = "INFRAWEAVER_KEYLESS_SIGNING";
 
 /** The in-toto predicateType for a Infraweaver evidence attestation. */
 export const INFRAWEAVER_ATTESTATION_PREDICATE_TYPE =
-  "https://infraweaver.dev/attestations/evidence/v1" as const;
+  "https://infraweaver.io/attestations/evidence/v1" as const;
 
 /** DSSE payloadType for an in-toto statement (the Sigstore/in-toto convention). */
 const IN_TOTO_PAYLOAD_TYPE = "application/vnd.in-toto+json";

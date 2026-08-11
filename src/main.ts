@@ -1,4 +1,4 @@
-// changes to tool permissions should be reflected in wiki/granular-tools.md
+// changes to tool permissions should be reflected in docs/tools.md
 
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -93,7 +93,7 @@ export async function main(): Promise<MainResult> {
   // apply caller-supplied env overrides — JSON object forwarded as the
   // UNSAFE_OVERRIDES env var (NOT a `with:` input). gated by `actions:write`
   // on the repo and refuses integrity-critical names; see utils/overrides.ts
-  // for the deny-list and wiki/e2e-testing.md for usage + threat model.
+  // for the deny-list, its threat model and its usage.
   // the `unsafe` prefix is intentional: GH echoes the env-block value in the
   // step-header log, so the raw JSON is visible to anyone with `actions:read`.
   const overridesRaw = process.env.UNSAFE_OVERRIDES ?? "";
@@ -429,7 +429,7 @@ export async function main(): Promise<MainResult> {
     // seed the rolling PR summary tmpfile when the dispatcher requested it.
     // gated on event being a PR — issue/workflow_dispatch runs have no
     // summarySnapshot to maintain. file path is exposed to the agent via
-    // the select_mode response addendum (action/mcp/selectMode.ts).
+    // the select_mode response addendum (src/mcp/selectMode.ts).
     if (payload.generateSummary && payload.event.is_pr && payload.event.issue_number) {
       const previousSnapshot = await fetchPreviousSnapshot(toolContext, payload.event.issue_number);
       const filePath = await seedSummaryFile({ tmpdir, previousSnapshot });
@@ -585,7 +585,7 @@ export async function main(): Promise<MainResult> {
       // INFRAWEAVER_DATA_DIR (/var/lib/infraweaver) holds codex auth.json + any
       // future infraweaver-managed on-disk secrets. bash via MCP tmpfs-overlays
       // it; agent native FS tools deny it via the same secretDenyPaths plumbing
-      // used for vertex creds. see wiki/security.md "Filesystem Sandbox".
+      // used for vertex creds. see FS_MOUNTS in src/mcp/shell.ts.
       secretDenyPaths: [
         INFRAWEAVER_DATA_DIR,
         ...(vertexCredentials ? [vertexCredentials.secretDir] : []),

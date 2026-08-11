@@ -183,7 +183,7 @@ export const installNodeDependencies: PrepDefinition = {
     // `npm-shrinkwrap.json` + `package-lock.json`, etc.). when none is
     // present, the project either has no installable dependencies or
     // opts into install via a `setup` lifecycle hook
-    // (`action/utils/lifecycle.ts`); either way, eager prep should skip.
+    // (`src/utils/lifecycle.ts`); either way, eager prep should skip.
     if (!detected) {
       log.info(
         `» skipping ${packageManager} install: no lockfile found (would otherwise risk lockfile drift)`,

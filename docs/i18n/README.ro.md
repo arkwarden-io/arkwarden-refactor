@@ -4,7 +4,7 @@
 
 > 🌐 **Limbi:** [English (original)](../../README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Polski](README.pl.md) · **Română**
 >
-> _Această traducere este un rezumat prescurtat, doar orientativ. Versiunea obligatorie și completă este [README-ul în engleză](../../README.md); documentația integrală se află la <https://infraweaver.dev/docs>._
+> _Această traducere este un rezumat prescurtat, doar orientativ. Versiunea obligatorie și completă este [README-ul în engleză](../../README.md); documentația integrală se află la <https://infraweaver.io/docs>._
 
 **Infraweaver îți aduce Terraform-ul la cele mai bune practici automat — sub formă de pull request-uri care pot fi revizuite.**
 
@@ -79,4 +79,4 @@ flowchart LR
 
 ---
 
-**Documentația completă (în engleză):** <https://infraweaver.dev/docs> — modes, inputs, crosswalk de conformitate și exemple. Pentru tot ce nu acoperă acest rezumat, vezi [README-ul în engleză](../../README.md).
+**Documentația completă (în engleză):** <https://infraweaver.io/docs> — modes, inputs, crosswalk de conformitate și exemple. Pentru tot ce nu acoperă acest rezumat, vezi [README-ul în engleză](../../README.md).

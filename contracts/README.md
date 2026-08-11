@@ -30,7 +30,7 @@ The cost of two copies is that they can diverge. Both tests close that with a
 second assertion: when the sibling repo *is* checked out (local dev — the only
 place the format is actually edited), they byte-compare the two copies and fail
 if they differ. That check skips with a visible marker in isolated CI, the same
-honest-limit pattern `infraweaver-action/test/uiInputDocs.test.ts` uses.
+honest-limit pattern `infraweaver-test/uiInputDocs.test.ts` uses.
 
 So: change the format → regenerate this file from `policyToYaml` → copy it to the
 sibling repo → run both suites.

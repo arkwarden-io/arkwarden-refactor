@@ -60,7 +60,8 @@ export type PlanCommentResponsePayload = { error: string } | { commentId: number
 
 // IMPORTANT: this route authenticates via GitHub installation token (getEnrichedRepo),
 // NOT the Infraweaver API JWT (ctx.apiToken). use ctx.githubInstallationToken here.
-// see wiki/api-auth.md for the two auth patterns.
+// the two patterns are distinguished by which token the route needs, not by
+// the route's shape — read the `ctx` field it consumes.
 async function fetchExistingPlanComment(
   ctx: ToolContext,
   issueNumber: number,
