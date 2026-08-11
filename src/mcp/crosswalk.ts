@@ -27,9 +27,9 @@ import { log } from "#app/utils/cli";
  * verdict. No open crosswalk to UK frameworks exists; this is the wedge.
  */
 
-export const CROSSWALK_VERSION = "0.6.0";
+export const CROSSWALK_VERSION = "0.7.0";
 /** the date this rule-pack's framework references were last reviewed (absolute). */
-export const CROSSWALK_REVIEWED = "2026-07-26";
+export const CROSSWALK_REVIEWED = "2026-08-02";
 
 export interface ControlRef {
   /** the framework, e.g. "NCSC Cloud Security Principles". */
@@ -78,11 +78,7 @@ const CROSSWALK: CrosswalkRule[] = [
         control: "Secure Configuration",
         title: "Secure configuration",
       },
-      {
-        framework: "CIS Controls v8",
-        control: "3.11",
-        title: "Encrypt sensitive data at rest",
-      },
+      { framework: "CIS Controls v8", control: "3.11", title: "Encrypt sensitive data at rest" },
       {
         framework: "NHS DSPT",
         control: "Standard 1",
@@ -92,38 +88,19 @@ const CROSSWALK: CrosswalkRule[] = [
   },
   {
     theme: "encryption-in-transit",
-    signals: [
-      "tls",
-      "ssl",
-      "https",
-      "in transit",
-      "in-transit",
-      "insecure protocol",
-      "http ",
-    ],
+    signals: ["tls", "ssl", "https", "in transit", "in-transit", "insecure protocol", "http "],
     controls: [
       {
         framework: "NCSC Cloud Security Principles",
         control: "Principle 1",
         title: "Data in transit protection",
       },
-      {
-        framework: "CIS Controls v8",
-        control: "3.10",
-        title: "Encrypt sensitive data in transit",
-      },
+      { framework: "CIS Controls v8", control: "3.10", title: "Encrypt sensitive data in transit" },
     ],
   },
   {
     theme: "public-exposure",
-    signals: [
-      "public",
-      "0.0.0.0/0",
-      "publicly",
-      "anonymous",
-      "open to the internet",
-      "ingress",
-    ],
+    signals: ["public", "0.0.0.0/0", "publicly", "anonymous", "open to the internet", "ingress"],
     controls: [
       {
         framework: "NCSC Cloud Security Principles",
@@ -176,11 +153,7 @@ const CROSSWALK: CrosswalkRule[] = [
         control: "6.8",
         title: "Define and maintain role-based access control",
       },
-      {
-        framework: "NHS DSPT",
-        control: "Standard 4",
-        title: "Managing access",
-      },
+      { framework: "NHS DSPT", control: "Standard 4", title: "Managing access" },
     ],
   },
   {
@@ -203,69 +176,34 @@ const CROSSWALK: CrosswalkRule[] = [
         control: "Principle 13",
         title: "Audit information and alerting",
       },
-      {
-        framework: "CIS Controls v8",
-        control: "8.2",
-        title: "Collect audit logs",
-      },
-      {
-        framework: "NHS DSPT",
-        control: "Standard 7",
-        title: "Continuity planning / monitoring",
-      },
+      { framework: "CIS Controls v8", control: "8.2", title: "Collect audit logs" },
+      { framework: "NHS DSPT", control: "Standard 7", title: "Continuity planning / monitoring" },
       { framework: "SOC 2", control: "CC7.2", title: "Security monitoring" },
     ],
   },
   {
     theme: "backup-resilience",
-    signals: [
-      "versioning",
-      "backup",
-      "snapshot",
-      "retention",
-      "deletion protection",
-      "multi-az",
-    ],
+    signals: ["versioning", "backup", "snapshot", "retention", "deletion protection", "multi-az"],
     controls: [
       {
         framework: "NCSC Cloud Security Principles",
         control: "Principle 2",
         title: "Asset protection and resilience",
       },
-      {
-        framework: "NHS DSPT",
-        control: "Standard 7",
-        title: "Continuity planning",
-      },
-      {
-        framework: "CIS Controls v8",
-        control: "11.2",
-        title: "Perform automated backups",
-      },
+      { framework: "NHS DSPT", control: "Standard 7", title: "Continuity planning" },
+      { framework: "CIS Controls v8", control: "11.2", title: "Perform automated backups" },
     ],
   },
   {
     theme: "secrets-management",
-    signals: [
-      "secret",
-      "credential",
-      "password",
-      "hardcoded",
-      "plaintext",
-      "access key",
-      "token",
-    ],
+    signals: ["secret", "credential", "password", "hardcoded", "plaintext", "access key", "token"],
     controls: [
       {
         framework: "NCSC Cloud Security Principles",
         control: "Principle 10",
         title: "Identity and authentication",
       },
-      {
-        framework: "CIS Controls v8",
-        control: "16.4",
-        title: "Securely store credentials",
-      },
+      { framework: "CIS Controls v8", control: "16.4", title: "Securely store credentials" },
       {
         framework: "Cyber Essentials",
         control: "Secure Configuration",
@@ -297,11 +235,7 @@ const CROSSWALK: CrosswalkRule[] = [
         control: "12.2",
         title: "Establish and maintain a secure network architecture",
       },
-      {
-        framework: "Secure by Design",
-        control: "SbD-5",
-        title: "Segment networks",
-      },
+      { framework: "Secure by Design", control: "SbD-5", title: "Segment networks" },
     ],
   },
   {
@@ -331,11 +265,7 @@ const CROSSWALK: CrosswalkRule[] = [
         control: "Principle 10",
         title: "Identity and authentication",
       },
-      {
-        framework: "NHS DSPT",
-        control: "Standard 4",
-        title: "Managing access",
-      },
+      { framework: "NHS DSPT", control: "Standard 4", title: "Managing access" },
     ],
   },
   {
@@ -409,11 +339,7 @@ const CROSSWALK: CrosswalkRule[] = [
         control: "4.1",
         title: "Establish and maintain a secure configuration process",
       },
-      {
-        framework: "Secure by Design",
-        control: "SbD-3",
-        title: "Minimise the attack surface",
-      },
+      { framework: "Secure by Design", control: "SbD-3", title: "Minimise the attack surface" },
     ],
   },
   {
@@ -485,8 +411,7 @@ const CROSSWALK: CrosswalkRule[] = [
       {
         framework: "CIS Controls v8",
         control: "4.2",
-        title:
-          "Establish and maintain a secure configuration process for network infrastructure",
+        title: "Establish and maintain a secure configuration process for network infrastructure",
       },
       {
         framework: "GDS Service Standard",
@@ -511,6 +436,8 @@ const NIST_800_53_NAME = "NIST SP 800-53";
 const NIST_CSF_NAME = "NIST CSF 2.0";
 const DORA_RTS_NAME = "DORA RTS (EU) 2024/1774";
 const NCSC_CAF_NAME = "NCSC Cyber Assessment Framework";
+const NIS2_CIR_NAME = "NIS2 CIR (EU) 2024/2690";
+const GDPR_NAME = "GDPR security of processing";
 
 /**
  * Titles of every 800-53 control the hub references, keyed by display id
@@ -522,8 +449,7 @@ const NIST_800_53_TITLES: Record<string, string> = {
   "AC-4": "Information Flow Enforcement",
   "AC-6": "Least Privilege",
   "AC-6(1)": "Authorize Access to Security Functions",
-  "AC-6(10)":
-    "Prohibit Non-privileged Users from Executing Privileged Functions",
+  "AC-6(10)": "Prohibit Non-privileged Users from Executing Privileged Functions",
   "AC-17(2)": "Protection of Confidentiality and Integrity Using Encryption",
   "AU-2": "Event Logging",
   "AU-11": "Audit Record Retention",
@@ -613,26 +539,14 @@ interface HubLayer {
 const CSF_2_0_LAYER: HubLayer = {
   framework: NIST_CSF_NAME,
   requirements: [
-    {
-      id: "PR.DS-01",
-      title: "Data-at-rest protected",
-      nist: ["SC-28", "SC-28(1)"],
-    },
-    {
-      id: "PR.DS-02",
-      title: "Data-in-transit protected",
-      nist: ["SC-8", "SC-8(1)"],
-    },
+    { id: "PR.DS-01", title: "Data-at-rest protected", nist: ["SC-28", "SC-28(1)"] },
+    { id: "PR.DS-02", title: "Data-in-transit protected", nist: ["SC-8", "SC-8(1)"] },
     {
       id: "PR.DS-11",
       title: "Backups created, protected, and tested",
       nist: ["CP-6", "CP-9", "CP-10"],
     },
-    {
-      id: "PR.AA-01",
-      title: "Identities and credentials managed",
-      nist: ["IA-5", "IA-5(7)"],
-    },
+    { id: "PR.AA-01", title: "Identities and credentials managed", nist: ["IA-5", "IA-5(7)"] },
     {
       id: "PR.AA-03",
       title: "Users, services, and hardware authenticated",
@@ -643,36 +557,16 @@ const CSF_2_0_LAYER: HubLayer = {
       title: "Least-privilege access permissions enforced",
       nist: ["AC-3", "AC-6", "AC-6(1)"],
     },
-    {
-      id: "PR.PS-01",
-      title: "Configuration management practices applied",
-      nist: ["CM-2", "CM-6"],
-    },
-    {
-      id: "PR.PS-02",
-      title: "Software maintained and replaced by risk",
-      nist: ["SI-2", "SA-22"],
-    },
-    {
-      id: "PR.PS-04",
-      title: "Log records generated for monitoring",
-      nist: ["AU-2", "AU-12"],
-    },
+    { id: "PR.PS-01", title: "Configuration management practices applied", nist: ["CM-2", "CM-6"] },
+    { id: "PR.PS-02", title: "Software maintained and replaced by risk", nist: ["SI-2", "SA-22"] },
+    { id: "PR.PS-04", title: "Log records generated for monitoring", nist: ["AU-2", "AU-12"] },
     {
       id: "PR.IR-01",
       title: "Networks protected from unauthorized access",
       nist: ["SC-7", "SC-7(5)", "AC-4"],
     },
-    {
-      id: "DE.CM-09",
-      title: "Computing resources monitored for adverse events",
-      nist: ["SI-4"],
-    },
-    {
-      id: "ID.AM-02",
-      title: "Software and system inventories maintained",
-      nist: ["CM-8"],
-    },
+    { id: "DE.CM-09", title: "Computing resources monitored for adverse events", nist: ["SI-4"] },
+    { id: "ID.AM-02", title: "Software and system inventories maintained", nist: ["CM-8"] },
   ],
 };
 
@@ -705,46 +599,26 @@ const DORA_RTS_LAYER: HubLayer = {
       title: "Encryption of data at rest, in transit, and in use",
       nist: ["SC-28", "SC-28(1)", "SC-8", "SC-8(1)", "SC-13"],
     },
-    {
-      id: "RTS-7(1)",
-      title: "Cryptographic key lifecycle management",
-      nist: ["SC-12"],
-    },
+    { id: "RTS-7(1)", title: "Cryptographic key lifecycle management", nist: ["SC-12"] },
     {
       id: "RTS-8(2)(b)",
       title: "Backup, restore, and environment separation",
       nist: ["CP-6", "CP-9", "CP-10"],
     },
-    {
-      id: "RTS-10(4)",
-      title: "Patch identification and deployment",
-      nist: ["SI-2", "SA-22"],
-    },
-    {
-      id: "RTS-11(2)(a)",
-      title: "Access restrictions by data classification",
-      nist: ["AC-3"],
-    },
+    { id: "RTS-10(4)", title: "Patch identification and deployment", nist: ["SI-2", "SA-22"] },
+    { id: "RTS-11(2)(a)", title: "Access restrictions by data classification", nist: ["AC-3"] },
     {
       id: "RTS-11(2)(b)",
       title: "Secure configuration baselines minimising exposure",
       nist: ["CM-2", "CM-6"],
     },
-    {
-      id: "RTS-12(2)(a)",
-      title: "Log event scope and retention periods",
-      nist: ["AU-11"],
-    },
+    { id: "RTS-12(2)(a)", title: "Log event scope and retention periods", nist: ["AU-11"] },
     {
       id: "RTS-12(2)(c)",
       title: "Logging of access, ICT operations, and network traffic",
       nist: ["AU-2", "AU-12"],
     },
-    {
-      id: "RTS-13(a)",
-      title: "Network segregation and segmentation",
-      nist: ["AC-4", "SC-7"],
-    },
+    { id: "RTS-13(a)", title: "Network segregation and segmentation", nist: ["AC-4", "SC-7"] },
     {
       id: "RTS-13(d)",
       title: "Network access controls on unauthorised connections",
@@ -760,31 +634,15 @@ const DORA_RTS_LAYER: HubLayer = {
       title: "Securing traffic to internet and external connections",
       nist: ["SC-7", "SC-7(3)"],
     },
-    {
-      id: "RTS-13(h)",
-      title: "Firewall rule specification and review",
-      nist: ["SC-7(5)"],
-    },
-    {
-      id: "RTS-14(1)",
-      title: "Securing information in transit",
-      nist: ["SC-8", "SC-8(1)"],
-    },
-    {
-      id: "RTS-20(2)(a)",
-      title: "Unique identity and user account",
-      nist: ["IA-2"],
-    },
+    { id: "RTS-13(h)", title: "Firewall rule specification and review", nist: ["SC-7(5)"] },
+    { id: "RTS-14(1)", title: "Securing information in transit", nist: ["SC-8", "SC-8(1)"] },
+    { id: "RTS-20(2)(a)", title: "Unique identity and user account", nist: ["IA-2"] },
     {
       id: "RTS-21(a)",
       title: "Least-privilege and need-to-know access rights",
       nist: ["AC-6", "AC-6(1)"],
     },
-    {
-      id: "RTS-21(d)",
-      title: "Access restriction controls on ICT assets",
-      nist: ["AC-3"],
-    },
+    { id: "RTS-21(d)", title: "Access restriction controls on ICT assets", nist: ["AC-3"] },
     {
       id: "RTS-21(f)",
       title: "Strong authentication for privileged and remote access",
@@ -840,16 +698,8 @@ const NCSC_CAF_LAYER: HubLayer = {
       title: "Identity and Access Management (IdAM)",
       nist: ["AC-3", "IA-5", "IA-5(7)"],
     },
-    {
-      id: "B3.b",
-      title: "Data in Transit",
-      nist: ["SC-8", "SC-8(1)", "AC-17(2)"],
-    },
-    {
-      id: "B3.c",
-      title: "Stored Data",
-      nist: ["SC-28", "SC-28(1)", "SC-12", "SC-13"],
-    },
+    { id: "B3.b", title: "Data in Transit", nist: ["SC-8", "SC-8(1)", "AC-17(2)"] },
+    { id: "B3.c", title: "Stored Data", nist: ["SC-28", "SC-28(1)", "SC-12", "SC-13"] },
     // CM-7 (least functionality) is deliberately omitted, exactly as CSF
     // PR.PS-01 omits it: it would make every public-exposure finding claim
     // "Secure Configuration", a join the evidence does not support.
@@ -870,10 +720,144 @@ const NCSC_CAF_LAYER: HubLayer = {
 };
 
 /**
+ * NIS2 technical layer (XWALK-EU wave 1) — Commission Implementing Regulation
+ * (EU) 2024/2690 of 17 October 2024, the instrument that gives NIS2
+ * (Directive (EU) 2022/2555) **Art. 21(2)** its concrete technical and
+ * methodological form. Requirement ids are ANNEX point numbers, prefixed `CIR-`
+ * for exactly the reason the DORA layer prefixes `RTS-`: a bare "6.3" in a
+ * finding's `compliance[]` names nothing, and the Annex's numbering collides
+ * with every other decimal scheme in the flat pack namespace.
+ *
+ * ⚠️ SCOPE — READ BEFORE CITING. The CIR is **binding only on the entity types
+ * in its Article 1**: DNS providers, TLD registries, cloud computing providers,
+ * data-centre providers, CDNs, managed (security) service providers, online
+ * marketplaces/search engines/social platforms, and trust service providers.
+ * For every other NIS2 entity it is the Commission's reference expression of
+ * Art. 21(2), not law — persuasive, widely used by national authorities, but
+ * not directly applicable. Nothing here may present a mapping as "NIS2
+ * compliance"; it is evidence toward the Art. 21(2) technical measures as the
+ * CIR expresses them.
+ *
+ * HONESTY: 13 Annex sections, of which the config band is a minority. Incident
+ * handling, supply chain, HR security, training, crisis management, physical
+ * and environmental security are outside anything an IaC scan can observe, and
+ * even inside the mapped points the CIR asks whether a POLICY exists and is
+ * reviewed — code shows the resulting configuration, not the policy. The Cloud
+ * pack carries all 48 points so the published coverage % states that gap.
+ * EUR-Lex text is reusable commercially under Commission Decision 2011/833/EU.
+ */
+const NIS2_CIR_LAYER: HubLayer = {
+  framework: NIS2_CIR_NAME,
+  requirements: [
+    { id: "CIR-3.2", title: "Monitoring and logging", nist: ["AU-2", "AU-12", "SI-4"] },
+    {
+      id: "CIR-4.2",
+      title: "Backup and redundancy management",
+      nist: ["CP-6", "CP-9", "CP-10"],
+    },
+    // CM-7 omitted, as in CSF PR.PS-01 and CAF B4.b: it would make every
+    // public-exposure finding claim configuration management.
+    { id: "CIR-6.3", title: "Configuration management", nist: ["CM-2", "CM-6"] },
+    {
+      id: "CIR-6.4",
+      title: "Change management, repairs and maintenance",
+      nist: ["CM-3", "CM-4", "CM-5"],
+    },
+    { id: "CIR-6.6", title: "Security patch management", nist: ["SI-2", "SA-22"] },
+    { id: "CIR-6.7", title: "Network security", nist: ["SC-7", "SC-7(3)", "SC-7(5)"] },
+    { id: "CIR-6.8", title: "Network segmentation", nist: ["AC-4", "SC-7(5)"] },
+    {
+      id: "CIR-9.2",
+      title: "Cryptographic measures by classification",
+      nist: ["SC-28", "SC-28(1)", "SC-8", "SC-8(1)", "SC-12", "SC-13"],
+    },
+    { id: "CIR-11.2", title: "Management of access rights", nist: ["AC-3", "AC-6"] },
+    {
+      id: "CIR-11.3",
+      title: "Privileged and system administration accounts",
+      nist: ["AC-6(1)", "AC-6(10)"],
+    },
+    { id: "CIR-11.5", title: "Identification", nist: ["IA-2"] },
+    { id: "CIR-11.6", title: "Authentication", nist: ["IA-5", "IA-5(7)"] },
+    {
+      id: "CIR-11.7",
+      title: "Multi-factor authentication",
+      nist: ["IA-2(1)", "IA-2(2)", "IA-5(1)"],
+    },
+    { id: "CIR-12.4", title: "Asset inventory", nist: ["CM-8", "CM-12"] },
+  ],
+};
+
+/**
+ * GDPR security of processing (XWALK-EU wave 2) — Regulation (EU) 2016/679,
+ * **Art. 32** (security of processing) and **Art. 25** (data protection by
+ * design and by default). The narrowest possible scope on purpose: these two
+ * articles are the only ones in the GDPR whose obligations an infrastructure
+ * declaration can evidence at all.
+ *
+ * ⚠️ This is the layer most likely to be over-claimed, so the constraints are
+ * structural, not editorial:
+ *
+ * - The Article 32 measures are **risk-appropriate**, not prescriptive. "The
+ *   controller shall implement appropriate technical and organisational
+ *   measures … taking into account the state of the art, the costs of
+ *   implementation and the nature, scope, context and purposes of processing."
+ *   Whether a given configuration is appropriate is a controller's assessment;
+ *   a scanner can only show what was declared. Every mapping here is evidence
+ *   toward an Art. 32 measure, never a finding of compliance with it.
+ * - **Nothing here knows whether personal data is present.** A scan sees an
+ *   unencrypted bucket, not whether it holds personal data — which is what
+ *   makes Art. 32 apply in the first place. The mapping is conditional on a
+ *   fact the engine cannot observe, and the Cloud pack's descriptions say so.
+ * - Art. 32(1)(d) (regularly testing, assessing and evaluating), 32(2), 32(3)
+ *   and 32(4) are carried as pack rows with **no** scanner: they are process
+ *   and contractual obligations, and an IaC finding must never light them.
+ *
+ * EUR-Lex text is reusable commercially under Commission Decision 2011/833/EU.
+ */
+const GDPR_LAYER: HubLayer = {
+  framework: GDPR_NAME,
+  requirements: [
+    {
+      id: "GDPR-25(2)",
+      // "by default, personal data are not made accessible without the
+      // individual's intervention to an indefinite number of natural persons"
+      // — the public-object-storage case, almost verbatim.
+      title: "Data protection by default — accessibility limited",
+      nist: ["AC-3", "SC-7", "SC-7(3)"],
+    },
+    {
+      id: "GDPR-32(1)(a)",
+      title: "Pseudonymisation and encryption of personal data",
+      nist: ["SC-28", "SC-28(1)", "SC-8", "SC-8(1)", "SC-12", "SC-13"],
+    },
+    {
+      id: "GDPR-32(1)(b)",
+      // Deliberately anchored to confidentiality + resilience only. Widening it
+      // to the logging or configuration spine would make every finding of any
+      // kind cite the GDPR — the exact over-claim this layer must not make.
+      title: "Ongoing confidentiality, integrity, availability and resilience",
+      nist: ["AC-3", "AC-6", "SC-7", "SC-7(5)", "CP-10"],
+    },
+    {
+      id: "GDPR-32(1)(c)",
+      title: "Restore availability and access in a timely manner",
+      nist: ["CP-6", "CP-9"],
+    },
+  ],
+};
+
+/**
  * Every hub-anchored layer, in citation order. Adding a framework wave is one
  * more entry here plus the matching Cloud pack rows — no engine logic changes.
  */
-const HUB_LAYERS: HubLayer[] = [CSF_2_0_LAYER, DORA_RTS_LAYER, NCSC_CAF_LAYER];
+const HUB_LAYERS: HubLayer[] = [
+  CSF_2_0_LAYER,
+  DORA_RTS_LAYER,
+  NCSC_CAF_LAYER,
+  NIS2_CIR_LAYER,
+  GDPR_LAYER,
+];
 
 /**
  * The hub-derived control refs for a set of themes: the 800-53 spine controls
@@ -889,20 +873,12 @@ export function hubControlsForThemes(themes: string[]): ControlRef[] {
   }
   const refs: ControlRef[] = [];
   for (const id of [...nistIds].sort()) {
-    refs.push({
-      framework: NIST_800_53_NAME,
-      control: id,
-      title: NIST_800_53_TITLES[id] ?? id,
-    });
+    refs.push({ framework: NIST_800_53_NAME, control: id, title: NIST_800_53_TITLES[id] ?? id });
   }
   for (const layer of HUB_LAYERS) {
     for (const req of layer.requirements) {
       if (!req.nist.some((id) => nistIds.has(id))) continue;
-      refs.push({
-        framework: layer.framework,
-        control: req.id,
-        title: req.title,
-      });
+      refs.push({ framework: layer.framework, control: req.id, title: req.title });
     }
   }
   return refs;
@@ -1003,8 +979,7 @@ const THEME_TO_PACK_CONTROLS: Record<string, string[]> = {
 
 /** Deterministic, key-sorted serialization — the exact bytes the digest covers. */
 function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object")
-    return JSON.stringify(value) ?? "null";
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
   const obj = value as Record<string, unknown>;
   return `{${Object.keys(obj)
@@ -1121,9 +1096,7 @@ export interface CrosswalkReport {
  * honest `unmapped` list. Pure + deterministic. Carries the pack version + date
  * so the report is reproducible and clearly indicative.
  */
-export function buildCrosswalkReport(
-  concerns: ConcernForCrosswalk[],
-): CrosswalkReport {
+export function buildCrosswalkReport(concerns: ConcernForCrosswalk[]): CrosswalkReport {
   assertCrosswalkIntegrity();
   const entries: CrosswalkEntry[] = [];
   const unmapped: string[] = [];
@@ -1201,19 +1174,12 @@ export function controlMatchTokens(concern: {
  * framework / control / `framework|control` / title / theme (see
  * `controlMatchTokens`). Suppressed (accepted) concerns never count. Pure.
  */
-export function requiredControlViolations(
-  concerns: Concern[],
-  required: string[],
-): Concern[] {
+export function requiredControlViolations(concerns: Concern[], required: string[]): Concern[] {
   assertCrosswalkIntegrity();
-  const wanted = new Set(
-    required.map((r) => r.trim().toLowerCase()).filter(Boolean),
-  );
+  const wanted = new Set(required.map((r) => r.trim().toLowerCase()).filter(Boolean));
   if (wanted.size === 0) return [];
   return concerns.filter(
-    (c) =>
-      !c.suppression &&
-      controlMatchTokens(c).some((token) => wanted.has(token)),
+    (c) => !c.suppression && controlMatchTokens(c).some((token) => wanted.has(token)),
   );
 }
 
@@ -1226,9 +1192,7 @@ export const ComplianceCrosswalkParams = type({
     "severity?": type.string,
   })
     .array()
-    .describe(
-      "the concerns to map (pass the `concerns` array from terraform_scan/read_findings).",
-    ),
+    .describe("the concerns to map (pass the `concerns` array from terraform_scan/read_findings)."),
 });
 
 export function ComplianceCrosswalkTool(ctx: LocalToolContext) {

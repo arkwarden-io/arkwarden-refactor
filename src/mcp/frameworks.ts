@@ -131,6 +131,43 @@ export const FRAMEWORKS: readonly FrameworkDef[] = [
     hubAnchored: true,
   },
   {
+    // XWALK-EU wave 1. The Commission Implementing Regulation that expresses
+    // NIS2 Art. 21(2) as technical requirements. Cited as the CIR throughout:
+    // its Annex point numbers ("6.3") are not NIS2 article numbers, and the two
+    // must never be conflated the way DORA's RTS articles once were.
+    //
+    // ⚠️ The CIR BINDS only the Art. 1 entity types (DNS, TLD, cloud, data
+    // centre, CDN, managed/MSSP, marketplaces, search, social, trust services).
+    // For other NIS2 entities it is the reference expression of Art. 21(2), not
+    // directly applicable law — the `revision` string says so out loud because
+    // it is the auditor-facing provenance field.
+    id: "nis2-cir-2024-2690",
+    name: "NIS2 CIR (EU) 2024/2690",
+    authority: "European Commission",
+    jurisdiction: "EU",
+    revision: "Implementing Reg. (EU) 2024/2690, Annex (NIS2 Art. 21(2))",
+    reviewed: "2026-08-02",
+    // EUR-Lex text is reusable commercially under Commission Decision 2011/833/EU.
+    licence: "open-government",
+    tier: "maintained",
+    hubAnchored: true,
+  },
+  {
+    // XWALK-EU wave 2. Scoped to the two articles an infrastructure declaration
+    // can evidence — never "GDPR" whole, which would claim lawful basis,
+    // data-subject rights and transfers this product knows nothing about. The
+    // name carries the scope so no surface can shorten it to "GDPR" by accident.
+    id: "gdpr-security-of-processing",
+    name: "GDPR security of processing",
+    authority: "European Union",
+    jurisdiction: "EU",
+    revision: "Reg. (EU) 2016/679, Arts. 25 and 32",
+    reviewed: "2026-08-02",
+    licence: "open-government",
+    tier: "maintained",
+    hubAnchored: true,
+  },
+  {
     // B.2. The ACTUAL Cyber Assessment Framework — distinct from the entry
     // below, whose legacy `ncsc-caf` slug names the Cloud Security Principles.
     // Until this layer existed, nothing in the product could lawfully be

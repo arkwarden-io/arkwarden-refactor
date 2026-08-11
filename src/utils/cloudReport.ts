@@ -5,10 +5,7 @@ import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { riskScore } from "#app/mcp/terraform/risk";
-import {
-  scanSessionOf,
-  upgradeStatementOf,
-} from "#app/mcp/terraform/scanSession";
+import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import { captureProvenTransforms } from "#app/mcp/terraform/transformPacks";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 
@@ -72,8 +69,13 @@ export type CloudPosture = "clean" | "advisory" | "action-required";
 // CostOptimization) and the read-only posture verbs DriftDetect/ComplianceAudit
 // lower 1:1 onto matching Cloud enum values — apply the Cloud run_mode enum +
 // reportSchema additions BEFORE deploying this, or the run insert rejects.
-// (TerraformCodeReview is intentionally absent: like IncrementalReview it reports
-// as undefined → the server default, since it is a PR-review surface not a verb.)
+// DASH-1 (2026-08-01) reversed the old "PR-review surfaces report as undefined"
+// decision for IncrementalReview and its siblings. That reasoning held only while
+// the Cloud had nowhere to PUT a PR-scoped run: dropping the mode meant such a run
+// was indistinguishable from a misconfigured one. The Cloud now groups runs by
+// pull request, so the mode is the thing that makes the grouping legible.
+// (TerraformCodeReview remains absent — it is a review SURFACE reachable inside
+// other modes rather than a verb a workflow selects.)
 const RUN_MODES = new Set([
   "remediate",
   "assess",
@@ -86,6 +88,15 @@ const RUN_MODES = new Set([
   "costoptimization",
   "driftdetect",
   "complianceaudit",
+  // DASH-1 the PR-scoped verbs. These shipped long before they had anywhere to
+  // land: they reported as an UNKNOWN mode, so `normalizeMode` dropped them and
+  // the Cloud recorded the run with no mode at all — a SummarizePr run was
+  // indistinguishable from a misconfigured one. Apply the Cloud enum values
+  // BEFORE the engine that emits them, as with every addition above.
+  "summarizepr",
+  "incrementalreview",
+  "addressreviews",
+  "resolveconflicts",
 ]);
 
 // engine mode names that don't lower-case 1:1 onto the Cloud enum. The combined
@@ -104,6 +115,25 @@ export function derivePosture(concerns: Concern[]): CloudPosture {
     : "advisory";
 }
 
+/**
+ * DASH-1 — the pull request this run belongs to, from `GITHUB_REF`.
+ *
+ * GitHub sets `refs/pull/<n>/merge` (or `/head` on a fork) for every
+ * pull_request-triggered run, whatever the event type or the selected mode. That
+ * makes it a better source than the event payload: no plumbing through
+ * `toolState`, and it is simply ABSENT on a push or schedule run — which is
+ * exactly when there is no pull request to attribute the run to.
+ *
+ * Returns undefined for anything that isn't a PR ref, including a branch called
+ * something like `refs/pull-requests/9`.
+ */
+export function pullRequestNumber(ref: string | undefined): number | undefined {
+  const match = /^refs\/pull\/(\d+)\//.exec(ref ?? "");
+  if (!match) return undefined;
+  const n = Number(match[1]);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
 /** Map the engine mode name to the Cloud run_mode enum; undefined for an
  *  unknown/custom mode so the server applies its own default. */
 function normalizeMode(mode: string | undefined): string | undefined {
@@ -115,10 +145,7 @@ function normalizeMode(mode: string | undefined): string | undefined {
 
 /** the Cloud-bound refactor (modularise) verdict, mirrors infraweaver-ui
  *  reportSchema.run.refactor.equivalence_verdict. */
-export type RefactorVerdict =
-  | "equivalence-proven"
-  | "equivalence-failed"
-  | "proposed-unproven";
+export type RefactorVerdict = "equivalence-proven" | "equivalence-failed" | "proposed-unproven";
 
 /**
  * The refactor (modularise) proof for the Cloud report, or undefined on a
@@ -203,15 +230,19 @@ export function buildReportBody(toolState: ToolState) {
   }));
 
   const runNumber = Number(process.env.GITHUB_RUN_NUMBER);
+  // DASH-1 which pull request this run belongs to, so the Cloud can group runs by
+  // PR instead of only by repo. Read from GITHUB_REF (`refs/pull/<n>/merge`)
+  // rather than the event payload: it is present for EVERY pull_request-triggered
+  // run whatever the mode or event type, needs no plumbing through toolState, and
+  // is absent on a push/schedule run — which is exactly when there is no PR.
+  const prNumber = pullRequestNumber(process.env.GITHUB_REF);
   // The refactor (modularise) proof, present only on a Refactor run — keeps the
   // wire clean (and the server's run.refactor optional) on every other mode.
   const refactor = buildRefactorReport(toolState);
   // §5.12 the proven-fix patterns captured this run (a finding-type that went
   // ✗→✓). Only present when fix_memory is on (capture is gated in verify), and
   // deduped to one per finding-type. Cloud upserts these into the org library.
-  const provenFixes = dedupeCaptures(
-    scanSessionOf(toolState).provenFixCaptures ?? [],
-  ).map((p) => ({
+  const provenFixes = dedupeCaptures(scanSessionOf(toolState).provenFixCaptures ?? []).map((p) => ({
     finding_type: p.finding_type,
     source: p.source ?? undefined,
     canonical_class: p.canonical_class ?? undefined,
@@ -232,6 +263,23 @@ export function buildReportBody(toolState: ToolState) {
     upgradeStatementOf(session),
     session.transformMatches ?? [],
   );
+  // SKIP-1 — native scanner-skip directives with no corresponding concern. These
+  // are the suppressions the dashboard is otherwise BLIND to: the owning scanner
+  // drops the finding before it reaches our gate, posture or evidence bundle, so
+  // an org can carry a `#checkov:skip` that hides a real issue indefinitely and
+  // see nothing anywhere. Capped like `findings` so a pathological tree can't
+  // make the report unbounded.
+  const orphanNativeSkips = (session.orphanNativeSkips ?? []).slice(0, 500).map((s) => ({
+    file: s.file,
+    line: s.line,
+    tool: s.tool,
+    rule: s.rule,
+    // LLM01 / stored-XSS class: `reason` is the free text after the colon in a
+    // comment in the customer's own source. It is rendered as text, never HTML,
+    // and never interpolated into a prompt without the untrusted-data notice.
+    reason: s.reason,
+    expires: s.expires ?? undefined,
+  }));
   return {
     commit_sha: process.env.GITHUB_SHA || undefined,
     posture: derivePosture(concerns),
@@ -241,6 +289,12 @@ export function buildReportBody(toolState: ToolState) {
     findings,
     ...(provenFixes.length ? { proven_fixes: provenFixes } : {}),
     ...(provenTransforms.length ? { proven_transforms: provenTransforms } : {}),
+    // Sent even when EMPTY, unlike the two above. Cloud replaces the repo's set
+    // per report, so an omitted key and an empty array would be indistinguishable
+    // — and the run where the last orphan skip is finally cleaned up is exactly
+    // the run that has to clear the dashboard. Only omitted when no scan ran at
+    // all (undefined), which must not be read as "all clear".
+    ...(session.orphanNativeSkips ? { orphan_native_skips: orphanNativeSkips } : {}),
     run: {
       run_number: Number.isInteger(runNumber) ? runNumber : undefined,
       // The CI run's native id — the same value patchWorkflowRunFields PATCHes
@@ -248,6 +302,9 @@ export function buildReportBody(toolState: ToolState) {
       // to the run row this report creates.
       external_run_id: process.env.GITHUB_RUN_ID || undefined,
       mode: normalizeMode(toolState.selectedMode),
+      // DASH-1 — undefined on a push/schedule run, which is what tells the Cloud
+      // this run belongs to the repo's posture rather than to a pull request.
+      pr_number: prNumber,
       trigger: process.env.GITHUB_EVENT_NAME || undefined,
       status: "success" as const,
       // The engine crosswalk revision each finding's `compliance[]` was computed
@@ -282,9 +339,7 @@ export async function reportToCloud(input: {
   // Prefer the explicit org token; otherwise fall back to a tokenless OIDC token.
   const credential = await resolveCloudCredential(input.apiToken);
   if (!credential) {
-    log.debug(
-      "cloud report skipped: no credential (api_token absent + OIDC unavailable)",
-    );
+    log.debug("cloud report skipped: no credential (api_token absent + OIDC unavailable)");
     return;
   }
 
@@ -305,12 +360,8 @@ export async function reportToCloud(input: {
       log.warning(`cloud report rejected (${response.status}): ${detail}`);
       return;
     }
-    log.info(
-      `» reported ${body.findings.length} finding(s) to ${PRODUCT_NAME} Cloud`,
-    );
+    log.info(`» reported ${body.findings.length} finding(s) to ${PRODUCT_NAME} Cloud`);
   } catch (error) {
-    log.warning(
-      `cloud report failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    log.warning(`cloud report failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

@@ -34,3 +34,35 @@ honest-limit pattern `infraweaver-action/test/uiInputDocs.test.ts` uses.
 
 So: change the format → regenerate this file from `policyToYaml` → copy it to the
 sibling repo → run both suites.
+
+---
+
+## `policy-rule-selftest.json` — the §5.2 rule-spec semantics
+
+The second seam, and the only one that pins **logic** rather than a file format.
+
+A compliance officer authors a policy rule as a closed SPEC (one resource type,
+one dotted attribute, one of twelve operators, a required `when_absent`). Both
+sides then have to agree on what that spec MEANS:
+
+| Side | Test | Asserts |
+|------|------|---------|
+| Cloud gate | `infraweaver-ui/tests/policy-rule-contract.test.ts` | `policy-rule-spec.ts` validates, evaluates and self-tests each case identically |
+| Engine emitter | `infraweaver-action/src/mcp/terraform/policyAuthor.contract.test.ts` | `policyAuthor.ts` reaches the same verdicts before it emits Rego |
+
+**Why this one matters more than the YAML seam.** Rego fails *silently*: a rule
+referencing a field the plan JSON does not have is not an error, it is vacuously
+satisfied, so it never denies. A policy that reads as enforced and passes
+everything is worse than no policy, because a control owner ticks the box and
+nothing in the diff shows it.
+
+Both sides therefore refuse such a rule — the Cloud when a human saves it into
+the org library, the engine when the agent tries to emit it. If the two ever
+disagree, an org can store a rule the engine will never emit, and the refusal
+that protects them silently stops existing. The `VACUOUS` case in the fixture is
+the one that matters most; it must stay.
+
+**Hand-authored, not generated.** Unlike `cloud-suppressions.infraweaver.yml`, this
+file is the SPECIFICATION rather than an emitted artifact — do not "regenerate"
+it. Add a case when you add an operator or change `when_absent` handling, and
+update both sides in the same change.

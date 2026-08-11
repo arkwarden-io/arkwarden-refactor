@@ -1,0 +1,192 @@
+{
+  "$comment": "§5.2 cross-repo contract. See contracts/README.md. Committed in BOTH repos; each side's test reads its OWN copy. Regenerate nothing — this file is hand-authored and is the SPECIFICATION, not an emitted artifact.",
+  "version": 1,
+  "purpose": "Pin the rule-spec SEMANTICS the engine's policyAuthor.ts and the Cloud's policy-rule-spec.ts must agree on. The Cloud refuses a vacuous rule at authoring time; the engine refuses one at emit time. If the two disagree, an org can save a rule the engine would never have emitted — a policy that reads as enforced and passes everything, which is the exact failure §5.2 exists to prevent.",
+  "cases": [
+    {
+      "name": "equals with when_absent=violation — the encryption shape",
+      "spec": {
+        "id": "s3-sse-aes256",
+        "title": "S3 buckets must use AES256 server-side encryption",
+        "source_requirement": "All object storage shall be encrypted at rest using AES-256.",
+        "resource_type": "aws_s3_bucket",
+        "attribute": "server_side_encryption_configuration.rule.apply_server_side_encryption_by_default.sse_algorithm",
+        "operator": "equals",
+        "value": "AES256",
+        "when_absent": "violation",
+        "severity": "high",
+        "theme": "encryption-at-rest",
+        "message": "Set sse_algorithm to AES256."
+      },
+      "valid": true,
+      "selfTest": { "passed": true, "deniesSomething": true },
+      "evaluate": [
+        {
+          "values": {
+            "server_side_encryption_configuration": {
+              "rule": { "apply_server_side_encryption_by_default": { "sse_algorithm": "AES256" } }
+            }
+          },
+          "violates": false
+        },
+        {
+          "values": {
+            "server_side_encryption_configuration": {
+              "rule": { "apply_server_side_encryption_by_default": { "sse_algorithm": "aws:kms" } }
+            }
+          },
+          "violates": true
+        },
+        { "values": {}, "violates": true }
+      ]
+    },
+    {
+      "name": "not_equals with when_absent=compliant — the acl shape, same form, opposite answer",
+      "spec": {
+        "id": "s3-not-public-read",
+        "title": "S3 buckets must not be public-read",
+        "source_requirement": "Object storage shall not be publicly readable.",
+        "resource_type": "aws_s3_bucket",
+        "attribute": "acl",
+        "operator": "not_equals",
+        "value": "public-read",
+        "when_absent": "compliant",
+        "severity": "critical",
+        "theme": "public-exposure",
+        "message": "Remove acl = public-read."
+      },
+      "valid": true,
+      "selfTest": { "passed": true, "deniesSomething": true },
+      "evaluate": [
+        { "values": { "acl": "private" }, "violates": false },
+        { "values": { "acl": "public-read" }, "violates": true },
+        { "values": {}, "violates": false }
+      ]
+    },
+    {
+      "name": "a list segment is flattened and the rule must hold for EVERY element",
+      "spec": {
+        "id": "sg-no-world-ingress",
+        "title": "Security groups must not allow 0.0.0.0/0 ingress",
+        "source_requirement": "Inbound access from the public internet shall be denied by default.",
+        "resource_type": "aws_security_group",
+        "attribute": "ingress.cidr_blocks",
+        "operator": "not_equals",
+        "value": "0.0.0.0/0",
+        "when_absent": "compliant",
+        "severity": "critical",
+        "theme": "network-segmentation",
+        "message": "Remove the 0.0.0.0/0 ingress rule."
+      },
+      "valid": true,
+      "selfTest": { "passed": true, "deniesSomething": true },
+      "evaluate": [
+        { "values": { "ingress": [{ "cidr_blocks": ["10.0.0.0/8"] }] }, "violates": false },
+        {
+          "$comment": "one bad element out of two is a violation — universality is the whole point",
+          "values": {
+            "ingress": [{ "cidr_blocks": ["10.0.0.0/8", "0.0.0.0/0"] }]
+          },
+          "violates": true
+        }
+      ]
+    },
+    {
+      "name": "gte is type-guarded — a string operand never compares true",
+      "spec": {
+        "id": "rds-backup-retention",
+        "title": "RDS backup retention must be at least 7 days",
+        "source_requirement": "Database backups shall be retained for no less than seven days.",
+        "resource_type": "aws_db_instance",
+        "attribute": "backup_retention_period",
+        "operator": "gte",
+        "value": 7,
+        "when_absent": "violation",
+        "severity": "medium",
+        "theme": "backup-resilience",
+        "message": "Set backup_retention_period to 7 or more."
+      },
+      "valid": true,
+      "selfTest": { "passed": true, "deniesSomething": true },
+      "evaluate": [
+        { "values": { "backup_retention_period": 7 }, "violates": false },
+        { "values": { "backup_retention_period": 30 }, "violates": false },
+        { "values": { "backup_retention_period": 1 }, "violates": true },
+        {
+          "$comment": "Rego orders across types ('7' >= 7 unguarded); a string must NOT satisfy gte",
+          "values": { "backup_retention_period": "30" },
+          "violates": true
+        }
+      ]
+    },
+    {
+      "name": "VACUOUS — present with when_absent=compliant can never fire",
+      "$comment": "The failure mode that matters. Every fixture agrees with the rule, but only because the rule denies nothing. Both sides must REFUSE this, not pass it.",
+      "spec": {
+        "id": "vacuous-present",
+        "title": "Tags must be present",
+        "source_requirement": "Resources shall be tagged.",
+        "resource_type": "aws_s3_bucket",
+        "attribute": "tags",
+        "operator": "present",
+        "when_absent": "compliant",
+        "severity": "low",
+        "theme": "logging-audit",
+        "message": "Add tags."
+      },
+      "valid": true,
+      "selfTest": { "passed": false, "deniesSomething": false }
+    },
+    {
+      "name": "INVALID — matches without both example values",
+      "$comment": "No fixture value can be derived from an arbitrary regex, so the vacuity check would be guesswork. Both sides must reject the spec outright.",
+      "spec": {
+        "id": "bucket-name-prefix",
+        "title": "Bucket names must start with the org prefix",
+        "source_requirement": "Storage buckets shall carry the organisation naming prefix.",
+        "resource_type": "aws_s3_bucket",
+        "attribute": "bucket",
+        "operator": "matches",
+        "value": "^acme-",
+        "when_absent": "violation",
+        "severity": "low",
+        "theme": "logging-audit",
+        "message": "Prefix the bucket name with acme-."
+      },
+      "valid": false
+    },
+    {
+      "name": "INVALID — an operator that takes no operand was given one",
+      "spec": {
+        "id": "bad-operand",
+        "title": "Public access block must be present",
+        "source_requirement": "Public access blocks shall be configured.",
+        "resource_type": "aws_s3_bucket",
+        "attribute": "public_access_block",
+        "operator": "present",
+        "value": "yes",
+        "when_absent": "violation",
+        "severity": "high",
+        "theme": "public-exposure",
+        "message": "Configure a public access block."
+      },
+      "valid": false
+    },
+    {
+      "name": "INVALID — theme is not a reviewed crosswalk theme, so no control could be cited",
+      "spec": {
+        "id": "made-up-theme",
+        "title": "Buckets must be encrypted",
+        "source_requirement": "Storage shall be encrypted.",
+        "resource_type": "aws_s3_bucket",
+        "attribute": "server_side_encryption_configuration",
+        "operator": "present",
+        "when_absent": "violation",
+        "severity": "high",
+        "theme": "totally-made-up",
+        "message": "Encrypt the bucket."
+      },
+      "valid": false
+    }
+  ]
+}

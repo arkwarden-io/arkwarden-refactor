@@ -8,17 +8,12 @@ import {
   buildReportBody,
   cyberEssentialsScore,
   derivePosture,
+  pullRequestNumber,
   reportToCloud,
 } from "#app/utils/cloudReport";
 
 vi.mock("#app/utils/cli", () => ({
-  log: {
-    info: vi.fn(),
-    debug: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    success: vi.fn(),
-  },
+  log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
 
 // Mock the OIDC token mint so the tokenless path is deterministic. Default: no
@@ -51,7 +46,10 @@ function toolState(
     Partial<
       Pick<
         ScanSession,
-        "lastScanConcerns" | "refactorEquivalence" | "refactorProposedUnproven"
+        | "lastScanConcerns"
+        | "refactorEquivalence"
+        | "refactorProposedUnproven"
+        | "orphanNativeSkips"
       >
     > = {},
 ): ToolState {
@@ -59,6 +57,7 @@ function toolState(
     lastScanConcerns,
     refactorEquivalence,
     refactorProposedUnproven,
+    orphanNativeSkips,
     ...rest
   } = partial;
   return {
@@ -67,6 +66,7 @@ function toolState(
       lastScanConcerns,
       refactorEquivalence,
       refactorProposedUnproven,
+      orphanNativeSkips,
     },
   } as ToolState;
 }
@@ -84,19 +84,15 @@ afterEach(() => {
 });
 
 describe("derivePosture", () => {
-  it("clean when there are no concerns", () =>
-    expect(derivePosture([])).toBe("clean"));
+  it("clean when there are no concerns", () => expect(derivePosture([])).toBe("clean"));
   it("action-required when any concern is critical/high", () =>
-    expect(derivePosture([concern({ severity: "high" })])).toBe(
-      "action-required",
-    ));
+    expect(derivePosture([concern({ severity: "high" })])).toBe("action-required"));
   it("advisory when only medium/low/info", () =>
     expect(derivePosture([concern({ severity: "medium" })])).toBe("advisory"));
 });
 
 describe("cyberEssentialsScore", () => {
-  it("is 100 for a clean scan (no concerns)", () =>
-    expect(cyberEssentialsScore([])).toBe(100));
+  it("is 100 for a clean scan (no concerns)", () => expect(cyberEssentialsScore([])).toBe(100));
 
   it("deducts a severity-weighted penalty for an open CE-mapped concern", () => {
     // default concern: a high-severity unencrypted-S3 finding → maps to the
@@ -124,11 +120,7 @@ describe("cyberEssentialsScore", () => {
 
   it("never drops below 0", () => {
     const many = Array.from({ length: 10 }, (_, i) =>
-      concern({
-        id: `c${i}`,
-        severity: "critical",
-        location: { file: `f${i}.tf`, line: i },
-      }),
+      concern({ id: `c${i}`, severity: "critical", location: { file: `f${i}.tf`, line: i } }),
     );
     expect(cyberEssentialsScore(many)).toBe(0);
   });
@@ -157,9 +149,7 @@ describe("buildReportBody", () => {
     // The unencrypted-S3 concern (encryption-at-rest theme) maps to the maintained
     // pack's encryption controls — CE A2.1, ISO A.8.24, NCSC P2 — the ids the Cloud
     // dashboard joins its per-control verdicts on (no longer engine control names).
-    expect(body.findings[0]?.compliance).toEqual(
-      expect.arrayContaining(["A2.1", "A.8.24", "P2"]),
-    );
+    expect(body.findings[0]?.compliance).toEqual(expect.arrayContaining(["A2.1", "A.8.24", "P2"]));
     expect(body.findings[0]?.compliance).not.toContain("Secure Configuration");
     expect(body.findings[0]).toMatchObject({
       concern_id: "abc123def456",
@@ -171,9 +161,7 @@ describe("buildReportBody", () => {
     });
     expect(body.findings[0]?.concern_key).toMatch(/^[0-9a-f]{12}$/);
     // The rule's canonical docs page is derived from the trivy AVD id.
-    expect(body.findings[0]?.doc_url).toBe(
-      "https://avd.aquasec.com/misconfig/avd-aws-0088",
-    );
+    expect(body.findings[0]?.doc_url).toBe("https://avd.aquasec.com/misconfig/avd-aws-0088");
     // 2b-viii: a composite risk score (0–10) rides along on every finding.
     expect(body.findings[0]?.risk_score).toBeGreaterThan(0);
     expect(body.findings[0]?.risk_score).toBeLessThanOrEqual(10);
@@ -197,20 +185,15 @@ describe("buildReportBody", () => {
       id: "ckv1",
       source: "checkov",
       rule_id: "checkov:CKV_AWS_23",
-      remediation_hint:
-        "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws",
+      remediation_hint: "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws",
     });
     const trivy = concern({
       id: "trv1",
       remediation_hint: "Enable server-side encryption",
       location: { file: "s3.tf", line: 3 },
     });
-    const body = buildReportBody(
-      toolState({ lastScanConcerns: [checkov, trivy] }),
-    );
-    const byId = Object.fromEntries(
-      body.findings.map((f) => [f.concern_id, f]),
-    );
+    const body = buildReportBody(toolState({ lastScanConcerns: [checkov, trivy] }));
+    const byId = Object.fromEntries(body.findings.map((f) => [f.concern_id, f]));
     expect(byId.ckv1?.remediation_hint).toBeUndefined();
     expect(byId.ckv1?.doc_url).toBe(
       "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws",
@@ -232,12 +215,8 @@ describe("buildReportBody", () => {
       category: "style",
       evidence: "naming",
     });
-    const body = buildReportBody(
-      toolState({ lastScanConcerns: [advisory, exposed] }),
-    );
-    const byId = Object.fromEntries(
-      body.findings.map((f) => [f.concern_id, f.risk_score]),
-    );
+    const body = buildReportBody(toolState({ lastScanConcerns: [advisory, exposed] }));
+    const byId = Object.fromEntries(body.findings.map((f) => [f.concern_id, f.risk_score]));
     const exposedScore = byId.exposed;
     const advisoryScore = byId.advisory;
     if (exposedScore === undefined || advisoryScore === undefined) {
@@ -248,40 +227,27 @@ describe("buildReportBody", () => {
 
   it("lowercases known modes and drops unknown ones", () => {
     expect(
-      buildReportBody(
-        toolState({ lastScanConcerns: [], selectedMode: "Review" }),
-      ).run.mode,
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Review" })).run.mode,
     ).toBe("review");
     expect(
-      buildReportBody(
-        toolState({ lastScanConcerns: [], selectedMode: "Refactor" }),
-      ).run.mode,
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Refactor" })).run.mode,
     ).toBe("refactor");
     expect(
-      buildReportBody(
-        toolState({ lastScanConcerns: [], selectedMode: "PolicyGate" }),
-      ).run.mode,
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "PolicyGate" })).run.mode,
     ).toBe("policygate");
     expect(
-      buildReportBody(
-        toolState({ lastScanConcerns: [], selectedMode: "CostOptimization" }),
-      ).run.mode,
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "CostOptimization" })).run
+        .mode,
     ).toBe("costoptimization");
     expect(
-      buildReportBody(
-        toolState({ lastScanConcerns: [], selectedMode: "Bespoke" }),
-      ).run.mode,
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Bespoke" })).run.mode,
     ).toBeUndefined();
   });
 
   it("maps the combined verb onto the remediate-refactor enum value", () => {
     expect(
-      buildReportBody(
-        toolState({
-          lastScanConcerns: [],
-          selectedMode: "RemediateAndRefactor",
-        }),
-      ).run.mode,
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "RemediateAndRefactor" })).run
+        .mode,
     ).toBe("remediate-refactor");
   });
 
@@ -331,9 +297,7 @@ describe("buildReportBody", () => {
           moves_detected: 2,
           validate_passed: true,
           fmt_clean: true,
-          uncovered_moves: [
-            { from: "aws_s3_bucket.a", to: "module.m.aws_s3_bucket.a" },
-          ],
+          uncovered_moves: [{ from: "aws_s3_bucket.a", to: "module.m.aws_s3_bucket.a" }],
           reasons: ["1 uncovered move"],
         },
       }),
@@ -363,9 +327,7 @@ describe("buildReportBody", () => {
 
   it("forwards the flagged source snippet when the scanner attached one", () => {
     const withCode = concern({ code_snippet: 'cidr_blocks = ["0.0.0.0/0"]' });
-    const [finding] = buildReportBody(
-      toolState({ lastScanConcerns: [withCode] }),
-    ).findings;
+    const [finding] = buildReportBody(toolState({ lastScanConcerns: [withCode] })).findings;
     expect(finding?.code_snippet).toBe('cidr_blocks = ["0.0.0.0/0"]');
   });
 
@@ -373,9 +335,128 @@ describe("buildReportBody", () => {
     const many = Array.from({ length: 2500 }, (_, i) =>
       concern({ id: `c${i}`, location: { file: `f${i}.tf`, line: i } }),
     );
+    expect(buildReportBody(toolState({ lastScanConcerns: many })).findings).toHaveLength(2000);
+  });
+});
+
+describe("pullRequestNumber (DASH-1)", () => {
+  it("reads the PR number from a merge ref", () => {
+    expect(pullRequestNumber("refs/pull/42/merge")).toBe(42);
+  });
+
+  it("reads it from a fork's head ref too", () => {
+    expect(pullRequestNumber("refs/pull/7/head")).toBe(7);
+  });
+
+  it("is undefined on a push or schedule run — there is no PR to attribute it to", () => {
+    expect(pullRequestNumber("refs/heads/main")).toBeUndefined();
+    expect(pullRequestNumber("refs/tags/v1.2.3")).toBeUndefined();
+    expect(pullRequestNumber(undefined)).toBeUndefined();
+  });
+
+  it("does not match a branch that merely looks like a PR ref", () => {
+    // A branch literally named `pull-requests/9` must not be read as PR 9.
+    expect(pullRequestNumber("refs/heads/pull-requests/9")).toBeUndefined();
+    expect(pullRequestNumber("refs/pull/notanumber/merge")).toBeUndefined();
+    // No trailing segment — not the shape GitHub produces.
+    expect(pullRequestNumber("refs/pull/42")).toBeUndefined();
+  });
+});
+
+describe("buildReportBody — DASH-1 run attribution", () => {
+  it("carries the PR number and the PR-scoped mode so the run can be grouped", () => {
+    vi.stubEnv("GITHUB_REF", "refs/pull/128/merge");
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], selectedMode: "SummarizePr" }),
+    );
+    expect(body.run.pr_number).toBe(128);
+    // Before DASH-1 this mode was dropped, so the run recorded no mode at all and
+    // read as a misconfiguration rather than a PR summary.
+    expect(body.run.mode).toBe("summarizepr");
+  });
+
+  it("carries no PR number on a push run", () => {
+    vi.stubEnv("GITHUB_REF", "refs/heads/main");
+    const body = buildReportBody(toolState({ lastScanConcerns: [concern()] }));
+    expect(body.run.pr_number).toBeUndefined();
+  });
+
+  it("normalises every PR-scoped verb onto a Cloud enum value", () => {
+    for (const [engineMode, expected] of [
+      ["SummarizePr", "summarizepr"],
+      ["IncrementalReview", "incrementalreview"],
+      ["AddressReviews", "addressreviews"],
+      ["ResolveConflicts", "resolveconflicts"],
+      ["Review", "review"],
+    ] as const) {
+      const body = buildReportBody(
+        toolState({ lastScanConcerns: [concern()], selectedMode: engineMode }),
+      );
+      expect(body.run.mode).toBe(expected);
+    }
+  });
+});
+
+describe("buildReportBody — orphan native skips (SKIP-1)", () => {
+  const skip = {
+    tool: "checkov",
+    rule: "checkov:CKV_AWS_20",
+    reason: "legacy bucket, ticket INFRA-41",
+    expires: null,
+    file: "main.tf",
+    line: 7,
+  };
+
+  it("reports an orphan skip the dashboard would otherwise never see", () => {
+    // The owning scanner drops the finding before it reaches our gate, posture
+    // or evidence bundle. Without this the ONLY place an orphan skip existed was
+    // a tool result the agent read and threw away.
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], orphanNativeSkips: [skip] }),
+    );
+    expect(body.orphan_native_skips).toEqual([
+      {
+        file: "main.tf",
+        line: 7,
+        tool: "checkov",
+        rule: "checkov:CKV_AWS_20",
+        reason: "legacy bucket, ticket INFRA-41",
+        expires: undefined,
+      },
+    ]);
+  });
+
+  it("sends an EMPTY array when a scan found none — an omitted key would leave the last set stranded", () => {
+    // Cloud replaces the repo's set per report. If the run that finally cleans up
+    // the last orphan skip omitted the key, the dashboard would keep showing it
+    // forever, and the fix would look like it had done nothing.
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], orphanNativeSkips: [] }),
+    );
+    expect(body.orphan_native_skips).toEqual([]);
+  });
+
+  it("omits the key entirely when NO scan ran, so absence is never read as all-clear", () => {
+    const body = buildReportBody(toolState({ lastScanConcerns: [concern()] }));
+    expect(body.orphan_native_skips).toBeUndefined();
+  });
+
+  it("carries an expiry when the directive had one", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [concern()],
+        orphanNativeSkips: [{ ...skip, expires: "2026-12-31" }],
+      }),
+    );
+    expect(body.orphan_native_skips?.[0]?.expires).toBe("2026-12-31");
+  });
+
+  it("caps the set so a pathological tree cannot make the report unbounded", () => {
+    const many = Array.from({ length: 900 }, (_, i) => ({ ...skip, line: i }));
     expect(
-      buildReportBody(toolState({ lastScanConcerns: many })).findings,
-    ).toHaveLength(2000);
+      buildReportBody(toolState({ lastScanConcerns: [concern()], orphanNativeSkips: many }))
+        .orphan_native_skips,
+    ).toHaveLength(500);
   });
 });
 
@@ -407,9 +488,7 @@ describe("reportToCloud", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");
-    expect(init.headers).toMatchObject({
-      Authorization: "Bearer eyJ.oidc.jwt",
-    });
+    expect(init.headers).toMatchObject({ Authorization: "Bearer eyJ.oidc.jwt" });
   });
 
   it("prefers an explicit api_token over OIDC (never requests an OIDC token)", async () => {
@@ -456,10 +535,7 @@ describe("reportToCloud", () => {
     const fetchMock = stubFetch();
 
     await reportToCloud({
-      toolState: toolState({
-        lastScanConcerns: [concern()],
-        selectedMode: "Remediate",
-      }),
+      toolState: toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate" }),
       repo: { owner: "acme", name: "infra" },
       apiToken: "iwvr_secret",
     });

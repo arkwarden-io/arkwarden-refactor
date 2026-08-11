@@ -246,6 +246,7 @@ describe("crosswalk v0.2 themes (expansion)", () => {
     // homes (flaw remediation / unsupported components) — and nothing else.
     expect(packControlsForConcern({ rule_id: "x", evidence: "deprecated runtime" })).toEqual([
       "B4.d",
+      "CIR-6.6",
       "PR.PS-02",
       "RTS-10(4)",
       "SA-22",
@@ -453,6 +454,8 @@ describe("crosswalk hub (§5.14): NIST 800-53 spine + CSF 2.0 pivot", () => {
       "NIST CSF 2.0",
       "DORA RTS (EU) 2024/1774",
       "NCSC Cyber Assessment Framework",
+      "NIS2 CIR (EU) 2024/2690",
+      "GDPR security of processing",
     ]);
     const owner = new Map<string, string>();
     for (const [framework, controls] of Object.entries(
@@ -700,6 +703,140 @@ describe("NCSC CAF v4.0 layer (B.2)", () => {
     expect(handThemed.size).toBeGreaterThan(0);
     for (const id of cafIds) {
       expect(handThemed.has(id), `CAF ${id} collides with a UK pack control id`).toBe(false);
+    }
+  });
+});
+
+describe("NIS2 CIR (EU) 2024/2690 layer (XWALK-EU wave 1)", () => {
+  const CIR = "NIS2 CIR (EU) 2024/2690";
+
+  it("rides the hub: a crypto finding reaches the Annex cryptography point", () => {
+    const { controls } = mapConcernToControls({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled",
+    });
+    const cir = controls.filter((c) => c.framework === CIR).map((c) => c.control);
+    expect(cir).toEqual(expect.arrayContaining(["CIR-9.2"]));
+  });
+
+  it("maps the network band to the network-security and segmentation points", () => {
+    const { controls } = mapConcernToControls({
+      rule_id: "checkov:CKV_AWS_260",
+      evidence: "Security group allows ingress from 0.0.0.0/0 to port 22",
+    });
+    const cir = controls.filter((c) => c.framework === CIR).map((c) => c.control);
+    expect(cir).toEqual(expect.arrayContaining(["CIR-6.7", "CIR-6.8"]));
+  });
+
+  /**
+   * The same correctness guard the DORA layer carries, for the same reason. The
+   * CIR's Annex POINT numbers ("6.3") are not NIS2 (Directive (EU) 2022/2555)
+   * ARTICLE numbers, and NIS2 Art. 6 is "Definitions" while Annex point 6 is
+   * acquisition/development/maintenance. A bare "6.3" in signed evidence would
+   * read as a directive citation it is not.
+   */
+  it("cites Annex points unambiguously — never a bare point number", () => {
+    const cir = buildCrosswalkReport(allThemeConcerns()).by_framework[CIR] ?? [];
+    expect(cir.length).toBeGreaterThan(0);
+    for (const c of cir) {
+      expect(c.control, "every CIR id must be CIR-prefixed").toMatch(/^CIR-\d+\.\d+$/);
+    }
+  });
+
+  it("never claims an Annex point outside the config band", () => {
+    // Incident handling, supply chain, HR, training, crisis management and
+    // physical security exist in the Cloud pack to state the coverage gap; an
+    // IaC scan must never evidence them.
+    const emitted = new Set(
+      (buildCrosswalkReport(allThemeConcerns()).by_framework[CIR] ?? []).map((c) => c.control),
+    );
+    for (const orgBand of [
+      "CIR-1.1",
+      "CIR-2.1",
+      "CIR-3.1",
+      "CIR-3.5",
+      "CIR-4.1",
+      "CIR-4.3",
+      "CIR-5.1",
+      "CIR-6.2",
+      "CIR-6.5",
+      "CIR-7.1",
+      "CIR-8.1",
+      "CIR-8.2",
+      "CIR-9.1",
+      "CIR-10",
+      "CIR-11.1",
+      "CIR-12.1",
+      "CIR-13.1",
+      "CIR-13.3",
+    ]) {
+      expect(emitted.has(orgBand), `${orgBand} is outside the config band`).toBe(false);
+    }
+  });
+});
+
+describe("GDPR security of processing layer (XWALK-EU wave 2)", () => {
+  const GDPR = "GDPR security of processing";
+
+  it("rides the hub: an unencrypted store reaches Art. 32(1)(a)", () => {
+    const { controls } = mapConcernToControls({
+      rule_id: "trivy:AVD-AWS-0088",
+      evidence: "S3 bucket does not have server-side encryption enabled",
+    });
+    const gdpr = controls.filter((c) => c.framework === GDPR).map((c) => c.control);
+    expect(gdpr).toEqual(expect.arrayContaining(["GDPR-32(1)(a)"]));
+  });
+
+  it("maps public exposure to data protection BY DEFAULT (Art. 25(2))", () => {
+    const { controls } = mapConcernToControls({
+      rule_id: "checkov:CKV_AWS_20",
+      evidence: "S3 bucket is publicly readable to anonymous users",
+    });
+    const gdpr = controls.filter((c) => c.framework === GDPR).map((c) => c.control);
+    expect(gdpr).toEqual(expect.arrayContaining(["GDPR-25(2)"]));
+  });
+
+  /**
+   * The layer's honesty bar. Art. 32(1)(d) (regular testing and evaluation),
+   * 32(2) (risk assessment), 32(3) (codes of conduct) and 32(4) (processing on
+   * instructions) are process and contractual obligations — a scanner finding
+   * that lit one would assert something about the controller's PROCESS from a
+   * resource attribute. Art. 25(1) (by design) is the same: a design rationale,
+   * not a declared configuration.
+   */
+  it("never claims a process, contractual or design obligation", () => {
+    const emitted = new Set(
+      (buildCrosswalkReport(allThemeConcerns()).by_framework[GDPR] ?? []).map((c) => c.control),
+    );
+    expect(emitted.size).toBeGreaterThan(0);
+    for (const processBand of [
+      "GDPR-25(1)",
+      "GDPR-32(1)(d)",
+      "GDPR-32(2)",
+      "GDPR-32(3)",
+      "GDPR-32(4)",
+    ]) {
+      expect(emitted.has(processBand), `${processBand} is not code-verifiable`).toBe(false);
+    }
+  });
+
+  /**
+   * Scope guard. The registry name and every emitted citation must carry
+   * "security of processing" — a surface that shortened this to "GDPR" would
+   * imply the product speaks to lawful basis, data-subject rights, transfers
+   * and DPIAs, none of which it can observe. The ids are article-qualified for
+   * the same reason.
+   */
+  it("is scoped in its own name and cites article numbers, never bare 'GDPR'", () => {
+    const def = FRAMEWORKS.find((f) => f.id === "gdpr-security-of-processing");
+    expect(def?.name).toBe("GDPR security of processing");
+    expect(def?.revision).toBe("Reg. (EU) 2016/679, Arts. 25 and 32");
+    const gdpr = buildCrosswalkReport(allThemeConcerns()).by_framework[GDPR] ?? [];
+    expect(gdpr.length).toBeGreaterThan(0);
+    for (const c of gdpr) {
+      expect(c.control, "every GDPR id must name its article").toMatch(
+        /^GDPR-\d+\(\d+\)(\([a-z]\))?$/,
+      );
     }
   });
 });

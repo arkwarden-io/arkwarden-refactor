@@ -35,6 +35,9 @@ off-pin; keep it.
 - `src/utils/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts` (report wire contract).
 - `contracts/cloud-suppressions.infraweaver.yml` — committed in BOTH repos; see
   `contracts/README.md`.
+- `src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/features/app/policy-rule-spec.ts` —
+  the §5.2 rule-spec semantics; pinned from both sides by
+  `contracts/policy-rule-selftest.json`.
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
 

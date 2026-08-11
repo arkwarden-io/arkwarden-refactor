@@ -2,6 +2,7 @@ import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
 import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
 import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
+import type { NativeSkip } from "#app/mcp/terraform/suppressions";
 import {
   buildUpgradeStatement,
   type ProvenTransform,
@@ -66,6 +67,16 @@ export interface ScanSession {
   // by cloudReport to build the dashboard report. undefined until a scan ran;
   // [] means the scan came back clean.
   lastScanConcerns?: Concern[];
+  // SKIP-1 — native scanner-skip directives (#checkov:skip / #tfsec:ignore /
+  // #trivy:ignore) that NO concern corresponds to. Set by terraform_scan from
+  // auditNativeSkips; read at end-of-run by cloudReport so the org can see them
+  // in the dashboard rather than only the agent seeing them in a tool result.
+  //
+  // These are the suppressions Infraweaver cannot see: the owning scanner drops
+  // the finding before it ever reaches our gate, posture or evidence bundle, so
+  // an orphan skip is a hole in the audit trail that is invisible everywhere
+  // else. undefined until a scan ran; [] means every skip had a live concern.
+  orphanNativeSkips?: NativeSkip[];
   // destructive resources the most recent terraform_plan reported, partitioned
   // into stateful (data-bearing, high-risk) and ephemeral. set by
   // terraform_plan; read by the destroy-block guardrail (mcp/guardrails.ts) at
@@ -159,12 +170,7 @@ export interface ScanSession {
   // already carries blast tier, idempotency and the destroy classification; only
   // the raw add/change/destroy totals were missing, and the upgrade evidence
   // statement needs them to state what the plan actually showed.
-  lastPlanTotals?: {
-    to_add: number;
-    to_change: number;
-    to_destroy: number;
-    destructive: number;
-  };
+  lastPlanTotals?: { to_add: number; to_change: number; to_destroy: number; destructive: number };
   // TC-2.2 — was the upgrade ALREADY detected when this plan ran? Set by
   // terraform_plan from whether `upgradeIntent` existed at that moment.
   //
@@ -185,16 +191,12 @@ export interface ScanSession {
  * itself they could disagree, which would mean telling an org that a transform
  * planned cleanly while the signed artefact for that same run said otherwise.
  */
-export function upgradeStatementOf(
-  session: ScanSession,
-): UpgradeEvidenceStatement | undefined {
+export function upgradeStatementOf(session: ScanSession): UpgradeEvidenceStatement | undefined {
   // Only a plan that ran AFTER the upgrade was detected can back it. A plan from
   // earlier in the run describes the pre-migration configuration, so it is
   // discarded here and the statement degrades to `no-plan` — visibly unproven,
   // which is the honest outcome, rather than silently proven by the wrong plan.
-  const totals = session.planFollowedUpgradeDetection
-    ? session.lastPlanTotals
-    : undefined;
+  const totals = session.planFollowedUpgradeDetection ? session.lastPlanTotals : undefined;
   return buildUpgradeStatement(
     session.upgradeIntent,
     totals
@@ -221,9 +223,7 @@ export function createScanSession(): ScanSession {
  * `undefined`. In production `initToolState` seeds it, so this only ever
  * lazy-creates for such fixtures.
  */
-export function scanSessionOf(toolState: {
-  scanSession?: ScanSession;
-}): ScanSession {
+export function scanSessionOf(toolState: { scanSession?: ScanSession }): ScanSession {
   toolState.scanSession ??= {};
   return toolState.scanSession;
 }
@@ -235,8 +235,5 @@ export function scanSessionOf(toolState: {
  * falls back to raw-id matching and marks regressions as unchecked.
  */
 export function hasBaseline(session: ScanSession): boolean {
-  return (
-    session.baselineConcernKeys !== undefined ||
-    session.baselineConcernIds !== undefined
-  );
+  return session.baselineConcernKeys !== undefined || session.baselineConcernIds !== undefined;
 }

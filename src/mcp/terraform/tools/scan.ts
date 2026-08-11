@@ -13,20 +13,13 @@ import {
   preventiveControlFor,
   ruleDocUrl,
 } from "#app/mcp/terraform/decisions";
-import {
-  EMPTY_NOISE_PROFILE,
-  explainNoiseAdjustment,
-} from "#app/mcp/terraform/noiseProfile";
+import { EMPTY_NOISE_PROFILE, explainNoiseAdjustment } from "#app/mcp/terraform/noiseProfile";
 import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
-import {
-  type Concern,
-  SEVERITY_RANK,
-  type Severity,
-} from "#app/mcp/terraform/types";
+import { type Concern, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
@@ -36,9 +29,7 @@ export const TerraformScanParams = type({
   "scan_scope?": type("'full' | 'diff'").describe(
     "'full' (default) scans the whole workspace; 'diff' limits concerns to Terraform files changed vs the base branch.",
   ),
-  "severity_threshold?": type(
-    "'critical' | 'high' | 'medium' | 'low' | 'info'",
-  ).describe(
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to report (default: low). 'info' includes everything.",
   ),
   "group_by?": type("'file' | 'rule'").describe(
@@ -114,15 +105,12 @@ export async function runScan(
     }
   }
   const inScope = (c: Concern): boolean =>
-    changed === null
-      ? true
-      : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
+    changed === null ? true : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
 
   // grouping mode: by-file (default, smaller per-PR blast radius) or
   // by-rule (one PR per rule across all files — for sweeping low-risk rules).
   const grouping = group_by ?? ctx.payload.grouping ?? "file";
-  const autonomyThreshold =
-    (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
+  const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
   // shared concerns→result pipeline (baseline capture, filter, suppress, group,
   // batch, tally) — also backs read_findings so both stay source-agnostic.
   const result = buildConcernResult(
@@ -136,21 +124,14 @@ export async function runScan(
       inScope,
     },
   );
-  const {
-    active,
-    suppressed,
-    groups,
-    batchPlan,
-    bySeverity: by_severity,
-  } = result;
+  const { active, suppressed, groups, batchPlan, bySeverity: by_severity } = result;
   // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
   // to emit the SARIF artifact + findings outputs.
   scanSessionOf(ctx.toolState).lastScanConcerns = result.annotated;
   // G7: the org's fleet-wide dismissal record, seeded at run start. Affects the
   // ORDER of `top_risks` / `risk_score` only — every concern above is already
   // final by this point, and nothing here can remove one.
-  const noiseProfile =
-    scanSessionOf(ctx.toolState).noiseProfile ?? EMPTY_NOISE_PROFILE;
+  const noiseProfile = scanSessionOf(ctx.toolState).noiseProfile ?? EMPTY_NOISE_PROFILE;
 
   // Native scanner-skip directives (#checkov:skip / #tfsec:ignore / #trivy:ignore)
   // are honoured by their OWN scanner — so the finding never reaches Infraweaver's
@@ -169,6 +150,11 @@ export async function runScan(
       }
     },
   );
+  // SKIP-1 — hand the orphans to end-of-run reporting as well as to the agent.
+  // Until this line they existed only in the tool result the agent read and
+  // discarded, so the org never saw the one class of suppression its own
+  // dashboard is blind to.
+  scanSessionOf(ctx.toolState).orphanNativeSkips = nativeSkipAudit.orphans;
 
   // concerns different scanners flagged at the same file:line (one
   // canonical fix); concerns whose fix needs a human decision (prefer
@@ -189,9 +175,7 @@ export async function runScan(
   const skippedScanners = outcomes
     .filter((o) => !o.ran)
     .map((o) => ({ source: o.source, reason: o.skipped_reason }));
-  const partialScanners = outcomes.flatMap((o) =>
-    o.partial ? [o.partial] : [],
-  );
+  const partialScanners = outcomes.flatMap((o) => (o.partial ? [o.partial] : []));
 
   log.info(
     `» terraform_scan: ${active.length} concern(s) ≥ ${threshold} from [${ran.join(", ")}] ` +
@@ -243,9 +227,7 @@ export async function runScan(
         doc_url: ruleDocUrl(c),
         risk_score: risk.score,
         // G7: never demote silently — the reason travels with the finding.
-        ...(risk.noise
-          ? { noise_reason: explainNoiseAdjustment(risk.noise) }
-          : {}),
+        ...(risk.noise ? { noise_reason: explainNoiseAdjustment(risk.noise) } : {}),
       };
     }),
     ...(nativeSkipAudit.orphans.length
