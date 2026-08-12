@@ -28,6 +28,23 @@ describe("canonicalClassOf", () => {
   it("returns null for an unknown rule", () => {
     expect(canonicalClassOf(concern({ rule_id: "tflint:terraform_naming" }))).toBeNull();
   });
+
+  it("maps the Azure classes across all three naming schemes", () => {
+    expect(canonicalClassOf(concern({ rule_id: "trivy:AVD-AZU-0050" }))).toBe("azure-nsg-ssh-from-internet");
+    expect(canonicalClassOf(concern({ rule_id: "checkov:CKV_AZURE_10" }))).toBe("azure-nsg-ssh-from-internet");
+    expect(canonicalClassOf(concern({ rule_id: "tfsec:azure-network-ssh-blocked-from-internet" }))).toBe(
+      "azure-nsg-ssh-from-internet",
+    );
+  });
+
+  it("keeps the deliberately-excluded near-duplicates OUT of the table", () => {
+    // ckv_azure_59 changed meaning across checkov versions; ckv2_azure_34 has
+    // OPPOSITE semantics to avd-azu-0029 on the "allow Azure services" rule.
+    // Their absence is a decision (see the table's comment), not an omission.
+    expect(canonicalClassOf(concern({ rule_id: "checkov:CKV_AZURE_59" }))).toBeNull();
+    expect(canonicalClassOf(concern({ rule_id: "checkov:CKV2_AZURE_34" }))).toBeNull();
+    expect(canonicalClassOf(concern({ rule_id: "checkov:CKV_AZURE_160" }))).toBeNull();
+  });
 });
 
 describe("dedupeCrossScanner", () => {
@@ -66,6 +83,62 @@ describe("dedupeCrossScanner", () => {
     // both still tagged with the class + their single tool
     expect(out.every((c) => c.canonical_class === "aws-s3-encryption")).toBe(true);
     expect(out.every((c) => c.flagged_by?.length === 1)).toBe(true);
+  });
+
+  it("stands down when two tools each flag TWO same-class resources in one file", () => {
+    // Two unencrypted buckets in one file, both caught by both tools. Without a
+    // resource address there is no way to pair trivy's finding on bucket 1 with
+    // checkov's on bucket 1 rather than bucket 2 — a merge here would collapse
+    // two real defects into one. The repeated (source, rule) pair is the proof
+    // the bucket spans several resources, so nothing merges.
+    const out = dedupeCrossScanner([
+      concern({ id: "t1", source: "trivy", rule_id: "trivy:AVD-AWS-0088", location: { file: "s3.tf", line: 1 } }),
+      concern({ id: "t2", source: "trivy", rule_id: "trivy:AVD-AWS-0088", location: { file: "s3.tf", line: 40 } }),
+      concern({ id: "c1", source: "checkov", rule_id: "checkov:CKV_AWS_19", location: { file: "s3.tf", line: 2 } }),
+      concern({ id: "c2", source: "checkov", rule_id: "checkov:CKV_AWS_19", location: { file: "s3.tf", line: 41 } }),
+    ]);
+    expect(out).toHaveLength(4);
+    expect(out.every((c) => c.canonical_class === "aws-s3-encryption")).toBe(true);
+    expect(out.every((c) => c.flagged_by?.length === 1)).toBe(true);
+  });
+
+  it("still merges a multi-rule class on ONE resource — several same-tool rules are not several resources", () => {
+    // One bucket missing its public-access block trips four DISTINCT trivy rules
+    // and several distinct checkov rules. Distinct rules from one tool are the
+    // normal shape of a single resource in a multi-rule class; only a REPEATED
+    // (source, rule) pair signals a second resource.
+    const out = dedupeCrossScanner([
+      concern({ id: "t1", source: "trivy", rule_id: "trivy:AVD-AWS-0086", location: { file: "s3.tf", line: 3 } }),
+      concern({ id: "t2", source: "trivy", rule_id: "trivy:AVD-AWS-0087", location: { file: "s3.tf", line: 3 } }),
+      concern({ id: "c1", source: "checkov", rule_id: "checkov:CKV_AWS_53", location: { file: "s3.tf", line: 3 } }),
+      concern({ id: "c2", source: "checkov", rule_id: "checkov:CKV_AWS_54", location: { file: "s3.tf", line: 3 } }),
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.canonical_class).toBe("aws-s3-public-access");
+    expect(out[0]?.flagged_by).toEqual(["checkov", "trivy"]);
+  });
+
+  it("merges an Azure misconfig flagged by trivy and checkov", () => {
+    const out = dedupeCrossScanner([
+      concern({
+        id: "t",
+        source: "trivy",
+        rule_id: "trivy:AVD-AZU-0022",
+        severity: "medium",
+        location: { file: "sql.tf", line: 4 },
+      }),
+      concern({
+        id: "c",
+        source: "checkov",
+        rule_id: "checkov:CKV_AZURE_113",
+        severity: "high",
+        location: { file: "sql.tf", line: 4 },
+      }),
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.canonical_class).toBe("azure-sql-public-network-access");
+    expect(out[0]?.severity).toBe("high");
+    expect(out[0]?.evidence).toBe("Database server allows public network access");
   });
 
   it("passes through concerns with no canonical class untouched", () => {
