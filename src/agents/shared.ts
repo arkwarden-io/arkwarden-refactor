@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import type { RunCostQuota } from "#app/agents/costQuota";
 import type { RunTokenQuota } from "#app/agents/tokenQuota";
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
@@ -196,6 +197,14 @@ export interface AgentRunContext {
    * `unlimitedTokenQuota()` rather than a null check when one is required.
    */
   tokenQuota?: RunTokenQuota | undefined;
+  /**
+   * Per-run cost ceiling in USD (OWASP LLM10, the money half). Same contract
+   * as {@link tokenQuota} — harnesses report their running cost total to
+   * `observe()` and must stop the run when it returns true. Tokens bound
+   * volume; this bounds spend, which tokens proxy poorly across models with
+   * ~10× price spreads. Absent for call sites with nothing to bound.
+   */
+  costQuota?: RunCostQuota | undefined;
   /**
    * Infraweaver API JWT scoped to this run. agents only need this when they
    * have to write state back to Infraweaver mid-run (today: opencode.ts uses

@@ -53,6 +53,9 @@ inputs:
   max_run_tokens:
     description: "Safety limit: maximum billable tokens (input + output + cache) one run may consume before it is stopped. The timeout bounds how long a run may HANG; this bounds how much it may SPEND while still making progress — the shape a remediation loop that cannot converge takes. On exhaustion the run stops and is reported as INCOMPLETE, never as a clean assessment. Default: 10000000. Set 0 to disable. Workflow input only: it is deliberately not readable from .infraweaver.yml, so a pull request cannot raise its own limit."
     required: false
+  max_run_cost_usd:
+    description: "Safety limit: maximum model spend (USD, decimals allowed) one run may consume before it is stopped. Complements max_run_tokens: tokens bound volume, this bounds money — the same token count spans roughly 10x in cost between cache-heavy and premium-output-heavy runs, so a token limit generous enough for one is loose for the other. On exhaustion the run stops and is reported as INCOMPLETE, never as a clean assessment. Default: 200. Set 0 to disable. Workflow input only: it is deliberately not readable from .infraweaver.yml, so a pull request cannot raise its own limit."
+    required: false
   pr_concurrent_limit:
     description: "Terraform remediation: maximum simultaneously-open Infraweaver remediation PRs (counts open `remediate/*` PRs across runs). New PRs are held back once this many are open, so a first scan on a messy repo can't flood you. Default: 10. Set 0 to disable."
     required: false

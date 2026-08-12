@@ -3,6 +3,11 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  createCostQuota,
+  RUN_COST_QUOTA_INPUT,
+  resolveRunCostQuota,
+} from "#app/agents/costQuota";
 import { agents } from "#app/agents/index";
 import {
   createTokenQuota,
@@ -508,14 +513,22 @@ export async function main(): Promise<MainResult> {
       }
     }
 
-    // LLM10 — bound the run in TOKENS as well as in time. The watchdogs below
-    // bound idleness; a remediation loop that cannot converge streams the whole
-    // way and never trips them, and on a self-hosted run no Cloud meter sees it.
+    // LLM10 — bound the run in TOKENS and in COST as well as in time. The
+    // watchdogs below bound idleness; a remediation loop that cannot converge
+    // streams the whole way and never trips them, and on a self-hosted run no
+    // Cloud meter sees it. Tokens bound volume; the cost ceiling bounds money —
+    // across models the same token count spans ~10× in spend.
     const tokenQuota = createTokenQuota(resolveRunTokenQuota(payload.maxRunTokens));
     log.info(
       tokenQuota.limit > 0
         ? `» run token quota: ${tokenQuota.limit.toLocaleString("en-GB")} billable tokens`
         : `» run token quota: disabled (${RUN_TOKEN_QUOTA_INPUT}: 0)`,
+    );
+    const costQuota = createCostQuota(resolveRunCostQuota(payload.maxRunCostUsd));
+    log.info(
+      costQuota.limit > 0
+        ? `» run cost quota: $${costQuota.limit.toFixed(2)}`
+        : `» run cost quota: disabled (${RUN_COST_QUOTA_INPUT}: 0)`,
     );
 
     // run agent, optionally with timeout enforcement
@@ -598,6 +611,7 @@ export async function main(): Promise<MainResult> {
       apiToken: runContext.apiToken,
       onActivityTimeout: onInnerActivityTimeout,
       tokenQuota,
+      costQuota,
       onToolUse: (event) => {
         const wasTracked = recordDiffReadFromToolUse({
           state: toolState.diffCoverage,

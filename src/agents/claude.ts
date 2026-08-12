@@ -28,6 +28,10 @@ import {
   buildClaudePretoolGateSource,
   CLAUDE_PRETOOL_GATE_FILENAME,
 } from "#app/agents/claudePretoolGate";
+import {
+  CostQuotaExceededError,
+  type RunCostQuota,
+} from "#app/agents/costQuota";
 import { startGateServer } from "#app/agents/gateServer";
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
@@ -445,6 +449,9 @@ type RunParams = {
    *  a `--resume` retry is charged on top of the attempt it resumes rather than
    *  replacing it. Absent → nothing to enforce. */
   tokenQuota?: RunTokenQuota | undefined;
+  /** per-run cost ceiling in USD (LLM10, the money half). Same source-key
+   *  contract as `tokenQuota`. Absent → nothing to enforce. */
+  costQuota?: RunCostQuota | undefined;
   /** specialist-routing watch (agents/dispatchMetrics.ts). Passed as the bare
    *  recorder rather than the whole `toolState` — this runner drives a
    *  subprocess and has no business reading run state it cannot act on.
@@ -606,6 +613,18 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     log.info(`» ${params.label}: ${quota.gap()}`);
     quotaAbort.abort(new TokenQuotaExceededError(quota.gap()));
   }
+  // The money half of the same bound. Claude Code reports cost only on the
+  // terminal `result` event, so within one spawn this trips when that figure
+  // lands — but the quota is RUN-scoped, so a spawn that starts after the run
+  // is over budget observes the accumulated total on its first message and
+  // stops before spending anything.
+  function chargeCostQuota(): void {
+    const quota = params.costQuota;
+    if (!quota || quotaAbort.signal.aborted) return;
+    if (!quota.observe(quotaSource, accumulatedCostUsd)) return;
+    log.info(`» ${params.label}: ${quota.gap()}`);
+    quotaAbort.abort(new CostQuotaExceededError(quota.gap()));
+  }
 
   function buildUsage(): AgentUsage | undefined {
     return buildAgentUsage({
@@ -744,6 +763,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
         // per-message is the only point at which a runaway is still cheap to
         // stop; the `result` event arrives after the tokens are already spent.
         chargeTokenQuota();
+        chargeCostQuota();
       }
     },
     user: (event: ClaudeUserEvent) => {
@@ -839,6 +859,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
         // is already over — recording it keeps a multi-attempt run's total
         // honest, which is what bounds the NEXT attempt.
         chargeTokenQuota();
+        chargeCostQuota();
 
         log.info(
           `» ${params.label} result: subtype=${subtype}, turns=${numTurns}`,
@@ -1136,7 +1157,10 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     // A quota abort is a decision we made, not a fault to diagnose. Appending
     // the hang diagnosis ("N events processed before the hang") would misdirect
     // the operator into looking for a stall that never happened.
-    if (error instanceof TokenQuotaExceededError) {
+    if (
+      error instanceof TokenQuotaExceededError ||
+      error instanceof CostQuotaExceededError
+    ) {
       log.info(
         `» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${errorMessage}`,
       );
@@ -1532,6 +1556,7 @@ export const claude = agent({
       onActivityTimeout: ctx.onActivityTimeout,
       onToolUse: ctx.onToolUse,
       tokenQuota: ctx.tokenQuota,
+      costQuota: ctx.costQuota,
       // spread into the `--resume` attempt too, so a retry's dispatches and
       // tokens land in the same run-level tally rather than being lost.
       dispatchMetrics: ctx.toolState.dispatchMetrics,

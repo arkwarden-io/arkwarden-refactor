@@ -546,6 +546,8 @@ function makeRunnerCtx(
     },
     tokenQuota: undefined,
     tokenQuotaExceeded: false,
+    costQuota: undefined,
+    costQuotaExceeded: false,
     ...overrides,
   };
 }

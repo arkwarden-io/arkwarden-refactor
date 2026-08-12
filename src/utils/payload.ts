@@ -1,6 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import * as core from "@actions/core";
 import { type } from "arktype";
+import { parseRunCostQuota } from "#app/agents/costQuota";
 import { parseRunTokenQuota } from "#app/agents/tokenQuota";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent } from "#app/external";
@@ -98,6 +99,7 @@ export const Inputs = type({
   "grouping?": type.string.or("undefined"),
   "max_prs?": type.string.or("undefined"),
   "max_run_tokens?": type.string.or("undefined"),
+  "max_run_cost_usd?": type.string.or("undefined"),
   "pr_concurrent_limit?": type.string.or("undefined"),
   "pr_hourly_limit?": type.string.or("undefined"),
   "allowed_paths?": type.string.or("undefined"),
@@ -198,6 +200,7 @@ function resolveNonPromptInputs() {
     grouping: core.getInput("grouping") || undefined,
     max_prs: core.getInput("max_prs") || undefined,
     max_run_tokens: core.getInput("max_run_tokens") || undefined,
+    max_run_cost_usd: core.getInput("max_run_cost_usd") || undefined,
     pr_concurrent_limit: core.getInput("pr_concurrent_limit") || undefined,
     pr_hourly_limit: core.getInput("pr_hourly_limit") || undefined,
     allowed_paths: core.getInput("allowed_paths") || undefined,
@@ -503,10 +506,13 @@ export function resolvePayload(
     // engine acts on the highest-severity group as usual.
     concernIds,
     maxPrs: parseMaxPrs(inputs.max_prs),
-    // LLM10 per-run token ceiling. Action-input only, like the PR-flood guards
-    // below and TC-0.2's `tools_network`: a safety limit a pull request could
-    // raise from `.infraweaver.yml` in the run that reviews it is not a limit.
+    // LLM10 per-run token + cost ceilings. Action-input only, like the PR-flood
+    // guards below and TC-0.2's `tools_network`: a safety limit a pull request
+    // could raise from `.infraweaver.yml` in the run that reviews it is not a
+    // limit. Tokens bound volume; cost bounds money — tokens are a poor proxy
+    // for spend across models with ~10× price spreads.
     maxRunTokens: parseRunTokenQuota(inputs.max_run_tokens),
+    maxRunCostUsd: parseRunCostQuota(inputs.max_run_cost_usd),
     // Cross-run PR-flood guards (action-input only, like max_prs — deliberately
     // NOT read from the untrusted repo file, so a malicious PR can't loosen them).
     // prConcurrentLimit caps simultaneously-open remediation PRs (consumer default

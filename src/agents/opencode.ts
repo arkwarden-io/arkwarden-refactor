@@ -59,6 +59,10 @@ import {
 } from "@opencode-ai/sdk/v2";
 import { Agent, fetch as undiciFetch } from "undici";
 import {
+  CostQuotaExceededError,
+  type RunCostQuota,
+} from "#app/agents/costQuota";
+import {
   GIT_NATIVE_READ_DENY_OPENCODE,
   GIT_NATIVE_WRITE_DENY_OPENCODE,
 } from "#app/agents/nativeFsDenies";
@@ -465,6 +469,19 @@ export function chargeTokenQuota(ctx: RunnerContext): void {
   ctx.abortRun?.(new TokenQuotaExceededError(quota.gap()));
 }
 
+/** The money half of the same bound — opencode reports per-message `cost`, so
+ *  unlike the Claude harness this can trip mid-run, not only at a result
+ *  boundary. Same shared-abort-controller caveat as the token quota. */
+export function chargeCostQuota(ctx: RunnerContext): void {
+  const quota = ctx.costQuota;
+  if (!quota || !ctx.currentTurn || ctx.costQuotaExceeded) return;
+  if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.costUsd))
+    return;
+  ctx.costQuotaExceeded = true;
+  log.info(`» ${ctx.label}: ${quota.gap()}`);
+  ctx.abortRun?.(new CostQuotaExceededError(quota.gap()));
+}
+
 // ── runner ─────────────────────────────────────────────────────────────────────
 
 export interface RunnerContext {
@@ -522,6 +539,15 @@ export interface RunnerContext {
    * opposite of what happened.
    */
   tokenQuotaExceeded: boolean;
+  /**
+   * The money half of LLM10 — the per-run cost ceiling, charged from the same
+   * per-message parts as the token quota (opencode reports `cost` per
+   * assistant message). Absent when there is nothing to enforce.
+   */
+  costQuota?: RunCostQuota | undefined;
+  /** Set when {@link RunnerContext.costQuota} tripped — same shared-abort
+   *  disambiguation as {@link RunnerContext.tokenQuotaExceeded}. */
+  costQuotaExceeded: boolean;
   /**
    * Aborts the in-flight turn. Assigned by the runner once the turn's abort
    * controller exists (the context is built first), so it is optional here and
@@ -707,6 +733,7 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
       ctx.currentTurn.costUsd += part.cost;
     }
     chargeTokenQuota(ctx);
+    chargeCostQuota(ctx);
     return;
   }
 
@@ -1038,13 +1065,15 @@ export async function runPromptTurn(
       success: false,
       output: finalText,
       error: ctx.tokenQuotaExceeded
-        ? // the abort controller is shared with the activity watchdog, so this
-          // must be checked FIRST — otherwise a run stopped for consuming too
-          // much would be reported as one that went silent.
+        ? // the abort controller is shared with the activity watchdog, so the
+          // quota flags must be checked FIRST — otherwise a run stopped for
+          // consuming too much would be reported as one that went silent.
           (ctx.tokenQuota?.gap() ?? "run token quota exhausted")
-        : params.signal.aborted
-          ? `activity timeout: the model went silent and the turn was aborted by the activity watchdog (${networkError})`
-          : `opencode prompt failed: ${networkError}`,
+        : ctx.costQuotaExceeded
+          ? (ctx.costQuota?.gap() ?? "run cost quota exhausted")
+          : params.signal.aborted
+            ? `activity timeout: the model went silent and the turn was aborted by the activity watchdog (${networkError})`
+            : `opencode prompt failed: ${networkError}`,
       usage,
     };
   }
@@ -1461,6 +1490,8 @@ export const opencode = agent({
         },
         tokenQuota: ctx.tokenQuota,
         tokenQuotaExceeded: false,
+        costQuota: ctx.costQuota,
+        costQuotaExceeded: false,
       };
       ctx.toolState.agentDiagnostic = runnerCtx.diagnostic;
 
