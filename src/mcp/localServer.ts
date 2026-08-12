@@ -123,7 +123,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       terraformMcp: false,
       opentofuMcp: false,
       // read-only offer surface: terraform_fix_memory reads a committed
-      // `.infraweaver.fix-memory.json` so a local CLI/IDE session gets the same
+      // `.infraweaver.fix-library.json` so a local CLI/IDE session gets the same
       // proven priors a Cloud-connected run does. Capture (the write side) only
       // happens on the full Action run, so enabling it here is offer-only.
       fixMemory: true,

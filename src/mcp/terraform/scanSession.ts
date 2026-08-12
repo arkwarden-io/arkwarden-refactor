@@ -136,7 +136,7 @@ export interface ScanSession {
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
   // §5.12 proven-fix memory — the library of proven-fix patterns loaded at run
-  // start (local `.infraweaver.fix-memory.json` ∪ the org's Cloud library), read by
+  // start (local `.infraweaver.fix-library.json` ∪ the org's Cloud library), read by
   // the terraform_fix_memory tool to offer the fixer a proven prior for the
   // finding-types in the current scan. undefined until loaded; [] = none known.
   fixMemoryLibrary?: ProvenFixPattern[];
@@ -150,7 +150,7 @@ export interface ScanSession {
   // terraform_verify_remediation (only on a clean proof — verified, a real
   // regression baseline, no regressions). read at end-of-run by cloudReport, which
   // reports them to the org library (the fleet store). Accumulated across verify
-  // calls; deduped on use. (The committed local `.infraweaver.fix-memory.json` is
+  // calls; deduped on use. (The committed local `.infraweaver.fix-library.json` is
   // produced out-of-band — it's a READ source here, not written during a run.)
   provenFixCaptures?: ProvenFixPattern[];
   // TC-2.2 — the org's fleet-wide record of which provider-upgrade transforms

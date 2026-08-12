@@ -574,7 +574,7 @@ export function resolvePayload(
     // each finding-type that goes ✗→✓, and offer it as a proven prior when the
     // same finding-type recurs (still re-scanning ✗→✓ per target, never
     // blind-applying). The fleet library rides the Cloud report/run-context;
-    // a local `.infraweaver.fix-memory.json` is also read when present.
+    // a local `.infraweaver.fix-library.json` is also read when present.
     fixMemory: parseBooleanInput(inputs.fix_memory),
     // the unified tool-selection allow/deny list. Parsed once here into a
     // ToolDirective; resolveToolSelection(payload) combines it with the dedicated

@@ -53,8 +53,9 @@ export const CONFIG_FILE_YAML = `.${PRODUCT_SLUG}.yaml`;
 export const CONFIG_FILE_JSON = `.${PRODUCT_SLUG}.json`;
 /** Committed baseline of accepted pre-existing findings. */
 export const BASELINE_FILE = `.${PRODUCT_SLUG}.baseline.json`;
-/** Committed fix-memory (proven-fix recall) file. */
-export const FIX_MEMORY_FILE = `.${PRODUCT_SLUG}.fix-memory.json`;
+/** Committed fix-library (proven-fix recall) file — the repo's own copy of the
+ *  Fix library the Cloud dashboard shows. */
+export const FIX_MEMORY_FILE = `.${PRODUCT_SLUG}.fix-library.json`;
 /** Repo-committed reviewer learnings file seeded by the server. */
 export const LEARNINGS_FILE = `${PRODUCT_SLUG}-learnings.md`;
 /** Rolling PR summary snapshot file. */

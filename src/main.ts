@@ -177,7 +177,7 @@ export async function main(): Promise<MainResult> {
 
   // §5.12 seed the proven-fix library so the terraform_fix_memory tool can offer
   // proven priors during Remediate: the org's Cloud fleet library (has reuse
-  // stats) first, then any committed local `.infraweaver.fix-memory.json`. Deduped
+  // stats) first, then any committed local `.infraweaver.fix-library.json`. Deduped
   // by finding-type at match time (Cloud wins on a tie). Only when opted in.
   if (payload.fixMemory) {
     scanSessionOf(toolState).fixMemoryLibrary = [

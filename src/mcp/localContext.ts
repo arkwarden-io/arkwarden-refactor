@@ -50,7 +50,7 @@ export interface LocalToolContext {
     // §5.12 reusable proven-fix memory: capture proven transformations + offer
     // them as priors (via the read-only terraform_fix_memory tool). Honoured on
     // the local stdio MCP server too, so a CLI/IDE session benefits from a
-    // committed `.infraweaver.fix-memory.json`.
+    // committed `.infraweaver.fix-library.json`.
     | "fixMemory"
   >;
   toolState: ToolState;
