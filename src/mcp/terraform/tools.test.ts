@@ -46,6 +46,7 @@ import {
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
 } from "#app/mcp/terraform/tools";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { concernId } from "#app/mcp/terraform/types";
 import { parseToolSelection } from "#app/utils/toolSelection";
 
@@ -593,6 +594,19 @@ describe("TerraformValidateTool", () => {
   }
 }
 `;
+
+  // LLM01: `remaining_issues[].evidence` is a validate diagnostic or a tflint
+  // message, and both quote the workspace's own HCL back at the model. See the
+  // matching note on ReadFindingsTool for why the framing needs pinning here.
+  it("states the untrusted-data notice — its diagnostics quote the repo's own HCL", async () => {
+    const cwd = makeDir({
+      "versions.tf": versionsTf,
+      "main.tf": 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n',
+    });
+    dispatch = () => MISSING;
+    const result = await runTool(TerraformValidateTool(makeCtx(cwd)));
+    expect(result.untrusted_data).toBe(UNTRUSTED_DATA_NOTICE);
+  });
 
   it("degrades green when no tool is installed, still reporting pinned providers", async () => {
     const cwd = makeDir({
@@ -1364,6 +1378,17 @@ describe("ReadFindingsTool", () => {
       code: "findings_parse_error",
       found: false,
     });
+  });
+
+  // LLM01 completeness. The argument in `mcp/untrustedContent.ts` is that "one
+  // channel framed and the rest silent is not a boundary" — the notice used to
+  // live inline in a single prompt and was hoisted into a shared constant for
+  // exactly that reason. Only half the channels carrying it were pinned by a
+  // test, so this one could regress to the pre-fix state in silence.
+  it("states the untrusted-data notice — every concern it returns came from a file the repo supplied", async () => {
+    const cwd = makeDir({ "findings.json": reviewerReport });
+    const result = await runTool(ReadFindingsTool(makeCtx(cwd)));
+    expect(result.untrusted_data).toBe(UNTRUSTED_DATA_NOTICE);
   });
 
   it("loads reviewer findings into the same shape terraform_scan returns", async () => {

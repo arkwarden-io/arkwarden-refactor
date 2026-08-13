@@ -125,8 +125,23 @@ The MCP `git` tool spawns git *outside* that namespace sandbox, so it enforces i
 every mode except `shell: enabled`, subcommands and flags that execute code (`rebase --exec`,
 `bisect run`, `config` hook/filter/alias drivers, `difftool`/`mergetool`, `submodule`,
 `filter-branch`, `--exec`/`--extcmd`/`--upload-pack`/`--receive-pack`) or write arbitrary files
-natively (`--output`, `-o<path>`) are refused. In `restricted` mode the sandboxed shell tool remains
+natively (`--output`, `-o<path>`, `--export-marks`) are refused. Subcommands that write to a
+caller-chosen destination by other means (`checkout-index --prefix`, `bundle create`, `worktree add`,
+`fast-export`/`fast-import`), that can print a stored credential (`credential`), or that shell out to a
+program the caller names (`instaweb`, `send-email`, the `svn`/`p4` bridges) are refused as whole
+subcommands — `bundle` takes its destination as a positional argument, so no list of flags could catch
+it. In `restricted` mode the sandboxed shell tool remains
 the sanctioned way to run such commands, inside the namespace and the stripped environment.
+
+The MCP **file** tools run outside that namespace too, so every path the agent supplies — the feed
+`read_findings` / `ingest_external_findings` reads, the `output_path` that `terraform_emit_sarif`,
+`_evidence`, `_oscal` and the cost report write — is confined to the workspace before it is opened
+(`resolveWithinCwd`). Confinement resolves symlinks rather than comparing strings: the workspace *is*
+the pull request's checkout, so a link inside it is content the PR author wrote, and a lexical check
+alone would accept `feeds/secret.json` where `feeds` is a committed symlink pointing at the runner's
+filesystem — the arbitrary read (findings) or write (SARIF) the guard exists to prevent. A symlink
+that leaves the workspace is refused even when it was innocent, because that direction is
+indistinguishable from the attack.
 
 ### Runner isolation (your responsibility, not Infraweaver's)
 

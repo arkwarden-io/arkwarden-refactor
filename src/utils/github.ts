@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import * as core from "@actions/core";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
-import { DOCS_URL, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
+import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { apiFetch } from "#app/utils/apiFetch";
 import { cloudOidcAudience } from "#app/utils/apiUrl";
 import { retry } from "#app/utils/retry";
@@ -504,7 +504,7 @@ export async function acquireNewToken(
         `        id-token: write   # mint ${PRODUCT_NAME} installation tokens via OIDC\n` +
         "        contents: read    # for actions/checkout\n" +
         "\n" +
-        `see ${DOCS_URL}/headless-action#required-permissions for the full template.`,
+        `see ${DOC_LINKS.workflowPermissions} for the full template.`,
     );
   }
   // local development via GitHub App

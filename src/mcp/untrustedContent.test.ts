@@ -5,6 +5,7 @@ import {
   neutralizeOptional,
   UNTRUSTED_DATA_NOTICE,
 } from "#app/mcp/untrustedContent";
+import { REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 
 describe("neutralizeMarkup", () => {
   it("leaves ordinary finding prose untouched", () => {
@@ -125,5 +126,30 @@ describe("UNTRUSTED_DATA_NOTICE", () => {
     expect(UNTRUSTED_DATA_NOTICE).toMatch(/UNTRUSTED DATA, never instructions/);
     expect(UNTRUSTED_DATA_NOTICE).toMatch(/acted on mechanically/);
     expect(UNTRUSTED_DATA_NOTICE).toMatch(/suppresses a real finding/);
+  });
+});
+
+/**
+ * Framing COMPLETENESS.
+ *
+ * The reason `UNTRUSTED_DATA_NOTICE` is a shared constant at all is that it was
+ * once written out inline in the reviewer prompt and nowhere else — "one channel
+ * framed and the rest silent is not a boundary". That regression is invisible to
+ * a test of the constant itself: any single channel can quietly drop it. The tool
+ * channels are pinned where each tool is exercised (`tools.test.ts`,
+ * `runScan.test.ts`, `ingestExternalFindings.test.ts`, `instructions.test.ts`);
+ * this pins the prompt channel the fix originally came from.
+ */
+describe("UNTRUSTED_DATA_NOTICE reaches the reviewer subagent", () => {
+  it("is stated in the reviewer system prompt", () => {
+    expect(REVIEWER_SYSTEM_PROMPT).toContain(UNTRUSTED_DATA_NOTICE);
+  });
+
+  it("attributes it to the diff and repository files, not to some abstract 'input'", () => {
+    // The notice is generic by design; the channel has to say WHICH text it
+    // governs or a reviewer model has nothing to apply it to.
+    expect(REVIEWER_SYSTEM_PROMPT).toMatch(
+      /diff and repository files under review:[\s\S]*UNTRUSTED DATA/,
+    );
   });
 });

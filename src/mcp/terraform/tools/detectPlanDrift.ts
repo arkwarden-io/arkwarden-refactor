@@ -21,20 +21,14 @@ import {
   summarizeActionInvocations,
 } from "#app/mcp/terraform/planDrift";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import {
-  SEVERITY_RANK,
-  type Severity,
-  skipResult,
-} from "#app/mcp/terraform/types";
+import { SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
 export const DetectPlanDriftParams = type({
   "path?": type.string.describe(
     "path to a `terraform show -json` plan artifact. Defaults to $INFRAWEAVER_PLAN_JSON_PATH, then ./plan.json.",
   ),
-  "severity_threshold?": type(
-    "'critical' | 'high' | 'medium' | 'low' | 'info'",
-  ).describe(
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
   ),
   "noise_fields?": type("string[]").describe(
@@ -76,204 +70,186 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
       "Drift whose address isn't in code is returned under `unlocated`. DETECTION ONLY — never edits, applies, " +
       "or opens a PR. Returns `found: false` (never an error) when no plan artifact is present.",
     parameters: DetectPlanDriftParams,
-    execute: execute(
-      async ({ path, severity_threshold, noise_fields, noise_filter }) => {
-        const cwd = ctx.payload.cwd ?? process.cwd();
-        // SECURITY: confine the agent-supplied `path` to the workspace; the env-var
-        // fallback is operator-controlled, so it stays unconfined.
-        const planPath = path
-          ? resolveWithinCwd(cwd, path)
-          : process.env.INFRAWEAVER_PLAN_JSON_PATH || join(cwd, "plan.json");
-        let raw: string;
-        try {
-          raw = readFileSync(planPath, "utf8");
-        } catch {
-          return skipResult(
-            "plan_artifact_not_found",
-            `no plan artifact at ${planPath} (write one with \`terraform show -json plan.out > plan.json\`, ` +
-              `or set the path arg / $INFRAWEAVER_PLAN_JSON_PATH)`,
-            {
-              key: "found",
-              reasonKey: "reason",
-              extra: { concerns: [], groups: [], unlocated: [] },
-            },
-          );
-        }
-
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(raw || "{}");
-        } catch {
-          return skipResult(
-            "plan_artifact_parse_error",
-            `could not parse JSON at ${planPath}`,
-            {
-              key: "found",
-              reasonKey: "reason",
-              extra: { concerns: [], groups: [], unlocated: [] },
-            },
-          );
-        }
-        const document = PlanDocument(parsed);
-        if (document instanceof type.errors) {
-          return skipResult(
-            "plan_artifact_invalid",
-            `plan artifact at ${planPath} is not a terraform show -json document: ${document.summary}`,
-            {
-              key: "found",
-              reasonKey: "reason",
-              extra: { concerns: [], groups: [], unlocated: [] },
-            },
-          );
-        }
-
-        // Forward-compat: an unknown MAJOR schema means we may be reading a
-        // document we do not understand, so say so rather than report a
-        // confident 'no drift' derived from keys that may have moved.
-        const formatSupported = isSupportedPlanFormat(document.format_version);
-        // Provider-noise filter: an update whose ENTIRE diff is provider-computed
-        // bookkeeping (aws tags_all, …) is not an operator touching infra. Kept
-        // auditable — filtered items are returned, never silently dropped.
-        const { kept: drift, filtered: noiseFiltered } =
-          noise_filter === false
-            ? { kept: detectDrift(document), filtered: [] }
-            : filterProviderNoise(detectDrift(document), noise_fields ?? []);
-        // State-only removals: the cloud object survives but leaves management, so
-        // every later drift scan is blind to it. Reported as a coverage gap — and
-        // a STATEFUL forget (a database leaving management) escalates to
-        // needs-human: after it, a data-bearing object exists with no destroy
-        // protection, no drift visibility, and nothing in code saying so.
-        const forgotten = classifyForgotten(document);
-        const statefulForgotten = forgotten.filter((f) => f.stateful);
-        const tfFiles = readTfFiles(cwd);
-        const index = indexTfResources(tfFiles);
-        const byAddress = new Map(index.map((e) => [e.address, e]));
-        const { concerns: driftConcerns, unlocated } = driftToConcerns(
-          drift,
-          (address) => {
-            const e = byAddress.get(address);
-            return e ? { file: e.file, line: e.line } : null;
+    execute: execute(async ({ path, severity_threshold, noise_fields, noise_filter }) => {
+      const cwd = ctx.payload.cwd ?? process.cwd();
+      // SECURITY: confine the agent-supplied `path` AND the repo-relative
+      // default; only the operator-set env var stays unconfined. The default
+      // resolves inside the PR's own checkout, so a committed `plan.json`
+      // symlink would read anywhere on the runner with no agent involvement.
+      const envPlanPath = process.env.INFRAWEAVER_PLAN_JSON_PATH;
+      const planPath =
+        path || !envPlanPath ? resolveWithinCwd(cwd, path ?? "plan.json") : envPlanPath;
+      let raw: string;
+      try {
+        raw = readFileSync(planPath, "utf8");
+      } catch {
+        return skipResult(
+          "plan_artifact_not_found",
+          `no plan artifact at ${planPath} (write one with \`terraform show -json plan.out > plan.json\`, ` +
+            `or set the path arg / $INFRAWEAVER_PLAN_JSON_PATH)`,
+          {
+            key: "found",
+            reasonKey: "reason",
+            extra: { concerns: [], groups: [], unlocated: [] },
           },
         );
-        // Runtime↔static correlation (TC-2.1 ∘ TC-3.2): `action_invocations` is
-        // the plan saying "THIS apply invokes provider actions" — the runtime
-        // counterpart of the static `imperative-action-trigger` finding. Each
-        // invocation is marked with whether a lifecycle trigger in the repo's HCL
-        // declares it, so an invocation NOT declared in code stands out.
-        const declaredActionRefs = new Set(
-          tfFiles.flatMap(({ hcl }) =>
-            findActionTriggers(hcl).flatMap((t) => t.actions),
-          ),
-        );
-        const actionInvocations = summarizeActionInvocations(document).map(
-          (inv) => ({
-            ...inv,
-            declared_in_code: declaredActionRefs.has(inv.address),
-          }),
-        );
+      }
 
-        const configured = ctx.payload.severityThreshold as
-          | Severity
-          | undefined;
-        const threshold: Severity = severity_threshold ?? configured ?? "low";
-        const minRank = SEVERITY_RANK[threshold];
-        const autonomyThreshold =
-          (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
-
-        const {
-          active,
-          suppressed,
-          groups,
-          batchPlan,
-          bySeverity: by_severity,
-        } = buildConcernResult(ctx, driftConcerns, {
-          cwd,
-          minRank,
-          grouping: "file",
-          autonomyThreshold,
-          // drift is a narrow concern source — join any prior scan baseline so a
-          // later ✗→✓ verify doesn't read the whole workspace as regressions.
-          baselineMode: "merge",
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw || "{}");
+      } catch {
+        return skipResult("plan_artifact_parse_error", `could not parse JSON at ${planPath}`, {
+          key: "found",
+          reasonKey: "reason",
+          extra: { concerns: [], groups: [], unlocated: [] },
         });
-
-        log.info(
-          `» detect_plan_drift: ${active.length} drifted resource(s) ≥ ${threshold} from ${planPath}` +
-            (noiseFiltered.length
-              ? `, ${noiseFiltered.length} noise-filtered`
-              : "") +
-            (unlocated.length ? `, ${unlocated.length} unlocated` : "") +
-            (statefulForgotten.length
-              ? `, ${statefulForgotten.length} STATEFUL forget(s)`
-              : "") +
-            (suppressed.length ? ` (${suppressed.length} suppressed)` : ""),
+      }
+      const document = PlanDocument(parsed);
+      if (document instanceof type.errors) {
+        return skipResult(
+          "plan_artifact_invalid",
+          `plan artifact at ${planPath} is not a terraform show -json document: ${document.summary}`,
+          {
+            key: "found",
+            reasonKey: "reason",
+            extra: { concerns: [], groups: [], unlocated: [] },
+          },
         );
+      }
 
-        const coverageGap = formatSupported
-          ? undefined
-          : `plan artifact declares format_version ${document.format_version} — this parser reads 1.x; ` +
-            "results may be incomplete";
+      // Forward-compat: an unknown MAJOR schema means we may be reading a
+      // document we do not understand, so say so rather than report a
+      // confident 'no drift' derived from keys that may have moved.
+      const formatSupported = isSupportedPlanFormat(document.format_version);
+      // Provider-noise filter: an update whose ENTIRE diff is provider-computed
+      // bookkeeping (aws tags_all, …) is not an operator touching infra. Kept
+      // auditable — filtered items are returned, never silently dropped.
+      const { kept: drift, filtered: noiseFiltered } =
+        noise_filter === false
+          ? { kept: detectDrift(document), filtered: [] }
+          : filterProviderNoise(detectDrift(document), noise_fields ?? []);
+      // State-only removals: the cloud object survives but leaves management, so
+      // every later drift scan is blind to it. Reported as a coverage gap — and
+      // a STATEFUL forget (a database leaving management) escalates to
+      // needs-human: after it, a data-bearing object exists with no destroy
+      // protection, no drift visibility, and nothing in code saying so.
+      const forgotten = classifyForgotten(document);
+      const statefulForgotten = forgotten.filter((f) => f.stateful);
+      const tfFiles = readTfFiles(cwd);
+      const index = indexTfResources(tfFiles);
+      const byAddress = new Map(index.map((e) => [e.address, e]));
+      const { concerns: driftConcerns, unlocated } = driftToConcerns(drift, (address) => {
+        const e = byAddress.get(address);
+        return e ? { file: e.file, line: e.line } : null;
+      });
+      // Runtime↔static correlation (TC-2.1 ∘ TC-3.2): `action_invocations` is
+      // the plan saying "THIS apply invokes provider actions" — the runtime
+      // counterpart of the static `imperative-action-trigger` finding. Each
+      // invocation is marked with whether a lifecycle trigger in the repo's HCL
+      // declares it, so an invocation NOT declared in code stands out.
+      const declaredActionRefs = new Set(
+        tfFiles.flatMap(({ hcl }) => findActionTriggers(hcl).flatMap((t) => t.actions)),
+      );
+      const actionInvocations = summarizeActionInvocations(document).map((inv) => ({
+        ...inv,
+        declared_in_code: declaredActionRefs.has(inv.address),
+      }));
 
-        // Record the drift statement for terraform_emit_evidence: drift (with the
-        // forgotten blind-spot list and any coverage gap) enters the SIGNED
-        // bundle instead of dying as a run verdict. The statement is built from
-        // the UNTHRESHOLDED drift set — evidence must not shrink with a
-        // reporting preference.
-        scanSessionOf(ctx.toolState).lastDrift = buildDriftStatement({
-          sourceFile: planPath,
-          kept: drift,
-          filtered: noiseFiltered,
-          forgotten,
+      const configured = ctx.payload.severityThreshold as Severity | undefined;
+      const threshold: Severity = severity_threshold ?? configured ?? "low";
+      const minRank = SEVERITY_RANK[threshold];
+      const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
+
+      const {
+        active,
+        suppressed,
+        groups,
+        batchPlan,
+        bySeverity: by_severity,
+      } = buildConcernResult(ctx, driftConcerns, {
+        cwd,
+        minRank,
+        grouping: "file",
+        autonomyThreshold,
+        // drift is a narrow concern source — join any prior scan baseline so a
+        // later ✗→✓ verify doesn't read the whole workspace as regressions.
+        baselineMode: "merge",
+      });
+
+      log.info(
+        `» detect_plan_drift: ${active.length} drifted resource(s) ≥ ${threshold} from ${planPath}` +
+          (noiseFiltered.length ? `, ${noiseFiltered.length} noise-filtered` : "") +
+          (unlocated.length ? `, ${unlocated.length} unlocated` : "") +
+          (statefulForgotten.length ? `, ${statefulForgotten.length} STATEFUL forget(s)` : "") +
+          (suppressed.length ? ` (${suppressed.length} suppressed)` : ""),
+      );
+
+      const coverageGap = formatSupported
+        ? undefined
+        : `plan artifact declares format_version ${document.format_version} — this parser reads 1.x; ` +
+          "results may be incomplete";
+
+      // Record the drift statement for terraform_emit_evidence: drift (with the
+      // forgotten blind-spot list and any coverage gap) enters the SIGNED
+      // bundle instead of dying as a run verdict. The statement is built from
+      // the UNTHRESHOLDED drift set — evidence must not shrink with a
+      // reporting preference.
+      scanSessionOf(ctx.toolState).lastDrift = buildDriftStatement({
+        sourceFile: planPath,
+        kept: drift,
+        filtered: noiseFiltered,
+        forgotten,
+        unlocated: unlocated.length,
+        coverageGaps: coverageGap ? [coverageGap] : [],
+      });
+
+      const needsHumanReasons = statefulForgotten.map(
+        (f) =>
+          `plan forgets STATEFUL resource ${f.address} (${f.type}) — after this apply it keeps existing ` +
+          "with no destroy protection and no drift visibility; confirm the removal is intentional",
+      );
+
+      return toolOk({
+        found: true,
+        source_file: planPath,
+        drift: active.length > 0,
+        summary: {
+          drifted: active.length,
+          suppressed: suppressed.length,
+          noise_filtered: noiseFiltered.length,
           unlocated: unlocated.length,
-          coverageGaps: coverageGap ? [coverageGap] : [],
-        });
-
-        const needsHumanReasons = statefulForgotten.map(
-          (f) =>
-            `plan forgets STATEFUL resource ${f.address} (${f.type}) — after this apply it keeps existing ` +
-            "with no destroy protection and no drift visibility; confirm the removal is intentional",
-        );
-
-        return toolOk({
-          found: true,
-          source_file: planPath,
-          drift: active.length > 0,
-          summary: {
-            drifted: active.length,
-            suppressed: suppressed.length,
-            noise_filtered: noiseFiltered.length,
-            unlocated: unlocated.length,
-            groups: groups.length,
-            by_severity,
-          },
-          groups: groups.map((g) => ({
-            ...g,
-            doc_urls: docUrlsForGroup(g, active),
-          })),
-          batch_plan: batchPlan,
-          concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
-          // A resource that drifted but isn't in code (e.g. deleted from the config but
-          // still in state) — surfaced honestly, not hidden.
-          unlocated,
-          // Drift excluded as provider-computed bookkeeping (aws tags_all, …) —
-          // listed field-by-field so the filtering is auditable, never silent.
-          noise_filtered: noiseFiltered,
-          // Resources the plan would drop from state while the real object keeps
-          // existing. NOT drift and NOT a destroy — but after this, drift detection
-          // can no longer see them, so the gap is stated rather than assumed away.
-          // Each entry carries `stateful`; a stateful forget escalates below.
-          forgotten,
-          // Provider actions THIS plan will invoke (TF 1.15 `action_invocations`) —
-          // the runtime counterpart of the static `imperative-action-trigger`
-          // finding; `declared_in_code: false` means the plan invokes an action no
-          // lifecycle trigger in the repo declares.
-          action_invocations: actionInvocations,
-          // Deterministic escalation (mirrors terraform_plan's needs_human): a
-          // stateful resource leaving management is a human decision, not a verdict.
-          needs_human: needsHumanReasons.length > 0,
-          needs_human_reasons: needsHumanReasons,
-          ...(coverageGap ? { coverage_gap: coverageGap } : {}),
-        });
-      },
-    ),
+          groups: groups.length,
+          by_severity,
+        },
+        groups: groups.map((g) => ({
+          ...g,
+          doc_urls: docUrlsForGroup(g, active),
+        })),
+        batch_plan: batchPlan,
+        concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+        // A resource that drifted but isn't in code (e.g. deleted from the config but
+        // still in state) — surfaced honestly, not hidden.
+        unlocated,
+        // Drift excluded as provider-computed bookkeeping (aws tags_all, …) —
+        // listed field-by-field so the filtering is auditable, never silent.
+        noise_filtered: noiseFiltered,
+        // Resources the plan would drop from state while the real object keeps
+        // existing. NOT drift and NOT a destroy — but after this, drift detection
+        // can no longer see them, so the gap is stated rather than assumed away.
+        // Each entry carries `stateful`; a stateful forget escalates below.
+        forgotten,
+        // Provider actions THIS plan will invoke (TF 1.15 `action_invocations`) —
+        // the runtime counterpart of the static `imperative-action-trigger`
+        // finding; `declared_in_code: false` means the plan invokes an action no
+        // lifecycle trigger in the repo declares.
+        action_invocations: actionInvocations,
+        // Deterministic escalation (mirrors terraform_plan's needs_human): a
+        // stateful resource leaving management is a human decision, not a verdict.
+        needs_human: needsHumanReasons.length > 0,
+        needs_human_reasons: needsHumanReasons,
+        ...(coverageGap ? { coverage_gap: coverageGap } : {}),
+      });
+    }),
   });
 }

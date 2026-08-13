@@ -38,6 +38,10 @@ off-pin; keep it.
 - `src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/features/app/policy-rule-spec.ts` —
   the §5.2 rule-spec semantics; pinned from both sides by
   `contracts/policy-rule-selftest.json`.
+- `src/brand.ts` `DOC_LINKS` ⇄ UI `src/app/[locale]/(marketing)/docs/{models,
+  configuration}/page.tsx` heading ids — the deep links this engine prints into
+  CI logs and PR comments. Pinned UI-side by `tests/docs-deep-links.test.ts`;
+  the UI also keeps 308 redirects for the short URLs older releases printed.
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
 

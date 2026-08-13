@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -8,12 +7,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { parseFindingsFile } from "#app/mcp/terraform/findings";
-import {
-  type Concern,
-  SEVERITY_RANK,
-  type Severity,
-  skipResult,
-} from "#app/mcp/terraform/types";
+import { type Concern, SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 
@@ -21,9 +15,7 @@ export const ReadFindingsParams = type({
   "path?": type.string.describe(
     "path to the Assessor's findings.json. Defaults to $INFRAWEAVER_FINDINGS_PATH, then ./findings.json in the workspace.",
   ),
-  "severity_threshold?": type(
-    "'critical' | 'high' | 'medium' | 'low' | 'info'",
-  ).describe(
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
   ),
   "group_by?": type("'file' | 'rule'").describe(
@@ -45,12 +37,15 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
     parameters: ReadFindingsParams,
     execute: execute(async ({ path, severity_threshold, group_by }) => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      // SECURITY: confine the agent-supplied `path` to the workspace so it can't
-      // be used as an arbitrary file-read primitive. The env-var fallback is
-      // operator-controlled (not agent-controlled), so it stays unconfined.
-      const findingsPath = path
-        ? resolveWithinCwd(cwd, path)
-        : process.env.INFRAWEAVER_FINDINGS_PATH || join(cwd, "findings.json");
+      // SECURITY: confine the agent-supplied `path` AND the repo-relative default
+      // so neither is an arbitrary file-read primitive. The default is confined
+      // too because it resolves inside the PR's own checkout — committing
+      // `findings.json` as a symlink aims it anywhere on the runner without
+      // needing to influence the agent. Only $INFRAWEAVER_FINDINGS_PATH stays
+      // unconfined: it comes from the operator's workflow, not the pull request.
+      const envFindingsPath = process.env.INFRAWEAVER_FINDINGS_PATH;
+      const findingsPath =
+        path || !envFindingsPath ? resolveWithinCwd(cwd, path ?? "findings.json") : envFindingsPath;
       let raw: string;
       try {
         raw = readFileSync(findingsPath, "utf8");
@@ -90,8 +85,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       // suppress, group, batch, tally), so the rest of the Remediate checklist is
       // source-agnostic. No diff-scope filter — a findings.json is already scoped.
       const grouping = group_by ?? ctx.payload.grouping ?? "file";
-      const autonomyThreshold =
-        (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
+      const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
       const {
         active,
         suppressed,

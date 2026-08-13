@@ -362,7 +362,19 @@ describe("proposed — unproven primitive (C4)", () => {
 // --- tool integration (git-backed before-tree) -------------------------------
 
 function git(cwd: string, args: string): void {
-  execSync(`git ${args}`, { cwd, stdio: "ignore" });
+  try {
+    // stderr captured, not discarded: these fixtures are the second of the two
+    // blockers parking the Stryker job (see .github/workflows/mutation.yml) —
+    // `git add -A` fails inside its sandbox and `stdio: "ignore"` meant the only
+    // evidence was "Command failed", with git's own reason thrown away. Whoever
+    // picks that up when Stryker supports TS 7 should get the cause, not a
+    // debugging session.
+    execSync(`git ${args}`, { cwd, stdio: ["ignore", "ignore", "pipe"] });
+  } catch (error) {
+    const stderr = (error as { stderr?: Buffer | string }).stderr;
+    const detail = stderr ? `: ${String(stderr).trim()}` : "";
+    throw new Error(`git ${args} failed in ${cwd}${detail}`);
+  }
 }
 
 function makeRepo(beforeFiles: Record<string, string>): {

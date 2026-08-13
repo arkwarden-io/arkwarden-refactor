@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { regex } from "arkregex";
 import { type } from "arktype";
+import { PRODUCT_NAME } from "#app/brand";
 import type { GitToolContext } from "#app/mcp/capabilityContext";
 import {
   assertNoBlockedDestroy,
@@ -17,10 +18,7 @@ import type { StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { $git, $gitFetchWithDeepen } from "#app/utils/gitAuth";
-import {
-  executeLifecycleHook,
-  type LifecycleHookFailure,
-} from "#app/utils/lifecycle";
+import { executeLifecycleHook, type LifecycleHookFailure } from "#app/utils/lifecycle";
 import { $ } from "#app/utils/shell";
 
 type PushDestination = {
@@ -44,16 +42,10 @@ function getPushDestination(
 ): PushDestination {
   // prefer stored destination from checkout_pr when it matches the current branch
   if (storedDest && storedDest.localBranch === branch) {
-    log.debug(
-      `using stored push destination: ${storedDest.remoteName}/${storedDest.remoteBranch}`,
-    );
-    const url = $(
-      "git",
-      ["remote", "get-url", "--push", storedDest.remoteName],
-      {
-        log: false,
-      },
-    ).trim();
+    log.debug(`using stored push destination: ${storedDest.remoteName}/${storedDest.remoteBranch}`);
+    const url = $("git", ["remote", "get-url", "--push", storedDest.remoteName], {
+      log: false,
+    }).trim();
     return {
       remoteName: storedDest.remoteName,
       remoteBranch: storedDest.remoteBranch,
@@ -96,9 +88,7 @@ function normalizeUrl(url: string): string {
 // "--upload-pack=evil" could be interpreted as a flag rather than a refspec.
 export function rejectIfLeadingDash(value: string, kind: string): void {
   if (value.startsWith("-")) {
-    throw new Error(
-      `Blocked: ${kind} '${value}' starts with '-' — git could parse it as a flag.`,
-    );
+    throw new Error(`Blocked: ${kind} '${value}' starts with '-' — git could parse it as a flag.`);
   }
 }
 
@@ -110,12 +100,7 @@ export function rejectIfLeadingDash(value: string, kind: string): void {
 // protected branches even under push: restricted. checkout_pr only ever
 // stores bare names like "pr-123", so nothing legitimate relies on the
 // refs/... form here.
-const SYMBOLIC_REFS = new Set([
-  "HEAD",
-  "FETCH_HEAD",
-  "ORIG_HEAD",
-  "MERGE_HEAD",
-]);
+const SYMBOLIC_REFS = new Set(["HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD"]);
 export function rejectSpecialRef(value: string, kind: string): void {
   rejectIfLeadingDash(value, kind);
   if (value.startsWith("refs/")) {
@@ -169,13 +154,9 @@ export function validateTagName(tag: string): void {
  * validate that the push destination matches expected URL.
  * pushUrl is set by setupGit (base repo) and updated by checkout_pr (fork repo).
  */
-function validatePushDestination(
-  ctx: GitToolContext,
-  branch: string,
-): PushDestination {
+function validatePushDestination(ctx: GitToolContext, branch: string): PushDestination {
   const pushUrl = ctx.toolState.pushUrl;
-  if (!pushUrl)
-    throw new Error("pushUrl not set - setupGit must run before push_branch");
+  if (!pushUrl) throw new Error("pushUrl not set - setupGit must run before push_branch");
 
   const dest = getPushDestination(branch, ctx.toolState.pushDest);
 
@@ -217,17 +198,9 @@ export const PushBranch = type({
 // reverse (true transient labeled `unknown`) just falls back to current
 // behavior. so we only mark as transient when the error string is
 // unambiguously a network/server-side fault, not a refusal.
-export type PushErrorKind =
-  | "concurrent-push"
-  | "transient"
-  | "transient-auth"
-  | "unknown";
+export type PushErrorKind = "concurrent-push" | "transient" | "transient-auth" | "unknown";
 
-const CONCURRENT_PUSH_PATTERNS = [
-  "fetch first",
-  "non-fast-forward",
-  "cannot lock ref",
-] as const;
+const CONCURRENT_PUSH_PATTERNS = ["fetch first", "non-fast-forward", "cannot lock ref"] as const;
 
 // network/server-side faults — the token is fine, the wire blipped. backoff-retry
 // the SAME token.
@@ -268,8 +241,7 @@ const TRANSIENT_AUTH_PATTERNS: RegExp[] = [
 ];
 
 export function classifyPushError(msg: string): PushErrorKind {
-  if (CONCURRENT_PUSH_PATTERNS.some((p) => msg.includes(p)))
-    return "concurrent-push";
+  if (CONCURRENT_PUSH_PATTERNS.some((p) => msg.includes(p))) return "concurrent-push";
   if (TRANSIENT_AUTH_PATTERNS.some((p) => p.test(msg))) return "transient-auth";
   if (TRANSIENT_PATTERNS.some((p) => p.test(msg))) return "transient";
   return "unknown";
@@ -311,11 +283,7 @@ async function pushWithRetry(
 ): Promise<void> {
   let currentToken = token;
   let lastErr: unknown;
-  for (
-    let attempt = 0;
-    attempt <= TRANSIENT_RETRY_DELAYS_MS.length;
-    attempt++
-  ) {
+  for (let attempt = 0; attempt <= TRANSIENT_RETRY_DELAYS_MS.length; attempt++) {
     try {
       await $git("push", args, { token: currentToken, disableHooks });
       if (attempt > 0) log.info(`push succeeded on attempt ${attempt + 1}`);
@@ -388,14 +356,10 @@ export function PushBranchTool(ctx: GitToolContext) {
     execute: execute(async ({ branchName, force }) => {
       // permission check
       if (pushPermission === "disabled") {
-        throw new Error(
-          "Push is disabled. This repository is configured for read-only access.",
-        );
+        throw new Error("Push is disabled. This repository is configured for read-only access.");
       }
 
-      const branch =
-        branchName ||
-        $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
+      const branch = branchName || $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
       // check the resolved branch too — rev-parse could surface a weird current
       // branch name that would otherwise bypass the user-facing check. use
       // rejectSpecialRef so "refs/heads/main" and symbolic refs like HEAD
@@ -455,8 +419,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       if (prBranchMatch && pushDest.remoteBranch !== branch) {
         const prNumber = Number(prBranchMatch[1]);
         const event = ctx.payload.event;
-        const runScoped =
-          event.is_pr === true && event.issue_number === prNumber;
+        const runScoped = event.is_pr === true && event.issue_number === prNumber;
         if (!runScoped) {
           throw new Error(
             `push blocked: local branch '${branch}' would push to '${pushDest.remoteName}/${pushDest.remoteBranch}', ` +
@@ -470,10 +433,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       }
 
       // block pushes to default branch in restricted mode
-      if (
-        pushPermission === "restricted" &&
-        pushDest.remoteBranch === defaultBranch
-      ) {
+      if (pushPermission === "restricted" && pushDest.remoteBranch === defaultBranch) {
         throw new Error(
           `Push blocked: cannot push directly to default branch '${pushDest.remoteBranch}'. ` +
             `Create a feature branch and open a PR instead.`,
@@ -482,9 +442,7 @@ export function PushBranchTool(ctx: GitToolContext) {
 
       // use refspec when local and remote branch names differ
       const refspec =
-        branch === pushDest.remoteBranch
-          ? branch
-          : `${branch}:${pushDest.remoteBranch}`;
+        branch === pushDest.remoteBranch ? branch : `${branch}:${pushDest.remoteBranch}`;
       const pushArgs = force
         ? ["--force", "-u", pushDest.remoteName, refspec]
         : ["-u", pushDest.remoteName, refspec];
@@ -499,9 +457,7 @@ export function PushBranchTool(ctx: GitToolContext) {
         });
         if (prepushHook.failure) {
           ctx.toolState.prepushFailureCount += 1;
-          throw new Error(
-            buildPrepushFailureMessage(prepushHook.failure, ctx.payload.shell),
-          );
+          throw new Error(buildPrepushFailureMessage(prepushHook.failure, ctx.payload.shell));
         }
 
         // re-verify clean working tree after prepush. a hook that writes tracked
@@ -520,9 +476,7 @@ export function PushBranchTool(ctx: GitToolContext) {
         }
       }
 
-      log.debug(
-        `pushing ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch}`,
-      );
+      log.debug(`pushing ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch}`);
       if (force) {
         log.warning(`force pushing - this will overwrite remote history`);
       }
@@ -640,14 +594,12 @@ export const AUTH_REQUIRED_REDIRECT: Record<string, string> = {
 // fire unsandboxed in downstream workflow steps.
 // exported so tests stay in sync with the runtime table.
 export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
-  config:
-    "Blocked: git config can set up filter drivers or hooks that execute arbitrary code.",
+  config: "Blocked: git config can set up filter drivers or hooks that execute arbitrary code.",
   submodule:
     "Blocked: git submodule can reference malicious repositories and execute code on update.",
   "update-index":
     "Blocked: git update-index can modify index entries in ways that bypass file protections.",
-  "filter-branch":
-    "Blocked: git filter-branch executes arbitrary code on repository history.",
+  "filter-branch": "Blocked: git filter-branch executes arbitrary code on repository history.",
   replace: "Blocked: git replace can redirect object lookups.",
   // subcommands that accept --exec or similar flags for arbitrary code execution
   rebase:
@@ -666,6 +618,36 @@ export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
     "Blocked: git difftool runs an external diff program via --extcmd/-x or configured tool and can execute arbitrary shell commands. Use 'diff' (or 'show' for single commits) to inspect changes — those output directly and don't invoke an external tool.",
   mergetool:
     "Blocked: git mergetool runs an external merge program configured via mergetool.<name>.cmd and can execute arbitrary shell commands. Resolve conflicts by editing the files directly (conflict markers are written into the working tree) and then commit.",
+  // --- native arbitrary-FILE-WRITE subcommands -------------------------
+  // NOSHELL_BLOCKED_WRITE_ARGS only covers `--output`/`-o`. These write to a
+  // caller-chosen destination by other means, and `bundle` takes the path as a
+  // POSITIONAL argument — no flag-name check can ever catch that one, which is
+  // why they are blocked by subcommand instead. All four were verified to write
+  // outside the repository with stock git. None has a use in a Terraform
+  // remediation workflow.
+  "checkout-index":
+    "Blocked: git checkout-index --prefix=<path> writes working-tree files to any location, bypassing the write gates. Read files with the read tool instead.",
+  worktree:
+    "Blocked: git worktree add <path> creates a full checkout at an arbitrary path, bypassing the write gates. Work in the existing checkout.",
+  bundle:
+    "Blocked: git bundle create <path> writes a repository archive to an arbitrary path, bypassing the write gates.",
+  "fast-export":
+    "Blocked: git fast-export --export-marks=<path> writes an arbitrary file, bypassing the write gates. Use 'log' or 'show' to inspect history.",
+  "fast-import":
+    "Blocked: git fast-import rewrites history from a stream and its --export-marks=<path> writes an arbitrary file.",
+  // --- credential + external-program subcommands -----------------------
+  // `credential fill` prints the stored credential for a host — the action
+  // process holds a live installation token, so this is an exfiltration path,
+  // not a write one. The rest each shell out to an external program chosen by
+  // the caller (instaweb --httpd=, send-email --smtp-server=, the svn/p4
+  // bridges), which is arbitrary code execution by another name.
+  credential: `Blocked: git credential can print stored credentials for a host. ${PRODUCT_NAME}'s git authentication is handled by the dedicated push_branch / git_fetch tools.`,
+  daemon: "Blocked: git daemon exposes the repository over the network.",
+  instaweb:
+    "Blocked: git instaweb --httpd=<cmd> executes an arbitrary program to serve the repository.",
+  "send-email": "Blocked: git send-email --smtp-server=<path> executes an arbitrary local program.",
+  svn: "Blocked: the git-svn bridge runs external programs and network operations outside the auth-handled tools.",
+  p4: "Blocked: the git-p4 bridge runs external programs and network operations outside the auth-handled tools.",
 };
 
 // SECURITY: subcommand-specific arg flags that execute code.
@@ -682,12 +664,7 @@ export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
 // matched as: arg === flag OR arg starts with flag + "="
 // (avoids false positives like --exclude matching --exec).
 // exported so tests stay in sync with the runtime flag set.
-export const NOSHELL_BLOCKED_ARGS = [
-  "--exec",
-  "--extcmd",
-  "--upload-pack",
-  "--receive-pack",
-];
+export const NOSHELL_BLOCKED_ARGS = ["--exec", "--extcmd", "--upload-pack", "--receive-pack"];
 
 // SECURITY: arg flags that make git write an arbitrary file natively
 // (`git diff --output=<path>`, `git log --output <path>`, `format-patch -o<dir>`).
@@ -698,16 +675,16 @@ export const NOSHELL_BLOCKED_ARGS = [
 // prefix, so the only collateral is short-form `-o` itself (e.g. `git commit
 // -o` — use the long form `--only` if genuinely needed).
 // exported so tests stay in sync with the runtime flag set.
-export const NOSHELL_BLOCKED_WRITE_ARGS = ["--output"];
+// `--export-marks`/`--import-marks` belong to fast-export/fast-import, which are
+// blocked wholesale above; they are listed here too so the flag stays refused if
+// either subcommand is ever unblocked, and so any other subcommand that grows
+// them is covered without a second change.
+export const NOSHELL_BLOCKED_WRITE_ARGS = ["--output", "--export-marks", "--import-marks"];
 
 /** true when `arg` is a native-file-write flag: `--output`, `--output=<path>`,
  * `-o`, or attached `-o<path>`. */
 export function isBlockedWriteArg(arg: string): boolean {
-  if (
-    NOSHELL_BLOCKED_WRITE_ARGS.some(
-      (flag) => arg === flag || arg.startsWith(`${flag}=`),
-    )
-  ) {
+  if (NOSHELL_BLOCKED_WRITE_ARGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`))) {
     return true;
   }
   return arg.startsWith("-o") && !arg.startsWith("--");
@@ -804,15 +781,9 @@ function spillGitOutput(params: {
   lineCount: number;
 }): { output: string; outputPath: string } {
   const tempDir = getTempDir();
-  const outputPath = join(
-    tempDir,
-    `git-${params.command}-${randomUUID().slice(0, 8)}.txt`,
-  );
+  const outputPath = join(tempDir, `git-${params.command}-${randomUUID().slice(0, 8)}.txt`);
   writeFileSync(outputPath, params.output);
-  const previewByLines = params.output
-    .split("\n")
-    .slice(0, OVERFLOW_PREVIEW_LINES)
-    .join("\n");
+  const previewByLines = params.output.split("\n").slice(0, OVERFLOW_PREVIEW_LINES).join("\n");
   const preview =
     previewByLines.length <= OVERFLOW_PREVIEW_MAX_CHARS
       ? previewByLines
@@ -834,14 +805,11 @@ function spillGitOutput(params: {
 //   -> achieves arbitrary code execution even with shell=disabled
 const subcommandPattern = regex("^[a-z][a-z0-9-]*$");
 
-const Git = type({
-  command: type(subcommandPattern).describe(
-    "Git command (e.g., 'status', 'log', 'diff')",
-  ),
-  args: type.string
-    .array()
-    .describe("Additional arguments for the git command")
-    .optional(),
+// exported so the security tests validate against the REAL schema rather than a
+// second copy of the pattern that could drift from it.
+export const Git = type({
+  command: type(subcommandPattern).describe("Git command (e.g., 'status', 'log', 'diff')"),
+  args: type.string.array().describe("Additional arguments for the git command").optional(),
 });
 
 export function GitTool(ctx: GitToolContext) {
@@ -881,9 +849,7 @@ export function GitTool(ctx: GitToolContext) {
 
       const redirect = AUTH_REQUIRED_REDIRECT[command];
       if (redirect) {
-        throw new Error(
-          `git ${command} is not available through this tool — ${redirect}`,
-        );
+        throw new Error(`git ${command} is not available through this tool — ${redirect}`);
       }
 
       // SECURITY: block code-executing subcommands/flags unless shell is
@@ -989,9 +955,7 @@ export function GitTool(ctx: GitToolContext) {
 }
 
 const GitFetch = type({
-  ref: type.string.describe(
-    "Ref to fetch: branch name, tag, or 'pull/N/head' for PRs",
-  ),
+  ref: type.string.describe("Ref to fetch: branch name, tag, or 'pull/N/head' for PRs"),
   depth: type.number.describe("Fetch depth (for shallow clones)").optional(),
 });
 
@@ -1008,11 +972,7 @@ export function GitFetchTool(ctx: GitToolContext) {
       if (params.depth !== undefined) {
         fetchArgs.push(`--depth=${params.depth}`);
       }
-      await $gitFetchWithDeepen(
-        fetchArgs,
-        { token: ctx.gitToken },
-        "git_fetch",
-      );
+      await $gitFetchWithDeepen(fetchArgs, { token: ctx.gitToken }, "git_fetch");
       return { success: true, ref: params.ref };
     }),
   });
@@ -1099,11 +1059,7 @@ export function PushTagsTool(ctx: GitToolContext) {
       }
 
       validateTagName(params.tag);
-      const pushArgs = [
-        ...(params.force ? ["-f"] : []),
-        "origin",
-        `refs/tags/${params.tag}`,
-      ];
+      const pushArgs = [...(params.force ? ["-f"] : []), "origin", `refs/tags/${params.tag}`];
       await pushWithRetry(
         pushArgs,
         ctx.gitToken,

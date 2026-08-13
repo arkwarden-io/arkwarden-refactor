@@ -38,6 +38,30 @@ export const DEFAULT_API_URL = `https://${PRIMARY_DOMAIN}`;
  *  subdomain: the docs live on the main site (infraweaver-ui serves `/docs`),
  *  and no `docs.` DNS record exists — subdomain links would 404 outright. */
 export const DOCS_URL = `https://${PRIMARY_DOMAIN}/docs`;
+/**
+ * Deep links into the docs site that in-product messages print.
+ *
+ * Centralised because five destinations are printed from eleven call sites
+ * across three files — a docs restructure should be one edit here, not a grep.
+ *
+ * Every value is a REAL page plus a REAL anchor on the docs site. The earlier
+ * form invented standalone pages (`/docs/bedrock`, `/docs/keys`, …) that were
+ * never written, so each link 404'd at exactly the moment it mattered: the user
+ * reading it is mid-way through a broken setup. `tests/docs-deep-links.test.ts`
+ * in the Cloud repo pins that every anchor below still exists.
+ */
+export const DOC_LINKS = {
+  /** Routing a run through AWS Bedrock. */
+  bedrock: `${DOCS_URL}/models#amazon-bedrock`,
+  /** Routing a run through Google Vertex AI. */
+  vertex: `${DOCS_URL}/models#google-vertex-ai`,
+  /** Pointing a run at any OpenAI-compatible endpoint. */
+  openaiCompatible: `${DOCS_URL}/models#openai-compatible`,
+  /** Where provider API keys go, and what a rejected key means. */
+  providerKeys: `${DOCS_URL}/models#provider-keys`,
+  /** The full workflow `permissions:` template. */
+  workflowPermissions: `${DOCS_URL}/configuration#required-permissions`,
+} as const;
 /** Status-page subdomain, linked from transient-error messages. */
 export const STATUS_URL = `https://status.${PRIMARY_DOMAIN}`;
 /** Asset-hosting subdomain, used for static images embedded in PR/issue markdown. */

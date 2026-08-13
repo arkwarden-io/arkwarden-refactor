@@ -201,3 +201,36 @@ describe("buildVexDocument", () => {
     });
   }
 });
+
+/**
+ * Redaction in the SIGNED document. A VEX file is downstream-ingested and, when
+ * signing is on, notarised — so a secret quoted from the repo into a finding's
+ * evidence would be published under our signature. `redact.test.ts` proves the
+ * matcher; this proves `buildVexDocument` uses it.
+ */
+describe("buildVexDocument — secrets never enter the VEX (LLM02)", () => {
+  const TOKEN = "ghs_0123456789abcdefABCDEF";
+  const subject = { scanned_dir: ".", commit: "abc" } as Parameters<
+    typeof buildVexDocument
+  >[0]["subject"];
+
+  it("scrubs the evidence text a finding carries", () => {
+    const doc = buildVexDocument({
+      concerns: [concern({ evidence: `hardcoded credential ${TOKEN} in provider block` })],
+      subject,
+      generatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const json = JSON.stringify(doc);
+    expect(json).not.toContain(TOKEN);
+    expect(json).toContain("ghs_***");
+  });
+
+  it("scrubs an opaque value under a sensitive key, which has no token shape", () => {
+    const doc = buildVexDocument({
+      concerns: [concern({ evidence: 'default = {"AWS_SECRET_ACCESS_KEY":"opaque-value-here"}' })],
+      subject,
+      generatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(JSON.stringify(doc)).not.toContain("opaque-value-here");
+  });
+});

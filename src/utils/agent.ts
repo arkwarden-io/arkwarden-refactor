@@ -1,6 +1,6 @@
 import type { Agent } from "#app/agents/index";
 import { agents } from "#app/agents/index";
-import { DOCS_URL } from "#app/brand";
+import { DOC_LINKS } from "#app/brand";
 import {
   BEDROCK_MODEL_ID_ENV,
   getModelProvider,
@@ -55,7 +55,7 @@ function resolveSlug(slug: string): string | undefined {
       throw new Error(
         `${BEDROCK_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
           `set it to an AWS Bedrock model ID from the Bedrock console. ` +
-          `see ${DOCS_URL}/bedrock for setup.`,
+          `see ${DOC_LINKS.bedrock} for setup.`,
       );
     }
     return bedrockId;
@@ -66,7 +66,7 @@ function resolveSlug(slug: string): string | undefined {
       throw new Error(
         `${VERTEX_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
           `set it to a Google Vertex AI model ID from Model Garden. ` +
-          `see ${DOCS_URL}/vertex for setup.`,
+          `see ${DOC_LINKS.vertex} for setup.`,
       );
     }
     return vertexId;
@@ -77,7 +77,7 @@ function resolveSlug(slug: string): string | undefined {
       throw new Error(
         `${OPENAI_COMPATIBLE_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
           `set it to the model id your endpoint serves (and ${OPENAI_COMPATIBLE_BASE_URL_ENV} to the endpoint URL). ` +
-          `see ${DOCS_URL}/openai-compatible for setup.`,
+          `see ${DOC_LINKS.openaiCompatible} for setup.`,
       );
     }
     return modelId;

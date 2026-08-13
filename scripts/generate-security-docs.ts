@@ -30,17 +30,14 @@ import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
-const globs = (list: readonly string[]): string =>
-  list.map((g) => `\`${g}\``).join(", ");
+const globs = (list: readonly string[]): string => list.map((g) => `\`${g}\``).join(", ");
 
 export function renderSecurityModelDoc(): string {
   const lines: string[] = [];
   lines.push("# Security model");
   lines.push("");
   lines.push("<!-- GENERATED FILE — do not edit by hand. -->");
-  lines.push(
-    "<!-- Regenerate with `pnpm docs:security` after changing src/mcp/guardrails.ts. -->",
-  );
+  lines.push("<!-- Regenerate with `pnpm docs:security` after changing src/mcp/guardrails.ts. -->");
   lines.push("");
   lines.push(
     "The code-level guardrails and the trust / data-privacy story — what happens to your code and who's in",
@@ -83,17 +80,13 @@ export function renderSecurityModelDoc(): string {
     "embed the same glob matcher the push-time gates use, so the two layers cannot disagree.",
   );
   lines.push("");
-  lines.push(
-    "- **Path allow-list.** Writes are restricted to Terraform sources only:",
-  );
+  lines.push("- **Path allow-list.** Writes are restricted to Terraform sources only:");
   lines.push(`  ${globs(DEFAULT_ALLOWED_PATHS)}.`);
   lines.push(
     "  - With the `terratest` input enabled, the allow-list also permits the Terratest scaffold:",
   );
   lines.push(`    ${globs(TERRATEST_ALLOWED_PATHS)}.`);
-  lines.push(
-    "  - With the `docs` input enabled, the allow-list also permits documentation:",
-  );
+  lines.push("  - With the `docs` input enabled, the allow-list also permits documentation:");
   lines.push(`    ${globs(DOCS_ALLOWED_PATHS)}.`);
   lines.push(
     "- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected.",
@@ -108,18 +101,14 @@ export function renderSecurityModelDoc(): string {
     "  ones in an OpenTofu estate — is rejected. The test is relative to what the repo already does, so",
     "  the gate never guesses which binary your pipeline runs.",
   );
-  lines.push(
-    "- **Never auto-merges.** A human always reviews; Infraweaver only ever opens a PR.",
-  );
+  lines.push("- **Never auto-merges.** A human always reviews; Infraweaver only ever opens a PR.");
   lines.push(
     "- **Equivalence hard-fail (Refactor / config-preserving dependency bumps).** A refactor that cannot",
     "  prove behaviour-preservation — same resource set, identical arguments, every relocated address",
     "  covered by a `moved {}` block, `validate` + `fmt` clean — must not reach a human. The gate refuses",
     "  rather than warns.",
   );
-  lines.push(
-    "- **PR caps.** Concurrency and hourly limits bound how many PRs a run may open.",
-  );
+  lines.push("- **PR caps.** Concurrency and hourly limits bound how many PRs a run may open.");
   lines.push("");
   lines.push("## Prompt injection — the instruction/data boundary");
   lines.push("");
@@ -215,8 +204,25 @@ export function renderSecurityModelDoc(): string {
     "every mode except `shell: enabled`, subcommands and flags that execute code (`rebase --exec`,",
     "`bisect run`, `config` hook/filter/alias drivers, `difftool`/`mergetool`, `submodule`,",
     "`filter-branch`, `--exec`/`--extcmd`/`--upload-pack`/`--receive-pack`) or write arbitrary files",
-    "natively (`--output`, `-o<path>`) are refused. In `restricted` mode the sandboxed shell tool remains",
+    "natively (`--output`, `-o<path>`, `--export-marks`) are refused. Subcommands that write to a",
+    "caller-chosen destination by other means (`checkout-index --prefix`, `bundle create`, `worktree add`,",
+    "`fast-export`/`fast-import`), that can print a stored credential (`credential`), or that shell out to a",
+    "program the caller names (`instaweb`, `send-email`, the `svn`/`p4` bridges) are refused as whole",
+    "subcommands — `bundle` takes its destination as a positional argument, so no list of flags could catch",
+    "it. In `restricted` mode the sandboxed shell tool remains",
     "the sanctioned way to run such commands, inside the namespace and the stripped environment.",
+  );
+  lines.push("");
+  lines.push(
+    "The MCP **file** tools run outside that namespace too, so every path the agent supplies — the feed",
+    "`read_findings` / `ingest_external_findings` reads, the `output_path` that `terraform_emit_sarif`,",
+    "`_evidence`, `_oscal` and the cost report write — is confined to the workspace before it is opened",
+    "(`resolveWithinCwd`). Confinement resolves symlinks rather than comparing strings: the workspace *is*",
+    "the pull request's checkout, so a link inside it is content the PR author wrote, and a lexical check",
+    "alone would accept `feeds/secret.json` where `feeds` is a committed symlink pointing at the runner's",
+    "filesystem — the arbitrary read (findings) or write (SARIF) the guard exists to prevent. A symlink",
+    "that leaves the workspace is refused even when it was innocent, because that direction is",
+    "indistinguishable from the attack.",
   );
   lines.push("");
   lines.push("### Runner isolation (your responsibility, not Infraweaver's)");
@@ -296,8 +302,7 @@ export function renderSecurityModelDoc(): string {
 
 // pathToFileURL (not a `file://${argv[1]}` template) so the check also works
 // on Windows, where argv[1] is a backslashed path with a drive letter.
-const isDirectRun =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
   const outPath = join(scriptDir, "..", "docs", "security-model.md");
   writeFileSync(outPath, renderSecurityModelDoc());

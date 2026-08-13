@@ -131,6 +131,23 @@ describe("addFooter", () => {
     expect(result).toContain("via Infraweaver");
   });
 
+  // Redaction on the PUBLIC artifact. `redact.test.ts` proves the matcher works;
+  // nothing proved this call site invokes it. An issue/PR comment is durable and
+  // world-readable, and its body is agent output quoting a repo we do not trust.
+  it("scrubs a secret out of the comment body before it becomes public (LLM02)", () => {
+    const { ctx } = makeCtx();
+    const result = addFooter(ctx, "the runner printed ghs_0123456789abcdefABCDEF");
+    expect(result).not.toContain("ghs_0123456789abcdefABCDEF");
+    expect(result).toContain("ghs_***");
+  });
+
+  it("scrubs an opaque value under a sensitive key, which has no token shape", () => {
+    const { ctx } = makeCtx();
+    const result = addFooter(ctx, 'env dump: {"GITHUB_TOKEN":"nothing-shaped-about-this"}');
+    expect(result).not.toContain("nothing-shaped-about-this");
+    expect(result).toContain('"GITHUB_TOKEN":"***"');
+  });
+
   it("strips an existing footer before appending a fresh one", () => {
     const { ctx } = makeCtx();
     const body = `hello world\n\n${INFRAWEAVER_DIVIDER}\n<sup>stale footer</sup>`;

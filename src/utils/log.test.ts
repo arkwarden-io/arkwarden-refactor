@@ -1,11 +1,13 @@
 import * as core from "@actions/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentUsage } from "#app/agents/shared";
+import { _resetRegisteredSecrets, registerSecret } from "#app/utils/redact";
 import {
   formatIndentedField,
   formatJsonValue,
   formatUsageSummary,
   log,
+  setLogSink,
   withLogPrefix,
   writeSummary,
 } from "#app/utils/log";
@@ -398,5 +400,88 @@ describe("formatUsageSummary", () => {
     ];
     const summary = formatUsageSummary(entries);
     expect(summary).toContain("| **Total** | **30** | **0** | **0** | **3** | **33** | — |");
+  });
+});
+/**
+ * Redaction AT THE SINK.
+ *
+ * `redact.test.ts` proves `redactSecrets` recognises the token shapes. It cannot
+ * prove the logger calls it — the whole `redactSecrets` module could be unwired
+ * from `log.ts` with that suite still green, which is precisely the leak the
+ * module exists to prevent: `core.setSecret` masks only the GitHub `actions`
+ * sink, so every stdio MCP server (`setLogSink("stderr")`) and local dev would
+ * print the secret in cleartext.
+ *
+ * So these assert the wiring, on both sinks and through every path that reaches
+ * one — including `box`, which builds its content directly and never passes
+ * through `formatArgs`.
+ */
+describe("log — secret redaction is applied at the sink (not just available)", () => {
+  const TOKEN = "ghs_0123456789abcdefABCDEF";
+
+  afterEach(() => {
+    setLogSink("actions");
+    _resetRegisteredSecrets();
+  });
+
+  it("masks a token on the actions sink", () => {
+    log.info(`cloning with ${TOKEN}`);
+    expect(lastInfoMessage()).toBe("cloning with ghs_***");
+  });
+
+  it("masks a token on the stderr sink — the one core.setSecret never covers", () => {
+    const written: string[] = [];
+    const spy = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((chunk: string | Uint8Array) => {
+        written.push(String(chunk));
+        return true;
+      });
+    setLogSink("stderr");
+
+    log.info(`cloning with ${TOKEN}`);
+
+    spy.mockRestore();
+    expect(written.join("")).toContain("ghs_***");
+    expect(written.join(""), "the raw token reached stderr in cleartext").not.toContain(TOKEN);
+  });
+
+  it("masks a secret dumped as an object, by property NAME as well as shape", () => {
+    // The stray `log.debug(env)` this module was written for: an opaque value under
+    // a sensitive key has no recognisable shape, so only the name check catches it.
+    log.info({ GITHUB_TOKEN: "an-opaque-value-with-no-shape" });
+    expect(lastInfoMessage()).toContain('"GITHUB_TOKEN":"***"');
+    expect(lastInfoMessage()).not.toContain("an-opaque-value-with-no-shape");
+  });
+
+  it("masks through box, which bypasses formatArgs entirely", () => {
+    log.box(`token ${TOKEN}`);
+    const printed = vi
+      .mocked(core.info)
+      .mock.calls.map((c) => c[0])
+      .join("\n");
+    expect(printed).not.toContain(TOKEN);
+    expect(printed).toContain("ghs_***");
+  });
+
+  it("masks warnings and errors, which route to their own core methods", () => {
+    log.warning(`bad token ${TOKEN}`);
+    log.error(`bad token ${TOKEN}`);
+    expect(vi.mocked(core.warning).mock.calls.at(-1)?.[0]).toBe("bad token ghs_***");
+    expect(vi.mocked(core.error).mock.calls.at(-1)?.[0]).toBe("bad token ghs_***");
+  });
+
+  it("masks a registered literal of any shape, on any sink", () => {
+    // The minted managed-proxy token is registered rather than shape-matched.
+    registerSecret("opaque-minted-credential");
+    log.info("using opaque-minted-credential now");
+    expect(lastInfoMessage()).toBe("using *** now");
+  });
+
+  it("masks the job summary — a durable artifact, not a scrollback line", async () => {
+    globalsState.isGitHubActions = true;
+    vi.stubEnv("GITHUB_STEP_SUMMARY", "/tmp/step-summary");
+    await writeSummary(`run used ${TOKEN}`);
+    expect(vi.mocked(core.summary.addRaw).mock.calls.at(-1)?.[0]).toBe("run used ghs_***");
   });
 });

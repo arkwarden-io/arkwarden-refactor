@@ -25,12 +25,20 @@ export default defineConfig({
       // Still emit the report when some tests fail (e.g. the OS-specific suites
       // that only pass on Linux CI) so the threshold gate is always evaluated.
       reportOnFailure: true,
-      // Floor set just below the current baseline (stmts ~92%, branches ~84%,
-      // funcs ~92%, lines ~93%) so coverage can't silently backslide. Raise as
-      // coverage improves. The residual gap is concentrated in OS-conditional
-      // arms (win32/darwin), defensive guards on states the public API can't
-      // produce, `satisfies never` exhaustiveness arms, and the test-runner
-      // helpers (src/utils/run*.ts) exercised by the integration suites.
+      // Floor set just below the baseline (2026-08-13: stmts 90.9%, branches
+      // 83.6%, funcs 92.7%, lines 91.9%) so coverage can't silently backslide.
+      // Raise as coverage improves.
+      //
+      // The gate earned its keep: it went RED after the end-of-run lifecycle was
+      // extracted out of main.ts into `utils/runLifecycle.ts` + `utils/run.ts`
+      // with no tests of their own, which is exactly the backslide it exists to
+      // catch. Those now have unit suites; do NOT lower these numbers to make a
+      // red run green — the red run is the signal.
+      //
+      // The residual gap is concentrated in OS-conditional arms (win32/darwin),
+      // defensive guards on states the public API can't produce, `satisfies
+      // never` exhaustiveness arms, and `src/utils/runFixture.ts` (the local
+      // `pnpm dev:run` fixture runner, exercised by using it).
       thresholds: {
         statements: 90,
         branches: 82,

@@ -461,3 +461,69 @@ describe("REST write-tool scope binding", () => {
     );
   });
 });
+
+/**
+ * Redaction on the PUBLIC artifact.
+ *
+ * `redact.test.ts` proves the matcher works; nothing proved this tool calls it.
+ * A PR body and title are durable, world-readable, and written from agent output
+ * that quotes a repository we do not trust — so this asserts the payload that
+ * actually reaches the GitHub API, not the helper in isolation.
+ */
+describe("pull-request tools — secrets never reach the API payload (LLM02)", () => {
+  const TOKEN = "ghs_0123456789abcdefABCDEF";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("scrubs a secret out of the PR body on create", async () => {
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(CreatePullRequestTool(ctx), {
+      title: "fix: rotate credentials",
+      body: `the old value was ${TOKEN}`,
+    });
+
+    const sent = octokit.rest.pulls.create.mock.calls[0]?.[0] as {
+      body: string;
+      title: string;
+    };
+    expect(sent.body).not.toContain(TOKEN);
+    expect(sent.body).toContain("ghs_***");
+  });
+
+  it("scrubs the TITLE too — it is echoed in notifications and the PR list", async () => {
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(CreatePullRequestTool(ctx), {
+      title: `remove ${TOKEN} from config`,
+      body: "b",
+    });
+
+    const sent = octokit.rest.pulls.create.mock.calls[0]?.[0] as { title: string };
+    expect(sent.title).not.toContain(TOKEN);
+    expect(sent.title).toContain("ghs_***");
+  });
+
+  it("scrubs a secret on body UPDATE, not only on create", async () => {
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(UpdatePullRequestBodyTool(ctx), {
+      pull_number: 12,
+      body: `see ${TOKEN}`,
+    });
+
+    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as { body: string };
+    expect(sent.body).not.toContain(TOKEN);
+  });
+
+  it("scrubs an opaque value under a sensitive key, which has no token shape", async () => {
+    const { ctx, octokit } = makeToolCtx();
+    await runTool(UpdatePullRequestBodyTool(ctx), {
+      pull_number: 12,
+      body: 'found in the env: {"AWS_SECRET_ACCESS_KEY":"nothing-shaped-about-this"}',
+    });
+
+    const sent = octokit.rest.pulls.update.mock.calls[0]?.[0] as { body: string };
+    expect(sent.body).not.toContain("nothing-shaped-about-this");
+    expect(sent.body).toContain('"AWS_SECRET_ACCESS_KEY":"***"');
+  });
+});

@@ -997,6 +997,60 @@ describe("CreatePullRequestReviewTool", () => {
     expect(createReview.mock.calls[0]?.[0]).toMatchObject({ comments: [] });
   });
 
+  // Redaction on the PUBLIC artifact. `redact.test.ts` proves the matcher works;
+  // nothing proved this tool invokes it. A review body and its inline comments are
+  // durable and world-readable, and both are agent output quoting a repo we do not
+  // trust — the exact place a secret echoed out of hostile content lands.
+  it("scrubs secrets from the review summary AND each inline comment (LLM02)", async () => {
+    const TOKEN = "ghs_0123456789abcdefABCDEF";
+    // The summary body and the inline comments travel on DIFFERENT API calls —
+    // createReview carries the comments, submitReview carries the body — so each
+    // needs its own redaction and each is asserted separately.
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(77));
+    const submitReview = vi.fn().mockResolvedValue(reviewResponse(77));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview, submitReview } } },
+    });
+
+    await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      event: "COMMENT",
+      body: `overall: the token ${TOKEN} is committed`,
+      comments: [{ path: "src/foo.ts", line: 12, body: `here: ${TOKEN}` }],
+    });
+
+    const summary = submitReview.mock.calls[0]?.[0] as { body: string };
+    expect(summary.body).not.toContain(TOKEN);
+    expect(summary.body).toContain("ghs_***");
+
+    const inline = createReview.mock.calls[0]?.[0] as { comments: Array<{ body: string }> };
+    expect(inline.comments[0]?.body).not.toContain(TOKEN);
+    expect(inline.comments[0]?.body).toContain("ghs_***");
+  });
+
+  it("scrubs a secret smuggled inside a ```suggestion block", async () => {
+    // The suggestion is appended to the comment body AFTER the agent's text, so a
+    // redaction applied to the wrong half would miss it — and a suggestion is the
+    // one part of a review a human can apply with a single click.
+    const TOKEN = "ghs_0123456789abcdefABCDEF";
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(78));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview } } },
+    });
+
+    await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      comments: [{ path: "src/foo.ts", line: 12, suggestion: `token = "${TOKEN}"`, body: "fix" }],
+    });
+
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ body: string }> };
+    expect(sent.comments[0]?.body).not.toContain(TOKEN);
+  });
+
   it("submits a comments-only review, rendering suggestions and multi-line ranges", async () => {
     const createReview = vi.fn().mockResolvedValue(reviewResponse(42));
     const ctx = makeCtx({

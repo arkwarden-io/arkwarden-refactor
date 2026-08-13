@@ -14,27 +14,21 @@ import {
   mapExternalFindings,
 } from "#app/mcp/terraform/cspm";
 import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
-import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import {
   isProwlerOcsf,
   isUnterminatedJsonArray,
   type ProwlerParseResult,
   parseProwlerOcsf,
 } from "#app/mcp/terraform/prowlerOcsf";
-import {
-  SEVERITY_RANK,
-  type Severity,
-  skipResult,
-} from "#app/mcp/terraform/types";
+import { SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 
 export const IngestExternalFindingsParams = type({
   "path?": type.string.describe(
     "path to a CSPM / external-findings JSON file. Defaults to $INFRAWEAVER_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
   ),
-  "severity_threshold?": type(
-    "'critical' | 'high' | 'medium' | 'low' | 'info'",
-  ).describe(
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to report (default: the run's configured threshold, else low).",
   ),
   "group_by?": type("'file' | 'rule'").describe(
@@ -58,6 +52,19 @@ function readTfFiles(cwd: string): { file: string; hcl: string }[] {
   return out;
 }
 
+/**
+ * Every "no usable feed" exit: `found: false` with a NAMED reason, never an
+ * error, and always the empty result shape so a caller can read `concerns` /
+ * `unmapped` without branching on the reason first.
+ */
+function unusableFeed(code: string, reason: string) {
+  return skipResult(code, reason, {
+    key: "found",
+    reasonKey: "reason",
+    extra: { concerns: [], groups: [], unmapped: [] },
+  });
+}
+
 export function IngestExternalFindingsTool(ctx: LocalToolContext) {
   return tool({
     name: "ingest_external_findings",
@@ -77,48 +84,60 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
     parameters: IngestExternalFindingsParams,
     execute: execute(async ({ path, severity_threshold, group_by }) => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      // SECURITY: confine the agent-supplied `path` to the workspace (no arbitrary
-      // file read); the env-var fallback is operator-controlled, so it stays free.
-      const feedPath = path
-        ? resolveWithinCwd(cwd, path)
-        : process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH ||
-          join(cwd, "external-findings.json");
+      // SECURITY: confine both the agent-supplied `path` AND the repo-relative
+      // default to the workspace (no arbitrary file read). The default needs the
+      // guard as much as the argument does: it resolves inside the PR's own
+      // checkout, so committing `external-findings.json` as a symlink aims it
+      // anywhere on the runner WITHOUT needing to influence the agent at all.
+      // Only $INFRAWEAVER_EXTERNAL_FINDINGS_PATH stays free — it is set by the
+      // operator's workflow, not by the pull request.
+      const envPath = process.env.INFRAWEAVER_EXTERNAL_FINDINGS_PATH;
+      let feedPath: string;
+      try {
+        feedPath =
+          path || !envPath ? resolveWithinCwd(cwd, path ?? "external-findings.json") : envPath;
+      } catch (error) {
+        // A refused path is a named skip like every other unusable feed, not a
+        // tool error: the run must not die because a link points outside.
+        return unusableFeed(
+          "external_findings_outside_workspace",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
       // size gate BEFORE the read: the feed is untrusted input and JSON.parse
       // needs the whole string in memory — refuse oversized feeds by name.
       try {
         const size = statSync(feedPath).size;
         if (size > MAX_FEED_BYTES) {
-          return skipResult(
+          return unusableFeed(
             "external_findings_too_large",
             `the findings file at ${feedPath} is ${size} bytes, over the ${MAX_FEED_BYTES}-byte cap — split the feed or filter it before ingestion`,
-            {
-              key: "found",
-              reasonKey: "reason",
-              extra: { concerns: [], groups: [], unmapped: [] },
-            },
           );
         }
-      } catch {
-        return skipResult(
+      } catch (error) {
+        // "absent" and "present but unreadable" are opposite diagnoses and must
+        // not share a reason code. A feed mounted with the wrong permissions, or
+        // a path that is a directory, reported as `not_found` reads to an
+        // operator as "no CSPM configured" — so a scan that never ran looks
+        // exactly like a repo that opted out, and the gap is invisible.
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        if (code && code !== "ENOENT") {
+          return unusableFeed(
+            "external_findings_unreadable",
+            `the findings file at ${feedPath} exists but could not be read (${code}) — check its permissions and that the path is a file`,
+          );
+        }
+        return unusableFeed(
           "external_findings_not_found",
           `no external-findings file at ${feedPath} (set the path arg or $INFRAWEAVER_EXTERNAL_FINDINGS_PATH)`,
-          {
-            key: "found",
-            reasonKey: "reason",
-            extra: { concerns: [], groups: [], unmapped: [] },
-          },
         );
       }
+      // statSync already succeeded, so a null here is a READ failure, not absence.
       const raw = readTextCapped(feedPath, MAX_FEED_BYTES);
       if (raw === null) {
-        return skipResult(
-          "external_findings_not_found",
-          `no external-findings file at ${feedPath} (set the path arg or $INFRAWEAVER_EXTERNAL_FINDINGS_PATH)`,
-          {
-            key: "found",
-            reasonKey: "reason",
-            extra: { concerns: [], groups: [], unmapped: [] },
-          },
+        return unusableFeed(
+          "external_findings_unreadable",
+          `the findings file at ${feedPath} could not be read — check its permissions and that the path is a file`,
         );
       }
 
@@ -126,30 +145,28 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       // unterminated — JSON.parse would report a position offset no operator can
       // act on, so name the real cause first.
       if (isUnterminatedJsonArray(raw)) {
-        return skipResult(
+        return unusableFeed(
           "external_findings_incomplete",
           `the findings file at ${feedPath} is an unterminated JSON array — the scan may still be running or crashed before closing the file`,
-          {
-            key: "found",
-            reasonKey: "reason",
-            extra: { concerns: [], groups: [], unmapped: [] },
-          },
+        );
+      }
+
+      // An empty file is a scan that produced nothing — usually one that died
+      // before writing. Parsing it as `{}` and reporting "does not match a
+      // supported shape" sends the operator to look for a schema mismatch in a
+      // file that has no content to mismatch.
+      if (raw.trim() === "") {
+        return unusableFeed(
+          "external_findings_empty",
+          `the findings file at ${feedPath} is empty — the scan may have failed before writing any output`,
         );
       }
 
       let parsed: unknown;
       try {
-        parsed = JSON.parse(raw || "{}");
+        parsed = JSON.parse(raw);
       } catch {
-        return skipResult(
-          "external_findings_parse_error",
-          `could not parse JSON at ${feedPath}`,
-          {
-            key: "found",
-            reasonKey: "reason",
-            extra: { concerns: [], groups: [], unmapped: [] },
-          },
-        );
+        return unusableFeed("external_findings_parse_error", `could not parse JSON at ${feedPath}`);
       }
 
       // Format dispatch: the native feed first (unchanged behaviour), then
@@ -167,31 +184,22 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       } else {
         const feed = ExternalFindingsFile(parsed);
         if (feed instanceof type.errors) {
-          return skipResult(
+          return unusableFeed(
             "external_findings_invalid",
             `external-findings file at ${feedPath} does not match a supported shape (infraweaver.external-findings/v1 or Prowler OCSF): ${feed.summary}`,
-            {
-              key: "found",
-              reasonKey: "reason",
-              extra: { concerns: [], groups: [], unmapped: [] },
-            },
           );
         }
         findings = feed.findings;
       }
 
       const index = indexTfResources(readTfFiles(cwd));
-      const { concerns: mapped, unmapped } = mapExternalFindings(
-        findings,
-        index,
-      );
+      const { concerns: mapped, unmapped } = mapExternalFindings(findings, index);
 
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
       const minRank = SEVERITY_RANK[threshold];
       const grouping = group_by ?? ctx.payload.grouping ?? "file";
-      const autonomyThreshold =
-        (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
+      const autonomyThreshold = (ctx.payload.autonomyThreshold as Severity | undefined) ?? "high";
 
       // Same concerns→result pipeline as terraform_scan / read_findings, so Remediate
       // consumes an ingested CSPM feed identically to a native scan.
@@ -213,9 +221,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
 
       log.info(
         `» ingest_external_findings: ${active.length} concern(s) ≥ ${threshold} from ${feedPath}` +
-          (prowler
-            ? ` [prowler ocsf: ${prowler.failed} fail / ${prowler.passed} pass]`
-            : "") +
+          (prowler ? ` [prowler ocsf: ${prowler.failed} fail / ${prowler.passed} pass]` : "") +
           (unmapped.length ? `, ${unmapped.length} unmapped` : "") +
           (suppressed.length ? ` (${suppressed.length} suppressed)` : "") +
           ` (${groups.length} ${grouping}-group(s))`,
@@ -234,9 +240,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
         },
         // Prowler-only: the pass/manual/muted tallies the failures alone can't
         // convey — a requirement is only "covered" if its checks actually ran.
-        ...(prowler
-          ? { feed: { format: "prowler-ocsf" as const, ...prowler } }
-          : {}),
+        ...(prowler ? { feed: { format: "prowler-ocsf" as const, ...prowler } } : {}),
         groups: groups.map((g) => ({
           ...g,
           doc_urls: docUrlsForGroup(g, active),
