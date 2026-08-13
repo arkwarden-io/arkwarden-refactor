@@ -15,7 +15,7 @@ compliance/documentation tool family (until the site page catches up):
   `languages` block reports what was scanned and any detected-but-unscannable language (e.g. Pulumi)
   as an honest coverage gap. Remediate stays Terraform-only. See
   [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
-- `terraform_emit_evidence` — the backend-free evidence bundle (`infraweaver-evidence/v0.8`); each
+- `terraform_emit_evidence` — the backend-free evidence bundle (`infraweaver-evidence/v0.9`); each
   control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
   dashboard finding deep-links to its entry. Always carries a `provenance` block — WHO produced the
   evidence: the resolved model driving the agent, the runtime, and the exact scanner versions the

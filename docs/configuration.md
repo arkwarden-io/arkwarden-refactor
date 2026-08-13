@@ -62,6 +62,13 @@ access — Infraweaver only consumes output another tool produced):
   DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
   See [`examples/drift-detect.yml`](../examples/drift-detect.yml).
 
+## Cloud OIDC audience
+
+Reporting to a Cloud instance authenticates the run with a GitHub OIDC token whose audience
+defaults to `infraweaver-api`. A self-hosted Cloud that validates a different audience can
+override it with the `GITHUB_OIDC_AUDIENCE` env var on the action step — the token is minted
+with, and the server must expect, the same value. Hosted Infraweaver Cloud needs no override.
+
 ## Multi-language Assess
 
 `Assess` (and the read-only SARIF / evidence surfaces) is Terraform-first but reads every IaC

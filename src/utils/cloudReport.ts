@@ -191,6 +191,31 @@ function textualHint(hint: string | null | undefined): string | undefined {
   return trimmed;
 }
 
+// The server's per-field zod caps (infraweaver-ui reportFindingSchema — hand-synced).
+// Mirrored HERE because the server's `findings` array has no `.catch()`: one
+// oversize string (an external-feed title, a giant validate `detail`, a long
+// inline waiver reason) would 400 the entire snapshot. Truncating the field
+// keeps the report deliverable; losing the tail of one string beats losing
+// the whole scan.
+const WIRE_CAPS = {
+  rule_id: 256,
+  evidence: 2000,
+  file: 1024,
+  code_snippet: 2000,
+  remediation_hint: 2000,
+  doc_url: 2048,
+  suppression_reason: 500,
+  suppression_expires: 32,
+} as const;
+
+function capWire(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function capWireOpt(text: string | undefined, max: number): string | undefined {
+  return text === undefined ? undefined : capWire(text, max);
+}
+
 /** Build the `/report` request body from the finished run's tool state. Exported
  *  for tests; pure (reads only `toolState` + GitHub env). */
 export function buildReportBody(toolState: ToolState) {
@@ -199,18 +224,18 @@ export function buildReportBody(toolState: ToolState) {
     concern_id: c.id,
     concern_key: concernKeyOf(c),
     source: c.source,
-    rule_id: c.rule_id,
+    rule_id: capWire(c.rule_id, WIRE_CAPS.rule_id),
     severity: c.severity,
     category: c.category,
-    evidence: c.evidence,
-    file: c.location.file,
+    evidence: capWire(c.evidence, WIRE_CAPS.evidence),
+    file: capWire(c.location.file, WIRE_CAPS.file),
     line: c.location.line ?? undefined,
-    remediation_hint: textualHint(c.remediation_hint),
+    remediation_hint: capWireOpt(textualHint(c.remediation_hint), WIRE_CAPS.remediation_hint),
     // The offending source line(s) the scanner flagged + the rule's canonical
     // docs page — so the finding detail shows the exact code and a working
     // "Open rule docs" link instead of placeholders.
-    code_snippet: c.code_snippet ?? undefined,
-    doc_url: ruleDocUrl(c) ?? undefined,
+    code_snippet: capWireOpt(c.code_snippet ?? undefined, WIRE_CAPS.code_snippet),
+    doc_url: capWireOpt(ruleDocUrl(c) ?? undefined, WIRE_CAPS.doc_url),
     // The maintained-pack control ids this concern evidences (CE / ISO 27001 /
     // NCSC), the engine⇄Cloud join key the dashboard's per-control verdicts and
     // required-control gate key on (empty array = no mapping). See
@@ -222,9 +247,12 @@ export function buildReportBody(toolState: ToolState) {
     ...(c.suppression
       ? {
           suppressed: true as const,
-          suppression_reason: c.suppression.reason,
+          suppression_reason: capWire(c.suppression.reason, WIRE_CAPS.suppression_reason),
           suppression_source: c.suppression.source,
-          suppression_expires: c.suppression.expires ?? undefined,
+          suppression_expires: capWireOpt(
+            c.suppression.expires ?? undefined,
+            WIRE_CAPS.suppression_expires,
+          ),
         }
       : {}),
   }));

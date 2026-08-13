@@ -28,12 +28,14 @@ describe("spawn error path", () => {
     // for up to 5 seconds — delaying any clean shutdown by that long.
     const beforeHandles = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
 
-    // sleep does not install a TERM trap, so the default action (terminate)
-    // fires immediately — `close` lands within ms of the SIGTERM, giving us
-    // the orphaned-escalator window that the bug would have triggered.
+    // a bare setTimeout keeps the child alive without trapping TERM, so the
+    // default action (terminate) fires immediately — `close` lands within ms
+    // of the kill, giving us the orphaned-escalator window the bug would have
+    // triggered. node via process.execPath so the test also runs on Windows
+    // checkouts, where `sleep` is not on PATH.
     const result = await spawn({
-      cmd: "sleep",
-      args: ["30"],
+      cmd: process.execPath,
+      args: ["-e", "setTimeout(() => {}, 30000);"],
       env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
       activityTimeout: 0,
       timeout: 200,
@@ -95,10 +97,13 @@ describe("spawn error path", () => {
     // wrapper does not crash, the result is bounded, and the sentinel is
     // present so downstream consumers can detect the truncation.
     const result = await spawn({
-      cmd: "bash",
-      // print ~2 MiB to stderr in 64 KiB chunks. `yes` + head gives us a
-      // reliable byte budget that's well above the 256 KiB cap below.
-      args: ["-c", "yes ABCDEFGH | head -c 2097152 1>&2"],
+      cmd: process.execPath,
+      // print ~2 MiB to stderr — a reliable byte budget well above the
+      // 256 KiB cap below. exit only after the write flushes.
+      args: [
+        "-e",
+        "process.stderr.write(Buffer.alloc(2097152, 65), () => process.exit(0));",
+      ],
       env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
       activityTimeout: 0,
       maxRetainedBytes: 256 * 1024,
@@ -116,8 +121,8 @@ describe("spawn error path", () => {
     // empty strings out, but onStdout still fires.
     const chunks: string[] = [];
     const result = await spawn({
-      cmd: "bash",
-      args: ["-c", "echo hello; echo world 1>&2"],
+      cmd: process.execPath,
+      args: ["-e", "console.log('hello'); console.error('world');"],
       env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
       activityTimeout: 0,
       retain: "none",
@@ -136,8 +141,8 @@ describe("spawn error path", () => {
     // the default to "none" would silently break their error messages while
     // all other tests in this file kept passing.
     const result = await spawn({
-      cmd: "bash",
-      args: ["-c", "echo -n diagnostic-output 1>&2; exit 7"],
+      cmd: process.execPath,
+      args: ["-e", "process.stderr.write('diagnostic-output', () => process.exit(7));"],
       env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
       activityTimeout: 0,
     });
@@ -153,12 +158,12 @@ describe("spawn error path", () => {
       const controller = new AbortController();
       const reason = new Error("run token quota exhausted");
       // abort on the child's FIRST output rather than on a wall-clock delay:
-      // under a loaded parallel test run, bash startup alone can outlast a
+      // under a loaded parallel test run, child startup alone can outlast a
       // fixed timer and the abort would land before there was a process.
       const err = await spawn({
-        cmd: "bash",
+        cmd: process.execPath,
         // keeps producing output, so the activity timer would never fire
-        args: ["-c", "while true; do echo tick; done"],
+        args: ["-e", "setInterval(() => console.log('tick'), 10);"],
         env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
         activityTimeout: 0,
         retain: "none",
@@ -180,8 +185,8 @@ describe("spawn error path", () => {
       controller.abort(reason);
 
       const err = await spawn({
-        cmd: "bash",
-        args: ["-c", "sleep 5"],
+        cmd: process.execPath,
+        args: ["-e", "setTimeout(() => {}, 5000);"],
         env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
         activityTimeout: 50,
         retain: "none",
@@ -195,8 +200,8 @@ describe("spawn error path", () => {
     it("leaves an unaborted run completely untouched", async () => {
       const controller = new AbortController();
       const result = await spawn({
-        cmd: "bash",
-        args: ["-c", "echo fine"],
+        cmd: process.execPath,
+        args: ["-e", "console.log('fine');"],
         env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
         activityTimeout: 0,
         abortSignal: controller.signal,

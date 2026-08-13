@@ -201,6 +201,38 @@ describe("buildReportBody", () => {
     expect(byId.trv1?.remediation_hint).toBe("Enable server-side encryption");
   });
 
+  it("caps every finding string at the server's zod max so one oversize field cannot 400 the whole report", () => {
+    // The server's `findings` array has no .catch(): a single >2000-char
+    // evidence (an external-feed title, a giant validate detail) or a
+    // >500-char inline waiver reason used to reject the ENTIRE snapshot —
+    // the dashboard silently lost the whole scan. Caps mirror
+    // infraweaver-ui reportFindingSchema (hand-synced).
+    const oversize = concern({
+      id: "big1",
+      rule_id: `feed:${"r".repeat(400)}`,
+      evidence: "e".repeat(5000),
+      remediation_hint: "fix it ".repeat(1000),
+      code_snippet: "s".repeat(5000),
+      location: { file: `${"d/".repeat(600)}main.tf`, line: 1 },
+      suppression: {
+        reason: "w".repeat(900),
+        source: "inline",
+        expires: `2026-12-31T00:00:00.000Z${" ".repeat(40)}`,
+      },
+    });
+    const body = buildReportBody(toolState({ lastScanConcerns: [oversize] }));
+    const f = body.findings[0];
+    if (!f) throw new Error("expected the finding to survive");
+    expect(f.rule_id.length).toBeLessThanOrEqual(256);
+    expect(f.evidence.length).toBeLessThanOrEqual(2000);
+    expect(f.evidence.endsWith("…")).toBe(true);
+    expect(f.file.length).toBeLessThanOrEqual(1024);
+    expect(f.remediation_hint?.length).toBeLessThanOrEqual(2000);
+    expect(f.code_snippet?.length).toBeLessThanOrEqual(2000);
+    expect(f.suppression_reason?.length).toBeLessThanOrEqual(500);
+    expect(f.suppression_expires?.length).toBeLessThanOrEqual(32);
+  });
+
   it("ranks an internet-exposed critical above a low advisory by risk_score", () => {
     const exposed = concern({
       id: "exposed",

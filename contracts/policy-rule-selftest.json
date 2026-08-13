@@ -187,6 +187,40 @@
         "message": "Encrypt the bucket."
       },
       "valid": false
+    },
+    {
+      "name": "INVALID — id must not start with a digit",
+      "$comment": "Pins ID_RE on both sides. The Cloud gate once accepted leading-digit ids the engine refused at emit time; everything else in this spec is valid so the refusal isolates the id.",
+      "spec": {
+        "id": "2fa-required",
+        "title": "Account password policy must require MFA",
+        "source_requirement": "Multi-factor authentication shall be enforced for all accounts.",
+        "resource_type": "aws_iam_account_password_policy",
+        "attribute": "require_mfa",
+        "operator": "present",
+        "when_absent": "violation",
+        "severity": "high",
+        "theme": "logging-audit",
+        "message": "Enforce MFA on the account password policy."
+      },
+      "valid": false
+    },
+    {
+      "name": "INVALID — resource_type must be a full provider_type name, not a bare provider word",
+      "$comment": "Pins RESOURCE_TYPE_RE on both sides. The Cloud gate once accepted 'aws' (no underscore segment) which the engine refused at emit time.",
+      "spec": {
+        "id": "bucket-encryption",
+        "title": "Buckets must be encrypted",
+        "source_requirement": "Storage shall be encrypted.",
+        "resource_type": "aws",
+        "attribute": "server_side_encryption_configuration",
+        "operator": "present",
+        "when_absent": "violation",
+        "severity": "high",
+        "theme": "encryption-at-rest",
+        "message": "Encrypt the bucket."
+      },
+      "valid": false
     }
   ]
 }

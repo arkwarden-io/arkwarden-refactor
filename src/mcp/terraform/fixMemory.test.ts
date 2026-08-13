@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   captureProvenFix,
@@ -154,6 +157,28 @@ describe("serialize / parse round-trip", () => {
     expect(loadFixMemory("/no/such/dir/xyz")).toEqual([]);
   });
 
+  it("falls back to the legacy .fix-memory.json name, and the new name wins when both exist", () => {
+    // the file was renamed fix-memory → fix-library in v0.3.x; a repo that
+    // committed its library under the old name must keep its recall across
+    // the upgrade rather than silently starting from zero.
+    const legacyOnly = mkdtempSync(join(tmpdir(), "iw-fixmem-"));
+    const legacy = serializeFixMemory([captureProvenFix(concern())], "2026-08-12T00:00:00Z");
+    writeFileSync(join(legacyOnly, ".infraweaver.fix-memory.json"), JSON.stringify(legacy));
+    expect(loadFixMemory(legacyOnly)).toHaveLength(1);
+
+    const both = mkdtempSync(join(tmpdir(), "iw-fixmem-"));
+    const current = serializeFixMemory(
+      [
+        captureProvenFix(concern()),
+        captureProvenFix(concern({ rule_id: "trivy:AVD-AWS-0132" })),
+      ],
+      "2026-08-12T00:00:00Z",
+    );
+    writeFileSync(join(both, ".infraweaver.fix-library.json"), JSON.stringify(current));
+    writeFileSync(join(both, ".infraweaver.fix-memory.json"), JSON.stringify(legacy));
+    expect(loadFixMemory(both)).toHaveLength(2);
+  });
+
   it("drops structurally-invalid entries", () => {
     const raw = JSON.stringify({
       version: 1,
@@ -169,6 +194,36 @@ describe("serialize / parse round-trip", () => {
     });
     const parsed = parseFixMemory(raw);
     expect(parsed?.[0]?.before_example?.length).toBeLessThanOrEqual(1200);
+  });
+
+  it("degrades wrong-typed OPTIONAL fields to null/absent instead of throwing", () => {
+    // regression: the guard only type-checks the identity fields, so a
+    // hand-edited file with `"description": 42` reached `cap()` → `.trim()`
+    // and the TypeError unwound past main()'s try — the whole run died at
+    // startup on a file the module documents as "tolerant of malformed".
+    const raw = JSON.stringify({
+      version: 1,
+      patterns: [
+        {
+          ...captureProvenFix(concern()),
+          description: 42,
+          remediation_hint: { nested: true },
+          before_example: ["array"],
+          last_proven: 1234567890,
+        },
+      ],
+    });
+    const parsed = parseFixMemory(raw);
+    expect(parsed).toHaveLength(1);
+    expect(parsed?.[0]?.description).toBeNull();
+    expect(parsed?.[0]?.remediation_hint).toBeNull();
+    expect(parsed?.[0]?.before_example).toBeNull();
+    // a non-string last_proven must not survive to the localeCompare sort
+    expect(parsed?.[0]?.last_proven).toBeUndefined();
+    // ...and the sanitised pattern must sort without throwing
+    expect(() =>
+      matchPatternsForConcerns(parsed ?? [], [concern()]),
+    ).not.toThrow();
   });
 });
 

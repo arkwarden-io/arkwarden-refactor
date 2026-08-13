@@ -67,8 +67,12 @@ export function findingTypeOf(c: Pick<Concern, "source" | "rule_id">): string {
   return `${c.source}|${bareRuleOf(c.source, c.rule_id)}`;
 }
 
-function cap(text: string | null | undefined, max: number): string | null {
-  const trimmed = text?.trim();
+// `unknown` on purpose: the guard (`isProvenFixPattern`) only type-checks the
+// identity fields, so the OPTIONAL fields of a hand-edited file can be any JSON
+// value — a non-string here must degrade to null, never throw.
+function cap(text: unknown, max: number): string | null {
+  if (typeof text !== "string") return null;
+  const trimmed = text.trim();
   if (!trimmed) return null;
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
@@ -76,13 +80,16 @@ function cap(text: string | null | undefined, max: number): string | null {
 /** Re-apply the size caps to a pattern from an UNTRUSTED source (a committed
  *  local file or the Cloud library blob) — captures are already capped, but a
  *  hand-edited/garbage file must not bloat the fixer prompt with an unbounded
- *  before-example. Pure. */
+ *  before-example, and a wrong-typed optional field must not crash the run
+ *  (`last_proven` feeds a `localeCompare` sort). Pure. */
 function capPattern(p: ProvenFixPattern): ProvenFixPattern {
+  const { last_proven, ...rest } = p;
   return {
-    ...p,
+    ...rest,
     description: cap(p.description, MAX_DESCRIPTION),
     remediation_hint: cap(p.remediation_hint, MAX_DESCRIPTION),
     before_example: cap(p.before_example, MAX_BEFORE_EXAMPLE),
+    ...(typeof last_proven === "string" ? { last_proven } : {}),
   };
 }
 
@@ -230,16 +237,28 @@ export function isProvenFixPattern(value: unknown): value is ProvenFixPattern {
   );
 }
 
-/** Load `.infraweaver.fix-library.json` under `cwd`; [] when absent/unreadable/malformed. */
+/** The pre-rename filename (shipped through v0.3.x as "fix-memory"). Still read
+ *  as a fallback so a repo that committed its library under the old name keeps
+ *  its in-repo recall across the upgrade instead of silently losing it. */
+const LEGACY_FIX_MEMORY_FILENAME = FIX_MEMORY_FILENAME.replace(
+  ".fix-library.",
+  ".fix-memory.",
+);
+
+/** Load `.infraweaver.fix-library.json` under `cwd` (falling back to the legacy
+ *  `.infraweaver.fix-memory.json` name); [] when absent/unreadable/malformed.
+ *  The parse sits INSIDE the try: this loader runs before main()'s error
+ *  handling, so a malformed committed file must degrade, never crash the run. */
 export function loadFixMemory(cwd: string | undefined): ProvenFixPattern[] {
   const root = cwd ?? process.cwd();
-  let raw: string;
-  try {
-    raw = readFileSync(join(root, FIX_MEMORY_FILENAME), "utf-8");
-  } catch {
-    return [];
+  for (const filename of [FIX_MEMORY_FILENAME, LEGACY_FIX_MEMORY_FILENAME]) {
+    try {
+      return parseFixMemory(readFileSync(join(root, filename), "utf-8")) ?? [];
+    } catch {
+      // absent or unreadable — try the legacy name, then give up quietly.
+    }
   }
-  return parseFixMemory(raw) ?? [];
+  return [];
 }
 
 /**

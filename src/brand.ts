@@ -34,8 +34,10 @@ export const ENV_PREFIX = "INFRAWEAVER_";
 export const PRIMARY_DOMAIN = "infraweaver.io";
 /** Default Cloud API base URL. */
 export const DEFAULT_API_URL = `https://${PRIMARY_DOMAIN}`;
-/** Docs subdomain, used in in-product setup links. */
-export const DOCS_URL = `https://docs.${PRIMARY_DOMAIN}`;
+/** Docs base URL, used in in-product setup links. Path form, not a `docs.`
+ *  subdomain: the docs live on the main site (infraweaver-ui serves `/docs`),
+ *  and no `docs.` DNS record exists — subdomain links would 404 outright. */
+export const DOCS_URL = `https://${PRIMARY_DOMAIN}/docs`;
 /** Status-page subdomain, linked from transient-error messages. */
 export const STATUS_URL = `https://status.${PRIMARY_DOMAIN}`;
 /** Asset-hosting subdomain, used for static images embedded in PR/issue markdown. */
