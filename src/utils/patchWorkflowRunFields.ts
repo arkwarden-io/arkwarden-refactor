@@ -1,4 +1,4 @@
-import type { AgentUsage } from "#app/agents/shared";
+import type { AgentUsage } from "#app/agents/usage";
 import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloudClient";

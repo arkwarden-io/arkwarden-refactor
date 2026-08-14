@@ -136,6 +136,18 @@ describe.skipIf(process.platform === "win32")("UploadFileTool", () => {
     expect(result.content[0].text).toContain(".git directory");
   });
 
+  it("refuses to read the run credentials dir even though it is under the temp root", async () => {
+    // the module-fetch SSH private key lives here; upload_file yields a permanent
+    // public URL, so reading it would be a prompt-injection exfiltration sink.
+    const filePath = path.join(os.tmpdir(), ".infraweaver-credentials", "module_fetch_key");
+    const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("credentials directory");
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(vi.mocked(fs.readFileSync)).not.toHaveBeenCalled();
+  });
+
   it("falls back to process.cwd() when GITHUB_WORKSPACE is unset", async () => {
     vi.stubEnv("GITHUB_WORKSPACE", "");
     const filePath = path.join(process.cwd(), "inside.txt");

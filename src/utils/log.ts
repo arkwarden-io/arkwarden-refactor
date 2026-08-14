@@ -5,7 +5,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as core from "@actions/core";
 import { table } from "table";
-import { type AgentUsage, formatCostUsd } from "#app/agents/shared";
+import { type AgentUsage, formatCostUsd } from "#app/agents/usage";
 import { isGitHubActions, isInsideDocker } from "#app/utils/globals";
 import { redactSecrets } from "#app/utils/redact";
 

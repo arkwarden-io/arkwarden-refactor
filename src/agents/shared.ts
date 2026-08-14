@@ -2,12 +2,20 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import type { RunCostQuota } from "#app/agents/costQuota";
 import type { RunTokenQuota } from "#app/agents/tokenQuota";
+import { type AgentUsage, formatCostUsd } from "#app/agents/usage";
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { ResolvedInstructions } from "#app/utils/instructions";
 import type { ResolvedPayload } from "#app/utils/payload";
 import type { TodoTracker } from "#app/utils/todoTracking";
+
+// re-export so the existing `#app/agents/shared` importers of AgentUsage +
+// formatCostUsd (claude.ts, opencode.ts, postRun.ts, patchWorkflowRunFields.ts,
+// index.ts, …) stay untouched now that their canonical home is the leaf `usage`
+// module — which `#app/toolState` and `#app/utils/log` import directly, breaking
+// the shared ⇄ toolState and shared → cli → log → shared import cycles.
+export { type AgentUsage, formatCostUsd };
 
 // maximum number of stderr lines to keep in the rolling buffer during agent execution
 export const MAX_STDERR_LINES = 20;
@@ -100,16 +108,6 @@ export function hasPostRunIssues(issues: PostRunIssues): boolean {
  * cache hit ratio at a glance. Dashboards that query `WorkflowRun.inputTokens`
  * directly are seeing the full total, not the log column.
  */
-export interface AgentUsage {
-  agent: string;
-  /** full billable input: non-cached + cache read + cache write */
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens?: number | undefined;
-  cacheWriteTokens?: number | undefined;
-  costUsd?: number | undefined;
-}
-
 export interface AgentToolUseEvent {
   toolName: string;
   input: unknown;
@@ -229,11 +227,6 @@ export const agent = (input: Agent): Agent => {
     },
   };
 };
-
-/** format a USD cost to 4 decimal places, always showing the leading zero */
-export function formatCostUsd(costUsd: number): string {
-  return costUsd.toFixed(4);
-}
 
 /**
  * Redirect the sub-agent's HOME / XDG config into the run tmpdir so it never

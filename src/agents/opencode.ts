@@ -47,6 +47,7 @@ import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as core from "@actions/core";
 import {
@@ -281,8 +282,11 @@ export function bootOpencodeServer(params: {
   trackChild({ child: proc, killGroup: true });
 
   const recentStderr: string[] = [];
+  // decode through a StringDecoder so a multi-byte char split across a pipe
+  // chunk isn't mangled to U+FFFD (parity with utils/subprocess.ts).
+  const serveStderrDecoder = new StringDecoder("utf8");
   proc.stderr?.on("data", (chunk: Buffer) => {
-    const text = chunk.toString().trim();
+    const text = serveStderrDecoder.write(chunk).trim();
     if (!text) return;
     recentStderr.push(text);
     if (recentStderr.length > MAX_STDERR_LINES) recentStderr.shift();
@@ -333,8 +337,9 @@ export function bootOpencodeServer(params: {
     // bound. parse it out, then resolve. drain remaining stdout to debug.
     let buffer = "";
     let resolved = false;
+    const serveStdoutDecoder = new StringDecoder("utf8");
     const onStdout = (chunk: Buffer) => {
-      const text = chunk.toString();
+      const text = serveStdoutDecoder.write(chunk);
       if (!resolved) {
         // only accumulate until the listening line is found; after handover the
         // buffer serves no purpose and would grow unbounded for a multi-hour run

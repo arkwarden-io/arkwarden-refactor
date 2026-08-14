@@ -22,8 +22,19 @@
  * scoped `GIT_SSH_COMMAND` at it. Both credentials can apply in one run (HTTPS
  * token for `git::https`, SSH key for `git::ssh`); they're independent env.
  */
-import { chmodSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+/**
+ * Dedicated subdirectory (relative to the run's tmpdir) that holds module-fetch
+ * credentials — currently the `module_fetch_ssh_key` private key. It is a named,
+ * enumerable segment on purpose: `upload_file` (which yields a permanent PUBLIC
+ * URL) denies reads of any path traversing this segment, so a prompt-injected
+ * agent cannot exfiltrate the operator's key even though it lives under the
+ * agent-readable OS temp root. Keep this in sync with the deny check in
+ * `src/mcp/upload.ts`.
+ */
+export const MODULE_FETCH_CRED_SUBDIR = ".infraweaver-credentials";
 
 /** the `x-access-token:<token>` Basic header value Git sends per request. */
 function basicAuthHeader(token: string): string {
@@ -79,6 +90,9 @@ export function moduleFetchHosts(serverUrl = process.env.GITHUB_SERVER_URL): str
 }
 
 function defaultWriteKey(path: string, contents: string): void {
+  // the key lives in a dedicated 0700 credentials subdir (see
+  // MODULE_FETCH_CRED_SUBDIR) that upload_file refuses to read; create it first.
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   // mode on writeFileSync is honoured on POSIX (the GitHub Actions runner); the
   // explicit chmod is belt-and-suspenders for an existing-file overwrite + Windows
   // local dev (where ssh applies its own perms model).
@@ -106,7 +120,7 @@ export function buildModuleFetchSshEnv(
 ): Record<string, string> {
   const key = sshKey.trim();
   if (!key) return {};
-  const keyPath = join(keyDir, "module_fetch_key");
+  const keyPath = join(keyDir, MODULE_FETCH_CRED_SUBDIR, "module_fetch_key");
   // ssh rejects a key without a trailing newline.
   writeKey(keyPath, key.endsWith("\n") ? key : `${key}\n`);
   const sshPath = keyPath.replace(/\\/g, "/"); // GIT_SSH_COMMAND is shell-parsed

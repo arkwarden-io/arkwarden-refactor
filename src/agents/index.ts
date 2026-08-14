@@ -5,6 +5,7 @@ import { claude } from "#app/agents/claude";
 import { opencode } from "#app/agents/opencode";
 import type { Agent } from "#app/agents/shared";
 
-export type { Agent, AgentUsage } from "#app/agents/shared";
+export type { Agent } from "#app/agents/shared";
+export type { AgentUsage } from "#app/agents/usage";
 
 export const agents = { claude, opencode } satisfies Record<string, Agent>;

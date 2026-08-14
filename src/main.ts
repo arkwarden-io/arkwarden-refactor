@@ -54,7 +54,7 @@ import {
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 import { resolveOutputSchema, resolvePayload, resolvePromptInput } from "#app/utils/payload";
 import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
-import { handleAgentResult } from "#app/utils/run";
+import { handleAgentResult, type MainResult } from "#app/utils/run";
 import { resolveRunContextData } from "#app/utils/runContextData";
 import { renderRunError } from "#app/utils/runErrorRenderer";
 import {
@@ -83,13 +83,12 @@ import {
 import { resolveRun } from "#app/utils/workflow";
 
 export { Inputs } from "#app/utils/payload";
-
-export interface MainResult {
-  success: boolean;
-  output?: string | undefined;
-  error?: string | undefined;
-  result?: string | undefined;
-}
+// MainResult's canonical home is now `#app/utils/run` (next to its sole
+// producer, handleAgentResult); re-export it here so `#app/main` importers —
+// including `src/index.ts` — keep resolving it. See the type's doc comment for
+// why it moved (breaking the main ⇄ utils/run import cycle). Re-exported from
+// the value imported alongside handleAgentResult below.
+export type { MainResult };
 
 export async function main(): Promise<MainResult> {
   // normalize env var names to uppercase (handles case-insensitive workflow files)

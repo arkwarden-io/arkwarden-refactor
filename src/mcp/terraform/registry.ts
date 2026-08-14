@@ -173,7 +173,11 @@ export function _clearModuleDiscoveryCache(): void {
  * they mount it at. Returns null when discovery fails or the host advertises no
  * module API.
  */
-async function discoverModulesV1Base(host: string, token: string): Promise<string | null> {
+async function discoverModulesV1Base(
+  host: string,
+  token: string,
+  allowedHosts: string[],
+): Promise<string | null> {
   const cached = discoveryCache.get(host);
   if (cached !== undefined) return cached;
   const { status, body } = await fetchRegistryJson(`https://${host}/.well-known/terraform.json`, {
@@ -182,8 +186,25 @@ async function discoverModulesV1Base(host: string, token: string): Promise<strin
   if (status !== "ok" || !isRecord(body) || typeof body["modules.v1"] !== "string") return null;
   const modulesPath = body["modules.v1"].replace(/\/$/, "");
   const base = modulesPath.startsWith("http") ? modulesPath : `https://${host}${modulesPath}`;
+  // SECURITY: `modules.v1` may be an ABSOLUTE url on ANY host, and we attach
+  // `Authorization: Bearer <registry_token>` to the detail fetch against `base`.
+  // The allow-list only vetted the DISCOVERY host, so re-validate the resolved
+  // base's host is still operator-authorised — otherwise a compromised (but
+  // allow-listed) registry could redirect the bearer token to an attacker host.
+  // The relative branch is inherently safe (`base` keeps the allow-listed host).
+  if (!baseHostAllowed(base, allowedHosts)) return null;
   discoveryCache.set(host, base);
   return base;
+}
+
+/** true when `base`'s hostname is in `allowedHosts` (lowercased, as `allowedHosts`
+ * entries and `splitModuleAddress` hosts are). A base that fails to parse is denied. */
+function baseHostAllowed(base: string, allowedHosts: string[]): boolean {
+  try {
+    return allowedHosts.includes(new URL(base).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 /** fetch + parse a module's detail from an already-resolved API base
@@ -235,7 +256,7 @@ export async function fetchModuleDetail(
     return { status: "host_not_allowed", module: null };
   }
   if (!opts.auth.token) return { status: "auth_required", module: null };
-  const modulesBase = await discoverModulesV1Base(host, opts.auth.token);
+  const modulesBase = await discoverModulesV1Base(host, opts.auth.token, opts.auth.allowedHosts);
   if (modulesBase === null) return { status: "error", module: null };
   return fetchModuleDetailFrom(modulesBase, path, {
     version: opts.version,

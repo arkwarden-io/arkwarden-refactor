@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
+import { StringDecoder } from "node:string_decoder";
 import {
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
   DEFAULT_ACTIVITY_TIMEOUT_MS,
@@ -217,6 +218,14 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
   const stdoutBuffer = retain === "none" ? null : new TailBuffer(cap);
   const stderrBuffer = retain === "none" ? null : new TailBuffer(cap);
 
+  // Decode each stream through a StringDecoder so a multi-byte UTF-8 character
+  // split across a pipe-chunk boundary (64 KiB) is reassembled instead of
+  // decoding to U+FFFD on both sides. `data.toString()` per chunk corrupted
+  // non-ASCII agent output (non-English `payload.language` runs, non-ASCII
+  // diffs) that the NDJSON parsers downstream then carried into PR bodies.
+  const stdoutDecoder = new StringDecoder("utf8");
+  const stderrDecoder = new StringDecoder("utf8");
+
   const killGroup = options.killGroup ?? false;
 
   return new Promise((resolve, reject) => {
@@ -352,7 +361,8 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
       child.stdout.on("data", (data: Buffer) => {
         try {
           updateActivity();
-          const chunk = data.toString();
+          const chunk = stdoutDecoder.write(data);
+          if (!chunk) return; // whole buffer was a partial multi-byte char
           stdoutBuffer?.append(chunk);
           options.onStdout?.(chunk);
         } catch (err) {
@@ -366,7 +376,8 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
     if (child.stderr) {
       child.stderr.on("data", (data: Buffer) => {
         try {
-          const chunk = data.toString();
+          const chunk = stderrDecoder.write(data);
+          if (!chunk) return; // whole buffer was a partial multi-byte char
           stderrBuffer?.append(chunk);
           options.onStderr?.(chunk);
         } catch (err) {
@@ -377,9 +388,35 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
       });
     }
 
+    // Flush any bytes still held by the decoders (a trailing incomplete
+    // multi-byte sequence at stream end) into the buffers and the callbacks,
+    // so the final line reaching an NDJSON parser is complete. Called at the
+    // top of both the close and error handlers, before stdout/stderr are read.
+    function flushDecoders(): void {
+      const tailOut = stdoutDecoder.end();
+      if (tailOut) {
+        stdoutBuffer?.append(tailOut);
+        try {
+          options.onStdout?.(tailOut);
+        } catch {
+          /* mirror the per-chunk handler's swallow of sync callback throws */
+        }
+      }
+      const tailErr = stderrDecoder.end();
+      if (tailErr) {
+        stderrBuffer?.append(tailErr);
+        try {
+          options.onStderr?.(tailErr);
+        } catch {
+          /* mirror the per-chunk handler's swallow of sync callback throws */
+        }
+      }
+    }
+
     child.on("close", (exitCode, signal) => {
       const durationMs = performance.now() - startTime;
 
+      flushDecoders();
       untrackChild(child);
       if (timeoutId) clearTimeout(timeoutId);
       if (sigkillEscalatorId) clearTimeout(sigkillEscalatorId);
@@ -442,6 +479,7 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
     child.on("error", (error) => {
       const durationMs = performance.now() - startTime;
 
+      flushDecoders();
       untrackChild(child);
       if (timeoutId) clearTimeout(timeoutId);
       if (sigkillEscalatorId) clearTimeout(sigkillEscalatorId);
@@ -467,6 +505,14 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
     });
 
     if (options.input && child.stdin && options.stdio?.[0] !== "ignore") {
+      // A child that exits before draining stdin (crash on startup, an
+      // immediately-exiting hook) makes this write emit EPIPE on the stream.
+      // An unhandled stream 'error' throws and kills the whole process,
+      // bypassing main()'s error rendering — child.on("error") does not cover
+      // stdin stream errors. Swallow it: the exit is surfaced via close/error.
+      child.stdin.on("error", (e: Error) => {
+        log.debug(`spawn stdin write failed: ${e.message}`);
+      });
       child.stdin.write(options.input);
       child.stdin.end();
     }

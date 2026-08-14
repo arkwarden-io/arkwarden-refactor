@@ -73,7 +73,9 @@ describe("resolveModuleFetchEnv", () => {
       { moduleFetchSshKey: "PRIVATE-KEY-BODY" },
       { sshKeyDir: "/tmp/run", writeKey: (path, contents) => writes.push({ path, contents }) },
     );
-    expect(env?.GIT_SSH_COMMAND).toContain('ssh -i "/tmp/run/module_fetch_key"');
+    expect(env?.GIT_SSH_COMMAND).toContain(
+      'ssh -i "/tmp/run/.infraweaver-credentials/module_fetch_key"',
+    );
     expect(env?.GIT_SSH_COMMAND).toContain("IdentitiesOnly=yes");
     expect(env?.GIT_SSH_COMMAND).toContain("StrictHostKeyChecking=accept-new");
     // the key is written (0600 in the real writer), with a trailing newline ssh needs.

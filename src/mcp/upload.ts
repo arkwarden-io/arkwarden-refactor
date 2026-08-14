@@ -7,6 +7,7 @@ import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloudClient";
+import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/moduleFetch";
 
 /** Server enforces this at `/api/upload/signed-url`; mirror it locally so an
  *  oversized file is rejected before being buffered into memory. */
@@ -46,6 +47,13 @@ function resolveUploadPath(requested: string): string {
   }
   if (inRepo && isWithin(real, path.join(repoRoot, ".git"))) {
     throw new Error("upload_file: refusing to read from the .git directory.");
+  }
+  // The temp root is agent-readable, but run credentials (the module-fetch SSH
+  // private key) are written into a dedicated subdir there. `upload_file` yields
+  // a permanent PUBLIC URL, so reading that subdir is a prompt-injection
+  // exfiltration sink — deny any path traversing the credentials segment.
+  if (real.split(path.sep).includes(MODULE_FETCH_CRED_SUBDIR)) {
+    throw new Error("upload_file: refusing to read from the run credentials directory.");
   }
   return real;
 }

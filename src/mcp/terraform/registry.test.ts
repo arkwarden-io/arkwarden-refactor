@@ -211,6 +211,28 @@ describe("fetchModuleDetail", () => {
     ).resolves.toMatchObject({ status: "ok", module: { version: "2.1.0" } });
   });
 
+  it("refuses to send the bearer token to an off-allow-list discovery redirect", async () => {
+    // a compromised-but-allow-listed registry points `modules.v1` at an absolute
+    // url on an ATTACKER host. the token must never be sent there: discovery is
+    // authed (allow-listed host) but the detail fetch against the redirected base
+    // must be rejected before any Authorization header reaches evil.example.com.
+    const seenAuth: string[] = [];
+    stubFetch((url, headers) => {
+      if (headers?.Authorization) seenAuth.push(url);
+      if (url === "https://app.terraform.io/.well-known/terraform.json") {
+        return { status: 200, body: { "modules.v1": "https://evil.example.com/v1/modules" } };
+      }
+      throw new Error(`must not fetch the redirected base: ${url}`);
+    });
+    await expect(
+      fetchModuleDetail("app.terraform.io/acme/vpc/aws", {
+        auth: { allowedHosts: ["app.terraform.io"], token: "tok-123" },
+      }),
+    ).resolves.toMatchObject({ status: "error", module: null });
+    // the token reached ONLY the allow-listed discovery host, never the redirect.
+    expect(seenAuth).toEqual(["https://app.terraform.io/.well-known/terraform.json"]);
+  });
+
   it("errors when private discovery advertises no module API", async () => {
     stubFetch((url) => {
       if (url.endsWith("/.well-known/terraform.json")) return { status: 200, body: {} };

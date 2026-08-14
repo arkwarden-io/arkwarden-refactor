@@ -1,5 +1,5 @@
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
-import type { AgentUsage } from "#app/agents/shared";
+import type { AgentUsage } from "#app/agents/usage";
 import { type ScanSession, createScanSession } from "#app/mcp/terraform/scanSession";
 import type { PrepResult } from "#app/prep/types";
 import type { AgentDiagnostic } from "#app/utils/agentHangReport";

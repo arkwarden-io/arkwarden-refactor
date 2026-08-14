@@ -1,9 +1,21 @@
 import type { AgentResult } from "#app/agents/shared";
-import type { MainResult } from "#app/main";
 import { reportProgress } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
 import { log } from "#app/utils/cli";
 import { reportErrorToComment } from "#app/utils/errorReport";
+
+/**
+ * The action's top-level result. Defined here (next to `handleAgentResult`, its
+ * sole producer) rather than in `#app/main` so `run.ts` no longer imports from
+ * `main.ts` — that type-only back-edge formed a `main.ts ⇄ utils/run.ts` import
+ * cycle. `main.ts` re-exports this type, so `#app/main` importers are unaffected.
+ */
+export interface MainResult {
+  success: boolean;
+  output?: string | undefined;
+  error?: string | undefined;
+  result?: string | undefined;
+}
 
 export interface HandleAgentResultParams {
   result: AgentResult;
@@ -25,7 +37,10 @@ export async function handleAgentResult(ctx: HandleAgentResultParams): Promise<M
     return {
       success: false,
       error: ctx.result.error || "Agent execution failed",
-      output: ctx.result.output!,
+      // AgentResult.output is genuinely undefined on several harness failure
+      // paths, and MainResult.output is optional — so assign it straight
+      // through rather than asserting non-null on a value that can be absent.
+      output: ctx.result.output,
     };
   }
 
