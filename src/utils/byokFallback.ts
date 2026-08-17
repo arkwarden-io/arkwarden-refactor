@@ -1,6 +1,6 @@
+import { getModelEnvVars, getProviderDisplayName } from "@infraweaver-io/models/catalog";
 import { PRODUCT_NAME } from "#app/brand";
 import type { AgentId } from "#app/external";
-import { getModelEnvVars, getProviderDisplayName } from "#app/models";
 import { hasEnvVar } from "#app/utils/env";
 import { isOpenAiCompatibleRoute } from "#app/utils/openaiCompatible";
 
@@ -78,17 +78,14 @@ export function selectFallbackModelIfNeeded(input: {
   agentName: AgentId;
 }): FallbackDecision {
   if (!input.resolvedModel) return { kind: "use-resolved" };
-  if (input.resolvedModel === FREE_FALLBACK_SLUG)
-    return { kind: "use-resolved" };
+  if (input.resolvedModel === FREE_FALLBACK_SLUG) return { kind: "use-resolved" };
   if (!input.resolvedModel.includes("/")) return { kind: "use-resolved" };
   // OpenAI-compatible BYOK ids can contain a `/` (e.g. a HuggingFace `org/model`),
   // so the no-slash skip above misses them. `validateOpenAiCompatibleSetup` covers
   // base-URL/model-id presence; `opencode models` can't see a custom endpoint.
-  if (isOpenAiCompatibleRoute(input.resolvedModel))
-    return { kind: "use-resolved" };
+  if (isOpenAiCompatibleRoute(input.resolvedModel)) return { kind: "use-resolved" };
   if (input.agentName === "claude") return { kind: "use-resolved" };
-  if (input.authorized.has(input.resolvedModel))
-    return { kind: "use-resolved" };
+  if (input.authorized.has(input.resolvedModel)) return { kind: "use-resolved" };
 
   // resolved model is NOT in OpenCode's authorized set. split the two cases:
   if (input.providerKeyPresent) {

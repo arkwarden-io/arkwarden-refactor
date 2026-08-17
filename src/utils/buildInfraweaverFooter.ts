@@ -1,15 +1,14 @@
-import { PRODUCT_NAME } from "#app/brand";
-import { chromeStrings } from "#app/i18n/scaffolding";
 import {
   getModelProvider,
   modelAliases,
   providers,
   resolveDisplayAlias,
-} from "#app/models";
+} from "@infraweaver-io/models/catalog";
+import { PRODUCT_NAME } from "#app/brand";
+import { chromeStrings } from "#app/i18n/scaffolding";
 import type { UserFacingLanguage } from "#app/utils/payload";
 
-export const INFRAWEAVER_DIVIDER =
-  "<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->";
+export const INFRAWEAVER_DIVIDER = "<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->";
 
 export interface BuildInfraweaverFooterParams {
   /** add "via Infraweaver" link */
@@ -44,23 +43,16 @@ function providerDisplayName(slug: string): string {
   }
 }
 
-function formatModelLabel(params: {
-  model: string;
-  fallbackFrom?: string | undefined;
-}): string {
+function formatModelLabel(params: { model: string; fallbackFrom?: string | undefined }): string {
   const alias =
     resolveDisplayAlias(params.model) ??
     // reverse-lookup: when the caller passes an effective model (proxy or
     // resolved target like "openrouter/anthropic/claude-opus-4.7") instead of
     // a stored alias slug, find the alias whose resolve target matches so we
     // still render a friendly display name.
-    modelAliases.find(
-      (a) => a.resolve === params.model || a.openRouterResolve === params.model,
-    );
+    modelAliases.find((a) => a.resolve === params.model || a.openRouterResolve === params.model);
   const displayName = alias?.displayName ?? params.model;
-  const base = alias?.isFree
-    ? `\`${displayName}\` (free)`
-    : `\`${displayName}\``;
+  const base = alias?.isFree ? `\`${displayName}\` (free)` : `\`${displayName}\``;
   if (!params.fallbackFrom) return base;
   return `${base} (credentials for ${providerDisplayName(params.fallbackFrom)} not configured)`;
 }
@@ -69,9 +61,7 @@ function formatModelLabel(params: {
  * build a infraweaver footer with configurable parts
  * order: action links (customParts) > model > attribution
  */
-export function buildInfraweaverFooter(
-  params: BuildInfraweaverFooterParams,
-): string {
+export function buildInfraweaverFooter(params: BuildInfraweaverFooterParams): string {
   const parts: string[] = [];
 
   if (params.customParts) {

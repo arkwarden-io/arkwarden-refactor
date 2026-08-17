@@ -1,10 +1,10 @@
-import { DOC_LINKS, PRODUCT_NAME } from "#app/brand";
 import {
   BEDROCK_MODEL_ID_ENV,
   OPENAI_COMPATIBLE_MODEL_ID_ENV,
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
-} from "#app/models";
+} from "@infraweaver-io/models/catalog";
+import { DOC_LINKS, PRODUCT_NAME } from "#app/brand";
 import { getApiUrl } from "#app/utils/apiUrl";
 import {
   isOpenAiCompatibleRoute,

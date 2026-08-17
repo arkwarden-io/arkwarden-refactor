@@ -1,14 +1,11 @@
+import { updateProgressComment } from "@infraweaver-io/ci/progressComment";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { ToolState } from "#app/toolState";
 import { getApiUrl } from "#app/utils/apiUrl";
 import { buildInfraweaverFooter } from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
 import { createOctokit, parseRepoContext } from "#app/utils/github";
-import { updateProgressComment } from "#app/utils/progressComment";
-import {
-  getGitHubInstallationToken,
-  getMcpTokenRefresh,
-} from "#app/utils/token";
+import { getGitHubInstallationToken, getMcpTokenRefresh } from "#app/utils/token";
 
 interface ReportErrorParams {
   toolState: ToolState;
@@ -25,16 +22,11 @@ interface ReportErrorParams {
   createIfMissing?: boolean;
 }
 
-export async function reportErrorToComment(
-  ctx: ReportErrorParams,
-): Promise<void> {
+export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void> {
   const formattedError = ctx.title ? `${ctx.title}\n\n${ctx.error}` : ctx.error;
 
   const repoContext = parseRepoContext();
-  const octokit = createOctokit(
-    getGitHubInstallationToken(),
-    getMcpTokenRefresh(),
-  );
+  const octokit = createOctokit(getGitHubInstallationToken(), getMcpTokenRefresh());
   const runId = process.env.GITHUB_RUN_ID
     ? Number.parseInt(process.env.GITHUB_RUN_ID, 10)
     : undefined;

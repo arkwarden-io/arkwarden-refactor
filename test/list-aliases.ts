@@ -30,7 +30,7 @@
  * NOTE: the per-PR-precision matrix lives in `matrix.ts`, which calls into
  * this file. raw invocation here emits the unfiltered matrix.
  */
-import { modelAliases, resolveCliModel } from "#app/models";
+import { modelAliases, resolveCliModel } from "@infraweaver-io/models/catalog";
 import { providers } from "./providers.ts";
 
 export type MatrixEntry = {

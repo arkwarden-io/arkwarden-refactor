@@ -1,10 +1,9 @@
 import * as core from "@actions/core";
-
+import { resolveModelSlug } from "@infraweaver-io/models/catalog";
 import type { Agent } from "#app/agents/index";
 import type { ModelGateResult } from "#app/utils/agent";
 import { apiFetch } from "#app/utils/apiFetch";
 import { BillingError } from "#app/utils/billingErrors";
-import { resolveModelSlug } from "#app/models";
 import { registerSecret } from "#app/utils/redact";
 import type { AccountPlan } from "#app/utils/runContext";
 
@@ -38,11 +37,7 @@ export type ProxyMintResult =
   | { ok: true; token: string; endpoint: string }
   | {
       ok: false;
-      reason:
-        | "requires_card"
-        | "requires_upgrade"
-        | "unconfigured"
-        | "transient";
+      reason: "requires_card" | "requires_upgrade" | "unconfigured" | "transient";
     };
 
 /**
@@ -94,10 +89,7 @@ export function classifyProxyMint(
 }
 
 /** The env that points the Anthropic-compatible harness at the managed proxy. Pure. */
-export function managedProxyEnv(
-  token: string,
-  endpoint: string,
-): Record<string, string> {
+export function managedProxyEnv(token: string, endpoint: string): Record<string, string> {
   return { [PROXY_BASE_URL_ENV]: endpoint, [PROXY_AUTH_TOKEN_ENV]: token };
 }
 
@@ -163,9 +155,7 @@ export type ProxyMint = typeof mintProxyToken;
  * else to its default Claude model anyway). Returns undefined when there is no
  * usable Anthropic override, so the caller keeps `gate.fallback.from`.
  */
-export function managedProxyModel(
-  slug: string | undefined,
-): string | undefined {
+export function managedProxyModel(slug: string | undefined): string | undefined {
   if (!slug?.startsWith("anthropic/")) return undefined;
   return resolveModelSlug(slug);
 }
@@ -213,12 +203,9 @@ export async function applyManagedProxy(input: {
   }
 
   if (result.reason === "requires_card") {
-    throw new BillingError(
-      "Managed models require a payment method on this organisation.",
-      {
-        code: "router_requires_card",
-      },
-    );
+    throw new BillingError("Managed models require a payment method on this organisation.", {
+      code: "router_requires_card",
+    });
   }
 
   if (result.reason === "requires_upgrade") {

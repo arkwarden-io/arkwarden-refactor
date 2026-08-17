@@ -4,6 +4,22 @@
  */
 
 export type {
+  CreateProgressCommentTarget,
+  ProgressComment,
+  ProgressCommentType,
+} from "@infraweaver-io/ci/progressComment";
+export {
+  createLeapingProgressComment,
+  deleteProgressCommentApi,
+  getProgressComment,
+  updateProgressComment,
+} from "@infraweaver-io/ci/progressComment";
+export {
+  isValidTimeString,
+  parseTimeString,
+  TIMEOUT_DISABLED,
+} from "@infraweaver-io/core/time";
+export type {
   AuthorPermission,
   ModelAlias,
   ModelProvider,
@@ -22,6 +38,7 @@ export {
   getModelManagedCredentials,
   getModelProvider,
   getProviderDisplayName,
+  infraweaverMcpName,
   modelAliases,
   parseModel,
   providers,
@@ -29,15 +46,14 @@ export {
   resolveDisplayAlias,
   resolveModelSlug,
   resolveOpenRouterModel,
-  infraweaverMcpName,
 } from "#app/external";
 export type { Mode } from "#app/modes";
 export { modes } from "#app/modes";
 export type { BuildInfraweaverFooterParams } from "#app/utils/buildInfraweaverFooter";
 export {
   buildInfraweaverFooter,
-  stripExistingFooter,
   INFRAWEAVER_DIVIDER,
+  stripExistingFooter,
 } from "#app/utils/buildInfraweaverFooter";
 export type { CodexAuthBody } from "#app/utils/codexOAuth";
 export {
@@ -56,19 +72,3 @@ export {
   MAX_LEARNINGS_LENGTH,
   truncateAtLineBoundary,
 } from "#app/utils/learningsTruncate";
-export type {
-  CreateProgressCommentTarget,
-  ProgressComment,
-  ProgressCommentType,
-} from "#app/utils/progressComment";
-export {
-  createLeapingProgressComment,
-  deleteProgressCommentApi,
-  getProgressComment,
-  updateProgressComment,
-} from "#app/utils/progressComment";
-export {
-  isValidTimeString,
-  parseTimeString,
-  TIMEOUT_DISABLED,
-} from "#app/utils/time";

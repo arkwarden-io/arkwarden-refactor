@@ -35,7 +35,7 @@
  * minification.
  */
 
-import { WRITE_GATE_HELPERS_SOURCE } from "#app/agents/writeGateSource";
+import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
 import { PRODUCT_NAME } from "#app/brand";
 
 /**
@@ -85,8 +85,7 @@ export const CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION = "2.1.226" as const;
  * the gate fences exactly the mutating tools registered for this run — no
  * hand-maintained list to drift.
  */
-export const CLAUDE_PRETOOL_GATE_FILENAME =
-  "infraweaver-pretool-gate.mjs" as const;
+export const CLAUDE_PRETOOL_GATE_FILENAME = "infraweaver-pretool-gate.mjs" as const;
 
 /**
  * Claude Code's native file-writing tools. The gate intercepts these to enforce
@@ -97,12 +96,7 @@ export const CLAUDE_PRETOOL_GATE_FILENAME =
  * `MultiEdit` is included even though recent claude-code folds it into `Edit` —
  * an extra name in the matcher is inert, a missing one is a hole.
  */
-export const CLAUDE_WRITE_TOOL_NAMES = [
-  "Write",
-  "Edit",
-  "MultiEdit",
-  "NotebookEdit",
-] as const;
+export const CLAUDE_WRITE_TOOL_NAMES = ["Write", "Edit", "MultiEdit", "NotebookEdit"] as const;
 
 export function buildClaudePretoolGateSource(
   deniedTools: readonly string[],

@@ -1,18 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
-import { describeSetupFailure, executeLifecycleHook } from "#app/utils/lifecycle";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   SPAWN_TIMEOUT_CODE,
   SpawnTimeoutError,
   spawn,
-} from "#app/utils/subprocess";
+} from "@infraweaver-io/sandbox/subprocess";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
+import { describeSetupFailure, executeLifecycleHook } from "#app/utils/lifecycle";
 
 // executeLifecycleHook shells out (bash for the hook, git for the
 // normalize-after pass) — mock spawn so the tests stay subprocess-free and
 // OS-independent. error classes / codes stay real.
-vi.mock("#app/utils/subprocess", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/subprocess")>();
+vi.mock("@infraweaver-io/sandbox/subprocess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@infraweaver-io/sandbox/subprocess")>();
   return { ...actual, spawn: vi.fn() };
 });
 

@@ -1,11 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
 import { COST_OPTIMIZATION_MODE } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
-import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { indexTfResources } from "#app/mcp/terraform/cspm";
 import {

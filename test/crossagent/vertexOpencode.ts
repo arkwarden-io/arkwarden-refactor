@@ -1,8 +1,4 @@
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 const fixture = defineFixture(
@@ -15,8 +11,7 @@ const fixture = defineFixture(
 function validator(result: AgentResult): ValidationCheck[] {
   const output = result.structuredOutput;
   const setOutputCalled = output !== null;
-  const correctValue =
-    setOutputCalled && /VERTEX OPENCODE SMOKE PASSED/i.test(output);
+  const correctValue = setOutputCalled && /VERTEX OPENCODE SMOKE PASSED/i.test(output);
 
   return [
     { name: "set_output", passed: setOutputCalled },
@@ -35,10 +30,5 @@ export const test: TestRunnerOptions = {
     VERTEX_MODEL_ID: "gemini-2.5-flash",
     VERTEX_LOCATION: "global",
   },
-  coverage: [
-    "src/models.ts",
-    "src/main.ts",
-    "src/agents/opencode.ts",
-    "src/utils/{agent,apiKeys,vertex}.ts",
-  ],
+  coverage: ["src/main.ts", "src/agents/opencode.ts", "src/utils/{agent,apiKeys,vertex}.ts"],
 };

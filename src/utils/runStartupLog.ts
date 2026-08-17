@@ -4,9 +4,9 @@
  * after resolving the agent + model + payload.
  */
 
+import { TIMEOUT_DISABLED } from "@infraweaver-io/core/time";
 import { log } from "#app/utils/cli";
 import type { ResolvedPayload } from "#app/utils/payload";
-import { TIMEOUT_DISABLED } from "#app/utils/time";
 
 function resolveTimeoutForLog(timeout: string | undefined): string {
   if (!timeout) return "1h (default)";
@@ -20,11 +20,7 @@ function resolveModelForLog(ctx: {
 }): string {
   const envModel = process.env.INFRAWEAVER_MODEL?.trim();
   if (envModel) return `${envModel} (override via INFRAWEAVER_MODEL)`;
-  if (
-    ctx.resolvedModel &&
-    ctx.payload.model &&
-    ctx.payload.model !== ctx.resolvedModel
-  ) {
+  if (ctx.resolvedModel && ctx.payload.model && ctx.payload.model !== ctx.resolvedModel) {
     return `${ctx.resolvedModel} (resolved from ${ctx.payload.model})`;
   }
   if (ctx.resolvedModel) return ctx.resolvedModel;
@@ -32,10 +28,7 @@ function resolveModelForLog(ctx: {
   return "auto";
 }
 
-function resolveAgentForLog(ctx: {
-  agentName: string;
-  resolvedModel: string | undefined;
-}): string {
+function resolveAgentForLog(ctx: { agentName: string; resolvedModel: string | undefined }): string {
   const envAgent = process.env.INFRAWEAVER_AGENT?.trim();
   if (envAgent && envAgent === ctx.agentName) {
     return `${ctx.agentName} (override via INFRAWEAVER_AGENT)`;

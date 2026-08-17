@@ -23,34 +23,38 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
+import { ThinkingTimer } from "@infraweaver-io/core/timer";
 import {
-  buildClaudePretoolGateSettings,
-  buildClaudePretoolGateSource,
-  CLAUDE_PRETOOL_GATE_FILENAME,
-} from "#app/agents/claudePretoolGate";
-import {
-  CostQuotaExceededError,
-  type RunCostQuota,
-} from "#app/agents/costQuota";
-import { startGateServer } from "#app/agents/gateServer";
+  BEDROCK_MODEL_ID_ENV,
+  isBedrockAnthropicId,
+  isVertexAnthropicId,
+  VERTEX_MODEL_ID_ENV,
+} from "@infraweaver-io/models/catalog";
+import { CostQuotaExceededError, type RunCostQuota } from "@infraweaver-io/models/costQuota";
+import { type RunTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
 import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
   harnessTmpdirWriteDenyClaude,
   runnerHomeWriteDenyClaude,
-} from "#app/agents/nativeFsDenies";
-import { finalizeAgentResult } from "#app/agents/postRun";
+} from "@infraweaver-io/sandbox/nativeFsDenies";
 import {
-  REVIEWER_AGENT_NAME,
-  REVIEWER_SYSTEM_PROMPT,
-} from "#app/agents/reviewer";
-import { writePolicyPath } from "#app/agents/writePolicy";
+  DEFAULT_MAX_RETAINED_BYTES,
+  SPAWN_ACTIVITY_TIMEOUT_CODE,
+  SpawnTimeoutError,
+  spawn,
+  TailBuffer,
+} from "@infraweaver-io/sandbox/subprocess";
+import {
+  buildClaudePretoolGateSettings,
+  buildClaudePretoolGateSource,
+  CLAUDE_PRETOOL_GATE_FILENAME,
+} from "#app/agents/claudePretoolGate";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
-import {
-  formatWithLabel,
-  ORCHESTRATOR_LABEL,
-  SessionLabeler,
-} from "#app/agents/sessionLabeler";
+import { startGateServer } from "#app/agents/gateServer";
+import { finalizeAgentResult } from "#app/agents/postRun";
+import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
+import { formatWithLabel, ORCHESTRATOR_LABEL, SessionLabeler } from "#app/agents/sessionLabeler";
 import {
   type AgentResult,
   type AgentRunContext,
@@ -60,48 +64,21 @@ import {
   baseAgentEnv,
   buildAgentUsage,
   logTokenTable,
-  mergeAgentUsage,
   MAX_STDERR_LINES,
   MCP_SERVER_TOKEN_ENV,
+  mergeAgentUsage,
 } from "#app/agents/shared";
-import {
-  type RunTokenQuota,
-  TokenQuotaExceededError,
-} from "#app/agents/tokenQuota";
+import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
-import {
-  BEDROCK_MODEL_ID_ENV,
-  isBedrockAnthropicId,
-  isVertexAnthropicId,
-  VERTEX_MODEL_ID_ENV,
-} from "#app/models";
-import {
-  AGENT_ACTIVITY_TIMEOUT_MS,
-  getIdleMs,
-  markActivity,
-} from "#app/utils/activity";
+import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "#app/utils/activity";
 import { preflightClaudeSubscription } from "#app/utils/claudeSubscription";
 import { formatJsonValue, log } from "#app/utils/cli";
 import { installFromNpmTarball } from "#app/utils/install";
+import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
 import { findProviderErrorMatch } from "#app/utils/providerErrors";
 import { installBundledSkills } from "#app/utils/skills";
-import {
-  DEFAULT_MAX_RETAINED_BYTES,
-  SPAWN_ACTIVITY_TIMEOUT_CODE,
-  SpawnTimeoutError,
-  spawn,
-  TailBuffer,
-} from "#app/utils/subprocess";
-import {
-  OPENTOFU_MCP_SERVER_NAME,
-  resolveOpenTofuMcp,
-} from "#app/utils/opentofuMcp";
-import {
-  resolveTerraformMcp,
-  TERRAFORM_MCP_SERVER_NAME,
-} from "#app/utils/terraformMcp";
-import { ThinkingTimer } from "#app/utils/timer";
+import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 import { getDevDependencyVersion } from "#app/utils/version";
 import { applyClaudeVertexEnv } from "#app/utils/vertex";
@@ -162,8 +139,7 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
   // opt-in second server: HashiCorp's terraform-mcp-server (registry
   // toolset, docker stdio) for live module/provider knowledge.
   const terraformMcp = resolveTerraformMcp(ctx.payload);
-  if (terraformMcp.kind === "docker_missing")
-    log.info(`» ${terraformMcp.note}`);
+  if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);
   // opt-in sibling: the OpenTofu registry MCP server (hosted HTTP, no docker) —
   // OpenTofu Registry knowledge for an OpenTofu-first repo.
   const opentofuMcp = resolveOpenTofuMcp(ctx.payload);
@@ -229,17 +205,11 @@ function writePretoolGateAssets(
   const scriptPath = join(ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
   writeFileSync(
     scriptPath,
-    buildClaudePretoolGateSource(
-      ctx.subagentDeniedTools,
-      writePolicyPath(ctx.tmpdir),
-    ),
+    buildClaudePretoolGateSource(ctx.subagentDeniedTools, writePolicyPath(ctx.tmpdir)),
   );
   chmodSync(scriptPath, 0o755);
   const settingsPath = join(ctx.tmpdir, "infraweaver-claude-settings.json");
-  const settings = buildClaudePretoolGateSettings(
-    scriptPath,
-    CLAUDE_EXEC_TOOL_DENY_RULES,
-  );
+  const settings = buildClaudePretoolGateSettings(scriptPath, CLAUDE_EXEC_TOOL_DENY_RULES);
   // the harness-owned tmpdir files (this gate script, the Stop hook, the
   // write-policy JSON) are executed/re-read during the run, so a native write
   // to any of them is command execution — deny in the flag settings too so
@@ -284,12 +254,8 @@ function writePretoolGateAssets(
  * prompt baked into the agent — see src/agents/reviewer.ts for why we
  * no longer wire per-agent `disallowedTools` here.
  */
-export function buildAgentsJson(routeAware?: {
-  isBedrock: boolean;
-  isVertex: boolean;
-}): string {
-  const inheritOrchestratorModel =
-    routeAware?.isBedrock || routeAware?.isVertex;
+export function buildAgentsJson(routeAware?: { isBedrock: boolean; isVertex: boolean }): string {
+  const inheritOrchestratorModel = routeAware?.isBedrock || routeAware?.isVertex;
   const agents = {
     [REVIEWER_AGENT_NAME]: {
       description:
@@ -442,9 +408,7 @@ type RunParams = {
   env: Record<string, string | undefined>;
   todoTracker?: TodoTracker | undefined;
   onActivityTimeout?: (() => void) | undefined;
-  onToolUse?:
-    | ((event: { toolName: string; input: unknown }) => void)
-    | undefined;
+  onToolUse?: ((event: { toolName: string; input: unknown }) => void) | undefined;
   /** per-run token ceiling (LLM10). `label` is the accumulator's source key, so
    *  a `--resume` retry is charged on top of the attempt it resumes rather than
    *  replacing it. Absent → nothing to enforce. */
@@ -473,9 +437,7 @@ type ClaudeRunResult = AgentResult & {
  * failures (401 auth, 400 validation) are excluded — resuming would just
  * replay the same error at full cost.
  */
-export function isRetryableApiStatus(
-  status: number | null | undefined,
-): boolean {
+export function isRetryableApiStatus(status: number | null | undefined): boolean {
   if (typeof status !== "number") return false;
   return status === 429 || (status >= 500 && status < 600);
 }
@@ -511,9 +473,7 @@ export function tailLines(text: string, maxCodeUnits: number): string {
   const firstNewline = tail.indexOf("\n");
   // if no newline in window or it's at the very start, return as-is;
   // otherwise drop the partial first line.
-  return firstNewline > 0 && firstNewline < tail.length - 1
-    ? tail.slice(firstNewline + 1)
-    : tail;
+  return firstNewline > 0 && firstNewline < tail.length - 1 ? tail.slice(firstNewline + 1) : tail;
 }
 
 /** Monotonic id so each `runClaude` invocation charges the quota under its own
@@ -537,19 +497,11 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   // set. orchestrator events (parent_tool_use_id === null) flow through the
   // sessionID path and bind to ORCHESTRATOR_LABEL on first sighting.
   const labeler = new SessionLabeler();
-  function eventLabel(event: {
-    session_id?: string;
-    parent_tool_use_id?: string | null;
-  }): string {
-    return labeler.labelFor(
-      event.session_id ?? null,
-      event.parent_tool_use_id ?? null,
-    );
+  function eventLabel(event: { session_id?: string; parent_tool_use_id?: string | null }): string {
+    return labeler.labelFor(event.session_id ?? null, event.parent_tool_use_id ?? null);
   }
   function withLabel(label: string, message: string): string {
-    return label === ORCHESTRATOR_LABEL
-      ? message
-      : formatWithLabel(label, message);
+    return label === ORCHESTRATOR_LABEL ? message : formatWithLabel(label, message);
   }
 
   // one ThinkingTimer per session — sharing a single timer across sessions
@@ -651,10 +603,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       if (!content) return;
 
       const label = eventLabel(event);
-      const boxTitle =
-        label === ORCHESTRATOR_LABEL
-          ? params.label
-          : `${params.label} [${label}]`;
+      const boxTitle = label === ORCHESTRATOR_LABEL ? params.label : `${params.label} [${label}]`;
 
       for (const block of content) {
         if (block.type === "text" && block.text?.trim()) {
@@ -680,9 +629,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
           timerFor(label).markToolCall();
           const inputFormatted = formatJsonValue(block.input || {});
           const toolCallLine =
-            inputFormatted !== "{}"
-              ? `» ${toolName}(${inputFormatted})`
-              : `» ${toolName}()`;
+            inputFormatted !== "{}" ? `» ${toolName}(${inputFormatted})` : `» ${toolName}()`;
           log.info(withLabel(label, toolCallLine));
 
           // when the orchestrator dispatches a subagent, bind the Agent
@@ -700,10 +647,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
               subagent_type?: string;
               prompt?: string;
             };
-            const dispatchedLabel = labeler.recordTaskDispatch(
-              taskInput,
-              block.id ?? null,
-            );
+            const dispatchedLabel = labeler.recordTaskDispatch(taskInput, block.id ?? null);
             // the specialist-routing watch. counted here, at the Task call, not
             // at completion: a dispatch that errors out still cost the routing
             // decision and usually the tokens. See agents/dispatchMetrics.ts.
@@ -712,9 +656,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
               withLabel(
                 label,
                 `» dispatching subagent: ${dispatchedLabel}` +
-                  (taskInput.subagent_type
-                    ? ` (subagent_type=${taskInput.subagent_type})`
-                    : ""),
+                  (taskInput.subagent_type ? ` (subagent_type=${taskInput.subagent_type})` : ""),
               ),
             );
           }
@@ -746,8 +688,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
         accumulatedTokens.input += msgUsage.input_tokens || 0;
         accumulatedTokens.output += msgUsage.output_tokens || 0;
         accumulatedTokens.cacheRead += msgUsage.cache_read_input_tokens || 0;
-        accumulatedTokens.cacheWrite +=
-          msgUsage.cache_creation_input_tokens || 0;
+        accumulatedTokens.cacheWrite += msgUsage.cache_creation_input_tokens || 0;
         // attribute the same message to orchestrator-vs-subagent. `label`
         // already resolved above from session_id / parent_tool_use_id, so this
         // costs one addition and no extra bookkeeping — and per-message is the
@@ -785,9 +726,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
                     .map((entry: unknown) =>
                       typeof entry === "string"
                         ? entry
-                        : typeof entry === "object" &&
-                            entry !== null &&
-                            "text" in entry
+                        : typeof entry === "object" && entry !== null && "text" in entry
                           ? String((entry as { text: unknown }).text)
                           : JSON.stringify(entry),
                     )
@@ -842,8 +781,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
         const outputTokens = usage?.output_tokens || 0;
         // guard against NaN/Infinity from malformed CLI output poisoning the total
         const costUsd =
-          typeof event.total_cost_usd === "number" &&
-          Number.isFinite(event.total_cost_usd)
+          typeof event.total_cost_usd === "number" && Number.isFinite(event.total_cost_usd)
             ? event.total_cost_usd
             : 0;
 
@@ -861,9 +799,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
         chargeTokenQuota();
         chargeCostQuota();
 
-        log.info(
-          `» ${params.label} result: subtype=${subtype}, turns=${numTurns}`,
-        );
+        log.info(`» ${params.label} result: subtype=${subtype}, turns=${numTurns}`);
 
         if (!tokensLogged) {
           logTokenTable({
@@ -878,9 +814,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       } else if (subtype === "error_max_turns") {
         resultErrorSubtype = subtype;
         lastResultError = event.errors?.join("\n").trim() || null;
-        log.info(
-          `» ${params.label} max turns reached: ${JSON.stringify(event)}`,
-        );
+        log.info(`» ${params.label} max turns reached: ${JSON.stringify(event)}`);
       } else if (subtype === "error_during_execution") {
         resultErrorSubtype = subtype;
         lastResultError = event.errors?.join("\n").trim() || null;
@@ -888,13 +822,9 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       } else if (subtype.startsWith("error")) {
         resultErrorSubtype = subtype;
         lastResultError = event.errors?.join("\n").trim() || null;
-        log.info(
-          `» ${params.label} result: subtype=${subtype}, data=${JSON.stringify(event)}`,
-        );
+        log.info(`» ${params.label} result: subtype=${subtype}, data=${JSON.stringify(event)}`);
       } else {
-        log.info(
-          `» ${params.label} result: subtype=${subtype}, data=${JSON.stringify(event)}`,
-        );
+        log.info(`» ${params.label} result: subtype=${subtype}, data=${JSON.stringify(event)}`);
       }
 
       if (event.result?.trim()) {
@@ -934,8 +864,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     } catch {
       log.debug(`» non-JSON stdout line: ${trimmed.substring(0, 200)}`);
       recentNonJsonStdout.push(trimmed);
-      if (recentNonJsonStdout.length > MAX_STDERR_LINES)
-        recentNonJsonStdout.shift();
+      if (recentNonJsonStdout.length > MAX_STDERR_LINES) recentNonJsonStdout.shift();
       return;
     }
 
@@ -1016,9 +945,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
         const match = findProviderErrorMatch(trimmed);
         if (match) {
           lastProviderError = match.label;
-          log.info(
-            `» provider error detected (${match.label}): ${match.excerpt}`,
-          );
+          log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
         } else {
           log.debug(trimmed);
         }
@@ -1072,8 +999,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     }
 
     const usage = buildUsage();
-    const retryableTransient =
-      syntheticStopFailure && isRetryableApiStatus(lastApiErrorStatus);
+    const retryableTransient = syntheticStopFailure && isRetryableApiStatus(lastApiErrorStatus);
 
     if (result.exitCode !== 0) {
       const errorContext = lastProviderError ? ` (${lastProviderError})` : "";
@@ -1089,9 +1015,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       // mirrors via `output` (TailBuffer) and `recentStderr` (ring buffer).
       const stdoutSnapshot = output.toString();
       const stderrSnapshot = recentStderr.join("\n");
-      const truncatedStdout = stdoutSnapshot
-        ? tailLines(stdoutSnapshot, 2048)
-        : "";
+      const truncatedStdout = stdoutSnapshot ? tailLines(stdoutSnapshot, 2048) : "";
       // prefer non-JSON stdout (human-readable TTY chrome the CLI prints,
       // including status bubbles and quota notices) over the raw NDJSON
       // tail. when the CLI exits 1 without emitting `is_error` (issue #643),
@@ -1151,19 +1075,13 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     const duration = performance.now() - startTime;
     const errorMessage = error instanceof Error ? error.message : String(error);
     const isActivityTimeout =
-      error instanceof SpawnTimeoutError &&
-      error.code === SPAWN_ACTIVITY_TIMEOUT_CODE;
+      error instanceof SpawnTimeoutError && error.code === SPAWN_ACTIVITY_TIMEOUT_CODE;
 
     // A quota abort is a decision we made, not a fault to diagnose. Appending
     // the hang diagnosis ("N events processed before the hang") would misdirect
     // the operator into looking for a stall that never happened.
-    if (
-      error instanceof TokenQuotaExceededError ||
-      error instanceof CostQuotaExceededError
-    ) {
-      log.info(
-        `» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${errorMessage}`,
-      );
+    if (error instanceof TokenQuotaExceededError || error instanceof CostQuotaExceededError) {
+      log.info(`» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${errorMessage}`);
       return {
         success: false,
         output: finalOutput || output.toString(),
@@ -1282,9 +1200,7 @@ export interface ManagedSettingsParams {
   pretoolGateScriptPath: string;
 }
 
-export function buildManagedSettings(
-  params: ManagedSettingsParams,
-): Record<string, unknown> {
+export function buildManagedSettings(params: ManagedSettingsParams): Record<string, unknown> {
   const secretDenyPaths = params.ctx.secretDenyPaths ?? [];
   const toolDeny = secretDenyPaths.flatMap((path) => [
     `Read(${path}/**)`,
@@ -1506,11 +1422,7 @@ export const claude = agent({
     // the strip is gated on a 1-token preflight: an exhausted (session/weekly
     // limit) or revoked subscription would otherwise kill the run at its first
     // model call with a working API key sitting unused in env.
-    if (
-      env.CLAUDE_CODE_OAUTH_TOKEN &&
-      !isBedrockRoute &&
-      env.ANTHROPIC_API_KEY
-    ) {
+    if (env.CLAUDE_CODE_OAUTH_TOKEN && !isBedrockRoute && env.ANTHROPIC_API_KEY) {
       const preflight = await preflightClaudeSubscription({
         token: env.CLAUDE_CODE_OAUTH_TOKEN,
         model,
@@ -1529,9 +1441,7 @@ export const claude = agent({
     }
 
     log.info(`» effort: ${effort}`);
-    log.debug(
-      `» starting ${PRODUCT_NAME} (Claude Code): ${cliPath} ${baseArgs.join(" ")}`,
-    );
+    log.debug(`» starting ${PRODUCT_NAME} (Claude Code): ${cliPath} ${baseArgs.join(" ")}`);
     log.debug(`» working directory: ${repoDir}`);
 
     // gate server lives only as long as the claude subprocess does. the
@@ -1575,25 +1485,14 @@ export const claude = agent({
     // from every attempt. usage is merged across attempts for billing.
     let resumeSessionId = result.sessionId;
     for (const delayMs of TRANSIENT_RESUME_RETRY_DELAYS_MS) {
-      if (
-        result.success ||
-        result.retryableTransient !== true ||
-        !resumeSessionId
-      )
-        break;
+      if (result.success || result.retryableTransient !== true || !resumeSessionId) break;
       log.info(
         `» transient provider failure (${result.error ?? "unknown"}) — resuming session ${resumeSessionId} in ${Math.round(delayMs / 1000)}s`,
       );
       await sleep(delayMs);
       const attempt = await runClaude({
         ...runParams,
-        args: [
-          ...baseArgs,
-          "--resume",
-          resumeSessionId,
-          "-p",
-          TRANSIENT_RESUME_PROMPT,
-        ],
+        args: [...baseArgs, "--resume", resumeSessionId, "-p", TRANSIENT_RESUME_PROMPT],
       });
       result = {
         ...attempt,

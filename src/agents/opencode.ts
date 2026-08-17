@@ -50,6 +50,14 @@ import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as core from "@actions/core";
+import { BEDROCK_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
+import { CostQuotaExceededError, type RunCostQuota } from "@infraweaver-io/models/costQuota";
+import { type RunTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
+import {
+  GIT_NATIVE_READ_DENY_OPENCODE,
+  GIT_NATIVE_WRITE_DENY_OPENCODE,
+} from "@infraweaver-io/sandbox/nativeFsDenies";
+import { trackChild, untrackChild } from "@infraweaver-io/sandbox/subprocess";
 import {
   type AssistantMessage,
   createOpencodeClient,
@@ -59,14 +67,6 @@ import {
   type TextPartInput,
 } from "@opencode-ai/sdk/v2";
 import { Agent, fetch as undiciFetch } from "undici";
-import {
-  CostQuotaExceededError,
-  type RunCostQuota,
-} from "#app/agents/costQuota";
-import {
-  GIT_NATIVE_READ_DENY_OPENCODE,
-  GIT_NATIVE_WRITE_DENY_OPENCODE,
-} from "#app/agents/nativeFsDenies";
 import {
   buildOpencodeSubagentGateSource,
   INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME,
@@ -84,12 +84,7 @@ import {
   shouldRunReflection,
 } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
-import { writePolicyPath } from "#app/agents/writePolicy";
-import {
-  formatWithLabel,
-  ORCHESTRATOR_LABEL,
-  SessionLabeler,
-} from "#app/agents/sessionLabeler";
+import { formatWithLabel, ORCHESTRATOR_LABEL, SessionLabeler } from "#app/agents/sessionLabeler";
 import {
   type AgentResult,
   type AgentRunContext,
@@ -102,13 +97,9 @@ import {
   MAX_STDERR_LINES,
   MCP_SERVER_TOKEN_ENV,
 } from "#app/agents/shared";
-import {
-  type RunTokenQuota,
-  TokenQuotaExceededError,
-} from "#app/agents/tokenQuota";
+import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
-import { BEDROCK_MODEL_ID_ENV } from "#app/models";
 import type { ToolState } from "#app/toolState";
 import { AGENT_ACTIVITY_TIMEOUT_MS, markActivity } from "#app/utils/activity";
 import type { AgentDiagnostic } from "#app/utils/agentHangReport";
@@ -119,17 +110,10 @@ import {
   openAiCompatibleProviderBlock,
   resolveOpenAiCompatibleOpenCodeModel,
 } from "#app/utils/openaiCompatible";
+import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
 import { findProviderErrorMatch } from "#app/utils/providerErrors";
 import { installBundledSkills } from "#app/utils/skills";
-import { trackChild, untrackChild } from "#app/utils/subprocess";
-import {
-  OPENTOFU_MCP_SERVER_NAME,
-  resolveOpenTofuMcp,
-} from "#app/utils/opentofuMcp";
-import {
-  resolveTerraformMcp,
-  TERRAFORM_MCP_SERVER_NAME,
-} from "#app/utils/terraformMcp";
+import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 import { resolveVertexOpenCodeModel } from "#app/utils/vertex";
 
@@ -137,15 +121,11 @@ const installCli = () => installOpencodeCli({ binPath: "bin/opencode.exe" });
 
 // ── config ─────────────────────────────────────────────────────────────────────
 
-export function buildSecurityConfig(
-  ctx: AgentRunContext,
-  model: string | undefined,
-): string {
+export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): string {
   // opt-in second server: HashiCorp's terraform-mcp-server (registry
   // toolset, docker stdio) for live module/provider knowledge.
   const terraformMcp = resolveTerraformMcp(ctx.payload);
-  if (terraformMcp.kind === "docker_missing")
-    log.info(`» ${terraformMcp.note}`);
+  if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);
   // opt-in sibling: the OpenTofu registry MCP server (hosted HTTP, no docker).
   const opentofuMcp = resolveOpenTofuMcp(ctx.payload);
   const config: OpenCodeConfig = {
@@ -195,8 +175,7 @@ export function buildSecurityConfig(
     },
     agent: (() => {
       const cfg = buildReviewerAgentConfig(model);
-      const reviewerModel =
-        (cfg[REVIEWER_AGENT_NAME] as { model?: string })?.model ?? "(inherit)";
+      const reviewerModel = (cfg[REVIEWER_AGENT_NAME] as { model?: string })?.model ?? "(inherit)";
       log.info(`» subagent models: ${REVIEWER_AGENT_NAME}=${reviewerModel}`);
       return cfg;
     })(),
@@ -264,21 +243,17 @@ export function bootOpencodeServer(params: {
   env: NodeJS.ProcessEnv;
   cwd: string;
 }): Promise<ServerHandle> {
-  const proc = nodeSpawn(
-    params.cliPath,
-    ["serve", "--port", "0", "--hostname", "127.0.0.1"],
-    {
-      cwd: params.cwd,
-      env: params.env,
-      stdio: ["ignore", "pipe", "pipe"],
-      // detached + killGroup so SIGKILL nukes the whole tree: node_modules/
-      // opencode-ai/bin/opencode is a Node shim that spawnSync's the native
-      // binary; without process-group kill the native binary is reparented
-      // to PID 1 and never dies. mirrors the same fix in runOpenCode's
-      // original spawn().
-      detached: true,
-    },
-  );
+  const proc = nodeSpawn(params.cliPath, ["serve", "--port", "0", "--hostname", "127.0.0.1"], {
+    cwd: params.cwd,
+    env: params.env,
+    stdio: ["ignore", "pipe", "pipe"],
+    // detached + killGroup so SIGKILL nukes the whole tree: node_modules/
+    // opencode-ai/bin/opencode is a Node shim that spawnSync's the native
+    // binary; without process-group kill the native binary is reparented
+    // to PID 1 and never dies. mirrors the same fix in runOpenCode's
+    // original spawn().
+    detached: true,
+  });
   trackChild({ child: proc, killGroup: true });
 
   const recentStderr: string[] = [];
@@ -345,9 +320,7 @@ export function bootOpencodeServer(params: {
         // buffer serves no purpose and would grow unbounded for a multi-hour run
         // on a chatty server. Post-resolve chunks are still drained to debug below.
         buffer += text;
-        const match = buffer.match(
-          /opencode server listening on (https?:\/\/[^\s]+)/,
-        );
+        const match = buffer.match(/opencode server listening on (https?:\/\/[^\s]+)/);
         if (match?.[1]) {
           resolved = true;
           buffer = "";
@@ -467,8 +440,7 @@ export function newTurn(): TurnAccumulator {
 export function chargeTokenQuota(ctx: RunnerContext): void {
   const quota = ctx.tokenQuota;
   if (!quota || !ctx.currentTurn || ctx.tokenQuotaExceeded) return;
-  if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.tokens))
-    return;
+  if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.tokens)) return;
   ctx.tokenQuotaExceeded = true;
   log.info(`» ${ctx.label}: ${quota.gap()}`);
   ctx.abortRun?.(new TokenQuotaExceededError(quota.gap()));
@@ -480,8 +452,7 @@ export function chargeTokenQuota(ctx: RunnerContext): void {
 export function chargeCostQuota(ctx: RunnerContext): void {
   const quota = ctx.costQuota;
   if (!quota || !ctx.currentTurn || ctx.costQuotaExceeded) return;
-  if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.costUsd))
-    return;
+  if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.costUsd)) return;
   ctx.costQuotaExceeded = true;
   log.info(`» ${ctx.label}: ${quota.gap()}`);
   ctx.abortRun?.(new CostQuotaExceededError(quota.gap()));
@@ -498,9 +469,7 @@ export interface RunnerContext {
   toolState: ToolState;
   todoTracker?: TodoTracker | undefined;
   onActivityTimeout?: (() => void) | undefined;
-  onToolUse?:
-    | ((event: { toolName: string; input: unknown }) => void)
-    | undefined;
+  onToolUse?: ((event: { toolName: string; input: unknown }) => void) | undefined;
   /** current per-turn aggregator; nullable between turns. */
   currentTurn: TurnAccumulator | null;
   /** monotonic event count for diagnostics. */
@@ -566,9 +535,7 @@ export interface RunnerContext {
  * entry; the index resets as soon as an event flows again, so a healthy
  * stream that drops once pays only the first delay.
  */
-const SSE_RECONNECT_DELAYS_MS: readonly number[] = [
-  1_000, 5_000, 15_000, 30_000,
-];
+const SSE_RECONNECT_DELAYS_MS: readonly number[] = [1_000, 5_000, 15_000, 30_000];
 
 /**
  * orchestrate the event stream consumer for the entire server lifetime.
@@ -585,10 +552,7 @@ const SSE_RECONNECT_DELAYS_MS: readonly number[] = [
  * inner watchdog then aborted a healthy, progressing run as "model went
  * silent". reconnects continue (bounded backoff) until the signal aborts.
  */
-export async function consumeEvents(
-  ctx: RunnerContext,
-  signal: AbortSignal,
-): Promise<void> {
+export async function consumeEvents(ctx: RunnerContext, signal: AbortSignal): Promise<void> {
   let reconnectAttempt = 0;
   while (!signal.aborted) {
     try {
@@ -602,9 +566,7 @@ export async function consumeEvents(
       // already-succeeded run once the flat idle budget elapses and reports a false
       // "stalled" (PR #876).
       const result = await ctx.client.event.subscribe({}, { signal });
-      const stream = result.stream as
-        | AsyncGenerator<EventSubscribeResponse>
-        | undefined;
+      const stream = result.stream as AsyncGenerator<EventSubscribeResponse> | undefined;
       // subscribe can resolve with an error body and no stream — `for await`
       // over undefined throws immediately, so route it through the same
       // reconnect path as a dropped connection.
@@ -640,9 +602,8 @@ export async function consumeEvents(
       );
     }
     const delayMs =
-      SSE_RECONNECT_DELAYS_MS[
-        Math.min(reconnectAttempt, SSE_RECONNECT_DELAYS_MS.length - 1)
-      ] ?? 30_000;
+      SSE_RECONNECT_DELAYS_MS[Math.min(reconnectAttempt, SSE_RECONNECT_DELAYS_MS.length - 1)] ??
+      30_000;
     reconnectAttempt += 1;
     try {
       await sleep(delayMs, undefined, { signal });
@@ -698,8 +659,7 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
   if (part.type === "text" && part.time?.end !== undefined) {
     const text = part.text.trim();
     if (!text) return;
-    const boxTitle =
-      label === ORCHESTRATOR_LABEL ? ctx.label : `${ctx.label} [${label}]`;
+    const boxTitle = label === ORCHESTRATOR_LABEL ? ctx.label : `${ctx.label} [${label}]`;
     log.box(text, { title: boxTitle });
     if (isOrchestrator && ctx.currentTurn) {
       ctx.currentTurn.finalText = text;
@@ -712,11 +672,8 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
     if (!text) return;
     const dur = formatPartDuration(part.time);
     const preview = text.length > 280 ? `${text.slice(0, 280)}…` : text;
-    log.info(
-      withLabel(label, `» thinking${dur}: ${preview.replace(/\n+/g, " ")}`),
-    );
-    if (text.length > 280)
-      log.debug(withLabel(label, `» thinking (full): ${text}`));
+    log.info(withLabel(label, `» thinking${dur}: ${preview.replace(/\n+/g, " ")}`));
+    if (text.length > 280) log.debug(withLabel(label, `» thinking (full): ${text}`));
     return;
   }
 
@@ -824,10 +781,7 @@ export function processTerminalToolPart(
 
   const input = state.input ?? {};
   const inputFormatted = formatJsonValue(input);
-  const callLine =
-    inputFormatted !== "{}"
-      ? `» ${toolName}(${inputFormatted})`
-      : `» ${toolName}()`;
+  const callLine = inputFormatted !== "{}" ? `» ${toolName}(${inputFormatted})` : `» ${toolName}()`;
   log.info(withLabel(label, callLine));
   if (isOrchestrator) ctx.loggedToolCallIDs.add(toolId);
 
@@ -912,25 +866,18 @@ async function logUnseenToolCalls(ctx: RunnerContext): Promise<void> {
       }
     }
   } catch (err) {
-    log.debug(
-      `» logUnseenToolCalls failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.debug(`» logUnseenToolCalls failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
-export function formatPartDuration(
-  time: { start?: number; end?: number } | undefined,
-): string {
-  if (!time || typeof time.start !== "number" || typeof time.end !== "number")
-    return "";
+export function formatPartDuration(time: { start?: number; end?: number } | undefined): string {
+  if (!time || typeof time.start !== "number" || typeof time.end !== "number") return "";
   if (time.end <= time.start) return "";
   return ` (${((time.end - time.start) / 1000).toFixed(1)}s)`;
 }
 
 function withLabel(label: string, message: string): string {
-  return label === ORCHESTRATOR_LABEL
-    ? message
-    : formatWithLabel(label, message);
+  return label === ORCHESTRATOR_LABEL ? message : formatWithLabel(label, message);
 }
 
 // ── per-turn execution ─────────────────────────────────────────────────────────
@@ -1045,10 +992,7 @@ export async function runPromptTurn(
   log.info(`» ${ctx.label} turn completed in ${Math.round(durationMs)}ms`);
   if (usage) {
     logTokenTable({
-      input:
-        usage.inputTokens -
-        (usage.cacheReadTokens ?? 0) -
-        (usage.cacheWriteTokens ?? 0),
+      input: usage.inputTokens - (usage.cacheReadTokens ?? 0) - (usage.cacheWriteTokens ?? 0),
       cacheRead: usage.cacheReadTokens ?? 0,
       cacheWrite: usage.cacheWriteTokens ?? 0,
       output: usage.outputTokens,
@@ -1145,10 +1089,7 @@ async function aggregateTurnUsage(
         cacheWriteTokens += t.cache?.write || 0;
         costUsd += msg.info.cost || 0;
         sessionBillable +=
-          (t.input || 0) +
-          (t.output || 0) +
-          (t.cache?.read || 0) +
-          (t.cache?.write || 0);
+          (t.input || 0) + (t.output || 0) + (t.cache?.read || 0) + (t.cache?.write || 0);
         counted++;
       }
       // the orchestrator session is known by identity, not by label lookup —
@@ -1217,9 +1158,7 @@ export function buildUsage(
   return undefined;
 }
 
-export function extractTextFromParts(
-  parts: Part[] | undefined,
-): string | undefined {
+export function extractTextFromParts(parts: Part[] | undefined): string | undefined {
   if (!parts) return undefined;
   const texts: string[] = [];
   for (const p of parts) {
@@ -1316,9 +1255,7 @@ export const opencode = agent({
     // discriminant lives in resolveAgent.
     const bedrockModelId = process.env[BEDROCK_MODEL_ID_ENV]?.trim();
     const isBedrockRoute =
-      rawModel !== undefined &&
-      bedrockModelId !== undefined &&
-      bedrockModelId === rawModel;
+      rawModel !== undefined && bedrockModelId !== undefined && bedrockModelId === rawModel;
     const vertexModel = resolveVertexOpenCodeModel(rawModel);
     // openai-compatible route: opencode's custom-provider block is keyed on
     // `openai-compatible/<id>`; the provider definition (baseURL/apiKey/models)
@@ -1335,18 +1272,11 @@ export const opencode = agent({
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,
     // so the re-emitter would be dead weight. see src/agents/opencodePlugin.ts.
-    const opencodePluginDir = join(
-      homeEnv.XDG_CONFIG_HOME,
-      "opencode",
-      "plugin",
-    );
+    const opencodePluginDir = join(homeEnv.XDG_CONFIG_HOME, "opencode", "plugin");
     mkdirSync(opencodePluginDir, { recursive: true });
     writeFileSync(
       join(opencodePluginDir, INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME),
-      buildOpencodeSubagentGateSource(
-        ctx.subagentDeniedTools,
-        writePolicyPath(ctx.tmpdir),
-      ),
+      buildOpencodeSubagentGateSource(ctx.subagentDeniedTools, writePolicyPath(ctx.tmpdir)),
     );
 
     installBundledSkills({ home: homeEnv.HOME });
@@ -1406,9 +1336,7 @@ export const opencode = agent({
       );
     }
 
-    log.debug(
-      `» starting ${PRODUCT_NAME} (OpenCode, in-process SDK): ${cliPath}`,
-    );
+    log.debug(`» starting ${PRODUCT_NAME} (OpenCode, in-process SDK): ${cliPath}`);
     log.debug(`» working directory: ${repoDir}`);
 
     // ── boot server + create session ─────────────────────────────────────────
@@ -1432,8 +1360,7 @@ export const opencode = agent({
     // so we re-state its fields explicitly. `duplex: "half"` is required by the
     // fetch spec whenever a stream body is sent.
     const fetchWithoutTimeout: typeof fetch = (input, init) => {
-      const request =
-        input instanceof Request ? input : new Request(input, init);
+      const request = input instanceof Request ? input : new Request(input, init);
       return undiciFetch(request.url, {
         method: request.method,
         headers: [...request.headers],
@@ -1510,19 +1437,14 @@ export const opencode = agent({
           const match = findProviderErrorMatch(trimmed);
           if (match) {
             runnerCtx.diagnostic.lastProviderError = match.label;
-            log.info(
-              `» provider error detected (${match.label}): ${match.excerpt}`,
-            );
+            log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
           }
         }
       });
 
       const abortController = new AbortController();
       runnerCtx.abortRun = (reason) => abortController.abort(reason);
-      const eventLoopPromise = consumeEvents(
-        runnerCtx,
-        abortController.signal,
-      ).catch((err) => {
+      const eventLoopPromise = consumeEvents(runnerCtx, abortController.signal).catch((err) => {
         // SSE stream breakage during cleanup is expected; only surface during
         // active operation.
         if (!abortController.signal.aborted) {
@@ -1565,8 +1487,7 @@ export const opencode = agent({
           initialResult: initial,
           initialUsage: initial.usage,
           reflectionPrompt:
-            ctx.toolState.learningsFilePath &&
-            shouldRunReflection(ctx.toolState.selectedMode)
+            ctx.toolState.learningsFilePath && shouldRunReflection(ctx.toolState.selectedMode)
               ? buildLearningsReflectionPrompt(ctx.toolState.learningsFilePath)
               : undefined,
           resume: async (c) =>

@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { resolveEnv } from "@infraweaver-io/core/secrets";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
-import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
-import { resolveEnv } from "#app/utils/secrets";
 
 /**
  * Policy-as-code gate (OPA/Conftest). An optional, opt-in tool that runs
@@ -88,10 +88,7 @@ const DEFAULT_POLICY_DIRS = ["policy", "policies", ".conftest"];
 
 /** resolve the policy dir to use: the explicit arg, else the first default dir
  * that exists. Returns null when none is found. */
-function resolvePolicyDir(
-  cwd: string,
-  explicit: string | undefined,
-): string | null {
+function resolvePolicyDir(cwd: string, explicit: string | undefined): string | null {
   if (explicit) {
     // Confine the agent-supplied dir to the workspace so it can't load Rego from
     // outside the repo; escape degrades to a skip (same doctrine as the siblings).
@@ -171,19 +168,15 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
           );
         }
       }
-      const r = spawnSync(
-        "conftest",
-        ["test", "--output", "json", "-p", policyDir, targetFile],
-        {
-          cwd,
-          encoding: "utf-8",
-          env: resolveEnv("restricted") as NodeJS.ProcessEnv,
-          stdio: ["ignore", "pipe", "pipe"],
-          maxBuffer: 64 * 1024 * 1024,
-          // bound a hung conftest (e.g. a policy that pulls a remote bundle).
-          timeout: SUBPROCESS_TIMEOUT_MS,
-        },
-      );
+      const r = spawnSync("conftest", ["test", "--output", "json", "-p", policyDir, targetFile], {
+        cwd,
+        encoding: "utf-8",
+        env: resolveEnv("restricted") as NodeJS.ProcessEnv,
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: 64 * 1024 * 1024,
+        // bound a hung conftest (e.g. a policy that pulls a remote bundle).
+        timeout: SUBPROCESS_TIMEOUT_MS,
+      });
       if (r.error && (r.error as NodeJS.ErrnoException).code === "ENOENT") {
         return toolSkip(
           "conftest_not_installed",
@@ -199,9 +192,7 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
       // failures > 0 and flows through to `passed: false`.
       const result = parseConftestOutput(r.stdout);
       const evaluated =
-        result.tested > 0 ||
-        result.failures.length > 0 ||
-        result.warnings.length > 0;
+        result.tested > 0 || result.failures.length > 0 || result.warnings.length > 0;
       if (r.status !== 0 && !evaluated) {
         return toolSkip(
           "conftest_failed",

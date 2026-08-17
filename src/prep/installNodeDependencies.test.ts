@@ -32,18 +32,15 @@ vi.mock("#app/utils/packageManager", () => ({
   resolvePackageManagerSpec: vi.fn(async () => null),
 }));
 
-vi.mock("#app/utils/subprocess", () => ({
+vi.mock("@infraweaver-io/sandbox/subprocess", () => ({
   spawn: vi.fn(),
 }));
 
 import { existsSync } from "node:fs";
+import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import { detect } from "package-manager-detector";
 import { resolveCommand } from "package-manager-detector/commands";
-import {
-  ensurePackageManager,
-  resolvePackageManagerSpec,
-} from "#app/utils/packageManager";
-import { spawn } from "#app/utils/subprocess";
+import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
 
 const existsSyncMock = vi.mocked(existsSync);
 const detectMock = vi.mocked(detect);
@@ -59,9 +56,7 @@ const options: PrepOptions = {
 
 type SpawnArg = Parameters<typeof spawn>[0];
 
-function spawnResult(
-  init: { exitCode?: number; stdout?: string; stderr?: string } = {},
-) {
+function spawnResult(init: { exitCode?: number; stdout?: string; stderr?: string } = {}) {
   return {
     exitCode: init.exitCode ?? 0,
     stdout: init.stdout ?? "",
@@ -71,13 +66,10 @@ function spawnResult(
 }
 
 /** route spawn calls by command so test setup reads as a behavior table */
-function routeSpawn(
-  handlers: Record<string, (call: SpawnArg) => ReturnType<typeof spawnResult>>,
-) {
+function routeSpawn(handlers: Record<string, (call: SpawnArg) => ReturnType<typeof spawnResult>>) {
   spawnMock.mockImplementation(async (call) => {
     const handler = handlers[call.cmd];
-    if (!handler)
-      throw new Error(`unexpected spawn: ${call.cmd} ${call.args.join(" ")}`);
+    if (!handler) throw new Error(`unexpected spawn: ${call.cmd} ${call.args.join(" ")}`);
     return handler(call);
   });
 }
@@ -86,9 +78,7 @@ function whichAvailable(available: boolean) {
   return () => spawnResult({ exitCode: available ? 0 : 1 });
 }
 
-function declaredSpec(
-  overrides: Partial<{ name: string; version: string }> = {},
-) {
+function declaredSpec(overrides: Partial<{ name: string; version: string }> = {}) {
   return {
     name: "pnpm",
     version: "11.1.1",
@@ -140,9 +130,7 @@ describe("installNodeDependencies.run", () => {
     });
 
     expect(result.dependenciesInstalled).toBe(false);
-    expect(result.issues[0]).toContain(
-      "cannot be installed when shell is disabled",
-    );
+    expect(result.issues[0]).toContain("cannot be installed when shell is disabled");
   });
 
   it("provisions a declared manager via corepack and runs the frozen install", async () => {
@@ -191,9 +179,7 @@ describe("installNodeDependencies.run", () => {
   });
 
   it("falls back to npm install -g when corepack cannot provision", async () => {
-    resolveSpecMock.mockResolvedValue(
-      declaredSpec({ name: "bun", version: "1.3.0" }),
-    );
+    resolveSpecMock.mockResolvedValue(declaredSpec({ name: "bun", version: "1.3.0" }));
     detectMock.mockResolvedValue({ name: "bun", agent: "bun" });
     ensurePackageManagerMock.mockResolvedValue(false);
     resolveCommandMock.mockReturnValue({
@@ -257,12 +243,8 @@ describe("installNodeDependencies.run", () => {
 
     // the point of the control: no shell is spawned at all
     expect(shCalls).toHaveLength(0);
-    expect(result.issues?.[0]).toMatch(
-      /refusing to install deno by piping a remote script/,
-    );
-    expect(result.issues?.[0]).toMatch(
-      /INFRAWEAVER_ALLOW_REMOTE_INSTALL_SCRIPT/,
-    );
+    expect(result.issues?.[0]).toMatch(/refusing to install deno by piping a remote script/);
+    expect(result.issues?.[0]).toMatch(/INFRAWEAVER_ALLOW_REMOTE_INSTALL_SCRIPT/);
   });
 
   it("installs deno via curl and prepends its bin dir to PATH when explicitly opted in", async () => {
@@ -289,10 +271,7 @@ describe("installNodeDependencies.run", () => {
 
       const result = await installNodeDependencies.run(options);
 
-      expect(shCalls[0]?.args).toEqual([
-        "-c",
-        "curl -fsSL https://deno.land/install.sh | sh",
-      ]);
+      expect(shCalls[0]?.args).toEqual(["-c", "curl -fsSL https://deno.land/install.sh | sh"]);
       const denoBin = join("/home/runner", ".deno", "bin");
       expect(process.env.PATH?.startsWith(`${denoBin}:`)).toBe(true);
       expect(result.dependenciesInstalled).toBe(true);
@@ -310,9 +289,7 @@ describe("installNodeDependencies.run", () => {
 
     const result = await installNodeDependencies.run(options);
 
-    expect(result.issues).toEqual([
-      "no frozen-install command available for npm",
-    ]);
+    expect(result.issues).toEqual(["no frozen-install command available for npm"]);
   });
 
   it("appends --ignore-scripts when shell is disabled", async () => {

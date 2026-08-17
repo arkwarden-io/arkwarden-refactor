@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { createTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
 import {
   type AssistantMessage,
   createOpencodeClient,
@@ -12,15 +13,8 @@ import {
   type Part,
 } from "@opencode-ai/sdk/v2";
 import { fetch as undiciFetch } from "undici";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import {
   bootOpencodeServer,
   buildSecurityConfig,
@@ -44,12 +38,7 @@ import { runPostRunRetryLoop } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { SessionLabeler } from "#app/agents/sessionLabeler";
 import type { AgentRunContext } from "#app/agents/shared";
-import {
-  createTokenQuota,
-  TokenQuotaExceededError,
-} from "#app/agents/tokenQuota";
 import { PRODUCT_NAME } from "#app/brand";
-import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import type { ToolState } from "#app/toolState";
 import { AGENT_ACTIVITY_TIMEOUT_MS } from "#app/utils/activity";
 import { installCodexAuth } from "#app/utils/codexHome";
@@ -82,8 +71,7 @@ vi.mock("undici", () => {
 });
 // CLI install hits the npm registry.
 vi.mock("#app/agents/opencodeShared", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("#app/agents/opencodeShared")>();
+  const actual = await importOriginal<typeof import("#app/agents/opencodeShared")>();
   return {
     ...actual,
     installOpencodeCli: vi.fn(async () => "/fake/bin/opencode.exe"),
@@ -111,13 +99,12 @@ const terraformMcpState = vi.hoisted(() => ({
   },
 }));
 vi.mock("#app/utils/terraformMcp", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("#app/utils/terraformMcp")>();
+  const actual = await importOriginal<typeof import("#app/utils/terraformMcp")>();
   return { ...actual, resolveTerraformMcp: () => terraformMcpState.resolution };
 });
 // child tracking installs process-wide signal handlers.
-vi.mock("#app/utils/subprocess", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/subprocess")>();
+vi.mock("@infraweaver-io/sandbox/subprocess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@infraweaver-io/sandbox/subprocess")>();
   return { ...actual, trackChild: vi.fn(), untrackChild: vi.fn() };
 });
 // the SSE reconnect loop and the prompt transport retry sleep between
@@ -165,9 +152,7 @@ interface ParsedSecurityConfig {
 }
 
 function parseConfig(model: string | undefined): ParsedSecurityConfig {
-  return JSON.parse(
-    buildSecurityConfig(makeCtx(), model),
-  ) as ParsedSecurityConfig;
+  return JSON.parse(buildSecurityConfig(makeCtx(), model)) as ParsedSecurityConfig;
 }
 
 describe("buildSecurityConfig", () => {
@@ -208,14 +193,7 @@ describe("buildSecurityConfig", () => {
       const config = parseConfig(undefined);
       expect(config.mcp.terraform).toEqual({
         type: "local",
-        command: [
-          "docker",
-          "run",
-          "-i",
-          "--rm",
-          TERRAFORM_MCP_IMAGE,
-          "--toolsets=registry",
-        ],
+        command: ["docker", "run", "-i", "--rm", TERRAFORM_MCP_IMAGE, "--toolsets=registry"],
         enabled: true,
       });
       // the infraweaver server is unaffected by the second registration.
@@ -240,9 +218,7 @@ describe("buildSecurityConfig", () => {
       mcpServerToken: MCP_TOKEN,
       payload: { opentofuMcp: true },
     } as unknown as AgentRunContext;
-    const config = JSON.parse(
-      buildSecurityConfig(ctx, undefined),
-    ) as ParsedSecurityConfig;
+    const config = JSON.parse(buildSecurityConfig(ctx, undefined)) as ParsedSecurityConfig;
     expect(config.mcp.opentofu).toEqual({
       type: "remote",
       url: OPENTOFU_MCP_URL,
@@ -363,9 +339,7 @@ describe("extractTextFromParts", () => {
   it("returns undefined for missing or text-free parts", () => {
     expect(extractTextFromParts(undefined)).toBeUndefined();
     expect(extractTextFromParts([])).toBeUndefined();
-    expect(
-      extractTextFromParts([{ type: "step-start" } as unknown as Part]),
-    ).toBeUndefined();
+    expect(extractTextFromParts([{ type: "step-start" } as unknown as Part])).toBeUndefined();
     expect(extractTextFromParts([textOnlyPart("")])).toBeUndefined();
   });
 
@@ -387,9 +361,7 @@ describe("formatPromptError", () => {
   it("prefers message, then error.message, then JSON", () => {
     expect(formatPromptError({ message: "top-level" })).toBe("top-level");
     expect(formatPromptError({ error: { message: "nested" } })).toBe("nested");
-    expect(formatPromptError({ data: { code: 500 } })).toBe(
-      '{"data":{"code":500}}',
-    );
+    expect(formatPromptError({ data: { code: 500 } })).toBe('{"data":{"code":500}}');
   });
 
   it("stringifies primitives and unserializable objects", () => {
@@ -451,9 +423,7 @@ class FakeChildProcess extends EventEmitter {
 }
 
 function stubSpawnedProcess(proc: FakeChildProcess): void {
-  nodeSpawnMock.mockImplementation(
-    () => proc as unknown as ReturnType<typeof nodeSpawn>,
-  );
+  nodeSpawnMock.mockImplementation(() => proc as unknown as ReturnType<typeof nodeSpawn>);
 }
 
 /** route process-group kills to the per-child fallback (no real signals). */
@@ -513,10 +483,7 @@ function assistantInfo(overrides?: Record<string, unknown>): AssistantMessage {
   } as unknown as AssistantMessage;
 }
 
-function makeRunnerCtx(
-  client: FakeClient,
-  overrides?: Partial<RunnerContext>,
-): RunnerContext {
+function makeRunnerCtx(client: FakeClient, overrides?: Partial<RunnerContext>): RunnerContext {
   const labeler = new SessionLabeler();
   labeler.labelFor(ORCH_SESSION);
   return {
@@ -569,11 +536,7 @@ function makeTodoTracker(): TodoTracker & {
   };
 }
 
-function sdkTextPart(
-  text: string,
-  sessionID = ORCH_SESSION,
-  end?: number,
-): Part {
+function sdkTextPart(text: string, sessionID = ORCH_SESSION, end?: number): Part {
   return {
     id: `prt_${text.slice(0, 8)}`,
     sessionID,
@@ -635,10 +598,7 @@ function partUpdated(part: Part): EventSubscribeResponse {
   } as unknown as EventSubscribeResponse;
 }
 
-function sessionErrorEvent(
-  sessionID: string,
-  error?: unknown,
-): EventSubscribeResponse {
+function sessionErrorEvent(sessionID: string, error?: unknown): EventSubscribeResponse {
   return {
     type: "session.error",
     properties: { sessionID, error },
@@ -666,10 +626,7 @@ describe("bootOpencodeServer", () => {
 
     proc.stderr.emit("data", Buffer.from("warming up\n"));
     proc.stdout.emit("data", Buffer.from("opencode server listen"));
-    proc.stdout.emit(
-      "data",
-      Buffer.from("ing on http://127.0.0.1:43117\nextra noise\n"),
-    );
+    proc.stdout.emit("data", Buffer.from("ing on http://127.0.0.1:43117\nextra noise\n"));
 
     const handle = await promise;
     expect(handle.baseUrl).toBe("http://127.0.0.1:43117");
@@ -720,10 +677,7 @@ describe("bootOpencodeServer", () => {
     // teardown (which runs inside the run's finally).
     const proc = new FakeChildProcess();
     const promise = boot(proc);
-    proc.stdout.emit(
-      "data",
-      Buffer.from("opencode server listening on http://127.0.0.1:43117\n"),
-    );
+    proc.stdout.emit("data", Buffer.from("opencode server listening on http://127.0.0.1:43117\n"));
     const handle = await promise;
 
     // simulate a crash: the process exited on its own.
@@ -760,9 +714,7 @@ describe("bootOpencodeServer", () => {
     try {
       const proc = new FakeChildProcess();
       const promise = boot(proc);
-      const assertion = expect(promise).rejects.toThrow(
-        /timed out after 30s waiting/,
-      );
+      const assertion = expect(promise).rejects.toThrow(/timed out after 30s waiting/);
       vi.advanceTimersByTime(30_000);
       await assertion;
     } finally {
@@ -777,10 +729,7 @@ describe("dispatchEvent", () => {
     ctx.currentTurn = newTurn();
     const before = ctx.lastEventAt;
 
-    await dispatchEvent(
-      ctx,
-      partUpdated(sdkTextPart("the answer", ORCH_SESSION, 9)),
-    );
+    await dispatchEvent(ctx, partUpdated(sdkTextPart("the answer", ORCH_SESSION, 9)));
 
     expect(ctx.currentTurn.finalText).toBe("the answer");
     expect(ctx.lastEventAt).toBeGreaterThanOrEqual(before);
@@ -790,16 +739,10 @@ describe("dispatchEvent", () => {
     const ctx = makeRunnerCtx(makeClient());
     ctx.currentTurn = newTurn();
 
-    await dispatchEvent(
-      ctx,
-      partUpdated(sdkTextPart("streaming…", ORCH_SESSION)),
-    );
+    await dispatchEvent(ctx, partUpdated(sdkTextPart("streaming…", ORCH_SESSION)));
     expect(ctx.currentTurn.finalText).toBe("");
 
-    await dispatchEvent(
-      ctx,
-      partUpdated(sdkTextPart("subagent says", "ses_sub", 9)),
-    );
+    await dispatchEvent(ctx, partUpdated(sdkTextPart("subagent says", "ses_sub", 9)));
     expect(ctx.currentTurn.finalText).toBe("");
   });
 
@@ -974,10 +917,7 @@ describe("dispatchEvent", () => {
     const ctx = makeRunnerCtx(makeClient());
     ctx.currentTurn = newTurn();
 
-    await dispatchEvent(
-      ctx,
-      sessionErrorEvent("ses_other", { name: "ProviderAuthError" }),
-    );
+    await dispatchEvent(ctx, sessionErrorEvent("ses_other", { name: "ProviderAuthError" }));
     expect(ctx.currentTurn.sessionError).toBeNull();
 
     await dispatchEvent(
@@ -1016,10 +956,7 @@ describe("dispatchEvent", () => {
     expect(dispatch?.label).toBe("lens:security");
 
     // the next unseen sessionID consumes the queued label (FIFO contract)
-    await dispatchEvent(
-      ctx,
-      partUpdated(sdkTextPart("sub text", "ses_sub", 5)),
-    );
+    await dispatchEvent(ctx, partUpdated(sdkTextPart("sub text", "ses_sub", 5)));
     expect(ctx.labeler.entries()).toContainEqual(["ses_sub", "lens:security"]);
     expect(ctx.currentTurn.finalText).toBe("");
   });
@@ -1322,58 +1259,55 @@ describe("runPromptTurn", () => {
         parts: [sdkTextPart("turn answer", ORCH_SESSION, 9)],
       },
     });
-    client.session.messages.mockImplementation(
-      async (args: { sessionID: string }) => {
-        // a subagent session whose read fails must not poison the aggregate.
-        if (args.sessionID === "ses_sub")
-          throw new Error("session store unavailable");
-        return {
-          data: [
-            {
-              info: {
-                role: "assistant",
-                time: { created: Date.now() + 60_000 },
-                tokens: {
-                  input: 100,
-                  output: 25,
-                  reasoning: 0,
-                  cache: { read: 10, write: 5 },
-                },
-                cost: 0.7,
+    client.session.messages.mockImplementation(async (args: { sessionID: string }) => {
+      // a subagent session whose read fails must not poison the aggregate.
+      if (args.sessionID === "ses_sub") throw new Error("session store unavailable");
+      return {
+        data: [
+          {
+            info: {
+              role: "assistant",
+              time: { created: Date.now() + 60_000 },
+              tokens: {
+                input: 100,
+                output: 25,
+                reasoning: 0,
+                cache: { read: 10, write: 5 },
               },
-              parts: [
-                sdkToolPart({
-                  tool: "grep",
-                  callID: "call_missed",
-                  status: "completed",
-                  input: { pattern: "needle" },
-                }),
-                sdkTextPart("not a tool part", ORCH_SESSION, 3),
-              ],
+              cost: 0.7,
             },
-            {
-              info: { role: "user", time: { created: Date.now() + 60_000 } },
-              parts: [],
-            },
-            {
-              // landed before this turn started — excluded from the aggregate
-              info: {
-                role: "assistant",
-                time: { created: Date.now() - 60_000 },
-                tokens: {
-                  input: 999,
-                  output: 999,
-                  reasoning: 0,
-                  cache: { read: 0, write: 0 },
-                },
-                cost: 9,
+            parts: [
+              sdkToolPart({
+                tool: "grep",
+                callID: "call_missed",
+                status: "completed",
+                input: { pattern: "needle" },
+              }),
+              sdkTextPart("not a tool part", ORCH_SESSION, 3),
+            ],
+          },
+          {
+            info: { role: "user", time: { created: Date.now() + 60_000 } },
+            parts: [],
+          },
+          {
+            // landed before this turn started — excluded from the aggregate
+            info: {
+              role: "assistant",
+              time: { created: Date.now() - 60_000 },
+              tokens: {
+                input: 999,
+                output: 999,
+                reasoning: 0,
+                cache: { read: 0, write: 0 },
               },
-              parts: [],
+              cost: 9,
             },
-          ],
-        };
-      },
-    );
+            parts: [],
+          },
+        ],
+      };
+    });
     const ctx = makeRunnerCtx(client, { onToolUse });
     ctx.labeler.labelFor("ses_sub");
 
@@ -1429,10 +1363,7 @@ describe("runPromptTurn", () => {
       costUsd: 0.1,
     });
     // no model → prompt body must not carry one
-    const promptBody = client.session.prompt.mock.calls[0]?.[0] as Record<
-      string,
-      unknown
-    >;
+    const promptBody = client.session.prompt.mock.calls[0]?.[0] as Record<string, unknown>;
     expect("model" in promptBody).toBe(false);
   });
 
@@ -1737,9 +1668,7 @@ describe("opencode.run", () => {
       return proc as unknown as ReturnType<typeof nodeSpawn>;
     });
     client = makeClient();
-    createOpencodeClientMock.mockReturnValue(
-      client as unknown as OpencodeClient,
-    );
+    createOpencodeClientMock.mockReturnValue(client as unknown as OpencodeClient);
     // exercise one warm-session resume turn (gate retry / reflection re-entry)
     // before settling on the resumed result.
     runPostRunRetryLoopMock.mockImplementation(async (params) => {
@@ -1756,10 +1685,7 @@ describe("opencode.run", () => {
     toolState.learningsFilePath = "/tmp/run/learnings.md";
     client.session.prompt.mockImplementation(async () => {
       // server stderr → provider-error attribution (handler attached by run())
-      proc.stderr.emit(
-        "data",
-        Buffer.from('upstream said "status": 429 try later\n'),
-      );
+      proc.stderr.emit("data", Buffer.from('upstream said "status": 429 try later\n'));
       return {
         data: {
           info: assistantInfo(),
@@ -1838,9 +1764,7 @@ describe("opencode.run", () => {
     expect(securityConfig.permission.bash).toBe("deny");
     // the config header is only the placeholder — the raw token is never in it.
     expect(JSON.stringify(securityConfig.mcp ?? {})).not.toContain(MCP_TOKEN);
-    const permission = JSON.parse(
-      spawnOptions.env.OPENCODE_PERMISSION ?? "{}",
-    ) as {
+    const permission = JSON.parse(spawnOptions.env.OPENCODE_PERMISSION ?? "{}") as {
       external_directory: Record<string, string>;
     };
     expect(permission.external_directory["*"]).toBe("deny");
@@ -1874,9 +1798,7 @@ describe("opencode.run", () => {
     );
 
     // stderr provider-error attribution reached the shared diagnostic
-    expect(toolState.agentDiagnostic?.lastProviderError).toBe(
-      "rate limited (429)",
-    );
+    expect(toolState.agentDiagnostic?.lastProviderError).toBe("rate limited (429)");
 
     // end-of-turn fallback replayed the store-only tool call
     expect(onToolUse).toHaveBeenCalledWith({
@@ -1930,9 +1852,7 @@ describe("opencode.run", () => {
     const result = await opencode.run(ctx);
 
     expect(result.success).toBe(false);
-    expect(result.error).toBe(
-      "opencode session.create failed: out of sessions",
-    );
+    expect(result.error).toBe("opencode session.create failed: out of sessions");
     expect(client.session.prompt).not.toHaveBeenCalled();
     expect(proc.kill).toHaveBeenCalled();
   });

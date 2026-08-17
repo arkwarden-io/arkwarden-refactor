@@ -1,10 +1,10 @@
+import { $ } from "@infraweaver-io/sandbox/shell";
 import { type } from "arktype";
 import type { BaseBranchContext } from "#app/mcp/pr";
 import { resolveBaseBranch } from "#app/mcp/pr";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { $ } from "#app/utils/shell";
 
 /**
  * AI PR summaries — the deterministic Terraform-change anchor. A PR summary

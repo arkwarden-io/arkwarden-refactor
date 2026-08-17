@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { $ } from "@infraweaver-io/sandbox/shell";
 import { log } from "#app/utils/cli";
-import { $ } from "#app/utils/shell";
 
 /**
  * Deterministic change-impact leads for Terraform review.
@@ -110,9 +110,12 @@ const TF_DECL_PATTERNS: Array<{
 ];
 
 /** parse one declaration out of a source line, or null. */
-function declarationOf(
-  line: string,
-): { declaration: ChangeImpactAtom["declaration"]; label: string; ref: string; regex?: boolean } | null {
+function declarationOf(line: string): {
+  declaration: ChangeImpactAtom["declaration"];
+  label: string;
+  ref: string;
+  regex?: boolean;
+} | null {
   const trimmed = line.trimStart();
   for (const p of TF_DECL_PATTERNS) {
     const m = trimmed.match(p.re);
@@ -159,7 +162,10 @@ export function extractTerraformAtoms(files: ChangedFile[]): {
         const decl = declarationOf(patchLine.slice(1));
         const oldPath = file.previous_filename ?? file.filename;
         if (decl && !byRef.has(decl.ref)) {
-          byRef.set(decl.ref, { ...decl, where: { path: oldPath, line: oldLine, kind: "removed" } });
+          byRef.set(decl.ref, {
+            ...decl,
+            where: { path: oldPath, line: oldLine, kind: "removed" },
+          });
         }
         oldLine++;
       } else if (!patchLine.startsWith("\\")) {
@@ -233,7 +239,8 @@ export function renderChangeImpactArtifact(params: {
   }
 
   if (atomCount === 0) {
-    const empty = "\nNo pre-existing references found for the changed declarations. This is not evidence of no wider impact.\n";
+    const empty =
+      "\nNo pre-existing references found for the changed declarations. This is not evidence of no wider impact.\n";
     if (Buffer.byteLength(content + empty) <= MAX_BYTES) content += empty;
   }
 
@@ -316,7 +323,10 @@ export function createChangeImpactArtifact(params: {
     fileCount: params.files.length,
     lookupError,
   });
-  const path = join(params.tmpdir, `pr-${params.pullNumber}-${params.headSha.slice(0, 7)}-impact.md`);
+  const path = join(
+    params.tmpdir,
+    `pr-${params.pullNumber}-${params.headSha.slice(0, 7)}-impact.md`,
+  );
   writeFileSync(path, artifact.content);
   log.debug(
     `» change impact: ${artifact.atomCount} atom(s), ${artifact.referenceCount} reference(s) → ${path}`,

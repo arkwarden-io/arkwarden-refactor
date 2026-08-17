@@ -40,7 +40,7 @@ vi.mock("#app/prep/installNodeDependencies", () => ({
 vi.mock("#app/prep/installPythonDependencies", () => ({
   installPythonDependencies: delegate(1),
 }));
-vi.mock("#app/utils/subprocess", () => ({ spawn: spawnMock }));
+vi.mock("@infraweaver-io/sandbox/subprocess", () => ({ spawn: spawnMock }));
 vi.mock("#app/utils/cli", () => ({ log: logMock }));
 
 const { runPrepPhase } = await import("#app/prep/index");
@@ -199,9 +199,7 @@ describe("runPrepPhase — restores only the dirt prep caused", () => {
     const callsAtStepTime: string[][] = [];
     steps[0] = fakeStep("node", {
       run: async () => {
-        callsAtStepTime.push(
-          ...spawnMock.mock.calls.map((c) => (c[0] as { args: string[] }).args),
-        );
+        callsAtStepTime.push(...spawnMock.mock.calls.map((c) => (c[0] as { args: string[] }).args));
         return nodeResult();
       },
     });

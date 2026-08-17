@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
+import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
-import { resolveEnv } from "#app/utils/secrets";
 
 /**
  * Provider-schema awareness. A "correct" fix for the wrong provider

@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import * as core from "@actions/core";
+import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import type { PushPermission } from "#app/external";
 import { log } from "#app/utils/cli";
-import { onExitSignal } from "#app/utils/exitHandler";
-import {
-  acquireNewToken,
-  type OidcCreds,
-  readOidcCreds,
-} from "#app/utils/github";
+import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/github";
 import { isGitHubActions } from "#app/utils/globals";
 import { stashKeylessOidcCreds } from "#app/utils/keylessOidc";
 
@@ -28,9 +24,7 @@ let refreshMcpTokenFn: ((stale: string) => Promise<string>) | undefined;
 
 /** The live MCP-token refresher (see {@link refreshMcpTokenFn}), or undefined
  *  when re-minting isn't possible. Passed into `createOctokit` as `refreshAuth`. */
-export function getMcpTokenRefresh():
-  | ((stale: string) => Promise<string>)
-  | undefined {
+export function getMcpTokenRefresh(): ((stale: string) => Promise<string>) | undefined {
   return refreshMcpTokenFn;
 }
 
@@ -89,9 +83,7 @@ type ResolveTokensParams = {
  *
  * security-conscious users can pass their own token via GH_TOKEN env var or inputs.token.
  */
-export async function resolveTokens(
-  params: ResolveTokensParams,
-): Promise<TokenRef> {
+export async function resolveTokens(params: ResolveTokensParams): Promise<TokenRef> {
   assert(!mcpTokenValue, "tokens are already resolved");
 
   const externalToken = process.env.GH_TOKEN;
@@ -183,9 +175,7 @@ export async function resolveTokens(
             const superseded = currentGitToken;
             currentGitToken = fresh;
             void revokeGitHubInstallationToken(superseded);
-            log.warning(
-              "» GitHub rejected the git token; re-acquired a fresh installation token",
-            );
+            log.warning("» GitHub rejected the git token; re-acquired a fresh installation token");
             return fresh;
           })
           .finally(() => {
@@ -210,9 +200,7 @@ export async function resolveTokens(
             currentMcpToken = fresh;
             mcpTokenValue = fresh;
             void revokeGitHubInstallationToken(superseded);
-            log.warning(
-              "» GitHub rejected the MCP token; re-acquired a fresh installation token",
-            );
+            log.warning("» GitHub rejected the MCP token; re-acquired a fresh installation token");
             return fresh;
           })
           .finally(() => {
@@ -270,9 +258,7 @@ export function getGitHubInstallationToken(): string {
   return mcpTokenValue;
 }
 
-export async function revokeGitHubInstallationToken(
-  token: string,
-): Promise<void> {
+export async function revokeGitHubInstallationToken(token: string): Promise<void> {
   const apiUrl = process.env.GITHUB_API_URL || "https://api.github.com";
 
   try {

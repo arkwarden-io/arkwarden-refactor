@@ -1,3 +1,9 @@
+import {
+  type CompromisedRelease,
+  createToolchainIntegrity,
+  compromisedRelease as sharedCompromisedRelease,
+  compromisedToolMessage as sharedCompromisedToolMessage,
+} from "@infraweaver-io/attest/toolchainIntegrity";
 import { PRODUCT_NAME } from "#app/brand";
 import { run } from "#app/mcp/terraform/subprocess";
 
@@ -16,27 +22,13 @@ import { run } from "#app/mcp/terraform/subprocess";
  * whatever `trivy`/`checkov`/`tflint` the customer's CI put on PATH, inside the
  * customer's runner, alongside their credentials. So the registry-side controls
  * that failed in this incident are not ours to fix; what we CAN do is refuse to
- * execute a build we know is malicious. A scanner is the one subprocess whose
- * output we trust, so running a known-backdoored one is the worst case for an
- * attestation product: we would be both the execution vector and the notary.
+ * execute a build we know is malicious.
  *
  * FAIL-CLOSED, NOT SKIP. Every other scanner problem here degrades to
  * "skipped" (absent binary, unparseable output) because a missing tool must not
  * block a run. A KNOWN-COMPROMISED tool is the opposite: continuing would mean
  * knowingly executing malware, so this throws and the run stops.
  */
-
-/** A published release known to be malicious. */
-interface CompromisedRelease {
-  /** Binary name as invoked (matches the `run()` command). */
-  tool: string;
-  /** Exact affected versions — never a range, so a fix release can't be caught. */
-  versions: readonly string[];
-  /** Advisory id to name in the failure message. */
-  advisory: string;
-  /** Shortest safe instruction for the operator. */
-  guidance: string;
-}
 
 /**
  * The denylist. Deliberately EXACT versions: a range would sweep up the fixed
@@ -58,15 +50,18 @@ export const COMPROMISED_RELEASES: readonly CompromisedRelease[] = [
 ];
 
 /**
- * Extract a semantic version from a tool's `--version` output. Tools disagree
- * wildly on format (`Version: 0.55.0`, `TFLint version 0.52.0`, a bare
- * `3.2.0`), so take the first `x.y.z` that appears. Returns null when the output
- * carries no recognisable version. Pure.
+ * `probe` is a late-bound wrapper rather than a direct `run` reference so
+ * `vi.mock("#app/mcp/terraform/subprocess")` still intercepts it regardless of
+ * module evaluation order.
  */
-export function parseToolVersion(output: string): string | null {
-  const m = /(\d+\.\d+\.\d+)/.exec(output);
-  return m?.[1] ?? null;
-}
+const integrity = createToolchainIntegrity({
+  probe: (tool, args, cwd) => run(tool, args, cwd),
+  table: COMPROMISED_RELEASES,
+  productName: PRODUCT_NAME,
+});
+
+export type { CompromisedRelease } from "@infraweaver-io/attest/toolchainIntegrity";
+export { parseToolVersion } from "@infraweaver-io/attest/toolchainIntegrity";
 
 /**
  * The advisory matching a tool+version, or null when the pair is not known to be
@@ -77,75 +72,41 @@ export function compromisedRelease(
   tool: string,
   version: string | null,
 ): CompromisedRelease | null {
-  if (!version) return null;
-  return (
-    COMPROMISED_RELEASES.find(
-      (r) => r.tool === tool && r.versions.includes(version),
-    ) ?? null
-  );
+  return sharedCompromisedRelease(tool, version, COMPROMISED_RELEASES);
 }
 
 /** The operator-facing failure text for a compromised tool. Pure. */
-export function compromisedToolMessage(
-  rel: CompromisedRelease,
-  version: string,
-): string {
-  return (
-    `refusing to run ${rel.tool} ${version}: this release is known-compromised (${rel.advisory}). ` +
-    `${rel.guidance} ` +
-    `${PRODUCT_NAME} fails closed here rather than execute a scanner it knows is backdoored — ` +
-    "the scan did not run and no findings were produced."
-  );
+export function compromisedToolMessage(rel: CompromisedRelease, version: string): string {
+  return sharedCompromisedToolMessage(rel, version, PRODUCT_NAME);
 }
-
-/** Cache: one `--version` probe per tool per process, not per scanned root. */
-const probed = new Map<string, string | null>();
 
 /** Reset the probe cache — tests only. */
 export function resetToolVersionCache(): void {
-  probed.clear();
+  integrity.resetToolVersionCache();
 }
 
 /**
  * Every tool version probed this process, sorted by tool name — the scanner
  * half of the evidence bundle's PROVENANCE block (A.3). These are the versions
  * the integrity gate actually observed before executing each scanner, so the
- * signed bundle records the toolchain that genuinely ran — nothing is probed
- * retroactively and nothing is fabricated for a tool that never ran. `null`
- * means the tool ran a probe but printed no recognisable version.
+ * signed bundle records the toolchain that genuinely ran.
  */
-export function probedToolVersions(): {
-  tool: string;
-  version: string | null;
-}[] {
-  return [...probed.entries()]
-    .map(([tool, version]) => ({ tool, version }))
-    .sort((a, b) => a.tool.localeCompare(b.tool));
+export function probedToolVersions(): { tool: string; version: string | null }[] {
+  return integrity.probedToolVersions();
 }
 
 /**
  * Detect a tool's version by running `<tool> --version`. Returns null when the
- * binary is absent or prints nothing recognisable (both are non-events — the
- * caller's normal "skipped" path handles an absent tool).
+ * binary is absent or prints nothing recognisable.
  */
 export function detectToolVersion(tool: string, cwd: string): string | null {
-  const cached = probed.get(tool);
-  if (cached !== undefined) return cached;
-  const r = run(tool, ["--version"], cwd);
-  const version = r.missing
-    ? null
-    : parseToolVersion(`${r.stdout}\n${r.stderr}`);
-  probed.set(tool, version);
-  return version;
+  return integrity.detectToolVersion(tool, cwd);
 }
 
 /**
  * Fail-closed gate: throws when `tool` on PATH is a known-compromised release.
- * A no-op for an absent tool, an unknown version, or any tool with no advisory —
- * this must never become a reason a clean run fails.
+ * A no-op for an absent tool, an unknown version, or any tool with no advisory.
  */
 export function assertToolchainIntegrity(tool: string, cwd: string): void {
-  const version = detectToolVersion(tool, cwd);
-  const rel = compromisedRelease(tool, version);
-  if (rel && version) throw new Error(compromisedToolMessage(rel, version));
+  integrity.assertToolchainIntegrity(tool, cwd);
 }

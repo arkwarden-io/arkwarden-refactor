@@ -1,5 +1,5 @@
+import { resolveModelSlug } from "@infraweaver-io/models/catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveModelSlug } from "#app/models";
 import { preflightClaudeSubscription } from "#app/utils/claudeSubscription";
 
 type FetchArgs = [input: string | URL | Request, init?: RequestInit];

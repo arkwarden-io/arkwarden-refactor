@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import { detect } from "package-manager-detector";
 import { resolveCommand } from "package-manager-detector/commands";
 import type {
@@ -9,11 +10,7 @@ import type {
   PrepOptions,
 } from "#app/prep/types";
 import { log } from "#app/utils/cli";
-import {
-  ensurePackageManager,
-  resolvePackageManagerSpec,
-} from "#app/utils/packageManager";
-import { spawn } from "#app/utils/subprocess";
+import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
 
 async function isCommandAvailable(command: string): Promise<boolean> {
   const result = await spawn({
@@ -58,9 +55,7 @@ async function installFallback(
     );
   }
 
-  log.info(
-    `» installing ${installSpec} via npm install -g (corepack does not manage ${name})`,
-  );
+  log.info(`» installing ${installSpec} via npm install -g (corepack does not manage ${name})`);
   const args =
     name === "deno"
       ? ["-c", "curl -fsSL https://deno.land/install.sh | sh"]
@@ -146,13 +141,8 @@ export const installNodeDependencies: PrepDefinition = {
           binDir: options.binDir,
         });
       if (!provisioned) {
-        const fallbackSpec = declared
-          ? `${declared.name}@${declared.version}`
-          : packageManager;
-        const installError = await installFallback(
-          packageManager,
-          fallbackSpec,
-        );
+        const fallbackSpec = declared ? `${declared.name}@${declared.version}` : packageManager;
+        const installError = await installFallback(packageManager, fallbackSpec);
         if (installError) {
           return {
             language: "node",
@@ -221,10 +211,7 @@ export const installNodeDependencies: PrepDefinition = {
       env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "" },
     });
 
-    const output = [result.stdout, result.stderr]
-      .filter(Boolean)
-      .join("\n")
-      .trim();
+    const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
     if (output) {
       log.startGroup(`${fullCommand} output`);
       log.info(output);

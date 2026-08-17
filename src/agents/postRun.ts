@@ -1,5 +1,11 @@
 import { readFile } from "node:fs/promises";
 import {
+  SPAWN_ACTIVITY_TIMEOUT_CODE,
+  SPAWN_TIMEOUT_CODE,
+  SpawnTimeoutError,
+  spawn,
+} from "@infraweaver-io/sandbox/subprocess";
+import {
   type AgentResult,
   type AgentRunContext,
   type AgentUsage,
@@ -15,12 +21,6 @@ import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
 import { NON_COMMITTING_MODES } from "#app/modes";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
-import {
-  SPAWN_ACTIVITY_TIMEOUT_CODE,
-  SPAWN_TIMEOUT_CODE,
-  SpawnTimeoutError,
-  spawn,
-} from "#app/utils/subprocess";
 
 /**
  * derive "agent picked a review mode but never produced visible output" from
@@ -61,9 +61,7 @@ export function getUnsubmittedReview(
     return toolState.review ? null : mode;
   }
   if (mode === "IncrementalReview") {
-    return toolState.review || toolState.finalSummaryWritten
-      ? null
-      : "IncrementalReview";
+    return toolState.review || toolState.finalSummaryWritten ? null : "IncrementalReview";
   }
   return null;
 }
@@ -94,9 +92,7 @@ function truncateHookOutput(raw: string): string {
  *   agent to fix an infrastructure problem, and retrying would risk infinite
  *   loops.
  */
-export async function executeStopHook(
-  script: string,
-): Promise<StopHookFailure | null> {
+export async function executeStopHook(script: string): Promise<StopHookFailure | null> {
   log.info("» executing stop hook...");
   try {
     const result = await spawn({
@@ -117,17 +113,14 @@ export async function executeStopHook(
     // starves the agent of the diagnostic it needs. stderr-first so stdout
     // (typically longer, where truncation is more likely to bite) keeps its
     // tail — summaries/totals usually live at the end.
-    const combined = [result.stderr.trim(), result.stdout.trim()]
-      .filter(Boolean)
-      .join("\n");
+    const combined = [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n");
     const output = truncateHookOutput(combined);
     log.info(`» stop hook failed with exit code ${result.exitCode}`);
     return { exitCode: result.exitCode, output };
   } catch (err) {
     const isTimeout =
       err instanceof SpawnTimeoutError &&
-      (err.code === SPAWN_TIMEOUT_CODE ||
-        err.code === SPAWN_ACTIVITY_TIMEOUT_CODE);
+      (err.code === SPAWN_TIMEOUT_CODE || err.code === SPAWN_ACTIVITY_TIMEOUT_CODE);
     const msg = err instanceof Error ? err.message : String(err);
     log.warning(
       `stop hook ${isTimeout ? "timed out" : "failed to spawn"}: ${msg} — skipping retry`,
@@ -150,10 +143,7 @@ export function buildStopHookPrompt(failure: StopHookFailure): string {
  * a missing or unreadable file returns false (don't nudge — the agent
  * may have legitimately deleted it, or the seed step failed; the read-
  * back path in main.ts handles both cases by skipping persist). */
-async function isSummaryUnchanged(
-  filePath: string,
-  seed: string,
-): Promise<boolean> {
+async function isSummaryUnchanged(filePath: string, seed: string): Promise<boolean> {
   try {
     const current = await readFile(filePath, "utf8");
     return current === seed;
@@ -247,27 +237,18 @@ export async function collectPostRunIssues(
   const mode = ctx.toolState.selectedMode;
   if (status) {
     if (mode && NON_COMMITTING_MODES.has(mode)) {
-      log.info(
-        `» dirty-tree gate suppressed: mode \`${mode}\` does not commit`,
-      );
+      log.info(`» dirty-tree gate suppressed: mode \`${mode}\` does not commit`);
     } else {
       issues.dirtyTree = status;
     }
   }
   const summaryFilePath = ctx.toolState.summaryFilePath;
   const summarySeed = ctx.toolState.summarySeed;
-  if (
-    !options.skipSummaryStale &&
-    summaryFilePath &&
-    summarySeed !== undefined
-  ) {
+  if (!options.skipSummaryStale && summaryFilePath && summarySeed !== undefined) {
     const stale = await isSummaryUnchanged(summaryFilePath, summarySeed);
     if (stale) issues.summaryStale = { filePath: summaryFilePath };
   }
-  const unsubmittedMode = getUnsubmittedReview(
-    ctx.toolState,
-    ctx.payload?.mode,
-  );
+  const unsubmittedMode = getUnsubmittedReview(ctx.toolState, ctx.payload?.mode);
   if (unsubmittedMode) issues.unsubmittedReview = unsubmittedMode;
   return issues;
 }
@@ -284,8 +265,7 @@ export function buildPostRunPrompt(issues: PostRunIssues): string {
     parts.push(buildUnsubmittedReviewPrompt(issues.unsubmittedReview));
   }
   if (issues.dirtyTree) parts.push(buildCommitPrompt(issues.dirtyTree));
-  if (issues.summaryStale)
-    parts.push(buildSummaryStalePrompt(issues.summaryStale.filePath));
+  if (issues.summaryStale) parts.push(buildSummaryStalePrompt(issues.summaryStale.filePath));
   return parts.join("\n\n---\n\n");
 }
 
@@ -315,8 +295,7 @@ export async function finalizeAgentResult<R extends AgentResult>(params: {
   }
   if (issues.unsubmittedReview) {
     const expected =
-      issues.unsubmittedReview === "Review" ||
-      issues.unsubmittedReview === "TerraformCodeReview"
+      issues.unsubmittedReview === "Review" || issues.unsubmittedReview === "TerraformCodeReview"
         ? "create_pull_request_review"
         : "create_pull_request_review or report_progress";
     return {
@@ -339,9 +318,7 @@ export async function finalizeAgentResult<R extends AgentResult>(params: {
  * reflection turn is dead weight. initial `Review` still touches fresh PR
  * territory and benefits; `Build` / `Fix` / `AddressReviews` definitely do.
  */
-const REFLECTION_SKIP_MODES: ReadonlySet<string> = new Set([
-  "IncrementalReview",
-]);
+const REFLECTION_SKIP_MODES: ReadonlySet<string> = new Set(["IncrementalReview"]);
 
 export function shouldRunReflection(mode: string | undefined): boolean {
   if (!mode) return true;
@@ -458,9 +435,7 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
       // and loop back to re-check — the reflection may have touched the tree.
       if (!pendingReflection) break;
       if (params.canResume && !params.canResume(result)) break;
-      log.info(
-        "» post-run reflection: nudging agent to update learnings if relevant",
-      );
+      log.info("» post-run reflection: nudging agent to update learnings if relevant");
       const preReflection = result;
       // reflection is a meta-turn for editing the learnings file. it must not
       // affect the user-visible `result` output: some models (notably Gemini
@@ -474,10 +449,7 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
         previousResult: result,
       });
       params.ctx.toolState.output = preReflectionOutput;
-      aggregatedUsage = mergeAgentUsage(
-        aggregatedUsage,
-        reflectionResult.usage,
-      );
+      aggregatedUsage = mergeAgentUsage(aggregatedUsage, reflectionResult.usage);
       pendingReflection = undefined;
       if (!reflectionResult.success) {
         // reflection is a best-effort nudge. its failure must not flip a
@@ -515,9 +487,7 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
       break;
     }
 
-    log.info(
-      `» post-run retry (attempt ${gateResumeCount + 1}/${MAX_POST_RUN_RETRIES})`,
-    );
+    log.info(`» post-run retry (attempt ${gateResumeCount + 1}/${MAX_POST_RUN_RETRIES})`);
     const prompt = buildPostRunPrompt(issues);
     // summary-stale is a soft gate that must never flip a successful run to
     // failed. when it's the only issue and the resume itself errors out,

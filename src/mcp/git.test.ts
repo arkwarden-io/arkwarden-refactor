@@ -25,27 +25,18 @@ const mocks = vi.hoisted(() => ({
       args: string[],
       opts?: {
         log?: boolean;
-        onError?: (r: {
-          status: number;
-          stdout: string;
-          stderr: string;
-        }) => void;
+        onError?: (r: { status: number; stdout: string; stderr: string }) => void;
       },
     ) => string
   >(),
-  $git: vi.fn<
-    (sub: string, args: string[], opts?: unknown) => Promise<unknown>
-  >(),
+  $git: vi.fn<(sub: string, args: string[], opts?: unknown) => Promise<unknown>>(),
   $gitFetchWithDeepen:
-    vi.fn<
-      (args: string[], opts?: unknown, label?: string) => Promise<unknown>
-    >(),
-  executeLifecycleHook:
-    vi.fn<(params: unknown) => Promise<{ failure?: unknown }>>(),
+    vi.fn<(args: string[], opts?: unknown, label?: string) => Promise<unknown>>(),
+  executeLifecycleHook: vi.fn<(params: unknown) => Promise<{ failure?: unknown }>>(),
 }));
 
-vi.mock("#app/utils/shell", () => ({ $: mocks.$ }));
-vi.mock("#app/utils/gitAuth", () => ({
+vi.mock("@infraweaver-io/sandbox/shell", () => ({ $: mocks.$ }));
+vi.mock("@infraweaver-io/ci/gitAuth", () => ({
   $git: mocks.$git,
   $gitFetchWithDeepen: mocks.$gitFetchWithDeepen,
 }));
@@ -62,14 +53,8 @@ vi.mock("#app/mcp/guardrails", () => ({
 }));
 
 /** invoke a tool's execute the way fastmcp would, bypassing schema validation */
-function runTool(
-  t: { execute: unknown },
-  params: Record<string, unknown>,
-): Promise<ToolResult> {
-  const exec = t.execute as (
-    args: unknown,
-    context?: unknown,
-  ) => Promise<ToolResult>;
+function runTool(t: { execute: unknown }, params: Record<string, unknown>): Promise<ToolResult> {
+  const exec = t.execute as (args: unknown, context?: unknown) => Promise<ToolResult>;
   return exec(params);
 }
 
@@ -112,9 +97,7 @@ type DollarResponse = string | (() => string);
 
 /** route `$("git", args)` calls by "cmd arg arg..." key. arrays are consumed
  * in order for repeated identical calls. unknown calls throw loudly. */
-function dispatch(
-  table: Record<string, DollarResponse | DollarResponse[]>,
-): void {
+function dispatch(table: Record<string, DollarResponse | DollarResponse[]>): void {
   mocks.$.mockImplementation((cmd, args) => {
     const key = `${cmd} ${args.join(" ")}`;
     const entry = table[key];
@@ -133,27 +116,19 @@ function normalizeUrl(url: string): string {
 
 describe("normalizeUrl", () => {
   it("removes .git suffix", () => {
-    expect(normalizeUrl("https://github.com/owner/repo.git")).toBe(
-      "https://github.com/owner/repo",
-    );
+    expect(normalizeUrl("https://github.com/owner/repo.git")).toBe("https://github.com/owner/repo");
   });
 
   it("lowercases URL", () => {
-    expect(normalizeUrl("https://github.com/Owner/Repo")).toBe(
-      "https://github.com/owner/repo",
-    );
+    expect(normalizeUrl("https://github.com/Owner/Repo")).toBe("https://github.com/owner/repo");
   });
 
   it("handles URL without .git suffix", () => {
-    expect(normalizeUrl("https://github.com/owner/repo")).toBe(
-      "https://github.com/owner/repo",
-    );
+    expect(normalizeUrl("https://github.com/owner/repo")).toBe("https://github.com/owner/repo");
   });
 
   it("handles combined case and .git suffix", () => {
-    expect(normalizeUrl("https://github.com/OWNER/REPO.git")).toBe(
-      "https://github.com/owner/repo",
-    );
+    expect(normalizeUrl("https://github.com/OWNER/REPO.git")).toBe("https://github.com/owner/repo");
   });
 });
 
@@ -231,40 +206,30 @@ describe("classifyPushError", () => {
 
     it("matches early EOF mid-pack", () => {
       expect(
-        classifyPushError(
-          "fatal: the remote end hung up unexpectedly\nfatal: early EOF",
-        ),
+        classifyPushError("fatal: the remote end hung up unexpectedly\nfatal: early EOF"),
       ).toBe("transient");
     });
 
     it("matches RPC failed", () => {
       expect(
-        classifyPushError(
-          "fatal: RPC failed; curl 56 OpenSSL SSL_read: Connection reset by peer",
-        ),
+        classifyPushError("fatal: RPC failed; curl 56 OpenSSL SSL_read: Connection reset by peer"),
       ).toBe("transient");
     });
 
     it("matches HTTP/2 stream not closed cleanly", () => {
       expect(
-        classifyPushError(
-          "fatal: HTTP/2 stream 7 was not closed cleanly: PROTOCOL_ERROR (err 1)",
-        ),
+        classifyPushError("fatal: HTTP/2 stream 7 was not closed cleanly: PROTOCOL_ERROR (err 1)"),
       ).toBe("transient");
     });
 
     it("matches DNS resolution failure", () => {
-      expect(
-        classifyPushError("fatal: Could not resolve host: github.com"),
-      ).toBe("transient");
+      expect(classifyPushError("fatal: Could not resolve host: github.com")).toBe("transient");
     });
 
     it("matches unexpected disconnect during sideband read", () => {
-      expect(
-        classifyPushError(
-          "fatal: unexpected disconnect while reading sideband packet",
-        ),
-      ).toBe("transient");
+      expect(classifyPushError("fatal: unexpected disconnect while reading sideband packet")).toBe(
+        "transient",
+      );
     });
 
     it("classifies HTTP 429 (rate-limit / abuse detection) as transient", () => {
@@ -275,9 +240,7 @@ describe("classifyPushError", () => {
           "fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 429",
         ),
       ).toBe("transient");
-      expect(classifyPushError("remote: HTTP 429: too many requests")).toBe(
-        "transient",
-      );
+      expect(classifyPushError("remote: HTTP 429: too many requests")).toBe("transient");
     });
   });
 
@@ -292,9 +255,7 @@ describe("classifyPushError", () => {
 
     it("matches the https auth-failed shape", () => {
       expect(
-        classifyPushError(
-          "fatal: Authentication failed for 'https://github.com/o/r.git/'",
-        ),
+        classifyPushError("fatal: Authentication failed for 'https://github.com/o/r.git/'"),
       ).toBe("transient-auth");
     });
   });
@@ -347,16 +308,12 @@ describe("classifyPushError", () => {
 
 describe("ref/tag validators", () => {
   it("rejectIfLeadingDash blocks values starting with '-'", () => {
-    expect(() => rejectIfLeadingDash("--upload-pack=evil", "ref")).toThrow(
-      /starts with '-'/,
-    );
+    expect(() => rejectIfLeadingDash("--upload-pack=evil", "ref")).toThrow(/starts with '-'/);
     expect(() => rejectIfLeadingDash("main", "ref")).not.toThrow();
   });
 
   it("rejectSpecialRef blocks fully-qualified ref paths", () => {
-    expect(() => rejectSpecialRef("refs/heads/main", "branch")).toThrow(
-      /fully-qualified ref path/,
-    );
+    expect(() => rejectSpecialRef("refs/heads/main", "branch")).toThrow(/fully-qualified ref path/);
   });
 
   it("rejectSpecialRef blocks symbolic refs", () => {
@@ -366,18 +323,8 @@ describe("ref/tag validators", () => {
   });
 
   it("rejectSpecialRef blocks refspec/revision syntax characters", () => {
-    for (const ref of [
-      "evil:refs/heads/main",
-      "+main",
-      "main^",
-      "ma~in",
-      "a b",
-      "a*",
-      "a[b",
-    ]) {
-      expect(() => rejectSpecialRef(ref, "branch")).toThrow(
-        /refspec\/revision syntax/,
-      );
+    for (const ref of ["evil:refs/heads/main", "+main", "main^", "ma~in", "a b", "a*", "a[b"]) {
+      expect(() => rejectSpecialRef(ref, "branch")).toThrow(/refspec\/revision syntax/);
     }
   });
 
@@ -390,9 +337,7 @@ describe("ref/tag validators", () => {
     expect(() => validateTagName("v1.2.3")).not.toThrow();
     expect(() => validateTagName("release/2026-06")).not.toThrow();
     expect(() => validateTagName("-v1")).toThrow(/starts with '-'/);
-    expect(() => validateTagName("foo:refs/heads/main")).toThrow(
-      /refspec or flag/,
-    );
+    expect(() => validateTagName("foo:refs/heads/main")).toThrow(/refspec or flag/);
     expect(() => validateTagName("a b")).toThrow(/refspec or flag/);
   });
 });
@@ -421,20 +366,14 @@ describe("pushWithRetry backoff (via push_tags / delete_branch)", () => {
     expect(result.isError).toBeUndefined();
     expect(textOf(result)).toContain("v1.0.0");
     expect(mocks.$git).toHaveBeenCalledTimes(3);
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["origin", "refs/tags/v1.0.0"],
-      {
-        token: "test-token",
-        disableHooks: true,
-      },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "refs/tags/v1.0.0"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("gives up after exhausting all retry attempts and surfaces the final error", async () => {
-    mocks.$git.mockRejectedValue(
-      new Error("fatal: Could not resolve host: github.com"),
-    );
+    mocks.$git.mockRejectedValue(new Error("fatal: Could not resolve host: github.com"));
 
     const t = PushTagsTool(makeCtx({ push: "enabled" }));
     const resultP = runTool(t, { tag: "v2.0.0", force: false });
@@ -448,9 +387,7 @@ describe("pushWithRetry backoff (via push_tags / delete_branch)", () => {
   });
 
   it("does not retry non-transient (unknown) errors", async () => {
-    mocks.$git.mockRejectedValue(
-      new Error("The requested URL returned error: 403"),
-    );
+    mocks.$git.mockRejectedValue(new Error("The requested URL returned error: 403"));
 
     const t = PushTagsTool(makeCtx({ push: "enabled" }));
     const resultP = runTool(t, { tag: "v3.0.0", force: false });
@@ -462,9 +399,7 @@ describe("pushWithRetry backoff (via push_tags / delete_branch)", () => {
   });
 
   it("does not retry concurrent-push errors (they need caller intervention)", async () => {
-    mocks.$git.mockRejectedValue(
-      new Error("! [rejected] x -> x (non-fast-forward)"),
-    );
+    mocks.$git.mockRejectedValue(new Error("! [rejected] x -> x (non-fast-forward)"));
 
     const t = DeleteBranchTool(makeCtx({ push: "enabled" }));
     const resultP = runTool(t, { branchName: "feature" });
@@ -495,9 +430,7 @@ describe("pushWithRetry backoff (via push_tags / delete_branch)", () => {
   // 401s for its whole life, so same-token backoff can't recover.
   it("re-mints the git token on an auth-class 401 and retries with the fresh token", async () => {
     mocks.$git
-      .mockRejectedValueOnce(
-        new Error("remote: Invalid username or token. Authentication failed."),
-      )
+      .mockRejectedValueOnce(new Error("remote: Invalid username or token. Authentication failed."))
       .mockResolvedValueOnce({ stdout: "", stderr: "" });
     const refreshGitToken = vi.fn(async () => "fresh-token");
 
@@ -510,15 +443,10 @@ describe("pushWithRetry backoff (via push_tags / delete_branch)", () => {
     expect(refreshGitToken).toHaveBeenCalledWith("test-token");
     expect(mocks.$git).toHaveBeenCalledTimes(2);
     // the retry pushed with the re-minted token, not the rejected one
-    expect(mocks.$git).toHaveBeenNthCalledWith(
-      2,
-      "push",
-      ["origin", "refs/tags/v5.0.0"],
-      {
-        token: "fresh-token",
-        disableHooks: true,
-      },
-    );
+    expect(mocks.$git).toHaveBeenNthCalledWith(2, "push", ["origin", "refs/tags/v5.0.0"], {
+      token: "fresh-token",
+      disableHooks: true,
+    });
   });
 
   it("falls back to same-token backoff on an auth-class 401 when no re-minter is wired", async () => {
@@ -533,21 +461,14 @@ describe("pushWithRetry backoff (via push_tags / delete_branch)", () => {
     const result = await resultP;
 
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenNthCalledWith(
-      2,
-      "push",
-      ["origin", "refs/tags/v6.0.0"],
-      {
-        token: "test-token",
-        disableHooks: true,
-      },
-    );
+    expect(mocks.$git).toHaveBeenNthCalledWith(2, "push", ["origin", "refs/tags/v6.0.0"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("surfaces the original push error when the re-mint itself fails", async () => {
-    mocks.$git.mockRejectedValue(
-      new Error("remote: Invalid username or token."),
-    );
+    mocks.$git.mockRejectedValue(new Error("remote: Invalid username or token."));
     const refreshGitToken = vi.fn(async () => {
       throw new Error("OIDC creds unavailable");
     });
@@ -593,14 +514,10 @@ describe("push_tags tool", () => {
     const t = PushTagsTool(makeCtx({ push: "enabled", shell: "enabled" }));
     const result = await runTool(t, { tag: "v9", force: true });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["-f", "origin", "refs/tags/v9"],
-      {
-        token: "test-token",
-        disableHooks: false,
-      },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["-f", "origin", "refs/tags/v9"], {
+      token: "test-token",
+      disableHooks: false,
+    });
   });
 });
 
@@ -618,21 +535,15 @@ describe("delete_branch tool", () => {
 
   it("rejects refs/heads/... and symbolic-ref forms", async () => {
     const t = DeleteBranchTool(makeCtx({ push: "enabled" }));
-    expect(
-      textOf(await runTool(t, { branchName: "refs/heads/main" })),
-    ).toContain("fully-qualified ref path");
-    expect(textOf(await runTool(t, { branchName: "HEAD" }))).toContain(
-      "symbolic ref",
+    expect(textOf(await runTool(t, { branchName: "refs/heads/main" }))).toContain(
+      "fully-qualified ref path",
     );
-    expect(textOf(await runTool(t, { branchName: ":other" }))).toContain(
-      "refspec/revision syntax",
-    );
+    expect(textOf(await runTool(t, { branchName: "HEAD" }))).toContain("symbolic ref");
+    expect(textOf(await runTool(t, { branchName: ":other" }))).toContain("refspec/revision syntax");
   });
 
   it("blocks deleting the default branch even with push: enabled", async () => {
-    const t = DeleteBranchTool(
-      makeCtx({ push: "enabled", defaultBranch: "main" }),
-    );
+    const t = DeleteBranchTool(makeCtx({ push: "enabled", defaultBranch: "main" }));
     const result = await runTool(t, { branchName: "main" });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("cannot delete the default branch 'main'");
@@ -645,14 +556,10 @@ describe("delete_branch tool", () => {
     const result = await runTool(t, { branchName: "feature" });
     expect(result.isError).toBeUndefined();
     expect(textOf(result)).toContain("feature");
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["origin", "--delete", "refs/heads/feature"],
-      {
-        token: "test-token",
-        disableHooks: true,
-      },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "--delete", "refs/heads/feature"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 });
 
@@ -712,9 +619,7 @@ describe("git tool command validation", () => {
 
   it("blocks dangerous subcommands when shell is disabled", async () => {
     const t = GitTool(makeCtx({ shell: "disabled" }));
-    for (const [command, message] of Object.entries(
-      NOSHELL_BLOCKED_SUBCOMMANDS,
-    )) {
+    for (const [command, message] of Object.entries(NOSHELL_BLOCKED_SUBCOMMANDS)) {
       const result = await runTool(t, { command });
       expect(result.isError).toBe(true);
       expect(textOf(result)).toContain(message);
@@ -724,9 +629,7 @@ describe("git tool command validation", () => {
 
   it("blocks those subcommands in restricted mode too (this tool's spawn is NOT the sandboxed shell)", async () => {
     const t = GitTool(makeCtx({ shell: "restricted" }));
-    for (const [command, message] of Object.entries(
-      NOSHELL_BLOCKED_SUBCOMMANDS,
-    )) {
+    for (const [command, message] of Object.entries(NOSHELL_BLOCKED_SUBCOMMANDS)) {
       const result = await runTool(t, { command });
       expect(result.isError).toBe(true);
       expect(textOf(result)).toContain(message);
@@ -768,12 +671,7 @@ describe("git tool command validation", () => {
   it("blocks native-file-write flags (--output/-o) outside enabled mode", async () => {
     for (const shell of ["disabled", "restricted"] as const) {
       const t = GitTool(makeCtx({ shell }));
-      for (const arg of [
-        "--output",
-        "--output=/tmp/evil",
-        "-o",
-        "-o/tmp/evil",
-      ]) {
+      for (const arg of ["--output", "--output=/tmp/evil", "-o", "-o/tmp/evil"]) {
         const result = await runTool(t, { command: "diff", args: [arg] });
         expect(result.isError).toBe(true);
         expect(textOf(result)).toContain("write an arbitrary file");
@@ -808,9 +706,7 @@ describe("git tool command validation", () => {
   });
 
   it("collapses very long (but under-cap) output into a log group", async () => {
-    const longOutput = Array.from({ length: 250 }, (_, i) => `line-${i}`).join(
-      "\n",
-    );
+    const longOutput = Array.from({ length: 250 }, (_, i) => `line-${i}`).join("\n");
     dispatch({ "git log": longOutput });
     const t = GitTool(makeCtx());
     const result = await runTool(t, { command: "log" });
@@ -974,10 +870,9 @@ describe("git tool huge-output spill", () => {
   });
 
   it("spills >50K-char output to a tmp file and returns a head preview", async () => {
-    const body = Array.from(
-      { length: 2000 },
-      (_, i) => `log-line-${i} ${"x".repeat(30)}`,
-    ).join("\n");
+    const body = Array.from({ length: 2000 }, (_, i) => `log-line-${i} ${"x".repeat(30)}`).join(
+      "\n",
+    );
     expect(body.length).toBeGreaterThan(50_000);
     dispatch({ "git log": body });
 
@@ -1031,9 +926,7 @@ describe("push_branch tool", () => {
   });
 
   /** dispatch table for a clean push of local `feature` to origin/feature */
-  function happyDispatch(
-    extra: Record<string, DollarResponse | DollarResponse[]> = {},
-  ): void {
+  function happyDispatch(extra: Record<string, DollarResponse | DollarResponse[]> = {}): void {
     dispatch({
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
@@ -1076,9 +969,7 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(featureCtx());
     const result = await runTool(t, { force: false });
     expect(result.isError).toBeUndefined();
-    expect(textOf(result)).toContain(
-      "successfully pushed feature to origin/feature",
-    );
+    expect(textOf(result)).toContain("successfully pushed feature to origin/feature");
   });
 
   it("blocks pushing from a dirty working tree, including the status output", async () => {
@@ -1114,9 +1005,7 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(featureCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain(
-      "destination does not match expected repository",
-    );
+    expect(textOf(result)).toContain("destination does not match expected repository");
     expect(textOf(result)).toContain("tampered");
   });
 
@@ -1132,17 +1021,11 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
     // local and remote branch names differ -> refspec form
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["-u", "upstream", "feature:topic"],
-      {
-        token: "test-token",
-        disableHooks: true,
-      },
-    );
-    expect(textOf(result)).toContain(
-      "successfully pushed feature to upstream/topic",
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["-u", "upstream", "feature:topic"], {
+      token: "test-token",
+      disableHooks: true,
+    });
+    expect(textOf(result)).toContain("successfully pushed feature to upstream/topic");
   });
 
   it("falls back to origin/<branch> when the branch has no push config", async () => {
@@ -1157,14 +1040,10 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(makeCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["-u", "origin", "feature"],
-      {
-        token: "test-token",
-        disableHooks: true,
-      },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["-u", "origin", "feature"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("blocks pr-N pushes to a foreign remote branch when the run is not scoped to PR N", async () => {
@@ -1207,14 +1086,10 @@ describe("push_branch tool", () => {
     );
     const result = await runTool(t, { branchName: "pr-7", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["-u", "origin", "pr-7:their-branch"],
-      {
-        token: "test-token",
-        disableHooks: true,
-      },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["-u", "origin", "pr-7:their-branch"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("blocks pushes to the default branch in restricted mode", async () => {
@@ -1234,9 +1109,7 @@ describe("push_branch tool", () => {
     );
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain(
-      "cannot push directly to default branch 'main'",
-    );
+    expect(textOf(result)).toContain("cannot push directly to default branch 'main'");
   });
 
   it("uses --force and reports it in the result", async () => {
@@ -1244,43 +1117,31 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(featureCtx());
     const result = await runTool(t, { branchName: "feature", force: true });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "push",
-      ["--force", "-u", "origin", "feature"],
-      {
-        token: "test-token",
-        disableHooks: true,
-      },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["--force", "-u", "origin", "feature"], {
+      token: "test-token",
+      disableHooks: true,
+    });
   });
 
   it("renders concurrent-push recovery instructions (merge-only under shell: disabled)", async () => {
     happyDispatch();
     mocks.$git.mockRejectedValue(
-      new Error(
-        "! [rejected] feature -> feature (fetch first)\nhint: Updates were rejected",
-      ),
+      new Error("! [rejected] feature -> feature (fetch first)\nhint: Updates were rejected"),
     );
     const t = PushBranchTool(featureCtx({ shell: "disabled" }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
     const text = textOf(result);
-    expect(text).toContain(
-      "push rejected: the remote branch 'feature' has new commits",
-    );
+    expect(text).toContain("push rejected: the remote branch 'feature' has new commits");
     expect(text).toContain('git_fetch({ ref: "feature" })');
-    expect(text).toContain(
-      'git({ command: "merge", args: ["origin/feature"] })',
-    );
+    expect(text).toContain('git({ command: "merge", args: ["origin/feature"] })');
     expect(text).not.toContain("rebase");
     expect(text).toContain("retry push_branch");
   });
 
   it("offers rebase as an alternative in the recovery when shell is not disabled", async () => {
     happyDispatch();
-    mocks.$git.mockRejectedValue(
-      new Error("! [rejected] feature -> feature (non-fast-forward)"),
-    );
+    mocks.$git.mockRejectedValue(new Error("! [rejected] feature -> feature (non-fast-forward)"));
     const t = PushBranchTool(featureCtx({ shell: "enabled" }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(textOf(result)).toContain("(or 'rebase')");
@@ -1288,9 +1149,7 @@ describe("push_branch tool", () => {
 
   it("rethrows non-concurrent push errors verbatim", async () => {
     happyDispatch();
-    mocks.$git.mockRejectedValue(
-      new Error("remote rejected (repository rule violations)"),
-    );
+    mocks.$git.mockRejectedValue(new Error("remote rejected (repository rule violations)"));
     const t = PushBranchTool(featureCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
@@ -1334,8 +1193,8 @@ describe("push_branch tool", () => {
       expect(text).toContain("shell access is disabled");
       expect(text).toContain("next push_branch call will SKIP the hook");
       expect(
-        (ctx as unknown as { toolState: { prepushFailureCount: number } })
-          .toolState.prepushFailureCount,
+        (ctx as unknown as { toolState: { prepushFailureCount: number } }).toolState
+          .prepushFailureCount,
       ).toBe(1);
       expect(mocks.$git).not.toHaveBeenCalled();
     });
@@ -1352,9 +1211,7 @@ describe("push_branch tool", () => {
       });
       const text = textOf(result);
       expect(text).toContain("timed out");
-      expect(text).toContain(
-        "run the hook command yourself via the shell tool",
-      );
+      expect(text).toContain("run the hook command yourself via the shell tool");
     });
 
     it("renders spawn failures", async () => {
@@ -1387,9 +1244,7 @@ describe("push_branch tool", () => {
 
     it("skips the hook after an earlier failure and says so in the result", async () => {
       happyDispatch();
-      const t = PushBranchTool(
-        featureCtx({ prepushScript: "make check", prepushFailureCount: 1 }),
-      );
+      const t = PushBranchTool(featureCtx({ prepushScript: "make check", prepushFailureCount: 1 }));
       const result = await runTool(t, { branchName: "feature", force: false });
       expect(result.isError).toBeUndefined();
       expect(mocks.executeLifecycleHook).not.toHaveBeenCalled();

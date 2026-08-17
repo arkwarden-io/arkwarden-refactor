@@ -4,8 +4,9 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as core from "@actions/core";
+import { setLogger } from "@infraweaver-io/core/logger";
+import { type AgentUsage, formatCostUsd } from "@infraweaver-io/models/usage";
 import { table } from "table";
-import { type AgentUsage, formatCostUsd } from "#app/agents/usage";
 import { isGitHubActions, isInsideDocker } from "#app/utils/globals";
 import { redactSecrets } from "#app/utils/redact";
 
@@ -365,6 +366,23 @@ export const log = {
     log.info(output.trimEnd());
   },
 };
+
+/**
+ * Install this logger as the one the shared packages log through.
+ *
+ * `@infraweaver-io/core` exposes an injectable seam rather than importing a
+ * logger, because a second consumer may not run in GitHub Actions at all — so
+ * `retry`, `Timer`, `spawn`, `$` and the package-manager provisioning all call a
+ * façade that forwards here. Without this line they fall back to core's silent
+ * default (stderr for warnings and errors only) and their output would vanish
+ * from the job log.
+ *
+ * It runs at import time, and this module is reached by every `#app/utils/cli`
+ * import, so the seam is installed before anything has a chance to log. The
+ * sink switch (`setLogSink("stderr")` for stdio MCP servers) applies to package
+ * output too, because it is this object that does the writing.
+ */
+setLogger(log);
 
 /**
  * Format a value as JSON, using compact format for simple values and pretty-printed for complex ones

@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import type { RunCostQuota } from "#app/agents/costQuota";
-import type { RunTokenQuota } from "#app/agents/tokenQuota";
-import { type AgentUsage, formatCostUsd } from "#app/agents/usage";
+import type { RunCostQuota } from "@infraweaver-io/models/costQuota";
+import type { RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
+import { type AgentUsage, formatCostUsd } from "@infraweaver-io/models/usage";
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -277,8 +277,7 @@ export function buildAgentUsage(parts: {
   costUsd: number;
 }): AgentUsage | undefined {
   const inputTokens = parts.input + parts.cacheRead + parts.cacheWrite;
-  if (inputTokens <= 0 && parts.output <= 0 && parts.costUsd <= 0)
-    return undefined;
+  if (inputTokens <= 0 && parts.output <= 0 && parts.costUsd <= 0) return undefined;
   return {
     agent: parts.agent,
     inputTokens,
@@ -352,8 +351,7 @@ export function logTokenTable(t: {
 }): void {
   const total = t.input + t.cacheRead + t.cacheWrite + t.output;
   // narrow costUsd to a concrete number so the render path doesn't need a cast
-  const costUsd =
-    typeof t.costUsd === "number" && t.costUsd > 0 ? t.costUsd : undefined;
+  const costUsd = typeof t.costUsd === "number" && t.costUsd > 0 ? t.costUsd : undefined;
 
   const headerRow: Array<{ data: string; header: true }> = [
     { data: "Input", header: true },

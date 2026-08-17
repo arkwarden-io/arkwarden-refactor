@@ -1,10 +1,10 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { readTextCapped, walkTfFiles } from "#app/mcp/modules";
-import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import {

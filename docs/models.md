@@ -1,10 +1,10 @@
 # Supported models
 
 <!-- GENERATED FILE — do not edit by hand. -->
-<!-- Regenerate with `pnpm docs:models` after changing src/models.ts. -->
+<!-- Regenerate with `pnpm docs:models` after changing the model catalog. -->
 
 Infraweaver resolves models through the curated alias registry in
-[`src/models.ts`](../src/models.ts). Users select a model by **alias slug**
+`@infraweaver-io/models/catalog`. Users select a model by **alias slug**
 (e.g. `anthropic/claude-fable`), which resolves to a concrete model id —
 so version bumps happen in the catalog, not in every workflow file.
 

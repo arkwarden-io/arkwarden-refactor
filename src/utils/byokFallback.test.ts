@@ -1,5 +1,5 @@
+import { resolveCliModel } from "@infraweaver-io/models/catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveCliModel } from "#app/models";
 import {
   buildUnavailableModelError,
   FREE_FALLBACK_SLUG,

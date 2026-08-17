@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { log } from "#app/utils/cli";
-import { resolveEnv } from "#app/utils/secrets";
 
 export type RunResult = { status: number; stdout: string; stderr: string; missing: boolean };
 

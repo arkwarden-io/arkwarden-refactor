@@ -1,6 +1,3 @@
-import type { Agent } from "#app/agents/index";
-import { agents } from "#app/agents/index";
-import { DOC_LINKS } from "#app/brand";
 import {
   BEDROCK_MODEL_ID_ENV,
   getModelProvider,
@@ -10,19 +7,22 @@ import {
   resolveCliModel,
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
-} from "#app/models";
+} from "@infraweaver-io/models/catalog";
+import type { Agent } from "#app/agents/index";
+import { agents } from "#app/agents/index";
+import { DOC_LINKS } from "#app/brand";
 import {
   buildUnavailableModelError,
   hasProviderKeyForModel,
   selectFallbackModelIfNeeded,
 } from "#app/utils/byokFallback";
 import { log } from "#app/utils/cli";
+import { hasEnvVar } from "#app/utils/env";
 import {
-  OPENAI_COMPATIBLE_BASE_URL_ENV,
   isOpenAiCompatibleRoute,
+  OPENAI_COMPATIBLE_BASE_URL_ENV,
 } from "#app/utils/openaiCompatible";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/vertex";
-import { hasEnvVar } from "#app/utils/env";
 
 function hasClaudeCodeAuth(): boolean {
   return hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN") || hasEnvVar("ANTHROPIC_API_KEY");
@@ -98,9 +98,7 @@ function resolveSlug(slug: string): string | undefined {
  *      (e.g. `bedrock/byok`) defer to a separate env var (`BEDROCK_MODEL_ID`).
  *   3. undefined — agent will auto-select.
  */
-export function resolveModel(ctx: {
-  slug?: string | undefined;
-}): string | undefined {
+export function resolveModel(ctx: { slug?: string | undefined }): string | undefined {
   const envModel = process.env.INFRAWEAVER_MODEL?.trim();
   if (envModel) {
     return resolveSlug(envModel) ?? envModel;
@@ -124,31 +122,21 @@ export function resolveAgent(ctx: { model?: string | undefined }): Agent {
     if (envAgent in agents) {
       return agents[envAgent as keyof typeof agents];
     }
-    log.warning(
-      `» unknown INFRAWEAVER_AGENT="${envAgent}" — falling through to auto-select`,
-    );
+    log.warning(`» unknown INFRAWEAVER_AGENT="${envAgent}" — falling through to auto-select`);
   }
 
   // 2. Bedrock routing: when BEDROCK_MODEL_ID is the resolved model, route
   //    Anthropic IDs through claude-code (which supports Bedrock natively
   //    once CLAUDE_CODE_USE_BEDROCK=1) and everything else through opencode's
   //    `amazon-bedrock` provider.
-  if (
-    ctx.model &&
-    hasBedrockAuth() &&
-    process.env[BEDROCK_MODEL_ID_ENV]?.trim() === ctx.model
-  ) {
+  if (ctx.model && hasBedrockAuth() && process.env[BEDROCK_MODEL_ID_ENV]?.trim() === ctx.model) {
     return isBedrockAnthropicId(ctx.model) ? agents.claude : agents.opencode;
   }
 
   // 3. Vertex routing: same shape as Bedrock, but Anthropic Vertex IDs are
   //    anchored `claude-*` IDs and non-Anthropic models use opencode's
   //    `google-vertex` provider.
-  if (
-    ctx.model &&
-    hasVertexAuth() &&
-    process.env[VERTEX_MODEL_ID_ENV]?.trim() === ctx.model
-  ) {
+  if (ctx.model && hasVertexAuth() && process.env[VERTEX_MODEL_ID_ENV]?.trim() === ctx.model) {
     return isVertexAnthropicId(ctx.model) ? agents.claude : agents.opencode;
   }
 
@@ -207,9 +195,7 @@ export function resolveModelWithGating(input: {
   const decision = selectFallbackModelIfNeeded({
     resolvedModel: initialModel,
     authorized: input.authorized,
-    providerKeyPresent: initialModel
-      ? hasProviderKeyForModel(initialModel)
-      : false,
+    providerKeyPresent: initialModel ? hasProviderKeyForModel(initialModel) : false,
     agentName: initialAgent.name,
   });
 

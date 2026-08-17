@@ -16,17 +16,14 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { EvidenceSubject } from "@infraweaver-io/attest/envelope";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { OSCAL_FILE, PRODUCT_NAME } from "#app/brand";
-import {
-  type AssessmentScorecard,
-  runAssessmentPipeline,
-} from "#app/mcp/assess";
+import { type AssessmentScorecard, runAssessmentPipeline } from "#app/mcp/assess";
 import type { CrosswalkReport } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import type { EvidenceSubject } from "#app/mcp/terraform/evidence";
 import type { Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
@@ -102,11 +99,7 @@ const NS = "https://infraweaver.io/ns/oscal";
  * Shared with the CycloneDX VEX emitter ([[vex]]) — both artefacts keep the
  * pure/deterministic stance of the evidence builder. */
 export function deterministicUuid(seed: string): string {
-  const hex = createHash("sha256")
-    .update(seed)
-    .digest("hex")
-    .slice(0, 32)
-    .split("");
+  const hex = createHash("sha256").update(seed).digest("hex").slice(0, 32).split("");
   hex[12] = "5"; // version 5 (name-based)
   hex[16] = ((Number.parseInt(hex[16] ?? "0", 16) & 0x3) | 0x8).toString(16); // RFC 4122 variant
   const u = hex.join("");
@@ -151,9 +144,7 @@ export function buildOscalAssessmentResults(args: {
     for (const c of e.controls) {
       controlIds.add(c.control);
       findings.push({
-        uuid: deterministicUuid(
-          `finding|${seed}|${e.concern_id}|${c.framework}|${c.control}`,
-        ),
+        uuid: deterministicUuid(`finding|${seed}|${e.concern_id}|${c.framework}|${c.control}`),
         title: `${c.control} — ${c.title}`,
         description: `${e.rule_id} indicates control "${c.title}" (${c.framework}) is not satisfied.`,
         target: {
@@ -170,9 +161,7 @@ export function buildOscalAssessmentResults(args: {
     }
   }
 
-  const includeControls = [...controlIds]
-    .sort()
-    .map((id) => ({ "control-id": id }));
+  const includeControls = [...controlIds].sort().map((id) => ({ "control-id": id }));
 
   return {
     "assessment-results": {
@@ -221,9 +210,7 @@ export const TerraformEmitOscalParams = type({
   "output_path?": type.string.describe(
     `where to write the OSCAL Assessment Results (default: ./${DEFAULT_OSCAL_PATH}). Commit it so the compliance/ path is the auditable, GRC-importable trail.`,
   ),
-  "severity_threshold?": type(
-    "'critical' | 'high' | 'medium' | 'low' | 'info'",
-  ).describe(
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
@@ -244,10 +231,7 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
     execute: execute(async ({ output_path, severity_threshold }) => {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
-      const { cwd, scorecard, crosswalk } = runAssessmentPipeline(
-        ctx,
-        threshold,
-      );
+      const { cwd, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard as
       // terraform_emit_evidence / terraform_emit_sarif).

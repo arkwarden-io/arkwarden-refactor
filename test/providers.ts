@@ -10,9 +10,15 @@
  * per-alias CLI smoke can't see.
  *
  * `coverage` lists the source files that, when changed, should rerun this
- * provider's flagship + every alias of this provider. `src/models.ts` is
- * included on every entry — touching the resolution table reruns all model
- * tests (simple model; matches the per-PR-precision answer from planning).
+ * provider's flagship + every alias of this provider.
+ *
+ * KNOWN GAP: the alias/resolution table used to be `src/models.ts` and was
+ * listed on every entry, so touching it reran all model tests. It now lives in
+ * `@infraweaver-io/models/catalog`, which no repo-relative glob can watch. A
+ * catalog change therefore does NOT trigger `models-live` from this repo any
+ * more, and the packages repo must dispatch it on publish. Adding `package.json`
+ * here is deliberately NOT the fix — these matrices make live model API calls,
+ * so every Dependabot bump would spend real money.
  *
  * adding a new provider:
  *   1. add an entry here with the flagship slug, agent harness, coverage globs
@@ -31,18 +37,14 @@ export type ProviderEntry = {
   coverage: string[];
 };
 
-const SHARED_OPENCODE_COVERAGE = [
-  "src/models.ts",
-  "src/agents/opencode.ts",
-  "src/agents/opencodePlugin.ts",
-];
+const SHARED_OPENCODE_COVERAGE = ["src/agents/opencode.ts", "src/agents/opencodePlugin.ts"];
 
 export const providers: ProviderEntry[] = [
   {
     name: "anthropic",
     flagship: "anthropic/claude-sonnet",
     agent: "claude",
-    coverage: ["src/models.ts", "src/agents/claude.ts"],
+    coverage: ["src/agents/claude.ts"],
   },
   {
     name: "openai",

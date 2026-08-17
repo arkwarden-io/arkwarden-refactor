@@ -29,7 +29,7 @@ export function formatMcpToolRef(agentId: AgentId, toolName: string): string {
 }
 
 // model alias registry lives in models.ts — re-exported here for shared access
-export type { ModelAlias, ModelProvider, ProviderConfig } from "#app/models";
+export type { ModelAlias, ModelProvider, ProviderConfig } from "@infraweaver-io/models/catalog";
 export {
   DEFAULT_PROXY_MODEL,
   getAutoSelectHintModel,
@@ -44,7 +44,7 @@ export {
   resolveDisplayAlias,
   resolveModelSlug,
   resolveOpenRouterModel,
-} from "#app/models";
+} from "@infraweaver-io/models/catalog";
 
 // tool permission types shared with server dispatch
 export type ToolPermission = "disabled" | "enabled";
@@ -75,13 +75,7 @@ export interface WorkflowPermissions {
 
 // permission level for the author who triggered the event
 // matches GitHub's permission levels: admin > write > maintain > triage > read > none
-export type AuthorPermission =
-  | "admin"
-  | "maintain"
-  | "write"
-  | "triage"
-  | "read"
-  | "none";
+export type AuthorPermission = "admin" | "maintain" | "write" | "triage" | "read" | "none";
 
 // base interface for common payload event fields
 interface BasePayloadEvent {

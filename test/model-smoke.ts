@@ -18,8 +18,8 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { modelAliases, resolveCliModel } from "@infraweaver-io/models/catalog";
 import { config } from "dotenv";
-import { modelAliases, resolveCliModel } from "#app/models";
 import { installFromNpmTarball } from "#app/utils/install";
 import { getDevDependencyVersion } from "#app/utils/version";
 
@@ -59,10 +59,7 @@ async function plan(slug: string): Promise<Plan> {
   // e.g. opencode/mimo-v2-pro-free → opencode/big-pickle) hit their replacement
   // instead of the dead resolve target. mirrors production via resolveCliModel.
   const cliModel = resolveCliModel(slug);
-  if (!cliModel)
-    throw new Error(
-      `model-smoke: fallback chain for "${slug}" is broken or cyclic`,
-    );
+  if (!cliModel) throw new Error(`model-smoke: fallback chain for "${slug}" is broken or cyclic`);
 
   // anthropic/* aliases run through claude-code in production; everything else
   // (openai, google, xai, deepseek, moonshot, opencode, openrouter) runs through
@@ -195,8 +192,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error(
-    err instanceof Error ? (err.stack ?? err.message) : String(err),
-  );
+  console.error(err instanceof Error ? (err.stack ?? err.message) : String(err));
   process.exit(1);
 });

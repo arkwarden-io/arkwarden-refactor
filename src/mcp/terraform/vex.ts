@@ -18,13 +18,13 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import type { EvidenceSubject } from "@infraweaver-io/attest/envelope";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME, TOOL_NAME, VEX_FILE } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import type { EvidenceSubject } from "#app/mcp/terraform/evidence";
 import {
   buildInTotoStatement,
   keylessBundlePath,
@@ -125,9 +125,7 @@ const HONESTY_NOTE =
   "only. `not_affected` is never emitted: an unfired control is a coverage gap, not a clearance.";
 
 /** the five-status verdict → CycloneDX impact-analysis state (honest subset). */
-export function vexAnalysisState(
-  status: ConcernVerificationStatus,
-): VexAnalysisState {
+export function vexAnalysisState(status: ConcernVerificationStatus): VexAnalysisState {
   return status === "fail" ? "exploitable" : "in_triage";
 }
 
@@ -238,9 +236,7 @@ export function buildVexDocument(args: {
           : []),
       ],
     },
-    components: [...fileRefs.values()].sort((a, b) =>
-      a.name.localeCompare(b.name),
-    ),
+    components: [...fileRefs.values()].sort((a, b) => a.name.localeCompare(b.name)),
     vulnerabilities,
   };
 }
@@ -249,9 +245,7 @@ export const TerraformEmitVexParams = type({
   "output_path?": type.string.describe(
     `where to write the CycloneDX VEX (default: ./${DEFAULT_VEX_PATH}). Commit it so the compliance/ path is the auditable trail.`,
   ),
-  "severity_threshold?": type(
-    "'critical' | 'high' | 'medium' | 'low' | 'info'",
-  ).describe(
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
@@ -295,9 +289,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
           commit: gh.sha,
         },
         generatedAt: new Date().toISOString(),
-        signature: signingKey
-          ? signatureMetadata(signingKey, basename(sigPath))
-          : null,
+        signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,
       });
       const bytes = `${JSON.stringify(doc, null, 2)}\n`;
       // the default compliance/ dir may not exist yet on a first run.
@@ -305,8 +297,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       writeFileSync(target, bytes);
       // same signing contract as the evidence bundle: detached signature over
       // the exact bytes the artefact holds on disk.
-      if (signingKey)
-        writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
+      if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
 
       // Second tier: keyless Sigstore attestation of the VEX (opt-in, CI-only,
       // best-effort — same contract as terraform_emit_evidence). Binds the exact
@@ -326,13 +317,8 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
           });
           const sigstoreBundle = await keylessSignStatement(statement);
           keylessBundleFile = keylessBundlePath(target);
-          writeFileSync(
-            keylessBundleFile,
-            `${JSON.stringify(sigstoreBundle, null, 2)}\n`,
-          );
-          log.info(
-            `» terraform_emit_vex: keyless Sigstore attestation → ${keylessBundleFile}`,
-          );
+          writeFileSync(keylessBundleFile, `${JSON.stringify(sigstoreBundle, null, 2)}\n`);
+          log.info(`» terraform_emit_vex: keyless Sigstore attestation → ${keylessBundleFile}`);
         } catch (e) {
           log.warning(
             `» terraform_emit_vex: keyless signing failed (VEX still emitted): ${e instanceof Error ? e.message : String(e)}`,
@@ -341,9 +327,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       }
       log.info(
         `» terraform_emit_vex: ${doc.vulnerabilities.length} vulnerability statement(s) → ${target}` +
-          (signingKey
-            ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)`
-            : ""),
+          (signingKey ? ` (signed ed25519, key ${signingKey.fingerprint.slice(0, 16)}…)` : ""),
       );
       return toolOk({
         output_path: target,
@@ -357,9 +341,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
             }
           : {}),
         keyless_signed: keylessBundleFile !== undefined,
-        ...(keylessBundleFile
-          ? { keyless_bundle_path: keylessBundleFile }
-          : {}),
+        ...(keylessBundleFile ? { keyless_bundle_path: keylessBundleFile } : {}),
         note: `${basename(target)} is CycloneDX ${CYCLONEDX_SPEC_VERSION} (ECMA-424 2nd ed.), written inside the ${CYCLONEDX_COMPATIBLE_SPEC_VERSION} structural subset so older consumers still parse it — attach it to the compliance trail or feed it to an SBOM-aware scanner.`,
       });
     }),

@@ -4,7 +4,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { modelAliases, type ProviderConfig, providers } from "#app/models";
+import { modelAliases, type ProviderConfig, providers } from "@infraweaver-io/models/catalog";
 
 const TIMEOUT_MS = 60_000;
 const PROMPT = "respond with just the word hello";

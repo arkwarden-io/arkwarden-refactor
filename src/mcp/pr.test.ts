@@ -1,3 +1,4 @@
+import { $ } from "@infraweaver-io/sandbox/shell";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertUnderOpenPrCaps,
@@ -14,9 +15,8 @@ import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
 import { INFRAWEAVER_DIVIDER } from "#app/utils/buildInfraweaverFooter";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
-import { $ } from "#app/utils/shell";
 
-vi.mock("#app/utils/shell", () => ({
+vi.mock("@infraweaver-io/sandbox/shell", () => ({
   $: vi.fn(() => "feature-branch"),
 }));
 
@@ -55,29 +55,20 @@ describe("pickBaseBranch (deterministic base: declared → default → main → 
   });
 
   it("prefers main when neither a declaration nor a default branch is known", () => {
-    expect(pickBaseBranch({ mainExists: true, masterExists: true })).toBe(
-      "main",
-    );
+    expect(pickBaseBranch({ mainExists: true, masterExists: true })).toBe("main");
   });
 
   it("falls back to master when main does not exist", () => {
-    expect(pickBaseBranch({ mainExists: false, masterExists: true })).toBe(
-      "master",
-    );
+    expect(pickBaseBranch({ mainExists: false, masterExists: true })).toBe("master");
   });
 
   it("ultimately defaults to main", () => {
-    expect(pickBaseBranch({ mainExists: false, masterExists: false })).toBe(
-      "main",
-    );
+    expect(pickBaseBranch({ mainExists: false, masterExists: false })).toBe("main");
   });
 });
 
 describe("resolveBaseBranch (ctx wiring; git not probed when a declaration or default exists)", () => {
-  const ctx = (over: {
-    baseBranch?: string;
-    defaultBranch?: string;
-  }): ToolContext =>
+  const ctx = (over: { baseBranch?: string; defaultBranch?: string }): ToolContext =>
     ({
       payload: { baseBranch: over.baseBranch },
       repo: { data: { default_branch: over.defaultBranch } },
@@ -88,18 +79,16 @@ describe("resolveBaseBranch (ctx wiring; git not probed when a declaration or de
   });
 
   it("prefers the explicit base_branch override", () => {
-    expect(
-      resolveBaseBranch(ctx({ baseBranch: "release", defaultBranch: "main" })),
-    ).toBe("release");
+    expect(resolveBaseBranch(ctx({ baseBranch: "release", defaultBranch: "main" }))).toBe(
+      "release",
+    );
     expect(shellMock).not.toHaveBeenCalled();
   });
 
   it("trims the override", () => {
-    expect(
-      resolveBaseBranch(
-        ctx({ baseBranch: "  release  ", defaultBranch: "main" }),
-      ),
-    ).toBe("release");
+    expect(resolveBaseBranch(ctx({ baseBranch: "  release  ", defaultBranch: "main" }))).toBe(
+      "release",
+    );
   });
 
   it("uses the repository default branch when no override is set", () => {
@@ -140,14 +129,8 @@ type ToolResultShape = {
   isError?: boolean;
 };
 
-async function runTool(
-  t: { execute?: unknown },
-  params: unknown,
-): Promise<ToolResultShape> {
-  const exec = t.execute as (
-    p: unknown,
-    c: unknown,
-  ) => Promise<ToolResultShape>;
+async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
+  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -250,9 +233,7 @@ describe("UpdatePullRequestBodyTool", () => {
     };
     expect(sent.body.startsWith("body text")).toBe(true);
     expect(sent.body).not.toContain("stale");
-    expect(sent.body.indexOf(INFRAWEAVER_DIVIDER)).toBe(
-      sent.body.lastIndexOf(INFRAWEAVER_DIVIDER),
-    );
+    expect(sent.body.indexOf(INFRAWEAVER_DIVIDER)).toBe(sent.body.lastIndexOf(INFRAWEAVER_DIVIDER));
   });
 
   it("repairs a double-escaped body (no real newlines) before sending", async () => {
@@ -343,9 +324,7 @@ describe("CreatePullRequestTool", () => {
 
   it("swallows a failed review request and still succeeds", async () => {
     const { ctx, octokit } = makeToolCtx({ triggerer: "octocat" });
-    octokit.rest.pulls.requestReviewers.mockRejectedValueOnce(
-      new Error("cannot review own PR"),
-    );
+    octokit.rest.pulls.requestReviewers.mockRejectedValueOnce(new Error("cannot review own PR"));
     const result = await runTool(CreatePullRequestTool(ctx), {
       title: "t",
       body: "b",
@@ -428,9 +407,7 @@ describe("REST write-tool scope binding", () => {
     });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(
-      /scoped to #5; refusing to update the body of #6/,
-    );
+    expect(result.content[0].text).toMatch(/scoped to #5; refusing to update the body of #6/);
     expect(octokit.rest.pulls.update).not.toHaveBeenCalled();
   });
 

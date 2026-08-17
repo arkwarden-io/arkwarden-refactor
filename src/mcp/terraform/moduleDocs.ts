@@ -27,21 +27,18 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
+import { $ } from "@infraweaver-io/sandbox/shell";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { collectModuleInterface, type ModuleInterface } from "#app/mcp/modules";
-import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
-import { $ } from "#app/utils/shell";
 import packageJson from "#package.json" with { type: "json" };
 
-export type ModuleDocsVerdict =
-  | "equivalence-proven"
-  | "equivalence-failed"
-  | "proposed-unproven";
+export type ModuleDocsVerdict = "equivalence-proven" | "equivalence-failed" | "proposed-unproven";
 
 export interface ModuleDocsRefactorInput {
   /** every relocated address, `from → to` — from terraform_generate_moved. */
@@ -82,10 +79,7 @@ function escapeCell(text: string | null): string {
 }
 
 function moduleName(moduleDir: string): string {
-  return (
-    moduleDir.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ??
-    moduleDir
-  );
+  return moduleDir.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? moduleDir;
 }
 
 /**
@@ -276,8 +270,7 @@ export function TerraformModuleDocsTool(ctx: LocalToolContext) {
         : proposed_unproven
           ? "proposed-unproven"
           : undefined;
-      const refactor =
-        verdict === undefined ? undefined : { moves: moves ?? [], verdict };
+      const refactor = verdict === undefined ? undefined : { moves: moves ?? [], verdict };
 
       const readme = buildModuleReadme({
         moduleDir: module_dir,

@@ -5,7 +5,7 @@ import type { PrepOptions } from "#app/prep/types";
 
 vi.mock("node:fs", () => ({
   existsSync: vi.fn(() => false),
-  readFileSync: vi.fn(() => "[build-system]\nrequires = [\"setuptools\"]\n"),
+  readFileSync: vi.fn(() => '[build-system]\nrequires = ["setuptools"]\n'),
 }));
 
 vi.mock("#app/utils/cli", () => ({
@@ -20,13 +20,13 @@ vi.mock("#app/utils/cli", () => ({
   },
 }));
 
-vi.mock("#app/utils/subprocess", () => ({
+vi.mock("@infraweaver-io/sandbox/subprocess", () => ({
   spawn: vi.fn(),
 }));
 
 import { existsSync, readFileSync } from "node:fs";
+import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import type { PythonPrepResult } from "#app/prep/types";
-import { spawn } from "#app/utils/subprocess";
 
 const existsSyncMock = vi.mocked(existsSync);
 const readFileSyncMock = vi.mocked(readFileSync);
@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // restore the default installable-pyproject content (a prior test may have
   // overridden it via setPyproject; clearAllMocks doesn't reset implementations).
-  setPyproject("[build-system]\nrequires = [\"setuptools\"]\n");
+  setPyproject('[build-system]\nrequires = ["setuptools"]\n');
 });
 
 /** run() is typed as the PrepResult union; narrow to the python shape */
@@ -117,7 +117,7 @@ describe("installPythonDependencies.shouldRun", () => {
   it("is true for a pyproject.toml that declares a [build-system]", async () => {
     routeSpawn({ available: ["python3"] });
     filesPresent("pyproject.toml");
-    setPyproject("[build-system]\nrequires = [\"hatchling\"]\n");
+    setPyproject('[build-system]\nrequires = ["hatchling"]\n');
     await expect(installPythonDependencies.shouldRun()).resolves.toBe(true);
   });
 });

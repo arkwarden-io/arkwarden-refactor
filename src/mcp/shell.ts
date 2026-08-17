@@ -1,22 +1,17 @@
 // changes to shell security (filterEnv, spawnShell) should be reflected in
 // docs/security-model.md (regenerate with `pnpm docs:security`)
-import {
-  type ChildProcess,
-  type StdioOptions,
-  spawn,
-  spawnSync,
-} from "node:child_process";
+import { type ChildProcess, type StdioOptions, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, openSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
-import { resolveEnv } from "#app/utils/secrets";
 
 export const ShellParams = type({
   command: "string",
@@ -71,14 +66,10 @@ function detectSandboxMethod(): SandboxMethod {
 
   // try unprivileged unshare first (works on some systems)
   try {
-    const result = spawnSync(
-      "unshare",
-      ["--pid", "--fork", "--mount-proc", "true"],
-      {
-        timeout: 5000,
-        stdio: "ignore",
-      },
-    );
+    const result = spawnSync("unshare", ["--pid", "--fork", "--mount-proc", "true"], {
+      timeout: 5000,
+      stdio: "ignore",
+    });
     if (result.status === 0) {
       detectedSandboxMethod = "unshare";
       log.debug("PID namespace isolation enabled (unprivileged unshare)");
@@ -90,14 +81,10 @@ function detectSandboxMethod(): SandboxMethod {
 
   // sudo unshare (works on GHA runners)
   try {
-    const result = spawnSync(
-      "sudo",
-      ["unshare", "--pid", "--fork", "--mount-proc", "true"],
-      {
-        timeout: 5000,
-        stdio: "ignore",
-      },
-    );
+    const result = spawnSync("sudo", ["unshare", "--pid", "--fork", "--mount-proc", "true"], {
+      timeout: 5000,
+      stdio: "ignore",
+    });
     if (result.status === 0) {
       detectedSandboxMethod = "sudo-unshare";
       log.debug("PID namespace isolation enabled (sudo unshare)");
@@ -467,9 +454,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
       const cwd = params.working_directory ?? process.cwd();
       // "enabled" widens the command surface, not credential access: inherit
       // still denies secret-bearing names, so no shell mode exposes a secret.
-      const env = resolveEnv(
-        ctx.payload.shell === "enabled" ? "inherit" : "restricted",
-      );
+      const env = resolveEnv(ctx.payload.shell === "enabled" ? "inherit" : "restricted");
 
       if (params.background) {
         const tempDir = getTempDir();
@@ -566,9 +551,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
       const finalExitCode = exitCode ?? (timedOut ? 124 : -1);
       const trimmed = output.trim();
       if (finalExitCode !== 0) {
-        log.info(
-          `shell command failed with exit code ${finalExitCode}: ${params.command}`,
-        );
+        log.info(`shell command failed with exit code ${finalExitCode}: ${params.command}`);
         if (trimmed) log.info(`output: ${trimmed}`);
       }
 
@@ -582,9 +565,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
 }
 
 export const KillBackgroundParams = type({
-  handle: type.string.describe(
-    "The handle of the background process to kill (e.g., bg-a1b2c3d4)",
-  ),
+  handle: type.string.describe("The handle of the background process to kill (e.g., bg-a1b2c3d4)"),
 });
 
 export function KillBackgroundTool(ctx: ToolContext) {

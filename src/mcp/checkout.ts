@@ -1,25 +1,22 @@
 import { createHash } from "node:crypto";
 import { statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { countLines, createDiffCoverageState } from "@infraweaver-io/ci/diffCoverage";
+import { $git, $gitFetchWithDeepen } from "@infraweaver-io/ci/gitAuth";
+import { retry } from "@infraweaver-io/core/retry";
+import { $ } from "@infraweaver-io/sandbox/shell";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
-import type {
-  GitHubToolContext,
-  GitToolContext,
-} from "#app/mcp/capabilityContext";
+import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";
 import { rejectIfLeadingDash } from "#app/mcp/git";
 import { commentableLinesForFile } from "#app/mcp/review";
 import { execute, tool } from "#app/mcp/shared";
 import { fenceUntrusted } from "#app/mcp/untrustedContent";
-import { log } from "#app/utils/cli";
 import { createChangeImpactArtifact } from "#app/utils/changeImpact";
-import { countLines, createDiffCoverageState } from "#app/utils/diffCoverage";
+import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
-import { $git, $gitFetchWithDeepen } from "#app/utils/gitAuth";
 import { executeLifecycleHook } from "#app/utils/lifecycle";
 import { computeIncrementalDiff } from "#app/utils/rangeDiff";
-import { retry } from "#app/utils/retry";
-import { $ } from "#app/utils/shell";
 
 /**
  * checkout_pr genuinely spans two capabilities: it reads the PR + its files over
@@ -30,8 +27,7 @@ import { $ } from "#app/utils/shell";
 type CheckoutToolContext = GitHubToolContext &
   GitToolContext & { postCheckoutScript: string | null };
 
-type PullFile =
-  RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"][number];
+type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"][number];
 
 export type FormatFilesResult = {
   content: string;
@@ -48,9 +44,7 @@ export type FetchAndFormatPrDiffResult = FormatFilesResult & {
  * | OLD | NEW | TYPE | code
  * returns both the formatted content and a TOC with line ranges per file.
  */
-export function formatFilesWithLineNumbers(
-  files: PullFile[],
-): FormatFilesResult {
+export function formatFilesWithLineNumbers(files: PullFile[]): FormatFilesResult {
   const output: string[] = [];
   const tocEntries: Array<{
     filename: string;
@@ -116,9 +110,7 @@ export function formatFilesWithLineNumbers(
         if (changeType === "\\") {
           output.push(line); // pass through as-is
         } else {
-          output.push(
-            `| ${padNum(oldLine)} | ${padNum(newLine)} |   | ${code}`,
-          );
+          output.push(`| ${padNum(oldLine)} | ${padNum(newLine)} |   | ${code}`);
           oldLine++;
           newLine++;
         }
@@ -268,9 +260,7 @@ async function createTempBranch(params: CreateTempBranchParams) {
   };
 }
 
-async function ensureBeforeShaReachable(
-  params: EnsureBeforeShaParams,
-): Promise<boolean> {
+async function ensureBeforeShaReachable(params: EnsureBeforeShaParams): Promise<boolean> {
   try {
     $("git", ["cat-file", "-t", params.sha], { log: false });
     log.debug(`» before_sha ${params.sha.slice(0, 7)} is reachable`);
@@ -281,9 +271,7 @@ async function ensureBeforeShaReachable(
 
   const tempBranch = `infraweaver/tmp/${params.sha.slice(0, 12)}`;
   try {
-    log.debug(
-      `» before_sha ${params.sha.slice(0, 7)} not reachable, creating temp branch...`,
-    );
+    log.debug(`» before_sha ${params.sha.slice(0, 7)} not reachable, creating temp branch...`);
     await using _ref = await createTempBranch({
       octokit: params.octokit,
       owner: params.owner,
@@ -292,21 +280,14 @@ async function ensureBeforeShaReachable(
       ref: tempBranch,
     });
     await $gitFetchWithDeepen(
-      [
-        "--no-tags",
-        ...(params.isShallow ? ["--depth=1"] : []),
-        "origin",
-        tempBranch,
-      ],
+      ["--no-tags", ...(params.isShallow ? ["--depth=1"] : []), "origin", tempBranch],
       { token: params.gitToken },
       `before_sha temp branch ${tempBranch}`,
     );
     log.debug(`» fetched before_sha via temp branch ${tempBranch}`);
     return true;
   } catch (e) {
-    log.debug(
-      `» failed to fetch before_sha: ${e instanceof Error ? e.message : String(e)}`,
-    );
+    log.debug(`» failed to fetch before_sha: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
 }
@@ -514,9 +495,7 @@ export async function checkoutPrBranch(
         delaysMs: PULL_REF_RETRY_DELAYS_MS,
         label: `pull/${pr.number}/head fetch`,
         shouldRetry: (e) =>
-          PULL_REF_MISSING_PATTERN.test(
-            e instanceof Error ? e.message : String(e),
-          ),
+          PULL_REF_MISSING_PATTERN.test(e instanceof Error ? e.message : String(e)),
       },
     );
 
@@ -583,9 +562,7 @@ export async function checkoutPrBranch(
       );
     } catch {
       deepenDepth = 1000;
-      log.debug(
-        `» compare API failed, falling back to --deepen=${deepenDepth}`,
-      );
+      log.debug(`» compare API failed, falling back to --deepen=${deepenDepth}`);
     }
     // deepen after both branches are fetched so the merge base is reachable from both sides
     if (deepenDepth) {
@@ -607,15 +584,11 @@ export async function checkoutPrBranch(
     // add fork as a named remote (suppress logging to avoid "error: remote already exists" spam)
     try {
       $("git", ["remote", "add", remoteName, forkUrl], { log: false });
-      log.debug(
-        `» added remote '${remoteName}' for fork ${pr.headRepoFullName}`,
-      );
+      log.debug(`» added remote '${remoteName}' for fork ${pr.headRepoFullName}`);
     } catch {
       // remote already exists, update its URL
       $("git", ["remote", "set-url", remoteName, forkUrl], { log: false });
-      log.debug(
-        `» updated remote '${remoteName}' for fork ${pr.headRepoFullName}`,
-      );
+      log.debug(`» updated remote '${remoteName}' for fork ${pr.headRepoFullName}`);
     }
 
     // set branch push config so `git push` knows where to push
@@ -623,14 +596,8 @@ export async function checkoutPrBranch(
       log: false,
     });
     // set merge ref so git knows the remote branch name (may differ from local)
-    $(
-      "git",
-      ["config", `branch.${localBranch}.merge`, `refs/heads/${pr.headRef}`],
-      { log: false },
-    );
-    log.debug(
-      `» configured branch '${localBranch}' to push to '${remoteName}/${pr.headRef}'`,
-    );
+    $("git", ["config", `branch.${localBranch}.merge`, `refs/heads/${pr.headRef}`], { log: false });
+    log.debug(`» configured branch '${localBranch}' to push to '${remoteName}/${pr.headRef}'`);
 
     // warn if maintainer can't modify (push will likely fail)
     if (!pr.maintainerCanModify) {
@@ -644,11 +611,7 @@ export async function checkoutPrBranch(
     $("git", ["config", `branch.${localBranch}.pushRemote`, "origin"], {
       log: false,
     });
-    $(
-      "git",
-      ["config", `branch.${localBranch}.merge`, `refs/heads/${pr.headRef}`],
-      { log: false },
-    );
+    $("git", ["config", `branch.${localBranch}.merge`, `refs/heads/${pr.headRef}`], { log: false });
   }
 
   // update toolState
@@ -701,9 +664,7 @@ function describeHead(h: InitialHead): string {
 }
 
 export function CheckoutPrTool(ctx: CheckoutToolContext) {
-  const runCheckout = async (
-    pull_number: number,
-  ): Promise<CheckoutPrResult> => {
+  const runCheckout = async (pull_number: number): Promise<CheckoutPrResult> => {
     const prResponse = await ctx.octokit.rest.pulls.get({
       owner: ctx.repo.owner,
       repo: ctx.repo.name,
@@ -763,16 +724,11 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
 
     // fetch PR files and format with line numbers
     const formatResult = await fetchAndFormatPrDiff(ctx, pull_number);
-    const diffPreview = formatResult.content
-      .split("\n")
-      .slice(0, 100)
-      .join("\n");
+    const diffPreview = formatResult.content.split("\n").slice(0, 100).join("\n");
     log.debug(`formatted diff preview (first 100 lines):\n${diffPreview}`);
     const diffPath = join(tempDir, `pr-${pull_number}-${headShort}.diff`);
     writeFileSync(diffPath, formatResult.content);
-    log.debug(
-      `wrote diff to ${diffPath} (${formatResult.content.length} bytes)`,
-    );
+    log.debug(`wrote diff to ${diffPath} (${formatResult.content.length} bytes)`);
     ctx.toolState.diffCoverage = createDiffCoverageState({
       diffPath,
       totalLines: countLines({ content: formatResult.content }),
@@ -789,9 +745,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     // Opt out with INFRAWEAVER_DISABLE_CHANGE_IMPACT=1.
     let impactPath: string | undefined;
     if (process.env.INFRAWEAVER_DISABLE_CHANGE_IMPACT === "1") {
-      log.debug(
-        "» change impact disabled by INFRAWEAVER_DISABLE_CHANGE_IMPACT",
-      );
+      log.debug("» change impact disabled by INFRAWEAVER_DISABLE_CHANGE_IMPACT");
     } else {
       try {
         const impact = createChangeImpactArtifact({
@@ -808,19 +762,14 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
           );
         }
       } catch (err) {
-        log.warning(
-          `» change impact skipped: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        log.warning(`» change impact skipped: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
     // cache commentable-lines snapshot so review-time validation matches what
     // GitHub will anchor to (commit_id=checkoutSha), even if the PR is updated
     // between checkout and review.
-    const cached = new Map<
-      string,
-      ReturnType<typeof commentableLinesForFile>
-    >();
+    const cached = new Map<string, ReturnType<typeof commentableLinesForFile>>();
     for (const file of formatResult.files) {
       cached.set(file.filename, commentableLinesForFile(file.patch));
     }
@@ -854,17 +803,12 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     let commitLogUnavailable = false;
     try {
       commitCount = parseInt(
-        $("git", ["rev-list", "--count", baseRange], { log: false }).trim() ||
-          "0",
+        $("git", ["rev-list", "--count", baseRange], { log: false }).trim() || "0",
         10,
       );
-      commitLog = $(
-        "git",
-        ["log", "--oneline", `--max-count=${COMMIT_LOG_MAX}`, baseRange],
-        {
-          log: false,
-        },
-      );
+      commitLog = $("git", ["log", "--oneline", `--max-count=${COMMIT_LOG_MAX}`, baseRange], {
+        log: false,
+      });
     } catch (err) {
       commitLogUnavailable = true;
       log.debug(
@@ -908,9 +852,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
       // up to 200 lines of it, and a commit message is a natural place to
       // address the reviewer. Fenced rather than neutralised because the log is
       // read as a whole and its line structure carries the meaning.
-      commitLog: commitLog
-        ? fenceUntrusted("PR commit subjects", commitLog)
-        : commitLog,
+      commitLog: commitLog ? fenceUntrusted("PR commit subjects", commitLog) : commitLog,
       commitLogTruncated,
       commitLogUnavailable,
       hookWarning: checkoutResult.hookWarning,
@@ -948,9 +890,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     execute: execute(async ({ pull_number }) => {
       const inFlight = inFlightCheckouts.get(pull_number);
       if (inFlight) {
-        log.info(
-          `» checkout_pr({pull_number:${pull_number}}) already in flight — sharing result`,
-        );
+        log.info(`» checkout_pr({pull_number:${pull_number}}) already in flight — sharing result`);
         return inFlight;
       }
 
@@ -982,8 +922,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
       if (initialHead) {
         const currentHead = captureInitialHead(process.cwd());
         const targetBranch = `pr-${pull_number}`;
-        const onTarget =
-          currentHead.kind === "branch" && currentHead.name === targetBranch;
+        const onTarget = currentHead.kind === "branch" && currentHead.name === targetBranch;
         const onInitial = headsEqual(currentHead, initialHead);
         if (!onTarget && !onInitial) {
           const recoverCmd =

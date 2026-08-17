@@ -1,5 +1,9 @@
+import {
+  DEFAULT_PROXY_MODEL,
+  modelAliases,
+  resolveDisplayAlias,
+} from "@infraweaver-io/models/catalog";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROXY_MODEL, modelAliases, resolveDisplayAlias } from "#app/models";
 
 // ── catalog drift tests ─────────────────────────────────────────────────────
 //

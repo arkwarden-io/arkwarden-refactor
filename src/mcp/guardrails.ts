@@ -1,6 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { resolveEnv } from "@infraweaver-io/core/secrets";
+import { globToRegex, isPathAllowed } from "@infraweaver-io/sandbox/glob";
+import { $ } from "@infraweaver-io/sandbox/shell";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
 import { walkFilesBySuffix, walkTfFiles } from "#app/mcp/modules";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
@@ -15,8 +18,6 @@ import { log } from "#app/utils/cli";
 import type { OctokitWithPlugins } from "#app/utils/github";
 import type { ResolvedPayload } from "#app/utils/payload";
 import type { RunContextData } from "#app/utils/runContextData";
-import { resolveEnv } from "#app/utils/secrets";
-import { $ } from "#app/utils/shell";
 import { resolveToolSelection } from "#app/utils/toolSelection";
 
 /**
@@ -144,45 +145,6 @@ export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
   // scoped to that mode rather than opened for every guarded mode.
   if (ctx.toolState.selectedMode === COST_OPTIMIZATION_MODE) base.push(...COST_ALLOWED_PATHS);
   return base;
-}
-
-/**
- * Compile a glob to an anchored RegExp. Supports `**` (any path segments,
- * including the `**\/` "zero or more leading dirs" idiom), `*` (within a
- * segment), and `?`. Sufficient for the path allow-list patterns
- * (`**\/*.tf`, `modules/**`, `*.tfvars`).
- */
-export function globToRegex(glob: string): RegExp {
-  let re = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i]!;
-    if (c === "*") {
-      if (glob[i + 1] === "*") {
-        if (glob[i + 2] === "/") {
-          re += "(?:.*/)?";
-          i += 2;
-        } else {
-          re += ".*";
-          i += 1;
-        }
-      } else {
-        re += "[^/]*";
-      }
-    } else if (c === "?") {
-      re += "[^/]";
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal regex metacharacters, not a template interpolation
-    } else if (".+^${}()|[]\\".includes(c)) {
-      re += `\\${c}`;
-    } else {
-      re += c;
-    }
-  }
-  return new RegExp(`^${re}$`);
-}
-
-export function isPathAllowed(path: string, globs: string[]): boolean {
-  const normalized = path.replace(/\\/g, "/").replace(/^\.\//, "");
-  return globs.some((g) => globToRegex(g).test(normalized));
 }
 
 /** the run-entry commit sha, used as the baseline for "what this run changed". */

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { $git, $gitFetchWithDeepen } from "@infraweaver-io/ci/gitAuth";
+import { $ } from "@infraweaver-io/sandbox/shell";
 import { regex } from "arkregex";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -17,9 +19,7 @@ import { execute, tool } from "#app/mcp/shared";
 import type { StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
-import { $git, $gitFetchWithDeepen } from "#app/utils/gitAuth";
 import { executeLifecycleHook, type LifecycleHookFailure } from "#app/utils/lifecycle";
-import { $ } from "#app/utils/shell";
 
 type PushDestination = {
   remoteName: string;

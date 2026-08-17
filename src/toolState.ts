@@ -1,15 +1,15 @@
-import { DispatchRecorder } from "#app/agents/dispatchMetrics";
-import type { AgentUsage } from "#app/agents/usage";
-import { type ScanSession, createScanSession } from "#app/mcp/terraform/scanSession";
-import type { PrepResult } from "#app/prep/types";
-import type { AgentDiagnostic } from "#app/utils/agentHangReport";
-import { log } from "#app/utils/cli";
-import type { DiffCoverageState } from "#app/utils/diffCoverage";
+import type { DiffCoverageState } from "@infraweaver-io/ci/diffCoverage";
 import {
   type ProgressComment,
   type ProgressCommentType,
   parseProgressComment,
-} from "#app/utils/progressComment";
+} from "@infraweaver-io/ci/progressComment";
+import type { AgentUsage } from "@infraweaver-io/models/usage";
+import { DispatchRecorder } from "#app/agents/dispatchMetrics";
+import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";
+import type { PrepResult } from "#app/prep/types";
+import type { AgentDiagnostic } from "#app/utils/agentHangReport";
+import { log } from "#app/utils/cli";
 import type { UserFacingLanguage } from "#app/utils/payload";
 import type { TodoTracker } from "#app/utils/todoTracking";
 

@@ -2,13 +2,13 @@ import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { $ } from "@infraweaver-io/sandbox/shell";
 import { BOT_EMAIL, BOT_LOGIN, PRODUCT_SLUG } from "#app/brand";
 import type { ShellPermission } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { OctokitWithPlugins } from "#app/utils/github";
 import { isInsideDocker } from "#app/utils/globals";
-import { $ } from "#app/utils/shell";
 
 export interface SetupOptions {
   tempDir: string;
@@ -127,15 +127,9 @@ export function setupTestRepo(options: SetupOptions): void {
   if (process.env.CI || isInsideDocker) {
     const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
     if (!token) {
-      throw new Error(
-        "GITHUB_TOKEN or GH_TOKEN is required for https clone in ci or docker",
-      );
+      throw new Error("GITHUB_TOKEN or GH_TOKEN is required for https clone in ci or docker");
     }
-    $("git", [
-      "clone",
-      `https://x-access-token:${token}@github.com/${repo}.git`,
-      tempDir,
-    ]);
+    $("git", ["clone", `https://x-access-token:${token}@github.com/${repo}.git`, tempDir]);
   } else {
     $("git", ["clone", `git@github.com:${repo}.git`, tempDir]);
   }
@@ -173,15 +167,12 @@ export function removeIncludeIfEntries(repoDir: string): void {
   const env = envScopedToRepo();
   let configOutput: string;
   try {
-    configOutput = execSync(
-      "git config --local --get-regexp -z ^includeif\\.",
-      {
-        cwd: repoDir,
-        encoding: "utf-8",
-        stdio: "pipe",
-        env,
-      },
-    );
+    configOutput = execSync("git config --local --get-regexp -z ^includeif\\.", {
+      cwd: repoDir,
+      encoding: "utf-8",
+      stdio: "pipe",
+      env,
+    });
   } catch {
     log.debug("» no includeIf credential entries to remove");
     return;
@@ -259,8 +250,7 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
     }
 
     const shouldSetDefaults =
-      !currentEmail ||
-      currentEmail === "github-actions[bot]@users.noreply.github.com";
+      !currentEmail || currentEmail === "github-actions[bot]@users.noreply.github.com";
 
     if (shouldSetDefaults) {
       // plain noreply email with no numeric account id — the upstream id
@@ -292,21 +282,16 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
   } catch (error) {
     // If git config fails, log warning but don't fail the action
     // This can happen if we're not in a git repo or git isn't available
-    log.info(
-      `Failed to set git config: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    log.info(`Failed to set git config: ${error instanceof Error ? error.message : String(error)}`);
   }
 
   // 2. setup authentication
   // remove existing git auth headers that actions/checkout might have set
   try {
-    execSync(
-      "git config --local --unset-all http.https://github.com/.extraheader",
-      {
-        cwd: repoDir,
-        stdio: "pipe",
-      },
-    );
+    execSync("git config --local --unset-all http.https://github.com/.extraheader", {
+      cwd: repoDir,
+      stdio: "pipe",
+    });
     log.info("» removed existing authentication headers");
   } catch {
     log.debug("» no existing authentication headers to remove");

@@ -1,8 +1,5 @@
 import { type } from "arktype";
-import {
-  isGuardedModeName,
-  partitionStatefulDestroy,
-} from "#app/mcp/guardrails";
+import { isGuardedModeName, partitionStatefulDestroy } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { resolveRoots } from "#app/mcp/terraform/paths";
@@ -22,13 +19,7 @@ import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
 
-const PLAN_JSON_ARGS = [
-  "plan",
-  "-input=false",
-  "-no-color",
-  "-lock=false",
-  "-json",
-];
+const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
 
 interface RootPlanOutcome {
   ran: boolean;
@@ -41,15 +32,11 @@ interface RootPlanOutcome {
 
 /** init + plan (+ a stability re-plan + a human-readable plan) in a SINGLE root.
  * Used by terraform_plan once per discovered root. */
-function planOneRoot(
-  absDir: string,
-  creds: Record<string, string>,
-): RootPlanOutcome {
+function planOneRoot(absDir: string, creds: Record<string, string>): RootPlanOutcome {
   // `terraform` when installed, else `tofu` (identical plan CLI, resolved by
   // runTf) — an OpenTofu-only runner keeps the plan gate instead of skipping it.
   const init = runTf(["init", "-input=false", "-no-color"], absDir, creds);
-  if (init.missing)
-    return { ran: false, skipReason: "terraform (or tofu) not installed" };
+  if (init.missing) return { ran: false, skipReason: "terraform (or tofu) not installed" };
   if (init.status !== 0) {
     return {
       ran: false,
@@ -65,8 +52,7 @@ function planOneRoot(
   }
   const summary = parseTerraformPlanJson(plan.stdout);
   const hasChanges =
-    summary.add + summary.change + summary.destroy > 0 ||
-    summary.changed.length > 0;
+    summary.add + summary.change + summary.destroy > 0 || summary.changed.length > 0;
 
   // stability: re-plan once and compare (only when there's a change).
   let stable = true;
@@ -74,10 +60,7 @@ function planOneRoot(
   if (hasChanges) {
     const plan2 = runTf(PLAN_JSON_ARGS, absDir, creds);
     if (plan2.status === 0) {
-      const s = comparePlanStability(
-        summary,
-        parseTerraformPlanJson(plan2.stdout),
-      );
+      const s = comparePlanStability(summary, parseTerraformPlanJson(plan2.stdout));
       stable = s.stable;
       stabilityReason = s.reason;
     }
@@ -85,11 +68,7 @@ function planOneRoot(
   // human-readable plan for the PR <details> block (separate non-json run).
   let planText: string | undefined;
   if (hasChanges) {
-    const readable = runTf(
-      ["plan", "-input=false", "-no-color", "-lock=false"],
-      absDir,
-      creds,
-    );
+    const readable = runTf(["plan", "-input=false", "-no-color", "-lock=false"], absDir, creds);
     if (readable.status === 0 && readable.stdout.trim())
       planText = readable.stdout.trim().slice(0, 12_000);
   }
@@ -150,7 +129,7 @@ const CLOUD_CRED_NAMES = new Set([
 // subprocess. `AWS_BEARER_TOKEN_BEDROCK` (Amazon Bedrock) matches `AWS_`;
 // `AZURE_OPENAI_*` matches `AZURE_`. NB `AWS_REGION` (also a Bedrock env var) is
 // a legitimate cloud/terraform setting and is intentionally NOT denied. Keep in
-// sync with the provider `envVars` in src/models.ts.
+// sync with the provider `envVars` in @infraweaver-io/models/catalog.
 const LLM_CRED_DENY = new Set([
   "AWS_BEARER_TOKEN_BEDROCK",
   "AZURE_OPENAI_API_KEY",
@@ -162,11 +141,7 @@ export function collectCloudCredentials(): Record<string, string> {
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
     if (LLM_CRED_DENY.has(k)) continue; // never leak a model-provider key, even if it matches a cloud prefix
-    if (
-      CLOUD_CRED_PREFIXES.some((p) => k.startsWith(p)) ||
-      CLOUD_CRED_NAMES.has(k)
-    )
-      env[k] = v;
+    if (CLOUD_CRED_PREFIXES.some((p) => k.startsWith(p)) || CLOUD_CRED_NAMES.has(k)) env[k] = v;
   }
   return env;
 }
@@ -174,19 +149,13 @@ export function collectCloudCredentials(): Record<string, string> {
 export const TerraformPlanParams = type({});
 
 export interface PlanRunners {
-  planOneRoot: (
-    absDir: string,
-    creds: Record<string, string>,
-  ) => RootPlanOutcome;
+  planOneRoot: (absDir: string, creds: Record<string, string>) => RootPlanOutcome;
   hasCloudCredentials: () => boolean;
 }
 
 const realRunners: PlanRunners = { planOneRoot, hasCloudCredentials };
 
-export async function runPlan(
-  ctx: LocalToolContext,
-  runners: PlanRunners = realRunners,
-) {
+export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = realRunners) {
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (!runners.hasCloudCredentials()) {
     return skipResult(
@@ -217,8 +186,7 @@ export async function runPlan(
   const ran = perRoot.filter((p) => p.outcome.ran);
   if (ran.length === 0) {
     // every root skipped — surface the first reason (e.g. not installed / init failed).
-    const reason =
-      perRoot[0]?.outcome.skipReason ?? "no terraform root could be planned";
+    const reason = perRoot[0]?.outcome.skipReason ?? "no terraform root could be planned";
     const code = reason.includes("not installed")
       ? "terraform_not_installed"
       : reason.includes("init failed")
@@ -255,8 +223,7 @@ export async function runPlan(
     allowReplace,
   );
   const pushWillBlock =
-    isGuardedModeName(ctx.toolState.selectedMode) &&
-    blockedDestructive.length > 0;
+    isGuardedModeName(ctx.toolState.selectedMode) && blockedDestructive.length > 0;
   // record the blast tier + idempotency for the confidence label.
   session.lastBlastTier = blastRadius.tier;
   session.lastIdempotent = agg.idempotent;
@@ -277,15 +244,10 @@ export async function runPlan(
   const planTextParts = ran
     .filter((p) => p.outcome.planText)
     .map((p) =>
-      ran.length > 1
-        ? `### Root: ${p.dir}\n${p.outcome.planText}`
-        : p.outcome.planText,
+      ran.length > 1 ? `### Root: ${p.dir}\n${p.outcome.planText}` : p.outcome.planText,
     );
-  const planText = planTextParts.length
-    ? planTextParts.join("\n\n").slice(0, 20_000)
-    : undefined;
-  const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome
-    .stabilityReason;
+  const planText = planTextParts.length ? planTextParts.join("\n\n").slice(0, 20_000) : undefined;
+  const idempotencyWarning = ran.find((p) => !p.outcome.stable)?.outcome.stabilityReason;
 
   // deterministic escalation to human review.
   const escalationReasons: string[] = [];
@@ -299,8 +261,7 @@ export async function runPlan(
       `${classified.stateful.length} stateful resource(s) would be destroyed/replaced`,
     );
   }
-  if (!agg.idempotent)
-    escalationReasons.push("non-deterministic plan (perpetual-diff smell)");
+  if (!agg.idempotent) escalationReasons.push("non-deterministic plan (perpetual-diff smell)");
 
   log.info(
     `» terraform_plan: +${agg.add} ~${agg.change} -${agg.destroy} across ${ran.length} root(s) ` +
@@ -326,9 +287,7 @@ export async function runPlan(
     // `allow_replace` (what the push-time guardrail would block), and whether
     // a push in this mode would actually be blocked — so a committing mode can
     // abandon before the wasted commit/push instead of failing at push.
-    ...(blockedDestructive.length
-      ? { blocked_destructive: blockedDestructive }
-      : {}),
+    ...(blockedDestructive.length ? { blocked_destructive: blockedDestructive } : {}),
     push_will_block: pushWillBlock,
     // how much this fix touches; `high` should force human review.
     blast_radius: blastRadius,
@@ -341,9 +300,7 @@ export async function runPlan(
     refactor_safe: isPureMovePlan(agg),
     // deterministic escalation to human review.
     needs_human: escalationReasons.length > 0,
-    ...(escalationReasons.length
-      ? { needs_human_reasons: escalationReasons }
-      : {}),
+    ...(escalationReasons.length ? { needs_human_reasons: escalationReasons } : {}),
     // full human-readable plan(s) for a collapsed <details> block.
     ...(planText ? { plan_text: planText } : {}),
     // roots where plan couldn't run (no backend creds for that root, etc.).

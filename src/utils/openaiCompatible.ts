@@ -1,4 +1,4 @@
-import { OPENAI_COMPATIBLE_MODEL_ID_ENV } from "#app/models";
+import { OPENAI_COMPATIBLE_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
 import { readEnv } from "#app/utils/env";
 
 /** endpoint base URL for the `openai-compatible/byok` route (e.g. an Ollama, vLLM,
@@ -26,8 +26,12 @@ export function isOpenAiCompatibleRoute(model: string | undefined): boolean {
 }
 
 /** When the route is active, the opencode model string is `openai-compatible/<id>`. */
-export function resolveOpenAiCompatibleOpenCodeModel(model: string | undefined): string | undefined {
-  return isOpenAiCompatibleRoute(model) && model ? `${OPENAI_COMPATIBLE_PROVIDER}/${model}` : undefined;
+export function resolveOpenAiCompatibleOpenCodeModel(
+  model: string | undefined,
+): string | undefined {
+  return isOpenAiCompatibleRoute(model) && model
+    ? `${OPENAI_COMPATIBLE_PROVIDER}/${model}`
+    : undefined;
 }
 
 /**

@@ -7,7 +7,10 @@ const readOidcCredsMock = vi.fn<() => { requestUrl: string; requestToken: string
 const onExitSignalMock = vi.fn((_handler: unknown) => removeSignalHandlerMock);
 const removeSignalHandlerMock = vi.fn();
 
-const OIDC_CREDS = { requestUrl: "https://oidc.example/req?api-version=1", requestToken: "oidc-rt" };
+const OIDC_CREDS = {
+  requestUrl: "https://oidc.example/req?api-version=1",
+  requestToken: "oidc-rt",
+};
 
 vi.mock("@actions/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@actions/core")>()),
@@ -28,7 +31,7 @@ vi.mock("#app/utils/globals", () => ({
   },
 }));
 
-vi.mock("#app/utils/exitHandler", () => ({
+vi.mock("@infraweaver-io/sandbox/exitHandler", () => ({
   onExitSignal: (handler: unknown) => onExitSignalMock(handler),
 }));
 

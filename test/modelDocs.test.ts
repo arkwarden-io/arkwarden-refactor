@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { renderModelDocs } from "../scripts/generate-model-docs.ts";
 
 // Drift guard for docs/models.md: the file is generated from the alias
-// registry in src/models.ts, so any catalog change (new model, preferred
+// registry in @infraweaver-io/models/catalog, so any catalog change (new model, preferred
 // flip, resolve bump, deprecation) must ship with a regenerated doc.
 // Failing here means: run `pnpm docs:models` and commit the result.
 describe("docs/models.md", () => {

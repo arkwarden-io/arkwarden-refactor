@@ -1,4 +1,14 @@
 import { performance } from "node:perf_hooks";
+import {
+  DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
+  DEFAULT_ACTIVITY_TIMEOUT_MS,
+} from "@infraweaver-io/sandbox/activity";
+
+/**
+ * Re-exported so the budgets named here cannot drift from the ones `spawn()`
+ * actually enforces.
+ */
+export { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS, DEFAULT_ACTIVITY_TIMEOUT_MS };
 
 function isMonitorDebugEnabled(): boolean {
   return (
@@ -7,15 +17,6 @@ function isMonitorDebugEnabled(): boolean {
     process.env.LOG_LEVEL === "debug"
   );
 }
-
-/**
- * generic `spawn()` idle default for ordinary short-lived subprocesses (prep
- * probes, package-manager invocations, dependency installs). these should be
- * producing output steadily, so a comparatively tight budget catches a wedged
- * command promptly. the long-silent-tool tolerance the agent harnesses need
- * lives in AGENT_ACTIVITY_TIMEOUT_MS, applied explicitly at those sites.
- */
-export const DEFAULT_ACTIVITY_TIMEOUT_MS = 300_000;
 
 /**
  * flat idle budget for the agent activity watchdog (the outer process-output
@@ -27,7 +28,6 @@ export const DEFAULT_ACTIVITY_TIMEOUT_MS = 300_000;
  * genuinely hung run is only GitHub Actions minutes, not tokens.
  */
 export const AGENT_ACTIVITY_TIMEOUT_MS = 900_000;
-export const DEFAULT_ACTIVITY_CHECK_INTERVAL_MS = 5_000;
 
 /**
  * chunks whose every non-empty line matches one of these patterns do not

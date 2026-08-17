@@ -1,8 +1,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { killTrackedChildren, setSignalHandler } from "@infraweaver-io/sandbox/subprocess";
 import { config } from "dotenv";
-import { killTrackedChildren, setSignalHandler } from "#app/utils/subprocess";
 import {
   type AgentResult,
   agents,
@@ -167,9 +167,7 @@ type CanceledValidationContext = {
   signal: NodeJS.Signals;
 };
 
-function buildCanceledValidation(
-  ctx: CanceledValidationContext,
-): ValidationResult {
+function buildCanceledValidation(ctx: CanceledValidationContext): ValidationResult {
   return {
     test: ctx.testInfo.name,
     agent: ctx.agent,
@@ -184,9 +182,7 @@ const MAX_RETRIES = 2;
 const RATE_LIMIT_BACKOFF_MS = 60_000; // 1 minute for rate limits
 const FLAKY_RETRY_BACKOFF_MS = 5_000; // 5 seconds for transient failures
 
-type RetryDecision =
-  | { retry: false }
-  | { retry: true; reason: string; backoffMs: number };
+type RetryDecision = { retry: false } | { retry: true; reason: string; backoffMs: number };
 
 /**
  * determine if a failed test run should be retried.
@@ -218,10 +214,7 @@ function isRateLimited(output: string): boolean {
   return RATE_LIMIT_PATTERNS.some((p) => p.test(output));
 }
 
-function shouldRetry(
-  result: AgentResult,
-  validation: ValidationResult,
-): RetryDecision {
+function shouldRetry(result: AgentResult, validation: ValidationResult): RetryDecision {
   // rate limit / quota exhaustion: agent never got to run properly
   if (!result.success && isRateLimited(result.output)) {
     return {
@@ -250,18 +243,14 @@ function shouldRetry(
     const rateLimited = isRateLimited(result.output);
     return {
       retry: true,
-      reason: rateLimited
-        ? "rate limited (set_output cascade)"
-        : "set_output not called (cascade)",
+      reason: rateLimited ? "rate limited (set_output cascade)" : "set_output not called (cascade)",
       backoffMs: rateLimited ? RATE_LIMIT_BACKOFF_MS : FLAKY_RETRY_BACKOFF_MS,
     };
   }
 
   // set_output was called (or test has no set_output check) — if any other check
   // failed, that's a genuine test failure with real data, not a cascade. don't retry.
-  const otherCheckFailed = validation.checks.some(
-    (c) => !c.passed && c.name !== "set_output",
-  );
+  const otherCheckFailed = validation.checks.some((c) => !c.passed && c.name !== "set_output");
   if (otherCheckFailed) {
     return { retry: false };
   }
@@ -425,8 +414,7 @@ async function main(): Promise<void> {
   }
 
   // determine which agents to run
-  const agentsToRun =
-    parsed.agentFilters.length > 0 ? parsed.agentFilters : [...agents];
+  const agentsToRun = parsed.agentFilters.length > 0 ? parsed.agentFilters : [...agents];
 
   // build list of test runs
   type TestRun = { testInfo: TestInfo; agent: string };
@@ -459,9 +447,7 @@ async function main(): Promise<void> {
   // describe what we're running
   const runTestNames = [...new Set(runs.map((r) => r.testInfo.name))];
   const runAgentNames = [...new Set(runs.map((r) => r.agent))];
-  console.log(
-    `running ${runTestNames.join(", ")} for: ${runAgentNames.join(", ")}\n`,
-  );
+  console.log(`running ${runTestNames.join(", ")} for: ${runAgentNames.join(", ")}\n`);
 
   const cancelState: CancelState = { canceled: false, signal: null };
   const results = new Map<string, ValidationResult>();
@@ -508,16 +494,13 @@ async function main(): Promise<void> {
 
   // run tests with limited concurrency to avoid overwhelming agent APIs
   const maxConcurrency = 5;
-  const validations = await runWithConcurrencyLimit(
-    runs,
-    maxConcurrency,
-    (run) =>
-      runTestForAgent({
-        testInfo: run.testInfo,
-        agent: run.agent,
-        cancelState,
-        results,
-      }),
+  const validations = await runWithConcurrencyLimit(runs, maxConcurrency, (run) =>
+    runTestForAgent({
+      testInfo: run.testInfo,
+      agent: run.agent,
+      cancelState,
+      results,
+    }),
   );
 
   if (!cancelState.canceled) {

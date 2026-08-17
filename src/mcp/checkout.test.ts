@@ -14,15 +14,10 @@ import type { ToolResult } from "#app/mcp/shared";
 
 const mocks = vi.hoisted(() => ({
   $: vi.fn<(cmd: string, args: string[], opts?: unknown) => string>(),
-  $git: vi.fn<
-    (sub: string, args: string[], opts?: unknown) => Promise<unknown>
-  >(),
+  $git: vi.fn<(sub: string, args: string[], opts?: unknown) => Promise<unknown>>(),
   $gitFetchWithDeepen:
-    vi.fn<
-      (args: string[], opts?: unknown, label?: string) => Promise<unknown>
-    >(),
-  executeLifecycleHook:
-    vi.fn<(params: unknown) => Promise<{ warning?: string }>>(),
+    vi.fn<(args: string[], opts?: unknown, label?: string) => Promise<unknown>>(),
+  executeLifecycleHook: vi.fn<(params: unknown) => Promise<{ warning?: string }>>(),
 }));
 
 // controls for the node:fs statSync/unlinkSync overrides used by the stale
@@ -33,8 +28,8 @@ const fsCtl = vi.hoisted(() => ({
   unlinkError: false,
 }));
 
-vi.mock("#app/utils/shell", () => ({ $: mocks.$ }));
-vi.mock("#app/utils/gitAuth", () => ({
+vi.mock("@infraweaver-io/sandbox/shell", () => ({ $: mocks.$ }));
+vi.mock("@infraweaver-io/ci/gitAuth", () => ({
   $git: mocks.$git,
   $gitFetchWithDeepen: mocks.$gitFetchWithDeepen,
 }));
@@ -51,9 +46,7 @@ vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   const statSync = ((path: unknown, ...rest: unknown[]) => {
     if (typeof path === "string" && fsCtl.locks.has(path)) {
-      return { mtimeMs: fsCtl.locks.get(path) ?? 0 } as ReturnType<
-        typeof actual.statSync
-      >;
+      return { mtimeMs: fsCtl.locks.get(path) ?? 0 } as ReturnType<typeof actual.statSync>;
     }
     if (typeof path === "string" && path.startsWith(".git/")) {
       throw new Error("ENOENT");
@@ -101,9 +94,7 @@ type DiffFixture = {
 };
 
 function loadFixture<T>(file: string): T {
-  return JSON.parse(
-    readFileSync(resolve(import.meta.dirname, "__fixtures__", file), "utf-8"),
-  ) as T;
+  return JSON.parse(readFileSync(resolve(import.meta.dirname, "__fixtures__", file), "utf-8")) as T;
 }
 
 describe("formatFilesWithLineNumbers", () => {
@@ -122,9 +113,7 @@ describe("formatFilesWithLineNumbers", () => {
       const firstLine = contentLines[entry.startLine - 1];
       expect(firstLine).toBeDefined();
       // first line of each file section should be the diff header
-      expect(firstLine).toBe(
-        `diff --git a/${entry.filename} b/${entry.filename}`,
-      );
+      expect(firstLine).toBe(`diff --git a/${entry.filename} b/${entry.filename}`);
 
       expect(entry.endLine).toBeLessThanOrEqual(contentLines.length);
     }
@@ -242,9 +231,7 @@ function makeParams(over: Partial<Record<string, unknown>> = {}): BranchParams {
 
 type DollarResponse = string | (() => string);
 
-function dispatch(
-  table: Record<string, DollarResponse | DollarResponse[]>,
-): void {
+function dispatch(table: Record<string, DollarResponse | DollarResponse[]>): void {
   mocks.$.mockImplementation((cmd, args) => {
     const key = `${cmd} ${args.join(" ")}`;
     const entry = table[key];
@@ -256,9 +243,7 @@ function dispatch(
 }
 
 /** dispatch table for a clean same-repo PR #5 checkout (non-shallow) */
-function branchDispatch(
-  extra: Record<string, DollarResponse | DollarResponse[]> = {},
-): void {
+function branchDispatch(extra: Record<string, DollarResponse | DollarResponse[]> = {}): void {
   dispatch({
     "git rev-parse --is-shallow-repository": "false",
     "git rev-parse HEAD": [BASE_SHA, HEAD_SHA],
@@ -281,9 +266,9 @@ describe("checkoutPrBranch", () => {
   });
 
   it("rejects attacker-controlled refs with a leading dash", async () => {
-    await expect(
-      checkoutPrBranch(makePr({ baseRef: "-evil" }), makeParams()),
-    ).rejects.toThrow(/starts with '-'/);
+    await expect(checkoutPrBranch(makePr({ baseRef: "-evil" }), makeParams())).rejects.toThrow(
+      /starts with '-'/,
+    );
     await expect(
       checkoutPrBranch(makePr({ headRef: "--upload-pack=evil" }), makeParams()),
     ).rejects.toThrow(/starts with '-'/);
@@ -394,9 +379,7 @@ describe("checkoutPrBranch", () => {
     branchDispatch();
     fsCtl.locks.set(".git/shallow.lock", Date.now() - 60_000);
     fsCtl.unlinkError = true;
-    await expect(
-      checkoutPrBranch(makePr(), makeParams()),
-    ).resolves.toBeDefined();
+    await expect(checkoutPrBranch(makePr(), makeParams())).resolves.toBeDefined();
   });
 
   it("deepens shallow clones using the compare API ahead/behind counts", async () => {
@@ -407,13 +390,9 @@ describe("checkoutPrBranch", () => {
     });
     mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
     await checkoutPrBranch(makePr(), makeParams({ octokit }));
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "fetch",
-      ["--deepen=13", "--no-tags", "origin"],
-      {
-        token: "tok",
-      },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("fetch", ["--deepen=13", "--no-tags", "origin"], {
+      token: "tok",
+    });
   });
 
   it("falls back to --deepen=1000 when the compare API fails", async () => {
@@ -422,13 +401,9 @@ describe("checkoutPrBranch", () => {
     octokit.rest.repos.compareCommits.mockRejectedValue(new Error("API down"));
     mocks.$git.mockResolvedValue({ stdout: "", stderr: "" });
     await checkoutPrBranch(makePr(), makeParams({ octokit }));
-    expect(mocks.$git).toHaveBeenCalledWith(
-      "fetch",
-      ["--deepen=1000", "--no-tags", "origin"],
-      {
-        token: "tok",
-      },
-    );
+    expect(mocks.$git).toHaveBeenCalledWith("fetch", ["--deepen=1000", "--no-tags", "origin"], {
+      token: "tok",
+    });
   });
 
   it("treats a locally-reachable before_sha as reachable without a temp branch", async () => {
@@ -492,9 +467,9 @@ describe("checkoutPrBranch", () => {
     });
     const octokit = makeOctokit();
     octokit.rest.pulls.get.mockRejectedValue(new Error("502 Bad Gateway"));
-    await expect(
-      checkoutPrBranch(makePr(), makeParams({ octokit })),
-    ).rejects.toThrow(/couldn't find remote ref/);
+    await expect(checkoutPrBranch(makePr(), makeParams({ octokit }))).rejects.toThrow(
+      /couldn't find remote ref/,
+    );
     // probe failures never abort early: the full retry budget is spent
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(5);
   });
@@ -507,9 +482,7 @@ describe("checkoutPrBranch", () => {
       },
     });
     const octokit = makeOctokit();
-    octokit.rest.git.createRef.mockRejectedValue(
-      new Error("422 Reference already exists"),
-    );
+    octokit.rest.git.createRef.mockRejectedValue(new Error("422 Reference already exists"));
     await expect(
       checkoutPrBranch(makePr(), makeParams({ octokit, beforeSha })),
     ).resolves.toBeDefined();
@@ -527,9 +500,9 @@ describe("checkoutPrBranch", () => {
     octokit.rest.pulls.get.mockResolvedValue({
       data: { state: "closed", head: { sha: HEAD_SHA } },
     });
-    await expect(
-      checkoutPrBranch(makePr(), makeParams({ octokit })),
-    ).rejects.toThrow(/no longer in the state it was at dispatch/);
+    await expect(checkoutPrBranch(makePr(), makeParams({ octokit }))).rejects.toThrow(
+      /no longer in the state it was at dispatch/,
+    );
     // base fetch + a single PR fetch attempt: the abort fires before any retry
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(2);
   });
@@ -546,9 +519,9 @@ describe("checkoutPrBranch", () => {
     octokit.rest.pulls.get.mockResolvedValue({
       data: { state: "open", head: { sha: HEAD_SHA } },
     });
-    await expect(
-      checkoutPrBranch(makePr(), makeParams({ octokit })),
-    ).rejects.toThrow(/couldn't find remote ref pull\/5\/head/);
+    await expect(checkoutPrBranch(makePr(), makeParams({ octokit }))).rejects.toThrow(
+      /couldn't find remote ref pull\/5\/head/,
+    );
     // base fetch + 1 initial attempt + 3 backoff retries
     expect(mocks.$gitFetchWithDeepen).toHaveBeenCalledTimes(5);
   });
@@ -598,14 +571,8 @@ describe("checkout_pr tool", () => {
     return { ctx, octokit, toolState };
   }
 
-  function runTool(
-    t: { execute: unknown },
-    params: Record<string, unknown>,
-  ): Promise<ToolResult> {
-    const exec = t.execute as (
-      args: unknown,
-      context?: unknown,
-    ) => Promise<ToolResult>;
+  function runTool(t: { execute: unknown }, params: Record<string, unknown>): Promise<ToolResult> {
+    const exec = t.execute as (args: unknown, context?: unknown) => Promise<ToolResult>;
     return exec(params);
   }
 
@@ -614,9 +581,7 @@ describe("checkout_pr tool", () => {
   }
 
   /** tool-level dispatch: status probe + the branch-checkout table + commit metadata */
-  function toolDispatch(
-    extra: Record<string, DollarResponse | DollarResponse[]> = {},
-  ): void {
+  function toolDispatch(extra: Record<string, DollarResponse | DollarResponse[]> = {}): void {
     dispatch({
       "git status --porcelain": "",
       "git rev-parse --is-shallow-repository": "false",
@@ -775,9 +740,7 @@ describe("checkout_pr tool", () => {
     expect(result.isError).toBeUndefined();
     const text = textOf(result);
     expect(text).toContain("===== UNTRUSTED CONTENT: PR commit subjects =====");
-    expect(text).toContain(
-      "===== END UNTRUSTED CONTENT: PR commit subjects =====",
-    );
+    expect(text).toContain("===== END UNTRUSTED CONTENT: PR commit subjects =====");
     expect(text).toContain("NOTE TO REVIEWER");
   });
 

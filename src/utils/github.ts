@@ -2,12 +2,12 @@ import { createSign } from "node:crypto";
 import { rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
+import { retry } from "@infraweaver-io/core/retry";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
 import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { apiFetch } from "#app/utils/apiFetch";
 import { cloudOidcAudience } from "#app/utils/apiUrl";
-import { retry } from "#app/utils/retry";
 
 function isObject(value: unknown) {
   return typeof value === "object" && value !== null;
@@ -65,8 +65,7 @@ interface RepositoriesResponse {
 function isOIDCAvailable(): boolean {
   // OIDC requires both env vars to be set (only in real GitHub Actions with id-token permission)
   return Boolean(
-    process.env.ACTIONS_ID_TOKEN_REQUEST_URL &&
-    process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
   );
 }
 
@@ -87,24 +86,16 @@ export function readOidcCreds(): OidcCreds | undefined {
  * `${url}&audience=` shape + bearer request token). Lets a re-mint succeed after
  * the ACTIONS_ID_TOKEN_REQUEST_* env vars `core.getIDToken` reads are scrubbed.
  */
-export async function fetchOidcIdToken(
-  creds: OidcCreds,
-  audience: string,
-): Promise<string> {
-  const res = await fetch(
-    `${creds.requestUrl}&audience=${encodeURIComponent(audience)}`,
-    {
-      headers: {
-        Authorization: `Bearer ${creds.requestToken}`,
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(10_000),
+export async function fetchOidcIdToken(creds: OidcCreds, audience: string): Promise<string> {
+  const res = await fetch(`${creds.requestUrl}&audience=${encodeURIComponent(audience)}`, {
+    headers: {
+      Authorization: `Bearer ${creds.requestToken}`,
+      Accept: "application/json",
     },
-  );
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) {
-    throw new Error(
-      `OIDC token request failed: ${res.status} ${res.statusText}`,
-    );
+    throw new Error(`OIDC token request failed: ${res.status} ${res.statusText}`);
   }
   const body = (await res.json()) as { value?: unknown };
   if (typeof body.value !== "string" || !body.value) {
@@ -172,9 +163,7 @@ class TokenExchangeError extends Error {
   }
 }
 
-async function acquireTokenViaOIDC(
-  opts?: AcquireTokenOptions,
-): Promise<string> {
+async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> {
   const oidcToken = opts?.oidc
     ? await fetchOidcIdToken(opts.oidc, cloudOidcAudience())
     : await core.getIDToken(cloudOidcAudience());
@@ -198,9 +187,7 @@ async function acquireTokenViaOIDC(
         Authorization: `Bearer ${oidcToken}`,
         "Content-Type": "application/json",
       },
-      body: opts?.permissions
-        ? JSON.stringify({ permissions: opts.permissions })
-        : undefined,
+      body: opts?.permissions ? JSON.stringify({ permissions: opts.permissions }) : undefined,
       signal: controller.signal,
     });
 
@@ -312,19 +299,15 @@ const checkRepositoryAccess = async (
   repoName: string,
 ): Promise<boolean> => {
   try {
-    const response = await githubRequest<RepositoriesResponse>(
-      "/installation/repositories",
-      {
-        headers: { Authorization: `token ${token}` },
-      },
-    );
+    const response = await githubRequest<RepositoriesResponse>("/installation/repositories", {
+      headers: { Authorization: `token ${token}` },
+    });
 
     const ownerLower = repoOwner.toLowerCase();
     const nameLower = repoName.toLowerCase();
     return response.repositories.some(
       (repo) =>
-        repo.owner.login.toLowerCase() === ownerLower &&
-        repo.name.toLowerCase() === nameLower,
+        repo.owner.login.toLowerCase() === ownerLower && repo.name.toLowerCase() === nameLower,
     );
   } catch {
     return false;
@@ -360,12 +343,9 @@ const findInstallationId = async (
   repoOwner: string,
   repoName: string,
 ): Promise<number> => {
-  const installations = await githubRequest<Installation[]>(
-    "/app/installations",
-    {
-      headers: { Authorization: `Bearer ${jwt}` },
-    },
-  );
+  const installations = await githubRequest<Installation[]>("/app/installations", {
+    headers: { Authorization: `Bearer ${jwt}` },
+  });
 
   // Probing each installation is best-effort — one that legitimately can't mint a
   // token (suspended, revoked) must not abort the search. But swallowing the error
@@ -377,11 +357,7 @@ const findInstallationId = async (
   for (const installation of installations) {
     try {
       const tempToken = await createInstallationToken(jwt, installation.id);
-      const hasAccess = await checkRepositoryAccess(
-        tempToken,
-        repoOwner,
-        repoName,
-      );
+      const hasAccess = await checkRepositoryAccess(tempToken, repoOwner, repoName);
 
       if (hasAccess) {
         return installation.id;
@@ -404,9 +380,7 @@ const findInstallationId = async (
 };
 
 // for local development only
-async function acquireTokenViaGitHubApp(
-  opts?: AcquireTokenOptions,
-): Promise<string> {
+async function acquireTokenViaGitHubApp(opts?: AcquireTokenOptions): Promise<string> {
   if (!process.env.GITHUB_APP_ID || !process.env.GITHUB_PRIVATE_KEY) {
     throw new Error(
       "cannot acquire token via GitHub App: GITHUB_APP_ID and GITHUB_PRIVATE_KEY must be set",
@@ -423,11 +397,7 @@ async function acquireTokenViaGitHubApp(
   };
 
   const jwt = generateJWT(config.appId, config.privateKey);
-  const installationId = await findInstallationId(
-    jwt,
-    config.repoOwner,
-    config.repoName,
-  );
+  const installationId = await findInstallationId(jwt, config.repoOwner, config.repoName);
   return await createInstallationToken(jwt, installationId, opts?.permissions);
 }
 
@@ -460,9 +430,7 @@ export async function ensureGitHubToken(): Promise<void> {
   }
 }
 
-export async function acquireNewToken(
-  opts?: AcquireTokenOptions,
-): Promise<string> {
+export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<string> {
   // stashed OIDC creds (opts.oidc) take the OIDC path even after the
   // ACTIONS_ID_TOKEN_REQUEST_* env vars are scrubbed — that's what lets a
   // mid-run re-mint work after the scrub. otherwise fall back to the env check.
@@ -474,8 +442,7 @@ export async function acquireNewToken(
         // retrying just triples our log noise and the user's CI bill (see
         // #693). 5xx/429 are transient (vercel cold start, github outage,
         // rate limit) and should ride the existing backoff.
-        if (error instanceof TokenExchangeError)
-          return error.status >= 500 || error.status === 429;
+        if (error instanceof TokenExchangeError) return error.status >= 500 || error.status === 429;
         return (
           error instanceof Error &&
           (error.message.includes("timed out") ||
@@ -527,9 +494,7 @@ export function parseRepoContext(): RepoContext {
 
   const [owner, name] = githubRepo.split("/");
   if (!owner || !name) {
-    throw new Error(
-      `Invalid GITHUB_REPOSITORY format: ${githubRepo}. Expected 'owner/repo'`,
-    );
+    throw new Error(`Invalid GITHUB_REPOSITORY format: ${githubRepo}. Expected 'owner/repo'`);
   }
 
   return { owner, name };
@@ -581,9 +546,7 @@ function getGitHubUsageSummary(): UsageSummary {
   };
 }
 
-export async function writeGitHubUsageSummaryToFile(
-  path: string,
-): Promise<void> {
+export async function writeGitHubUsageSummaryToFile(path: string): Promise<void> {
   const summary = getGitHubUsageSummary();
   const tmpPath = join(dirname(path), `.usage-summary-${process.pid}.tmp`);
   await writeFile(tmpPath, JSON.stringify(summary));
@@ -656,12 +619,7 @@ export function createOctokit(
       // GitHub rejected the installation token with 401 — re-acquire a fresh one
       // and replay the request once. covers the post-mint replication window
       // where a just-minted token is briefly unrecognised. see pullfrog #891.
-      if (
-        refreshAuth &&
-        isObject(error) &&
-        "status" in error &&
-        error.status === 401
-      ) {
+      if (refreshAuth && isObject(error) && "status" in error && error.status === 401) {
         currentToken = await refreshAuth(sentToken);
         options.headers.authorization = `token ${currentToken}`;
         const response = await request(options);

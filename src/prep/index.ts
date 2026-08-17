@@ -1,9 +1,9 @@
 import { performance } from "node:perf_hooks";
+import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import { installNodeDependencies } from "#app/prep/installNodeDependencies";
 import { installPythonDependencies } from "#app/prep/installPythonDependencies";
 import type { PrepDefinition, PrepOptions, PrepResult } from "#app/prep/types";
 import { log } from "#app/utils/cli";
-import { spawn } from "#app/utils/subprocess";
 
 export type { PrepOptions, PrepResult } from "#app/prep/types";
 

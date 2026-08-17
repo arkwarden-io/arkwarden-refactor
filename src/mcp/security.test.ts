@@ -43,8 +43,8 @@ vi.mock("#app/prep/index", async (importOriginal) => {
   return { ...actual, runPrepPhase: runPrepPhaseMock };
 });
 
-vi.mock("#app/utils/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/shell")>();
+vi.mock("@infraweaver-io/sandbox/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@infraweaver-io/sandbox/shell")>();
   return {
     ...actual,
     $: (cmd: string, args: string[]) => {

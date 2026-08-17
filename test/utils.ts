@@ -3,16 +3,15 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { trackChild, untrackChild } from "@infraweaver-io/sandbox/subprocess";
 import { agents as agentMap } from "#app/agents/index";
 import type { Inputs } from "#app/main";
-import { trackChild, untrackChild } from "#app/utils/subprocess";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export const actionDir = join(__dirname, "..");
 
-const LOCAL_TEST_WARNING =
-  "This is a local test - do not post any comments to GitHub.";
+const LOCAL_TEST_WARNING = "This is a local test - do not post any comments to GitHub.";
 
 // reusable prompt for shell tool tests - covers both MCP and internal agent tools
 export function buildShellToolPrompt(command: string): string {
@@ -29,10 +28,7 @@ export type FixtureOptions = {
 };
 
 // type-safe fixture builder with optional local test warning
-export function defineFixture(
-  inputs: Inputs,
-  options?: FixtureOptions,
-): Inputs {
+export function defineFixture(inputs: Inputs, options?: FixtureOptions): Inputs {
   if (options?.localOnly) {
     return {
       ...inputs,
@@ -65,9 +61,7 @@ export function generateTestMarker(envVarName: string): {
 }
 
 // create unique per-agent markers for env vars (useful for cross-agent tests)
-export function generateAgentUuids<T extends string>(
-  envVarNames: T[],
-): AgentUuids<T> {
+export function generateAgentUuids<T extends string>(envVarNames: T[]): AgentUuids<T> {
   // generate unique markers: envVar -> agent -> marker
   const markers = new Map<T, Map<string, string>>();
   for (const envVar of envVarNames) {
@@ -140,9 +134,7 @@ function parseGitHubOutputFile(filePath: string, key: string): string | null {
   } catch {
     return null;
   }
-  const pattern = new RegExp(
-    `${key}<<(ghadelimiter_[\\w-]+)\\n([\\s\\S]*?)\\n\\1`,
-  );
+  const pattern = new RegExp(`${key}<<(ghadelimiter_[\\w-]+)\\n([\\s\\S]*?)\\n\\1`);
   const match = content.match(pattern);
   if (!match) return null;
   return match[2]!;
@@ -183,9 +175,7 @@ const DEFAULT_TEST_TIMEOUT = "10m";
 
 // run agent and stream output with prefix labels
 // note: activity timeout is enforced in action main and subprocess utils
-export async function runAgentStreaming(
-  options: RunStreamingOptions,
-): Promise<AgentResult> {
+export async function runAgentStreaming(options: RunStreamingOptions): Promise<AgentResult> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     const prefix = getPrefix({ test: options.test, agent: options.agent });
@@ -228,16 +218,12 @@ export async function runAgentStreaming(
       GITHUB_OUTPUT: githubOutputFile,
     };
 
-    const child = spawn(
-      "node",
-      ["dev-run.ts", "--raw", JSON.stringify(fixture)],
-      {
-        cwd: actionDir,
-        env: subEnv as Record<string, string>,
-        stdio: "pipe",
-        detached: true,
-      },
-    );
+    const child = spawn("node", ["dev-run.ts", "--raw", JSON.stringify(fixture)], {
+      cwd: actionDir,
+      env: subEnv as Record<string, string>,
+      stdio: "pipe",
+      detached: true,
+    });
 
     // track child for cleanup on Ctrl+C
     trackChild({ child, killGroup: true });
@@ -308,9 +294,7 @@ export function validateResult(
 
   // for tests with expectFailure: passed = agent failed AND all validation checks pass
   // for normal tests: passed = agent succeeded AND all validation checks pass
-  const passed = options.expectFailure
-    ? !result.success && allPassed
-    : result.success && allPassed;
+  const passed = options.expectFailure ? !result.success && allPassed : result.success && allPassed;
 
   return {
     test: options.test,
@@ -361,14 +345,10 @@ export interface TestRunnerOptions {
 export type TestTag = "adhoc" | "agnostic" | "security";
 
 export function printSingleValidation(validation: ValidationResult): void {
-  const checksStr = validation.checks
-    .map((c) => `${c.name}=${c.passed ? "✓" : "✗"}`)
-    .join(" ");
+  const checksStr = validation.checks.map((c) => `${c.name}=${c.passed ? "✓" : "✗"}`).join(" ");
   const color = AGENT_COLORS[validation.agent] ?? "";
   const canceledNote = validation.canceled ? " (canceled)" : "";
-  const skippedNote = validation.skipped
-    ? ` (skipped: ${validation.skipReason ?? ""})`
-    : "";
+  const skippedNote = validation.skipped ? ` (skipped: ${validation.skipReason ?? ""})` : "";
   console.log(
     `\n${color}[${validation.test}][${validation.agent}]${RESET} ${checksStr}${canceledNote}${skippedNote}`,
   );

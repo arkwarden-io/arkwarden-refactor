@@ -3,13 +3,10 @@
 // Kept as a separate module so this config surface stays unit-testable in
 // isolation (see `./opencodeShared.test.ts`).
 
-import {
-  REVIEWER_AGENT_NAME,
-  REVIEWER_SYSTEM_PROMPT,
-} from "#app/agents/reviewer";
-import { PRIMARY_DOMAIN, PRODUCT_NAME } from "#app/brand";
+import { modelAliases } from "@infraweaver-io/models/catalog";
+import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 import { deriveSubagentModels } from "#app/agents/subagentModels";
-import { modelAliases } from "#app/models";
+import { PRIMARY_DOMAIN, PRODUCT_NAME } from "#app/brand";
 import { log } from "#app/utils/cli";
 import { installFromNpmTarball } from "#app/utils/install";
 import { getAuthorizedModels } from "#app/utils/openCodeModels";
@@ -33,10 +30,7 @@ export type OpenCodeConfig = {
  * Gemini alias to `thinkingLevel: "high"`. Sourced from the model registry so
  * adding/renaming a Google alias in `action/models.ts` flows through automatically.
  */
-export function geminiHighThinkingOverrides(): Record<
-  string,
-  { options: object }
-> {
+export function geminiHighThinkingOverrides(): Record<string, { options: object }> {
   return Object.fromEntries(
     modelAliases
       .filter((a) => a.provider === "google")
@@ -67,9 +61,7 @@ export function buildReviewerAgentConfig(
         "Reads only — no writes, no state-changing shell or MCP calls, no nested subagent dispatch.",
       mode: "subagent",
       prompt: REVIEWER_SYSTEM_PROMPT,
-      ...(overrides.reviewer !== undefined
-        ? { model: overrides.reviewer }
-        : {}),
+      ...(overrides.reviewer !== undefined ? { model: overrides.reviewer } : {}),
     },
   };
 }
@@ -84,9 +76,7 @@ export function buildReviewerAgentConfig(
  * OS via the postinstall script. Callers pass the binPath that matches their
  * pinned version so a v1↔v2 swap can't silently install the wrong file.
  */
-export async function installOpencodeCli(params: {
-  binPath: string;
-}): Promise<string> {
+export async function installOpencodeCli(params: { binPath: string }): Promise<string> {
   return await installFromNpmTarball({
     packageName: "opencode-ai",
     version: getDevDependencyVersion("opencode-ai"),
@@ -112,9 +102,8 @@ export function autoSelectModel(): string | undefined {
     // orchestrator pick. mirrors the selectable-list filter in
     // components/ModelSelector.tsx.
     const match =
-      modelAliases.find(
-        (a) => !a.hidden && a.preferred && authorized.has(a.resolve),
-      ) ?? modelAliases.find((a) => !a.hidden && authorized.has(a.resolve));
+      modelAliases.find((a) => !a.hidden && a.preferred && authorized.has(a.resolve)) ??
+      modelAliases.find((a) => !a.hidden && authorized.has(a.resolve));
     if (match) {
       log.info(
         `» model: ${match.resolve} (auto-selected${match.preferred ? " — preferred" : ""} curated match)`,
@@ -127,8 +116,6 @@ export function autoSelectModel(): string | undefined {
     );
   }
 
-  log.warning(
-    `» no model resolved. letting OpenCode auto-select. ${AUTO_SELECT_WARNING}`,
-  );
+  log.warning(`» no model resolved. letting OpenCode auto-select. ${AUTO_SELECT_WARNING}`);
   return undefined;
 }

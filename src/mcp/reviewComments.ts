@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isTransientServerError, retry } from "@infraweaver-io/core/retry";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
@@ -10,7 +11,6 @@ import { stripExistingFooter } from "#app/utils/buildInfraweaverFooter";
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 import { isInfraweaver } from "#app/utils/payload";
-import { isTransientServerError, retry } from "#app/utils/retry";
 
 /**
  * A GraphQL review-thread fetch worth retrying: an HTTP 5xx / network blip
@@ -144,15 +144,12 @@ export async function countOutstandingInfraweaverThreads(input: {
   for (let page = 0; page < 50; page += 1) {
     const response: OutstandingThreadsResponse = await retry(
       () =>
-        input.octokit.graphql<OutstandingThreadsResponse>(
-          OUTSTANDING_THREADS_QUERY,
-          {
-            owner: input.owner,
-            name: input.name,
-            prNumber: input.pullNumber,
-            cursor,
-          },
-        ),
+        input.octokit.graphql<OutstandingThreadsResponse>(OUTSTANDING_THREADS_QUERY, {
+          owner: input.owner,
+          name: input.name,
+          prNumber: input.pullNumber,
+          cursor,
+        }),
       {
         delaysMs: [500, 2_000],
         shouldRetry: isTransientGraphqlError,
@@ -303,13 +300,9 @@ function extractCommentedLines(
 
   for (const [i, dl] of diffLines.entries()) {
     // include if: within target range, OR it's an "other side" line adjacent to included lines
-    const inRange =
-      dl.lineNum !== null &&
-      dl.lineNum >= targetStart &&
-      dl.lineNum <= targetEnd;
+    const inRange = dl.lineNum !== null && dl.lineNum >= targetStart && dl.lineNum <= targetEnd;
     // include opposite-side lines if they're between included lines
-    const adjacentOtherSide =
-      dl.lineNum === null && result.length > 0 && i < diffLines.length - 1;
+    const adjacentOtherSide = dl.lineNum === null && result.length > 0 && i < diffLines.length - 1;
 
     if (inRange || adjacentOtherSide) {
       result.push(dl.text);
@@ -439,25 +432,15 @@ export const GetReviewComments = type({
   review_id: type.number.describe("The review ID to get comments for"),
 });
 
-function hasThumbsUpFrom(
-  comment: ReviewThreadComment,
-  username: string,
-): boolean {
+function hasThumbsUpFrom(comment: ReviewThreadComment, username: string): boolean {
   if (!comment.reactionGroups) return false;
-  const thumbsUp = comment.reactionGroups.find(
-    (g) => g.content === "THUMBS_UP",
-  );
+  const thumbsUp = comment.reactionGroups.find((g) => g.content === "THUMBS_UP");
   if (!thumbsUp?.reactors?.nodes) return false;
   const needle = username.toLowerCase();
-  return thumbsUp.reactors.nodes.some(
-    (r) => r?.login?.toLowerCase() === needle,
-  );
+  return thumbsUp.reactors.nodes.some((r) => r?.login?.toLowerCase() === needle);
 }
 
-function threadHasThumbsUpFrom(
-  thread: ReviewThread,
-  username: string,
-): boolean {
+function threadHasThumbsUpFrom(thread: ReviewThread, username: string): boolean {
   const comments = thread.comments?.nodes ?? [];
   return comments.some((c) => c && hasThumbsUpFrom(c, username));
 }
@@ -472,15 +455,11 @@ function threadHasThumbsUpFrom(
  */
 export function formatReactionCounts(comment: ReviewThreadComment): string {
   const count = (content: string): number =>
-    comment.reactionGroups?.find((g) => g.content === content)?.reactors
-      ?.totalCount ?? 0;
+    comment.reactionGroups?.find((g) => g.content === content)?.reactors?.totalCount ?? 0;
   const up = count("THUMBS_UP");
   const down = count("THUMBS_DOWN");
   if (up === 0 && down === 0) return "";
-  const parts = [
-    up > 0 ? `👍${up}` : null,
-    down > 0 ? `👎${down}` : null,
-  ].filter(Boolean);
+  const parts = [up > 0 ? `👍${up}` : null, down > 0 ? `👎${down}` : null].filter(Boolean);
   return ` reactions=${parts.join(",")}`;
 }
 
@@ -506,10 +485,7 @@ export function formatReviewThreads(
   const reviewBodyLines: string[] = [];
   if (header.reviewBody) {
     reviewBodyLines.push("## Review Body", "", header.reviewBody, "");
-    currentLine += reviewBodyLines.reduce(
-      (sum, line) => sum + countLines(line),
-      0,
-    );
+    currentLine += reviewBodyLines.reduce((sum, line) => sum + countLines(line), 0);
   }
 
   const tocEntries: string[] = [];
@@ -517,14 +493,9 @@ export function formatReviewThreads(
 
   for (const block of threadBlocks) {
     const startLine = currentLine;
-    const actualLineCount = block.content.reduce(
-      (sum, line) => sum + countLines(line),
-      0,
-    );
+    const actualLineCount = block.content.reduce((sum, line) => sum + countLines(line), 0);
     const endLine = currentLine + actualLineCount - 1;
-    tocEntries.push(
-      `- ${block.path}:${block.lineRange} → lines ${startLine}-${endLine}`,
-    );
+    tocEntries.push(`- ${block.path}:${block.lineRange} → lines ${startLine}-${endLine}`);
     threadLines.push(...block.content);
     currentLine += actualLineCount;
   }
@@ -584,25 +555,14 @@ export function buildThreadBlocks(
     // get line info from thread, or fall back to first comment's line info
     const firstComment = allComments[0];
     const line =
-      thread.line ??
-      firstComment?.line ??
-      firstComment?.originalLine ??
-      thread.startLine ??
-      0;
+      thread.line ?? firstComment?.line ?? firstComment?.originalLine ?? thread.startLine ?? 0;
     const startLine =
-      thread.startLine ??
-      firstComment?.startLine ??
-      firstComment?.originalStartLine ??
-      line;
+      thread.startLine ?? firstComment?.startLine ?? firstComment?.originalStartLine ?? line;
     const lineRange = startLine === line ? `${line}` : `${startLine}-${line}`;
     const block: string[] = [];
 
     // header with file:line range and status
-    const status = thread.isResolved
-      ? " [RESOLVED]"
-      : thread.isOutdated
-        ? " [OUTDATED]"
-        : "";
+    const status = thread.isResolved ? " [RESOLVED]" : thread.isOutdated ? " [OUTDATED]" : "";
     block.push(`## ${thread.path}:${lineRange}${status}`);
     block.push("");
 
@@ -626,19 +586,9 @@ export function buildThreadBlocks(
     let diffContent: string | null = null;
 
     if (fileHunks && fileHunks.length > 0) {
-      const overlapping = findOverlappingHunks(
-        fileHunks,
-        startLine,
-        line,
-        thread.diffSide,
-      );
+      const overlapping = findOverlappingHunks(fileHunks, startLine, line, thread.diffSide);
       if (overlapping.length > 0) {
-        diffContent = extractFromFilePatches(
-          fileHunks,
-          startLine,
-          line,
-          thread.diffSide,
-        );
+        diffContent = extractFromFilePatches(fileHunks, startLine, line, thread.diffSide);
       }
     }
 
@@ -652,16 +602,12 @@ export function buildThreadBlocks(
     }
 
     if (diffContent) {
-      block.push(
-        `\`\`\`diff file=${thread.path} lines=${lineRange} side=${thread.diffSide}`,
-      );
+      block.push(`\`\`\`diff file=${thread.path} lines=${lineRange} side=${thread.diffSide}`);
       block.push(diffContent);
       block.push("```");
       block.push("");
     } else {
-      block.push(
-        `\`\`\`diff file=${thread.path} lines=${lineRange} side=${thread.diffSide}`,
-      );
+      block.push(`\`\`\`diff file=${thread.path} lines=${lineRange} side=${thread.diffSide}`);
       block.push(`(no diff context available - comment on unchanged lines)`);
       block.push("```");
       block.push("");
@@ -697,8 +643,7 @@ async function getReviewThreads(
     },
   );
 
-  const allThreads =
-    response.repository?.pullRequest?.reviewThreads?.nodes ?? [];
+  const allThreads = response.repository?.pullRequest?.reviewThreads?.nodes ?? [];
 
   let truncated = false;
   if (allThreads.length >= 100) {
@@ -716,14 +661,10 @@ async function getReviewThreads(
     }
   }
 
-  const threadsForReview = allThreads.filter(
-    (thread): thread is ReviewThread => {
-      if (!thread?.comments?.nodes) return false;
-      return thread.comments.nodes.some(
-        (c) => c?.pullRequestReview?.databaseId === input.reviewId,
-      );
-    },
-  );
+  const threadsForReview = allThreads.filter((thread): thread is ReviewThread => {
+    if (!thread?.comments?.nodes) return false;
+    return thread.comments.nodes.some((c) => c?.pullRequestReview?.databaseId === input.reviewId);
+  });
 
   if (!input.approvedBy) {
     return { threads: threadsForReview, truncated };
@@ -731,9 +672,7 @@ async function getReviewThreads(
 
   const username = input.approvedBy;
   return {
-    threads: threadsForReview.filter((thread) =>
-      threadHasThumbsUpFrom(thread, username),
-    ),
+    threads: threadsForReview.filter((thread) => threadHasThumbsUpFrom(thread, username)),
     truncated,
   };
 }
@@ -805,11 +744,7 @@ export function formatReviewData(input: FormatReviewDataInput):
         filePatchMap.set(file.filename, parseFilePatches(file.patch));
       }
     }
-    threadBlocks = buildThreadBlocks(
-      input.threads,
-      filePatchMap,
-      input.reviewId,
-    );
+    threadBlocks = buildThreadBlocks(input.threads, filePatchMap, input.reviewId);
   }
 
   const formatted = formatReviewThreads(threadBlocks, {
@@ -906,8 +841,7 @@ export function GetReviewCommentsTool(ctx: GitHubToolContext) {
     execute: execute(async (params) => {
       // auto-filter to approved comments when the event has approved_only set
       const approvedBy =
-        ctx.payload.event.trigger === "fix_review" &&
-        ctx.payload.event.approved_only
+        ctx.payload.event.trigger === "fix_review" && ctx.payload.event.approved_only
           ? ctx.payload.triggerer
           : undefined;
 
@@ -971,9 +905,7 @@ export function GetReviewCommentsTool(ctx: GitHubToolContext) {
 }
 
 export const ListPullRequestReviews = type({
-  pull_number: type.number.describe(
-    "The pull request number to list reviews for",
-  ),
+  pull_number: type.number.describe("The pull request number to list reviews for"),
 });
 
 export function ListPullRequestReviewsTool(ctx: GitHubToolContext) {
@@ -984,15 +916,12 @@ export function ListPullRequestReviewsTool(ctx: GitHubToolContext) {
       "Example: `list_pull_request_reviews({ pull_number: 1234 })`.",
     parameters: ListPullRequestReviews,
     execute: execute(async (params) => {
-      const reviews = await ctx.octokit.paginate(
-        ctx.octokit.rest.pulls.listReviews,
-        {
-          owner: ctx.repo.owner,
-          repo: ctx.repo.name,
-          pull_number: params.pull_number,
-          headers: { accept: "application/vnd.github.full+json" },
-        },
-      );
+      const reviews = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listReviews, {
+        owner: ctx.repo.owner,
+        repo: ctx.repo.name,
+        pull_number: params.pull_number,
+        headers: { accept: "application/vnd.github.full+json" },
+      });
 
       const processedReviews = await Promise.all(
         reviews.map(async (review) => ({
@@ -1052,10 +981,7 @@ query($id: ID!) {
  * reversible, so a transient API/permission hiccup must not block a legitimate
  * resolve. A definite out-of-scope match still throws.
  */
-async function assertThreadInScope(
-  ctx: GitHubToolContext,
-  threadId: string,
-): Promise<void> {
+async function assertThreadInScope(ctx: GitHubToolContext, threadId: string): Promise<void> {
   if (ctx.payload?.event?.issue_number === undefined) return;
   let prNumber: number | undefined;
   try {
@@ -1075,9 +1001,7 @@ async function assertThreadInScope(
 }
 
 export const ResolveReviewThread = type({
-  thread_id: type.string.describe(
-    "The GraphQL node ID of the review thread to resolve",
-  ),
+  thread_id: type.string.describe("The GraphQL node ID of the review thread to resolve"),
 });
 
 export function ResolveReviewThreadTool(ctx: GitHubToolContext) {
@@ -1114,11 +1038,9 @@ export function ResolveReviewThreadTool(ctx: GitHubToolContext) {
         };
       } catch (error) {
         // handle common error cases gracefully
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
+        const errorMessage = error instanceof Error ? error.message : String(error);
         const isResolved =
-          errorMessage.includes("already resolved") ||
-          errorMessage.includes("isResolved");
+          errorMessage.includes("already resolved") || errorMessage.includes("isResolved");
 
         const message = isResolved
           ? `thread ${params.thread_id} was already resolved`

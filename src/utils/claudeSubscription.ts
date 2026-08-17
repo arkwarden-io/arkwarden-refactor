@@ -1,4 +1,4 @@
-import { resolveModelSlug } from "#app/models";
+import { resolveModelSlug } from "@infraweaver-io/models/catalog";
 
 /**
  * identity block Anthropic's OAuth gate validates on `/v1/messages` calls

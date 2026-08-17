@@ -1,3 +1,4 @@
+import { $ } from "@infraweaver-io/sandbox/shell";
 import { type } from "arktype";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import {
@@ -7,17 +8,13 @@ import {
 } from "#app/mcp/guardrails";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
-import {
-  buildInfraweaverFooter,
-  stripExistingFooter,
-} from "#app/utils/buildInfraweaverFooter";
+import { buildInfraweaverFooter, stripExistingFooter } from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
 import type { ResolvedPayload } from "#app/utils/payload";
 import { redactSecrets } from "#app/utils/redact";
 import type { RunContextData } from "#app/utils/runContextData";
-import { $ } from "#app/utils/shell";
 
 /**
  * The slice `resolveBaseBranch` reads: the declared base-branch input and the
@@ -91,10 +88,7 @@ export function resolveBaseBranch(ctx: BaseBranchContext): string {
   });
 }
 
-function buildPrBodyWithFooter(
-  ctx: GitHubWriteToolContext,
-  body: string,
-): string {
+function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): string {
   const footer = buildInfraweaverFooter({
     triggeredBy: true,
     model: ctx.toolState.model,
@@ -184,9 +178,7 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
         base,
         draft: params.draft ?? false,
       });
-      log.info(
-        `» created pull request #${result.data.number} (id ${result.data.id})`,
-      );
+      log.info(`» created pull request #${result.data.number} (id ${result.data.id})`);
 
       // record so the agent may update THIS PR's body / comment on it later even
       // though its number differs from the run's triggering issue_number.
@@ -196,9 +188,7 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
       const reviewer = ctx.payload.triggerer;
       if (reviewer) {
         try {
-          log.debug(
-            `requesting review from ${reviewer} on PR #${result.data.number}`,
-          );
+          log.debug(`requesting review from ${reviewer} on PR #${result.data.number}`);
           await ctx.octokit.rest.pulls.requestReviewers({
             owner: ctx.repo.owner,
             repo: ctx.repo.name,
@@ -206,16 +196,11 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
             reviewers: [reviewer],
           });
         } catch {
-          log.info(
-            `failed to request review from ${reviewer} on PR #${result.data.number}`,
-          );
+          log.info(`failed to request review from ${reviewer} on PR #${result.data.number}`);
         }
       }
 
-      if (
-        typeof result.data.node_id === "string" &&
-        result.data.node_id.length > 0
-      ) {
+      if (typeof result.data.node_id === "string" && result.data.node_id.length > 0) {
         await patchWorkflowRunFields(ctx, {
           prNodeId: result.data.node_id,
         });

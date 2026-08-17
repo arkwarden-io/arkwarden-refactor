@@ -1,3 +1,8 @@
+import {
+  createLeapingProgressComment,
+  deleteProgressCommentApi,
+  updateProgressComment,
+} from "@infraweaver-io/ci/progressComment";
 import { type } from "arktype";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
@@ -9,11 +14,6 @@ import { buildInfraweaverFooter, stripExistingFooter } from "#app/utils/buildInf
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
-import {
-  createLeapingProgressComment,
-  deleteProgressCommentApi,
-  updateProgressComment,
-} from "#app/utils/progressComment";
 import { redactSecrets } from "#app/utils/redact";
 
 // re-export for backward compat with anything importing the leaping helpers from mcp/comment

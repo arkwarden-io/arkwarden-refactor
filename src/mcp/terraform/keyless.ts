@@ -9,12 +9,7 @@
  * cert + an inclusion proof go into a Sigstore **bundle**, and the signing event
  * is recorded in the public **Rekor** transparency log. There is no key to
  * distribute — a verifier checks the CERTIFICATE IDENTITY (the workflow ref +
- * the GitHub OIDC issuer), not a pinned fingerprint. That converts the
- * fingerprint-pinning problem into a certificate-identity check.
- *
- * The signed payload is an in-toto v1 attestation whose `subject` is the evidence
- * artifact (by sha256 digest) and whose `predicate` is a compact summary — the
- * same shape that slots into a CycloneDX/VEX attestation pipeline.
+ * the GitHub OIDC issuer), not a pinned fingerprint.
  *
  * OPT-IN + best-effort: enabled by `INFRAWEAVER_KEYLESS_SIGNING=true` and only when
  * an ambient OIDC identity was captured (CI with `id-token: write`). It performs
@@ -23,53 +18,38 @@
  * Rekor outage must not block emitting evidence.
  */
 
-import { createHash } from "node:crypto";
-import { bundleToJSON, type SerializedBundle } from "@sigstore/bundle";
-import { DSSEBundleBuilder, FulcioSigner, RekorWitness } from "@sigstore/sign";
 import {
-  fetchSigstoreOidcToken,
-  keylessOidcAvailable,
-} from "#app/utils/keylessOidc";
+  buildInTotoStatement as buildSharedInTotoStatement,
+  type InTotoStatement,
+  keylessSigningEnabled as sharedKeylessSigningEnabled,
+  keylessSigningPossible as sharedKeylessSigningPossible,
+} from "@infraweaver-io/attest/keyless";
+import { ENV_PREFIX, PRIMARY_DOMAIN } from "#app/brand";
 
-export const KEYLESS_SIGNING_ENV = "INFRAWEAVER_KEYLESS_SIGNING";
+export type { InTotoStatement } from "@infraweaver-io/attest/keyless";
+export { keylessBundlePath, keylessSignStatement } from "@infraweaver-io/attest/keyless";
+
+export const KEYLESS_SIGNING_ENV = `${ENV_PREFIX}KEYLESS_SIGNING`;
 
 /** The in-toto predicateType for a Infraweaver evidence attestation. */
 export const INFRAWEAVER_ATTESTATION_PREDICATE_TYPE =
-  "https://infraweaver.io/attestations/evidence/v1" as const;
-
-/** DSSE payloadType for an in-toto statement (the Sigstore/in-toto convention). */
-const IN_TOTO_PAYLOAD_TYPE = "application/vnd.in-toto+json";
-
-/** in-toto Statement v1 — what actually gets DSSE-signed. */
-export interface InTotoStatement {
-  _type: "https://in-toto.io/Statement/v1";
-  subject: Array<{ name: string; digest: { sha256: string } }>;
-  predicateType: string;
-  predicate: Record<string, unknown>;
-}
+  `https://${PRIMARY_DOMAIN}/attestations/evidence/v1` as const;
 
 /** Opt-in check — keyless signing performs live Fulcio/Rekor calls, so it never
  *  runs unless explicitly enabled. Distinct from {@link keylessSigningPossible}. */
-export function keylessSigningEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const v = env[KEYLESS_SIGNING_ENV]?.trim().toLowerCase();
-  return v === "true" || v === "1" || v === "yes";
+export function keylessSigningEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return sharedKeylessSigningEnabled(env, KEYLESS_SIGNING_ENV);
 }
 
 /** True when keyless signing is both enabled AND an ambient OIDC identity was
  *  captured (running in CI with id-token:write). The emit tools gate on this. */
-export function keylessSigningPossible(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return keylessSigningEnabled(env) && keylessOidcAvailable();
+export function keylessSigningPossible(env: NodeJS.ProcessEnv = process.env): boolean {
+  return sharedKeylessSigningPossible(env, KEYLESS_SIGNING_ENV);
 }
 
 /**
  * Build the in-toto v1 Statement that attests `artifactBytes` by sha256 digest.
- * Pure — the signable payload, independent of any network. The predicate carries
- * a compact, non-authoritative summary (the artifact itself is the authority; the
- * attestation binds it to the workflow identity).
+ * Pure — the signable payload, independent of any network.
  */
 export function buildInTotoStatement(args: {
   subjectName: string;
@@ -77,47 +57,8 @@ export function buildInTotoStatement(args: {
   predicate: Record<string, unknown>;
   predicateType?: string;
 }): InTotoStatement {
-  const data =
-    typeof args.artifactBytes === "string"
-      ? Buffer.from(args.artifactBytes, "utf8")
-      : args.artifactBytes;
-  const sha256 = createHash("sha256").update(data).digest("hex");
-  return {
-    _type: "https://in-toto.io/Statement/v1",
-    subject: [{ name: args.subjectName, digest: { sha256 } }],
+  return buildSharedInTotoStatement({
+    ...args,
     predicateType: args.predicateType ?? INFRAWEAVER_ATTESTATION_PREDICATE_TYPE,
-    predicate: args.predicate,
-  };
-}
-
-/** The sibling filename the Sigstore bundle is written to, next to `artifactPath`. */
-export function keylessBundlePath(artifactPath: string): string {
-  return `${artifactPath}.sigstore.json`;
-}
-
-/**
- * Keyless-sign an in-toto statement: mint a `sigstore`-audience OIDC token, get a
- * short-lived Fulcio signing cert for it, DSSE-sign the statement, and record the
- * entry in Rekor. Returns the serialized Sigstore bundle (write it as
- * `<artifact>.sigstore.json`). NETWORK — Fulcio + Rekor. Throws on any failure;
- * callers treat keyless as best-effort and log rather than abort the emit.
- */
-export async function keylessSignStatement(
-  statement: InTotoStatement,
-): Promise<SerializedBundle> {
-  const signer = new FulcioSigner({
-    identityProvider: { getToken: () => fetchSigstoreOidcToken() },
   });
-  // Rekor v1 dsse entry — the transparency-log record. certificateChain:false
-  // keeps just the leaf cert in the bundle (the trust root supplies the chain).
-  const builder = new DSSEBundleBuilder({
-    signer,
-    witnesses: [new RekorWitness({ entryType: "dsse" })],
-    certificateChain: false,
-  });
-  const bundle = await builder.create({
-    data: Buffer.from(JSON.stringify(statement), "utf8"),
-    type: IN_TOTO_PAYLOAD_TYPE,
-  });
-  return bundleToJSON(bundle);
 }

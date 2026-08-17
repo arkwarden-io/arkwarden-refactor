@@ -1,11 +1,11 @@
-import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
-import { log } from "#app/utils/cli";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   SPAWN_TIMEOUT_CODE,
   SpawnTimeoutError,
   spawn,
-} from "#app/utils/subprocess";
+} from "@infraweaver-io/sandbox/subprocess";
+import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
+import { log } from "#app/utils/cli";
 
 export interface ExecuteLifecycleHookParams {
   event: string;

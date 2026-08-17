@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
 import {
   getModelEnvVars,
   modelAliases,
   resolveCliModel,
   resolveDisplayAlias,
-} from "#app/models";
+} from "@infraweaver-io/models/catalog";
+import { describe, expect, it } from "vitest";
 
 // ── pure alias-registry invariants ──────────────────────────────────────────────
 //
@@ -100,10 +100,7 @@ describe("isFree invariants", () => {
 
     it(`${alias.slug} fallback chain terminates at an isFree alias`, () => {
       const terminal = resolveDisplayAlias(alias.slug);
-      expect(
-        terminal,
-        `fallback chain for "${alias.slug}" is broken`,
-      ).toBeDefined();
+      expect(terminal, `fallback chain for "${alias.slug}" is broken`).toBeDefined();
       expect(
         terminal?.isFree,
         `isFree alias "${alias.slug}" walks to "${terminal?.slug}" which is NOT isFree — users would silently start paying`,

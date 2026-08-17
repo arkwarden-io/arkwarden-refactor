@@ -1,8 +1,8 @@
-import type { AgentUsage } from "#app/agents/usage";
+import { parseRetryAfter, retry } from "@infraweaver-io/core/retry";
+import type { AgentUsage } from "@infraweaver-io/models/usage";
 import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloudClient";
-import { parseRetryAfter, retry } from "#app/utils/retry";
 
 /**
  * Artifact tracking fields — one-off PATCHes from MCP tools as GitHub entities
@@ -29,9 +29,7 @@ export type WorkflowRunUsagePatchKey =
   | "cacheWriteTokens"
   | "costUsd";
 
-export type WorkflowRunPatch = Partial<
-  Record<WorkflowRunArtifactPatchKey, string>
-> &
+export type WorkflowRunPatch = Partial<Record<WorkflowRunArtifactPatchKey, string>> &
   Partial<Record<WorkflowRunUsagePatchKey, number>>;
 
 const STRING_KEYS: WorkflowRunArtifactPatchKey[] = [
@@ -89,8 +87,9 @@ export async function patchWorkflowRunFields(
         // socket to the pool promptly instead of pinning it until GC.
         await response.body?.cancel();
         if (!response.ok) {
-          const err: Error & { status?: number; retryAfterMs?: number } =
-            new Error(`PATCH workflow-run: ${response.status}`);
+          const err: Error & { status?: number; retryAfterMs?: number } = new Error(
+            `PATCH workflow-run: ${response.status}`,
+          );
           // Carry the status so retry() matches it by code (not just the message regex),
           // and the server's Retry-After so it can honour it.
           err.status = response.status;
@@ -160,10 +159,8 @@ export function aggregateUsage(entries: AgentUsage[]): WorkflowRunPatch {
   );
 
   const out: WorkflowRunPatch = {};
-  if (sum.inputTokens > 0)
-    out.inputTokens = clampInt(sum.inputTokens, "inputTokens");
-  if (sum.outputTokens > 0)
-    out.outputTokens = clampInt(sum.outputTokens, "outputTokens");
+  if (sum.inputTokens > 0) out.inputTokens = clampInt(sum.inputTokens, "inputTokens");
+  if (sum.outputTokens > 0) out.outputTokens = clampInt(sum.outputTokens, "outputTokens");
   if (sum.cacheReadTokens > 0)
     out.cacheReadTokens = clampInt(sum.cacheReadTokens, "cacheReadTokens");
   if (sum.cacheWriteTokens > 0)

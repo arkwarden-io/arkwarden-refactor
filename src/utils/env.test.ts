@@ -1,72 +1,40 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  getTempDir,
-  githubContext,
-  hasEnvVar,
-  readEnv,
-  readTempDir,
-} from "#app/utils/env";
+import { getTempDir, readTempDir, TEMP_DIR_ENV } from "#app/utils/env";
+
+/**
+ * Pins that this product's temp dir is `INFRAWEAVER_TEMP_DIR` and that the
+ * failure still reads the way the checkout/commit tools surface it — that
+ * message is user-facing and assembled from brand constants. The generic
+ * accessors (`hasEnvVar`, `readEnv`, `githubContext`) are covered by
+ * `@infraweaver-io/core`'s own suite.
+ */
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("hasEnvVar", () => {
-  it("is true only for a set, non-empty value", () => {
-    vi.stubEnv("SOME_VAR", "x");
-    expect(hasEnvVar("SOME_VAR")).toBe(true);
-    vi.stubEnv("SOME_VAR", "");
-    expect(hasEnvVar("SOME_VAR")).toBe(false);
-    vi.stubEnv("SOME_VAR", undefined);
-    expect(hasEnvVar("SOME_VAR")).toBe(false);
+describe("temp-dir binding", () => {
+  it("binds to the branded env var name", () => {
+    expect(TEMP_DIR_ENV).toBe("INFRAWEAVER_TEMP_DIR");
   });
-});
 
-describe("readEnv", () => {
-  it("trims and returns undefined for blank/unset", () => {
-    vi.stubEnv("SOME_VAR", "  value  ");
-    expect(readEnv("SOME_VAR")).toBe("value");
-    vi.stubEnv("SOME_VAR", "   ");
-    expect(readEnv("SOME_VAR")).toBeUndefined();
-    vi.stubEnv("SOME_VAR", undefined);
-    expect(readEnv("SOME_VAR")).toBeUndefined();
-  });
-});
-
-describe("getTempDir / readTempDir", () => {
   it("returns the shared temp dir when set", () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "/tmp/infraweaver-abc");
+    vi.stubEnv(TEMP_DIR_ENV, "/tmp/infraweaver-abc");
     expect(readTempDir()).toBe("/tmp/infraweaver-abc");
     expect(getTempDir()).toBe("/tmp/infraweaver-abc");
   });
 
   it("readTempDir is undefined when unset; getTempDir throws", () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", undefined);
+    vi.stubEnv(TEMP_DIR_ENV, undefined);
     expect(readTempDir()).toBeUndefined();
     expect(() => getTempDir()).toThrow("INFRAWEAVER_TEMP_DIR not set");
   });
 
-  it("getTempDir surfaces the tool context in its message", () => {
-    vi.stubEnv("INFRAWEAVER_TEMP_DIR", undefined);
+  it("surfaces the tool context in its message", () => {
+    vi.stubEnv(TEMP_DIR_ENV, undefined);
     expect(() => getTempDir("checkout_pr")).toThrow(
       "INFRAWEAVER_TEMP_DIR not set - checkout_pr must run in infraweaver action context",
     );
-  });
-});
-
-describe("githubContext", () => {
-  it("maps the GITHUB_* env into a typed object, trimming blanks to undefined", () => {
-    vi.stubEnv("GITHUB_REPOSITORY", "acme/platform");
-    vi.stubEnv("GITHUB_SHA", "deadbeef");
-    vi.stubEnv("GITHUB_REF_NAME", "main");
-    vi.stubEnv("GITHUB_RUN_ID", "42");
-    vi.stubEnv("GITHUB_ACTOR", "");
-    const gh = githubContext();
-    expect(gh.repository).toBe("acme/platform");
-    expect(gh.sha).toBe("deadbeef");
-    expect(gh.refName).toBe("main");
-    expect(gh.runId).toBe("42");
-    expect(gh.actor).toBeUndefined();
   });
 });

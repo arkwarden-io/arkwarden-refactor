@@ -1,15 +1,16 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { globToRegex, isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// the guardrails read git through `$` (#app/utils/shell) and run gitleaks via
-// `spawnSync` — both are mocked so no real subprocess executes.
+// the guardrails read git through `$` (@infraweaver-io/sandbox/shell) and run
+// gitleaks via `spawnSync` — both are mocked so no real subprocess executes.
 const shellMock = vi.hoisted(() => vi.fn());
 const spawnSyncMock = vi.hoisted(() => vi.fn());
 
-vi.mock("#app/utils/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/shell")>();
+vi.mock("@infraweaver-io/sandbox/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@infraweaver-io/sandbox/shell")>();
   return { ...actual, $: shellMock };
 });
 
@@ -29,8 +30,6 @@ import {
   DOCS_ALLOWED_PATHS,
   enforceProtectedPaths,
   enforceRemediationPaths,
-  globToRegex,
-  isPathAllowed,
   parseGitleaksReport,
   REFACTOR_MODE,
   REFRESH_REMEDIATION_MODE,
@@ -145,18 +144,12 @@ describe("PR-cap guardrail is scoped to the Terraform-write modes", () => {
     }) as unknown as ToolContext;
 
   it("throws at the cap for both Remediate and RefreshRemediation", () => {
-    expect(() => assertUnderPrCap(ctx(REMEDIATE_MODE, 1))).toThrow(
-      /PR limit reached/,
-    );
-    expect(() => assertUnderPrCap(ctx(REFRESH_REMEDIATION_MODE, 1))).toThrow(
-      /PR limit reached/,
-    );
+    expect(() => assertUnderPrCap(ctx(REMEDIATE_MODE, 1))).toThrow(/PR limit reached/);
+    expect(() => assertUnderPrCap(ctx(REFRESH_REMEDIATION_MODE, 1))).toThrow(/PR limit reached/);
   });
 
   it("allows opening up to the cap", () => {
-    expect(() =>
-      assertUnderPrCap(ctx(REFRESH_REMEDIATION_MODE, 0)),
-    ).not.toThrow();
+    expect(() => assertUnderPrCap(ctx(REFRESH_REMEDIATION_MODE, 0))).not.toThrow();
     expect(() => assertUnderPrCap(ctx(REMEDIATE_MODE, 0))).not.toThrow();
   });
 
@@ -206,14 +199,11 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
     return { ctx, paginate, list };
   };
 
-  const remediate = (n: number) =>
-    Array.from({ length: n }, (_, i) => `remediate/group-${i}`);
+  const remediate = (n: number) => Array.from({ length: n }, (_, i) => `remediate/group-${i}`);
 
   it("throws once the open remediation PRs reach the concurrency cap", async () => {
     const { ctx } = makeCtx({ prConcurrentLimit: 3, openRefs: remediate(3) });
-    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(
-      /Open remediation PR cap reached/,
-    );
+    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Open remediation PR cap reached/);
   });
 
   it("allows opening while under the concurrency cap", async () => {
@@ -224,12 +214,7 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
   it("ignores non-remediation open PRs (feature/dependabot/generation branches)", async () => {
     const { ctx } = makeCtx({
       prConcurrentLimit: 3,
-      openRefs: [
-        ...remediate(2),
-        "feature/x",
-        "dependabot/npm/y",
-        "infraweaver/generate-z",
-      ],
+      openRefs: [...remediate(2), "feature/x", "dependabot/npm/y", "infraweaver/generate-z"],
     });
     // only the 2 `remediate/*` count → under the cap of 3.
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
@@ -260,9 +245,7 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
         { ref: "remediate/b", msAgo: 20 * 60_000 },
       ],
     });
-    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(
-      /Hourly remediation PR cap reached/,
-    );
+    await expect(assertUnderOpenPrCaps(ctx)).rejects.toThrow(/Hourly remediation PR cap reached/);
   });
 
   it("only counts remediation PRs created within the last hour", async () => {
@@ -315,28 +298,22 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
   };
 
   it("blocks a push that would destroy/replace a stateful resource", () => {
-    expect(() =>
-      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy)),
-    ).toThrow(/DESTROY or REPLACE 1 stateful/);
-    expect(() =>
-      assertNoBlockedDestroy(ctx(REFRESH_REMEDIATION_MODE, statefulDestroy)),
-    ).toThrow(/aws_db_instance\.main/);
+    expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy))).toThrow(
+      /DESTROY or REPLACE 1 stateful/,
+    );
+    expect(() => assertNoBlockedDestroy(ctx(REFRESH_REMEDIATION_MODE, statefulDestroy))).toThrow(
+      /aws_db_instance\.main/,
+    );
   });
 
   it("allows the destroy when the operator opted in via allow_replace (address, glob, or *)", () => {
     expect(() =>
-      assertNoBlockedDestroy(
-        ctx(REMEDIATE_MODE, statefulDestroy, ["aws_db_instance.main"]),
-      ),
+      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy, ["aws_db_instance.main"])),
     ).not.toThrow();
     expect(() =>
-      assertNoBlockedDestroy(
-        ctx(REMEDIATE_MODE, statefulDestroy, ["aws_db_instance.*"]),
-      ),
+      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy, ["aws_db_instance.*"])),
     ).not.toThrow();
-    expect(() =>
-      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy, ["*"])),
-    ).not.toThrow();
+    expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, statefulDestroy, ["*"]))).not.toThrow();
   });
 
   it("never engages for ephemeral-only destroys (recreatable resources)", () => {
@@ -350,21 +327,13 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
         },
       ],
     };
-    expect(() =>
-      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, ephemeralOnly)),
-    ).not.toThrow();
+    expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, ephemeralOnly))).not.toThrow();
   });
 
   it("no-ops when no plan ran, or outside a guarded mode", () => {
-    expect(() =>
-      assertNoBlockedDestroy(ctx(REMEDIATE_MODE, undefined)),
-    ).not.toThrow();
-    expect(() =>
-      assertNoBlockedDestroy(ctx("Build", statefulDestroy)),
-    ).not.toThrow();
-    expect(() =>
-      assertNoBlockedDestroy(ctx(undefined, statefulDestroy)),
-    ).not.toThrow();
+    expect(() => assertNoBlockedDestroy(ctx(REMEDIATE_MODE, undefined))).not.toThrow();
+    expect(() => assertNoBlockedDestroy(ctx("Build", statefulDestroy))).not.toThrow();
+    expect(() => assertNoBlockedDestroy(ctx(undefined, statefulDestroy))).not.toThrow();
   });
 });
 
@@ -386,20 +355,18 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
     moves_detected: 1,
     validate_passed: true,
     fmt_clean: true,
-    uncovered_moves: [
-      { from: "aws_s3_bucket.logs", to: "module.storage.aws_s3_bucket.logs" },
-    ],
+    uncovered_moves: [{ from: "aws_s3_bucket.logs", to: "module.storage.aws_s3_bucket.logs" }],
     reasons: ["1 relocated resource(s) have NO `moved {}` block"],
   };
 
   it("blocks a push whose refactor could not be proven equivalent", () => {
-    expect(() =>
-      assertRefactorEquivalence(ctx(REFACTOR_MODE, uncovered)),
-    ).toThrow(/refactor equivalence guardrail/);
+    expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, uncovered))).toThrow(
+      /refactor equivalence guardrail/,
+    );
     // the dangerous uncovered move is named so the agent can fix it.
-    expect(() =>
-      assertRefactorEquivalence(ctx(REFACTOR_MODE, uncovered)),
-    ).toThrow(/aws_s3_bucket\.logs/);
+    expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, uncovered))).toThrow(
+      /aws_s3_bucket\.logs/,
+    );
   });
 
   it("allows the push when equivalence was proven", () => {
@@ -414,23 +381,15 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
       uncovered_moves: [],
       reasons: [],
     };
-    expect(() =>
-      assertRefactorEquivalence(ctx(REFACTOR_MODE, proven)),
-    ).not.toThrow();
+    expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, proven))).not.toThrow();
   });
 
   it("no-ops when no equivalence check ran, or outside a guarded mode", () => {
     // a remediation never runs the check → nothing recorded → no-op.
-    expect(() =>
-      assertRefactorEquivalence(ctx(REMEDIATE_MODE, undefined)),
-    ).not.toThrow();
+    expect(() => assertRefactorEquivalence(ctx(REMEDIATE_MODE, undefined))).not.toThrow();
     // an unproven verdict in a non-guarded mode is ignored.
-    expect(() =>
-      assertRefactorEquivalence(ctx("Build", uncovered)),
-    ).not.toThrow();
-    expect(() =>
-      assertRefactorEquivalence(ctx(undefined, uncovered)),
-    ).not.toThrow();
+    expect(() => assertRefactorEquivalence(ctx("Build", uncovered))).not.toThrow();
+    expect(() => assertRefactorEquivalence(ctx(undefined, uncovered))).not.toThrow();
   });
 });
 
@@ -444,18 +403,12 @@ describe("protected-paths guardrail — gating", () => {
     }) as unknown as ToolContext;
 
   it("no-ops outside a guarded mode (even with protected paths set)", () => {
-    expect(() =>
-      enforceProtectedPaths(ctx("Build", ["prod/**"])),
-    ).not.toThrow();
-    expect(() =>
-      enforceProtectedPaths(ctx(undefined, ["prod/**"])),
-    ).not.toThrow();
+    expect(() => enforceProtectedPaths(ctx("Build", ["prod/**"]))).not.toThrow();
+    expect(() => enforceProtectedPaths(ctx(undefined, ["prod/**"]))).not.toThrow();
   });
 
   it("no-ops in a guarded mode when no protected paths are configured", () => {
-    expect(() =>
-      enforceProtectedPaths(ctx(REMEDIATE_MODE, undefined)),
-    ).not.toThrow();
+    expect(() => enforceProtectedPaths(ctx(REMEDIATE_MODE, undefined))).not.toThrow();
     expect(() => enforceProtectedPaths(ctx(REMEDIATE_MODE, []))).not.toThrow();
   });
 
@@ -489,28 +442,14 @@ describe("scanDiffForSecrets", () => {
   });
 
   it("flags a hardcoded password literal but NOT a variable reference", () => {
-    const literal = diff(
-      "+++ b/x.tf",
-      "@@ -0,0 +1 @@",
-      '+  password = "hunter2"',
-    );
-    expect(scanDiffForSecrets(literal).map((h) => h.rule)).toContain(
-      "hardcoded-secret-assignment",
-    );
+    const literal = diff("+++ b/x.tf", "@@ -0,0 +1 @@", '+  password = "hunter2"');
+    expect(scanDiffForSecrets(literal).map((h) => h.rule)).toContain("hardcoded-secret-assignment");
 
-    const ref = diff(
-      "+++ b/x.tf",
-      "@@ -0,0 +1 @@",
-      "+  password = var.db_password",
-    );
+    const ref = diff("+++ b/x.tf", "@@ -0,0 +1 @@", "+  password = var.db_password");
     expect(scanDiffForSecrets(ref)).toEqual([]);
 
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal HCL interpolation fixture, not a JS template
-    const interp = diff(
-      "+++ b/x.tf",
-      "@@ -0,0 +1 @@",
-      '+  password = "${var.db_password}"',
-    );
+    const interp = diff("+++ b/x.tf", "@@ -0,0 +1 @@", '+  password = "${var.db_password}"');
     expect(scanDiffForSecrets(interp)).toEqual([]);
   });
 
@@ -528,25 +467,13 @@ describe("scanDiffForSecrets", () => {
   });
 
   it("flags a literal secret value that begins with `$` (not an interpolation)", () => {
-    const d = diff(
-      "+++ b/x.tf",
-      "@@ -0,0 +1 @@",
-      '+  password = "$ecretLiteral"',
-    );
-    expect(scanDiffForSecrets(d).map((h) => h.rule)).toContain(
-      "hardcoded-secret-assignment",
-    );
+    const d = diff("+++ b/x.tf", "@@ -0,0 +1 @@", '+  password = "$ecretLiteral"');
+    expect(scanDiffForSecrets(d).map((h) => h.rule)).toContain("hardcoded-secret-assignment");
   });
 
   it("flags a PEM private-key header", () => {
-    const d = diff(
-      "+++ b/key.tf",
-      "@@ -0,0 +1 @@",
-      '+  key = "-----BEGIN RSA PRIVATE KEY-----"',
-    );
-    expect(
-      scanDiffForSecrets(d).some((h) => h.rule === "pem-private-key"),
-    ).toBe(true);
+    const d = diff("+++ b/key.tf", "@@ -0,0 +1 @@", '+  key = "-----BEGIN RSA PRIVATE KEY-----"');
+    expect(scanDiffForSecrets(d).some((h) => h.rule === "pem-private-key")).toBe(true);
   });
 
   it("ignores secrets on removed/context lines (only ADDED lines count)", () => {
@@ -560,11 +487,7 @@ describe("scanDiffForSecrets", () => {
   });
 
   it("returns nothing for a clean diff", () => {
-    const d = diff(
-      "+++ b/main.tf",
-      "@@ -0,0 +1 @@",
-      "+  bucket = var.bucket_name",
-    );
+    const d = diff("+++ b/main.tf", "@@ -0,0 +1 @@", "+  bucket = var.bucket_name");
     expect(scanDiffForSecrets(d)).toEqual([]);
   });
 });
@@ -572,19 +495,14 @@ describe("scanDiffForSecrets", () => {
 // --- git-backed guardrails (mocked `$` + spawnSync) --------------------------
 
 /** `$` stub that resolves the run-start sha and returns canned git output. */
-function gitStub(out: {
-  diffNames?: string;
-  diff?: string;
-  failRevParse?: boolean;
-}) {
+function gitStub(out: { diffNames?: string; diff?: string; failRevParse?: boolean }) {
   shellMock.mockImplementation((cmd: string, args: string[]) => {
     if (cmd !== "git") throw new Error(`unexpected command: ${cmd}`);
     if (args[0] === "rev-parse") {
       if (out.failRevParse) throw new Error("fatal: unknown revision");
       return "base-sha";
     }
-    if (args[0] === "diff" && args[1] === "--name-only")
-      return out.diffNames ?? "";
+    if (args[0] === "diff" && args[1] === "--name-only") return out.diffNames ?? "";
     if (args[0] === "diff") return out.diff ?? "";
     throw new Error(`unexpected git args: ${args.join(" ")}`);
   });
@@ -627,9 +545,9 @@ describe("resolveAllowedPaths", () => {
   });
 
   it("treats an EMPTY configured list as unset (falls back to the default)", () => {
-    expect(
-      resolveAllowedPaths(gitCtx({ payload: { allowedPaths: [] } })),
-    ).toEqual([...DEFAULT_ALLOWED_PATHS]);
+    expect(resolveAllowedPaths(gitCtx({ payload: { allowedPaths: [] } }))).toEqual([
+      ...DEFAULT_ALLOWED_PATHS,
+    ]);
   });
 
   it("adds the Terratest scaffold paths only when the terratest input is on", () => {
@@ -645,9 +563,7 @@ describe("resolveAllowedPaths", () => {
       ...DEFAULT_ALLOWED_PATHS,
       ...DOCS_ALLOWED_PATHS,
     ]);
-    expect(resolveAllowedPaths(gitCtx({}))).not.toContain(
-      "modules/**/README.md",
-    );
+    expect(resolveAllowedPaths(gitCtx({}))).not.toContain("modules/**/README.md");
   });
 });
 
@@ -661,23 +577,20 @@ describe("docs carve-out at push time (fail-closed)", () => {
 
   it("allows a module README (and docs/infraweaver) when the docs input is enabled", () => {
     gitStub({
-      diffNames:
-        "main.tf\nmodules/logging/README.md\ndocs/infraweaver/refactor.md\n",
+      diffNames: "main.tf\nmodules/logging/README.md\ndocs/infraweaver/refactor.md\n",
     });
-    expect(() =>
-      enforceRemediationPaths(gitCtx({ payload: { docs: true } })),
-    ).not.toThrow();
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).not.toThrow();
   });
 
   it("still rejects the root README and arbitrary docs/*.md even with docs enabled", () => {
     gitStub({ diffNames: "README.md\n" });
-    expect(() =>
-      enforceRemediationPaths(gitCtx({ payload: { docs: true } })),
-    ).toThrow(/push blocked.*README\.md/s);
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).toThrow(
+      /push blocked.*README\.md/s,
+    );
     gitStub({ diffNames: "docs/foo.md\n" });
-    expect(() =>
-      enforceRemediationPaths(gitCtx({ payload: { docs: true } })),
-    ).toThrow(/push blocked.*docs\/foo\.md/s);
+    expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).toThrow(
+      /push blocked.*docs\/foo\.md/s,
+    );
   });
 });
 
@@ -703,9 +616,7 @@ describe("enforceRemediationPaths (path allow-list at push time)", () => {
 
   it("never engages outside the Terraform-write modes", () => {
     gitStub({ diffNames: "src/app.ts\n" });
-    expect(() =>
-      enforceRemediationPaths(gitCtx({ selectedMode: "Build" })),
-    ).not.toThrow();
+    expect(() => enforceRemediationPaths(gitCtx({ selectedMode: "Build" }))).not.toThrow();
     expect(shellMock).not.toHaveBeenCalled();
   });
 });
@@ -718,9 +629,7 @@ describe("assertNoVendoredModuleEdits (read-only fetched-module guard)", () => {
 
   it("blocks an edit to fetched module code under the local module cache (b.1/b.4)", () => {
     gitStub({ diffNames: "main.tf\n.terraform/modules/logging/main.tf\n" });
-    expect(() =>
-      assertNoVendoredModuleEdits(gitCtx({ selectedMode: REFACTOR_MODE })),
-    ).toThrow(
+    expect(() => assertNoVendoredModuleEdits(gitCtx({ selectedMode: REFACTOR_MODE }))).toThrow(
       /read-only module guardrail.*\.terraform\/modules\/logging\/main\.tf/s,
     );
   });
@@ -728,9 +637,7 @@ describe("assertNoVendoredModuleEdits (read-only fetched-module guard)", () => {
   it("catches a vendored edit in a nested Terraform root too", () => {
     gitStub({ diffNames: "infra/.terraform/modules/vpc/main.tf\n" });
     expect(() =>
-      assertNoVendoredModuleEdits(
-        gitCtx({ selectedMode: REMEDIATE_AND_REFACTOR_MODE }),
-      ),
+      assertNoVendoredModuleEdits(gitCtx({ selectedMode: REMEDIATE_AND_REFACTOR_MODE })),
     ).toThrow(/read-only module guardrail/);
   });
 
@@ -743,9 +650,7 @@ describe("assertNoVendoredModuleEdits (read-only fetched-module guard)", () => {
 
   it("never engages outside a guarded mode", () => {
     gitStub({ diffNames: ".terraform/modules/x/main.tf\n" });
-    expect(() =>
-      assertNoVendoredModuleEdits(gitCtx({ selectedMode: "Build" })),
-    ).not.toThrow();
+    expect(() => assertNoVendoredModuleEdits(gitCtx({ selectedMode: "Build" }))).not.toThrow();
     expect(shellMock).not.toHaveBeenCalled();
   });
 });
@@ -754,9 +659,7 @@ describe("enforceProtectedPaths (deny-list at push time)", () => {
   it("blocks a push that modified a protected file", () => {
     gitStub({ diffNames: "prod/db/main.tf\nstaging/main.tf\n" });
     const ctx = gitCtx({ payload: { protectedPaths: ["prod/**"] } });
-    expect(() => enforceProtectedPaths(ctx)).toThrow(
-      /push blocked.*prod\/db\/main\.tf/s,
-    );
+    expect(() => enforceProtectedPaths(ctx)).toThrow(/push blocked.*prod\/db\/main\.tf/s);
   });
 
   it("passes when no change matched a protected glob", () => {
@@ -768,23 +671,13 @@ describe("enforceProtectedPaths (deny-list at push time)", () => {
   it("fails closed on a missing run-start baseline", () => {
     gitStub({ failRevParse: true });
     const ctx = gitCtx({ payload: { protectedPaths: ["prod/**"] } });
-    expect(() => enforceProtectedPaths(ctx)).toThrow(
-      /could not establish the run-start commit/,
-    );
+    expect(() => enforceProtectedPaths(ctx)).toThrow(/could not establish the run-start commit/);
   });
 });
 
 describe("assertNoSecretsInDiff (at push time)", () => {
-  const cleanDiff = [
-    "+++ b/main.tf",
-    "@@ -0,0 +1 @@",
-    "+  bucket = var.bucket_name",
-  ].join("\n");
-  const leakyDiff = [
-    "+++ b/main.tf",
-    "@@ -0,0 +1 @@",
-    '+  password = "hunter2"',
-  ].join("\n");
+  const cleanDiff = ["+++ b/main.tf", "@@ -0,0 +1 @@", "+  bucket = var.bucket_name"].join("\n");
+  const leakyDiff = ["+++ b/main.tf", "@@ -0,0 +1 @@", '+  password = "hunter2"'].join("\n");
 
   it("passes on a clean diff", () => {
     gitStub({ diff: cleanDiff });
@@ -800,12 +693,8 @@ describe("assertNoSecretsInDiff (at push time)", () => {
 
   it("fails closed when the baseline is missing and no-ops outside guarded modes", () => {
     gitStub({ failRevParse: true });
-    expect(() => assertNoSecretsInDiff(gitCtx({}))).toThrow(
-      /could not establish/,
-    );
-    expect(() =>
-      assertNoSecretsInDiff(gitCtx({ selectedMode: "Review" })),
-    ).not.toThrow();
+    expect(() => assertNoSecretsInDiff(gitCtx({}))).toThrow(/could not establish/);
+    expect(() => assertNoSecretsInDiff(gitCtx({ selectedMode: "Review" }))).not.toThrow();
   });
 
   it("degrades to the built-in scanner when gitleaks is requested but absent", () => {
@@ -825,22 +714,17 @@ describe("assertNoSecretsInDiff (at push time)", () => {
     const dir = mkdtempSync(join(tmpdir(), "infraweaver-gitleaks-"));
     try {
       spawnSyncMock.mockImplementation((cmd: unknown, args: unknown) => {
-        if (cmd !== "gitleaks")
-          throw new Error(`unexpected spawn: ${String(cmd)}`);
+        if (cmd !== "gitleaks") throw new Error(`unexpected spawn: ${String(cmd)}`);
         const argv = args as string[];
         const reportPath = argv[argv.indexOf("--report-path") + 1] ?? "";
         writeFileSync(
           reportPath,
-          JSON.stringify([
-            { RuleID: "aws-access-token", File: "main.tf", StartLine: 3 },
-          ]),
+          JSON.stringify([{ RuleID: "aws-access-token", File: "main.tf", StartLine: 3 }]),
         );
         return { status: 0, stdout: "", stderr: "" };
       });
       const ctx = gitCtx({ payload: { gitleaks: true }, tmpdir: dir });
-      expect(() => assertNoSecretsInDiff(ctx)).toThrow(
-        /main\.tf:3 \(gitleaks:aws-access-token\)/,
-      );
+      expect(() => assertNoSecretsInDiff(ctx)).toThrow(/main\.tf:3 \(gitleaks:aws-access-token\)/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -888,10 +772,7 @@ describe("globToRegex `?` semantics", () => {
 });
 
 describe("destroy-block allowlist arms", () => {
-  const ctx = (
-    plannedDestroy: ScanSession["plannedDestroy"],
-    allow?: string[],
-  ) =>
+  const ctx = (plannedDestroy: ScanSession["plannedDestroy"], allow?: string[]) =>
     ({
       toolState: {
         selectedMode: REMEDIATE_MODE,
@@ -929,9 +810,9 @@ describe("destroy-block allowlist arms", () => {
       ephemeral: [],
     };
     expect(() => assertNoBlockedDestroy(ctx(planned, ["*"]))).not.toThrow();
-    expect(() =>
-      assertNoBlockedDestroy(ctx(planned, ["aws_db_instance.*"])),
-    ).toThrow(/DESTROY or REPLACE/);
+    expect(() => assertNoBlockedDestroy(ctx(planned, ["aws_db_instance.*"]))).toThrow(
+      /DESTROY or REPLACE/,
+    );
   });
 
   it("a non-matching allowlist still blocks", () => {
@@ -945,9 +826,9 @@ describe("destroy-block allowlist arms", () => {
       ],
       ephemeral: [],
     };
-    expect(() =>
-      assertNoBlockedDestroy(ctx(planned, ["aws_s3_bucket.other"])),
-    ).toThrow(/aws_db_instance\.main/);
+    expect(() => assertNoBlockedDestroy(ctx(planned, ["aws_s3_bucket.other"]))).toThrow(
+      /aws_db_instance\.main/,
+    );
   });
 
   it("the empty-stateful early return skips the gate entirely (no ok-log)", () => {
@@ -968,13 +849,9 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
     expect(shellMock).toHaveBeenCalledWith("git", ["rev-parse", "main"], {
       log: false,
     });
-    expect(shellMock).toHaveBeenCalledWith(
-      "git",
-      ["diff", "--name-only", "base-sha", "HEAD"],
-      {
-        log: false,
-      },
-    );
+    expect(shellMock).toHaveBeenCalledWith("git", ["diff", "--name-only", "base-sha", "HEAD"], {
+      log: false,
+    });
   });
 
   it("resolves a detached head via its sha", () => {
@@ -1020,17 +897,13 @@ describe("scanDiffForSecrets line attribution", () => {
   it("attributes a /dev/null new-side header as (deleted)", () => {
     // git never emits added lines under /dev/null, but the parser is pure and
     // fed external text — pin the labeling rather than leave it dead.
-    const d = ["+++ /dev/null", "@@ -1,1 +0,0 @@", '+password = "x"'].join(
-      "\n",
-    );
+    const d = ["+++ /dev/null", "@@ -1,1 +0,0 @@", '+password = "x"'].join("\n");
     const hits = scanDiffForSecrets(d);
     expect(hits[0]?.file).toBe("(deleted)");
   });
 
   it("strips CRLF from header and content lines", () => {
-    const d = ["+++ b/main.tf\r", "@@ -0,0 +1 @@\r", '+password = "x"\r'].join(
-      "\n",
-    );
+    const d = ["+++ b/main.tf\r", "@@ -0,0 +1 @@\r", '+password = "x"\r'].join("\n");
     const hits = scanDiffForSecrets(d);
     expect(hits[0]?.file).toBe("main.tf");
   });
@@ -1044,11 +917,7 @@ describe("scanWithGitleaks subprocess contract", () => {
     assertNoSecretsInDiff(gitCtx({}));
     expect(spawnSyncMock).not.toHaveBeenCalled();
     // the diff itself is read with logging suppressed (restricted surface)
-    expect(shellMock).toHaveBeenCalledWith(
-      "git",
-      ["diff", "base-sha", "HEAD"],
-      { log: false },
-    );
+    expect(shellMock).toHaveBeenCalledWith("git", ["diff", "base-sha", "HEAD"], { log: false });
   });
 
   it("runs from payload.cwd (falling back to process.cwd()) with the capped buffer", () => {
@@ -1068,13 +937,9 @@ describe("scanWithGitleaks subprocess contract", () => {
         }),
       );
       // ENOENT (default stub) → the "not installed" degrade message
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("not installed"),
-      );
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("not installed"));
 
-      assertNoSecretsInDiff(
-        gitCtx({ payload: { gitleaks: true, cwd: "/custom/dir" } }),
-      );
+      assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true, cwd: "/custom/dir" } }));
       expect(spawnSyncMock).toHaveBeenLastCalledWith(
         "gitleaks",
         expect.anything(),
@@ -1098,12 +963,8 @@ describe("scanWithGitleaks subprocess contract", () => {
     const warnSpy = vi.spyOn(log, "warning").mockImplementation(() => {});
     try {
       assertNoSecretsInDiff(gitCtx({ payload: { gitleaks: true } }));
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("could not run"),
-      );
-      expect(warnSpy).not.toHaveBeenCalledWith(
-        expect.stringContaining("not installed"),
-      );
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("could not run"));
+      expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining("not installed"));
     } finally {
       warnSpy.mockRestore();
     }
@@ -1131,9 +992,7 @@ describe("parseGitleaksReport (optional gitleaks engine)", () => {
     expect(parseGitleaksReport("[]")).toEqual([]);
     expect(parseGitleaksReport("")).toEqual([]);
     expect(parseGitleaksReport("not json")).toEqual([]);
-    expect(parseGitleaksReport(JSON.stringify({ not: "an array" }))).toEqual(
-      [],
-    );
+    expect(parseGitleaksReport(JSON.stringify({ not: "an array" }))).toEqual([]);
   });
 
   it("defaults missing fields rather than throwing", () => {
@@ -1143,10 +1002,8 @@ describe("parseGitleaksReport (optional gitleaks engine)", () => {
   });
 
   it("treats EMPTY-string fields as missing (not as a real file/rule)", () => {
-    expect(
-      parseGitleaksReport(
-        JSON.stringify([{ File: "", RuleID: "", StartLine: 2 }]),
-      ),
-    ).toEqual([{ file: "(unknown)", line: 2, rule: "gitleaks:secret" }]);
+    expect(parseGitleaksReport(JSON.stringify([{ File: "", RuleID: "", StartLine: 2 }]))).toEqual([
+      { file: "(unknown)", line: 2, rule: "gitleaks:secret" },
+    ]);
   });
 });

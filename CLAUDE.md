@@ -28,6 +28,43 @@ trailing positional arg, checkov needs `==`. Pinning the install SCRIPT is not
 pinning the TOOL. A build-time assertion now fails the image if any tool resolves
 off-pin; keep it.
 
+**Shared code lives in `../infraweaver-packages` (`@infraweaver-io/*`).** Import it DIRECTLY, by
+per-module subpath — `@infraweaver-io/core/retry`, `@infraweaver-io/sandbox/shell`,
+`@infraweaver-io/ci/diffCoverage`. Never re-export a package module from a `src/utils/*` file just to
+give it a local name; that indirection was removed on purpose. Subpaths (not the `.` barrel) are the
+house style because `vi.mock` names a whole module: two barrel mocks in one test file collide on the
+same specifier, and a `{ $: … }` factory over the barrel would blank out `spawn` for the rest of the
+graph.
+
+A `#app/*` module is warranted only when it BINDS something the package deliberately refuses to own —
+a brand constant or an injected seam. Those that exist: `utils/{env,normalizeEnv,redact,version,
+packageManager,rangeDiff,keylessOidc,activity}`, `mcp/terraform/{signing,keyless,toolchainIntegrity,
+eidas}`, `agents/writePolicy` and `commands/verifyEvidence`. **Fix shared behaviour in the package, not in the
+binding** — adding logic to an adapter re-forks the code the packages exist to de-duplicate. Full
+seam list: `../docs/SHARED-PACKAGES.md` §6.1 (workspace-level, not in this repo).
+
+**Not everything moves, and that is deliberate.** `utils/github.ts`, `agents/{gateServer,
+claudePretoolGate}`, `buildWritePolicy`, the BYOK/managed model resolution path, the comment
+composers and `billingErrors` all stay here on purpose — harness-bound, product copy, or blocked by
+the entrypoint rule below. `../docs/SHARED-PACKAGES.md` §0 records the reason per module. Extract
+where it is specifically useful; don't add a stub or a re-export to make the set look complete.
+
+**The guardrail boundary is security-critical.** `globToRegex` has ONE definition, in
+`@infraweaver-io/sandbox/glob`, because it is embedded verbatim into the standalone gate scripts via
+`Function.prototype.toString` — the push-time and write-time gates must compile identical regexes, so
+a second copy is a hole, not duplication. And `publishWritePolicy` takes a THUNK so policy derivation
+runs inside its try/catch: `resolveRepoRoot()` can throw and `select_mode` must never fail a run.
+
+Three consequences: (1) `#app/utils/log` calls `setLogger()` at import time, which is what makes
+package output reach the job log — don't remove it, and don't add `"sideEffects": false` (esbuild
+would drop it and `src/utils/redact.ts`'s `registerTokenPrefix` call, leaking `iwvr_` tokens in
+cleartext). (2) `src/entry.ts` / `src/entryPost.ts` run via `node entry.ts` with NO node_modules, so
+their transitive graph must stay free of `@infraweaver-io/*` — `pnpm check:entrypoints` enforces it.
+(3) The packages are **not published yet**: `package.json` points at them with pnpm `link:`
+specifiers, so `pnpm install` needs the sibling checkout, and `pnpm typecheck` needs it BUILT (the
+Action resolves them through `exports`, i.e. `dist/`). At first publish those four lines become
+ordinary `^0.1.x` ranges.
+
 **Hand-synced with the Cloud repo — change one, change both:**
 
 - `src/mcp/frameworks.ts` ⇄ UI `src/features/crosswalk/pack.ts` (framework registry;

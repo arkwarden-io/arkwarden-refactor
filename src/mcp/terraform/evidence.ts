@@ -1,15 +1,18 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import {
+  buildSuppressionSummary,
+  type EvidenceEnvelope,
+  type EvidenceProvenance,
+  type EvidenceSubject,
+  type EvidenceSuppressionSummary,
+} from "@infraweaver-io/attest/envelope";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { EVIDENCE_FILE, PRODUCT_NAME, TOOL_NAME } from "#app/brand";
-import {
-  type AssessmentScorecard,
-  type AssessWaiver,
-  runAssessmentPipeline,
-} from "#app/mcp/assess";
+import { type AssessmentScorecard, runAssessmentPipeline } from "#app/mcp/assess";
 import { CROSSWALK_DIGEST, type CrosswalkReport } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { type EidasSeal, eidasSealFor } from "#app/mcp/terraform/eidas";
 import {
@@ -222,47 +225,10 @@ export interface EvidenceCostStatement {
   does_not_assert: string;
 }
 
-/**
- * Build the suppression summary (pure). Unlike `cost` and `drift`, this block is
- * **always present** — including with `count: 0`. An omitted section would be
- * ambiguous ("nothing silenced" vs "this version didn't record it"), and the
- * whole point is that a reader can tell a clean repo from a quiet one without
- * having to trust that we'd have mentioned it.
- */
-export function buildSuppressionSummary(
-  waivers: ReadonlyArray<AssessWaiver>,
-): EvidenceSuppressionSummary {
-  const by_source: Record<string, number> = {};
-  let never_expire = 0;
-  for (const w of waivers) {
-    by_source[w.source] = (by_source[w.source] ?? 0) + 1;
-    if (!w.expires) never_expire++;
-  }
-  return {
-    count: waivers.length,
-    by_source,
-    never_expire,
-    entries: waivers.map((w) => ({
-      rule_id: w.rule_id,
-      severity: w.severity,
-      file: w.file,
-      line: w.line,
-      reason: w.reason,
-      source: w.source,
-      expires: w.expires ?? null,
-    })),
-    asserts:
-      waivers.length === 0
-        ? "no finding was suppressed — the posture above covers everything the scanners reported."
-        : `${waivers.length} finding(s) were excluded from the posture above by an explicit, ` +
-          "reasoned suppression. Each is listed with its reason, source and expiry.",
-    does_not_assert:
-      "that a suppressed finding was fixed, or that its acceptance was correct — a waiver records " +
-      "a human decision, not a remediation. An expired waiver resurfaces the finding on the next " +
-      "run. An entry whose reason carries a `[via <tool> skip]` marker came from another scanner's " +
-      "own inline directive: honoured here, but neither authored nor reviewed here.",
-  };
-}
+// buildSuppressionSummary moved to `@infraweaver-io/attest/envelope` — the
+// always-present-including-count-0 discipline is envelope mechanism, not
+// product content. `AssessWaiver` is structurally assignable to its
+// `SuppressionWaiver` input, so call sites pass waivers unchanged.
 
 /**
  * Build the cost evidence statement (pure). Returns undefined when no cost
@@ -387,89 +353,22 @@ export function buildRefactorStatement(args: {
   };
 }
 
-/**
- * What this run did NOT judge, because a human had already accepted it.
- *
- * WHY THIS IS IN THE SIGNED BYTES. `posture` and `control_statements` describe
- * the OPEN findings only — suppressed ones are excluded by design, because a
- * waived finding genuinely is an accepted risk. But that means a repo with
- * thirty active waivers produced a bundle byte-indistinguishable from a
- * genuinely clean one, and the difference is exactly what an assessor is there
- * to examine. The human-readable report has always listed waivers; the SIGNED
- * artifact did not, which made the signature cover the flattering half of the
- * story.
- *
- * Each entry is what was silenced, where it is, why (a reason is mandatory
- * everywhere), by which mechanism, and until when.
- *
- * A note on `source`. It records the two things the suppression pipeline
- * actually models: `inline` (a directive in the source file) and `policy` (the
- * `.infraweaver.yml` block). A skip written for ANOTHER scanner
- * (`# checkov:skip=…`) is honoured and lands under `inline`, with the pipeline's
- * own `[via <tool> skip]` marker appended to its reason — so the distinction is
- * visible in the entry without this block claiming a structured tally the
- * concern model does not carry.
- */
-export interface EvidenceSuppressionRecord {
-  rule_id: string;
-  severity: string;
-  file: string;
-  line?: number | null | undefined;
-  /** mandatory everywhere; carries the `[via <tool> skip]` marker when the
-   *  directive was another scanner's rather than ours. */
-  reason: string;
-  /** `inline` = a directive in the source file; `policy` = the `.infraweaver.yml` block. */
-  source: string;
-  /** ISO date the waiver lapses, or null for an open-ended one. */
-  expires: string | null;
-}
-
-export interface EvidenceSuppressionSummary {
-  /** how many findings this bundle's posture excludes. 0 ⇒ nothing silenced. */
-  count: number;
-  /** count by mechanism (`inline` / `policy`) — how the silencing was applied. */
-  by_source: Record<string, number>;
-  /** open-ended waivers — the ones with no review date. */
-  never_expire: number;
-  entries: EvidenceSuppressionRecord[];
-  asserts: string;
-  does_not_assert: string;
-}
+// EvidenceSuppressionRecord, EvidenceSuppressionSummary, EvidenceProvenance and
+// EvidenceSubject moved to `@infraweaver-io/attest/envelope` (imported above).
+// The WHY-IN-THE-SIGNED-BYTES rationale for suppressions — a repo with thirty
+// active waivers must not sign identically to a clean one — travelled with them.
 
 /**
- * WHO produced this evidence (A.3). The bundle always named the engine; after
- * the Trivy compromise that is not enough — a poisoned scanner produces
- * poisoned findings under a clean engine version. This block records the whole
- * acting chain: the model that drove the agent, the runtime, and the exact
- * scanner builds the integrity gate observed (`toolchainIntegrity`) before
- * executing them. Nothing here is fabricated: a tool that never ran this
- * session is simply absent from `scanners`, and an unresolved model is null.
+ * The product bundle: the shared envelope (schema id, timestamp, tool,
+ * provenance, subject, suppressions, signature, disclaimer — see
+ * `@infraweaver-io/attest/envelope`) extended with Infraweaver's statement
+ * sections. The serialised FIELD ORDER is part of the signed bytes and comes
+ * from the object literal in `buildEvidenceBundle` below, not from this type.
  */
-export interface EvidenceProvenance {
-  /** resolved model specifier that drove the agent, or null (auto/unknown —
-   * e.g. a local `infraweaver mcp` session has no agent of its own). */
-  model: string | null;
-  /** the Node.js runtime the engine executed on (`process.version`). */
-  node: string;
-  /** exact scanner versions probed by the integrity gate before execution —
-   * only tools that actually ran this session appear. */
-  scanners: { tool: string; version: string | null }[];
-}
-
-export interface EvidenceBundle {
+export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA> {
   /** Infraweaver's own schema id — explicitly NOT OSCAL (see module note). */
   schema: typeof EVIDENCE_SCHEMA;
-  /** caller-supplied ISO timestamp (kept out of the builder so it stays pure). */
-  generated_at: string;
   tool: { name: typeof TOOL_NAME; version: string };
-  /** who produced this evidence — model + runtime + observed scanner builds. */
-  provenance: EvidenceProvenance;
-  subject: {
-    scanned_dir: string;
-    repo?: string | undefined;
-    ref?: string | undefined;
-    commit?: string | undefined;
-  };
   posture: AssessmentScorecard["posture"];
   summary: {
     total: number;
@@ -529,13 +428,6 @@ const DISCLAIMER =
   "Indicative alignment guidance from a deterministic starter rule-pack — NOT an " +
   "audit verdict. Statuses are code-verified only; an inconclusive check is a " +
   "coverage gap (not a pass) and absence of a finding is not proof of compliance.";
-
-export interface EvidenceSubject {
-  scanned_dir: string;
-  repo?: string | undefined;
-  ref?: string | undefined;
-  commit?: string | undefined;
-}
 
 /**
  * Build the evidence bundle from an assessment's scorecard + crosswalk. Pure —

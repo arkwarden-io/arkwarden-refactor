@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import type {
   PrepDefinition,
   PrepOptions,
@@ -7,7 +8,6 @@ import type {
   PythonPrepResult,
 } from "#app/prep/types";
 import { log } from "#app/utils/cli";
-import { spawn } from "#app/utils/subprocess";
 
 interface PythonConfig {
   file: string;

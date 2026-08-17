@@ -50,7 +50,7 @@
  * release that introduces a coincidentally-named event type won't collide.
  */
 
-import { WRITE_GATE_HELPERS_SOURCE } from "#app/agents/writeGateSource";
+import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
 import { PRODUCT_NAME } from "#app/brand";
 
 /**
@@ -63,11 +63,9 @@ export const OPENCODE_WRITE_TOOL_NAMES = ["write", "edit", "patch"] as const;
 
 export const INFRAWEAVER_BUS_EVENT_TYPE = "infraweaver_bus_event" as const;
 
-export const INFRAWEAVER_OPENCODE_PLUGIN_FILENAME =
-  "infraweaver-events.ts" as const;
+export const INFRAWEAVER_OPENCODE_PLUGIN_FILENAME = "infraweaver-events.ts" as const;
 
-export const INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME =
-  "infraweaver-subagent-gate.ts" as const;
+export const INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME = "infraweaver-subagent-gate.ts" as const;
 
 /**
  * Source written verbatim to `<XDG_CONFIG_HOME>/opencode/plugin/infraweaver-events.ts`.

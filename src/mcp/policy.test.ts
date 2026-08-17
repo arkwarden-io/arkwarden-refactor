@@ -15,7 +15,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...actual, default: actual, spawnSync: vi.fn() };
 });
 
-vi.mock("#app/utils/secrets", () => ({
+vi.mock("@infraweaver-io/core/secrets", () => ({
   resolveEnv: vi.fn(() => ({})),
 }));
 
@@ -271,26 +271,23 @@ describe("PolicyCheckTool", () => {
   // agent-supplied dir via resolveWithinCwd (an absolute path outside cwd is
   // rejected as an escape). Root the fixtures under process.cwd() so they're
   // absolute yet in-workspace — which also keeps the test platform-independent.
-  it(
-    "accepts absolute policy_dir and target paths and a default cwd",
-    async () => {
-      const absPolicy = join(process.cwd(), "rego");
-      const absTarget = join(process.cwd(), "plan.json");
-      expect(isAbsolute(absPolicy)).toBe(true);
-      filesExist(absPolicy, absTarget);
-      spawnSyncMock.mockReturnValue(spawnResult({ stdout: "[]" }));
-      const noCwdCtx = { payload: {} } as unknown as ToolContext;
-      const result = await runTool(PolicyCheckTool(noCwdCtx), {
-        policy_dir: absPolicy,
-        target: absTarget,
-      });
+  it("accepts absolute policy_dir and target paths and a default cwd", async () => {
+    const absPolicy = join(process.cwd(), "rego");
+    const absTarget = join(process.cwd(), "plan.json");
+    expect(isAbsolute(absPolicy)).toBe(true);
+    filesExist(absPolicy, absTarget);
+    spawnSyncMock.mockReturnValue(spawnResult({ stdout: "[]" }));
+    const noCwdCtx = { payload: {} } as unknown as ToolContext;
+    const result = await runTool(PolicyCheckTool(noCwdCtx), {
+      policy_dir: absPolicy,
+      target: absTarget,
+    });
 
-      expect(result.content[0].text).toContain("ok: true");
-      expect(spawnSyncMock).toHaveBeenCalledWith(
-        "conftest",
-        ["test", "--output", "json", "-p", absPolicy, absTarget],
-        expect.objectContaining({ cwd: process.cwd() }),
-      );
-    },
-  );
+    expect(result.content[0].text).toContain("ok: true");
+    expect(spawnSyncMock).toHaveBeenCalledWith(
+      "conftest",
+      ["test", "--output", "json", "-p", absPolicy, absTarget],
+      expect.objectContaining({ cwd: process.cwd() }),
+    );
+  });
 });

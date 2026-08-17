@@ -3,17 +3,26 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { recordDiffReadFromToolUse } from "@infraweaver-io/ci/diffCoverage";
+import { resolveGit, setGitAuthServer } from "@infraweaver-io/ci/gitAuth";
+import { startGitAuthServer } from "@infraweaver-io/ci/gitAuthServer";
+import { setEnvAllowlist } from "@infraweaver-io/core/secrets";
+import { resolveTimeoutMs, TIMEOUT_DISABLED } from "@infraweaver-io/core/time";
+import { Timer } from "@infraweaver-io/core/timer";
 import {
   createCostQuota,
   RUN_COST_QUOTA_INPUT,
   resolveRunCostQuota,
-} from "#app/agents/costQuota";
-import { agents } from "#app/agents/index";
+} from "@infraweaver-io/models/costQuota";
 import {
   createTokenQuota,
   RUN_TOKEN_QUOTA_INPUT,
   resolveRunTokenQuota,
-} from "#app/agents/tokenQuota";
+} from "@infraweaver-io/models/tokenQuota";
+import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
+import { killTrackedChildren } from "@infraweaver-io/sandbox/subprocess";
+import { agents } from "#app/agents/index";
+import { PRODUCT_SLUG } from "#app/brand";
 import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
@@ -35,10 +44,6 @@ import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
 import { log } from "#app/utils/cli";
 import { INFRAWEAVER_DATA_DIR } from "#app/utils/codexHome";
-import { recordDiffReadFromToolUse } from "#app/utils/diffCoverage";
-import { onExitSignal } from "#app/utils/exitHandler";
-import { resolveGit, setGitAuthServer } from "#app/utils/gitAuth";
-import { startGitAuthServer } from "#app/utils/gitAuthServer";
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github";
 import { resolveInstructions } from "#app/utils/instructions";
 import { persistLearnings, seedLearningsFile } from "#app/utils/learnings";
@@ -63,11 +68,7 @@ import {
   writeRunErrorOutputs,
 } from "#app/utils/runLifecycle";
 import { logRunStartup } from "#app/utils/runStartupLog";
-import { setEnvAllowlist } from "#app/utils/secrets";
 import { createTempDirectory, setupGit, wipeRunnerLeakSurface } from "#app/utils/setup";
-import { killTrackedChildren } from "#app/utils/subprocess";
-import { resolveTimeoutMs, TIMEOUT_DISABLED } from "#app/utils/time";
-import { Timer } from "#app/utils/timer";
 import { createTodoTracker } from "#app/utils/todoTracking";
 import {
   getGitHubInstallationToken,
@@ -252,7 +253,7 @@ export async function main(): Promise<MainResult> {
       }
     }
 
-    await using gitAuthServer = await startGitAuthServer(tmpdir);
+    await using gitAuthServer = await startGitAuthServer(tmpdir, { userAgent: PRODUCT_SLUG });
     setGitAuthServer(gitAuthServer);
 
     // Resolve the model + auth in one call: BYOK gate → managed EU Bedrock proxy

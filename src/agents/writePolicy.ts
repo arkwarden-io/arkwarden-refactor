@@ -32,10 +32,16 @@
  * Both agent runtimes consume it: src/agents/claudePretoolGate.ts (Claude
  * Code `PreToolUse`) and src/agents/opencodePlugin.ts
  * (`tool.execute.before`).
+ *
+ * What lives here is the POLICY CONTENT — which globs this product allows, and
+ * the branded filename. The record shape and the atomic publish are shared.
  */
 
-import { renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  publishWritePolicy,
+  writePolicyPath as sharedWritePolicyPath,
+  type WritePolicy,
+} from "@infraweaver-io/sandbox/writePolicy";
 import {
   type GuardrailContext,
   isGuardedModeName,
@@ -44,32 +50,10 @@ import {
   VENDORED_MODULE_PATHS,
 } from "#app/mcp/guardrails";
 import { resolveRepoRoot } from "#app/mcp/shell";
-import { log } from "#app/utils/cli";
+
+export type { WritePolicy };
 
 export const WRITE_POLICY_FILENAME = "infraweaver-write-policy.json" as const;
-
-/**
- * What the gate scripts read. Deliberately a flat, dependency-free shape: the
- * gates are plain `.mjs` with no imports, so anything richer would have to be
- * re-modelled on the other side.
- */
-export interface WritePolicy {
-  /** the guarded mode in force — surfaced in the refusal so the model can reason about it. */
-  mode: string;
-  /**
-   * The repo root every glob is resolved against. Carried in the policy rather
-   * than derived inside the gates because `main.ts` chdir()s into the `cwd`
-   * input for monorepo subdirectories, so neither gate's own process cwd is a
-   * safe base — and the push-time globs are always repo-root-relative.
-   */
-  root: string;
-  /** globs a write MUST match (the `allowed_paths` allow-list). */
-  allowed: string[];
-  /** globs a write must NOT match (the `protected_paths` deny-list). */
-  protected: string[];
-  /** fetched/vendored module code, which is read-only by the refactor contract. */
-  vendored: string[];
-}
 
 /**
  * Derive the policy for the current run, or `null` when no restriction applies
@@ -90,43 +74,20 @@ export function buildWritePolicy(ctx: GuardrailContext): WritePolicy | null {
 }
 
 export function writePolicyPath(tmpdir: string): string {
-  return join(tmpdir, WRITE_POLICY_FILENAME);
+  return sharedWritePolicyPath(tmpdir, WRITE_POLICY_FILENAME);
 }
 
 /**
- * Publish (or clear) the policy for the gates to read.
- *
- * Written via a temp file + `rename` so a gate that reads concurrently sees
- * either the old policy or the new one, never a half-written file — `rename` is
- * atomic within a filesystem, and the temp file is created in the same tmpdir.
- *
- * Best-effort by design: the push-time guardrails remain the authoritative,
- * fail-closed backstop, so a failure to publish must not abort a run that would
- * otherwise be blocked correctly a few steps later. It is logged, not thrown.
+ * Publish (or clear) the policy for the gates to read. Best-effort: the
+ * push-time guardrails remain the authoritative, fail-closed backstop, so a
+ * failure to publish is logged rather than thrown.
  */
 export function refreshWritePolicy(ctx: GuardrailContext): void {
-  // everything, including resolving the path, sits inside the try: this is
-  // called from the select_mode hot path and must never be able to fail a run.
-  // A context without a tmpdir (or an unwritable one) degrades to "no policy
-  // published", which the gates read as "no restriction" — the same posture as
-  // before this gate existed, with the push-time guardrails still fail-closed.
-  try {
-    const policy = buildWritePolicy(ctx);
-    const target = writePolicyPath(ctx.tmpdir);
-    const staging = `${target}.${process.pid}.tmp`;
-    // an absent `mode` is the "no restriction" signal the gates already handle,
-    // so clearing is just publishing a policy with no mode rather than deleting
-    // the file (which would race with a concurrent read).
-    writeFileSync(staging, JSON.stringify(policy ?? { mode: "" }), "utf8");
-    renameSync(staging, target);
-  } catch (err) {
-    // warning, not debug: this silently disables write-time enforcement for the
-    // whole run, and the only remaining signal would be a push-time refusal
-    // much later. The run is still safe (push-time gates fail closed) but the
-    // operator should see that a layer went missing.
-    log.warning(
-      `could not publish the write policy — write-time path enforcement is disabled for this run ` +
-        `(push-time guardrails still apply): ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
+  publishWritePolicy({
+    tmpdir: ctx.tmpdir,
+    filename: WRITE_POLICY_FILENAME,
+    // passed as a thunk so deriving the policy is inside the shared try/catch —
+    // resolveRepoRoot() can throw, and select_mode must not fail because of it.
+    buildPolicy: () => buildWritePolicy(ctx),
+  });
 }

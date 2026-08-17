@@ -23,7 +23,7 @@ const retryState = vi.hoisted(() => ({
     | undefined,
 }));
 
-vi.mock("#app/utils/retry", () => ({
+vi.mock("@infraweaver-io/core/retry", () => ({
   retry: vi.fn(
     async (
       fn: () => Promise<unknown>,
@@ -46,10 +46,7 @@ vi.mock("node:fs/promises", () => ({
 
 const apiFetchMock = vi.mocked(apiFetch);
 
-function jsonResponse(
-  body: unknown,
-  init?: { status?: number; statusText?: string },
-): Response {
+function jsonResponse(body: unknown, init?: { status?: number; statusText?: string }): Response {
   const status = init?.status ?? 200;
   return {
     ok: status >= 200 && status < 300,
@@ -98,23 +95,17 @@ describe("parseRepoContext", () => {
 
   it("throws when GITHUB_REPOSITORY is unset", () => {
     vi.stubEnv("GITHUB_REPOSITORY", "");
-    expect(() => parseRepoContext()).toThrow(
-      "GITHUB_REPOSITORY environment variable is required",
-    );
+    expect(() => parseRepoContext()).toThrow("GITHUB_REPOSITORY environment variable is required");
   });
 
   it("throws on a malformed value", () => {
     vi.stubEnv("GITHUB_REPOSITORY", "no-slash");
-    expect(() => parseRepoContext()).toThrow(
-      "Invalid GITHUB_REPOSITORY format: no-slash",
-    );
+    expect(() => parseRepoContext()).toThrow("Invalid GITHUB_REPOSITORY format: no-slash");
   });
 
   it("throws when the repo part is empty", () => {
     vi.stubEnv("GITHUB_REPOSITORY", "acme/");
-    expect(() => parseRepoContext()).toThrow(
-      "Invalid GITHUB_REPOSITORY format",
-    );
+    expect(() => parseRepoContext()).toThrow("Invalid GITHUB_REPOSITORY format");
   });
 });
 
@@ -122,9 +113,7 @@ describe("acquireNewToken — OIDC path", () => {
   it("exchanges the OIDC token and appends the target repo to the repos param", async () => {
     stubOidcEnv();
     vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
-    apiFetchMock.mockResolvedValue(
-      jsonResponse({ token: "installation-token" }),
-    );
+    apiFetchMock.mockResolvedValue(jsonResponse({ token: "installation-token" }));
 
     await expect(acquireNewToken()).resolves.toBe("installation-token");
 
@@ -174,10 +163,7 @@ describe("acquireNewToken — OIDC path", () => {
     stubOidcEnv();
     vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
     apiFetchMock.mockResolvedValue(
-      jsonResponse(
-        { error: "app not installed — visit https://example/install" },
-        { status: 404 },
-      ),
+      jsonResponse({ error: "app not installed — visit https://example/install" }, { status: 404 }),
     );
 
     await expect(acquireNewToken()).rejects.toThrow(
@@ -189,10 +175,7 @@ describe("acquireNewToken — OIDC path", () => {
     stubOidcEnv();
     vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
     apiFetchMock.mockResolvedValue(
-      jsonResponse(
-        { error: 42 },
-        { status: 503, statusText: "Service Unavailable" },
-      ),
+      jsonResponse({ error: 42 }, { status: 503, statusText: "Service Unavailable" }),
     );
 
     await expect(acquireNewToken()).rejects.toThrow(
@@ -212,9 +195,7 @@ describe("acquireNewToken — OIDC path", () => {
       },
     } as unknown as Response);
 
-    await expect(acquireNewToken()).rejects.toThrow(
-      "Token exchange failed: 502 Bad Gateway",
-    );
+    await expect(acquireNewToken()).rejects.toThrow("Token exchange failed: 502 Bad Gateway");
   });
 
   it("aborts the exchange via the 30s timeout controller", async () => {
@@ -250,9 +231,7 @@ describe("acquireNewToken — OIDC path", () => {
     abortError.name = "AbortError";
     apiFetchMock.mockRejectedValue(abortError);
 
-    await expect(acquireNewToken()).rejects.toThrow(
-      "Token exchange timed out after 30000ms",
-    );
+    await expect(acquireNewToken()).rejects.toThrow("Token exchange timed out after 30000ms");
   });
 
   it("retries 5xx and 429 token-exchange failures but not 4xx", async () => {
@@ -260,9 +239,7 @@ describe("acquireNewToken — OIDC path", () => {
     vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
 
     const errorForStatus = async (status: number): Promise<unknown> => {
-      apiFetchMock.mockResolvedValueOnce(
-        jsonResponse({ error: `status ${status}` }, { status }),
-      );
+      apiFetchMock.mockResolvedValueOnce(jsonResponse({ error: `status ${status}` }, { status }));
       return acquireNewToken().then(
         () => {
           throw new Error("expected acquireNewToken to reject");
@@ -276,8 +253,7 @@ describe("acquireNewToken — OIDC path", () => {
     const rateLimited = await errorForStatus(429);
 
     const shouldRetry = retryState.lastOptions?.shouldRetry;
-    if (!shouldRetry)
-      throw new Error("expected retry options to have been captured");
+    if (!shouldRetry) throw new Error("expected retry options to have been captured");
 
     expect(shouldRetry(notFound)).toBe(false);
     expect(shouldRetry(serverError)).toBe(true);
@@ -291,13 +267,10 @@ describe("acquireNewToken — OIDC path", () => {
     await acquireNewToken();
 
     const shouldRetry = retryState.lastOptions?.shouldRetry;
-    if (!shouldRetry)
-      throw new Error("expected retry options to have been captured");
+    if (!shouldRetry) throw new Error("expected retry options to have been captured");
 
     expect(shouldRetry(new Error("fetch failed"))).toBe(true);
-    expect(
-      shouldRetry(new Error("Token exchange timed out after 30000ms")),
-    ).toBe(true);
+    expect(shouldRetry(new Error("Token exchange timed out after 30000ms"))).toBe(true);
     expect(shouldRetry(new Error("read ECONNRESET"))).toBe(true);
     expect(shouldRetry(new Error("connect ETIMEDOUT"))).toBe(true);
     expect(shouldRetry(new Error("schema validation failed"))).toBe(false);
@@ -350,17 +323,13 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
       if (path === "/app/installations") {
         const headers = init?.headers as Record<string, string>;
         // a real three-segment JWT must be presented
-        expect(headers.Authorization).toMatch(
-          /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/,
-        );
+        expect(headers.Authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
         return jsonResponse([
           { id: 11, account: { login: "someone-else", type: "User" } },
           { id: 22, account: { login: "acme", type: "Organization" } },
         ]);
       }
-      const tokenMatch = path.match(
-        /^\/app\/installations\/(\d+)\/access_tokens$/,
-      );
+      const tokenMatch = path.match(/^\/app\/installations\/(\d+)\/access_tokens$/);
       if (tokenMatch) {
         const queue = tokensByInstallation[tokenMatch[1] ?? ""] ?? [];
         const token = queue.shift();
@@ -381,16 +350,12 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(
-      acquireNewToken({ permissions: { contents: "write" } }),
-    ).resolves.toBe("final-22");
+    await expect(acquireNewToken({ permissions: { contents: "write" } })).resolves.toBe("final-22");
 
     // the final mint carries the requested permissions in the body
     const finalCall = fetchMock.mock.calls.at(-1);
     if (!finalCall) throw new Error("expected a final access_tokens call");
-    expect(finalCall[1]?.body).toBe(
-      JSON.stringify({ permissions: { contents: "write" } }),
-    );
+    expect(finalCall[1]?.body).toBe(JSON.stringify({ permissions: { contents: "write" } }));
   });
 
   it("throws when no installation has access to the target repository", async () => {
@@ -398,19 +363,14 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url).pathname;
       if (path === "/app/installations") {
-        return jsonResponse([
-          { id: 11, account: { login: "someone-else", type: "User" } },
-        ]);
+        return jsonResponse([{ id: 11, account: { login: "someone-else", type: "User" } }]);
       }
       if (path.endsWith("/access_tokens")) {
         return jsonResponse({ token: "tmp", expires_at: "soon" });
       }
       if (path === "/installation/repositories") {
         // checkRepositoryAccess swallows this failure and reports no access
-        return jsonResponse(
-          { message: "boom" },
-          { status: 500, statusText: "Server Error" },
-        );
+        return jsonResponse({ message: "boom" }, { status: 500, statusText: "Server Error" });
       }
       throw new Error(`unexpected fetch: ${url}`);
     });
@@ -429,9 +389,7 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url).pathname;
       if (path === "/app/installations") {
-        return jsonResponse([
-          { id: 11, account: { login: "acme", type: "Organization" } },
-        ]);
+        return jsonResponse([{ id: 11, account: { login: "acme", type: "Organization" } }]);
       }
       if (path.endsWith("/access_tokens")) {
         return jsonResponse(
@@ -459,10 +417,7 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
         ]);
       }
       if (path === "/app/installations/11/access_tokens") {
-        return jsonResponse(
-          { message: "nope" },
-          { status: 403, statusText: "Forbidden" },
-        );
+        return jsonResponse({ message: "nope" }, { status: 403, statusText: "Forbidden" });
       }
       if (path === "/app/installations/22/access_tokens") {
         return jsonResponse({ token: "t22", expires_at: "soon" });
@@ -489,9 +444,7 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url).pathname;
       if (path === "/app/installations") {
-        return jsonResponse([
-          { id: 22, account: { login: "acme", type: "Organization" } },
-        ]);
+        return jsonResponse([{ id: 22, account: { login: "acme", type: "Organization" } }]);
       }
       if (path === "/app/installations/22/access_tokens") {
         return jsonResponse({ token: tokens.shift(), expires_at: "soon" });
@@ -566,10 +519,7 @@ describe("writeGitHubUsageSummaryToFile", () => {
     const target = join("out", "usage.json");
     const summary = await writtenSummary(target);
 
-    const expectedTmp = join(
-      dirname(target),
-      `.usage-summary-${process.pid}.tmp`,
-    );
+    const expectedTmp = join(dirname(target), `.usage-summary-${process.pid}.tmp`);
     expect(writeFile).toHaveBeenCalledWith(expectedTmp, expect.any(String));
     expect(rename).toHaveBeenCalledWith(expectedTmp, target);
     expect(summary.version).toBe(1);
@@ -602,9 +552,7 @@ describe("writeGitHubUsageSummaryToFile", () => {
     await octokit.request("GET /zen", { request: { fetch: okFetch } });
 
     const middle = await writtenSummary(target);
-    expect(middle.github.core.requestCount).toBe(
-      before.github.core.requestCount + 1,
-    );
+    expect(middle.github.core.requestCount).toBe(before.github.core.requestCount + 1);
     expect(middle.github.core.rateLimitRemaining).toBe(42);
     expect(middle.github.core.rateLimitResetMs).toBe(100_000);
 
@@ -658,15 +606,11 @@ describe("writeGitHubUsageSummaryToFile", () => {
     ).rejects.toThrow();
 
     const after = await writtenSummary(target);
-    expect(after.github.core.requestCount).toBe(
-      before.github.core.requestCount + 2,
-    );
+    expect(after.github.core.requestCount).toBe(before.github.core.requestCount + 2);
     expect(after.github.core.rateLimitRemaining).toBe(7);
     // reset header was absent on the error response — previous value sticks
     expect(after.github.core.rateLimitResetMs).toBe(100_000);
-    expect(after.github.graphql.requestCount).toBe(
-      before.github.graphql.requestCount + 1,
-    );
+    expect(after.github.graphql.requestCount).toBe(before.github.graphql.requestCount + 1);
     expect(after.github.graphql.rateLimitRemaining).toBeNull();
     expect(after.github.graphql.rateLimitResetMs).toBeNull();
   });
@@ -701,43 +645,36 @@ describe("writeGitHubUsageSummaryToFile", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it(
-    "retries a secondary rate-limited request once via the throttling plugin",
-    {
-      timeout: 10_000,
-    },
-    async () => {
-      const octokit = createOctokit("test-token");
-      const fetchMock = vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(
-          new Response(
-            '{"message":"You have exceeded a secondary rate limit"}',
-            {
-              status: 403,
-              // "0" is falsy and makes the plugin fall back to a 60s wait — use 1s
-              headers: {
-                "content-type": "application/json",
-                "retry-after": "1",
-              },
-            },
-          ),
-        )
-        .mockResolvedValueOnce(
-          new Response("{}", {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+  it("retries a secondary rate-limited request once via the throttling plugin", {
+    timeout: 10_000,
+  }, async () => {
+    const octokit = createOctokit("test-token");
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response('{"message":"You have exceeded a secondary rate limit"}', {
+          status: 403,
+          // "0" is falsy and makes the plugin fall back to a 60s wait — use 1s
+          headers: {
+            "content-type": "application/json",
+            "retry-after": "1",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("{}", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
 
-      const response = await octokit.request("GET /zen", {
-        request: { fetch: fetchMock },
-      });
+    const response = await octokit.request("GET /zen", {
+      request: { fetch: fetchMock },
+    });
 
-      expect(response.status).toBe(200);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    },
-  );
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("createOctokit — installation-token refresh on 401 (#891)", () => {

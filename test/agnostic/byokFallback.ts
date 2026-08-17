@@ -1,8 +1,4 @@
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture, getAgentOutput } from "../utils.ts";
 
 /**
@@ -75,6 +71,5 @@ export const test: TestRunnerOptions = {
     "src/utils/agent.ts",
     "src/utils/openCodeModels.ts",
     "src/main.ts",
-    "src/models.ts",
   ],
 };

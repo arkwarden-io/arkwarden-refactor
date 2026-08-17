@@ -1,13 +1,8 @@
 import { spawnSync } from "node:child_process";
-import {
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { describe, expect, it } from "vitest";
 import {
   buildClaudePretoolGateSettings,
@@ -19,7 +14,7 @@ import {
   buildOpencodeSubagentGateSource,
   OPENCODE_WRITE_TOOL_NAMES,
 } from "#app/agents/opencodePlugin";
-import { isPathAllowed, VENDORED_MODULE_PATHS } from "#app/mcp/guardrails";
+import { VENDORED_MODULE_PATHS } from "#app/mcp/guardrails";
 
 // Tripwire for the subagent gate's load-bearing assumption: claude-code
 // populates `agent_id` in the PreToolUse hook payload for subagent tool calls
@@ -28,9 +23,7 @@ import { isPathAllowed, VENDORED_MODULE_PATHS } from "#app/mcp/guardrails";
 // verified version and fail CI on any bump, forcing a human to re-verify
 // `createBaseHookInput` before updating the pin + the constant together.
 describe("subagent gate ↔ claude-code agent_id contract", () => {
-  const pkg = JSON.parse(
-    readFileSync(new URL("../../package.json", import.meta.url), "utf-8"),
-  ) as {
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf-8")) as {
     devDependencies?: Record<string, string>;
     dependencies?: Record<string, string>;
   };
@@ -73,9 +66,7 @@ describe("subagent gate source generation", () => {
 
   it("gates opencode's write tools against the same policy file", () => {
     const src = buildOpencodeSubagentGateSource(DENIED, "/run/policy.json");
-    expect(src).toContain(
-      `new Set(${JSON.stringify(OPENCODE_WRITE_TOOL_NAMES)})`,
-    );
+    expect(src).toContain(`new Set(${JSON.stringify(OPENCODE_WRITE_TOOL_NAMES)})`);
     expect(src).toContain('"/run/policy.json"');
     // the orchestrator session must be captured before the write branch can
     // return, or a write arriving first would redefine which session is the
@@ -131,10 +122,7 @@ describe("write-path gate", () => {
       writeFileSync(policyPath, JSON.stringify({ root: dir, ...policy }));
     }
     const scriptPath = join(dir, "gate.mjs");
-    writeFileSync(
-      scriptPath,
-      buildClaudePretoolGateSource(DENIED_FOR_WRITE, policyPath),
-    );
+    writeFileSync(scriptPath, buildClaudePretoolGateSource(DENIED_FOR_WRITE, policyPath));
     return { dir, scriptPath };
   }
 
@@ -163,10 +151,7 @@ describe("write-path gate", () => {
   });
 
   it("blocks a write outside the allow-list", () => {
-    const { status, stderr } = runGate(
-      guarded,
-      write(".github/workflows/deploy.yml"),
-    );
+    const { status, stderr } = runGate(guarded, write(".github/workflows/deploy.yml"));
     expect(status).toBe(2);
     expect(stderr).toContain("Terraform-only guardrail");
     expect(stderr).toContain("Remediate");
@@ -182,19 +167,13 @@ describe("write-path gate", () => {
   });
 
   it("blocks edits to fetched (vendored) module code", () => {
-    const { status, stderr } = runGate(
-      guarded,
-      write(".terraform/modules/vpc/main.tf"),
-    );
+    const { status, stderr } = runGate(guarded, write(".terraform/modules/vpc/main.tf"));
     expect(status).toBe(2);
     expect(stderr).toContain("read-only module guardrail");
   });
 
   it("blocks a write that escapes the workspace", () => {
-    const { status, stderr } = runGate(
-      guarded,
-      write("../../../etc/cron.d/payload"),
-    );
+    const { status, stderr } = runGate(guarded, write("../../../etc/cron.d/payload"));
     expect(status).toBe(2);
     expect(stderr).toContain("outside the repository workspace");
   });
@@ -235,10 +214,7 @@ describe("write-path gate", () => {
     // policy published with an empty mode (the "no restriction" signal) and the
     // policy file absent entirely — both must pass a non-Terraform write.
     expect(
-      runGate(
-        { mode: "", allowed: [], protected: [], vendored: [] },
-        write("notes.md"),
-      ).status,
+      runGate({ mode: "", allowed: [], protected: [], vendored: [] }, write("notes.md")).status,
     ).toBe(0);
     expect(runGate(null, write("notes.md")).status).toBe(0);
   });
@@ -274,9 +250,7 @@ describe("write-path gate", () => {
     // the one escape with NO push-time backstop: the file lands outside the
     // work tree, so `git diff --name-only` never reports it and the push gates
     // cannot see it. Purely lexical resolve() would accept `link/pwn.tf`.
-    const outside = realpathSync(
-      mkdtempSync(join(tmpdir(), "infraweaver-outside-")),
-    );
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "infraweaver-outside-")));
     let linked = false;
     const { status, stderr } = runGate(guarded, write("link/pwn.tf"), (dir) => {
       try {
@@ -296,9 +270,7 @@ describe("write-path gate", () => {
     // Windows drive, or a UNC share), which would otherwise sail through the
     // `../` check and match **/*.tf.
     const other =
-      process.platform === "win32"
-        ? "\\\\\\\\server\\\\share\\\\pwn.tf"
-        : "/etc/pwn.tf";
+      process.platform === "win32" ? "\\\\\\\\server\\\\share\\\\pwn.tf" : "/etc/pwn.tf";
     expect(runGate(guarded, write(other)).status).toBe(2);
   });
 
@@ -309,9 +281,7 @@ describe("write-path gate", () => {
     const { status, stderr } = runGate(policy, write("PROD/main.tf"));
     expect(status).toBe(2);
     expect(stderr).toContain("protected-paths guardrail");
-    expect(
-      runGate(guarded, write(".TERRAFORM/modules/vpc/main.tf")).status,
-    ).toBe(2);
+    expect(runGate(guarded, write(".TERRAFORM/modules/vpc/main.tf")).status).toBe(2);
   });
 
   it("fails closed on a malformed policy rather than allowing the write", () => {
@@ -330,13 +300,7 @@ describe("write-path gate", () => {
   it("keeps glob semantics identical to the push-time guardrails", () => {
     // the gate embeds globToRegex via Function.prototype.toString; this proves
     // the embedded copy still decides the same way as the imported original.
-    const cases = [
-      "main.tf",
-      "modules/a/b/c.tf",
-      "deploy.yml",
-      "a.tfvars",
-      "x/y/z.md",
-    ];
+    const cases = ["main.tf", "modules/a/b/c.tf", "deploy.yml", "a.tfvars", "x/y/z.md"];
     for (const path of cases) {
       const viaGuardrails = isPathAllowed(path, TF_ONLY);
       const viaGate = runGate(guarded, write(path)).status === 0;

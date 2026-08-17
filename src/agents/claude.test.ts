@@ -2,16 +2,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runnerHomeWriteDenyClaude } from "@infraweaver-io/sandbox/nativeFsDenies";
 import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { CLAUDE_WRITE_TOOL_NAMES } from "#app/agents/claudePretoolGate";
+  SPAWN_ACTIVITY_TIMEOUT_CODE,
+  type SpawnOptions,
+  SpawnTimeoutError,
+  spawn,
+} from "@infraweaver-io/sandbox/subprocess";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildAgentsJson,
   buildManagedSettings,
@@ -21,12 +19,12 @@ import {
   isRetryableApiStatus,
   runClaude,
   stripProviderPrefix,
-  tailLines,
   TRANSIENT_RESUME_PROMPT,
+  tailLines,
   writeMcpConfig,
 } from "#app/agents/claude";
+import { CLAUDE_WRITE_TOOL_NAMES } from "#app/agents/claudePretoolGate";
 import { startGateServer } from "#app/agents/gateServer";
-import { runnerHomeWriteDenyClaude } from "#app/agents/nativeFsDenies";
 import { finalizeAgentResult } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import type { AgentRunContext } from "#app/agents/shared";
@@ -34,14 +32,8 @@ import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
 import { preflightClaudeSubscription } from "#app/utils/claudeSubscription";
 import { installFromNpmTarball } from "#app/utils/install";
-import { installBundledSkills } from "#app/utils/skills";
-import {
-  SPAWN_ACTIVITY_TIMEOUT_CODE,
-  type SpawnOptions,
-  SpawnTimeoutError,
-  spawn,
-} from "#app/utils/subprocess";
 import { OPENTOFU_MCP_URL } from "#app/utils/opentofuMcp";
+import { installBundledSkills } from "#app/utils/skills";
 import { TERRAFORM_MCP_IMAGE } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
 
@@ -53,8 +45,8 @@ vi.mock("node:child_process", async (importOriginal) => {
 });
 // the harness shells out via spawn() — fake it so tests stay subprocess-free
 // and we can feed scripted NDJSON event streams. error classes stay real.
-vi.mock("#app/utils/subprocess", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/subprocess")>();
+vi.mock("@infraweaver-io/sandbox/subprocess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@infraweaver-io/sandbox/subprocess")>();
   return { ...actual, spawn: vi.fn() };
 });
 // CLI install hits the npm registry — never in unit tests.
@@ -69,9 +61,7 @@ vi.mock("#app/utils/claudeSubscription", () => ({
 }));
 // finalizeAgentResult shells out to git via collectPostRunIssues — passthrough.
 vi.mock("#app/agents/postRun", () => ({
-  finalizeAgentResult: vi.fn(
-    async (params: { result: unknown }) => params.result,
-  ),
+  finalizeAgentResult: vi.fn(async (params: { result: unknown }) => params.result),
 }));
 // skills install shells out to npx.
 vi.mock("#app/utils/skills", () => ({ installBundledSkills: vi.fn() }));
@@ -91,8 +81,7 @@ const terraformMcpState = vi.hoisted(() => ({
   },
 }));
 vi.mock("#app/utils/terraformMcp", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("#app/utils/terraformMcp")>();
+  const actual = await importOriginal<typeof import("#app/utils/terraformMcp")>();
   return { ...actual, resolveTerraformMcp: () => terraformMcpState.resolution };
 });
 
@@ -109,10 +98,7 @@ function makeCtx(secretDenyPaths?: string[]): AgentRunContext {
   return { secretDenyPaths } as unknown as AgentRunContext;
 }
 
-function buildSettings(params?: {
-  secretDenyPaths?: string[];
-  stopHookPath?: string | null;
-}) {
+function buildSettings(params?: { secretDenyPaths?: string[]; stopHookPath?: string | null }) {
   return buildManagedSettings({
     ctx: makeCtx(params?.secretDenyPaths),
     stopHookPath: params?.stopHookPath ?? null,
@@ -243,9 +229,7 @@ describe("runnerHomeWriteDenyClaude", () => {
   });
 
   it("strips a trailing slash and is a no-op when the home is unknown", () => {
-    expect(runnerHomeWriteDenyClaude("/home/runner/")).toContain(
-      "Edit(/home/runner/.gitconfig)",
-    );
+    expect(runnerHomeWriteDenyClaude("/home/runner/")).toContain("Edit(/home/runner/.gitconfig)");
     expect(runnerHomeWriteDenyClaude(undefined)).toEqual([]);
   });
 });
@@ -333,9 +317,7 @@ describe("buildManagedSettings", () => {
     };
     expect(hooks.Stop).toEqual([
       {
-        hooks: [
-          { type: "command", command: "/tmp/run/infraweaver-stop-hook.sh" },
-        ],
+        hooks: [{ type: "command", command: "/tmp/run/infraweaver-stop-hook.sh" }],
       },
     ]);
   });
@@ -359,30 +341,24 @@ describe("buildAgentsJson", () => {
       { isBedrock: true, isVertex: false },
       { isBedrock: false, isVertex: true },
     ]) {
-      const agents = JSON.parse(buildAgentsJson(route)) as Record<
-        string,
-        { model?: string }
-      >;
+      const agents = JSON.parse(buildAgentsJson(route)) as Record<string, { model?: string }>;
       expect(agents[REVIEWER_AGENT_NAME]?.model).toBeUndefined();
     }
-    const direct = JSON.parse(
-      buildAgentsJson({ isBedrock: false, isVertex: false }),
-    ) as Record<string, { model?: string }>;
+    const direct = JSON.parse(buildAgentsJson({ isBedrock: false, isVertex: false })) as Record<
+      string,
+      { model?: string }
+    >;
     expect(direct[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5");
   });
 });
 
 describe("stripProviderPrefix", () => {
   it("strips the provider segment from a provider/model specifier", () => {
-    expect(stripProviderPrefix("anthropic/claude-opus-4-6")).toBe(
-      "claude-opus-4-6",
-    );
+    expect(stripProviderPrefix("anthropic/claude-opus-4-6")).toBe("claude-opus-4-6");
   });
 
   it("only strips up to the first slash", () => {
-    expect(stripProviderPrefix("openrouter/moonshotai/kimi-k2.6")).toBe(
-      "moonshotai/kimi-k2.6",
-    );
+    expect(stripProviderPrefix("openrouter/moonshotai/kimi-k2.6")).toBe("moonshotai/kimi-k2.6");
   });
 
   it("leaves bare model names and leading-slash specifiers unchanged", () => {
@@ -671,11 +647,7 @@ describe("runClaude", () => {
               {
                 type: "tool_result",
                 tool_use_id: "tu_task",
-                content: [
-                  { type: "text", text: "lens done" },
-                  "raw string",
-                  { other: 1 },
-                ],
+                content: [{ type: "text", text: "lens done" }, "raw string", { other: 1 }],
                 is_error: true,
               },
             ],
@@ -722,9 +694,7 @@ describe("runClaude", () => {
           session_id: "ses_1",
           parent_tool_use_id: "tu_task",
           message: {
-            content: [
-              { type: "tool_use", id: "tu_3", name: "TodoWrite", input: todos },
-            ],
+            content: [{ type: "tool_use", id: "tu_3", name: "TodoWrite", input: todos }],
           },
         }),
       ],
@@ -924,9 +894,7 @@ describe("runClaude", () => {
     const result = await runClaude(runParams({ todoTracker }));
 
     expect(result.success).toBe(false);
-    expect(result.error).toBe(
-      'API error: {"status": 429, "message": "rate limited"}',
-    );
+    expect(result.error).toBe('API error: {"status": 429, "message": "rate limited"}');
     expect(todoTracker.cancel).toHaveBeenCalled();
     expect(todoTracker.flush).not.toHaveBeenCalled();
   });
@@ -1096,24 +1064,20 @@ describe("claude.run", () => {
 
     // disallowed exec tools ride --disallowedTools
     const disallowed = args[args.indexOf("--disallowedTools") + 1] ?? "";
-    expect(disallowed.split(",").sort()).toEqual(
-      [...CLAUDE_EXEC_TOOL_DENY_RULES].sort(),
-    );
+    expect(disallowed.split(",").sort()).toEqual([...CLAUDE_EXEC_TOOL_DENY_RULES].sort());
 
     // --agents carries the reviewer definition
-    const agentsJson = JSON.parse(
-      args[args.indexOf("--agents") + 1] ?? "{}",
-    ) as Record<string, unknown>;
+    const agentsJson = JSON.parse(args[args.indexOf("--agents") + 1] ?? "{}") as Record<
+      string,
+      unknown
+    >;
     expect(agentsJson[REVIEWER_AGENT_NAME]).toBeDefined();
 
     // MCP config written into the per-run tmpdir
     const mcpConfigPath = args[args.indexOf("--mcp-config") + 1] ?? "";
     expect(mcpConfigPath).toBe(join(ctx.tmpdir, ".claude", "mcp.json"));
     const mcpConfig = JSON.parse(readFileSync(mcpConfigPath, "utf-8")) as {
-      mcpServers: Record<
-        string,
-        { type: string; url: string; headers?: Record<string, string> }
-      >;
+      mcpServers: Record<string, { type: string; url: string; headers?: Record<string, string> }>;
     };
     expect(mcpConfig.mcpServers.infraweaver).toEqual({
       type: "http",
@@ -1124,9 +1088,7 @@ describe("claude.run", () => {
 
     // flag settings + pretool gate script + stop hook all land in tmpdir
     const settingsPath = args[args.indexOf("--settings") + 1] ?? "";
-    expect(settingsPath).toBe(
-      join(ctx.tmpdir, "infraweaver-claude-settings.json"),
-    );
+    expect(settingsPath).toBe(join(ctx.tmpdir, "infraweaver-claude-settings.json"));
     expect(existsSync(settingsPath)).toBe(true);
     expect(existsSync(join(ctx.tmpdir, "infraweaver-stop-hook.sh"))).toBe(true);
 
@@ -1213,14 +1175,10 @@ describe("claude.run", () => {
 
   it("passes the bare Bedrock id through and sets CLAUDE_CODE_USE_BEDROCK", async () => {
     vi.stubEnv("BEDROCK_MODEL_ID", "eu.anthropic.claude-opus-4-7");
-    await claude.run(
-      makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }),
-    );
+    await claude.run(makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }));
 
     const opts = lastSpawnOptions();
-    expect(opts.args[opts.args.indexOf("--model") + 1]).toBe(
-      "eu.anthropic.claude-opus-4-7",
-    );
+    expect(opts.args[opts.args.indexOf("--model") + 1]).toBe("eu.anthropic.claude-opus-4-7");
     expect(opts.env?.CLAUDE_CODE_USE_BEDROCK).toBe("1");
   });
 
@@ -1279,18 +1237,9 @@ describe("claude.run", () => {
 
     await claude.run(makeRunCtx());
 
-    expect(execFileSyncMock).toHaveBeenCalledWith("sudo", [
-      "mkdir",
-      "-p",
-      "/etc/claude-code",
-    ]);
-    const teeCall = execFileSyncMock.mock.calls.find(
-      (call) => call[1]?.[0] === "tee",
-    );
-    expect(teeCall?.[1]).toEqual([
-      "tee",
-      "/etc/claude-code/managed-settings.json",
-    ]);
+    expect(execFileSyncMock).toHaveBeenCalledWith("sudo", ["mkdir", "-p", "/etc/claude-code"]);
+    const teeCall = execFileSyncMock.mock.calls.find((call) => call[1]?.[0] === "tee");
+    expect(teeCall?.[1]).toEqual(["tee", "/etc/claude-code/managed-settings.json"]);
     const teeOptions = teeCall?.[2] as { input: string };
     const managed = JSON.parse(teeOptions.input) as {
       permissions: { deny: string[] };
@@ -1307,9 +1256,7 @@ describe("claude.run", () => {
       throw new Error("sudo: command not found");
     });
 
-    await expect(claude.run(makeRunCtx())).rejects.toThrow(
-      /refusing to run without it/,
-    );
+    await expect(claude.run(makeRunCtx())).rejects.toThrow(/refusing to run without it/);
   });
 
   it("skips the managed-settings install outside CI", async () => {
@@ -1322,9 +1269,7 @@ describe("claude.run", () => {
     vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token");
     vi.stubEnv("BEDROCK_MODEL_ID", "eu.anthropic.claude-opus-4-7");
 
-    await claude.run(
-      makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }),
-    );
+    await claude.run(makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }));
 
     expect(preflightMock).not.toHaveBeenCalled();
     const env = lastSpawnOptions().env ?? {};

@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { SARIF_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { resolveWithinCwd } from "#app/mcp/pathSafety";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import {
@@ -11,8 +11,8 @@ import {
   inLanguageScope,
   resolveLanguageScope,
 } from "#app/mcp/terraform/iacLanguages";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScanners } from "#app/mcp/terraform/scanners";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   dedupe,
@@ -29,9 +29,7 @@ export const TerraformEmitSarifParams = type({
   "output_path?": type.string.describe(
     `where to write the SARIF file (default: ./${SARIF_FILE} in the workspace). Upload it with github/codeql-action/upload-sarif to populate the repo's Security tab.`,
   ),
-  "severity_threshold?": type(
-    "'critical' | 'high' | 'medium' | 'low' | 'info'",
-  ).describe(
+  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
 });
