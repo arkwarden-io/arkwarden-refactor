@@ -1,8 +1,8 @@
 /**
  * Typed accessors for process env.
  *
- * Provider API-key names live in `models.ts`; the Cloud host/allowlist in
- * `cloudFetchCore.ts`.
+ * Provider API-key names live in `@infraweaver-io/models/catalog`; the Cloud
+ * host/allowlist in `cloudFetchCore.ts`.
  */
 import { readEnvDir, requireEnvDir } from "@infraweaver-io/core/env";
 import { ENV_PREFIX, PRODUCT_SLUG } from "#app/brand";
