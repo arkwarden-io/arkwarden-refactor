@@ -267,7 +267,7 @@ export function buildReportBody(toolState: ToolState) {
   // The refactor (modularise) proof, present only on a Refactor run — keeps the
   // wire clean (and the server's run.refactor optional) on every other mode.
   const refactor = buildRefactorReport(toolState);
-  // §5.12 the proven-fix patterns captured this run (a finding-type that went
+  // the proven-fix patterns captured this run (a finding-type that went
   // ✗→✓). Only present when fix_memory is on (capture is gated in verify), and
   // deduped to one per finding-type. Cloud upserts these into the org library.
   const provenFixes = dedupeCaptures(scanSessionOf(toolState).provenFixCaptures ?? []).map((p) => ({
@@ -280,7 +280,7 @@ export function buildReportBody(toolState: ToolState) {
     remediation_hint: p.remediation_hint ?? undefined,
     before_example: p.before_example ?? undefined,
   }));
-  // TC-2.2 the provider-upgrade transforms this run's PLAN proved out. Computed
+  // the provider-upgrade transforms this run's PLAN proved out. Computed
   // from the same statement the signed evidence carries, so the org library and
   // the signed artefact can never disagree about what was proven. Empty unless a
   // pack applied AND the plan came back clean — a transform that needed a human

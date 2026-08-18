@@ -1,5 +1,5 @@
 /**
- * The unified framework registry (§5.14 step 1).
+ * The unified framework registry.
  *
  * One `FrameworkDef` per compliance framework the crosswalk references, shared
  * by the engine's indicative crosswalk (`crosswalk.ts`) and — by hand-sync,
@@ -49,12 +49,12 @@ export interface FrameworkDef {
   /** ISO date this REGISTRY ENTRY (name/revision/licence classification) was
    *  last reviewed. Mapping-layer review dates live with each layer (the engine
    *  `CROSSWALK_REVIEWED`, the Cloud pack's per-framework `reviewed`) and
-   *  version independently (§5.14 step 5). */
+   *  version independently. */
   reviewed: string;
   licence: FrameworkLicence;
   tier: FrameworkTier;
   /** Mapped through the themes → NIST 800-53 hub (`THEME_TO_NIST`) rather than
-   *  hand-themed directly — the §5.14 "one mechanical, auditable hop" path. */
+   *  hand-themed directly — the "one mechanical, auditable hop" path. */
   hubAnchored: boolean;
 }
 
@@ -109,7 +109,7 @@ export const FRAMEWORKS: readonly FrameworkDef[] = [
     hubAnchored: true,
   },
   {
-    // §5.15. The RTS that gives DORA (Reg. (EU) 2022/2554) Art. 9 "Protection and
+    // The RTS that gives DORA (Reg. (EU) 2022/2554) Art. 9 "Protection and
     // prevention" + Art. 10 "Detection" their concrete technical form. Cited as
     // the RTS throughout — RTS article numbers do NOT track DORA Level-1 ones.
     id: "dora-rts-2024-1774",

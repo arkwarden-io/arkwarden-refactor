@@ -77,22 +77,14 @@ export function parseTerraformPlanJson(stdout: string): PlanSummary {
       // moves are state-only (no infra mutation) but are tracked separately —
       // they prove a modularization refactor is a no-op (`isPureMovePlan`).
       if (action === "move") {
-        const address =
-          msg.change.resource?.addr ||
-          msg.change.resource?.resource ||
-          "(unknown)";
+        const address = msg.change.resource?.addr || msg.change.resource?.resource || "(unknown)";
         const previousAddress =
-          msg.change.previous_resource?.addr ||
-          msg.change.previous_resource?.resource ||
-          null;
+          msg.change.previous_resource?.addr || msg.change.previous_resource?.resource || null;
         moved.push({ address, previousAddress });
         continue;
       }
       if (!action || NON_MUTATING_PLAN_ACTIONS.has(action)) continue;
-      const address =
-        msg.change.resource?.addr ||
-        msg.change.resource?.resource ||
-        "(unknown)";
+      const address = msg.change.resource?.addr || msg.change.resource?.resource || "(unknown)";
       changed.push({ address, action });
       // "delete", "replace", and the "*-then-delete" / "delete-then-*" forms.
       if (action.includes("delete") || action === "replace") {
@@ -169,7 +161,7 @@ export const STATEFUL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   "azurerm_cosmosdb_sql_database",
   // The container is where the documents actually live, and replacing one (a
   // partition-key change does exactly that) empties it. Added 2026-07-27 after
-  // TC-2.2's azurerm v3→v4 pack surfaced a documented breaking change that
+  // The azurerm v3→v4 pack surfaced a documented breaking change that
   // forces this replacement while the guard below could not see it.
   "azurerm_cosmosdb_sql_container",
   "azurerm_storage_account",
@@ -253,9 +245,7 @@ export function moduleAddressOf(address: string): string {
   const cleaned = address.replace(/\[[^\]]*\]/g, "");
   const segments = cleaned.split(".");
   // the resource is the final `type.name` pair; anything before is the module path.
-  return segments.length <= 2
-    ? "root"
-    : segments.slice(0, segments.length - 2).join(".");
+  return segments.length <= 2 ? "root" : segments.slice(0, segments.length - 2).join(".");
 }
 
 /**
@@ -264,13 +254,9 @@ export function moduleAddressOf(address: string): string {
  * module = `high`. A `high` blast radius should force human-in-the-loop
  * regardless of finding severity. 0 changes is `low` (nothing to do).
  */
-export function computeBlastRadius(
-  changed: { address: string }[],
-): BlastRadius {
+export function computeBlastRadius(changed: { address: string }[]): BlastRadius {
   const resourceCount = changed.length;
-  const modules = [
-    ...new Set(changed.map((c) => moduleAddressOf(c.address))),
-  ].sort();
+  const modules = [...new Set(changed.map((c) => moduleAddressOf(c.address)))].sort();
   const crossModule = modules.length > 1;
   let tier: BlastTier;
   if (resourceCount > 10 || crossModule) tier = "high";
@@ -305,10 +291,7 @@ function planSignature(s: PlanSummary): string {
  * plan on the second run, and that is a real perpetual-diff smell we can catch
  * without applying. Stable ⇒ the two plans matched; unstable ⇒ report it.
  */
-export function comparePlanStability(
-  first: PlanSummary,
-  second: PlanSummary,
-): StabilityResult {
+export function comparePlanStability(first: PlanSummary, second: PlanSummary): StabilityResult {
   if (planSignature(first) === planSignature(second)) return { stable: true };
   return {
     stable: false,

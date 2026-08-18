@@ -37,7 +37,7 @@
  * reviewable, and can be argued with.
  *
  * Pure. The profile arrives from Cloud over run-context as an untrusted blob
- * (same shape and trust posture as §5.12's proven-fix library) and is coerced
+ * (same shape and trust posture as the proven-fix library) and is coerced
  * here before anything reads it.
  */
 import type { Concern, Severity } from "#app/mcp/terraform/types";

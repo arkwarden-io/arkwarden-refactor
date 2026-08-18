@@ -107,7 +107,7 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
       session.lastIdleFloor = report;
 
       // One subtotal per cloud, joined for display — never summed, because the
-      // vendors quote in different currencies (COST-1).
+      // vendors quote in different currencies.
       const floors = report.providers
         .map((p) => `${p.currency} ${p.monthly_floor.toFixed(2)}`)
         .join(" + ");

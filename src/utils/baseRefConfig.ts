@@ -28,7 +28,7 @@
  * grouping, the advisory module catalogue) still comes from the head, because
  * none of it can weaken a verdict.
  *
- * This is the same principle as the shipped two-person SoD on waivers (§5.3): a
+ * This is the same principle as the shipped two-person SoD on waivers: a
  * suppression takes effect once someone other than its author has accepted it —
  * here, by merging it. A PR that adds a waiver still SEES the finding it waives;
  * the waiver applies from the next run on the merged base.
@@ -54,9 +54,9 @@ import { CONFIG_FILE } from "#app/brand";
 import { run } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
 import {
+  INFRAWEAVER_CONFIG_FILENAMES,
   type InfraweaverConfigKey,
   type InfraweaverFileValues,
-  INFRAWEAVER_CONFIG_FILENAMES,
   parseInfraweaverConfig,
 } from "#app/utils/infraweaverConfig";
 
@@ -91,9 +91,7 @@ export const PRESENTATIONAL_CONFIG_KEYS = [
   "module_catalogue",
 ] as const satisfies readonly InfraweaverConfigKey[];
 
-const GATE_KEY_SET: ReadonlySet<string> = new Set<string>(
-  GATE_RELEVANT_CONFIG_KEYS,
-);
+const GATE_KEY_SET: ReadonlySet<string> = new Set<string>(GATE_RELEVANT_CONFIG_KEYS);
 
 /** What the base ref had to say about `.infraweaver.*`. */
 export type BaseConfigSource =
@@ -145,10 +143,7 @@ export function readConfigAtBaseRef(
   let result: BaseConfigSource = { kind: "unavailable" };
   for (const ref of baseRefCandidates(baseRef)) {
     // Prove the ref resolves before concluding anything from a missing file.
-    if (
-      run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd)
-        .status !== 0
-    ) {
+    if (run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd).status !== 0) {
       continue;
     }
     result = { kind: "absent", ref };
@@ -187,19 +182,14 @@ export function resolveConfigAcrossRefs(args: {
   /** the PR's base branch — `GITHUB_BASE_REF`; empty/undefined on a non-PR run. */
   baseRef: string | undefined;
   /** injectable for tests; defaults to the real git read. */
-  readBase?: (
-    cwd: string | undefined,
-    baseRef: string | undefined,
-  ) => BaseConfigSource;
+  readBase?: (cwd: string | undefined, baseRef: string | undefined) => BaseConfigSource;
 }): BaseRefConfigResult {
   const { cwd, headValues, baseRef } = args;
   const notes: string[] = [];
   if (!baseRef) return { values: headValues, notes };
 
   const source = (args.readBase ?? readConfigAtBaseRef)(cwd, baseRef);
-  const headGateKeys = Object.keys(headValues).filter((k) =>
-    GATE_KEY_SET.has(k),
-  );
+  const headGateKeys = Object.keys(headValues).filter((k) => GATE_KEY_SET.has(k));
 
   if (source.kind === "unavailable") {
     // Only worth a note when the head actually sets a gate key — otherwise
@@ -215,9 +205,7 @@ export function resolveConfigAcrossRefs(args: {
   }
 
   const baseValues =
-    source.kind === "file"
-      ? parseInfraweaverConfig(source.raw, source.format).values
-      : {};
+    source.kind === "file" ? parseInfraweaverConfig(source.raw, source.format).values : {};
   const values: InfraweaverFileValues = { ...headValues };
   const changed: string[] = [];
   for (const key of GATE_RELEVANT_CONFIG_KEYS) {

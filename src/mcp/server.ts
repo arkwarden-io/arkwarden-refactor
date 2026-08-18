@@ -56,10 +56,7 @@ import { TerraformRootsTool } from "#app/mcp/roots";
 import { SelectModeTool } from "#app/mcp/selectMode";
 import { addTools, type InfraweaverTool } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
-import {
-  ClosePullRequestTool,
-  ListRemediationPrsTool,
-} from "#app/mcp/staleFix";
+import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
   DetectPlanDriftTool,
   InfracostDiffTool,
@@ -172,17 +169,12 @@ function getErrorMessage(error: unknown): string {
 
 function isAddressInUse(error: unknown): boolean {
   const message = getErrorMessage(error).toLowerCase();
-  return (
-    message.includes("eaddrinuse") || message.includes("address already in use")
-  );
+  return message.includes("eaddrinuse") || message.includes("address already in use");
 }
 
 type JsonSchema = Record<string, unknown>;
 
-function buildCommonTools(
-  ctx: ToolContext,
-  outputSchema?: JsonSchema,
-): InfraweaverTool[] {
+function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): InfraweaverTool[] {
   const tools: InfraweaverTool[] = [
     StartDependencyInstallationTool(ctx),
     AwaitDependencyInstallationTool(ctx),
@@ -241,7 +233,7 @@ function buildCommonTools(
     TerraformEmitVexTool(ctx),
     TerraformEmitCostTool(ctx),
     PolicyCheckTool(ctx),
-    // §5.2 authoring: prose → reviewed Rego / .policy.hcl. Pairs with the
+    // policy authoring: prose → reviewed Rego / .policy.hcl. Pairs with the
     // PolicyCheckTool above — author here, enforce there.
     PolicyAuthorTool(),
     ComplianceCrosswalkTool(ctx),
@@ -261,10 +253,7 @@ function buildCommonTools(
   return tools;
 }
 
-function buildOrchestratorTools(
-  ctx: ToolContext,
-  outputSchema?: JsonSchema,
-): InfraweaverTool[] {
+function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): InfraweaverTool[] {
   return [
     ...buildCommonTools(ctx, outputSchema),
     ReportProgressTool(ctx),
@@ -295,10 +284,7 @@ function buildOrchestratorTools(
  * regressed, and we refuse to start with the gate silently disabled rather than
  * let subagents reach state-changing tools.
  */
-export function subagentDeniedToolNames(
-  ctx: ToolContext,
-  outputSchema?: JsonSchema,
-): string[] {
+export function subagentDeniedToolNames(ctx: ToolContext, outputSchema?: JsonSchema): string[] {
   const names = buildOrchestratorTools(ctx, outputSchema)
     .filter((t) => t.mutates)
     .map((t) => t.name);
@@ -328,9 +314,7 @@ type McpStartResult = {
  */
 function buildAuthenticate(token: string) {
   const expected = `Bearer ${token}`;
-  return async (
-    request: import("node:http").IncomingMessage,
-  ): Promise<{ authorized: true }> => {
+  return async (request: import("node:http").IncomingMessage): Promise<{ authorized: true }> => {
     const header = request.headers.authorization;
     const provided = Array.isArray(header) ? header[0] : header;
     if (!provided || !timingSafeEqualStr(provided, expected)) {
@@ -398,12 +382,7 @@ async function selectMcpPort(
   const requestedPort = readEnvPort();
   if (requestedPort !== null) {
     if (await isPortAvailable(requestedPort)) {
-      const requestedResult = await tryStartMcpServer(
-        ctx,
-        tools,
-        requestedPort,
-        token,
-      );
+      const requestedResult = await tryStartMcpServer(ctx, tools, requestedPort, token);
       if (requestedResult) {
         return requestedResult;
       }

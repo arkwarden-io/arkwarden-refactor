@@ -1,11 +1,15 @@
 name: Catalog drift
 
-# Validates that every model alias in src/models.ts still resolves to a live,
-# non-deprecated upstream model on models.dev / openrouter.ai. Upstream catalog
-# changes are unrelated to any given PR, so this is kept OUT of PR CI (the
-# default vitest config excludes *.main.test.ts) and runs here instead:
+# Validates that every model alias in @infraweaver-io/models/catalog still
+# resolves to a live, non-deprecated upstream model on models.dev /
+# openrouter.ai. Upstream catalog changes are unrelated to any given PR, so this
+# is kept OUT of PR CI (the default vitest config excludes *.main.test.ts) and
+# runs here instead:
 #   - on a daily schedule, so drift surfaces as a failing run maintainers notice;
-#   - on demand via the Actions "Run workflow" button.
+#   - on demand via the Actions "Run workflow" button;
+#   - dispatched by the infraweaver-packages release workflow when a release
+#     includes the `models` package (the catalog lives there now, so no path
+#     filter here can see it change).
 # Hits only public APIs — no secrets required, so it is safe on forks too.
 
 on:

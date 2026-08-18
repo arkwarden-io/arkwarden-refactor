@@ -175,7 +175,7 @@ export async function main(): Promise<MainResult> {
     toolState.beforeSha = payload.event.before_sha;
   }
 
-  // §5.12 seed the proven-fix library so the terraform_fix_memory tool can offer
+  // seed the proven-fix library so the terraform_fix_memory tool can offer
   // proven priors during Remediate: the org's Cloud fleet library (has reuse
   // stats) first, then any committed local `.infraweaver.fix-library.json`. Deduped
   // by finding-type at match time (Cloud wins on a tie). Only when opted in.
@@ -193,7 +193,7 @@ export async function main(): Promise<MainResult> {
   // unentitled runs, which then rank exactly as they do today.
   scanSessionOf(toolState).noiseProfile = coerceNoiseProfile(runContext.noiseProfile);
 
-  // TC-2.2 seed the org's proven-transform counters so terraform_provider_upgrade
+  // seed the org's proven-transform counters so terraform_provider_upgrade
   // can say how widely a migration has already planned cleanly across the fleet.
   // Not opt-in for the same reason as the noise profile: it adds a count beside a
   // transform that is reported either way, and never decides anything.

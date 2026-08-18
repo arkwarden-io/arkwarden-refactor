@@ -48,7 +48,7 @@ import { githubContext } from "#app/utils/env";
 import packageJson from "#package.json" with { type: "json" };
 
 /**
- * Backend-free compliance evidence bundle (the WS4a wedge — an auditor-facing
+ * Backend-free compliance evidence bundle (an auditor-facing
  * artifact the OSS action can emit with **zero cloud and no backend**, committed
  * to a `compliance/` path). It packages the read-only assessment — posture,
  * per-control statements with their five-status verdict ([[verification]]), the
@@ -68,7 +68,7 @@ import packageJson from "#package.json" with { type: "json" };
 // line-independent anchor (sha1(source|rule|file)) that stays stable across a fix
 // that shifts lines — the deep-link key a dashboard finding uses to locate its
 // entry in this bundle. Every prior field is unchanged, so older consumers parse.
-// v0.4 is ADDITIVE over v0.3: an optional `cost` block carrying the §5.19
+// v0.4 is ADDITIVE over v0.3: an optional `cost` block carrying the
 // credential-free IDLE FLOOR (what the configuration bills at zero traffic) with
 // its explicit asserts / does_not_assert pair. Present only when the cost tool
 // ran; every prior field is unchanged.
@@ -83,26 +83,26 @@ import packageJson from "#package.json" with { type: "json" };
 // `none` when unsigned), never `advanced`/`qualified`. Machine-readable rather
 // than prose, because "signed ed25519" is easy to over-read as a legal seal in
 // a procurement context and the difference is an Art. 35(2) presumption. The
-// qualified seal itself (§5.16: ASiC-E/CAdES-LTA + an Art. 41 timestamp from a
+// qualified seal itself (ASiC-E/CAdES-LTA + an Art. 41 timestamp from a
 // QTSP) is NOT built — it is blocked on trust-service onboarding, and this
 // block is the schema slot it lands in without a breaking change.
 // v0.5 was ADDITIVE over v0.4, two blocks:
 //   - `provenance` (always present) — WHO produced this evidence: the resolved
 //     model, the runtime, and the exact scanner versions the integrity gate
-//     observed before executing them (A.3 — the layer the Trivy compromise
+//     observed before executing them (the layer the Trivy compromise
 //     exploited; "evidence over trust" now covers the actor, not just the
 //     result).
-//   - `drift` (present only when detect_plan_drift ran) — the TC-2.1 statement:
+//   - `drift` (present only when detect_plan_drift ran) — the drift statement:
 //     drift state, the `forgotten` blind-spot list, provider-noise filtering
 //     (auditable, field-by-field), and every coverage gap, each bound stated in
 //     the signed artifact itself.
 // v0.8 is ADDITIVE over v0.7, one block:
 //   - `upgrade` (present only when terraform_provider_upgrade matched a pack) —
-//     the TC-2.2 statement: which provider major boundary was crossed, which
+//     the upgrade statement: which provider major boundary was crossed, which
 //     codified transforms the configuration contained, and the plan that backs
 //     it. Carries the pack's own non-exhaustiveness into the signed bytes so a
 //     reader cannot mistake the transform list for a complete migration.
-// v0.9 is ADDITIVE over v0.8, inside the `cost` block only (COST-1):
+// v0.9 is ADDITIVE over v0.8, inside the `cost` block only:
 //   - `cost.providers[]` — a per-cloud subtotal, each in its OWN currency. AWS
 //     joins Azure in the idle-floor catalog, and the two vendors quote in
 //     different currencies (the AWS bulk API is USD for every region; the Azure
@@ -138,7 +138,7 @@ export interface EvidenceControlStatement {
 /**
  * A refactor's evidence statement — emitted only for a refactor run. Carries the
  * verdict, the equivalence sub-results that BACK it (when a keys-free proof ran),
- * the adopted-module provenance, and — per §8 — BOTH what it asserts and what it
+ * the adopted-module provenance, and BOTH what it asserts and what it
  * explicitly does NOT. A `proposed-unproven` verdict (a b.4 third-party adoption
  * shipped without a plan) asserts nothing about runtime behaviour.
  */
@@ -165,7 +165,7 @@ export interface EvidenceRefactorStatement {
 }
 
 /**
- * The §5.19 cost statement: the credential-free IDLE FLOOR — what this
+ * The cost statement: the credential-free IDLE FLOOR — what this
  * configuration bills at zero traffic — with the same asserts/does_not_assert
  * honesty pair the refactor statement carries. Deliberately NOT a monthly total:
  * usage-dependent lines are not derivable from Terraform, so the floor is the
@@ -173,7 +173,7 @@ export interface EvidenceRefactorStatement {
  */
 export interface EvidenceCostStatement {
   /**
-   * Per-cloud subtotals, each in its OWN currency (COST-1). Vendors quote in
+   * Per-cloud subtotals, each in its OWN currency. Vendors quote in
    * different currencies — the Azure snapshot is EUR, the AWS bulk API is USD —
    * and `EUR 120 + USD 90` is not a number, so no cross-provider total exists
    * anywhere in this bundle.
@@ -190,7 +190,7 @@ export interface EvidenceCostStatement {
    * Currency / region / priced_at / monthly_floor for the SINGLE-cloud case.
    *
    * Present only when exactly one provider priced anything — which is every
-   * bundle produced before COST-1, so a v0.4-era consumer keeps reading the same
+   * bundle produced before v0.9, so a v0.4-era consumer keeps reading the same
    * fields. In a multi-cloud estate they are ABSENT rather than filled with one
    * cloud's figures: an omitted field is honest, a field describing the wrong
    * cloud is not.
@@ -396,15 +396,15 @@ export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA>
   /** present only on a refactor run — the equivalence/proposed-unproven statement
    * with the proof that backs it (omitted entirely otherwise). */
   refactor?: EvidenceRefactorStatement | undefined;
-  /** present only when the credential-free cost analysis ran — the §5.19 idle
+  /** present only when the credential-free cost analysis ran — the idle
    * floor (what this bills at zero traffic), never a monthly total. */
   cost?: EvidenceCostStatement | undefined;
-  /** present only when detect_plan_drift ran — the TC-2.1 drift statement:
+  /** present only when detect_plan_drift ran — the drift statement:
    * signed, bounded proof of whether live infrastructure matched the committed
    * configuration when the plan artifact was produced, with the `forgotten`
    * blind-spot list and every coverage gap carried in the claim itself. */
   drift?: DriftEvidenceStatement | undefined;
-  /** present only when a provider-major upgrade was detected (TC-2.2) — which
+  /** present only when a provider-major upgrade was detected — which
    * boundary was crossed, the codified transforms found in this configuration,
    * and the plan that proves (or fails to prove) the result. A `no-plan` verdict
    * is recorded rather than omitted: an upgrade shipped without a plan is
@@ -414,7 +414,7 @@ export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA>
    * carrying the detached signature over this file's exact bytes), or an
    * explicit null when no INFRAWEAVER_SIGNING_KEY is configured — never fake. */
   signature: SignatureMetadata | null;
-  /** §5.16 always-present eIDAS assurance declaration: which electronic-seal
+  /** Always-present eIDAS assurance declaration: which electronic-seal
    * tier the `signature` above actually reaches, and — the load-bearing half —
    * which it does not. `signature` says HOW the bytes were signed; this says
    * WHAT THAT IS WORTH legally, so a reader cannot over-read an Ed25519
@@ -447,13 +447,13 @@ export function buildEvidenceBundle(args: {
    * statement's severity/file/line enrichment. */
   concerns?: Concern[];
   refactor?: EvidenceRefactorStatement | undefined;
-  /** the §5.19 idle-floor statement; omitted when no cost analysis ran. */
+  /** the idle-floor statement; omitted when no cost analysis ran. */
   cost?: EvidenceCostStatement | undefined;
-  /** the TC-2.1 drift statement; omitted when detect_plan_drift didn't run. */
+  /** the drift statement; omitted when detect_plan_drift didn't run. */
   drift?: DriftEvidenceStatement | undefined;
-  /** the TC-2.2 upgrade statement; omitted when no provider-major pack applied. */
+  /** the upgrade statement; omitted when no provider-major pack applied. */
   upgrade?: UpgradeEvidenceStatement | undefined;
-  /** who produced this evidence (A.3). REQUIRED — an evidence bundle that
+  /** who produced this evidence. REQUIRED — an evidence bundle that
    * doesn't name its actor is the gap this block exists to close. Callers pass
    * real values (the builder stays pure; no ambient reads here). */
   provenance: EvidenceProvenance;
@@ -564,9 +564,9 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
       const cost = buildCostStatement(session.lastIdleFloor);
       // drift statement (omitted unless detect_plan_drift ran): drift — with the
       // forgotten blind-spot list and any coverage gap — enters the SIGNED bundle
-      // instead of dying as a run verdict (TC-2.1).
+      // instead of dying as a run verdict.
       const drift = session.lastDrift;
-      // upgrade statement (TC-2.2; omitted unless terraform_provider_upgrade
+      // upgrade statement (omitted unless terraform_provider_upgrade
       // matched a pack): binds the detected transforms to the plan that came
       // after them. The plan facts are read from the session rather than taken
       // from the agent, so a "proven" verdict cannot be self-reported. A run with
@@ -596,7 +596,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         cost,
         drift,
         upgrade,
-        // WHO produced this evidence (A.3): the resolved model (absent on a
+        // WHO produced this evidence: the resolved model (absent on a
         // local MCP session), the runtime, and the exact scanner builds the
         // integrity gate observed before executing them this session.
         provenance: {

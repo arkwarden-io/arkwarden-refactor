@@ -94,11 +94,11 @@ export interface ScanSession {
   lastBlastTier?: "low" | "medium" | "high";
   lastIdempotent?: boolean;
   lastCostDirection?: "increase" | "decrease" | "no-change" | "unknown";
-  // the credential-free idle-floor report from terraform_emit_cost (§5.19). set
+  // the credential-free idle-floor report from terraform_emit_cost. set
   // by that tool; read by the evidence builder so the signed bundle carries the
   // SAME numbers the cost.md artifact shows, computed once.
   lastIdleFloor?: IdleFloorReport | undefined;
-  // the drift statement from the most recent detect_plan_drift (TC-2.1). set by
+  // the drift statement from the most recent detect_plan_drift. set by
   // that tool; read by terraform_emit_evidence so drift — including the
   // `forgotten` blind-spot list and every coverage gap — enters the SIGNED
   // bundle instead of dying as a run verdict. undefined until drift ran.
@@ -119,7 +119,7 @@ export interface ScanSession {
   refactorEquivalence?: {
     equivalent: boolean;
     // the keys-free sub-results, recorded so terraform_emit_evidence can render
-    // the equivalence statement with the proof that backs each claim (§8).
+    // the equivalence statement with the proof that backs each claim.
     resource_set_equivalent: boolean;
     arg_names_equivalent: boolean;
     moves_exhaustive: boolean;
@@ -135,7 +135,7 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
-  // §5.12 proven-fix memory — the library of proven-fix patterns loaded at run
+  // proven-fix memory — the library of proven-fix patterns loaded at run
   // start (local `.infraweaver.fix-library.json` ∪ the org's Cloud library), read by
   // the terraform_fix_memory tool to offer the fixer a proven prior for the
   // finding-types in the current scan. undefined until loaded; [] = none known.
@@ -146,32 +146,32 @@ export interface ScanSession {
   // severity or verdict, or touch the signed evidence (see `noiseProfile`).
   // undefined until loaded; an empty map = nothing learned.
   noiseProfile?: NoiseProfile;
-  // §5.12 — patterns CAPTURED this run: each is a finding-type that went ✗→✓ via
+  // patterns CAPTURED this run: each is a finding-type that went ✗→✓ via
   // terraform_verify_remediation (only on a clean proof — verified, a real
   // regression baseline, no regressions). read at end-of-run by cloudReport, which
   // reports them to the org library (the fleet store). Accumulated across verify
   // calls; deduped on use. (The committed local `.infraweaver.fix-library.json` is
   // produced out-of-band — it's a READ source here, not written during a run.)
   provenFixCaptures?: ProvenFixPattern[];
-  // TC-2.2 — the org's fleet-wide record of which provider-upgrade transforms
+  // the org's fleet-wide record of which provider-upgrade transforms
   // have already planned cleanly elsewhere, coerced at run start from the Cloud
   // run-context. Read by terraform_provider_upgrade to annotate a transform with
   // its fleet reuse. Counters only: no repo names, no configuration.
   provenTransformLibrary?: ProvenTransform[];
-  // TC-2.2 — what terraform_provider_upgrade matched this run. Kept so the
+  // what terraform_provider_upgrade matched this run. Kept so the
   // end-of-run capture can report the transforms the plan actually proved,
   // rather than every transform the pack knows about.
   transformMatches?: TransformMatch[];
-  // TC-2.2 — the detected upgrade, bound at evidence time to the plan that
+  // the detected upgrade, bound at evidence time to the plan that
   // followed it. undefined unless terraform_provider_upgrade ran and a pack
   // applied, so a run that never touched a provider major emits no upgrade block.
   upgradeIntent?: UpgradeIntent;
-  // TC-2.2 — the aggregate plan counts, recorded by terraform_plan. The session
+  // the aggregate plan counts, recorded by terraform_plan. The session
   // already carries blast tier, idempotency and the destroy classification; only
   // the raw add/change/destroy totals were missing, and the upgrade evidence
   // statement needs them to state what the plan actually showed.
   lastPlanTotals?: { to_add: number; to_change: number; to_destroy: number; destructive: number };
-  // TC-2.2 — was the upgrade ALREADY detected when this plan ran? Set by
+  // was the upgrade ALREADY detected when this plan ran? Set by
   // terraform_plan from whether `upgradeIntent` existed at that moment.
   //
   // Without it, a run that planned for some other reason and only later called
@@ -183,7 +183,7 @@ export interface ScanSession {
 }
 
 /**
- * The TC-2.2 upgrade statement for this session, or undefined when no provider
+ * The upgrade statement for this session, or undefined when no provider
  * pack applied.
  *
  * Deliberately computed in ONE place. Two consumers need it — the signed

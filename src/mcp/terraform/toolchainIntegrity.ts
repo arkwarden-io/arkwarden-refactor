@@ -8,7 +8,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import { run } from "#app/mcp/terraform/subprocess";
 
 /**
- * Compromised-scanner gate (supply-chain phase 0.1).
+ * Compromised-scanner gate.
  *
  * THE THREAT, CONCRETELY. In March 2026 the Trivy project was compromised
  * (TeamPCP): a malicious **v0.69.4** was published across GHCR, ECR Public,
@@ -87,7 +87,7 @@ export function resetToolVersionCache(): void {
 
 /**
  * Every tool version probed this process, sorted by tool name — the scanner
- * half of the evidence bundle's PROVENANCE block (A.3). These are the versions
+ * half of the evidence bundle's PROVENANCE block. These are the versions
  * the integrity gate actually observed before executing each scanner, so the
  * signed bundle records the toolchain that genuinely ran.
  */

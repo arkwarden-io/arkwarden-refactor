@@ -1,6 +1,6 @@
 /**
  * Regenerates the bundled AWS price snapshot (`src/mcp/terraform/awsPrices.ts`)
- * — the AWS half of the §5.19 credential-free idle-floor analysis (COST-1).
+ * — the AWS half of the credential-free idle-floor analysis.
  *
  * WHY A SNAPSHOT. Same reason as Azure: scan-time must be OFFLINE with zero
  * egress. The Action runs in the customer's CI and must not phone a pricing API

@@ -566,7 +566,7 @@ export function resolvePayload(
     // (buildDashboardBody) so section headers match. Input wins, then `.infraweaver.yml`.
     // "en" default → no behaviour change. Never governs the Terraform itself.
     language,
-    // §5.12 opt in to reusable proven-fix memory: capture the transformation of
+    // opt in to reusable proven-fix memory: capture the transformation of
     // each finding-type that goes ✗→✓, and offer it as a proven prior when the
     // same finding-type recurs (still re-scanning ✗→✓ per target, never
     // blind-applying). The fleet library rides the Cloud report/run-context;

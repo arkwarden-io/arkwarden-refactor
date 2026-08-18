@@ -3,7 +3,6 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { computeConfidence } from "#app/mcp/terraform/decisions";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
-import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   computeRegressions,
   computeRemediationVerdict,
@@ -11,6 +10,7 @@ import {
   regressionIdsByKey,
   runScanners,
 } from "#app/mcp/terraform/scanners";
+import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
@@ -35,10 +35,7 @@ const realScanners: VerifyScanners = { runScanners };
 
 export async function runVerifyRemediation(
   ctx: LocalToolContext,
-  {
-    concern_ids,
-    download_external_modules,
-  }: typeof TerraformVerifyRemediationParams.infer,
+  { concern_ids, download_external_modules }: typeof TerraformVerifyRemediationParams.infer,
   scanners: VerifyScanners = realScanners,
 ) {
   const cwd = ctx.payload.cwd ?? process.cwd();
@@ -67,9 +64,7 @@ export async function runVerifyRemediation(
   // (lastScanConcerns). Ids we can't key-map (verify called without a prior
   // scan this run — e.g. a bare findings.json) fall back to exact-id matching.
   const keyById = new Map(
-    (session.lastScanConcerns ?? []).map(
-      (c) => [c.id, concernKeyOf(c)] as const,
-    ),
+    (session.lastScanConcerns ?? []).map((c) => [c.id, concernKeyOf(c)] as const),
   );
   const keyed: { id: string; key: string }[] = [];
   const unkeyed: string[] = [];
@@ -79,15 +74,9 @@ export async function runVerifyRemediation(
     else unkeyed.push(id);
   }
   const keyedVerdict = partitionByKey(keyed, currentKeys);
-  const fallbackVerdict = computeRemediationVerdict(
-    unkeyed,
-    new Set(currentIds),
-  );
+  const fallbackVerdict = computeRemediationVerdict(unkeyed, new Set(currentIds));
   const resolved = [...keyedVerdict.resolved, ...fallbackVerdict.resolved];
-  const remaining = [
-    ...keyedVerdict.remaining,
-    ...fallbackVerdict.remaining,
-  ];
+  const remaining = [...keyedVerdict.remaining, ...fallbackVerdict.remaining];
   const verified = remaining.length === 0;
 
   // concerns the fix INTRODUCED, on the SAME line-independent key basis
@@ -106,7 +95,7 @@ export async function runVerifyRemediation(
       : [];
   const regressionsKnown = hasBaseline(session);
 
-  // §5.12 proven-fix memory: on a CLEAN proof (every requested id resolved AND no
+  // proven-fix memory: on a CLEAN proof (every requested id resolved AND no
   // regressions introduced), capture the finding-TYPE of each resolved concern as
   // a reusable pattern. Only a clean ✗→✓ earns a pattern — a partial or
   // regressing fix is not a proven transformation. `regressionsKnown` is required

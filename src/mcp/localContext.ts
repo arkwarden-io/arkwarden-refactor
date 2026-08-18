@@ -47,7 +47,7 @@ export interface LocalToolContext {
     | "registryToken"
     | "registryHost"
     | "opentofuMcp"
-    // §5.12 reusable proven-fix memory: capture proven transformations + offer
+    // reusable proven-fix memory: capture proven transformations + offer
     // them as priors (via the read-only terraform_fix_memory tool). Honoured on
     // the local stdio MCP server too, so a CLI/IDE session benefits from a
     // committed `.infraweaver.fix-library.json`.
@@ -59,7 +59,7 @@ export interface LocalToolContext {
    * "anthropic/claude-opus-4-8"). The Action's full `ToolContext` carries it
    * (structurally assignable); a local `infraweaver mcp` session has no agent of
    * its own, so it is absent there. Read by `terraform_emit_evidence` for the
-   * bundle's PROVENANCE block (A.3) — recording WHO produced the evidence, not
+   * bundle's PROVENANCE block — recording WHO produced the evidence, not
    * just what was found. */
   resolvedModel?: string | undefined;
 }

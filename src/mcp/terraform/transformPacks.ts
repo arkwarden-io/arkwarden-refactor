@@ -1,5 +1,5 @@
 /**
- * Versioned provider-upgrade transform packs (TC-2.2).
+ * Versioned provider-upgrade transform packs.
  *
  * WHAT A PACK IS — AND, MORE IMPORTANTLY, WHAT IT IS NOT. A pack is *codified
  * knowledge* about one provider major-version boundary: which resource types
@@ -22,7 +22,7 @@
  * stale, and a stale entry is worse than no entry. So a rename entry is checked
  * against the **installed provider schema** before it is offered
  * (`verifyEntry`): a pack claiming `a → b` is believed only when the schema
- * agrees that exactly one of the two exists. That is the same discipline §5.2
+ * agrees that exactly one of the two exists. That is the same discipline policy authoring
  * applies to generated rules — a rule that can never fire is refused rather
  * than shipped.
  *
@@ -61,7 +61,7 @@ export const TRANSFORM_PACK_SCHEMA = "infraweaver-transform-pack/v1" as const;
  * code change with a diff, a review and a version — exactly like the crosswalk.
  *
  * These ship to everyone, OSS included, with no input to enable. The only
- * Cloud-gated part of TC-2.2 is the fleet-wide *proven* counters.
+ * Cloud-gated part is the fleet-wide *proven* counters.
  */
 export const BUILTIN_TRANSFORM_PACKS: readonly TransformPack[] = [
   AWS_5_TO_6,
@@ -353,7 +353,7 @@ export function matchTransforms(
 }
 
 /**
- * Fleet reuse stats for a transform id — the §5.12-shaped half.
+ * Fleet reuse stats for a transform id — the fleet-stats half.
  *
  * Notice what is NOT here: no config, no snippet, no repo name. A transform is
  * already fully described by the pack every engine ships; the only thing worth
@@ -427,11 +427,11 @@ export interface UpgradePlanFacts {
 }
 
 /**
- * The signed-evidence statement for a provider upgrade (TC-2.2's "carrying the
+ * The signed-evidence statement for a provider upgrade ("carrying the
  * passing plan as proof").
  *
- * The verdict is computed from the plan, never asserted by the agent, and — per
- * §8 — the statement carries what it does NOT claim. A clean plan proves that
+ * The verdict is computed from the plan, never asserted by the agent, and the
+ * statement carries what it does NOT claim. A clean plan proves that
  * Terraform intends no destructive change to the resources it can see. It does
  * not prove the upgrade is behaviourally correct, and it says so.
  */

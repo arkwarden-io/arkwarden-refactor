@@ -80,7 +80,7 @@ export interface RunContext {
    * OSS / unmanaged runs.
    */
   requiredControls: string[];
-  /** §5.12 the org's proven-fix library — patterns (finding-type → proven
+  /** the org's proven-fix library — patterns (finding-type → proven
    *  transformation) captured from prior `✗→✓` proofs across the org's fleet,
    *  served so this run can offer them as priors for matching finding-types. An
    *  untrusted blob coerced engine-side (utils/fixMemory `coerceLibrary`). `[]`
@@ -93,7 +93,7 @@ export interface RunContext {
    *  coerced engine-side, same posture as {@link RunContext.provenFixes}. `[]`
    *  for OSS / unentitled / unconfigured runs. */
   noiseProfile: unknown[];
-  /** TC-2.2 the org's fleet-wide record of provider-upgrade transforms that have
+  /** the org's fleet-wide record of provider-upgrade transforms that have
    *  already planned cleanly elsewhere — counters keyed by transform id, never
    *  another repo's configuration. Annotates a detected transform with how widely
    *  it has been proven. An untrusted blob coerced engine-side, same posture as
@@ -214,10 +214,7 @@ export async function fetchRunContext(params: {
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      if (
-        (response.status === 401 || response.status === 403) &&
-        isBackendConfigured()
-      ) {
+      if ((response.status === 401 || response.status === 403) && isBackendConfigured()) {
         log.warning(cloudAuthHint(response.status, params.oidcToken));
       }
       return fellBackToDefaults(`run-context HTTP ${response.status}`);
@@ -257,20 +254,14 @@ export async function fetchRunContext(params: {
       apiToken: data.apiToken,
       oss: data.oss ?? false,
       plan: data.plan ?? "none",
-      requiredControls: Array.isArray(data.requiredControls)
-        ? data.requiredControls
-        : [],
+      requiredControls: Array.isArray(data.requiredControls) ? data.requiredControls : [],
       provenFixes: Array.isArray(data.provenFixes) ? data.provenFixes : [],
-      provenTransforms: Array.isArray(data.provenTransforms)
-        ? data.provenTransforms
-        : [],
+      provenTransforms: Array.isArray(data.provenTransforms) ? data.provenTransforms : [],
       noiseProfile: Array.isArray(data.noiseProfile) ? data.noiseProfile : [],
       ...(moduleCredentials ? { moduleCredentials } : {}),
     };
   } catch (err) {
     clearTimeout(timeoutId);
-    return fellBackToDefaults(
-      err instanceof Error ? err.message : "request failed",
-    );
+    return fellBackToDefaults(err instanceof Error ? err.message : "request failed");
   }
 }

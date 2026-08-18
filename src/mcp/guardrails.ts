@@ -100,7 +100,7 @@ export const TERRATEST_ALLOWED_PATHS = [
  * carve-out above). */
 export const DOCS_ALLOWED_PATHS = ["modules/**/README.md", "docs/infraweaver/**/*.md"] as const;
 
-/** the cost artifact, writable only by the CostOptimization mode (§5.19). A
+/** the cost artifact, writable only by the CostOptimization mode. A
  * single exact filename rather than a glob — the same fail-closed narrowness as
  * the docs carve-out, so no other markdown becomes writable by accident. */
 export const COST_ALLOWED_PATHS = [COST_FILE] as const;

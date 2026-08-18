@@ -143,7 +143,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         const e = byAddress.get(address);
         return e ? { file: e.file, line: e.line } : null;
       });
-      // Runtime↔static correlation (TC-2.1 ∘ TC-3.2): `action_invocations` is
+      // Runtime↔static correlation: `action_invocations` is
       // the plan saying "THIS apply invokes provider actions" — the runtime
       // counterpart of the static `imperative-action-trigger` finding. Each
       // invocation is marked with whether a lifecycle trigger in the repo's HCL

@@ -17,7 +17,7 @@ import {
 export const TerraformProviderUpgradeParams = type({});
 
 /**
- * Provider-upgrade transform detection (TC-2.2).
+ * Provider-upgrade transform detection.
  *
  * Reads the pinned provider majors, selects the built-in packs that apply, and
  * reports every codified breaking change that this configuration actually
@@ -163,7 +163,7 @@ export function runProviderUpgrade(ctx: LocalToolContext) {
         ...(m.needs_human_reason ? { needs_human_reason: m.needs_human_reason } : {}),
         ...(m.entry.value_change ? { value_change: m.entry.value_change } : {}),
         note: m.entry.note,
-        // fleet reuse (§5.12-shaped): counters only, never another repo's config.
+        // fleet reuse: counters only, never another repo's config.
         ...(proven?.times_proven ? { fleet_times_proven: proven.times_proven } : {}),
         ...(proven?.repos_count ? { fleet_repos_count: proven.repos_count } : {}),
       };

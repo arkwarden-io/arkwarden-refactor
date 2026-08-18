@@ -1,5 +1,5 @@
 /**
- * Reusable proven-fix memory (§5.12) — "deterministic where safe, proven every time".
+ * Reusable proven-fix memory — "deterministic where safe, proven every time".
  *
  * When a remediation passes the `✗→✓` proof (`terraform_verify_remediation`), the
  * finding-TYPE that was fixed (its `source|bareRule` shape, plus the cross-scanner
@@ -113,9 +113,7 @@ export function captureProvenFix(c: Concern): ProvenFixPattern {
  * before-example (a concrete example beats none), else the first seen — the
  * order is otherwise stable so the wire is deterministic.
  */
-export function dedupeCaptures(
-  captures: ProvenFixPattern[],
-): ProvenFixPattern[] {
+export function dedupeCaptures(captures: ProvenFixPattern[]): ProvenFixPattern[] {
   const byType = new Map<string, ProvenFixPattern>();
   for (const p of captures) {
     const existing = byType.get(p.finding_type);
@@ -148,9 +146,7 @@ export function matchPatternsForConcerns(
     seen.add(p.finding_type);
     return true;
   });
-  matched.sort((a, b) =>
-    (b.last_proven ?? "").localeCompare(a.last_proven ?? ""),
-  );
+  matched.sort((a, b) => (b.last_proven ?? "").localeCompare(a.last_proven ?? ""));
   return matched.slice(0, max);
 }
 
@@ -204,10 +200,7 @@ export function mergeFixMemory(
   );
 }
 
-export function serializeFixMemory(
-  patterns: ProvenFixPattern[],
-  updated: string,
-): FixMemoryFile {
+export function serializeFixMemory(patterns: ProvenFixPattern[], updated: string): FixMemoryFile {
   return { version: 1, updated, patterns };
 }
 
@@ -240,10 +233,7 @@ export function isProvenFixPattern(value: unknown): value is ProvenFixPattern {
 /** The pre-rename filename (shipped through v0.3.x as "fix-memory"). Still read
  *  as a fallback so a repo that committed its library under the old name keeps
  *  its in-repo recall across the upgrade instead of silently losing it. */
-const LEGACY_FIX_MEMORY_FILENAME = FIX_MEMORY_FILENAME.replace(
-  ".fix-library.",
-  ".fix-memory.",
-);
+const LEGACY_FIX_MEMORY_FILENAME = FIX_MEMORY_FILENAME.replace(".fix-library.", ".fix-memory.");
 
 /** Load `.infraweaver.fix-library.json` under `cwd` (falling back to the legacy
  *  `.infraweaver.fix-memory.json` name); [] when absent/unreadable/malformed.

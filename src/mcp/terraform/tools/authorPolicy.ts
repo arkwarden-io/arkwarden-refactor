@@ -65,11 +65,11 @@ export const PolicyAuthorParams = type({
 });
 
 /**
- * §5.2 — the authoring surface. Turns one requirement from a written standard
+ * The authoring surface. Turns one requirement from a written standard
  * into reviewed policy-as-code plus the fixtures that prove it is not vacuous.
  *
  * The tool is NON-MUTATING on purpose. It returns file CONTENT, never writes it:
- * the whole premise of §5.2 is that the output is reviewed code a human commits,
+ * the whole premise is that the output is reviewed code a human commits,
  * not a policy that appears in the repo because a model decided it should. That
  * also keeps the push allow-list untouched.
  *

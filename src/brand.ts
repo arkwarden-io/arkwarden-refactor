@@ -96,7 +96,7 @@ export const SARIF_FILE = `${PRODUCT_SLUG}.sarif`;
 export const VEX_FILE = `${PRODUCT_SLUG}-vex.cdx.json`;
 /** OSCAL Assessment Results document. */
 export const OSCAL_FILE = `${PRODUCT_SLUG}-oscal.json`;
-/** Credential-free cost-analysis artifact committed to the PR (§5.19). */
+/** Credential-free cost-analysis artifact committed to the PR. */
 export const COST_FILE = "cost.md";
 
 // ---------------------------------------------------------------------------

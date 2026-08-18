@@ -1,6 +1,6 @@
 /**
  * Regenerates the bundled Azure price snapshot (`src/mcp/terraform/azurePrices.ts`)
- * — the credential-free pricing source behind the §5.19 idle-floor analysis.
+ * — the credential-free pricing source behind the idle-floor analysis.
  *
  * WHY A SNAPSHOT. Scan-time must be OFFLINE with zero egress: the Action runs in
  * the customer's CI and must not phone a pricing API mid-run (flakiness, and it
@@ -39,7 +39,7 @@ interface MeterSelector {
  * The meters the idle-floor catalog needs — every one a FIXED hourly charge that
  * accrues at zero traffic. Usage-metered lines (GB processed, requests, egress)
  * are deliberately absent: they are not derivable from Terraform, and quoting
- * them would be the guesswork §5.19 exists to avoid.
+ * them would be the guesswork the idle-floor analysis exists to avoid.
  *
  * App Service Premium v3 pins the LINUX plan: Windows costs roughly double, and a
  * floor must under-claim rather than over-claim when the OS is ambiguous.
@@ -118,9 +118,8 @@ async function fetchService(serviceName: string): Promise<RetailItem[]> {
     `serviceName eq '${serviceName}' and armRegionName eq '${SNAPSHOT_REGION}' ` +
     "and priceType eq 'Consumption'";
   const items: RetailItem[] = [];
-  let url:
-    | string
-    | null = `https://prices.azure.com/api/retail/prices?currencyCode='${SNAPSHOT_CURRENCY}'&$filter=${encodeURIComponent(filter)}`;
+  let url: string | null =
+    `https://prices.azure.com/api/retail/prices?currencyCode='${SNAPSHOT_CURRENCY}'&$filter=${encodeURIComponent(filter)}`;
   while (url) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`retail prices API ${res.status} for ${serviceName}`);
@@ -197,7 +196,9 @@ if (isDirectRun) {
   }
   const { prices, unresolved } = resolveSelectors(SELECTORS, itemsByService);
   if (unresolved.length > 0) {
-    process.stderr.write(`unresolved meters (no silent truncation):\n  ${unresolved.join("\n  ")}\n`);
+    process.stderr.write(
+      `unresolved meters (no silent truncation):\n  ${unresolved.join("\n  ")}\n`,
+    );
     process.exit(1);
   }
   const scriptDir = dirname(fileURLToPath(import.meta.url));

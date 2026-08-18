@@ -1,5 +1,5 @@
 /**
- * §5.2 — plain-language standard → REVIEWED policy-as-code.
+ * Plain-language standard → REVIEWED policy-as-code.
  *
  * The feature a compliance officer asks for is "paste our internal standard, get
  * a policy". The feature that is safe to ship is narrower, and the difference is
@@ -160,26 +160,20 @@ const ATTRIBUTE_RE = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/;
  */
 export function validateSpec(spec: PolicyRuleSpec): string[] {
   const errs: string[] = [];
-  if (!ID_RE.test(spec.id))
-    errs.push(`id '${spec.id}' must be kebab-case (a-z, 0-9, hyphens)`);
+  if (!ID_RE.test(spec.id)) errs.push(`id '${spec.id}' must be kebab-case (a-z, 0-9, hyphens)`);
   if (!spec.title.trim()) errs.push("title is empty");
   if (!spec.source_requirement.trim())
-    errs.push(
-      "source_requirement is empty — every rule must cite the prose it came from",
-    );
+    errs.push("source_requirement is empty — every rule must cite the prose it came from");
   if (!spec.message.trim()) errs.push("message is empty");
   if (!RESOURCE_TYPE_RE.test(spec.resource_type))
-    errs.push(
-      `resource_type '${spec.resource_type}' is not a Terraform resource type`,
-    );
+    errs.push(`resource_type '${spec.resource_type}' is not a Terraform resource type`);
   if (!ATTRIBUTE_RE.test(spec.attribute))
     errs.push(`attribute '${spec.attribute}' is not a dotted attribute path`);
   if (!(spec.theme in THEME_TO_NIST))
     errs.push(
       `theme '${spec.theme}' is not a crosswalk theme — pick one of: ${Object.keys(THEME_TO_NIST).sort().join(", ")}`,
     );
-  if (!(spec.severity in SEVERITY_RANK))
-    errs.push(`severity '${spec.severity}' is not a severity`);
+  if (!(spec.severity in SEVERITY_RANK)) errs.push(`severity '${spec.severity}' is not a severity`);
 
   const op = spec.operator;
   if (!POLICY_OPERATORS.includes(op)) {
@@ -193,29 +187,22 @@ export function validateSpec(spec: PolicyRuleSpec): string[] {
     if (!Array.isArray(v) || v.length === 0)
       errs.push(`operator '${op}' needs a non-empty list value`);
   } else if (SCALAR_OPERAND.has(op)) {
-    if (v === undefined || Array.isArray(v))
-      errs.push(`operator '${op}' needs a scalar value`);
+    if (v === undefined || Array.isArray(v)) errs.push(`operator '${op}' needs a scalar value`);
     else if (NUMERIC_OPERAND.has(op) && typeof v !== "number")
       errs.push(`operator '${op}' needs a numeric value`);
     else if (op === "matches") {
-      if (typeof v !== "string")
-        errs.push("operator 'matches' needs a string regex");
+      if (typeof v !== "string") errs.push("operator 'matches' needs a string regex");
       else {
         try {
           new RegExp(v);
         } catch (e) {
-          errs.push(
-            `operator 'matches' regex does not compile: ${(e as Error).message}`,
-          );
+          errs.push(`operator 'matches' regex does not compile: ${(e as Error).message}`);
         }
       }
       // No value can be synthesised from an arbitrary pattern, so the author
       // supplies both sides. Without them the fixtures — and therefore the
       // vacuity check — would be guesswork.
-      if (
-        spec.example_compliant === undefined ||
-        spec.example_violating === undefined
-      )
+      if (spec.example_compliant === undefined || spec.example_violating === undefined)
         errs.push(
           "operator 'matches' requires both example_compliant and example_violating (a fixture value cannot be derived from a regex)",
         );
@@ -240,9 +227,7 @@ export function resolvePath(root: unknown, path: string): unknown[] {
   for (const segment of path.split(".")) {
     const next: unknown[] = [];
     for (const node of level) {
-      for (const member of node !== null && Array.isArray(node)
-        ? node
-        : [node]) {
+      for (const member of node !== null && Array.isArray(node) ? node : [node]) {
         if (member === null || typeof member !== "object") continue;
         const child = (member as Record<string, unknown>)[segment];
         if (child === undefined) continue;
@@ -286,18 +271,13 @@ export function valueSatisfies(spec: PolicyRuleSpec, value: unknown): boolean {
     case "is_false":
       return value === false;
     case "matches":
-      return (
-        typeof value === "string" &&
-        typeof v === "string" &&
-        new RegExp(v).test(value)
-      );
+      return typeof value === "string" && typeof v === "string" && new RegExp(v).test(value);
     case "gte":
       return typeof value === "number" && typeof v === "number" && value >= v;
     case "lte":
       return typeof value === "number" && typeof v === "number" && value <= v;
     case "non_empty":
-      if (typeof value === "string" || Array.isArray(value))
-        return value.length > 0;
+      if (typeof value === "string" || Array.isArray(value)) return value.length > 0;
       if (value !== null && typeof value === "object")
         return Object.keys(value as object).length > 0;
       return false;
@@ -315,10 +295,7 @@ export interface SpecVerdict {
  * resolved values: every matched value must satisfy the rule, so a list where
  * one element is wrong is a violation.
  */
-export function evaluateSpec(
-  spec: PolicyRuleSpec,
-  values: unknown,
-): SpecVerdict {
+export function evaluateSpec(spec: PolicyRuleSpec, values: unknown): SpecVerdict {
   const resolved = resolvePath(values, spec.attribute);
   if (resolved.length === 0) {
     return spec.when_absent === "violation"
@@ -417,14 +394,10 @@ function violatingValue(spec: PolicyRuleSpec): PolicyScalar {
 }
 
 /** Build the nested object a dotted path implies, with `leaf` at the end. */
-export function nestValue(
-  path: string,
-  leaf: unknown,
-): Record<string, unknown> {
+export function nestValue(path: string, leaf: unknown): Record<string, unknown> {
   const segs = path.split(".");
   let node: unknown = leaf;
-  for (let i = segs.length - 1; i >= 0; i--)
-    node = { [segs[i] as string]: node };
+  for (let i = segs.length - 1; i >= 0; i--) node = { [segs[i] as string]: node };
   return node as Record<string, unknown>;
 }
 
@@ -626,10 +599,7 @@ function regoPredicateBodies(spec: PolicyRuleSpec, v: string): string[][] {
  * Targets `terraform show -json` output (`input.resource_changes`), which is what
  * `policy_check` already feeds conftest.
  */
-export function emitRego(
-  spec: PolicyRuleSpec,
-  opts: { packageName?: string } = {},
-): string {
+export function emitRego(spec: PolicyRuleSpec, opts: { packageName?: string } = {}): string {
   const pkg = opts.packageName ?? "main";
   const ident = regoIdent(spec.id);
   const ruleId = authoredRuleId(spec.id);
@@ -644,10 +614,7 @@ export function emitRego(
   ].join("\n");
 
   const okRule = regoPredicateBodies(spec, "v")
-    .map(
-      (body) =>
-        `_ok_${ident}(v) if {\n${body.map((line) => `\t${line}`).join("\n")}\n}`,
-    )
+    .map((body) => `_ok_${ident}(v) if {\n${body.map((line) => `\t${line}`).join("\n")}\n}`)
     .join("\n\n");
   const valsRule = `_vals_${ident}(root) := ${pathComprehension(spec.attribute, "root")}`;
 
@@ -755,9 +722,7 @@ function hclPredicate(spec: PolicyRuleSpec, acc: string): string {
  *  earns `mandatory`; the rest advise, matching the band doctrine in
  *  [[nativeRules]] — a generated rule does not get to hard-block on day one. */
 function enforcementLevel(severity: Severity): "mandatory" | "advisory" {
-  return severity === "critical" || severity === "high"
-    ? "mandatory"
-    : "advisory";
+  return severity === "critical" || severity === "high" ? "mandatory" : "advisory";
 }
 
 /**

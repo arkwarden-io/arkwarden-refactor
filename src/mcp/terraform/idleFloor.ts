@@ -13,7 +13,7 @@ import {
 import type { TfResourceEntry } from "#app/mcp/terraform/cspm";
 
 /**
- * Idle-floor detection (§5.19, extended to AWS by COST-1) — the resources that
+ * Idle-floor detection — the resources that
  * cost money at ZERO traffic.
  *
  * WHY THIS AND NOT A TOTAL. The hard part of plan-based cost estimation is not
@@ -122,7 +122,7 @@ interface IdleFloorRule {
  * needed and the match is exact-token, never substring.
  */
 const RULES: IdleFloorRule[] = [
-  // ── Azure (§5.19) ───────────────────────────────────────────────────────────
+  // ── Azure ───────────────────────────────────────────────────────────
   {
     id: "azure-app-service-premium-idle-floor",
     provider: "azure",
@@ -184,7 +184,7 @@ const RULES: IdleFloorRule[] = [
       "priced at the smallest cache in the tier; `capacity` is numeric and not readable from source",
   },
 
-  // ── AWS (COST-1) ────────────────────────────────────────────────────────────
+  // ── AWS ────────────────────────────────────────────────────────────
   {
     id: "aws-load-balancer-idle-floor",
     provider: "aws",

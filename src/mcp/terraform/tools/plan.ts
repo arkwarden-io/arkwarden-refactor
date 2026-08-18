@@ -227,7 +227,7 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   // record the blast tier + idempotency for the confidence label.
   session.lastBlastTier = blastRadius.tier;
   session.lastIdempotent = agg.idempotent;
-  // raw totals, for the TC-2.2 upgrade evidence statement — the signed bundle
+  // raw totals, for the upgrade evidence statement — the signed bundle
   // has to say what the plan SHOWED, not merely that one ran.
   session.lastPlanTotals = {
     to_add: agg.add,

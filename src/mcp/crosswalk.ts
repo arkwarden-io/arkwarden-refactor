@@ -422,7 +422,7 @@ const CROSSWALK: CrosswalkRule[] = [
   },
 ];
 
-// ── §5.14 crosswalk hub: NIST SP 800-53 rev 5 spine + CSF 2.0 pivot ────────────
+// ── crosswalk hub: NIST SP 800-53 rev 5 spine + CSF 2.0 pivot ────────────
 // The hub keys THEMES (not findings) to 800-53 — one curated table — after which
 // every further framework layer is scheme-requirement-id → 800-53 → themes: one
 // mechanical, auditable hop. 800-53 is the only candidate whose full text is
@@ -487,7 +487,7 @@ const NIST_800_53_TITLES: Record<string, string> = {
 };
 
 /**
- * THE HUB TABLE (§5.14 step 2): defect theme → the 800-53 rev 5 controls it
+ * THE HUB TABLE: defect theme → the 800-53 rev 5 controls it
  * evidences. Hand-curated to the technically-enforceable band an IaC scan can
  * honestly speak to (crypto, IAM, segmentation, logging, secure-config, backup
  * topology) — never the organisational/process/physical bands. The theme layer
@@ -571,7 +571,7 @@ const CSF_2_0_LAYER: HubLayer = {
 };
 
 /**
- * DORA technical layer (§5.15) — Commission Delegated Regulation (EU) 2024/1774,
+ * DORA technical layer — Commission Delegated Regulation (EU) 2024/1774,
  * the RTS on ICT risk-management tools, methods, processes and policies. It is
  * the RTS that gives concrete technical form to DORA (Reg. (EU) 2022/2554)
  * **Art. 9 "Protection and prevention"** and **Art. 10 "Detection"**; the
@@ -911,7 +911,7 @@ export function mapConcernToControls(concern: {
       controls.push(c);
     }
   }
-  // The §5.14 hub layers ride behind the theme layer: 800-53 spine + CSF pivot.
+  // The hub layers ride behind the theme layer: 800-53 spine + CSF pivot.
   for (const c of hubControlsForThemes(themes)) {
     const key = `${c.framework}|${c.control}`;
     if (seen.has(key)) continue;
@@ -958,7 +958,7 @@ const THEME_TO_PACK_CONTROLS: Record<string, string[]> = {
   // privileged/over-broad container config is a secure-configuration failure.
   "container-hardening": ["A2.2"],
   // patch-currency + governance/tagging have no honest UK-pack control → no UK
-  // ids here. Since the §5.14 hub they DO emit their 800-53/CSF pack ids (SI-2,
+  // ids here. Since the hub landed they DO emit their 800-53/CSF pack ids (SI-2,
   // SA-22, CM-8, … via `packControlsForThemes`) — real homes, not mis-attribution.
   "patch-currency": [],
   "resource-governance": [],
@@ -995,7 +995,7 @@ export function canonicalCrosswalkPayload(): string {
     reviewed: CROSSWALK_REVIEWED,
     crosswalk: CROSSWALK,
     themeToPackControls: THEME_TO_PACK_CONTROLS,
-    // §5.14 hub layers — a poisoned spine or layer table would mis-verdict every
+    // hub layers — a poisoned spine or layer table would mis-verdict every
     // downstream framework, so the digest covers them (and the registry) too.
     frameworks: FRAMEWORKS,
     themeToNist: THEME_TO_NIST,

@@ -361,7 +361,7 @@ export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressio
  * On a pull-request run the `suppressions:` block is read from the **base ref**,
  * not the PR's head: a waiver is an accepted risk, and accepting it is exactly
  * what the review is for. Letting a PR silence the finding that would otherwise
- * block it is the self-approval hole the two-person SoD on waivers (§5.3) exists
+ * block it is the self-approval hole the two-person SoD on waivers exists
  * to close — this closes the file-shaped version of it. A PR that adds a waiver
  * still sees the finding; the waiver applies from the next run on the merged base.
  *

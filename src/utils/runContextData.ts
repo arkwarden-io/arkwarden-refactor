@@ -26,10 +26,10 @@ export interface RunContextData {
   /** The org's mandatory crosswalk-pack control ids (Cloud "required controls"
    *  policy), org-scoped via the authenticated run-context. Merged into the gate. */
   requiredControls: string[];
-  /** §5.12 the org's proven-fix library (untrusted blob; coerced engine-side).
+  /** the org's proven-fix library (untrusted blob; coerced engine-side).
    *  `[]` for OSS / unentitled runs. */
   provenFixes: unknown[];
-  /** TC-2.2 the org's proven provider-upgrade transforms (untrusted blob;
+  /** the org's proven provider-upgrade transforms (untrusted blob;
    *  coerced engine-side). Counters only — never another repo's configuration.
    *  `[]` for OSS / unentitled runs. */
   provenTransforms: unknown[];
