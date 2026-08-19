@@ -3,11 +3,12 @@
   "pull-request-title-pattern": "chore${scope}: release${component} ${version}",
   "group-pull-request-title-pattern": "chore${scope}: release${component} ${version}",
   "pull-request-header": "Automated release PR — merging this cuts the tag, publishes to npm and moves the float tags.",
-  "separate-pull-requests": false,
+  "separate-pull-requests": true,
   "packages": {
     ".": {
       "release-type": "node",
       "package-name": "infraweaver",
+      "component": "infraweaver",
       "changelog-path": "CHANGELOG.md",
       "extra-files": ["README.md"],
       "include-v-in-tag": true,

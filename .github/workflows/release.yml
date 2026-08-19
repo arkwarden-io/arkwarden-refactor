@@ -31,6 +31,15 @@ run-name: "Release · ${{ github.ref_name }}"
 on:
   push:
     branches: [main]
+  # Recovery lever: verify + publish an ALREADY-TAGGED version whose automated
+  # run was interrupted (release-please tagged but publish failed, or the
+  # release had to be cut by hand). Publishing an already-published version
+  # fails at npm with a conflict — harmless. Does not run release-please.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to verify and publish, e.g. v0.3.1"
+        required: true
 
 # Least-privilege by default: no token scope at the workflow level, each job
 # requests exactly what it needs. `verify` only reads the checkout; the other two
@@ -68,7 +77,11 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       sha: ${{ steps.release.outputs.sha }} # commit the release was tagged at
     steps:
+      # Step-level guard (not job-level): a skipped JOB makes every dependent
+      # job's `needs` context unreliable, so on workflow_dispatch this job
+      # succeeds as a no-op with empty outputs instead.
       - id: release
+        if: github.event_name == 'push'
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           # Manifest mode. The single root package lives at "." in
@@ -89,7 +102,9 @@ jobs:
   # recoverable; a bad npm version is not.
   verify:
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: >-
+      needs.release-please.outputs.release_created == 'true' ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -100,7 +115,7 @@ jobs:
         with:
           # The tag, not the branch — main may already have moved on, and the
           # thing being verified is the released commit.
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
           persist-credentials: false
       # Cheapest possible failure, first. release-please writes both the tag and
       # package.json from the same manifest so this should never fire — which is
@@ -113,7 +128,7 @@ jobs:
           pkg="$(node -p "require('./package.json').version")"
           [ "$tag" = "$pkg" ] || { echo "tag $tag != package.json $pkg"; exit 1; }
         env:
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
       - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
@@ -145,7 +160,9 @@ jobs:
     needs: [release-please, verify]
     # Redundant with the skip that propagates from `verify`, but stated so the
     # gate survives anyone later adding an `always()`-flavoured condition here.
-    if: needs.release-please.outputs.release_created == 'true'
+    if: >-
+      needs.release-please.outputs.release_created == 'true' ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -156,7 +173,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
           # No step in this job uses git — the float tags are moved through the
           # refs API below, not `git push` — so the runner token must not be left
           # behind in .git/config where every later step (build, SBOM, publish)
@@ -263,7 +280,7 @@ jobs:
       - name: Attach the SBOM to the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
         run: |
           set -euo pipefail
           gh release upload "$TAG_NAME" \
@@ -281,10 +298,13 @@ jobs:
       - name: Move the major + minor float tags
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
           SHA: ${{ needs.release-please.outputs.sha }}
         run: |
           set -euo pipefail
+          # On dispatch there are no release-please outputs; the checkout above
+          # is AT the tag, so HEAD is the released commit.
+          SHA="${SHA:-$(git rev-parse HEAD)}"
           ver="${TAG_NAME#v}"
           for float in "v${ver%%.*}" "v${ver%.*}"; do
             echo "→ $float -> $SHA"
