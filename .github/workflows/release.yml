@@ -84,6 +84,13 @@ jobs:
         if: github.event_name == 'push'
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
+          # GITHUB_TOKEN can only create a release targeting the branch HEAD;
+          # a RETRY after further pushes 403s with "Resource not accessible by
+          # integration". RELEASE_PLEASE_TOKEN (fine-grained PAT: Contents RW,
+          # Pull requests RW, Workflows RW on this repo — same recovery secret
+          # the packages repo uses) makes retries work; without the secret this
+          # falls back to the normal path.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           # Manifest mode. The single root package lives at "." in
           # release-please-config.json, which is why the outputs above are
           # unprefixed — a non-root path would emit `<path>--release_created`.
@@ -272,11 +279,27 @@ jobs:
       # generates provenance automatically) but is passed explicitly so a publish
       # that CANNOT produce provenance fails loudly instead of silently shipping
       # an unattested tarball. Going public flips this over with no edit here.
+      # Recovery idempotency: when the workflow_dispatch lever re-runs a
+      # PARTIALLY-published release (npm succeeded, a later step failed — the
+      # float-tag move has done exactly that), a republish would fail the job
+      # before the remaining steps get their second chance. Skip the publish
+      # when npm already has this exact version; never skip on a first attempt.
+      - name: Check whether npm already has this version
+        id: npm_state
+        run: |
+          set -euo pipefail
+          ver="$(node -p "require('./package.json').version")"
+          if [ "$(npm view "infraweaver@${ver}" version 2>/dev/null || true)" = "$ver" ]; then
+            echo "already published: infraweaver@${ver}"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish to npm (with provenance)
-        if: github.event.repository.visibility == 'public'
+        if: github.event.repository.visibility == 'public' && steps.npm_state.outputs.published != 'true'
         run: npm publish --provenance --access public
       - name: Publish to npm (no provenance — private source repo)
-        if: github.event.repository.visibility != 'public'
+        if: github.event.repository.visibility != 'public' && steps.npm_state.outputs.published != 'true'
         run: npm publish --access public
       # release-please already created the Release and wrote the notes from the
       # Conventional Commits; this only attaches the artefacts to it.
@@ -300,7 +323,12 @@ jobs:
       # POST creates it the first time a new major/minor appears.
       - name: Move the major + minor float tags
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # GITHUB_TOKEN can only move a ref to the branch HEAD; on a recovery
+          # dispatch the tag commit is usually NOT head any more, so the move
+          # 403s ("Resource not accessible by integration"). The PAT fallback
+          # (same RELEASE_PLEASE_TOKEN as the tagging step) covers that; the
+          # normal merge-triggered path works either way.
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
           SHA: ${{ needs.release-please.outputs.sha }}
         run: |
