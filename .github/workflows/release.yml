@@ -141,7 +141,7 @@ jobs:
       # NODE_AUTH_TOKEN over OIDC in the publish job below. The placeholder is
       # expanded from the install step's env, so no token is written to disk.
       - name: Authenticate @infraweaver-io reads
-        run: echo '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' >> "$HOME/.npmrc"
+        run: printf '\n%s\n' '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' >> "$HOME/.npmrc"
       - run: pnpm install --frozen-lockfile
         env:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -209,8 +209,11 @@ jobs:
       # the publish step). setup-node's registry-url above points at npmjs for
       # OIDC, so append the GitHub Packages credential line to the npmrc it
       # generated; the placeholder is expanded from the install step's env.
+      # The leading newline is load-bearing: setup-node's file has no trailing
+      # newline, and a bare `echo >>` once glued this line onto its `registry=`
+      # line — poisoning every npmjs fetch URL in the install that follows.
       - name: Authenticate @infraweaver-io reads
-        run: echo '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' >> "$NPM_CONFIG_USERCONFIG"
+        run: printf '\n%s\n' '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' >> "$NPM_CONFIG_USERCONFIG"
       - run: pnpm install --frozen-lockfile
         env:
           GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
