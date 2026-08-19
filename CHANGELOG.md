@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.1...v0.3.2) (2026-08-19)
+
+
+### Features
+
+* add component field to release-please configuration ([c59a8ac](https://github.com/infraweaver-io/infraweaver-action/commit/c59a8ac099c717cfc12b751cec80198f464f0e32))
+
 ## [0.3.1](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.0...v0.3.1) (2026-08-19)
 
 
