@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.4](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.3...v0.3.4) (2026-08-19)
+
+
+### Documentation
+
+* add release process documentation and required secrets ([788d267](https://github.com/infraweaver-io/infraweaver-action/commit/788d2678aa74461484d26f06a9d0b9dacdbdaabf))
+
 ## [0.3.3](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.2...v0.3.3) (2026-08-19)
 
 
