@@ -35,9 +35,17 @@ on:
 # Least-privilege: this workflow runs on `pull_request_target` (base-repo
 # context, with secrets), so the token scopes are kept to exactly what the
 # CLA Assistant action needs — write the signatures file, comment/label the PR,
-# and set the status check. No `actions: write` (the `recreate-cla` re-trigger
-# is comment-driven, not via the Actions API).
+# set the status check, and re-run the previously failed CLA run after a
+# signature. `actions: write` is NOT optional: on every pull_request_target run
+# that reaches "all signed", the action unconditionally calls the Actions API
+# (listRepoWorkflows/listWorkflowRuns, then reRunWorkflow when the last run was
+# red — upstream issue cla-assistant/github-action#39). With the explicit
+# permissions block zeroing out `actions`, even the read call 403s ("Resource
+# not accessible by integration") and fails every human-authored PR — including
+# release PRs, which are authored by the RELEASE_PLEASE_TOKEN owner (a human),
+# not github-actions[bot], so the bot guard below does not skip them.
 permissions:
+  actions: write # list + re-run this workflow's previously failed run after signing
   contents: write # write the signatures file to the cla-signatures branch
   pull-requests: write # comment + label the PR
   statuses: write # set the CLA status check
@@ -67,6 +75,11 @@ jobs:
       # authored by a bot never needs a CLA no matter who touches it. (The
       # author expression is empty on issue_comment events, which is fine — the
       # comment path only fires on human comments anyway.)
+      #
+      # Since RELEASE_PLEASE_TOKEN (a fine-grained PAT) took over release-please,
+      # release PRs are authored by the PAT's OWNER — a human, so this guard
+      # deliberately does NOT skip them: the CLA check runs and passes as long as
+      # the owner has signed once.
       - name: CLA Assistant
         if: >-
           github.actor != 'github-actions[bot]' &&
