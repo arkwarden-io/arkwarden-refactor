@@ -95,8 +95,10 @@ describe("terraform_emit_cost — the write surface is exactly the guardrail's",
     const cwd = workspace({ "main.tf": PRICED_TF });
     const result = await run(ctxFor(cwd, COST_OPTIMIZATION_MODE));
 
-    // the rendered payload escapes Windows separators, so compare normalised
-    const reported = /output_path: "(.*)"/.exec(String(result.text))?.[1] ?? "";
+    // TOON only quotes strings that need it: a Windows path is quoted (the
+    // drive colon forces it) with escaped separators, a POSIX path renders
+    // bare — accept both shapes and compare normalised.
+    const reported = /output_path: "?([^"\n]+?)"?\s*$/m.exec(String(result.text))?.[1] ?? "";
     expect(reported.replace(/\\\\/g, "/")).toBe(join(cwd, COST_FILE).replace(/\\/g, "/"));
     expect(readFileSync(join(cwd, COST_FILE), "utf8").length).toBeGreaterThan(0);
   });

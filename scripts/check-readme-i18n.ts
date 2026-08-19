@@ -25,7 +25,22 @@ function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-const current = sha256(readFileSync(readmeUrl, "utf-8"));
+/**
+ * Machine-written lines are exempt from the staleness hash: release-please
+ * rewrites the `x-release-please`-annotated version badge in every release PR,
+ * and a version number is not content a translator needs to re-review. Without
+ * this, the release `verify` job fails this gate on every automated release.
+ * Every HUMAN edit still re-flags the translations — the coarseness is only
+ * relaxed for lines the release robot owns.
+ */
+function normalize(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !line.includes("x-release-please"))
+    .join("\n");
+}
+
+const current = sha256(normalize(readFileSync(readmeUrl, "utf-8")));
 
 if (process.argv.includes("--stamp")) {
   writeFileSync(hashFileUrl, `${JSON.stringify({ "README.md": current }, null, 2)}\n`);

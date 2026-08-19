@@ -59,10 +59,20 @@ jobs:
       # NOTE: a skipped step leaves the job green but posts NO status check. That is
       # fine today; if `license/cla` is ever made a REQUIRED check on main, bot PRs
       # would then sit unmergeable with a missing check and this needs revisiting.
+      #
+      # The guard checks the PR AUTHOR as well as the actor: on the `closed` event
+      # the actor is the HUMAN who clicked merge, so an actor-only guard let the
+      # action run against bot-authored release PRs — where it fails with
+      # "Resource not accessible by integration" after the allowlist check. A PR
+      # authored by a bot never needs a CLA no matter who touches it. (The
+      # author expression is empty on issue_comment events, which is fine — the
+      # comment path only fires on human comments anyway.)
       - name: CLA Assistant
         if: >-
           github.actor != 'github-actions[bot]' &&
           github.actor != 'dependabot[bot]' &&
+          github.event.pull_request.user.login != 'github-actions[bot]' &&
+          github.event.pull_request.user.login != 'dependabot[bot]' &&
           ((github.event.comment.body == 'recreate-cla' ||
             github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA') ||
            github.event_name == 'pull_request_target')
