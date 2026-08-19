@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
+import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
 import { log } from "#app/utils/cli";
 
 export type RunResult = { status: number; stdout: string; stderr: string; missing: boolean };
@@ -38,7 +39,9 @@ export function run(
     // plugin) can't exfiltrate credentials. `extraEnv` re-admits only the named vars.
     env: resolveEnv(extraEnv ?? "restricted") as NodeJS.ProcessEnv,
     stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 64 * 1024 * 1024,
+    // one shared definition of the output cap: big `terraform show -json` /
+    // scanner SARIF output far exceeds node's 1 MiB spawnSync default.
+    maxBuffer: DEFAULT_MAX_BUFFER,
     timeout: SUBPROCESS_TIMEOUT_MS,
   });
   if (result.error) {

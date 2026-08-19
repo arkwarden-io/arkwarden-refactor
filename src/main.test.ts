@@ -202,7 +202,13 @@ vi.mock("#app/utils/runLifecycle", () => ({
   writeRunErrorOutputs: vi.fn(async () => {}),
 }));
 vi.mock("#app/utils/runStartupLog", () => ({ logRunStartup: vi.fn() }));
-vi.mock("@infraweaver-io/core/secrets", () => ({ setEnvAllowlist: vi.fn() }));
+// Spread the real module: other package modules (e.g. sandbox's `$`/`spawn`)
+// import from this same specifier, so a factory that returns ONLY the stubbed
+// symbol would blank `resolveEnv` for the rest of the graph.
+vi.mock("@infraweaver-io/core/secrets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@infraweaver-io/core/secrets")>()),
+  setEnvAllowlist: vi.fn(),
+}));
 vi.mock("#app/utils/setup", () => ({
   createTempDirectory: vi.fn(() => "/tmp/infraweaver-test"),
   setupGit: vi.fn(async () => {}),

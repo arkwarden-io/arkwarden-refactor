@@ -19,6 +19,8 @@
  * by adding globs.
  */
 
+import { globToRegex } from "@infraweaver-io/sandbox/glob";
+
 /** patterns that, when matched by any changed file, force the full matrix. */
 export const ALWAYS_RUN_ALL: string[] = [
   // agent loader + cross-agent shared code
@@ -70,18 +72,15 @@ function expandBraces(pattern: string): string[] {
   return opts.flatMap((opt) => expandBraces(`${before}${opt}${after}`));
 }
 
-/** convert a glob pattern to a regex anchored at start + end. */
-function globToRegex(pattern: string): RegExp {
-  const DSTAR = "\u0000DSTAR\u0000";
-  let s = pattern.replace(/\*\*/g, DSTAR);
-  s = s.replace(/[.+^$()|[\]\\]/g, "\\$&");
-  s = s.replace(/\*/g, "[^/]*");
-  s = s.replace(/\?/g, "[^/]");
-  s = s.replaceAll(DSTAR, ".*");
-  return new RegExp(`^${s}$`);
-}
-
-/** does any path in `paths` match any glob in `patterns`? */
+/**
+ * does any path in `paths` match any glob in `patterns`?
+ *
+ * glob → RegExp compilation is the ONE shared definition in
+ * `@infraweaver-io/sandbox/glob` (also embedded into the write gates), not a
+ * local copy: a second matcher with subtly different `**` semantics would
+ * silently change which matrix entries run. note `**\/x` matches a root-level
+ * `x` too (the `**\/` prefix means "zero or more leading dirs").
+ */
 export function anyMatch(paths: string[], patterns: string[]): boolean {
   if (patterns.length === 0) return false;
   const regexes = patterns.flatMap((p) => expandBraces(p)).map(globToRegex);

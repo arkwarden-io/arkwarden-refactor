@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  postcss@<8.5.23: ^8.5.23
+  nanoid@<3.3.18: ^3.3.18
+  qs@<6.15.2: ^6.15.2
+
 importers:
 
   .:
@@ -21,17 +26,17 @@ importers:
         specifier: ^0.1.1
         version: 0.1.1(supports-color@7.2.0)
       '@infraweaver-io/ci':
-        specifier: ^0.1.1
-        version: 0.1.1
+        specifier: ^0.1.2
+        version: 0.1.2
       '@infraweaver-io/core':
         specifier: ^0.1.0
         version: 0.1.0
       '@infraweaver-io/models':
-        specifier: ^0.1.1
-        version: 0.1.1
+        specifier: ^0.1.2
+        version: 0.1.2
       '@infraweaver-io/sandbox':
-        specifier: ^0.1.1
-        version: 0.1.1
+        specifier: ^0.1.2
+        version: 0.1.2
       '@modelcontextprotocol/sdk':
         specifier: ^1.30.0
         version: 1.30.0(supports-color@7.2.0)(zod@4.4.3)
@@ -652,20 +657,20 @@ packages:
     resolution: {integrity: sha512-vlVizYI8odoJLn5XlHKLPc018zI6BvceRRUYH8osCYCWTpxRWhvjDLatB4ADyz3opPvXrepBryCGkfRYFFMLjQ==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/attest/0.1.1/c1c85c9112f0bcdb4fa323135f23d0bd42992b82}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/ci@0.1.1':
-    resolution: {integrity: sha512-mnpwUQu9OTMaSFjPwtoW1+DNTVmylS9b9pTG/LrUP2YabnR5TSfEzKrSp/v6Zb845NakRRiD2JbDBjrdaxhD0g==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.1.1/b80d12a8cdfb058b775c171d62f2269821b42390}
+  '@infraweaver-io/ci@0.1.2':
+    resolution: {integrity: sha512-tCuonxOQ/m9/bQA3IipAupNM2sodjzmJBfqqXFvGmcKe3QcG+GEnLiFDYXrJRUPjsz6qh+7/jKmeo0PXLnmnvQ==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.1.2/9e6d7ff99eb9b2df3661a3e439ea88a5c8bedfa3}
     engines: {node: '>=24'}
 
   '@infraweaver-io/core@0.1.0':
     resolution: {integrity: sha512-hP6k5lH2W7aLc4yhMNPN+pBeNAvutXojizkl1XGrTVfNFGTX2JJhaiHEAOZeny2DFVBPE3royVethxaOivk3ig==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/core/0.1.0/67740b4df9513a79e8428afb05103e45ff3c869e}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/models@0.1.1':
-    resolution: {integrity: sha512-3M+nHBuezm0DCAmk5bxGLLbBVagl8QIeH8mFXF0mPVYAfETwSWGdvlMGe7aRN6euP7uJUEuMT6BKMvbOTlDBnw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.1.1/80c6c998c089d2cd53cf6dc4a6eaa5931024d998}
+  '@infraweaver-io/models@0.1.2':
+    resolution: {integrity: sha512-LA+o7wW86kVtn4jrTKIffAbRkDCdnGIL+tnXVxqLqk3o3JvUwVuDIf+7c66EhqrCkflMBu7psWB9gcgsDdxtow==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.1.2/221f99ab6753384c91f4467b52708239d5247fab}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/sandbox@0.1.1':
-    resolution: {integrity: sha512-enod93/+easYjzjM2Ra5XZYxSeXYprsY1fkSyOShwwr0STZZKfOenEdHrSzTDLZWU05vp4JNtf5rUbHpFNfEFg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.1.1/a553cf9bb4df63d40cf3eadb802f37474fb1219e}
+  '@infraweaver-io/sandbox@0.1.2':
+    resolution: {integrity: sha512-5uAccn2X1BlRmgZ/80OsjeJ7QwPlz06XkU1BvelXCptBPav4VE6dpCssBDW5jGEptGhxCRPCCUT5nnsseK3O4w==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.1.2/9e10dbe7ca96b9a8464d0b6c967318629046e8a5}
     engines: {node: '>=24'}
 
   '@inquirer/ansi@2.0.7':
@@ -2317,8 +2322,8 @@ packages:
     resolution: {integrity: sha512-dkEJPVvun4FryqBmZ5KhDo0K9iDXAwn08tMLDinNdRBNPcYEDiWYysLcc6k3mjTMlbP9KyylvRpd4wFtwrT9rw==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  nanoid@3.3.12:
-    resolution: {integrity: sha512-ZB9RH/39qpq5Vu6Y+NmUaFhQR6pp+M2Xt76XBnEwDaGcVAqhlvxrl3B2bKS5D3NH3QR76v3aSrKaF/Kiy7lEtQ==}
+  nanoid@3.3.18:
+    resolution: {integrity: sha512-DTg4MJbGMWkfi6VZFdNt2/caMbQy4Ou+Op/hJQvGEWcnVfoA1QA+xzRKAzw9jD6+GVOOeYr/mIcuDSdug6F6+w==}
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
     hasBin: true
 
@@ -2482,8 +2487,8 @@ packages:
     resolution: {integrity: sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==}
     engines: {node: '>=16.20.0'}
 
-  postcss@8.5.15:
-    resolution: {integrity: sha512-FfR8sjd4em2T6fb3I2MwAJU7HWVMr9zba+enmQeeWFfCbm+UOC/0X4DS8XtpUTMwWMGbjKYP7xjfNekzyGmB3A==}
+  postcss@8.5.26:
+    resolution: {integrity: sha512-u82N74LFzG8ca+dD8puPnplTXoGH4fTPpVGuIbt36G3qvNlkvfD0lEAZSxaly3KX8TS/L1A1gsCEmvKmBcVbkQ==}
     engines: {node: ^10 || ^12 || >=14}
 
   pretty-ms@9.3.0:
@@ -2521,10 +2526,6 @@ packages:
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
-
-  qs@6.15.1:
-    resolution: {integrity: sha512-6YHEFRL9mfgcAvql/XhwTvf5jKcOiiupt2FiJxHkiX1z4j7WL8J/jRHYLluORvc1XxB5rV20KoeK00gVJamspg==}
-    engines: {node: '>=0.6'}
 
   qs@6.15.2:
     resolution: {integrity: sha512-Rzq0KEyX/w/tEybncDgdkZrJgVUsUMk3xjh3t5bv3S1HTAtg+uOYt72+ZfwiQwKdysThkTBdL/rTi6HDmX9Ddw==}
@@ -3423,18 +3424,18 @@ snapshots:
       - kerberos
       - supports-color
 
-  '@infraweaver-io/ci@0.1.1':
+  '@infraweaver-io/ci@0.1.2':
     dependencies:
       '@infraweaver-io/core': 0.1.0
-      '@infraweaver-io/sandbox': 0.1.1
+      '@infraweaver-io/sandbox': 0.1.2
 
   '@infraweaver-io/core@0.1.0':
     dependencies:
       semver: 7.8.5
 
-  '@infraweaver-io/models@0.1.1': {}
+  '@infraweaver-io/models@0.1.2': {}
 
-  '@infraweaver-io/sandbox@0.1.1':
+  '@infraweaver-io/sandbox@0.1.2':
     dependencies:
       '@infraweaver-io/core': 0.1.0
 
@@ -4990,7 +4991,7 @@ snapshots:
 
   mute-stream@3.0.0: {}
 
-  nanoid@3.3.12: {}
+  nanoid@3.3.18: {}
 
   negotiator@0.6.3: {}
 
@@ -5154,9 +5155,9 @@ snapshots:
 
   pkce-challenge@5.0.1: {}
 
-  postcss@8.5.15:
+  postcss@8.5.26:
     dependencies:
-      nanoid: 3.3.12
+      nanoid: 3.3.18
       picocolors: 1.1.1
       source-map-js: 1.2.1
 
@@ -5183,10 +5184,6 @@ snapshots:
       once: 1.4.0
 
   punycode@2.3.1: {}
-
-  qs@6.15.1:
-    dependencies:
-      side-channel: 1.1.1
 
   qs@6.15.2:
     dependencies:
@@ -5437,7 +5434,7 @@ snapshots:
     dependencies:
       des.js: 1.1.0
       js-md4: 0.3.2
-      qs: 6.15.1
+      qs: 6.15.2
       tunnel: 0.0.6
       underscore: 1.13.8
 
@@ -5496,7 +5493,7 @@ snapshots:
     dependencies:
       lightningcss: 1.32.0
       picomatch: 4.0.5
-      postcss: 8.5.15
+      postcss: 8.5.26
       rolldown: 1.0.3
       tinyglobby: 0.2.17
     optionalDependencies:

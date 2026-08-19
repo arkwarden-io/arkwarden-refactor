@@ -14,19 +14,33 @@ allowBuilds:
   opencode-ai: true
   tldjs: true
 
+# Security overrides for TRANSITIVE dev-tooling deps whose parents either pin an
+# exact vulnerable version (typed-rest-client → qs@6.15.1) or whose in-range fix
+# pnpm will not re-resolve on its own. The `pkg@<patched` selector scopes each
+# override to vulnerable versions only, so it becomes inert (and safe to delete)
+# once normal resolution reaches the patched line. Delete an entry when
+# `pnpm audit` is clean without it.
+overrides:
+  "postcss@<8.5.23": "^8.5.23" # GHSA-r28c-9q8g-f849, GHSA-fxqj-rqcc-2cmp (via vitest>vite)
+  "nanoid@<3.3.18": "^3.3.18" # GHSA-28wg-ghj8-5hjv, GHSA-2v37-7h3g-55p8 (via postcss)
+  "qs@<6.15.2": "^6.15.2" # GHSA-q8mj-m7cp-5q26 (via @stryker-mutator/core>typed-rest-client)
+
 # pnpm 11 defaults minimumReleaseAge to 1440 min (24h): a published version must
 # be public for 24h before pnpm will install it (supply-chain soak). A version
 # committed while still <24h old trips the gate, so it gets an exact-version
 # exemption here after review.
 #
-# THE LIST IS DELIBERATELY EMPTY. Every entry it held had aged out and, in most
-# cases, was no longer the resolved version at all (exemptions for claude-code
-# 2.1.170/2.1.190 against a 2.1.198 pin, opencode 1.17.3 against 1.17.13,
-# semver 7.8.3 against 7.8.5). Dead entries are worse than none: they make the
-# list look reviewed while exempting nothing, which dulls exactly the review
-# discipline the soak period exists to enforce.
+# Dead entries are worse than none: they make the list look reviewed while
+# exempting nothing, which dulls exactly the review discipline the soak period
+# exists to enforce.
 #
 # Add an entry ONLY for a version you are landing inside its 24h window, and
 # delete it in the next change that touches this file — a dependency bump replaces
 # the entry so the new version is re-reviewed before it is exempted.
-minimumReleaseAgeExclude: [ fastmcp@4.14.2, '@biomejs/biome@2.5.8', '@biomejs/cli-darwin-arm64@2.5.8', '@biomejs/cli-darwin-x64@2.5.8', '@biomejs/cli-linux-arm64-musl@2.5.8', '@biomejs/cli-linux-arm64@2.5.8', '@biomejs/cli-linux-x64-musl@2.5.8', '@biomejs/cli-linux-x64@2.5.8', '@biomejs/cli-win32-arm64@2.5.8', '@biomejs/cli-win32-x64@2.5.8', '@infraweaver-io/attest@0.1.1', '@infraweaver-io/ci@0.1.1', '@infraweaver-io/core@0.1.0', '@infraweaver-io/models@0.1.1', '@infraweaver-io/sandbox@0.1.1', '@anthropic-ai/claude-code-darwin-arm64@2.1.235', '@anthropic-ai/claude-code-darwin-x64@2.1.235', '@anthropic-ai/claude-code-linux-arm64-musl@2.1.235', '@anthropic-ai/claude-code-linux-arm64@2.1.235', '@anthropic-ai/claude-code-linux-x64-musl@2.1.235', '@anthropic-ai/claude-code-linux-x64@2.1.235', '@anthropic-ai/claude-code-win32-arm64@2.1.235', '@anthropic-ai/claude-code-win32-x64@2.1.235', '@anthropic-ai/claude-code@2.1.235', fastmcp@4.16.5 ]
+#
+# Live entries (delete once aged out):
+#   fastmcp@4.16.5                    — published 2026-08-19T00:39Z
+#   @anthropic-ai/claude-code@2.1.235 — platform binaries published up to 2026-08-18T19:52Z
+#   @infraweaver-io/{core@0.1.0,attest@0.1.1} — published 2026-08-18T21:02Z
+#   @infraweaver-io/{ci,models,sandbox}@0.1.2 — published 2026-08-19 (release #2)
+minimumReleaseAgeExclude: [ fastmcp@4.16.5, '@anthropic-ai/claude-code@2.1.235', '@anthropic-ai/claude-code-darwin-arm64@2.1.235', '@anthropic-ai/claude-code-darwin-x64@2.1.235', '@anthropic-ai/claude-code-linux-arm64-musl@2.1.235', '@anthropic-ai/claude-code-linux-arm64@2.1.235', '@anthropic-ai/claude-code-linux-x64-musl@2.1.235', '@anthropic-ai/claude-code-linux-x64@2.1.235', '@anthropic-ai/claude-code-win32-arm64@2.1.235', '@anthropic-ai/claude-code-win32-x64@2.1.235', '@infraweaver-io/core@0.1.0', '@infraweaver-io/attest@0.1.1', '@infraweaver-io/ci@0.1.2', '@infraweaver-io/models@0.1.2', '@infraweaver-io/sandbox@0.1.2' ]
