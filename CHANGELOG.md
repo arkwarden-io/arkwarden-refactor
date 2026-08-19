@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.2...v0.3.3) (2026-08-19)
+
+
+### Bug Fixes
+
+* **release:** exempt release-please's version badge from the readme-i18n stamp ([772d977](https://github.com/infraweaver-io/infraweaver-action/commit/772d9779bc2bcf90634d83e11b45aeac1c6cc8cd))
+
 ## [0.3.2](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.1...v0.3.2) (2026-08-19)
 
 
