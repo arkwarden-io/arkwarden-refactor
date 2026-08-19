@@ -31,6 +31,7 @@ on:
 
 permissions:
   contents: read # only for this repo's checkout step; fixture auth uses GH_TOKEN below
+  packages: read # install @infraweaver-io/* from GitHub Packages
 
 # A newer push to main (or re-dispatch) supersedes an in-flight security run;
 # cancel the stale one. The newest run always completes, so the regression gate
@@ -86,7 +87,14 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@infraweaver-io"
+      # NODE_AUTH_TOKEN here is the job's own read-scoped GITHUB_TOKEN for the
+      # @infraweaver-io registry — NOT the fixture PAT, which stays out of the
+      # install env per the note below.
       - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # Fixture-repo auth is scoped to the test step only — keeping the PAT out
       # of the dependency-install env (a malicious build script can't read it).
       # Fixture repo: infraweaver-io/test-repo must have at least one commit on main —
@@ -133,7 +141,11 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@infraweaver-io"
       - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # See sandbox-isolation above: GH_TOKEN = fine-grained PAT (TEST_REPO_TOKEN)
       # with Contents:R/W on infraweaver-io/test-repo, scoped to this step only so it
       # never enters the dependency-install env. The push tests need write access

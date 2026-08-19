@@ -5,11 +5,12 @@ on:
     branches: [main] # so the CI badge reflects main's health
   pull_request:
 
-# Least-privilege default token: this job only reads the checkout. Set here at
-# top level so the read-only scope applies even if the repo default is "read and
-# write".
+# Least-privilege default token: this job only reads the checkout and the
+# @infraweaver-io packages on GitHub Packages. Set here at top level so the
+# read-only scope applies even if the repo default is "read and write".
 permissions:
   contents: read
+  packages: read
 
 # Cancel a superseded run on the same ref — a new push/PR-update makes the
 # in-flight CI obsolete, so don't burn a runner finishing it. (Releases use the
@@ -33,8 +34,14 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
+          # Auth for the restricted @infraweaver-io scope (see .npmrc): writes
+          # the registry credential line that reads NODE_AUTH_TOKEN below.
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@infraweaver-io"
 
       - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm typecheck
       # LINT ONLY — `lint:rules` is `biome lint .`, deliberately not `biome check`
       # / `biome ci`, which also enforce formatting.

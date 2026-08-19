@@ -43,6 +43,7 @@ on:
 # hardening as test.yml).
 permissions:
   contents: read
+  packages: read # install @infraweaver-io/* from GitHub Packages
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -61,8 +62,12 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@infraweaver-io"
 
       - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # `thresholds.break` in stryker.config.json makes this exit non-zero when
       # the score drops below the floor — the regression signal this job exists for.
       - run: pnpm test:mutation

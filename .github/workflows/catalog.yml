@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  packages: read # install @infraweaver-io/* from GitHub Packages
 
 # Only one catalog run per ref matters; cancel a superseded one.
 concurrency:
@@ -38,6 +39,10 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@infraweaver-io"
 
       - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm test:catalog

@@ -94,6 +94,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      packages: read # install @infraweaver-io/* from GitHub Packages
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -118,7 +119,17 @@ jobs:
         with:
           node-version: "24"
           cache: "pnpm"
+      # Read auth for the @infraweaver-io scope. Deliberately NOT the
+      # setup-node registry-url + NODE_AUTH_TOKEN pattern the other workflows
+      # use: releaseProvenance.test.ts forbids that variable name anywhere
+      # executable in THIS file, because npm prefers even an empty
+      # NODE_AUTH_TOKEN over OIDC in the publish job below. The placeholder is
+      # expanded from the install step's env, so no token is written to disk.
+      - name: Authenticate @infraweaver-io reads
+        run: echo '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' >> "$HOME/.npmrc"
       - run: pnpm install --frozen-lockfile
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm typecheck
       # LINT ONLY — `biome lint .`, not `biome ci`. See the long rationale in
       # test.yml; a release is not the place to diverge from the PR gate.
@@ -141,6 +152,7 @@ jobs:
       contents: write # attach SBOM assets to the Release + move the float tags
       id-token: write # npm OIDC trusted publishing AND the provenance attestation
       attestations: write
+      packages: read # install @infraweaver-io/* from GitHub Packages
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -175,7 +187,16 @@ jobs:
             }
             console.log(`npm ${have} supports OIDC trusted publishing`);
           ' "$(npm --version)"
+      # Read auth for the @infraweaver-io scope WITHOUT touching NODE_AUTH_TOKEN
+      # (which must stay entirely unset in this job — see the SECURITY note on
+      # the publish step). setup-node's registry-url above points at npmjs for
+      # OIDC, so append the GitHub Packages credential line to the npmrc it
+      # generated; the placeholder is expanded from the install step's env.
+      - name: Authenticate @infraweaver-io reads
+        run: echo '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' >> "$NPM_CONFIG_USERCONFIG"
       - run: pnpm install --frozen-lockfile
+        env:
+          GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm build
       # CycloneDX SBOM of the locked dependency tree (pnpm-lock.yaml is what CI
       # installed from — `npm sbom` can't read a pnpm layout, so this is our own

@@ -60,10 +60,13 @@ package output reach the job log — don't remove it, and don't add `"sideEffect
 would drop it and `src/utils/redact.ts`'s `registerTokenPrefix` call, leaking `iwvr_` tokens in
 cleartext). (2) `src/entry.ts` / `src/entryPost.ts` run via `node entry.ts` with NO node_modules, so
 their transitive graph must stay free of `@infraweaver-io/*` — `pnpm check:entrypoints` enforces it.
-(3) The packages are **not published yet**: `package.json` points at them with pnpm `link:`
-specifiers, so `pnpm install` needs the sibling checkout, and `pnpm typecheck` needs it BUILT (the
-Action resolves them through `exports`, i.e. `dist/`). At first publish those four lines become
-ordinary `^0.1.x` ranges.
+(3) The packages install from **GitHub Packages** (restricted scope) as ordinary `^0.1.x` ranges —
+the repo `.npmrc` maps the scope to `npm.pkg.github.com`. Locally, auth comes from `~/.npmrc` (a
+classic PAT with `read:packages`); in CI each workflow's own `GITHUB_TOKEN` authenticates
+(`packages: read` + setup-node `registry-url`/`scope`), because every package grants this repo read
+access under "Manage Actions access". The sibling checkout is NOT needed to install or build. To
+develop against unreleased package changes, temporarily flip a specifier back to
+`link:../infraweaver-packages/packages/<name>` — but never commit that.
 
 **Hand-synced with the Cloud repo — change one, change both:**
 
