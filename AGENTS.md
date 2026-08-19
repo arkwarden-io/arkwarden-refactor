@@ -15,6 +15,7 @@ cuts the tag, publishes to npm via OIDC trusted publishing, and moves the `vN` /
 `@v0.3` (the MINOR float) — pre-1.0 a breaking change bumps the minor, so `@v0`
 would drag them across breaking changes. Only the dogfood workflow uses `@main`.
 Dependencies come from **Dependabot** (`.github/dependabot.yml`), not Renovate.
+Required secrets/PATs and the recovery lever for stuck releases: `docs/RELEASING.md`.
 
 **`biome lint` is enforced in CI; the FORMATTER is not.** This tree predates the
 current formatter config (`biome ci` reports ~376 errors across ~400 files). Never
