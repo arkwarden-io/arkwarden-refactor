@@ -19,16 +19,46 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type } from "arktype";
-import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
-import { execute, tool, toolOk } from "#app/mcp/shared";
-import { log } from "#app/utils/cli";
+import { createLineMap, precedingChar } from "#app/mcp/terraform/hcl";
+import {
+  BAND_SEVERITY,
+  LEGACY_BLOCK_ASSIGNMENT,
+  LEGACY_INTERPOLATION,
+  NATIVE_SOURCE,
+} from "#app/mcp/terraform/nativeRules";
+import type { SourceFile } from "#app/mcp/terraform/tree";
+import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 
 export type NormalizationKind = "redundant_interpolation" | "legacy_block_assignment";
 
+/**
+ * Whether `terraform fmt` already rewrites this site.
+ *
+ * Measured against Terraform 1.15.8, not assumed: `fmt` unwraps a redundant
+ * interpolation when it is the ENTIRE right-hand side of an attribute
+ * assignment in a BLOCK body — top level or inside a nested block — and leaves
+ * every other position alone:
+ *
+ *   top_level  = "${var.a}"          → var.a          REWRITTEN
+ *   nested_block { inner = "${e}" }  → e              REWRITTEN
+ *   in_list    = ["${var.b}"]        → unchanged
+ *   in_map     = { k = "${var.c}" }  → unchanged
+ *   in_call    = length("${var.d}")  → unchanged
+ *   in_ternary = c ? "${var.g}" : "" → unchanged
+ *
+ * The DETECTOR reports both, because `terraform_normalization_candidates`
+ * proposes the whole cleanup in one pass and there is no reason to leave half
+ * of it for a later `fmt`. The RULE reports only the unreachable ones: naming a
+ * position `fmt` fixes for free claims credit for someone else's work and
+ * inflates the violation count in the standards report.
+ */
+export type SitePosition = "fmt-rewrites" | "fmt-leaves";
+
 export interface NormalizationSite {
   kind: NormalizationKind;
+  /** whether `terraform fmt` already handles this site. See [[SitePosition]]. */
+  position: SitePosition;
   /** 1-based line of the offending snippet. */
   line: number;
   /** the snippet as written. */
@@ -81,11 +111,37 @@ function stringLiteralEnd(hcl: string, openQuote: number): number {
   return hcl.length - 1;
 }
 
-/** 1-based line number of `index` in `hcl`. */
-function lineOf(hcl: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index && i < hcl.length; i++) if (hcl[i] === "\n") line++;
-  return line;
+/**
+ * What the innermost unclosed bracket around a position is.
+ *
+ * `fmt` only rewrites inside a BLOCK body, so an object literal has to be told
+ * apart from a block — and both are `{ … }` containing `k = v`. The difference
+ * is what precedes the brace: an object literal is a VALUE, so it follows `=`,
+ * `(`, `,` or `[`; a block body follows a block header (`resource "a" "b"`,
+ * `nested_block`).
+ */
+type Container = "block" | "object" | "list" | "call";
+
+function braceKind(hcl: string, openBrace: number): Container {
+  const prev = precedingChar(hcl, openBrace);
+  return prev === "=" || prev === "(" || prev === "," || prev === "[" ? "object" : "block";
+}
+
+/**
+ * Whether a string literal at `index` sits where `fmt` would rewrite it: the
+ * whole right-hand side of an `ident =` inside a block body.
+ *
+ * The `=` must be an assignment, not the tail of `==`/`!=`/`<=`/`>=` — a
+ * comparison's operand is an expression position `fmt` leaves alone, and
+ * mistaking one for an assignment would silence a site the rule should report.
+ */
+function isFmtRewritten(hcl: string, index: number, stack: Container[]): boolean {
+  if ((stack[stack.length - 1] ?? "block") !== "block") return false;
+  const prev = precedingChar(hcl, index);
+  if (prev !== "=") return false;
+  const eq = hcl.lastIndexOf("=", index - 1);
+  const before = precedingChar(hcl, eq);
+  return before !== "=" && before !== "!" && before !== "<" && before !== ">";
 }
 
 /**
@@ -97,6 +153,12 @@ function lineOf(hcl: string, index: number): number {
  */
 export function findRedundantInterpolations(hcl: string): NormalizationSite[] {
   const out: NormalizationSite[] = [];
+  // Brackets seen so far and still open. Maintained in the SAME pass, so it can
+  // never disagree with the scan about what is a comment, a heredoc or a string.
+  const stack: Container[] = [];
+  // A 0.11-era file carries dozens of these sites; resolving each one's line by
+  // rescanning from the start is what makes a per-site rule quadratic.
+  const lineMap = createLineMap(hcl);
   for (let i = 0; i < hcl.length; i++) {
     const ch = hcl[i];
     // skip line comments
@@ -123,6 +185,25 @@ export function findRedundantInterpolations(hcl: string): NormalizationSite[] {
         continue;
       }
     }
+    if (ch === "{") {
+      stack.push(braceKind(hcl, i));
+      continue;
+    }
+    if (ch === "[") {
+      stack.push("list");
+      continue;
+    }
+    if (ch === "(") {
+      stack.push("call");
+      continue;
+    }
+    // An unbalanced closer is malformed HCL; popping an empty stack is a no-op
+    // rather than a throw, because a scan of a broken file must degrade, never
+    // crash the run that is trying to report on it.
+    if (ch === "}" || ch === "]" || ch === ")") {
+      stack.pop();
+      continue;
+    }
     if (ch !== '"') continue;
     const end = stringLiteralEnd(hcl, i);
     // full-span single interpolation: opens `${`, and its matching `}` is the last
@@ -134,7 +215,8 @@ export function findRedundantInterpolations(hcl: string): NormalizationSite[] {
         if (expr) {
           out.push({
             kind: "redundant_interpolation",
-            line: lineOf(hcl, i),
+            position: isFmtRewritten(hcl, i, stack) ? "fmt-rewrites" : "fmt-leaves",
+            line: lineMap.lineAt(i),
             before: hcl.slice(i, end + 1),
             after: expr,
           });
@@ -165,6 +247,9 @@ export function findLegacyBlockAssignments(hcl: string): NormalizationSite[] {
     if (m && LEGACY_BLOCK_ARGS.has(m[2] ?? "")) {
       out.push({
         kind: "legacy_block_assignment",
+        // terraform fmt does not add the equals sign; on modern Terraform this
+        // form does not even parse, so there is nothing for a formatter to reach.
+        position: "fmt-leaves",
         line: n + 1,
         before: `${m[2]} {`,
         after: `${m[2]} = {`,
@@ -223,43 +308,96 @@ export function findNormalizationCandidates(cwd: string): NormalizationFile[] {
   return out;
 }
 
-// --- the tool ----------------------------------------------------------------
+// --- M-D rule 2: the same detector, as native rules ---------------------------
 
-export const NormalizationCandidatesParams = type({});
+/**
+ * ONE CONCERN PER SITE, and only for sites `terraform fmt` does not reach.
+ *
+ * Both halves of that were decided the other way first, and both were wrong for
+ * the same reason: they were decided without reading `md-01-legacy-interpolation`,
+ * the fixture written to pin this rule. Recorded as G17.
+ *
+ *   - **Position.** `fmt` unwraps a redundant interpolation on the right-hand
+ *     side of a block-body attribute assignment and leaves every other position
+ *     alone. Reporting the ones it fixes claims credit for work the formatter
+ *     does for free and inflates the violation count in the standards report,
+ *     which RPT renders. It is the same principle that descoped block ordering
+ *     to `fmt` in the first place. The DETECTOR still returns them — the Refactor
+ *     verb should propose the whole cleanup in one pass — so the filter belongs
+ *     here, in the rule, and nowhere else.
+ *
+ *   - **Granularity.** Per-site, like every other rule in the pack. The
+ *     per-file aggregation this started with was justified by volume, and once
+ *     the `fmt`-reachable positions are excluded that argument mostly
+ *     evaporates: what is left is the handful of places inside map literals,
+ *     lists, calls and ternaries that a formatter will never touch, and a
+ *     reviewer wants the exact lines.
+ */
 
-export function NormalizationCandidatesTool(ctx: LocalToolContext) {
-  return tool({
-    name: "terraform_normalization_candidates",
-    description:
-      "Find BEHAVIOUR-PRESERVING idiomatic-normalisation opportunities in the Terraform tree — the Refactor " +
-      "companion to module_extraction_candidates for code that is already modular but stylistically dated. " +
-      "Detects (1) redundant whole-string interpolation wrapping — a quoted string that is exactly one " +
-      "interpolation, unwrapped to the bare expression (the canonical HCL 0.11→0.12 cleanup) — and (2) legacy " +
-      "HCL0.11 map-argument block syntax (`config {`/`vars {` → `config = {`). Both " +
-      "leave the managed-resource set and every resource's argument NAMES identical, so they need ZERO " +
-      "`moved {}` blocks and are proven a no-op by terraform_equivalence_check (resource set + args unchanged, " +
-      "validate + fmt clean). This is the path when there are no extraction clusters worth a module but the " +
-      "code is plainly non-idiomatic. HARD BOUNDARY: it never includes behaviour-CHANGING modernisation — a " +
-      "resource-type swap (`aws_launch_configuration`→`aws_launch_template`, `aws_elb`→`aws_lb`) alters the " +
-      "resource set and is Remediate's job, not a refactor. Returns per-file `count`, `kind_counts`, and a " +
-      "capped `sites` sample (each with `line`, `before`, `after`).",
-    parameters: NormalizationCandidatesParams,
-    execute: execute(async () => {
-      const cwd = ctx.payload.cwd ?? process.cwd();
-      const files = findNormalizationCandidates(cwd);
-      const total = files.reduce((n, f) => n + f.count, 0);
-      log.info(
-        `» terraform_normalization_candidates: ${total} site(s) across ${files.length} file(s)`,
+const NORMALIZATION_RULE: Record<NormalizationKind, string> = {
+  redundant_interpolation: LEGACY_INTERPOLATION,
+  legacy_block_assignment: LEGACY_BLOCK_ASSIGNMENT,
+};
+
+const NORMALIZATION_EVIDENCE: Record<NormalizationKind, (site: NormalizationSite) => string> = {
+  redundant_interpolation: (site) =>
+    `\`${site.before}\` is exactly one interpolation, which Terraform evaluates identically to the ` +
+    `bare \`${site.after}\`. This position is inside a map literal, list, call or conditional, so ` +
+    "`terraform fmt` does not rewrite it — verified against Terraform 1.15.8",
+  legacy_block_assignment: (site) =>
+    `\`${site.before}\` assigns a map argument with HCL 0.11 block syntax; the modern form is ` +
+    `\`${site.after}\`. Both carry the same value, and \`fmt\` does not add the missing \`=\``,
+};
+
+const NORMALIZATION_HINT: Record<NormalizationKind, string> = {
+  redundant_interpolation:
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: this quotes Terraform's interpolation syntax in the remediation text — a template literal would interpolate the example the hint exists to show
+    'Unwrap it to the bare expression — `"${var.name}"` becomes `var.name`. This is a ' +
+    "behaviour-identical rewrite: the managed-resource set and every resource's argument names are " +
+    "untouched, so it needs ZERO `moved {}` blocks and `terraform_equivalence_check` proves it a no-op. " +
+    "`terraform_normalization_candidates` returns the exact `before`/`after` for every site, including " +
+    "the ones `terraform fmt` will fix on its own and this rule deliberately stays quiet about.",
+  legacy_block_assignment:
+    "Add the `=` — `config {` becomes `config = {`. Same value, same plan; the block form is a leftover " +
+    "from HCL 0.11 that modern Terraform still tolerates.",
+};
+
+/**
+ * Turn one file's normalisation sites into native concerns.
+ *
+ * Emitted in the RULE map's order rather than the order sites were found, so a
+ * file with both kinds produces a stable sequence — two runs over the same tree
+ * that disagree about ordering make a diff of the findings unreadable.
+ */
+export function normalizationsToConcerns(sites: NormalizationSite[], file: string): Concern[] {
+  const concerns: Concern[] = [];
+  for (const kind of Object.keys(NORMALIZATION_RULE) as NormalizationKind[]) {
+    for (const site of sites) {
+      if (site.kind !== kind) continue;
+      // The one filter. See the module note above: `fmt` gets no credit here.
+      if (site.position === "fmt-rewrites") continue;
+      concerns.push(
+        buildConcern({
+          source: NATIVE_SOURCE,
+          rule: NORMALIZATION_RULE[kind],
+          file,
+          line: site.line,
+          severity: BAND_SEVERITY.advisory,
+          category: "style",
+          evidence: NORMALIZATION_EVIDENCE[kind](site),
+          remediation_hint: NORMALIZATION_HINT[kind],
+        }),
       );
-      return toolOk({
-        file_count: files.length,
-        total,
-        files,
-        note:
-          total === 0
-            ? "no idiomatic-normalisation opportunities found (redundant interpolation / legacy block syntax)"
-            : "apply these in-place edits (they keep the resource set + argument names identical), then PROVE the no-op with terraform_equivalence_check (zero moves expected) — never include a resource-type swap, that ALTERS behaviour and is Remediate's job",
-      });
-    }),
-  });
+    }
+  }
+  return concerns;
+}
+
+/** Scan an already-read tree. Pure; no I/O of its own. */
+export function scanNormalizationRules(files: readonly SourceFile[]): Concern[] {
+  const out: Concern[] = [];
+  for (const { path: file, hcl } of files) {
+    out.push(...normalizationsToConcerns(scanNormalizations(hcl), file));
+  }
+  return out;
 }

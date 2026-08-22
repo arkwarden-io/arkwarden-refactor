@@ -134,7 +134,9 @@ export function buildVerificationSummary(
     // A scanner can run AND still be partially blind. That named sub-check is a
     // coverage gap in its own right — listing it alongside the scanners that
     // didn't run at all is the only way "verified" stays a truthful word.
-    if (o.partial) inconclusiveTools.push({ source: o.partial.check, reason: o.partial.reason });
+    for (const gap of o.partial ?? []) {
+      inconclusiveTools.push({ source: gap.check, reason: gap.reason });
+    }
   }
 
   return {

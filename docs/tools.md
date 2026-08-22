@@ -109,9 +109,9 @@ compliance/documentation tool family (until the site page catches up):
 
 ## The native rule pack (`infraweaver:` findings)
 
-Three findings Infraweaver produces itself, because no upstream scanner can. They appear as ordinary
-concerns with `source: infraweaver`, are re-derived on every scan (so the ✗→✓ loop and `fix_memory`
-work normally), and are gated by nothing — our own code, no third-party licence.
+Sixteen findings Infraweaver produces itself, because no upstream scanner can. They appear as
+ordinary concerns with `source: infraweaver`, are re-derived on every scan (so the ✗→✓ loop and
+`fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 
 Each rule declares a **band**, and the band — not the severity — decides what the five-status verdict
 may claim. See [`docs/native-rules.md`](native-rules.md) for the full statement of what each rule
@@ -122,12 +122,31 @@ asserts and what it deliberately does not.
 | `secret-persisted-to-state` | verified | `fail` | An argument is written where the **installed provider's schema** declares a write-only (`_wo`) counterpart, so the value lands in state in plain text. `medium` for a referenced value (mechanical fix: rename + `_wo_version = 1`), `high` for a hardcoded literal (rotate first — a rename would leave the secret committed). |
 | `imperative-action-trigger` | review-required | `not-code-verifiable` | A `lifecycle.action_trigger` invokes a provider `action`, so an apply does work that is outside the resource graph and absent from state. A change-control fact, not a defect. |
 | `dynamic-destroy-protection` | advisory | `not-code-verifiable` | `prevent_destroy` on a **stateful** resource is bound to an expression (OpenTofu 1.12), so protection depends on plan-time input. Legitimate for multi-environment stacks — reported as unverifiable, never as a failure. |
+| `deprecated-state-locking` | advisory | `not-code-verifiable` | A `backend "s3"` locks via `dynamodb_table` with no `use_lockfile`. Never auto-remediated: a backend edit needs `terraform init -migrate-state`. |
+| `cross-dialect-syntax` | verified | `fail` | The tree uses a construct one binary cannot parse — modelled per binary's own view, not guessed from the runner. |
+| `shadowed-configuration-file` | advisory | `not-code-verifiable` | A `.tofu` file shadows a `.tf` of the same name, so one of them is never loaded. |
+| `deprecated-s3-bucket-argument` | verified | `fail` | The **installed provider** marks an `aws_s3_bucket` argument deprecated because the v4 split moved it out. Detection only — the migration is an `import`, not a `moved {}`. |
+| `missing-required-version` | verified | `fail` | A root module declares no `required_version`. |
+| `missing-required-providers` | verified | `fail` | A root module declares no `required_providers`, so every provider's source namespace and version are implicit. |
+| `unpinned-provider-version` | verified | `fail` | A provider requirement admits more than one major (or carries no `version`). `~> 5.0` is confined to one major and is deliberately not reported. |
+| `legacy-interpolation` | advisory | `not-code-verifiable` | A whole string is one interpolation (`"${expr}"`), the HCL 0.11 form, **in a position `terraform fmt` does not reach** — inside a map literal, list, call or conditional. Positions fmt rewrites itself are deliberately silent. |
+| `legacy-block-assignment` | advisory | `not-code-verifiable` | A known map argument (`config`, `vars`) is written with 0.11 block syntax instead of `= {`. |
+| `untyped-variable` | advisory | `not-code-verifiable` | A `variable` declares no `type`. Applies to roots as well as modules — a type is a validation contract, not documentation. |
+| `undocumented-variable` | advisory | `not-code-verifiable` | A **module's** `variable` carries no `description`. Roots are out of scope: nothing consumes their interface. |
+| `undocumented-output` | advisory | `not-code-verifiable` | A **module's** `output` carries no `description`. |
+| `repeated-literal` | advisory | `not-code-verifiable` | The same string appears as a VALUE ≥ `repeated_literal_threshold` times (default 3) in ONE directory, so the copies can drift apart. Block labels, map keys, `terraform{}` contents and interpolated strings never count. |
+
+The six `style` rules at the bottom are the one group that cites **no** compliance control, and the
+registry test asserts they cite none — a missing `description` is not a control question, and forcing
+a citation would be worse than an empty one.
 
 `secret-persisted-to-state` does not fire on a resource that has **already** migrated to `_wo`. It
 deliberately stops there: it does not suppress other scanners' stale "password stored in plaintext"
 findings on the same block, because deciding another tool's finding is stale would mean pattern-matching
 its message text, and waving away a real finding is a worse failure than leaving a stale one visible.
 
-When the provider schema is unavailable (the directory is not `terraform init`-ed), the
-persisted-secret half does not run and the scan reports `infraweaver:write-only` as an explicit
-**coverage gap** rather than an empty pass.
+Two rules need the **installed provider schema** — `secret-persisted-to-state` and
+`deprecated-s3-bucket-argument` — and they go blind together, because it is the same one input. When
+it is unavailable (the directory is not `terraform init`-ed, or Terraform is not installed) neither
+runs and the scan reports `infraweaver:provider-schema` as an explicit **coverage gap** rather than
+an empty pass. The gap is named for the shared precondition rather than for one rule.

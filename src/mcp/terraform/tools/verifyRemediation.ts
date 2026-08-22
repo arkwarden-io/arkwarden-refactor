@@ -52,6 +52,9 @@ export async function runVerifyRemediation(
     }),
     downloadExternalModules: download_external_modules,
     toolsNetwork: ctx.payload.toolsNetwork,
+    // the SAME threshold everywhere a scan happens. A verifier running on a
+    // different one would report a finding resolved because the knob moved.
+    repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
   });
   const currentConcerns = dedupe(outcomes.flatMap((o) => o.concerns));
   const currentIds = currentConcerns.map((c) => c.id);

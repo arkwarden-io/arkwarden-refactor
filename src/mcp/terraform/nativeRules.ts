@@ -4,12 +4,16 @@
  *
  * WHY A NATIVE SOURCE AT ALL. Everything else here is deliberately a
  * normalisation layer over other people's scanners, and that is the right
- * default: re-implementing Checkov would be worse Checkov. These three rules
- * exist because no upstream scanner can produce them:
+ * default: re-implementing Checkov would be worse Checkov. These rules exist
+ * because no upstream scanner can produce them:
  *
  *   - `secret-persisted-to-state` needs the INSTALLED provider schema to know a
  *     write-only (`_wo`) equivalent exists for this provider version. It is a
  *     fact about the customer's pinned provider, not about a rule database.
+ *   - `deprecated-s3-bucket-argument` reads the same schema for the same reason:
+ *     whether `aws_s3_bucket.versioning` is deprecated depends entirely on which
+ *     provider major is pinned, and on a pre-split one it is the only correct
+ *     way to write it.
  *   - the two governance rules are about IaC *shape* (imperative side-effects,
  *     input-bound destroy protection), which config scanners do not model at all.
  *
@@ -28,7 +32,7 @@
  * verdict it has no evidence for, and [[crosswalk]] can cite a control without
  * the citation implying a pass/fail the engine never proved.
  */
-import { TOOL_NAME } from "#app/brand";
+import { PRODUCT_NAME, TOOL_NAME } from "#app/brand";
 import type { Concern, Severity } from "#app/mcp/terraform/types";
 
 /** The `Concern.source` every native rule carries. Equal to the emitted-artifact
@@ -59,6 +63,16 @@ export const DYNAMIC_DESTROY_PROTECTION = "dynamic-destroy-protection";
 export const DEPRECATED_STATE_LOCKING = "deprecated-state-locking";
 export const CROSS_DIALECT_SYNTAX = "cross-dialect-syntax";
 export const SHADOWED_CONFIGURATION_FILE = "shadowed-configuration-file";
+export const DEPRECATED_S3_BUCKET_ARGUMENT = "deprecated-s3-bucket-argument";
+export const MISSING_REQUIRED_VERSION = "missing-required-version";
+export const MISSING_REQUIRED_PROVIDERS = "missing-required-providers";
+export const UNPINNED_PROVIDER_VERSION = "unpinned-provider-version";
+export const LEGACY_INTERPOLATION = "legacy-interpolation";
+export const LEGACY_BLOCK_ASSIGNMENT = "legacy-block-assignment";
+export const UNTYPED_VARIABLE = "untyped-variable";
+export const UNDOCUMENTED_VARIABLE = "undocumented-variable";
+export const UNDOCUMENTED_OUTPUT = "undocumented-output";
+export const REPEATED_LITERAL = "repeated-literal";
 
 export const NATIVE_RULES: readonly NativeRule[] = [
   {
@@ -139,6 +153,170 @@ export const NATIVE_RULES: readonly NativeRule[] = [
       "reported so that an edit landing in the file the runner ignores is a visible risk rather than a " +
       "silent no-op",
   },
+  {
+    id: DEPRECATED_S3_BUCKET_ARGUMENT,
+    title: "`aws_s3_bucket` argument moved out by the provider v4 split",
+    band: "verified",
+    category: "correctness",
+    asserts:
+      "the INSTALLED AWS provider marks this `aws_s3_bucket` argument deprecated — or no longer declares " +
+      "it at all — because the v4 split moved it to a standalone resource; this is a fact read from the " +
+      "provider the customer has pinned, not from a rule database, so a configuration still on a " +
+      "pre-split major is never reported",
+    doesNotAssert:
+      `that the configuration is broken today, or that ${PRODUCT_NAME} will fix it. A deprecated argument ` +
+      "still plans and applies; and the migration is an `import` rather than a `moved {}` — the new " +
+      "resource is a NEW state entry, some import IDs are not derivable from the configuration alone, " +
+      "and rewriting the code without importing would DESTROY the setting on the next apply. " +
+      `${PRODUCT_NAME} reports the fact and deliberately offers no automated remediation`,
+  },
+  {
+    id: MISSING_REQUIRED_VERSION,
+    title: "Root module declares no `required_version`",
+    band: "verified",
+    category: "correctness",
+    asserts:
+      "this directory is a Terraform ROOT (it configures a provider or a backend) and no `required_version` " +
+      "is declared in any of its `.tf` files, so the configuration will run under whatever CLI version is " +
+      "installed",
+    doesNotAssert:
+      "that any particular version is wrong, or that the configuration currently fails. It is also scoped " +
+      "to ROOT modules by choice: Terraform honours `required_version` in child modules too, but reporting " +
+      "every module in a monorepo for one missing line is how a rule teaches people to ignore it",
+  },
+  {
+    id: MISSING_REQUIRED_PROVIDERS,
+    title: "Root module declares no `required_providers`",
+    band: "verified",
+    category: "correctness",
+    asserts:
+      "this directory is a Terraform ROOT and declares no `required_providers` block, so every provider's " +
+      "source namespace AND version are implicit — `init` resolves the newest release of a namespace " +
+      "inferred from the local name",
+    doesNotAssert:
+      "that the implicit resolution is currently wrong. `hashicorp/<name>` is usually the right namespace " +
+      "and today's newest release usually works; the finding is that neither is written down, so neither " +
+      "is reproducible",
+  },
+  {
+    id: UNPINNED_PROVIDER_VERSION,
+    title: "Provider constraint admits more than one major",
+    band: "verified",
+    category: "correctness",
+    asserts:
+      "a declared provider requirement either carries no `version` at all or carries one that admits more " +
+      "than one major version, so a later `init` can install a new major with no commit in this repository",
+    doesNotAssert:
+      "that a single-major constraint is exact. `~> 5.0` floats within major 5 and is deliberately NOT " +
+      "reported — it is the ecosystem norm, and flagging it would bury the cases that matter. Only " +
+      "crossing a MAJOR renames arguments and removes blocks, which is the boundary this rule and the " +
+      "push guardrail both draw",
+  },
+  {
+    id: LEGACY_INTERPOLATION,
+    title: "Legacy whole-string interpolation wrapping",
+    band: "advisory",
+    category: "style",
+    asserts:
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: this quotes Terraform's interpolation syntax in prose — a template literal would evaluate the very form the rule reports on
+      'one or more string literals in this file are EXACTLY one interpolation (`"${expr}"`), the HCL ' +
+      "0.11 form of writing a bare `expr`. Terraform evaluates the two identically, so unwrapping is " +
+      "the no-op cleanup the equivalence check proves: same resource set, same argument names, zero " +
+      "`moved {}` blocks",
+    doesNotAssert:
+      "that the file is wrong or will stop working. The wrapped form has no deprecation date, so this " +
+      "is form and not behaviour. It is reported per FILE rather than per site on purpose: the fix is " +
+      "one pass over the file, and a 0.11-era file carries dozens of them",
+  },
+  {
+    id: LEGACY_BLOCK_ASSIGNMENT,
+    title: "Legacy HCL 0.11 block syntax for a map argument",
+    band: "advisory",
+    category: "style",
+    asserts:
+      "this file assigns a well-known map ARGUMENT (`config`, `vars`) with HCL 0.11 block syntax " +
+      "(`config {`) instead of an assignment (`config = {`). Both parse to the same value on modern " +
+      "Terraform",
+    doesNotAssert:
+      "that a genuine nested BLOCK is being reported. The match is deliberately limited to the small " +
+      "set of arguments known to be maps, precisely so a real nested block of some other name is never " +
+      "mistaken for one — the trade is missed instances, never false ones",
+  },
+  {
+    id: UNTYPED_VARIABLE,
+    title: "`variable` declared with no `type`",
+    band: "advisory",
+    category: "style",
+    asserts:
+      "this `variable` block declares no `type`, so Terraform accepts whatever the caller supplies and " +
+      "infers a type from the `default` when there is one — the declaration constrains nothing",
+    doesNotAssert:
+      "that an untyped variable is always wrong: a genuinely polymorphic passthrough is a legitimate " +
+      "use, which is why this is advisory. Unlike the two documentation rules beside it, this one DOES " +
+      "apply to root modules — a type is a validation contract whether the value arrives from a calling " +
+      "module or from a `.tfvars` file",
+  },
+  {
+    id: UNDOCUMENTED_VARIABLE,
+    title: "Module `variable` declared with no `description`",
+    band: "advisory",
+    category: "style",
+    asserts:
+      "this directory is a Terraform MODULE — it declares variables or outputs and configures neither a " +
+      "provider nor a backend — and one or more of its `variable` blocks carries no `description`, so " +
+      "generated documentation and a consumer's editor tooltip have nothing to show for it",
+    doesNotAssert:
+      "that a ROOT module's variables need descriptions. A description exists for a CONSUMER reading a " +
+      "module's published interface; a root's variables are set by `.tfvars` and CI, so roots are " +
+      "deliberately out of scope. It also does not judge the quality of a description that is present",
+  },
+  {
+    id: UNDOCUMENTED_OUTPUT,
+    title: "Module `output` declared with no `description`",
+    band: "advisory",
+    category: "style",
+    asserts:
+      "this directory is a Terraform MODULE and one or more of its `output` blocks carries no " +
+      "`description`, so a consumer reading the module's interface is told the value's name and nothing " +
+      "about what it contains",
+    doesNotAssert:
+      "that a root module's outputs need descriptions, for the same reason as the variable rule: " +
+      "nothing consumes them. It also does not assert the output is unused — that is a different " +
+      "question this rule cannot answer from one directory",
+  },
+  {
+    id: REPEATED_LITERAL,
+    title: "String literal repeated enough times in one module to be a `local`",
+    band: "advisory",
+    category: "style",
+    asserts:
+      "this exact string appears as a VALUE at least `repeated_literal_threshold` times inside one " +
+      "directory. Block labels, map keys, anything inside a `terraform { }` block, and any string " +
+      "containing an interpolation are excluded — the first two are names rather than values, the " +
+      "third forbids expressions outright, and the fourth is already one",
+    doesNotAssert:
+      "that the repetition is wrong, or that every occurrence means the same thing — two unrelated " +
+      "resources can legitimately carry the same tag. What it asserts is that the copies can now " +
+      "drift independently. It also does not look ACROSS directories: a `local` has one " +
+      "directory's scope, and the same value in twelve environment roots is twelve one-shot " +
+      "values, not a repetition",
+  },
+];
+
+/**
+ * The rules that read the INSTALLED provider schema, and therefore the rules
+ * that can fail to RUN rather than merely finding nothing.
+ *
+ * Both go blind for the same single reason — no schema — which is why
+ * [[nativeScan]] reports them as one `partial` coverage gap. Named here rather
+ * than in the scanner because it is a property of the rules: read either one's
+ * `asserts` and it says "the INSTALLED provider". Anything consuming a scan has
+ * to know which silences are honest ones, and [[standardsReport]] in particular
+ * must never call a rule that did not run "conforming".
+ */
+export const SCHEMA_BACKED_RULES: readonly string[] = [
+  SECRET_PERSISTED_TO_STATE,
+  DEPRECATED_S3_BUCKET_ARGUMENT,
 ];
 
 const BY_ID: ReadonlyMap<string, NativeRule> = new Map(NATIVE_RULES.map((r) => [r.id, r]));

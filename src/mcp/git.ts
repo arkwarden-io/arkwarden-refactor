@@ -10,6 +10,7 @@ import type { GitToolContext } from "#app/mcp/capabilityContext";
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertNoUnreviewedMajorBump,
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
   enforceProtectedPaths,
@@ -386,6 +387,13 @@ export function PushBranchTool(ctx: GitToolContext) {
       // change would destroy/replace a stateful (data-bearing) resource, unless
       // the operator allowed it via `allow_replace`. No-op when no plan ran.
       assertNoBlockedDestroy(ctx);
+
+      // Dependency guardrail: refuse to push if the diff moves a provider or
+      // registry-module constraint across a MAJOR without the operator's
+      // opt-in, or widens one so it floats across majors. Derived from git
+      // rather than from a recorded tool result, so not calling
+      // terraform_version_currency cannot bypass it.
+      assertNoUnreviewedMajorBump(ctx);
 
       // Refactor-mode guardrail: refuse to push if terraform_equivalence_check
       // could not prove the refactor preserves behaviour — most critically an

@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
     vi.fn<
       (
         cwd: string,
-      ) => Map<string, { attributes: Set<string>; blocks: Set<string> }> | null
+      ) => Map<
+        string,
+        { attributes: Set<string>; blocks: Set<string>; deprecated: Set<string> }
+      > | null
     >(),
 }));
 
@@ -21,14 +24,12 @@ vi.mock("#app/mcp/providerSchema", () => ({
 }));
 
 const { scanNative } = await import("#app/mcp/terraform/nativeScan");
-const { buildVerificationSummary } =
-  await import("#app/mcp/terraform/verification");
+const { buildVerificationSummary } = await import("#app/mcp/terraform/verification");
 const { NATIVE_SOURCE } = await import("#app/mcp/terraform/nativeRules");
 
 function makeDir(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "infraweaver-native-"));
-  for (const [name, body] of Object.entries(files))
-    writeFileSync(join(dir, name), body);
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
   return dir;
 }
 
@@ -36,16 +37,48 @@ const RDS_SCHEMA = new Map([
   [
     "aws_db_instance",
     {
-      attributes: new Set([
-        "password",
-        "password_wo",
-        "password_wo_version",
-        "engine",
-      ]),
+      attributes: new Set(["password", "password_wo", "password_wo_version", "engine"]),
       blocks: new Set<string>(),
+      deprecated: new Set<string>(),
     },
   ],
 ]);
+
+/** a post-split AWS provider: the v4 arguments still exist and are flagged. */
+const S3_SCHEMA = new Map([
+  [
+    "aws_s3_bucket",
+    {
+      attributes: new Set(["bucket", "acl", "tags"]),
+      blocks: new Set(["versioning"]),
+      deprecated: new Set(["acl", "versioning"]),
+    },
+  ],
+]);
+
+const LEGACY_S3_TF = `resource "aws_s3_bucket" "data" {\n  bucket = "b"\n  acl    = "private"\n\n  versioning {\n    enabled = true\n  }\n}\n`;
+
+/**
+ * A well-formed root's version requirements, added to every fixture dir below.
+ *
+ * Without it these minimal trees trip `missing-required-version` /
+ * `missing-required-providers` — correctly, since a dir with resources and no
+ * constraints anywhere IS that finding. Each test here asserts the EXACT
+ * concern set for the rule it is about, so the fixture is completed rather
+ * than the assertion loosened: a filtered assertion would stop catching an
+ * accidental extra finding, which is most of what these tests are for.
+ */
+const WELL_FORMED_ROOT = `terraform {
+  required_version = ">= 1.9.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+`;
 
 const DB_TF = `resource "aws_db_instance" "main" {\n  engine   = "postgres"\n  password = var.db_password\n}\n`;
 const TRIGGER_TF = `resource "aws_instance" "web" {\n  lifecycle {\n    action_trigger {\n      events  = [after_create]\n      actions = [action.a.b]\n    }\n  }\n}\n`;
@@ -58,13 +91,11 @@ describe("scanNative", () => {
   it("produces both rule families as one `infraweaver` outcome", () => {
     mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
     const outcome = scanNative(
-      makeDir({ "db.tf": DB_TF, "web.tf": TRIGGER_TF }),
+      makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF, "web.tf": TRIGGER_TF }),
     );
     expect(outcome.source).toBe(NATIVE_SOURCE);
     expect(outcome.ran).toBe(true);
-    expect(
-      outcome.concerns.map((c: { rule_id: string }) => c.rule_id).sort(),
-    ).toEqual([
+    expect(outcome.concerns.map((c: { rule_id: string }) => c.rule_id).sort()).toEqual([
       "infraweaver:imperative-action-trigger",
       "infraweaver:secret-persisted-to-state",
     ]);
@@ -76,14 +107,44 @@ describe("scanNative", () => {
     // findings would otherwise read as "checked and clean" when nothing was checked.
     mocks.loadProvidersSchema.mockReturnValue(null);
     const outcome = scanNative(
-      makeDir({ "db.tf": DB_TF, "web.tf": TRIGGER_TF }),
+      makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF, "web.tf": TRIGGER_TF }),
     );
     expect(outcome.ran).toBe(true);
-    expect(outcome.concerns.map((c: { rule_id: string }) => c.rule_id)).toEqual(
-      ["infraweaver:imperative-action-trigger"],
+    expect(outcome.concerns.map((c: { rule_id: string }) => c.rule_id)).toEqual([
+      "infraweaver:imperative-action-trigger",
+    ]);
+    // Named for the shared PRECONDITION, not for one rule: both schema-backed
+    // rules go blind together, and naming only one would have understated the
+    // gap the moment the second landed.
+    expect(outcome.partial?.map((g: { check: string }) => g.check)).toContain(
+      "infraweaver:provider-schema",
     );
-    expect(outcome.partial?.check).toBe("infraweaver:write-only");
-    expect(outcome.partial?.reason).toMatch(/provider schema unavailable/);
+    expect(
+      outcome.partial?.find((g: { check: string }) => g.check === "infraweaver:provider-schema")
+        ?.reason,
+    ).toMatch(/provider schema unavailable/);
+  });
+
+  it("reports the v4 `aws_s3_bucket` split from the same tree read", () => {
+    mocks.loadProvidersSchema.mockReturnValue(S3_SCHEMA);
+    const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "s3.tf": LEGACY_S3_TF }));
+    expect(outcome.concerns.map((c: { rule_id: string }) => c.rule_id)).toEqual([
+      "infraweaver:deprecated-s3-bucket-argument",
+      "infraweaver:deprecated-s3-bucket-argument",
+    ]);
+    expect(outcome.partial).toBeUndefined();
+  });
+
+  it("goes blind on the S3 split too when there is no provider schema", () => {
+    // The same tree, the same rule, no schema — and NOTHING reported, because
+    // whether `acl` is deprecated is a fact about the pinned provider major. A
+    // silent zero here would read as "checked and clean".
+    mocks.loadProvidersSchema.mockReturnValue(null);
+    const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "s3.tf": LEGACY_S3_TF }));
+    expect(outcome.concerns).toEqual([]);
+    expect(outcome.partial?.map((g: { check: string }) => g.check)).toContain(
+      "infraweaver:provider-schema",
+    );
   });
 
   it("says nothing about a block that has already migrated", () => {
@@ -95,6 +156,7 @@ describe("scanNative", () => {
     mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
     const outcome = scanNative(
       makeDir({
+        "versions.tf": WELL_FORMED_ROOT,
         "db.tf": `resource "aws_db_instance" "main" {\n  password_wo         = var.p\n  password_wo_version = 1\n}\n`,
       }),
     );
@@ -103,7 +165,7 @@ describe("scanNative", () => {
 
   it("is deterministic — the same tree yields the same concern ids (the ✗→✓ contract)", () => {
     mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
-    const dir = makeDir({ "db.tf": DB_TF });
+    const dir = makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF });
     const ids = () => scanNative(dir).concerns.map((c: { id: string }) => c.id);
     expect(ids()).toEqual(ids());
   });
@@ -118,7 +180,7 @@ describe("buildVerificationSummary with a partial scanner", () => {
           source: NATIVE_SOURCE,
           ran: true,
           concerns: [],
-          partial: { check: "x", reason: "why" },
+          partial: [{ check: "x", reason: "why" }],
         },
         {
           source: "trivy",
@@ -136,5 +198,59 @@ describe("buildVerificationSummary with a partial scanner", () => {
       { source: "trivy", reason: "not installed" },
     ]);
     expect(summary.counts.inconclusive).toBe(2);
+  });
+});
+
+/**
+ * A truncated walk blinds EVERY rule at once — no rule can report on a file it
+ * was never handed — so it is the pack's coverage gap rather than any one
+ * scanner's, and it has to travel out through the same `partial` channel the
+ * verification summary already reads as INCONCLUSIVE.
+ */
+describe("workspace truncation", () => {
+  it("reports no gap when the tree was read whole", () => {
+    const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF }), {
+      tree: { files: [{ path: "db.tf", hcl: DB_TF }], truncated: null },
+    });
+    expect(outcome.partial?.some((g) => g.check.endsWith("workspace-truncated")) ?? false).toBe(
+      false,
+    );
+  });
+
+  it("reports the gap when the walk was cut short", () => {
+    const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF }), {
+      tree: {
+        files: [{ path: "db.tf", hcl: DB_TF }],
+        truncated: { reason: "file-cap", cap: 2000, maxDepth: 8 },
+      },
+    });
+    const gap = outcome.partial?.find((g) => g.check.endsWith("workspace-truncated"));
+    expect(gap).toBeDefined();
+    expect(gap?.reason).toContain("2000-file limit");
+    // still `ran: true` — the pack DID run; what it could not do is see everything.
+    expect(outcome.ran).toBe(true);
+  });
+
+  it("reports the schema gap and the truncation gap side by side", () => {
+    mocks.loadProvidersSchema.mockReturnValue(null);
+    const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF }), {
+      tree: {
+        files: [{ path: "db.tf", hcl: DB_TF }],
+        truncated: { reason: "file-cap", cap: 2000, maxDepth: 8 },
+      },
+    });
+    // the reason `partial` is a list: these causes are independent and a reader
+    // told only about one would draw the wrong conclusion about the other.
+    expect(outcome.partial?.map((g) => g.check).sort()).toEqual([
+      "infraweaver:provider-schema",
+      "infraweaver:workspace-truncated",
+    ]);
+  });
+
+  it("reports the schema gap once, not once per blind rule", () => {
+    mocks.loadProvidersSchema.mockReturnValue(null);
+    const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "s3.tf": LEGACY_S3_TF }));
+    const schemaGaps = outcome.partial?.filter((g) => g.check === "infraweaver:provider-schema");
+    expect(schemaGaps).toHaveLength(1);
   });
 });

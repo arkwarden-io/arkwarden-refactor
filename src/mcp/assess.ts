@@ -574,6 +574,9 @@ export function runAssessmentPipeline(
     // it finds; the language tag + scope filter below keep both honest).
     checkovFrameworks: checkovFrameworksFor(languageScope.scanned),
     toolsNetwork: ctx.payload.toolsNetwork,
+    // the SAME threshold everywhere a scan happens. A verifier running on a
+    // different one would report a finding resolved because the knob moved.
+    repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
   });
   // Re-check the scope against what ACTUALLY ran: a language whose only covering
   // scanner was skipped/disabled this run must report as a coverage gap, never

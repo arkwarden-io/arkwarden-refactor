@@ -47,6 +47,7 @@ describe("buildLocalTools", () => {
       "terraform_query_inventory",
       "terraform_roots",
       "terraform_scan",
+      "terraform_standards_report",
       "terraform_validate",
       "terraform_verify_remediation",
       "terraform_version_currency",

@@ -35,6 +35,37 @@ function concern(partial: Partial<Concern> = {}): Concern {
 }
 
 describe("mapConcernToControls", () => {
+  it("pins a theme-locked rule to its own theme, whatever words its evidence uses", () => {
+    // The v4 `aws_s3_bucket` split has to quote the argument it is about, and
+    // several of those argument names are other themes' signal words. Left to
+    // prose matching, "`logging` is deprecated" — a statement about WHERE the
+    // argument lives, with the logging still configured — would light a failed
+    // audit-logging control in front of an assessor. Mis-attributing a control
+    // claim is worse than citing nothing.
+    for (const argument of [
+      "logging",
+      "policy",
+      "versioning",
+      "server_side_encryption_configuration",
+    ]) {
+      const { themes } = mapConcernToControls({
+        rule_id: "infraweaver:deprecated-s3-bucket-argument",
+        evidence: `aws_s3_bucket.data: \`${argument}\` is marked deprecated by the INSTALLED AWS provider`,
+      });
+      expect(themes, argument).toEqual(["patch-currency"]);
+    }
+  });
+
+  it("leaves an unlocked rule matching on prose, as every normalised finding does", () => {
+    // the same words, from a scanner whose rule id says nothing — here the prose
+    // IS the only signal, and matching it is the right behaviour.
+    const { themes } = mapConcernToControls({
+      rule_id: "trivy:AVD-AWS-0089",
+      evidence: "S3 bucket has logging disabled",
+    });
+    expect(themes).toContain("logging-audit");
+  });
+
   it("maps an encryption concern to encryption controls", () => {
     const { themes, controls } = mapConcernToControls({
       rule_id: "trivy:AVD-AWS-0088",

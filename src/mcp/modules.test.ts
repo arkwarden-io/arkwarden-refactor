@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   classifyModuleSource,
+  classifyRef,
   collectModuleGraph,
   collectModuleInterface,
   dependencyOrderedModuleDirs,
+  isExactVersion,
   isInLocalModule,
   ListModulesTool,
   type ModuleGraph,
@@ -47,6 +49,7 @@ describe("splitModuleSource", () => {
       base: "git::https://github.com/example-org/terraform-modules.git",
       subdir: "aws/kms",
       ref: "kms-v0.1.0",
+      refKind: "tag",
       kind: "git",
     });
   });
@@ -145,6 +148,7 @@ describe("parseModuleBlocks (real-world)", () => {
         source: EXAMPLE_MODULES_GIT,
         version: "kms-v0.1.0",
         subdir: "aws/kms",
+        refKind: "tag",
         kind: "git",
         declaredIn: "",
       },
@@ -193,6 +197,7 @@ describe("parseModuleBlocks (real-world)", () => {
         source: "var.module_registry_base",
         version: "1.2.0",
         subdir: null,
+        refKind: "none",
         kind: "dynamic",
         declaredIn: "",
       },
@@ -358,6 +363,7 @@ describe("dependencyOrderedModuleDirs", () => {
       name: "m",
       source: m.source,
       version: null,
+      refKind: "none" as const,
       subdir: null,
       kind: (m.kind ?? "local") as ModuleGraph["modules"][number]["kind"],
       declaredIn: m.declaredIn,
@@ -694,5 +700,63 @@ output "arn" {
         rmSync(capRoot, { recursive: true, force: true });
       }
     });
+  });
+});
+describe("classifyRef — what a `?ref=` actually points at", () => {
+  it.each([
+    // decidable outright
+    [null, "none"],
+    ["", "none"],
+    ["9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c", "sha"],
+    ["9f8e7d6", "sha"],
+    ["refs/heads/release-2024", "branch"],
+    ["refs/tags/release-2024", "tag"],
+    // decidable by convention
+    ["main", "branch"],
+    ["MASTER", "branch"],
+    ["develop", "branch"],
+    ["latest", "branch"],
+    ["v1", "tag"],
+    ["v1.2.0", "tag"],
+    ["1.2.3", "tag"],
+    ["v2.0.0-rc.1", "tag"],
+    ["v2.0.0+build.5", "tag"],
+    // the real-world monorepo form: one repo, one tag series per component
+    ["kms-v0.1.0", "tag"],
+    ["aws/kms/v0.1.0", "tag"],
+    // NOT decidable — and therefore never guessed
+    ["release-2024", "unknown"],
+    ["vnext", "unknown"],
+    ["feature/add-kms", "unknown"],
+    ["abc123", "unknown"], // 6 chars: below git's own abbreviation floor
+  ])("%s → %s", (ref, expected) => {
+    expect(classifyRef(ref)).toBe(expected);
+  });
+
+  it("never reports an unrecognised ref as a pin", () => {
+    // The safe direction, and the one that matters: the cost of `unknown` is a
+    // reviewer looking at a line that turns out to be fine. The cost of the
+    // opposite is a signed bundle asserting a supply-chain claim that is false.
+    for (const ref of ["release-2024", "feature/x", "vnext", "prod"]) {
+      expect(["unknown", "branch"]).toContain(classifyRef(ref));
+    }
+  });
+});
+
+describe("isExactVersion — a registry constraint that admits one version", () => {
+  it.each([
+    ["5.1.2", true],
+    ["= 5.1.2", true],
+    ["=5.1.2", true],
+    ["5.1.2-rc.1", true],
+    ["~> 5.0", false],
+    [">= 5.1.2", false],
+    ["< 6.0.0", false],
+    [">= 5.0, < 6.0", false],
+    ["5.1", false],
+    [null, false],
+    ["", false],
+  ])("%s → %s", (version, expected) => {
+    expect(isExactVersion(version)).toBe(expected);
   });
 });

@@ -145,7 +145,11 @@ function normalizeMode(mode: string | undefined): string | undefined {
 
 /** the Cloud-bound refactor (modularise) verdict, mirrors infraweaver-ui
  *  reportSchema.run.refactor.equivalence_verdict. */
-export type RefactorVerdict = "equivalence-proven" | "equivalence-failed" | "proposed-unproven";
+export type RefactorVerdict =
+  | "equivalence-proven"
+  | "equivalence-failed"
+  | "equivalence-unverifiable"
+  | "proposed-unproven";
 
 /**
  * The refactor (modularise) proof for the Cloud report, or undefined on a
@@ -167,10 +171,14 @@ export function buildRefactorReport(toolState: ToolState):
   const eq = session.refactorEquivalence;
   const proposedUnproven = session.refactorProposedUnproven === true;
   if (!eq && !proposedUnproven) return undefined;
+  // `unverifiable` is reported as itself, not folded into "failed". Both fail the
+  // gate; only one of them is a claim about the customer's infrastructure.
   const verdict: RefactorVerdict = eq
     ? eq.equivalent
       ? "equivalence-proven"
-      : "equivalence-failed"
+      : eq.verdict === "unverifiable"
+        ? "equivalence-unverifiable"
+        : "equivalence-failed"
     : "proposed-unproven";
   return {
     equivalence_verdict: verdict,

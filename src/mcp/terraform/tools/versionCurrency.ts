@@ -19,7 +19,10 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
       "one `chore(deps)` PR per upgrade group; minor/patch bumps may proceed autonomously; a MAJOR " +
       "bump means the module/provider interface may have changed — apply it only with a `needs-human` " +
       "label, and re-verify every bump with terraform_validate (plus terraform_plan when credentials " +
-      "exist; an upgrade that plans destructive changes is never auto). Network-dependent and degrades " +
+      "exist; an upgrade that plans destructive changes is never auto). NOTE this is enforced, not " +
+      "advised: the push guardrail reads the diff itself and BLOCKS a constraint that crosses a major " +
+      "unless the operator listed it in `allow_major_upgrade`, and always blocks one widened to float " +
+      "across majors (`>= 4.0`). Pin to a single major (`~> 6.0`) or an exact version. Network-dependent and degrades " +
       "green: per-source lookup failures are reported per row, and an unreachable registry returns " +
       "`ok: false` with code `registry_unreachable` (never an error).",
     parameters: TerraformVersionCurrencyParams,
@@ -44,9 +47,7 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
       log.info(
         `» terraform_version_currency: ${report.outdated_count} outdated, ${report.unpinned_count} unpinned ` +
           `across ${report.providers.length} provider(s) + ${report.modules.length} registry module(s)` +
-          (report.lookups_failed
-            ? ` (${report.lookups_failed} lookup(s) failed)`
-            : ""),
+          (report.lookups_failed ? ` (${report.lookups_failed} lookup(s) failed)` : ""),
       );
       return toolOk({
         providers: report.providers,

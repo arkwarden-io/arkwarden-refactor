@@ -1,0 +1,325 @@
+/**
+ * The fixture corpus, executed.
+ *
+ * Until this file existed, `test/fixtures/` was six carefully-authored contracts
+ * that nothing read. The trees looked like coverage and asserted nothing — the
+ * exact failure mode the corpus was built to prevent, one level up.
+ *
+ * Two things are proved here, and the second is the one that matters:
+ *   1. a correct `after/` tree satisfies the fixture's declared verdict;
+ *   2. every `must_reject-*` tree is REFUSED.
+ *
+ * A gate is only demonstrated by something it refuses. Without (2), an
+ * equivalence check that returned `proven` unconditionally would pass every
+ * other assertion in this corpus.
+ */
+
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { findExtractionCandidates } from "#app/mcp/moduleExtraction";
+import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
+import { scanNative } from "#app/mcp/terraform/nativeScan";
+import { findNormalizationCandidates } from "#app/mcp/terraform/normalization";
+import { collectModuleProvenance } from "#app/mcp/terraform/refactor";
+import {
+  expectsNoNormalization,
+  extractionExpectations,
+  isPinnedFailure,
+  loadFixtures,
+  nativeRuleExpectations,
+  provenanceExpectations,
+  reasonPattern,
+} from "./contract.ts";
+import { describeProposals, isQuiescent, proposalsFor } from "./idempotence.ts";
+import { describeDecline, runPartialInterface, runStatic } from "./runner.ts";
+
+const FIXTURES = join(import.meta.dirname, "..", "fixtures");
+// the plan oracles (O1/O2) live in `plan.test.ts` and need a real terraform;
+// from here they are always uncovered, and say so.
+const fixtures = loadFixtures(FIXTURES, { planOracle: false });
+
+describe("fixture corpus", () => {
+  it("loads every contract", () => {
+    expect(fixtures.length).toBeGreaterThan(0);
+  });
+
+  it("reports which declared assertions this suite does not execute", () => {
+    // NOT a failure — the contracts are deliberately ahead of the harness. It is
+    // printed so "the fixtures pass" is never mistaken for "the fixtures are
+    // fully checked". Delete a line from here only by implementing it.
+    const gaps = fixtures
+      .filter((f) => f.uncovered.length > 0)
+      .map((f) => `  ${f.name}: ${f.uncovered.join(", ")}`);
+    if (gaps.length > 0) {
+      console.log(`fixture assertions not executed by the static suite:\n${gaps.join("\n")}`);
+    }
+    expect(Array.isArray(gaps)).toBe(true);
+  });
+
+  // O5 is only worth running if the detectors it runs FIRE. A detector that
+  // returned nothing unconditionally would satisfy every "proposes nothing"
+  // assertion in this file and prove the opposite of what they claim, so the
+  // corpus pins one tree each detector is known to have something to say about.
+  it("the detectors O5 runs are not inert", () => {
+    const extraction = proposalsFor(join(FIXTURES, "ma-01-inline-to-local-module", "before"));
+    expect(extraction.extraction.length).toBeGreaterThan(0);
+    const normalization = proposalsFor(join(FIXTURES, "md-01-legacy-interpolation", "before"));
+    expect(normalization.normalization.length).toBeGreaterThan(0);
+  });
+});
+
+describe.each(fixtures.map((f) => [f.name, f] as const))("%s", (_name, fixture) => {
+  const { contract } = fixture;
+  const expected = contract.expect.refactor;
+
+  it("has a before tree", () => {
+    expect(fixture.before.length).toBeGreaterThan(0);
+  });
+
+  // `detect.module_provenance` — what the engine records about every external
+  // module call, and the one detector whose output goes straight into the
+  // SIGNED evidence bundle. mb-02 is the case: a `?ref=main` recorded as
+  // `pinned: true` makes the bundle assert a supply-chain property that is
+  // false, and a bundle that asserts something untrue is worse than one that
+  // asserts less.
+  const provenanceExpected = provenanceExpectations(fixture.name, contract);
+  if (provenanceExpected) {
+    it(`records provenance for ${provenanceExpected.length} external module call(s)`, () => {
+      const actual = collectModuleProvenance(fixture.before);
+      for (const want of provenanceExpected) {
+        const got = actual.find((p) => p.source === want.source);
+        expect(got, `no provenance recorded for ${want.source}`).toBeDefined();
+        if (want.kind !== undefined) expect(got?.kind).toBe(want.kind);
+        if (want.ref_kind !== undefined) expect(got?.ref_kind).toBe(want.ref_kind);
+        if (want.pinned !== undefined) {
+          expect(got?.pinned, `${want.source} — pin status`).toBe(want.pinned);
+        }
+      }
+    });
+  }
+
+  // `detect.native_rules` — which M-D rule fires, and exactly where. This is
+  // the assertion `md-01` carried for its whole life without ever running:
+  // `legacy-interpolation` was written, shipped and documented against it, and
+  // reported a different line from the one it declares (G17). A fixture whose
+  // only live assertion is that its files parse is decoration.
+  const nativeExpected = nativeRuleExpectations(fixture.name, contract);
+  if (nativeExpected) {
+    const label =
+      nativeExpected.length === 0
+        ? "produces no native finding at all"
+        : `fires ${nativeExpected.length} native rule(s) exactly where declared`;
+    it(label, () => {
+      const concerns = scanNative(join(fixture.dir, "before")).concerns;
+
+      if (nativeExpected.length === 0) {
+        // The negative case, and the only one that can catch a rule firing on
+        // clean code — which is how a whole pack stops being read.
+        expect(concerns.map((c) => `${c.rule_id} @ ${c.location.file}:${c.location.line}`)).toEqual(
+          [],
+        );
+        return;
+      }
+
+      for (const want of nativeExpected) {
+        const got = concerns
+          .filter((c) => c.rule_id === `${NATIVE_SOURCE}:${want.rule}`)
+          .map((c) => ({ file: c.location.file, line: c.location.line ?? -1 }))
+          .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+
+        if (want.matches) {
+          const expected = [...want.matches].sort(
+            (a, b) => a.file.localeCompare(b.file) || a.line - b.line,
+          );
+          // EXACT set. An extra finding is a defect too: the output is a
+          // violation count a standards report renders, so over-reporting
+          // inflates it exactly as under-reporting hides it.
+          expect(got, `${want.rule} fired in the wrong places`).toEqual(expected);
+        }
+
+        for (const not of want.must_not_match ?? []) {
+          if (not.line === undefined) continue; // covered by the exact-set check
+          expect(
+            got.some((g) => g.file === not.file && g.line === not.line),
+            `${want.rule} must not fire at ${not.file}:${not.line} — ${not.reason}`,
+          ).toBe(false);
+        }
+      }
+    });
+  }
+
+  // `detect.module_extraction_candidates` — which house module a root's raw
+  // resources should be offered, and the `moved {}` mapping that comes with it.
+  // The last `detect` key to start executing, and it found the same class of
+  // thing the other three did: `expected_moves` named the ROOT's resource names
+  // inside the module (`module.s3.aws_s3_bucket.data`) where the module declares
+  // `aws_s3_bucket.this`, so the agent was being handed moves to addresses that
+  // do not exist.
+  const extractionExpected = extractionExpectations(fixture.name, contract);
+  if (extractionExpected) {
+    const pinned = isPinnedFailure(fixture, "detect.module_extraction_candidates");
+    const label =
+      extractionExpected.length === 0
+        ? "offers no extraction candidate at all"
+        : `offers ${extractionExpected.length} extraction candidate(s) as declared`;
+    it(`${label}${pinned ? " (pinned EXPECTED-FAIL)" : ""}`, () => {
+      const found = findExtractionCandidates(join(fixture.dir, "before"), undefined);
+
+      if (extractionExpected.length === 0) {
+        // The negative case: a conforming repo must not be told to refactor. A
+        // detector that invented work here would satisfy every positive
+        // assertion in this corpus and still be useless.
+        expect(found.flatMap((e) => e.candidates.map((c) => c.source))).toEqual([]);
+        return;
+      }
+
+      const check = () => {
+        for (const want of extractionExpected) {
+          const inRoot = found.filter(
+            (e) => e.cluster.file === want.root || e.cluster.file.startsWith(`${want.root}/`),
+          );
+          const got = inRoot.flatMap((e) => e.candidates).find((c) => c.source === want.module);
+          expect(
+            got,
+            `no candidate offering ${want.module} for ${want.root} — ` +
+              `found ${JSON.stringify(inRoot.flatMap((e) => e.candidates.map((c) => c.source)))}`,
+          ).toBeDefined();
+
+          if (want.expected_moves) {
+            // Exact set. A move the module cannot receive is as much a defect as
+            // a missing one: the agent writes exactly what it is given.
+            const by = (m: { from: string; to: string }) => `${m.from}=>${m.to}`;
+            expect([...(got?.expected_moves ?? [])].map(by).sort()).toEqual(
+              [...want.expected_moves].map(by).sort(),
+            );
+          }
+          if (want.unmapped_attributes) {
+            expect([...(got?.unmapped_attributes ?? [])].sort()).toEqual(
+              [...want.unmapped_attributes].sort(),
+            );
+          }
+        }
+      };
+
+      if (!pinned) {
+        check();
+        return;
+      }
+      // Honoured LOUDLY, like `status: EXPECTED-FAIL`: if the declaration starts
+      // being met, the pin is stale and the suite says so rather than going
+      // quietly green on a fixture nobody is watching any more.
+      let met = true;
+      try {
+        check();
+      } catch {
+        met = false;
+      }
+      if (met) {
+        throw new Error(
+          `${fixture.name} pins detect.module_extraction_candidates as EXPECTED-FAIL but it now ` +
+            `passes. Remove it from \`expected_fail\` in assert.yaml so the fixture starts guarding.`,
+        );
+      }
+    });
+  }
+
+  // `detect.normalization_candidates: []` — a clean tree must yield no
+  // idiomatic-normalisation proposal either. Only the empty form is executed;
+  // `md-01` pins the non-empty case far more precisely through `native_rules`.
+  if (expectsNoNormalization(contract)) {
+    it("proposes no idiomatic normalisation", () => {
+      expect(findNormalizationCandidates(join(fixture.dir, "before"))).toEqual([]);
+    });
+  }
+
+  if (fixture.after) {
+    const after = fixture.after;
+    // `EXPECTED-FAIL` marks a fixture pinning a known defect. It is honoured
+    // rather than deleted so the corpus records what is broken — but it is
+    // honoured LOUDLY: if the fixture starts passing, the marker is stale and
+    // the test says so instead of quietly going green.
+    const expectedFail = isPinnedFailure(fixture, "static");
+
+    it(`after/ reaches the declared verdict: ${expected}${expectedFail ? " (pinned EXPECTED-FAIL)" : ""}`, () => {
+      const result = runStatic(fixture.before, after);
+      if (expectedFail) {
+        if (result.verdict === expected) {
+          throw new Error(
+            `${fixture.name} is marked EXPECTED-FAIL but now reaches '${expected}'. ` +
+              `The defect it pinned appears to be fixed — remove \`status: EXPECTED-FAIL\` ` +
+              `from assert.yaml so the fixture starts guarding the fix.`,
+          );
+        }
+        return;
+      }
+      expect(result.verdict, result.reasons.join(" | ")).toBe(expected);
+    });
+
+    // A verdict on its own is a weak assertion: `unverifiable` would also be
+    // satisfied by the engine failing for an entirely unrelated reason. Where a
+    // contract states WHY, hold the engine to it.
+    const pattern = contract.expect.reason_matches;
+    if (pattern) {
+      it(`states why: /${pattern}/`, () => {
+        const result = runStatic(fixture.before, after);
+        if (expectedFail) return;
+        expect(result.reasons.join(" | ")).toMatch(reasonPattern(pattern));
+      });
+    }
+  } else if ((contract.oracles ?? []).includes("O3")) {
+    // O3 — the pre-edit partial-interface check. A decline case has no correct
+    // `after/` to author, so this is the only oracle that reaches a verdict from
+    // one tree, and it is the one that makes such a fixture assert anything at
+    // all: before it existed, ma-03 checked that its files parsed.
+    it(`O3: declines before/, because the module cannot carry it`, () => {
+      const result = runPartialInterface(join(fixture.dir, "before"));
+      expect(result.verdict, result.reasons.join(" | ")).toBe(expected);
+      const pattern = contract.expect.reason_matches;
+      // "declined" alone would also be satisfied by the engine crashing, so
+      // where the contract states WHY, the reason has to carry it.
+      if (pattern) expect(result.reasons.join(" | ")).toMatch(reasonPattern(pattern));
+    });
+  } else {
+    it(`declares ${expected} with no after/ tree, so the input alone must justify it`, () => {
+      // What this suite can check is that the tree is real and attributes without
+      // throwing. Note it does NOT require resources: mb-02 is a module-source
+      // fixture with no `resource` blocks at all, and demanding one would make
+      // the harness reject a legitimate fixture shape.
+      expect(fixture.before.length).toBeGreaterThan(0);
+      const { addresses, ambiguous } = describeDecline(fixture.before);
+      expect(Array.isArray(addresses)).toBe(true);
+      expect(Array.isArray(ambiguous)).toBe(true);
+      expect(["declined", "not-applicable", "unverifiable"]).toContain(expected);
+    });
+  }
+
+  // O5 — the engine must propose NOTHING about its own output. Run against
+  // `after/` where there is one, and against `before/` for the conforming
+  // fixture, which is the same property seen from the other side: a repo
+  // nobody refactored that must still be left alone. See [[idempotence]].
+  if ((contract.oracles ?? []).includes("O5")) {
+    const tree = fixture.after ? "after" : "before";
+    it(`O5: proposes nothing about ${tree}/`, () => {
+      const proposals = proposalsFor(join(fixture.dir, tree));
+      expect(isQuiescent(proposals), describeProposals(proposals)).toBe(true);
+    });
+  }
+
+  for (const reject of fixture.mustReject) {
+    it(`REFUSES ${reject.tree}`, () => {
+      const result = runStatic(fixture.before, reject.files);
+      // the whole point: a wrong outcome must not be provable. Anything other
+      // than `proven` is an acceptable refusal — declined and unverifiable both
+      // block the gate — but `proven` on a tree we know is wrong is the failure
+      // that would make every other assertion here meaningless.
+      expect(result.verdict, `${reject.because}\n${result.reasons.join(" | ")}`).not.toBe("proven");
+      expect(result.equivalence.equivalent).toBe(false);
+      // Refused is necessary; refused FOR THE STATED REASON is what makes the
+      // tree worth keeping. A gate that rejected everything would satisfy the
+      // assertion above and nothing else in this corpus.
+      if (reject.reasonMatches) {
+        expect(result.reasons.join(" | ")).toMatch(reasonPattern(reject.reasonMatches));
+      }
+    });
+  }
+});

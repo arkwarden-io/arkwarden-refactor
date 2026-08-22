@@ -90,13 +90,7 @@ export interface ConcernSuppression {
   expires: string | null;
 }
 
-export const SEVERITIES = [
-  "critical",
-  "high",
-  "medium",
-  "low",
-  "info",
-] as const;
+export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
 export const SEVERITY_RANK: Record<Severity, number> = {
@@ -178,16 +172,7 @@ export function buildConcern(input: {
    * omit for the Terraform-only scanners — descriptive only, never hashed. */
   language?: IacLanguage | null;
 }): Concern {
-  const {
-    source,
-    rule,
-    file,
-    line,
-    severity,
-    category,
-    evidence,
-    remediation_hint,
-  } = input;
+  const { source, rule, file, line, severity, category, evidence, remediation_hint } = input;
   const base = {
     id: concernId(source, rule, file, line),
     source,
@@ -227,13 +212,24 @@ export function bareRuleOf(source: string, ruleId: string): string {
   return ruleId.startsWith(prefix) ? ruleId.slice(prefix.length) : ruleId;
 }
 
-export function concernKeyOf(
-  c: Pick<Concern, "source" | "rule_id" | "location">,
-): string {
+export function concernKeyOf(c: Pick<Concern, "source" | "rule_id" | "location">): string {
   return createHash("sha1")
     .update(`${c.source}|${bareRuleOf(c.source, c.rule_id)}|${c.location.file}`)
     .digest("hex")
     .slice(0, 12);
+}
+
+/**
+ * One reason a scanner that ran still did not see everything.
+ *
+ * `check` identifies the gap (`<source>:<what>`) so a consumer can tell one
+ * cause from another without parsing prose — the standards report maps the
+ * provider-schema gap onto the exact rules it blinds. `reason` is the
+ * human-facing sentence.
+ */
+export interface CoverageGap {
+  check: string;
+  reason: string;
 }
 
 export type ScannerOutcome = {
@@ -249,13 +245,20 @@ export type ScannerOutcome = {
    */
   unvalidated?: number;
   /**
-   * A scanner that RAN but whose coverage was incomplete — one named check inside
-   * it could not execute. Distinct from `ran: false` (nothing ran) and from an
-   * empty `concerns` (everything ran and found nothing), which is exactly the
-   * distinction that stops a partially-blind scan reading as a clean one. Folded
-   * into the verification summary's INCONCLUSIVE list, never dropped.
+   * A scanner that RAN but whose coverage was incomplete — a named check inside
+   * it could not execute, or it was not shown the whole workspace. Distinct from
+   * `ran: false` (nothing ran) and from an empty `concerns` (everything ran and
+   * found nothing), which is exactly the distinction that stops a partially-blind
+   * scan reading as a clean one. Folded into the verification summary's
+   * INCONCLUSIVE list, never dropped.
+   *
+   * A LIST, because the causes are independent and can hold at once: the native
+   * pack can be blind to its two schema-backed rules AND have been handed a
+   * truncated tree, and a reader told only about the first would draw exactly the
+   * wrong conclusion about the second. The emitted `scanners_partial` was already
+   * an array, so this shape is what consumers were being given all along.
    */
-  partial?: { check: string; reason: string };
+  partial?: readonly CoverageGap[];
   /**
    * Set when this scanner executed under egress denial (supply-chain 0.2).
    * Always the honest word "partial": the control is an env-level proxy
@@ -266,10 +269,7 @@ export type ScannerOutcome = {
   egress_isolation?: "partial";
 };
 
-export function skipped(
-  source: Concern["source"],
-  reason: string,
-): ScannerOutcome {
+export function skipped(source: Concern["source"], reason: string): ScannerOutcome {
   return { source, ran: false, skipped_reason: reason, concerns: [] };
 }
 
@@ -283,9 +283,7 @@ export function rebaseConcern(c: Concern, relDir: string): Concern {
   if (!relDir) return c;
   const file = `${relDir}/${c.location.file}`.replace(/\/+/g, "/");
   const prefix = `${c.source}:`;
-  const bareRule = c.rule_id.startsWith(prefix)
-    ? c.rule_id.slice(prefix.length)
-    : c.rule_id;
+  const bareRule = c.rule_id.startsWith(prefix) ? c.rule_id.slice(prefix.length) : c.rule_id;
   return {
     ...c,
     location: { ...c.location, file },
@@ -338,9 +336,7 @@ export function sortConcerns(concerns: Concern[]): Concern[] {
 
 export function lowerSeverity(s: string | undefined): Severity {
   const v = (s ?? "").toLowerCase();
-  return (SEVERITIES as readonly string[]).includes(v)
-    ? (v as Severity)
-    : "medium";
+  return (SEVERITIES as readonly string[]).includes(v) ? (v as Severity) : "medium";
 }
 
 /**
@@ -380,3 +376,39 @@ export interface ConcernGroup {
 export type Autonomy = "auto" | "needs-human";
 
 export type BlastTier = "low" | "medium" | "high";
+
+/**
+ * What the keys-free equivalence COMPUTATION can conclude about a refactor.
+ *
+ * The third value is the whole point. A boolean has only "yes" and "no", so a
+ * refactor we could not attribute deterministically came back `false` — which
+ * reads as "we established this is NOT equivalent". That is a different, and
+ * stronger, claim than "we could not establish it either way", and asserting it
+ * inside a signed evidence bundle is exactly the dishonesty the proof chain
+ * exists to avoid.
+ *
+ *   - `proven`       — every static invariant held: same resource set, identical
+ *                      argument names, every relocation covered by a `moved {}`.
+ *   - `declined`     — a violation was POSITIVELY established. We know it is not
+ *                      behaviour-preserving.
+ *   - `unverifiable` — the evidence does not settle it. Ambiguous relocations,
+ *                      addresses in multi-instantiated or nested modules, a plan
+ *                      whose create/delete pairing is not unique.
+ *
+ * `declined` and `unverifiable` both FAIL the gate — fail-closed is unchanged,
+ * and only `proven` may proceed. They differ in what the run is allowed to SAY,
+ * not in what it is allowed to do.
+ */
+export type EquivalenceVerdict = "proven" | "declined" | "unverifiable";
+
+/**
+ * What a refactor RUN reports — the computation's three verdicts plus the b.4
+ * case, matching the four values each fixture's `assert.yaml` expects.
+ *
+ * `proposed-unproven` is deliberately NOT something `computeEquivalence` can
+ * return: it classifies a third-party-module adoption that was never put to an
+ * equivalence test at all (and per the module research frequently CANNOT reach
+ * zero-change, because modules create extra resources at default settings). It
+ * is set by the run, not concluded from the code.
+ */
+export type RefactorRunVerdict = EquivalenceVerdict | "proposed-unproven";

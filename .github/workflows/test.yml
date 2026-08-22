@@ -75,6 +75,179 @@ jobs:
   # Mechanically enforce the SHA-pinning discipline the workflows follow by
   # hand: pinact validates every third-party `uses:` is pinned to a full commit
   # SHA (skip_push+fix:false = check-only; it never commits).
+  # The plan oracle: real `terraform` against the fixture corpus. Kept OUT of the
+  # `test` job because each root needs an `init` + `plan`, which would add
+  # minutes to the suite everyone runs on every push for a check that only moves
+  # when a fixture or the plan machinery changes.
+  #
+  # No cloud credentials are used or needed: the fixtures set the AWS provider's
+  # skip_credentials_validation / skip_requesting_account_id /
+  # skip_metadata_api_check with dummy keys, and the plan runs -refresh=false.
+  plan-oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: "pnpm"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@infraweaver-io"
+      - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Pinned by VERSION *and* by checksum. A setup action pinned only by SHA
+      # still resolves whatever terraform its inputs ask for; verifying the
+      # archive is what actually pins the tool. Same discipline as the
+      # Dockerfile's scanner pins, and the same version (1.9.8) so CI and the
+      # shipped image agree about what "terraform" means.
+      - name: Install terraform (pinned + checksum-verified)
+        env:
+          TF_VERSION: "1.9.8"
+          TF_SHA256: "186e0145f5e5f2eb97cbd785bc78f21bae4ef15119349f6ad4fa535b83b10df8"
+        run: |
+          set -euo pipefail
+          url="https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
+          curl -fsSL --retry 3 -o /tmp/terraform.zip "$url"
+          echo "${TF_SHA256}  /tmp/terraform.zip" | sha256sum -c -
+          sudo unzip -o -q /tmp/terraform.zip -d /usr/local/bin
+          terraform version | head -1 | grep -qF "v${TF_VERSION}"
+
+      # tfautomv (Apache-2.0) is the I2 cross-check: a second implementation that
+      # derives the same relocations from a PLAN rather than from HCL. Same
+      # pinning discipline as terraform — the checksum comes from the release
+      # asset's own digest, not from a checksums file fetched over the same
+      # connection as the archive.
+      - name: Install tfautomv (pinned + checksum-verified)
+        env:
+          TFAUTOMV_VERSION: "0.7.0"
+          TFAUTOMV_SHA256: "aac0bf3160b8a45fb628571ff1cbcecde4fdb252099a019c56cb861ccbd2952b"
+        run: |
+          set -euo pipefail
+          url="https://github.com/busser/tfautomv/releases/download/v${TFAUTOMV_VERSION}/tfautomv_${TFAUTOMV_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o /tmp/tfautomv.tar.gz "$url"
+          echo "${TFAUTOMV_SHA256}  /tmp/tfautomv.tar.gz" | sha256sum -c -
+          sudo tar -xzf /tmp/tfautomv.tar.gz -C /usr/local/bin tfautomv
+          tfautomv --version | grep -qF "${TFAUTOMV_VERSION}"
+
+      # Providers are the slow part, not the plans. Keyed on the fixture lock
+      # files so a provider bump busts it and nothing else does.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.terraform.d/plugin-cache
+          key: tf-plugins-${{ runner.os }}-${{ hashFiles('test/fixtures/**/*.tf') }}
+          restore-keys: tf-plugins-${{ runner.os }}-
+
+      # O2 (configuration fidelity), O1 (state-move safety) and I2 (the tfautomv
+      # cross-check). All three refuse to skip silently: with the flag set and a
+      # binary missing, they throw.
+      #
+      # `--no-file-parallelism` is load-bearing, not tidiness. Terraform's plugin
+      # cache is not concurrency-safe, so two `terraform init` processes sharing
+      # TF_PLUGIN_CACHE_DIR race on the provider binary and one of them reads a
+      # half-written file. It fails as a plan error on a random fixture — the kind
+      # of flake that gets an oracle written off as unreliable. These tests are
+      # bound on terraform, not CPU, so parallelism bought nothing anyway.
+      - name: Run the plan oracles
+        env:
+          INFRAWEAVER_PLAN_ORACLE: "1"
+          TF_PLUGIN_CACHE_DIR: ~/.terraform.d/plugin-cache
+        run: |
+          mkdir -p ~/.terraform.d/plugin-cache
+          npx vitest run --no-file-parallelism test/harness/plan.test.ts test/harness/tfautomv.test.ts
+
+      # The state fixtures are generated, so they can drift from the trees they
+      # claim to represent — and a state that has drifted makes O1 prove nothing.
+      # `--check` regenerates and compares in-process rather than via `git diff`:
+      # `test/fixtures/` is in .gitignore, so a git-based check would pass by
+      # comparing nothing at all.
+      - name: State fixtures still represent their before/ trees
+        env:
+          TF_PLUGIN_CACHE_DIR: ~/.terraform.d/plugin-cache
+        run: node scripts/synthesise-state.ts --check
+
+  # Detection-quality drift. `pnpm eval:scan` runs the real scanner toolchain
+  # over a known-defect fixture and diffs the findings against a COMMITTED
+  # baseline, so "did this change add or lose findings?" is a command rather
+  # than a judgement call. It existed as a script nothing ran, which is the
+  # failure mode the baseline exists to prevent, one level up.
+  #
+  # NON-BLOCKING (`continue-on-error`) and deliberately so. The baseline is a
+  # detection-quality signal, not a correctness gate: a scanner's own rule
+  # updates move it through no fault of a PR, and a red wall nobody can fix
+  # from their branch is how a signal gets ignored. The report is uploaded so
+  # drift is inspectable; making this blocking is a Phase 5 decision, taken
+  # together with the full baseline re-capture.
+  #
+  # Only terraform + tflint are installed, and that is not an oversight: the
+  # committed baseline records exactly `terraform-fmt`, `terraform-validate`
+  # and `tflint`. The harness judges findings ONLY for scanners present in both
+  # the baseline and the run, so installing trivy/checkov here would add CI
+  # minutes and produce no signal until the baseline is re-captured with them.
+  #
+  # Known hole this job will REPORT rather than hide: the `infraweaver` native
+  # rule pack runs but is absent from the baseline, so its findings come back
+  # `uncovered` — the pack has grown since the baseline was captured and none of
+  # it is currently guarded. Fixing that means re-capturing, which must happen
+  # on a host with the FULL toolchain: re-capturing on a partial one would
+  # silently drop tflint's findings from the baseline and shrink the surface
+  # this job protects. That is the Phase 5 re-capture, not a step to take here.
+  eval-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: "pnpm"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@infraweaver-io"
+      - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same version + checksum discipline as the plan-oracle job, and the same
+      # 1.9.8 the Dockerfile ships, so "terraform" means one thing everywhere.
+      - name: Install terraform (pinned + checksum-verified)
+        env:
+          TF_VERSION: "1.9.8"
+          TF_SHA256: "186e0145f5e5f2eb97cbd785bc78f21bae4ef15119349f6ad4fa535b83b10df8"
+        run: |
+          set -euo pipefail
+          url="https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
+          curl -fsSL --retry 3 -o /tmp/terraform.zip "$url"
+          echo "${TF_SHA256}  /tmp/terraform.zip" | sha256sum -c -
+          sudo unzip -o -q /tmp/terraform.zip -d /usr/local/bin
+          terraform version | head -1 | grep -qF "v${TF_VERSION}"
+
+      # tflint at the Dockerfile's pin, so the eval measures the same linter the
+      # shipped image runs. The action verifies the release checksum itself.
+      - uses: terraform-linters/setup-tflint@6e1e0642c0289bd619021bf6b34e3c08ed1e005a # v6.3.0
+        with:
+          tflint_version: v0.52.0
+      - run: tflint --version | grep -qF "0.52.0"
+
+      - name: Detection drift vs the committed baseline
+        continue-on-error: true
+        run: pnpm eval:scan
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always()
+        with:
+          name: eval-scan-report
+          path: test/eval/results/
+          if-no-files-found: warn
+          retention-days: 14
+
   pinact:
     runs-on: ubuntu-latest
     timeout-minutes: 10

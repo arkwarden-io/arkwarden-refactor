@@ -885,6 +885,51 @@ export function hubControlsForThemes(themes: string[]): ControlRef[] {
 }
 
 /**
+ * Findings whose theme is FIXED, whatever words their evidence contains.
+ *
+ * Signal matching over prose is right for a normalised upstream finding: its
+ * rule id is opaque and the message is all there is to go on. It is wrong for a
+ * CURRENCY finding that must quote the argument it is about. "`logging` is
+ * deprecated on `aws_s3_bucket`" is a statement about where an argument now
+ * lives — the logging is still configured — but the bare word matches the
+ * `logging-audit` theme and would put a failed audit-logging control in front of
+ * an assessor on the strength of one word. `policy`, `versioning` and
+ * `server_side_encryption_configuration` smear the same way, into
+ * least-privilege, backup-resilience and encryption-at-rest.
+ *
+ * Mis-attributing a control claim is worse than citing nothing — the same rule
+ * that keeps `change-control` off the UK starter pack. So a rule may pin itself
+ * to the one theme it actually evidences. Reserved for findings whose evidence
+ * has to name provider arguments; do NOT use it to paper over a signal list that
+ * is simply too broad.
+ */
+const THEME_LOCKED: ReadonlyMap<string, string> = new Map([
+  ["deprecated-s3-bucket-argument", "patch-currency"],
+  // The M-D version-requirement rules. These are locked for the OPPOSITE reason
+  // to the one above: they do not over-match, they match NOTHING. Their evidence
+  // talks about `required_version`, `required_providers` and constraints, none
+  // of which appear in any signal list — so without a lock every finding would
+  // reach a compliance report citing no control at all, which is the failure
+  // `nativeRules.test.ts` gates on.
+  //
+  // `patch-currency` is the right home and not merely the nearest: an
+  // unconstrained or floating dependency is precisely a software-currency
+  // control question — Cyber Essentials "Security Update Management", CIS 7.3,
+  // NCSC Principle 5. It is the same theme the v4-split rule cites, which is
+  // consistent: both say "the version of the thing you depend on is not under
+  // your control".
+  ["missing-required-version", "patch-currency"],
+  ["missing-required-providers", "patch-currency"],
+  ["unpinned-provider-version", "patch-currency"],
+]);
+
+/** the bare rule id, with any `<source>:` namespace stripped. */
+function bareRuleId(ruleId: string): string {
+  const colon = ruleId.indexOf(":");
+  return colon === -1 ? ruleId : ruleId.slice(colon + 1);
+}
+
+/**
  * Map a single concern to the indicative control references it touches. Matches
  * the concern's `rule_id` + `evidence` (and an optional `category`) against the
  * crosswalk themes; unions the controls of every theme that fires. Pure.
@@ -898,11 +943,12 @@ export function mapConcernToControls(concern: {
 }): { themes: string[]; controls: ControlRef[] } {
   assertCrosswalkIntegrity();
   const haystack = `${concern.rule_id} ${concern.evidence}`.toLowerCase();
+  const locked = THEME_LOCKED.get(bareRuleId(concern.rule_id));
   const themes: string[] = [];
   const controls: ControlRef[] = [];
   const seen = new Set<string>();
   for (const rule of CROSSWALK) {
-    if (!rule.signals.some((s) => haystack.includes(s))) continue;
+    if (locked ? rule.theme !== locked : !rule.signals.some((s) => haystack.includes(s))) continue;
     themes.push(rule.theme);
     for (const c of rule.controls) {
       const key = `${c.framework}|${c.control}`;

@@ -118,6 +118,11 @@ export interface ScanSession {
   // equivalence check runs, so it only ever gates an actual refactor flow.
   refactorEquivalence?: {
     equivalent: boolean;
+    /** why the gate said what it said — `declined` (a violation was established)
+     * vs `unverifiable` (the evidence did not settle it). Optional: a session
+     * recorded before this existed still reads, and degrades to the plain
+     * failed case. */
+    verdict?: "proven" | "declined" | "unverifiable";
     // the keys-free sub-results, recorded so terraform_emit_evidence can render
     // the equivalence statement with the proof that backs each claim.
     resource_set_equivalent: boolean;

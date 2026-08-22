@@ -15,10 +15,12 @@
     "*.{ts,js}"
   ],
   "ignoreDependencies": [
-    "@anthropic-ai/claude-code"
+    "@anthropic-ai/claude-code",
+    "@cdktf/hcl2json"
   ],
   "ignoreBinaries": [
     "terraform",
+    "tfautomv",
     "gitleaks",
     "conftest",
     "unshare"

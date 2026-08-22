@@ -3,12 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  classifyRootDirs,
   detectEnvironmentTwins,
   discoverTerraformRoots,
+  groupFilesByDir,
   isRootModuleHcl,
   TerraformRootsTool,
 } from "#app/mcp/roots";
 import type { ToolContext } from "#app/mcp/server";
+import type { SourceFile } from "#app/mcp/terraform/tree";
 
 describe("isRootModuleHcl", () => {
   it("detects a provider configuration block (root)", () => {
@@ -171,5 +174,97 @@ describe("TerraformRootsTool", () => {
     const text = await runRootsTool(singleRoot);
     expect(text).toContain("root_count: 1");
     expect(text).toContain("Single root (or none detected)");
+  });
+});
+
+describe("classifyRootDirs — the one definition both rule families use", () => {
+  const classify = (files: SourceFile[]) => {
+    const { roots, via } = classifyRootDirs(groupFilesByDir(files));
+    return { roots: [...roots].sort(), via };
+  };
+
+  it("takes the declared route when something configures a provider", () => {
+    expect(classify([{ path: "main.tf", hcl: `provider "aws" {}` }])).toEqual({
+      roots: [""],
+      via: "provider-or-backend",
+    });
+  });
+
+  it("counts a backend-only dir as a root", () => {
+    expect(
+      classify([
+        { path: "main.tf", hcl: `terraform {\n  backend "s3" {\n    bucket = "state"\n  }\n}` },
+      ]),
+    ).toEqual({ roots: [""], via: "provider-or-backend" });
+  });
+
+  it("excludes a child module once a real root exists", () => {
+    // a child inherits its caller's provider and constraints, so calling it a
+    // root points a reviewer at a file that is not the problem.
+    expect(
+      classify([
+        {
+          path: "env/dev/main.tf",
+          hcl: `provider "aws" {}\nmodule "s3" {\n  source = "../../modules/s3"\n}`,
+        },
+        { path: "modules/s3/main.tf", hcl: `variable "n" {}\nresource "aws_s3_bucket" "this" {}` },
+      ]).roots,
+    ).toEqual(["env/dev"]);
+  });
+
+  it("falls back when NOTHING in the tree configures a provider or a backend", () => {
+    // the absence of those declarations is precisely what the version rules
+    // exist to report, so a classification that cannot see such a tree would
+    // silence them on their worst input.
+    expect(classify([{ path: "main.tf", hcl: `resource "aws_s3_bucket" "a" {}` }])).toEqual({
+      roots: [""],
+      via: "no-root-found",
+    });
+  });
+
+  it("still excludes called modules under the fallback", () => {
+    expect(
+      classify([
+        { path: "main.tf", hcl: `module "s3" {\n  source = "./modules/s3"\n}` },
+        { path: "modules/s3/main.tf", hcl: `variable "n" {}\nresource "aws_s3_bucket" "this" {}` },
+      ]).roots,
+    ).toEqual([""]);
+  });
+
+  it("resolves a module source relative to the DECLARING dir", () => {
+    // `./modules/x` written inside `env/dev` is `env/dev/modules/x`. Resolving
+    // against the repo root would leave the real module unexcluded and exclude
+    // a directory that may not exist.
+    expect(
+      classify([
+        { path: "env/dev/main.tf", hcl: `module "s3" {\n  source = "./modules/s3"\n}` },
+        {
+          path: "env/dev/modules/s3/main.tf",
+          hcl: `variable "n" {}\nresource "aws_s3_bucket" "this" {}`,
+        },
+      ]).roots,
+    ).toEqual(["env/dev"]);
+  });
+
+  it("claims nothing about a tree with no infrastructure at all", () => {
+    expect(classify([{ path: "vars.tf", hcl: `variable "a" {}` }])).toEqual({
+      roots: [],
+      via: "no-root-found",
+    });
+  });
+});
+
+describe("groupFilesByDir", () => {
+  it("groups by directory and sorts, so a scan's output order is stable", () => {
+    expect(
+      groupFilesByDir([
+        { path: "z/main.tf", hcl: "a" },
+        { path: "main.tf", hcl: "b" },
+        { path: "z/vars.tf", hcl: "c" },
+      ]).map(([dir, files]) => [dir, files.length]),
+    ).toEqual([
+      ["", 1],
+      ["z", 2],
+    ]);
   });
 });

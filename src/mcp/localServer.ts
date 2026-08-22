@@ -54,6 +54,7 @@ import {
   TerraformProviderUpgradeTool,
   TerraformQueryInventoryTool,
   TerraformScanTool,
+  TerraformStandardsReportTool,
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
   TerraformVersionCurrencyTool,
@@ -66,13 +67,7 @@ import { parseToolSelection } from "#app/utils/toolSelection";
 export interface LocalMcpOptions {
   /** absolute workspace directory the tools operate on. */
   cwd: string;
-  severityThreshold?:
-    | "critical"
-    | "high"
-    | "medium"
-    | "low"
-    | "info"
-    | undefined;
+  severityThreshold?: "critical" | "high" | "medium" | "low" | "info" | undefined;
   scanScope?: "full" | "diff" | undefined;
   /** multi-language Assess scope ("auto" | "terraform" | comma list); undefined → "auto". */
   iacLanguages?: string | undefined;
@@ -104,16 +99,17 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       severityThreshold: options.severityThreshold,
       grouping: options.grouping,
       autonomyThreshold: undefined,
+      // the local server has no action inputs; the rule uses its own default.
+      repeatedLiteralThreshold: undefined,
       costIncreaseBlockUsd: undefined,
       // a local `infraweaver mcp` run has no PR/push surface, so the
       // allow_replace gate never engages — terraform_plan reports
       // blocked_destructive informationally with push_will_block: false.
       allowReplace: undefined,
+      allowMajorUpgrade: undefined,
       moduleCatalogue: options.moduleCatalogue,
       toolsEnabled: parseToolSelection(options.toolsEnabled),
-      toolsNetwork: options.toolsNetwork
-        ? parseToolsNetwork(options.toolsNetwork)
-        : undefined,
+      toolsNetwork: options.toolsNetwork ? parseToolsNetwork(options.toolsNetwork) : undefined,
       gitleaks: false,
       terratest: false,
       // a local `infraweaver mcp` user invoking terraform_module_docs has asked
@@ -151,6 +147,7 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformFixMemoryTool(ctx),
     TerraformPlanTool(ctx),
     TerraformProviderUpgradeTool(ctx),
+    TerraformStandardsReportTool(ctx),
     TerraformVersionCurrencyTool(ctx),
     TerraformModuleLookupTool(ctx),
     TerraformModuleSearchTool(ctx),

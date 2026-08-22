@@ -2,15 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SourceFile } from "#app/mcp/terraform/tree";
 
 // Unwrap the ToolResult envelope so tests assert on the raw object a tool returns.
 vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(
-      fn: (params: T) => Promise<R>,
-    ): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -19,9 +18,10 @@ import {
   findLegacyBlockAssignments,
   findNormalizationCandidates,
   findRedundantInterpolations,
-  NormalizationCandidatesTool,
+  scanNormalizationRules,
   scanNormalizations,
 } from "#app/mcp/terraform/normalization";
+import { NormalizationCandidatesTool } from "#app/mcp/terraform/tools/normalizationCandidates";
 
 const tempDirs: string[] = [];
 
@@ -48,9 +48,7 @@ afterEach(() => {
 
 describe("findRedundantInterpolations", () => {
   it("flags a whole-string interpolation and gives the unwrapped expression", () => {
-    const sites = findRedundantInterpolations(
-      `instance_type = "\${var.instance_type}"`,
-    );
+    const sites = findRedundantInterpolations(`instance_type = "\${var.instance_type}"`);
     expect(sites).toHaveLength(1);
     expect(sites[0]).toMatchObject({
       kind: "redundant_interpolation",
@@ -60,19 +58,13 @@ describe("findRedundantInterpolations", () => {
   });
 
   it("flags an interpolation inside a list element", () => {
-    const sites = findRedundantInterpolations(
-      `security_groups = ["\${aws_security_group.x.id}"]`,
-    );
+    const sites = findRedundantInterpolations(`security_groups = ["\${aws_security_group.x.id}"]`);
     expect(sites.map((s) => s.after)).toEqual(["aws_security_group.x.id"]);
   });
 
   it("does NOT flag a partial template (surrounding text or multiple interpolations)", () => {
-    expect(findRedundantInterpolations(`name = "\${var.a}-\${var.b}"`)).toEqual(
-      [],
-    );
-    expect(
-      findRedundantInterpolations(`target = "HTTP:\${var.port}/"`),
-    ).toEqual([]);
+    expect(findRedundantInterpolations(`name = "\${var.a}-\${var.b}"`)).toEqual([]);
+    expect(findRedundantInterpolations(`target = "HTTP:\${var.port}/"`)).toEqual([]);
   });
 
   it("does NOT flag a plain string or an escaped, non-interpolated $${...}", () => {
@@ -81,26 +73,20 @@ describe("findRedundantInterpolations", () => {
   });
 
   it("handles a nested string inside the interpolation without mis-detecting the end", () => {
-    const sites = findRedundantInterpolations(
-      `x = "\${coalesce(var.a, "fallback")}"`,
-    );
+    const sites = findRedundantInterpolations(`x = "\${coalesce(var.a, "fallback")}"`);
     expect(sites).toHaveLength(1);
     expect(sites[0]?.after).toBe('coalesce(var.a, "fallback")');
   });
 
   it("unwraps only the outer wrapper of a nested function-of-template", () => {
     // the real webserver-cluster shape: `"${file("${path.module}/user-data.sh")}"`
-    const sites = findRedundantInterpolations(
-      `template = "\${file("\${path.module}/x.sh")}"`,
-    );
+    const sites = findRedundantInterpolations(`template = "\${file("\${path.module}/x.sh")}"`);
     expect(sites).toHaveLength(1);
     expect(sites[0]?.after).toBe(`file("\${path.module}/x.sh")`);
   });
 
   it("ignores interpolations inside comments", () => {
-    expect(
-      findRedundantInterpolations(`# was "\${var.x}"\nname = "literal"`),
-    ).toEqual([]);
+    expect(findRedundantInterpolations(`# was "\${var.x}"\nname = "literal"`)).toEqual([]);
   });
 
   it("reports 1-based line numbers", () => {
@@ -130,10 +116,7 @@ describe("scanNormalizations", () => {
   it("merges both kinds in line order", () => {
     const hcl = `vars {\n}\nx = "\${var.y}"`;
     const kinds = scanNormalizations(hcl).map((s) => s.kind);
-    expect(kinds).toEqual([
-      "legacy_block_assignment",
-      "redundant_interpolation",
-    ]);
+    expect(kinds).toEqual(["legacy_block_assignment", "redundant_interpolation"]);
   });
 });
 
@@ -186,5 +169,105 @@ describe("findNormalizationCandidates (workspace)", () => {
     expect(files).toHaveLength(1);
     expect(files[0]?.file).toBe("modules/x/main.tf");
     expect(files[0]?.kind_counts.redundant_interpolation).toBe(1);
+  });
+});
+
+describe("legacy-interpolation / legacy-block-assignment (the native rules)", () => {
+  const ids = (files: SourceFile[]) =>
+    scanNormalizationRules(files)
+      .map((c) => c.rule_id.replace("infraweaver:", ""))
+      .sort();
+
+  /** an interpolation inside a map literal — a position `terraform fmt` leaves. */
+  const inMap = (body = `a = "\${var.x}"`) => `resource "r" "n" {\n  tags = {\n    ${body}\n  }\n}`;
+
+  it("says nothing about idiomatic HCL2", () => {
+    expect(
+      ids([{ path: "main.tf", hcl: `resource "aws_s3_bucket" "b" {\n  bucket = var.name\n}` }]),
+    ).toEqual([]);
+  });
+
+  it("reports a wrapper in a position `terraform fmt` does not reach", () => {
+    expect(ids([{ path: "main.tf", hcl: inMap() }])).toEqual(["legacy-interpolation"]);
+  });
+
+  it("reports the legacy map-argument block form", () => {
+    expect(
+      ids([{ path: "main.tf", hcl: `provisioner "x" {\n  vars {\n    a = 1\n  }\n}` }]),
+    ).toEqual(["legacy-block-assignment"]);
+  });
+
+  describe("what `terraform fmt` already fixes is NOT reported", () => {
+    // Verified against Terraform 1.15.8, not assumed. Reporting these would
+    // claim credit for the formatter's work and inflate the violation count the
+    // standards report renders — the reason `md-01` excludes them, and the same
+    // principle that descoped block ordering to fmt.
+    it.each([
+      ["a top-level attribute", `resource "r" "n" {\n  bucket = "\${var.name}"\n}`],
+      [
+        "an attribute in a nested block",
+        `resource "r" "n" {\n  inner {\n    v = "\${var.x}"\n  }\n}`,
+      ],
+    ])("%s", (_label, hcl) => {
+      expect(ids([{ path: "main.tf", hcl: hcl }])).toEqual([]);
+      // the DETECTOR still sees it — the Refactor verb proposes the whole
+      // cleanup in one pass. Only the RULE stays quiet.
+      expect(scanNormalizations(hcl)).toHaveLength(1);
+      expect(scanNormalizations(hcl)[0]?.position).toBe("fmt-rewrites");
+    });
+
+    it.each([
+      ["a map literal value", inMap()],
+      ["a list element", `resource "r" "n" {\n  v = ["\${var.x}"]\n}`],
+      ["a call argument", `resource "r" "n" {\n  v = length("\${var.x}")\n}`],
+      ["a conditional branch", `resource "r" "n" {\n  v = var.c ? "\${var.x}" : "y"\n}`],
+    ])("but %s IS reported", (_label, hcl) => {
+      expect(ids([{ path: "main.tf", hcl: hcl }])).toEqual(["legacy-interpolation"]);
+      expect(scanNormalizations(hcl)[0]?.position).toBe("fmt-leaves");
+    });
+
+    it("does not mistake a comparison's operand for an assignment", () => {
+      // `==` ends in `=`; treating it as an assignment would silence a site the
+      // rule should report, since fmt leaves comparison operands alone.
+      const hcl = `resource "r" "n" {\n  v = var.a == "\${var.b}"\n}`;
+      expect(scanNormalizations(hcl)[0]?.position).toBe("fmt-leaves");
+    });
+  });
+
+  it("emits one concern PER SITE, like every other rule in the pack", () => {
+    const rows = Array.from({ length: 4 }, (_, i) => `a${i} = "\${var.v${i}}"`).join("\n    ");
+    const concerns = scanNormalizationRules([{ path: "main.tf", hcl: inMap(rows) }]);
+    expect(concerns).toHaveLength(4);
+    expect(concerns.map((c) => c.location.line)).toEqual([3, 4, 5, 6]);
+  });
+
+  it("names the offending text and its rewrite in the evidence", () => {
+    const [concern] = scanNormalizationRules([{ path: "main.tf", hcl: inMap() }]);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal Terraform interpolation the evidence is required to quote back
+    expect(concern?.evidence).toContain('`"${var.x}"`');
+    expect(concern?.evidence).toContain("`var.x`");
+  });
+
+  it("reports the two kinds separately, so either can be suppressed alone", () => {
+    // "individually addressable and independently suppressible" is the point of
+    // promoting a detector to a rule; one id covering both would defeat it.
+    expect(
+      ids([{ path: "main.tf", hcl: `${inMap()}\nprovisioner "p" {\n  vars {\n    b = 1\n  }\n}` }]),
+    ).toEqual(["legacy-block-assignment", "legacy-interpolation"]);
+  });
+
+  it("emits in a fixed order regardless of which site appears first", () => {
+    const block = `provisioner "p" {\n  vars {\n    b = 1\n  }\n}`;
+    const first = scanNormalizationRules([{ path: "main.tf", hcl: `${block}\n${inMap()}` }]);
+    const second = scanNormalizationRules([{ path: "main.tf", hcl: `${inMap()}\n${block}` }]);
+    expect(first.map((c) => c.rule_id)).toEqual(second.map((c) => c.rule_id));
+  });
+
+  it("reports as advisory, not as a violation", () => {
+    // `"${expr}"` has never stopped working and has no deprecation date. A
+    // `medium` here would gate a push on a style preference.
+    const [concern] = scanNormalizationRules([{ path: "main.tf", hcl: inMap() }]);
+    expect(concern?.severity).toBe("low");
+    expect(concern?.category).toBe("style");
   });
 });

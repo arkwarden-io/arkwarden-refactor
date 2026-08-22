@@ -87,6 +87,9 @@ export async function runScan(
     terraformEnv,
     downloadExternalModules: download_external_modules,
     toolsNetwork: ctx.payload.toolsNetwork,
+    // the SAME threshold everywhere a scan happens. A verifier running on a
+    // different one would report a finding resolved because the knob moved.
+    repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
   });
   if (ctx.payload.toolsNetwork?.unknown.length) {
     log.warning(
@@ -175,7 +178,7 @@ export async function runScan(
   const skippedScanners = outcomes
     .filter((o) => !o.ran)
     .map((o) => ({ source: o.source, reason: o.skipped_reason }));
-  const partialScanners = outcomes.flatMap((o) => (o.partial ? [o.partial] : []));
+  const partialScanners = outcomes.flatMap((o) => o.partial ?? []);
 
   log.info(
     `» terraform_scan: ${active.length} concern(s) ≥ ${threshold} from [${ran.join(", ")}] ` +

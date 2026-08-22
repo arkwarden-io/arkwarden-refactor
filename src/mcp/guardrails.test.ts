@@ -22,6 +22,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertNoUnreviewedMajorBump,
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
   assertUnderOpenPrCaps,
@@ -39,6 +40,7 @@ import {
   resolveAllowedPaths,
   scanDiffForSecrets,
   TERRATEST_ALLOWED_PATHS,
+  UPDATE_DEPENDENCIES_MODE,
 } from "#app/mcp/guardrails";
 import type { ToolContext } from "#app/mcp/server";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
@@ -457,10 +459,10 @@ describe("scanDiffForSecrets", () => {
     // a remediation that parameterises a value but keeps surrounding literal text
     // (host, scheme, path) is secret-free — the prior first-char-only exclusion
     // wrongly flagged it and dead-ended the fix push.
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal HCL interpolation fixture, not a JS template
     const prefixed = diff(
       "+++ b/x.tf",
       "@@ -0,0 +1 @@",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal HCL interpolation fixture, not a JS template
       '+  connection_string = "postgres://u:${var.db_password}@host/db"',
     );
     expect(scanDiffForSecrets(prefixed)).toEqual([]);
@@ -1005,5 +1007,98 @@ describe("parseGitleaksReport (optional gitleaks engine)", () => {
     expect(parseGitleaksReport(JSON.stringify([{ File: "", RuleID: "", StartLine: 2 }]))).toEqual([
       { file: "(unknown)", line: 2, rule: "gitleaks:secret" },
     ]);
+  });
+});
+
+describe("major-bump guardrail (G8 — a version constraint may not cross a major alone)", () => {
+  // The guard derives everything from git rather than from a recorded tool
+  // result, so the mock stands in for the three reads it makes: the run-start
+  // sha, the changed-file list, and each file's content at both refs.
+  const versionsTf = (constraint: string | null) => `terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+${constraint === null ? "" : `      version = "${constraint}"\n`}    }
+  }
+}`;
+
+  const ctx = (
+    selectedMode: string | undefined,
+    before: string | null,
+    after: string | null,
+    allowMajorUpgrade?: string[],
+  ) => {
+    shellMock.mockImplementation((_bin: string, args: string[]) => {
+      if (args[0] === "rev-parse") return "basesha";
+      if (args[0] === "diff") return "versions.tf";
+      if (args[0] === "show") {
+        return args[1]?.startsWith("basesha:") ? versionsTf(before) : versionsTf(after);
+      }
+      return "";
+    });
+    return {
+      toolState: { selectedMode, initialHead: { kind: "branch", name: "main" } },
+      payload: { allowMajorUpgrade },
+    } as unknown as ToolContext;
+  };
+
+  it("blocks a bump that crosses a major", () => {
+    expect(() => assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", "~> 6.0"))).toThrow(
+      /ACROSS A MAJOR/,
+    );
+  });
+
+  it("allows a crossing the operator opted into (name, glob, or *)", () => {
+    for (const allow of [["aws"], ["aw*"], ["*"]]) {
+      expect(() =>
+        assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", "~> 6.0", allow)),
+      ).not.toThrow();
+    }
+  });
+
+  it("blocks a constraint widened to FLOAT across majors, and allow_major_upgrade does not unlock it", () => {
+    // the asymmetry is the point: a major bump is legitimate work needing a
+    // human, but a floating constraint is something the product promises never
+    // to ship, so there is no opt-in for it.
+    expect(() => assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", ">= 5.0"))).toThrow(
+      /MORE THAN ONE MAJOR/,
+    );
+    expect(() =>
+      assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", ">= 5.0", ["*"])),
+    ).toThrow(/MORE THAN ONE MAJOR/);
+  });
+
+  it("blocks a constraint that was removed outright", () => {
+    expect(() => assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", null))).toThrow(
+      /MORE THAN ONE MAJOR/,
+    );
+  });
+
+  it("allows a minor bump", () => {
+    expect(() =>
+      assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", "~> 5.2")),
+    ).not.toThrow();
+  });
+
+  it("engages for the dependency verb, which is where major bumps actually happen", () => {
+    expect(() =>
+      assertNoUnreviewedMajorBump(ctx(UPDATE_DEPENDENCIES_MODE, "~> 5.0", "~> 6.0")),
+    ).toThrow(/ACROSS A MAJOR/);
+  });
+
+  it("is a no-op outside guarded modes", () => {
+    expect(() => assertNoUnreviewedMajorBump(ctx("Build", "~> 5.0", "~> 6.0"))).not.toThrow();
+    expect(() => assertNoUnreviewedMajorBump(ctx(undefined, "~> 5.0", "~> 6.0"))).not.toThrow();
+  });
+
+  it("is a no-op when no .tf file changed", () => {
+    shellMock.mockImplementation((_bin: string, args: string[]) =>
+      args[0] === "rev-parse" ? "basesha" : args[0] === "diff" ? "README.md" : "",
+    );
+    const c = {
+      toolState: { selectedMode: REMEDIATE_MODE, initialHead: { kind: "branch", name: "main" } },
+      payload: {},
+    } as unknown as ToolContext;
+    expect(() => assertNoUnreviewedMajorBump(c)).not.toThrow();
   });
 });

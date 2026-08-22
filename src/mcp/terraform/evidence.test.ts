@@ -249,6 +249,7 @@ describe("buildRefactorStatement", () => {
       source: "terraform-aws-modules/vpc/aws",
       version: "5.1.2",
       kind: "registry",
+      ref_kind: "none",
       pinned: true,
     },
   ];
@@ -362,5 +363,58 @@ resource "azurerm_service_plan" "p" { sku_name = "F1" }`,
     );
     const s = buildCostStatement(r);
     expect(s?.unpriced.map((u) => u.address)).toEqual(["azurerm_service_plan.p"]);
+  });
+});
+
+describe("buildRefactorStatement — the unverifiable verdict (G3)", () => {
+  const eq = (over: Record<string, unknown> = {}) => ({
+    equivalent: false,
+    resource_set_equivalent: true,
+    arg_names_equivalent: true,
+    moves_exhaustive: true,
+    moves_detected: 1,
+    validate_passed: false,
+    fmt_clean: true,
+    uncovered_moves: [],
+    ...over,
+  });
+
+  it("reports an inconclusive proof as unverifiable, not failed", () => {
+    const st = buildRefactorStatement({
+      equivalence: eq({ verdict: "unverifiable" }),
+      provenance: [],
+      proposedUnproven: false,
+    });
+    expect(st?.verdict).toBe("equivalence-unverifiable");
+    // the load-bearing half: it must NOT claim the change alters behaviour.
+    expect(st?.asserts).toContain("could NOT BE ESTABLISHED");
+    expect(st?.does_not_assert).toContain("that the change alters behaviour");
+  });
+
+  it("still reports an ESTABLISHED violation as failed", () => {
+    const st = buildRefactorStatement({
+      equivalence: eq({ verdict: "declined" }),
+      provenance: [],
+      proposedUnproven: false,
+    });
+    expect(st?.verdict).toBe("equivalence-failed");
+  });
+
+  it("a recording made before the verdict existed still reads as failed", () => {
+    const st = buildRefactorStatement({
+      equivalence: eq(),
+      provenance: [],
+      proposedUnproven: false,
+    });
+    expect(st?.verdict).toBe("equivalence-failed");
+  });
+
+  it("a passing proof is unaffected", () => {
+    const st = buildRefactorStatement({
+      equivalence: eq({ equivalent: true, verdict: "proven", validate_passed: true }),
+      provenance: [],
+      proposedUnproven: false,
+    });
+    expect(st?.verdict).toBe("equivalence-proven");
   });
 });

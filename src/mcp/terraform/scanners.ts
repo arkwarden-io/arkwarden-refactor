@@ -236,16 +236,39 @@ function majorOf(version: string | null): number | null {
  * surfacing the pinned major lets a fix target the right schema instead of
  * breaking `plan`. Brace-matched (not a fragile single regex) so nested objects
  * don't confuse it. First declaration of a name wins (dedup across files).
+ *
+ * The block header is matched as a BLOCK, not as a substring. A plain
+ * `indexOf("required_providers")` also hit the word in a comment or a string —
+ * and then brace-matched from the next `{` ANYWHERE in the file, which is
+ * whatever block happened to come after. `fixtures/terraform-bad` says
+ * "missing required_providers (tflint)" in a header comment and was parsed as
+ * declaring providers named `bucket` and `acl`, read out of an
+ * `aws_s3_bucket` resource twenty lines below. Every consumer inherited that:
+ * the `unpinned-provider-version` rule, `terraform_version_currency` (which
+ * would go on to look `bucket` up in the registry) and the standards report,
+ * which is where it was finally noticed because it is the first surface that
+ * shows a positive COUNT rather than acting on each row.
  */
+const REQUIRED_PROVIDERS_BLOCK = /(?:^|[\s{])required_providers[\s]*\{/g;
+
+/** true when `index` sits after a `#` or `//` on its own line. */
+function inLineComment(hcl: string, index: number): boolean {
+  const lineStart = hcl.lastIndexOf("\n", index) + 1;
+  const before = hcl.slice(lineStart, index);
+  return before.includes("#") || before.includes("//");
+}
+
 export function parseRequiredProviders(hcl: string): ProviderRequirement[] {
   const out: ProviderRequirement[] = [];
   const seen = new Set<string>();
-  let searchFrom = 0;
-  for (;;) {
-    const idx = hcl.indexOf("required_providers", searchFrom);
-    if (idx === -1) break;
-    const braceStart = hcl.indexOf("{", idx);
-    if (braceStart === -1) break;
+  const header = new RegExp(REQUIRED_PROVIDERS_BLOCK);
+  let match: RegExpExecArray | null;
+  // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
+  while ((match = header.exec(hcl)) !== null) {
+    const idx = match.index;
+    if (inLineComment(hcl, idx)) continue;
+    // the brace this header itself opens — the last char of the match.
+    const braceStart = header.lastIndex - 1;
     let depth = 0;
     let end = -1;
     for (let i = braceStart; i < hcl.length; i++) {
@@ -260,7 +283,7 @@ export function parseRequiredProviders(hcl: string): ProviderRequirement[] {
     }
     if (end === -1) break;
     const body = hcl.slice(braceStart + 1, end);
-    searchFrom = end + 1;
+    header.lastIndex = end + 1;
 
     // object form: name = { source = "…", version = "…" }
     const objRe = /([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*\{([^}]*)\}/g;
@@ -866,6 +889,9 @@ export function changedTerraformFiles(cwd: string): Set<string> | null {
 }
 
 export interface RunScannersOptions {
+  /** how many times a string must repeat in one directory before the native
+   *  `repeated-literal` rule reports it. Undefined uses the pack default. */
+  repeatedLiteralThreshold?: number | undefined;
   /** the resolved tool selection. A scanner whose tool is gated/disabled
    * is reported as a `skipped` outcome (with the licence/disable reason) instead
    * of running, so `terraform_scan` and the ✗→✓ verifier see the SAME toolchain. */
@@ -918,7 +944,10 @@ export function runScanners(cwd: string, opts: RunScannersOptions = {}): Scanner
   ];
   // The native pack is never gated: it is our own code, carries no third-party
   // licence, and shells out to nothing (`scannerToolId` returns null for it).
-  return [...upstream, scanNative(cwd)];
+  return [
+    ...upstream,
+    scanNative(cwd, { repeatedLiteralThreshold: opts.repeatedLiteralThreshold }),
+  ];
 }
 
 export interface RemediationVerdict {

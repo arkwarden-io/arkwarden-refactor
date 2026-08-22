@@ -92,6 +92,86 @@ export function lineOf(hcl: string, index: number): number {
   return line;
 }
 
+/**
+ * `lineOf` for a file that is asked MANY times — one O(n) pass up front, then
+ * O(log n) per lookup, instead of O(n) per lookup.
+ *
+ * The distinction matters at estate scale rather than in the abstract. A rule
+ * that reports a line per site (`repeated-literal` above all — every string in
+ * value position is a site) calls `lineOf` once per site, and each of those
+ * calls rescans the file from index 0. That is O(n·sites), which on a generated
+ * or vendored `.tf` of a few thousand declarations is seconds of wall-clock
+ * inside a scan that should be milliseconds. Same answers, same order; only the
+ * cost changes.
+ *
+ * Prefer `lineOf` for a handful of lookups — building the index is not free, and
+ * a rule that reports one anchor per file has nothing to amortise it over.
+ */
+export interface LineMap {
+  /** 1-based line number of `index`. */
+  lineAt(index: number): number;
+}
+
+export function createLineMap(hcl: string): LineMap {
+  // starts[k] is the index of the first character of line k+1, so the line for
+  // an index is the position of the last start at or below it.
+  const starts: number[] = [0];
+  for (let i = 0; i < hcl.length; i++) if (hcl[i] === "\n") starts.push(i + 1);
+  return {
+    lineAt(index: number): number {
+      // clamp so the contract matches `lineOf`, which treats an out-of-range
+      // index as the end of the file rather than throwing.
+      const target = index < 0 ? 0 : index > hcl.length ? hcl.length : index;
+      let lo = 0;
+      let hi = starts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (starts[mid]! <= target) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo + 1;
+    },
+  };
+}
+
+/**
+ * The last non-whitespace character before `index`, or "" at the start of the
+ * file.
+ *
+ * Shared because two rules decide what a `{` or a `"` MEANS by looking at what
+ * precedes it — a brace after `=` opens an object literal, one after a block
+ * header opens a body; a string after `=`/`(`/`,`/`[` is a value, anywhere else
+ * it is a name. Two copies of that test would be two places for the answer to
+ * drift.
+ */
+export function precedingChar(hcl: string, index: number): string {
+  for (let i = index - 1; i >= 0; i--) {
+    const ch = hcl[i]!;
+    if (ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r") return ch;
+  }
+  return "";
+}
+
+/**
+ * The index of the closing quote of the string literal opening at `openQuote`,
+ * escape-aware. Interpolations are NOT descended into — a caller that cares
+ * rejects an interpolated literal wholesale, so there is nothing to gain from
+ * parsing its inside. Falls back to the last index when the string never closes
+ * (a truncated file), which keeps the caller's scan advancing rather than
+ * looping.
+ */
+export function stringEnd(hcl: string, openQuote: number): number {
+  for (let i = openQuote + 1; i < hcl.length; i++) {
+    const ch = hcl[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === '"') return i;
+  }
+  return hcl.length - 1;
+}
+
 /** A top-level block (`resource "aws_s3_bucket" "b" { … }`) with its source span. */
 export interface HclBlock {
   /** the block keyword — `resource`, `action`, `list`, … */

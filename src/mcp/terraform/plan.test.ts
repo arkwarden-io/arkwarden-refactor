@@ -10,8 +10,11 @@ import {
   classifyDestructive,
   comparePlanStability,
   computeBlastRadius,
+  isNoOpPlan,
   isPureMovePlan,
   moduleAddressOf,
+  movedAddresses,
+  parseTerraformPlanFile,
   parseTerraformPlanJson,
   type RootPlan,
   resourceTypeOf,
@@ -395,5 +398,81 @@ describe("aggregatePlans (empty input)", () => {
       idempotent: true,
       moved: [],
     });
+  });
+});
+
+describe("parseTerraformPlanFile (plan file JSON)", () => {
+  const doc = JSON.stringify({
+    format_version: "1.2",
+    terraform_version: "1.9.8",
+    resource_changes: [
+      {
+        address: "module.data.aws_s3_bucket.this",
+        previous_address: "aws_s3_bucket.data",
+        mode: "managed",
+        type: "aws_s3_bucket",
+        name: "this",
+        change: {
+          actions: ["no-op"],
+          before: { bucket: "b", id: "b" },
+          after: { bucket: "b", id: "b" },
+          after_unknown: {},
+        },
+      },
+      {
+        address: "data.aws_caller_identity.current",
+        mode: "data",
+        type: "aws_caller_identity",
+        name: "current",
+        change: { actions: ["read"], before: null, after: null, after_unknown: {} },
+      },
+    ],
+  });
+
+  it("reads addresses, previous_address, mode and the before/after maps", () => {
+    const p = parseTerraformPlanFile(doc);
+    expect(p.formatVersion).toBe("1.2");
+    expect(p.terraformVersion).toBe("1.9.8");
+    expect(p.resourceChanges).toHaveLength(2);
+    const [first] = p.resourceChanges;
+    expect(first?.previousAddress).toBe("aws_s3_bucket.data");
+    expect(first?.before).toEqual({ bucket: "b", id: "b" });
+  });
+
+  it("reports moved managed resources, ignoring data sources", () => {
+    expect(movedAddresses(parseTerraformPlanFile(doc))).toEqual([
+      { address: "module.data.aws_s3_bucket.this", previousAddress: "aws_s3_bucket.data" },
+    ]);
+  });
+
+  it("isNoOpPlan passes a clean refactor and ignores data-source reads", () => {
+    expect(isNoOpPlan(parseTerraformPlanFile(doc))).toBe(true);
+  });
+
+  it("isNoOpPlan FAILS on an in-place update — the correction to '0 add/destroy/replace'", () => {
+    // adopting a third-party module forces `enable_dns_hostnames`/a Name tag:
+    // zero adds, zero destroys, zero replaces — and still not a no-op.
+    const updated = JSON.stringify({
+      resource_changes: [
+        {
+          address: "module.vpc.aws_vpc.this",
+          mode: "managed",
+          type: "aws_vpc",
+          name: "this",
+          change: {
+            actions: ["update"],
+            before: { enable_dns_hostnames: false },
+            after: { enable_dns_hostnames: true },
+            after_unknown: {},
+          },
+        },
+      ],
+    });
+    expect(isNoOpPlan(parseTerraformPlanFile(updated))).toBe(false);
+  });
+
+  it("degrades to an empty change set rather than throwing on a plan-shaped stranger", () => {
+    expect(parseTerraformPlanFile("{}").resourceChanges).toEqual([]);
+    expect(parseTerraformPlanFile('{"resource_changes":"nope"}').resourceChanges).toEqual([]);
   });
 });

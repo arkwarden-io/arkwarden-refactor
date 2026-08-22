@@ -358,3 +358,133 @@ export function aggregatePlans(roots: RootPlan[]): AggregatedPlan {
     moved,
   };
 }
+
+// --- plan FILE json (`terraform show -json`) --------------------------------
+
+/**
+ * The SECOND plan parser, and deliberately not merged with the first.
+ *
+ * `parseTerraformPlanJson` above reads the machine-readable UI *event stream*
+ * (`terraform plan -json`): a sequence of log lines that says what Terraform
+ * decided. It answers "how many things change, and are any of them
+ * destructive?" — enough for the blast-radius and destroy-block gates.
+ *
+ * This one reads the plan FILE rendered as JSON (`terraform show -json tfplan`):
+ * a single document carrying, per resource, the FULL before and after attribute
+ * maps. That is a different question — "did any attribute's VALUE change?" —
+ * and it is the input the attribute-fidelity check (G2) and the plan-pair
+ * matcher ([[planPairs]]) need. The event stream simply does not contain the
+ * values, so no amount of extending the first parser gets us there.
+ *
+ * Merging them would mean one function with two disjoint input shapes and two
+ * disjoint outputs. They stay separate.
+ *
+ * Shape reference (`format_version` 1.x):
+ * https://developer.hashicorp.com/terraform/internals/json-format
+ */
+
+/** One entry of the plan file's `resource_changes[]`. */
+export interface PlanResourceChange {
+  /** full address including module path and instance key. */
+  address: string;
+  /** set by Terraform when a `moved {}` block relocated this resource. THE
+   * observation that distinguishes "moved cleanly" from "nothing happened" —
+   * both otherwise present as an empty plan. */
+  previousAddress: string | null;
+  /** `managed` or `data`. Only managed resources describe infrastructure we own;
+   * data sources are reads and never participate in a move. */
+  mode: string;
+  type: string;
+  name: string;
+  /** e.g. `["no-op"]`, `["create"]`, `["delete"]`, `["delete","create"]`. */
+  actions: string[];
+  /** attribute map as it exists in state (null for a create). */
+  before: Record<string, unknown> | null;
+  /** attribute map as planned (null for a delete). */
+  after: Record<string, unknown> | null;
+  /** mirror of `after` carrying `true` at every value not known until apply.
+   * Ignoring this is the classic way to get plan comparison wrong: a new
+   * resource's `id`/`arn` are KNOWN in `before` (they are in state) and UNKNOWN
+   * in `after`, so a naive comparison marks every pair as different. */
+  afterUnknown: unknown;
+}
+
+export interface PlanFile {
+  formatVersion: string;
+  terraformVersion: string;
+  resourceChanges: PlanResourceChange[];
+}
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Parse `terraform show -json <planfile>` output. Tolerant by design: a missing
+ * or malformed `resource_changes` yields an empty list rather than throwing, so
+ * a caller degrades to "no comparison available" (which the verdict layer
+ * reports as unverifiable) instead of failing the run. Malformed JSON is the
+ * one hard error — that means we were handed something that is not a plan.
+ */
+export function parseTerraformPlanFile(stdout: string): PlanFile {
+  const doc = asRecord(JSON.parse(stdout));
+  const raw = doc?.resource_changes;
+  const resourceChanges: PlanResourceChange[] = [];
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      const rc = asRecord(entry);
+      if (!rc) continue;
+      const change = asRecord(rc.change);
+      const actions = Array.isArray(change?.actions) ? change.actions.map(String) : [];
+      const address = typeof rc.address === "string" ? rc.address : "";
+      if (address === "") continue;
+      resourceChanges.push({
+        address,
+        previousAddress: typeof rc.previous_address === "string" ? rc.previous_address : null,
+        mode: typeof rc.mode === "string" ? rc.mode : "managed",
+        type: typeof rc.type === "string" ? rc.type : resourceTypeOf(address),
+        name: typeof rc.name === "string" ? rc.name : "",
+        actions,
+        before: asRecord(change?.before),
+        after: asRecord(change?.after),
+        afterUnknown: change?.after_unknown,
+      });
+    }
+  }
+  return {
+    formatVersion: typeof doc?.format_version === "string" ? doc.format_version : "",
+    terraformVersion: typeof doc?.terraform_version === "string" ? doc.terraform_version : "",
+    resourceChanges,
+  };
+}
+
+/**
+ * The O1 pass condition, corrected. The scope doc's "0 add / 0 destroy /
+ * 0 replace" is necessary but NOT sufficient: adopting a third-party module
+ * frequently forces in-place UPDATES (a `Name` tag, `enable_dns_hostnames`)
+ * that satisfy it while plainly not being a no-op. The gate is zero changes of
+ * any kind — every managed resource's action is exactly `["no-op"]`.
+ *
+ * Moves are not an exception to that: a resource relocated by a `moved {}`
+ * block still plans as `no-op`, carrying `previous_address`. So a clean refactor
+ * passes here, and `movedAddresses` reports which resources moved — the
+ * distinction between "moved cleanly" and "the engine did nothing", which an
+ * empty plan alone cannot tell you.
+ */
+export function isNoOpPlan(plan: PlanFile): boolean {
+  return plan.resourceChanges
+    .filter((rc) => rc.mode === "managed")
+    .every((rc) => rc.actions.length === 1 && rc.actions[0] === "no-op");
+}
+
+/** managed resources the plan reports as relocated, with where they came from. */
+export function movedAddresses(plan: PlanFile): { address: string; previousAddress: string }[] {
+  const out: { address: string; previousAddress: string }[] = [];
+  for (const rc of plan.resourceChanges) {
+    if (rc.mode !== "managed" || rc.previousAddress === null) continue;
+    out.push({ address: rc.address, previousAddress: rc.previousAddress });
+  }
+  return out;
+}

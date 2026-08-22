@@ -105,8 +105,10 @@ export const Inputs = type({
   "allowed_paths?": type.string.or("undefined"),
   "base_branch?": type.string.or("undefined"),
   "allow_replace?": type.string.or("undefined"),
+  "allow_major_upgrade?": type.string.or("undefined"),
   "protected_paths?": type.string.or("undefined"),
   "autonomy_threshold?": type.string.or("undefined"),
+  "repeated_literal_threshold?": type.string.or("undefined"),
   "required_controls?": type.string.or("undefined"),
   "gitleaks?": type.string.or("undefined"),
   "cost_increase_block_usd?": type.string.or("undefined"),
@@ -204,8 +206,10 @@ function resolveNonPromptInputs() {
     allowed_paths: core.getInput("allowed_paths") || undefined,
     base_branch: core.getInput("base_branch") || undefined,
     allow_replace: core.getInput("allow_replace") || undefined,
+    allow_major_upgrade: core.getInput("allow_major_upgrade") || undefined,
     protected_paths: core.getInput("protected_paths") || undefined,
     autonomy_threshold: core.getInput("autonomy_threshold") || undefined,
+    repeated_literal_threshold: core.getInput("repeated_literal_threshold") || undefined,
     required_controls: core.getInput("required_controls") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
@@ -247,6 +251,24 @@ function parseGrouping(raw: string | undefined): "file" | "rule" | undefined {
 const SEVERITY_VALUES = new Set(["critical", "high", "medium", "low", "info"]);
 
 /** parse the severity_threshold input; undefined when unset or not a valid level. */
+/**
+ * The `repeated_literal_threshold` input as a positive integer.
+ *
+ * Anything unusable — blank, non-numeric, zero, negative, fractional — falls
+ * back to the rule's own default rather than throwing. A malformed number here
+ * is a style knob set wrong, and failing the whole run over it would be a worse
+ * outcome than reporting on the default. Values below 2 are refused as well as
+ * clamped: a threshold of 1 makes every string in the repo a finding, which is
+ * not a setting anyone means.
+ */
+function parseRepeatThreshold(raw: string | undefined): number | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < 2) return undefined;
+  return n;
+}
+
 function parseSeverityThreshold(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const v = raw.trim().toLowerCase();
@@ -523,6 +545,10 @@ export function resolvePayload(
     autonomyThreshold: parseSeverityThreshold(
       inputs.autonomy_threshold ?? fileConfig.autonomy_threshold,
     ),
+    // how many copies of a string literal in one directory make it a `local`.
+    repeatedLiteralThreshold: parseRepeatThreshold(
+      inputs.repeated_literal_threshold ?? fileConfig.repeated_literal_threshold,
+    ),
     // compliance controls that must have NO open finding — a finding mapping to
     // one fails the gate regardless of severity (the "required controls" policy:
     // binds the crosswalk to the gate). Matched by framework / control /
@@ -614,6 +640,11 @@ export function resolvePayload(
     // — consumed by the destroy-block guardrail (mcp/guardrails.ts). Unset means
     // no destructive change to a stateful resource is permitted.
     allowReplace: parseAllowReplace(inputs.allow_replace),
+    // provider/module names whose constraint may cross a major — consumed by
+    // the major-bump guardrail (mcp/guardrails.ts). Unset means no constraint
+    // may cross a major without a human. Same comma/glob syntax as
+    // allow_replace, so one mental model covers both escape hatches.
+    allowMajorUpgrade: parseAllowReplace(inputs.allow_major_upgrade),
     // org-specific review policy + FP precedents from the workflow file
     // (owner-controlled, same trust surface as repo settings). merged into the
     // Review mode instructions in main() via mergeReviewModeInstructions.

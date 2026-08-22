@@ -1,10 +1,4 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,9 +19,7 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(
-      fn: (params: T) => Promise<R>,
-    ): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -46,8 +38,8 @@ import {
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
 } from "#app/mcp/terraform/tools";
-import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { concernId } from "#app/mcp/terraform/types";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { parseToolSelection } from "#app/utils/toolSelection";
 
 // --- fake subprocess plumbing ----------------------------------------------
@@ -60,11 +52,7 @@ interface FakeSpawnResult {
   missing?: boolean;
 }
 
-type SpawnDispatch = (
-  cmd: string,
-  args: string[],
-  cwd: string,
-) => FakeSpawnResult;
+type SpawnDispatch = (cmd: string, args: string[], cwd: string) => FakeSpawnResult;
 
 const MISSING: FakeSpawnResult = { missing: true };
 let dispatch: SpawnDispatch = () => MISSING;
@@ -112,20 +100,16 @@ function runTool(
   toolDef: { execute: unknown },
   params: Record<string, unknown> = {},
 ): Promise<RawToolResult> {
-  const fn = toolDef.execute as (
-    p: Record<string, unknown>,
-  ) => Promise<RawToolResult>;
+  const fn = toolDef.execute as (p: Record<string, unknown>) => Promise<RawToolResult>;
   return fn(params);
 }
 
 /** type-tightened indexed access (keeps `noUncheckedIndexedAccess` happy
  * without non-null assertions). */
 function at<T = Record<string, unknown>>(value: unknown, index: number): T {
-  if (!Array.isArray(value))
-    throw new Error(`expected an array, got ${typeof value}`);
+  if (!Array.isArray(value)) throw new Error(`expected an array, got ${typeof value}`);
   const item = value[index] as T | undefined;
-  if (item === undefined)
-    throw new Error(`expected an element at index ${index}`);
+  if (item === undefined) throw new Error(`expected an element at index ${index}`);
   return item;
 }
 
@@ -141,31 +125,25 @@ beforeEach(() => {
   // tflint --init it sets up would be silently skipped).
   clearScannerCache();
   spawnSyncMock.mockReset();
-  spawnSyncMock.mockImplementation(
-    (cmd: unknown, args: unknown, opts: unknown) => {
-      const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");
-      const r = dispatch(
-        String(cmd),
-        Array.isArray(args) ? (args as string[]) : [],
-        cwd,
-      );
-      if (r.missing) {
-        return {
-          error: Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), {
-            code: "ENOENT",
-          }),
-          status: null,
-          stdout: "",
-          stderr: "",
-        };
-      }
+  spawnSyncMock.mockImplementation((cmd: unknown, args: unknown, opts: unknown) => {
+    const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");
+    const r = dispatch(String(cmd), Array.isArray(args) ? (args as string[]) : [], cwd);
+    if (r.missing) {
       return {
-        status: r.status ?? 0,
-        stdout: r.stdout ?? "",
-        stderr: r.stderr ?? "",
+        error: Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), {
+          code: "ENOENT",
+        }),
+        status: null,
+        stdout: "",
+        stderr: "",
       };
-    },
-  );
+    }
+    return {
+      status: r.status ?? 0,
+      stdout: r.stdout ?? "",
+      stderr: r.stderr ?? "",
+    };
+  });
 });
 
 afterEach(() => {
@@ -223,18 +201,12 @@ const TRIVY_CRITICAL: FakeSpawnResult = {
 };
 const CLEAN_JSON: FakeSpawnResult = { status: 0, stdout: "{}" };
 
-function scannersDispatch(
-  over: Partial<Record<string, FakeSpawnResult>> = {},
-): SpawnDispatch {
+function scannersDispatch(over: Partial<Record<string, FakeSpawnResult>> = {}): SpawnDispatch {
   return (cmd, args) => {
-    if (cmd === "terraform" && args[0] === "fmt")
-      return over.fmt ?? FMT_UNFORMATTED;
-    if (cmd === "terraform" && args[0] === "init")
-      return over.init ?? { status: 0 };
-    if (cmd === "terraform" && args[0] === "validate")
-      return over.validate ?? VALIDATE_ERROR;
-    if (cmd === "terraform" && args[0] === "providers")
-      return over.providers ?? MISSING;
+    if (cmd === "terraform" && args[0] === "fmt") return over.fmt ?? FMT_UNFORMATTED;
+    if (cmd === "terraform" && args[0] === "init") return over.init ?? { status: 0 };
+    if (cmd === "terraform" && args[0] === "validate") return over.validate ?? VALIDATE_ERROR;
+    if (cmd === "terraform" && args[0] === "providers") return over.providers ?? MISSING;
     if (cmd === "tflint") return over.tflint ?? TFLINT_ISSUE;
     if (cmd === "trivy") return over.trivy ?? TRIVY_CRITICAL;
     if (cmd === "checkov") return over.checkov ?? MISSING;
@@ -242,17 +214,20 @@ function scannersDispatch(
   };
 }
 
-const FMT_CONCERN_ID = concernId(
-  "terraform-fmt",
-  "unformatted",
-  "main.tf",
-  null,
-);
+const FMT_CONCERN_ID = concernId("terraform-fmt", "unformatted", "main.tf", null);
 
 // ============================================================================
 
 describe("TerraformScanTool", () => {
-  const tf = 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
+  // A COMPLETE root, not just a resource. A bare resource block with no version
+  // constraints anywhere trips `missing-required-version` /
+  // `missing-required-providers` — correctly — and these tests assert exact
+  // concern counts for the scanner aggregation, so the fixture is completed
+  // rather than the counts padded with findings the tests are not about.
+  const tf =
+    'terraform {\n  required_version = ">= 1.9.0"\n\n  required_providers {\n' +
+    '    aws = {\n      source  = "hashicorp/aws"\n      version = "~> 5.0"\n    }\n  }\n}\n\n' +
+    'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
 
   it("aggregates concerns from every scanner, groups by file, and reports skips", async () => {
     const cwd = makeDir({ "main.tf": tf });
@@ -317,10 +292,7 @@ describe("TerraformScanTool", () => {
     expect(result.refusal_candidates).toHaveLength(1);
     // a preventive control per distinct rule.
     expect(Object.keys(result.prevention as Record<string, unknown>)).toEqual(
-      expect.arrayContaining([
-        "trivy:AVD-AWS-0001",
-        "tflint:terraform_unused_declarations",
-      ]),
+      expect.arrayContaining(["trivy:AVD-AWS-0001", "tflint:terraform_unused_declarations"]),
     );
   });
 
@@ -338,9 +310,9 @@ describe("TerraformScanTool", () => {
       expect.arrayContaining(["terraform-fmt", "terraform-validate", "trivy"]),
     );
     // it's surfaced as a licence-gated skip + in the tool_selection summary.
-    const tflintSkip = (
-      result.scanners_skipped as Array<{ source: string; reason?: string }>
-    ).find((s) => s.source === "tflint");
+    const tflintSkip = (result.scanners_skipped as Array<{ source: string; reason?: string }>).find(
+      (s) => s.source === "tflint",
+    );
     expect(tflintSkip?.reason).toMatch(/licence-gated/i);
     expect(result.tool_selection).toMatchObject({
       licence_gated: expect.arrayContaining(["tflint"]),
@@ -360,8 +332,7 @@ describe("TerraformScanTool", () => {
 
     expect(result.scanners_ran).toContain("tflint");
     // tflint is no longer gated (it was opted in); terraform_mcp still is.
-    const gated = (result.tool_selection as { licence_gated: string[] })
-      .licence_gated;
+    const gated = (result.tool_selection as { licence_gated: string[] }).licence_gated;
     expect(gated).not.toContain("tflint");
   });
 
@@ -375,9 +346,9 @@ describe("TerraformScanTool", () => {
     const result = await runTool(TerraformScanTool(ctx));
 
     expect(result.scanners_ran).not.toContain("trivy");
-    const trivySkip = (
-      result.scanners_skipped as Array<{ source: string; reason?: string }>
-    ).find((s) => s.source === "trivy");
+    const trivySkip = (result.scanners_skipped as Array<{ source: string; reason?: string }>).find(
+      (s) => s.source === "trivy",
+    );
     expect(trivySkip?.reason).toMatch(/disabled via tools_enabled/);
     expect(result.tool_selection).toMatchObject({
       disabled: expect.arrayContaining(["trivy"]),
@@ -427,19 +398,12 @@ describe("TerraformScanTool", () => {
     const cwd = makeDir({ "main.tf": tf });
     const scanners = scannersDispatch();
     dispatch = (cmd, args, dir) => {
-      if (
-        cmd === "git" &&
-        args[0] === "rev-parse" &&
-        args.includes("origin/HEAD")
-      ) {
+      if (cmd === "git" && args[0] === "rev-parse" && args.includes("origin/HEAD")) {
         return { status: 0, stdout: "origin/main\n" };
       }
-      if (cmd === "git" && args[0] === "merge-base")
-        return { status: 0, stdout: "abc123\n" };
-      if (cmd === "git" && args.includes("--show-prefix"))
-        return { status: 0, stdout: "\n" };
-      if (cmd === "git" && args[0] === "diff")
-        return { status: 0, stdout: "other.tf\n" };
+      if (cmd === "git" && args[0] === "merge-base") return { status: 0, stdout: "abc123\n" };
+      if (cmd === "git" && args.includes("--show-prefix")) return { status: 0, stdout: "\n" };
+      if (cmd === "git" && args[0] === "diff") return { status: 0, stdout: "other.tf\n" };
       return scanners(cmd, args, dir);
     };
     const ctx = makeCtx(cwd);
@@ -537,18 +501,22 @@ describe("TerraformScanTool", () => {
 
       await runTool(TerraformScanTool(ctx));
 
-      const tflintCalls = spawnSyncMock.mock.calls.filter(
-        (call) => call[0] === "tflint",
-      );
-      expect(
-        tflintCalls.some((call) => (call[1] as string[])[0] === "--init"),
-      ).toBe(true);
+      const tflintCalls = spawnSyncMock.mock.calls.filter((call) => call[0] === "tflint");
+      expect(tflintCalls.some((call) => (call[1] as string[])[0] === "--init")).toBe(true);
     },
   );
 });
 
 describe("TerraformAssessTool — toolchain transparency (read-only surface)", () => {
-  const tf = 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
+  // A COMPLETE root, not just a resource. A bare resource block with no version
+  // constraints anywhere trips `missing-required-version` /
+  // `missing-required-providers` — correctly — and these tests assert exact
+  // concern counts for the scanner aggregation, so the fixture is completed
+  // rather than the counts padded with findings the tests are not about.
+  const tf =
+    'terraform {\n  required_version = ">= 1.9.0"\n\n  required_providers {\n' +
+    '    aws = {\n      source  = "hashicorp/aws"\n      version = "~> 5.0"\n    }\n  }\n}\n\n' +
+    'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
 
   it("surfaces the licence-gated tool in tool_selection on a bare (default-gate) run", async () => {
     const cwd = makeDir({ "main.tf": tf });
@@ -578,9 +546,9 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
 
     const result = await runTool(TerraformAssessTool(ctx));
 
-    expect(
-      (result.tool_selection as { unknown_tokens: string[] }).unknown_tokens,
-    ).toEqual(["nope"]);
+    expect((result.tool_selection as { unknown_tokens: string[] }).unknown_tokens).toEqual([
+      "nope",
+    ]);
   });
 });
 
@@ -640,11 +608,7 @@ describe("TerraformValidateTool", () => {
     const result = await runTool(TerraformValidateTool(ctx));
 
     expect(result.passed).toBe(false);
-    expect(result.checks_ran).toEqual([
-      "terraform-fmt",
-      "terraform-validate",
-      "tflint",
-    ]);
+    expect(result.checks_ran).toEqual(["terraform-fmt", "terraform-validate", "tflint"]);
     expect(at(result.remaining_issues, 0)).toMatchObject({
       rule_id: "terraform-fmt:unformatted",
       location: { file: "main.tf" },
@@ -712,8 +676,7 @@ describe("TerraformValidateTool", () => {
 
   it("cross-checks written arguments against the installed provider schema", async () => {
     const cwd = makeDir({
-      "main.tf":
-        'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  bukcet_typo = "y"\n}\n',
+      "main.tf": 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  bukcet_typo = "y"\n}\n',
     });
     const schema = JSON.stringify({
       provider_schemas: {
@@ -780,11 +743,7 @@ describe("TerraformVerifyRemediationTool", () => {
       confidence: "low",
     });
     expect(result.regressions_note).toBeUndefined();
-    expect(result.scanners_ran).toEqual([
-      "terraform-fmt",
-      "terraform-validate",
-      "infraweaver",
-    ]);
+    expect(result.scanners_ran).toEqual(["terraform-fmt", "terraform-validate", "infraweaver"]);
   });
 
   it("reports a regression when the fix introduced a concern absent from the baseline", async () => {
@@ -877,8 +836,7 @@ describe("InfracostDiffTool", () => {
 
   it("auto-skips (with the stderr excerpt) when infracost exits non-zero", async () => {
     process.env.INFRACOST_API_KEY = "ico-key";
-    dispatch = (cmd) =>
-      cmd === "infracost" ? { status: 1, stderr: "boom: bad key" } : MISSING;
+    dispatch = (cmd) => (cmd === "infracost" ? { status: 1, stderr: "boom: bad key" } : MISSING);
     const result = await runTool(InfracostDiffTool(makeCtx(makeDir())));
     expect(result).toMatchObject({ ok: false, code: "infracost_failed" });
     expect(result.detail).toMatch(/boom: bad key/);
@@ -886,8 +844,7 @@ describe("InfracostDiffTool", () => {
 
   it("auto-skips when the breakdown output is not JSON", async () => {
     process.env.INFRACOST_API_KEY = "ico-key";
-    dispatch = (cmd) =>
-      cmd === "infracost" ? { status: 0, stdout: "not json" } : MISSING;
+    dispatch = (cmd) => (cmd === "infracost" ? { status: 0, stdout: "not json" } : MISSING);
     const result = await runTool(InfracostDiffTool(makeCtx(makeDir())));
     expect(result).toMatchObject({ ok: false, code: "infracost_parse_error" });
   });
@@ -917,15 +874,10 @@ describe("InfracostDiffTool", () => {
         const inWorktree = dir.replace(/\\/g, "/").includes("infracost-base-");
         return { status: 0, stdout: inWorktree ? baseline : current };
       }
-      if (
-        cmd === "git" &&
-        args[0] === "rev-parse" &&
-        args.includes("origin/HEAD")
-      ) {
+      if (cmd === "git" && args[0] === "rev-parse" && args.includes("origin/HEAD")) {
         return { status: 0, stdout: "origin/main\n" };
       }
-      if (cmd === "git" && args.includes("--show-prefix"))
-        return { status: 0, stdout: "" };
+      if (cmd === "git" && args.includes("--show-prefix")) return { status: 0, stdout: "" };
       if (cmd === "git" && args[0] === "worktree") return { status: 0 };
       return MISSING;
     };
@@ -979,8 +931,7 @@ describe("InfracostDiffTool", () => {
 });
 
 describe("TerraformEmitSarifTool", () => {
-  const fmtOnly = () =>
-    scannersDispatch({ validate: CLEAN_JSON, tflint: MISSING, trivy: MISSING });
+  const fmtOnly = () => scannersDispatch({ validate: CLEAN_JSON, tflint: MISSING, trivy: MISSING });
 
   it("writes a SARIF report to the default path in the workspace", async () => {
     const cwd = makeDir({ "main.tf": "x\n" });
@@ -1000,9 +951,7 @@ describe("TerraformEmitSarifTool", () => {
       runs?: { results?: { ruleId?: string }[] }[];
     };
     expect(sarif.version).toBe("2.1.0");
-    expect(
-      at(at<{ results?: unknown }>(sarif.runs, 0).results, 0),
-    ).toMatchObject({
+    expect(at(at<{ results?: unknown }>(sarif.runs, 0).results, 0)).toMatchObject({
       ruleId: "terraform-fmt:unformatted",
     });
   });
@@ -1014,9 +963,7 @@ describe("TerraformEmitSarifTool", () => {
 
     await runTool(TerraformEmitSarifTool(ctx), { output_path: "custom.sarif" });
 
-    expect(ctx.toolState.scanSession?.emittedSarifPath).toBe(
-      join(cwd, "custom.sarif"),
-    );
+    expect(ctx.toolState.scanSession?.emittedSarifPath).toBe(join(cwd, "custom.sarif"));
   });
 
   it("resolves a relative output_path against the workspace and an in-workspace absolute one as-is", async () => {
@@ -1124,9 +1071,7 @@ describe("TerraformPlanTool", () => {
   ].join("\n");
 
   it("auto-skips when no cloud credentials are detected", async () => {
-    const result = await runTool(
-      TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))),
-    );
+    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
     expect(result).toMatchObject({
       ok: false,
       code: "no_cloud_credentials",
@@ -1137,9 +1082,7 @@ describe("TerraformPlanTool", () => {
   it("auto-skips when terraform is not installed", async () => {
     process.env.AWS_ACCESS_KEY_ID = "akia";
     dispatch = () => MISSING;
-    const result = await runTool(
-      TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))),
-    );
+    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
     expect(result).toMatchObject({
       ok: false,
       code: "terraform_not_installed",
@@ -1152,9 +1095,7 @@ describe("TerraformPlanTool", () => {
       cmd === "terraform" && args[0] === "init"
         ? { status: 1, stderr: "backend init error" }
         : MISSING;
-    const result = await runTool(
-      TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))),
-    );
+    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
     expect(result).toMatchObject({ ok: false, code: "terraform_init_failed" });
     expect(result.detail).toMatch(/backend init error/);
   });
@@ -1163,13 +1104,10 @@ describe("TerraformPlanTool", () => {
     process.env.AWS_ACCESS_KEY_ID = "akia";
     dispatch = (cmd, args) => {
       if (cmd === "terraform" && args[0] === "init") return { status: 0 };
-      if (cmd === "terraform" && args[0] === "plan")
-        return { status: 1, stderr: "no backend" };
+      if (cmd === "terraform" && args[0] === "plan") return { status: 1, stderr: "no backend" };
       return MISSING;
     };
-    const result = await runTool(
-      TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))),
-    );
+    const result = await runTool(TerraformPlanTool(makeCtx(makeDir({ "main.tf": "x" }))));
     expect(result).toMatchObject({ ok: false, code: "terraform_plan_failed" });
   });
 
@@ -1199,9 +1137,7 @@ describe("TerraformPlanTool", () => {
       idempotent: true,
       needs_human: true,
     });
-    expect(result.destructive).toEqual([
-      { address: "aws_db_instance.db", action: "delete" },
-    ]);
+    expect(result.destructive).toEqual([{ address: "aws_db_instance.db", action: "delete" }]);
     expect(result.stateful_destructive).toEqual([
       {
         address: "aws_db_instance.db",
@@ -1464,13 +1400,11 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
         return { status: 0, stdout: "origin/main\n" };
       }
       if (args[0] === "merge-base") return { status: 1 }; // falls back to the base ref
-      if (args.includes("--show-prefix"))
-        return { status: 0, stdout: "infra/\n" };
+      if (args.includes("--show-prefix")) return { status: 0, stdout: "infra/\n" };
       if (args[0] === "diff") {
         return {
           status: 0,
-          stdout:
-            "infra/main.tf\ninfra/envs/prod.tfvars\nother/root.tf\nREADME.md\n",
+          stdout: "infra/main.tf\ninfra/envs/prod.tfvars\nother/root.tf\nREADME.md\n",
         };
       }
       return MISSING;

@@ -14,19 +14,10 @@
  * matching the pure stance of the evidence builder, and keeping diffs meaningful.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import type { EvidenceSubject } from "@infraweaver-io/attest/envelope";
-import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
-import { type } from "arktype";
 import { OSCAL_FILE, PRODUCT_NAME } from "#app/brand";
-import { type AssessmentScorecard, runAssessmentPipeline } from "#app/mcp/assess";
+import type { AssessmentScorecard } from "#app/mcp/assess";
 import type { CrosswalkReport } from "#app/mcp/crosswalk";
-import type { LocalToolContext } from "#app/mcp/localContext";
-import { execute, tool, toolOk } from "#app/mcp/shared";
-import type { Severity } from "#app/mcp/terraform/types";
-import { log } from "#app/utils/cli";
-import { githubContext } from "#app/utils/env";
 import packageJson from "#package.json" with { type: "json" };
 
 export const OSCAL_VERSION = "1.1.2" as const;
@@ -205,63 +196,3 @@ export function buildOscalAssessmentResults(args: {
 }
 
 export const DEFAULT_OSCAL_PATH = `compliance/${OSCAL_FILE}`;
-
-export const TerraformEmitOscalParams = type({
-  "output_path?": type.string.describe(
-    `where to write the OSCAL Assessment Results (default: ./${DEFAULT_OSCAL_PATH}). Commit it so the compliance/ path is the auditable, GRC-importable trail.`,
-  ),
-  "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
-    "minimum severity to include (default: the run's configured threshold, else low).",
-  ),
-});
-
-export function TerraformEmitOscalTool(ctx: LocalToolContext) {
-  return tool({
-    name: "terraform_emit_oscal",
-    description:
-      "Emit the read-only assessment as strict NIST OSCAL 1.1.2 ASSESSMENT RESULTS JSON (default " +
-      `\`${DEFAULT_OSCAL_PATH}\`) — the same indicative crosswalk assessment as ` +
-      "`terraform_emit_evidence`, but in the format a GRC tool that imports OSCAL (compliance-trestle / C2P / " +
-      "Auditree) ingests directly. Every open concern becomes a `not-satisfied` finding against the control " +
-      "objective it touches, with its five-status verdict carried as a prop; UUIDs are deterministic so " +
-      "re-runs diff cleanly. It NEVER modifies Terraform or opens a PR, and is INDICATIVE (crosswalk-derived, " +
-      "no formal assessment plan) — never an audit verdict and never a satisfied it can't code-verify. Use " +
-      "this only when a buyer's GRC tooling actually consumes OSCAL; otherwise `terraform_emit_evidence` is lighter.",
-    parameters: TerraformEmitOscalParams,
-    execute: execute(async ({ output_path, severity_threshold }) => {
-      const configured = ctx.payload.severityThreshold as Severity | undefined;
-      const threshold: Severity = severity_threshold ?? configured ?? "low";
-      const { cwd, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
-
-      // SECURITY: confine the agent-supplied path to the workspace (same guard as
-      // terraform_emit_evidence / terraform_emit_sarif).
-      const target = resolveWithinCwd(cwd, output_path ?? DEFAULT_OSCAL_PATH);
-      const gh = githubContext();
-      const doc = buildOscalAssessmentResults({
-        scorecard,
-        crosswalk,
-        subject: {
-          scanned_dir: cwd,
-          repo: gh.repository,
-          ref: gh.refName,
-          commit: gh.sha,
-        },
-        generatedAt: new Date().toISOString(),
-      });
-      // the default compliance/ dir may not exist yet on a first run.
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, `${JSON.stringify(doc, null, 2)}\n`);
-      const result = doc["assessment-results"].results[0];
-      const findings = result?.findings.length ?? 0;
-      log.info(
-        `» terraform_emit_oscal: ${scorecard.posture} — ${findings} OSCAL finding(s) → ${target}`,
-      );
-      return toolOk({
-        output_path: target,
-        posture: scorecard.posture,
-        findings,
-        oscal_version: OSCAL_VERSION,
-      });
-    }),
-  });
-}

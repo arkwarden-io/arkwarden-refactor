@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildLocalContext } from "#app/mcp/localServer";
-import { TerraformEmitEvidenceTool } from "#app/mcp/terraform/evidence";
-import { TerraformModuleDocsTool } from "#app/mcp/terraform/moduleDocs";
 import { verifyBytes } from "#app/mcp/terraform/signing";
-import { TerraformEmitVexTool } from "#app/mcp/terraform/vex";
+import { TerraformEmitEvidenceTool } from "#app/mcp/terraform/tools/emitEvidence";
+import { TerraformEmitVexTool } from "#app/mcp/terraform/tools/emitVex";
+import { TerraformModuleDocsTool } from "#app/mcp/terraform/tools/moduleDocs";
 
 /**
  * End-to-end acceptance for the signed-evidence story: run the EMIT tools

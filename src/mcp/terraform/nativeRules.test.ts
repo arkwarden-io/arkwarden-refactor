@@ -55,15 +55,37 @@ describe("the native rule registry", () => {
     }
   });
 
-  it("every rule maps to at least one crosswalk theme", () => {
+  it("every rule that makes a compliance claim maps to at least one crosswalk theme", () => {
     // A finding with no control citation is a severity with no meaning to an
     // assessor — the whole point of the crosswalk.
+    //
+    // `style` rules are the deliberate exception, and the assertion INVERTS for
+    // them rather than being dropped. A style finding is about the FORM of the
+    // code — a legacy interpolation wrapper, a variable with no description —
+    // and no control framework has anything to say about it. Forcing a citation
+    // would put NCSC Principle 5 on a missing `description`, which is exactly
+    // the forced mapping `mapConcernToControls` says an empty result is better
+    // than. Asserting they map to NOTHING is what keeps the exemption honest: a
+    // style rule whose wording drifts into matching `encryption-at-rest` fails
+    // here and forces a decision, rather than quietly inheriting a theme it did
+    // not earn.
     for (const rule of NATIVE_RULES) {
       const { themes } = mapConcernToControls({
         rule_id: `${NATIVE_SOURCE}:${rule.id}`,
         evidence: rule.asserts,
       });
-      expect(themes.length, rule.id).toBeGreaterThan(0);
+      if (rule.category === "style") expect(themes, rule.id).toEqual([]);
+      else expect(themes.length, rule.id).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps every style rule in the advisory band", () => {
+    // The exemption above is only defensible because a style rule never presents
+    // as a violation: `advisory` renders as `not-code-verifiable` and floors at
+    // `low`. A `verified` style rule would be a compliance `fail` citing no
+    // control at all — the one combination the crosswalk exists to prevent.
+    for (const rule of NATIVE_RULES) {
+      if (rule.category === "style") expect(rule.band, rule.id).toBe("advisory");
     }
   });
 });

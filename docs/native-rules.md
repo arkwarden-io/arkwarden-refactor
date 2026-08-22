@@ -3,7 +3,7 @@
 Almost everything Infraweaver reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Six findings are the exception, because no upstream scanner can produce them. They carry
+Sixteen findings are the exception, because no upstream scanner can produce them. They carry
 `source: infraweaver` and a `rule_id` of `infraweaver:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -242,16 +242,294 @@ nothing in the diff explains why.
 
 ---
 
+## `deprecated-s3-bucket-argument` — band `verified`
+
+**Asserts:** the installed AWS provider marks this `aws_s3_bucket` argument deprecated — or no longer
+declares it at all — because the **provider v4 split** moved it to a standalone resource.
+
+**Does not assert:** that the configuration is broken today, or that Infraweaver will fix it. A
+deprecated argument still plans and applies.
+
+Provider v4 took thirteen arguments off `aws_s3_bucket` and gave each one its own resource. It is the
+largest breaking change in that provider's history, and inherited estates are still full of the old
+form — because the old form keeps working: deprecated, warned about on every plan, one major away
+from not working.
+
+| Old argument on `aws_s3_bucket` | Replaced by |
+| --- | --- |
+| `acceleration_status` | `aws_s3_bucket_accelerate_configuration` |
+| `acl` | `aws_s3_bucket_acl` |
+| `cors_rule` | `aws_s3_bucket_cors_configuration` |
+| `grant` | `aws_s3_bucket_acl` (via `access_control_policy`) |
+| `lifecycle_rule` | `aws_s3_bucket_lifecycle_configuration` |
+| `logging` | `aws_s3_bucket_logging` |
+| `object_lock_configuration` | `aws_s3_bucket_object_lock_configuration` |
+| `policy` | `aws_s3_bucket_policy` |
+| `replication_configuration` | `aws_s3_bucket_replication_configuration` |
+| `request_payer` | `aws_s3_bucket_request_payment_configuration` |
+| `server_side_encryption_configuration` | `aws_s3_bucket_server_side_encryption_configuration` |
+| `versioning` | `aws_s3_bucket_versioning` |
+| `website` | `aws_s3_bucket_website_configuration` |
+
+The mapping is taken from tfedit's `awsv4upgrade` filter set and its import-ID dictionary, and it is
+the **only** thing taken from there. Whether an argument is deprecated is not read from this table —
+it is read from the installed provider, for the same reason `secret-persisted-to-state` reads the
+schema: on provider **v3** `versioning {}` is the only correct way to write it, and a finding there
+would be telling someone to break a working configuration. Checked against hashicorp/aws 5.x, the
+table and the provider's own deprecation flags agree exactly — thirteen for thirteen, no drift in
+either direction.
+
+### Severity split
+
+| Case | Severity | Why |
+| --- | --- | --- |
+| Provider marks it **deprecated** | `medium` | Plans work and warn. The clock is running. |
+| Provider no longer **declares** it | `high` | A later major removed it outright — this configuration cannot plan at all, which is a broken config rather than an ageing one. |
+
+### Why detection only
+
+Every other relocation this engine proves is a `moved {}` — a **state move**, expressible in
+reviewable code and reversible by reverting the commit. This one is not. The v4 sub-resources are
+**new state entries**, so the migration is an `import`, and rewriting the configuration without
+importing would make the next apply *destroy* the setting and recreate it.
+
+Worse, the import ID is not always derivable from the configuration. `aws_s3_bucket_acl` alone needs
+`bucket,acl` or `bucket` depending on which of two mutually exclusive arguments is set, and several
+take an `expected_bucket_owner` the configuration never mentions. tfedit — the tool that *does*
+perform this rewrite — needs tfmigrate as a companion for exactly this reason.
+
+So the rule reports precisely and offers no automated remediation. An equivalence claim we cannot
+prove is worth less than no claim, and a remediation PR that imports the wrong ID adopts the wrong
+object into state.
+
+`object_lock_configuration` is the uneven one and the finding says so: `object_lock_enabled = "Enabled"`
+becomes the **top-level** `object_lock_enabled = true` on the bucket — a string became a bool — while
+only the `rule` block moves to the new resource.
+
+### Theme lock
+
+This rule is pinned to a single crosswalk theme (`patch-currency`). The finding has to quote
+the argument it is about, and four of those argument names — `logging`, `policy`, `versioning`,
+`server_side_encryption_configuration` — are other themes' signal words. Left to prose matching,
+*"`logging` is deprecated"* would put a failed **audit-logging** control in front of an assessor,
+when the logging is still configured and only its location has changed. Mis-attributing a control
+claim is worse than citing nothing.
+
+---
+
+## `missing-required-version` / `missing-required-providers` / `unpinned-provider-version` — band `verified`
+
+These were tflint's job, and tflint is **off by default** — so a repository with no version
+constraints at all produced no finding on a default run. Promoting them makes them individually
+addressable and independently suppressible, and drops the dependency on a scanner the customer may
+not have licensed on.
+
+| Rule | Fires when |
+| --- | --- |
+| `missing-required-version` | a root declares no `required_version` in any of its `.tf` files |
+| `missing-required-providers` | a root declares no `required_providers` block |
+| `unpinned-provider-version` | a declared provider has no `version`, or one admitting more than one major |
+
+### Why `~> 5.0` is not reported
+
+A pin is a constraint confined to **one major**. `~> 5.0` floats within major 5, which is the
+ecosystem norm and is fine — flagging it would bury the cases that matter and teach people to stop
+reading the rule. `>= 4.0`, `>= 4.0, < 6.0` and a missing `version` all admit more than one major,
+so a later `init` can install a new major with no commit in the repository. That is the same test
+the push guardrail applies when it refuses a constraint change, deliberately: one definition of
+"pinned" across detection and enforcement, or the two disagree about the same file.
+
+### Scope, and the fallback that matters
+
+Reported per **root module**, not per directory. Terraform honours `required_version` in child
+modules too, but a monorepo with twenty modules would produce twenty findings for one missing line.
+A root is a directory that configures a provider or a backend — the test `discoverTerraformRoots`
+already validated against real repositories.
+
+That test classifies by what a directory *declares*, so it cannot see a root that declares neither —
+and that absence is exactly the smell. Scoping it out would leave the rule silent on its worst
+input. So when **no** directory in the tree looks like a root, every directory that declares
+infrastructure and is not called as a module by another directory is treated as one. The finding
+says which of the two routes it took, because *"it configures a provider"* is a false sentence
+about a tree that configures nothing.
+
+That classification lives in `classifyRootDirs` and is **shared** with the module-interface rules,
+not re-derived. See their section for the contradiction that made it shared.
+
+### Theme lock
+
+All three are pinned to `patch-currency`, for the **opposite** reason to the S3 rule above: they do
+not over-match, they match nothing. Their evidence talks about `required_version`,
+`required_providers` and version constraints, none of which appear in any signal list — so without
+a lock each finding would reach a compliance report citing no control at all. `patch-currency` is
+the right home rather than the nearest: an unconstrained dependency is precisely a software-currency
+control question (Cyber Essentials *Security Update Management*, CIS 7.3, NCSC Principle 5).
+
+---
+
+## `legacy-interpolation` / `legacy-block-assignment` — band `advisory`
+
+Two HCL 0.11 forms that modern Terraform still accepts and still evaluates identically:
+
+```hcl
+bucket = "${var.name}"   # legacy-interpolation      → bucket = var.name
+vars {                   # legacy-block-assignment   → vars = {
+  a = 1
+}
+```
+
+The detector is not new — it is the same `scanNormalizations` that backs
+`terraform_normalization_candidates`, the Refactor verb's companion to module extraction.
+Promoting it to rules is what makes each form individually addressable, suppressible and
+reportable; the tool and the rules cannot disagree about a file because there is one detector.
+
+### It stays quiet about anything `terraform fmt` already fixes
+
+Measured against Terraform 1.15.8, not assumed. `fmt` unwraps a redundant interpolation when it is
+the entire right-hand side of an attribute assignment **in a block body** — top level or inside a
+nested block — and leaves every other position alone:
+
+| Position | `terraform fmt` | Reported |
+| --- | --- | --- |
+| `top_level = "${var.a}"` | rewrites | no |
+| `nested_block { inner = "${e}" }` | rewrites | no |
+| `in_list = ["${var.b}"]` | leaves | **yes** |
+| `in_map = { k = "${var.c}" }` | leaves | **yes** |
+| `in_call = length("${var.d}")` | leaves | **yes** |
+| `in_ternary = c ? "${var.g}" : ""` | leaves | **yes** |
+
+Reporting the ones fmt fixes would claim credit for the formatter's work and inflate the violation
+count the standards report renders. It is the same principle that descoped block ordering to `fmt`.
+
+The **detector** still returns both — `terraform_normalization_candidates` should propose the whole
+cleanup in one pass, and there is no reason to leave half of it for a later `fmt`. Only the **rule**
+filters. Each site carries a `position` of `fmt-rewrites` or `fmt-leaves`.
+
+### One finding per site
+
+Like every other rule in the pack. This shipped as one-per-file first, justified by volume — and once
+the fmt-reachable positions are excluded that argument mostly evaporates. What is left is the handful
+of places inside map literals, lists, calls and conditionals a formatter will never touch, and a
+reviewer wants the exact lines.
+
+### Why advisory, not verified
+
+`"${expr}"` has never stopped working and carries no deprecation date. The *fact* is code-verified;
+*"this is a defect"* is a judgement, and a `medium` here would let a style preference gate a push.
+
+### What it will not report
+
+`"${a}-${b}"` and any other partial template, where the quotes are load-bearing.
+`"${literal}"`, an escaped non-interpolation. Comments and heredocs. Anything `terraform fmt`
+reaches, per the table above. And for the block form, only the small set of arguments known to be
+maps (`config`, `vars`) — the trade is missed instances, never false ones.
+
+`legacy-block-assignment` is never filtered by position: `fmt` does not add the missing `=`, and on
+modern Terraform the block form does not parse at all, so there is nothing for a formatter to reach.
+
+---
+
+## `untyped-variable` / `undocumented-variable` / `undocumented-output` — band `advisory`
+
+A module's public interface: whether its variables declare a `type`, and whether its variables and
+outputs carry a `description`. The parse is `parseModuleInterfaceSites` — the same
+`variable`/`output` reader `terraform_module_interface` and the Terratest generator use, so a rule
+and a generated `module` block can never disagree about what a module's interface *is*.
+
+### The three are not scoped the same way, on purpose
+
+| Rule | Scope | Why |
+| --- | --- | --- |
+| `undocumented-variable`, `undocumented-output` | modules only | A `description` exists for a **consumer** — the person reading the published interface, the generated README, the editor tooltip. A root module has no consumer: its variables come from `.tfvars` and CI. Reporting them asks for prose nobody opens. |
+| `untyped-variable` | everywhere, roots included | A `type` is not documentation, it is a validation contract, and it fails a bad value at plan time whether that value arrived from a calling module or a `.tfvars` file. Scoping it to modules would have been the tidier symmetry and the wrong rule. |
+
+### One definition of "root", shared
+
+A directory is a module here when it is **not** a root, by `classifyRootDirs` — the same
+classification the version-requirement rules use.
+
+That sharing is a fix, not tidiness. These rules first decided "module" for themselves by testing
+for the *absence* of a provider configuration, which called `fixtures/terraform-bad` a module at the
+same moment the version rules called it a root, and reported its variables as an undocumented public
+interface nobody consumes. Both tests were defensible alone; having two of them was the defect.
+
+### One finding per directory
+
+Same reasoning as the file-level aggregation above, and the same reasoning that scopes the
+version-requirement rules to roots: a monorepo with twenty modules and ten variables each would emit
+two hundred findings for one afternoon's work. The directory is also the unit the fix happens in —
+nobody documents one variable. The anchor is the first offending declaration, so the finding still
+lands on a real line, and the evidence lists the names (capped at eight, then *"and N more"*).
+
+### No control citation, deliberately
+
+These five style rules are the one group that maps to **no** crosswalk theme. A style finding is
+about the form of the code, and no control framework has anything to say about a missing
+`description`; forcing a citation would put NCSC Principle 5 on it, which is exactly the spurious
+mapping an empty result is better than. `nativeRules.test.ts` inverts its usual assertion for
+`category: "style"` and requires that they map to nothing — so a style rule whose wording drifts into
+matching `encryption-at-rest` fails the gate and forces a decision, rather than quietly inheriting a
+theme it did not earn. A second gate keeps every style rule in the `advisory` band, because that
+exemption is only defensible while such a finding can never present as a `fail`.
+
+---
+
+## `repeated-literal` — band `advisory`
+
+A string written as a VALUE the same way often enough in one directory that it should be a `local`.
+The point is not tidiness: a region, an account id or a naming prefix written six times gets changed
+in five of them, and the sixth is a silent defect nothing else looks for. A `local` makes the sixth
+impossible.
+
+### Three exclusions carry all the weight
+
+| Excluded | Why |
+| --- | --- |
+| Block labels and map keys | `resource "aws_s3_bucket" "a"` repeats the type in every repo on earth. It is a name, not a constant. Only strings in **value** position count — the right of an `=`, a list element, a call argument. |
+| Everything inside `terraform { }` | `required_version`, `required_providers` and `backend` forbid expressions outright. `version = local.aws_version` does not load. This is a **correctness** exclusion, not a taste one. |
+| Strings containing an interpolation | `"${var.env}-data"` is already an expression. What repeats is the template, and hoisting a template gives you the same string again. |
+
+Comments, heredoc bodies, strings under three characters and values like `"true"` / `"/"` are skipped
+too — a one-character string costs more to read as `local.x` than written out.
+
+### Scoped per directory, because that is a `local`'s scope
+
+A value appearing once in each of twelve environment roots is twelve one-shot values, not a
+repetition. Hoisting across roots needs a shared module or a variable, which is a far larger
+suggestion than this rule is entitled to make. Within a directory it **does** count across files:
+splitting `main.tf` from `buckets.tf` is ordinary, and a per-file count would miss the repetition
+that matters most.
+
+### The threshold, and why it is not two
+
+Default **3**, settable with the `repeated_literal_threshold` input or in `.infraweaver.yml`. Two
+matching strings are as often a coincidence as a constant, and a rule that fires on coincidences is
+one people switch off — which costs more than the findings it would have made. A value below 2 is
+refused and falls back to the default; a threshold of 1 makes every string in the repo a finding.
+
+The key is classified **gate-relevant**, so on a pull request it is read from the base ref rather
+than the PR's own head. Raising it hides findings, and "can hide a finding" — not "can hide a
+*gating* finding" — is the test that classification has to pass.
+
+---
+
 ## Compliance mapping
 
-All six map through the crosswalk like any other finding. `secret-persisted-to-state` lands on the
+Ten of the sixteen map through the crosswalk like any other finding; the six `style` rules
+deliberately map to nothing, for the reason their own section gives. `secret-persisted-to-state` lands on the
 existing `secrets-management` theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`); the two governance rules
 land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`), as do the two dialect rules — a tree no
 binary can apply, and a file the runner never loads, are both cases where the declared baseline is
-not what gets deployed; `deprecated-state-locking` lands on
-`patch-currency` (`SI-2`, `SA-22`) — a mechanism with an announced end date is exactly what `SA-22`
-(unsupported components) is for. Each fans out to CSF 2.0, the DORA RTS and the NCSC CAF
-automatically through the 800-53 spine.
+not what gets deployed; `deprecated-state-locking`, `deprecated-s3-bucket-argument` and the three
+version-requirement rules all land on `patch-currency` (`SI-2`, `SA-22`) — a mechanism with an
+announced end date is exactly what `SA-22` (unsupported components) is for, and a dependency whose
+version you do not control is the same question asked earlier. Four of those five are pinned to the
+theme rather than matched into it, for the two opposite reasons their own sections give. Each fans
+out to CSF 2.0, the DORA RTS and the NCSC CAF automatically through the 800-53 spine.
+
+`legacy-interpolation`, `legacy-block-assignment`, `untyped-variable`, `undocumented-variable`,
+`undocumented-output` and `repeated-literal` cite no control, and the registry test asserts that
+they cite none.
 
 `change-control` maps to **no** UK starter-pack control: Cyber Essentials and the NCSC Cloud Security
 Principles are technical-configuration frameworks, and mis-attributing a change-control claim to one
@@ -270,8 +548,11 @@ A reason is mandatory, as everywhere else.
 
 ## Coverage gaps
 
-The governance rules need only the source text, so they always run. The persisted-secret rule needs
-the provider schema; when that is unavailable (the directory is not `terraform init`-ed, or
-Terraform is not installed) it does not run, and the scan reports `infraweaver:write-only` as an
-explicit **inconclusive** entry in the verification summary rather than folding it into a silent
-"found nothing".
+The governance rules need only the source text, so they always run. **Two** rules need the provider
+schema — `secret-persisted-to-state` and `deprecated-s3-bucket-argument` — and they go blind
+together, because it is the same one input. When it is unavailable (the directory is not
+`terraform init`-ed, or Terraform is not installed) neither runs, and the scan reports
+`infraweaver:provider-schema` as an explicit **inconclusive** entry in the verification summary
+rather than folding it into a silent "found nothing". The gap is named for the shared precondition
+rather than for one rule: naming only `write-only` understated the blindness the moment the second
+rule landed.

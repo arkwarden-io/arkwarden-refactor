@@ -25,6 +25,10 @@ export interface LocalToolContext {
     | "severityThreshold"
     | "grouping"
     | "autonomyThreshold"
+    // how many copies of a string literal in one directory make it a `local`
+    // (the native `repeated-literal` rule). Honoured on the local stdio MCP
+    // server too, so a CLI session scans on the same threshold as CI.
+    | "repeatedLiteralThreshold"
     | "costIncreaseBlockUsd"
     | "moduleCatalogue"
     // resource addresses the operator allows to be destroyed/replaced. Read by
@@ -32,6 +36,7 @@ export interface LocalToolContext {
     // destroy/replace WOULD be blocked at push — moving the allow_replace gate
     // earlier so a committing mode abandons before a wasted commit/push.
     | "allowReplace"
+    | "allowMajorUpgrade"
     // the unified tool selection + module-fetch/registry credentials are honoured
     // on the local stdio MCP server too (read-only scans + private-module init).
     | "toolsEnabled"

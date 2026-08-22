@@ -22,14 +22,38 @@ import { log } from "#app/utils/cli";
 export interface ResourceSchema {
   attributes: Set<string>;
   blocks: Set<string>;
+  /**
+   * Attribute and nested-block names the INSTALLED provider marks deprecated,
+   * restricted to the ones a configuration can actually SET.
+   *
+   * Two exclusions matter. A deprecated *computed-only* attribute
+   * (`aws_s3_bucket.website_endpoint`) is a value the provider returns, not an
+   * argument anyone writes, so reporting it would be telling someone to fix a
+   * line they never wrote. And deprecation is a fact about the pinned provider
+   * version, not about a rule database — a customer still on the major where an
+   * argument is current must not be told to migrate off it.
+   */
+  deprecated: Set<string>;
 }
 
 /** resourceType → its attribute + nested-block names, across all providers. */
 export type ProvidersSchema = Map<string, ResourceSchema>;
 
+interface RawAttribute {
+  deprecated?: boolean;
+  optional?: boolean;
+  required?: boolean;
+  computed?: boolean;
+}
+/** a nested block carries its own deprecation flag INSIDE `block`, unlike an
+ *  attribute which carries it directly. Verified against
+ *  `terraform providers schema -json` for hashicorp/aws 5.x. */
+interface RawBlockType {
+  block?: { deprecated?: boolean };
+}
 interface RawBlock {
-  attributes?: Record<string, unknown>;
-  block_types?: Record<string, unknown>;
+  attributes?: Record<string, RawAttribute>;
+  block_types?: Record<string, RawBlockType>;
 }
 interface RawResourceSchema {
   block?: RawBlock;
@@ -56,14 +80,27 @@ export function parseProvidersSchema(json: string): ProvidersSchema {
   }
   for (const provider of Object.values(parsed.provider_schemas ?? {})) {
     for (const [resourceType, schema] of Object.entries(provider.resource_schemas ?? {})) {
-      const attributes = new Set(Object.keys(schema.block?.attributes ?? {}));
-      const blocks = new Set(Object.keys(schema.block?.block_types ?? {}));
+      const rawAttributes = schema.block?.attributes ?? {};
+      const rawBlocks = schema.block?.block_types ?? {};
+      const attributes = new Set(Object.keys(rawAttributes));
+      const blocks = new Set(Object.keys(rawBlocks));
+      const deprecated = new Set<string>();
+      for (const [name, a] of Object.entries(rawAttributes)) {
+        // settable only — a deprecated computed-only attribute is a value the
+        // provider returns, not an argument anyone can be asked to change.
+        if (a?.deprecated === true && (a.optional === true || a.required === true))
+          deprecated.add(name);
+      }
+      for (const [name, b] of Object.entries(rawBlocks)) {
+        if (b?.block?.deprecated === true) deprecated.add(name);
+      }
       const existing = out.get(resourceType);
       if (existing) {
         for (const a of attributes) existing.attributes.add(a);
         for (const b of blocks) existing.blocks.add(b);
+        for (const d of deprecated) existing.deprecated.add(d);
       } else {
-        out.set(resourceType, { attributes, blocks });
+        out.set(resourceType, { attributes, blocks, deprecated });
       }
     }
   }
@@ -134,7 +171,9 @@ export function TerraformProviderSchemaTool(ctx: LocalToolContext) {
     description:
       "Inspect the INSTALLED provider's schema for a resource type so a fix targets the right " +
       "arguments for the pinned provider major. Returns the resource's valid `attributes` and nested " +
-      "`blocks`; when you pass `args`, it reports which are `unknown` (would break `plan`). Requires the dir " +
+      "`blocks`, plus `deprecated` — settable arguments the provider still accepts but has marked for " +
+      "removal, which a fix should not introduce; " +
+      "when you pass `args`, it reports which are `unknown` (would break `plan`). Requires the dir " +
       "to be `terraform init`-ed (run `terraform_validate`/`terraform_plan` first); degrades green " +
       "(`ok: false`) when terraform isn't installed or the schema isn't available. Cached per run.",
     parameters: TerraformProviderSchemaParams,
@@ -168,6 +207,12 @@ export function TerraformProviderSchemaTool(ctx: LocalToolContext) {
         resource_type,
         attributes: [...res.attributes].sort(),
         blocks: [...res.blocks].sort(),
+        // Valid and DEPRECATED are different answers, and a fix that targets a
+        // deprecated argument passes `unknown_args` while writing code with an
+        // end date. The schema knows; hiding it would make this tool's whole
+        // premise — "target the right arguments for the pinned provider" —
+        // half-true.
+        deprecated: [...res.deprecated].sort(),
         ...(verdict ? { unknown_args: verdict.unknown } : {}),
       };
     }),

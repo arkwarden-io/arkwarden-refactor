@@ -152,20 +152,20 @@ describe("analyseDialect — conflicts are per-binary VIEW, not per tree", () =>
    */
   it("stays silent on a correctly dual-supported module", () => {
     const { conflicts } = analyseDialect([
-      ["main.tf", ACTION_TRIGGER],
-      ["main.tofu", ENCRYPTION],
+      { path: "main.tf", hcl: ACTION_TRIGGER },
+      { path: "main.tofu", hcl: ENCRYPTION },
     ]);
     expect(conflicts).toEqual([]);
   });
 
   it("flags OpenTofu syntax in a .tf file Terraform would load", () => {
-    const { conflicts } = analyseDialect([["main.tf", ENCRYPTION]]);
+    const { conflicts } = analyseDialect([{ path: "main.tf", hcl: ENCRYPTION }]);
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0]?.binary).toBe("terraform");
   });
 
   it("flags Terraform syntax in a .tofu file OpenTofu loads", () => {
-    const { conflicts } = analyseDialect([["main.tofu", ACTION_BLOCK]]);
+    const { conflicts } = analyseDialect([{ path: "main.tofu", hcl: ACTION_BLOCK }]);
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0]?.binary).toBe("opentofu");
   });
@@ -177,14 +177,14 @@ describe("analyseDialect — conflicts are per-binary VIEW, not per tree", () =>
    */
   it("respects shadowing: a shadowed .tf is outside OpenTofu's view", () => {
     const { conflicts } = analyseDialect([
-      ["main.tf", ACTION_BLOCK],
-      ["main.tofu", 'resource "aws_s3_bucket" "b" {}'],
+      { path: "main.tf", hcl: ACTION_BLOCK },
+      { path: "main.tofu", hcl: 'resource "aws_s3_bucket" "b" {}' },
     ]);
     expect(conflicts).toEqual([]);
   });
 
   it("an UNSHADOWED .tf carrying Terraform-only syntax still breaks OpenTofu", () => {
-    const { conflicts } = analyseDialect([["actions.tf", ACTION_BLOCK]]);
+    const { conflicts } = analyseDialect([{ path: "actions.tf", hcl: ACTION_BLOCK }]);
     expect(conflicts.map((c) => c.binary)).toEqual(["opentofu"]);
   });
 });
@@ -197,8 +197,8 @@ describe("scanDialect — the emitted concerns", () => {
    */
   it("emits a concern per marker when NEITHER binary can apply the tree", () => {
     const concerns = scanDialect([
-      ["a.tf", ENCRYPTION],
-      ["b.tofu", ACTION_BLOCK],
+      { path: "a.tf", hcl: ENCRYPTION },
+      { path: "b.tofu", hcl: ACTION_BLOCK },
     ]);
     expect(concerns).toHaveLength(2);
     expect(concerns[0]?.rule_id).toBe(`infraweaver:${CROSS_DIALECT_SYNTAX}`);
@@ -214,14 +214,14 @@ describe("scanDialect — the emitted concerns", () => {
    * that a binary they do not run cannot parse the code they meant to write.
    */
   it("stays silent when only ONE binary is excluded, in either direction", () => {
-    expect(scanDialect([["main.tf", ENCRYPTION]])).toEqual([]);
-    expect(scanDialect([["actions.tf", ACTION_BLOCK]])).toEqual([]);
+    expect(scanDialect([{ path: "main.tf", hcl: ENCRYPTION }])).toEqual([]);
+    expect(scanDialect([{ path: "actions.tf", hcl: ACTION_BLOCK }])).toEqual([]);
   });
 
   it("emits an advisory shadow concern that declines to call the pair a mistake", () => {
     const concerns = scanDialect([
-      ["main.tf", 'resource "aws_s3_bucket" "b" {}'],
-      ["main.tofu", 'resource "aws_s3_bucket" "b" {}'],
+      { path: "main.tf", hcl: 'resource "aws_s3_bucket" "b" {}' },
+      { path: "main.tofu", hcl: 'resource "aws_s3_bucket" "b" {}' },
     ]);
     const shadow = concerns.find((c) => c.rule_id === `infraweaver:${SHADOWED_CONFIGURATION_FILE}`);
     expect(shadow?.severity).toBe("low");
@@ -230,13 +230,13 @@ describe("scanDialect — the emitted concerns", () => {
   });
 
   it("is silent on a tree that uses no dialect-exclusive syntax at all", () => {
-    expect(scanDialect([["main.tf", 'resource "aws_s3_bucket" "b" {}']])).toEqual([]);
+    expect(scanDialect([{ path: "main.tf", hcl: 'resource "aws_s3_bucket" "b" {}' }])).toEqual([]);
   });
 
   it("caps the conflict wall at 20 findings", () => {
     const files = [
-      ...Array.from({ length: 40 }, (_, i) => [`m${i}.tf`, ENCRYPTION] as const),
-      ["actions.tofu", ACTION_BLOCK] as const,
+      ...Array.from({ length: 40 }, (_, i) => ({ path: `m${i}.tf`, hcl: ENCRYPTION })),
+      { path: "actions.tofu", hcl: ACTION_BLOCK },
     ];
     const conflicts = scanDialect(files).filter(
       (c) => c.rule_id === `infraweaver:${CROSS_DIALECT_SYNTAX}`,
@@ -248,8 +248,8 @@ describe("scanDialect — the emitted concerns", () => {
     // the block scanner reads HCL, not JSON — parsing it badly would be worse
     // than not parsing it, but the shadow rule is a path fact and still holds.
     const concerns = scanDialect([
-      ["net.tf.json", '{"terraform": {"encryption": {}}}'],
-      ["net.tofu.json", "{}"],
+      { path: "net.tf.json", hcl: '{"terraform": {"encryption": {}}}' },
+      { path: "net.tofu.json", hcl: "{}" },
     ]);
     expect(concerns.map((c) => c.rule_id)).toEqual([`infraweaver:${SHADOWED_CONFIGURATION_FILE}`]);
   });

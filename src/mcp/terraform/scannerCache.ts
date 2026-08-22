@@ -20,6 +20,25 @@ import { walkTfFiles } from "#app/mcp/modules";
 import { type RunScannersOptions, runScanners } from "#app/mcp/terraform/scanners";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
 
+/**
+ * How many tree states are retained.
+ *
+ * The key is a content hash, so a remediation run — which edits the tree, then
+ * re-scans, over and over — produces a NEW key every time and never revisits an
+ * old one. An unbounded map would therefore accumulate one full `ScannerOutcome[]`
+ * per edit for the lifetime of the process, all of it unreachable: retained
+ * garbage that grows with the length of the run and the size of the estate.
+ *
+ * A small bound keeps the property the cache exists for (repeated scans of an
+ * UNCHANGED tree are instant, and a scan under a different toolchain signature
+ * does not evict the one under the current signature) while making the ceiling
+ * a constant instead of a function of how long the agent works.
+ */
+const MAX_ENTRIES = 8;
+
+// insertion-ordered; the oldest key is the first one `keys()` yields, which is
+// what makes the eviction below least-recently-USED rather than merely oldest —
+// a hit re-inserts, moving that key to the end.
 const cache = new Map<string, ScannerOutcome[]>();
 
 /** Content hash of every Terraform file under `cwd` (sorted for determinism),
@@ -74,9 +93,18 @@ function toolchainSignature(opts: RunScannersOptions): string {
 export function runScannersCached(cwd: string, opts: RunScannersOptions = {}): ScannerOutcome[] {
   const key = treeHash(cwd, toolchainSignature(opts));
   const hit = cache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    // re-insert so a key still in use is not the one evicted next.
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
   const out = runScanners(cwd, opts);
   cache.set(key, out);
+  if (cache.size > MAX_ENTRIES) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
   return out;
 }
 

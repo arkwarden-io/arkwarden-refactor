@@ -50,6 +50,7 @@ import {
   topLevelAssignments,
 } from "#app/mcp/terraform/hcl";
 import { NATIVE_SOURCE, SECRET_PERSISTED_TO_STATE } from "#app/mcp/terraform/nativeRules";
+import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 
 /** Look up a resource type's attribute names in the installed provider schema.
@@ -229,16 +230,13 @@ export interface WriteOnlyScan {
  * once and passes the same text to every rule; re-reading each `.tf` per rule
  * would double the I/O of every scan on exactly the monorepos where it hurts.
  */
-export function scanWriteOnlyFiles(
-  cwd: string,
-  files: ReadonlyArray<readonly [string, string]>,
-): WriteOnlyScan {
+export function scanWriteOnlyFiles(cwd: string, files: readonly SourceFile[]): WriteOnlyScan {
   const schema = loadProvidersSchema(cwd);
   const attributesFor: ResourceAttributes = (t) => schema?.get(t)?.attributes ?? null;
   const concerns: Concern[] = [];
   if (schema) {
-    for (const [file, text] of files) {
-      concerns.push(...persistedSecretsToConcerns(findPersistedSecrets(text, attributesFor), file));
+    for (const { path: file, hcl } of files) {
+      concerns.push(...persistedSecretsToConcerns(findPersistedSecrets(hcl, attributesFor), file));
     }
   }
   return {

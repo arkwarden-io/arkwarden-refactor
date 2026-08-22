@@ -1,0 +1,615 @@
+/**
+ * RPT — the standards report (G11).
+ *
+ * The first artefact a user sees on a handed-over estate, and a different
+ * question from [[assess]]: that one is a SECURITY posture scorecard driven by
+ * scanner severity, this one asks what conventions the repository actually
+ * follows, where it departs from them, and what is already conforming.
+ *
+ * A rendering over the frozen native rule set — it runs no scanner of its own
+ * and invents no rule. Everything it reports either comes from `NATIVE_RULES` or
+ * is an OBSERVATION counted off the tree.
+ *
+ * THE ONE DISCIPLINE THIS FILE EXISTS TO ENFORCE: **no invented conventions.**
+ * A convention is something the repository demonstrably does, so a dimension
+ * with nothing to observe reports `not-applicable` and never `followed`. A repo
+ * with no module calls has no module-pinning convention — saying "100% pinned"
+ * about zero modules is a claim with no evidence behind it, and it is the same
+ * class of dishonesty as `unmapped_attributes: []` on a module nobody read.
+ * `not-applicable` is this file's `null`.
+ *
+ * THE SAME DISCIPLINE, ONE LEVEL DOWN: a rule that did not RUN is never
+ * reported as conforming. Two of the sixteen read the installed provider schema
+ * (`SCHEMA_BACKED_RULES`) and go blind together when it is unavailable — no
+ * `terraform init`, or no terraform at all, which is the ordinary case on a
+ * plain CI runner. Listing them under "already conforming" would turn "we never
+ * looked" into "we looked and it was fine", which is the single most misleading
+ * thing a handover report could say. They are reported as `inconclusive`, with
+ * the scanner's own reason.
+ *
+ * AND WHY VIOLATIONS AND CONVENTIONS ARE SEPARATE LISTS. Six of the sixteen
+ * native rules are `category: "style"` and deliberately cite no compliance
+ * control — see [[nativeRules]]. Rendering a missing `description` beside a
+ * missing `required_version` under one "violations" heading would present a
+ * convention as a gate. They are counted apart, and the summary says so.
+ */
+
+import { parseModuleInterfaceSites } from "#app/mcp/modules";
+import { classifyRootDirs, groupFilesByDir } from "#app/mcp/roots";
+import { PROVIDER_SCHEMA_GAP } from "#app/mcp/terraform/nativeRuleScanners";
+import {
+  BAND_SEVERITY,
+  NATIVE_RULES,
+  type NativeBand,
+  type NativeRule,
+  nativeRuleOf,
+  SCHEMA_BACKED_RULES,
+} from "#app/mcp/terraform/nativeRules";
+import { scanNative } from "#app/mcp/terraform/nativeScan";
+import { count, verb } from "#app/mcp/terraform/prose";
+import { collectModuleProvenance } from "#app/mcp/terraform/refactor";
+import { parseRequiredProviders } from "#app/mcp/terraform/scanners";
+import {
+  describeTruncation,
+  readTfTree,
+  type SourceFile,
+  type TreeTruncation,
+} from "#app/mcp/terraform/tree";
+import type { Concern } from "#app/mcp/terraform/types";
+import { spansMajors } from "#app/mcp/terraform/versionGuard";
+import { pushInto } from "#app/utils/collect";
+
+/**
+ * How consistently the repository follows one convention.
+ *
+ * `not-applicable` is the load-bearing value: it means there was nothing to
+ * observe, which is NOT the same as "followed". Every other verdict is a count
+ * of real instances.
+ */
+export type ConventionVerdict = "followed" | "mixed" | "not-followed" | "not-applicable";
+
+export interface ConventionObservation {
+  /** stable id, for a UI to key on. */
+  id: string;
+  title: string;
+  verdict: ConventionVerdict;
+  /** instances that follow the convention. */
+  adopted: number;
+  /** instances observed at all. Zero ⇒ `not-applicable`, always. */
+  total: number;
+  /** what was counted, in the report's own words. */
+  evidence: string;
+}
+
+/**
+ * The fraction above which a convention counts as the repository's, and below
+ * which it is not one at all.
+ *
+ * A convention is a majority practice, not a unanimous one — a single unpinned
+ * module in a repo of forty does not mean the estate has no pinning convention,
+ * it means one call departs from it. `mixed` is the honest middle and is
+ * deliberately wide: it is the verdict that says "there is no settled practice
+ * here", which is the most useful thing a handover report can tell someone.
+ */
+const FOLLOWED_AT = 0.9;
+const NOT_FOLLOWED_BELOW = 0.1;
+
+function verdictFor(adopted: number, total: number): ConventionVerdict {
+  if (total === 0) return "not-applicable";
+  const ratio = adopted / total;
+  if (ratio >= FOLLOWED_AT) return "followed";
+  if (ratio <= NOT_FOLLOWED_BELOW) return "not-followed";
+  return "mixed";
+}
+
+function observe(
+  id: string,
+  title: string,
+  adopted: number,
+  total: number,
+  evidence: (adopted: number, total: number) => string,
+): ConventionObservation {
+  return {
+    id,
+    title,
+    verdict: verdictFor(adopted, total),
+    adopted,
+    total,
+    evidence:
+      total === 0 ? "nothing of this kind is declared in the repository" : evidence(adopted, total),
+  };
+}
+
+/**
+ * Count the conventions the repository demonstrably follows. Pure.
+ *
+ * Every dimension here is one the native pack can already see, because a report
+ * that observed something no rule can act on would be telling a reader about a
+ * problem the product cannot help with.
+ */
+export function observeConventions(files: SourceFile[]): ConventionObservation[] {
+  const byDir = groupFilesByDir(files);
+  const { roots } = classifyRootDirs(byDir);
+
+  // --- external module calls: pinned to one revision? ---
+  const provenance = collectModuleProvenance(files);
+  const pinned = provenance.filter((p) => p.pinned).length;
+
+  // --- provider requirements: confined to one major? ---
+  let providerTotal = 0;
+  let providerPinned = 0;
+  for (const { hcl } of files) {
+    for (const req of parseRequiredProviders(hcl)) {
+      providerTotal++;
+      if (req.version !== null && !spansMajors(req.version)) providerPinned++;
+    }
+  }
+
+  // --- roots: is a CLI version constrained? ---
+  const REQUIRED_VERSION = /(?:^|\n)\s*required_version\s*=/;
+  let rootTotal = 0;
+  let rootConstrained = 0;
+  for (const [dir, dirFiles] of byDir) {
+    if (!roots.has(dir)) continue;
+    rootTotal++;
+    if (REQUIRED_VERSION.test(dirFiles.map((f) => f.hcl).join("\n"))) rootConstrained++;
+  }
+
+  // --- module interfaces: typed, and described? ---
+  let varTotal = 0;
+  let varTyped = 0;
+  let varDescribed = 0;
+  let outTotal = 0;
+  let outDescribed = 0;
+  // module variables only, for the documentation dimension — counted in the
+  // SAME pass. Deriving it separately meant parsing every interface in the tree
+  // a second time to reach a number the first pass already had in hand.
+  let moduleVarTotal = 0;
+  for (const [dir, dirFiles] of byDir) {
+    const isModule = !roots.has(dir);
+    for (const { hcl } of dirFiles) {
+      const { variables, outputs } = parseModuleInterfaceSites(hcl);
+      for (const v of variables) {
+        varTotal++;
+        if (v.type !== null) varTyped++;
+        // A description is only a convention where somebody reads it, which is
+        // the same scoping `undocumented-variable` uses. Counting a root's
+        // variables here would report a convention the repo has no reason to
+        // hold.
+        if (isModule) {
+          moduleVarTotal++;
+          if (v.description !== null) varDescribed++;
+        }
+      }
+      if (!isModule) continue;
+      for (const o of outputs) {
+        outTotal++;
+        if (o.description !== null) outDescribed++;
+      }
+    }
+  }
+
+  return [
+    observe(
+      "module-pinning",
+      "External module calls are pinned to one revision",
+      pinned,
+      provenance.length,
+      (a, t) =>
+        `${a} of ${count(t, "external module call")} ${verb(t, "pins", "pin")} a tag, a commit or an exact version`,
+    ),
+    observe(
+      "provider-pinning",
+      "Provider requirements are confined to one major",
+      providerPinned,
+      providerTotal,
+      (a, t) =>
+        `${a} of ${count(t, "provider requirement")} cannot cross a major on the next \`init\``,
+    ),
+    observe(
+      "root-version-constraint",
+      "Root modules constrain the Terraform CLI version",
+      rootConstrained,
+      rootTotal,
+      (a, t) =>
+        `${a} of ${count(t, "root module")} ${verb(t, "declares", "declare")} \`required_version\``,
+    ),
+    observe(
+      "typed-variables",
+      "Variables declare a type",
+      varTyped,
+      varTotal,
+      (a, t) =>
+        `${a} of ${count(t, "variable")} ${verb(t, "declares", "declare")} an explicit \`type\``,
+    ),
+    observe(
+      "documented-variables",
+      "Module variables carry a description",
+      varDescribed,
+      moduleVarTotal,
+      (a, t) =>
+        `${a} of ${count(t, "module variable")} ${verb(t, "carries", "carry")} a \`description\``,
+    ),
+    observe(
+      "documented-outputs",
+      "Module outputs carry a description",
+      outDescribed,
+      outTotal,
+      (a, t) =>
+        `${a} of ${count(t, "module output")} ${verb(t, "carries", "carry")} a \`description\``,
+    ),
+  ];
+}
+
+/** One rule's findings, collapsed to a row. */
+export interface RuleRollup {
+  rule: string;
+  title: string;
+  band: NativeBand;
+  count: number;
+  /** where to start reading — the first finding, in file order. */
+  first: { file: string; line: number | null };
+}
+
+export interface StandardsReport {
+  /** what the repository demonstrably does. Never invented — see the module note. */
+  conventions: ConventionObservation[];
+  /** departures from a rule that states a DEFECT: a missing constraint, a
+   *  deprecated argument. These are the ones a gate may reasonably act on. */
+  violations: RuleRollup[];
+  /** departures from a rule that states a CONVENTION (`category: "style"`).
+   *  Counted apart because these six rules cite no compliance control by
+   *  design, and rendering them beside a violation would present a preference
+   *  as a gate. */
+  convention_departures: RuleRollup[];
+  /** rules that COULD have fired here, DID run, and found nothing. Only rules
+   *  whose subject exists in this tree — see [[conformingRules]]. */
+  conforming: { rule: string; title: string }[];
+  /** rules whose subject exists but which could not run, with the scanner's own
+   *  reason. Kept out of `conforming` deliberately: "we never looked" reported
+   *  as "we looked and it was fine" is the most misleading thing this report
+   *  could say. */
+  inconclusive: { rule: string; title: string; reason: string }[];
+  /** present ONLY when the workspace walk was bounded before it finished, in
+   *  which case every count below is a floor over an unknown total. Absent on
+   *  the ordinary path, so its presence is the signal. */
+  coverage_gap?: string;
+  summary: {
+    violations: number;
+    convention_departures: number;
+    /** rules that ran and found nothing, out of the rules that could have
+     *  produced a finding here. */
+    conforming: number;
+    /** rules that could not run — excluded from `conforming`, never silent. */
+    inconclusive: number;
+    applicable_rules: number;
+    /** how many `.tf` files the report actually read. Paired with `complete`,
+     *  this is what lets a reader size the gap rather than guess at it. */
+    files_scanned: number;
+    /** false when the walk was truncated — the estate is larger than what was
+     *  read, and every number here describes only the part that was. */
+    complete: boolean;
+    /** true when nothing at all was reported IN WHAT WAS SCANNED. Read with
+     *  `complete`: clean-and-incomplete is not a clean estate. */
+    clean: boolean;
+  };
+}
+
+/**
+ * Which native rules this tree could possibly have produced a finding from.
+ *
+ * "Conforming" has to mean "this rule looked and found nothing", not "this rule
+ * did not apply". Reporting the S3-split rule as conforming on a repo with no
+ * S3 buckets is the same invented claim the convention half is careful to avoid,
+ * one level down.
+ *
+ * Applicability is decided by the SUBJECT existing, which is the coarsest test
+ * that cannot over-claim: a rule about `aws_s3_bucket` is applicable when the
+ * tree declares one. Rules whose subject is the tree itself (a root's version
+ * constraints, its interface) are applicable whenever that thing exists.
+ */
+export function conformingRules(
+  files: SourceFile[],
+  found: ReadonlySet<string>,
+  blind: ReadonlySet<string> = new Set(),
+  /** the applicable set, when the caller has already computed it. Deriving it
+   *  joins every file in the tree into one string, so the report — which needs
+   *  the same set for `inconclusive` and for its summary count — computes it
+   *  once and passes it here rather than paying for it twice. */
+  applicableSet?: ReadonlySet<string>,
+): { rule: string; title: string }[] {
+  const applicable = applicableSet ?? applicableRules(files);
+  return NATIVE_RULES.filter(
+    (r) => applicable.has(r.id) && !found.has(r.id) && !blind.has(r.id),
+  ).map((r) => ({ rule: r.id, title: r.title }));
+}
+
+/**
+ * The subject each rule needs present before its silence means anything.
+ *
+ * Every entry is the CHEAPEST thing that must exist for the rule to have had
+ * something to look at — never a re-implementation of the rule, which would be
+ * a second detector to keep in step. Where the rule's subject is "any HCL block
+ * at all" the entry says so explicitly rather than matching a bare quote
+ * character: a quote inside a comment is not a reason to claim a rule ran
+ * clean.
+ *
+ * A rule absent from this table is NEVER reported as conforming. That is the
+ * safe default and it is deliberate: silence from a rule whose applicability
+ * nobody has decided proves nothing, and adding a rule to `NATIVE_RULES`
+ * without deciding this should under-claim, not over-claim.
+ */
+const ANY_BLOCK = /(?:^|\n)\s*(?:resource|module|data|variable|output|locals|provider)\s*[">{]/;
+
+const SUBJECT: Record<string, RegExp> = {
+  "secret-persisted-to-state": /(?:^|\n)\s*resource\s+"/,
+  "imperative-action-trigger": /(?:^|\n)\s*resource\s+"/,
+  "dynamic-destroy-protection": /(?:^|\n)\s*lifecycle\s*\{/,
+  "deprecated-state-locking": /(?:^|\n)\s*backend\s+"s3"/,
+  "cross-dialect-syntax": ANY_BLOCK,
+  "shadowed-configuration-file": ANY_BLOCK,
+  "deprecated-s3-bucket-argument": /(?:^|\n)\s*resource\s+"aws_s3_bucket"/,
+  "missing-required-version": /(?:^|\n)\s*(?:resource|module|provider)\s+"/,
+  "missing-required-providers": /(?:^|\n)\s*(?:resource|module|provider)\s+"/,
+  "unpinned-provider-version": /required_providers/,
+  // both read every string in the tree, so any block is subject enough.
+  "legacy-interpolation": ANY_BLOCK,
+  "legacy-block-assignment": ANY_BLOCK,
+  "untyped-variable": /(?:^|\n)\s*variable\s+"/,
+  "undocumented-variable": /(?:^|\n)\s*variable\s+"/,
+  "undocumented-output": /(?:^|\n)\s*output\s+"/,
+  "repeated-literal": ANY_BLOCK,
+};
+
+/** the rules whose applicability has been decided. Asserted total against
+ *  `NATIVE_RULES` by `standardsReport.test.ts`, so a rule added later cannot
+ *  quietly become one this report never speaks about. */
+export const RULES_WITH_SUBJECT: ReadonlySet<string> = new Set(Object.keys(SUBJECT));
+
+function applicableRules(files: SourceFile[]): Set<string> {
+  const all = files.map((f) => f.hcl).join("\n");
+  const out = new Set<string>();
+  for (const rule of NATIVE_RULES) {
+    if (SUBJECT[rule.id]?.test(all)) out.add(rule.id);
+  }
+  return out;
+}
+
+/** collapse concerns to one row per rule, in a fixed order. */
+function rollup(concerns: Concern[], want: (rule: NativeRule) => boolean): RuleRollup[] {
+  const byRule = new Map<string, Concern[]>();
+  for (const c of concerns) {
+    const rule = nativeRuleOf(c.rule_id);
+    // Not one of ours, or a rule this half does not render. A concern from
+    // another scanner has no place in a report about OUR frozen rule set.
+    if (!rule || !want(rule)) continue;
+    pushInto(byRule, rule.id, c);
+  }
+  const out: RuleRollup[] = [];
+  // Iterate NATIVE_RULES, not the map: the registry's order is fixed, so two
+  // runs over one tree render the same rows in the same sequence.
+  for (const rule of NATIVE_RULES) {
+    const hits = byRule.get(rule.id);
+    if (!hits || hits.length === 0) continue;
+    const sorted = [...hits].sort(
+      (a, b) =>
+        a.location.file.localeCompare(b.location.file) ||
+        (a.location.line ?? 0) - (b.location.line ?? 0),
+    );
+    out.push({
+      rule: rule.id,
+      title: rule.title,
+      band: rule.band,
+      count: hits.length,
+      first: { file: sorted[0]!.location.file, line: sorted[0]!.location.line },
+    });
+  }
+  return out;
+}
+
+/**
+ * Build the report from an already-scanned tree. Pure — the caller supplies both
+ * the source and the concerns, so the same inputs always render the same report
+ * (the stability the test plan asks for is a property of this function, not of
+ * a lucky scan).
+ */
+export interface StandardsReportInput {
+  /** rules that could not run, and why. From the scan's `partial` coverage gap. */
+  blind?: { rules: readonly string[]; reason: string } | undefined;
+  /**
+   * Non-null when the workspace walk was bounded before it finished.
+   *
+   * This is the coarsest coverage gap there is and the only one that undermines
+   * BOTH halves of the report at once: a convention counted off a fraction of
+   * the estate is not the estate's convention, and a rule that found nothing in
+   * files it was never shown has not found nothing. The report says so at the
+   * top rather than quietly rendering a percentage of an unknown denominator.
+   */
+  truncated?: TreeTruncation;
+}
+
+export function buildStandardsReport(
+  files: SourceFile[],
+  concerns: Concern[],
+  input: StandardsReportInput = {},
+): StandardsReport {
+  const violations = rollup(concerns, (r) => r.category !== "style");
+  const departures = rollup(concerns, (r) => r.category === "style");
+  const found = new Set([...violations, ...departures].map((r) => r.rule));
+  const applicable = applicableRules(files);
+  const blindSet = new Set(input.blind?.rules ?? []);
+  const conforming = conformingRules(files, found, blindSet, applicable);
+  // A blind rule is only worth reporting when its subject is here at all — a
+  // missing provider schema does not make the S3-split rule "inconclusive" on a
+  // repo with no S3 buckets, it makes it irrelevant.
+  const inconclusive = NATIVE_RULES.filter(
+    (r) => blindSet.has(r.id) && applicable.has(r.id) && !found.has(r.id),
+  ).map((r) => ({ rule: r.id, title: r.title, reason: input.blind?.reason ?? "" }));
+
+  const violationCount = violations.reduce((n, r) => n + r.count, 0);
+  const departureCount = departures.reduce((n, r) => n + r.count, 0);
+  return {
+    conventions: observeConventions(files),
+    violations,
+    convention_departures: departures,
+    conforming,
+    inconclusive,
+    ...(input.truncated ? { coverage_gap: describeTruncation(input.truncated) } : {}),
+    summary: {
+      violations: violationCount,
+      convention_departures: departureCount,
+      conforming: conforming.length,
+      inconclusive: inconclusive.length,
+      applicable_rules: applicable.size,
+      files_scanned: files.length,
+      // A truncated walk means every count above is a floor, not a total. The
+      // flag travels in the summary so a consumer reading only the summary
+      // cannot miss it.
+      complete: input.truncated == null,
+      // `clean` stays a statement about what was SCANNED. A partial tree with
+      // no findings is honestly "nothing found in what we read", and pairing it
+      // with `complete: false` says exactly that without overloading one word
+      // to mean two things.
+      clean: violationCount === 0 && departureCount === 0,
+    },
+  };
+}
+
+/**
+ * Scan `cwd` with the native pack and build the report over it.
+ *
+ * Reads the tree itself rather than taking one: the conventions are counted off
+ * the source and the findings come from a scan of `cwd`, so a caller passing a
+ * file list from anywhere else would produce a report whose two halves describe
+ * different trees. There is no legitimate reason to want that, so it is not
+ * offered — `buildStandardsReport` is the pure seam for a caller that already
+ * holds both.
+ */
+export function standardsReport(cwd: string): StandardsReport {
+  const tree = readTfTree(cwd);
+  // The scan re-derives its findings from the SAME tree this report counts its
+  // conventions off, so it is handed the one already in memory. Reading it
+  // twice was not a correctness problem — both reads see the same disk — it
+  // just doubled the I/O of the report on exactly the large estates it is meant
+  // for. `cwd` still drives the provider schema and the `.tofu` half.
+  const outcome = scanNative(cwd, { tree });
+  const gaps = outcome.partial ?? [];
+  const schemaGap = gaps.find((g) => g.check === PROVIDER_SCHEMA_GAP);
+  return buildStandardsReport(tree.files, outcome.concerns, {
+    blind: schemaGap ? { rules: SCHEMA_BACKED_RULES, reason: schemaGap.reason } : undefined,
+    // The tree the conventions were counted off is the same one the scan saw,
+    // so if it was cut short BOTH halves of this report describe a fraction of
+    // the estate. Saying so is the whole point of the file's discipline.
+    truncated: tree.truncated,
+  });
+}
+
+// --- rendering ----------------------------------------------------------------
+
+const VERDICT_MARK: Record<ConventionVerdict, string> = {
+  followed: "✅ followed",
+  mixed: "◧ mixed",
+  "not-followed": "❌ not followed",
+  "not-applicable": "— not applicable",
+};
+
+const BAND_NOTE: Record<NativeBand, string> = {
+  verified: "code-verified",
+  "review-required": "needs a human decision",
+  advisory: "advisory",
+};
+
+/**
+ * The report as Markdown — the handover artefact.
+ *
+ * Deterministic: every list it walks is already in a fixed order, so the same
+ * tree renders byte-identical output twice. That is asserted rather than
+ * assumed.
+ */
+export function renderStandardsReportMarkdown(report: StandardsReport): string {
+  const lines: string[] = ["## Terraform standards report", ""];
+
+  const checked = report.summary.applicable_rules - report.summary.inconclusive;
+  const caveat =
+    report.summary.inconclusive > 0
+      ? ` ${count(report.summary.inconclusive, "rule")} could not run — see **Not checked**.`
+      : "";
+  lines.push(
+    report.summary.clean
+      ? `> **Conforming.** No violation and no convention departure across ` +
+          `${count(checked, "checked rule")}.${caveat}`
+      : `> **${count(report.summary.violations, "violation")}** and ` +
+          `**${count(report.summary.convention_departures, "convention departure")}** across ` +
+          `${count(checked, "checked rule")}.${caveat}`,
+  );
+  lines.push("");
+
+  lines.push("### Conventions detected", "");
+  lines.push("| Convention | State | Observed |", "| --- | --- | --- |");
+  for (const c of report.conventions) {
+    lines.push(`| ${c.title} | ${VERDICT_MARK[c.verdict]} | ${c.evidence} |`);
+  }
+  lines.push("");
+  lines.push(
+    "*A convention is what this repository demonstrably does. A row marked " +
+      "**not applicable** had nothing to observe — it is not a pass.*",
+  );
+  lines.push("");
+
+  if (report.violations.length > 0) {
+    lines.push("### Violations", "");
+    lines.push("| Rule | Count | First | Claim |", "| --- | --- | --- | --- |");
+    for (const v of report.violations) {
+      lines.push(
+        `| \`${v.rule}\` | ${v.count} | ${v.first.file}${v.first.line ? `:${v.first.line}` : ""} | ${BAND_NOTE[v.band]} |`,
+      );
+    }
+    lines.push("");
+  }
+
+  if (report.convention_departures.length > 0) {
+    lines.push("### Convention departures", "");
+    lines.push("| Rule | Count | First |", "| --- | --- | --- |");
+    for (const d of report.convention_departures) {
+      lines.push(
+        `| \`${d.rule}\` | ${d.count} | ${d.first.file}${d.first.line ? `:${d.first.line}` : ""} |`,
+      );
+    }
+    lines.push("");
+    lines.push(
+      "*These are style rules. They cite no compliance control by design and " +
+        "gate nothing — they describe house style, not a defect.*",
+    );
+    lines.push("");
+  }
+
+  if (report.inconclusive.length > 0) {
+    lines.push("### Not checked", "");
+    for (const c of report.inconclusive) lines.push(`- \`${c.rule}\` — ${c.title}`);
+    lines.push("");
+    lines.push(`*${report.inconclusive[0]?.reason ?? ""}.*`);
+    lines.push("");
+    lines.push(
+      "*These rules did not run. They are listed apart from **already " +
+        "conforming** on purpose: nothing was checked, so nothing passed.*",
+    );
+    lines.push("");
+  }
+
+  if (report.conforming.length > 0) {
+    lines.push("### Already conforming", "");
+    for (const c of report.conforming) lines.push(`- \`${c.rule}\` — ${c.title}`);
+    lines.push("");
+    lines.push(
+      "*Only rules whose subject exists in this repository are listed. A rule " +
+        "with nothing to look at is not reported as conforming.*",
+    );
+    lines.push("");
+  }
+
+  return lines.join("\n");
+}
+
+/** the severity floor a band implies — re-exported so a UI can colour rows
+ *  without importing the rule registry itself. */
+export { BAND_SEVERITY };

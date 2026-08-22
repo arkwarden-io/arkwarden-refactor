@@ -78,26 +78,20 @@ describe("scanner language tagging (§5.9)", () => {
         {
           Target: "Dockerfile",
           Type: "dockerfile",
-          Misconfigurations: [
-            { AVDID: "DS002", Status: "FAIL", Message: "root user" },
-          ],
+          Misconfigurations: [{ AVDID: "DS002", Status: "FAIL", Message: "root user" }],
         },
         {
           Target: "k8s/deploy.yaml",
           Type: "kubernetes",
-          Misconfigurations: [
-            { AVDID: "KSV001", Status: "FAIL", Message: "privileged" },
-          ],
+          Misconfigurations: [{ AVDID: "KSV001", Status: "FAIL", Message: "privileged" }],
         },
       ],
     });
     const concerns = parseTrivyOutput(stdout);
-    expect(
-      concerns.find((c) => c.location.file === "Dockerfile")?.language,
-    ).toBe("dockerfile");
-    expect(
-      concerns.find((c) => c.location.file === "k8s/deploy.yaml")?.language,
-    ).toBe("kubernetes");
+    expect(concerns.find((c) => c.location.file === "Dockerfile")?.language).toBe("dockerfile");
+    expect(concerns.find((c) => c.location.file === "k8s/deploy.yaml")?.language).toBe(
+      "kubernetes",
+    );
   });
 
   it("leaves language undefined for an unmodelled trivy Type", () => {
@@ -141,12 +135,8 @@ describe("scanner language tagging (§5.9)", () => {
       },
     ]);
     const concerns = parseCheckovOutput(stdout);
-    expect(concerns.find((c) => c.location.file === "t.yaml")?.language).toBe(
-      "cloudformation",
-    );
-    expect(concerns.find((c) => c.location.file === "d.yaml")?.language).toBe(
-      "kubernetes",
-    );
+    expect(concerns.find((c) => c.location.file === "t.yaml")?.language).toBe("cloudformation");
+    expect(concerns.find((c) => c.location.file === "d.yaml")?.language).toBe("kubernetes");
   });
 });
 
@@ -183,9 +173,7 @@ describe("parseCheckovOutput code_snippet", () => {
 describe("concern id invariant (source|rule|file|line)", () => {
   it("terraform-fmt hashes the bare rule + null line, and namespaces rule_id", () => {
     const [c] = parseFmtOutput("main.tf\n");
-    expect(c?.id).toBe(
-      concernId("terraform-fmt", "unformatted", "main.tf", null),
-    );
+    expect(c?.id).toBe(concernId("terraform-fmt", "unformatted", "main.tf", null));
     expect(c?.rule_id).toBe("terraform-fmt:unformatted");
   });
 
@@ -201,9 +189,7 @@ describe("concern id invariant (source|rule|file|line)", () => {
       ],
     });
     const [c] = parseValidateOutput(stdout);
-    expect(c?.id).toBe(
-      concernId("terraform-validate", "Invalid resource type", "main.tf", 7),
-    );
+    expect(c?.id).toBe(concernId("terraform-validate", "Invalid resource type", "main.tf", 7));
     expect(c?.rule_id).toBe("terraform-validate:Invalid resource type");
   });
 
@@ -218,9 +204,7 @@ describe("concern id invariant (source|rule|file|line)", () => {
       ],
     });
     const [c] = parseTflintOutput(stdout);
-    expect(c?.id).toBe(
-      concernId("tflint", "aws_instance_invalid_type", "ec2.tf", 3),
-    );
+    expect(c?.id).toBe(concernId("tflint", "aws_instance_invalid_type", "ec2.tf", 3));
     expect(c?.rule_id).toBe("tflint:aws_instance_invalid_type");
   });
 
@@ -279,10 +263,7 @@ describe("attachSourceSnippets", () => {
 
   it("reads the flagged line from disk for a concern with no scanner snippet", () => {
     const dir = mkdtempSync(join(tmpdir(), "iwvr-snip-"));
-    writeFileSync(
-      join(dir, "main.tf"),
-      'resource "x" "y" {\n  ami = "ami-123"\n}\n',
-    );
+    writeFileSync(join(dir, "main.tf"), 'resource "x" "y" {\n  ami = "ami-123"\n}\n');
     const [out] = attachSourceSnippets([concern()], dir);
     expect(out?.code_snippet).toBe('ami = "ami-123"');
   });
@@ -290,10 +271,7 @@ describe("attachSourceSnippets", () => {
   it("leaves an existing scanner snippet untouched", () => {
     const dir = mkdtempSync(join(tmpdir(), "iwvr-snip-"));
     writeFileSync(join(dir, "main.tf"), "line1\nline2\n");
-    const [out] = attachSourceSnippets(
-      [concern({ code_snippet: "kept" })],
-      dir,
-    );
+    const [out] = attachSourceSnippets([concern({ code_snippet: "kept" })], dir);
     expect(out?.code_snippet).toBe("kept");
   });
 
@@ -312,21 +290,17 @@ describe("scanner output shape validation", () => {
   it("rejects valid-JSON / wrong-shape scanner output instead of trusting it", () => {
     // a scanner version bump that changes a field's TYPE must fail the parse
     // (callers degrade to `skipped`), not feed wrong-typed fields into concerns.
+    expect(() => parseTflintOutput(JSON.stringify({ issues: [{ message: 42 }] }))).toThrow(
+      /shape mismatch/,
+    );
+    expect(() => parseValidateOutput(JSON.stringify({ diagnostics: "broken" }))).toThrow(
+      /shape mismatch/,
+    );
     expect(() =>
-      parseTflintOutput(JSON.stringify({ issues: [{ message: 42 }] })),
+      parseTrivyOutput(JSON.stringify({ Results: [{ Target: 7, Misconfigurations: [] }] })),
     ).toThrow(/shape mismatch/);
     expect(() =>
-      parseValidateOutput(JSON.stringify({ diagnostics: "broken" })),
-    ).toThrow(/shape mismatch/);
-    expect(() =>
-      parseTrivyOutput(
-        JSON.stringify({ Results: [{ Target: 7, Misconfigurations: [] }] }),
-      ),
-    ).toThrow(/shape mismatch/);
-    expect(() =>
-      parseCheckovOutput(
-        JSON.stringify({ results: { failed_checks: [{ check_id: {} }] } }),
-      ),
+      parseCheckovOutput(JSON.stringify({ results: { failed_checks: [{ check_id: {} }] } })),
     ).toThrow(/shape mismatch/);
   });
 
@@ -334,9 +308,7 @@ describe("scanner output shape validation", () => {
     expect(parseTflintOutput(JSON.stringify({ issues: null }))).toEqual([]);
     expect(parseTrivyOutput(JSON.stringify({ Results: null }))).toEqual([]);
     expect(parseValidateOutput("")).toEqual([]);
-    expect(parseCheckovOutput(JSON.stringify([{}, { results: {} }]))).toEqual(
-      [],
-    );
+    expect(parseCheckovOutput(JSON.stringify([{}, { results: {} }]))).toEqual([]);
   });
 });
 
@@ -486,9 +458,7 @@ describe("parseCheckovOutput", () => {
   it("normalizes a 0 start line to null (matches the reviewer, so the id is stable)", () => {
     const zeroLine = JSON.stringify({
       results: {
-        failed_checks: [
-          { check_id: "CKV_X", file_path: "a.tf", file_line_range: [0, 0] },
-        ],
+        failed_checks: [{ check_id: "CKV_X", file_path: "a.tf", file_line_range: [0, 0] }],
       },
     });
     expect(parseCheckovOutput(zeroLine)[0]!.location.line).toBeNull();
@@ -579,6 +549,50 @@ describe("parseValidateOutput", () => {
 });
 
 describe("parseRequiredProviders", () => {
+  it("ignores the WORD in a comment — it matches the block, not the substring", () => {
+    // Regression, and a live one: `fixtures/terraform-bad` says "missing
+    // required_providers (tflint)" in a header comment. The old substring scan
+    // hit that, then brace-matched from the next `{` in the file — an
+    // `aws_s3_bucket` resource — and reported providers named `bucket` and
+    // `acl`. Every consumer inherited it, including a registry lookup for a
+    // provider called `bucket`.
+    const hcl = `# an unused variable + missing required_providers (tflint)
+
+resource "aws_s3_bucket" "data" {
+  bucket = "example-fixture"
+  acl    = "public-read"
+}`;
+    expect(parseRequiredProviders(hcl)).toEqual([]);
+  });
+
+  it("ignores a header that is itself commented out", () => {
+    expect(parseRequiredProviders(`# required_providers {\nresource "a" "b" { x = "y" }`)).toEqual(
+      [],
+    );
+  });
+
+  it("still finds the block written on one line", () => {
+    // the stricter match must not cost a real declaration: here the header is
+    // preceded by `{ ` rather than a newline.
+    expect(parseRequiredProviders(`terraform { required_providers { aws = "~> 4.0" } }`)).toEqual([
+      { name: "aws", source: null, version: "~> 4.0", major: 4 },
+    ]);
+  });
+
+  it("finds every block in a file, not just the first", () => {
+    const hcl = `terraform {
+  required_providers {
+    aws = "~> 5.0"
+  }
+}
+terraform {
+  required_providers {
+    azurerm = "~> 3.0"
+  }
+}`;
+    expect(parseRequiredProviders(hcl).map((r) => r.name)).toEqual(["aws", "azurerm"]);
+  });
+
   it("parses the object form with source + version and resolves the major", () => {
     const hcl = `
       terraform {
@@ -618,9 +632,7 @@ describe("parseRequiredProviders", () => {
   });
 
   it("returns nothing when there is no required_providers block", () => {
-    expect(parseRequiredProviders('resource "aws_s3_bucket" "b" {}')).toEqual(
-      [],
-    );
+    expect(parseRequiredProviders('resource "aws_s3_bucket" "b" {}')).toEqual([]);
   });
 
   it("dedups a provider declared in more than one block (first wins)", () => {
@@ -635,10 +647,7 @@ describe("parseRequiredProviders", () => {
 
 describe("computeRemediationVerdict (independently re-verifiable ✗→✓)", () => {
   it("verifies when every original concern id is gone from the re-scan", () => {
-    const verdict = computeRemediationVerdict(
-      ["a", "b", "c"],
-      new Set(["x", "y"]),
-    );
+    const verdict = computeRemediationVerdict(["a", "b", "c"], new Set(["x", "y"]));
     expect(verdict).toEqual({
       verified: true,
       resolved: ["a", "b", "c"],
@@ -656,10 +665,7 @@ describe("computeRemediationVerdict (independently re-verifiable ✗→✓)", ()
   });
 
   it("reports all remaining when nothing was fixed", () => {
-    const verdict = computeRemediationVerdict(
-      ["a", "b"],
-      new Set(["a", "b", "c"]),
-    );
+    const verdict = computeRemediationVerdict(["a", "b"], new Set(["a", "b", "c"]));
     expect(verdict.verified).toBe(false);
     expect(verdict.remaining).toEqual(["a", "b"]);
     expect(verdict.resolved).toEqual([]);
@@ -684,11 +690,7 @@ describe("computeRegressions", () => {
   });
 
   it("sorts and de-dups its output for a stable PR body", () => {
-    expect(computeRegressions(new Set(["a"]), ["z", "c", "c", "m"])).toEqual([
-      "c",
-      "m",
-      "z",
-    ]);
+    expect(computeRegressions(new Set(["a"]), ["z", "c", "c", "m"])).toEqual(["c", "m", "z"]);
   });
 
   it("treats an empty baseline as everything-new", () => {
@@ -714,10 +716,7 @@ describe("partitionByKey (✗→✓ on line-independent keys)", () => {
     // The fix added lines above an unfixed concern, so its id changed (line 76 →
     // 95) but its KEY (source|rule|file) is stable. Requesting the old id with the
     // old key, and the re-scan still carrying that key, must report it REMAINING.
-    const v = partitionByKey(
-      [{ id: "id-line76", key: "k-cidr" }],
-      new Set(["k-cidr"]),
-    );
+    const v = partitionByKey([{ id: "id-line76", key: "k-cidr" }], new Set(["k-cidr"]));
     expect(v.resolved).toEqual([]);
     expect(v.remaining).toEqual(["id-line76"]);
   });
@@ -889,9 +888,7 @@ describe("parseTflintOutput (severity + fallbacks)", () => {
   it("maps error to high and an unknown severity to low", () => {
     const [error] = parseTflintOutput(issue({ name: "r", severity: "error" }));
     expect(error).toMatchObject({ severity: "high" });
-    const [notice] = parseTflintOutput(
-      issue({ name: "r", severity: "notice" }),
-    );
+    const [notice] = parseTflintOutput(issue({ name: "r", severity: "notice" }));
     expect(notice).toMatchObject({ severity: "low" });
   });
 

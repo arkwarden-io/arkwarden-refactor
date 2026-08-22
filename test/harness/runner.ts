@@ -1,0 +1,103 @@
+/**
+ * Run a fixture's contract against the engine — the keys-free half.
+ *
+ * This executes the static proof: attribute the before/after trees to real
+ * Terraform addresses, derive the expected relocations, and ask
+ * `computeEquivalence` for a verdict. No subprocess, no state, no credentials —
+ * exactly the floor the product rests on, which is also what makes it cheap
+ * enough to run on every commit.
+ *
+ * What it deliberately does NOT do is diff `after/` byte-for-byte. The editor is
+ * an LLM and its output is not byte-stable, nor does it need to be: `after/` is
+ * a hand-authored REFERENCE outcome, and the assertion is that the oracles are
+ * satisfiable by it — that a correct tree passes and a wrong one cannot.
+ */
+
+import {
+  describePartialInterface,
+  findPartialInterfaces,
+} from "#app/mcp/terraform/partialInterface";
+import type { EquivalenceResult, MovedBlock } from "#app/mcp/terraform/refactor";
+import { attributeAddresses, attributePair, computeEquivalence } from "#app/mcp/terraform/refactor";
+import type { SourceFile } from "#app/mcp/terraform/tree";
+import type { FixtureVerdict } from "./contract.ts";
+
+export interface StaticResult {
+  verdict: FixtureVerdict;
+  equivalence: EquivalenceResult;
+  /** the `moved {}` blocks declared across the after tree. */
+  movedBlocks: MovedBlock[];
+  reasons: string[];
+}
+
+/**
+ * Compare a before tree against a candidate after tree.
+ *
+ * The verdict mapping has one wrinkle worth stating. `computeEquivalence`
+ * answers "is this change behaviour-preserving"; a fixture may instead be
+ * asserting "there was nothing to do here" (`not-applicable`). Those are
+ * different questions, and the harness must not let one answer the other: a
+ * conforming repo and a flawless refactor both produce a clean equivalence
+ * result, so `not-applicable` is decided by the INPUT — no relocations detected
+ * and the trees identical — before the verdict is consulted.
+ */
+export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResult {
+  // attributed as a PAIR — whether a directory is a module or a root is a
+  // property of the change, not of one snapshot. `ma-04` is the case: its
+  // `modules/bucket` sits in the repo uncalled BEFORE the refactor and is
+  // instantiated after it.
+  const { before: b, after: a } = attributePair(before, after);
+  const movedBlocks = a.moved;
+  const ambiguous = [...new Set([...b.ambiguous, ...a.ambiguous])].sort();
+  const equivalence = computeEquivalence(
+    b.resources,
+    a.resources,
+    movedBlocks,
+    ambiguous,
+    undefined,
+    {
+      priorMoved: b.moved,
+    },
+  );
+
+  const unchanged =
+    before.length === after.length &&
+    before.every((f, i) => f.path === after[i]?.path && f.hcl === after[i]?.hcl);
+  const verdict: FixtureVerdict =
+    unchanged && equivalence.moves_detected === 0 ? "not-applicable" : equivalence.verdict;
+
+  return { verdict, equivalence, movedBlocks, reasons: equivalence.reasons };
+}
+
+/**
+ * O3 — the pre-edit partial-interface check, run against a tree on disk.
+ *
+ * The only oracle here that reaches a verdict from ONE tree. Every other check
+ * compares a before against an after, which is the wrong shape for a refactor
+ * that should not be attempted: there is no correct `after/` to author, so the
+ * assertion has to be that the engine refuses, and says something a reviewer
+ * can act on. That is why `ma-03` carries `reason_matches` — "declined" on its
+ * own would also be satisfied by the engine crashing.
+ */
+export function runPartialInterface(dir: string): {
+  verdict: FixtureVerdict;
+  reasons: string[];
+} {
+  const findings = findPartialInterfaces(dir);
+  return {
+    verdict: findings.length > 0 ? "declined" : "not-applicable",
+    reasons: findings.map(describePartialInterface),
+  };
+}
+
+/** A fixture with no `after/` asserts the engine DECLINES. There is no tree to
+ *  compare, so the verdict comes from the input alone — which is why these cases
+ *  carry `reason_matches`: "declined" on its own would also be satisfied by the
+ *  engine crashing. */
+export function describeDecline(before: SourceFile[]): {
+  addresses: string[];
+  ambiguous: string[];
+} {
+  const { resources, ambiguous } = attributeAddresses(before);
+  return { addresses: resources.map((r) => r.address).sort(), ambiguous };
+}

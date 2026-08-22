@@ -67,6 +67,90 @@ function deriveName(source: string): string {
 // unresolved", stated rather than guessed.
 export type ModuleSourceKind = "local" | "registry" | "git" | "remote" | "unknown" | "dynamic";
 
+/**
+ * What a git `?ref=` actually points at — and therefore whether it PINS.
+ *
+ * A `?ref=` is not a pin. `?ref=main` resolves to different module code
+ * tomorrow, which is the precise thing pinning exists to prevent, and recording
+ * it as pinned puts an untrue claim in the signed evidence bundle. The bundle is
+ * the product, so a false assertion in it is worse than no assertion.
+ *
+ * Only `sha` is immutable. `tag` is pinned BY CONVENTION — git tags can be
+ * moved, and nothing visible in a `.tf` file can tell you whether one was — so
+ * the kind travels alongside `pinned` rather than being collapsed into it, and
+ * the evidence says "pinned to tag v1.2.0" or "pinned to commit 9f8e7d6",
+ * leaving the reader able to judge which they are looking at.
+ *
+ * Anything unrecognised is `unknown`, NOT a guess. "release-2024" is a
+ * plausible tag and an equally plausible branch, and shape alone cannot settle
+ * it; only resolving against the remote's refs can, which a detector-level
+ * check has no network to do. Unknown therefore reports `pinned: false` — the
+ * safe direction, since the cost is a reviewer looking at a line that turns out
+ * to be fine, against a supply-chain claim that turns out to be false.
+ */
+export type RefKind = "sha" | "tag" | "branch" | "none" | "unknown";
+
+/** Ref names that are branches wherever they appear. These are the defaults and
+ *  integration branches every forge creates; none is ever an immutable release
+ *  marker, so naming them is safer than inferring. */
+const MOVING_REF_NAMES: ReadonlySet<string> = new Set([
+  "main",
+  "master",
+  "head",
+  "trunk",
+  "develop",
+  "development",
+  "dev",
+  "default",
+  "latest",
+  "edge",
+  "next",
+  "canary",
+  "nightly",
+  "unstable",
+]);
+
+/** an abbreviated-or-full git object id: 7–40 lowercase hex, and hex ONLY —
+ *  `v1.2.0` and `1.2.0` contain dots, so they can never land here. */
+const SHA_REF = /^[0-9a-f]{7,40}$/;
+
+/**
+ * A semver-shaped release marker, optionally component-scoped: `v1`, `v1.2.3`,
+ * `1.2.3-rc.1`, `v2.0.0+build.5`, and the monorepo form `kms-v0.1.0` /
+ * `aws/kms/v0.1.0` that real module repos tag with.
+ *
+ * Two deliberate tightenings, both to stop a BRANCH reading as a pin:
+ *   - not a bare `v`-prefix test — `vnext` is a branch, not a version;
+ *   - a version with no `v` must be a full `major.minor.patch`, so the
+ *     component-scoped form cannot turn `release-2024` into a release tag.
+ */
+const SEMVER_REF =
+  /^(?:[A-Za-z0-9._/-]+[-/])?(?:v\d+(?:\.\d+){0,2}|\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * Classify a `?ref=` value. Pure, offline, and conservative by construction:
+ * every path that is not positively identifiable returns `unknown`, which does
+ * not pin.
+ */
+export function classifyRef(ref: string | null | undefined): RefKind {
+  const value = ref?.trim();
+  if (!value) return "none";
+  if (MOVING_REF_NAMES.has(value.toLowerCase())) return "branch";
+  // a `refs/heads/x` / `refs/tags/x` fully-qualified ref says which it is
+  // outright, so take it at its word rather than shape-matching the leaf.
+  if (value.startsWith("refs/heads/")) return "branch";
+  if (value.startsWith("refs/tags/")) return "tag";
+  if (SHA_REF.test(value)) return "sha";
+  if (SEMVER_REF.test(value)) return "tag";
+  return "unknown";
+}
+
+/** true when a ref identifies one fixed revision — the SHA outright, a tag by
+ *  the convention that release tags are not moved. See [[RefKind]]. */
+export function refPins(kind: RefKind): boolean {
+  return kind === "sha" || kind === "tag";
+}
+
 export interface ParsedModuleSource {
   /** the full original source string. */
   raw: string;
@@ -77,6 +161,8 @@ export interface ParsedModuleSource {
   /** the `?ref=` revision (git tag/branch/commit), or null. This is how git
    * modules PIN a version — Terraform has no `version` attribute for them. */
   ref: string | null;
+  /** what that ref points at, and so whether it pins at all. See [[RefKind]]. */
+  refKind: RefKind;
   kind: ModuleSourceKind;
 }
 
@@ -115,7 +201,7 @@ export function splitModuleSource(raw: string): ParsedModuleSource {
     rest = rest.slice(0, sep.index);
   }
 
-  return { raw, base: rest, subdir, ref, kind: classifyBase(rest) };
+  return { raw, base: rest, subdir, ref, refKind: classifyRef(ref), kind: classifyBase(rest) };
 }
 
 /** classify a source's BASE (no subdir/query). */
@@ -213,14 +299,34 @@ export interface ModuleBlock {
   /** the local name in `module "<name>" { … }`. */
   name: string;
   source: string;
-  /** the pinned version — the `version` attribute (registry) or the git `?ref=`
-   * (git), whichever is present; null when unpinned. */
+  /** the declared version — the `version` attribute (registry) or the git
+   * `?ref=` (git), whichever is present; null when neither is given. NOTE this
+   * is what was WRITTEN, not proof of a pin: `~> 5.0` and `?ref=main` both land
+   * here and neither pins. [[refKind]] and [[isExactVersion]] settle that. */
   version: string | null;
+  /** what the git `?ref=` points at — `none` for a registry/local module or a
+   * git source with no ref at all. See [[RefKind]]. */
+  refKind: RefKind;
   /** the `//subdir` selector within the module package, or null. */
   subdir: string | null;
   kind: ModuleSourceKind;
   /** the file the `module` block was declared in (repo-relative). */
   declaredIn: string;
+}
+
+/**
+ * True when a registry `version` names ONE version rather than a range.
+ *
+ * The git half of this file is careful that `?ref=main` does not count as a
+ * pin; a registry `version = "~> 5.0"` is the same claim in different syntax
+ * and floats the same way — a new 5.x publish changes the module code with no
+ * commit in the consuming repo. `5.2.1` and `= 5.2.1` pin; every operator that
+ * admits more than one version does not.
+ */
+export function isExactVersion(version: string | null | undefined): boolean {
+  const v = version?.trim();
+  if (!v) return false;
+  return /^=?\s*\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(v);
 }
 
 /**
@@ -268,6 +374,9 @@ export function parseModuleBlocks(hcl: string): ModuleBlock[] {
           name,
           source: dynamic,
           version: versionAttr,
+          // an unresolved source has no ref to classify; "none" states that
+          // rather than implying a ref was looked at and found wanting.
+          refKind: "none",
           subdir: null,
           kind: "dynamic",
           declaredIn: "",
@@ -280,6 +389,7 @@ export function parseModuleBlocks(hcl: string): ModuleBlock[] {
       name,
       source,
       version: versionAttr ?? parsed.ref,
+      refKind: parsed.refKind,
       subdir: parsed.subdir,
       kind: parsed.kind,
       declaredIn: "",
@@ -343,17 +453,48 @@ export function walkTfFiles(cwd: string, maxDepth = 8, cap = 2000): string[] {
   return walkFilesBySuffix(cwd, ".tf", maxDepth, cap);
 }
 
+/** the default bounds, named so a caller reporting a truncated walk can state
+ *  which limit it hit without duplicating the numbers. */
+export const WALK_MAX_DEPTH = 8;
+export const WALK_FILE_CAP = 2000;
+
 /**
- * The same bounded walk for any file suffix. `.tfquery.hcl` (Terraform 1.14
- * query files) lives outside `*.tf` deliberately — it is discovery input, not
- * managed configuration — so it needs its own walk rather than a widened `.tf`
- * one, which would sweep query files into every path that assumes "`.tf` ⇒
- * remediable".
+ * A bounded walk together with WHETHER IT WAS BOUNDED.
+ *
+ * The bounds themselves are sound — an unbounded recursive walk over a monorepo
+ * is a real hazard, and that is why they exist. What is not sound is hitting one
+ * silently: a scan that stopped at file 2,000 reports on 2,000 files and says
+ * nothing about the rest, so an estate larger than the cap gets a clean bill of
+ * health for code nobody opened. That is the same failure the native pack
+ * already refuses one level down, where a rule that could not run is reported
+ * `inconclusive` rather than folded into "found nothing".
+ *
+ * `truncated` names the limit that stopped the walk, so a caller can surface the
+ * gap the way it surfaces any other partial coverage. `null` means the walk saw
+ * the whole tree.
  */
-export function walkFilesBySuffix(cwd: string, suffix: string, maxDepth = 8, cap = 2000): string[] {
+export interface WalkResult {
+  files: string[];
+  truncated: { reason: "file-cap" | "max-depth"; cap: number; maxDepth: number } | null;
+}
+
+export function walkFilesBySuffixDetailed(
+  cwd: string,
+  suffix: string,
+  maxDepth = WALK_MAX_DEPTH,
+  cap = WALK_FILE_CAP,
+): WalkResult {
   const out: string[] = [];
+  // Depth truncation is only a real gap when the walk was CUT SHORT by it —
+  // a tree shallower than the limit is fully seen. So it is recorded when a
+  // directory is actually refused for depth, not merely when one is deep.
+  let hitDepth = false;
   const visit = (dir: string, rel: string, depth: number): void => {
-    if (depth > maxDepth || out.length >= cap) return;
+    if (depth > maxDepth) {
+      hitDepth = true;
+      return;
+    }
+    if (out.length >= cap) return;
     let entries: import("node:fs").Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -371,7 +512,30 @@ export function walkFilesBySuffix(cwd: string, suffix: string, maxDepth = 8, cap
     }
   };
   visit(cwd, "", 0);
-  return out;
+  // The cap is reported in preference to the depth limit: it is the harder
+  // stop (the walk abandons whole directories mid-stream), and a walk that hit
+  // both is understated by naming only the depth.
+  const truncated: WalkResult["truncated"] =
+    out.length >= cap
+      ? { reason: "file-cap", cap, maxDepth }
+      : hitDepth
+        ? { reason: "max-depth", cap, maxDepth }
+        : null;
+  return { files: out, truncated };
+}
+
+/**
+ * The same bounded walk for any file suffix. `.tfquery.hcl` (Terraform 1.14
+ * query files) lives outside `*.tf` deliberately — it is discovery input, not
+ * managed configuration — so it needs its own walk rather than a widened `.tf`
+ * one, which would sweep query files into every path that assumes "`.tf` ⇒
+ * remediable".
+ *
+ * Returns the paths alone. Callers that must not report on a partial tree as if
+ * it were whole use {@link walkFilesBySuffixDetailed}.
+ */
+export function walkFilesBySuffix(cwd: string, suffix: string, maxDepth = 8, cap = 2000): string[] {
+  return walkFilesBySuffixDetailed(cwd, suffix, maxDepth, cap).files;
 }
 
 /** normalize a POSIX path, resolving `.`/`..` segments. */
@@ -537,8 +701,11 @@ function stripNestedBraces(s: string): string {
 }
 
 /** brace-match the body of the first `<kw> "<name>" {` block at/after `from`. */
-function blockBody(hcl: string, kw: string): { name: string; body: string; end: number }[] {
-  const out: { name: string; body: string; end: number }[] = [];
+function blockBody(
+  hcl: string,
+  kw: string,
+): { name: string; body: string; end: number; line: number }[] {
+  const out: { name: string; body: string; end: number; line: number }[] = [];
   const re = new RegExp(`${kw}\\s+"([^"]+)"\\s*\\{`, "g");
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
@@ -558,23 +725,34 @@ function blockBody(hcl: string, kw: string): { name: string; body: string; end: 
       }
     }
     if (end === -1) break;
-    out.push({ name, body: hcl.slice(braceStart + 1, end), end });
+    out.push({
+      name,
+      body: hcl.slice(braceStart + 1, end),
+      end,
+      line: hcl.slice(0, m.index).split("\n").length,
+    });
     re.lastIndex = end + 1;
   }
   return out;
 }
 
 /**
- * Parse a module's `variable`/`output` blocks into its public interface — the
- * real names, types, descriptions, and which variables are REQUIRED (no
- * `default`). Used so a generated `module` block (or a Terratest/example
- * fixture) sets the module's ACTUAL variables instead of guessed ones. Pure;
- * brace-matched so a nested `type = object({…})` or `validation {…}` doesn't
- * confuse it.
+ * The same parse as {@link parseModuleInterface}, with the 1-based line each
+ * block is declared on.
+ *
+ * Kept separate rather than adding `line` to `ModuleVariable`/`ModuleOutput`,
+ * because the line is only meaningful for a SINGLE file: `collectModuleInterface`
+ * concatenates a directory's `*.tf` and would hand every consumer a line number
+ * that points into a blob that exists nowhere on disk. The rule pack needs a
+ * location it can send a reviewer to, so it calls this per file; everyone else
+ * wants the interface and calls the other.
  */
-export function parseModuleInterface(hcl: string): ModuleInterface {
-  const variables: ModuleVariable[] = [];
-  for (const { name, body } of blockBody(hcl, "variable")) {
+export function parseModuleInterfaceSites(hcl: string): {
+  variables: (ModuleVariable & { line: number })[];
+  outputs: (ModuleOutput & { line: number })[];
+} {
+  const variables: (ModuleVariable & { line: number })[] = [];
+  for (const { name, body, line } of blockBody(hcl, "variable")) {
     // `type = <expr>` up to end-of-line (the expr can contain braces/parens).
     const typeMatch = body.match(/(?:^|\n)\s*type\s*=\s*([^\n]+)/);
     const description = body.match(/(?:^|\n)\s*description\s*=\s*"((?:[^"\\]|\\.)*)"/)?.[1] ?? null;
@@ -588,14 +766,31 @@ export function parseModuleInterface(hcl: string): ModuleInterface {
       type: typeMatch ? typeMatch[1]!.trim() : null,
       description,
       required: !hasDefault,
+      line,
     });
   }
-  const outputs: ModuleOutput[] = [];
-  for (const { name, body } of blockBody(hcl, "output")) {
+  const outputs: (ModuleOutput & { line: number })[] = [];
+  for (const { name, body, line } of blockBody(hcl, "output")) {
     const description = body.match(/(?:^|\n)\s*description\s*=\s*"((?:[^"\\]|\\.)*)"/)?.[1] ?? null;
-    outputs.push({ name, description });
+    outputs.push({ name, description, line });
   }
   return { variables, outputs };
+}
+
+/**
+ * Parse a module's `variable`/`output` blocks into its public interface — the
+ * real names, types, descriptions, and which variables are REQUIRED (no
+ * `default`). Used so a generated `module` block (or a Terratest/example
+ * fixture) sets the module's ACTUAL variables instead of guessed ones. Pure;
+ * brace-matched so a nested `type = object({…})` or `validation {…}` doesn't
+ * confuse it.
+ */
+export function parseModuleInterface(hcl: string): ModuleInterface {
+  const { variables, outputs } = parseModuleInterfaceSites(hcl);
+  return {
+    variables: variables.map(({ line: _line, ...v }) => v),
+    outputs: outputs.map(({ line: _line, ...o }) => o),
+  };
 }
 
 /** read a module DIR's `*.tf` (non-recursive — a module is a single dir) and

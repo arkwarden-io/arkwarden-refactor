@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { walkTfFiles } from "#app/mcp/modules";
+import { parseModuleBlocks, walkTfFiles } from "#app/mcp/modules";
 import { execute, tool } from "#app/mcp/shared";
+import type { SourceFile } from "#app/mcp/terraform/tree";
 import { log } from "#app/utils/cli";
+import { pushInto } from "#app/utils/collect";
 
 /**
  * Multi-root awareness. A repo can hold SEVERAL Terraform root modules — the
@@ -76,6 +78,102 @@ export function discoverTerraformRoots(cwd: string): TerraformRoot[] {
     }
   }
   return roots.sort((a, b) => a.dir.localeCompare(b.dir));
+}
+
+// --- one definition of "root", shared by the rule pack -----------------------
+
+/**
+ * The same heuristic as {@link discoverTerraformRoots}, over an already-read
+ * tree and WITH the fallback the rule pack needs, so that two rules can never
+ * disagree about the same directory.
+ *
+ * That disagreement is not hypothetical: `fixtures/terraform-bad` declares
+ * resources and configures no provider. [[versionRequirements]] calls it a root
+ * (correctly — nothing else in the tree is one, and the missing provider block
+ * is the finding); a rule asking "is this a module?" by testing for the ABSENCE
+ * of a provider called the same directory a module, and reported its variables
+ * as an undocumented public interface nobody consumes. Both tests were
+ * defensible alone. Having one of them is what makes them consistent.
+ *
+ * THE FALLBACK. The provider/backend test classifies a directory by what it
+ * DECLARES, so a root that declares neither is invisible to it — and that
+ * absence is precisely what the version-requirement rules exist to report. When
+ * no directory in the tree looks like a root, every directory that declares
+ * infrastructure and is not called as a module by another directory is treated
+ * as one. `via` says which route was taken, because "it configures a provider"
+ * is a false sentence about a tree that configures nothing.
+ */
+export interface RootClassification {
+  /** the directories judged to be Terraform roots. */
+  roots: ReadonlySet<string>;
+  via: "provider-or-backend" | "no-root-found";
+}
+
+/** a dir that declares infrastructure — resources or module calls. Used only by
+ *  the fallback, where the question is "is this a place someone runs terraform",
+ *  not "what kind of module is it". */
+const DECLARES_INFRA = /(?:^|\n)\s*(?:resource|module)\s+"/;
+
+/** normalize a POSIX path, resolving `.`/`..` segments. */
+function normalizeRel(path: string): string {
+  const parts: string[] = [];
+  for (const seg of path.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return parts.join("/");
+}
+
+/**
+ * Directories called as LOCAL modules by another directory in this tree.
+ *
+ * Resolved relative to the DECLARING dir, not to the repo root, so a
+ * `./modules/x` written inside `env/dev` lands on `env/dev/modules/x`.
+ */
+export function localModuleTargets(byDir: FilesByDir): Set<string> {
+  const out = new Set<string>();
+  for (const [dir, files] of byDir) {
+    for (const { hcl } of files) {
+      for (const block of parseModuleBlocks(hcl)) {
+        if (block.kind !== "local") continue;
+        const raw = block.source.replace(/\\/g, "/");
+        out.add(normalizeRel(dir ? `${dir}/${raw}` : raw));
+      }
+    }
+  }
+  return out;
+}
+
+/** an already-read tree grouped by directory, sorted by dir. */
+export type FilesByDir = [string, SourceFile[]][];
+
+/** group an already-read tree by directory, sorted by dir. */
+export function groupFilesByDir(files: readonly SourceFile[]): FilesByDir {
+  const byDir = new Map<string, SourceFile[]>();
+  for (const entry of files) pushInto(byDir, dirOf(entry.path), entry);
+  return [...byDir.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+/** Classify every directory in an already-read tree as root or not. Pure. */
+export function classifyRootDirs(byDir: FilesByDir): RootClassification {
+  const combinedOf = new Map(byDir.map(([dir, f]) => [dir, f.map((s) => s.hcl).join("\n")]));
+
+  const declared = byDir
+    .filter(([dir]) => {
+      const r = isRootModuleHcl(combinedOf.get(dir) ?? "");
+      return r.hasProviderConfig || r.hasBackend;
+    })
+    .map(([dir]) => dir);
+  if (declared.length > 0) {
+    return { roots: new Set(declared), via: "provider-or-backend" };
+  }
+
+  const moduleTargets = localModuleTargets(byDir);
+  const fallback = byDir
+    .filter(([dir]) => !moduleTargets.has(dir) && DECLARES_INFRA.test(combinedOf.get(dir) ?? ""))
+    .map(([dir]) => dir);
+  return { roots: new Set(fallback), via: "no-root-found" };
 }
 
 // --- environment / region fan-out --------------------------------------

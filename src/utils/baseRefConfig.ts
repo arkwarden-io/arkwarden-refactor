@@ -77,6 +77,12 @@ export const GATE_RELEVANT_CONFIG_KEYS = [
   "tools_enabled",
   "scan_scope",
   "iac_languages",
+  // Raising this hides `repeated-literal` findings, and "can hide a finding" is
+  // the test the presentational list has to pass — not "can hide a GATING
+  // finding". The rule is advisory today and a threshold of 50 would still
+  // silence it from the PR that set it, which is the shape this module exists
+  // to refuse. Read from the base ref; a PR cannot retune it for its own run.
+  "repeated_literal_threshold",
 ] as const satisfies readonly InfraweaverConfigKey[];
 
 /**

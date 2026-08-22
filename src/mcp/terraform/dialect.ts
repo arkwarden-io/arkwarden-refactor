@@ -73,6 +73,7 @@ import {
   NATIVE_SOURCE,
   SHADOWED_CONFIGURATION_FILE,
 } from "#app/mcp/terraform/nativeRules";
+import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 
 /** The two IaC binaries whose languages have diverged. */
@@ -305,13 +306,13 @@ export interface DialectReport {
 const MAX_CONFLICTS = 20;
 
 /** Analyse a whole tree: `[repo-relative POSIX path, text]` pairs. Pure. */
-export function analyseDialect(files: readonly (readonly [string, string])[]): DialectReport {
-  const paths = files.map(([p]) => p);
+export function analyseDialect(files: readonly SourceFile[]): DialectReport {
+  const paths = files.map((f) => f.path);
   const shadowPairs = findShadowPairs(paths);
   const shadowedTf = new Set(shadowPairs.map((s) => s.tf));
 
   const markers: DialectMarker[] = [];
-  for (const [path, text] of files) markers.push(...findDialectMarkers(text, path));
+  for (const { path, hcl } of files) markers.push(...findDialectMarkers(hcl, path));
 
   const conflicts: { binary: Dialect; marker: DialectMarker }[] = [];
   for (const marker of markers) {
@@ -340,7 +341,7 @@ export function analyseDialect(files: readonly (readonly [string, string])[]): D
  * make; the introduction guard in {@link foreignDialectIntroductions} covers
  * what we would otherwise emit into them.
  */
-export function scanDialect(files: readonly (readonly [string, string])[]): Concern[] {
+export function scanDialect(files: readonly SourceFile[]): Concern[] {
   const { shadowPairs, conflicts } = analyseDialect(files);
   const concerns: Concern[] = [];
 

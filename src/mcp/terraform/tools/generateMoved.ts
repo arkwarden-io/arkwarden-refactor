@@ -1,0 +1,40 @@
+import { generateMovedBlocks } from "#app/mcp/terraform/refactor";
+import { type } from "arktype";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { execute, tool, toolOk } from "#app/mcp/shared";
+
+export const TerraformGenerateMovedParams = type({
+  resources: type.string
+    .array()
+    .describe(
+      "the CURRENT addresses of the resources being relocated, e.g. ['aws_s3_bucket.logs', 'aws_s3_bucket_policy.logs'] (root) or ['module.old.aws_vpc.main'] (module→module).",
+    ),
+  to_module: type.string.describe(
+    'the local name of the `module "<name>"` call the resources are moving INTO (the new address prefix).',
+  ),
+});
+
+export function TerraformGenerateMovedTool(ctx: LocalToolContext) {
+  return tool({
+    name: "terraform_generate_moved",
+    description:
+      "Generate the EXHAUSTIVE `moved {}` blocks for a resources→module refactor — one per relocated " +
+      "address (old → `module.<to_module>.<leaf>`), so the move set is complete by construction. Returns " +
+      "the ready-to-paste `hcl` (put it in a ROOT file) and `expected_moves` (the authoritative mapping " +
+      "`terraform_equivalence_check` verifies coverage against). A missing `moved {}` block is the single " +
+      "highest-risk refactor defect (a silent destroy/recreate) — generate them here rather than hand-" +
+      "writing so none is forgotten.",
+    parameters: TerraformGenerateMovedParams,
+    // pure string generation — no state change, safe for subagents.
+    execute: execute(async ({ resources, to_module }) => {
+      void ctx;
+      const { hcl, expected_moves } = generateMovedBlocks(resources, to_module);
+      return toolOk({
+        count: expected_moves.length,
+        expected_moves,
+        hcl,
+        note: "paste `hcl` into a root .tf file, then prove the refactor with terraform_equivalence_check (and terraform_plan when cloud creds are available).",
+      });
+    }),
+  });
+}

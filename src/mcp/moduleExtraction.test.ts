@@ -9,9 +9,7 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(
-      fn: (params: T) => Promise<R>,
-    ): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -99,10 +97,7 @@ describe("clusterResources", () => {
 
   it("ignores small files and single-type piles", () => {
     expect(
-      clusterResources("a.tf", [
-        res("aws_s3_bucket", "x"),
-        res("aws_s3_bucket", "y"),
-      ]),
+      clusterResources("a.tf", [res("aws_s3_bucket", "x"), res("aws_s3_bucket", "y")]),
     ).toEqual([]);
     expect(
       clusterResources("b.tf", [
@@ -118,20 +113,14 @@ describe("clusterResources", () => {
 describe("serviceKeywords / matchCluster", () => {
   it("derives service keywords without provider prefixes", () => {
     expect(serviceKeywords("aws_s3_bucket")).toEqual(["s3", "bucket"]);
-    expect(serviceKeywords("google_storage_bucket")).toEqual([
-      "storage",
-      "bucket",
-    ]);
+    expect(serviceKeywords("google_storage_bucket")).toEqual(["storage", "bucket"]);
   });
 
   it("ranks a house-module signature match above a catalogue keyword match", () => {
     const cluster = {
       file: "main.tf",
       name_prefix: "logs",
-      resources: [
-        res("aws_s3_bucket", "logs"),
-        res("aws_s3_bucket_versioning", "logs"),
-      ],
+      resources: [res("aws_s3_bucket", "logs"), res("aws_s3_bucket_versioning", "logs")],
       resource_types: ["aws_s3_bucket", "aws_s3_bucket_versioning"],
     };
     const candidates = matchCluster(
@@ -141,6 +130,11 @@ describe("serviceKeywords / matchCluster", () => {
           dir: "modules/bucket",
           resourceTypes: ["aws_s3_bucket", "aws_s3_bucket_versioning"],
           requiredVariables: ["bucket_name"],
+          // the module's OWN names for these — `this`, not the root's `logs`.
+          resources: [
+            { type: "aws_s3_bucket", name: "this", argNames: ["bucket"] },
+            { type: "aws_s3_bucket_versioning", name: "this", argNames: ["bucket"] },
+          ],
         },
       ],
       [
@@ -163,33 +157,96 @@ describe("serviceKeywords / matchCluster", () => {
       match: "name_keyword",
       kind: "registry",
     });
-    // each candidate carries the exhaustive moved-block mapping for adopting it —
-    // the denominator terraform_equivalence_check verifies coverage against.
+    // Each candidate carries the moved-block mapping for adopting it — what the
+    // agent copies. The `to` leaf is the MODULE's name for the resource (`this`),
+    // not the root's (`logs`); using the root's produced a move to an address the
+    // module never declares. The call name comes from the CLUSTER, so a root
+    // adopting the same module twice is not told to name both calls the same.
     expect(candidates[0]?.expected_moves).toEqual([
-      { from: "aws_s3_bucket.logs", to: "module.bucket.aws_s3_bucket.logs" },
+      { from: "aws_s3_bucket.logs", to: "module.logs.aws_s3_bucket.this" },
       {
         from: "aws_s3_bucket_versioning.logs",
-        to: "module.bucket.aws_s3_bucket_versioning.logs",
+        to: "module.logs.aws_s3_bucket_versioning.this",
       },
     ]);
+    expect(candidates[0]?.unmovable_addresses).toEqual([]);
+    // A registry module's bodies are not in this repo, so its leaves cannot be
+    // read: the mapping keeps the root's names as a template and says so with
+    // `unmovable_addresses: null` — the same "not checked" signal as
+    // `unmapped_attributes`.
     expect(candidates[1]?.expected_moves).toEqual([
-      { from: "aws_s3_bucket.logs", to: "module.s3-bucket.aws_s3_bucket.logs" },
+      { from: "aws_s3_bucket.logs", to: "module.logs.aws_s3_bucket.logs" },
       {
         from: "aws_s3_bucket_versioning.logs",
-        to: "module.s3-bucket.aws_s3_bucket_versioning.logs",
+        to: "module.logs.aws_s3_bucket_versioning.logs",
       },
     ]);
+    expect(candidates[1]?.unmovable_addresses).toBeNull();
+  });
+
+  it("reports a resource the module cannot receive instead of inventing an address", () => {
+    // The module implements the bucket but not its versioning. Emitting
+    // `module.logs.aws_s3_bucket_versioning.<anything>` would be a `moved` block
+    // pointing at a resource the module never declares — terraform rejects it,
+    // and the agent has no way to know the mapping it was handed was fiction.
+    const [candidate] = matchCluster(
+      {
+        file: "env/dev/main.tf",
+        name_prefix: null,
+        resources: [
+          { type: "aws_s3_bucket", name: "logs" },
+          { type: "aws_s3_bucket_versioning", name: "logs" },
+        ],
+        resource_types: ["aws_s3_bucket", "aws_s3_bucket_versioning"],
+      },
+      [
+        {
+          dir: "modules/bucket",
+          resourceTypes: ["aws_s3_bucket", "aws_s3_bucket_versioning"],
+          requiredVariables: [],
+          resources: [{ type: "aws_s3_bucket", name: "this", argNames: ["bucket"] }],
+        },
+      ],
+      [],
+    );
+    expect(candidate?.expected_moves).toEqual([
+      { from: "aws_s3_bucket.logs", to: "module.logs.aws_s3_bucket.this" },
+    ]);
+    expect(candidate?.unmovable_addresses).toEqual(["aws_s3_bucket_versioning.logs"]);
+  });
+
+  it("declines to guess when the module declares the type twice", () => {
+    // Two buckets in the module: which one receives the root's is not derivable
+    // from configuration, so it is reported rather than picked.
+    const [candidate] = matchCluster(
+      {
+        file: "env/dev/main.tf",
+        name_prefix: null,
+        resources: [{ type: "aws_s3_bucket", name: "logs" }],
+        resource_types: ["aws_s3_bucket"],
+      },
+      [
+        {
+          dir: "modules/pair",
+          resourceTypes: ["aws_s3_bucket"],
+          requiredVariables: [],
+          resources: [
+            { type: "aws_s3_bucket", name: "primary", argNames: [] },
+            { type: "aws_s3_bucket", name: "replica", argNames: [] },
+          ],
+        },
+      ],
+      [],
+    );
+    expect(candidate?.expected_moves).toEqual([]);
+    expect(candidate?.unmovable_addresses).toEqual(["aws_s3_bucket.logs"]);
   });
 
   it("drops candidates below the overlap floor", () => {
     const cluster = {
       file: "main.tf",
       name_prefix: null,
-      resources: [
-        res("aws_vpc", "x"),
-        res("aws_subnet", "y"),
-        res("aws_route_table", "z"),
-      ],
+      resources: [res("aws_vpc", "x"), res("aws_subnet", "y"), res("aws_route_table", "z")],
       resource_types: ["aws_route_table", "aws_subnet", "aws_vpc"],
     };
     const candidates = matchCluster(
@@ -199,6 +256,7 @@ describe("serviceKeywords / matchCluster", () => {
           dir: "modules/bucket",
           resourceTypes: ["aws_s3_bucket"],
           requiredVariables: [],
+          resources: [],
         },
       ],
       [],
@@ -254,16 +312,10 @@ describe("findExtractionCandidates", () => {
 
   it("matches catalogue entries by service keyword when no house module fits", () => {
     const cwd = makeDir({
-      "main.tf": ROOT_TF.replace(
-        `module "existing" { source = "./modules/bucket" }`,
-        "",
-      ),
+      "main.tf": ROOT_TF.replace(`module "existing" { source = "./modules/bucket" }`, ""),
     });
 
-    const found = findExtractionCandidates(
-      cwd,
-      "terraform-aws-modules/s3-bucket/aws ~> 4.0",
-    );
+    const found = findExtractionCandidates(cwd, "terraform-aws-modules/s3-bucket/aws ~> 4.0");
 
     expect(found).toHaveLength(1);
     expect(found[0]?.candidates[0]).toMatchObject({

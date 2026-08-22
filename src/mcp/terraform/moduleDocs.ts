@@ -1,44 +1,12 @@
-/**
- * Evidence-backed module documentation (`terraform_module_docs`) — the docs
- * half of the Refactor flow. When a refactor lifts resources behind a module
- * boundary, the same PR writes/refreshes the module's README with EVERY claim
- * grounded in a tool result:
- *
- *   - the interface table is parsed from the module's real `variable`/`output`
- *     blocks ([[modules]]); HCL `description`s are quoted verbatim or left
- *     empty — never invented;
- *   - the refactor-provenance section (when supplied) lists the moved
- *     addresses and words the verdict exactly as the evidence layer does
- *     (`equivalence-proven` / `equivalence-failed` / `proposed-unproven`) —
- *     never "behaviour preserved" without a passing equivalence result;
- *   - the metadata footer carries the generator, tool version and repo
- *     `gitHead`, plus a commented placeholder for a future Infragram-rendered
- *     diagram link (the cross-sell seam — no built-in diagram).
- *
- * Deterministic: identical inputs ⇒ byte-identical output (the builder is
- * pure; clock-free). Incremental: when the footer's `git-head` is still the
- * ancestor of HEAD with no change under the module dir (the README itself
- * excluded — the commit that landed it always postdates its recorded head),
- * the tool skips.
- *
- * Writes are additionally fenced at push time by DOCS_ALLOWED_PATHS in
- * guardrails.ts — only `modules/x/README.md` / `docs/infraweaver/**` are
- * pushable, and only when the `docs` input is enabled.
- */
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
-import { $ } from "@infraweaver-io/sandbox/shell";
-import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
-import type { LocalToolContext } from "#app/mcp/localContext";
-import { collectModuleInterface, type ModuleInterface } from "#app/mcp/modules";
-import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { log } from "#app/utils/cli";
+import type { ModuleInterface } from "#app/mcp/modules";
 import packageJson from "#package.json" with { type: "json" };
 
-export type ModuleDocsVerdict = "equivalence-proven" | "equivalence-failed" | "proposed-unproven";
+export type ModuleDocsVerdict =
+  | "equivalence-proven"
+  | "equivalence-failed"
+  | "equivalence-unverifiable"
+  | "proposed-unproven";
 
 export interface ModuleDocsRefactorInput {
   /** every relocated address, `from → to` — from terraform_generate_moved. */
@@ -66,6 +34,8 @@ const VERDICT_CLAIM: Record<ModuleDocsVerdict, string> = {
     "The relocation was **proven behaviour-preserving** by `terraform_equivalence_check`: same resource set, identical arguments, every relocated address covered by a `moved {}` block, validate + fmt clean.",
   "equivalence-failed":
     "The equivalence proof **did NOT pass** — this change must not be treated as behaviour-preserving. See the run's reasons before relying on it.",
+  "equivalence-unverifiable":
+    "Equivalence **could not be established either way** — the evidence was inconclusive, not negative. This change must not be treated as behaviour-preserving, and it is equally not shown to alter behaviour. See the run's reasons for what could not be attributed.",
   "proposed-unproven":
     "This module adoption is **proposed — unproven**: it alters behaviour and was not verified against a plan. It asserts nothing about runtime behaviour.",
 };
@@ -164,133 +134,4 @@ export function readFooterGitHead(readme: string | null): string | null {
   if (!readme?.includes("generated-by: infraweaver")) return null;
   const m = readme.match(/^git-head: ([0-9a-f]{7,64})$/m);
   return m?.[1] ?? null;
-}
-
-export const TerraformModuleDocsParams = type({
-  module_dir: type.string.describe(
-    "the module's repo-relative dir (the one the refactor created/adopted, e.g. 'modules/logging').",
-  ),
-  "moves?": type({ from: "string", to: "string" })
-    .array()
-    .describe(
-      "the relocated addresses (from terraform_generate_moved / the equivalence check) — rendered as the provenance list. Omit for a non-refactor regeneration.",
-    ),
-  "proposed_unproven?": type("boolean").describe(
-    "set true when documenting a b.4 third-party adoption shipped WITHOUT a plan, so the README records the `proposed-unproven` verdict. Ignored when an equivalence proof was recorded this run.",
-  ),
-});
-
-export function TerraformModuleDocsTool(ctx: LocalToolContext) {
-  return tool({
-    name: "terraform_module_docs",
-    description:
-      "Write/refresh an EVIDENCE-BACKED README for a module the refactor created or adopted (call only " +
-      "when the `docs` input is enabled). Do not hand-write module docs: this tool builds the README " +
-      "exclusively from tool results — an interface table parsed from the module's real " +
-      "`variable`/`output` blocks (HCL descriptions verbatim, never invented), the relocated-address " +
-      "list you pass in `moves`, and the equivalence verdict recorded this run (worded exactly as the " +
-      "evidence layer: equivalence-proven / equivalence-failed / proposed-unproven — never 'behaviour " +
-      "preserved' without a passing proof). Deterministic (same inputs ⇒ identical bytes) and " +
-      "incremental: when the existing README's footer git-head shows no change under the module dir, it " +
-      "skips instead of rewriting. Writes ONLY `<module_dir>/README.md`; pushes are fenced to " +
-      "`modules/**/README.md` + `docs/infraweaver/**/*.md` by the docs allow-list carve-out.",
-    parameters: TerraformModuleDocsParams,
-    // writes a file that lands in the PR diff — a mutating tool for subagent purposes.
-    mutates: true,
-    execute: execute(async ({ module_dir, moves, proposed_unproven }) => {
-      const cwd = ctx.payload.cwd ?? process.cwd();
-      if (ctx.payload.docs !== true) {
-        return toolSkip(
-          "docs_disabled",
-          "the `docs` input is not enabled for this run — module README writes are opt-in (set `docs: true` on the action)",
-        );
-      }
-      // SECURITY: confine the agent-supplied module dir to the workspace.
-      const absDir = resolveWithinCwd(cwd, module_dir);
-      const target = join(absDir, "README.md");
-
-      // current repo HEAD for the footer (and the next run's refresh check).
-      let gitHead: string | null = null;
-      try {
-        gitHead = $("git", ["rev-parse", "HEAD"], { cwd, log: false });
-      } catch {
-        /* no git → footer records "unknown" and refresh always regenerates */
-      }
-
-      // incremental refresh: if the committed footer head is still current for
-      // this module dir (empty diff), there is nothing to rewrite. The README
-      // itself is excluded from the pathspec — its footer records the HEAD from
-      // BEFORE it was committed, so the commit that landed it always postdates
-      // the recorded head and would otherwise defeat the skip on every run.
-      let existing: string | null = null;
-      try {
-        existing = readFileSync(target, "utf8");
-      } catch {
-        /* no README yet */
-      }
-      const priorHead = readFooterGitHead(existing);
-      if (priorHead && gitHead) {
-        try {
-          const dirSpec = module_dir.replace(/\\/g, "/").replace(/\/+$/, "");
-          const changed = $(
-            "git",
-            [
-              "diff",
-              "--name-only",
-              `${priorHead}..HEAD`,
-              "--",
-              dirSpec,
-              `:(exclude)${dirSpec}/README.md`,
-            ],
-            { cwd, log: false },
-          );
-          if (!changed.trim()) {
-            log.info(
-              `» terraform_module_docs: ${module_dir} unchanged since ${priorHead} — skipped`,
-            );
-            return toolSkip(
-              "module_unchanged",
-              `README is current: no change under ${module_dir} since the recorded git-head ${priorHead}`,
-            );
-          }
-        } catch {
-          /* unknown prior sha (rebase/shallow) → regenerate */
-        }
-      }
-
-      const iface = collectModuleInterface(cwd, module_dir);
-      // the refactor verdict comes from the RECORDED proof, never self-report:
-      // a proof recorded this run wins; the proposed_unproven flag only applies
-      // when no proof ran (the b.4 no-plan path); otherwise no refactor section.
-      const equivalence = scanSessionOf(ctx.toolState).refactorEquivalence;
-      const verdict: ModuleDocsVerdict | undefined = equivalence
-        ? equivalence.equivalent
-          ? "equivalence-proven"
-          : "equivalence-failed"
-        : proposed_unproven
-          ? "proposed-unproven"
-          : undefined;
-      const refactor = verdict === undefined ? undefined : { moves: moves ?? [], verdict };
-
-      const readme = buildModuleReadme({
-        moduleDir: module_dir,
-        iface,
-        refactor,
-        gitHead,
-      });
-      writeFileSync(target, readme);
-      log.info(
-        `» terraform_module_docs: ${module_dir} — ${iface.variables.length} input(s), ${iface.outputs.length} output(s)` +
-          (verdict ? `, verdict ${verdict}` : "") +
-          ` → ${target}`,
-      );
-      return toolOk({
-        output_path: target,
-        inputs_documented: iface.variables.length,
-        outputs_documented: iface.outputs.length,
-        moves_documented: refactor?.moves.length ?? 0,
-        ...(verdict ? { verdict } : {}),
-      });
-    }),
-  });
 }

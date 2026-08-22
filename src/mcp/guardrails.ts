@@ -13,6 +13,8 @@ import {
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import type { SourceFile } from "#app/mcp/terraform/tree";
+import { guardVersionConstraints } from "#app/mcp/terraform/versionGuard";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { OctokitWithPlugins } from "#app/utils/github";
@@ -597,6 +599,93 @@ export function partitionStatefulDestroy<T extends { address: string }>(
     (isReplaceAllowed(r.address, allowList) ? allowed : blocked).push(r);
   }
   return { blocked, allowed };
+}
+
+/**
+ * G8 — block a push whose diff moves a provider or registry-module version
+ * constraint across a MAJOR without a human, or widens one so it FLOATS across
+ * majors.
+ *
+ * This existed only as prose before: `terraform_version_currency` computes
+ * `majors_behind` and its tool description tells the model to apply a major bump
+ * "only with a `needs-human` label". An instruction handed to a model holds
+ * until the model has an off day, and a provider major renames arguments and
+ * removes blocks — the failure is a repo that no longer plans.
+ *
+ * DERIVED FROM GIT, NOT FROM A TOOL CALL. Every other signal a push guardrail
+ * reads is recorded by a tool the agent chose to run; this one re-reads the two
+ * trees itself, so it cannot be sidestepped by not calling anything. The push
+ * path has already refused a dirty working tree by this point, so HEAD is the
+ * after-tree.
+ *
+ * TWO VERDICTS, DELIBERATELY UNEQUAL:
+ *
+ *  - **floats across majors** (`>= 4.0`, or the constraint removed entirely) is
+ *    refused outright and `allow_major_upgrade` does not unlock it. The product
+ *    scope says it "will not float a constraint across a major version", and
+ *    this guard only fires on constraints the RUN changed — so refusing costs a
+ *    customer nothing they already had, and permits nothing we promised not to
+ *    do.
+ *  - **crosses a major** (`~> 5.0` → `~> 6.0`) is legitimate, valuable work that
+ *    is simply not autonomous. It is refused by default and unlocked per
+ *    provider/module by `allow_major_upgrade`, mirroring `allow_replace`.
+ *
+ * No-op outside guarded modes, and no-op when no `.tf` file changed.
+ */
+export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const base = runStartSha(ctx);
+  if (!base) return;
+
+  const changed = changedFilesSinceRunStart(ctx).filter((f) => f.endsWith(".tf"));
+  if (changed.length === 0) return;
+
+  const readAt = (ref: string): SourceFile[] => {
+    const out: SourceFile[] = [];
+    for (const path of changed) {
+      // a file added or deleted this run has no content at one of the two refs;
+      // an absent side is simply omitted, which the constraint diff already
+      // treats as "no constraint there".
+      const hcl = $("git", ["show", `${ref}:${path}`], { log: false, onError: () => null });
+      if (hcl !== null) out.push({ path, hcl });
+    }
+    return out;
+  };
+
+  const verdict = guardVersionConstraints(readAt(base), readAt("HEAD"));
+  if (verdict.floating.length > 0) {
+    throw new Error(
+      `push blocked (Terraform-only guardrail): this change makes ${verdict.floating.length} version ` +
+        `constraint(s) admit MORE THAN ONE MAJOR, so a later \`terraform init\` can install a new major ` +
+        `with no commit in this repo — the one thing pinning exists to prevent. Pin each to a single ` +
+        `major (\`~> 5.0\`) or an exact version. This is not unlockable by \`allow_major_upgrade\`:\n` +
+        verdict.floating
+          .map(
+            (c) =>
+              `  - ${c.kind} ${c.name}: '${c.before ?? "(none)"}' → '${c.after ?? "(removed)"}'`,
+          )
+          .join("\n"),
+    );
+  }
+
+  const allow = ctx.payload.allowMajorUpgrade ?? [];
+  const blocked = verdict.crossing.filter((c) => !isReplaceAllowed(c.name, allow));
+  if (blocked.length === 0) {
+    if (verdict.crossing.length > 0) {
+      log.info(
+        `» major-bump guardrail ok (${verdict.crossing.length} major upgrade(s) allowed via allow_major_upgrade)`,
+      );
+    }
+    return;
+  }
+  throw new Error(
+    `push blocked (Terraform-only guardrail): this change moves ${blocked.length} version constraint(s) ` +
+      `ACROSS A MAJOR. A provider/module major renames arguments and removes blocks, so the upgrade needs a ` +
+      `human to review the interface change — it is real work, but it is not autonomous work. Either revert ` +
+      `the constraint to its original major, or, if the upgrade is genuinely intended, set the ` +
+      `\`allow_major_upgrade\` input to include the name(s):\n` +
+      blocked.map((c) => `  - ${c.kind} ${c.name}: '${c.before}' → '${c.after}'`).join("\n"),
+  );
 }
 
 /**

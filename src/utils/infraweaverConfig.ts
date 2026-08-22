@@ -55,15 +55,14 @@ export const INFRAWEAVER_CONFIG_KEYS = [
   "grouping",
   "autonomy_threshold",
   "module_catalogue",
+  "repeated_literal_threshold",
   "required_controls",
 ] as const;
 
 export type InfraweaverConfigKey = (typeof INFRAWEAVER_CONFIG_KEYS)[number];
 
 /** normalized string values (lists newline-joined), keyed by input name. */
-export type InfraweaverFileValues = Partial<
-  Record<InfraweaverConfigKey, string>
->;
+export type InfraweaverFileValues = Partial<Record<InfraweaverConfigKey, string>>;
 
 export interface ParsedInfraweaverConfig {
   values: InfraweaverFileValues;
@@ -74,10 +73,7 @@ export interface ParsedInfraweaverConfig {
 const KEY_SET: ReadonlySet<string> = new Set(INFRAWEAVER_CONFIG_KEYS);
 // Keys parsed by a dedicated path, not the scalar value pipeline: `suppressions`
 // (the suppression-policy block) and `extends` (shareable presets).
-const STRUCTURED_KEYS: ReadonlySet<string> = new Set([
-  "suppressions",
-  "extends",
-]);
+const STRUCTURED_KEYS: ReadonlySet<string> = new Set(["suppressions", "extends"]);
 
 /**
  * Normalize a YAML value to the string shape the action-input parsers expect:
@@ -89,8 +85,7 @@ const STRUCTURED_KEYS: ReadonlySet<string> = new Set([
 function normalizeValue(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return value.trim() || null;
-  if (typeof value === "number" || typeof value === "boolean")
-    return String(value);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) {
     const items = value
       .filter((v) => v !== null && v !== undefined && typeof v !== "object")
@@ -140,8 +135,7 @@ export function parseInfraweaverConfig(
   // an empty file / only comments parses to null|undefined — a valid no-op.
   if (doc === null || doc === undefined) return { values: {}, warnings: [] };
   if (typeof doc !== "object" || Array.isArray(doc)) {
-    const shape =
-      format === "json" ? "JSON object" : "YAML mapping (key: value)";
+    const shape = format === "json" ? "JSON object" : "YAML mapping (key: value)";
     return { values: {}, warnings: [`${label} must be a ${shape} — ignored`] };
   }
 
@@ -162,9 +156,7 @@ export function parseInfraweaverConfig(
     }
     const normalized = normalizeValue(value);
     if (normalized === null) {
-      warnings.push(
-        `${label}: ignoring "${key}" — expected a string or a list of strings`,
-      );
+      warnings.push(`${label}: ignoring "${key}" — expected a string or a list of strings`);
       continue;
     }
     values[key as InfraweaverConfigKey] = normalized;
@@ -177,9 +169,7 @@ export function parseInfraweaverConfig(
  * found under `cwd`). Returns the normalized values, logging any warnings. A
  * missing file resolves to `{}` silently — the common, valid case.
  */
-export function loadInfraweaverConfig(
-  cwd: string | undefined,
-): InfraweaverFileValues {
+export function loadInfraweaverConfig(cwd: string | undefined): InfraweaverFileValues {
   const root = cwd ?? process.cwd();
   for (const name of INFRAWEAVER_CONFIG_FILENAMES) {
     let raw: string;
