@@ -284,6 +284,18 @@ function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): In
  * regressed, and we refuse to start with the gate silently disabled rather than
  * let subagents reach state-changing tools.
  */
+/**
+ * Every orchestrator tool name registered for this run, mutating or not.
+ *
+ * Exported as the companion to {@link subagentDeniedToolNames}: the deny set alone
+ * cannot tell you whether a tool is missing from it, because a tool with no
+ * `mutates` flag is indistinguishable from a read-only one. Comparing the two sets
+ * is what makes "a new mutating tool was added without the flag" detectable.
+ */
+export function orchestratorToolNames(ctx: ToolContext, outputSchema?: JsonSchema): string[] {
+  return buildOrchestratorTools(ctx, outputSchema).map((t) => t.name);
+}
+
 export function subagentDeniedToolNames(ctx: ToolContext, outputSchema?: JsonSchema): string[] {
   const names = buildOrchestratorTools(ctx, outputSchema)
     .filter((t) => t.mutates)

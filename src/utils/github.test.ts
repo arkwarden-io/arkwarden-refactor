@@ -358,6 +358,61 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     expect(finalCall[1]?.body).toBe(JSON.stringify({ permissions: { contents: "write" } }));
   });
 
+  it("resolves the installation in ONE call via /repos/{owner}/{repo}/installation", async () => {
+    // The probe loop costs two calls per installation (mint a token, list its
+    // repositories) and grows with the App's install count, not with anything
+    // about this repo. The direct endpoint answers the same question once.
+    stubAppEnv();
+    const fetchMock = vi.fn(async (url: string) => {
+      const path = new URL(url).pathname;
+      if (path === "/repos/acme/widgets/installation") {
+        return jsonResponse({ id: 77 });
+      }
+      if (path === "/app/installations/77/access_tokens") {
+        return jsonResponse({ token: "final-77", expires_at: "later" });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(acquireNewToken()).resolves.toBe("final-77");
+    // Never enumerated installations at all.
+    const paths = fetchMock.mock.calls.map((c) => new URL(c[0] as string).pathname);
+    expect(paths).not.toContain("/app/installations");
+    expect(paths).not.toContain("/installation/repositories");
+  });
+
+  it("falls back to the probe loop when the direct lookup 404s", async () => {
+    // The direct endpoint 404s for an App whose installation reaches the repo
+    // through a repository SELECTION rather than a direct grant, so the loop has
+    // to stay — and it is also what produces the useful diagnosis when nothing
+    // has access at all.
+    stubAppEnv();
+    const fetchMock = vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
+      const path = new URL(url).pathname;
+      if (path === "/repos/acme/widgets/installation") {
+        return jsonResponse({ message: "Not Found" }, { status: 404, statusText: "Not Found" });
+      }
+      if (path === "/app/installations") {
+        return jsonResponse([{ id: 22, account: { login: "acme", type: "Organization" } }]);
+      }
+      if (path === "/app/installations/22/access_tokens") {
+        return jsonResponse({ token: "tmp-22", expires_at: "soon" });
+      }
+      if (path === "/installation/repositories") {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        expect(headers.Authorization).toBe("token tmp-22");
+        return jsonResponse({ repositories: [{ owner: { login: "acme" }, name: "widgets" }] });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(acquireNewToken()).resolves.toBe("tmp-22");
+    const paths = fetchMock.mock.calls.map((c) => new URL(c[0] as string).pathname);
+    expect(paths).toContain("/app/installations");
+  });
+
   it("throws when no installation has access to the target repository", async () => {
     stubAppEnv();
     const fetchMock = vi.fn(async (url: string) => {

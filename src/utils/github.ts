@@ -343,6 +343,25 @@ const findInstallationId = async (
   repoOwner: string,
   repoName: string,
 ): Promise<number> => {
+  // Ask GitHub directly first. `GET /repos/{owner}/{repo}/installation` answers
+  // the exact question in ONE call, where the probe loop below costs two per
+  // installation (mint a token, then list its repositories) and grows with the
+  // App's install count rather than with anything about this repo. The loop stays
+  // as the fallback: this endpoint 404s when the App is not installed on the
+  // repo, and the loop's per-installation errors are what produce the useful
+  // diagnosis in that case.
+  try {
+    const direct = await githubRequest<{ id: number }>(
+      `/repos/${repoOwner}/${repoName}/installation`,
+      { headers: { Authorization: `Bearer ${jwt}` } },
+    );
+    if (Number.isInteger(direct?.id)) return direct.id;
+  } catch {
+    // Not installed on this repo, or the endpoint is unavailable — fall through
+    // to the probe, which can still find an installation whose repository
+    // selection includes it and which produces the better error message.
+  }
+
   const installations = await githubRequest<Installation[]>("/app/installations", {
     headers: { Authorization: `Bearer ${jwt}` },
   });

@@ -117,6 +117,84 @@ describe("downloadAssetsInMarkdown", () => {
     const result = await downloadAssetsInMarkdown(`![x](${url})`, dir, TOKEN);
     expect(result).toContain(url);
   });
+
+  it("downloads concurrently rather than one after another", async () => {
+    // Serially, eight assets cost the SUM of eight fetches before the agent can
+    // start. Assert overlap directly: at least two fetches must be in flight at
+    // the same moment.
+    let inFlight = 0;
+    let peak = 0;
+    fetchMock.mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+      return makeResponse();
+    });
+
+    const urls = Array.from(
+      { length: 8 },
+      (_, i) => `https://github.com/user-attachments/assets/concurrent-${i}.png`,
+    );
+    await downloadAssetsInMarkdown(urls.map((u) => `![a](${u})`).join("\n"), dir, TOKEN);
+
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(peak).toBeGreaterThan(1);
+  });
+
+  it("bounds how many downloads run at once", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    fetchMock.mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+      return makeResponse();
+    });
+
+    const urls = Array.from(
+      { length: 25 },
+      (_, i) => `https://github.com/user-attachments/assets/bounded-${i}.png`,
+    );
+    await downloadAssetsInMarkdown(urls.map((u) => `![a](${u})`).join("\n"), dir, TOKEN);
+
+    expect(peak).toBeLessThanOrEqual(5);
+  });
+
+  it("rewrites a url that is a strict PREFIX of another without corrupting it", async () => {
+    // `.../a.png` is a prefix of `.../a.png.png`. Replacing the shorter one first
+    // would leave the longer url half-rewritten, pointing at a file that is not
+    // there. Longest-match-first keeps both intact.
+    const short = "https://github.com/user-attachments/assets/a.png";
+    const long = "https://github.com/user-attachments/assets/a.png.png";
+    const markdown = `![s](${short})\n![l](${long})`;
+
+    const result = await downloadAssetsInMarkdown(markdown, dir, TOKEN);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result).not.toContain("user-attachments");
+    // Two distinct urls hash to two distinct local files; neither is a fragment
+    // of the other's path.
+    const rewritten = [...result.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]!);
+    expect(rewritten).toHaveLength(2);
+    expect(rewritten[0]).not.toBe(rewritten[1]);
+  });
+
+  it("leaves a failed download's url alone while rewriting the ones that succeeded", async () => {
+    const ok = "https://github.com/user-attachments/assets/ok.png";
+    const bad = "https://github.com/user-attachments/assets/bad.png";
+    fetchMock.mockImplementation(async (input: string) =>
+      String(input).includes("bad.png")
+        ? makeResponse({ ok: false, status: 500 })
+        : makeResponse(),
+    );
+
+    const result = await downloadAssetsInMarkdown(`![o](${ok})\n![b](${bad})`, dir, TOKEN);
+
+    expect(result).toContain(bad);
+    expect(result).not.toContain(ok);
+  });
 });
 
 describe("extension resolution", () => {

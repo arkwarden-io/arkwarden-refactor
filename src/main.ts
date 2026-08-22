@@ -7,7 +7,6 @@ import { recordDiffReadFromToolUse } from "@infraweaver-io/ci/diffCoverage";
 import { resolveGit, setGitAuthServer } from "@infraweaver-io/ci/gitAuth";
 import { startGitAuthServer } from "@infraweaver-io/ci/gitAuthServer";
 import { setEnvAllowlist } from "@infraweaver-io/core/secrets";
-import { resolveTimeoutMs, TIMEOUT_DISABLED } from "@infraweaver-io/core/time";
 import { Timer } from "@infraweaver-io/core/timer";
 import {
   createCostQuota,
@@ -26,10 +25,6 @@ import { PRODUCT_SLUG } from "#app/brand";
 import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
-import { coerceLibrary, loadFixMemory } from "#app/mcp/terraform/fixMemory";
-import { coerceNoiseProfile } from "#app/mcp/terraform/noiseProfile";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { coerceProvenTransforms } from "#app/mcp/terraform/transformPacks";
 import { computeModes } from "#app/modes";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
 import { initToolState } from "#app/toolState";
@@ -40,6 +35,7 @@ import {
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
 } from "#app/utils/activity";
 import { emitActivity } from "#app/utils/activityFeed";
+import { raceAgentRun } from "#app/utils/agentRace";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
 import { log } from "#app/utils/cli";
@@ -68,6 +64,7 @@ import {
   writeRunErrorOutputs,
 } from "#app/utils/runLifecycle";
 import { logRunStartup } from "#app/utils/runStartupLog";
+import { seedScanSessionLibraries } from "#app/utils/scanSessionSeed";
 import { createTempDirectory, setupGit, wipeRunnerLeakSurface } from "#app/utils/setup";
 import { createTodoTracker } from "#app/utils/todoTracking";
 import {
@@ -175,31 +172,10 @@ export async function main(): Promise<MainResult> {
     toolState.beforeSha = payload.event.before_sha;
   }
 
-  // seed the proven-fix library so the terraform_fix_memory tool can offer
-  // proven priors during Remediate: the org's Cloud fleet library (has reuse
-  // stats) first, then any committed local `.infraweaver.fix-library.json`. Deduped
-  // by finding-type at match time (Cloud wins on a tie). Only when opted in.
-  if (payload.fixMemory) {
-    scanSessionOf(toolState).fixMemoryLibrary = [
-      ...coerceLibrary(runContext.provenFixes),
-      ...loadFixMemory(payload.cwd),
-    ];
-  }
-
-  // G7 seed the org's fleet-wide dismissal record so terraform_scan can down-rank
-  // finding types this org has repeatedly waived, with the reasons shown. Not
-  // opt-in like fix memory: it changes only the ORDER of a report that already
-  // contains everything, so there is nothing to consent to. Empty for OSS and
-  // unentitled runs, which then rank exactly as they do today.
-  scanSessionOf(toolState).noiseProfile = coerceNoiseProfile(runContext.noiseProfile);
-
-  // seed the org's proven-transform counters so terraform_provider_upgrade
-  // can say how widely a migration has already planned cleanly across the fleet.
-  // Not opt-in for the same reason as the noise profile: it adds a count beside a
-  // transform that is reported either way, and never decides anything.
-  scanSessionOf(toolState).provenTransformLibrary = coerceProvenTransforms(
-    runContext.provenTransforms,
-  );
+  // Seed the scan session with the three fleet-derived libraries Cloud sends down
+  // in the run context (proven fixes, noise profile, proven transforms). Which of
+  // them is opt-in and why lives with the code that reads them.
+  seedScanSessionLibraries({ toolState, payload, runContext });
 
   // resolve tokens first — acquireNewToken needs OIDC env vars for token exchange
   await using tokenRef = await resolveTokens({ push: payload.push });
@@ -626,45 +602,16 @@ export async function main(): Promise<MainResult> {
         );
       },
     });
-    // symmetric with the activityTimeout/timeoutPromise catches below: if a
-    // timeout wins the race, agentPromise is stranded and its later rejection
-    // becomes an unhandled rejection. node 15+ terminates the process on
-    // unhandled rejection by default, which would kill main() mid-cleanup and
-    // lose the error-reporting / usage-summary work that follows. the race
-    // still sees the rejection (the original promise is shared); this catch
-    // only keeps node from treating a post-race rejection as unobserved.
-    agentPromise.catch(() => {});
-
-    // timeout enforcement: default is 1 hour, but can be overridden via flags in the prompt:
-    // - --timeout=2h (or any duration like "--timeout=30m", "--timeout=1h30m") to set a custom timeout
-    // - --notimeout to disable timeout entirely
-    let result: Awaited<typeof agentPromise>;
-    if (payload.timeout === TIMEOUT_DISABLED) {
-      result = await Promise.race([agentPromise, activityTimeout.promise]);
-    } else {
-      // resolveTimeoutMs rejects unparseable / zero / setTimeout-overflow inputs
-      // so a bad string can't silently resolve to an instant timeout. fall back
-      // to the 1h default with a warning — users who want runtime measured in
-      // weeks should use --notimeout.
-      const usable = resolveTimeoutMs(payload.timeout);
-      if (payload.timeout && usable === null) {
-        log.warning(`invalid timeout "${payload.timeout}" (use --notimeout to disable), using 1h`);
-      }
-      const timeoutMs = usable ?? 3600000;
-      const actualTimeout = usable !== null ? payload.timeout : "1h";
-      let timeoutId: NodeJS.Timeout | undefined;
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => {
-          reject(new Error(`agent run timed out after ${actualTimeout}`));
-        }, timeoutMs);
-      });
-      timeoutPromise.catch(() => {}); // prevent unhandled rejection if agent wins race
-      try {
-        result = await Promise.race([agentPromise, timeoutPromise, activityTimeout.promise]);
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
+    // Timeout enforcement: 1h by default, overridable from the prompt with
+    // `--timeout=2h` (any duration string) or disabled entirely with
+    // `--notimeout`. The activity watchdog bounds idleness either way, and the
+    // stranded-promise handling that keeps a lost race from killing the process
+    // mid-cleanup lives with the race itself.
+    const result = await raceAgentRun({
+      agentPromise,
+      activityTimeout,
+      timeout: payload.timeout,
+    });
 
     // accumulate top-level agent usage
     if (result.usage) {

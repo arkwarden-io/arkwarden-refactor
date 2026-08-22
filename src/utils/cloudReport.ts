@@ -57,7 +57,12 @@ export async function resolveCloudCredential(
  * JSON boundary (the two codebases can't share types).
  */
 
-export type CloudPosture = "clean" | "advisory" | "action-required";
+/** The postures the Cloud accepts, mirrors infraweaver-ui `reportSchema.posture`.
+ *  A const array rather than a bare union so the cross-repo contract test can
+ *  compare the SET, not just assert that a type exists. */
+export const CLOUD_POSTURES = ["clean", "advisory", "action-required"] as const;
+
+export type CloudPosture = (typeof CLOUD_POSTURES)[number];
 
 // The Cloud `run_mode` enum. The engine's mode NAME is title-cased ("Remediate"),
 // so it must be lowered to the enum value or the server's run insert rejects it.
@@ -76,7 +81,7 @@ export type CloudPosture = "clean" | "advisory" | "action-required";
 // pull request, so the mode is the thing that makes the grouping legible.
 // (TerraformCodeReview remains absent — it is a review SURFACE reachable inside
 // other modes rather than a verb a workflow selects.)
-const RUN_MODES = new Set([
+export const CLOUD_RUN_MODES = [
   "remediate",
   "assess",
   "review",
@@ -97,7 +102,12 @@ const RUN_MODES = new Set([
   "incrementalreview",
   "addressreviews",
   "resolveconflicts",
-]);
+] as const;
+
+// Exported as an ARRAY above (not the Set) so the cross-repo contract test can
+// compare it against `contracts/report-wire.json` in order. The Set is the lookup
+// `normalizeMode` uses.
+const RUN_MODES: ReadonlySet<string> = new Set<string>(CLOUD_RUN_MODES);
 
 // engine mode names that don't lower-case 1:1 onto the Cloud enum. The combined
 // verb "RemediateAndRefactor" reports as "remediate-refactor" (its refactor proof
@@ -143,13 +153,17 @@ function normalizeMode(mode: string | undefined): string | undefined {
   return RUN_MODES.has(aliased) ? aliased : undefined;
 }
 
-/** the Cloud-bound refactor (modularise) verdict, mirrors infraweaver-ui
- *  reportSchema.run.refactor.equivalence_verdict. */
-export type RefactorVerdict =
-  | "equivalence-proven"
-  | "equivalence-failed"
-  | "equivalence-unverifiable"
-  | "proposed-unproven";
+/** the Cloud-bound refactor (modularise) verdicts, mirrors infraweaver-ui
+ *  reportSchema.run.refactor.equivalence_verdict. Declared as a const array so the
+ *  cross-repo contract test can compare the set itself, not just a type. */
+export const REFACTOR_VERDICTS = [
+  "equivalence-proven",
+  "equivalence-failed",
+  "equivalence-unverifiable",
+  "proposed-unproven",
+] as const;
+
+export type RefactorVerdict = (typeof REFACTOR_VERDICTS)[number];
 
 /**
  * The refactor (modularise) proof for the Cloud report, or undefined on a

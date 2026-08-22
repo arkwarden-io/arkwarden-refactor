@@ -71,9 +71,16 @@ develop against unreleased package changes, temporarily flip a specifier back to
 
 **Hand-synced with the Cloud repo — change one, change both:**
 
-- `src/mcp/frameworks.ts` ⇄ UI `src/features/crosswalk/pack.ts` (framework registry;
-  `revision` is auditor-facing and pinned by the UI's `crosswalk-pack.test.ts`).
-- `src/utils/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts` (report wire contract).
+- `src/mcp/frameworks.ts` ⇄ UI `src/features/crosswalk/pack.ts` — framework registry.
+  Pinned from both sides by `contracts/frameworks.json` (`revision` is auditor-facing
+  and has drifted before; `reviewed` is deliberately NOT pinned — the two layers are
+  re-reviewed independently). An engine entry with no Cloud pack rows goes in the
+  fixture's `engine_only` list, or the contract test fails.
+- `src/utils/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts` — the report wire
+  contract. Pinned from both sides by `contracts/report-wire.json` (enums, field
+  names and caps). **Apply the Cloud side FIRST**: the server rejects a value its
+  enum does not carry, and a report is a full snapshot, so a drift 400s every
+  customer's run at once.
 - `contracts/cloud-suppressions.infraweaver.yml` — committed in BOTH repos; see
   `contracts/README.md`.
 - `src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/features/app/policy-rule-spec.ts` —
@@ -81,8 +88,11 @@ develop against unreleased package changes, temporarily flip a specifier back to
   `contracts/policy-rule-selftest.json`.
 - `src/brand.ts` `DOC_LINKS` ⇄ UI `src/app/[locale]/(marketing)/docs/{models,
   configuration}/page.tsx` heading ids — the deep links this engine prints into
-  CI logs and PR comments. Pinned UI-side by `tests/docs-deep-links.test.ts`;
-  the UI also keeps 308 redirects for the short URLs older releases printed.
+  CI logs and PR comments. Pinned from both sides by `contracts/doc-links.json`;
+  the UI also keeps 308 redirects for the short URLs older releases printed, and
+  that list is append-only (those URLs live on in PR comments already sent).
+  The reader of one of these links is by definition already stuck, so a 404 is
+  the worst possible moment to fail them.
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
 

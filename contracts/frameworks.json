@@ -1,0 +1,111 @@
+{
+  "$comment": "Cross-repo contract for the compliance framework registry. Committed in BOTH infraweaver-action (src/mcp/frameworks.ts FRAMEWORKS) and infraweaver-ui (src/features/crosswalk/pack.ts CROSSWALK_PACK); each side's test reads its own copy and byte-compares with the sibling when it is checked out. Covers only the frameworks BOTH sides carry — the engine ships extra starter frameworks with no Cloud pack rows, and those are listed under engine_only so their absence here is a recorded decision rather than an oversight.",
+  "version": 1,
+  "enums": {
+    "licence": ["public-domain", "open-government", "cc-by-4.0", "ids-only"],
+    "tier": ["starter", "maintained"]
+  },
+  "$reviewed_comment": "`reviewed` is deliberately NOT pinned. The engine's indicative crosswalk layer and the Cloud's maintained pack are re-reviewed independently and legitimately carry different dates; pinning it would force a false lockstep. `revision` IS pinned — it is the auditor-facing provenance string naming the instrument revision the mapping was authored against, so two different values is a compliance defect, not a cosmetic one. It has drifted before.",
+  "frameworks": [
+    {
+      "id": "cyber-essentials",
+      "name": "Cyber Essentials",
+      "authority": "NCSC",
+      "jurisdiction": "UK",
+      "revision": "v3.1 (Montpellier)",
+      "licence": "open-government",
+      "tier": "starter",
+      "hubAnchored": false
+    },
+    {
+      "id": "iso-27001",
+      "name": "ISO/IEC 27001",
+      "authority": "ISO",
+      "jurisdiction": "International",
+      "revision": "2022 (Annex A)",
+      "licence": "ids-only",
+      "tier": "maintained",
+      "hubAnchored": false
+    },
+    {
+      "id": "ncsc-caf",
+      "name": "NCSC Cloud Security Principles",
+      "authority": "NCSC",
+      "jurisdiction": "UK",
+      "revision": "14 principles",
+      "licence": "open-government",
+      "tier": "maintained",
+      "hubAnchored": false
+    },
+    {
+      "id": "nist-800-53",
+      "name": "NIST SP 800-53",
+      "authority": "NIST",
+      "jurisdiction": "International",
+      "revision": "rev 5 (5.2.0)",
+      "licence": "public-domain",
+      "tier": "maintained",
+      "hubAnchored": true
+    },
+    {
+      "id": "nist-csf-2.0",
+      "name": "NIST CSF 2.0",
+      "authority": "NIST",
+      "jurisdiction": "International",
+      "revision": "2.0 (Feb 2024)",
+      "licence": "public-domain",
+      "tier": "maintained",
+      "hubAnchored": true
+    },
+    {
+      "id": "dora-rts-2024-1774",
+      "name": "DORA RTS (EU) 2024/1774",
+      "authority": "European Commission",
+      "jurisdiction": "EU",
+      "revision": "Delegated Reg. (EU) 2024/1774, Arts. 6-14, 18-22, 25",
+      "licence": "open-government",
+      "tier": "maintained",
+      "hubAnchored": true
+    },
+    {
+      "id": "ncsc-caf-v4",
+      "name": "NCSC Cyber Assessment Framework",
+      "authority": "NCSC",
+      "jurisdiction": "UK",
+      "revision": "v4.0 (2025)",
+      "licence": "open-government",
+      "tier": "maintained",
+      "hubAnchored": true
+    },
+    {
+      "id": "nis2-cir-2024-2690",
+      "name": "NIS2 CIR (EU) 2024/2690",
+      "authority": "European Commission",
+      "jurisdiction": "EU",
+      "revision": "Implementing Reg. (EU) 2024/2690, Annex (NIS2 Art. 21(2))",
+      "licence": "open-government",
+      "tier": "maintained",
+      "hubAnchored": true
+    },
+    {
+      "id": "gdpr-security-of-processing",
+      "name": "GDPR security of processing",
+      "authority": "European Union",
+      "jurisdiction": "EU",
+      "revision": "Reg. (EU) 2016/679, Arts. 25 and 32",
+      "licence": "open-government",
+      "tier": "maintained",
+      "hubAnchored": true
+    }
+  ],
+  "engine_only": {
+    "$comment": "Engine registry entries with no Cloud pack rows. They exist solely as the OSS engine's indicative narration, so there is nothing on the Cloud side to keep in sync. Listed so a future addition here is a deliberate choice rather than a forgotten one.",
+    "ids": [
+      "cis-controls-v8",
+      "nhs-dspt",
+      "secure-by-design",
+      "gds-service-standard",
+      "soc-2"
+    ]
+  }
+}

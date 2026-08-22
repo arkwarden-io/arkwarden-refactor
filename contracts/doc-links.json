@@ -1,0 +1,44 @@
+{
+  "$comment": "Cross-repo contract for the docs deep links the engine prints into CI logs and PR comments. Committed in BOTH infraweaver-action (src/brand.ts DOC_LINKS) and infraweaver-ui (the docs page heading ids + next.config.js redirects); each side's test reads its own copy and byte-compares with the sibling when it is checked out. The reader of one of these links is by definition already stuck, so a 404 fails them at the worst moment — it happened before, and every link 404'd until 2026-08-13.",
+  "version": 1,
+  "links": [
+    {
+      "key": "bedrock",
+      "page": "models",
+      "anchor": "amazon-bedrock",
+      "purpose": "Routing a run through AWS Bedrock."
+    },
+    {
+      "key": "vertex",
+      "page": "models",
+      "anchor": "google-vertex-ai",
+      "purpose": "Routing a run through Google Vertex AI."
+    },
+    {
+      "key": "openaiCompatible",
+      "page": "models",
+      "anchor": "openai-compatible",
+      "purpose": "Pointing a run at any OpenAI-compatible endpoint."
+    },
+    {
+      "key": "providerKeys",
+      "page": "models",
+      "anchor": "provider-keys",
+      "purpose": "Where provider API keys go, and what a rejected key means."
+    },
+    {
+      "key": "workflowPermissions",
+      "page": "configuration",
+      "anchor": "required-permissions",
+      "purpose": "The full workflow `permissions:` template."
+    }
+  ],
+  "legacy_redirects": {
+    "$comment": "Short URLs earlier engine releases printed. Those strings survive in PR comments and CI logs long after the release that wrote them, so the Cloud keeps a 308 for each. Entries are only ever ADDED here — removing one breaks links already in the wild.",
+    "/docs/bedrock": "/docs/models#amazon-bedrock",
+    "/docs/vertex": "/docs/models#google-vertex-ai",
+    "/docs/openai-compatible": "/docs/models#openai-compatible",
+    "/docs/keys": "/docs/models#provider-keys",
+    "/docs/headless-action": "/docs/configuration#required-permissions"
+  }
+}

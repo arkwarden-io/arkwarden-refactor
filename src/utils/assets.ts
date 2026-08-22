@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { log } from "#app/utils/cli";
+import { mapWithConcurrency } from "#app/utils/concurrency";
 
 // github image hosts that appear in issue/PR/review/comment markdown.
 //  - github.com/user-attachments/assets/... and github.com/<owner>/<repo>/assets/...
@@ -54,12 +55,57 @@ export async function downloadAssetsInMarkdown(
 
   log.debug(`[assets] found ${urls.size} asset(s) to download`);
 
-  let result = markdown;
-  for (const url of urls) {
-    const localPath = await downloadAsset(url, assetsDir, githubToken);
-    if (localPath) result = result.replaceAll(url, localPath);
+  // Downloads run concurrently, bounded. Serially, a PR body with a dozen
+  // screenshots cost the SUM of a dozen fetches before the agent could start, and
+  // each of those fetches is allowed 20s — so a handful of slow-but-not-timing-out
+  // assets could hold the whole run at the starting line for minutes. The
+  // downloads are independent (distinct urls, content-addressed filenames), so
+  // nothing about the result depends on their order.
+  const ordered = [...urls];
+  const downloaded = await mapWithConcurrency(ordered, ASSET_DOWNLOAD_CONCURRENCY, (url) =>
+    downloadAsset(url, assetsDir, githubToken),
+  );
+
+  // One pass over the markdown instead of one `replaceAll` per asset. The old
+  // loop re-scanned and rebuilt the entire body for every url, which on a long
+  // issue thread with many attachments is quadratic in body length for no reason.
+  const replacements = new Map<string, string>();
+  for (const [index, localPath] of downloaded.entries()) {
+    // A failed download leaves its url untouched, exactly as before.
+    if (localPath) replacements.set(ordered[index]!, localPath);
   }
-  return result;
+  return replaceAll(markdown, replacements);
+}
+
+/** Bound on concurrent asset fetches. Enough to hide per-request latency on a
+ *  body with several screenshots, low enough not to look like abuse to the
+ *  attachment CDN or to spike memory (each response is buffered whole, capped at
+ *  {@link MAX_ASSET_BYTES}). */
+const ASSET_DOWNLOAD_CONCURRENCY = 5;
+
+/** Escape a literal for embedding in a RegExp. */
+function escapeRegExp(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Substitute every key of `replacements` in `text` in ONE pass, via a single
+ * alternation.
+ *
+ * Longest-key-first ordering is load-bearing, not a micro-optimisation. GitHub
+ * attachment urls routinely share a prefix, and a `.replaceAll` loop that happened
+ * to process the shorter url first would rewrite the middle of the longer one,
+ * producing a mangled path that points at nothing. Alternation is first-match-wins,
+ * so ordering the branches longest-first makes the longer url always win. One pass
+ * also means a substituted local path is never itself rewritten by a later key.
+ */
+function replaceAll(text: string, replacements: Map<string, string>): string {
+  if (replacements.size === 0) return text;
+  const pattern = [...replacements.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join("|");
+  return text.replace(new RegExp(pattern, "g"), (match) => replacements.get(match) ?? match);
 }
 
 async function downloadAsset(

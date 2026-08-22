@@ -166,6 +166,10 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
       `the \`${DASHBOARD_LABEL}\` label) instead of filing a new one each run. Call it at the END of a ` +
       "Remediate/RefreshRemediation run with the current state. Blocked under `push: disabled`. Never merges.",
     parameters: RemediationDashboardParams,
+    // Creates or updates a GitHub issue, so it belongs in the subagent deny set —
+    // the flag was missing, which meant subagents could write the repo's dashboard
+    // issue. Found by the verb-name ratchet in server.test.ts.
+    mutates: true,
     execute: execute(async (data) => {
       if (ctx.payload.push === "disabled") {
         throw new Error(

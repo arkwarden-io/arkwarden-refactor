@@ -1,0 +1,127 @@
+{
+  "$comment": "Cross-repo contract for POST /api/repo/{owner}/{repo}/report. Committed in BOTH infraweaver-action and infraweaver-ui; each side's test reads its own copy and byte-compares with the sibling when it is checked out. Regenerate by hand only when the wire contract genuinely changes, and apply the Cloud side FIRST — the server rejects a value its enum does not carry.",
+  "version": 1,
+  "enums": {
+    "posture": ["action-required", "advisory", "clean"],
+    "run_status": ["queued", "running", "success", "failed"],
+    "run_mode": [
+      "remediate",
+      "assess",
+      "review",
+      "refactor",
+      "remediate-refactor",
+      "policygate",
+      "updatedependencies",
+      "modernizedeprecated",
+      "costoptimization",
+      "driftdetect",
+      "complianceaudit",
+      "summarizepr",
+      "incrementalreview",
+      "addressreviews",
+      "resolveconflicts"
+    ],
+    "severity": ["critical", "high", "medium", "low", "info"],
+    "category": ["security", "style", "correctness", "cost"],
+    "assessability": [
+      "pass",
+      "fail",
+      "not-applicable",
+      "inconclusive",
+      "not-code-verifiable"
+    ],
+    "suppression_source": ["inline", "policy", "org"],
+    "equivalence_verdict": [
+      "equivalence-proven",
+      "equivalence-failed",
+      "equivalence-unverifiable",
+      "proposed-unproven"
+    ]
+  },
+  "fields": {
+    "report": [
+      "commit_sha",
+      "posture",
+      "ce_score",
+      "prs_open",
+      "findings",
+      "proven_fixes",
+      "proven_transforms",
+      "orphan_native_skips",
+      "run"
+    ],
+    "run": [
+      "run_number",
+      "external_run_id",
+      "mode",
+      "pr_number",
+      "trigger",
+      "status",
+      "duration_ms",
+      "engine_crosswalk_version",
+      "refactor"
+    ],
+    "finding": [
+      "concern_id",
+      "concern_key",
+      "source",
+      "rule_id",
+      "severity",
+      "category",
+      "assessability",
+      "evidence",
+      "file",
+      "line",
+      "code_snippet",
+      "remediation_hint",
+      "doc_url",
+      "compliance",
+      "risk_score",
+      "suppressed",
+      "suppression_reason",
+      "suppression_source",
+      "suppression_expires"
+    ],
+    "refactor": [
+      "equivalence_verdict",
+      "proposed_unproven",
+      "moved_block_count",
+      "uncovered_moves",
+      "module_source",
+      "module_version"
+    ],
+    "proven_fix": [
+      "finding_type",
+      "source",
+      "canonical_class",
+      "category",
+      "title",
+      "description",
+      "remediation_hint",
+      "before_example"
+    ],
+    "proven_transform": [
+      "transform_id",
+      "provider",
+      "from_major",
+      "to_major"
+    ],
+    "orphan_native_skip": ["file", "line", "tool", "rule", "reason", "expires"]
+  },
+  "limits": {
+    "$comment": "The engine truncates to these before sending; the Cloud rejects above them. An engine cap ABOVE the Cloud's would 400 the whole snapshot.",
+    "findings": 2000,
+    "proven_fixes": 500,
+    "proven_transforms": 200,
+    "orphan_native_skips": 500,
+    "compliance_per_finding": 64,
+    "rule_id": 256,
+    "evidence": 2000,
+    "file": 1024,
+    "code_snippet": 2000,
+    "remediation_hint": 2000,
+    "doc_url": 2048,
+    "suppression_reason": 500,
+    "suppression_expires": 32
+  }
+}

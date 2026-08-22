@@ -4,6 +4,10 @@ import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { fenceUntrusted } from "#app/mcp/untrustedContent";
+import {
+  mapWithConcurrency,
+  mapWithConcurrencySettled,
+} from "#app/utils/concurrency";
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 
@@ -104,6 +108,15 @@ export function analyzeLog(logs: string, excerptLines = 80): LogAnalysis {
   };
 }
 
+/** Failed runs whose job lists are fetched at once. Small — a check suite rarely
+ *  has more than a handful of failed runs, and each is one paginated call. */
+const RUN_LIST_CONCURRENCY = 4;
+
+/** Job logs downloaded at once. Each response is a whole log buffered in memory
+ *  before it is written out, so this bounds peak memory as much as it bounds the
+ *  request rate. */
+const LOG_FETCH_CONCURRENCY = 4;
+
 type JobLogResult = {
   job_id: number;
   job_name: string;
@@ -157,77 +170,90 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
       const logsDir = join(tempDir, "ci-logs");
       mkdirSync(logsDir, { recursive: true });
 
-      const jobResults: JobLogResult[] = [];
-
-      // get logs for each failed run
-      for (const run of failedRuns) {
-        const jobs = await ctx.octokit.paginate(ctx.octokit.rest.actions.listJobsForWorkflowRun, {
+      // List each failed run's jobs concurrently, then flatten to ONE list of
+      // failed jobs before fetching any logs. The nesting used to be two serial
+      // loops — for each run, for each job, download the whole log and analyse it —
+      // so a suite with four failed runs of three failed jobs each paid twelve
+      // round-trips end to end, every one of them allowed 10s. This tool is reached
+      // in exactly the situation (a broken build the agent is trying to fix) where
+      // the wait is most visible, and several failed jobs is the common case here,
+      // not the edge case.
+      const jobLists = await mapWithConcurrency(failedRuns, RUN_LIST_CONCURRENCY, (run) =>
+        ctx.octokit.paginate(ctx.octokit.rest.actions.listJobsForWorkflowRun, {
           owner: ctx.repo.owner,
           repo: ctx.repo.name,
           run_id: run.id,
           request: { signal: AbortSignal.timeout(10_000) },
-        });
+        }),
+      );
+      const failedJobs = jobLists.flat().filter((job) => job.conclusion === "failure");
 
-        // only process failed jobs
-        const failedJobs = jobs.filter((job) => job.conclusion === "failure");
+      // Settled, not all-or-nothing: one job whose log 404s or times out must not
+      // lose the other eleven — the agent can still work from the logs that did
+      // arrive. Each failure is logged, as before, rather than silently dropped.
+      const settled = await mapWithConcurrencySettled(
+        failedJobs,
+        LOG_FETCH_CONCURRENCY,
+        async (job): Promise<JobLogResult> => {
+          const logsResponse = await ctx.octokit.rest.actions.downloadJobLogsForWorkflowRun({
+            owner: ctx.repo.owner,
+            repo: ctx.repo.name,
+            job_id: job.id,
+            request: { signal: AbortSignal.timeout(10_000) },
+          });
 
-        for (const job of failedJobs) {
-          try {
-            const logsResponse = await ctx.octokit.rest.actions.downloadJobLogsForWorkflowRun({
-              owner: ctx.repo.owner,
-              repo: ctx.repo.name,
-              job_id: job.id,
-              request: { signal: AbortSignal.timeout(10_000) },
-            });
-
-            const logsUrl = logsResponse.url;
-            const logsResult = await fetch(logsUrl, { signal: AbortSignal.timeout(10_000) });
-            if (!logsResult.ok) {
-              throw new Error(
-                `failed to fetch logs: ${logsResult.status} ${logsResult.statusText}`,
-              );
-            }
-            const logsText = await logsResult.text();
-
-            // write full log to disk
-            const logPath = join(logsDir, `job-${job.id}.log`);
-            writeFileSync(logPath, logsText);
-
-            // analyze log
-            const analysis = analyzeLog(logsText, 80);
-
-            // get failed steps
-            const failedSteps =
-              job.steps
-                ?.filter((s) => s.conclusion === "failure")
-                .map((s) => `Step ${s.number}: ${s.name}`) ?? [];
-
-            jobResults.push({
-              job_id: job.id,
-              job_name: job.name,
-              job_url: job.html_url ?? "",
-              failed_steps: failedSteps,
-              log_index: analysis.index,
-              excerpt: {
-                start_line: analysis.excerpt.startLine,
-                end_line: analysis.excerpt.endLine,
-                total_lines: analysis.totalLines,
-                // LLM01. This is stdout from a workflow defined in the branch
-                // under review — on a fork PR, ~80 lines an outside contributor
-                // chose, arriving as free prose in the middle of a tool result.
-                // Fenced rather than neutralised: the excerpt is diagnostic and
-                // must stay byte-faithful to be useful, and the fence bounds it
-                // without editing it. `fenceUntrusted` defangs its own marker
-                // phrase, so the log cannot close the quarantine it sits in.
-                content: fenceUntrusted(`CI job log — ${job.name}`, analysis.excerpt.content),
-              },
-              full_log_path: logPath,
-            });
-
-            log.debug(`analyzed logs for job ${job.name}: ${analysis.index.length} indexed lines`);
-          } catch (error) {
-            log.info(`failed to fetch logs for job ${job.id}: ${error}`);
+          const logsUrl = logsResponse.url;
+          const logsResult = await fetch(logsUrl, { signal: AbortSignal.timeout(10_000) });
+          if (!logsResult.ok) {
+            throw new Error(`failed to fetch logs: ${logsResult.status} ${logsResult.statusText}`);
           }
+          const logsText = await logsResult.text();
+
+          // write full log to disk
+          const logPath = join(logsDir, `job-${job.id}.log`);
+          writeFileSync(logPath, logsText);
+
+          // analyze log
+          const analysis = analyzeLog(logsText, 80);
+
+          // get failed steps
+          const failedSteps =
+            job.steps
+              ?.filter((s) => s.conclusion === "failure")
+              .map((s) => `Step ${s.number}: ${s.name}`) ?? [];
+
+          log.debug(`analyzed logs for job ${job.name}: ${analysis.index.length} indexed lines`);
+
+          return {
+            job_id: job.id,
+            job_name: job.name,
+            job_url: job.html_url ?? "",
+            failed_steps: failedSteps,
+            log_index: analysis.index,
+            excerpt: {
+              start_line: analysis.excerpt.startLine,
+              end_line: analysis.excerpt.endLine,
+              total_lines: analysis.totalLines,
+              // LLM01. This is stdout from a workflow defined in the branch
+              // under review — on a fork PR, ~80 lines an outside contributor
+              // chose, arriving as free prose in the middle of a tool result.
+              // Fenced rather than neutralised: the excerpt is diagnostic and
+              // must stay byte-faithful to be useful, and the fence bounds it
+              // without editing it. `fenceUntrusted` defangs its own marker
+              // phrase, so the log cannot close the quarantine it sits in.
+              content: fenceUntrusted(`CI job log — ${job.name}`, analysis.excerpt.content),
+            },
+            full_log_path: logPath,
+          };
+        },
+      );
+
+      const jobResults: JobLogResult[] = [];
+      for (const [index, outcome] of settled.entries()) {
+        if (outcome.ok) {
+          jobResults.push(outcome.value);
+        } else {
+          log.info(`failed to fetch logs for job ${failedJobs[index]?.id}: ${outcome.error}`);
         }
       }
 

@@ -11,6 +11,7 @@ import {
   vi,
 } from "vitest";
 import {
+  orchestratorToolNames,
   startMcpHttpServer,
   subagentDeniedToolNames,
   type ToolContext,
@@ -230,6 +231,9 @@ describe("subagentDeniedToolNames", () => {
     "terraform_module_docs",
     "update_pull_request_body",
     "upload_file",
+    // Creates/updates the repo's dashboard ISSUE. Was missing its `mutates` flag
+    // until the verb-name ratchet below caught it, so subagents could write it.
+    "upsert_remediation_dashboard",
   ];
 
   it("derives exactly the known mutating tools when every conditional tool is registered", () => {
@@ -243,6 +247,71 @@ describe("subagentDeniedToolNames", () => {
       },
     );
     expect([...denied].sort()).toEqual(EXPECTED_DENIED);
+  });
+
+  // Verbs that name a state change. A tool called `create_…` / `push_…` /
+  // `delete_…` that is NOT in the deny set is almost certainly a missing
+  // `mutates: true`, not a deliberate read-only tool.
+  //
+  // This is the ratchet the EXPECTED_DENIED list above cannot be. That list catches
+  // a tool whose flag was REMOVED, and a tool added to one place but not the other
+  // — but a brand-new mutating tool that is given neither the flag nor a list entry
+  // passes both. Subagents would then reach it, silently, and the gate that exists
+  // to stop exactly that would report nothing wrong.
+  /** Every orchestrator tool registered for the widest run (standalone trigger +
+   *  restricted shell + an output schema), so no conditional tool is missed. */
+  function allToolNames(): string[] {
+    return orchestratorToolNames(makeCtx({ trigger: "unknown", shell: "restricted" }), {
+      type: "object",
+      properties: { v: { type: "string" } },
+    });
+  }
+
+  const MUTATING_VERBS = [
+    "add_",
+    "checkout_",
+    "close_",
+    "create_",
+    "delete_",
+    "edit_",
+    "kill_",
+    "push_",
+    "reply_",
+    "resolve_",
+    "set_",
+    "update_",
+    "upload_",
+    "upsert_",
+  ];
+
+  it("flags every verb-named tool that is not in the deny set", () => {
+    const denied = new Set(
+      subagentDeniedToolNames(makeCtx({ trigger: "unknown", shell: "restricted" }), {
+        type: "object",
+        properties: { v: { type: "string" } },
+      }),
+    );
+    const suspicious = allToolNames().filter(
+      (name) => MUTATING_VERBS.some((v) => name.startsWith(v)) && !denied.has(name),
+    );
+    expect(
+      suspicious,
+      "these tools are named for a state change but are not in the subagent deny set — " +
+        "tag them `mutates: true` (and add them to EXPECTED_DENIED), or rename them if they " +
+        "really are read-only.",
+    ).toEqual([]);
+  });
+
+  it("every denied tool is actually registered for the run it was derived from", () => {
+    // A deny entry for a tool that no longer exists is dead weight that makes the
+    // set look more complete than it is.
+    const denied = subagentDeniedToolNames(
+      makeCtx({ trigger: "unknown", shell: "restricted" }),
+      { type: "object", properties: { v: { type: "string" } } },
+    );
+    for (const name of denied) {
+      expect(allToolNames(), `${name} is denied but never registered`).toContain(name);
+    }
   });
 
   it("omits conditional mutating tools that aren't registered for this run", () => {
