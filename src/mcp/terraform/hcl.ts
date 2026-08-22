@@ -210,10 +210,118 @@ export interface HclBlock {
  * order, so this is exact — and it keeps a file with many blocks linear instead of
  * quadratic, which matters on the monorepos this walks 2000 files of.
  */
+/**
+ * Memo for [[parseBlocks]], keyed on the TEXT and the keyword set.
+ *
+ * WHY. The native pack runs nine scanners over one tree, and they ask the same
+ * questions of the same text: `resource` blocks are parsed five times per file
+ * (dialect, both governance rules, write-only, s3-split), `terraform` twice,
+ * `action` twice, and the `lifecycle` body inside every resource three times.
+ * That is not a redundancy any one scanner can see — each is written against a
+ * file's text and is right to be — so it is removed here, at the only place
+ * that can observe it, rather than by rewriting nine call shapes into one.
+ *
+ * WHY IT IS SAFE. `parseBlocks` is pure: the same text and the same keywords
+ * always yield the same blocks, and strings are immutable, so a cache keyed on
+ * content cannot go stale. An edited file is a DIFFERENT string, which misses —
+ * the same self-invalidation the scanner cache relies on one layer up. Callers
+ * never mutate the result (every one iterates or maps), so the array is handed
+ * back as-is rather than copied; copying would give back the allocation this
+ * exists to avoid.
+ *
+ * THE CASCADE is the point. A hit returns the same `body` string INSTANCES, so
+ * the nested `parseBlocks(resource.body, ["lifecycle"])` that follows hits too.
+ * One memo at the top collapses the whole tree of repeated sub-parses.
+ *
+ * BOUNDED, AND DEGRADING TO THE STATUS QUO. The budget is a character count,
+ * charged per distinct text, evicted least-recently-used. Above it the scan
+ * loops over a working set larger than the cache and simply stops hitting —
+ * which is exactly today's behaviour, at a memory ceiling today does not have.
+ * So the worst case is no slower than no cache at all, and the ceiling holds
+ * however long the agent works.
+ */
+const PARSE_CACHE_MAX_CHARS = 24 * 1024 * 1024;
+
+/**
+ * What one cached block is charged against the budget, in char-equivalents.
+ *
+ * A block's `body` is a slice, which V8 keeps as a VIEW on the text already
+ * charged — so charging its length would double-count the one thing that is
+ * actually shared. What is not shared is the block object itself and its label
+ * array: roughly a hundred bytes of header, nine fields and a small array,
+ * which at two bytes per char-equivalent is the constant below. It is an
+ * estimate and does not need to be exact; it needs to be non-zero, because a
+ * budget that counts only text under-reports a resource-dense tree by an order
+ * of magnitude and turns the ceiling into a number that does not hold.
+ */
+const BLOCK_CHARS = 64;
+
+// text -> { parses by keyword set, chars charged }. Two levels rather than one
+// composite key because a composite would have to concatenate the whole file on
+// every lookup and re-hash it; keying the outer map on the text itself lets V8
+// reuse the hash it already cached on that string instance.
+interface ParseCacheEntry {
+  byKeyword: Map<string, HclBlock[]>;
+  /** everything this text is charged for — its own length plus its blocks. */
+  chars: number;
+}
+const parseCache = new Map<string, ParseCacheEntry>();
+let parseCacheChars = 0;
+
+function cacheGet(hcl: string, alternation: string): HclBlock[] | undefined {
+  const entry = parseCache.get(hcl);
+  if (!entry) return undefined;
+  const hit = entry.byKeyword.get(alternation);
+  if (!hit) return undefined;
+  // re-insert so a text still being scanned is not the next one evicted.
+  parseCache.delete(hcl);
+  parseCache.set(hcl, entry);
+  return hit;
+}
+
+function cacheSet(hcl: string, alternation: string, blocks: HclBlock[]): void {
+  let entry = parseCache.get(hcl);
+  if (entry) {
+    parseCache.delete(hcl);
+  } else {
+    entry = { byKeyword: new Map(), chars: hcl.length };
+    parseCacheChars += hcl.length;
+  }
+  entry.byKeyword.set(alternation, blocks);
+  const added = blocks.length * BLOCK_CHARS;
+  entry.chars += added;
+  parseCacheChars += added;
+  parseCache.set(hcl, entry);
+  // Evict least-recently-used until the ceiling holds. The text just inserted is
+  // never the victim: it is the one the caller is about to read, and evicting it
+  // would make an oversize file cost a parse AND an eviction sweep every call.
+  while (parseCacheChars > PARSE_CACHE_MAX_CHARS) {
+    const oldest = parseCache.entries().next();
+    if (oldest.done || oldest.value[0] === hcl) break;
+    parseCache.delete(oldest.value[0]);
+    parseCacheChars -= oldest.value[1].chars;
+  }
+}
+
+/** Drop the parse memo. For tests that assert on parse COUNT, and for a caller
+ *  that wants the retained text released before doing something memory-hungry. */
+export function clearHclParseCache(): void {
+  parseCache.clear();
+  parseCacheChars = 0;
+}
+
 export function parseBlocks(hcl: string, keywords: readonly string[]): HclBlock[] {
-  const out: HclBlock[] = [];
-  if (keywords.length === 0) return out;
+  if (keywords.length === 0) return [];
   const alternation = keywords.join("|");
+  const cached = cacheGet(hcl, alternation);
+  if (cached) return cached;
+  const out = parseBlocksUncached(hcl, alternation);
+  cacheSet(hcl, alternation, out);
+  return out;
+}
+
+function parseBlocksUncached(hcl: string, alternation: string): HclBlock[] {
+  const out: HclBlock[] = [];
   const re = new RegExp(`(?:^|\\n)[ \\t]*(${alternation})((?:[ \\t]+"[^"\\n]*")*)[ \\t]*\\{`, "g");
 
   let cursor = 0; // index up to which newlines have been counted

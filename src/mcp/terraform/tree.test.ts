@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { walkFilesBySuffixDetailed } from "#app/mcp/modules";
+import { MAX_TF_TOTAL_BYTES, walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import { describeTruncation, readTfTree } from "#app/mcp/terraform/tree";
 
 function makeTree(files: Record<string, string>): string {
@@ -83,5 +83,55 @@ describe("describeTruncation", () => {
 
     const depth = describeTruncation({ reason: "max-depth", cap: 2000, maxDepth: 8 });
     expect(depth).toContain("8-directory depth limit");
+  });
+});
+
+/**
+ * The walk bounds a tree by COUNT; these bound it by SIZE. A file count the walk
+ * is happy with can still be a heap the run cannot hold, and the failure mode is
+ * the one this file exists to prevent — a partial estate described as a whole
+ * one, or an OOM part-way through describing it.
+ */
+describe("byte-bounded read", () => {
+  it("skips a single oversize file without calling the tree truncated", () => {
+    const dir = makeTree({
+      "small.tf": 'resource "aws_s3_bucket" "a" {}\n',
+      "huge.tf": "#".repeat(200),
+    });
+    const tree = readTfTree(dir, { perFile: 100 });
+    expect(tree.files.map((f) => f.path)).toEqual(["small.tf"]);
+    // one file declined is not a partial estate: everything else was read.
+    expect(tree.truncated).toBeNull();
+  });
+
+  it("reports byte-budget truncation when the aggregate limit stops the read", () => {
+    const dir = makeTree({ "a.tf": "#".repeat(60), "b.tf": "#".repeat(60), "c.tf": "#".repeat(60) });
+    const tree = readTfTree(dir, { total: 100 });
+    // the read stops on the file that crosses the budget, not before it.
+    expect(tree.files).toHaveLength(2);
+    expect(tree.truncated).toEqual({ reason: "byte-budget", budget: 100 });
+  });
+
+  it("still reads one file when the budget is smaller than any single file", () => {
+    // The budget is checked BEFORE each file, not after, so a tree is never read
+    // as empty just because its first file is larger than the remaining budget —
+    // an empty tree and a refused one are indistinguishable to every consumer.
+    const dir = makeTree({ "a.tf": "#".repeat(60), "b.tf": "#".repeat(60) });
+    const tree = readTfTree(dir, { total: 1 });
+    expect(tree.files).toHaveLength(1);
+    expect(tree.truncated).toEqual({ reason: "byte-budget", budget: 1 });
+  });
+
+  it("holds the whole tree when it fits inside both limits", () => {
+    const dir = makeTree({ "a.tf": "x", "sub/b.tf": "y" });
+    const tree = readTfTree(dir);
+    expect(tree.files).toHaveLength(2);
+    expect(tree.truncated).toBeNull();
+  });
+
+  it("describes a byte-budget stop as a coverage gap in the report's own voice", () => {
+    const text = describeTruncation({ reason: "byte-budget", budget: MAX_TF_TOTAL_BYTES });
+    expect(text).toContain("50 MiB");
+    expect(text).toContain("never read");
   });
 });

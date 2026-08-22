@@ -14,7 +14,7 @@
  * so those repeats become instant; the first scan after any edit always re-runs.
  */
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { walkTfFiles } from "#app/mcp/modules";
 import { type RunScannersOptions, runScanners } from "#app/mcp/terraform/scanners";
@@ -41,6 +41,19 @@ const MAX_ENTRIES = 8;
 // a hit re-inserts, moving that key to the end.
 const cache = new Map<string, ScannerOutcome[]>();
 
+/**
+ * The scratch buffer every file is hashed through.
+ *
+ * One buffer for the whole walk, reused file after file. Hashing is a STREAMING
+ * operation — `update` consumes each chunk and keeps only its own state — so
+ * materialising a whole file to feed it was never necessary, and on the tree
+ * this walks it is the difference between a constant 64 KiB and a fresh Buffer
+ * per file sized to whatever that file happens to be. That mattered here more
+ * than most places: this hash is the KEY, so it runs on every `terraform_scan`
+ * including the ones that go on to hit the cache and do no other work at all.
+ */
+const HASH_CHUNK = Buffer.allocUnsafe(64 * 1024);
+
 /** Content hash of every Terraform file under `cwd` (sorted for determinism),
  *  mixed with an `extra` signature (the toolchain). Reading the files is cheap
  *  next to running Trivy/Checkov, and hashing CONTENT (not mtime) means an edit
@@ -50,10 +63,27 @@ export function treeHash(cwd: string, extra: string): string {
   for (const rel of walkTfFiles(cwd).sort()) {
     h.update(rel);
     h.update("\0");
+    let fd: number | undefined;
     try {
-      h.update(readFileSync(join(cwd, rel)));
+      fd = openSync(join(cwd, rel), "r");
+      // The bytes fed to `update` are exactly the file's bytes in order, so the
+      // digest is identical to hashing it whole — chunking changes the memory
+      // profile, never the key.
+      let n: number;
+      // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic read-until-EOF
+      while ((n = readSync(fd, HASH_CHUNK, 0, HASH_CHUNK.length, null)) > 0) {
+        h.update(n === HASH_CHUNK.length ? HASH_CHUNK : HASH_CHUNK.subarray(0, n));
+      }
     } catch {
       h.update("<unreadable>");
+    } finally {
+      if (fd !== undefined) {
+        try {
+          closeSync(fd);
+        } catch {
+          /* already gone */
+        }
+      }
     }
     h.update("\0");
   }

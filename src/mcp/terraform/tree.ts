@@ -22,9 +22,14 @@
  * accident: you cannot obtain the files without also being handed the fact.
  */
 
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { walkFilesBySuffixDetailed, type WalkResult } from "#app/mcp/modules";
+import {
+  MAX_TF_FILE_BYTES,
+  MAX_TF_TOTAL_BYTES,
+  readTextCapped,
+  walkFilesBySuffixDetailed,
+  type WalkResult,
+} from "#app/mcp/modules";
 
 /** one file of Terraform source, repo-relative and POSIX-separated. */
 export interface SourceFile {
@@ -33,8 +38,20 @@ export interface SourceFile {
   hcl: string;
 }
 
-/** why a walk stopped early, or null when it saw the whole tree. */
-export type TreeTruncation = WalkResult["truncated"];
+/**
+ * Why a tree is partial, or null when it is whole.
+ *
+ * Wider than the WALK's own reason by one case. The walk stops on a count — too
+ * many files, too deep — but a tree can also be cut short on SIZE: a hundred
+ * generated `.tf` files of tens of megabytes each are a file count the walk is
+ * happy with and a heap the run cannot hold. That is a distinct reason and is
+ * named as one, because the honest sentence for it ("we stopped reading at N
+ * bytes") is not the sentence for either walk bound.
+ */
+export type TreeTruncation =
+  | NonNullable<WalkResult["truncated"]>
+  | { reason: "byte-budget"; budget: number }
+  | null;
 
 export interface SourceTree {
   files: SourceFile[];
@@ -42,25 +59,66 @@ export interface SourceTree {
   truncated: TreeTruncation;
 }
 
-/** Read every file with `suffix` under `cwd`. An unreadable file is skipped:
- *  that makes the scan smaller, never wrong — unlike a truncated WALK, which
- *  makes it silently incomplete, and is reported. */
-function readTree(cwd: string, suffix: string): SourceTree {
+/**
+ * Read every file with `suffix` under `cwd`. An unreadable file is skipped: that
+ * makes the scan smaller, never wrong — unlike a truncated WALK, which makes it
+ * silently incomplete, and is reported.
+ *
+ * BOUNDED IN BYTES, not just in file count. The walk's cap is a count, and a
+ * count is no protection against size: 2,000 files is a fine number and 2,000
+ * generated `.tf` files of five megabytes each is ten gigabytes of heap. So the
+ * same two limits the rest of the engine reads Terraform under apply here —
+ * `MAX_TF_FILE_BYTES` per file, `MAX_TF_TOTAL_BYTES` in aggregate — and this is
+ * why the read goes through `readTextCapped` rather than a bare `readFileSync`.
+ *
+ * The two limits are reported differently ON PURPOSE. An oversize single file is
+ * skipped like an unreadable one and NOT called truncation: it is one file the
+ * scan declines to hold, the same judgement `readTextCapped` makes everywhere
+ * else, and the tree around it was still read in full. Exhausting the aggregate
+ * budget is different in kind — it stops the read mid-tree and leaves an unknown
+ * number of files unopened — so it sets `truncated`, and every consumer that
+ * already disclaims coverage for a bounded walk disclaims it for this too. The
+ * alternative, dropping files silently, is precisely the "clean bill of health
+ * for code nobody opened" the walk bounds were made visible to prevent.
+ */
+export interface TreeReadLimits {
+  /** largest single file that will be held. Larger ones are skipped. */
+  perFile?: number | undefined;
+  /** total source bytes held before the read stops and reports truncation. */
+  total?: number | undefined;
+}
+
+function readTree(cwd: string, suffix: string, limits: TreeReadLimits = {}): SourceTree {
+  const perFile = limits.perFile ?? MAX_TF_FILE_BYTES;
+  const total = limits.total ?? MAX_TF_TOTAL_BYTES;
   const walk = walkFilesBySuffixDetailed(cwd, suffix);
   const files: SourceFile[] = [];
+  let bytes = 0;
+  let exhausted = false;
   for (const rel of walk.files) {
-    try {
-      files.push({ path: rel.replace(/\\/g, "/"), hcl: readFileSync(join(cwd, rel), "utf8") });
-    } catch {
-      /* skip unreadable file */
+    if (bytes >= total) {
+      exhausted = true;
+      break;
     }
+    const hcl = readTextCapped(join(cwd, rel), perFile);
+    if (hcl === null) continue; // unreadable or oversize — skipped, as everywhere else
+    bytes += hcl.length;
+    files.push({ path: rel.replace(/\\/g, "/"), hcl });
   }
-  return { files, truncated: walk.truncated };
+  // The walk's own bound is reported in preference: it stopped the tree EARLIER
+  // than the byte budget could have, so naming the budget would understate how
+  // much was never seen.
+  const truncated: TreeTruncation = walk.truncated
+    ? walk.truncated
+    : exhausted
+      ? { reason: "byte-budget", budget: total }
+      : null;
+  return { files, truncated };
 }
 
 /** the `.tf` tree under `cwd` — Terraform-loaded, remediable configuration. */
-export function readTfTree(cwd: string): SourceTree {
-  return readTree(cwd, ".tf");
+export function readTfTree(cwd: string, limits?: TreeReadLimits): SourceTree {
+  return readTree(cwd, ".tf", limits);
 }
 
 /**
@@ -71,13 +129,18 @@ export function readTfTree(cwd: string): SourceTree {
  * rule needs both, and it needs them labelled — a `.tofu` file shadowing a `.tf`
  * one is a fact about the PAIR.
  */
-export function readTofuTree(cwd: string): SourceTree {
-  return readTree(cwd, ".tofu");
+export function readTofuTree(cwd: string, limits?: TreeReadLimits): SourceTree {
+  return readTree(cwd, ".tofu", limits);
 }
 
 /** how a truncated tree reads in a coverage report, in the report's own words. */
 export function describeTruncation(t: NonNullable<TreeTruncation>): string {
-  return t.reason === "file-cap"
-    ? `the workspace walk stopped at its ${t.cap}-file limit, so an unknown number of \`.tf\` files were never read — findings below cover only what was walked`
-    : `the workspace walk stopped at its ${t.maxDepth}-directory depth limit, so \`.tf\` files nested deeper were never read — findings below cover only what was walked`;
+  switch (t.reason) {
+    case "file-cap":
+      return `the workspace walk stopped at its ${t.cap}-file limit, so an unknown number of \`.tf\` files were never read — findings below cover only what was walked`;
+    case "max-depth":
+      return `the workspace walk stopped at its ${t.maxDepth}-directory depth limit, so \`.tf\` files nested deeper were never read — findings below cover only what was walked`;
+    case "byte-budget":
+      return `the workspace read stopped at its ${Math.round(t.budget / (1024 * 1024))} MiB source limit, so an unknown number of \`.tf\` files were never read — findings below cover only what was read`;
+  }
 }

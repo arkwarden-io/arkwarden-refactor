@@ -1,7 +1,11 @@
-# Commit message instructions
+# Commit convention
 
-Write commit messages for this repository using **Conventional Commits 1.0.0**.
-Describe only what the staged diff actually changes.
+Commit messages here follow **Conventional Commits 1.0.0**. Describe only what
+the staged diff actually changes.
+
+This file is the single source of truth for commit style in this repository. It
+is written for humans and for coding agents alike — if you change the rules,
+change them here.
 
 ## Format
 
@@ -23,23 +27,13 @@ footers
 - **Footers** — `BREAKING CHANGE: <what breaks and what to do>`, `Closes #123`,
   `Refs #123`.
 
-Breaking changes take `!` before the colon (`feat(mcp)!: …`) **and** a
+Breaking changes take `!` before the colon (`feat(api)!: …`) **and** a
 `BREAKING CHANGE:` footer.
-
-## The type cuts releases here
-
-**release-please derives the version from the commit type.** `feat` bumps the
-minor, `fix` bumps the patch, and a `BREAKING CHANGE` footer (or `!`) bumps the
-minor pre-1.0 — consumers pin the minor float tag precisely because breaking
-changes land there. A mislabelled type does not just look wrong in the log; it
-cuts the wrong release. This is the single strongest reason to get the type
-right in this repository.
 
 ## Choosing the type
 
 Pick the type from the **effect of the change**, not from how large the diff is
-or which files it touches. This repository has historically labelled almost
-everything `feat`; do not continue that.
+or which files it touches.
 
 | Type | Use when | Do NOT use when |
 |---|---|---|
@@ -58,16 +52,17 @@ everything `feat`; do not continue that.
 If the description you write contains a different verb from the type you chose
 ("fix: refactor the billing logic"), the type is wrong. Fix the type.
 
+**These repositories have historically labelled almost everything `feat`.** Do
+not continue that. Before writing `feat`, check that a user really can do
+something they could not do before; most of what looks like a feature is
+`refactor`, `fix`, `build` or `chore`.
+
 ## Scopes
 
-One scope, lowercase. Prefer a scope already used in this repository:
-
-`agents`, `assessment`, `crosswalk`, `deps`, `docs`, `evidence`, `guardrails`,
-`main`, `mcp`, `models`, `packages`, `proxy`, `remediation`, `review`,
-`scanners`, `security`, `terraform`, `tests`, `utils`, `workflows`
-
-Omit the scope when the change is genuinely cross-cutting. Do not invent a new
-scope for a one-off; use the closest existing one or none.
+One scope, lowercase. Prefer a scope already used in this repository — the list
+is in **This repository** at the end of this file. Omit the scope when the
+change is genuinely cross-cutting. Do not invent a new scope for a one-off; use
+the closest existing one, or none.
 
 ## Body
 
@@ -95,35 +90,13 @@ better as separate commits.
   describe the change precisely and leave the reason out.
 - Do not describe generated files as hand-written work.
 
-## Repository specifics
-
-Call these out in the body when the diff touches them — they are the things that
-silently break:
-
-- **Shared packages.** Behaviour for many former `src/utils/*` modules lives in
-  `../infraweaver-packages` (`@infraweaver-io/*`), not here. A diff that only
-  touches an `#app/*` binding is a binding change; say so, and say whether the
-  package side changed in the sibling repo.
-- **Hand-synced with `../infraweaver-ui`.** State whether the sibling side was
-  updated in the same change: `src/mcp/frameworks.ts`,
-  `src/utils/cloudReport.ts`, `contracts/cloud-suppressions.infraweaver.yml`,
-  `src/mcp/terraform/policyAuthor.ts`, and the `DOC_LINKS` anchors in
-  `src/brand.ts`.
-- **Generated files.** `docs/action-inputs.md` (`pnpm docs:inputs`) and
-  `docs/models.md` (`pnpm docs:models`) are rendered from source — describe such
-  changes as regeneration, not authoring. An `action.yml` change also
-  regenerates the UI's inputs page (`pnpm docs:ui-inputs`).
-- **`CLAUDE.md` ⇄ `AGENTS.md`** are kept byte-identical; a diff touching one
-  without the other is incomplete.
-- **README i18n.** Editing `README.md` invalidates the translation stamp;
-  mention whether `docs/i18n/README.*.md` were re-reviewed and re-stamped.
-
 ## House style
 
 - No emoji and no gitmoji. Older commits carry `:sparkles:` and `:art:`; that
   convention is retired.
-- No "WIP", no ticket number alone as a subject.
-- Do not mention Copilot, AI assistance, or the tooling used to write the code.
+- No "WIP", and never a ticket number alone as a subject.
+- Do not mention Copilot, Claude, AI assistance, or the tooling used to write
+  the code. No `Co-Authored-By` trailer for an assistant.
 
 ## Examples
 
@@ -159,3 +132,50 @@ Bad — and why:
   says refactor. One of them is wrong.
 - `refactor: refactor scanner gates and error handling` — repeats the type and
   names no actual change.
+
+## Writing one with an agent
+
+Stage your changes, then run `/commit-message` in Claude Code. It reads this
+file, inspects `git diff --cached`, and returns a paste-ready message.
+
+## This repository
+
+**The type cuts releases.** release-please derives the version from the commit
+type: `feat` bumps the minor, `fix` bumps the patch, and a `BREAKING CHANGE`
+footer (or `!`) bumps the minor pre-1.0 — consumers pin the MINOR float tag
+(`@v0.3`) precisely because breaking changes land there. A mislabelled type does
+not just look wrong in the log; it cuts the wrong release. This is the single
+strongest reason to get the type right here.
+
+Never hand-edit `version` in `package.json`, `CHANGELOG.md` or
+`.release-please-manifest.json` — release-please owns all three.
+
+**This repository is public (AGPL-3.0).** Never describe, quote or reference
+anything from the private sibling repos in a commit message here.
+
+**Scopes in use:** `agents`, `assessment`, `crosswalk`, `deps`, `docs`,
+`evidence`, `guardrails`, `main`, `mcp`, `models`, `packages`, `proxy`,
+`remediation`, `review`, `scanners`, `security`, `terraform`, `tests`, `utils`,
+`workflows`
+
+**Call these out in the body when the diff touches them** — they are the things
+that silently break:
+
+- **Shared packages.** Behaviour for many former `src/utils/*` modules lives in
+  `../infraweaver-packages` (`@infraweaver-io/*`), not here. A diff that only
+  touches an `#app/*` binding is a binding change; say so, and say whether the
+  package side changed in the sibling repo.
+- **Hand-synced with `../infraweaver-ui`.** State whether the sibling side was
+  updated in the same change: `src/mcp/frameworks.ts`,
+  `src/utils/cloudReport.ts`, `contracts/cloud-suppressions.infraweaver.yml`,
+  `src/mcp/terraform/policyAuthor.ts`, and the `DOC_LINKS` anchors in
+  `src/brand.ts`. For the report wire contract the Cloud side must be applied
+  FIRST — say which side shipped first.
+- **Generated files.** `docs/action-inputs.md` (`pnpm docs:inputs`) and
+  `docs/models.md` (`pnpm docs:models`) are rendered from source — describe such
+  changes as regeneration, not authoring. An `action.yml` change also
+  regenerates the UI's inputs page (`pnpm docs:ui-inputs`).
+- **`CLAUDE.md` ⇄ `AGENTS.md`** are kept byte-identical; a diff touching one
+  without the other is incomplete.
+- **README i18n.** Editing `README.md` invalidates the translation stamp;
+  mention whether `docs/i18n/README.*.md` were re-reviewed and re-stamped.

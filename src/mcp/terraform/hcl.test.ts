@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearHclParseCache,
   createLineMap,
   isStringLiteral,
   lineOf,
@@ -192,4 +193,51 @@ describe("createLineMap agrees with lineOf", () => {
       expect(disagreements).toEqual([]);
     });
   }
+});
+
+// The memo is meant to be invisible: it must not change what a caller sees, only
+// how often the text is walked. These pin the parts of "invisible" that a wrong
+// cache would break — a stale answer after an edit, and a collision between two
+// keyword sets asked of the same text.
+describe("parseBlocks memoisation", () => {
+  const hcl = `resource "aws_s3_bucket" "a" {\n  bucket = "x"\n}\n\nvariable "v" {\n  type = string\n}\n`;
+
+  it("returns the same blocks on a repeat call", () => {
+    const first = parseBlocks(hcl, ["resource"]);
+    const second = parseBlocks(hcl, ["resource"]);
+    expect(second).toEqual(first);
+    expect(second[0]?.labels).toEqual(["aws_s3_bucket", "a"]);
+  });
+
+  it("keeps different keyword sets apart on the same text", () => {
+    expect(parseBlocks(hcl, ["resource"]).map((b) => b.keyword)).toEqual(["resource"]);
+    expect(parseBlocks(hcl, ["variable"]).map((b) => b.keyword)).toEqual(["variable"]);
+    expect(parseBlocks(hcl, ["resource", "variable"]).map((b) => b.keyword)).toEqual([
+      "resource",
+      "variable",
+    ]);
+  });
+
+  it("does not serve an edited file the previous file's blocks", () => {
+    const before = parseBlocks(hcl, ["resource"]);
+    const edited = hcl.replace('"a"', '"b"');
+    const after = parseBlocks(edited, ["resource"]);
+    expect(before[0]?.labels[1]).toBe("a");
+    expect(after[0]?.labels[1]).toBe("b");
+  });
+
+  it("re-parses to the same answer after the cache is dropped", () => {
+    const warm = parseBlocks(hcl, ["resource"]);
+    clearHclParseCache();
+    expect(parseBlocks(hcl, ["resource"])).toEqual(warm);
+  });
+
+  it("parses nested bodies consistently whether or not the outer parse was cached", () => {
+    const nested = `resource "aws_db_instance" "d" {\n  lifecycle {\n    prevent_destroy = var.p\n  }\n}\n`;
+    clearHclParseCache();
+    const cold = parseBlocks(parseBlocks(nested, ["resource"])[0]!.body, ["lifecycle"]);
+    const warm = parseBlocks(parseBlocks(nested, ["resource"])[0]!.body, ["lifecycle"]);
+    expect(warm).toEqual(cold);
+    expect(warm[0]?.keyword).toBe("lifecycle");
+  });
 });
