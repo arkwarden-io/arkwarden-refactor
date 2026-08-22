@@ -1,0 +1,61 @@
+suite: M-D
+intent: >
+  Terraform 0.11-style "${var.x}" wrapping survives in inherited estates long
+  after it stopped being necessary. Unwrapping it to var.x is a pure syntax
+  change with no plan effect, which makes it the cleanest possible O1/O2
+  subject: if unwrapping an interpolation moves the plan by one bit, the
+  equivalence machinery is wrong.
+
+  One rule per fixture, so a regression names the rule rather than pointing at
+  "the standards pass".
+
+detect:
+  native_rules:
+    - rule: legacy-interpolation
+      matches:
+        # Inside a map literal. terraform fmt does NOT fix these — verified
+        # against Terraform 1.15.8 — and they are the rule's real value.
+        - { file: main.tf, line: 39 }
+        - { file: main.tf, line: 40 }
+      must_not_match:
+        # Line 36 is a top-level attribute, which terraform fmt unwraps on its
+        # own. It was listed under `matches` until 2026-08-21, contradicting
+        # this fixture's OWN notes below — which already argued that reporting
+        # it claims credit for fmt's work and inflates the standards-report
+        # count. The notes were right; the assertion was wrong; and nothing
+        # noticed for as long as the harness did not execute this block.
+        - { file: main.tf, line: 36, reason: "terraform fmt unwraps a top-level attribute itself" }
+        # A partial template is not redundant — the quotes are load-bearing.
+        - { file: main.tf, line: 43, reason: "partial template \"prefix-${var.name}\"" }
+        # $ is an escaped literal dollar, not an interpolation at all.
+        - { file: main.tf, line: 46, reason: "escaped ${not_interpolation}" }
+
+expect:
+  refactor: proven
+
+oracles: [O1, O2, O5]
+
+notes: >
+  The detector exists (findRedundantInterpolations in
+  src/mcp/terraform/normalization.ts) and is well unit-tested against inline
+  strings. What does not exist is its promotion to a NATIVE_RULES entry, which
+  is what would make it individually addressable and suppressible the way the
+  scope document claims every standards rule is. This fixture asserts the rule
+  id, not just the detection — so it fails until that promotion happens.
+
+  Measured while authoring this fixture, against Terraform 1.15.8: `terraform
+  fmt` unwraps redundant interpolation at a top-level attribute (line 36) but
+  leaves it alone inside a map literal (lines 39-40). So the rule is worth
+  having, and it is worth having ONLY for the positions fmt does not reach —
+  reporting line 36 as our own fix claims credit for what fmt does for free,
+  and inflates the violation count in the standards report.
+
+  Re-measured 2026-08-21 on the same version, and the boundary is wider than
+  "top level": fmt rewrites the whole right-hand side of an attribute
+  assignment in any BLOCK body, nested blocks included, and leaves list
+  elements, map/object values, call arguments and conditional branches alone.
+  That is what `SitePosition` in normalization.ts encodes.
+
+  Consequence for before/: this tree is deliberately NOT fmt-clean, so it must
+  be exempt from the corpus-wide `terraform fmt -check`. A fixture for a
+  formatting-adjacent rule cannot also be a formatting-clean fixture.

@@ -1,0 +1,29 @@
+suite: R
+intent: >
+  An already-conforming repo: modules used, sources pinned, variables typed
+  and described, outputs described, no legacy interpolation, fmt-clean. The
+  engine must produce NOTHING — no candidates, no findings, no PR.
+
+  This is the fixture that catches the most commercially damaging failure
+  mode, which is not a missed refactor but an invented one. A tool that opens
+  a PR against clean code teaches the reviewer to stop reading its PRs, and a
+  handover buyer meets this repo in the first ten minutes.
+
+detect:
+  module_extraction_candidates: []
+  normalization_candidates: []
+  native_rules: []
+
+expect:
+  refactor: not-applicable
+
+oracles: [O5]
+
+notes: >
+  Doubles as the idempotency oracle's reference point: after/ trees from every
+  other fixture should behave like this one. If ma-01's after/ produces a
+  candidate, the engine will refactor its own output forever.
+
+  Deliberately NOT clean in one respect: this repo has no security findings
+  worth fixing either, so the S-suite must report an empty result here rather
+  than filler. Assert-nothing is a real assertion.

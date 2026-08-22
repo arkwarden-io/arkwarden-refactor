@@ -1,0 +1,164 @@
+<!-- markdownlint-disable MD013 MD033 MD060 -->
+
+# Refactor fixture corpus
+
+Ground-truth Terraform trees for the module-standardisation engine. Each fixture is a **complete, self-contained Terraform repo** that the harness runs real `terraform` and real scanners against.
+
+> **Not to be confused with `../../fixtures/`** (repo root). That directory holds *scanner eval targets* — deliberately-vulnerable Terraform used by `pnpm eval:scan` to measure detection drift against a committed baseline. This directory holds *refactor oracles*: before/after trees that prove a conversion preserves behaviour.
+
+---
+
+## Why this exists
+
+The engine's headline claim is that a refactor is **behaviour-preserving, and provably so**. Until this corpus existed, nothing in CI ran `terraform` at all — every plan and scanner test parsed hand-written JSON, so the proof machinery was tested against its own assumptions rather than against Terraform.
+
+A fixture is the only artefact that can falsify the claim: a tree where we know, independently of the engine, what the correct outcome is.
+
+## Layout
+
+```text
+test/fixtures/<suite>-<nn>-<slug>/
+  assert.yaml            # what this fixture proves — the oracle contract
+  before/                # the input tree (a valid Terraform repo)
+  after/                 # a correct outcome, hand-authored (omitted for decline cases)
+  must_reject-<slug>/    # a WRONG outcome the gate is required to refuse
+  state/                 # generated, committed: see "State fixtures" below
+```
+
+`after/` is **not a byte-golden target.** The editor is an LLM and its output is not byte-stable — nor does it need to be. `after/` is a hand-authored *reference outcome*: the harness plans it, scans it and re-runs the detectors on it to prove the oracles are satisfiable and that a correct tree passes. Agent output is judged by the same oracles, never by diffing against `after/`.
+
+Fixtures whose whole point is that the engine should **decline** (partial interface, divergent near-duplicates, unpinnable source) have no `after/` — declining *is* the correct outcome, and `assert.yaml` says so.
+
+`must_reject-*/` trees are the inverse, and they are what actually tests a gate. A gate is only demonstrated by something it refuses: feed it a plausible-looking but wrong outcome and require a fail. Without these, an equivalence check that returned `proven` unconditionally would pass every other fixture in this corpus.
+
+## The oracle contract (`assert.yaml`)
+
+```yaml
+suite: M-A                      # M-A | M-B | M-C | M-E | M-D | DUP | RPT | S | C | R
+intent: >                       # prose: what a human should understand this proves
+  env/dev declares S3 inline while modules/s3 already exists and is used by
+  env/prod. The repo's own module is the standard; dev must be converted to it.
+
+detect:                         # what the deterministic detectors must say about before/
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/s3
+      expected_moves:
+        - { from: aws_s3_bucket.data, to: module.data.aws_s3_bucket.this }
+
+expect:                         # the required verdict
+  refactor: proven              # proven | declined | unverifiable | proposed-unproven
+  reason_matches: ~             # regex the stated reason must match (decline cases)
+
+oracles: [O1, O2, O5]           # which oracles run against after/
+```
+
+Oracles, as defined in the test plan:
+
+| | Oracle | Needs | Asserts |
+|---|---|---|---|
+| **O1** | Plan equivalence | state fixture | `after/` planned against `before/`'s state → **0 changes of any kind** |
+| **O2** | Attribute fidelity | *nothing* — plans from empty state | `planned_values` of `before/` and `after/`, compared under the address mapping, are identical |
+| **O3** | Partial interface | — | a module that does not expose an argument the resource SETS is declined before any edit, with a reason naming the argument |
+| **O4** | Keys-free | — | O1–O3 complete with no cloud credentials in the environment, and the run fails closed if it attempts credential use |
+| **O5** | Idempotency | — | re-running the detectors on `after/` yields no candidates — the engine must not refactor its own output |
+| **O6** | Scanner delta | scanners on PATH | targeted findings ✗→✓, no new findings introduced |
+
+**O2 is the one that earns its keep and it is the cheapest.** It needs no state and no credentials: plan both trees from an empty state, and every resource shows up as a `create` carrying its full attribute set. Map `aws_s3_bucket.data` → `module.data.aws_s3_bucket.this`, diff the attributes, and silent config loss — the failure mode where a module simply doesn't expose an attribute the inline resource set — becomes impossible to miss. Build O2 first.
+
+O1 is the stronger claim and the more expensive one, because it needs state. Two things about it are easy to get wrong:
+
+**"0 add, 0 destroy, 0 replace" is not the pass condition** — it is a subset of it. A module adoption that forces a `Name` tag or flips `enable_dns_hostnames` produces *in-place updates* that satisfy that phrasing while changing infrastructure. The condition is **zero changes of any kind**: `terraform plan -detailed-exitcode` returning `0`, and every `resource_changes[].actions` equal to `["no-op"]`.
+
+**A clean move is distinguishable from a no-op.** A moved resource's plan entry carries `previous_address`. Without checking it, "the refactor moved everything correctly" and "the engine did nothing at all" produce the same empty plan — and a fixture that can't tell those apart passes when the engine is broken.
+
+## Verified feasibility (2026-08-20, Terraform 1.15.8, AWS provider 5.100.0)
+
+The design above is not theoretical. Every claim in it was executed against the fixtures in this directory before the harness was written:
+
+| Claim | Result |
+|---|---|
+| `plan` runs with fake credentials, `-refresh=false`, no AWS access | ✅ works — the fixture provider block is sufficient |
+| `planned_values` carries resolved attribute values usable for O2 | ✅ `values.bucket`, `values.tags` etc. fully populated |
+| A pure syntax change is plan-invisible (`md-01`) | ✅ `planned_values` **byte-identical** before vs after |
+| O2 survives a root → module address change (`ma-01`) | ✅ all 3 resources attribute-identical under the moved-block mapping |
+| O2 **rejects** a wrong outcome (`ma-04` must_reject) | ✅ both `for_each` instances flagged as unaccounted-for — i.e. a destroy |
+
+That last row is the one that matters. The dropped-`for_each` tree is accepted by today's static equivalence gate and rejected by the plan oracle, which is the empirical case for building O2 rather than arguing about it.
+
+Two nondeterminism sources observed and to be stripped before diffing: the top-level `timestamp` field (differs every run), and `after_unknown` — 25 entries on a bare `aws_s3_bucket`, the "known after apply" attributes, which must be compared structurally (same keys unknown on both sides) rather than by value.
+
+## State fixtures
+
+State is **generated, never hand-authored.** Hand-writing `.tfstate` means hand-writing provider schema, and a fixture whose state is subtly invalid fails in ways that look like engine bugs.
+
+`pnpm fixtures:state` (`scripts/synthesise-state.ts`) produces one `state/<root>/terraform.tfstate` per root module for every fixture declaring `O1`. It plans `before/` from empty, projects the planned creates into state shape, then plans AGAIN so the references that were unknown the first time resolve, merges those in, and repeats until the tree plans clean against its own state.
+
+**That last condition is the guarantee, and it is checked rather than asserted:** the generator refuses to emit a state that `before/` does not plan to all-`no-op` against. Terraform decides whether the state is faithful, not us. CI runs `--check`, which regenerates and compares in-process — deliberately not via `git diff`, since `test/fixtures/` is currently in `.gitignore` and a git-based check would pass by comparing nothing.
+
+Consequence worth stating plainly: a generated state describes what Terraform *would* create, not what a cloud actually returned. It is sufficient for proving a move is a move, and it is not a substitute for the nightly tier running against real infrastructure state.
+
+## Running offline
+
+`terraform init` and `terraform plan` must complete with **no network and no credentials**. Two mechanisms:
+
+- **Providers** come from a committed filesystem mirror (`TF_CLI_CONFIG_FILE` → `provider_installation { filesystem_mirror }`), so `init` never reaches the registry.
+- **Credentials** are faked in the fixture's own provider block (`skip_credentials_validation` and friends) and every plan runs `-refresh=false`.
+
+The hard limit: **data sources still execute during plan.** `aws_caller_identity`, `aws_availability_zones`, `aws_ami` and similar will attempt a real API call and fail. Fixtures therefore avoid data sources; where a fixture genuinely needs one, it declares `oracles: [O2]` only and says why in `intent`. Pretending otherwise would produce a corpus that passes locally for whoever has credentials and fails for everyone else.
+
+## Suites
+
+| Suite | Covers | Notes |
+|---|---|---|
+| **M-A** | Module already in the repo | The primary case. In-repo module is the standard, whether or not it is currently used. |
+| **M-B** | Module in another GitHub org's repo | Tier 1 uses local bare git repos as `git::` sources — no network. Real private-repo auth is nightly-only. |
+| **M-C** | Public Terraform Registry module | Constraint selection and pinning. Registry responses are recorded, not live. |
+| **M-E** | Private module registry | Secondary. Resolution path and host-scoped auth. |
+| **M-D** | No modules — current Terraform standards | One fixture per rule, so a regression names the rule. |
+| **DUP** | Duplication consolidation | Deferred; suite reserved. |
+| **RPT** | Standards report | Conventions detected, violations, conforming state. |
+| **S** | Security standardisation | Checkov/Trivy, normalisation, ✗→✓. |
+| **C** | Suppressions | Including suppression of a *refactor* rule, not just a check. |
+| **R** | Robustness | Malformed HCL, multi-root, scale, idempotency. |
+
+## Vendored fixtures
+
+Third-party trees live under `vendor/<org>-<repo>/` with the upstream `LICENSE` verbatim, a `PROVENANCE.toml` recording the URL, **pinned commit SHA**, SPDX id and retrieval date, and per-file SPDX headers. Vendor rather than clone at test time: upstream repos get archived, force-pushed and taken down, and a corpus that clones makes test results a function of the day rather than of the code.
+
+Allowed licences are Apache-2.0, MIT, BSD-2/3, MPL-2.0, CC0 and Unlicense — nothing else, ever. Permissive HCL supply is abundant, so an unlicensed or copyleft repo is never worth the argument; author a fixture of the same shape instead. The value of a fixture is its shape, not its provenance.
+
+Two obligations that specifically bite this directory. Apache-2.0 §4(b) requires every **modified** file to state that it was modified — and a refactoring corpus is made of modified files by definition, so apply the header uniformly and mechanically. And a dataset's licence never relicenses its contents: files inside a CC-BY-licensed corpus keep their own upstream terms.
+
+Worth taking when the corresponding suite starts:
+
+| Source | Licence | For |
+|---|---|---|
+| `gruntwork-io/terragrunt` `docs/src/fixtures/terralith-to-terragrunt/` | MIT | M-A — expert-authored monolith → modules **with hand-written `moved.tf`**. The closest thing to ground truth for our exact transformation. |
+| `hashicorp/terraform` @ **`v0.12.31`** `configs/configupgrade/testdata/` | MPL-2.0 at that tag | M-D — 36 `input/`→`want/` golden pairs, plus `already-upgraded/` don't-touch negatives. Fetch at tag; deleted by v0.13. |
+| `opentofu/opentofu` `testing/equivalence-tests/outputs/moved_*` | MPL-2.0 | O1 — move semantics incl. drift and refresh-only variants. |
+| `hashicorp/terraform-json` `testdata/no_changes/` | MPL-2.0 | O1 — the only `.tf` + state + all-no-op plan quad. Ships a trap: its `output_changes` are `create`, so a naive "all no-op" assertion fails. |
+| `terraform-aws-modules/iam//modules/iam-policy` | Apache-2.0 | M-C positive — 16 lines, one resource, no default extras. The only registry module surveyed that can reach zero-change. |
+
+Never from `hashicorp/terraform@main` — BUSL-1.1 since v1.6.0. OpenTofu's fixtures are byte-identical to pre-1.6 Terraform's and are MPL.
+
+## Adding a fixture
+
+1. Author `before/` as a Terraform repo that would actually run.
+2. Author `after/` as what a competent human would produce — *including* the `moved` blocks. If the correct outcome is "decline", omit `after/` and set `expect.refactor: declined`.
+3. Write `assert.yaml`. State the intent in prose first; an oracle nobody can explain is an oracle nobody will maintain.
+4. `pnpm fixtures:state <name>` if the fixture declares O1.
+5. `npx vitest run test/harness/fixtures.test.ts` — and confirm it passes for the reason you intended, not by coincidence. Then, for O1/O2 and the tfautomv cross-check against real terraform:
+
+   ```sh
+   INFRAWEAVER_PLAN_ORACLE=1 npx vitest run --no-file-parallelism \
+     test/harness/plan.test.ts test/harness/tfautomv.test.ts
+   ```
+
+   `--no-file-parallelism` is required, not cosmetic: Terraform's plugin cache is not concurrency-safe, and two `terraform init` processes sharing `TF_PLUGIN_CACHE_DIR` race on the provider binary. The loser reads a half-written file and the plan fails on a random fixture.
+
+A fixture that passes before the feature it tests is built is not a fixture. Pin a known defect with `expected_fail: [static | O1 | O2]` in `assert.yaml` — the harness honours it and fails **loudly** if the pinned assertion starts passing, so a fix can never land unnoticed. No fixture is pinned today.
+
+**A pin is only as good as the assertion it hangs on.** `mb-02` carried `EXPECTED-FAIL` for a real defect and the marker was inert: the fixture has no `after/`, so it took the decline branch, which checked that its files parsed. Its four-row `detect.module_provenance` table — the entire content of the fixture — was reported as uncovered and never run. The same was true of `ma-03`. Both now execute, which is why `detect.module_provenance` and O3 moved into the harness's covered set. If you author a fixture whose assertion lives in a `detect` block, check that `uncovered` does not list it, or the fixture is decoration.
+
+The pins that mattered most were removed by being fixed rather than deleted: `ma-04` pinned G4 (`for_each` dropped) and then G15 (a repetition that changes level re-addresses every instance), `ma-01` pinned G14 (multi-caller modules unattributable, and extraction renaming the logical key). Each was found by an oracle rather than by review — see `../../../infraweaver-plan.md` §7.

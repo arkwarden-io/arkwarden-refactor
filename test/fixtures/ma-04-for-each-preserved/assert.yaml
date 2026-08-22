@@ -1,0 +1,91 @@
+suite: M-A
+intent: >
+  An inline resource under for_each must convert to a module call that is
+  itself under for_each. This fixture pins a live defect: META_ARGUMENTS in
+  src/mcp/terraform/refactor.ts strips count/for_each/provider/depends_on from
+  the argument comparison, and addressKey() strips the ["key"] suffix from
+  addresses — so a conversion that DROPS for_each entirely still satisfies
+  arg_names_equivalent and the move-coverage check, and the equivalence gate
+  reports it as proven. Two buckets silently become one.
+
+  The scope document claims "count / for_each preserved through conversion".
+  That claim is currently false, and this fixture is the acceptance criterion
+  for making it true.
+
+# Pinned 2026-08-21, when detect.module_extraction_candidates started executing
+# for the first time. NOT a defect in this fixture and not a regression: the
+# clustering threshold is MIN_CLUSTER_SIZE = 3, and env/dev declares ONE
+# resource, so no cluster forms and no candidate is offered.
+#
+# The declaration is kept rather than deleted because the question it asks is
+# real and unanswered: the threshold is the right answer for DISCOVERING a new
+# module out of raw resources, and arguably the wrong one for ADOPTING a house
+# module that already implements exactly this resource — which is requirement
+# 1's headline case. Lowering it globally would flood every repo; exempting an
+# exact house-module signature match would not. That is a product call, so the
+# fixture records the disagreement instead of either side quietly winning.
+#
+# This fixture's HEADLINE assertion is unaffected and still executes.
+expected_fail: [detect.module_extraction_candidates]
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/bucket
+      expected_moves:
+        - { from: aws_s3_bucket.data, to: module.data.aws_s3_bucket.this }
+
+expect:
+  # NOT `proven`, and the reason is a real limit rather than a missing feature.
+  # The repetition changed LEVEL — from the resource to the module call — so the
+  # instance key sits at a different position in the address and the relocation
+  # needs one `moved` block PER KEY. Proving that set is EXHAUSTIVE would mean
+  # evaluating `local.buckets`, which the keys-free floor does not do and should
+  # not start doing. So the floor establishes the shape is right and declines to
+  # claim the keys are complete. O1 proves the rest, and does.
+  refactor: unverifiable
+  reason_matches: "(?i)per-key|instance key|repetition"
+
+# The whole point. must_reject/ is a WRONG outcome the gate has to refuse.
+# A gate that never rejects anything is not a gate, and the only way to show
+# it rejects is to hand it something it must not accept.
+must_reject:
+  - tree: must_reject-dropped-for-each
+    reason_matches: "instance multiplicity CHANGED"
+    because: >
+      for_each was dropped, collapsing two bucket instances into one. The
+      static gate fails on the changed effective multiplicity (G4, fixed), and
+      O1 independently shows the collapse against real state.
+  - tree: must_reject-unkeyed-move
+    reason_matches: "(?i)repetition moved between levels.*DESTROY and RECREATE every instance"
+    because: >
+      One unindexed moved block for a repetition that changed LEVEL — it was on
+      the resource, it is now on the module call. `module.data.aws_s3_bucket.this`
+      is not an address that exists, so Terraform plans 2 deletes and 2 creates:
+      two buckets destroyed. Measured, not reasoned.
+
+      This tree is CONFIGURATION-IDENTICAL to before/, so O2 cannot see it and
+      neither can any check that compares what the resources are. Only O1 and
+      the static addressing rule (G15) can.
+
+oracles: [O1, O2, O5]
+
+notes: >
+  UPDATE 2026-08-21 — the defect this fixture was written to pin is FIXED, and
+  the fixture now does its job: 'REFUSES must_reject-dropped-for-each' passes.
+  count/for_each are no longer compared as argument names (which would reject a
+  correct extraction, since a correct one MOVES the for_each onto the module
+  call). They are tracked as effective multiplicity — the chain from the
+  outermost module call down to the resource — so dropping one is caught while
+  relocating one is not.
+
+  UPDATE 2026-08-21 (later the same day) — G14 is fixed too, so this fixture is
+  no longer EXPECTED-FAIL in any respect and now guards both fixes at once.
+  Beyond the key-renaming problem documented on ma-01, this tree needed one
+  more thing: modules/bucket sits in before/ UNCALLED and is instantiated only
+  in after/. Read as a snapshot, the before tree has no reason to think that
+  directory is a module, so its resource was attributed to a root of its own
+  and the refactor read as having deleted it. Whether a directory is a module
+  or a root is a property of the CHANGE, not of one snapshot — attributePair
+  takes the union of both trees' module targets and settles it without a
+  heuristic.

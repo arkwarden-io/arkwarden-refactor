@@ -1,0 +1,12 @@
+# Terraform working artifacts. Fixtures are SOURCE trees — everything a run
+# produces is regenerable and must never be committed.
+.terraform/
+.terraform.lock.hcl
+tfplan
+*.tfplan
+terraform.tfstate
+terraform.tfstate.backup
+
+# ...except the bootstrapped state fixtures, which ARE committed on purpose so
+# CI never regenerates them (see README, "State fixtures").
+!*/state/terraform.tfstate

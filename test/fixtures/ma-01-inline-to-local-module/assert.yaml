@@ -1,0 +1,56 @@
+suite: M-A
+intent: >
+  env/dev declares its S3 bucket as three inline resources while modules/s3
+  already exists in the repo and is already used by env/prod. The repo's own
+  module is the standard; dev must be converted to a call of it, with moved
+  blocks so the address change is a state move rather than a destroy/recreate.
+  This is the canonical supplier-handover shape and the first fixture to pass.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/s3
+      # The engine must derive this move set from the module's real resource
+      # signature, not from the resource names in env/dev.
+      expected_moves:
+        - { from: aws_s3_bucket.data, to: module.data.aws_s3_bucket.this }
+        - { from: aws_s3_bucket_versioning.data, to: module.data.aws_s3_bucket_versioning.this }
+        - { from: aws_s3_bucket_public_access_block.data, to: module.data.aws_s3_bucket_public_access_block.this }
+
+expect:
+  refactor: proven
+
+oracles: [O1, O2, O5]
+
+notes: >
+  env/prod is untouched by design. A refactor that also rewrites prod has
+  changed a root it was not asked to change, and O1 will show it as churn in a
+  second root — assert the prod plan is empty too.
+
+  HISTORY. This fixture was marked EXPECTED-FAIL on 2026-08-21, when the
+  harness first executed it and the canonical M-A shape turned out to be
+  unprovable. It now reaches 'proven', and the two reasons it could not are
+  worth keeping, because this fixture is what guards the fix:
+
+  1. MULTI-CALLER MODULES WERE UNATTRIBUTABLE. before/ has one caller of
+     modules/s3 (env/prod); after/ has two (dev and prod). attributeAddresses
+     returned any resource in a module dir with more than one caller as
+     'ambiguous' and dropped it, so all three of the module's resources
+     vanished from the after set and the comparison reported six lost. Sharing
+     one module across environments is the entire point of source A, so the
+     primary use case was the one shape the static check refused. It now
+     expands a module once per CALL PATH, and the address space is scoped by
+     root module — env/dev and env/prod are separate states, and the identical
+     address under each names a different object.
+
+  2. EXTRACTION RENAMES THE LOGICAL KEY. computeEquivalence paired resources by
+     key (type.name), but a module names its resource 'this' — so
+     aws_s3_bucket.data became aws_s3_bucket.this, read as one key lost and
+     another gained, with the covering moved block reported as spurious. The
+     comparison now follows the moved blocks to establish the correspondence
+     and falls back to the key only for a relocation nobody declared, which is
+     exactly the uncovered-move hard-fail.
+
+  Neither was a fixture defect: the plan oracle passed on this tree throughout,
+  which is how it was established that the refactor was correct and the static
+  reading was not.
