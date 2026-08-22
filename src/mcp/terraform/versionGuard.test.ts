@@ -49,6 +49,18 @@ describe("majorsAdmitted", () => {
     expect(pinnedMajor(constraint)).toBe(expected[0]);
   });
 
+  // A zero floor admits ONE MORE major than the probe ceiling's numeric value
+  // (0 through 40 is 41 members), so a shared probe that bounds the collected
+  // COUNT by that same constant drops the top of the range on exactly this
+  // input — and only this input, which is why nothing else notices.
+  it("probes the full range when the floor is major 0", () => {
+    const wide = majorsAdmitted(">= 0.12");
+    const above = majorsAdmitted(">= 1.0");
+    expect(wide?.at(0)).toBe(0);
+    expect(wide?.at(-1)).toBe(above?.at(-1));
+    expect(wide).toEqual([...(above ?? [])].concat(0).sort((a, b) => a - b));
+  });
+
   it.each([">= 4.0", ">= 5.1", ">= 4.0, < 6.0", "> 3.2"])("%s spans majors", (constraint) => {
     expect(spansMajors(constraint)).toBe(true);
     expect(pinnedMajor(constraint)).toBeNull();

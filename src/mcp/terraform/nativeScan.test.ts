@@ -25,7 +25,7 @@ vi.mock("#app/mcp/providerSchema", () => ({
 
 const { scanNative } = await import("#app/mcp/terraform/nativeScan");
 const { buildVerificationSummary } = await import("#app/mcp/terraform/verification");
-const { NATIVE_SOURCE } = await import("#app/mcp/terraform/nativeRules");
+const { NATIVE_SOURCE, NATIVE_RULES } = await import("#app/mcp/terraform/nativeRules");
 
 function makeDir(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "infraweaver-native-"));
@@ -252,5 +252,36 @@ describe("workspace truncation", () => {
     const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "s3.tf": LEGACY_S3_TF }));
     const schemaGaps = outcome.partial?.filter((g) => g.check === "infraweaver:provider-schema");
     expect(schemaGaps).toHaveLength(1);
+  });
+});
+
+describe("what the pack actually emits", () => {
+  // The registry test next door compares the two DECLARED lists — what
+  // `NATIVE_RULES` names against what each scanner says it owns. That leaves
+  // one step unchecked: a scanner is free to emit an id it never declared, and
+  // such a finding reaches the report with no band, no category and no
+  // compliance mapping, which is precisely the ungoverned verdict the pack
+  // exists to prevent. This is the only assertion that watches what actually
+  // comes out.
+  it("emits no rule id that the registry does not declare", () => {
+    mocks.loadProvidersSchema.mockReturnValue(S3_SCHEMA);
+    const outcome = scanNative(
+      makeDir({
+        "versions.tf": WELL_FORMED_ROOT,
+        "s3.tf": LEGACY_S3_TF,
+        "db.tf": DB_TF,
+        // a second root with nothing declared, to wake the version and
+        // interface families as well as the deprecation ones.
+        "bare.tf": `provider "aws" {}\nvariable "untyped" {}\noutput "undocumented" { value = 1 }\n`,
+      }),
+    );
+    // `NATIVE_RULES` ids are bare; a concern's `rule_id` carries the source
+    // namespace. Comparing the two raw would pass by accident on an empty
+    // intersection, so the namespace is applied here rather than stripped there.
+    const declared = new Set(NATIVE_RULES.map((r: { id: string }) => `${NATIVE_SOURCE}:${r.id}`));
+    const emitted = [...new Set(outcome.concerns.map((c: { rule_id: string }) => c.rule_id))];
+    // a vacuous pass is the failure mode here: assert the scan actually fired.
+    expect(emitted.length).toBeGreaterThan(0);
+    expect(emitted.filter((id) => !declared.has(id))).toEqual([]);
   });
 });

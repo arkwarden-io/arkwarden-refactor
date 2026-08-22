@@ -27,11 +27,8 @@ import {
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { findPartialInterfaces, unmappedArguments } from "#app/mcp/terraform/partialInterface";
-import {
-  generateMovedBlocks,
-  type MovedBlock,
-  parseResourcesWithArgs,
-} from "#app/mcp/terraform/refactor";
+import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
+import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
 

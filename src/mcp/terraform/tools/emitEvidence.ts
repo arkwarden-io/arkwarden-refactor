@@ -1,27 +1,30 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
-import { keylessBundlePath, keylessSignStatement } from "#app/mcp/terraform/keyless";
-import { signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
-import { githubContext } from "#app/utils/env";
+import { type } from "arktype";
+import { PRODUCT_NAME } from "#app/brand";
+import { runAssessmentPipeline } from "#app/mcp/assess";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
-  DEFAULT_EVIDENCE_PATH,
   buildCostStatement,
   buildEvidenceBundle,
   buildRefactorStatement,
+  DEFAULT_EVIDENCE_PATH,
 } from "#app/mcp/terraform/evidence";
-import { PRODUCT_NAME } from "#app/brand";
-import { type Severity } from "#app/mcp/terraform/types";
-import { runAssessmentPipeline } from "#app/mcp/assess";
+import {
+  buildInTotoStatement,
+  keylessBundlePath,
+  keylessSigningPossible,
+  keylessSignStatement,
+} from "#app/mcp/terraform/keyless";
+import { collectWorkspaceProvenance } from "#app/mcp/terraform/refactor/provenance";
 import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
-import { collectWorkspaceProvenance } from "#app/mcp/terraform/refactor";
-import { loadSigningKey } from "#app/mcp/terraform/signing";
+import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
 import { probedToolVersions } from "#app/mcp/terraform/toolchainIntegrity";
-import { basename, dirname } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { buildInTotoStatement, keylessSigningPossible } from "#app/mcp/terraform/keyless";
-import { type } from "arktype";
-import type { LocalToolContext } from "#app/mcp/localContext";
-import { execute, tool, toolOk } from "#app/mcp/shared";
+import type { Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { githubContext } from "#app/utils/env";
 
 export const TerraformEmitEvidenceParams = type({
   "output_path?": type.string.describe(

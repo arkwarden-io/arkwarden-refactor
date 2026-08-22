@@ -1,7 +1,7 @@
-import { generateMovedBlocks } from "#app/mcp/terraform/refactor";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { generateMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 
 export const TerraformGenerateMovedParams = type({
   resources: type.string

@@ -20,6 +20,7 @@ import {
   splitModuleSource,
   TerraformModuleGraphTool,
   TerraformModuleInterfaceTool,
+  walkFilesBySuffixDetailed,
   walkTfFiles,
 } from "#app/mcp/modules";
 import type { ToolContext } from "#app/mcp/server";
@@ -542,6 +543,19 @@ describe("walkTfFiles (bounds)", () => {
 
   it("returns nothing for an unreadable directory", () => {
     expect(walkTfFiles(join(root, "does-not-exist"))).toEqual([]);
+  });
+
+  // A gap that is not there is as much a lie as a gap that is hidden: the whole
+  // point of reporting truncation is that a caller can disclaim the files it
+  // never opened, and a tree that ends exactly ON the cap has no such files.
+  it("reports truncation only when the cap actually refused something", () => {
+    const onTheBoundary = walkFilesBySuffixDetailed(root, ".tf", 8, 3);
+    expect(onTheBoundary.files).toHaveLength(3);
+    expect(onTheBoundary.truncated).toBeNull();
+
+    const cutShort = walkFilesBySuffixDetailed(root, ".tf", 8, 2);
+    expect(cutShort.files).toHaveLength(2);
+    expect(cutShort.truncated).toEqual({ reason: "file-cap", cap: 2, maxDepth: 8 });
   });
 });
 

@@ -19,10 +19,26 @@ import { describe, expect, it } from "vitest";
 const TERRAFORM_DIR = join(import.meta.dirname, "..");
 const TOOL_DECL = /^export function [A-Za-z0-9_]*Tool\s*\(/m;
 
-function domainModules(): string[] {
-  return readdirSync(TERRAFORM_DIR, { withFileTypes: true })
-    .filter((e) => e.isFile() && e.name.endsWith(".ts") && !e.name.endsWith(".test.ts"))
-    .map((e) => e.name);
+/**
+ * Every domain module under `terraform/`, RECURSIVELY, minus `tools/` itself.
+ *
+ * Recursive because a flat scan only guards the directory that happened to hold
+ * the offenders when this was written: `refactor/` and `packs/` are domain code
+ * too, and a tool put in either would have slipped past. The rule is about where
+ * a tool lives, not about how deep the file sits.
+ */
+function domainModules(dir = TERRAFORM_DIR, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${e.name}` : e.name;
+    if (e.isDirectory()) {
+      if (e.name === "tools") continue;
+      out.push(...domainModules(join(dir, e.name), rel));
+    } else if (e.name.endsWith(".ts") && !e.name.endsWith(".test.ts")) {
+      out.push(rel);
+    }
+  }
+  return out;
 }
 
 describe("terraform tool layout", () => {

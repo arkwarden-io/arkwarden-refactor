@@ -9,7 +9,7 @@ import {
   EVIDENCE_SCHEMA,
 } from "#app/mcp/terraform/evidence";
 import { detectIdleFloor } from "#app/mcp/terraform/idleFloor";
-import type { ModuleProvenance } from "#app/mcp/terraform/refactor";
+import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 

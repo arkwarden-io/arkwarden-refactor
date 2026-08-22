@@ -1,20 +1,20 @@
+import { type } from "arktype";
+import { REMEDIATE_AND_REFACTOR_MODE } from "#app/mcp/guardrails";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
+import { attributePair } from "#app/mcp/terraform/refactor/attribution";
+import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
 import {
-  attributePair,
   changedFilesSinceBase,
-  computeEquivalence,
   readTreeAtRef,
   readWorkingTree,
   resolveBaseSha,
-} from "#app/mcp/terraform/refactor";
-import { REMEDIATE_AND_REFACTOR_MODE } from "#app/mcp/guardrails";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
+} from "#app/mcp/terraform/refactor/workspace";
 import { scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
-import { type EquivalenceVerdict } from "#app/mcp/terraform/types";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { type } from "arktype";
-import type { LocalToolContext } from "#app/mcp/localContext";
-import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
+import type { EquivalenceVerdict } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
 
 export const TerraformEquivalenceCheckParams = type({});
 

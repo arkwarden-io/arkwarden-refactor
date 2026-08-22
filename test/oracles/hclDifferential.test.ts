@@ -26,7 +26,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { attributeAddresses, parseMovedBlocks } from "#app/mcp/terraform/refactor";
+import { attributeAddresses } from "#app/mcp/terraform/refactor/attribution";
+import { parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 
 /**
  * The oracle is loaded through a non-literal specifier ON PURPOSE.

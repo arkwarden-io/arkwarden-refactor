@@ -20,7 +20,7 @@ import { findExtractionCandidates } from "#app/mcp/moduleExtraction";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import { findNormalizationCandidates } from "#app/mcp/terraform/normalization";
-import { collectModuleProvenance } from "#app/mcp/terraform/refactor";
+import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
 import {
   expectsNoNormalization,
   extractionExpectations,

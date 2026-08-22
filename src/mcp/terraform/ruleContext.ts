@@ -16,26 +16,23 @@
  *   - a rule's coverage gap had to be plumbed out by hand, which is why only the
  *     two schema-backed rules ever reported one.
  *
- * The registry in [[nativeRuleScanners]] closes all three: one shape, one place
- * to add a rule, and a test that asserts the declared and executed sets are the
- * same set.
+ * The registry in [[nativeRuleScanners]] closes the first and third: one shape,
+ * one place to add a rule, and a test that asserts the declared and executed
+ * sets are the same set.
  *
- * WHY THE DERIVATIONS ARE LAZY. Most rules need the tree and nothing else. The
- * directory grouping and root classification are wanted by three, and the root
- * classification concatenates every file in a directory to make its judgement —
- * real work on a large estate, and wasted whenever no rule asks. They are
- * computed on first access and then held, so a scan pays for each at most once
- * and only if something wants it.
+ * WHAT IT DOES NOT CLOSE. The shared derivations — grouping the tree by
+ * directory, classifying which directories are roots — are still computed
+ * inside each of the three rules that want them, so a scan does that work three
+ * times over. Hoisting it onto the context is the obvious next step and is
+ * deliberately not taken here: the three entry points take a file list and are
+ * covered by tests that call them directly, so threading a precomputed grouping
+ * through them is a change to their contracts, not to this one. Adding the
+ * accessor before anything could use it would only have moved the duplication
+ * behind a method that looked as though it had solved it.
  */
 
-import {
-  classifyRootDirs,
-  type FilesByDir,
-  groupFilesByDir,
-  type RootClassification,
-} from "#app/mcp/roots";
-import type { CoverageGap, Concern } from "#app/mcp/terraform/types";
 import type { SourceFile, TreeTruncation } from "#app/mcp/terraform/tree";
+import type { Concern, CoverageGap } from "#app/mcp/terraform/types";
 
 export interface RuleContext {
   /**
@@ -53,10 +50,6 @@ export interface RuleContext {
   readonly truncated: TreeTruncation;
   /** how many times a literal must repeat in one directory before it is reported. */
   readonly repeatedLiteralThreshold: number;
-  /** the tree grouped by directory. Computed once per scan, on first ask. */
-  byDir(): FilesByDir;
-  /** which directories are Terraform roots. Computed once per scan, on first ask. */
-  roots(): RootClassification;
 }
 
 /** what a rule scanner returns: its findings, and anything it could not see. */
@@ -92,21 +85,11 @@ export interface RuleContextInput {
 }
 
 export function createRuleContext(input: RuleContextInput): RuleContext {
-  let byDirCache: FilesByDir | null = null;
-  let rootsCache: RootClassification | null = null;
   return {
     cwd: input.cwd,
     files: input.files,
     tofuFiles: input.tofuFiles ?? [],
     truncated: input.truncated ?? null,
     repeatedLiteralThreshold: input.repeatedLiteralThreshold,
-    byDir() {
-      byDirCache ??= groupFilesByDir(input.files);
-      return byDirCache;
-    },
-    roots() {
-      rootsCache ??= classifyRootDirs(this.byDir());
-      return rootsCache;
-    },
   };
 }

@@ -489,12 +489,20 @@ export function walkFilesBySuffixDetailed(
   // a tree shallower than the limit is fully seen. So it is recorded when a
   // directory is actually refused for depth, not merely when one is deep.
   let hitDepth = false;
+  // Likewise the cap: a tree holding EXACTLY `cap` files was seen in full, so
+  // the count alone cannot distinguish "stopped early" from "finished on the
+  // boundary". Only an actual refusal does, and reporting a gap that isn't
+  // there would have `standards_report` disclaim coverage it genuinely had.
+  let hitCap = false;
   const visit = (dir: string, rel: string, depth: number): void => {
     if (depth > maxDepth) {
       hitDepth = true;
       return;
     }
-    if (out.length >= cap) return;
+    if (out.length >= cap) {
+      hitCap = true;
+      return;
+    }
     let entries: import("node:fs").Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -502,7 +510,10 @@ export function walkFilesBySuffixDetailed(
       return;
     }
     for (const e of entries) {
-      if (out.length >= cap) return;
+      if (out.length >= cap) {
+        hitCap = true;
+        return;
+      }
       if (e.isDirectory()) {
         if (SKIP_DIRS.has(e.name)) continue;
         visit(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
@@ -515,12 +526,11 @@ export function walkFilesBySuffixDetailed(
   // The cap is reported in preference to the depth limit: it is the harder
   // stop (the walk abandons whole directories mid-stream), and a walk that hit
   // both is understated by naming only the depth.
-  const truncated: WalkResult["truncated"] =
-    out.length >= cap
-      ? { reason: "file-cap", cap, maxDepth }
-      : hitDepth
-        ? { reason: "max-depth", cap, maxDepth }
-        : null;
+  const truncated: WalkResult["truncated"] = hitCap
+    ? { reason: "file-cap", cap, maxDepth }
+    : hitDepth
+      ? { reason: "max-depth", cap, maxDepth }
+      : null;
   return { files: out, truncated };
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createLineMap,
   isStringLiteral,
   lineOf,
   matchBraceBody,
@@ -157,4 +158,38 @@ describe("lineOf", () => {
     expect(lineOf(s, 2)).toBe(2);
     expect(lineOf(s, 4)).toBe(3);
   });
+});
+
+// `createLineMap` exists only to answer the same question as `lineOf` faster, so
+// the property worth testing is not that it computes some line number — it is
+// that it computes the SAME one, everywhere, including off the ends. A divergence
+// here would not throw; it would quietly shift the anchor of every finding a
+// per-site rule reports, which is the kind of defect that reaches a pull-request
+// comment before it reaches a test.
+describe("createLineMap agrees with lineOf", () => {
+  const CASES: Record<string, string> = {
+    empty: "",
+    "no trailing newline": 'resource "a" "b" {}',
+    "trailing newline": "a\nb\nc\n",
+    "leading newline": "\na\n",
+    "consecutive blank lines": "a\n\n\n\nb",
+    "crlf line endings": "a\r\nb\r\nc\r\n",
+    "newlines only": "\n\n\n",
+    "many lines": Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n"),
+  };
+
+  for (const [name, hcl] of Object.entries(CASES)) {
+    it(`matches at every index — ${name}`, () => {
+      const map = createLineMap(hcl);
+      // past both ends on purpose: callers pass indices from regex matches and
+      // the two must agree on out-of-range rather than each guessing.
+      const disagreements: string[] = [];
+      for (let i = -3; i <= hcl.length + 3; i++) {
+        const fast = map.lineAt(i);
+        const slow = lineOf(hcl, i);
+        if (fast !== slow) disagreements.push(`index ${i}: lineAt=${fast} lineOf=${slow}`);
+      }
+      expect(disagreements).toEqual([]);
+    });
+  }
 });

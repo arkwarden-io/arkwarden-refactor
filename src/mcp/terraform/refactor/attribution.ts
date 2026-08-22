@@ -1,0 +1,258 @@
+/**
+ * Which module instance owns which address.
+ *
+ * A resource declared in `modules/s3` does not live at `aws_s3_bucket.this` —
+ * it lives at `module.data.aws_s3_bucket.this`, once per call, and at
+ * `module.env["dev"].module.data.aws_s3_bucket.this` when the call itself is
+ * multiplied. Working that out is a graph walk over the whole tree: read every
+ * directory's module calls, follow the local ones, and carry each call's
+ * multiplicity down into the addresses it produces.
+ *
+ * It is separated from [[equivalence]] because it answers a question about ONE
+ * tree. The proof compares two, and keeping "what does this tree contain" apart
+ * from "did these two trees stay equivalent" is what makes the second one
+ * readable.
+ *
+ * BOUNDED DELIBERATELY. A module cycle or a generated fan-out could otherwise
+ * walk forever or allocate without limit, and this runs inside a CI step on
+ * someone else's repository. Both caps are stated as constants and both stop
+ * the walk rather than throwing — a truncated attribution makes the proof
+ * refuse, which is the safe direction.
+ */
+
+import { posix } from "node:path";
+import { parseModuleBlocks } from "#app/mcp/modules";
+import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
+import {
+  type Multiplicity,
+  moduleCallMultiplicity,
+  parseResourcesWithArgs,
+  type ResourceRef,
+} from "#app/mcp/terraform/refactor/resources";
+import type { SourceFile } from "#app/mcp/terraform/tree";
+import { pushInto } from "#app/utils/collect";
+
+/**
+ * A resolved `module "<name>" { source = "./dir" }` call.
+ *
+ * Only LOCAL sources appear here. A registry or git module has no `.tf` files
+ * in the tree to attribute, so its resources are invisible to a static read —
+ * which is why adopting a third-party module is an ALTERING change this proof
+ * declines rather than blesses.
+ */
+interface ModuleCall {
+  /** repo-relative posix dir the source resolves to. */
+  dir: string;
+  callName: string;
+  /** the CALL's own `count`/`for_each` — the outer half of the effective
+   *  multiplicity chain. See [[Multiplicity]]. */
+  multiplicity: Multiplicity | null;
+}
+
+/** one `.tf` file, parsed once — everything the attribution walk needs. */
+interface ParsedFile {
+  /** the directory the file lives in. For Terraform this IS the module: a
+   *  configuration is a directory of `.tf` files and never recurses into
+   *  subdirectories. */
+  dir: string;
+  resources: ReturnType<typeof parseResourcesWithArgs>;
+  calls: ModuleCall[];
+  moved: MovedBlock[];
+}
+
+function parseTree(files: SourceFile[]): Map<string, ParsedFile[]> {
+  const byDir = new Map<string, ParsedFile[]>();
+  for (const f of files) {
+    const dir = posix.dirname(f.path);
+    const callMultiplicity = moduleCallMultiplicity(f.hcl);
+    const calls: ModuleCall[] = [];
+    for (const block of parseModuleBlocks(f.hcl)) {
+      if (block.kind !== "local") continue;
+      calls.push({
+        dir: posix.normalize(posix.join(dir, block.source)).replace(/\/+$/, ""),
+        callName: block.name,
+        multiplicity: callMultiplicity.get(block.name) ?? null,
+      });
+    }
+    const parsed: ParsedFile = {
+      dir,
+      resources: parseResourcesWithArgs(f.hcl),
+      calls,
+      moved: parseMovedBlocks(f.hcl),
+    };
+    pushInto(byDir, dir, parsed);
+  }
+  return byDir;
+}
+
+/** every directory some local `module` block in this tree points at. Parses only
+ *  the `module` blocks; the full tree parse happens once, inside the walk. */
+function localModuleTargets(files: SourceFile[]): Set<string> {
+  const dirs = new Set<string>();
+  for (const f of files) {
+    const dir = posix.dirname(f.path);
+    for (const block of parseModuleBlocks(f.hcl)) {
+      if (block.kind !== "local") continue;
+      dirs.add(posix.normalize(posix.join(dir, block.source)).replace(/\/+$/, ""));
+    }
+  }
+  return dirs;
+}
+
+/** A module call graph deeper than this is not something a static read should
+ *  keep expanding; it is reported as unattributable instead. */
+const MAX_MODULE_DEPTH = 12;
+
+/** and a call graph wider than this — `attributeAddresses` expands a module
+ *  ONCE PER CALL PATH, which is correct but multiplicative. */
+const MAX_ATTRIBUTED_RESOURCES = 50_000;
+
+export interface Attribution {
+  resources: ResourceRef[];
+  /** addresses that could not be attributed deterministically — a call cycle or
+   *  a graph past the expansion limits. Non-empty means `unverifiable`, never a
+   *  guess. */
+  ambiguous: string[];
+  /** the root modules found: repo-relative posix dirs whose `.tf` files no local
+   *  `module` block points at. Each root has its OWN state and its own address
+   *  space. */
+  roots: string[];
+  /** every `moved {}` block, resolved to the root it acts in and prefixed with
+   *  the module path it was found under. A `moved` block inside a module applies
+   *  once per caller, with that caller's prefix — this is where that happens. */
+  moved: MovedBlock[];
+  /** module directories nothing in THIS tree instantiates. Their resources are
+   *  in no state and are deliberately excluded; listed so the exclusion is
+   *  visible rather than silent. */
+  uninstantiated: string[];
+}
+
+/**
+ * Attribute every resource in a file tree to its root module and full address.
+ *
+ * THE ADDRESS SPACE IS PER-ROOT, and that is the whole design. A Terraform
+ * address is only unique inside the configuration whose state holds it:
+ * `module.data.aws_s3_bucket.this` under `env/dev` and the identical string
+ * under `env/prod` are two different objects in two different state files.
+ * Flattening them into one namespace makes a `moved {}` block in one root look
+ * like it covers a relocation in another, so `ResourceRef.root` carries the
+ * qualifier and every comparison is scoped by it.
+ *
+ * A module is expanded ONCE PER CALL PATH rather than once per directory. Three
+ * roots calling `modules/s3` produce three sets of resources, because that is
+ * what Terraform produces — the previous reading, which refused to attribute any
+ * module with more than one caller, could not see the commonest shape there is
+ * (one module shared across environments).
+ *
+ * `moduleDirs` extends the set of directories treated as modules beyond those
+ * this tree calls. That matters when comparing two trees: a directory the AFTER
+ * tree instantiates is a module in the BEFORE tree too, even though nothing
+ * called it yet. Without it, a module added to the repo in an earlier commit
+ * reads as a root full of resources that the refactor then "deleted". Use
+ * `attributePair` rather than passing this by hand.
+ *
+ * Pure.
+ */
+export function attributeAddresses(
+  files: SourceFile[],
+  opts: { moduleDirs?: Iterable<string> } = {},
+): Attribution {
+  const byDir = parseTree(files);
+  const moduleDirs = new Set<string>(opts.moduleDirs ?? []);
+  for (const parsed of byDir.values())
+    for (const p of parsed) for (const c of p.calls) moduleDirs.add(c.dir);
+
+  const roots = [...byDir.keys()].filter((d) => !moduleDirs.has(d)).sort();
+
+  const resources: ResourceRef[] = [];
+  const moved: MovedBlock[] = [];
+  const ambiguous = new Set<string>();
+  const reached = new Set<string>();
+
+  const visit = (
+    dir: string,
+    root: string,
+    prefix: string,
+    chain: Multiplicity[],
+    path: string[],
+  ): void => {
+    if (path.includes(dir)) {
+      ambiguous.add(`${root}: module call cycle ${[...path, dir].join(" -> ")}`);
+      return;
+    }
+    if (path.length >= MAX_MODULE_DEPTH) {
+      ambiguous.add(`${root}: module nesting deeper than ${MAX_MODULE_DEPTH} at ${dir}`);
+      return;
+    }
+    if (resources.length >= MAX_ATTRIBUTED_RESOURCES) {
+      ambiguous.add(`attribution stopped at ${MAX_ATTRIBUTED_RESOURCES} resources`);
+      return;
+    }
+    reached.add(dir);
+    for (const p of byDir.get(dir) ?? []) {
+      for (const r of p.resources) {
+        const key = `${r.type}.${r.name}`;
+        resources.push({
+          root,
+          address: `${prefix}${key}`,
+          key,
+          type: r.type,
+          name: r.name,
+          argNames: r.argNames,
+          multiplicity: r.multiplicity
+            ? [...chain, { ...r.multiplicity, at: "resource" as const }]
+            : chain,
+        });
+      }
+      for (const mv of p.moved) {
+        moved.push({ root, from: `${prefix}${mv.from}`, to: `${prefix}${mv.to}` });
+      }
+      for (const c of p.calls) {
+        // a local source with no `.tf` files in the tree (unfetched, or outside
+        // the scanned subtree) contributes nothing rather than a fabricated
+        // address.
+        if (!byDir.has(c.dir)) continue;
+        visit(
+          c.dir,
+          root,
+          `${prefix}module.${c.callName}.`,
+          c.multiplicity ? [...chain, { ...c.multiplicity, at: "module" as const }] : chain,
+          [...path, dir],
+        );
+      }
+    }
+  };
+
+  for (const root of roots) visit(root, root, "", [], []);
+
+  const uninstantiated = [...byDir.keys()].filter((d) => !reached.has(d)).sort();
+  return { resources, ambiguous: [...ambiguous].sort(), roots, moved, uninstantiated };
+}
+
+/**
+ * Attribute a before/after pair together.
+ *
+ * The only reason this exists rather than two independent calls: whether a
+ * directory is a MODULE or a ROOT is a property of the change, not of one
+ * snapshot. `ma-04` is the canonical case — `modules/bucket` sits in the repo
+ * uncalled before the refactor and is instantiated after it. Read alone, the
+ * before tree has no reason to think that directory is a module, so its
+ * resources would be attributed to a root of their own and then reported as
+ * DELETED by a refactor that did nothing of the kind.
+ *
+ * Taking the union of both trees' module targets settles it symmetrically and
+ * without a heuristic: a directory either tree instantiates is a module in both.
+ */
+export function attributePair(
+  beforeFiles: SourceFile[],
+  afterFiles: SourceFile[],
+): { before: Attribution; after: Attribution } {
+  const moduleDirs = new Set([
+    ...localModuleTargets(beforeFiles),
+    ...localModuleTargets(afterFiles),
+  ]);
+  return {
+    before: attributeAddresses(beforeFiles, { moduleDirs }),
+    after: attributeAddresses(afterFiles, { moduleDirs }),
+  };
+}

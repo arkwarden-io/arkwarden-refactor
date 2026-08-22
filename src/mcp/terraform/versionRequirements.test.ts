@@ -196,4 +196,18 @@ provider "aws" {}`,
     expect(concern?.location.file).toBe("main.tf");
     expect(concern?.location.line).toBeGreaterThan(1);
   });
+
+  // The commonest estate shape of all — one root, `main.tf` at the top — gives
+  // the grouping an empty directory name, and a finding that renders that name
+  // literally says the offender is ``, which reads as a bug in the report. The
+  // phrase is shared with the interface rules, so this pins the wording rather
+  // than just its non-emptiness: the two rule families must not drift apart on
+  // how they name the same directory.
+  it("names a top-level root in words, not as an empty path", () => {
+    const [concern] = scanVersionRequirements([
+      { path: "main.tf", hcl: `provider "aws" {\n  region = "eu-west-2"\n}\n` },
+    ]);
+    expect(concern?.evidence).toContain("the repository root");
+    expect(concern?.evidence).not.toContain("``");
+  });
 });

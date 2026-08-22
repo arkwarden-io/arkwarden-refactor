@@ -17,8 +17,10 @@ import {
   describePartialInterface,
   findPartialInterfaces,
 } from "#app/mcp/terraform/partialInterface";
-import type { EquivalenceResult, MovedBlock } from "#app/mcp/terraform/refactor";
-import { attributeAddresses, attributePair, computeEquivalence } from "#app/mcp/terraform/refactor";
+import { attributeAddresses, attributePair } from "#app/mcp/terraform/refactor/attribution";
+import type { EquivalenceResult } from "#app/mcp/terraform/refactor/equivalence";
+import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
+import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import type { FixtureVerdict } from "./contract.ts";
 

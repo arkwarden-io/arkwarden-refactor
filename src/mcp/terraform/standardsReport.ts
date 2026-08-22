@@ -47,7 +47,7 @@ import {
 } from "#app/mcp/terraform/nativeRules";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import { count, verb } from "#app/mcp/terraform/prose";
-import { collectModuleProvenance } from "#app/mcp/terraform/refactor";
+import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
 import { parseRequiredProviders } from "#app/mcp/terraform/scanners";
 import {
   describeTruncation,

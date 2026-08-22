@@ -15,7 +15,7 @@ import {
   idleFloorAsserts,
 } from "#app/mcp/terraform/idleFloor";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
-import type { ModuleProvenance } from "#app/mcp/terraform/refactor";
+import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";
 import type { UpgradeEvidenceStatement } from "#app/mcp/terraform/transformPacks";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";

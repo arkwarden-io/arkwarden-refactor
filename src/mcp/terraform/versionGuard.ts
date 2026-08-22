@@ -71,7 +71,12 @@ const MAX_PROBE_MAJOR = 40;
  * `N.0.0` itself.
  */
 export function majorsAdmitted(constraint: string | null | undefined): number[] | null {
-  return probeMajors(constraint, MAX_PROBE_MAJOR);
+  // No count limit: this caller wants the WHOLE set, and the loop is already
+  // bounded by `MAX_PROBE_MAJOR`. Passing that constant here instead would
+  // conflate a count with a version ceiling and drop the top major whenever the
+  // floor is 0 — `>= 0.12` admits 41 majors (0 through 40), one more than the
+  // constant, so it alone would come back truncated.
+  return probeMajors(constraint, Number.POSITIVE_INFINITY);
 }
 
 /**

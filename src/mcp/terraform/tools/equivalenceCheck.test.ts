@@ -1,0 +1,259 @@
+import { execSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Unwrap the ToolResult envelope so tests assert on the raw object a tool
+// returns instead of decoding the encoded MCP text content (mirrors
+// moduleExtraction.test.ts).
+vi.mock("#app/mcp/shared", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/shared")>();
+  return {
+    ...actual,
+    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
+  };
+});
+
+// Stub the terraform fmt/validate subprocesses so the git-backed tool tests stay
+// fast and deterministic (no `terraform init` network/provider dependency). The
+// structural equivalence logic under test is independent of these — they only
+// affect the `validate_passed`/`fmt_clean` fields, which these tests don't assert.
+vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/scanners")>();
+  return {
+    ...actual,
+    scanFmt: () => ({ source: "terraform-fmt", ran: false, concerns: [] }),
+    scanValidate: () => ({
+      source: "terraform-validate",
+      ran: false,
+      concerns: [],
+    }),
+  };
+});
+
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { TerraformEquivalenceCheckTool } from "#app/mcp/terraform/tools/equivalenceCheck";
+import { TerraformGenerateMovedTool } from "#app/mcp/terraform/tools/generateMoved";
+import { initToolState } from "#app/toolState";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+// --- tool integration (git-backed before-tree) -------------------------------
+
+function git(cwd: string, args: string): void {
+  try {
+    // stderr captured, not discarded: these fixtures are the second of the two
+    // blockers parking the Stryker job (see .github/workflows/mutation.yml) —
+    // `git add -A` fails inside its sandbox and `stdio: "ignore"` meant the only
+    // evidence was "Command failed", with git's own reason thrown away. Whoever
+    // picks that up when Stryker supports TS 7 should get the cause, not a
+    // debugging session.
+    execSync(`git ${args}`, { cwd, stdio: ["ignore", "ignore", "pipe"] });
+  } catch (error) {
+    const stderr = (error as { stderr?: Buffer | string }).stderr;
+    const detail = stderr ? `: ${String(stderr).trim()}` : "";
+    throw new Error(`git ${args} failed in ${cwd}${detail}`);
+  }
+}
+
+function makeRepo(beforeFiles: Record<string, string>): {
+  dir: string;
+  baseSha: string;
+} {
+  const dir = mkdtempSync(join(tmpdir(), "infraweaver-refactor-"));
+  tempDirs.push(dir);
+  git(dir, "init -q");
+  git(dir, "config user.email t@t.t");
+  git(dir, "config user.name t");
+  git(dir, "config commit.gpgsign false");
+  for (const [rel, content] of Object.entries(beforeFiles)) {
+    const abs = join(dir, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content);
+  }
+  git(dir, "add -A");
+  git(dir, "commit -q -m before");
+  const baseSha = execSync("git rev-parse HEAD", {
+    cwd: dir,
+    encoding: "utf8",
+  }).trim();
+  return { dir, baseSha };
+}
+
+function writeFiles(dir: string, files: Record<string, string | null>): void {
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = join(dir, rel);
+    if (content === null) {
+      rmSync(abs, { force: true });
+      continue;
+    }
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content);
+  }
+}
+
+function localCtx(dir: string, baseSha: string): LocalToolContext {
+  return {
+    payload: { cwd: dir },
+    toolState: {
+      ...initToolState({ progressComment: undefined }),
+      initialHead: { kind: "detached", sha: baseSha },
+    },
+    tmpdir: dir,
+  } as unknown as LocalToolContext;
+}
+
+type ToolFn = (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+
+describe("terraform_equivalence_check (tool, git-backed)", () => {
+  it("records the verdict and blocks when a moved block is missing (terraform-independent)", async () => {
+    // before: three S3 resources at root.
+    const beforeMain = `resource "aws_s3_bucket" "logs" {}
+resource "aws_s3_bucket_policy" "logs" {}
+resource "aws_s3_bucket_versioning" "logs" {}
+`;
+    const { dir, baseSha } = makeRepo({ "main.tf": beforeMain });
+    // after: all three moved into module.storage, but only TWO moved blocks.
+    writeFiles(dir, {
+      "main.tf": `module "storage" { source = "./modules/storage" }
+moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
+moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_policy.logs }
+`,
+      "modules/storage/main.tf": beforeMain,
+    });
+    const ctx = localCtx(dir, baseSha);
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+
+    expect(out.ok).toBe(true);
+    expect(out.moves_exhaustive).toBe(false);
+    expect(out.equivalent).toBe(false);
+    expect(out.uncovered_moves).toEqual([
+      {
+        // the repo's single root — an uncovered move is only actionable if you
+        // know WHICH configuration it is uncovered in.
+        root: ".",
+        from: "aws_s3_bucket_versioning.logs",
+        to: "module.storage.aws_s3_bucket_versioning.logs",
+      },
+    ]);
+    // the verdict is recorded for the push-time guardrail.
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.equivalent).toBe(false);
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.uncovered_moves).toHaveLength(1);
+  });
+
+  it("detects a complete relocation as structurally equivalent (resource set + moves)", async () => {
+    const beforeMain = `resource "aws_s3_bucket" "logs" {}
+resource "aws_s3_bucket_policy" "logs" {}
+`;
+    const { dir, baseSha } = makeRepo({ "main.tf": beforeMain });
+    writeFiles(dir, {
+      "main.tf": `module "storage" { source = "./modules/storage" }
+moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
+moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_policy.logs }
+`,
+      "modules/storage/main.tf": beforeMain,
+    });
+    const ctx = localCtx(dir, baseSha);
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+
+    expect(out.ok).toBe(true);
+    // structural invariants hold regardless of whether terraform is installed.
+    expect(out.resource_set_equivalent).toBe(true);
+    expect(out.arg_names_equivalent).toBe(true);
+    expect(out.moves_exhaustive).toBe(true);
+    expect(out.moves_detected).toBe(2);
+    expect(ctx.toolState.scanSession?.refactorEquivalence).toBeDefined();
+  });
+
+  it("degrades to a no_baseline skip when the run-start commit is unknown", async () => {
+    const { dir } = makeRepo({
+      "main.tf": `resource "aws_s3_bucket" "logs" {}`,
+    });
+    const ctx = {
+      payload: { cwd: dir },
+      toolState: initToolState({ progressComment: undefined }),
+      tmpdir: dir,
+    } as unknown as LocalToolContext;
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+    expect(out.ok).toBe(false);
+    expect(out.code).toBe("no_baseline");
+  });
+});
+
+describe("terraform_equivalence_check (combined Remediate+Refactor baseline)", () => {
+  it("measures the refactor against the COMMITTED fix, not the run-start commit", async () => {
+    // run-start: a single bucket with no encryption.
+    const before = `resource "aws_s3_bucket" "logs" {\n  bucket = "x"\n}\n`;
+    const { dir, baseSha } = makeRepo({ "main.tf": before });
+    // phase 1 — the remediation fix ADDS a resource (encryption), then COMMITS.
+    // This committed state is the refactor's baseline; the fix is NOT the
+    // refactor's concern.
+    const fixed = `resource "aws_s3_bucket" "logs" {\n  bucket = "x"\n}\nresource "aws_s3_bucket_server_side_encryption_configuration" "logs" {\n  bucket = aws_s3_bucket.logs.id\n}\n`;
+    writeFiles(dir, { "main.tf": fixed });
+    git(dir, "add -A");
+    git(dir, "commit -q -m fix");
+    // phase 2 — refactor the (fixed) resources into a module, left UNCOMMITTED.
+    writeFiles(dir, {
+      "main.tf": `module "storage" { source = "./modules/storage" }
+moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
+moved { from = aws_s3_bucket_server_side_encryption_configuration.logs  to = module.storage.aws_s3_bucket_server_side_encryption_configuration.logs }
+`,
+      "modules/storage/main.tf": fixed,
+    });
+    const ctx = localCtx(dir, baseSha);
+    ctx.toolState.selectedMode = "RemediateAndRefactor";
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+
+    expect(out.ok).toBe(true);
+    // Because the baseline is the committed fix, the fix's extra resource is part
+    // of `before` — so the refactor is a clean relocation (set + arg names
+    // preserved, moves exhaustive). If the baseline had wrongly been the run-start
+    // commit, the encryption resource would read as ADDED and this would be false.
+    expect(out.resource_set_equivalent).toBe(true);
+    expect(out.arg_names_equivalent).toBe(true);
+    expect(out.moves_exhaustive).toBe(true);
+    expect(out.moves_detected).toBe(2);
+  });
+
+  it("refuses a vacuous pass when the refactor edits are not left uncommitted", async () => {
+    // committed fix == HEAD, working tree clean: there is nothing to prove yet.
+    const { dir, baseSha } = makeRepo({
+      "main.tf": `resource "aws_s3_bucket" "logs" {}\n`,
+    });
+    const ctx = localCtx(dir, baseSha);
+    ctx.toolState.selectedMode = "RemediateAndRefactor";
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+    expect(out.ok).toBe(false);
+    expect(out.code).toBe("refactor_uncommitted_required");
+  });
+});
+
+describe("terraform_generate_moved (tool)", () => {
+  it("returns the exhaustive mapping and ready-to-paste HCL", async () => {
+    const ctx = {
+      payload: {},
+      toolState: initToolState({ progressComment: undefined }),
+      tmpdir: ".",
+    } as unknown as LocalToolContext;
+    const fn = TerraformGenerateMovedTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({
+      resources: ["aws_s3_bucket.logs"],
+      to_module: "storage",
+    });
+    expect(out.ok).toBe(true);
+    expect(out.count).toBe(1);
+    expect(out.expected_moves).toEqual([
+      { from: "aws_s3_bucket.logs", to: "module.storage.aws_s3_bucket.logs" },
+    ]);
+  });
+});

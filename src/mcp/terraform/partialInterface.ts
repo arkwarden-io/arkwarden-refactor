@@ -28,7 +28,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { collectModuleGraph, isInLocalModule, walkTfFiles } from "#app/mcp/modules";
-import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor";
+import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 
 export interface UnmappedArgument {
   /** the resource address the argument is set on, e.g. `aws_s3_bucket.data`. */

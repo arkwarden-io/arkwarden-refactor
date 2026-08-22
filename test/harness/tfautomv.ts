@@ -50,7 +50,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor";
+import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import { withoutCloudCredentials } from "./credentials.ts";
 import { findRoots } from "./plan.ts";
 

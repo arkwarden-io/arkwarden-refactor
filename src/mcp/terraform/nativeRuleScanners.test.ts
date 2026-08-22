@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NATIVE_RULE_SCANNERS } from "#app/mcp/terraform/nativeRuleScanners";
 import { NATIVE_RULES } from "#app/mcp/terraform/nativeRules";
+import { pushInto } from "#app/utils/collect";
 
 /**
  * The declared set and the executed set are one set.
@@ -32,7 +33,7 @@ describe("native rule registry", () => {
   it("assigns each rule to exactly one scanner", () => {
     const owners = new Map<string, string[]>();
     for (const s of NATIVE_RULE_SCANNERS) {
-      for (const id of s.rules) owners.set(id, [...(owners.get(id) ?? []), s.name]);
+      for (const id of s.rules) pushInto(owners, id, s.name);
     }
     const shared = [...owners.entries()].filter(([, names]) => names.length > 1);
     expect(shared, `claimed by more than one scanner: ${JSON.stringify(shared)}`).toEqual([]);
