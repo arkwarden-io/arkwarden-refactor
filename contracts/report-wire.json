@@ -1,5 +1,5 @@
 {
-  "$comment": "Cross-repo contract for POST /api/repo/{owner}/{repo}/report. Committed in BOTH infraweaver-action and infraweaver-ui; each side's test reads its own copy and byte-compares with the sibling when it is checked out. Regenerate by hand only when the wire contract genuinely changes, and apply the Cloud side FIRST — the server rejects a value its enum does not carry.",
+  "$comment": "Cross-repo contract for POST /api/repo/{owner}/{repo}/report. GENERATED from @infraweaver-io/report-contract (`contractJson()`) — do not hand-edit; change the package and regenerate both repos' copies. Committed in BOTH infraweaver-action and infraweaver-ui; each side's test reads its own copy and byte-compares with the sibling when it is checked out. Apply the Cloud side FIRST — the server rejects a value its enum does not carry.",
   "version": 1,
   "enums": {
     "posture": [
@@ -62,7 +62,7 @@
       "proposed-unproven"
     ]
   },
-  "$control_ids_comment": "Every control id the engine can put in a finding's `compliance[]` (crosswalk.emittableControlIds), and therefore every id the Cloud pack must be able to resolve. This is the ACTUAL join key: contracts/frameworks.json pins the framework registry one level above it, so until this list existed an id the Cloud did not carry passed every test on both sides — and a finding evidencing no control makes that control read as passed. The engine's test asserts its emittable set equals this list exactly; the Cloud's asserts every entry resolves in CROSSWALK_PACK. Apply the Cloud side FIRST, as with the enums.",
+  "$control_ids_comment": "Every control id the engine can put in a finding's `compliance[]`, and therefore every id the Cloud pack must be able to resolve. This is the ACTUAL join key: the framework registry is pinned one level above it, so until this list existed an id the Cloud did not carry passed every test on both sides — and a finding evidencing no control makes that control read as passed. The engine's test asserts its emittable set equals this list exactly; the Cloud's asserts every entry resolves in CROSSWALK_PACK. Apply the Cloud side FIRST, as with the enums.",
   "control_ids": [
     "A.5.15",
     "A.5.23",
