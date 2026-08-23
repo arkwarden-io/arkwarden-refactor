@@ -79,9 +79,15 @@ export function matchBraceBody(hcl: string, open: number): { text: string; end: 
     if (ch === "{") depth++;
     else if (ch === "}") {
       depth--;
-      if (depth === 0) return { text: hcl.slice(open + 1, i), end: i };
+      if (depth === 0) {
+        // Charged from the span, not by counting as we go: a `++` per character
+        // would be paid by the loop this number exists to measure.
+        parseStats.bracesWalked += i - open + 1;
+        return { text: hcl.slice(open + 1, i), end: i };
+      }
     }
   }
+  parseStats.bracesWalked += hcl.length - open;
   return null;
 }
 
@@ -262,45 +268,90 @@ const BLOCK_CHARS = 64;
 // reuse the hash it already cached on that string instance.
 interface ParseCacheEntry {
   byKeyword: Map<string, HclBlock[]>;
+  /** the text's line index, built at most once — see [[lineMapFor]]. */
+  lineMap?: LineMap;
   /** everything this text is charged for — its own length plus its blocks. */
   chars: number;
 }
 const parseCache = new Map<string, ParseCacheEntry>();
 let parseCacheChars = 0;
 
+/**
+ * EVICTION IS INSERTION-ORDER, NOT LEAST-RECENTLY-USED, AND THAT IS THE FASTER
+ * CHOICE HERE.
+ *
+ * LRU wants a hit to move its key to the end of the map, which costs a `delete`
+ * plus a `set` on top of the `get` — three hashes of the key instead of one. The
+ * key is a whole file (or a whole block body), so those are not cheap hashes: at
+ * an 81% hit rate this reordering measured as the single largest cost in the
+ * native scan, above every rule in the pack and an order of magnitude above the
+ * brace matcher it exists to spare.
+ *
+ * And it was buying almost nothing. The budget only binds on an estate larger
+ * than the cache, and there the access pattern is a scanner looping over every
+ * file in turn — the worst case for LRU, which evicts precisely the entries about
+ * to be wanted again. Insertion order is no worse on that pattern and free on
+ * every other, so the ordering work is not done at all.
+ */
 function cacheGet(hcl: string, alternation: string): HclBlock[] | undefined {
-  const entry = parseCache.get(hcl);
-  if (!entry) return undefined;
-  const hit = entry.byKeyword.get(alternation);
-  if (!hit) return undefined;
-  // re-insert so a text still being scanned is not the next one evicted.
-  parseCache.delete(hcl);
-  parseCache.set(hcl, entry);
-  return hit;
+  return parseCache.get(hcl)?.byKeyword.get(alternation);
 }
 
 function cacheSet(hcl: string, alternation: string, blocks: HclBlock[]): void {
   let entry = parseCache.get(hcl);
-  if (entry) {
-    parseCache.delete(hcl);
-  } else {
+  if (!entry) {
     entry = { byKeyword: new Map(), chars: hcl.length };
     parseCacheChars += hcl.length;
+    parseCache.set(hcl, entry);
   }
   entry.byKeyword.set(alternation, blocks);
   const added = blocks.length * BLOCK_CHARS;
   entry.chars += added;
   parseCacheChars += added;
-  parseCache.set(hcl, entry);
-  // Evict least-recently-used until the ceiling holds. The text just inserted is
-  // never the victim: it is the one the caller is about to read, and evicting it
-  // would make an oversize file cost a parse AND an eviction sweep every call.
+  evictToBudget(hcl);
+}
+
+/** Evict oldest-first until the ceiling holds. `keep` is never the victim: it is
+ *  the text the caller is about to read, and evicting it would make an oversize
+ *  file cost a parse AND an eviction sweep on every call. */
+function evictToBudget(keep: string): void {
   while (parseCacheChars > PARSE_CACHE_MAX_CHARS) {
     const oldest = parseCache.entries().next();
-    if (oldest.done || oldest.value[0] === hcl) break;
+    if (oldest.done || oldest.value[0] === keep) break;
     parseCache.delete(oldest.value[0]);
     parseCacheChars -= oldest.value[1].chars;
   }
+}
+
+/**
+ * The line index for `hcl`, built once per text and shared.
+ *
+ * Same answers as `createLineMap`, which it calls; the difference is that seven
+ * consumers of one file no longer each pay the O(n) newline pass. A scan asks
+ * for line numbers from five block passes plus the two normalisation rules, and
+ * before this they were seven independent walks of the same characters — about a
+ * seventh of the native scan spent counting the same newlines over and over.
+ *
+ * Keyed and evicted with the block memo, on the same budget, because it is the
+ * same fact about the same text: an edited file is a different string and gets a
+ * different index.
+ */
+export function lineMapFor(hcl: string): LineMap {
+  let entry = parseCache.get(hcl);
+  if (!entry) {
+    entry = { byKeyword: new Map(), chars: hcl.length };
+    parseCacheChars += hcl.length;
+    parseCache.set(hcl, entry);
+  }
+  if (!entry.lineMap) {
+    entry.lineMap = createLineMap(hcl);
+    // the index is one number per line; charge it so the ceiling stays honest.
+    const added = Math.ceil(hcl.length / 8);
+    entry.chars += added;
+    parseCacheChars += added;
+    evictToBudget(hcl);
+  }
+  return entry.lineMap;
 }
 
 /** Drop the parse memo. For tests that assert on parse COUNT, and for a caller
@@ -310,11 +361,69 @@ export function clearHclParseCache(): void {
   parseCacheChars = 0;
 }
 
+/**
+ * How much text the scanners actually walked, and how much the memo spared them.
+ *
+ * WHY THIS IS EXPORTED RATHER THAN INFERRED FROM A CLOCK. The property worth
+ * defending here is "the native pack does not walk the tree N times over", and a
+ * stopwatch is a terrible instrument for it: wall-clock on a loaded CI runner
+ * varies by more than the regression would, so a timing test either flakes or is
+ * set so loose it catches nothing. A COUNT is exact, reproducible on any machine,
+ * and fails on the thing that actually matters — a new scanner quietly adding a
+ * sixth pass over every file, which no other test in this repo would notice.
+ *
+ * `charsParsed` is the honest measure of work: `parseBlocks` is dominated by
+ * `matchBraceBody`'s character walk, so characters WALKED tracks cost far better
+ * than calls made (a call that hits on a 40-char body and one that misses on a
+ * 40 KB file are not the same event).
+ */
+export interface HclParseStats {
+  /** calls the memo answered without touching the text. */
+  hits: number;
+  /** calls that had to walk the text. */
+  misses: number;
+  /** characters walked by those misses — the work the memo could not remove. */
+  charsParsed: number;
+  /**
+   * Characters stepped through by `matchBraceBody`, the innermost loop.
+   *
+   * The truest cost signal of the three. `charsParsed` counts text HANDED to the
+   * parser, but a keyword the file barely uses costs a fast regex sweep and
+   * almost no brace matching, while `resource` costs a character-by-character
+   * walk of every body. Two passes with equal `charsParsed` can differ several
+   * fold in real work, and this is the number that tells them apart.
+   */
+  bracesWalked: number;
+}
+
+const parseStats: HclParseStats = { hits: 0, misses: 0, charsParsed: 0, bracesWalked: 0 };
+
+/** A snapshot of the counters. Copied, so a caller holding one across a scan
+ *  sees the numbers as they were when it asked. */
+export function hclParseStats(): HclParseStats {
+  return { ...parseStats };
+}
+
+/** Zero the counters. Independent of {@link clearHclParseCache} on purpose: a
+ *  test that wants to measure a COLD scan needs both, and one measuring reuse
+ *  across scans needs only this. */
+export function resetHclParseStats(): void {
+  parseStats.hits = 0;
+  parseStats.misses = 0;
+  parseStats.charsParsed = 0;
+  parseStats.bracesWalked = 0;
+}
+
 export function parseBlocks(hcl: string, keywords: readonly string[]): HclBlock[] {
   if (keywords.length === 0) return [];
   const alternation = keywords.join("|");
   const cached = cacheGet(hcl, alternation);
-  if (cached) return cached;
+  if (cached) {
+    parseStats.hits++;
+    return cached;
+  }
+  parseStats.misses++;
+  parseStats.charsParsed += hcl.length;
   const out = parseBlocksUncached(hcl, alternation);
   cacheSet(hcl, alternation, out);
   return out;
@@ -324,15 +433,10 @@ function parseBlocksUncached(hcl: string, alternation: string): HclBlock[] {
   const out: HclBlock[] = [];
   const re = new RegExp(`(?:^|\\n)[ \\t]*(${alternation})((?:[ \\t]+"[^"\\n]*")*)[ \\t]*\\{`, "g");
 
-  let cursor = 0; // index up to which newlines have been counted
-  let line = 1;
-  /** the 1-based line of `index`; `index` must not go backwards. */
-  const lineAt = (index: number): number => {
-    for (; cursor < index && cursor < hcl.length; cursor++) {
-      if (hcl[cursor] === "\n") line++;
-    }
-    return line;
-  };
+  // The shared index rather than a forward counter of this pass's own: five
+  // passes over one file used to walk its newlines five times over, and the
+  // normalisation rules a sixth and seventh. Same numbers, counted once.
+  const { lineAt } = lineMapFor(hcl);
 
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration

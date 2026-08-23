@@ -53,6 +53,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
+    "bench:scan": "node scripts/bench-scan.ts",
     "build": "node esbuild.config.js && tsc -p tsconfig.exports.json && node scripts/vendor-package-types.ts",
     "check:docs": "node scripts/check-generated-docs.ts",
     "check:entrypoints": "node scripts/check-entrypoint-imports.ts",

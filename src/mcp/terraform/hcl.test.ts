@@ -3,6 +3,7 @@ import {
   clearHclParseCache,
   createLineMap,
   isStringLiteral,
+  lineMapFor,
   lineOf,
   matchBraceBody,
   parseBlocks,
@@ -239,5 +240,57 @@ describe("parseBlocks memoisation", () => {
     const warm = parseBlocks(parseBlocks(nested, ["resource"])[0]!.body, ["lifecycle"]);
     expect(warm).toEqual(cold);
     expect(warm[0]?.keyword).toBe("lifecycle");
+  });
+});
+
+// `lineMapFor` replaced a forward newline counter inside `parseBlocks` and two
+// independent `createLineMap` calls in the rule modules. All three answered the
+// same question, so the memo is only safe while it keeps answering it the same
+// way — including for the awkward inputs the forward counter handled by accident.
+describe("lineMapFor agrees with the line counters it replaced", () => {
+  const texts = [
+    "a\nb\nc\n",
+    "\n\n\nresource \"x\" \"y\" {\n}\n",
+    "no trailing newline",
+    "",
+    "crlf\r\nlines\r\nhere\r\n",
+    'resource "a" "b" {\n  x = <<EOT\nheredoc } line\nEOT\n}\n',
+  ];
+
+  it("returns the same line as lineOf and createLineMap at every index", () => {
+    for (const text of texts) {
+      clearHclParseCache();
+      const memoised = lineMapFor(text);
+      const fresh = createLineMap(text);
+      for (let i = 0; i <= text.length; i++) {
+        expect(memoised.lineAt(i), `index ${i} of ${JSON.stringify(text)}`).toBe(lineOf(text, i));
+        expect(fresh.lineAt(i)).toBe(lineOf(text, i));
+      }
+    }
+  });
+
+  it("clamps out-of-range indices the way lineOf does", () => {
+    clearHclParseCache();
+    const map = lineMapFor("a\nb\n");
+    expect(map.lineAt(-5)).toBe(lineOf("a\nb\n", -5));
+    expect(map.lineAt(9999)).toBe(lineOf("a\nb\n", 9999));
+  });
+
+  it("returns the same index object for the same text, and a new one after an edit", () => {
+    clearHclParseCache();
+    const text = "a\nb\n";
+    expect(lineMapFor(text)).toBe(lineMapFor(text));
+    expect(lineMapFor(`${text}c\n`)).not.toBe(lineMapFor(text));
+  });
+
+  it("reports block lines identically whether or not the index was pre-built", () => {
+    const hcl = '# lead\n\nresource "aws_s3_bucket" "a" {\n  bucket = "x"\n}\n';
+    clearHclParseCache();
+    const cold = parseBlocks(hcl, ["resource"]).map((b) => [b.line, b.bodyLine, b.endLine]);
+    clearHclParseCache();
+    lineMapFor(hcl); // index built first, by a different consumer
+    const warm = parseBlocks(hcl, ["resource"]).map((b) => [b.line, b.bodyLine, b.endLine]);
+    expect(warm).toEqual(cold);
+    expect(cold).toEqual([[3, 3, 5]]);
   });
 });

@@ -20,7 +20,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { walkTfFiles } from "#app/mcp/modules";
-import { createLineMap, precedingChar } from "#app/mcp/terraform/hcl";
+import { lineMapFor, precedingChar } from "#app/mcp/terraform/hcl";
 import {
   BAND_SEVERITY,
   LEGACY_BLOCK_ASSIGNMENT,
@@ -158,7 +158,7 @@ export function findRedundantInterpolations(hcl: string): NormalizationSite[] {
   const stack: Container[] = [];
   // A 0.11-era file carries dozens of these sites; resolving each one's line by
   // rescanning from the start is what makes a per-site rule quadratic.
-  const lineMap = createLineMap(hcl);
+  const lineMap = lineMapFor(hcl);
   for (let i = 0; i < hcl.length; i++) {
     const ch = hcl[i];
     // skip line comments

@@ -40,7 +40,7 @@
  */
 
 import { groupFilesByDir } from "#app/mcp/roots";
-import { createLineMap, precedingChar, stringEnd } from "#app/mcp/terraform/hcl";
+import { lineMapFor, precedingChar, stringEnd } from "#app/mcp/terraform/hcl";
 import { BAND_SEVERITY, NATIVE_SOURCE, REPEATED_LITERAL } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
@@ -134,8 +134,8 @@ export function hoistableLiterals(hcl: string): { value: string; line: number }[
   const inTerraformBlock = (i: number) => skip.some((s) => i >= s.start && i <= s.end);
   // One O(n) pass instead of an O(n) rescan per literal. Every string in value
   // position is a site here, so this is the rule where `lineOf`-per-site turns a
-  // linear scan quadratic — see [[createLineMap]].
-  const lines = createLineMap(hcl);
+  // linear scan quadratic — see [[lineMapFor]].
+  const lines = lineMapFor(hcl);
 
   const out: { value: string; line: number }[] = [];
   for (let i = 0; i < hcl.length; i++) {
