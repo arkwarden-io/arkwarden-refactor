@@ -22,9 +22,15 @@ import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import { killTrackedChildren } from "@infraweaver-io/sandbox/subprocess";
 import { agents } from "#app/agents/index";
 import { PRODUCT_SLUG } from "#app/brand";
+import { findDanglingPromptToolRefs } from "#app/external";
 import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
-import { startMcpHttpServer, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
+import {
+  orchestratorToolNames,
+  startMcpHttpServer,
+  subagentDeniedToolNames,
+  type ToolContext,
+} from "#app/mcp/server";
 import { computeModes } from "#app/modes";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
 import { initToolState } from "#app/toolState";
@@ -483,6 +489,22 @@ export async function main(): Promise<MainResult> {
       learningsHeadings: runContext.repoSettings.learningsHeadings,
       setupHookFailure: describeSetupFailure(setupHook.failure),
     });
+    // the prompt and the tool registry are decided in different files off
+    // overlapping conditions; this is what stops them disagreeing silently.
+    // WARNS, never throws: the prompt embeds customer-authored text (repo
+    // instructions, an issue body), so a customer who merely writes a prefixed
+    // token controls this predicate — throwing would let them fail every run on
+    // their own repo (upstream #1236).
+    const danglingToolRefs = findDanglingPromptToolRefs({
+      agentId,
+      prompt: instructions.full,
+      toolNames: orchestratorToolNames(toolContext, outputSchema),
+    });
+    if (danglingToolRefs.length > 0) {
+      log.warning(
+        `» prompt advertises ${danglingToolRefs.length} tool(s) the MCP server did not register: ${danglingToolRefs.join(", ")}`,
+      );
+    }
     const logParts = [
       instructions.eventInstructions
         ? `EVENT-LEVEL INSTRUCTIONS:\n${instructions.eventInstructions}`
@@ -558,27 +580,33 @@ export async function main(): Promise<MainResult> {
       todoTracker?.cancel();
     });
 
-    // when the agent subprocess is killed for inner activity timeout, stop
-    // the MCP HTTP server so mcp-proxy's SSE reconnect attempts don't keep
-    // the outer activity timer alive. start a short safety-net timer — if
-    // the agent promise hasn't resolved within 5min after the inner kill,
+    // when the agent is killed for inner activity timeout, start a short
+    // safety-net timer — if the agent promise hasn't resolved within 5min
+    // after the inner kill, stop the MCP HTTP server (so mcp-proxy's SSE
+    // reconnect attempts don't keep the outer activity timer alive) and
     // force-reject the outer timer so the run can exit.
+    //
+    // Both used to happen the instant the watchdog fired, and that is what
+    // made the salvage in `agents/opencode.ts` impossible: the re-prompt
+    // landed on a DEAD MCP server, so the agent could not call any tool and
+    // the "recovery" produced a confidently toolless turn. Deferring costs
+    // nothing — `forceReject` ends the run directly, so it never depended on
+    // the teardown — and `onTurnRecovered` cancels the whole thing the moment
+    // a turn actually comes back.
     let innerTimeoutFired = false;
     const onInnerActivityTimeout = () => {
       if (innerTimeoutFired) return;
       innerTimeoutFired = true;
-      log.info(
-        "» inner activity timeout fired — stopping MCP server and starting 5min safety-net timer",
-      );
-      // fire and forget — the server's dispose is idempotent so the
-      // `await using` cleanup at block exit is still safe.
-      mcpHttpServer[Symbol.asyncDispose]().catch((err) => {
-        log.debug(
-          `mcp server stop after inner kill failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
+      log.info("» inner activity timeout fired — starting 5min safety-net timer");
       safetyNetTimer = setTimeout(
         () => {
+          // fire and forget — the server's dispose is idempotent so the
+          // `await using` cleanup at block exit is still safe.
+          mcpHttpServer[Symbol.asyncDispose]().catch((err) => {
+            log.debug(
+              `mcp server stop after inner kill failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          });
           activityTimeout?.forceReject(
             "agent still pending 5min after inner activity kill — forcing exit",
           );
@@ -586,6 +614,23 @@ export async function main(): Promise<MainResult> {
         5 * 60 * 1000,
       );
       safetyNetTimer.unref?.();
+    };
+
+    // the aborted turn came back, so the harness is salvaging rather than
+    // dying. the net exists only to catch an abort the agent IGNORED; leaving
+    // it armed would force-exit a run that is legitimately working again.
+    // re-arming is safe because the watchdog fires per turn.
+    const onTurnRecovered = () => {
+      if (!innerTimeoutFired) return;
+      innerTimeoutFired = false;
+      if (safetyNetTimer) clearTimeout(safetyNetTimer);
+      safetyNetTimer = undefined;
+      // the one observable for this handshake, and the counterpart to the
+      // `log.info` above. only reachable on a run that already stalled, so it
+      // costs nothing on a healthy one — and without it a log shows the net
+      // armed and then nothing, leaving "stood down" indistinguishable from
+      // "still counting, the run just ended".
+      log.info("» inner activity safety net stood down — turn recovered");
     };
 
     const agentPromise = agent.run({
@@ -609,6 +654,7 @@ export async function main(): Promise<MainResult> {
       toolState,
       apiToken: runContext.apiToken,
       onActivityTimeout: onInnerActivityTimeout,
+      onTurnRecovered,
       tokenQuota,
       costQuota,
       onToolUse: (event) => {

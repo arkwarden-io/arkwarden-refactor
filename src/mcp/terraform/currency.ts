@@ -15,7 +15,16 @@
  * fully-unreachable registry (every lookup failed) becomes a tool-level skip.
  */
 
-import semver from "semver";
+import {
+  coerce,
+  findMaxSatisfying,
+  getMajor,
+  getMinor,
+  getPrerelease,
+  isLess,
+  normalize,
+  sortReversed,
+} from "verkit";
 import { collectModuleGraph, splitModuleSource } from "#app/mcp/modules";
 import { collectProviderRequirements } from "#app/mcp/terraform/scanners";
 
@@ -64,9 +73,7 @@ export function terraformConstraintToRange(constraint: string): string | null {
       // bump the component LEFT of the floating one: `~> 5.1.2` floats patch
       // (< 5.2.0); `~> 5.0` and `~> 5` float minor/major-rightmost (< 6.0.0).
       const upper =
-        given >= 3
-          ? `${semver.major(full)}.${semver.minor(full) + 1}.0`
-          : `${semver.major(full) + 1}.0.0`;
+        given >= 3 ? `${getMajor(full)}.${getMinor(full) + 1}.0` : `${getMajor(full) + 1}.0.0`;
       ranges.push(`>=${full} <${upper}`);
     } else if (op === "=") {
       ranges.push(full);
@@ -100,13 +107,19 @@ export interface CurrencyVerdict {
 function stableVersions(available: string[]): string[] {
   const out: string[] = [];
   for (const raw of available) {
-    const exact = semver.valid(raw);
+    // `normalize` is verkit's `semver.valid`: the canonical string, or null.
+    const exact = normalize(raw);
     if (exact !== null) {
-      if (semver.prerelease(exact) === null) out.push(exact);
+      // verkit answers `[]` for a stable version where semver answered
+      // `null`, so test emptiness rather than nullness.
+      if ((getPrerelease(exact) ?? []).length === 0) out.push(exact);
       continue;
     }
-    const coerced = semver.coerce(raw);
-    if (coerced !== null) out.push(coerced.version);
+    // verkit's `coerce` answers with a plain `SemVer` record (no `.version`
+    // field and no `toString()`), so render it back through `normalize`.
+    const coerced = coerce(raw);
+    const coercedText = coerced === null ? null : normalize(coerced);
+    if (coercedText !== null) out.push(coercedText);
   }
   return out;
 }
@@ -116,7 +129,7 @@ export function classifyCurrency(params: {
   available: string[];
 }): CurrencyVerdict {
   const versions = stableVersions(params.available);
-  const latest = versions.length > 0 ? (versions.sort(semver.rcompare)[0] ?? null) : null;
+  const latest = versions.length > 0 ? (sortReversed(versions)[0] ?? null) : null;
   if (latest === null) {
     return { latest: null, newestSatisfying: null, outdated: false, majorsBehind: 0 };
   }
@@ -127,11 +140,11 @@ export function classifyCurrency(params: {
   if (range === null) {
     return { latest, newestSatisfying: null, outdated: false, majorsBehind: 0 };
   }
-  const newestSatisfying = semver.maxSatisfying(versions, range);
-  const outdated = newestSatisfying === null || semver.lt(newestSatisfying, latest);
+  const newestSatisfying = findMaxSatisfying(versions, range);
+  const outdated = newestSatisfying === null || isLess(newestSatisfying, latest);
   const majorsBehind = newestSatisfying
-    ? Math.max(0, semver.major(latest) - semver.major(newestSatisfying))
-    : Math.max(0, semver.major(latest));
+    ? Math.max(0, getMajor(latest) - getMajor(newestSatisfying))
+    : Math.max(0, getMajor(latest));
   return { latest, newestSatisfying, outdated, majorsBehind };
 }
 

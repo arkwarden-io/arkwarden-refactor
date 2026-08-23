@@ -28,6 +28,60 @@ export function formatMcpToolRef(agentId: AgentId, toolName: string): string {
   }
 }
 
+/**
+ * Every MCP tool name the text advertises, in the calling agent's own naming
+ * convention.
+ *
+ * The prefix must START a token. Without that boundary opencode's
+ * `infraweaver_` prefix also matches INSIDE a claude-style
+ * `mcp__infraweaver__shell` reference and captures `_shell`, which is never a
+ * registered name — so a prompt carrying a reference in the other agent's
+ * dialect would report drift that does not exist (upstream #1236).
+ */
+export function extractMcpToolRefs(agentId: AgentId, text: string): string[] {
+  const prefix = formatMcpToolRef(agentId, "");
+  // `prefix` is composed from `infraweaverMcpName` plus underscores, so it
+  // carries no regex metacharacters and needs no escaping. Asserting that is
+  // better than escaping it: an MCP name that ever gains a metacharacter
+  // fails loudly here instead of quietly matching the wrong thing.
+  if (!/^[A-Za-z0-9_]+$/.test(prefix)) {
+    throw new Error(`MCP tool prefix "${prefix}" is not identifier-safe`);
+  }
+  return [...text.matchAll(new RegExp(`(?<![A-Za-z0-9_])${prefix}([a-z0-9_]+)`, "g"))].map(
+    (match) => match[1] ?? "",
+  );
+}
+
+/**
+ * Tool names the assembled prompt advertises that the MCP server did not
+ * actually register.
+ *
+ * Prompt text and tool registration are decided in different files off
+ * overlapping conditions (mode, permissions, payload shape), and nothing else
+ * compares them — so the prompt can promise a tool that was never registered,
+ * or a tool can be gated off while the prompt still names it. `toolNames`
+ * comes straight from `orchestratorToolNames`, i.e. the list the server
+ * registers rather than a second derivation of it, so there is nothing to keep
+ * in sync.
+ *
+ * REPORTS rather than throws, deliberately. The prompt embeds
+ * customer-authored text — repo instructions, an issue or PR body — so a
+ * customer who merely WRITES a prefixed token controls this predicate. Throwing
+ * would hand them a way to fail every run on their own repo, which is what
+ * upstream #1236 fixed. The drift still has to be visible, so the caller logs
+ * it.
+ */
+export function findDanglingPromptToolRefs(params: {
+  agentId: AgentId;
+  prompt: string;
+  toolNames: string[];
+}): string[] {
+  const registered = new Set(params.toolNames);
+  return [...new Set(extractMcpToolRefs(params.agentId, params.prompt))]
+    .filter((name) => name.length > 0 && !registered.has(name))
+    .sort();
+}
+
 // model alias registry lives in models.ts — re-exported here for shared access
 export type { ModelAlias, ModelProvider, ProviderConfig } from "@infraweaver-io/models/catalog";
 export {

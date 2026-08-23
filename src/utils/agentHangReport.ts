@@ -22,6 +22,19 @@ export type AgentDiagnostic = {
   lastProviderError: string | undefined;
   /** count of stdout events successfully parsed before the failure. */
   eventCount: number;
+  /**
+   * idle span the watchdog measured, in seconds. set structurally because the
+   * harness's reject string carries only prose — re-parsing it dropped the
+   * duration from the rendered explanation entirely.
+   */
+  idleSec?: number | undefined;
+  /**
+   * whether the model produced output of its own before the stall.
+   * `eventCount` cannot answer this: it counts every SSE event, and our own
+   * prompt echo plus session lifecycle events land before the provider is even
+   * contacted, so it is never 0 on a live stream.
+   */
+  sawModelOutput?: boolean;
 };
 
 /**
@@ -61,12 +74,9 @@ export function formatAgentHangBody(input: {
   const explanation = formatExplanation({
     isHang: input.isHang,
     errorMessage: input.errorMessage,
+    idleSec: input.diagnostic.idleSec,
   });
-  const parts = [
-    headline,
-    "",
-    `${explanation} ${formatEventsPart(input.diagnostic)}`,
-  ];
+  const parts = [headline, "", `${explanation} ${formatEventsPart(input.diagnostic)}`];
 
   const tail = renderStderrTail(input.diagnostic.recentStderr);
   if (tail) {
@@ -92,30 +102,42 @@ export function formatAgentHangBody(input: {
 function formatExplanation(input: {
   isHang: boolean;
   errorMessage: string;
+  idleSec: number | undefined;
 }): string {
-  if (!input.isHang)
-    return `The agent exited unexpectedly: ${input.errorMessage}`;
-  const idleSec = parseIdleSec(input.errorMessage);
+  if (!input.isHang) return `The agent exited unexpectedly: ${input.errorMessage}`;
+  // structural value first; the parse is the fallback for harness paths whose
+  // reject string is the only place the span exists.
+  const idleSec = input.idleSec ?? parseIdleSec(input.errorMessage);
   if (idleSec === undefined) {
     return "The agent stopped emitting events and was killed by the activity-timeout watchdog.";
   }
   return `The agent stopped emitting events for ${idleSec}s and was killed by the activity-timeout watchdog.`;
 }
 
+/** fallback for the spawn paths whose reject string embeds the span. */
 function parseIdleSec(message: string): number | undefined {
   const match = /no output for (\d+)s/.exec(message);
   return match ? Number(match[1]) : undefined;
 }
 
 function formatEventsPart(diagnostic: AgentDiagnostic): string {
+  // when the provider-error label already names the cause in the headline, the
+  // nudges below contradict it (e.g. an immediate 401 also produces no model
+  // output but isn't a reachability problem). suppress them.
+  if (diagnostic.lastProviderError) {
+    return diagnostic.eventCount > 0
+      ? `${diagnostic.eventCount} events were processed before the failure.`
+      : "No events were emitted before the failure.";
+  }
+  // the silent-provider stall: the turn is under way but the model never
+  // produced anything. keyed off `sawModelOutput`, not `eventCount` — see
+  // AgentDiagnostic for why the latter cannot answer this.
+  if (diagnostic.sawModelOutput === false) {
+    return "The model produced no output at all before the stall — the request was sent but nothing came back. This is usually transient; re-running often succeeds.";
+  }
   if (diagnostic.eventCount > 0) {
     return `${diagnostic.eventCount} events were processed before the failure.`;
   }
-  // when the provider-error label already names the cause in the headline,
-  // the reachability nudge below contradicts it (e.g. an immediate 401 also
-  // produces zero events but isn't a reachability problem). suppress it.
-  if (diagnostic.lastProviderError)
-    return "No events were emitted before the failure.";
   return "No events were emitted — check whether the model provider is reachable.";
 }
 

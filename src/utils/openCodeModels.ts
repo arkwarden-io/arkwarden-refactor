@@ -8,6 +8,12 @@
 // for the "do we have BYOK auth?" gate. The catalog can (and will) miss
 // new auth shapes; OpenCode itself can't.
 //
+// It is NOT authoritative for answering *no*, though: the subprocess
+// intermittently exits 0 having printed only an alphabetical prefix of its
+// catalog, so an absent entry proves nothing on its own. `validateAgentApiKey`
+// cross-checks the model's own env vars before calling a key missing — see
+// upstream #1109.
+//
 // Two captures per run:
 //   1. `captureBaselineModels` — called BEFORE Codex `auth.json` is
 //      materialized. The set OpenCode can serve from the runner's pre-existing
@@ -22,31 +28,60 @@
 // Memoized at module scope so the two consumers
 // (`selectFallbackModelIfNeeded` + `autoSelectModel`) share one shell-out.
 
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { log } from "#app/utils/cli";
 
 let baseline: Set<string> | undefined;
 let authorized: Set<string> | undefined;
+let failure: string | undefined;
+
+// the CLI paints its errors; these get re-rendered into a PR comment, where raw
+// SGR escapes read as literal `[91m` noise.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching SGR escapes is the point
+const ANSI_PATTERN = /\u001b\[[0-9;]*m/g;
 
 function readModels(cliPath: string): Set<string> {
-  try {
-    const output = execFileSync(cliPath, ["models"], {
-      encoding: "utf-8",
-      timeout: 30_000,
-      env: process.env,
-    });
-    return new Set(
-      output
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean),
-    );
-  } catch (error) {
-    log.debug(
-      `» \`opencode models\` failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+  // spawnSync, not execFileSync: we want opencode's stderr as a VALUE rather
+  // than a throw, so `getModelsFailure` can hand the real reason to
+  // `validateAgentApiKey` instead of letting an empty set read as "you have no
+  // key". `stdio` also keeps that stderr out of the job log, which
+  // execFileSync leaked to the parent once per capture.
+  const result = spawnSync(cliPath, ["models"], {
+    encoding: "utf-8",
+    timeout: 30_000,
+    env: process.env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.status !== 0) {
+    // a timeout or spawn failure kills the child before it writes stderr, so
+    // `result.error` carries the only reason there is. without folding it in,
+    // `failure` stays undefined and the empty set reaches `validateAgentApiKey`
+    // as a bare "you have no key" verdict for what is really a runner problem.
+    const stderr = (result.stderr ?? "").replace(ANSI_PATTERN, "").trim();
+    failure = stderr || result.error?.message;
+    log.debug(`» \`opencode models\` failed (${result.status}): ${failure}`);
     return new Set();
   }
+  failure = undefined;
+  return new Set(
+    (result.stdout ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean),
+  );
+}
+
+/**
+ * Why the last `opencode models` came back empty, in opencode's own words.
+ *
+ * An unloadable repo config (`opencode.json`, `.opencode/**`) is the common
+ * cause and is fatal — opencode's schema is strict, so every later invocation
+ * fails the same way. Without this the empty set reaches `validateAgentApiKey`
+ * and the run dies telling the user to go add provider secrets, which is a
+ * false lead.
+ */
+export function getModelsFailure(): string | undefined {
+  return failure;
 }
 
 /** Snapshot the set of models OpenCode can serve from the current env, BEFORE
@@ -65,9 +100,7 @@ export function captureAuthorizedModels(cliPath: string): void {
   if (base) {
     const diff = [...authorized].filter((m) => !base.has(m));
     if (diff.length > 0) {
-      log.info(
-        `» BYOK auth enabled ${diff.length} model(s): ${diff.join(", ")}`,
-      );
+      log.info(`» BYOK auth enabled ${diff.length} model(s): ${diff.join(", ")}`);
     }
   }
   log.debug(`» opencode authorized: ${authorized.size} models`);
@@ -78,9 +111,7 @@ export function captureAuthorizedModels(cliPath: string): void {
  * api-key validation, auto-select) all run strictly after capture. */
 export function getAuthorizedModels(): Set<string> {
   if (!authorized) {
-    throw new Error(
-      "getAuthorizedModels called before captureAuthorizedModels",
-    );
+    throw new Error("getAuthorizedModels called before captureAuthorizedModels");
   }
   return authorized;
 }

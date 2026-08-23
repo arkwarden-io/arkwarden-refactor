@@ -1,5 +1,6 @@
 import {
   BEDROCK_MODEL_ID_ENV,
+  getModelEnvVars,
   OPENAI_COMPATIBLE_MODEL_ID_ENV,
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
@@ -11,6 +12,7 @@ import {
   OPENAI_COMPATIBLE_API_KEY_ENV,
   OPENAI_COMPATIBLE_BASE_URL_ENV,
 } from "#app/utils/openaiCompatible";
+import { getModelsFailure } from "#app/utils/openCodeModels";
 import {
   GOOGLE_CLOUD_PROJECT_ENV,
   readProjectIdFromVertexServiceAccountJson,
@@ -89,6 +91,48 @@ for full setup instructions, see ${DOC_LINKS.openaiCompatible}`;
 function hasEnvVar(name: string): boolean {
   const value = process.env[name];
   return typeof value === "string" && value.length > 0;
+}
+
+/**
+ * Whether the model's OWN provider env var is set.
+ *
+ * This is the cross-check that stops a truncated `opencode models` catalog
+ * reading as "you have no key" (upstream #1109). `opencode models` sometimes
+ * exits 0 having printed only an alphabetical PREFIX of its catalog, so a run
+ * passed or failed purely on where its configured slug sorted against the cut.
+ * `getModelEnvVars` resolves from the provider table, not from that catalog,
+ * so it is immune to the truncation.
+ *
+ * It THROWS on a slugless model, which every caller here has already excluded
+ * (bedrock / vertex / openai-compatible return earlier), but the guard is kept
+ * so a future caller can't turn a lookup miss into a crash on the error path.
+ */
+function hasOwnProviderEnvVar(model: string): boolean {
+  try {
+    return getModelEnvVars(model).some(hasEnvVar);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The single-vendor Claude harness accepts one API key, one gateway token or
+ * one subscription credential, so "can this agent authenticate at all" is a
+ * fixed-env-var check.
+ *
+ * `ANTHROPIC_AUTH_TOKEN` is Claude Code's gateway credential — the same value
+ * as `ANTHROPIC_API_KEY` but sent as `Authorization: Bearer` rather than
+ * `x-api-key`, and the one Anthropic points gateway users at first. It is
+ * recognised HERE only, never in the catalog's `anthropic.envVars`: that list
+ * feeds `getModelEnvVars`, so adding it there would wave an OPENCODE run
+ * through validation on a variable opencode cannot use (upstream #1245).
+ */
+function hasClaudeProviderAuth(): boolean {
+  return (
+    hasEnvVar("ANTHROPIC_API_KEY") ||
+    hasEnvVar("ANTHROPIC_AUTH_TOKEN") ||
+    hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN")
+  );
 }
 
 function validateOpenAiCompatibleSetup(params: { owner: string; name: string }): void {
@@ -202,20 +246,33 @@ export function validateAgentApiKey(params: {
 
     if (params.agent.name === "opencode") {
       if (params.authorized.has(params.model)) return;
+      // an EMPTY catalog usually means opencode itself failed to start (a
+      // strict-schema repo config is the common cause), which is fatal and has
+      // nothing to do with secrets. prefer opencode's own reason over sending
+      // the user to their secrets page.
+      const reason = getModelsFailure();
+      if (reason) throw new Error(reason);
+      // a NON-empty catalog can still be truncated — see hasOwnProviderEnvVar.
+      if (hasOwnProviderEnvVar(params.model)) return;
       throw new Error(buildMissingApiKeyError({ owner: params.owner, name: params.name }));
     }
 
     // claude: single-provider check on the Anthropic auth shapes.
-    if (hasEnvVar("ANTHROPIC_API_KEY") || hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN")) return;
+    if (hasClaudeProviderAuth()) return;
     throw new Error(buildMissingApiKeyError({ owner: params.owner, name: params.name }));
   }
 
   // no model configured (auto-select path).
   if (params.agent.name === "opencode") {
     if (params.authorized.size > 0) return;
+    // an empty catalog is far likelier to be opencode failing to load than a
+    // genuine absence of every provider key — name the real reason if it has
+    // one (upstream #1109).
+    const reason = getModelsFailure();
+    if (reason) throw new Error(reason);
     throw new Error(buildMissingApiKeyError({ owner: params.owner, name: params.name }));
   }
-  if (hasEnvVar("ANTHROPIC_API_KEY") || hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN")) return;
+  if (hasClaudeProviderAuth()) return;
   throw new Error(buildMissingApiKeyError({ owner: params.owner, name: params.name }));
 }
 

@@ -104,7 +104,10 @@ export async function patchWorkflowRunFields(
       },
     );
   } catch (error) {
-    log.warning(`patchWorkflowRunFields exhausted retries: ${error}`);
+    // not necessarily exhausted — a non-retryable status (a 404 for a
+    // manually-dispatched run that reserved no WorkflowRun row) bails on the
+    // first attempt, so claiming three happened misleads anyone debugging.
+    log.warning(`patchWorkflowRunFields failed: ${error}`);
   }
 }
 

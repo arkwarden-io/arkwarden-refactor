@@ -186,6 +186,13 @@ export interface AgentRunContext {
    * server) so lingering SSE reconnects don't keep the outer timer alive.
    */
   onActivityTimeout?: (() => void) | undefined;
+  /**
+   * called when an aborted turn actually comes back and the harness intends
+   * to keep going. stands down the safety-net timer `onActivityTimeout`
+   * armed, so it only ever guards the window where an abort might have been
+   * IGNORED, rather than force-exiting a run mid-salvage.
+   */
+  onTurnRecovered?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
   /**
    * Per-run token ceiling (OWASP LLM10). Harnesses report their running total

@@ -1416,13 +1416,32 @@ export const claude = agent({
       env.ANTHROPIC_MODEL = specifier;
     }
 
-    // claude-code's `Vw()` resolver prefers ANTHROPIC_API_KEY over the OAuth
-    // token when both are set, so we strip the API key to fall through to the
-    // Max-subscription path. bedrock route uses AWS creds and is excluded.
-    // the strip is gated on a 1-token preflight: an exhausted (session/weekly
-    // limit) or revoked subscription would otherwise kill the run at its first
-    // model call with a working API key sitting unused in env.
-    if (env.CLAUDE_CODE_OAUTH_TOKEN && !isBedrockRoute && env.ANTHROPIC_API_KEY) {
+    // claude-code prefers ANTHROPIC_API_KEY over the OAuth token when both are
+    // set, so we strip the API key to fall through to the Max-subscription
+    // path. the strip is gated on a 1-token preflight: an exhausted
+    // (session/weekly limit) or revoked subscription would otherwise kill the
+    // run at its first model call with a working API key sitting unused in env.
+    //
+    // Every exclusion below is one credential that OUTRANKS the subscription in
+    // claude-code's published precedence — cloud provider (1) >
+    // ANTHROPIC_AUTH_TOKEN (2) > ANTHROPIC_API_KEY (3) > apiKeyHelper (4) >
+    // CLAUDE_CODE_OAUTH_TOKEN (5), see
+    // https://code.claude.com/docs/en/authentication#authentication-precedence
+    // — so in each case the strip cannot reach what it is for, and would run a
+    // pointless api.anthropic.com preflight while logging that the subscription
+    // is paying when something else is (upstream #1245):
+    //
+    //   - bedrock / vertex: AWS or Google credentials rank above every
+    //     Anthropic env var. `applyClaudeVertexEnv` above sets
+    //     CLAUDE_CODE_USE_VERTEX, so a Vertex route is as excluded as Bedrock.
+    //   - ANTHROPIC_AUTH_TOKEN: claude-code's gateway bearer outranks BOTH
+    //     Anthropic keys, so deleting the API key just re-picks the token.
+    //   - ANTHROPIC_BASE_URL: under a gateway the credentials are sent
+    //     somewhere api.anthropic.com knows nothing about, so its verdict on
+    //     the subscription answers a question we did not ask.
+    const subscriptionOutrankedBy =
+      isBedrockRoute || isVertexRoute || !!env.ANTHROPIC_AUTH_TOKEN || !!env.ANTHROPIC_BASE_URL;
+    if (env.CLAUDE_CODE_OAUTH_TOKEN && !subscriptionOutrankedBy && env.ANTHROPIC_API_KEY) {
       const preflight = await preflightClaudeSubscription({
         token: env.CLAUDE_CODE_OAUTH_TOKEN,
         model,

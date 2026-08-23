@@ -17,6 +17,7 @@ import {
   enforceRemediationPaths,
 } from "#app/mcp/guardrails";
 import { execute, tool } from "#app/mcp/shared";
+import { NON_COMMITTING_MODES } from "#app/modes";
 import type { StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
@@ -338,6 +339,39 @@ async function pushWithRetry(
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
 
+/**
+ * Review-family modes (`NON_COMMITTING_MODES`) complete by submitting a review,
+ * a plan comment or a verdict — they must never write code to a branch.
+ *
+ * The behavioural mode is chosen at RUNTIME via `select_mode`, after the tool
+ * set has already been registered, so the git-write tools enforce this at call
+ * time rather than being withheld at build time. An undefined mode
+ * (`select_mode` not yet called) is allowed: the block only fires once a
+ * review/plan mode is actually committed to.
+ *
+ * This is the only reachable authenticated write path — git credentials are
+ * ASKPASS-ephemeral per `$git()` call, so a raw shell `git push` has no
+ * ambient credential, and the native `git` tool redirects `push` outright via
+ * {@link AUTH_REQUIRED_REDIRECT}.
+ *
+ * It is the invocation-time counterpart to the post-run dirty-tree gate in
+ * `agents/postRun.ts`, which reads the same set but only after the agent has
+ * finished — too late to stop the push it is describing. Upstream #1061, where
+ * an IncrementalReview run pushed an unprompted fix to a contributor's branch.
+ */
+function assertWritableMode(ctx: GitToolContext, toolName: string): void {
+  // optional-chained: a few call paths (and tests) build a ToolContext
+  // without a toolState, and a missing mode is the permissive case anyway.
+  const mode = ctx.toolState?.selectedMode;
+  if (mode && NON_COMMITTING_MODES.has(mode)) {
+    throw new Error(
+      `${toolName} is blocked in ${mode} mode — review and plan runs must not push or commit code. ` +
+        `Finish by submitting your review or plan. ` +
+        `If this PR genuinely needs a code change, that is a separate task from reviewing it.`,
+    );
+  }
+}
+
 export function PushBranchTool(ctx: GitToolContext) {
   const defaultBranch = ctx.repo.data.default_branch || "main";
   const pushPermission = ctx.payload.push;
@@ -359,6 +393,7 @@ export function PushBranchTool(ctx: GitToolContext) {
       if (pushPermission === "disabled") {
         throw new Error("Push is disabled. This repository is configured for read-only access.");
       }
+      assertWritableMode(ctx, "push_branch");
 
       const branch = branchName || $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
       // check the resolved branch too — rev-parse could surface a weird current
@@ -1008,6 +1043,7 @@ export function DeleteBranchTool(ctx: GitToolContext) {
             "Current mode only allows pushing to non-protected branches.",
         );
       }
+      assertWritableMode(ctx, "delete_branch");
 
       // delete_branch is already gated on push: enabled, but also block the
       // refs/heads/... and symbolic-ref forms so this tool can't be tricked
@@ -1065,6 +1101,7 @@ export function PushTagsTool(ctx: GitToolContext) {
             "Current mode only allows pushing branches.",
         );
       }
+      assertWritableMode(ctx, "push_tags");
 
       validateTagName(params.tag);
       const pushArgs = [...(params.force ? ["-f"] : []), "origin", `refs/tags/${params.tag}`];

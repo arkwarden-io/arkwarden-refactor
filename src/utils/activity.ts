@@ -30,6 +30,41 @@ function isMonitorDebugEnabled(): boolean {
 export const AGENT_ACTIVITY_TIMEOUT_MS = 900_000;
 
 /**
+ * Budget for the window BEFORE the agent's first streamed model output,
+ * which the flat budget above cannot justify: no tool has been called yet,
+ * so there is no in-flight tool call to protect.
+ *
+ * The window it guards is a provider that accepts the request and then never
+ * completes the stream — the request goes out, and the harness sees neither a
+ * part update nor a session error, so the run looks alive while doing nothing.
+ * A per-request client timeout does NOT help: opencode reacts to one by
+ * silently RETRYING, so only a total-elapsed bound ends it.
+ *
+ * 120s is upstream's measured figure (#1129): time-to-first-model-part over 83
+ * successful runs was p50 5.6s, p90 8.4s, max 39.0s, with zero runs above 60s,
+ * so this is ~3x the observed max and ~14x p90. It is deliberately NOT sized
+ * against a time-to-first-LOGGED-line figure, which lands much later because a
+ * reasoning block is only logged once it ENDS.
+ */
+export const AGENT_FIRST_EVENT_TIMEOUT_MS = 120_000;
+
+/**
+ * E2E affordance: shorten a watchdog budget for one dispatch, so the stall
+ * path can be exercised on demand. A real provider stall is not provocable,
+ * which is how a salvage branch can ship without ever having run end to end.
+ *
+ * **Shorten-only, deliberately.** The value is clamped to the compiled budget,
+ * so an override can make the watchdog STRICTER but can never relax or disable
+ * it. That keeps this unable to manufacture the zombie run the watchdog exists
+ * to prevent, even if it is set in a customer's workflow env.
+ */
+export function watchdogBudgetMs(compiled: number, envVar: string): number {
+  const raw = Number(process.env[envVar]);
+  if (!Number.isFinite(raw) || raw <= 0) return compiled;
+  return Math.min(compiled, raw);
+}
+
+/**
  * chunks whose every non-empty line matches one of these patterns do not
  * count as agent activity. mcp-proxy SSE reconnects and provider-error
  * retries happen on their own schedule and were keeping the outer activity

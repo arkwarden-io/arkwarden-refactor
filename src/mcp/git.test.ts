@@ -73,6 +73,7 @@ type CtxOverrides = {
   prepushScript?: string | null;
   event?: Record<string, unknown>;
   refreshGitToken?: (stale: string) => Promise<string>;
+  selectedMode?: string;
 };
 
 function makeCtx(over: CtxOverrides = {}): ToolContext {
@@ -90,6 +91,7 @@ function makeCtx(over: CtxOverrides = {}): ToolContext {
       pushUrl: "pushUrl" in over ? over.pushUrl : "https://github.com/o/r.git",
       pushDest: over.pushDest,
       prepushFailureCount: over.prepushFailureCount ?? 0,
+      selectedMode: over.selectedMode,
     },
   } as unknown as ToolContext;
 }
@@ -1251,5 +1253,55 @@ describe("push_branch tool", () => {
       expect(mocks.executeLifecycleHook).not.toHaveBeenCalled();
       expect(textOf(result)).toContain("prepush hook skipped");
     });
+  });
+});
+
+describe("non-committing modes block the authenticated write tools (upstream #1061)", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  // `select_mode` sets the behavioural mode DURING the run, after the tool set
+  // is registered — so these tools cannot be withheld at build time and must
+  // refuse at call time instead. The post-run dirty-tree gate reads the same
+  // set, but only after the agent has finished: too late to stop the push.
+  it("blocks push_branch in Review mode", async () => {
+    const t = PushBranchTool(makeCtx({ push: "enabled", selectedMode: "Review" }));
+    const result = await runTool(t, {});
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("push_branch is blocked in Review mode");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("blocks delete_branch in Plan mode", async () => {
+    const t = DeleteBranchTool(makeCtx({ push: "enabled", selectedMode: "Plan" }));
+    const result = await runTool(t, { branchName: "feature" });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("delete_branch is blocked in Plan mode");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("blocks push_tags in IncrementalReview mode", async () => {
+    const t = PushTagsTool(makeCtx({ push: "enabled", selectedMode: "IncrementalReview" }));
+    const result = await runTool(t, { tag: "v1.0.0", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("push_tags is blocked in IncrementalReview mode");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("allows push_tags in a committing mode", async () => {
+    mocks.$git.mockResolvedValueOnce({ stdout: "", stderr: "" });
+    const t = PushTagsTool(makeCtx({ push: "enabled", selectedMode: "Remediate" }));
+    const result = await runTool(t, { tag: "v1.0.0", force: false });
+    expect(result.isError).toBeUndefined();
+  });
+
+  // an undefined mode means `select_mode` has not been called yet; the block
+  // only fires once a review/plan mode is actually committed to.
+  it("allows push_tags before a mode has been selected", async () => {
+    mocks.$git.mockResolvedValueOnce({ stdout: "", stderr: "" });
+    const t = PushTagsTool(makeCtx({ push: "enabled" }));
+    const result = await runTool(t, { tag: "v1.0.1", force: false });
+    expect(result.isError).toBeUndefined();
   });
 });

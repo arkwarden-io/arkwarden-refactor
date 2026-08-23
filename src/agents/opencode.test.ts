@@ -40,7 +40,11 @@ import { SessionLabeler } from "#app/agents/sessionLabeler";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
-import { AGENT_ACTIVITY_TIMEOUT_MS } from "#app/utils/activity";
+import {
+  AGENT_ACTIVITY_TIMEOUT_MS,
+  AGENT_FIRST_EVENT_TIMEOUT_MS,
+  watchdogBudgetMs,
+} from "#app/utils/activity";
 import { installCodexAuth } from "#app/utils/codexHome";
 import { OPENTOFU_MCP_URL } from "#app/utils/opentofuMcp";
 import { TERRAFORM_MCP_IMAGE } from "#app/utils/terraformMcp";
@@ -501,8 +505,11 @@ function makeRunnerCtx(client: FakeClient, overrides?: Partial<RunnerContext>): 
     currentTurn: null,
     eventCount: 0,
     lastEventAt: performance.now(),
+    sawModelOutput: false,
+    promptMessageID: undefined,
     taskDispatchByCallID: new Map(),
     loggedToolCallIDs: new Set(),
+    mcpToolCalls: 0,
     lastTodoUpdateEndMs: 0,
     recentStderr: [],
     diagnostic: {
@@ -1568,7 +1575,7 @@ describe("startInnerActivityWatchdog", () => {
       const watchdog = startInnerActivityWatchdog({
         ctx,
         timeoutMs: AGENT_ACTIVITY_TIMEOUT_MS,
-        abortController,
+        abortTurn: () => abortController.abort(),
       });
 
       vi.advanceTimersByTime(5_000);
@@ -1595,7 +1602,7 @@ describe("startInnerActivityWatchdog", () => {
       const watchdog = startInnerActivityWatchdog({
         ctx,
         timeoutMs: AGENT_ACTIVITY_TIMEOUT_MS,
-        abortController,
+        abortTurn: () => abortController.abort(),
       });
 
       ctx.lastEventAt = performance.now();
@@ -1872,5 +1879,183 @@ describe("opencode.run", () => {
     expect(todoTracker.cancel).toHaveBeenCalled();
     expect(todoTracker.flush).not.toHaveBeenCalled();
     expect(proc.kill).toHaveBeenCalled();
+  });
+});
+
+describe("pre-first-token budget (upstream #1129)", () => {
+  // `session.prompt` publishes the prompt we just SENT back as a text part
+  // before the provider is contacted, so "any part arrived" is the wrong
+  // signal — gating on it lets a silent provider run to the flat budget.
+  it("does not count our own prompt echo as model output", async () => {
+    const ctx = makeRunnerCtx(makeClient());
+    ctx.currentTurn = newTurn();
+    await dispatchEvent(ctx, partUpdated(sdkTextPart("the prompt", ORCH_SESSION)));
+    expect(ctx.sawModelOutput).toBe(false);
+  });
+
+  it("counts a text part on a later message as model output", async () => {
+    const ctx = makeRunnerCtx(makeClient());
+    ctx.currentTurn = newTurn();
+    await dispatchEvent(ctx, partUpdated(sdkTextPart("the prompt", ORCH_SESSION)));
+    const reply = {
+      ...sdkTextPart("the answer", ORCH_SESSION),
+      messageID: "msg_2",
+    } as unknown as Part;
+    await dispatchEvent(ctx, partUpdated(reply));
+    expect(ctx.sawModelOutput).toBe(true);
+  });
+
+  it("counts a non-text part as model output even as the first part", async () => {
+    const ctx = makeRunnerCtx(makeClient());
+    ctx.currentTurn = newTurn();
+    await dispatchEvent(
+      ctx,
+      partUpdated({
+        id: "prt_step",
+        sessionID: ORCH_SESSION,
+        messageID: "msg_1",
+        type: "step-start",
+      } as unknown as Part),
+    );
+    expect(ctx.sawModelOutput).toBe(true);
+  });
+
+  it("fires at the tight budget before any model output", () => {
+    vi.useFakeTimers();
+    try {
+      const onActivityTimeout = vi.fn();
+      const ctx = makeRunnerCtx(makeClient(), { onActivityTimeout });
+      // idle past the FIRST-EVENT budget but far short of the flat one.
+      ctx.lastEventAt = performance.now() - AGENT_FIRST_EVENT_TIMEOUT_MS - 5_000;
+      const abortController = new AbortController();
+      const watchdog = startInnerActivityWatchdog({
+        ctx,
+        timeoutMs: AGENT_ACTIVITY_TIMEOUT_MS,
+        abortTurn: () => abortController.abort(),
+      });
+
+      vi.advanceTimersByTime(5_000);
+      expect(abortController.signal.aborted).toBe(true);
+      expect(ctx.diagnostic.sawModelOutput).toBe(false);
+      expect(ctx.diagnostic.idleSec).toBeGreaterThanOrEqual(120);
+      watchdog.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds the flat budget once the model has produced output", () => {
+    vi.useFakeTimers();
+    try {
+      const onActivityTimeout = vi.fn();
+      const ctx = makeRunnerCtx(makeClient(), { onActivityTimeout });
+      ctx.sawModelOutput = true;
+      ctx.lastEventAt = performance.now() - AGENT_FIRST_EVENT_TIMEOUT_MS - 5_000;
+      const abortController = new AbortController();
+      const watchdog = startInnerActivityWatchdog({
+        ctx,
+        timeoutMs: AGENT_ACTIVITY_TIMEOUT_MS,
+        abortTurn: () => abortController.abort(),
+      });
+
+      vi.advanceTimersByTime(5_000);
+      expect(abortController.signal.aborted).toBe(false);
+      expect(onActivityTimeout).not.toHaveBeenCalled();
+      watchdog.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("watchdog re-arm and per-turn abort", () => {
+  // The watchdog used to abort the ONE run-scoped controller shared by the
+  // initial turn, every resume and the SSE event loop. An AbortController is
+  // one-shot, so after it fired every later prompt rejected as already-aborted
+  // and the post-run resume loop was structurally dead.
+  it("aborts only the turn controller, leaving the run controller live", () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = makeRunnerCtx(makeClient());
+      ctx.lastEventAt = performance.now() - AGENT_FIRST_EVENT_TIMEOUT_MS - 5_000;
+      const runController = new AbortController();
+      const turnController = new AbortController();
+      const watchdog = startInnerActivityWatchdog({
+        ctx,
+        timeoutMs: AGENT_ACTIVITY_TIMEOUT_MS,
+        abortTurn: () => turnController.abort(),
+      });
+
+      vi.advanceTimersByTime(5_000);
+      expect(turnController.signal.aborted).toBe(true);
+      expect(runController.signal.aborted).toBe(false);
+      expect(watchdog.firedThisTurn()).toBe(true);
+      watchdog.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The clock must be reset WITH the latch: `lastEventAt` only advances on model
+  // output, so a salvage turn would otherwise inherit the full stalled interval
+  // and be aborted on the very next tick, before the provider could answer.
+  it("armForTurn clears the latch and resets the idle clock", () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = makeRunnerCtx(makeClient());
+      ctx.lastEventAt = performance.now() - AGENT_FIRST_EVENT_TIMEOUT_MS - 5_000;
+      let aborts = 0;
+      const watchdog = startInnerActivityWatchdog({
+        ctx,
+        timeoutMs: AGENT_ACTIVITY_TIMEOUT_MS,
+        abortTurn: () => {
+          aborts++;
+        },
+      });
+
+      vi.advanceTimersByTime(5_000);
+      expect(aborts).toBe(1);
+      expect(watchdog.firedThisTurn()).toBe(true);
+
+      watchdog.armForTurn();
+      expect(watchdog.firedThisTurn()).toBe(false);
+
+      // the salvage turn now gets its own full budget rather than inheriting
+      // the stalled one.
+      vi.advanceTimersByTime(5_000);
+      expect(aborts).toBe(1);
+      watchdog.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("watchdogBudgetMs", () => {
+  const ENV = "INFRAWEAVER_E2E_ACTIVITY_TIMEOUT_MS";
+  afterEach(() => {
+    delete process.env[ENV];
+  });
+
+  it("returns the compiled budget when unset", () => {
+    expect(watchdogBudgetMs(900_000, ENV)).toBe(900_000);
+  });
+
+  it("shortens to the override", () => {
+    process.env[ENV] = "5000";
+    expect(watchdogBudgetMs(900_000, ENV)).toBe(5_000);
+  });
+
+  // shorten-only: the override can make the watchdog stricter but must never be
+  // able to relax or disable it, or it could manufacture the zombie run the
+  // watchdog exists to prevent.
+  it("refuses to relax the compiled budget", () => {
+    process.env[ENV] = "9000000";
+    expect(watchdogBudgetMs(900_000, ENV)).toBe(900_000);
+  });
+
+  it.each(["0", "-1", "abc", ""])("ignores the unusable override %j", (raw) => {
+    process.env[ENV] = raw;
+    expect(watchdogBudgetMs(900_000, ENV)).toBe(900_000);
   });
 });

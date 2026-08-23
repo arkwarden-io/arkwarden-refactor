@@ -37,7 +37,7 @@
  * answer does not change when someone publishes a release.
  */
 
-import semver from "semver";
+import { findMinimumForRange, type SemVer, satisfies } from "verkit";
 import { parseModuleBlocks, splitModuleSource } from "#app/mcp/modules";
 import { terraformConstraintToRange } from "#app/mcp/terraform/currency";
 import { parseRequiredProviders } from "#app/mcp/terraform/scanners";
@@ -57,7 +57,7 @@ const MAX_PROBE_MAJOR = 40;
 /**
  * Which majors a Terraform constraint admits, or null when it cannot be parsed.
  *
- * The floor comes from `semver.minVersion`, not from probing. Probing each
+ * The floor comes from `findMinimumForRange`, not from probing. Probing each
  * major at `N.0.0` alone silently reports NOTHING for a narrow constraint —
  * `~> 5.1.2` is `>=5.1.2 <5.2.0`, which contains neither `5.0.0` nor `5.9999.x`
  * — and a constraint that appears to admit no majors would read as "does not
@@ -95,9 +95,9 @@ function probeMajors(constraint: string | null | undefined, stopAfter: number): 
   if (!text) return null;
   const range = terraformConstraintToRange(text);
   if (!range) return null;
-  let floor: semver.SemVer | null;
+  let floor: SemVer | null;
   try {
-    floor = semver.minVersion(range);
+    floor = findMinimumForRange(range);
   } catch {
     return null;
   }
@@ -105,7 +105,7 @@ function probeMajors(constraint: string | null | undefined, stopAfter: number): 
   const out = [floor.major];
   for (let major = floor.major + 1; major <= MAX_PROBE_MAJOR; major++) {
     if (out.length >= stopAfter) break;
-    if (semver.satisfies(`${major}.0.0`, range)) out.push(major);
+    if (satisfies(`${major}.0.0`, range)) out.push(major);
   }
   return out;
 }

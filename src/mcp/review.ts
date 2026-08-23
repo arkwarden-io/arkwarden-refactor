@@ -255,6 +255,54 @@ export function duplicateReviewDecision(params: {
 }
 
 /**
+ * Verdict markers the review prompt mandates as the FIRST characters of a
+ * review body (see `src/modes/review.ts`). Their presence is the cheapest
+ * reliable proof that a body is a real review rather than a probe payload.
+ */
+export const VERDICT_MARKERS = ["> ✅", "> ℹ️", "> [!IMPORTANT]", "> [!CAUTION]"];
+
+/**
+ * Shortest body accepted without a verdict marker. The margin is thin on
+ * purpose: upstream's incident data puts the longest observed placeholder at
+ * `Simple review body` (18) and the shortest legitimate body at
+ * `No new issues found.` (20, which GPT emits bare). A higher floor refuses
+ * real reviews.
+ */
+const MIN_UNMARKED_BODY_LENGTH = 20;
+
+/**
+ * Placeholder wording that clears the length floor — `test retry placeholder`
+ * is 22 chars. Matched only against SHORT unmarked bodies, so a real review
+ * discussing a test file is never at risk.
+ */
+const PLACEHOLDER_PATTERN = /\b(test|testing|placeholder|temp|foo|bar|asdf|dummy|sample)\b/i;
+
+/** bodies below this length are scanned for placeholder wording. */
+const PLACEHOLDER_SCAN_LENGTH = 50;
+
+/**
+ * Reject placeholder review bodies at the tool boundary.
+ *
+ * Every successful `create_pull_request_review` call posts a permanent,
+ * publicly visible review that no tool we expose can retract
+ * (`edit_issue_comment` 404s on a review id). A weak model that cannot get a
+ * real submission through eventually PROBES the tool with a minimal payload to
+ * test whether it works at all — `test`, `test body`, `placeholder`, `foo` —
+ * and that probe lands on a contributor's PR. Upstream #1057 traced 27 such
+ * reviews across 10 public repos. The tool description already says never to
+ * submit test reviews; a prompt instruction is not a control.
+ *
+ * A body carrying a verdict marker is always accepted — `> ✅ No new issues
+ * found.` is a legitimate 24-char review.
+ */
+export function isDegenerateReviewBody(body: string): boolean {
+  const trimmed = body.trim();
+  if (VERDICT_MARKERS.some((marker) => trimmed.startsWith(marker))) return false;
+  if (trimmed.length < MIN_UNMARKED_BODY_LENGTH) return true;
+  return trimmed.length < PLACEHOLDER_SCAN_LENGTH && PLACEHOLDER_PATTERN.test(trimmed);
+}
+
+/**
  * decide whether to skip a review submission before any network call.
  *
  * GitHub rejects `event: "COMMENT"` reviews with no body and no inline comments
@@ -263,6 +311,13 @@ export function duplicateReviewDecision(params: {
  *   1. `!approved` + empty body/comments: agent's "no issues found" result.
  *      skipping preserves the agent's intent (nothing to post is a fine
  *      outcome for a review run) without a spurious 422.
+ *      this shape is AMBIGUOUS: it is equally the signature of a weak model
+ *      that meant to submit a real review but dropped `body` from the tool
+ *      call. the skip reason must therefore describe the empty PAYLOAD, not
+ *      assert an empty VERDICT — a reason reading "no issues found" reads as
+ *      success to the agent, so it retries blind, and upstream #1057 saw a
+ *      model loop ~15 times against that wording before probing the tool with
+ *      `body: "test"`. that probe posted permanently to a contributor's PR.
  *   2. `approved` + `!prApproveEnabled` + empty body/comments: the runtime
  *      downgrades APPROVE to COMMENT when prApproveEnabled is off, and the
  *      resulting empty-COMMENT is exactly the shape GitHub 422s. skipping
@@ -295,7 +350,15 @@ export function reviewSkipDecision(params: {
   if (!params.approved) {
     return {
       kind: "no-issues",
-      reason: "no issues found — nothing to post",
+      reason:
+        "this call carried neither `body` nor `comments`, so nothing was posted. " +
+        "if you found no issues, you are done — do not call this tool again. " +
+        "if you meant to submit a review, the `body` parameter was missing from your tool call: " +
+        "resend it with `body` set to the full review text. " +
+        "if a resend drops `body` again, do not keep retrying and do not probe with placeholder text — " +
+        "write the review into `create_issue_comment` instead, which takes the same text under a " +
+        "smaller schema and is editable after posting. " +
+        "every successful call here posts a permanent, publicly visible review.",
     };
   }
   if (!params.prApproveEnabled) {
@@ -327,11 +390,14 @@ export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
 // one-shot review tool
 export const CreatePullRequestReview = type({
   pull_number: type.number.describe("The pull request number to review"),
-  body: type.string
-    .describe(
-      "1-2 sentence high-level summary with urgency level, critical callouts, and feedback about code outside the diff. Specific feedback on diff lines goes in 'comments' array.",
-    )
-    .optional(),
+  // REQUIRED on purpose, not because an empty review is invalid — pass "" for
+  // that. Models emitting tool calls under a broken constrained decoder drop
+  // OPTIONAL parameters and keep required ones; in upstream #1057's incident
+  // log every required parameter survived and this one, while optional,
+  // vanished ~15 calls running. Required-ness is the only pressure that held.
+  body: type.string.describe(
+    "1-2 sentence high-level summary with urgency level, critical callouts, and feedback about code outside the diff. Specific feedback on diff lines goes in 'comments' array. ALWAYS pass this parameter — pass an empty string \"\" when approving with no commentary, never omit it.",
+  ),
   approved: type.boolean
     .describe(
       `Set to true to submit as an approval. Use for \`> ✅ No new issues found.\` reviews where the PR is mergeable as-is and nothing in the body warrants code changes — approving also suppresses the Fix-button footer affordance so users don't dispatch a fix run on non-actionable feedback. Reserve approved: false for \`> ℹ️ ...\` (minor suggestions inline). Defaults to false (comment-only review). Mutually exclusive with request_changes. Approval is REJECTED while any unresolved ${PRODUCT_NAME} review thread remains open on the PR (not just the latest commit's diff): resolve the threads the current code addresses (reply + resolve_review_thread) first, or submit a non-approving review if a real issue remains.`,
@@ -418,6 +484,19 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       if (body) body = fixDoubleEscapedString(body);
+
+      // a review posts permanently and cannot be retracted by any tool we
+      // expose, so a placeholder probe is unrecoverable. THROWN, not skipped,
+      // so the agent sees a failure it can act on rather than a success it can
+      // repeat. see isDegenerateReviewBody.
+      if (body && isDegenerateReviewBody(body)) {
+        throw new Error(
+          `refusing to submit a review whose body looks like placeholder text: ${JSON.stringify(body)}. ` +
+            `every submitted review is permanent and publicly visible on the contributor's PR — never probe this tool with test content. ` +
+            `if the tool has been rejecting your submissions, the cause is your payload, not the tool: re-send with \`body\` set to the full review text, ` +
+            `opening with a verdict marker (${VERDICT_MARKERS.join(", ")}).`,
+        );
+      }
 
       // set issue context (PRs are issues)
       ctx.toolState.issueNumber = pull_number;

@@ -13,6 +13,7 @@ import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
+import { createProcessOutputActivityTimeout } from "#app/utils/activity";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
 import { log } from "#app/utils/cli";
@@ -77,6 +78,7 @@ vi.mock("#app/mcp/server", () => ({
     token: "mcp-token",
     [Symbol.asyncDispose]: vi.fn(async () => {}),
   })),
+  orchestratorToolNames: vi.fn(() => ["push_branch", "create_pull_request", "select_mode"]),
   subagentDeniedToolNames: vi.fn(() => ["push_branch", "create_pull_request"]),
 }));
 vi.mock("#app/modes", () => ({ computeModes: vi.fn(() => []) }));
@@ -746,7 +748,11 @@ describe("main – agent run plumbing", () => {
     expect(log.debug).toHaveBeenCalledWith(expect.stringContaining("progress update failed"));
   });
 
-  it("stops the MCP server once when the inner activity timeout fires", async () => {
+  // The MCP teardown is DEFERRED into the safety-net timer rather than run on
+  // the watchdog tick. Tearing it down immediately is what made the salvage
+  // re-prompt in `agents/opencode.ts` useless: it landed on a dead MCP server,
+  // so the recovered turn had no tools to submit its work with.
+  it("arms the safety net without tearing down the MCP server", async () => {
     const dispose = vi.fn(async () => {});
     vi.mocked(startMcpHttpServer).mockResolvedValueOnce({
       url: "http://127.0.0.1:7777/mcp",
@@ -762,29 +768,119 @@ describe("main – agent run plumbing", () => {
     const result = await main();
 
     expect(result.success).toBe(true);
-    // once from the inner-timeout handler + once from the `await using` cleanup
-    expect(dispose).toHaveBeenCalledTimes(2);
+    // only the `await using` cleanup — the handler no longer disposes.
+    expect(dispose).toHaveBeenCalledTimes(1);
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining("inner activity timeout fired"));
   });
 
-  it("logs when the fire-and-forget MCP stop after the inner kill fails", async () => {
-    const dispose = vi.fn(async () => {});
-    dispose.mockRejectedValueOnce(new Error("already closed"));
-    vi.mocked(startMcpHttpServer).mockResolvedValueOnce({
-      url: "http://127.0.0.1:7777/mcp",
-      token: "mcp-token",
-      [Symbol.asyncDispose]: dispose,
-    });
-    agent = makeAgent("opencode", async (params) => {
-      params.onActivityTimeout?.();
-      return { success: true };
-    });
+  it("tears down the MCP server and forces exit once the safety net elapses", async () => {
+    vi.useFakeTimers();
+    try {
+      const dispose = vi.fn(async () => {});
+      const forceReject = vi.fn();
+      vi.mocked(startMcpHttpServer).mockResolvedValueOnce({
+        url: "http://127.0.0.1:7777/mcp",
+        token: "mcp-token",
+        [Symbol.asyncDispose]: dispose,
+      });
+      vi.mocked(createProcessOutputActivityTimeout).mockReturnValueOnce({
+        promise: new Promise<never>(() => {}),
+        stop: vi.fn(),
+        forceReject,
+      });
+      let release: (() => void) | undefined;
+      agent = makeAgent("opencode", async (params) => {
+        params.onActivityTimeout?.();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { success: true };
+      });
 
-    await main();
+      const resultPromise = main();
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1);
 
-    expect(log.debug).toHaveBeenCalledWith(
-      expect.stringContaining("mcp server stop after inner kill failed: already closed"),
-    );
+      expect(dispose).toHaveBeenCalled();
+      expect(forceReject).toHaveBeenCalledWith(expect.stringContaining("forcing exit"));
+      release?.();
+      await resultPromise;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("logs when the deferred MCP stop fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const dispose = vi.fn(async () => {});
+      dispose.mockRejectedValueOnce(new Error("already closed"));
+      vi.mocked(startMcpHttpServer).mockResolvedValueOnce({
+        url: "http://127.0.0.1:7777/mcp",
+        token: "mcp-token",
+        [Symbol.asyncDispose]: dispose,
+      });
+      let release: (() => void) | undefined;
+      agent = makeAgent("opencode", async (params) => {
+        params.onActivityTimeout?.();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { success: true };
+      });
+
+      const resultPromise = main();
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1);
+
+      expect(log.debug).toHaveBeenCalledWith(
+        expect.stringContaining("mcp server stop after inner kill failed: already closed"),
+      );
+      release?.();
+      await resultPromise;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // the counterpart handshake: a turn that comes back stands the net down, so a
+  // run that is legitimately salvaging is never force-exited.
+  it("stands the safety net down when a turn recovers", async () => {
+    vi.useFakeTimers();
+    try {
+      const dispose = vi.fn(async () => {});
+      const forceReject = vi.fn();
+      vi.mocked(startMcpHttpServer).mockResolvedValueOnce({
+        url: "http://127.0.0.1:7777/mcp",
+        token: "mcp-token",
+        [Symbol.asyncDispose]: dispose,
+      });
+      vi.mocked(createProcessOutputActivityTimeout).mockReturnValueOnce({
+        promise: new Promise<never>(() => {}),
+        stop: vi.fn(),
+        forceReject,
+      });
+      let release: (() => void) | undefined;
+      agent = makeAgent("opencode", async (params) => {
+        params.onActivityTimeout?.();
+        params.onTurnRecovered?.();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { success: true };
+      });
+
+      const resultPromise = main();
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1);
+
+      expect(forceReject).not.toHaveBeenCalled();
+      expect(dispose).not.toHaveBeenCalled();
+      expect(log.info).toHaveBeenCalledWith(
+        expect.stringContaining("safety net stood down — turn recovered"),
+      );
+      release?.();
+      await resultPromise;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("races only the activity timeout when --notimeout is set", async () => {

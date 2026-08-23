@@ -24,8 +24,23 @@ import {
 } from "#app/utils/openaiCompatible";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/vertex";
 
+/**
+ * Credentials the Claude Code harness can authenticate with.
+ *
+ * `ANTHROPIC_AUTH_TOKEN` is claude-code's gateway bearer. It belongs here and
+ * NOWHERE else: the catalog's `anthropic.envVars` feeds `getModelEnvVars`,
+ * which gates the OPENCODE path, and opencode cannot use this variable. Without
+ * it an Anthropic-model run whose only credential is a gateway token fell
+ * through to step 5 below, handed the run to opencode, and died on the
+ * "no API key found" CTA — bypassing the user's gateway entirely rather than
+ * merely failing to see it (upstream #1245).
+ */
 function hasClaudeCodeAuth(): boolean {
-  return hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN") || hasEnvVar("ANTHROPIC_API_KEY");
+  return (
+    hasEnvVar("CLAUDE_CODE_OAUTH_TOKEN") ||
+    hasEnvVar("ANTHROPIC_API_KEY") ||
+    hasEnvVar("ANTHROPIC_AUTH_TOKEN")
+  );
 }
 
 function hasBedrockAuth(): boolean {

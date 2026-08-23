@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  type AgentDiagnostic,
-  formatAgentHangBody,
-} from "#app/utils/agentHangReport";
+import { type AgentDiagnostic, formatAgentHangBody } from "#app/utils/agentHangReport";
 
-function makeDiagnostic(
-  overrides: Partial<AgentDiagnostic> = {},
-): AgentDiagnostic {
+function makeDiagnostic(overrides: Partial<AgentDiagnostic> = {}): AgentDiagnostic {
   return {
     label: "Infraweaver",
     recentStderr: [],
@@ -55,9 +50,7 @@ describe("formatAgentHangBody", () => {
       errorMessage: "spawn exited with code 7",
     });
     expect(body).toContain("**Infraweaver failed**");
-    expect(body).toContain(
-      "The agent exited unexpectedly: spawn exited with code 7",
-    );
+    expect(body).toContain("The agent exited unexpectedly: spawn exited with code 7");
   });
 
   it("includes the provider-error label as a likely cause in the headline", () => {
@@ -150,10 +143,7 @@ describe("formatAgentHangBody billing-exhausted branch", () => {
     const body = formatAgentHangBody({
       diagnostic: makeDiagnostic({
         lastProviderError: "provider billing exhausted",
-        recentStderr: [
-          "some noise",
-          `error: out of credits, visit ${url} to top up`,
-        ],
+        recentStderr: ["some noise", `error: out of credits, visit ${url} to top up`],
       }),
       isHang: true,
       errorMessage: "no output for 300s",
@@ -215,5 +205,65 @@ describe("formatAgentHangBody billing-exhausted branch", () => {
     });
     expect(body).toContain("<details><summary>Recent agent stderr</summary>");
     expect(body).toContain("insufficient balance");
+  });
+});
+
+describe("formatAgentHangBody — silent-provider stall (upstream #1129)", () => {
+  // `eventCount` cannot answer "did the model produce anything": our own prompt
+  // echo and session lifecycle events land before the provider is contacted, so
+  // it is never 0 on a live stream. `sawModelOutput` is the structural answer.
+  it("names the stall when no model output arrived, despite events having flowed", () => {
+    const body = formatAgentHangBody({
+      diagnostic: makeDiagnostic({ eventCount: 4, sawModelOutput: false }),
+      isHang: true,
+      errorMessage: "activity timeout",
+    });
+    expect(body).toContain("The model produced no output at all before the stall");
+  });
+
+  it("falls back to the event count once the model has produced output", () => {
+    const body = formatAgentHangBody({
+      diagnostic: makeDiagnostic({ eventCount: 4, sawModelOutput: true }),
+      isHang: true,
+      errorMessage: "activity timeout",
+    });
+    expect(body).toContain("4 events were processed before the failure.");
+    expect(body).not.toContain("The model produced no output");
+  });
+
+  // a named provider error already explains the failure in the headline; the
+  // stall and reachability nudges would contradict it.
+  it("suppresses the stall copy when a provider error names the cause", () => {
+    const body = formatAgentHangBody({
+      diagnostic: makeDiagnostic({
+        eventCount: 0,
+        sawModelOutput: false,
+        lastProviderError: "provider auth rejected",
+      }),
+      isHang: true,
+      errorMessage: "activity timeout",
+    });
+    expect(body).toContain("No events were emitted before the failure.");
+    expect(body).not.toContain("The model produced no output");
+  });
+
+  // the watchdog records the span structurally because the reject string it
+  // raises carries only prose — parsing it back dropped the duration entirely.
+  it("prefers the structural idleSec over parsing the error message", () => {
+    const body = formatAgentHangBody({
+      diagnostic: makeDiagnostic({ idleSec: 125, sawModelOutput: true, eventCount: 1 }),
+      isHang: true,
+      errorMessage: "aborted in-flight prompt",
+    });
+    expect(body).toContain("stopped emitting events for 125s");
+  });
+
+  it("still parses idle seconds out of a reject string that embeds them", () => {
+    const body = formatAgentHangBody({
+      diagnostic: makeDiagnostic({ sawModelOutput: true, eventCount: 1 }),
+      isHang: true,
+      errorMessage: "activity timeout: no output for 302s",
+    });
+    expect(body).toContain("stopped emitting events for 302s");
   });
 });

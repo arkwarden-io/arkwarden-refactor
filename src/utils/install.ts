@@ -1,17 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  createWriteStream,
-  existsSync,
-  readFileSync,
-} from "node:fs";
+import { chmodSync, createWriteStream, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import semver from "semver";
+import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
-import { restoreTarball, saveTarball } from "#app/utils/tarballCache";
 import { getTempDir } from "#app/utils/env";
+import { restoreTarball, saveTarball } from "#app/utils/tarballCache";
 
 // generous ceiling sized for the biggest artifact (a full CLI tarball on a
 // slow runner) — a stalled CDN must fail the install instead of hanging the
@@ -122,9 +117,7 @@ export function verifyTarballIntegrity(
  * Downloads the tarball, extracts it to a temp directory, and returns the path to the CLI executable
  * The temp directory will be cleaned up by the OS automatically
  */
-export async function installFromNpmTarball(
-  params: InstallFromNpmTarballParams,
-): Promise<string> {
+export async function installFromNpmTarball(params: InstallFromNpmTarballParams): Promise<string> {
   const tempDir = getTempDir();
 
   const extractedDir = join(tempDir, "package");
@@ -162,7 +155,7 @@ export async function installFromNpmTarball(
         // honour the range. previously this took `dist-tags.latest` for ANY
         // range, so `^1.2.3` could install 3.x — a silent major bump.
         const available = Object.keys(registryData.versions ?? {});
-        const best = semver.maxSatisfying(available, params.version);
+        const best = findMaxSatisfying(available, params.version);
         if (!best) {
           throw new Error(
             `No published version of ${params.packageName} satisfies "${params.version}"`,
@@ -222,9 +215,7 @@ export async function installFromNpmTarball(
       signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
     });
     if (!response.ok) {
-      throw new Error(
-        `Failed to download tarball: ${response.status} ${response.statusText}`,
-      );
+      throw new Error(`Failed to download tarball: ${response.status} ${response.statusText}`);
     }
 
     // Write tarball to file
@@ -238,11 +229,7 @@ export async function installFromNpmTarball(
   // alone executed. Throws (fail-closed) on mismatch or missing digest. This runs
   // on the restored path and the downloaded one alike; that identity is the whole
   // reason caching here is safe.
-  verifyTarballIntegrity(
-    tarballPath,
-    dist,
-    `${params.packageName}@${resolvedVersion}`,
-  );
+  verifyTarballIntegrity(tarballPath, dist, `${params.packageName}@${resolvedVersion}`);
 
   // Only a VERIFIED tarball is ever stored, so a future run cannot restore
   // something this run would itself have rejected.
@@ -253,9 +240,7 @@ export async function installFromNpmTarball(
       version: resolvedVersion,
     });
   }
-  log.debug(
-    `» integrity verified for ${params.packageName}@${resolvedVersion}`,
-  );
+  log.debug(`» integrity verified for ${params.packageName}@${resolvedVersion}`);
 
   // Extract tarball
   log.debug(`» extracting tarball...`);
