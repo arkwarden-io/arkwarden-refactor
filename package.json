@@ -89,6 +89,7 @@
     "upDeps": "pnpm up --latest"
   },
   "devDependencies": {
+    "@actions/cache": "^6.2.0",
     "@actions/core": "^3.0.1",
     "@anthropic-ai/claude-code": "2.1.235",
     "@biomejs/biome": "2.5.9",

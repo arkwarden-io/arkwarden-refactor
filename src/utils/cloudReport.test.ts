@@ -610,3 +610,85 @@ describe("reportToCloud", () => {
     expect(JSON.parse(init.body as string).posture).toBe("clean");
   });
 });
+
+/**
+ * The report is the ONLY write that creates a run row, and it happens once, at
+ * the very end of a run. Without a retry a single 502 lost the run entirely —
+ * not a stuck spinner, an absence. These pin the retry AND the idempotency key
+ * that makes retrying safe: without the key, a request that timed out after the
+ * server committed would be ingested twice.
+ */
+describe("reportToCloud durability", () => {
+  const state = () => toolState({ lastScanConcerns: [concern()] });
+
+  it("retries a 5xx and succeeds on a later attempt", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("", { status: 502 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("resends the SAME idempotency key on every attempt", async () => {
+    // The property the Cloud's replay check depends on. A key regenerated per
+    // attempt would look like a different report and be ingested again.
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+
+    const keys = fetchMock.mock.calls.map(
+      (call) => (call[1] as RequestInit).headers as Record<string, string>,
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]?.["idempotency-key"]).toBeTruthy();
+    expect(keys[1]?.["idempotency-key"]).toBe(keys[0]?.["idempotency-key"]);
+  });
+
+  it("does NOT retry a 4xx — that is a verdict, not a blip", async () => {
+    // Retrying a rejected enum or an expired token just repeats the same answer
+    // more slowly, and delays the run's exit for nothing.
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi.fn(async () => new Response("nope", { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up after exhausting retries without throwing", async () => {
+    // Reporting must never flip an already-successful run to failed.
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi.fn(async () => new Response("", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      reportToCloud({
+        toolState: state(),
+        repo: { owner: "o", name: "r" },
+        apiToken: "iwvr_x",
+      }),
+    ).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+  });
+});

@@ -774,3 +774,49 @@ describe("isExactVersion — a registry constraint that admits one version", () 
     expect(isExactVersion(version)).toBe(expected);
   });
 });
+
+/**
+ * The skip list is a refusal to analyse whatever is inside those directories, so
+ * it is guarded from BOTH sides: it must cover the tool caches that make a mixed
+ * repo slow, and it must not cover any name a human might have chosen for real
+ * Terraform. The second half is the one worth having a test for — over-skipping
+ * loses findings and nothing else in the suite would notice.
+ */
+describe("walk skip list", () => {
+  function treeWith(dirs: string[]): string {
+    const root = mkdtempSync(join(tmpdir(), "iw-skip-"));
+    for (const d of dirs) {
+      mkdirSync(join(root, d), { recursive: true });
+      writeFileSync(join(root, d, "main.tf"), 'resource "aws_s3_bucket" "b" {}\n');
+    }
+    return root;
+  }
+
+  it("does not descend into tool caches and dependency trees", () => {
+    const noise = [
+      "__pycache__",
+      ".pytest_cache",
+      ".mypy_cache",
+      ".ruff_cache",
+      ".tox",
+      "node_modules",
+      ".venv",
+      ".git",
+      ".terraform",
+      ".next",
+      ".gradle",
+      "cdk.out",
+    ];
+    expect(walkTfFiles(treeWith(noise))).toEqual([]);
+  });
+
+  it("still walks directories whose names merely LOOK generated", () => {
+    // Every one of these is a plausible home for hand-written Terraform —
+    // `env/prod/main.tf` is among the most common estate layouts there is, and
+    // modules do get vendored into `vendor/`. Skipping them to make a walk
+    // faster would silently stop analysing real code.
+    const real = ["env", "dist", "build", "out", "target", "vendor", "modules", "lib", "src"];
+    const found = walkTfFiles(treeWith(real));
+    expect(found.sort()).toEqual(real.map((d) => `${d}/main.tf`).sort());
+  });
+});

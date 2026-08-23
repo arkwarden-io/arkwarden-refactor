@@ -171,13 +171,14 @@ describe("detectIacLanguages", () => {
 describe("resolveLanguageScope", () => {
   const detection = {
     detected: ["terraform", "cloudformation", "dockerfile", "pulumi"] as const,
-    fileCounts: { terraform: 3, cloudformation: 1, dockerfile: 1, pulumi: 2 },
+    fileCounts: { terraform: 3, cloudformation: 1, dockerfile: 1, pulumi: 2 }, truncated: false,
   };
 
   it("auto scans every detected scannable language, and flags the unscannable ones", () => {
     const scope = resolveLanguageScope("auto", {
       detected: [...detection.detected],
       fileCounts: detection.fileCounts,
+      truncated: detection.truncated,
     });
     expect(scope.scanned).toContain("terraform");
     expect(scope.scanned).toContain("cloudformation");
@@ -192,6 +193,7 @@ describe("resolveLanguageScope", () => {
     const scope = resolveLanguageScope("terraform", {
       detected: [...detection.detected],
       fileCounts: detection.fileCounts,
+      truncated: detection.truncated,
     });
     expect(scope.scanned).toEqual(["terraform"]);
   });
@@ -200,6 +202,7 @@ describe("resolveLanguageScope", () => {
     const scope = resolveLanguageScope("cloudformation,dockerfile", {
       detected: [...detection.detected],
       fileCounts: detection.fileCounts,
+      truncated: detection.truncated,
     });
     expect(scope.scanned).toEqual([
       "terraform",
@@ -213,7 +216,7 @@ describe("resolveLanguageScope", () => {
     // a silent accept — pulumi has no static scanner in any mode.
     const scope = resolveLanguageScope("terraform,pulumi", {
       detected: ["terraform", "pulumi"],
-      fileCounts: { terraform: 1, pulumi: 2 },
+      fileCounts: { terraform: 1, pulumi: 2 }, truncated: false,
     });
     expect(scope.scanned).not.toContain("pulumi");
     expect(scope.unsupported.map((u) => u.language)).toEqual(["pulumi"]);
@@ -223,6 +226,7 @@ describe("resolveLanguageScope", () => {
     const scope = resolveLanguageScope("cloudformation,klingon", {
       detected: [...detection.detected],
       fileCounts: detection.fileCounts,
+      truncated: detection.truncated,
     });
     expect(scope.unknown_tokens).toEqual(["klingon"]);
     expect(scope.scanned).toContain("cloudformation");
@@ -231,7 +235,7 @@ describe("resolveLanguageScope", () => {
   it("defaults to auto when unset", () => {
     const scope = resolveLanguageScope(undefined, {
       detected: ["terraform", "kubernetes"],
-      fileCounts: { terraform: 1, kubernetes: 1 },
+      fileCounts: { terraform: 1, kubernetes: 1 }, truncated: false,
     });
     expect(scope.scanned).toEqual(["terraform", "kubernetes"]);
   });
@@ -240,7 +244,7 @@ describe("resolveLanguageScope", () => {
 describe("applyScannerAvailability", () => {
   const scope = resolveLanguageScope("terraform,bicep,kubernetes", {
     detected: ["terraform", "bicep", "kubernetes"],
-    fileCounts: { terraform: 1, bicep: 1, kubernetes: 1 },
+    fileCounts: { terraform: 1, bicep: 1, kubernetes: 1 }, truncated: false,
   });
 
   it("moves a language to unsupported when its only covering scanner didn't run", () => {
@@ -338,5 +342,58 @@ describe("languageOfConcern + inLanguageScope", () => {
     expect(keep({ language: "kubernetes", location: { file: "d.yaml" } })).toBe(
       false,
     );
+  });
+});
+
+/**
+ * Terraform rarely lives alone. The repo that has `.tf` beside a dozen Python
+ * Lambdas is the ordinary case, not the exotic one, and detection has to survive
+ * it — because what detection misses, checkov is never told to scan, and those
+ * findings do not come back as a gap. They simply are not there.
+ */
+describe("detection in a repo that is not only Terraform", () => {
+  function mixedRepo(): string {
+    const dir = mkdtempSync(join(tmpdir(), "iw-mixed-"));
+    // application code, in quantity, sorted BEFORE the manifests below
+    mkdirSync(join(dir, "aaa-lambdas", "src"), { recursive: true });
+    for (let i = 0; i < 30; i++) {
+      writeFileSync(join(dir, "aaa-lambdas", "src", `h${i}.py`), "def handler(e, c):\n    return 1\n");
+    }
+    // ...and the IaC that must still be found behind it
+    mkdirSync(join(dir, "zzz-k8s"), { recursive: true });
+    writeFileSync(join(dir, "zzz-k8s", "deploy.yaml"), "apiVersion: apps/v1\nkind: Deployment\n");
+    writeFileSync(join(dir, "zzz-k8s", "Dockerfile"), "FROM alpine:3.20\n");
+    return dir;
+  }
+
+  it("does not let application code crowd out the IaC behind it", () => {
+    // A budget smaller than the pile of .py files. Before, every one of them
+    // drew down this cap and detection stopped before `zzz-k8s` — checkov then
+    // ran without `--framework kubernetes` and reported nothing about it.
+    const d = detectIacLanguages(mixedRepo(), { fileCap: 5 });
+    expect(d.detected).toContain("kubernetes");
+    expect(d.detected).toContain("dockerfile");
+    expect(d.truncated).toBe(false);
+  });
+
+  it("widens checkov to the frameworks that mixed repo actually needs", () => {
+    // the consequence the test above exists for, stated end to end.
+    const frameworks = checkovFrameworksFor(detectIacLanguages(mixedRepo(), { fileCap: 5 }).detected);
+    expect(frameworks).toContain("kubernetes");
+    expect(frameworks).toContain("dockerfile");
+    expect(frameworks).toContain("terraform");
+  });
+
+  it("counts only classified files, so irrelevant ones cost nothing", () => {
+    const d = detectIacLanguages(mixedRepo());
+    const total = Object.values(d.fileCounts).reduce((n, v) => n + (v ?? 0), 0);
+    expect(total).toBe(2); // the manifest and the Dockerfile; not the 30 .py files
+  });
+
+  it("says so when a bound really did stop the walk", () => {
+    // The honest half: the budget still exists, and hitting it is reported
+    // rather than passed off as a complete inventory.
+    const d = detectIacLanguages(mixedRepo(), { visitBudget: 3 });
+    expect(d.truncated).toBe(true);
   });
 });

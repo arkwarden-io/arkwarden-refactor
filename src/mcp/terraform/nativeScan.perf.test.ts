@@ -26,6 +26,15 @@
  * for), but it should be a decision, with the new number written down here,
  * rather than a silent drift. Do not raise it to make a red run green without
  * knowing which of the two happened.
+ *
+ * NEVER SATISFY THIS TEST BY ANALYSING LESS. It is a budget on REDUNDANT work —
+ * the same text walked twice for the same answer — and nothing else. A rule that
+ * needs to look at the tree is not the problem this guards against; a rule that
+ * looks at it a second time because nobody noticed the first is. If a new check
+ * genuinely requires another pass, the correct response is to raise the ceiling
+ * and record why, never to drop, narrow, or weaken the check. A scan that is
+ * fast because it stopped looking is the worst outcome available here, and it
+ * would pass every assertion in this file.
  */
 
 import { mkdtempSync } from "node:fs";
@@ -141,6 +150,7 @@ describe("native scan reads the tree a bounded number of times", () => {
     const edited: SourceTree = {
       files: tree.files.map((f) => ({ ...f, hcl: `${f.hcl}\n# edited\n` })),
       truncated: tree.truncated,
+      oversize: [],
     };
     resetHclParseStats();
     scanNative(dir, { tree: edited });

@@ -72,6 +72,16 @@ export const PROVIDER_SCHEMA_GAP = `${NATIVE_SOURCE}:provider-schema`;
 /** the gap reported when the workspace walk was bounded before it finished. */
 export const WORKSPACE_TRUNCATED_GAP = `${NATIVE_SOURCE}:workspace-truncated`;
 
+/**
+ * The gap reported when a file was found but was too large to hold.
+ *
+ * Distinct from the truncated-workspace gap because the two say different things
+ * to whoever reads the report: truncation means an UNKNOWN amount of the estate
+ * was never reached, while this names the exact files that were skipped. A reader
+ * can go and look at these; nobody can go and look at "the rest".
+ */
+export const WORKSPACE_OVERSIZE_GAP = `${NATIVE_SOURCE}:file-too-large`;
+
 export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
   {
     name: "governance",

@@ -64,6 +64,7 @@ import {
   writeRunErrorOutputs,
 } from "#app/utils/runLifecycle";
 import { logRunStartup } from "#app/utils/runStartupLog";
+import { markRunTerminalReported, saveRunTerminalState } from "#app/utils/runTerminalStatus";
 import { seedScanSessionLibraries } from "#app/utils/scanSessionSeed";
 import { createTempDirectory, setupGit, wipeRunnerLeakSurface } from "#app/utils/setup";
 import { createTodoTracker } from "#app/utils/todoTracking";
@@ -135,20 +136,36 @@ export async function main(): Promise<MainResult> {
   // get job token for initial API calls
   const jobToken = getJobToken();
   const initialOctokit = createOctokit(jobToken);
-  const runContext = await resolveRunContextData({ octokit: initialOctokit, token: jobToken });
-  timer.checkpoint("runContextData");
-
   // Called for its side effect: `createTempDirectory()` sets INFRAWEAVER_TEMP_DIR,
   // which `installFromNpmTarball` reads when the opencode CLI install runs below
   // for BYOK introspection, and which agent + mcp server setup further down also
-  // consume. The returned path isn't needed directly here.
+  // consume. The returned path isn't needed directly here. Hoisted above the
+  // run-context fetch because the install started below needs it set.
   createTempDirectory();
 
-  // install OpenCode (fs-cached, so the duplicate call inside the opencode
-  // agent's run() is a no-op), then capture the BYOK model authority. The
-  // baseline→Codex-auth→authorized ordering that used to live inline here is
-  // owned by captureModelAuthority; the returned set feeds resolveRunModel.
-  const opencodeCliPath = await agents.opencode.install();
+  // Start the OpenCode install WITHOUT awaiting it. It is a multi-megabyte
+  // download plus an extract and an `npm install`; the run-context fetch is a
+  // Cloud round-trip. Neither reads anything the other produces, so running them
+  // one after the other spent the whole of the shorter one idle.
+  //
+  // The awaits below are ordered run-context FIRST so failures still surface in
+  // the order they used to: a Cloud outage must not be reported as an install
+  // problem because the install happened to reject a moment sooner. The bare
+  // `.catch` is what makes that safe — without a handler attached at creation, an
+  // install rejection during the await below is an unhandled rejection; the real
+  // rejection is still delivered to the `await`, since a promise may carry more
+  // than one handler.
+  const opencodeInstall = agents.opencode.install();
+  opencodeInstall.catch(() => {});
+
+  const runContext = await resolveRunContextData({ octokit: initialOctokit, token: jobToken });
+  timer.checkpoint("runContextData");
+
+  // ...then capture the BYOK model authority. The baseline→Codex-auth→authorized
+  // ordering that used to live inline here is owned by captureModelAuthority; the
+  // returned set feeds resolveRunModel. (The install is fs-cached, so the
+  // duplicate call inside the opencode agent's run() is a no-op.)
+  const opencodeCliPath = await opencodeInstall;
   const authorizedModels = captureModelAuthority(opencodeCliPath);
 
   // configure env allowlist for subprocess filtering
@@ -353,6 +370,12 @@ export async function main(): Promise<MainResult> {
       plan: runContext.plan,
       resolvedModel,
     };
+    // Hand the `post:` hook what it needs to close the activity trail if this
+    // process never gets to. Written HERE — as early as the credential and repo
+    // are both known — because the runs it exists for are exactly the ones that
+    // die partway: a cancellation or an OOM never reaches a later save.
+    saveRunTerminalState(toolContext);
+
     await using mcpHttpServer = await startMcpHttpServer(toolContext, { outputSchema });
     toolContext.mcpServerUrl = mcpHttpServer.url;
     toolContext.mcpServerToken = mcpHttpServer.token;
@@ -647,6 +670,9 @@ export async function main(): Promise<MainResult> {
       phase: "completed",
       message: "Run finished — the report and any pull request are on the way.",
     });
+    // The engine closed its own trail, so the post hook must not add a second,
+    // contradictory terminal line.
+    markRunTerminalReported();
 
     return await handleAgentResult({
       result,
@@ -672,7 +698,11 @@ export async function main(): Promise<MainResult> {
     // ACT-1 — close the live trail on the failure path too. Without this the
     // dashboard would show a run stuck mid-progress forever, which reads as
     // "still going" rather than "this failed" — the more misleading of the two.
-    if (toolContext) emitActivity(toolContext, { phase: "failed", message: errorMessage });
+    if (toolContext) {
+      emitActivity(toolContext, { phase: "failed", message: errorMessage });
+      // Handled failure IS a closed trail — the hook stands down.
+      markRunTerminalReported();
+    }
 
     // best-effort cleanup: review dispatch, summary persist, learnings persist.
     // a partial edit before the crash is still worth keeping.

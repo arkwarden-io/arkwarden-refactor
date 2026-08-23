@@ -16,12 +16,14 @@
  */
 import {
   NATIVE_RULE_SCANNERS,
+  WORKSPACE_OVERSIZE_GAP,
   WORKSPACE_TRUNCATED_GAP,
 } from "#app/mcp/terraform/nativeRuleScanners";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import { DEFAULT_REPEAT_THRESHOLD } from "#app/mcp/terraform/repeatedLiteral";
 import { createRuleContext, type RuleContext } from "#app/mcp/terraform/ruleContext";
 import {
+  describeOversize,
   describeTruncation,
   readTfTree,
   readTofuTree,
@@ -88,6 +90,14 @@ export function scanNative(cwd: string, opts: NativeScanOptions = {}): ScannerOu
   // than any one scanner's — no rule can report on a file it was never handed.
   if (tree.truncated) {
     gaps.push({ check: WORKSPACE_TRUNCATED_GAP, reason: describeTruncation(tree.truncated) });
+  }
+
+  // A file too large to hold blinds every rule ON THAT FILE, so it belongs to the
+  // pack for the same reason truncation does. Named individually: unlike a
+  // truncated walk, this gap knows exactly which code went unread, and saying so
+  // is the difference between a reader who can go and look and one who cannot.
+  if (tree.oversize.length > 0) {
+    gaps.push({ check: WORKSPACE_OVERSIZE_GAP, reason: describeOversize(tree.oversize) });
   }
 
   // Deduped by `check`: the two schema-backed rules go blind for the same single

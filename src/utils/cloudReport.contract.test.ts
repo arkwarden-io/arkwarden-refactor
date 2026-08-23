@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { emittableControlIds } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
@@ -42,6 +43,7 @@ const SIBLING_CONTRACT = fileURLToPath(
 type ReportWireContract = {
   version: number;
   enums: Record<string, string[]>;
+  control_ids: string[];
   fields: Record<string, string[]>;
   limits: Record<string, number | string>;
 };
@@ -104,6 +106,74 @@ describe("report wire contract — engine side", () => {
 
   it("the refactor verdict enum matches the contract exactly, in order", () => {
     expect([...REFACTOR_VERDICTS]).toEqual(contract.enums.equivalence_verdict);
+  });
+
+  it("every control id the engine can emit is in the contract", () => {
+    // Equality, not containment, in BOTH directions. A new mapping that never
+    // reached the contract is the drift this guards, but a contract entry no
+    // theme can produce any more is worth failing on too: the Cloud carries a
+    // control it will never receive evidence for, which is how a control comes
+    // to read as "passing" on the strength of nothing at all.
+    expect(
+      emittableControlIds(),
+      "the engine's emittable compliance[] control ids differ from contracts/report-wire.json — " +
+        "add the Cloud pack rows FIRST, then regenerate the contract in both repos.",
+    ).toEqual(contract.control_ids);
+  });
+
+  it("the contract's control ids are sorted and unique (the Cloud test joins on this list)", () => {
+    expect(contract.control_ids).toEqual([...new Set(contract.control_ids)].sort());
+  });
+
+  it("every emitted finding's compliance[] draws only on the contract's control ids", () => {
+    // The list above is derived from the theme tables; this asserts the value that
+    // actually goes on the wire comes from the same place, so a future code path
+    // that bypasses packControlsForThemes cannot smuggle an unjoinable id through.
+    const allowed = new Set(contract.control_ids);
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [
+          concern({ severity: "critical", rule_id: "trivy:AVD-AWS-0088" }),
+          concern({ severity: "low", rule_id: "checkov:CKV_AWS_18" }),
+          concern({ severity: "medium", rule_id: "tflint:terraform_deprecated_syntax" }),
+        ],
+      }),
+    );
+    const emitted = body.findings.flatMap((f) => f.compliance);
+    expect(emitted.length).toBeGreaterThan(0);
+    expect(emitted.filter((id) => !allowed.has(id))).toEqual([]);
+  });
+
+  it("sends the engine's real assessability rather than leaning on the Cloud default", () => {
+    // The Cloud schema defaults this to "fail". Omitting it therefore did not mean
+    // "unknown" — it meant every finding arrived claiming a code-verified
+    // violation, including the ones this engine had just decided it could not
+    // verify from code. A KMS key policy is the canonical case.
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [
+          concern({ evidence: "S3 bucket is not encrypted" }),
+          concern({ id: "kms1", evidence: "KMS key policy is too broad" }),
+        ],
+      }),
+    );
+    expect(body.findings.map((f) => f.assessability)).toEqual(["fail", "not-code-verifiable"]);
+    for (const f of body.findings) {
+      expect(contract.enums.assessability).toContain(f.assessability);
+    }
+  });
+
+  it("posture ignores a concern the engine cannot code-verify, exactly as the Cloud does", () => {
+    // The Cloud filters `assessability === "fail" && !suppressed`; this must match
+    // it or one snapshot carries two postures. A critical-severity finding that is
+    // only not-code-verifiable must NOT read as action-required — announcing that
+    // would claim a proven violation the engine has just declined to assert.
+    expect(derivePosture([concern({ severity: "critical", evidence: "KMS key policy is too broad" })])).toBe(
+      "clean",
+    );
+    expect(derivePosture([concern({ severity: "critical", evidence: "S3 bucket is not encrypted" })])).toBe(
+      "action-required",
+    );
   });
 
   it("derivePosture only ever returns a posture the Cloud accepts", () => {

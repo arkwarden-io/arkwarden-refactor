@@ -103,7 +103,11 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
 
   it("matches the modules entryPost actually imports today", () => {
     const direct = extractImports(ENTRY_FILE).sort();
-    expect(direct).toEqual(["#app/utils/codexWriteback", "#app/utils/ghaCore"]);
+    expect(direct).toEqual([
+      "#app/utils/codexWriteback",
+      "#app/utils/ghaCore",
+      "#app/utils/runTerminalStatus",
+    ]);
   });
 
   it("still reaches the write-back's own imports — the invariant is transitive", () => {

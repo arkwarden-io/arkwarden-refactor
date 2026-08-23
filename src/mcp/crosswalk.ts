@@ -1093,6 +1093,35 @@ export function packControlsForThemes(themes: string[]): string[] {
 }
 
 /**
+ * EVERY control id this engine can ever put in a finding's `compliance[]`.
+ *
+ * The join key between the engine and the Cloud pack is an individual CONTROL
+ * id, and until now nothing checked it. `contracts/frameworks.json` pins the
+ * framework REGISTRY — ids, names, authority, revision — one level above the
+ * value actually being joined on, so a control id the Cloud pack does not carry
+ * passed every test on both sides. Such a finding contributes to no control
+ * verdict and to no required-control gate: it lands in the dashboard evidencing
+ * nothing, and a control with no failing evidence reads as a control that PASSED.
+ * That is the compliance analogue of the unread-file gap — silence that reads as
+ * coverage — and it is the claim this product is bought for.
+ *
+ * Derived, never hand-listed, from the same two tables `packControlsForThemes`
+ * reads, so a new mapping cannot be added without appearing here. The theme
+ * universe is the union of both tables' keys: a theme present in one and absent
+ * from the other still emits through the half that has it.
+ */
+export function emittableControlIds(): string[] {
+  const themes = new Set([...Object.keys(THEME_TO_PACK_CONTROLS), ...Object.keys(THEME_TO_NIST)]);
+  const ids = new Set<string>();
+  // one theme at a time: `packControlsForThemes` unions its inputs, so passing
+  // the whole set at once would hide a theme whose ids another theme also emits.
+  for (const theme of themes) {
+    for (const id of packControlsForThemes([theme])) ids.add(id);
+  }
+  return [...ids].sort();
+}
+
+/**
  * The maintained Cloud-pack control ids a single concern maps to — the values
  * the cloud report puts in each finding's `compliance[]` so the dashboard's
  * control verdicts and required-control gate join on real findings. Pure.

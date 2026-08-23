@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAX_TF_TOTAL_BYTES, walkFilesBySuffixDetailed } from "#app/mcp/modules";
-import { describeTruncation, readTfTree } from "#app/mcp/terraform/tree";
+import { describeOversize, describeTruncation, readTfTree } from "#app/mcp/terraform/tree";
 
 function makeTree(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "iw-tree-"));
@@ -93,15 +93,28 @@ describe("describeTruncation", () => {
  * one, or an OOM part-way through describing it.
  */
 describe("byte-bounded read", () => {
-  it("skips a single oversize file without calling the tree truncated", () => {
+  it("reports a file too large to hold instead of dropping it silently", () => {
     const dir = makeTree({
       "small.tf": 'resource "aws_s3_bucket" "a" {}\n',
       "huge.tf": "#".repeat(200),
     });
     const tree = readTfTree(dir, { perFile: 100 });
     expect(tree.files.map((f) => f.path)).toEqual(["small.tf"]);
-    // one file declined is not a partial estate: everything else was read.
+    // The rest of the estate WAS read whole, so this is not truncation...
     expect(tree.truncated).toBeNull();
+    // ...but the file that went unread is named, because a hole nobody is told
+    // about reads as a pass.
+    expect(tree.oversize).toEqual(["huge.tf"]);
+  });
+
+  it("does not refuse a large file the estate could hold", () => {
+    // The per-file limit defaults to the whole-tree budget. A six-megabyte
+    // generated .tf is unusual, not unreadable, and declining to analyse it
+    // would lose findings for no safety gain.
+    const dir = makeTree({ "big.tf": "#".repeat(5000) });
+    const tree = readTfTree(dir, { total: 1_000_000 });
+    expect(tree.files.map((f) => f.path)).toEqual(["big.tf"]);
+    expect(tree.oversize).toEqual([]);
   });
 
   it("reports byte-budget truncation when the aggregate limit stops the read", () => {
@@ -112,14 +125,26 @@ describe("byte-bounded read", () => {
     expect(tree.truncated).toEqual({ reason: "byte-budget", budget: 100 });
   });
 
-  it("still reads one file when the budget is smaller than any single file", () => {
-    // The budget is checked BEFORE each file, not after, so a tree is never read
-    // as empty just because its first file is larger than the remaining budget —
-    // an empty tree and a refused one are indistinguishable to every consumer.
+  it("never returns an empty tree that reads as a clean one", () => {
+    // A budget too small for anything is degenerate, but the property it exposes
+    // is the one that matters everywhere: when nothing could be read, the result
+    // must not be an empty file list and no explanation — that is indistinguishable
+    // from an estate with no Terraform in it, which is the failure this module
+    // exists to prevent.
     const dir = makeTree({ "a.tf": "#".repeat(60), "b.tf": "#".repeat(60) });
     const tree = readTfTree(dir, { total: 1 });
-    expect(tree.files).toHaveLength(1);
-    expect(tree.truncated).toEqual({ reason: "byte-budget", budget: 1 });
+    expect(tree.files).toEqual([]);
+    expect(tree.oversize).toEqual(["a.tf", "b.tf"]);
+  });
+
+  it("stops on the aggregate budget when the files themselves are readable", () => {
+    // perFile given explicitly, so this exercises the AGGREGATE stop rather than
+    // the per-file refusal: each file fits, the estate does not.
+    const dir = makeTree({ "a.tf": "#".repeat(60), "b.tf": "#".repeat(60), "c.tf": "#".repeat(60) });
+    const tree = readTfTree(dir, { total: 100, perFile: 1000 });
+    expect(tree.files).toHaveLength(2);
+    expect(tree.oversize).toEqual([]);
+    expect(tree.truncated).toEqual({ reason: "byte-budget", budget: 100 });
   });
 
   it("holds the whole tree when it fits inside both limits", () => {
@@ -133,5 +158,23 @@ describe("byte-bounded read", () => {
     const text = describeTruncation({ reason: "byte-budget", budget: MAX_TF_TOTAL_BYTES });
     expect(text).toContain("50 MiB");
     expect(text).toContain("never read");
+  });
+});
+
+describe("describeOversize", () => {
+  it("names the files and refuses to let their absence read as a pass", () => {
+    const text = describeOversize(["generated/huge.tf"]);
+    expect(text).toContain("generated/huge.tf");
+    expect(text).toContain("NOT scanned");
+    expect(text).toContain("not a pass");
+  });
+
+  it("summarises rather than listing every path when there are many", () => {
+    const many = Array.from({ length: 9 }, (_, i) => `f${i}.tf`);
+    const text = describeOversize(many);
+    expect(text).toContain("9 file(s)");
+    expect(text).toContain("and 4 more");
+    // the count is the fact; the full manifest would bury it.
+    expect(text).not.toContain("f8.tf");
   });
 });

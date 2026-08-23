@@ -149,6 +149,76 @@ export interface PolicyRuleSpec {
 
 // ── validation ───────────────────────────────────────────────────────────────
 
+/**
+ * Bounds on a `matches` pattern, and why a compile check is not enough.
+ *
+ * The pattern is authored by the MODEL and the subject is a planned value from
+ * the customer's repository — so both halves of `new RegExp(v).test(value)` are
+ * outside our control, and the model's half is steerable by the same repository
+ * content the untrusted-data boundary exists to distrust. `(a+)+$` compiles
+ * perfectly and backtracks exponentially; V8 has no regex timeout and no
+ * backtracking budget, so the run does not fail — it stops, burning the whole
+ * timeout on one attribute and reporting nothing.
+ *
+ * MITIGATION, NOT PROOF. Deciding whether an arbitrary pattern backtracks
+ * catastrophically is not something a syntactic check settles, and this codebase
+ * does not pretend otherwise elsewhere (see the scanner egress note: an env
+ * contract, not a kernel boundary). What this does is refuse the CONSTRUCT every
+ * practical ReDoS is built from — a quantified group whose own body is
+ * quantified or alternated — at AUTHORING time, where the author is told and can
+ * write a different pattern. The subject cap then bounds the damage of anything
+ * that slips past: it does not make an exponential pattern linear, but it does
+ * stop a large planned value from being the fuel.
+ *
+ * Refusing at authoring time is the point. The same check at evaluation time
+ * would only convert a hang into a mid-run error, after the rule had already
+ * been saved and shipped as enforced.
+ */
+const MAX_PATTERN_LENGTH = 512;
+/** Longest planned value a `matches` rule will be run against. Values past this
+ *  are truncated, never silently passed — see `valueSatisfies`. */
+export const MAX_MATCH_SUBJECT = 4096;
+
+/** A quantifier applied to a group that itself repeats or alternates — the
+ *  shape behind `(a+)+`, `(a*)*`, `(a|aa)+`, `(\w+\s?)+`. Conservative: it will
+ *  refuse some safe patterns, which is the right direction to be wrong in. */
+const NESTED_QUANTIFIER = /\((?![?]:?[=!<])[^)]*[*+{|][^)]*\)\s*[*+]|\)\s*\{\d+,\d*\}/;
+
+/**
+ * Why this pattern must not be accepted, or null when it is fine. Pure, and
+ * shared by the engine and the Cloud — `contracts/policy-rule-selftest.json`
+ * pins the cases so an org cannot save a rule the engine would refuse to emit.
+ */
+export function rejectUnsafePattern(pattern: string): string | null {
+  if (pattern.length > MAX_PATTERN_LENGTH)
+    return `operator 'matches' regex is longer than ${MAX_PATTERN_LENGTH} characters`;
+  try {
+    new RegExp(pattern);
+  } catch (e) {
+    return `operator 'matches' regex does not compile: ${(e as Error).message}`;
+  }
+  if (NESTED_QUANTIFIER.test(pattern))
+    return (
+      "operator 'matches' regex nests a quantifier inside a repeated group (e.g. `(a+)+`), " +
+      "which can backtrack exponentially and hang the run — rewrite it without the inner repeat"
+    );
+  return null;
+}
+
+/** Compiled `matches` patterns, keyed by source. `valueSatisfies` is called once
+ *  per resolved value, and recompiling the same pattern for each of them was
+ *  pure waste on a path that already validated it. */
+const patternCache = new Map<string, RegExp>();
+
+function compiledPattern(pattern: string): RegExp | null {
+  const hit = patternCache.get(pattern);
+  if (hit) return hit;
+  if (rejectUnsafePattern(pattern) !== null) return null;
+  const re = new RegExp(pattern);
+  patternCache.set(pattern, re);
+  return re;
+}
+
 const ID_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const RESOURCE_TYPE_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/;
 const ATTRIBUTE_RE = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/;
@@ -193,11 +263,8 @@ export function validateSpec(spec: PolicyRuleSpec): string[] {
     else if (op === "matches") {
       if (typeof v !== "string") errs.push("operator 'matches' needs a string regex");
       else {
-        try {
-          new RegExp(v);
-        } catch (e) {
-          errs.push(`operator 'matches' regex does not compile: ${(e as Error).message}`);
-        }
+        const unsafe = rejectUnsafePattern(v);
+        if (unsafe) errs.push(unsafe);
       }
       // No value can be synthesised from an arbitrary pattern, so the author
       // supplies both sides. Without them the fixtures — and therefore the
@@ -270,8 +337,16 @@ export function valueSatisfies(spec: PolicyRuleSpec, value: unknown): boolean {
       return value === true;
     case "is_false":
       return value === false;
-    case "matches":
-      return typeof value === "string" && typeof v === "string" && new RegExp(v).test(value);
+    case "matches": {
+      if (typeof value !== "string" || typeof v !== "string") return false;
+      const re = compiledPattern(v);
+      // A pattern that failed the safety check evaluates to "not satisfied",
+      // which for `matches` means VIOLATING — the rule fires and a human reads
+      // it. Treating it as satisfied would let an unsafe pattern silently pass
+      // everything, which is the vacuous rule §5.2 refuses on principle.
+      if (!re) return false;
+      return re.test(value.length > MAX_MATCH_SUBJECT ? value.slice(0, MAX_MATCH_SUBJECT) : value);
+    }
     case "gte":
       return typeof value === "number" && typeof v === "number" && value >= v;
     case "lte":

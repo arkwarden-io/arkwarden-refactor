@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import semver from "semver";
 import { log } from "#app/utils/cli";
+import { restoreTarball, saveTarball } from "#app/utils/tarballCache";
 import { getTempDir } from "#app/utils/env";
 
 // generous ceiling sized for the biggest artifact (a full CLI tarball on a
@@ -205,29 +206,53 @@ export async function installFromNpmTarball(
     : params.packageName;
   const tarballUrl = `${npmRegistry}/${encodedName}/-/${tarballFileName}-${resolvedVersion}.tgz`;
 
-  log.debug(`» downloading from ${tarballUrl}...`);
-  const response = await fetch(tarballUrl, {
-    signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
+  // A cached tarball skips the multi-megabyte download but NOT the digest check
+  // below — see `tarballCache` for why the tarball is cached and the extracted
+  // tree deliberately is not. `dist` is always the registry's word, fetched above
+  // and never cached, so a poisoned entry cannot vouch for itself.
+  const restored = await restoreTarball({
+    tarballPath,
+    packageName: params.packageName,
+    version: resolvedVersion,
   });
-  if (!response.ok) {
-    throw new Error(
-      `Failed to download tarball: ${response.status} ${response.statusText}`,
-    );
+
+  if (!restored) {
+    log.debug(`» downloading from ${tarballUrl}...`);
+    const response = await fetch(tarballUrl, {
+      signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new Error(
+        `Failed to download tarball: ${response.status} ${response.statusText}`,
+      );
+    }
+
+    // Write tarball to file
+    if (!response.body) throw new Error("Response body is null");
+    const fileStream = createWriteStream(tarballPath);
+    await pipeline(response.body, fileStream);
+    log.debug(`» downloaded tarball to ${tarballPath}`);
   }
 
-  // Write tarball to file
-  if (!response.body) throw new Error("Response body is null");
-  const fileStream = createWriteStream(tarballPath);
-  await pipeline(response.body, fileStream);
-  log.debug(`» downloaded tarball to ${tarballPath}`);
-
   // Verify BEFORE extracting — an unverified tarball is never unpacked, let
-  // alone executed. Throws (fail-closed) on mismatch or missing digest.
+  // alone executed. Throws (fail-closed) on mismatch or missing digest. This runs
+  // on the restored path and the downloaded one alike; that identity is the whole
+  // reason caching here is safe.
   verifyTarballIntegrity(
     tarballPath,
     dist,
     `${params.packageName}@${resolvedVersion}`,
   );
+
+  // Only a VERIFIED tarball is ever stored, so a future run cannot restore
+  // something this run would itself have rejected.
+  if (!restored) {
+    await saveTarball({
+      tarballPath,
+      packageName: params.packageName,
+      version: resolvedVersion,
+    });
+  }
   log.debug(
     `» integrity verified for ${params.packageName}@${resolvedVersion}`,
   );

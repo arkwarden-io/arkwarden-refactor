@@ -210,7 +210,7 @@ describe("buildVerificationSummary with a partial scanner", () => {
 describe("workspace truncation", () => {
   it("reports no gap when the tree was read whole", () => {
     const outcome = scanNative(makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF }), {
-      tree: { files: [{ path: "db.tf", hcl: DB_TF }], truncated: null },
+      tree: { files: [{ path: "db.tf", hcl: DB_TF }], truncated: null, oversize: [] },
     });
     expect(outcome.partial?.some((g) => g.check.endsWith("workspace-truncated")) ?? false).toBe(
       false,
@@ -222,6 +222,7 @@ describe("workspace truncation", () => {
       tree: {
         files: [{ path: "db.tf", hcl: DB_TF }],
         truncated: { reason: "file-cap", cap: 2000, maxDepth: 8 },
+        oversize: [],
       },
     });
     const gap = outcome.partial?.find((g) => g.check.endsWith("workspace-truncated"));
@@ -237,6 +238,7 @@ describe("workspace truncation", () => {
       tree: {
         files: [{ path: "db.tf", hcl: DB_TF }],
         truncated: { reason: "file-cap", cap: 2000, maxDepth: 8 },
+        oversize: [],
       },
     });
     // the reason `partial` is a list: these causes are independent and a reader
@@ -283,5 +285,35 @@ describe("what the pack actually emits", () => {
     // a vacuous pass is the failure mode here: assert the scan actually fired.
     expect(emitted.length).toBeGreaterThan(0);
     expect(emitted.filter((id) => !declared.has(id))).toEqual([]);
+  });
+});
+
+/**
+ * A file too large to hold is a hole in the analysis. The pack must say so — an
+ * unread file whose absence from the findings reads as a clean bill of health is
+ * exactly the outcome the coverage-gap machinery exists to prevent.
+ */
+describe("oversize files", () => {
+  it("reports a gap naming the files that were not scanned", () => {
+    const outcome = scanNative(makeDir({ "db.tf": DB_TF }), {
+      tree: {
+        files: [{ path: "db.tf", hcl: DB_TF }],
+        truncated: null,
+        oversize: ["generated/huge.tf"],
+      },
+    });
+    const gap = outcome.partial?.find((g) => g.check.endsWith("file-too-large"));
+    expect(gap).toBeDefined();
+    expect(gap?.reason).toContain("generated/huge.tf");
+    expect(gap?.reason).toContain("not a pass");
+    // the pack still RAN; what it could not do is see that one file.
+    expect(outcome.ran).toBe(true);
+  });
+
+  it("reports no such gap when every file was read", () => {
+    const outcome = scanNative(makeDir({ "db.tf": DB_TF }), {
+      tree: { files: [{ path: "db.tf", hcl: DB_TF }], truncated: null, oversize: [] },
+    });
+    expect(outcome.partial?.some((g) => g.check.endsWith("file-too-large")) ?? false).toBe(false);
   });
 });

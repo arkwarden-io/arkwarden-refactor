@@ -428,18 +428,82 @@ export function readTextCapped(path: string, cap = MAX_TF_FILE_BYTES): string | 
   }
 }
 
-// directories never worth descending into when walking for `.tf` (caches, VCS,
-// venvs, deps). Keeps the recursive walk fast and noise-free.
+/**
+ * Directories never worth descending into: version control, dependency trees,
+ * and tool-managed caches or build output.
+ *
+ * WHY THIS MATTERS BEYOND SPEED. Terraform frequently lives beside code that is
+ * not Terraform — Python for Lambdas, a TypeScript service, a JVM build — and
+ * those ecosystems leave behind orders of magnitude more files than the estate
+ * itself. Enumerating them is pure waste for a `.tf` walk, and for the language
+ * DETECTION walk it is worse than waste: that walk is bounded by how many files
+ * it has looked at, so cache noise can exhaust the budget before the real
+ * manifests are reached, and a Dockerfile or Kubernetes manifest then never gets
+ * scanned at all. On a repo with a dozen Python services this walk spent 48 ms
+ * enumerating 4,608 `__pycache__`/`.tox` files to find 40 `.tf` ones.
+ *
+ * WHAT IS NOT HERE, AND DELIBERATELY. Only names that are unambiguously
+ * tool-owned are listed. Generic words — `dist`, `build`, `out`, `target`,
+ * `vendor`, `env`, `modules` — are NOT skipped however tempting, because each is
+ * a plausible name for a directory of hand-written Terraform: `env/prod/main.tf`
+ * is one of the most common estate layouts there is, and modules do get vendored
+ * into `vendor/`. Skipping a directory is refusing to analyse whatever is in it,
+ * so the bar is "this name cannot mean anything a human wrote", not "this name
+ * is usually generated".
+ */
 const SKIP_DIRS = new Set([
+  // version control
   ".git",
+  ".svn",
+  ".hg",
+  // terraform's own working state and vendored copies
   ".terraform",
   ".terragrunt-cache",
+  // language dependency trees / virtualenvs
   ".venv",
   "venv",
   "node_modules",
+  ".yarn",
+  ".pnpm-store",
+  ".bundle",
+  ".direnv",
+  // editors
   ".idea",
   ".vscode",
+  // python tool caches and build metadata
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
+  ".tox",
+  ".nox",
+  ".eggs",
+  "htmlcov",
+  // js/jvm/dart build caches
+  ".next",
+  ".nuxt",
+  ".svelte-kit",
+  ".turbo",
+  ".parcel-cache",
+  ".gradle",
+  ".dart_tool",
+  ".cache",
+  // synthesised IaC output — generated from source elsewhere in the repo, so a
+  // finding here names a file nobody can usefully edit.
+  "cdk.out",
+  "cdktf.out",
+  ".serverless",
+  ".aws-sam",
 ]);
+
+/**
+ * The skip list, for the other bounded walk in this codebase.
+ *
+ * Exported because [[detectIacLanguages]] kept its own copy annotated "mirror
+ * walkTfFiles' bounds" — a mirror that had to be maintained by hand and would
+ * drift the moment either side changed. One list, two walks.
+ */
+export const WALK_SKIP_DIRS: ReadonlySet<string> = SKIP_DIRS;
 
 /**
  * Recursively list `*.tf` files under `cwd`, repo-relative (POSIX), skipping

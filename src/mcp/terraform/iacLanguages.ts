@@ -1,5 +1,6 @@
 import { closeSync, openSync, readdirSync, readSync } from "node:fs";
 import { join } from "node:path";
+import { WALK_SKIP_DIRS } from "#app/mcp/modules";
 
 /**
  * Multi-language IaC support for the READ-ONLY surfaces (Assess / SARIF /
@@ -240,19 +241,22 @@ export function languageOfConcern(c: {
   return byPath === null || byPath === "needs-content" ? "terraform" : byPath;
 }
 
-// mirror walkTfFiles' bounds so a huge monorepo can't stall detection.
-const SKIP_DIRS = new Set([
-  ".git",
-  ".terraform",
-  ".terragrunt-cache",
-  ".venv",
-  "venv",
-  "node_modules",
-  ".idea",
-  ".vscode",
-]);
+// The SAME skip list the `.tf` walk uses, imported rather than mirrored: this
+// was a hand-maintained copy annotated "mirror walkTfFiles' bounds", which is a
+// promise no compiler was checking.
+const SKIP_DIRS = WALK_SKIP_DIRS;
 const MAX_DEPTH = 8;
+/** IaC files classified before detection calls the inventory complete. */
 const FILE_CAP = 4000;
+/**
+ * Total files enumerated before the walk gives up regardless.
+ *
+ * The anti-stall bound, and deliberately far above `FILE_CAP`: its job is to
+ * stop a pathological tree, not to decide when detection has seen enough. They
+ * were one number before, which is how application code came to crowd out the
+ * IaC the walk existed to find.
+ */
+const VISIT_BUDGET = 200_000;
 // only this much of a yaml/json file is read for classification.
 const SNIFF_BYTES = 4096;
 
@@ -278,19 +282,64 @@ export interface DetectedLanguages {
   detected: IacLanguage[];
   /** file count per detected language (the scorecard's breadth line). */
   fileCounts: Partial<Record<IacLanguage, number>>;
+  /**
+   * True when the walk stopped before it had seen the whole tree, so `detected`
+   * is a floor rather than the full set.
+   *
+   * It decides which checkov frameworks run, and a framework that does not run
+   * produces no findings at all — so a detection that quietly gave up is a
+   * silently narrower scan, not merely a less complete inventory.
+   */
+  truncated: boolean;
 }
 
 /**
  * Walk the workspace and detect which IaC languages are present. Bounded (depth
- * + file cap + skip dirs) and read-only; yaml/json files are sniffed from their
- * first bytes only. Terraform is detected by extension; everything else by
+ * + file budget + skip dirs) and read-only; yaml/json files are sniffed from
+ * their first bytes only. Terraform is detected by extension; everything else by
  * basename or unmistakable content markers. Pure-ish (read-only I/O).
+ *
+ * THE BUDGET COUNTS FILES CLASSIFIED, NOT FILES SEEN, and that distinction is
+ * the whole point. It used to count every file the walk laid eyes on, which
+ * meant a repo where Terraform sits beside application code — a dozen Python
+ * Lambdas, say — could spend the entire budget on `.py` files and stop before
+ * reaching the Kubernetes manifests two directories later. checkov was then
+ * invoked WITHOUT `--framework kubernetes`, and every finding in those manifests
+ * silently did not exist. Irrelevant files cost the walk a `readdir` entry and
+ * nothing more; only files that classify to a language draw down the budget they
+ * are actually there to bound.
+ *
+ * A separate, much larger `VISIT_BUDGET` still bounds total enumeration, so a
+ * pathological tree cannot stall the run — and when either bound stops the walk
+ * it is REPORTED rather than passed off as a complete inventory.
  */
-export function detectIacLanguages(cwd: string): DetectedLanguages {
+export interface DetectIacLimits {
+  /** IaC files classified before the inventory is called complete. */
+  fileCap?: number | undefined;
+  /** total files enumerated before the walk gives up regardless. */
+  visitBudget?: number | undefined;
+}
+
+export function detectIacLanguages(cwd: string, limits: DetectIacLimits = {}): DetectedLanguages {
+  const fileCap = limits.fileCap ?? FILE_CAP;
+  const visitBudget = limits.visitBudget ?? VISIT_BUDGET;
   const counts = new Map<IacLanguage, number>();
-  let seen = 0;
+  let classified = 0;
+  let visited = 0;
+  let truncated = false;
+  const exhausted = (): boolean => {
+    if (classified >= fileCap || visited >= visitBudget) {
+      truncated = true;
+      return true;
+    }
+    return false;
+  };
   const visit = (dir: string, rel: string, depth: number): void => {
-    if (depth > MAX_DEPTH || seen >= FILE_CAP) return;
+    if (depth > MAX_DEPTH) {
+      truncated = true;
+      return;
+    }
+    if (exhausted()) return;
     let entries: import("node:fs").Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -298,20 +347,22 @@ export function detectIacLanguages(cwd: string): DetectedLanguages {
       return;
     }
     for (const e of entries) {
-      if (seen >= FILE_CAP) return;
+      if (exhausted()) return;
       if (e.isDirectory()) {
         if (SKIP_DIRS.has(e.name)) continue;
         visit(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
         continue;
       }
       if (!e.isFile()) continue;
-      seen++;
+      visited++;
       const relPath = rel ? `${rel}/${e.name}` : e.name;
       let lang = classifyByPath(relPath);
       if (lang === "needs-content") {
         lang = classifyByContent(relPath, sniffHead(join(dir, e.name)));
       }
-      if (lang) counts.set(lang, (counts.get(lang) ?? 0) + 1);
+      if (!lang) continue; // not IaC — costs an entry, not a slot in the budget
+      classified++;
+      counts.set(lang, (counts.get(lang) ?? 0) + 1);
     }
   };
   visit(cwd, "", 0);
@@ -320,7 +371,7 @@ export function detectIacLanguages(cwd: string): DetectedLanguages {
     .map(([lang]) => lang);
   const fileCounts: Partial<Record<IacLanguage, number>> = {};
   for (const [lang, n] of counts) fileCounts[lang] = n;
-  return { detected, fileCounts };
+  return { detected, fileCounts, truncated };
 }
 
 export interface LanguageScope {

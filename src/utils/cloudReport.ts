@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import * as core from "@actions/core";
+import { parseRetryAfter, retry } from "@infraweaver-io/core/retry";
 import { PRODUCT_NAME } from "#app/brand";
 import { CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
@@ -8,6 +10,7 @@ import { riskScore } from "#app/mcp/terraform/risk";
 import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
 import { captureProvenTransforms } from "#app/mcp/terraform/transformPacks";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
+import { concernVerificationStatus } from "#app/mcp/terraform/verification";
 
 // The CE score is computed in the shared `cyberEssentials` module so the Assess
 // report and this Cloud report report the identical number; re-exported here to
@@ -116,9 +119,25 @@ const RUN_MODE_ALIASES: Readonly<Record<string, string>> = {
   remediateandrefactor: "remediate-refactor",
 };
 
-/** Posture from the open concern set — any critical/high ⇒ action-required. */
+/**
+ * Posture from the open concern set — any critical/high ⇒ action-required.
+ *
+ * MUST STAY IDENTICAL TO the Cloud's `derivePosture` (infraweaver-ui
+ * `src/features/api/report-ingest.ts`), which filters
+ * `assessability === "fail" && !suppressed`. Both run over the same findings —
+ * the engine's value rides on the wire and the Cloud re-derives on the paths
+ * where it is absent — so two different predicates means one snapshot with two
+ * postures and no way to tell which the customer is looking at.
+ *
+ * The `fail` half is not decoration. A `not-code-verifiable` concern is one the
+ * engine deliberately declines to call a proven violation; counting it as
+ * failing here would announce `action-required` for something we have said in
+ * the same breath that code cannot decide.
+ */
 export function derivePosture(concerns: Concern[]): CloudPosture {
-  const open = concerns.filter((c) => !c.suppression);
+  const open = concerns.filter(
+    (c) => concernVerificationStatus(c).status === "fail" && !c.suppression,
+  );
   if (open.length === 0) return "clean";
   return open.some((c) => c.severity === "critical" || c.severity === "high")
     ? "action-required"
@@ -249,6 +268,19 @@ export function buildReportBody(toolState: ToolState) {
     rule_id: capWire(c.rule_id, WIRE_CAPS.rule_id),
     severity: c.severity,
     category: c.category,
+    // The engine already decides this per concern — `fail` for a code-verified
+    // violation, `not-code-verifiable` for one whose remediation is a human
+    // decision IaC cannot prove either way (an IAM least-privilege call, a KMS
+    // key policy). It was computed and then not sent, so the Cloud's schema
+    // default stamped `fail` on ALL of them.
+    //
+    // That default turned a deliberate refusal to claim into a claim. The
+    // verification taxonomy exists so the engine never asserts something it
+    // cannot see from code; dropping the field on the wire re-asserted it one
+    // layer down, where the control rollup reads `fail` as "code-verified
+    // violation" and posture counts it as failing. Sending the real status is
+    // the whole point of having computed it.
+    assessability: concernVerificationStatus(c).status,
     evidence: capWire(c.evidence, WIRE_CAPS.evidence),
     file: capWire(c.location.file, WIRE_CAPS.file),
     line: c.location.line ?? undefined,
@@ -397,12 +429,65 @@ export async function reportToCloud(input: {
     // Inside the try: a throw here (e.g. malformed concern) must surface as a
     // visible warning, not unwind into finalizeSuccessRun's catch and vanish.
     const body = buildReportBody(input.toolState);
-    const response = await cloudRequest({
-      path: `/api/repo/${input.repo.owner}/${input.repo.name}/report`,
-      method: "POST",
-      credential,
-      json: body,
-    });
+
+    // One key for this report, generated ONCE and resent on every attempt — that
+    // is the whole mechanism. The Cloud recognises the resend and answers from the
+    // row the first attempt wrote, so a request that timed out AFTER the server
+    // committed is not ingested twice. Generating it per attempt would defeat it,
+    // which is why it lives outside the retry callback.
+    //
+    // Deliberately not `external_run_id`: that is GITHUB_RUN_ID, which two
+    // Infraweaver steps in one workflow legitimately share, so it cannot tell a
+    // resend apart from a second, genuinely different report.
+    const reportKey = randomUUID();
+
+    const response = await retry(
+      async () => {
+        const r = await cloudRequest({
+          path: `/api/repo/${input.repo.owner}/${input.repo.name}/report`,
+          method: "POST",
+          credential,
+          headers: { "idempotency-key": reportKey },
+          json: body,
+        });
+        // A 4xx is the server's considered verdict — a rejected enum, an expired
+        // token, a plan gate. Retrying it just repeats the same answer more slowly,
+        // so only 5xx and 429 (a capacity signal, not a verdict) are retried.
+        if (r.status >= 500 || r.status === 429) {
+          const err: Error & { status?: number; retryAfterMs?: number } = new Error(
+            `cloud report: ${r.status}`,
+          );
+          err.status = r.status;
+          const hint = parseRetryAfter(r.headers.get("retry-after"));
+          if (hint !== undefined) err.retryAfterMs = hint;
+          // Drain the unused body so undici returns the socket to the pool
+          // promptly rather than pinning it until GC.
+          await r.body?.cancel();
+          throw err;
+        }
+        return r;
+      },
+      {
+        // Three attempts over ~6s. The report is the LAST thing a run does, so the
+        // budget is bounded by what a finished job may reasonably linger for — long
+        // enough to ride out a deploy blip or a load-shed 503, short enough that a
+        // genuinely down Cloud does not hold the runner.
+        maxAttempts: 3,
+        delayMs: 2000,
+        label: "cloud report",
+        // WIDER than the shared default, which retries only 429/502/503/504.
+        // That default is calibrated for calls that may not be safe to repeat; a
+        // bare 500 is excluded because repeating a non-idempotent write on one is
+        // how you get a duplicate. This request carries an idempotency key, so
+        // repeating it is free — and a 500 from a Cloud mid-deploy is exactly the
+        // transient the retry exists for.
+        shouldRetry: (error) => {
+          const status = (error as { status?: number } | null)?.status;
+          return status !== undefined && (status >= 500 || status === 429);
+        },
+      },
+    );
+
     if (!response.ok) {
       // Promoted debug → warning with the response body: a dropped report is the
       // dashboard silently going stale, which is worth a CI line to diagnose.
