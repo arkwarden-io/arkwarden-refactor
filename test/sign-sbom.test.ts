@@ -40,9 +40,7 @@ describe("buildSbomSignature", () => {
 describe("signSbomFile", () => {
   it("fails closed when no key is configured", () => {
     // key check runs before any file IO, so no SBOM file is needed here.
-    expect(() => signSbomFile("/nonexistent", false)).toThrow(
-      /INFRAWEAVER_SIGNING_KEY is not set/,
-    );
+    expect(() => signSbomFile("/nonexistent", false)).toThrow(/INFRAWEAVER_SIGNING_KEY is not set/);
   });
 
   it("skips (returns null, writes nothing) with --allow-unsigned when no key is set", () => {

@@ -15,10 +15,7 @@
  * licence gate (a named non-permissive tool is still the repo owner's opt-in).
  */
 
-import type {
-  InfraweaverConfigKey,
-  InfraweaverFileValues,
-} from "#app/utils/infraweaverConfig";
+import type { InfraweaverConfigKey, InfraweaverFileValues } from "#app/utils/infraweaverConfig";
 
 /** A preset is a partial bundle of the repo-level config keys. */
 export type Preset = InfraweaverFileValues;
@@ -75,9 +72,7 @@ export function resolvePresets(names: readonly string[]): ResolvedPresets {
     const preset = INFRAWEAVER_PRESETS[name];
     if (!preset) {
       const known = Object.keys(INFRAWEAVER_PRESETS).join(", ");
-      warnings.push(
-        `extends: unknown preset "${name}" — ignored (known: ${known})`,
-      );
+      warnings.push(`extends: unknown preset "${name}" — ignored (known: ${known})`);
       continue;
     }
     for (const [key, value] of Object.entries(preset)) {

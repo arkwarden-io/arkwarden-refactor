@@ -79,9 +79,7 @@ export async function runCodexWriteback(): Promise<CodexWritebackOutcome> {
   }
 
   if (!existsSync(state.authPath)) {
-    core.info(
-      `codex post-hook: ${state.authPath} not found — nothing to write back`,
-    );
+    core.info(`codex post-hook: ${state.authPath} not found — nothing to write back`);
     return "auth-file-missing";
   }
 
@@ -117,14 +115,10 @@ export async function runCodexWriteback(): Promise<CodexWritebackOutcome> {
     });
     if (!response.ok) {
       const body = await response.text().catch(() => "");
-      core.warning(
-        `codex post-hook: writeback returned ${response.status}: ${body}`,
-      );
+      core.warning(`codex post-hook: writeback returned ${response.status}: ${body}`);
       return "rejected";
     }
-    core.info(
-      `codex post-hook: refreshed CODEX_AUTH_JSON persisted to ${PRODUCT_NAME}`,
-    );
+    core.info(`codex post-hook: refreshed CODEX_AUTH_JSON persisted to ${PRODUCT_NAME}`);
     return "persisted";
   } catch (err) {
     core.warning(`codex post-hook: writeback failed — ${err}`);

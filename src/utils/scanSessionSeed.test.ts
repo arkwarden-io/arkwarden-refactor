@@ -32,9 +32,7 @@ const provenFixes = [
   },
 ];
 
-const noiseProfile = [
-  { rule: "trivy|AVD-AWS-0088", repos: 4, reasons: ["accepted risk"] },
-];
+const noiseProfile = [{ rule: "trivy|AVD-AWS-0088", repos: 4, reasons: ["accepted risk"] }];
 
 const provenTransforms = [
   { transform_id: "aws-5-6:s3-acl", provider: "aws", from_major: 5, to_major: 6, proven: 3 },

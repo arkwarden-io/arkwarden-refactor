@@ -118,7 +118,11 @@ describe("byte-bounded read", () => {
   });
 
   it("reports byte-budget truncation when the aggregate limit stops the read", () => {
-    const dir = makeTree({ "a.tf": "#".repeat(60), "b.tf": "#".repeat(60), "c.tf": "#".repeat(60) });
+    const dir = makeTree({
+      "a.tf": "#".repeat(60),
+      "b.tf": "#".repeat(60),
+      "c.tf": "#".repeat(60),
+    });
     const tree = readTfTree(dir, { total: 100 });
     // the read stops on the file that crosses the budget, not before it.
     expect(tree.files).toHaveLength(2);
@@ -140,7 +144,11 @@ describe("byte-bounded read", () => {
   it("stops on the aggregate budget when the files themselves are readable", () => {
     // perFile given explicitly, so this exercises the AGGREGATE stop rather than
     // the per-file refusal: each file fits, the estate does not.
-    const dir = makeTree({ "a.tf": "#".repeat(60), "b.tf": "#".repeat(60), "c.tf": "#".repeat(60) });
+    const dir = makeTree({
+      "a.tf": "#".repeat(60),
+      "b.tf": "#".repeat(60),
+      "c.tf": "#".repeat(60),
+    });
     const tree = readTfTree(dir, { total: 100, perFile: 1000 });
     expect(tree.files).toHaveLength(2);
     expect(tree.oversize).toEqual([]);

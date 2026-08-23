@@ -67,16 +67,29 @@ describe("buildConcernResult", () => {
       // full scan first…
       const scanned = [
         concern({ id: "scan-a", location: { file: "a.tf", line: 1 } }),
-        concern({ id: "scan-b", rule_id: "trivy:AVD-AWS-0090", location: { file: "b.tf", line: 2 } }),
+        concern({
+          id: "scan-b",
+          rule_id: "trivy:AVD-AWS-0090",
+          location: { file: "b.tf", line: 2 },
+        }),
       ];
       buildConcernResult(ctx, scanned, opts);
       // …then a narrow source (drift / external feed) merges rather than replaces,
       // so verify's regression diff still knows about the scan's concerns.
       const drift = [
-        concern({ id: "drift-x", source: "reviewer", rule_id: "reviewer:drift", location: { file: "c.tf", line: 3 } }),
+        concern({
+          id: "drift-x",
+          source: "reviewer",
+          rule_id: "reviewer:drift",
+          location: { file: "c.tf", line: 3 },
+        }),
       ];
       buildConcernResult(ctx, drift, { ...opts, baselineMode: "merge" });
-      expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual(["scan-a", "scan-b", "drift-x"]);
+      expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([
+        "scan-a",
+        "scan-b",
+        "drift-x",
+      ]);
       // …while the default still replaces (a re-scan resets the baseline).
       buildConcernResult(ctx, drift, opts);
       expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual(["drift-x"]);

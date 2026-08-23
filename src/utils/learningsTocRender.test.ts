@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildLearningsSection,
-  renderLearningsToc,
-} from "#app/utils/instructions";
+import { buildLearningsSection, renderLearningsToc } from "#app/utils/instructions";
 import type { LearningsHeading } from "#app/utils/runContext";
 
-const h = (
-  depth: 1 | 2 | 3 | 4 | 5 | 6,
-  title: string,
-  startLine: number,
-  endLine: number,
-) => ({
+const h = (depth: 1 | 2 | 3 | 4 | 5 | 6, title: string, startLine: number, endLine: number) => ({
   depth,
   title,
   startLine,
@@ -47,10 +39,7 @@ describe("renderLearningsToc", () => {
   });
 
   it("treats the shallowest depth as the root column when no h2 is present", () => {
-    const headings: LearningsHeading[] = [
-      h(3, "Only h3", 1, 5),
-      h(4, "Sub h4", 2, 5),
-    ];
+    const headings: LearningsHeading[] = [h(3, "Only h3", 1, 5), h(4, "Sub h4", 2, 5)];
     expect(renderLearningsToc(headings)).toBe(
       `- Only h3 (L1-L5)
   - Sub h4 (L2-L5)`,
@@ -119,9 +108,7 @@ describe("buildLearningsSection", () => {
     // mid-run edits shift the line numbers of every later section, not
     // just the edited one — wording is explicit about that.
     expect(out).toContain("run-start snapshot");
-    expect(out).toContain(
-      "any edit shifts the line numbers of every later section",
-    );
+    expect(out).toContain("any edit shifts the line numbers of every later section");
     // explicit "no hashes, no backticks" in the rendered list
     expect(out).not.toContain("- `## Build");
     expect(out).not.toContain("`## Build");

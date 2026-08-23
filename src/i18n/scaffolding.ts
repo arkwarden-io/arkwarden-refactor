@@ -37,9 +37,7 @@ export interface DashboardStrings {
   suppressed: string;
 }
 
-const DASHBOARD_STRINGS: Readonly<
-  Record<UserFacingLanguage, DashboardStrings>
-> = {
+const DASHBOARD_STRINGS: Readonly<Record<UserFacingLanguage, DashboardStrings>> = {
   en: {
     maintainedBy:
       `_Maintained by ${PRODUCT_NAME} — a single view of this repository's Terraform remediation ` +
@@ -113,9 +111,7 @@ const DASHBOARD_STRINGS: Readonly<
 };
 
 /** the dashboard scaffolding pack for a language (English for an unknown code). */
-export function dashboardStrings(
-  language: UserFacingLanguage | undefined,
-): DashboardStrings {
+export function dashboardStrings(language: UserFacingLanguage | undefined): DashboardStrings {
   return DASHBOARD_STRINGS[language ?? "en"] ?? DASHBOARD_STRINGS.en;
 }
 
@@ -184,8 +180,6 @@ const CHROME_STRINGS: Readonly<Record<UserFacingLanguage, ChromeStrings>> = {
 };
 
 /** the comment/PR/review chrome pack for a language (English for an unknown code). */
-export function chromeStrings(
-  language: UserFacingLanguage | undefined,
-): ChromeStrings {
+export function chromeStrings(language: UserFacingLanguage | undefined): ChromeStrings {
   return CHROME_STRINGS[language ?? "en"] ?? CHROME_STRINGS.en;
 }

@@ -117,9 +117,7 @@ export function neutralizeMarkup(text: string): string {
  * Returns null for text that neutralises to nothing (e.g. a payload that was
  * entirely zero-width characters), so a caller's `|| fallback` still fires.
  */
-export function neutralizeOptional(
-  text: string | null | undefined,
-): string | null {
+export function neutralizeOptional(text: string | null | undefined): string | null {
   if (text === null || text === undefined) return null;
   const safe = neutralizeMarkup(text);
   return safe === "" ? null : safe;

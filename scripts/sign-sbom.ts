@@ -54,10 +54,7 @@ export function buildSbomSignature(
 /** Read the SBOM, sign it, and write the `.sig` + `.sig.json` siblings. Returns the
  *  key fingerprint (for the caller to log). Throws when no key is configured unless
  *  `allowUnsigned` is set, in which case it returns null and writes nothing. */
-export function signSbomFile(
-  dir: string,
-  allowUnsigned: boolean,
-): string | null {
+export function signSbomFile(dir: string, allowUnsigned: boolean): string | null {
   const key = loadSigningKey();
   if (!key) {
     if (allowUnsigned) return null;
@@ -69,28 +66,20 @@ export function signSbomFile(
   const bytes = readFileSync(join(dir, SBOM_FILE));
   const { signature, metadata } = buildSbomSignature(bytes, key);
   writeFileSync(join(dir, SIG_FILE), `${signature}\n`);
-  writeFileSync(
-    join(dir, SIG_META_FILE),
-    `${JSON.stringify(metadata, null, 2)}\n`,
-  );
+  writeFileSync(join(dir, SIG_META_FILE), `${JSON.stringify(metadata, null, 2)}\n`);
   return key.fingerprint;
 }
 
 // pathToFileURL (not a `file://${argv[1]}` template) so the check also works on
 // Windows, where argv[1] is a backslashed path with a drive letter.
-const isDirectRun =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
   const allowUnsigned = process.argv.includes("--allow-unsigned");
   const dir = join(scriptDir, "..");
   const fingerprint = signSbomFile(dir, allowUnsigned);
   if (fingerprint === null) {
-    process.stdout.write(
-      `${SIGNING_KEY_ENV} unset — skipping SBOM signature (--allow-unsigned)\n`,
-    );
+    process.stdout.write(`${SIGNING_KEY_ENV} unset — skipping SBOM signature (--allow-unsigned)\n`);
   } else {
-    process.stdout.write(
-      `signed ${join(dir, SBOM_FILE)} → ${SIG_FILE} (key ${fingerprint})\n`,
-    );
+    process.stdout.write(`signed ${join(dir, SBOM_FILE)} → ${SIG_FILE} (key ${fingerprint})\n`);
   }
 }

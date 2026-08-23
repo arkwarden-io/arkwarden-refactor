@@ -16,18 +16,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  applySuppressions,
-  parseSuppressionPolicy,
-} from "#app/mcp/terraform/suppressions";
+import { applySuppressions, parseSuppressionPolicy } from "#app/mcp/terraform/suppressions";
 import type { Concern } from "#app/mcp/terraform/types";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // This repo's own copy — always present, so this guard is a real gate in isolated CI.
-const FIXTURE = resolve(
-  HERE,
-  "../../../contracts/cloud-suppressions.infraweaver.yml",
-);
+const FIXTURE = resolve(HERE, "../../../contracts/cloud-suppressions.infraweaver.yml");
 // The Cloud UI's copy, only when it's checked out as a sibling (local dev).
 const SIBLING_FIXTURE = resolve(
   HERE,
@@ -66,10 +60,7 @@ function apply(concerns: Concern[]) {
 
 describe("Cloud-authored .infraweaver.yml → engine contract", () => {
   it("parses every entry the UI emitted, with no warnings", () => {
-    const { suppressions, warnings } = parseSuppressionPolicy(
-      CLOUD_AUTHORED_YAML,
-      "yaml",
-    );
+    const { suppressions, warnings } = parseSuppressionPolicy(CLOUD_AUTHORED_YAML, "yaml");
     // If the UI's serialization drifts (indent, key names, quoting), the parser would
     // silently drop entries — this catches that before it reaches a user's scan.
     expect(warnings).toEqual([]);
@@ -85,15 +76,11 @@ describe("Cloud-authored .infraweaver.yml → engine contract", () => {
     const [c] = apply([concern()]);
     expect(c?.suppression).toBeDefined();
     expect(c?.suppression?.source).toBe("policy");
-    expect(c?.suppression?.reason).toBe(
-      "encryption handled by the platform KMS default",
-    );
+    expect(c?.suppression?.reason).toBe("encryption handled by the platform KMS default");
   });
 
   it("does NOT silence the same rule outside the policy's path scope", () => {
-    const [c] = apply([
-      concern({ location: { file: "modules/prod/s3.tf", line: 12 } }),
-    ]);
+    const [c] = apply([concern({ location: { file: "modules/prod/s3.tf", line: 12 } })]);
     expect(c?.suppression).toBeUndefined();
   });
 
@@ -117,9 +104,7 @@ describe("Cloud-authored .infraweaver.yml → engine contract", () => {
       }),
     ]);
     expect(c?.suppression).toBeDefined();
-    expect(c?.suppression?.reason).toBe(
-      "versioning intentionally disabled for ephemeral state",
-    );
+    expect(c?.suppression?.reason).toBe("versioning intentionally disabled for ephemeral state");
   });
 });
 

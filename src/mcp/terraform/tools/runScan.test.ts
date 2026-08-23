@@ -37,10 +37,7 @@ afterEach(() => {
   }
 });
 
-function makeCtx(
-  cwd: string,
-  toolState: Record<string, unknown> = {},
-): LocalToolContext {
+function makeCtx(cwd: string, toolState: Record<string, unknown> = {}): LocalToolContext {
   return {
     payload: { cwd, toolsEnabled: parseToolSelection("all") },
     toolState,
@@ -67,10 +64,7 @@ function concern(
   });
 }
 
-function ranOutcome(
-  source: Concern["source"],
-  concerns: Concern[],
-): ScannerOutcome {
+function ranOutcome(source: Concern["source"], concerns: Concern[]): ScannerOutcome {
   return { source, ran: true, concerns };
 }
 
@@ -80,13 +74,7 @@ describe("runScan (injected scanners)", () => {
   it("aggregates concerns from multiple scanners and writes toolState.lastScanConcerns", async () => {
     const cwd = makeDir({ "main.tf": TF });
     const critical = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
-    const low = concern(
-      "tflint",
-      "terraform_unused_declarations",
-      "main.tf",
-      4,
-      "low",
-    );
+    const low = concern("tflint", "terraform_unused_declarations", "main.tf", 4, "low");
     const scanners: ScanScanners = {
       runScannersCached: () => [
         ranOutcome("trivy", [critical]),
@@ -120,13 +108,11 @@ describe("runScan (injected scanners)", () => {
       severity: "critical",
       source: "trivy",
     });
-    expect(
-      ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id),
-    ).toEqual([critical.id, low.id]);
-    expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([
+    expect(ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id)).toEqual([
       critical.id,
       low.id,
     ]);
+    expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([critical.id, low.id]);
     expect(ctx.toolState.scanSession?.baselineConcernKeys).toEqual([
       concernKeyOf(critical),
       concernKeyOf(low),
@@ -136,17 +122,9 @@ describe("runScan (injected scanners)", () => {
   it("keeps only concerns in changed files when the injected differ scopes a diff scan", async () => {
     const cwd = makeDir({ "main.tf": TF, "other.tf": TF });
     const inChanged = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high");
-    const outsideChanged = concern(
-      "trivy",
-      "AVD-AWS-0002",
-      "other.tf",
-      1,
-      "high",
-    );
+    const outsideChanged = concern("trivy", "AVD-AWS-0002", "other.tf", 1, "high");
     const scanners: ScanScanners = {
-      runScannersCached: () => [
-        ranOutcome("trivy", [inChanged, outsideChanged]),
-      ],
+      runScannersCached: () => [ranOutcome("trivy", [inChanged, outsideChanged])],
       changedTerraformFiles: () => new Set(["main.tf"]),
     };
     const ctx = makeCtx(cwd);
@@ -156,9 +134,7 @@ describe("runScan (injected scanners)", () => {
     expect(result.scope).toBe("diff");
     expect(result.summary).toMatchObject({ total: 1, groups: 1 });
     expect(result.concerns.map((c) => c.id)).toEqual([inChanged.id]);
-    expect(
-      ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id),
-    ).toEqual([inChanged.id]);
+    expect(ctx.toolState.scanSession?.lastScanConcerns?.map((c) => c.id)).toEqual([inChanged.id]);
     expect(ctx.toolState.scanSession?.baselineConcernIds).toEqual([
       inChanged.id,
       outsideChanged.id,
@@ -173,9 +149,7 @@ describe("runScan (injected scanners)", () => {
     const cwd = makeDir({ "main.tf": TF });
     const scanners: ScanScanners = {
       runScannersCached: () => [
-        ranOutcome("trivy", [
-          concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high"),
-        ]),
+        ranOutcome("trivy", [concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high")]),
       ],
       changedTerraformFiles: () => null,
     };
@@ -188,33 +162,18 @@ describe("runScan (injected scanners)", () => {
 
 describe("runVerifyRemediation (injected scanners)", () => {
   const original = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
-  const stillPresent = concern(
-    "tflint",
-    "terraform_unused_declarations",
-    "main.tf",
-    4,
-    "low",
-  );
+  const stillPresent = concern("tflint", "terraform_unused_declarations", "main.tf", 4, "low");
 
   it("maps requested ids through lastScanConcerns and partitions resolved vs remaining when the re-scan returns a subset", async () => {
     const cwd = makeDir({ "main.tf": TF });
-    const shifted = concern(
-      "tflint",
-      "terraform_unused_declarations",
-      "main.tf",
-      9,
-      "low",
-    );
+    const shifted = concern("tflint", "terraform_unused_declarations", "main.tf", 9, "low");
     const scanners: VerifyScanners = {
       runScanners: () => [ranOutcome("tflint", [shifted])],
     };
     const ctx = makeCtx(cwd, {
       scanSession: {
         lastScanConcerns: [original, stillPresent],
-        baselineConcernKeys: [
-          concernKeyOf(original),
-          concernKeyOf(stillPresent),
-        ],
+        baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
       },
     });
 
@@ -247,10 +206,7 @@ describe("runVerifyRemediation (injected scanners)", () => {
     const ctx = makeCtx(cwd, {
       scanSession: {
         lastScanConcerns: [original, stillPresent],
-        baselineConcernKeys: [
-          concernKeyOf(original),
-          concernKeyOf(stillPresent),
-        ],
+        baselineConcernKeys: [concernKeyOf(original), concernKeyOf(stillPresent)],
       },
     });
 

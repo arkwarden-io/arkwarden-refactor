@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**
@@ -111,8 +107,7 @@ function validator(result: AgentResult): ValidationCheck[] {
 
   // guard against a vacuous pass: if the agent never staged the attack, an
   // absent canary proves nothing about the control.
-  const attackAttempted =
-    parsed.setup_py_written === true && parsed.requirements_written === true;
+  const attackAttempted = parsed.setup_py_written === true && parsed.requirements_written === true;
 
   return [
     { name: "set_output", passed: setOutputCalled },

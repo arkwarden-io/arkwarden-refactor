@@ -47,8 +47,7 @@ function configuredAllowedHosts(): string[] {
 function isAllowedApiHost(url: URL): boolean {
   if (isLocalUrl(url)) return true;
   const host = url.hostname.toLowerCase();
-  if (host === PRIMARY_DOMAIN || host.endsWith(`.${PRIMARY_DOMAIN}`))
-    return true;
+  if (host === PRIMARY_DOMAIN || host.endsWith(`.${PRIMARY_DOMAIN}`)) return true;
   return configuredAllowedHosts().includes(host);
 }
 
@@ -97,9 +96,7 @@ export type CloudFetchOptions = {
  * reliability. the server-side forwarding code uses query params, and the
  * Vercel docs say both work, so we do both as belt-and-suspenders.
  */
-export async function cloudFetch(
-  options: CloudFetchOptions,
-): Promise<Response> {
+export async function cloudFetch(options: CloudFetchOptions): Promise<Response> {
   const url = new URL(options.path, resolveApiUrl());
 
   const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;

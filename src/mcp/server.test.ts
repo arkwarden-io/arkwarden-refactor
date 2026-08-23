@@ -1,15 +1,7 @@
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { FastMCP } from "fastmcp";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  type MockInstance,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import {
   orchestratorToolNames,
   startMcpHttpServer,
@@ -84,9 +76,7 @@ let handle: McpHandle | undefined;
 let addToolSpy: MockInstance<FastMCP["addTool"]>;
 
 function registeredToolNames(): string[] {
-  return addToolSpy.mock.calls.map(
-    (call) => (call[0] as { name: string }).name,
-  );
+  return addToolSpy.mock.calls.map((call) => (call[0] as { name: string }).name);
 }
 
 beforeEach(() => {
@@ -157,9 +147,7 @@ describe("startMcpHttpServer", () => {
   });
 
   it("registers orchestrator tools including push/PR and standalone set_output", async () => {
-    handle = await startMcpHttpServer(
-      makeCtx({ trigger: "unknown", shell: "restricted" }),
-    );
+    handle = await startMcpHttpServer(makeCtx({ trigger: "unknown", shell: "restricted" }));
 
     const names = registeredToolNames();
     expect(names).toContain("git");
@@ -175,9 +163,7 @@ describe("startMcpHttpServer", () => {
   });
 
   it("omits set_output and shell tools when not standalone and shell is enabled", async () => {
-    handle = await startMcpHttpServer(
-      makeCtx({ trigger: "issue_comment", shell: "enabled" }),
-    );
+    handle = await startMcpHttpServer(makeCtx({ trigger: "issue_comment", shell: "enabled" }));
 
     const names = registeredToolNames();
     expect(names).not.toContain("set_output");
@@ -186,16 +172,13 @@ describe("startMcpHttpServer", () => {
   });
 
   it("registers set_output for event runs when an output schema is provided", async () => {
-    handle = await startMcpHttpServer(
-      makeCtx({ trigger: "issue_comment", shell: "enabled" }),
-      {
-        outputSchema: {
-          type: "object",
-          properties: { verdict: { type: "string" } },
-          required: ["verdict"],
-        },
+    handle = await startMcpHttpServer(makeCtx({ trigger: "issue_comment", shell: "enabled" }), {
+      outputSchema: {
+        type: "object",
+        properties: { verdict: { type: "string" } },
+        required: ["verdict"],
       },
-    );
+    });
 
     expect(registeredToolNames()).toContain("set_output");
   });
@@ -239,13 +222,10 @@ describe("subagentDeniedToolNames", () => {
   it("derives exactly the known mutating tools when every conditional tool is registered", () => {
     // standalone trigger → set_output; restricted shell → kill_background; plus an
     // outputSchema so set_output is unconditionally present.
-    const denied = subagentDeniedToolNames(
-      makeCtx({ trigger: "unknown", shell: "restricted" }),
-      {
-        type: "object",
-        properties: { v: { type: "string" } },
-      },
-    );
+    const denied = subagentDeniedToolNames(makeCtx({ trigger: "unknown", shell: "restricted" }), {
+      type: "object",
+      properties: { v: { type: "string" } },
+    });
     expect([...denied].sort()).toEqual(EXPECTED_DENIED);
   });
 
@@ -305,10 +285,10 @@ describe("subagentDeniedToolNames", () => {
   it("every denied tool is actually registered for the run it was derived from", () => {
     // A deny entry for a tool that no longer exists is dead weight that makes the
     // set look more complete than it is.
-    const denied = subagentDeniedToolNames(
-      makeCtx({ trigger: "unknown", shell: "restricted" }),
-      { type: "object", properties: { v: { type: "string" } } },
-    );
+    const denied = subagentDeniedToolNames(makeCtx({ trigger: "unknown", shell: "restricted" }), {
+      type: "object",
+      properties: { v: { type: "string" } },
+    });
     for (const name of denied) {
       expect(allToolNames(), `${name} is denied but never registered`).toContain(name);
     }
@@ -316,9 +296,7 @@ describe("subagentDeniedToolNames", () => {
 
   it("omits conditional mutating tools that aren't registered for this run", () => {
     // event run, shell enabled, no outputSchema → no set_output, no kill_background
-    const denied = subagentDeniedToolNames(
-      makeCtx({ trigger: "issue_comment", shell: "enabled" }),
-    );
+    const denied = subagentDeniedToolNames(makeCtx({ trigger: "issue_comment", shell: "enabled" }));
     expect(denied).not.toContain("set_output");
     expect(denied).not.toContain("kill_background");
     // the unconditional mutating tools are still all present
@@ -367,9 +345,7 @@ describe("port selection", () => {
 
   it("retries the scan when a start loses the bind race (EADDRINUSE)", async () => {
     const startSpy = vi.spyOn(FastMCP.prototype, "start");
-    startSpy.mockRejectedValueOnce(
-      new Error("listen EADDRINUSE: address already in use"),
-    );
+    startSpy.mockRejectedValueOnce(new Error("listen EADDRINUSE: address already in use"));
 
     handle = await startMcpHttpServer(makeCtx());
     expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
@@ -380,9 +356,7 @@ describe("port selection", () => {
     // every start attempt loses the race: isPortAvailable says free, but the
     // transport bind fails with EADDRINUSE. exhausts the whole scan range.
     const startSpy = vi.spyOn(FastMCP.prototype, "start");
-    startSpy.mockRejectedValue(
-      new Error("listen EADDRINUSE: address already in use"),
-    );
+    startSpy.mockRejectedValue(new Error("listen EADDRINUSE: address already in use"));
 
     await expect(startMcpHttpServer(makeCtx())).rejects.toThrow(
       /could not find available mcp port starting at 3764/,
@@ -393,9 +367,7 @@ describe("port selection", () => {
     const startSpy = vi.spyOn(FastMCP.prototype, "start");
     startSpy.mockRejectedValue(new Error("transport exploded"));
 
-    await expect(startMcpHttpServer(makeCtx())).rejects.toThrow(
-      "transport exploded",
-    );
+    await expect(startMcpHttpServer(makeCtx())).rejects.toThrow("transport exploded");
   });
 });
 

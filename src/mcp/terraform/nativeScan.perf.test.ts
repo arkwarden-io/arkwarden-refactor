@@ -42,11 +42,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { writeSyntheticTree } from "#app/mcp/terraform/__fixtures__/syntheticTree";
-import {
-  clearHclParseCache,
-  hclParseStats,
-  resetHclParseStats,
-} from "#app/mcp/terraform/hcl";
+import { clearHclParseCache, hclParseStats, resetHclParseStats } from "#app/mcp/terraform/hcl";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import { readTfTree, type SourceTree } from "#app/mcp/terraform/tree";
 

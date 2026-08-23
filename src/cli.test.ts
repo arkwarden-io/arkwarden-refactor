@@ -117,9 +117,7 @@ describe("cli entry", () => {
   it("errors with usage on an unknown global option", async () => {
     await importCli(["--bogus"]);
 
-    expect(loggedLines(errorSpy)).toContain(
-      "unknown or unexpected option: --bogus",
-    );
+    expect(loggedLines(errorSpy)).toContain("unknown or unexpected option: --bogus");
     expect(exitSpy.mock.calls[0]).toEqual([1]);
   });
 

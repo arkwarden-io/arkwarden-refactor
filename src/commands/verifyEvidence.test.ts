@@ -39,10 +39,7 @@ function signedFixture(): {
   const pubkey = join(dir, "signer.pub.pem");
   writeFileSync(bundle, bytes);
   writeFileSync(sig, `${signBytes(bytes, key)}\n`);
-  writeFileSync(
-    pubkey,
-    publicKey.export({ type: "spki", format: "pem" }).toString(),
-  );
+  writeFileSync(pubkey, publicKey.export({ type: "spki", format: "pem" }).toString());
   return { bundle, sig, pubkey, dir };
 }
 
@@ -61,10 +58,7 @@ describe("runVerifyEvidenceCli", () => {
 
   it("fails (exit 1) when the bundle bytes were modified after signing", async () => {
     const f = signedFixture();
-    writeFileSync(
-      f.bundle,
-      `{"schema":"infraweaver-evidence/v0.2","posture":"clean"}\n`,
-    );
+    writeFileSync(f.bundle, `{"schema":"infraweaver-evidence/v0.2","posture":"clean"}\n`);
     await expect(
       runVerifyEvidenceCli({
         args: [f.bundle, f.sig, f.pubkey],
@@ -75,19 +69,15 @@ describe("runVerifyEvidenceCli", () => {
   });
 
   it("fails (exit 1) with usage when arguments are missing", async () => {
-    await expect(
-      runVerifyEvidenceCli({ args: ["only-one"], prog: "infraweaver" }),
-    ).rejects.toThrow("process.exit:1");
-    expect(errorSpy.mock.calls.join("\n")).toContain(
-      "usage: infraweaver verify-evidence",
+    await expect(runVerifyEvidenceCli({ args: ["only-one"], prog: "infraweaver" })).rejects.toThrow(
+      "process.exit:1",
     );
+    expect(errorSpy.mock.calls.join("\n")).toContain("usage: infraweaver verify-evidence");
   });
 
   it("prints usage on --help without verifying anything", async () => {
     await runVerifyEvidenceCli({ args: ["--help"], prog: "infraweaver" });
-    expect(logSpy.mock.calls.join("\n")).toContain(
-      "usage: infraweaver verify-evidence",
-    );
+    expect(logSpy.mock.calls.join("\n")).toContain("usage: infraweaver verify-evidence");
     expect(exitSpy).not.toHaveBeenCalled();
   });
 });

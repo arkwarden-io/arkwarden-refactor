@@ -94,8 +94,9 @@ describe("noiseAdjustmentFor", () => {
       const p = profileOf("checkov:CKV_AWS_18", repos);
       expect(noiseAdjustmentFor(concern(), p), `repos=${repos}`).toBeNull();
     }
-    expect(noiseAdjustmentFor(concern(), profileOf("checkov:CKV_AWS_18", MIN_DISMISSAL_REPOS)))
-      .not.toBeNull();
+    expect(
+      noiseAdjustmentFor(concern(), profileOf("checkov:CKV_AWS_18", MIN_DISMISSAL_REPOS)),
+    ).not.toBeNull();
   });
 
   /**
@@ -132,8 +133,9 @@ describe("noiseAdjustmentFor", () => {
 
   it("truncates the reasons so the finding's own text is not buried", () => {
     const many = ["a", "b", "c", "d", "e"];
-    expect(noiseAdjustmentFor(concern(), profileOf("checkov:CKV_AWS_18", 9, many))?.reasons)
-      .toHaveLength(3);
+    expect(
+      noiseAdjustmentFor(concern(), profileOf("checkov:CKV_AWS_18", 9, many))?.reasons,
+    ).toHaveLength(3);
   });
 
   /** Logarithmic, so a big fleet can't drive every rule to the floor: the step

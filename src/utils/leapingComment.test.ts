@@ -15,9 +15,7 @@ describe("isLeapingIntoActionCommentBody", () => {
   });
 
   it("matches when preceded by other words on the first line", () => {
-    expect(isLeapingIntoActionCommentBody("🦎 Leaping into action...")).toBe(
-      true,
-    );
+    expect(isLeapingIntoActionCommentBody("🦎 Leaping into action...")).toBe(true);
   });
 
   it("ignores the infraweaver footer when matching", () => {
@@ -26,27 +24,19 @@ describe("isLeapingIntoActionCommentBody", () => {
   });
 
   it("ignores leading whitespace and trailing spaces on the first line", () => {
-    expect(
-      isLeapingIntoActionCommentBody("\n  Leaping into action  \nmore"),
-    ).toBe(true);
+    expect(isLeapingIntoActionCommentBody("\n  Leaping into action  \nmore")).toBe(true);
   });
 
   it("rejects bodies whose first line continues past the prefix", () => {
-    expect(isLeapingIntoActionCommentBody("Leaping into action on PR #4")).toBe(
-      false,
-    );
+    expect(isLeapingIntoActionCommentBody("Leaping into action on PR #4")).toBe(false);
   });
 
   it("rejects bodies where the prefix appears mid-word", () => {
-    expect(isLeapingIntoActionCommentBody("notLeaping into action")).toBe(
-      false,
-    );
+    expect(isLeapingIntoActionCommentBody("notLeaping into action")).toBe(false);
   });
 
   it("rejects real progress content", () => {
-    expect(
-      isLeapingIntoActionCommentBody("Reviewed 4 files; found 2 issues"),
-    ).toBe(false);
+    expect(isLeapingIntoActionCommentBody("Reviewed 4 files; found 2 issues")).toBe(false);
   });
 
   it("rejects an empty body", () => {
@@ -54,10 +44,8 @@ describe("isLeapingIntoActionCommentBody", () => {
   });
 
   it("only inspects the first content line", () => {
-    expect(
-      isLeapingIntoActionCommentBody(
-        `real update\n${LEAPING_INTO_ACTION_PREFIX}`,
-      ),
-    ).toBe(false);
+    expect(isLeapingIntoActionCommentBody(`real update\n${LEAPING_INTO_ACTION_PREFIX}`)).toBe(
+      false,
+    );
   });
 });

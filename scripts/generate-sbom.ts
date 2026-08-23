@@ -68,16 +68,13 @@ export interface CycloneDxSbom {
 /** split a pnpm lock `packages:` key (`name@version`, possibly `@scope/name@version`,
  * possibly with a `(peer)` suffix) into name + version; null for git/link deps
  * whose version isn't a bare semver-ish token. */
-export function splitLockKey(
-  key: string,
-): { name: string; version: string } | null {
+export function splitLockKey(key: string): { name: string; version: string } | null {
   const bare = key.replace(/\(.*$/, "").trim();
   const at = bare.lastIndexOf("@");
   if (at <= 0) return null; // no version, or a bare @scope
   const name = bare.slice(0, at);
   const version = bare.slice(at + 1);
-  if (!name || !version || version.includes("/") || version.includes(":"))
-    return null;
+  if (!name || !version || version.includes("/") || version.includes(":")) return null;
   return { name, version };
 }
 
@@ -100,10 +97,7 @@ function purlOf(name: string, version: string): string {
   return `pkg:npm/${encoded}@${version}`;
 }
 
-export function buildSbomFromLockfile(
-  lockText: string,
-  appVersion: string,
-): CycloneDxSbom {
+export function buildSbomFromLockfile(lockText: string, appVersion: string): CycloneDxSbom {
   const lock = parse(lockText) as {
     packages?: Record<string, { resolution?: { integrity?: string } }>;
   };
@@ -135,9 +129,7 @@ export function buildSbomFromLockfile(
     version: 1,
     metadata: {
       tools: {
-        components: [
-          { type: "application", name: "infraweaver", version: appVersion },
-        ],
+        components: [{ type: "application", name: "infraweaver", version: appVersion }],
       },
       component: {
         type: "application",
@@ -152,17 +144,13 @@ export function buildSbomFromLockfile(
 }
 
 export function renderSbom(): string {
-  const lockText = readFileSync(
-    join(scriptDir, "..", "pnpm-lock.yaml"),
-    "utf8",
-  );
+  const lockText = readFileSync(join(scriptDir, "..", "pnpm-lock.yaml"), "utf8");
   return `${JSON.stringify(buildSbomFromLockfile(lockText, packageJson.version), null, 2)}\n`;
 }
 
 // pathToFileURL (not a `file://${argv[1]}` template) so the check also works
 // on Windows, where argv[1] is a backslashed path with a drive letter.
-const isDirectRun =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
   const outPath = join(scriptDir, "..", "infraweaver.cdx.json");
   writeFileSync(outPath, renderSbom());

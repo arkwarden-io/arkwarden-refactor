@@ -10,14 +10,8 @@ type ToolResultShape = {
   isError?: boolean;
 };
 
-async function runTool(
-  t: { execute?: unknown },
-  params: unknown,
-): Promise<ToolResultShape> {
-  const exec = t.execute as (
-    p: unknown,
-    c: unknown,
-  ) => Promise<ToolResultShape>;
+async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
+  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 

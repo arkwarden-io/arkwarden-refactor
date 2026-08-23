@@ -5,10 +5,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { cloudRequest } from "#app/utils/cloudClient";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
-import {
-  MAX_LEARNINGS_LENGTH,
-  truncateAtLineBoundary,
-} from "#app/utils/learningsTruncate";
+import { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary } from "#app/utils/learningsTruncate";
 
 export { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary };
 
@@ -99,16 +96,12 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
   // is nowhere to persist repo learnings — no-op silently instead of PATCHing
   // the default marketing host and warning on its 404.
   if (!isBackendConfigured()) {
-    log.debug(
-      "no backend configured (API_URL unset) — skipping learnings persist",
-    );
+    log.debug("no backend configured (API_URL unset) — skipping learnings persist");
     return;
   }
   const current = await readLearningsFile(filePath);
   if (current === null) {
-    log.debug(
-      `learnings tmpfile missing or unreadable at ${filePath} — skipping persist`,
-    );
+    log.debug(`learnings tmpfile missing or unreadable at ${filePath} — skipping persist`);
     return;
   }
   const seed = ctx.toolState.learningsSeed?.trim() ?? "";
@@ -138,8 +131,6 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
     }
     log.info("» learnings updated");
   } catch (err) {
-    log.warning(
-      `learnings persist failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.warning(`learnings persist failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

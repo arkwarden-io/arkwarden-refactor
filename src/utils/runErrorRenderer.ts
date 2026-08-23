@@ -53,14 +53,8 @@
 import { PRODUCT_NAME } from "#app/brand";
 import type { AgentDiagnostic } from "#app/utils/agentHangReport";
 import { formatAgentHangBody } from "#app/utils/agentHangReport";
-import {
-  formatApiKeyErrorSummary,
-  isApiKeyAuthError,
-} from "#app/utils/apiKeys";
-import {
-  BillingError,
-  formatBillingErrorSummary,
-} from "#app/utils/billingErrors";
+import { formatApiKeyErrorSummary, isApiKeyAuthError } from "#app/utils/apiKeys";
+import { BillingError, formatBillingErrorSummary } from "#app/utils/billingErrors";
 import {
   extractProviderId,
   isProviderBillingExhausted,
@@ -101,10 +95,7 @@ function formatGenericFailure(errorMessage: string): string {
  * line plus a link to the logs. The footer appended by `reportErrorToComment`
  * already carries rerun / model context.
  */
-function formatMinimalFailureComment(repo: {
-  owner: string;
-  name: string;
-}): string {
+function formatMinimalFailureComment(repo: { owner: string; name: string }): string {
   const runId = process.env.GITHUB_RUN_ID;
   if (!runId) return "**Run failed.**";
   const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
@@ -144,13 +135,9 @@ function detectProviderId(message: string): string | null {
   return null;
 }
 
-function formatProviderBillingExhausted(input: {
-  errorMessage: string;
-}): string {
+function formatProviderBillingExhausted(input: { errorMessage: string }): string {
   const providerId = detectProviderId(input.errorMessage);
-  const dashboardUrl = providerId
-    ? PROVIDER_BILLING_URLS[providerId]
-    : undefined;
+  const dashboardUrl = providerId ? PROVIDER_BILLING_URLS[providerId] : undefined;
 
   const headline = providerId
     ? `**Your \`${providerId}\` account is out of credit.**`
@@ -268,9 +255,7 @@ export function renderRunError(input: {
       input.agentDiagnostic?.lastProviderError === "provider billing exhausted";
     return {
       summary: `### ❌ ${PRODUCT_NAME} failed\n\n${hangBody}`,
-      comment: isBillingExhausted
-        ? hangBody
-        : formatMinimalFailureComment(input.repo),
+      comment: isBillingExhausted ? hangBody : formatMinimalFailureComment(input.repo),
     };
   }
 

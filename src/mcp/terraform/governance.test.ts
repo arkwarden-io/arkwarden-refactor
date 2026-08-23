@@ -59,11 +59,9 @@ describe("findActionTriggers", () => {
         `resource "aws_instance" "w" {\n  lifecycle {\n    prevent_destroy = true\n  }\n}\n`,
       ),
     ).toEqual([]);
-    expect(
-      findActionTriggers(
-        `action "aws_lambda_invoke" "notify" {\n  config {}\n}\n`,
-      ),
-    ).toEqual([]);
+    expect(findActionTriggers(`action "aws_lambda_invoke" "notify" {\n  config {}\n}\n`)).toEqual(
+      [],
+    );
   });
 
   it("does not fire on the words appearing in a string or a comment", () => {
@@ -82,8 +80,7 @@ describe("findActionDeclarations", () => {
 });
 
 describe("action triggers → concerns", () => {
-  const concern = () =>
-    actionTriggersToConcerns(findActionTriggers(WITH_TRIGGER), "main.tf")[0];
+  const concern = () => actionTriggersToConcerns(findActionTriggers(WITH_TRIGGER), "main.tf")[0];
 
   it("lands in the review-required band, never as a code-verified violation", () => {
     const c = concern();
@@ -150,15 +147,11 @@ describe("findDynamicDestroyProtection", () => {
   });
 
   it("ignores a trailing comment when deciding literal-ness", () => {
-    expect(
-      findDynamicDestroyProtection(dynamic("true # keep prod safe")),
-    ).toEqual([]);
+    expect(findDynamicDestroyProtection(dynamic("true # keep prod safe"))).toEqual([]);
   });
 
   it("is scoped to stateful resources, so it stays signal", () => {
-    expect(
-      findDynamicDestroyProtection(dynamic("var.p", "aws_security_group")),
-    ).toEqual([]);
+    expect(findDynamicDestroyProtection(dynamic("var.p", "aws_security_group"))).toEqual([]);
   });
 
   it("reports advisory and explicitly declines to call it a failure", () => {

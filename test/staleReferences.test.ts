@@ -23,10 +23,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
  *  the comment explaining it, so a self-scan reports itself forever. Derived
  *  from `import.meta.url` rather than hardcoded, so renaming the file cannot
  *  silently re-arm the self-report. */
-const SELF = relative(ROOT, fileURLToPath(import.meta.url)).replaceAll(
-  "\\",
-  "/",
-);
+const SELF = relative(ROOT, fileURLToPath(import.meta.url)).replaceAll("\\", "/");
 
 /** Tracked text files, minus vendored schema fixtures (third-party prose we
  *  neither own nor may edit — CycloneDX's schemas cite Wikipedia constantly). */
@@ -60,8 +57,7 @@ function scan(
   return hits;
 }
 
-const format = (hits: Hit[]) =>
-  hits.map((h) => `${h.file}:${h.line}  ${h.text.slice(0, 100)}`);
+const format = (hits: Hit[]) => hits.map((h) => `${h.file}:${h.line}  ${h.text.slice(0, 100)}`);
 
 describe("stale cross-references", () => {
   it("no comment points at a `wiki/` directory (this repo has none)", () => {
@@ -100,9 +96,7 @@ describe("stale cross-references", () => {
         const matches = l.match(/(?<!\/)\bdocs\/[A-Za-z0-9_./-]+\.[a-z]+/g);
         if (!matches) return false;
         // A `docs/` segment inside a URL belongs to somebody else's repo.
-        return matches.some(
-          (m) => !existsSync(join(ROOT, m)) && !l.includes(`/${m}`),
-        );
+        return matches.some((m) => !existsSync(join(ROOT, m)) && !l.includes(`/${m}`));
       },
       (f) => !/\.test\.ts$/.test(f),
     );
@@ -114,14 +108,10 @@ describe("stale cross-references", () => {
     // documented in four places and defined in none. Only namespaced names are
     // checked: bare `pnpm <word>` is undistinguishable from English prose.
     const scripts = new Set(
-      Object.keys(
-        JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts,
-      ),
+      Object.keys(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts),
     );
     const hits = scan((l) => {
-      const matches = l.matchAll(
-        /\bpnpm (?:run )?([a-z][a-z0-9_-]*:[a-z0-9:_-]+)/g,
-      );
+      const matches = l.matchAll(/\bpnpm (?:run )?([a-z][a-z0-9_-]*:[a-z0-9:_-]+)/g);
       return [...matches].some((m) => m[1] !== undefined && !scripts.has(m[1]));
     });
     expect(format(hits)).toEqual([]);

@@ -23,8 +23,7 @@ const ENTRY_FILE = resolve(import.meta.dirname, "entryPost.ts");
 // `#app/*` maps to `./src/*` (see package.json imports); entryPost.ts lives in src/.
 const SRC_ROOT = import.meta.dirname;
 
-const IMPORT_RE =
-  /^\s*(?:import|export)(?:\s+(?:type\s+)?[\s\S]*?)?\s+from\s+["']([^"']+)["']/gm;
+const IMPORT_RE = /^\s*(?:import|export)(?:\s+(?:type\s+)?[\s\S]*?)?\s+from\s+["']([^"']+)["']/gm;
 const SIDE_EFFECT_RE = /^\s*import\s+["']([^"']+)["']/gm;
 // `import.meta.glob` and friends are not used in entryPost.ts; the simple
 // regex above is sufficient here. expand if a transitive dep starts using
@@ -90,10 +89,7 @@ function walk(start: string): WalkResult {
 describe("entryPost.ts stdlib-only invariant (#834)", () => {
   it("only imports node: builtins and relative siblings (no node_modules deps)", () => {
     const result = walk(ENTRY_FILE);
-    expect(
-      result.violations,
-      JSON.stringify(result.violations, null, 2),
-    ).toEqual([]);
+    expect(result.violations, JSON.stringify(result.violations, null, 2)).toEqual([]);
   });
 
   it("walks the full transitive graph (entryPost + writeback + brand + 3 utils)", () => {

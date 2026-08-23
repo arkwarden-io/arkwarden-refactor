@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { AssessmentScorecard } from "#app/mcp/assess";
 import type { CrosswalkReport } from "#app/mcp/crosswalk";
-import {
-  buildOscalAssessmentResults,
-  OSCAL_VERSION,
-} from "#app/mcp/terraform/oscal";
+import { buildOscalAssessmentResults, OSCAL_VERSION } from "#app/mcp/terraform/oscal";
 
 const AT = "2026-06-19T00:00:00.000Z";
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const scorecard = {
   posture: "action-required",
@@ -54,9 +50,7 @@ describe("buildOscalAssessmentResults", () => {
     const ar = build(oneEntry)["assessment-results"];
     expect(ar.metadata["oscal-version"]).toBe(OSCAL_VERSION);
     expect(ar.uuid).toMatch(UUID_RE);
-    expect(ar["import-ap"].href).toBe(
-      "urn:infraweaver:indicative-assessment-plan",
-    );
+    expect(ar["import-ap"].href).toBe("urn:infraweaver:indicative-assessment-plan");
     expect(ar.metadata.props).toContainEqual(
       expect.objectContaining({ name: "posture", value: "action-required" }),
     );
@@ -82,9 +76,7 @@ describe("buildOscalAssessmentResults", () => {
   });
 
   it("is deterministic — same inputs + timestamp → byte-identical output", () => {
-    expect(JSON.stringify(build(oneEntry))).toBe(
-      JSON.stringify(build(oneEntry)),
-    );
+    expect(JSON.stringify(build(oneEntry))).toBe(JSON.stringify(build(oneEntry)));
   });
 
   it("uses include-all when no controls were touched", () => {
@@ -96,9 +88,9 @@ describe("buildOscalAssessmentResults", () => {
   });
 
   it("never emits a satisfied finding (honesty: no manufactured pass)", () => {
-    const states = build(oneEntry)[
-      "assessment-results"
-    ].results[0]?.findings.map((f) => f.target.status.state);
+    const states = build(oneEntry)["assessment-results"].results[0]?.findings.map(
+      (f) => f.target.status.state,
+    );
     expect(states).not.toContain("satisfied");
   });
 });

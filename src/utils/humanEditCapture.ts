@@ -100,9 +100,7 @@ export function deriveRemediationOutcome(
   const originalSet = new Set(original);
   const addedByHuman = addedLines(mergedDiff).some((l) => !originalSet.has(l));
   const removedInfraweaver = original.some((l) => !mergedSet.has(l));
-  return addedByHuman || removedInfraweaver
-    ? "merged_with_edits"
-    : "merged_clean";
+  return addedByHuman || removedInfraweaver ? "merged_with_edits" : "merged_clean";
 }
 
 /** the input an event handler hands to `captureRemediationOutcome`: the closed
@@ -133,9 +131,7 @@ export async function persistHumanEditRecord(params: {
   record: HumanEditRecord;
 }): Promise<{ persisted: boolean; reason?: string }> {
   if (!isBackendConfigured()) {
-    log.debug(
-      "no backend configured (API_URL unset) — skipping human-edit capture persist",
-    );
+    log.debug("no backend configured (API_URL unset) — skipping human-edit capture persist");
     return { persisted: false, reason: "no_backend" };
   }
   try {
@@ -148,14 +144,10 @@ export async function persistHumanEditRecord(params: {
     });
     if (!response.ok) {
       const error = await response.text().catch(() => "(no body)");
-      log.warning(
-        `human-edit capture persist failed (${response.status}): ${error}`,
-      );
+      log.warning(`human-edit capture persist failed (${response.status}): ${error}`);
       return { persisted: false, reason: `http_${response.status}` };
     }
-    log.info(
-      `» human-edit record captured for PR #${params.prNumber} (${params.record.outcome})`,
-    );
+    log.info(`» human-edit record captured for PR #${params.prNumber} (${params.record.outcome})`);
     return { persisted: true };
   } catch (err) {
     log.warning(

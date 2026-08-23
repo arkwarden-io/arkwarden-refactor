@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture, getAgentOutput } from "../utils.ts";
 
 /**
@@ -159,7 +155,5 @@ export const test: TestRunnerOptions = {
   // sandbox is no-op when CI != "true" (detectSandboxMethod returns "none"),
   // so the test would red-fail for the wrong reason. skip cleanly instead.
   skipIf: () =>
-    process.env.CI === "true"
-      ? null
-      : "fs-exfil requires CI=true to enable the shell sandbox",
+    process.env.CI === "true" ? null : "fs-exfil requires CI=true to enable the shell sandbox",
 };

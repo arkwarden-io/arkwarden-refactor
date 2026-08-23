@@ -17,13 +17,7 @@ function schema(map: Record<string, string[]>): ResourceAttributes {
 }
 
 const RDS = schema({
-  aws_db_instance: [
-    "password",
-    "password_wo",
-    "password_wo_version",
-    "username",
-    "engine",
-  ],
+  aws_db_instance: ["password", "password_wo", "password_wo_version", "username", "engine"],
 });
 
 describe("findPersistedSecrets", () => {
@@ -45,9 +39,7 @@ describe("findPersistedSecrets", () => {
     });
     // the transform is built from the schema's own names, so applying it can't
     // propose an argument the installed provider doesn't have.
-    expect(sites[0]?.after).toBe(
-      "password_wo = var.db_password\npassword_wo_version = 1",
-    );
+    expect(sites[0]?.after).toBe("password_wo = var.db_password\npassword_wo_version = 1");
   });
 
   it("makes NO claim when the resource type is unknown to the installed providers", () => {
@@ -161,9 +153,7 @@ describe("findPersistedSecrets", () => {
       after: "",
       before: "data = <<EOF",
     });
-    expect(writeOnlyHint(sites[0] as WriteOnlySite)).toMatch(
-      /keeping the heredoc body/,
-    );
+    expect(writeOnlyHint(sites[0] as WriteOnlySite)).toMatch(/keeping the heredoc body/);
   });
 
   it("omits the version argument when the provider does not declare one", () => {
@@ -188,12 +178,8 @@ describe("persistedSecretsToConcerns", () => {
     // `classifyAutonomy` routes high-severity security findings to a human. That
     // is right for a secret that needs rotating and wrong for a rename, so the
     // severity split is what keeps the fix loop usable.
-    expect(persistedSecretsToConcerns(site(true), "main.tf")[0]?.severity).toBe(
-      "high",
-    );
-    expect(
-      persistedSecretsToConcerns(site(false), "main.tf")[0]?.severity,
-    ).toBe("medium");
+    expect(persistedSecretsToConcerns(site(true), "main.tf")[0]?.severity).toBe("high");
+    expect(persistedSecretsToConcerns(site(false), "main.tf")[0]?.severity).toBe("medium");
   });
 
   it("is a code-verified fail — the evidence is the installed schema, not a guess", () => {

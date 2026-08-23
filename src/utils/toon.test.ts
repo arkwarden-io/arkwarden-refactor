@@ -10,9 +10,7 @@ describe("toonEncode — unpaired surrogates", () => {
     // Guards the premise, not our code. If a future toon release stops
     // throwing, this fails and the wrapper can be reconsidered — better than
     // carrying a defence nobody can date.
-    expect(() => encode({ title: "pwn \ud800 x" })).toThrow(
-      /unpaired surrogate/i,
-    );
+    expect(() => encode({ title: "pwn \ud800 x" })).toThrow(/unpaired surrogate/i);
   });
 
   it("encodes a lone high surrogate instead of aborting the run", () => {
@@ -40,9 +38,7 @@ describe("toonEncode — unpaired surrogates", () => {
 
 describe("toWellFormedDeep", () => {
   it("does not invoke the prototype setter for a __proto__ key", () => {
-    const polluted = toWellFormedDeep(
-      JSON.parse('{"__proto__": {"polluted": true}}'),
-    );
+    const polluted = toWellFormedDeep(JSON.parse('{"__proto__": {"polluted": true}}'));
     expect(Object.getPrototypeOf(polluted)).toBe(Object.prototype);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });

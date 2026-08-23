@@ -19,14 +19,8 @@ type ToolResultShape = {
   isError?: boolean;
 };
 
-async function runTool(
-  t: { execute?: unknown },
-  params: unknown,
-): Promise<ToolResultShape> {
-  const exec = t.execute as (
-    p: unknown,
-    c: unknown,
-  ) => Promise<ToolResultShape>;
+async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
+  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -105,20 +99,13 @@ describe("analyzeLog", () => {
   it("strips ANSI escape codes before matching", () => {
     const logs = "\x1b[31mError: red alert\x1b[0m";
     const { index } = analyzeLog(logs);
-    expect(index).toEqual([
-      { line: 1, content: "Error: red alert", type: "error" },
-    ]);
+    expect(index).toEqual([{ line: 1, content: "Error: red alert", type: "error" }]);
   });
 
   it("skips apt/dpkg WARN noise but keeps real warnings", () => {
-    const logs = [
-      "WARN apt does not have a stable CLI",
-      "WARN deprecated dependency",
-    ].join("\n");
+    const logs = ["WARN apt does not have a stable CLI", "WARN deprecated dependency"].join("\n");
     const { index } = analyzeLog(logs);
-    expect(index).toEqual([
-      { line: 2, content: "WARN deprecated dependency", type: "warning" },
-    ]);
+    expect(index).toEqual([{ line: 2, content: "WARN deprecated dependency", type: "warning" }]);
   });
 
   it("dedupes consecutive stack-trace lines", () => {
@@ -220,25 +207,14 @@ describe("GetCheckSuiteLogsTool", () => {
     });
 
     expect(result.isError).toBeUndefined();
-    expect(
-      octokit.rest.actions.downloadJobLogsForWorkflowRun,
-    ).toHaveBeenCalledTimes(1);
-    expect(
-      octokit.rest.actions.downloadJobLogsForWorkflowRun,
-    ).toHaveBeenCalledWith(
+    expect(octokit.rest.actions.downloadJobLogsForWorkflowRun).toHaveBeenCalledTimes(1);
+    expect(octokit.rest.actions.downloadJobLogsForWorkflowRun).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "octo", repo: "repo", job_id: 11 }),
     );
-    const logPath = join(
-      join("/tmp", "infraweaver-test"),
-      "ci-logs",
-      "job-11.log",
-    );
-    expect(mkdirSync).toHaveBeenCalledWith(
-      join(join("/tmp", "infraweaver-test"), "ci-logs"),
-      {
-        recursive: true,
-      },
-    );
+    const logPath = join(join("/tmp", "infraweaver-test"), "ci-logs", "job-11.log");
+    expect(mkdirSync).toHaveBeenCalledWith(join(join("/tmp", "infraweaver-test"), "ci-logs"), {
+      recursive: true,
+    });
     expect(writeFileSync).toHaveBeenCalledWith(logPath, "##[error] boom");
     const text = result.content[0].text;
     expect(text).toContain("build");
@@ -270,9 +246,7 @@ describe("GetCheckSuiteLogsTool", () => {
 
     const text = result.content[0].text;
     expect(text).toContain("===== UNTRUSTED CONTENT: CI job log — build =====");
-    expect(text).toContain(
-      "===== END UNTRUSTED CONTENT: CI job log — build =====",
-    );
+    expect(text).toContain("===== END UNTRUSTED CONTENT: CI job log — build =====");
     // the payload survives intact inside the fence
     expect(text).toContain("##[error] boom");
   });

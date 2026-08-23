@@ -146,10 +146,17 @@ describe("persistRunArtifacts", () => {
 describe("finalizeSuccessRun — harness-reported failure", () => {
   it("renders the failure and surfaces it in the progress comment", async () => {
     await finalizeSuccessRun(
-      finalizeInput({ agentDiagnostic: "hang" as never }, { success: false, error: "gate exhausted" }),
+      finalizeInput(
+        { agentDiagnostic: "hang" as never },
+        { success: false, error: "gate exhausted" },
+      ),
     );
     expect(renderRunError).toHaveBeenCalledWith(
-      expect.objectContaining({ errorMessage: "gate exhausted", repo: REPO, agentDiagnostic: "hang" }),
+      expect.objectContaining({
+        errorMessage: "gate exhausted",
+        repo: REPO,
+        agentDiagnostic: "hang",
+      }),
     );
     expect(reportErrorToComment).toHaveBeenCalledWith(
       // createIfMissing is load-bearing for silent triggers, which have no
@@ -377,13 +384,21 @@ describe("finalizeSuccessRun — findings outputs", () => {
       { level: "warning", message: "consider", title: "t2", file: "main.tf", startLine: 9 },
     ] as never);
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
-    expect(core.error).toHaveBeenCalledWith("must fix", expect.objectContaining({ file: "main.tf" }));
-    expect(core.warning).toHaveBeenCalledWith("consider", expect.objectContaining({ startLine: 9 }));
+    expect(core.error).toHaveBeenCalledWith(
+      "must fix",
+      expect.objectContaining({ file: "main.tf" }),
+    );
+    expect(core.warning).toHaveBeenCalledWith(
+      "consider",
+      expect.objectContaining({ startLine: 9 }),
+    );
   });
 
   it("survives a SARIF write failure without flipping the run", async () => {
     vi.mocked(writeFile).mockRejectedValueOnce(new Error("EACCES"));
-    await expect(finalizeSuccessRun(finalizeInput(scanned([concern("a")])))).resolves.toBeUndefined();
+    await expect(
+      finalizeSuccessRun(finalizeInput(scanned([concern("a")]))),
+    ).resolves.toBeUndefined();
     expect(reportToCloud).toHaveBeenCalledTimes(1);
   });
 
@@ -391,7 +406,9 @@ describe("finalizeSuccessRun — findings outputs", () => {
     vi.mocked(evaluateGate).mockImplementationOnce(() => {
       throw new Error("corrupt baseline file");
     });
-    await expect(finalizeSuccessRun(finalizeInput(scanned([concern("a")])))).resolves.toBeUndefined();
+    await expect(
+      finalizeSuccessRun(finalizeInput(scanned([concern("a")]))),
+    ).resolves.toBeUndefined();
   });
 
   it("builds the safety-net SARIF from ALL concerns, suppressed ones included", async () => {

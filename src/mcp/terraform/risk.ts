@@ -38,7 +38,10 @@ export interface RiskScore {
  * allowed to reorder and nothing else. Defaults to empty, so every existing
  * caller keeps the exact scores it had.
  */
-export function scoreConcern(concern: Concern, profile: NoiseProfile = EMPTY_NOISE_PROFILE): RiskScore {
+export function scoreConcern(
+  concern: Concern,
+  profile: NoiseProfile = EMPTY_NOISE_PROFILE,
+): RiskScore {
   const severity = cvssScoreForSeverity(concern.severity);
   const exposed = EXPOSURE_SIGNAL.test(`${concern.rule_id} ${concern.evidence}`);
   const exposure = concern.category === "security" && exposed ? 1.5 : 0;

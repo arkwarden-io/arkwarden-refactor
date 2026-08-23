@@ -2,16 +2,9 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  resolveAgent,
-  resolveModel,
-  resolveModelWithGating,
-} from "#app/utils/agent";
+import { resolveAgent, resolveModel, resolveModelWithGating } from "#app/utils/agent";
 import { FREE_FALLBACK_SLUG } from "#app/utils/byokFallback";
-import {
-  cleanupVertexCredentials,
-  materializeVertexCredentials,
-} from "#app/utils/vertex";
+import { cleanupVertexCredentials, materializeVertexCredentials } from "#app/utils/vertex";
 
 const savedEnv = { ...process.env };
 
@@ -53,67 +46,54 @@ describe("resolveAgent", () => {
 
   it("routes anthropic/* to claude when ANTHROPIC_API_KEY is set", () => {
     process.env.ANTHROPIC_API_KEY = "sk-test";
-    expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe(
-      "claude",
-    );
+    expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe("claude");
   });
 
   it("falls back to opencode for anthropic/* without claude-code creds", () => {
-    expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe(
-      "opencode",
-    );
+    expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe("opencode");
   });
 
   describe("bedrock routing", () => {
     it("routes Anthropic Bedrock IDs to claude", () => {
       process.env.AWS_BEARER_TOKEN_BEDROCK = "bedrock-token";
       process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-      expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe(
-        "claude",
-      );
+      expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe("claude");
     });
 
     it("routes Anthropic Bedrock IDs (no region prefix) to claude", () => {
       process.env.AWS_BEARER_TOKEN_BEDROCK = "bedrock-token";
       process.env.BEDROCK_MODEL_ID = "anthropic.claude-haiku-4-5-20251001-v1:0";
-      expect(
-        resolveAgent({ model: "anthropic.claude-haiku-4-5-20251001-v1:0" })
-          .name,
-      ).toBe("claude");
+      expect(resolveAgent({ model: "anthropic.claude-haiku-4-5-20251001-v1:0" }).name).toBe(
+        "claude",
+      );
     });
 
     it("routes non-Anthropic Bedrock IDs to opencode", () => {
       process.env.AWS_BEARER_TOKEN_BEDROCK = "bedrock-token";
       process.env.BEDROCK_MODEL_ID = "amazon.nova-pro-v1:0";
-      expect(resolveAgent({ model: "amazon.nova-pro-v1:0" }).name).toBe(
-        "opencode",
-      );
+      expect(resolveAgent({ model: "amazon.nova-pro-v1:0" }).name).toBe("opencode");
     });
 
     it("routes Llama IDs to opencode", () => {
       process.env.AWS_BEARER_TOKEN_BEDROCK = "bedrock-token";
       process.env.BEDROCK_MODEL_ID = "eu.meta.llama4-scout-17b-instruct-v1:0";
-      expect(
-        resolveAgent({ model: "eu.meta.llama4-scout-17b-instruct-v1:0" }).name,
-      ).toBe("opencode");
+      expect(resolveAgent({ model: "eu.meta.llama4-scout-17b-instruct-v1:0" }).name).toBe(
+        "opencode",
+      );
     });
 
     it("accepts AWS access keys as auth", () => {
       process.env.AWS_ACCESS_KEY_ID = "AKIA-test";
       process.env.AWS_SECRET_ACCESS_KEY = "secret-test";
       process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-      expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe(
-        "claude",
-      );
+      expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe("claude");
     });
 
     it("INFRAWEAVER_AGENT override wins over Anthropic auto-routing", () => {
       process.env.INFRAWEAVER_AGENT = "opencode";
       process.env.AWS_BEARER_TOKEN_BEDROCK = "bedrock-token";
       process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-      expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe(
-        "opencode",
-      );
+      expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe("opencode");
     });
   });
 
@@ -121,9 +101,7 @@ describe("resolveAgent", () => {
     it("routes Anthropic Vertex IDs to claude", () => {
       process.env.VERTEX_SERVICE_ACCOUNT_JSON = "{}";
       process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
-      expect(resolveAgent({ model: "claude-opus-4-1@20250805" }).name).toBe(
-        "claude",
-      );
+      expect(resolveAgent({ model: "claude-opus-4-1@20250805" }).name).toBe("claude");
     });
 
     it("routes Gemini Vertex IDs to opencode", () => {
@@ -145,9 +123,7 @@ describe("resolveAgent", () => {
       // be mis-sent to claude-code (which can't reach the custom endpoint).
       process.env.ANTHROPIC_API_KEY = "sk-test";
       process.env.OPENAI_COMPATIBLE_MODEL_ID = "anthropic/claude-clone";
-      expect(resolveAgent({ model: "anthropic/claude-clone" }).name).toBe(
-        "opencode",
-      );
+      expect(resolveAgent({ model: "anthropic/claude-clone" }).name).toBe("opencode");
     });
   });
 });
@@ -155,9 +131,7 @@ describe("resolveAgent", () => {
 describe("resolveModel", () => {
   it("INFRAWEAVER_MODEL override wins", () => {
     process.env.INFRAWEAVER_MODEL = "anthropic/claude-opus";
-    expect(resolveModel({ slug: "openai/gpt" })).toBe(
-      "anthropic/claude-opus-4-8",
-    );
+    expect(resolveModel({ slug: "openai/gpt" })).toBe("anthropic/claude-opus-4-8");
   });
 
   it("INFRAWEAVER_MODEL bypasses bedrock routing entirely", () => {
@@ -168,15 +142,11 @@ describe("resolveModel", () => {
 
   it("resolves bedrock/byok to BEDROCK_MODEL_ID", () => {
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-    expect(resolveModel({ slug: "bedrock/byok" })).toBe(
-      "eu.anthropic.claude-opus-4-7",
-    );
+    expect(resolveModel({ slug: "bedrock/byok" })).toBe("eu.anthropic.claude-opus-4-7");
   });
 
   it("throws when bedrock/byok is selected without BEDROCK_MODEL_ID", () => {
-    expect(() => resolveModel({ slug: "bedrock/byok" })).toThrow(
-      "BEDROCK_MODEL_ID",
-    );
+    expect(() => resolveModel({ slug: "bedrock/byok" })).toThrow("BEDROCK_MODEL_ID");
   });
 
   it("returns the alias resolve for normal slugs", () => {
@@ -194,29 +164,21 @@ describe("resolveModel", () => {
   it("INFRAWEAVER_MODEL=bedrock/byok defers to BEDROCK_MODEL_ID, not the sentinel", () => {
     process.env.INFRAWEAVER_MODEL = "bedrock/byok";
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-    expect(resolveModel({ slug: "openai/gpt" })).toBe(
-      "eu.anthropic.claude-opus-4-7",
-    );
+    expect(resolveModel({ slug: "openai/gpt" })).toBe("eu.anthropic.claude-opus-4-7");
   });
 
   it("INFRAWEAVER_MODEL=bedrock/byok throws if BEDROCK_MODEL_ID is missing", () => {
     process.env.INFRAWEAVER_MODEL = "bedrock/byok";
-    expect(() => resolveModel({ slug: "openai/gpt" })).toThrow(
-      "BEDROCK_MODEL_ID",
-    );
+    expect(() => resolveModel({ slug: "openai/gpt" })).toThrow("BEDROCK_MODEL_ID");
   });
 
   it("resolves vertex/byok to VERTEX_MODEL_ID", () => {
     process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
-    expect(resolveModel({ slug: "vertex/byok" })).toBe(
-      "claude-opus-4-1@20250805",
-    );
+    expect(resolveModel({ slug: "vertex/byok" })).toBe("claude-opus-4-1@20250805");
   });
 
   it("throws when vertex/byok is selected without VERTEX_MODEL_ID", () => {
-    expect(() => resolveModel({ slug: "vertex/byok" })).toThrow(
-      "VERTEX_MODEL_ID",
-    );
+    expect(() => resolveModel({ slug: "vertex/byok" })).toThrow("VERTEX_MODEL_ID");
   });
 
   it("INFRAWEAVER_MODEL=vertex/byok defers to VERTEX_MODEL_ID, not the sentinel", () => {
@@ -227,9 +189,7 @@ describe("resolveModel", () => {
 
   it("INFRAWEAVER_MODEL=vertex/byok throws if VERTEX_MODEL_ID is missing", () => {
     process.env.INFRAWEAVER_MODEL = "vertex/byok";
-    expect(() => resolveModel({ slug: "openai/gpt" })).toThrow(
-      "VERTEX_MODEL_ID",
-    );
+    expect(() => resolveModel({ slug: "openai/gpt" })).toThrow("VERTEX_MODEL_ID");
   });
 
   it("resolves openai-compatible/byok to OPENAI_COMPATIBLE_MODEL_ID (slash-bearing HF id)", () => {
@@ -253,9 +213,7 @@ describe("resolveModel", () => {
 
   it("passes a raw INFRAWEAVER_MODEL specifier through when it is not a registry alias", () => {
     process.env.INFRAWEAVER_MODEL = "anthropic/claude-opus-4-6-20250514";
-    expect(resolveModel({ slug: "openai/gpt" })).toBe(
-      "anthropic/claude-opus-4-6-20250514",
-    );
+    expect(resolveModel({ slug: "openai/gpt" })).toBe("anthropic/claude-opus-4-6-20250514");
   });
 
   it("returns undefined for an unknown slug (warn-and-auto-select path)", () => {
@@ -277,16 +235,12 @@ describe("resolveAgent — INFRAWEAVER_AGENT override and fallthroughs", () => {
   it("unknown INFRAWEAVER_AGENT still honors Anthropic model routing", () => {
     process.env.INFRAWEAVER_AGENT = "nope";
     process.env.ANTHROPIC_API_KEY = "sk-test";
-    expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe(
-      "claude",
-    );
+    expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe("claude");
   });
 
   it("routes anthropic/* to claude on CLAUDE_CODE_OAUTH_TOKEN alone", () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-token";
-    expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe(
-      "claude",
-    );
+    expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe("claude");
   });
 
   it("falls through to opencode for an invalid model format even with claude creds", () => {
@@ -296,17 +250,13 @@ describe("resolveAgent — INFRAWEAVER_AGENT override and fallthroughs", () => {
 
   it("ignores the bedrock route when AWS auth is missing", () => {
     process.env.BEDROCK_MODEL_ID = "eu.anthropic.claude-opus-4-7";
-    expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe(
-      "opencode",
-    );
+    expect(resolveAgent({ model: "eu.anthropic.claude-opus-4-7" }).name).toBe("opencode");
   });
 
   it("ignores the vertex route when VERTEX_MODEL_ID does not match the model", () => {
     process.env.VERTEX_SERVICE_ACCOUNT_JSON = "{}";
     process.env.VERTEX_MODEL_ID = "some-other-model";
-    expect(resolveAgent({ model: "claude-opus-4-1@20250805" }).name).toBe(
-      "opencode",
-    );
+    expect(resolveAgent({ model: "claude-opus-4-1@20250805" }).name).toBe("opencode");
   });
 });
 
@@ -349,9 +299,9 @@ describe("resolveModelWithGating", () => {
 
   it("throws (unavailable) when a key is present but the model is unroutable", () => {
     process.env.OPENAI_API_KEY = "sk-test";
-    expect(() =>
-      resolveModelWithGating({ slug: "openai/gpt", authorized: new Set() }),
-    ).toThrow("openai/gpt-5.5");
+    expect(() => resolveModelWithGating({ slug: "openai/gpt", authorized: new Set() })).toThrow(
+      "openai/gpt-5.5",
+    );
   });
 
   it("spares the claude harness from fallback even when unauthorized", () => {
@@ -388,12 +338,8 @@ describe("materializeVertexCredentials", () => {
         });
 
         if (!credentials) throw new Error("expected vertex credentials");
-        expect(credentials.credentialsPath).toContain(
-          join(dir, ".infraweaver", "secrets"),
-        );
-        expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(
-          credentials.credentialsPath,
-        );
+        expect(credentials.credentialsPath).toContain(join(dir, ".infraweaver", "secrets"));
+        expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(credentials.credentialsPath);
         expect(process.env.GOOGLE_CLOUD_PROJECT).toBe("test-project");
         expect(readFileSync(credentials.credentialsPath, "utf8")).toBe(
           process.env.VERTEX_SERVICE_ACCOUNT_JSON,

@@ -4,10 +4,7 @@ import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { fenceUntrusted } from "#app/mcp/untrustedContent";
-import {
-  mapWithConcurrency,
-  mapWithConcurrencySettled,
-} from "#app/utils/concurrency";
+import { mapWithConcurrency, mapWithConcurrencySettled } from "#app/utils/concurrency";
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 

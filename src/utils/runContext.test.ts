@@ -132,9 +132,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
 
 describe("parseModuleCredentials", () => {
   it("keeps only non-empty string values", () => {
-    expect(
-      parseModuleCredentials({ moduleFetchToken: "a", registryToken: "b" }),
-    ).toEqual({
+    expect(parseModuleCredentials({ moduleFetchToken: "a", registryToken: "b" })).toEqual({
       moduleFetchToken: "a",
       registryToken: "b",
     });
@@ -147,8 +145,6 @@ describe("parseModuleCredentials", () => {
     expect(parseModuleCredentials(undefined)).toBeUndefined();
     expect(parseModuleCredentials({})).toBeUndefined();
     expect(parseModuleCredentials({ moduleFetchToken: "  " })).toBeUndefined();
-    expect(
-      parseModuleCredentials({ moduleFetchToken: 123 as unknown as string }),
-    ).toBeUndefined();
+    expect(parseModuleCredentials({ moduleFetchToken: 123 as unknown as string })).toBeUndefined();
   });
 });

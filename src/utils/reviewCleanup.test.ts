@@ -49,7 +49,13 @@ function makePr(overrides: PrData = {}) {
   };
 }
 
-type DispatchArgs = { owner: string; repo: string; workflow_id: string; ref: string; inputs: { prompt: string } };
+type DispatchArgs = {
+  owner: string;
+  repo: string;
+  workflow_id: string;
+  ref: string;
+  inputs: { prompt: string };
+};
 
 const pullsGet = vi.fn(async (_args: { owner: string; repo: string; pull_number: number }) => {
   calls.push("pulls.get");
@@ -59,11 +65,13 @@ const createWorkflowDispatch = vi.fn(async (_args: DispatchArgs) => {
   calls.push("createWorkflowDispatch");
 });
 
-function makeCtx(opts: {
-  review?: { id: number; nodeId: string; reviewedSha: string | undefined } | undefined;
-  issueNumber?: number | undefined;
-  authorPermission?: string | undefined;
-} = {}) {
+function makeCtx(
+  opts: {
+    review?: { id: number; nodeId: string; reviewedSha: string | undefined } | undefined;
+    issueNumber?: number | undefined;
+    authorPermission?: string | undefined;
+  } = {},
+) {
   // Explicit `in` checks, not destructuring defaults: `{ issueNumber: undefined }`
   // is the case under test, and a default would silently substitute 42 for it.
   const review =
@@ -175,7 +183,10 @@ describe("postReviewCleanup — when NOT to dispatch a follow-up", () => {
 
 describe("postReviewCleanup — the follow-up dispatch", () => {
   it("dispatches a silent incremental re-review of the new commits", async () => {
-    vi.stubEnv("GITHUB_WORKFLOW_REF", "acme/infra/.github/workflows/infraweaver.yaml@refs/heads/main");
+    vi.stubEnv(
+      "GITHUB_WORKFLOW_REF",
+      "acme/infra/.github/workflows/infraweaver.yaml@refs/heads/main",
+    );
     await postReviewCleanup(makeCtx());
 
     expect(createWorkflowDispatch).toHaveBeenCalledWith(

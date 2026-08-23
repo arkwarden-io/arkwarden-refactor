@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModuleInterface } from "#app/mcp/modules";
 import { parseModuleInterface } from "#app/mcp/modules";
-import {
-  buildModuleReadme,
-  readFooterGitHead,
-} from "#app/mcp/terraform/moduleDocs";
+import { buildModuleReadme, readFooterGitHead } from "#app/mcp/terraform/moduleDocs";
 
 /** a fixture module interface parsed from real HCL — the same machinery the
  * tool uses, so the table is grounded in variable/output blocks, not fixtures
@@ -42,9 +39,7 @@ describe("buildModuleReadme", () => {
     const md = buildModuleReadme(BASE);
     expect(md).toContain("# `logging` module");
     // required (no default) vs optional, description verbatim / empty.
-    expect(md).toContain(
-      "| `bucket_name` | `string` | **yes** | Name of the log bucket |",
-    );
+    expect(md).toContain("| `bucket_name` | `string` | **yes** | Name of the log bucket |");
     expect(md).toContain("| `retention_days` | `number` | no |  |");
     expect(md).toContain("| `bucket_arn` | ARN of the created bucket |");
     // no refactor input → no provenance section.
@@ -65,9 +60,7 @@ describe("buildModuleReadme", () => {
       },
     });
     expect(md).toContain("Verdict: `equivalence-proven`");
-    expect(md).toContain(
-      "- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`",
-    );
+    expect(md).toContain("- `aws_s3_bucket.logs` → `module.logging.aws_s3_bucket.logs`");
     expect(md).toContain("proven behaviour-preserving");
   });
 
@@ -94,9 +87,7 @@ describe("buildModuleReadme", () => {
     expect(md).toContain("generated-by: infraweaver");
     expect(md).toContain("infraweaver-version: 0.3.0");
     expect(md).toContain("git-head: abc1234def5678");
-    expect(md).toContain(
-      "diagram: placeholder — link a Infragram-rendered architecture diagram",
-    );
+    expect(md).toContain("diagram: placeholder — link a Infragram-rendered architecture diagram");
     expect(md).not.toContain("```mermaid");
   });
 
@@ -132,8 +123,6 @@ describe("readFooterGitHead", () => {
   it("returns null for a missing / hand-written / head-less README", () => {
     expect(readFooterGitHead(null)).toBeNull();
     expect(readFooterGitHead("# my module\nhand-written docs")).toBeNull();
-    expect(
-      readFooterGitHead(buildModuleReadme({ ...BASE, gitHead: null })),
-    ).toBeNull();
+    expect(readFooterGitHead(buildModuleReadme({ ...BASE, gitHead: null }))).toBeNull();
   });
 });

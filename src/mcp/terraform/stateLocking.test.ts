@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mapConcernToControls } from "#app/mcp/crosswalk";
-import {
-  DEPRECATED_STATE_LOCKING,
-  nativeRuleOf,
-} from "#app/mcp/terraform/nativeRules";
+import { DEPRECATED_STATE_LOCKING, nativeRuleOf } from "#app/mcp/terraform/nativeRules";
 import {
   deprecatedStateLockingToConcerns,
   findDeprecatedStateLocking,
@@ -48,18 +45,12 @@ describe("findDeprecatedStateLocking", () => {
         "encrypt        = true",
         `use_lockfile   = ${value}\n    encrypt        = true`,
       );
-      expect(
-        findDeprecatedStateLocking(hcl),
-        `use_lockfile = ${value}`,
-      ).toHaveLength(1);
+      expect(findDeprecatedStateLocking(hcl), `use_lockfile = ${value}`).toHaveLength(1);
     }
   });
 
   it("ignores a backend with no DynamoDB locking at all", () => {
-    const clean = withDynamo.replace(
-      '    dynamodb_table = "acme-tflock"\n',
-      "",
-    );
+    const clean = withDynamo.replace('    dynamodb_table = "acme-tflock"\n', "");
     expect(findDeprecatedStateLocking(clean)).toEqual([]);
   });
 
@@ -94,15 +85,11 @@ module "state" {
   });
 
   it("finds a backend in each of several root modules in one file", () => {
-    expect(
-      findDeprecatedStateLocking(`${withDynamo}\n${withDynamo}`),
-    ).toHaveLength(2);
+    expect(findDeprecatedStateLocking(`${withDynamo}\n${withDynamo}`)).toHaveLength(2);
   });
 
   it("survives an unterminated block rather than throwing", () => {
-    expect(() =>
-      findDeprecatedStateLocking('terraform {\n  backend "s3" {\n'),
-    ).not.toThrow();
+    expect(() => findDeprecatedStateLocking('terraform {\n  backend "s3" {\n')).not.toThrow();
   });
 });
 

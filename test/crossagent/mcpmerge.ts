@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**

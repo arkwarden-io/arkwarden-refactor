@@ -1,17 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  createWriteStream,
-  existsSync,
-  readFileSync,
-} from "node:fs";
+import { chmodSync, createWriteStream, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  installFromNpmTarball,
-  verifyTarballIntegrity,
-} from "#app/utils/install";
+import { installFromNpmTarball, verifyTarballIntegrity } from "#app/utils/install";
 
 vi.mock("node:child_process", () => ({
   spawnSync: vi.fn(),
@@ -51,9 +43,7 @@ const TARBALL_INTEGRITY = `sha512-${createHash("sha512").update(TARBALL_BYTES).d
 const TARBALL_SHASUM = createHash("sha1").update(TARBALL_BYTES).digest("hex");
 
 /** the per-version manifest npm returns for an exact pin. */
-function manifestResponse(
-  dist: unknown = { integrity: TARBALL_INTEGRITY },
-): Response {
+function manifestResponse(dist: unknown = { integrity: TARBALL_INTEGRITY }): Response {
   return fakeResponse({ json: { dist } });
 }
 
@@ -68,9 +58,7 @@ type FakeResponseInit = {
 };
 
 function fakeResponse(init: FakeResponseInit = {}): Response {
-  const headers = init.headersGet
-    ? { get: init.headersGet }
-    : new Headers(init.headers ?? {});
+  const headers = init.headersGet ? { get: init.headersGet } : new Headers(init.headers ?? {});
   return {
     ok: init.ok ?? true,
     status: init.status ?? 200,
@@ -129,9 +117,7 @@ describe("installFromNpmTarball", () => {
 
   it("throws when INFRAWEAVER_TEMP_DIR is not set", async () => {
     vi.stubEnv("INFRAWEAVER_TEMP_DIR", undefined);
-    await expect(installFromNpmTarball(params)).rejects.toThrow(
-      "INFRAWEAVER_TEMP_DIR not set",
-    );
+    await expect(installFromNpmTarball(params)).rejects.toThrow("INFRAWEAVER_TEMP_DIR not set");
   });
 
   it("returns the cached binary without fetching", async () => {
@@ -148,12 +134,8 @@ describe("installFromNpmTarball", () => {
 
     await expect(installFromNpmTarball(params)).resolves.toBe(cliPath);
 
-    expect(fetchUrl(fetchMock, 0)).toBe(
-      "https://registry.npmjs.org/mytool/1.2.3",
-    );
-    expect(fetchUrl(fetchMock, 1)).toBe(
-      "https://registry.npmjs.org/mytool/-/mytool-1.2.3.tgz",
-    );
+    expect(fetchUrl(fetchMock, 0)).toBe("https://registry.npmjs.org/mytool/1.2.3");
+    expect(fetchUrl(fetchMock, 1)).toBe("https://registry.npmjs.org/mytool/-/mytool-1.2.3.tgz");
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "tar",
       ["-xzf", join(TEMP, "package.tgz"), "-C", TEMP],
@@ -178,9 +160,7 @@ describe("installFromNpmTarball", () => {
     await installFromNpmTarball({ ...params, version: "latest" });
 
     expect(fetchUrl(fetchMock, 0)).toBe("https://registry.npmjs.org/mytool");
-    expect(fetchUrl(fetchMock, 1)).toBe(
-      "https://registry.npmjs.org/mytool/-/mytool-9.9.9.tgz",
-    );
+    expect(fetchUrl(fetchMock, 1)).toBe("https://registry.npmjs.org/mytool/-/mytool-9.9.9.tgz");
   });
 
   it("resolves caret ranges within the range, not to dist-tags.latest", async () => {
@@ -204,9 +184,7 @@ describe("installFromNpmTarball", () => {
     await installFromNpmTarball({ ...params, version: "^1.0.0" });
 
     expect(fetchUrl(fetchMock, 0)).toBe("https://npm.corp.example/mytool");
-    expect(fetchUrl(fetchMock, 1)).toBe(
-      "https://npm.corp.example/mytool/-/mytool-1.4.0.tgz",
-    );
+    expect(fetchUrl(fetchMock, 1)).toBe("https://npm.corp.example/mytool/-/mytool-1.4.0.tgz");
   });
 
   it("throws when no published version satisfies the range", async () => {
@@ -217,26 +195,26 @@ describe("installFromNpmTarball", () => {
       }),
     );
 
-    await expect(
-      installFromNpmTarball({ ...params, version: "^1.0.0" }),
-    ).rejects.toThrow(`No published version of mytool satisfies "^1.0.0"`);
+    await expect(installFromNpmTarball({ ...params, version: "^1.0.0" })).rejects.toThrow(
+      `No published version of mytool satisfies "^1.0.0"`,
+    );
   });
 
   it("throws and warns when version resolution fails", async () => {
     stubFetch(fakeResponse({ ok: false, status: 500 }));
 
-    await expect(
-      installFromNpmTarball({ ...params, version: "~2.0.0" }),
-    ).rejects.toThrow("Failed to query registry: 500");
+    await expect(installFromNpmTarball({ ...params, version: "~2.0.0" })).rejects.toThrow(
+      "Failed to query registry: 500",
+    );
   });
 
   it("stringifies non-Error registry failures in the warning", async () => {
     const fetchMock = vi.fn().mockRejectedValueOnce("registry offline");
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(
-      installFromNpmTarball({ ...params, version: "latest" }),
-    ).rejects.toBe("registry offline");
+    await expect(installFromNpmTarball({ ...params, version: "latest" })).rejects.toBe(
+      "registry offline",
+    );
   });
 
   it("URL-encodes scoped package names in the tarball URL", async () => {
@@ -249,12 +227,8 @@ describe("installFromNpmTarball", () => {
       version: "2.0.0",
     });
 
-    expect(fetchUrl(fetchMock, 0)).toBe(
-      "https://registry.npmjs.org/@scope%2Fpkg/2.0.0",
-    );
-    expect(fetchUrl(fetchMock, 1)).toBe(
-      "https://registry.npmjs.org/@scope%2Fpkg/-/pkg-2.0.0.tgz",
-    );
+    expect(fetchUrl(fetchMock, 0)).toBe("https://registry.npmjs.org/@scope%2Fpkg/2.0.0");
+    expect(fetchUrl(fetchMock, 1)).toBe("https://registry.npmjs.org/@scope%2Fpkg/-/pkg-2.0.0.tgz");
   });
 
   it("throws when the tarball download fails", async () => {
@@ -271,16 +245,12 @@ describe("installFromNpmTarball", () => {
   it("throws when the tarball response has no body", async () => {
     stubFetch(manifestResponse(), fakeResponse({ body: null }));
 
-    await expect(installFromNpmTarball(params)).rejects.toThrow(
-      "Response body is null",
-    );
+    await expect(installFromNpmTarball(params)).rejects.toThrow("Response body is null");
   });
 
   it("surfaces tar stderr when extraction fails", async () => {
     stubFetch(manifestResponse(), fakeResponse());
-    spawnSyncMock.mockReturnValue(
-      spawnResult({ status: 1, stderr: "tar: boom" }),
-    );
+    spawnSyncMock.mockReturnValue(spawnResult({ status: 1, stderr: "tar: boom" }));
 
     await expect(installFromNpmTarball(params)).rejects.toThrow(
       "Failed to extract tarball: tar: boom",
@@ -329,9 +299,9 @@ describe("installFromNpmTarball", () => {
       .mockReturnValueOnce(spawnResult())
       .mockReturnValueOnce(spawnResult({ status: 1, stderr: "EACCES" }));
 
-    await expect(
-      installFromNpmTarball({ ...params, installDependencies: true }),
-    ).rejects.toThrow("Failed to install dependencies: EACCES");
+    await expect(installFromNpmTarball({ ...params, installDependencies: true })).rejects.toThrow(
+      "Failed to install dependencies: EACCES",
+    );
   });
 
   it("falls back to npm stdout, then 'Unknown error', when npm fails silently", async () => {
@@ -341,9 +311,9 @@ describe("installFromNpmTarball", () => {
       .mockReturnValueOnce(spawnResult())
       .mockReturnValueOnce(spawnResult({ status: 1, stdout: "npm ERR! 403" }));
 
-    await expect(
-      installFromNpmTarball({ ...params, installDependencies: true }),
-    ).rejects.toThrow("Failed to install dependencies: npm ERR! 403");
+    await expect(installFromNpmTarball({ ...params, installDependencies: true })).rejects.toThrow(
+      "Failed to install dependencies: npm ERR! 403",
+    );
 
     existsSyncMock.mockReset();
     existsSyncMock.mockReturnValueOnce(false).mockReturnValue(true);
@@ -352,9 +322,9 @@ describe("installFromNpmTarball", () => {
       .mockReturnValueOnce(spawnResult())
       .mockReturnValueOnce(spawnResult({ status: 1 }));
 
-    await expect(
-      installFromNpmTarball({ ...params, installDependencies: true }),
-    ).rejects.toThrow("Failed to install dependencies: Unknown error");
+    await expect(installFromNpmTarball({ ...params, installDependencies: true })).rejects.toThrow(
+      "Failed to install dependencies: Unknown error",
+    );
   });
 });
 
@@ -367,10 +337,7 @@ describe("tarball integrity verification", () => {
 
   it("installs when the published sha512 integrity matches", async () => {
     existsSyncMock.mockReturnValueOnce(false).mockReturnValue(true);
-    stubFetch(
-      manifestResponse({ integrity: TARBALL_INTEGRITY }),
-      fakeResponse(),
-    );
+    stubFetch(manifestResponse({ integrity: TARBALL_INTEGRITY }), fakeResponse());
 
     await expect(installFromNpmTarball(params)).resolves.toBeDefined();
   });
@@ -391,9 +358,7 @@ describe("tarball integrity verification", () => {
       fakeResponse(),
     );
 
-    await expect(installFromNpmTarball(params)).rejects.toThrow(
-      /Integrity check FAILED/,
-    );
+    await expect(installFromNpmTarball(params)).rejects.toThrow(/Integrity check FAILED/);
     // the critical assertion: a tampered tarball is never unpacked
     expect(spawnSyncMock).not.toHaveBeenCalled();
   });
@@ -421,26 +386,22 @@ describe("tarball integrity verification", () => {
     it("passes if ANY digest in a multi-digest SRI string matches", () => {
       readFileSyncMock.mockReturnValue(TARBALL_BYTES);
       expect(() =>
-        verifyTarballIntegrity(
-          "t.tgz",
-          { integrity: `sha512-nope ${TARBALL_INTEGRITY}` },
-          "p@1",
-        ),
+        verifyTarballIntegrity("t.tgz", { integrity: `sha512-nope ${TARBALL_INTEGRITY}` }, "p@1"),
       ).not.toThrow();
     });
 
     it("rejects an SRI naming an algorithm this runtime cannot compute", () => {
       readFileSyncMock.mockReturnValue(TARBALL_BYTES);
-      expect(() =>
-        verifyTarballIntegrity("t.tgz", { integrity: "notahash-abc" }, "p@1"),
-      ).toThrow(/Integrity check FAILED/);
+      expect(() => verifyTarballIntegrity("t.tgz", { integrity: "notahash-abc" }, "p@1")).toThrow(
+        /Integrity check FAILED/,
+      );
     });
 
     it("reports both expected and actual on a shasum mismatch", () => {
       readFileSyncMock.mockReturnValue(TARBALL_BYTES);
-      expect(() =>
-        verifyTarballIntegrity("t.tgz", { shasum: "deadbeef" }, "p@1"),
-      ).toThrow(new RegExp(`expected deadbeef, got ${TARBALL_SHASUM}`));
+      expect(() => verifyTarballIntegrity("t.tgz", { shasum: "deadbeef" }, "p@1")).toThrow(
+        new RegExp(`expected deadbeef, got ${TARBALL_SHASUM}`),
+      );
     });
   });
 });

@@ -4,20 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import type { PlanSummary } from "#app/mcp/terraform/plan";
-import {
-  type InfracostRunners,
-  runInfracostDiff,
-} from "#app/mcp/terraform/tools/infracostDiff";
+import { type InfracostRunners, runInfracostDiff } from "#app/mcp/terraform/tools/infracostDiff";
 import { type PlanRunners, runPlan } from "#app/mcp/terraform/tools/plan";
-import {
-  runValidate,
-  type ValidateScanners,
-} from "#app/mcp/terraform/tools/validate";
-import {
-  buildConcern,
-  type Concern,
-  type ScannerOutcome,
-} from "#app/mcp/terraform/types";
+import { runValidate, type ValidateScanners } from "#app/mcp/terraform/tools/validate";
+import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
 import { parseToolSelection } from "#app/utils/toolSelection";
 
 // These suites prove the terraform tool orchestration is testable through the
@@ -33,8 +23,7 @@ function makeTmp(): string {
 }
 
 afterEach(() => {
-  for (const dir of tempDirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
 
@@ -89,19 +78,14 @@ describe("runValidate (injected scanners)", () => {
       schema_checked: true,
       unknown_arguments: [],
     });
-    expect(result.checks_ran).toEqual([
-      "terraform-fmt",
-      "terraform-validate",
-      "tflint",
-    ]);
+    expect(result.checks_ran).toEqual(["terraform-fmt", "terraform-validate", "tflint"]);
     expect(result.preexisting_fmt_drift).toEqual([]);
   });
 
   it("carves pre-existing fmt drift out of the gate but gates on new drift", async () => {
     const scanners: ValidateScanners = {
       // one file drifted before this run (old.tf), one the fix left dirty (new.tf).
-      scanFmt: () =>
-        ran("terraform-fmt", [fmtConcern("old.tf"), fmtConcern("new.tf")]),
+      scanFmt: () => ran("terraform-fmt", [fmtConcern("old.tf"), fmtConcern("new.tf")]),
       scanValidate: () => ({
         source: "terraform-validate",
         ran: true,
@@ -120,9 +104,7 @@ describe("runValidate (injected scanners)", () => {
 
     expect(result.passed).toBe(false);
     expect(result.preexisting_fmt_drift).toEqual(["old.tf"]);
-    expect(
-      result.remaining_issues.map((c: Concern) => c.location.file),
-    ).toEqual(["new.tf"]);
+    expect(result.remaining_issues.map((c: Concern) => c.location.file)).toEqual(["new.tf"]);
     // the schema cross-check was unavailable → advisory omitted, never blocks.
     expect(result.schema_checked).toBe(false);
   });
@@ -256,10 +238,7 @@ describe("runPlan (injected runners)", () => {
   }
 
   it("skips when no cloud credentials are detected", async () => {
-    const result = await runPlan(
-      makeCtx(),
-      runners({ hasCloudCredentials: () => false }),
-    );
+    const result = await runPlan(makeCtx(), runners({ hasCloudCredentials: () => false }));
     expect(result).toMatchObject({
       ok: false,
       code: "no_cloud_credentials",

@@ -29,13 +29,7 @@
 //
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { platform, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -222,10 +216,7 @@ function fail(msg: string): never {
 
 type ImageRef = { tag: string; volumeName: string };
 
-function imageRefFor(ctx: {
-  dockerfile: string;
-  entrypoint: string;
-}): ImageRef {
+function imageRefFor(ctx: { dockerfile: string; entrypoint: string }): ImageRef {
   const hash = createHash("sha256")
     .update(readFileSync(ctx.dockerfile))
     .update(readFileSync(ctx.entrypoint))
@@ -247,20 +238,14 @@ function imageRefFor(ctx: {
  * node_modules each).
  */
 function cleanOrphans(currentRef: ImageRef): void {
-  const imgList = spawnSync(
-    "docker",
-    ["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"],
-    {
-      encoding: "utf8",
-    },
-  );
+  const imgList = spawnSync("docker", ["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"], {
+    encoding: "utf8",
+  });
   const images = (imgList.stdout ?? "")
     .split("\n")
     .filter((s) => s.startsWith("infraweaver-docker:") && s !== currentRef.tag);
   if (images.length > 0) {
-    process.stderr.write(
-      `» removing ${images.length} orphan image(s): ${images.join(", ")}\n`,
-    );
+    process.stderr.write(`» removing ${images.length} orphan image(s): ${images.join(", ")}\n`);
     spawnSync("docker", ["image", "rm", "-f", ...images], { stdio: "inherit" });
   }
   const volList = spawnSync("docker", ["volume", "ls", "-q"], {
@@ -268,21 +253,13 @@ function cleanOrphans(currentRef: ImageRef): void {
   });
   const volumes = (volList.stdout ?? "")
     .split("\n")
-    .filter(
-      (s) =>
-        s.startsWith("infraweaver-docker-node-modules-") &&
-        s !== currentRef.volumeName,
-    );
+    .filter((s) => s.startsWith("infraweaver-docker-node-modules-") && s !== currentRef.volumeName);
   if (volumes.length > 0) {
-    process.stderr.write(
-      `» removing ${volumes.length} orphan volume(s): ${volumes.join(", ")}\n`,
-    );
+    process.stderr.write(`» removing ${volumes.length} orphan volume(s): ${volumes.join(", ")}\n`);
     spawnSync("docker", ["volume", "rm", ...volumes], { stdio: "inherit" });
   }
   if (images.length === 0 && volumes.length === 0) {
-    process.stderr.write(
-      "» no orphans to clean (all matching current image hash)\n",
-    );
+    process.stderr.write("» no orphans to clean (all matching current image hash)\n");
   }
 }
 
@@ -375,17 +352,10 @@ echo "host.docker.internal -> $(getent hosts host.docker.internal | awk '{print 
 }
 
 function volumeExists(name: string): boolean {
-  return (
-    spawnSync("docker", ["volume", "inspect", name], { stdio: "ignore" })
-      .status === 0
-  );
+  return spawnSync("docker", ["volume", "inspect", name], { stdio: "ignore" }).status === 0;
 }
 
-function initVolumeOwnership(ctx: {
-  ref: ImageRef;
-  uid: number;
-  gid: number;
-}): void {
+function initVolumeOwnership(ctx: { ref: ImageRef; uid: number; gid: number }): void {
   // a fresh named volume is owned by root; chown once on creation. on warm
   // runs the volume already has the right ownership and `docker run … chown`
   // is sub-second pure overhead — skip it.
@@ -465,12 +435,7 @@ function main(): void {
 
   if (args.clean) {
     cleanOrphans(ref);
-    if (
-      !args.shell &&
-      !args.doctor &&
-      args.passthrough.length === 0 &&
-      !args.forceBuild
-    ) {
+    if (!args.shell && !args.doctor && args.passthrough.length === 0 && !args.forceBuild) {
       process.exit(0);
     }
   }
@@ -499,9 +464,7 @@ function main(): void {
   // node sets isTTY to `true` for a terminal stdin, `undefined` otherwise
   // (never `false`). check truthiness, not equality.
   if (args.shell && !process.stdin.isTTY) {
-    fail(
-      "--shell needs a TTY (stdin is not a terminal). run from an interactive shell.",
-    );
+    fail("--shell needs a TTY (stdin is not a terminal). run from an interactive shell.");
   }
 
   const uid = process.getuid?.() ?? 1000;

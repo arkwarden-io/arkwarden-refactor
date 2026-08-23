@@ -30,9 +30,7 @@ describe.skipIf(!siblingPresent)("infraweaver-ui generated-manifest.ts", () => {
     // Next.js route segments ([locale], (marketing)), so it can't be a static
     // specifier — and a static one would break the whole file in CI, where the
     // sibling doesn't exist.
-    const committed = (await import(
-      pathToFileURL(UI_MANIFEST_PATH).href
-    )) as {
+    const committed = (await import(pathToFileURL(UI_MANIFEST_PATH).href)) as {
       ACTION_INPUTS: ActionInputRow[];
       ACTION_OUTPUTS: ActionOutputRow[];
     };
@@ -52,9 +50,7 @@ describe.skipIf(!siblingPresent)("infraweaver-ui generated-manifest.ts", () => {
 // A visible marker so a skipped run isn't mistaken for a passing guarantee.
 describe("infraweaver-ui manifest drift guard", () => {
   it(
-    siblingPresent
-      ? "ran against the sibling checkout"
-      : "skipped (no ../infraweaver-ui sibling)",
+    siblingPresent ? "ran against the sibling checkout" : "skipped (no ../infraweaver-ui sibling)",
     () => {
       expect(typeof siblingPresent).toBe("boolean");
     },

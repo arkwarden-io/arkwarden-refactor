@@ -25,10 +25,7 @@ describe("computeHumanEditDelta", () => {
     const r = computeHumanEditDelta({
       concernIds: ["a"],
       originalFixDiff: diff("  encrypted = true"),
-      mergedDiff: diff(
-        "  encrypted   = true",
-        "  kms_key_id = aws_kms_key.this.arn",
-      ),
+      mergedDiff: diff("  encrypted   = true", "  kms_key_id = aws_kms_key.this.arn"),
       outcome: "merged_with_edits",
     });
     expect(r.humanIntervened).toBe(true);
@@ -55,21 +52,19 @@ describe("deriveRemediationOutcome", () => {
   });
 
   it("classifies an identical merge as merged_clean", () => {
-    expect(deriveRemediationOutcome(true, diff("x = 1"), diff("x = 1"))).toBe(
-      "merged_clean",
-    );
+    expect(deriveRemediationOutcome(true, diff("x = 1"), diff("x = 1"))).toBe("merged_clean");
   });
 
   it("classifies a merge with added lines as merged_with_edits", () => {
-    expect(
-      deriveRemediationOutcome(true, diff("x = 1"), diff("x = 1", "y = 2")),
-    ).toBe("merged_with_edits");
+    expect(deriveRemediationOutcome(true, diff("x = 1"), diff("x = 1", "y = 2"))).toBe(
+      "merged_with_edits",
+    );
   });
 
   it("classifies a merge that dropped a Infraweaver line as merged_with_edits", () => {
-    expect(
-      deriveRemediationOutcome(true, diff("x = 1", "y = 2"), diff("x = 1")),
-    ).toBe("merged_with_edits");
+    expect(deriveRemediationOutcome(true, diff("x = 1", "y = 2"), diff("x = 1"))).toBe(
+      "merged_with_edits",
+    );
   });
 });
 

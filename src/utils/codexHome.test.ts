@@ -67,9 +67,7 @@ describe("installCodexAuth", () => {
     vi.stubEnv("CODEX_AUTH_JSON", "{not json");
 
     expect(installCodexAuth()).toBeNull();
-    expect(warning).toHaveBeenCalledWith(
-      expect.stringContaining("CODEX_AUTH_JSON"),
-    );
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("CODEX_AUTH_JSON"));
     expect(vi.mocked(writeFileSync)).not.toHaveBeenCalled();
   });
 
@@ -106,12 +104,9 @@ describe("installCodexAuth", () => {
     expect(result).toEqual({ authPath, xdgDataHome, originalRefresh: "r-1" });
     // load-bearing: every opencode subprocess discovers the auth.json via env
     expect(process.env.XDG_DATA_HOME).toBe(xdgDataHome);
-    expect(vi.mocked(mkdirSync)).toHaveBeenCalledWith(
-      join(xdgDataHome, "opencode"),
-      {
-        recursive: true,
-      },
-    );
+    expect(vi.mocked(mkdirSync)).toHaveBeenCalledWith(join(xdgDataHome, "opencode"), {
+      recursive: true,
+    });
 
     const written = writtenAuthFile();
     expect(written.path).toBe(authPath);
@@ -149,10 +144,7 @@ describe("installCodexAuth", () => {
 
   it("uses the sudo-bootstrapped infraweaver data dir in CI", () => {
     vi.stubEnv("CI", "true");
-    vi.stubEnv(
-      "CODEX_AUTH_JSON",
-      codexAuthJson({ access_token: "a", refresh_token: "r-3" }),
-    );
+    vi.stubEnv("CODEX_AUTH_JSON", codexAuthJson({ access_token: "a", refresh_token: "r-3" }));
     vi.mocked(execFileSync).mockImplementation(((cmd: string) =>
       cmd === "id" ? "runners\n" : "") as typeof execFileSync);
 
@@ -174,10 +166,7 @@ describe("installCodexAuth", () => {
 
   it("falls back to the username as group when `id -gn` fails", () => {
     vi.stubEnv("CI", "true");
-    vi.stubEnv(
-      "CODEX_AUTH_JSON",
-      codexAuthJson({ access_token: "a", refresh_token: "r-4" }),
-    );
+    vi.stubEnv("CODEX_AUTH_JSON", codexAuthJson({ access_token: "a", refresh_token: "r-4" }));
     vi.mocked(execFileSync).mockImplementation(((cmd: string) => {
       if (cmd === "id") throw new Error("id: command not found");
       return "";
@@ -195,26 +184,18 @@ describe("installCodexAuth", () => {
 
   it("fails closed in CI when the sudo bootstrap is unavailable", () => {
     vi.stubEnv("CI", "true");
-    vi.stubEnv(
-      "CODEX_AUTH_JSON",
-      codexAuthJson({ access_token: "a", refresh_token: "r-5" }),
-    );
+    vi.stubEnv("CODEX_AUTH_JSON", codexAuthJson({ access_token: "a", refresh_token: "r-5" }));
     vi.mocked(execFileSync).mockImplementation((() => {
       throw new Error("sudo: a password is required");
     }) as typeof execFileSync);
 
-    expect(() => installCodexAuth()).toThrow(
-      /failed to bootstrap .*infraweaver/,
-    );
+    expect(() => installCodexAuth()).toThrow(/failed to bootstrap .*infraweaver/);
     expect(vi.mocked(writeFileSync)).not.toHaveBeenCalled();
   });
 
   it("stringifies non-Error bootstrap failures into the fail-closed message", () => {
     vi.stubEnv("CI", "true");
-    vi.stubEnv(
-      "CODEX_AUTH_JSON",
-      codexAuthJson({ access_token: "a", refresh_token: "r-6" }),
-    );
+    vi.stubEnv("CODEX_AUTH_JSON", codexAuthJson({ access_token: "a", refresh_token: "r-6" }));
     vi.mocked(execFileSync).mockImplementation((() => {
       // eslint-style non-Error throw — exercises the String(err) fallback
       throw "sudo denied";

@@ -27,15 +27,11 @@ describe("dashboardStrings", () => {
   it("falls back to English for an unknown / undefined language", () => {
     expect(dashboardStrings(undefined)).toEqual(dashboardStrings("en"));
     // an off-list code can reach here from a version-skewed payload.
-    expect(dashboardStrings("xx" as UserFacingLanguage)).toEqual(
-      dashboardStrings("en"),
-    );
+    expect(dashboardStrings("xx" as UserFacingLanguage)).toEqual(dashboardStrings("en"));
   });
 
   it("localizes the English source (a non-English pack actually differs)", () => {
-    expect(dashboardStrings("de").openPrs).not.toBe(
-      dashboardStrings("en").openPrs,
-    );
+    expect(dashboardStrings("de").openPrs).not.toBe(dashboardStrings("en").openPrs);
   });
 });
 
@@ -50,15 +46,11 @@ describe("chromeStrings", () => {
 
   it("falls back to English for an unknown / undefined language", () => {
     expect(chromeStrings(undefined)).toEqual(chromeStrings("en"));
-    expect(chromeStrings("xx" as UserFacingLanguage)).toEqual(
-      chromeStrings("en"),
-    );
+    expect(chromeStrings("xx" as UserFacingLanguage)).toEqual(chromeStrings("en"));
   });
 
   it("localizes the footer verb and link labels away from English", () => {
     expect(chromeStrings("de").using).not.toBe(chromeStrings("en").using);
-    expect(chromeStrings("es").implementPlan).not.toBe(
-      chromeStrings("en").implementPlan,
-    );
+    expect(chromeStrings("es").implementPlan).not.toBe(chromeStrings("en").implementPlan);
   });
 });

@@ -168,12 +168,12 @@ describe("report wire contract — engine side", () => {
     // it or one snapshot carries two postures. A critical-severity finding that is
     // only not-code-verifiable must NOT read as action-required — announcing that
     // would claim a proven violation the engine has just declined to assert.
-    expect(derivePosture([concern({ severity: "critical", evidence: "KMS key policy is too broad" })])).toBe(
-      "clean",
-    );
-    expect(derivePosture([concern({ severity: "critical", evidence: "S3 bucket is not encrypted" })])).toBe(
-      "action-required",
-    );
+    expect(
+      derivePosture([concern({ severity: "critical", evidence: "KMS key policy is too broad" })]),
+    ).toBe("clean");
+    expect(
+      derivePosture([concern({ severity: "critical", evidence: "S3 bucket is not encrypted" })]),
+    ).toBe("action-required");
   });
 
   it("derivePosture only ever returns a posture the Cloud accepts", () => {

@@ -101,15 +101,11 @@ function runReviewAgent(): Promise<{ success: boolean; runtimeMs: number }> {
   };
   const startedAt = Date.now();
   return new Promise((resolvePromise) => {
-    const child = spawn(
-      "node",
-      ["dev-run.ts", "--raw", JSON.stringify(fixture)],
-      {
-        cwd: repoRoot,
-        env: { ...process.env, GITHUB_REPOSITORY: values.repo },
-        stdio: "inherit",
-      },
-    );
+    const child = spawn("node", ["dev-run.ts", "--raw", JSON.stringify(fixture)], {
+      cwd: repoRoot,
+      env: { ...process.env, GITHUB_REPOSITORY: values.repo },
+      stdio: "inherit",
+    });
     child.on("error", (err) => {
       log.error(`spawn failed: ${err.message}`);
       resolvePromise({ success: false, runtimeMs: Date.now() - startedAt });
@@ -123,12 +119,9 @@ function runReviewAgent(): Promise<{ success: boolean; runtimeMs: number }> {
   });
 }
 
-const countMatches = (text: string, re: RegExp): number =>
-  text.match(re)?.length ?? 0;
+const countMatches = (text: string, re: RegExp): number => text.match(re)?.length ?? 0;
 
-log.info(
-  `» reviewing ${values.repo}#${prNumber} (timeout ${values.timeout}) ...`,
-);
+log.info(`» reviewing ${values.repo}#${prNumber} (timeout ${values.timeout}) ...`);
 const reviewsBefore = await gh<GhReview[]>(
   `/repos/${values.repo}/pulls/${prNumber}/reviews?per_page=100`,
 );
@@ -158,8 +151,7 @@ const comments = await gh<Array<{ body: string }>>(
 );
 
 const allText = [review.body, ...comments.map((c) => c.body)].join("\n");
-const suppressedMatch =
-  /<summary>🗑️ Suppressed findings \((\d+)\)<\/summary>/.exec(review.body);
+const suppressedMatch = /<summary>🗑️ Suppressed findings \((\d+)\)<\/summary>/.exec(review.body);
 
 const metrics = {
   repo: values.repo,
@@ -176,9 +168,7 @@ const metrics = {
     important: countMatches(allText, /⚠️/g),
     informational: countMatches(allText, /ℹ️/g),
   },
-  suppressedFindings: suppressedMatch
-    ? Number.parseInt(suppressedMatch[1] as string, 10)
-    : 0,
+  suppressedFindings: suppressedMatch ? Number.parseInt(suppressedMatch[1] as string, 10) : 0,
   hasSuppressedBlock: suppressedMatch !== null,
 };
 
@@ -190,9 +180,7 @@ const outPath = join(
 );
 writeFileSync(outPath, `${JSON.stringify(metrics, null, 2)}\n`);
 
-log.info(
-  `» review ${review.id} (${review.state}): ${comments.length} inline comment(s)`,
-);
+log.info(`» review ${review.id} (${review.state}): ${comments.length} inline comment(s)`);
 log.info(
   `» severity marks: 🚨${metrics.severityCounts.critical} ⚠️${metrics.severityCounts.important} ℹ️${metrics.severityCounts.informational} · suppressed: ${metrics.suppressedFindings}`,
 );

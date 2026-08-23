@@ -2,10 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  loadBaseline,
-  loadBaselineWithMeta,
-} from "#app/mcp/terraform/baseline";
+import { loadBaseline, loadBaselineWithMeta } from "#app/mcp/terraform/baseline";
 
 /**
  * The file-reading half of the baseline gate. `baseline.test.ts` covers the pure
@@ -20,8 +17,7 @@ const dirs: string[] = [];
 function tempRepo(contents?: string): string {
   const dir = mkdtempSync(join(tmpdir(), "infraweaver-baseline-"));
   dirs.push(dir);
-  if (contents !== undefined)
-    writeFileSync(join(dir, BASELINE_FILENAME), contents, "utf-8");
+  if (contents !== undefined) writeFileSync(join(dir, BASELINE_FILENAME), contents, "utf-8");
   return dir;
 }
 
@@ -34,9 +30,7 @@ afterEach(() => {
 
 describe("loadBaseline", () => {
   it("reads the key set from a well-formed baseline", () => {
-    const dir = tempRepo(
-      JSON.stringify({ version: 1, created: "2026-01-01", keys: ["a", "b"] }),
-    );
+    const dir = tempRepo(JSON.stringify({ version: 1, created: "2026-01-01", keys: ["a", "b"] }));
     expect(loadBaseline(dir)).toEqual(new Set(["a", "b"]));
   });
 
@@ -49,9 +43,7 @@ describe("loadBaseline", () => {
   });
 
   it("returns null when `keys` is not an array (old/hand-edited file)", () => {
-    expect(
-      loadBaseline(tempRepo(JSON.stringify({ version: 1, keys: "nope" }))),
-    ).toBeNull();
+    expect(loadBaseline(tempRepo(JSON.stringify({ version: 1, keys: "nope" })))).toBeNull();
   });
 });
 
@@ -71,18 +63,12 @@ describe("loadBaselineWithMeta", () => {
   });
 
   it("reports created:null when the field is absent or not a string", () => {
-    expect(
-      loadBaselineWithMeta(
-        tempRepo(JSON.stringify({ version: 1, keys: ["x"] })),
-      ),
-    ).toEqual({
+    expect(loadBaselineWithMeta(tempRepo(JSON.stringify({ version: 1, keys: ["x"] })))).toEqual({
       keys: new Set(["x"]),
       created: null,
     });
     expect(
-      loadBaselineWithMeta(
-        tempRepo(JSON.stringify({ version: 1, created: 7, keys: ["x"] })),
-      ),
+      loadBaselineWithMeta(tempRepo(JSON.stringify({ version: 1, created: 7, keys: ["x"] }))),
     ).toEqual({ keys: new Set(["x"]), created: null });
   });
 

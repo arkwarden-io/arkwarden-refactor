@@ -67,9 +67,7 @@ describe("apiFetch", () => {
     await apiFetch({ path: "/api/foo", method: "POST", body: "{}" });
 
     const [url, init] = lastFetchCall(fetchMock);
-    expect(new URL(url).searchParams.get("x-vercel-protection-bypass")).toBe(
-      "shh",
-    );
+    expect(new URL(url).searchParams.get("x-vercel-protection-bypass")).toBe("shh");
     expect(init.headers).toMatchObject({ "x-vercel-protection-bypass": "shh" });
   });
 
@@ -116,9 +114,7 @@ describe("apiFetch", () => {
     vi.stubEnv("API_URL", "https://evil.example.com");
     const fetchMock = stubFetch();
 
-    await expect(apiFetch({ path: "/api/foo" })).rejects.toThrow(
-      "is not allowed",
-    );
+    await expect(apiFetch({ path: "/api/foo" })).rejects.toThrow("is not allowed");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

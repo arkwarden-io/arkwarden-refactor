@@ -180,13 +180,9 @@ function bootstrapInfraweaverDataDir(): void {
     execFileSync("sudo", ["-n", "mkdir", "-p", INFRAWEAVER_DATA_DIR], {
       stdio: "pipe",
     });
-    execFileSync(
-      "sudo",
-      ["-n", "chown", `${user}:${primaryGroup}`, INFRAWEAVER_DATA_DIR],
-      {
-        stdio: "pipe",
-      },
-    );
+    execFileSync("sudo", ["-n", "chown", `${user}:${primaryGroup}`, INFRAWEAVER_DATA_DIR], {
+      stdio: "pipe",
+    });
     execFileSync("sudo", ["-n", "chmod", "700", INFRAWEAVER_DATA_DIR], {
       stdio: "pipe",
     });

@@ -66,12 +66,9 @@ describe("getApiUrl host allowlist", () => {
   });
 
   it("allows a host explicitly pinned in API_ALLOWED_HOSTS (self-hosted / Railway)", () => {
-    process.env.API_ALLOWED_HOSTS =
-      "infraweaver-ui-production.up.railway.app, other.example.com";
+    process.env.API_ALLOWED_HOSTS = "infraweaver-ui-production.up.railway.app, other.example.com";
     process.env.API_URL = "https://infraweaver-ui-production.up.railway.app";
-    expect(getApiUrl()).toBe(
-      "https://infraweaver-ui-production.up.railway.app",
-    );
+    expect(getApiUrl()).toBe("https://infraweaver-ui-production.up.railway.app");
   });
 
   it("still enforces https for a pinned non-local host", () => {

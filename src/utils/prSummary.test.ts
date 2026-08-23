@@ -49,8 +49,7 @@ beforeEach(() => {
 });
 
 // long enough to clear the 60-char minimum snapshot length
-const LONG_SNAPSHOT =
-  `# PR summary\n\n${"meaningful cross-run context. ".repeat(4)}`.trim();
+const LONG_SNAPSHOT = `# PR summary\n\n${"meaningful cross-run context. ".repeat(4)}`.trim();
 
 let dirCounter = 0;
 function freshDir(): string {
@@ -60,9 +59,7 @@ function freshDir(): string {
 
 describe("summaryFilePath", () => {
   it("joins the tmpdir with the well-known file name", () => {
-    expect(summaryFilePath("/tmp/run")).toBe(
-      join("/tmp/run", SUMMARY_FILE_NAME),
-    );
+    expect(summaryFilePath("/tmp/run")).toBe(join("/tmp/run", SUMMARY_FILE_NAME));
   });
 });
 
@@ -135,9 +132,7 @@ describe("fetchPreviousSnapshot", () => {
   }
 
   it("returns null without an installation token", async () => {
-    await expect(
-      fetchPreviousSnapshot(ctxWith(undefined), 7),
-    ).resolves.toBeNull();
+    await expect(fetchPreviousSnapshot(ctxWith(undefined), 7)).resolves.toBeNull();
     expect(apiFetchMock).not.toHaveBeenCalled();
   });
 
@@ -152,9 +147,7 @@ describe("fetchPreviousSnapshot", () => {
       json: async () => ({ snapshot: "previous summary" }),
     } as Response);
 
-    await expect(fetchPreviousSnapshot(ctxWith("tok"), 7)).resolves.toBe(
-      "previous summary",
-    );
+    await expect(fetchPreviousSnapshot(ctxWith("tok"), 7)).resolves.toBe("previous summary");
     expect(apiFetchMock).toHaveBeenCalledWith(
       expect.objectContaining({
         path: "/api/repo/acme/infra/pr/7/summary-comment",
@@ -195,9 +188,7 @@ describe("persistSummary", () => {
   });
 
   it("does nothing when persistence was already attempted", async () => {
-    await persistSummary(
-      ctxWith({ summaryFilePath: "/tmp/x.md", summaryPersistAttempted: true }),
-    );
+    await persistSummary(ctxWith({ summaryFilePath: "/tmp/x.md", summaryPersistAttempted: true }));
     expect(patchMock).not.toHaveBeenCalled();
   });
 
@@ -216,9 +207,7 @@ describe("persistSummary", () => {
       tmpdir: dir,
       previousSnapshot: LONG_SNAPSHOT,
     });
-    await persistSummary(
-      ctxWith({ summaryFilePath: path, summarySeed: `${LONG_SNAPSHOT}\n` }),
-    );
+    await persistSummary(ctxWith({ summaryFilePath: path, summarySeed: `${LONG_SNAPSHOT}\n` }));
     expect(patchMock).not.toHaveBeenCalled();
   });
 
@@ -257,8 +246,6 @@ describe("persistSummary", () => {
     });
     patchMock.mockRejectedValueOnce(new Error("api down"));
 
-    await expect(
-      persistSummary(ctxWith({ summaryFilePath: path })),
-    ).resolves.toBeUndefined();
+    await expect(persistSummary(ctxWith({ summaryFilePath: path }))).resolves.toBeUndefined();
   });
 });

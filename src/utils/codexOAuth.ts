@@ -55,9 +55,7 @@ export class OAuthInvalidGrantError extends Error {
  * keeping us well under the enclosing 30s transaction budget so the lock
  * always releases and queued callers get a turn instead of timing out on
  * the tx wrapper. Real OAuth latency is sub-second; 10s is generous. */
-export async function refreshCodexAuthBody(
-  body: CodexAuthBody,
-): Promise<CodexAuthBody> {
+export async function refreshCodexAuthBody(body: CodexAuthBody): Promise<CodexAuthBody> {
   const response = await fetch(CODEX_OAUTH_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -108,8 +106,7 @@ export function decodeJwtExpMs(token: string): number | null {
   } catch {
     return null;
   }
-  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp))
-    return null;
+  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return null;
   return payload.exp * 1000;
 }
 
@@ -128,10 +125,8 @@ export function parseCodexAuthBody(raw: string): CodexAuthBody | null {
   const tokens = v.tokens;
   if (!tokens || typeof tokens !== "object") return null;
   const t = tokens as Record<string, unknown>;
-  if (typeof t.access_token !== "string" || t.access_token.length === 0)
-    return null;
-  if (typeof t.refresh_token !== "string" || t.refresh_token.length === 0)
-    return null;
+  if (typeof t.access_token !== "string" || t.access_token.length === 0) return null;
+  if (typeof t.refresh_token !== "string" || t.refresh_token.length === 0) return null;
   return {
     auth_mode: "chatgpt",
     tokens: {
@@ -140,9 +135,7 @@ export function parseCodexAuthBody(raw: string): CodexAuthBody | null {
       ...(typeof t.id_token === "string" ? { id_token: t.id_token } : {}),
       ...(typeof t.account_id === "string" ? { account_id: t.account_id } : {}),
     },
-    ...(typeof v.last_refresh === "string"
-      ? { last_refresh: v.last_refresh }
-      : {}),
+    ...(typeof v.last_refresh === "string" ? { last_refresh: v.last_refresh } : {}),
   };
 }
 

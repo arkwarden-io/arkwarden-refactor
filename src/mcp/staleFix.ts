@@ -46,9 +46,7 @@ export function groupIdFromBranch(branch: string): string | null {
 function matchesBotIdentity(identity: string): boolean {
   const normalized = identity.replace(/\[bot\]$/i, "").toLowerCase();
   return (
-    normalized === PRODUCT_SLUG ||
-    normalized === `${PRODUCT_SLUG}dev` ||
-    /\[bot\]$/i.test(identity)
+    normalized === PRODUCT_SLUG || normalized === `${PRODUCT_SLUG}dev` || /\[bot\]$/i.test(identity)
   );
 }
 
@@ -105,11 +103,7 @@ export function isBotCommit(commit: CommitAuthorship): boolean {
   return matchesBotIdentity(name) || isBotEmail(email);
 }
 
-export type StaleFixStatus =
-  | "current"
-  | "stale"
-  | "human_touched"
-  | "checks_failing";
+export type StaleFixStatus = "current" | "stale" | "human_touched" | "checks_failing";
 export type StaleFixAction = "skip" | "refresh" | "escalate";
 
 /** the latest CI conclusion on a remediation PR's head, used to self-heal a PR
@@ -120,11 +114,7 @@ export type ChecksState = "passing" | "failing" | "pending" | "unknown";
 
 /** check-run conclusions that count as a hard CI failure for self-heal purposes.
  * `neutral`/`skipped`/`stale`/`cancelled`/`success` are NOT failures. */
-const FAILING_CONCLUSIONS = new Set([
-  "failure",
-  "timed_out",
-  "action_required",
-]);
+const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
 
 export interface StaleFixAssessment {
   status: StaleFixStatus;
@@ -217,8 +207,7 @@ export function assessStaleFix(input: {
     return {
       status: "current",
       action: "skip",
-      reason:
-        "the base has not advanced since the PR was opened — the fix is still current",
+      reason: "the base has not advanced since the PR was opened — the fix is still current",
       zombie: false,
     };
   }
@@ -306,22 +295,18 @@ async function readChecksState(
   repo: string,
   sha: string | undefined,
 ): Promise<ChecksState> {
-  const listForRef = (
-    ctx.octokit.rest.checks as { listForRef?: ChecksListForRef } | undefined
-  )?.listForRef;
+  const listForRef = (ctx.octokit.rest.checks as { listForRef?: ChecksListForRef } | undefined)
+    ?.listForRef;
   if (!sha || !listForRef) return "unknown";
   try {
     const res = await listForRef({ owner, repo, ref: sha, per_page: 100 });
     const runs = res.data?.check_runs ?? [];
     if (runs.length === 0) return "unknown";
     if (runs.some((c) => c.status !== "completed")) return "pending";
-    if (runs.some((c) => FAILING_CONCLUSIONS.has(c.conclusion ?? "")))
-      return "failing";
+    if (runs.some((c) => FAILING_CONCLUSIONS.has(c.conclusion ?? ""))) return "failing";
     return "passing";
   } catch (e) {
-    log.info(
-      `» checks read skipped for ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : e}`,
-    );
+    log.info(`» checks read skipped for ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : e}`);
     return "unknown";
   }
 }
@@ -385,9 +370,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
         state: "open",
         per_page: 100,
       });
-      const remediation = open
-        .filter((pr) => isRemediationBranch(pr.head.ref))
-        .slice(0, cap);
+      const remediation = open.filter((pr) => isRemediationBranch(pr.head.ref)).slice(0, cap);
 
       const prs: AssessedRemediationPr[] = [];
       const errors: { number: number; error: string }[] = [];
@@ -411,23 +394,12 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
           // resolve each commit via login when present, else its git identity —
           // a human commit whose email isn't linked to a GitHub account (null
           // login) must NOT be mistaken for Infraweaver's bot and force-overwritten.
-          const hasNonBotCommits = (cmp.data.commits ?? []).some(
-            (c) => !isBotCommit(c),
-          );
-          const labels = pr.labels
-            .map((l) => (typeof l === "string" ? l : l.name))
-            .filter(Boolean);
-          const checksState = await readChecksState(
-            ctx,
-            owner,
-            repo,
-            pr.head.sha,
-          );
+          const hasNonBotCommits = (cmp.data.commits ?? []).some((c) => !isBotCommit(c));
+          const labels = pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
+          const checksState = await readChecksState(ctx, owner, repo, pr.head.sha);
           const attempts = selfHealAttempts(labels);
           const createdMs = new Date(pr.created_at).getTime();
-          const ageDays = Number.isFinite(createdMs)
-            ? (Date.now() - createdMs) / 86_400_000
-            : 0;
+          const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : 0;
           const assessment = assessStaleFix({
             baseBehindBy: cmp.data.behind_by,
             hasNonBotCommits,
@@ -474,9 +446,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
       log.info(
         `» list_remediation_prs: ${prs.length} open remediation PR(s) — ` +
           `${counts.refresh} refresh, ${counts.skip} skip, ${counts.escalate} escalate` +
-          (counts.checks_failing
-            ? `, ${counts.checks_failing} checks-failing`
-            : "") +
+          (counts.checks_failing ? `, ${counts.checks_failing} checks-failing` : "") +
           (counts.zombie ? `, ${counts.zombie} zombie` : "") +
           (errors.length ? ` (${errors.length} errored)` : ""),
       );
@@ -495,9 +465,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
 }
 
 export const ClosePullRequest = type({
-  pull_number: type.number.describe(
-    "the pull request number to close (not merge).",
-  ),
+  pull_number: type.number.describe("the pull request number to close (not merge)."),
   "comment?": type.string.describe(
     "an optional comment explaining why it's being closed — posted before closing (e.g. 'concern already resolved on the base; this fix is now redundant').",
   ),

@@ -5,10 +5,7 @@ import {
   PRESENTATIONAL_CONFIG_KEYS,
   resolveConfigAcrossRefs,
 } from "#app/utils/baseRefConfig";
-import {
-  INFRAWEAVER_CONFIG_KEYS,
-  type InfraweaverFileValues,
-} from "#app/utils/infraweaverConfig";
+import { INFRAWEAVER_CONFIG_KEYS, type InfraweaverFileValues } from "#app/utils/infraweaverConfig";
 
 /** A stubbed base-ref read, so these tests need no git repo. */
 const base =
@@ -38,10 +35,7 @@ describe("gate-key classification", () => {
     // The whole control depends on this partition being total. A key added to
     // INFRAWEAVER_CONFIG_KEYS without a decision here would silently be readable
     // from the PR's own head, which is the bug this module exists to prevent.
-    const classified = [
-      ...GATE_RELEVANT_CONFIG_KEYS,
-      ...PRESENTATIONAL_CONFIG_KEYS,
-    ].sort();
+    const classified = [...GATE_RELEVANT_CONFIG_KEYS, ...PRESENTATIONAL_CONFIG_KEYS].sort();
     expect(classified).toEqual([...INFRAWEAVER_CONFIG_KEYS].sort());
     expect(new Set(classified).size).toBe(classified.length);
   });
@@ -63,10 +57,7 @@ describe("resolveConfigAcrossRefs", () => {
   });
 
   it("takes the BASE value when a PR raises severity_threshold to hide findings", () => {
-    const r = resolve(
-      { severity_threshold: "critical" },
-      base("severity_threshold: low"),
-    );
+    const r = resolve({ severity_threshold: "critical" }, base("severity_threshold: low"));
     expect(r.values.severity_threshold).toBe("low");
     expect(r.notes[0]).toMatch(/severity_threshold/);
     expect(r.notes[0]).toMatch(/cannot relax the gates reviewing it/);
@@ -80,10 +71,7 @@ describe("resolveConfigAcrossRefs", () => {
   });
 
   it("restores a gate key the PR DELETED from the file", () => {
-    const r = resolve(
-      {},
-      base("required_controls: A1.1\nseverity_threshold: low"),
-    );
+    const r = resolve({}, base("required_controls: A1.1\nseverity_threshold: low"));
     expect(r.values.required_controls).toBe("A1.1");
     expect(r.values.severity_threshold).toBe("low");
   });
@@ -102,10 +90,7 @@ describe("resolveConfigAcrossRefs", () => {
   it("defers to base even when the PR TIGHTENS — direction is deliberately not inspected", () => {
     // Not because tightening is unsafe, but because "which value applies" must
     // not depend on a per-key stricter/looser judgement we'd have to keep right.
-    const r = resolve(
-      { severity_threshold: "low" },
-      base("severity_threshold: critical"),
-    );
+    const r = resolve({ severity_threshold: "low" }, base("severity_threshold: critical"));
     expect(r.values.severity_threshold).toBe("critical");
     expect(r.notes[0]).toMatch(/takes effect once merged/);
   });
@@ -134,10 +119,7 @@ describe("resolveConfigAcrossRefs", () => {
   it("never lets a PR-added `extends` preset smuggle a gate key in", () => {
     // `extends` resolves presets into the SAME value map, so a preset is just
     // another way to write the key — and it goes through the same base-ref rule.
-    const r = resolve(
-      { severity_threshold: "critical", tools_enabled: "none" },
-      noFile,
-    );
+    const r = resolve({ severity_threshold: "critical", tools_enabled: "none" }, noFile);
     expect(Object.hasOwn(r.values, "severity_threshold")).toBe(false);
     expect(Object.hasOwn(r.values, "tools_enabled")).toBe(false);
   });

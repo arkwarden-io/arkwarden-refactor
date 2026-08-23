@@ -1,11 +1,7 @@
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { isStatefulResourceType } from "#app/mcp/terraform/governance";
-import {
-  buildConcern,
-  type Concern,
-  type Severity,
-} from "#app/mcp/terraform/types";
+import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
 
 /**
  * Detect infrastructure DRIFT from a `terraform show -json` plan artifact WITHOUT the
@@ -130,9 +126,7 @@ export const SUPPORTED_PLAN_FORMAT_MAJOR = 1;
 
 /** True when a plan document's `format_version` is one this parser understands.
  *  An absent version is accepted (pre-versioning artifacts). Pure. */
-export function isSupportedPlanFormat(
-  formatVersion: string | undefined,
-): boolean {
+export function isSupportedPlanFormat(formatVersion: string | undefined): boolean {
   if (!formatVersion) return true;
   const major = Number.parseInt(formatVersion.split(".")[0] ?? "", 10);
   return Number.isFinite(major) && major === SUPPORTED_PLAN_FORMAT_MAJOR;
@@ -141,10 +135,7 @@ export function isSupportedPlanFormat(
 /** The resource TYPE for a plan entry: the declared `type` when present, else
  *  parsed from the address (`module.a.aws_db_instance.b` → `aws_db_instance`).
  *  Null when neither yields one. Pure. */
-function resourceTypeOf(rc: {
-  address: string;
-  type?: string | undefined;
-}): string | null {
+function resourceTypeOf(rc: { address: string; type?: string | undefined }): string | null {
   if (rc.type) return rc.type;
   const segments = rc.address.split(".");
   return segments.length >= 2 ? (segments[segments.length - 2] ?? null) : null;
@@ -170,9 +161,7 @@ export interface ForgottenResource {
  * drift scan is silently blind to it. Surfaced separately so the run can state
  * the coverage gap instead of quietly shrinking what 'no drift' covers. Pure.
  */
-export function classifyForgotten(
-  doc: typeof PlanDocument.infer,
-): ForgottenResource[] {
+export function classifyForgotten(doc: typeof PlanDocument.infer): ForgottenResource[] {
   const forgotten: ForgottenResource[] = [];
   for (const rc of doc.resource_changes ?? []) {
     if (!rc.change.actions.includes("forget")) continue;
@@ -194,13 +183,7 @@ export function detectForgotten(doc: typeof PlanDocument.infer): string[] {
 /** Structural equality on plan attribute values (JSON-shaped data only). */
 function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (
-    typeof a !== "object" ||
-    typeof b !== "object" ||
-    a === null ||
-    b === null
-  )
-    return false;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
@@ -209,10 +192,7 @@ function sameValue(a: unknown, b: unknown): boolean {
   const kb = Object.keys(b).sort();
   if (ka.length !== kb.length || ka.some((k, i) => k !== kb[i])) return false;
   return ka.every((k) =>
-    sameValue(
-      (a as Record<string, unknown>)[k],
-      (b as Record<string, unknown>)[k],
-    ),
+    sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
   );
 }
 
@@ -260,9 +240,7 @@ export function detectDrift(doc: typeof PlanDocument.infer): DriftItem[] {
  * — a field an operator can hand-edit in the console never belongs here, because
  * filtering it would be exactly the false no-drift the roadmap forbids.
  */
-export const PROVIDER_NOISE_FIELDS: Readonly<
-  Record<string, readonly string[]>
-> = {
+export const PROVIDER_NOISE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   aws: ["tags_all"],
   google: ["effective_labels", "terraform_labels"],
 };
@@ -294,10 +272,7 @@ export function filterProviderNoise(
   const filtered: NoiseFilteredDrift[] = [];
   for (const item of items) {
     const provider = item.type?.split("_")[0] ?? "";
-    const noise = new Set([
-      ...(PROVIDER_NOISE_FIELDS[provider] ?? []),
-      ...extraNoiseFields,
-    ]);
+    const noise = new Set([...(PROVIDER_NOISE_FIELDS[provider] ?? []), ...extraNoiseFields]);
     const noiseOnly =
       item.kind === "modified" &&
       item.changed_fields !== null &&
@@ -336,14 +311,11 @@ export interface ActionInvocationItem {
  * Pure summarization — correlation to code happens in the tool, where the
  * repo's HCL is available.
  */
-export function summarizeActionInvocations(
-  doc: typeof PlanDocument.infer,
-): ActionInvocationItem[] {
+export function summarizeActionInvocations(doc: typeof PlanDocument.infer): ActionInvocationItem[] {
   return (doc.action_invocations ?? []).map((inv) => ({
     address: inv.address,
     action_type: inv.type ?? null,
-    triggered_by:
-      inv.lifecycle_action_trigger?.triggering_resource_address ?? null,
+    triggered_by: inv.lifecycle_action_trigger?.triggering_resource_address ?? null,
     event: inv.lifecycle_action_trigger?.action_trigger_event ?? null,
   }));
 }
@@ -449,22 +421,16 @@ const DRIFT_SEVERITY: Record<DriftKind, Severity> = {
 };
 
 const DRIFT_EVIDENCE: Record<DriftKind, string> = {
-  modified:
-    "configuration has drifted from code (a plan would update it to reconcile)",
-  deleted:
-    "the resource no longer exists in live infrastructure (a plan would recreate it)",
-  recreated:
-    "the resource is missing from live infrastructure and would be created",
-  replaced:
-    "live state has drifted such that a plan would destroy and recreate it",
+  modified: "configuration has drifted from code (a plan would update it to reconcile)",
+  deleted: "the resource no longer exists in live infrastructure (a plan would recreate it)",
+  recreated: "the resource is missing from live infrastructure and would be created",
+  replaced: "live state has drifted such that a plan would destroy and recreate it",
 };
 
 /** Resolve a Terraform address to its source location, or null when the address
  *  isn't found in the repo's code (e.g. a resource removed from code but still in
  *  state). Supplied by the tool from a `.tf` resource index. */
-export type LocationResolver = (
-  address: string,
-) => { file: string; line: number } | null;
+export type LocationResolver = (address: string) => { file: string; line: number } | null;
 
 /** A drift item that couldn't be tied to a resource block in code (reported, not dropped). */
 export interface UnlocatedDrift {

@@ -32,8 +32,7 @@ const SUBJECT = {
 const WHEN = "2026-06-13T00:00:00.000Z";
 const SIGNATURE = {
   algorithm: "Ed25519" as const,
-  public_key:
-    "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----\n",
+  public_key: "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----\n",
   fingerprint_sha256: "ab".repeat(32),
   detached_signature: "infraweaver-vex.cdx.json.sig",
 };
@@ -61,9 +60,7 @@ describe("buildVexDocument", () => {
   });
 
   it("carries file/line via the affected file component + properties", () => {
-    const d = doc([
-      concern({ location: { file: ".\\networking\\main.tf", line: 42 } }),
-    ]);
+    const d = doc([concern({ location: { file: ".\\networking\\main.tf", line: 42 } })]);
     const v = d.vulnerabilities[0]!;
     expect(d.components).toEqual([
       {
@@ -136,9 +133,7 @@ describe("buildVexDocument", () => {
 
   it("carries no signature properties when unsigned", () => {
     const names = doc([concern()]).metadata.properties.map((p) => p.name);
-    expect(names.filter((x) => x.startsWith("infraweaver:signature"))).toEqual(
-      [],
-    );
+    expect(names.filter((x) => x.startsWith("infraweaver:signature"))).toEqual([]);
   });
 
   it("declares CycloneDX 1.7 (ECMA-424 2nd ed.)", () => {
@@ -151,31 +146,17 @@ describe("buildVexDocument", () => {
   // Running the SAME bytes through BOTH schemas is what makes that a guarantee
   // rather than a claim: the moment a 1.7-only field is introduced, the 1.6 pass
   // fails and the compatibility promise in the tool's own output stops being a lie.
-  for (const spec of [
-    CYCLONEDX_SPEC_VERSION,
-    CYCLONEDX_COMPATIBLE_SPEC_VERSION,
-  ]) {
+  for (const spec of [CYCLONEDX_SPEC_VERSION, CYCLONEDX_COMPATIBLE_SPEC_VERSION]) {
     it(`validates against the CycloneDX ${spec} JSON schema (fixture + ajv)`, () => {
-      const fixtures = join(
-        __dirname,
-        "..",
-        "..",
-        "..",
-        "fixtures",
-        "cyclonedx",
-      );
-      const load = (name: string) =>
-        JSON.parse(readFileSync(join(fixtures, name), "utf8"));
+      const fixtures = join(__dirname, "..", "..", "..", "fixtures", "cyclonedx");
+      const load = (name: string) => JSON.parse(readFileSync(join(fixtures, name), "utf8"));
       // strict: false + no format validation: the CycloneDX schema carries
       // vendor keywords (meta:enum) and formats (iri-reference) ajv doesn't ship.
       const ajv = new Ajv({ strict: false, validateFormats: false });
       ajv.addSchema(load("spdx.schema.json"), "spdx.schema.json");
       ajv.addSchema(load("jsf-0.82.schema.json"), "jsf-0.82.schema.json");
       // 1.7 splits the cryptographic-asset definitions into their own file.
-      ajv.addSchema(
-        load("cryptography-defs.schema.json"),
-        "cryptography-defs.schema.json",
-      );
+      ajv.addSchema(load("cryptography-defs.schema.json"), "cryptography-defs.schema.json");
       const validate = ajv.compile(load(`bom-${spec}.schema.json`));
       const d = doc([
         concern(),

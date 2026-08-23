@@ -24,14 +24,8 @@ type ToolResultShape = {
   isError?: boolean;
 };
 
-async function runTool(
-  t: { execute?: unknown },
-  params: unknown,
-): Promise<ToolResultShape> {
-  const exec = t.execute as (
-    p: unknown,
-    c: unknown,
-  ) => Promise<ToolResultShape>;
+async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
+  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -81,10 +75,7 @@ function makeOctokit() {
   };
 }
 
-function makeCtx(overrides?: {
-  toolState?: Partial<ToolState>;
-  event?: Record<string, unknown>;
-}): {
+function makeCtx(overrides?: { toolState?: Partial<ToolState>; event?: Record<string, unknown> }): {
   ctx: ToolContext;
   octokit: ReturnType<typeof makeOctokit>;
   toolState: ToolState;
@@ -118,9 +109,7 @@ afterEach(() => {
 describe("addFooter", () => {
   it("throws when <br/> is followed by a non-blank line", () => {
     const { ctx } = makeCtx();
-    expect(() => addFooter(ctx, "before<br/>\nnext line")).toThrow(
-      /blank line after <br\/> tags/,
-    );
+    expect(() => addFooter(ctx, "before<br/>\nnext line")).toThrow(/blank line after <br\/> tags/);
   });
 
   it("accepts <br/> followed by a blank line and appends the footer", () => {
@@ -154,9 +143,7 @@ describe("addFooter", () => {
     const result = addFooter(ctx, body);
     expect(result.startsWith("hello world")).toBe(true);
     expect(result).not.toContain("stale footer");
-    expect(result.indexOf(INFRAWEAVER_DIVIDER)).toBe(
-      result.lastIndexOf(INFRAWEAVER_DIVIDER),
-    );
+    expect(result.indexOf(INFRAWEAVER_DIVIDER)).toBe(result.lastIndexOf(INFRAWEAVER_DIVIDER));
   });
 
   it("repairs double-escaped newlines in the body", () => {
@@ -169,9 +156,7 @@ describe("addFooter", () => {
 
 describe("duplicateReplyDecision", () => {
   it("returns null when there is no prior reply", () => {
-    expect(
-      duplicateReplyDecision({ existing: undefined, bodyWithFooter: "x" }),
-    ).toBeNull();
+    expect(duplicateReplyDecision({ existing: undefined, bodyWithFooter: "x" })).toBeNull();
   });
 
   it("returns null when the prior reply has a different body", () => {
@@ -241,9 +226,7 @@ describe("CreateCommentTool", () => {
       body: string;
     };
     expect(updateBody.body).toContain("Implement plan");
-    expect(updateBody.body).toContain(
-      "/trigger/octo/repo/12?action=implement&comment_id=101",
-    );
+    expect(updateBody.body).toContain("/trigger/octo/repo/12?action=implement&comment_id=101");
     // the returned payload is the UPDATED comment (with the plan link), not the
     // initial create — pin the fields so a regression to the create result (or
     // an empty object) is caught.
@@ -307,9 +290,7 @@ describe("EditCommentTool", () => {
 
   it("propagates API failures as tool errors", async () => {
     const { ctx, octokit } = makeCtx();
-    octokit.rest.issues.updateComment.mockRejectedValueOnce(
-      new Error("API down"),
-    );
+    octokit.rest.issues.updateComment.mockRejectedValueOnce(new Error("API down"));
     const result = await runTool(EditCommentTool(ctx), {
       commentId: 101,
       body: "new text",
@@ -340,9 +321,7 @@ describe("EditCommentTool", () => {
     });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(
-      /scoped to #5; refusing to edit a comment on #6/,
-    );
+    expect(result.content[0].text).toMatch(/scoped to #5; refusing to edit a comment on #6/);
     expect(updateComment).not.toHaveBeenCalled();
   });
 
@@ -374,9 +353,7 @@ describe("EditCommentTool", () => {
     });
 
     expect(result.isError).toBeUndefined();
-    expect(updateComment).toHaveBeenCalledWith(
-      expect.objectContaining({ comment_id: 101 }),
-    );
+    expect(updateComment).toHaveBeenCalledWith(expect.objectContaining({ comment_id: 101 }));
   });
 });
 
@@ -418,9 +395,7 @@ describe("ReplyToReviewCommentTool", () => {
 
     expect(second.isError).toBeUndefined();
     expect(second.content[0].text).toContain("skipped: true");
-    expect(
-      octokit.rest.pulls.createReplyForReviewComment,
-    ).toHaveBeenCalledTimes(1);
+    expect(octokit.rest.pulls.createReplyForReviewComment).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -640,9 +615,7 @@ describe("reportProgress", () => {
       toolState: { progressComment: { id: 33, type: "review" } },
       event: { issue_number: 7 },
     });
-    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(
-      new Error("Not Found"),
-    );
+    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(new Error("Not Found"));
     octokit.rest.issues.createComment.mockResolvedValueOnce({
       data: {
         id: 101,
@@ -668,13 +641,11 @@ describe("reportProgress", () => {
       toolState: { progressComment: { id: 33, type: "review" } },
       event: { issue_number: 7 },
     });
-    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(
-      new Error("Not Found"),
-    );
+    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(new Error("Not Found"));
 
-    await expect(
-      reportProgress(ctx, { body: "checklist", liveProgress: true }),
-    ).rejects.toThrow("Not Found");
+    await expect(reportProgress(ctx, { body: "checklist", liveProgress: true })).rejects.toThrow(
+      "Not Found",
+    );
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -683,13 +654,9 @@ describe("reportProgress", () => {
       toolState: { progressComment: { id: 9, type: "issue" } },
       event: { issue_number: 7 },
     });
-    octokit.rest.issues.updateComment.mockRejectedValueOnce(
-      new Error("Not Found"),
-    );
+    octokit.rest.issues.updateComment.mockRejectedValueOnce(new Error("Not Found"));
 
-    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow(
-      "Not Found",
-    );
+    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow("Not Found");
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -698,13 +665,9 @@ describe("reportProgress", () => {
       toolState: { progressComment: { id: 33, type: "review" } },
       event: { issue_number: 7 },
     });
-    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(
-      new Error("rate limited"),
-    );
+    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(new Error("rate limited"));
 
-    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow(
-      "rate limited",
-    );
+    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow("rate limited");
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -712,13 +675,9 @@ describe("reportProgress", () => {
     const { ctx, octokit } = makeCtx({
       toolState: { progressComment: { id: 33, type: "review" } },
     });
-    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(
-      new Error("Not Found"),
-    );
+    octokit.rest.pulls.updateReviewComment.mockRejectedValueOnce(new Error("Not Found"));
 
-    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow(
-      "Not Found",
-    );
+    await expect(reportProgress(ctx, { body: "x" })).rejects.toThrow("Not Found");
     expect(octokit.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -919,9 +878,7 @@ describe("deleteProgressComment", () => {
     const { ctx, octokit, toolState } = makeCtx({
       toolState: { progressComment: { id: 9, type: "issue" } },
     });
-    octokit.rest.issues.deleteComment.mockRejectedValueOnce(
-      new Error("Not Found"),
-    );
+    octokit.rest.issues.deleteComment.mockRejectedValueOnce(new Error("Not Found"));
 
     await expect(deleteProgressComment(ctx)).resolves.toBe(true);
     expect(toolState.progressComment).toBeNull();
@@ -931,9 +888,7 @@ describe("deleteProgressComment", () => {
     const { ctx, octokit, toolState } = makeCtx({
       toolState: { progressComment: { id: 9, type: "issue" } },
     });
-    octokit.rest.issues.deleteComment.mockRejectedValueOnce(
-      new Error("forbidden"),
-    );
+    octokit.rest.issues.deleteComment.mockRejectedValueOnce(new Error("forbidden"));
 
     await expect(deleteProgressComment(ctx)).rejects.toThrow("forbidden");
     expect(toolState.progressComment).toEqual({ id: 9, type: "issue" });

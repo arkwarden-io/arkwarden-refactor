@@ -30,14 +30,10 @@ export async function runInfracostDiff(
   const cwd = ctx.payload.cwd ?? process.cwd();
   const key = process.env.INFRACOST_API_KEY || undefined;
   if (!key) {
-    return skipResult(
-      "infracost_key_unset",
-      "INFRACOST_API_KEY not set — cost analysis is opt-in",
-    );
+    return skipResult("infracost_key_unset", "INFRACOST_API_KEY not set — cost analysis is opt-in");
   }
   const cur = runners.runInfracostBreakdown(cwd, key);
-  if (cur.missing)
-    return skipResult("infracost_not_installed", "infracost not installed");
+  if (cur.missing) return skipResult("infracost_not_installed", "infracost not installed");
   if (cur.status !== 0) {
     return skipResult(
       "infracost_failed",
@@ -48,10 +44,7 @@ export async function runInfracostDiff(
   try {
     current = parseInfracostBreakdown(cur.stdout);
   } catch {
-    return skipResult(
-      "infracost_parse_error",
-      "could not parse infracost json output",
-    );
+    return skipResult("infracost_parse_error", "could not parse infracost json output");
   }
   const baseline = runners.infracostBaseline(cwd, key, ctx.tmpdir);
   const delta = computeCostDelta(baseline, current);
@@ -61,10 +54,7 @@ export async function runInfracostDiff(
   scanSessionOf(ctx.toolState).lastCostDirection = delta.direction;
   // escalate to human review when the increase crosses the
   // operator's threshold.
-  const escalation = classifyCostEscalation(
-    delta.deltaMonthly,
-    ctx.payload.costIncreaseBlockUsd,
-  );
+  const escalation = classifyCostEscalation(delta.deltaMonthly, ctx.payload.costIncreaseBlockUsd);
   log.info(
     `» infracost_diff: current ${delta.currentMonthly ?? "?"} ${delta.currency}/mo` +
       (delta.deltaMonthly !== null
@@ -81,9 +71,7 @@ export async function runInfracostDiff(
     direction: delta.direction,
     // when true, label the PR needs-human (large spend increase).
     needs_human: escalation.escalate,
-    ...(escalation.reason
-      ? { cost_escalation_reason: escalation.reason }
-      : {}),
+    ...(escalation.reason ? { cost_escalation_reason: escalation.reason } : {}),
     // per-resource cost drivers (top 10) for a collapsed <details> block.
     ...(topResources.length ? { top_resource_costs: topResources } : {}),
     ...(delta.deltaMonthly === null

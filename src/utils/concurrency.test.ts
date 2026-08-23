@@ -31,7 +31,11 @@ describe("mapWithConcurrency", () => {
 
   it("runs items in parallel up to the limit", async () => {
     const t = tracker();
-    await mapWithConcurrency(Array.from({ length: 12 }, (_, i) => i), 4, (i) => t.run(5, i));
+    await mapWithConcurrency(
+      Array.from({ length: 12 }, (_, i) => i),
+      4,
+      (i) => t.run(5, i),
+    );
     expect(t.peak).toBe(4);
   });
 
@@ -109,8 +113,10 @@ describe("mapWithConcurrencySettled", () => {
 
   it("still bounds concurrency", async () => {
     const t = tracker();
-    await mapWithConcurrencySettled(Array.from({ length: 10 }, (_, i) => i), 3, (i) =>
-      t.run(5, i),
+    await mapWithConcurrencySettled(
+      Array.from({ length: 10 }, (_, i) => i),
+      3,
+      (i) => t.run(5, i),
     );
     expect(t.peak).toBeLessThanOrEqual(3);
   });

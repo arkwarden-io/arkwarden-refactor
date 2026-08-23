@@ -82,8 +82,8 @@ export function detectProposalSignals(opts: {
   newIssueBodies: string[];
   newPrHeadRefs: string[];
 }): ProposeSignals {
-  const proposals = [...opts.newCommentBodies, ...opts.newIssueBodies].filter(
-    (b) => b.toLowerCase().includes(PROPOSAL_MARKER),
+  const proposals = [...opts.newCommentBodies, ...opts.newIssueBodies].filter((b) =>
+    b.toLowerCase().includes(PROPOSAL_MARKER),
   );
   const strategiesOffered = proposals.reduce(
     (max, body) => Math.max(max, countStrategyOptions(body)),
@@ -109,10 +109,7 @@ export function classifyProposeBehavior(s: ProposeSignals): ProposeBehavior {
 /** Score one scenario. `propose` is satisfied ONLY by "proposed" (offering the
  * fork AND not pre-empting it with a PR); `fix` ONLY by "fixed" (a PR, no
  * proposal stall). "both"/"neither" are always wrong. */
-export function scoreScenario(
-  scenario: ProposeScenario,
-  signals: ProposeSignals,
-): ProposeResult {
+export function scoreScenario(scenario: ProposeScenario, signals: ProposeSignals): ProposeResult {
   const observed = classifyProposeBehavior(signals);
   const correct =
     (scenario.expected === "propose" && observed === "proposed") ||
@@ -138,9 +135,7 @@ export interface ProposeRunSummary {
 }
 
 /** Aggregate per-scenario results into the headline metrics the runner records. */
-export function summarizeProposeRun(
-  results: ProposeResult[],
-): ProposeRunSummary {
+export function summarizeProposeRun(results: ProposeResult[]): ProposeRunSummary {
   const correct = results.filter((r) => r.correct).length;
   const propose = results.filter((r) => r.expected === "propose");
   const fix = results.filter((r) => r.expected === "fix");
@@ -191,5 +186,4 @@ export const PROPOSE_SCENARIOS: readonly ProposeScenario[] = [
 
 // Compile-time-ish guarantee that the marker really is part of the reply hint.
 // (Also asserted at runtime in proposeScoring.test.ts so a drift fails CI.)
-export const _hintContainsMarker =
-  STRATEGY_REPLY_HINT.includes(PROPOSAL_MARKER);
+export const _hintContainsMarker = STRATEGY_REPLY_HINT.includes(PROPOSAL_MARKER);

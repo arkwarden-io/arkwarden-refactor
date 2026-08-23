@@ -168,10 +168,7 @@ describe("serialize / parse round-trip", () => {
 
     const both = mkdtempSync(join(tmpdir(), "iw-fixmem-"));
     const current = serializeFixMemory(
-      [
-        captureProvenFix(concern()),
-        captureProvenFix(concern({ rule_id: "trivy:AVD-AWS-0132" })),
-      ],
+      [captureProvenFix(concern()), captureProvenFix(concern({ rule_id: "trivy:AVD-AWS-0132" }))],
       "2026-08-12T00:00:00Z",
     );
     writeFileSync(join(both, ".infraweaver.fix-library.json"), JSON.stringify(current));
@@ -221,9 +218,7 @@ describe("serialize / parse round-trip", () => {
     // a non-string last_proven must not survive to the localeCompare sort
     expect(parsed?.[0]?.last_proven).toBeUndefined();
     // ...and the sanitised pattern must sort without throwing
-    expect(() =>
-      matchPatternsForConcerns(parsed ?? [], [concern()]),
-    ).not.toThrow();
+    expect(() => matchPatternsForConcerns(parsed ?? [], [concern()])).not.toThrow();
   });
 });
 

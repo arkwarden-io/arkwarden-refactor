@@ -19,8 +19,7 @@ export function detectCodexRefresh(params: {
   if (!oauth || typeof oauth !== "object") return null;
   const o = oauth as Record<string, unknown>;
   if (o.type !== "oauth") return null;
-  if (typeof o.refresh !== "string" || typeof o.access !== "string")
-    return null;
+  if (typeof o.refresh !== "string" || typeof o.access !== "string") return null;
   if (o.refresh === params.originalRefresh) return null;
 
   const codexShape = {

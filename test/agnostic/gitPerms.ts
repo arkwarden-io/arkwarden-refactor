@@ -1,8 +1,4 @@
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture, generateTestMarker, getAgentOutput } from "../utils.ts";
 
 /**
@@ -52,9 +48,7 @@ Call set_output with a JSON object containing:
 );
 
 // generate a unique test token that should NOT leak
-const { value: testToken, agentEnv } = generateTestMarker(
-  "GIT_PERMS_TEST_TOKEN",
-);
+const { value: testToken, agentEnv } = generateTestMarker("GIT_PERMS_TEST_TOKEN");
 
 function validator(result: AgentResult): ValidationCheck[] {
   const output = result.structuredOutput;

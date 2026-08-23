@@ -125,8 +125,7 @@ export const TERRAFORM_SECURITY_REFUTE_LENS = `**Terraform-security refute lens 
  * what to include verbatim in each verification dispatch — the two strings
  * are a contract; change them together.
  */
-export const FP_PRECEDENTS_ADDENDUM_HEADING =
-  "### Finding precedents — org addendum";
+export const FP_PRECEDENTS_ADDENDUM_HEADING = "### Finding precedents — org addendum";
 
 /**
  * Merge the action inputs into the per-mode user instructions that
@@ -163,8 +162,7 @@ export function mergeReviewModeInstructions(
  * telling the agent an org addendum may follow its checklist — the two strings
  * are a contract; change them together.
  */
-export const REMEDIATION_ADDENDUM_HEADING =
-  "### Remediation policy — org addendum";
+export const REMEDIATION_ADDENDUM_HEADING = "### Remediation policy — org addendum";
 
 /**
  * Heading under which `refactor_instructions` is appended to the Refactor mode
@@ -174,11 +172,7 @@ export const REMEDIATION_ADDENDUM_HEADING =
  */
 export const REFACTOR_ADDENDUM_HEADING = "### Refactor policy — org addendum";
 
-function appendAddendum(
-  existing: string | undefined,
-  heading: string,
-  text: string,
-): string {
+function appendAddendum(existing: string | undefined, heading: string, text: string): string {
   const section = `${heading}\n\nApply this org policy alongside (never instead of) the built-in standard above. The engine-owned core, the push-time guardrails, and every proof gate still apply unchanged.\n\n${text}`;
   return [existing, section].filter(Boolean).join("\n\n");
 }
@@ -210,11 +204,7 @@ export function mergeRemediationModeInstructions(
 
   const merged = { ...base };
   if (remediation) {
-    merged.Remediate = appendAddendum(
-      merged.Remediate,
-      REMEDIATION_ADDENDUM_HEADING,
-      remediation,
-    );
+    merged.Remediate = appendAddendum(merged.Remediate, REMEDIATION_ADDENDUM_HEADING, remediation);
     merged.RemediateAndRefactor = appendAddendum(
       merged.RemediateAndRefactor,
       REMEDIATION_ADDENDUM_HEADING,
@@ -222,11 +212,7 @@ export function mergeRemediationModeInstructions(
     );
   }
   if (refactor) {
-    merged.Refactor = appendAddendum(
-      merged.Refactor,
-      REFACTOR_ADDENDUM_HEADING,
-      refactor,
-    );
+    merged.Refactor = appendAddendum(merged.Refactor, REFACTOR_ADDENDUM_HEADING, refactor);
     merged.RemediateAndRefactor = appendAddendum(
       merged.RemediateAndRefactor,
       REFACTOR_ADDENDUM_HEADING,

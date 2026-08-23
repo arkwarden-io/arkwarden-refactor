@@ -110,8 +110,10 @@ describe("framework registry contract — engine side", () => {
     // Guards the list from rotting into a set of names that no longer exist,
     // which would let a genuinely-shared framework hide behind a stale entry.
     for (const id of contract.engine_only.ids) {
-      expect(frameworkById(id), `engine_only lists ${id}, which FRAMEWORKS does not carry`)
-        .toBeDefined();
+      expect(
+        frameworkById(id),
+        `engine_only lists ${id}, which FRAMEWORKS does not carry`,
+      ).toBeDefined();
     }
   });
 

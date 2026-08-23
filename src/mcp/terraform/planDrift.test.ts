@@ -159,7 +159,9 @@ describe("ephemeral lifecycle ops are never CRUD (TF 1.10 ephemeral values)", ()
   it("classifies open/renew/close as non-mutating — a secret handshake is not drift", () => {
     for (const action of ["open", "renew", "close"]) {
       expect(
-        detectDrift(doc([{ address: "ephemeral.aws_secretsmanager_secret_version.db", actions: [action] }])),
+        detectDrift(
+          doc([{ address: "ephemeral.aws_secretsmanager_secret_version.db", actions: [action] }]),
+        ),
       ).toEqual([]);
     }
   });
@@ -180,7 +182,11 @@ describe("provider-noise filter (TC-2.1 — auditable, never a false no-drift)",
 
   it("filters an update whose ENTIRE diff is a provider-computed field, and lists why", () => {
     const items = detectDrift(
-      update("aws_s3_bucket.logs", { tags_all: { a: "1" }, acl: "private" }, { tags_all: { a: "2" }, acl: "private" }),
+      update(
+        "aws_s3_bucket.logs",
+        { tags_all: { a: "1" }, acl: "private" },
+        { tags_all: { a: "2" }, acl: "private" },
+      ),
     );
     const { kept, filtered } = filterProviderNoise(items);
     expect(kept).toEqual([]);
@@ -191,7 +197,11 @@ describe("provider-noise filter (TC-2.1 — auditable, never a false no-drift)",
 
   it("KEEPS a mixed diff — one real field beside the noise means it is drift", () => {
     const items = detectDrift(
-      update("aws_s3_bucket.logs", { tags_all: { a: "1" }, acl: "private" }, { tags_all: { a: "2" }, acl: "public-read" }),
+      update(
+        "aws_s3_bucket.logs",
+        { tags_all: { a: "1" }, acl: "private" },
+        { tags_all: { a: "2" }, acl: "public-read" },
+      ),
     );
     const { kept, filtered } = filterProviderNoise(items);
     expect(kept.map((i) => i.address)).toEqual(["aws_s3_bucket.logs"]);
@@ -224,9 +234,7 @@ describe("provider-noise filter (TC-2.1 — auditable, never a false no-drift)",
   });
 
   it("noise fields are PER-PROVIDER — aws tags_all does not excuse another provider's field", () => {
-    const items = detectDrift(
-      update("acme_widget.w", { tags_all: "x" }, { tags_all: "y" }),
-    );
+    const items = detectDrift(update("acme_widget.w", { tags_all: "x" }, { tags_all: "y" }));
     const { kept } = filterProviderNoise(items);
     expect(kept).toHaveLength(1);
   });
@@ -246,7 +254,11 @@ describe("provider-noise filter (TC-2.1 — auditable, never a false no-drift)",
 
   it("operator-supplied extra fields extend, never replace, the defaults", () => {
     const items = detectDrift(
-      update("aws_instance.api", { last_seen: "1", tags_all: {} }, { last_seen: "2", tags_all: {} }),
+      update(
+        "aws_instance.api",
+        { last_seen: "1", tags_all: {} },
+        { last_seen: "2", tags_all: {} },
+      ),
     );
     expect(filterProviderNoise(items).kept).toHaveLength(1); // last_seen is not default noise
     expect(filterProviderNoise(items, ["last_seen"]).kept).toEqual([]);

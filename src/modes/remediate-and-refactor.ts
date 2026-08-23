@@ -1,7 +1,4 @@
-import {
-  REFACTOR_ADDENDUM_HEADING,
-  REMEDIATION_ADDENDUM_HEADING,
-} from "#app/reviewQuality";
+import { REFACTOR_ADDENDUM_HEADING, REMEDIATION_ADDENDUM_HEADING } from "#app/reviewQuality";
 import { REFACTOR_PR_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 

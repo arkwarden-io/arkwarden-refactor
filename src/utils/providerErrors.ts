@@ -87,9 +87,7 @@ const EXCERPT_MAX_BYTES = 600;
 const LINES_BEFORE = 1;
 const LINES_AFTER = 2;
 
-export function findProviderErrorMatch(
-  text: string,
-): ProviderErrorMatch | null {
+export function findProviderErrorMatch(text: string): ProviderErrorMatch | null {
   for (const entry of PROVIDER_ERROR_PATTERNS) {
     const m = entry.regex.exec(text);
     if (!m) continue;
@@ -131,8 +129,7 @@ function extractExcerpt(text: string, matchIndex: number): string {
   let excerpt = text.slice(start, end);
   if (excerpt.length > EXCERPT_MAX_BYTES) {
     excerpt = text.slice(lineStart, lineEnd);
-    if (excerpt.length > EXCERPT_MAX_BYTES)
-      excerpt = excerpt.slice(0, EXCERPT_MAX_BYTES);
+    if (excerpt.length > EXCERPT_MAX_BYTES) excerpt = excerpt.slice(0, EXCERPT_MAX_BYTES);
   }
   return excerpt.trim();
 }
@@ -172,9 +169,7 @@ export function isRouterKeylimitExhaustedError(text: string): boolean {
  * is the user's own provider account.
  */
 export function isProviderBillingExhausted(text: string): boolean {
-  return (
-    findProviderErrorMatch(text)?.label === PROVIDER_BILLING_EXHAUSTED_LABEL
-  );
+  return findProviderErrorMatch(text)?.label === PROVIDER_BILLING_EXHAUSTED_LABEL;
 }
 
 /**

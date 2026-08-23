@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-  assessPosture,
-  buildAssessment,
-  renderAssessmentMarkdown,
-} from "#app/mcp/assess";
+import { assessPosture, buildAssessment, renderAssessmentMarkdown } from "#app/mcp/assess";
 import { buildCrosswalkReport } from "#app/mcp/crosswalk";
 import type { LanguageScope } from "#app/mcp/terraform/iacLanguages";
-import type {
-  Concern,
-  ScannerOutcome,
-  Severity,
-} from "#app/mcp/terraform/types";
+import type { Concern, ScannerOutcome, Severity } from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 
 /** build a scorecard with the verification summary the tool would attach. An
@@ -27,11 +19,7 @@ function assess(
   ),
   outcomes: ScannerOutcome[] = [],
 ) {
-  return buildAssessment(
-    concerns,
-    crosswalk,
-    buildVerificationSummary(concerns, outcomes),
-  );
+  return buildAssessment(concerns, crosswalk, buildVerificationSummary(concerns, outcomes));
 }
 
 let n = 0;
@@ -96,11 +84,7 @@ describe("buildAssessment", () => {
     expect(s.by_severity.high).toBe(1);
     expect(s.by_severity.low).toBe(1);
     // top risks are severity-ordered (critical → high → low)
-    expect(s.top_risks.map((r) => r.severity)).toEqual([
-      "critical",
-      "high",
-      "low",
-    ]);
+    expect(s.top_risks.map((r) => r.severity)).toEqual(["critical", "high", "low"]);
     // encryption + public-exposure concerns map to controls; the required_version
     // one doesn't → unmapped. frameworks touched is non-empty.
     expect(s.compliance.frameworks.length).toBeGreaterThan(0);
@@ -151,12 +135,7 @@ describe("buildAssessment", () => {
         evidence: c.evidence,
       })),
     );
-    const s = buildAssessment(
-      [open],
-      crosswalk,
-      buildVerificationSummary([open], []),
-      [waived],
-    );
+    const s = buildAssessment([open], crosswalk, buildVerificationSummary([open], []), [waived]);
     expect(s.total).toBe(1); // the waived concern is not counted in the posture
     expect(s.waivers).toHaveLength(1);
     expect(s.waivers[0]).toMatchObject({
@@ -289,12 +268,7 @@ describe("renderAssessmentMarkdown", () => {
         evidence: c.evidence,
       })),
     );
-    const s = buildAssessment(
-      [open],
-      crosswalk,
-      buildVerificationSummary([open], []),
-      [waived],
-    );
+    const s = buildAssessment([open], crosswalk, buildVerificationSummary([open], []), [waived]);
     const md = renderAssessmentMarkdown(s);
     expect(md).toContain("Accepted / waived findings (1)");
     expect(md).toContain("accepted by security");
@@ -365,11 +339,7 @@ describe("multi-language Assess (§5.9)", () => {
     expect(s.languages.by_language.terraform).toBe(1);
     expect(s.languages.by_language.dockerfile).toBe(1);
     expect(s.languages.by_language.kubernetes).toBe(1);
-    expect(s.languages.scanned).toEqual([
-      "terraform",
-      "dockerfile",
-      "kubernetes",
-    ]);
+    expect(s.languages.scanned).toEqual(["terraform", "dockerfile", "kubernetes"]);
   });
 
   it("surfaces an unscannable detected language honestly (never scanned-and-silent)", () => {
@@ -377,9 +347,7 @@ describe("multi-language Assess (§5.9)", () => {
       [concern("high")],
       scope({
         detected: ["terraform", "pulumi"],
-        unsupported: [
-          { language: "pulumi", reason: "no static scanner covers Pulumi" },
-        ],
+        unsupported: [{ language: "pulumi", reason: "no static scanner covers Pulumi" }],
       }),
     );
     expect(s.languages.unsupported).toEqual([
@@ -453,9 +421,7 @@ describe("multi-language Assess (§5.9)", () => {
   });
 
   it("keeps the Terraform-only report byte-for-byte (no breadth block, Terraform title)", () => {
-    const withScope = renderAssessmentMarkdown(
-      assessLang([concern("high")], scope()),
-    );
+    const withScope = renderAssessmentMarkdown(assessLang([concern("high")], scope()));
     const withoutScope = renderAssessmentMarkdown(assess([concern("high")]));
     expect(withScope).toContain("## Terraform best-practice assessment");
     expect(withScope).not.toContain("IaC languages scanned");

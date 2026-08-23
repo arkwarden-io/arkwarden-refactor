@@ -13,14 +13,8 @@ type ToolResultShape = {
   content: [{ type: "text"; text: string }];
   isError?: boolean;
 };
-async function runTool(
-  t: { execute?: unknown },
-  params: unknown,
-): Promise<ToolResultShape> {
-  const exec = t.execute as (
-    p: unknown,
-    c: unknown,
-  ) => Promise<ToolResultShape>;
+async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
+  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -44,9 +38,7 @@ describe("buildDashboardBody", () => {
         reason: "held back by max_prs",
       },
     ],
-    suppressed: [
-      { title: "public bucket (intentional)", reason: "static site" },
-    ],
+    suppressed: [{ title: "public bucket (intentional)", reason: "static site" }],
   };
 
   it("renders every section with counts, links and the marker", () => {
@@ -55,9 +47,7 @@ describe("buildDashboardBody", () => {
     expect(body).toContain("[#12](https://gh/pr/12) — encrypt S3 state bucket");
     expect(body).toContain("⚠️ stale"); // zombie PR annotated
     expect(body).toContain("## Waiting — not yet opened (1)");
-    expect(body).toContain(
-      "- **add tags everywhere** `low` — 8 files _(held back by max_prs)_",
-    );
+    expect(body).toContain("- **add tags everywhere** `low` — 8 files _(held back by max_prs)_");
     // A plain list, not a tickable checkbox — nothing reads a ticked box back yet.
     expect(body).not.toContain("- [ ]");
     expect(body).toContain("<!-- group:abc123 -->"); // reserved anchor for a future consumer
@@ -137,9 +127,7 @@ describe("UpsertRemediationDashboardTool", () => {
     ];
     const { ctx, create, update } = makeCtx({ existing });
     const res = await runTool(UpsertRemediationDashboardTool(ctx), data);
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ issue_number: 7 }),
-    );
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ issue_number: 7 }));
     expect(create).not.toHaveBeenCalled();
     expect(res.content[0].text).toContain("updated");
   });

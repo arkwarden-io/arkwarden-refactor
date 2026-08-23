@@ -11,9 +11,7 @@ import { log } from "#app/utils/cli";
 import { ensureGitHubToken } from "#app/utils/github";
 import { setupTestRepo } from "#app/utils/setup";
 
-export async function run(
-  inputsOrPrompt: Inputs | string,
-): Promise<AgentResult> {
+export async function run(inputsOrPrompt: Inputs | string): Promise<AgentResult> {
   await ensureGitHubToken();
 
   // dev-run.ts is a CI-emulator — isolate it from the developer's user- and
@@ -47,9 +45,7 @@ export async function run(
     process.env.GITHUB_WORKSPACE = tempDir;
 
     const inputs: Inputs =
-      typeof inputsOrPrompt === "string"
-        ? { prompt: inputsOrPrompt }
-        : inputsOrPrompt;
+      typeof inputsOrPrompt === "string" ? { prompt: inputsOrPrompt } : inputsOrPrompt;
 
     for (const [key, value] of Object.entries(inputs)) {
       if (value !== undefined && value !== null) {

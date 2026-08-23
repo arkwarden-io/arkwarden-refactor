@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  indexTfResources,
-  mapExternalFindings,
-  matchResource,
-} from "#app/mcp/terraform/cspm";
+import { indexTfResources, mapExternalFindings, matchResource } from "#app/mcp/terraform/cspm";
 import {
   DETECTION_FINDING_CREATE,
   freeComplianceRefs,
@@ -144,11 +140,7 @@ describe("compliance enrichment (free frameworks only)", () => {
         },
       },
     });
-    expect(refs).toEqual([
-      "ENS-RD2022: op.exp.2",
-      "ENS-RD2022: mp.info.3",
-      "GDPR: article_32",
-    ]);
+    expect(refs).toEqual(["ENS-RD2022: op.exp.2", "ENS-RD2022: mp.info.3", "GDPR: article_32"]);
     expect(refs.join(" ")).not.toContain("CIS");
   });
 
@@ -169,9 +161,7 @@ describe("parseProwlerOcsf", () => {
     expect(f?.title).toBe("S3 bucket is publicly accessible");
     expect(f?.message).toContain("publicly accessible");
     expect(f?.remediation).toContain("Block public access");
-    expect(f?.remediation).toContain(
-      "https://docs.aws.amazon.com/s3/block-public-access",
-    );
+    expect(f?.remediation).toContain("https://docs.aws.amazon.com/s3/block-public-access");
     expect(f?.resource?.arn).toBe("arn:aws:s3:::acme-prod-logs");
     expect(f?.resource?.id).toBe("acme-prod-logs");
     // the CLOUD type must not leak into the Terraform `type` slot, or the
@@ -207,10 +197,7 @@ describe("parseProwlerOcsf", () => {
   });
 
   it("separates an unmodelled status from a malformed object", () => {
-    const { summary } = parseProwlerOcsf([
-      finding({ status_code: "SKIPPED" }),
-      { junk: 1 },
-    ]);
+    const { summary } = parseProwlerOcsf([finding({ status_code: "SKIPPED" }), { junk: 1 }]);
     expect(summary.unknown_status).toBe(1);
     expect(summary.malformed).toBe(1);
   });
@@ -279,18 +266,11 @@ describe("correlation of a parsed Prowler finding", () => {
         hcl: `resource "aws_s3_bucket" "a" { tags = { env = "shared" } }\nresource "aws_s3_bucket" "b" { tags = { env = "shared" } }`,
       },
     ]);
-    expect(
-      matchResource(
-        { rule_id: "x", resource: { tags: ["shared"] } },
-        ambiguous,
-      ),
-    ).toBeNull();
+    expect(matchResource({ rule_id: "x", resource: { tags: ["shared"] } }, ambiguous)).toBeNull();
   });
 
   it("ignores short tag values that would match half the repo", () => {
-    expect(
-      matchResource({ rule_id: "x", resource: { tags: ["web"] } }, index()),
-    ).toBeNull();
+    expect(matchResource({ rule_id: "x", resource: { tags: ["web"] } }, index())).toBeNull();
   });
 
   it("returns an honest unmapped entry when nothing correlates", () => {
@@ -315,13 +295,9 @@ describe("tagHints", () => {
   it("takes only IDENTITY tag values, lower-cased", () => {
     // env/owner/tier describe a fleet, not a resource: matching on them would pin
     // every finding in that fleet to whichever block happened to contain the word.
-    expect(
-      tagHints([
-        "Name:acme-prod-logs",
-        "env:production",
-        "Owner:platform-team",
-      ]),
-    ).toEqual(["acme-prod-logs"]);
+    expect(tagHints(["Name:acme-prod-logs", "env:production", "Owner:platform-team"])).toEqual([
+      "acme-prod-logs",
+    ]);
   });
 
   it("drops values too short to identify anything", () => {
@@ -329,9 +305,7 @@ describe("tagHints", () => {
   });
 
   it("keeps an ARN-valued Name tag whole", () => {
-    expect(tagHints(["Name:arn:aws:s3:::acme-logs"])).toEqual([
-      "arn:aws:s3:::acme-logs",
-    ]);
+    expect(tagHints(["Name:arn:aws:s3:::acme-logs"])).toEqual(["arn:aws:s3:::acme-logs"]);
   });
 
   it("ignores a bare label with no key — not attributable to an identity tag", () => {

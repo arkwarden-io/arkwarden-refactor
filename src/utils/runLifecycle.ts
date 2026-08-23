@@ -35,20 +35,14 @@ import { buildSarifReport } from "#app/mcp/terraform/findings";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { ToolState } from "#app/toolState";
 import { buildFindingAnnotations } from "#app/utils/annotations";
-import {
-  describeDispatchTally,
-  formatDispatchSummary,
-} from "#app/agents/dispatchMetrics";
+import { describeDispatchTally, formatDispatchSummary } from "#app/agents/dispatchMetrics";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
 import { reportToCloud } from "#app/utils/cloudReport";
 import { reportErrorToComment } from "#app/utils/errorReport";
 import { persistLearnings } from "#app/utils/learnings";
 import { persistSummary } from "#app/utils/prSummary";
 import { postReviewCleanup } from "#app/utils/reviewCleanup";
-import {
-  type RenderedRunError,
-  renderRunError,
-} from "#app/utils/runErrorRenderer";
+import { type RenderedRunError, renderRunError } from "#app/utils/runErrorRenderer";
 
 /**
  * Best-effort cleanup shared by both run-end paths:
@@ -59,9 +53,7 @@ import {
  * Each step is idempotent and swallows its own errors. Safe to call from
  * both `main()`'s success path and its catch path.
  */
-export async function persistRunArtifacts(
-  toolContext: ToolContext,
-): Promise<void> {
+export async function persistRunArtifacts(toolContext: ToolContext): Promise<void> {
   await postReviewCleanup(toolContext).catch((error) => {
     log.debug(`post-review cleanup failed: ${error}`);
   });
@@ -156,8 +148,7 @@ export async function finalizeSuccessRun(input: {
     input.result.success &&
     input.toolState.progressComment &&
     input.toolState.wasUpdated &&
-    (!input.toolState.finalSummaryWritten ||
-      input.toolState.answerCommentPosted)
+    (!input.toolState.finalSummaryWritten || input.toolState.answerCommentPosted)
   ) {
     await deleteProgressComment(input.toolContext).catch((error) => {
       log.debug(`stranded progress comment cleanup failed: ${error}`);
@@ -175,12 +166,7 @@ export async function finalizeSuccessRun(input: {
     if (dispatchLine) log.info(dispatchLine);
     const dispatchSummary = formatDispatchSummary(dispatchTally);
     const body = input.toolState.lastProgressBody || input.result.output;
-    const parts = [
-      rendered?.summary,
-      body,
-      usageSummary,
-      dispatchSummary,
-    ].filter(Boolean);
+    const parts = [rendered?.summary, body, usageSummary, dispatchSummary].filter(Boolean);
     if (parts.length > 0) {
       await writeSummary(parts.join("\n\n"));
     }
@@ -189,16 +175,11 @@ export async function finalizeSuccessRun(input: {
   }
 
   if (input.toolState.output) {
-    log.info(
-      `::infraweaver-output::${Buffer.from(input.toolState.output).toString("base64")}`,
-    );
+    log.info(`::infraweaver-output::${Buffer.from(input.toolState.output).toString("base64")}`);
     core.setOutput("result", input.toolState.output);
   }
 
-  await emitFindingsOutputs(
-    input.toolState,
-    input.toolContext.payload.requiredControls ?? [],
-  );
+  await emitFindingsOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
 
   // best-effort report to Infraweaver Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
@@ -254,23 +235,15 @@ async function emitFindingsOutputs(
     // Required-controls policy: any OPEN finding mapping to a control the operator
     // marked required fails the gate REGARDLESS of severity (binds the compliance
     // crosswalk to the gate). Empty list → no-op.
-    const requiredViolations = requiredControlViolations(
-      active,
-      requiredControls,
-    );
+    const requiredViolations = requiredControlViolations(active, requiredControls);
     const pass = gate.pass && requiredViolations.length === 0;
 
     core.setOutput("findings-new-count", String(gate.newConcerns.length));
-    core.setOutput(
-      "findings-required-count",
-      String(requiredViolations.length),
-    );
+    core.setOutput("findings-required-count", String(requiredViolations.length));
     core.setOutput("findings-gate", pass ? "pass" : "fail");
     if (!gate.pass) {
       const base = gate.hasBaseline ? " above the baseline" : "";
-      log.info(
-        `» gate: FAIL — ${gate.gating.length} new high/critical finding(s)${base}`,
-      );
+      log.info(`» gate: FAIL — ${gate.gating.length} new high/critical finding(s)${base}`);
     }
     if (requiredViolations.length > 0) {
       log.info(
@@ -281,9 +254,7 @@ async function emitFindingsOutputs(
     // PR inline annotations: a new high/critical OR a required-control violation →
     // error, everything else active → warning. Surfaces findings on the "Files
     // changed" view + the check summary.
-    const gatingIds = new Set(
-      [...gate.gating, ...requiredViolations].map((c) => c.id),
-    );
+    const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
     for (const a of buildFindingAnnotations(active, gatingIds)) {
       const props = { title: a.title, file: a.file, startLine: a.startLine };
       if (a.level === "error") core.error(a.message, props);
@@ -296,18 +267,10 @@ async function emitFindingsOutputs(
       );
       return;
     }
-    const sarifPath = join(
-      process.env.GITHUB_WORKSPACE ?? process.cwd(),
-      SARIF_FILE,
-    );
-    await writeFile(
-      sarifPath,
-      `${JSON.stringify(buildSarifReport(concerns), null, 2)}\n`,
-    );
+    const sarifPath = join(process.env.GITHUB_WORKSPACE ?? process.cwd(), SARIF_FILE);
+    await writeFile(sarifPath, `${JSON.stringify(buildSarifReport(concerns), null, 2)}\n`);
     core.setOutput("findings-sarif-path", sarifPath);
-    log.info(
-      `» findings output: ${active.length} concern(s)${tail}, SARIF at ${sarifPath}`,
-    );
+    log.info(`» findings output: ${active.length} concern(s)${tail}, SARIF at ${sarifPath}`);
   } catch (error) {
     log.debug(`findings output emit failed: ${error}`);
   }
@@ -336,9 +299,7 @@ export async function writeRunErrorOutputs(input: {
     // a failed run's dispatch cost is exactly as informative as a successful
     // one's — arguably more, since over-dispatch is a plausible cause of the
     // timeout that got it here.
-    const dispatchSummary = formatDispatchSummary(
-      input.toolState.dispatchMetrics.tally(),
-    );
+    const dispatchSummary = formatDispatchSummary(input.toolState.dispatchMetrics.tally());
     const parts = [
       input.rendered.summary,
       input.toolState.lastProgressBody,

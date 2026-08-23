@@ -140,29 +140,24 @@ function runRemediateAgent(
   scenario: ProposeScenario,
 ): Promise<{ success: boolean; runtimeMs: number }> {
   const fixture = {
-    prompt:
-      "Remediate the Terraform on this branch — open one scoped PR for the top concern.",
+    prompt: "Remediate the Terraform on this branch — open one scoped PR for the top concern.",
     mode: "Remediate",
     timeout: values.timeout,
     ...(values.model ? { model: values.model } : {}),
   };
   const startedAt = Date.now();
   return new Promise((resolvePromise) => {
-    const child = spawn(
-      "node",
-      ["dev-run.ts", "--raw", JSON.stringify(fixture)],
-      {
-        cwd: repoRoot,
-        env: {
-          ...process.env,
-          GITHUB_REPOSITORY: values.repo,
-          // pin the checkout to the scenario branch (the sandbox carries one per ref).
-          GITHUB_REF: `refs/heads/${scenario.ref}`,
-          GITHUB_REF_NAME: scenario.ref,
-        },
-        stdio: "inherit",
+    const child = spawn("node", ["dev-run.ts", "--raw", JSON.stringify(fixture)], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        GITHUB_REPOSITORY: values.repo,
+        // pin the checkout to the scenario branch (the sandbox carries one per ref).
+        GITHUB_REF: `refs/heads/${scenario.ref}`,
+        GITHUB_REF_NAME: scenario.ref,
       },
-    );
+      stdio: "inherit",
+    });
     child.on("error", (err) => {
       log.error(`spawn failed: ${err.message}`);
       resolvePromise({ success: false, runtimeMs: Date.now() - startedAt });
@@ -227,10 +222,7 @@ const metrics = {
 const outDir = join(repoRoot, "test", "eval", "results");
 mkdirSync(outDir, { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-const outPath = join(
-  outDir,
-  `propose-${values.repo.replace("/", "-")}-${stamp}.json`,
-);
+const outPath = join(outDir, `propose-${values.repo.replace("/", "-")}-${stamp}.json`);
 writeFileSync(outPath, `${JSON.stringify(metrics, null, 2)}\n`);
 
 log.info(

@@ -40,10 +40,7 @@ describe("mergeAgentUsage", () => {
 
   it("keeps cache/cost fields undefined when both sides lack them", () => {
     // this matters so downstream aggregateUsage doesn't persist spurious 0s into the DB
-    const merged = mergeAgentUsage(
-      entry({ inputTokens: 10 }),
-      entry({ inputTokens: 20 }),
-    );
+    const merged = mergeAgentUsage(entry({ inputTokens: 10 }), entry({ inputTokens: 20 }));
     expect(merged?.cacheReadTokens).toBeUndefined();
     expect(merged?.cacheWriteTokens).toBeUndefined();
     expect(merged?.costUsd).toBeUndefined();
@@ -100,9 +97,7 @@ describe("buildAgentUsage", () => {
   });
 
   it("folds cache read/write into the billable inputTokens total", () => {
-    const usage = buildAgentUsage(
-      parts({ input: 10, cacheRead: 100, cacheWrite: 5, output: 7 }),
-    );
+    const usage = buildAgentUsage(parts({ input: 10, cacheRead: 100, cacheWrite: 5, output: 7 }));
     expect(usage).toEqual({
       agent: "claude",
       inputTokens: 115,
@@ -123,10 +118,7 @@ describe("buildAgentUsage", () => {
   });
 
   it("emits usage for a cost-only run (no tokens reported)", () => {
-    expect(buildAgentUsage(parts({ costUsd: 0.02 }))?.costUsd).toBeCloseTo(
-      0.02,
-      10,
-    );
+    expect(buildAgentUsage(parts({ costUsd: 0.02 }))?.costUsd).toBeCloseTo(0.02, 10);
   });
 });
 
@@ -134,9 +126,7 @@ describe("agentHomeEnv / baseAgentEnv", () => {
   it("redirects HOME/XDG into the tmpdir", () => {
     const home = agentHomeEnv("/tmp/infraweaver-xyz");
     expect(home.HOME).toBe("/tmp/infraweaver-xyz");
-    expect(home.XDG_CONFIG_HOME.replace(/\\/g, "/")).toBe(
-      "/tmp/infraweaver-xyz/.config",
-    );
+    expect(home.XDG_CONFIG_HOME.replace(/\\/g, "/")).toBe("/tmp/infraweaver-xyz/.config");
   });
 
   it("pins PWD to the repo dir and layers the home redirect over process.env", () => {

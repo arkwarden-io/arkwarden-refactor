@@ -9,9 +9,7 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shared")>();
   return {
     ...actual,
-    execute: <T, R>(
-      fn: (params: T) => Promise<R>,
-    ): ((params: T) => Promise<R>) => fn,
+    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
   };
 });
 
@@ -47,9 +45,7 @@ function makeCtx(cwd: string): LocalToolContext {
 }
 
 /** stub global fetch with a per-URL dispatcher returning JSON bodies. */
-function stubFetch(
-  dispatch: (url: string) => { status: number; body?: unknown } | "reject",
-) {
+function stubFetch(dispatch: (url: string) => { status: number; body?: unknown } | "reject") {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL) => {
@@ -160,9 +156,7 @@ describe("classifyCurrency", () => {
 describe("registry fetchers", () => {
   it("fetches provider versions from the v1 providers endpoint", async () => {
     stubFetch((url) => {
-      expect(url).toBe(
-        "https://registry.terraform.io/v1/providers/hashicorp/aws/versions",
-      );
+      expect(url).toBe("https://registry.terraform.io/v1/providers/hashicorp/aws/versions");
       return { status: 200, body: providerBody(["5.0.0", "5.1.0"]) };
     });
     await expect(fetchProviderVersions("hashicorp/aws")).resolves.toEqual({
@@ -179,9 +173,7 @@ describe("registry fetchers", () => {
     await expect(
       fetchProviderVersions("registry.terraform.io/hashicorp/aws"),
     ).resolves.toMatchObject({ status: "ok" });
-    await expect(
-      fetchProviderVersions("tfe.example.com/org/aws"),
-    ).resolves.toEqual({
+    await expect(fetchProviderVersions("tfe.example.com/org/aws")).resolves.toEqual({
       status: "unsupported_source",
       versions: [],
     });
@@ -194,9 +186,7 @@ describe("registry fetchers", () => {
       );
       return { status: 200, body: moduleBody(["5.0.0", "5.8.1"]) };
     });
-    await expect(
-      fetchModuleVersions("terraform-aws-modules/vpc/aws"),
-    ).resolves.toEqual({
+    await expect(fetchModuleVersions("terraform-aws-modules/vpc/aws")).resolves.toEqual({
       status: "ok",
       versions: ["5.0.0", "5.8.1"],
     });
@@ -204,23 +194,17 @@ describe("registry fetchers", () => {
 
   it("maps 404 / network failure / bad body to per-lookup statuses", async () => {
     stubFetch(() => ({ status: 404 }));
-    await expect(
-      fetchProviderVersions("hashicorp/gone"),
-    ).resolves.toMatchObject({
+    await expect(fetchProviderVersions("hashicorp/gone")).resolves.toMatchObject({
       status: "not_found",
     });
     stubFetch(() => "reject");
-    await expect(fetchProviderVersions("hashicorp/aws")).resolves.toMatchObject(
-      {
-        status: "error",
-      },
-    );
+    await expect(fetchProviderVersions("hashicorp/aws")).resolves.toMatchObject({
+      status: "error",
+    });
     stubFetch(() => ({ status: 200, body: { unexpected: true } }));
-    await expect(fetchProviderVersions("hashicorp/aws")).resolves.toMatchObject(
-      {
-        status: "error",
-      },
-    );
+    await expect(fetchProviderVersions("hashicorp/aws")).resolves.toMatchObject({
+      status: "error",
+    });
   });
 });
 

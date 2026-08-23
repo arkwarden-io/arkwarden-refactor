@@ -12,8 +12,6 @@ export type ApiFetchOptions = CloudFetchOptions;
  * stalled backend can't hang the action.
  */
 export async function apiFetch(options: ApiFetchOptions): Promise<Response> {
-  log.debug(
-    `api fetch: ${options.method ?? "GET"} ${new URL(options.path, "https://x").pathname}`,
-  );
+  log.debug(`api fetch: ${options.method ?? "GET"} ${new URL(options.path, "https://x").pathname}`);
   return cloudFetch(options);
 }

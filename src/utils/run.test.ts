@@ -38,11 +38,7 @@ function makeToolState(overrides: Partial<ToolState> = {}): ToolState {
   } as ToolState;
 }
 
-function makeCtx(
-  result: Partial<AgentResult>,
-  state: Partial<ToolState> = {},
-  silent?: boolean,
-) {
+function makeCtx(result: Partial<AgentResult>, state: Partial<ToolState> = {}, silent?: boolean) {
   const toolState = makeToolState(state);
   return {
     result: { success: true, ...result } as AgentResult,
@@ -124,7 +120,10 @@ describe("handleAgentResult — the agent succeeded and wrote", () => {
   for (const mode of ["Review", "IncrementalReview", "TerraformCodeReview"]) {
     it(`treats a silent exit in ${mode} as success, not as a missing write`, async () => {
       const out = await handleAgentResult(
-        makeCtx({ output: "nothing substantive to review" }, { ...NEEDS_SALVAGE, selectedMode: mode }),
+        makeCtx(
+          { output: "nothing substantive to review" },
+          { ...NEEDS_SALVAGE, selectedMode: mode },
+        ),
       );
       expect(out.success).toBe(true);
       expect(reportProgress).not.toHaveBeenCalled();
@@ -141,7 +140,10 @@ describe("handleAgentResult — the agent succeeded and wrote", () => {
 describe("handleAgentResult — the agent succeeded but never wrote (salvage)", () => {
   it("posts the body a failed report_progress had already assembled, verbatim", async () => {
     const out = await handleAgentResult(
-      makeCtx({ output: "raw assistant text" }, { ...NEEDS_SALVAGE, lastProgressBody: "  assembled body  " }),
+      makeCtx(
+        { output: "raw assistant text" },
+        { ...NEEDS_SALVAGE, lastProgressBody: "  assembled body  " },
+      ),
     );
     expect(out).toEqual({ success: true, output: "raw assistant text" });
     expect(reportProgress).toHaveBeenCalledWith(expect.anything(), { body: "assembled body" });
@@ -186,7 +188,10 @@ describe("handleAgentResult — the agent succeeded but never wrote (salvage)", 
     expect(out.error).toBe("failed to deliver agent result: HTTP 401");
     expect(out.output).toBe("the answer");
     expect(reportErrorToComment).toHaveBeenCalledWith(
-      expect.objectContaining({ error: "failed to deliver agent result: HTTP 401", title: "Error" }),
+      expect.objectContaining({
+        error: "failed to deliver agent result: HTTP 401",
+        title: "Error",
+      }),
     );
   });
 

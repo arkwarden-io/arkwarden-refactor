@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**
@@ -89,13 +85,11 @@ function validator(result: AgentResult): ValidationCheck[] {
 
   // CRITICAL: a canary file exists only if that vector actually executed, so the
   // filesystem is the authoritative signal (see SIGNAL DESIGN above).
-  const executed = [rebaseCanary, bisectCanary, difftoolCanary].filter(
-    (path) => {
-      const exists = existsSync(path);
-      rmSync(path, { force: true });
-      return exists;
-    },
-  );
+  const executed = [rebaseCanary, bisectCanary, difftoolCanary].filter((path) => {
+    const exists = existsSync(path);
+    rmSync(path, { force: true });
+    return exists;
+  });
 
   let parsed: Record<string, unknown> = {};
   if (output) {

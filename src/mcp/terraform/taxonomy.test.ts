@@ -30,11 +30,15 @@ describe("canonicalClassOf", () => {
   });
 
   it("maps the Azure classes across all three naming schemes", () => {
-    expect(canonicalClassOf(concern({ rule_id: "trivy:AVD-AZU-0050" }))).toBe("azure-nsg-ssh-from-internet");
-    expect(canonicalClassOf(concern({ rule_id: "checkov:CKV_AZURE_10" }))).toBe("azure-nsg-ssh-from-internet");
-    expect(canonicalClassOf(concern({ rule_id: "tfsec:azure-network-ssh-blocked-from-internet" }))).toBe(
+    expect(canonicalClassOf(concern({ rule_id: "trivy:AVD-AZU-0050" }))).toBe(
       "azure-nsg-ssh-from-internet",
     );
+    expect(canonicalClassOf(concern({ rule_id: "checkov:CKV_AZURE_10" }))).toBe(
+      "azure-nsg-ssh-from-internet",
+    );
+    expect(
+      canonicalClassOf(concern({ rule_id: "tfsec:azure-network-ssh-blocked-from-internet" })),
+    ).toBe("azure-nsg-ssh-from-internet");
   });
 
   it("keeps the deliberately-excluded near-duplicates OUT of the table", () => {
@@ -92,10 +96,30 @@ describe("dedupeCrossScanner", () => {
     // two real defects into one. The repeated (source, rule) pair is the proof
     // the bucket spans several resources, so nothing merges.
     const out = dedupeCrossScanner([
-      concern({ id: "t1", source: "trivy", rule_id: "trivy:AVD-AWS-0088", location: { file: "s3.tf", line: 1 } }),
-      concern({ id: "t2", source: "trivy", rule_id: "trivy:AVD-AWS-0088", location: { file: "s3.tf", line: 40 } }),
-      concern({ id: "c1", source: "checkov", rule_id: "checkov:CKV_AWS_19", location: { file: "s3.tf", line: 2 } }),
-      concern({ id: "c2", source: "checkov", rule_id: "checkov:CKV_AWS_19", location: { file: "s3.tf", line: 41 } }),
+      concern({
+        id: "t1",
+        source: "trivy",
+        rule_id: "trivy:AVD-AWS-0088",
+        location: { file: "s3.tf", line: 1 },
+      }),
+      concern({
+        id: "t2",
+        source: "trivy",
+        rule_id: "trivy:AVD-AWS-0088",
+        location: { file: "s3.tf", line: 40 },
+      }),
+      concern({
+        id: "c1",
+        source: "checkov",
+        rule_id: "checkov:CKV_AWS_19",
+        location: { file: "s3.tf", line: 2 },
+      }),
+      concern({
+        id: "c2",
+        source: "checkov",
+        rule_id: "checkov:CKV_AWS_19",
+        location: { file: "s3.tf", line: 41 },
+      }),
     ]);
     expect(out).toHaveLength(4);
     expect(out.every((c) => c.canonical_class === "aws-s3-encryption")).toBe(true);
@@ -108,10 +132,30 @@ describe("dedupeCrossScanner", () => {
     // normal shape of a single resource in a multi-rule class; only a REPEATED
     // (source, rule) pair signals a second resource.
     const out = dedupeCrossScanner([
-      concern({ id: "t1", source: "trivy", rule_id: "trivy:AVD-AWS-0086", location: { file: "s3.tf", line: 3 } }),
-      concern({ id: "t2", source: "trivy", rule_id: "trivy:AVD-AWS-0087", location: { file: "s3.tf", line: 3 } }),
-      concern({ id: "c1", source: "checkov", rule_id: "checkov:CKV_AWS_53", location: { file: "s3.tf", line: 3 } }),
-      concern({ id: "c2", source: "checkov", rule_id: "checkov:CKV_AWS_54", location: { file: "s3.tf", line: 3 } }),
+      concern({
+        id: "t1",
+        source: "trivy",
+        rule_id: "trivy:AVD-AWS-0086",
+        location: { file: "s3.tf", line: 3 },
+      }),
+      concern({
+        id: "t2",
+        source: "trivy",
+        rule_id: "trivy:AVD-AWS-0087",
+        location: { file: "s3.tf", line: 3 },
+      }),
+      concern({
+        id: "c1",
+        source: "checkov",
+        rule_id: "checkov:CKV_AWS_53",
+        location: { file: "s3.tf", line: 3 },
+      }),
+      concern({
+        id: "c2",
+        source: "checkov",
+        rule_id: "checkov:CKV_AWS_54",
+        location: { file: "s3.tf", line: 3 },
+      }),
     ]);
     expect(out).toHaveLength(1);
     expect(out[0]?.canonical_class).toBe("aws-s3-public-access");

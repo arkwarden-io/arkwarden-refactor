@@ -53,7 +53,7 @@ describe("extractTerraformAtoms", () => {
     const { atoms, addedLines } = extractTerraformAtoms([
       file(
         "renamed.tf",
-        ['@@ -1,1 +1,1 @@', '-variable "old_name" {', '+variable "new_name" {'].join("\n"),
+        ["@@ -1,1 +1,1 @@", '-variable "old_name" {', '+variable "new_name" {'].join("\n"),
         "old.tf",
       ),
     ]);
@@ -69,9 +69,10 @@ describe("extractTerraformAtoms", () => {
 describe("parseGrepHits", () => {
   it("parses `path:line:text` porcelain and tolerates colons in the text", () => {
     const hits = parseGrepHits(
-      ['modules/net/main.tf:12:  type = var.instance_type', "outputs.tf:3:  value = var.instance_type  # note: keep"].join(
-        "\n",
-      ),
+      [
+        "modules/net/main.tf:12:  type = var.instance_type",
+        "outputs.tf:3:  value = var.instance_type  # note: keep",
+      ].join("\n"),
     );
     expect(hits).toEqual([
       { path: "modules/net/main.tf", line: 12, text: "  type = var.instance_type" },

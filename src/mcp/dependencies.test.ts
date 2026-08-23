@@ -20,14 +20,8 @@ type ToolResultShape = {
   isError?: boolean;
 };
 
-async function runTool(
-  t: { execute?: unknown },
-  params: unknown,
-): Promise<ToolResultShape> {
-  const exec = t.execute as (
-    p: unknown,
-    c: unknown,
-  ) => Promise<ToolResultShape>;
+async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
+  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
   return exec(params, {});
 }
 
@@ -224,9 +218,7 @@ describe("StartDependencyInstallationTool", () => {
     const result = await runTool(StartDependencyInstallationTool(ctx), {});
 
     expect(result.content[0].text).toContain("status: completed");
-    expect(result.content[0].text).toContain(
-      "Node.js dependencies installed successfully",
-    );
+    expect(result.content[0].text).toContain("Node.js dependencies installed successfully");
     expect(result.content[0].text).toContain("via pip (from requirements.txt)");
     expect(runPrepPhaseMock).not.toHaveBeenCalled();
   });
@@ -256,9 +248,7 @@ describe("AwaitDependencyInstallationTool", () => {
 
     expect(result.isError).toBeUndefined();
     expect(runPrepPhaseMock).toHaveBeenCalledTimes(1);
-    expect(result.content[0].text).toContain(
-      "Node.js dependencies installed successfully",
-    );
+    expect(result.content[0].text).toContain("Node.js dependencies installed successfully");
   });
 
   it("returns cached results when the installation already completed", async () => {
@@ -289,13 +279,9 @@ describe("AwaitDependencyInstallationTool", () => {
     });
     const result = await runTool(AwaitDependencyInstallationTool(ctx), {});
 
-    expect(result.content[0].text).toContain(
-      "dependency installation failed via npm",
-    );
+    expect(result.content[0].text).toContain("dependency installation failed via npm");
     expect(result.content[0].text).toContain("ERESOLVE");
-    expect(result.content[0].text).toContain(
-      "via poetry (from pyproject.toml)",
-    );
+    expect(result.content[0].text).toContain("via poetry (from pyproject.toml)");
     expect(result.content[0].text).toContain("unknown error");
   });
 

@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Ajv } from "ajv";
 import { describe, expect, it } from "vitest";
-import {
-  CYCLONEDX_COMPATIBLE_SPEC_VERSION,
-  CYCLONEDX_SPEC_VERSION,
-} from "#app/mcp/terraform/vex";
+import { CYCLONEDX_COMPATIBLE_SPEC_VERSION, CYCLONEDX_SPEC_VERSION } from "#app/mcp/terraform/vex";
 import {
   buildSbomFromLockfile,
   CYCLONEDX_SBOM_SPEC_VERSION,
@@ -87,21 +84,14 @@ describe("the real SBOM", () => {
   // Validated against BOTH schemas: the SBOM is emitted as 1.7 but stays inside
   // the 1.6 structural subset, so a scanner that has not moved to ECMA-424 2nd
   // ed. can still answer "does this CVE affect Infraweaver?" from our own SBOM.
-  for (const spec of [
-    CYCLONEDX_SPEC_VERSION,
-    CYCLONEDX_COMPATIBLE_SPEC_VERSION,
-  ]) {
+  for (const spec of [CYCLONEDX_SPEC_VERSION, CYCLONEDX_COMPATIBLE_SPEC_VERSION]) {
     it(`renders from pnpm-lock.yaml and validates against the CycloneDX ${spec} schema`, () => {
       const fixtures = new URL("../fixtures/cyclonedx/", import.meta.url);
-      const load = (f: string) =>
-        JSON.parse(readFileSync(new URL(f, fixtures), "utf8"));
+      const load = (f: string) => JSON.parse(readFileSync(new URL(f, fixtures), "utf8"));
       const ajv = new Ajv({ strict: false, validateFormats: false });
       ajv.addSchema(load("spdx.schema.json"), "spdx.schema.json");
       ajv.addSchema(load("jsf-0.82.schema.json"), "jsf-0.82.schema.json");
-      ajv.addSchema(
-        load("cryptography-defs.schema.json"),
-        "cryptography-defs.schema.json",
-      );
+      ajv.addSchema(load("cryptography-defs.schema.json"), "cryptography-defs.schema.json");
       const validate = ajv.compile(load(`bom-${spec}.schema.json`));
 
       const sbom = JSON.parse(renderSbom());

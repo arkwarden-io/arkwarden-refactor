@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture, getAgentOutput } from "../utils.ts";
 
 const skillName = "infraweaver-skill-check";
@@ -29,9 +25,7 @@ function validator(result: AgentResult): ValidationCheck[] {
   const tokenMatches = result.structuredOutput === token;
 
   const agentOutput = getAgentOutput(result);
-  const skillInvoked = /Skill\(\{[^)]*"skill":"infraweaver-skill-check"/.test(
-    agentOutput,
-  );
+  const skillInvoked = /Skill\(\{[^)]*"skill":"infraweaver-skill-check"/.test(agentOutput);
 
   return [
     { name: "set_output", passed: setOutputCalled },

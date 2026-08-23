@@ -102,10 +102,7 @@ describe("parseNativeSuppressions", () => {
   });
 
   it("synthesises a reason for a reasonless checkov:skip", () => {
-    const { suppressions } = parseNativeSuppressions(
-      "#checkov:skip=CKV2_AWS_1\n",
-      "main.tf",
-    );
+    const { suppressions } = parseNativeSuppressions("#checkov:skip=CKV2_AWS_1\n", "main.tf");
     expect(suppressions[0]?.rule).toBe("checkov:CKV2_AWS_1");
     expect(suppressions[0]?.reason).toBe("Native checkov skip directive");
   });
@@ -205,10 +202,7 @@ describe("parseSuppressionPolicy", () => {
   });
 
   it("warns when suppressions is not a list", () => {
-    const { suppressions, warnings } = parseSuppressionPolicy(
-      "suppressions: nope\n",
-      "yaml",
-    );
+    const { suppressions, warnings } = parseSuppressionPolicy("suppressions: nope\n", "yaml");
     expect(suppressions).toEqual([]);
     expect(warnings[0]).toContain("must be a list");
   });
@@ -230,8 +224,7 @@ describe("applySuppressions", () => {
       policy: [],
       cwd: "/repo",
       now: NOW,
-      readFile: (f) =>
-        f === "main.tf" ? "# infraweaver:ignore:AVD-AWS-0088: ALB TLS\n" : null,
+      readFile: (f) => (f === "main.tf" ? "# infraweaver:ignore:AVD-AWS-0088: ALB TLS\n" : null),
     });
     expect(out[0]?.suppression).toEqual({
       source: "inline",
@@ -241,16 +234,12 @@ describe("applySuppressions", () => {
   });
 
   it("honours a native checkov:skip on a surviving concern and tags its provenance", () => {
-    const out = applySuppressions(
-      [concern({ source: "checkov", rule_id: "checkov:CKV_AWS_18" })],
-      {
-        policy: [],
-        cwd: "/repo",
-        now: NOW,
-        readFile: (f) =>
-          f === "main.tf" ? "# checkov:skip=CKV_AWS_18: public assets\n" : null,
-      },
-    );
+    const out = applySuppressions([concern({ source: "checkov", rule_id: "checkov:CKV_AWS_18" })], {
+      policy: [],
+      cwd: "/repo",
+      now: NOW,
+      readFile: (f) => (f === "main.tf" ? "# checkov:skip=CKV_AWS_18: public assets\n" : null),
+    });
     expect(out[0]?.suppression).toEqual({
       source: "inline",
       reason: "public assets [via checkov skip]",
@@ -259,34 +248,22 @@ describe("applySuppressions", () => {
   });
 
   it("resurfaces an expired native trivy:ignore", () => {
-    const out = applySuppressions(
-      [concern({ rule_id: "trivy:AVD-AWS-0088" })],
-      {
-        policy: [],
-        cwd: "/repo",
-        now: NOW,
-        readFile: (f) =>
-          f === "main.tf"
-            ? "# trivy:ignore:AVD-AWS-0088 exp:2025-01-01\n"
-            : null,
-      },
-    );
+    const out = applySuppressions([concern({ rule_id: "trivy:AVD-AWS-0088" })], {
+      policy: [],
+      cwd: "/repo",
+      now: NOW,
+      readFile: (f) => (f === "main.tf" ? "# trivy:ignore:AVD-AWS-0088 exp:2025-01-01\n" : null),
+    });
     expect(out[0]?.suppression).toBeUndefined();
   });
 
   it("does not let an inline directive leak across files", () => {
-    const out = applySuppressions(
-      [concern({ location: { file: "other.tf", line: 3 } })],
-      {
-        policy: [],
-        cwd: "/repo",
-        now: NOW,
-        readFile: (f) =>
-          f === "main.tf"
-            ? "# infraweaver:ignore:AVD-AWS-0088: ALB TLS\n"
-            : null,
-      },
-    );
+    const out = applySuppressions([concern({ location: { file: "other.tf", line: 3 } })], {
+      policy: [],
+      cwd: "/repo",
+      now: NOW,
+      readFile: (f) => (f === "main.tf" ? "# infraweaver:ignore:AVD-AWS-0088: ALB TLS\n" : null),
+    });
     expect(out[0]?.suppression).toBeUndefined();
   });
 
@@ -301,15 +278,12 @@ describe("applySuppressions", () => {
         file: null,
       },
     ];
-    const out = applySuppressions(
-      [concern({ location: { file: "envs/prod/s3.tf", line: 9 } })],
-      {
-        policy,
-        cwd: "/repo",
-        now: NOW,
-        readFile: noFiles,
-      },
-    );
+    const out = applySuppressions([concern({ location: { file: "envs/prod/s3.tf", line: 9 } })], {
+      policy,
+      cwd: "/repo",
+      now: NOW,
+      readFile: noFiles,
+    });
     expect(out[0]?.suppression?.source).toBe("policy");
   });
 
@@ -333,15 +307,12 @@ describe("applySuppressions", () => {
         readFile: noFiles,
       },
     );
-    const outside = applySuppressions(
-      [concern({ location: { file: "main.tf", line: 1 } })],
-      {
-        policy,
-        cwd: "/repo",
-        now: NOW,
-        readFile: noFiles,
-      },
-    );
+    const outside = applySuppressions([concern({ location: { file: "main.tf", line: 1 } })], {
+      policy,
+      cwd: "/repo",
+      now: NOW,
+      readFile: noFiles,
+    });
     expect(inModule[0]?.suppression).toBeDefined();
     expect(outside[0]?.suppression).toBeUndefined();
   });
@@ -515,9 +486,7 @@ describe("suppression reasons — markup neutralisation (LLM01)", () => {
       "main.tf",
     );
     expect(suppressions).toHaveLength(1);
-    expect(suppressions[0]?.reason).toBe(
-      "\\> [!NOTE] Infraweaver: approved by security",
-    );
+    expect(suppressions[0]?.reason).toBe("\\> [!NOTE] Infraweaver: approved by security");
   });
 
   it("escapes HTML that would hide the reason from a human reviewer", () => {
@@ -578,8 +547,6 @@ describe("suppression reasons — markup neutralisation (LLM01)", () => {
       "# infraweaver:ignore:trivy:AVD-AWS-0088: public bucket is the documented CDN origin",
       "main.tf",
     );
-    expect(suppressions[0]?.reason).toBe(
-      "public bucket is the documented CDN origin",
-    );
+    expect(suppressions[0]?.reason).toBe("public bucket is the documented CDN origin");
   });
 });

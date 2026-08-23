@@ -16,14 +16,7 @@ describe("parsePrRef", () => {
   });
 
   it("rejects malformed refs", () => {
-    for (const bad of [
-      "",
-      "repo#7",
-      "owner/repo",
-      "owner/repo#0",
-      "owner/repo#abc",
-      "a/b#7#8",
-    ]) {
+    for (const bad of ["", "repo#7", "owner/repo", "owner/repo#0", "owner/repo#abc", "a/b#7#8"]) {
       expect(parsePrRef(bad), bad).toBeNull();
     }
   });

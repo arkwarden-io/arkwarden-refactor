@@ -25,10 +25,7 @@ const index = () => indexTfResources([{ file: "main.tf", hcl: HCL }]);
 describe("indexTfResources", () => {
   it("captures each resource block with its address, line and identifiers", () => {
     const idx = index();
-    expect(idx.map((e) => e.address)).toEqual([
-      "aws_s3_bucket.logs",
-      "aws_security_group.web",
-    ]);
+    expect(idx.map((e) => e.address)).toEqual(["aws_s3_bucket.logs", "aws_security_group.web"]);
     const bucket = idx[0];
     expect(bucket?.file).toBe("main.tf");
     expect(bucket?.line).toBe(2); // the `resource "aws_s3_bucket" "logs" {` line
@@ -40,26 +37,19 @@ describe("matchResource", () => {
   it("matches on an explicit Terraform address (module prefixes tolerated)", () => {
     const idx = index();
     expect(
-      matchResource(
-        { rule_id: "r", resource: { address: "aws_s3_bucket.logs" } },
-        idx,
-      )?.name,
+      matchResource({ rule_id: "r", resource: { address: "aws_s3_bucket.logs" } }, idx)?.name,
     ).toBe("logs");
     expect(
-      matchResource(
-        { rule_id: "r", resource: { address: "module.x.aws_s3_bucket.logs" } },
-        idx,
-      )?.name,
+      matchResource({ rule_id: "r", resource: { address: "module.x.aws_s3_bucket.logs" } }, idx)
+        ?.name,
     ).toBe("logs");
   });
 
   it("matches on type + name", () => {
     const idx = index();
     expect(
-      matchResource(
-        { rule_id: "r", resource: { type: "aws_security_group", name: "web" } },
-        idx,
-      )?.address,
+      matchResource({ rule_id: "r", resource: { type: "aws_security_group", name: "web" } }, idx)
+        ?.address,
     ).toBe("aws_security_group.web");
   });
 
@@ -75,20 +65,14 @@ describe("matchResource", () => {
       )?.name,
     ).toBe("logs");
     expect(
-      matchResource(
-        { rule_id: "r", resource: { arn: "arn:aws:s3:::acme-prod-logs" } },
-        idx,
-      )?.name,
+      matchResource({ rule_id: "r", resource: { arn: "arn:aws:s3:::acme-prod-logs" } }, idx)?.name,
     ).toBe("logs");
   });
 
   it("returns null when nothing matches or there is no resource key", () => {
     const idx = index();
     expect(
-      matchResource(
-        { rule_id: "r", resource: { address: "aws_s3_bucket.nope" } },
-        idx,
-      ),
+      matchResource({ rule_id: "r", resource: { address: "aws_s3_bucket.nope" } }, idx),
     ).toBeNull();
     expect(matchResource({ rule_id: "r" }, idx)).toBeNull();
   });
@@ -108,17 +92,11 @@ resource "aws_s3_bucket" "other" {
     // pinning the alert to this block would remediate the wrong resource — an
     // unmappable alert must stay honestly unmapped instead.
     expect(
-      matchResource(
-        { rule_id: "r", resource: { arn: "arn:aws:s3:::private-bucket" } },
-        idx,
-      ),
+      matchResource({ rule_id: "r", resource: { arn: "arn:aws:s3:::private-bucket" } }, idx),
     ).toBeNull();
     // ...while an exact segment still matches.
     expect(
-      matchResource(
-        { rule_id: "r", resource: { arn: "arn:aws:s3:::private" } },
-        idx,
-      )?.name,
+      matchResource({ rule_id: "r", resource: { arn: "arn:aws:s3:::private" } }, idx)?.name,
     ).toBe("other");
   });
 });
@@ -173,9 +151,7 @@ describe("mapExternalFindings", () => {
 
 describe("isExternalFindings", () => {
   it("recognises an external feed and rejects other shapes", () => {
-    expect(
-      isExternalFindings({ findings: [{ rule_id: "x", resource: {} }] }),
-    ).toBe(true);
+    expect(isExternalFindings({ findings: [{ rule_id: "x", resource: {} }] })).toBe(true);
     expect(
       isExternalFindings({
         schema: "infraweaver.external-findings/v1",

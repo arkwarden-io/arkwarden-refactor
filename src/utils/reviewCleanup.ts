@@ -25,10 +25,7 @@ export async function postReviewCleanup(ctx: ToolContext): Promise<void> {
   delete ctx.toolState.review;
 
   // mark review as submitted — unlocks webhook dedup for new pushes
-  await bestEffort(
-    () => reportReviewNodeId(ctx, { nodeId: review.nodeId }),
-    "reportReviewNodeId",
-  );
+  await bestEffort(() => reportReviewNodeId(ctx, { nodeId: review.nodeId }), "reportReviewNodeId");
 
   // dispatch follow-up if PR HEAD moved past the reviewed commit
   if (review.reviewedSha) {
@@ -39,10 +36,7 @@ export async function postReviewCleanup(ctx: ToolContext): Promise<void> {
   }
 }
 
-async function bestEffort(
-  fn: () => Promise<unknown>,
-  label: string,
-): Promise<void> {
+async function bestEffort(fn: () => Promise<unknown>, label: string): Promise<void> {
   try {
     await fn();
   } catch (error) {
@@ -50,10 +44,7 @@ async function bestEffort(
   }
 }
 
-async function dispatchFollowUpReReview(
-  ctx: ToolContext,
-  reviewedSha: string,
-): Promise<void> {
+async function dispatchFollowUpReReview(ctx: ToolContext, reviewedSha: string): Promise<void> {
   const issueNumber = ctx.payload.event.issue_number;
   if (!issueNumber) return;
 

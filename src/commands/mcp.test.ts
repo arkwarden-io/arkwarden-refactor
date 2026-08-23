@@ -167,7 +167,9 @@ describe("infraweaver mcp — an invalid invocation starts nothing", () => {
   });
 
   it("exits 1 on an unknown severity, naming the accepted values", async () => {
-    expect(await runExpectingExit(["--cwd", workspace(), "--severity-threshold", "urgent"])).toBe(1);
+    expect(await runExpectingExit(["--cwd", workspace(), "--severity-threshold", "urgent"])).toBe(
+      1,
+    );
     expect(stderr.join("\n")).toContain("critical|high|medium|low|info");
     expect(startServer).not.toHaveBeenCalled();
   });

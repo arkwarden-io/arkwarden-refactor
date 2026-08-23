@@ -63,8 +63,7 @@ describe("buildFindingAnnotations redaction (LLM02)", () => {
     const out = buildFindingAnnotations(
       [
         concern({
-          evidence:
-            "hardcoded token ghp_0123456789abcdefghijABCDEF found in main.tf",
+          evidence: "hardcoded token ghp_0123456789abcdefghijABCDEF found in main.tf",
         }),
       ],
       new Set(),

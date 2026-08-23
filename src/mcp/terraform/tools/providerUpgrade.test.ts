@@ -132,7 +132,10 @@ describe("terraform_provider_upgrade — stale session state is cleared", () => 
     session.planFollowedUpgradeDetection = true;
 
     // the agent bumps the pin — the pack no longer applies
-    writeFileSync(join(cwd, "versions.tf"), versions("cloudflare", "cloudflare/cloudflare", "~> 5.0"));
+    writeFileSync(
+      join(cwd, "versions.tf"),
+      versions("cloudflare", "cloudflare/cloudflare", "~> 5.0"),
+    );
     run(ctx);
 
     expect(session.upgradeIntent).toBeUndefined();

@@ -74,13 +74,8 @@ export function isProwlerOcsf(parsed: unknown): boolean {
   const first = parsed[0] as Record<string, unknown> | undefined;
   if (!first || typeof first !== "object") return false;
   if (first.type_uid === DETECTION_FINDING_CREATE) return true;
-  const metadata = first.metadata as
-    | { product?: { name?: unknown } }
-    | undefined;
-  return (
-    typeof metadata?.product?.name === "string" &&
-    /prowler/i.test(metadata.product.name)
-  );
+  const metadata = first.metadata as { product?: { name?: unknown } } | undefined;
+  return typeof metadata?.product?.name === "string" && /prowler/i.test(metadata.product.name);
 }
 
 /**
@@ -169,18 +164,14 @@ export function isFreeFrameworkKey(key: string): boolean {
  * design. Returns [] when the finding carries none.
  */
 export function freeComplianceRefs(finding: ProwlerFindingInput): string[] {
-  const compliance = (finding.unmapped as { compliance?: unknown } | undefined)
-    ?.compliance;
+  const compliance = (finding.unmapped as { compliance?: unknown } | undefined)?.compliance;
   if (!compliance || typeof compliance !== "object") return [];
   const refs: string[] = [];
-  for (const [key, value] of Object.entries(
-    compliance as Record<string, unknown>,
-  )) {
+  for (const [key, value] of Object.entries(compliance as Record<string, unknown>)) {
     if (!isFreeFrameworkKey(key)) continue;
     if (!Array.isArray(value)) continue;
     for (const req of value) {
-      if (typeof req === "string" && req.trim())
-        refs.push(`${key}: ${req.trim()}`);
+      if (typeof req === "string" && req.trim()) refs.push(`${key}: ${req.trim()}`);
     }
   }
   return refs;
@@ -220,9 +211,7 @@ export interface ProwlerParseResult {
  *
  * Pure: no fs, no network.
  */
-export function parseProwlerOcsf(
-  items: readonly unknown[],
-): ProwlerParseResult {
+export function parseProwlerOcsf(items: readonly unknown[]): ProwlerParseResult {
   const findings: ExternalFinding[] = [];
   let failed = 0;
   let passed = 0;
@@ -292,16 +281,12 @@ export function parseProwlerOcsf(
     failed++;
 
     const resource = finding.resources?.[0];
-    const remediationParts = [finding.remediation?.desc?.trim()].filter(
-      Boolean,
-    ) as string[];
+    const remediationParts = [finding.remediation?.desc?.trim()].filter(Boolean) as string[];
     for (const ref of finding.remediation?.references ?? []) {
-      if (typeof ref === "string" && ref.trim())
-        remediationParts.push(ref.trim());
+      if (typeof ref === "string" && ref.trim()) remediationParts.push(ref.trim());
     }
     const compliance = freeComplianceRefs(finding);
-    if (compliance.length > 0)
-      remediationParts.push(`Compliance: ${compliance.join("; ")}`);
+    if (compliance.length > 0) remediationParts.push(`Compliance: ${compliance.join("; ")}`);
     const hints = tagHints(resource?.labels);
 
     const message = finding.status_detail?.trim() || finding.message?.trim();

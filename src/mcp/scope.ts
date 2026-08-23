@@ -67,11 +67,7 @@ export function isTargetInScope(ctx: ScopeContext, target: number): boolean {
  * `action` is a short verb phrase used in the error (e.g. "comment on",
  * "submit a review on", "add labels to").
  */
-export function assertTargetInScope(
-  ctx: ScopeContext,
-  target: number,
-  action: string,
-): void {
+export function assertTargetInScope(ctx: ScopeContext, target: number, action: string): void {
   if (isTargetInScope(ctx, target)) return;
   const scoped = scopedTarget(ctx);
   throw new Error(

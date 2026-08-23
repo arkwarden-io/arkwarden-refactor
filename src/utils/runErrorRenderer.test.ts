@@ -45,8 +45,7 @@ describe("renderRunError BYOK provider billing exhausted (#835)", () => {
 
   it("falls through to a generic CTA when providerID cannot be parsed", () => {
     const result = renderRunError({
-      errorMessage:
-        "Insufficient balance — provider response with no providerID tag",
+      errorMessage: "Insufficient balance — provider response with no providerID tag",
       repo,
       agentDiagnostic: undefined,
     });
@@ -69,9 +68,7 @@ describe("renderRunError ProviderModelNotFoundError (#816)", () => {
       repo,
       agentDiagnostic: undefined,
     });
-    expect(result.summary).toContain(
-      "Infraweaver's free fallback model is no longer available",
-    );
+    expect(result.summary).toContain("Infraweaver's free fallback model is no longer available");
     expect(result.summary).toContain("`acme/widget`");
     expect(result.summary).toContain("retired-free-model");
     expect(result.comment).toBe(result.summary);
@@ -83,9 +80,7 @@ describe("renderRunError ProviderModelNotFoundError (#816)", () => {
       repo,
       agentDiagnostic: undefined,
     });
-    expect(result.summary).toContain(
-      "Infraweaver's free fallback model is no longer available",
-    );
+    expect(result.summary).toContain("Infraweaver's free fallback model is no longer available");
     expect(result.summary).toContain("big-pickle");
   });
 
@@ -95,8 +90,6 @@ describe("renderRunError ProviderModelNotFoundError (#816)", () => {
       repo,
       agentDiagnostic: undefined,
     });
-    expect(result.summary).not.toContain(
-      "free fallback model is no longer available",
-    );
+    expect(result.summary).not.toContain("free fallback model is no longer available");
   });
 });

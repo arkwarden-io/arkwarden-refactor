@@ -1,9 +1,5 @@
 import { type } from "arktype";
-import {
-  buildConcern,
-  type Concern,
-  type Severity,
-} from "#app/mcp/terraform/types";
+import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
 import { neutralizeOptional } from "#app/mcp/untrustedContent";
 
 /**
@@ -72,11 +68,7 @@ export function isExternalFindings(parsed: unknown): boolean {
   // A reviewer findings.json also has `findings`; disambiguate on the external shape
   // (an explicit schema tag, or a `resource`/`provider`/`rule_id` on the first item).
   const schema = (parsed as { schema?: unknown }).schema;
-  if (
-    typeof schema === "string" &&
-    schema.startsWith("infraweaver.external-findings")
-  )
-    return true;
+  if (typeof schema === "string" && schema.startsWith("infraweaver.external-findings")) return true;
   const first = findings[0] as Record<string, unknown> | undefined;
   if (!first) return false;
   return "resource" in first || "provider" in first || "rule_id" in first;
@@ -141,8 +133,7 @@ export function indexTfResources(
       const headerStart = m.index + (m[1] ? m[1].length : 0);
       const line = hcl.slice(0, headerStart).split("\n").length;
       const openBraceIdx = hcl.indexOf("{", m.index);
-      const identifiers =
-        openBraceIdx >= 0 ? collectBlockIdentifiers(hcl, openBraceIdx) : [];
+      const identifiers = openBraceIdx >= 0 ? collectBlockIdentifiers(hcl, openBraceIdx) : [];
       index.push({
         address: `${type}.${name}`,
         type,
@@ -198,9 +189,7 @@ export function matchResource(
   if (idNeedle || arnSegments) {
     const candidates = r.type ? index.filter((e) => e.type === r.type) : index;
     const hit = candidates.find((e) =>
-      e.identifiers.some(
-        (v) => (idNeedle && v === idNeedle) || arnSegments?.has(v) === true,
-      ),
+      e.identifiers.some((v) => (idNeedle && v === idNeedle) || arnSegments?.has(v) === true),
     );
     if (hit) return hit;
   }
@@ -214,8 +203,7 @@ export function matchResource(
   // must resolve to exactly one resource — deciding per-tag would make the answer
   // depend on label order when two tags each uniquely hit different resources.
   // Any ambiguity yields `unmapped`, never a coin-flip between candidates.
-  const tags =
-    r.tags?.map((t) => t.toLowerCase()).filter((t) => t.length >= 4) ?? [];
+  const tags = r.tags?.map((t) => t.toLowerCase()).filter((t) => t.length >= 4) ?? [];
   if (tags.length > 0) {
     const hits = new Set<TfResourceEntry>();
     for (const tag of tags) {
@@ -306,9 +294,7 @@ export function mapExternalFindings(
     // where the text ENTERS our data model, so every downstream surface is
     // covered once instead of each having to remember. See mcp/untrustedContent.ts.
     const evidence =
-      neutralizeOptional(finding.title) ??
-      neutralizeOptional(finding.message) ??
-      finding.rule_id;
+      neutralizeOptional(finding.title) ?? neutralizeOptional(finding.message) ?? finding.rule_id;
     concerns.push(
       buildConcern({
         source: "reviewer",

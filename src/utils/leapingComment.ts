@@ -14,7 +14,5 @@ export const LEAPING_INTO_ACTION_PREFIX = "Leaping into action";
 export function isLeapingIntoActionCommentBody(body: string): boolean {
   const content = stripExistingFooter(body).trimStart();
   const firstLine = content.split(/\r?\n/, 1)[0]?.trimEnd() ?? "";
-  return new RegExp(`(^|\\s)${LEAPING_INTO_ACTION_PREFIX}(\\.\\.\\.)?$`).test(
-    firstLine,
-  );
+  return new RegExp(`(^|\\s)${LEAPING_INTO_ACTION_PREFIX}(\\.\\.\\.)?$`).test(firstLine);
 }

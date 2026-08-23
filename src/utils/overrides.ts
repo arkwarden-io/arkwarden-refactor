@@ -56,9 +56,7 @@ export function parseOverrides(raw: string): Record<string, string> {
   }
 
   const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(
-    parsed as Record<string, unknown>,
-  )) {
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
     if (typeof value !== "string") {
       throw new Error(
         `invalid UNSAFE_OVERRIDES: key "${key}" must have a string value (got ${typeof value})`,

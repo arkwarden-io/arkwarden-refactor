@@ -19,10 +19,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import {
-  resolveToolSelection,
-  type ToolSelectionFlags,
-} from "#app/utils/toolSelection";
+import { resolveToolSelection, type ToolSelectionFlags } from "#app/utils/toolSelection";
 
 /** pinned release of hashicorp/terraform-mcp-server — tag for humans, digest for
  * integrity (the multi-arch index digest of `0.5.2`). Bump both deliberately. */
@@ -74,14 +71,11 @@ function dockerAvailable(): boolean {
  * server (`available`), log the degrade-green note (`docker_missing`), or do
  * nothing (`disabled`).
  */
-export function resolveTerraformMcp(
-  payload: ToolSelectionFlags,
-): TerraformMcpResolution {
+export function resolveTerraformMcp(payload: ToolSelectionFlags): TerraformMcpResolution {
   // terraform-mcp-server is licence-gated (HashiCorp): on via the
   // `terraform_mcp` input OR by naming "terraform_mcp" in tools_enabled; an
   // explicit `-terraform_mcp` there turns it off.
-  if (!resolveToolSelection(payload).enabled("terraform_mcp"))
-    return { kind: "disabled" };
+  if (!resolveToolSelection(payload).enabled("terraform_mcp")) return { kind: "disabled" };
   if (!dockerAvailable()) {
     return {
       kind: "docker_missing",

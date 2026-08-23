@@ -40,12 +40,8 @@ const EXPECTED_MODE_NAMES = [
 
 describe("computeModes", () => {
   it("returns the same mode set for both agents", () => {
-    expect(computeModes("claude").map((m) => m.name)).toEqual(
-      EXPECTED_MODE_NAMES,
-    );
-    expect(computeModes("opencode").map((m) => m.name)).toEqual(
-      EXPECTED_MODE_NAMES,
-    );
+    expect(computeModes("claude").map((m) => m.name)).toEqual(EXPECTED_MODE_NAMES);
+    expect(computeModes("opencode").map((m) => m.name)).toEqual(EXPECTED_MODE_NAMES);
   });
 
   it("gives every built-in mode a description and a prompt", () => {
@@ -58,37 +54,27 @@ describe("computeModes", () => {
 
   it("formats MCP tool refs per agent", () => {
     const claudeBuild = computeModes("claude").find((m) => m.name === "Build");
-    const opencodeBuild = computeModes("opencode").find(
-      (m) => m.name === "Build",
-    );
+    const opencodeBuild = computeModes("opencode").find((m) => m.name === "Build");
     expect(claudeBuild?.prompt).toContain("mcp__infraweaver__checkout_pr");
     expect(claudeBuild?.prompt).not.toContain("infraweaver_checkout_pr");
     expect(opencodeBuild?.prompt).toContain("infraweaver_checkout_pr");
-    expect(opencodeBuild?.prompt).not.toContain(
-      "mcp__infraweaver__checkout_pr",
-    );
+    expect(opencodeBuild?.prompt).not.toContain("mcp__infraweaver__checkout_pr");
   });
 
   it("embeds the review summary format into both review modes", () => {
     const byName = new Map(computeModes("opencode").map((m) => [m.name, m]));
     expect(byName.get("Review")?.prompt).toContain(PR_SUMMARY_FORMAT);
-    expect(byName.get("IncrementalReview")?.prompt).toContain(
-      PR_SUMMARY_FORMAT,
-    );
+    expect(byName.get("IncrementalReview")?.prompt).toContain(PR_SUMMARY_FORMAT);
   });
 
   it("embeds the remediation PR format into Remediate and RefreshRemediation", () => {
     const byName = new Map(computeModes("opencode").map((m) => [m.name, m]));
     expect(byName.get("Remediate")?.prompt).toContain(REMEDIATION_PR_FORMAT);
-    expect(byName.get("RefreshRemediation")?.prompt).toContain(
-      REMEDIATION_PR_FORMAT,
-    );
+    expect(byName.get("RefreshRemediation")?.prompt).toContain(REMEDIATION_PR_FORMAT);
   });
 
   it("embeds the refactor PR format into Refactor, and carries the b.4 proposed-unproven path", () => {
-    const refactor = computeModes("opencode").find(
-      (m) => m.name === "Refactor",
-    );
+    const refactor = computeModes("opencode").find((m) => m.name === "Refactor");
     expect(refactor?.prompt).toContain(REFACTOR_PR_FORMAT);
     // the behaviour-altering b.4 path: external-module resolution (anti-laundering)
     // and the unmissable proposed-unproven marker.
@@ -99,9 +85,7 @@ describe("computeModes", () => {
   });
 
   it("sequences fix-then-refactor in the combined mode and carries the refactor PR format", () => {
-    const combined = computeModes("opencode").find(
-      (m) => m.name === "RemediateAndRefactor",
-    );
+    const combined = computeModes("opencode").find((m) => m.name === "RemediateAndRefactor");
     expect(combined?.prompt).toContain(REFACTOR_PR_FORMAT);
     // the ordering is load-bearing: remediate (and commit) before refactor, so
     // the equivalence baseline is the committed fix.
@@ -175,9 +159,7 @@ describe("static mode exports", () => {
     // agents, on top of the per-mode content assertions above.
     for (const agent of ["claude", "opencode"] as const) {
       for (const mode of computeModes(agent)) {
-        expect(mode.prompt, `${mode.name} (${agent})`).not.toContain(
-          "[object Object]",
-        );
+        expect(mode.prompt, `${mode.name} (${agent})`).not.toContain("[object Object]");
       }
     }
   });

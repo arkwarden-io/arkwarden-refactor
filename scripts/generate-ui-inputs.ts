@@ -159,8 +159,7 @@ export function renderUiInputsModule(): string {
 
 // pathToFileURL (not a `file://${argv[1]}` template) so the check also works on
 // Windows, where argv[1] is a backslashed path with a drive letter.
-const isDirectRun =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isDirectRun) {
   if (!existsSync(dirname(UI_MANIFEST_PATH))) {
     process.stdout.write(

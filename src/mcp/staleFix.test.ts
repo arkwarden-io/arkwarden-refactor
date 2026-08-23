@@ -24,9 +24,7 @@ describe("isRemediationBranch / groupIdFromBranch", () => {
 
   it("extracts the group id from a remediate branch only", () => {
     expect(groupIdFromBranch("remediate/abc123")).toBe("abc123");
-    expect(groupIdFromBranch("remediate/batch-deadbeef")).toBe(
-      "batch-deadbeef",
-    );
+    expect(groupIdFromBranch("remediate/batch-deadbeef")).toBe("batch-deadbeef");
     expect(groupIdFromBranch("infraweaver/generate-s3")).toBeNull();
     expect(groupIdFromBranch("main")).toBeNull();
   });
@@ -153,14 +151,12 @@ describe("assessStaleFix", () => {
   });
 
   it("never flags a human-touched or current PR as a zombie even if ancient", () => {
-    expect(
-      assessStaleFix({ baseBehindBy: 5, hasNonBotCommits: true, ageDays: 365 })
-        .zombie,
-    ).toBe(false);
-    expect(
-      assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, ageDays: 365 })
-        .zombie,
-    ).toBe(false);
+    expect(assessStaleFix({ baseBehindBy: 5, hasNonBotCommits: true, ageDays: 365 }).zombie).toBe(
+      false,
+    );
+    expect(assessStaleFix({ baseBehindBy: 0, hasNonBotCommits: false, ageDays: 365 }).zombie).toBe(
+      false,
+    );
   });
 
   it("refreshes a PR whose own checks are failing even when the base is current (self-heal)", () => {
@@ -220,9 +216,7 @@ describe("assessStaleFix", () => {
         selfHealAttempts: attempts,
       });
       expect(a.action).toBe("refresh");
-      expect(a.reason).toContain(
-        `attempt ${attempts + 1} of ${DEFAULT_SELF_HEAL_MAX_ATTEMPTS}`,
-      );
+      expect(a.reason).toContain(`attempt ${attempts + 1} of ${DEFAULT_SELF_HEAL_MAX_ATTEMPTS}`);
     }
   });
 
@@ -281,9 +275,7 @@ describe("selfHealAttempts / nextSelfHealLabel", () => {
       "enhancement",
     ];
     expect(selfHealAttempts(labels)).toBe(2);
-    expect(nextSelfHealLabel(selfHealAttempts(labels))).toBe(
-      "infraweaver-self-heal-attempt-3",
-    );
+    expect(nextSelfHealLabel(selfHealAttempts(labels))).toBe("infraweaver-self-heal-attempt-3");
   });
 
   it("is zero when no attempt labels are present", () => {
@@ -307,10 +299,7 @@ function execText(t: ReturnType<typeof ListRemediationPrsTool>) {
 describe("ListRemediationPrsTool", () => {
   function makeCtx(
     openPrs: unknown[],
-    compares: Record<
-      string,
-      { ahead_by: number; behind_by: number; commits: unknown[] }
-    >,
+    compares: Record<string, { ahead_by: number; behind_by: number; commits: unknown[] }>,
   ): ToolContext {
     return {
       repo: { owner: "o", name: "r" },
@@ -402,10 +391,7 @@ describe("ListRemediationPrsTool", () => {
       "remediate/ccc": {
         ahead_by: 2,
         behind_by: 3,
-        commits: [
-          { author: { login: "infraweaver[bot]" } },
-          { author: { login: "alice" } },
-        ],
+        commits: [{ author: { login: "infraweaver[bot]" } }, { author: { login: "alice" } }],
       },
     };
     const ctx = makeCtx(openPrs, compares);
@@ -429,10 +415,7 @@ describe("ListRemediationPrsTool", () => {
     ];
     const listForRef = vi.fn(async ({ ref }: { ref: string }) => ({
       data: {
-        check_runs:
-          ref === "sha-ddd"
-            ? [{ status: "completed", conclusion: "failure" }]
-            : [],
+        check_runs: ref === "sha-ddd" ? [{ status: "completed", conclusion: "failure" }] : [],
       },
     }));
     const ctx = {
@@ -459,9 +442,7 @@ describe("ListRemediationPrsTool", () => {
 
     const text = await execText(ListRemediationPrsTool(ctx))({}, {});
     const out = text.content[0].text;
-    expect(listForRef).toHaveBeenCalledWith(
-      expect.objectContaining({ ref: "sha-ddd" }),
-    );
+    expect(listForRef).toHaveBeenCalledWith(expect.objectContaining({ ref: "sha-ddd" }));
     expect(out).toContain("checks_failing"); // status, not the default "current"/"skip"
     expect(out).toContain("refresh");
   });
@@ -568,10 +549,7 @@ describe("ClosePullRequestTool", () => {
 
   it("is blocked under push: disabled", async () => {
     const ctx = makeCtx({ push: "disabled" });
-    const text = await execText(ClosePullRequestTool(ctx) as never)(
-      { pull_number: 7 },
-      {},
-    );
+    const text = await execText(ClosePullRequestTool(ctx) as never)({ pull_number: 7 }, {});
     expect(text.isError).toBe(true);
     expect(text.content[0].text).toContain("read-only");
     expect(ctx._update).not.toHaveBeenCalled();
@@ -579,10 +557,7 @@ describe("ClosePullRequestTool", () => {
 
   it("refuses to close a PR outside the run's scope", async () => {
     const ctx = makeCtx({ issueNumber: 42 });
-    const text = await execText(ClosePullRequestTool(ctx) as never)(
-      { pull_number: 7 },
-      {},
-    );
+    const text = await execText(ClosePullRequestTool(ctx) as never)({ pull_number: 7 }, {});
     expect(text.isError).toBe(true);
     expect(text.content[0].text).toContain("scoped to #42");
     expect(ctx._update).not.toHaveBeenCalled();

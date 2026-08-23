@@ -23,9 +23,7 @@ import {
 const AGENT_NAME_RE = /loupe/;
 
 const trackedFiles = (): string[] =>
-  execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
-    .split("\0")
-    .filter(Boolean);
+  execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
 
 /** Rough comment stripper — good enough to keep prose mentions out of scans. */
 const stripComments = (src: string): string =>
@@ -62,8 +60,7 @@ describe("brand constants", () => {
     const offenders: string[] = [];
     for (const file of trackedFiles()) {
       if (!file.startsWith("src/") || !file.endsWith(".ts")) continue;
-      if (file === "src/agents/reviewer.ts" || file === "src/brand.test.ts")
-        continue;
+      if (file === "src/agents/reviewer.ts" || file === "src/brand.test.ts") continue;
       const code = stripComments(readFileSync(file, "utf8"));
       if (AGENT_NAME_RE.test(code)) offenders.push(file);
     }

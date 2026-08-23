@@ -50,14 +50,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  */
 export function toWellFormedDeep<T>(value: T): T {
   if (typeof value === "string") return value.toWellFormed() as T;
-  if (Array.isArray(value))
-    return value.map((item) => toWellFormedDeep(item)) as T;
+  if (Array.isArray(value)) return value.map((item) => toWellFormedDeep(item)) as T;
   if (isPlainObject(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key.toWellFormed(),
-        toWellFormedDeep(item),
-      ]),
+      Object.entries(value).map(([key, item]) => [key.toWellFormed(), toWellFormedDeep(item)]),
     ) as T;
   }
   return value;
@@ -68,9 +64,6 @@ export function toWellFormedDeep<T>(value: T): T {
  * everywhere instead of importing `encode` directly — `knip` and the import
  * guard keep the direct import to this module.
  */
-export function toonEncode(
-  input: unknown,
-  options?: Parameters<typeof encode>[1],
-): string {
+export function toonEncode(input: unknown, options?: Parameters<typeof encode>[1]): string {
   return encode(toWellFormedDeep(input), options);
 }

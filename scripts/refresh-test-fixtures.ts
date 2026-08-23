@@ -56,12 +56,11 @@ type ReviewFixture = {
   prFiles: Array<{ filename: string; patch?: string | undefined }>;
 };
 
-const DIFF_TARGETS: Array<Pick<DiffFixture, "owner" | "name" | "pullNumber">> =
-  [{ owner: "infraweaver", name: "test-repo", pullNumber: 1 }];
+const DIFF_TARGETS: Array<Pick<DiffFixture, "owner" | "name" | "pullNumber">> = [
+  { owner: "infraweaver", name: "test-repo", pullNumber: 1 },
+];
 
-const REVIEW_TARGETS: Array<
-  Pick<ReviewFixture, "owner" | "name" | "pullNumber" | "reviewId">
-> = [
+const REVIEW_TARGETS: Array<Pick<ReviewFixture, "owner" | "name" | "pullNumber" | "reviewId">> = [
   {
     owner: "infraweaver",
     name: "scratch",
@@ -118,13 +117,10 @@ async function refreshReviewFixture(
     }),
   ]);
 
-  const allThreads =
-    threadsResp.repository?.pullRequest?.reviewThreads?.nodes ?? [];
+  const allThreads = threadsResp.repository?.pullRequest?.reviewThreads?.nodes ?? [];
   const threads = allThreads.filter((thread): thread is ReviewThread => {
     if (!thread?.comments?.nodes) return false;
-    return thread.comments.nodes.some(
-      (c) => c?.pullRequestReview?.databaseId === target.reviewId,
-    );
+    return thread.comments.nodes.some((c) => c?.pullRequestReview?.databaseId === target.reviewId);
   });
 
   // skip listFiles entirely when there are no threads — prFiles is only

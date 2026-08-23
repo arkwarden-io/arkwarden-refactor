@@ -70,9 +70,7 @@ function makeUsage(n: number): AgentUsage {
 
 describe("getUnsubmittedReview", () => {
   it("returns null when mode is not a review mode", () => {
-    expect(
-      getUnsubmittedReview(makeToolState({ selectedMode: "Build" })),
-    ).toBeNull();
+    expect(getUnsubmittedReview(makeToolState({ selectedMode: "Build" }))).toBeNull();
     expect(getUnsubmittedReview(makeToolState())).toBeNull();
   });
 
@@ -92,9 +90,7 @@ describe("getUnsubmittedReview", () => {
     // comment is not a substitute, and accepting it here previously let
     // subagent-flipped `finalSummaryWritten` silence the gate.
     expect(
-      getUnsubmittedReview(
-        makeToolState({ selectedMode: "Review", finalSummaryWritten: true }),
-      ),
+      getUnsubmittedReview(makeToolState({ selectedMode: "Review", finalSummaryWritten: true })),
     ).toBe("Review");
   });
 
@@ -113,21 +109,15 @@ describe("getUnsubmittedReview", () => {
 
   it("returns null when there is no progress comment to anchor the failure to", () => {
     expect(
-      getUnsubmittedReview(
-        makeToolState({ selectedMode: "Review", hadProgressComment: false }),
-      ),
+      getUnsubmittedReview(makeToolState({ selectedMode: "Review", hadProgressComment: false })),
     ).toBeNull();
   });
 
   it("returns the selected mode when the gate should fire", () => {
-    expect(
-      getUnsubmittedReview(makeToolState({ selectedMode: "Review" })),
-    ).toBe("Review");
-    expect(
-      getUnsubmittedReview(
-        makeToolState({ selectedMode: "IncrementalReview" }),
-      ),
-    ).toBe("IncrementalReview");
+    expect(getUnsubmittedReview(makeToolState({ selectedMode: "Review" }))).toBe("Review");
+    expect(getUnsubmittedReview(makeToolState({ selectedMode: "IncrementalReview" }))).toBe(
+      "IncrementalReview",
+    );
   });
 
   it("falls back to the dispatched mode when select_mode was never called", () => {
@@ -141,9 +131,7 @@ describe("getUnsubmittedReview", () => {
     // a non-review dispatch stays clean
     expect(getUnsubmittedReview(makeToolState(), "Build")).toBeNull();
     // an actually-selected mode wins over the dispatched one
-    expect(
-      getUnsubmittedReview(makeToolState({ selectedMode: "Build" }), "Review"),
-    ).toBeNull();
+    expect(getUnsubmittedReview(makeToolState({ selectedMode: "Build" }), "Review")).toBeNull();
     // a submitted review satisfies the fallback-derived gate too
     expect(
       getUnsubmittedReview(
@@ -158,11 +146,9 @@ describe("getUnsubmittedReview", () => {
   it("treats TerraformCodeReview like Review — fires unless a review was submitted", () => {
     // TerraformCodeReview shares Review's "always submit one review" contract:
     // a report_progress summary is NOT a valid exit, so the gate must fire.
-    expect(
-      getUnsubmittedReview(
-        makeToolState({ selectedMode: "TerraformCodeReview" }),
-      ),
-    ).toBe("TerraformCodeReview");
+    expect(getUnsubmittedReview(makeToolState({ selectedMode: "TerraformCodeReview" }))).toBe(
+      "TerraformCodeReview",
+    );
     expect(
       getUnsubmittedReview(
         makeToolState({
@@ -193,9 +179,7 @@ describe("buildStopHookPrompt", () => {
   });
 
   it("falls back to (no output) when the hook produced nothing", () => {
-    expect(buildStopHookPrompt({ exitCode: 1, output: "" })).toContain(
-      "(no output)",
-    );
+    expect(buildStopHookPrompt({ exitCode: 1, output: "" })).toContain("(no output)");
   });
 });
 
@@ -256,9 +240,7 @@ describe("buildPostRunPrompt", () => {
 describe("collectPostRunIssues", () => {
   it("flags a dirty tree in a committing mode", async () => {
     getGitStatusMock.mockReturnValue("M src/a.ts");
-    const issues = await collectPostRunIssues(
-      makeCtx({ selectedMode: "Build" }),
-    );
+    const issues = await collectPostRunIssues(makeCtx({ selectedMode: "Build" }));
     expect(issues.dirtyTree).toBe("M src/a.ts");
   });
 
@@ -277,9 +259,7 @@ describe("collectPostRunIssues", () => {
   });
 
   it("reports nothing on a clean tree without summary/review state", async () => {
-    const issues = await collectPostRunIssues(
-      makeCtx({ selectedMode: "Build" }),
-    );
+    const issues = await collectPostRunIssues(makeCtx({ selectedMode: "Build" }));
     expect(issues).toEqual({});
   });
 
@@ -323,9 +303,7 @@ describe("collectPostRunIssues", () => {
 
   it("flags an unsubmitted review and suppresses the dirty tree for Review mode", async () => {
     getGitStatusMock.mockReturnValue("M src/a.ts");
-    const issues = await collectPostRunIssues(
-      makeCtx({ selectedMode: "Review" }),
-    );
+    const issues = await collectPostRunIssues(makeCtx({ selectedMode: "Review" }));
     expect(issues.unsubmittedReview).toBe("Review");
     expect(issues.dirtyTree).toBeUndefined();
   });
@@ -343,8 +321,7 @@ describe("collectPostRunIssues", () => {
     const warningSpy = vi.spyOn(log, "warning").mockImplementation(() => {});
     try {
       const ctx = makeCtx();
-      (ctx as unknown as { stopScript?: string }).stopScript =
-        "./scripts/verify.sh";
+      (ctx as unknown as { stopScript?: string }).stopScript = "./scripts/verify.sh";
       await collectPostRunIssues(ctx);
       await collectPostRunIssues(ctx);
       const disabledWarnings = warningSpy.mock.calls.filter((call) =>
@@ -385,9 +362,7 @@ describe("finalizeAgentResult", () => {
       result: input,
     });
     expect(result.success).toBe(false);
-    expect(result.error).toBe(
-      "Review mode finished without calling create_pull_request_review",
-    );
+    expect(result.error).toBe("Review mode finished without calling create_pull_request_review");
   });
 
   it("mentions the report_progress exit for IncrementalReview", async () => {
@@ -445,10 +420,7 @@ describe("buildLearningsReflectionPrompt", () => {
 describe("runPostRunRetryLoop", () => {
   // pin `R` to plain AgentResult so per-test resume mocks can return success
   // and failure shapes without fighting generic inference.
-  type ResumeFn = (c: {
-    prompt: string;
-    previousResult: AgentResult;
-  }) => Promise<AgentResult>;
+  type ResumeFn = (c: { prompt: string; previousResult: AgentResult }) => Promise<AgentResult>;
 
   it("returns the initial result with usage attached when the gates are clean", async () => {
     const resume = vi.fn<ResumeFn>(async () => ({
@@ -556,9 +528,7 @@ describe("runPostRunRetryLoop", () => {
     });
     expect(resume).not.toHaveBeenCalled();
     expect(result.success).toBe(false);
-    expect(result.error).toBe(
-      "Review mode finished without calling create_pull_request_review",
-    );
+    expect(result.error).toBe("Review mode finished without calling create_pull_request_review");
   });
 
   it("uses the singular retry note when canResume flips false after one attempt", async () => {
@@ -584,10 +554,7 @@ describe("runPostRunRetryLoop", () => {
     const ctx = makeCtx({ selectedMode: "Build" });
     ctx.toolState.output = "task set_output value";
     const resume = vi.fn(
-      async (_c: {
-        prompt: string;
-        previousResult: AgentResult;
-      }): Promise<AgentResult> => {
+      async (_c: { prompt: string; previousResult: AgentResult }): Promise<AgentResult> => {
         // simulate a model clobbering set_output during the reflection turn
         ctx.toolState.output = "done";
         return {

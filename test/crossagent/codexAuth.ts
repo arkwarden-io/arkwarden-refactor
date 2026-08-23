@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { detectCodexRefresh } from "#app/utils/codexRefreshDetect";
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
 /**
@@ -77,9 +73,7 @@ function validator(result: AgentResult): ValidationCheck[] {
       authMaterialized = true;
       const originalRefresh = parseOriginalRefresh();
       if (originalRefresh) {
-        refreshRotated =
-          detectCodexRefresh({ authFileContent: content, originalRefresh }) !==
-          null;
+        refreshRotated = detectCodexRefresh({ authFileContent: content, originalRefresh }) !== null;
       }
     } catch {
       // authMaterialized stays false

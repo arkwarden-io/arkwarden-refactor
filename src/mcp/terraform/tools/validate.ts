@@ -57,10 +57,7 @@ export async function runValidate(
   const validateOutcome = scanners.scanValidate(cwd, terraformEnv);
   const tflintOutcome = selection.enabled("tflint")
     ? scanners.scanTflint(cwd)
-    : skipped(
-        "tflint",
-        selection.offReason("tflint") ?? "disabled by tools_enabled",
-      );
+    : skipped("tflint", selection.offReason("tflint") ?? "disabled by tools_enabled");
 
   // PRE-EXISTING `terraform fmt` drift (captured by the pre-fix scan, before
   // any edit) is not this run's to fix: forcing a whole-file reformat to
@@ -74,17 +71,11 @@ export async function runValidate(
     baselineDrift?.includes(c.location.file) ?? false;
   const gatingFmtConcerns = fmtOutcome.concerns.filter((c) => !isPreexisting(c));
   const preexistingFmtDrift = [
-    ...new Set(
-      fmtOutcome.concerns.filter(isPreexisting).map((c) => c.location.file),
-    ),
+    ...new Set(fmtOutcome.concerns.filter(isPreexisting).map((c) => c.location.file)),
   ];
 
   const remaining = sortConcerns(
-    dedupe([
-      ...gatingFmtConcerns,
-      ...validateOutcome.concerns,
-      ...tflintOutcome.concerns,
-    ]),
+    dedupe([...gatingFmtConcerns, ...validateOutcome.concerns, ...tflintOutcome.concerns]),
   );
   const ran = [fmtOutcome, validateOutcome, tflintOutcome]
     .filter((c) => c.ran)

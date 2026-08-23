@@ -66,16 +66,9 @@ describe("runInfraweaverCli – npx bootstrap path", () => {
 
     const { command, args, options } = execCall();
     expect(command).toContain("npx");
-    expect(args).toEqual([
-      "--yes",
-      `infraweaver@${actionPackageJson.version}`,
-      "gha",
-      "token",
-    ]);
+    expect(args).toEqual(["--yes", `infraweaver@${actionPackageJson.version}`, "gha", "token"]);
     expect(options.cwd).toBe("/tmp/infraweaver-bootstrap-xyz");
-    expect(mkdtempSync).toHaveBeenCalledWith(
-      expect.stringContaining("infraweaver-bootstrap-"),
-    );
+    expect(mkdtempSync).toHaveBeenCalledWith(expect.stringContaining("infraweaver-bootstrap-"));
 
     const env = options.env as NodeJS.ProcessEnv;
     expect(env.npm_config_registry).toBe("https://registry.npmjs.org");
@@ -91,17 +84,10 @@ describe("runInfraweaverCli – npx bootstrap path", () => {
 
     runInfraweaverCli({ cliArgs: ["gha"] });
 
-    expect(warnSpy).toHaveBeenCalledWith(
-      "» npx not found, using corepack pnpm dlx",
-    );
+    expect(warnSpy).toHaveBeenCalledWith("» npx not found, using corepack pnpm dlx");
     const { command, args } = execCall();
     expect(command).toContain("corepack");
-    expect(args).toEqual([
-      "pnpm",
-      "dlx",
-      `infraweaver@${actionPackageJson.version}`,
-      "gha",
-    ]);
+    expect(args).toEqual(["pnpm", "dlx", `infraweaver@${actionPackageJson.version}`, "gha"]);
   });
 
   it("throws when neither npx nor corepack can be found", () => {
@@ -116,14 +102,9 @@ describe("runInfraweaverCli – npx bootstrap path", () => {
   it("ignores PATH entries inside the customer workspace and relative entries", () => {
     const workspace = join(nodeBinDir, "workspace-checkout");
     vi.stubEnv("GITHUB_WORKSPACE", workspace);
-    vi.stubEnv(
-      "PATH",
-      `${join(workspace, "bin")}${process.platform === "win32" ? ";" : ":"}bin`,
-    );
+    vi.stubEnv("PATH", `${join(workspace, "bin")}${process.platform === "win32" ? ";" : ":"}bin`);
     // every candidate is "accessible" — only the untrusted-path filter can reject
-    allowExecutables(
-      (path) => path.startsWith(workspace) || !path.includes(nodeBinDir),
-    );
+    allowExecutables((path) => path.startsWith(workspace) || !path.includes(nodeBinDir));
 
     expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
       /could not find npx or corepack on PATH/,
@@ -161,12 +142,7 @@ describe("runInfraweaverCli – local CLI path", () => {
     expect(execFileSync).toHaveBeenCalledTimes(2);
     const install = execCall(0);
     expect(install.command).toContain("corepack");
-    expect(install.args).toEqual([
-      "pnpm",
-      "install",
-      "--frozen-lockfile",
-      "--ignore-scripts",
-    ]);
+    expect(install.args).toEqual(["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]);
     expect(execCall(1).args).toEqual(["cli.ts", "gha"]);
   });
 
@@ -182,9 +158,7 @@ describe("runInfraweaverCli – local CLI path", () => {
 });
 
 function mockProcessExit() {
-  return vi.spyOn(process, "exit").mockImplementation(((
-    code?: number | string | null,
-  ) => {
+  return vi.spyOn(process, "exit").mockImplementation(((code?: number | string | null) => {
     throw new Error(`process.exit:${code}`);
   }) as never);
 }
@@ -204,9 +178,7 @@ describe("runInfraweaverCli – child exit propagation", () => {
       throw childError;
     });
 
-    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
-      "process.exit:3",
-    );
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow("process.exit:3");
     expect(exitSpy).toHaveBeenCalledWith(3);
   });
 
@@ -219,9 +191,7 @@ describe("runInfraweaverCli – child exit propagation", () => {
       throw childError;
     });
 
-    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
-      "process.exit:1",
-    );
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow("process.exit:1");
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
@@ -230,9 +200,7 @@ describe("runInfraweaverCli – child exit propagation", () => {
       throw new Error("spawn ENOENT");
     });
 
-    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow(
-      "spawn ENOENT",
-    );
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"] })).toThrow("spawn ENOENT");
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -242,11 +210,7 @@ describe("runInfraweaverCli – child exit propagation", () => {
       throw new Error("cleanup blew up");
     });
 
-    expect(() =>
-      runInfraweaverCli({ cliArgs: ["gha"], swallowErrors: true }),
-    ).not.toThrow();
-    expect(warnSpy).toHaveBeenCalledWith(
-      "» infraweaver cleanup bootstrap failed: cleanup blew up",
-    );
+    expect(() => runInfraweaverCli({ cliArgs: ["gha"], swallowErrors: true })).not.toThrow();
+    expect(warnSpy).toHaveBeenCalledWith("» infraweaver cleanup bootstrap failed: cleanup blew up");
   });
 });

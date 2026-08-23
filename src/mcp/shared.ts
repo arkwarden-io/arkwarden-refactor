@@ -1,9 +1,6 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { FastMCP, Tool } from "fastmcp";
-import {
-  isGeminiRouted,
-  sanitizeToolForGemini,
-} from "#app/mcp/geminiSanitizer";
+import { isGeminiRouted, sanitizeToolForGemini } from "#app/mcp/geminiSanitizer";
 import type { ToolContext } from "#app/mcp/server";
 import { formatJsonValue, log } from "#app/utils/cli";
 import { toonEncode } from "#app/utils/toon";
@@ -59,9 +56,7 @@ export const toolSkip = (
   detail: string,
 ): { ok: false; code: string; detail: string } => ({ ok: false, code, detail });
 
-export const handleToolSuccess = (
-  data: Record<string, any> | string,
-): ToolResult => {
+export const handleToolSuccess = (data: Record<string, any> | string): ToolResult => {
   const text = typeof data === "string" ? data : toonEncode(data);
   return {
     content: [{ type: "text", text }],
@@ -96,8 +91,7 @@ export const execute = <T, R extends Record<string, any> | string>(
       const result = await fn(params);
       return handleToolSuccess(result);
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
+      const errorMessage = error instanceof Error ? error.message : String(error);
       const prefix = toolName ? `[${toolName}]` : "tool";
       log.info(`${prefix} error: ${errorMessage}`);
       log.debug(`${prefix} params: ${formatJsonValue(params)}`);
@@ -107,11 +101,7 @@ export const execute = <T, R extends Record<string, any> | string>(
   return _fn;
 };
 
-export const addTools = (
-  ctx: ToolContext,
-  server: FastMCP<any>,
-  tools: InfraweaverTool[],
-) => {
+export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: InfraweaverTool[]) => {
   const shouldSanitize = isGeminiRouted(ctx);
   for (const tool of tools) {
     server.addTool(shouldSanitize ? sanitizeToolForGemini(tool) : tool);

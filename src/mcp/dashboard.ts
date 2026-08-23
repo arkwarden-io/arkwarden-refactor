@@ -77,9 +77,7 @@ export function buildDashboardBody(
     lines.push(t.noneOpen);
   } else {
     for (const pr of data.open_prs) {
-      lines.push(
-        `- [#${pr.number}](${pr.url}) — ${pr.title}${pr.zombie ? " · ⚠️ stale" : ""}`,
-      );
+      lines.push(`- [#${pr.number}](${pr.url}) — ${pr.title}${pr.zombie ? " · ⚠️ stale" : ""}`);
     }
   }
   lines.push("");
@@ -144,9 +142,7 @@ export const RemediationDashboardParams = type({
     .array()
     .describe("findings suppressed via inline skips / ignore rules (optional).")
     .optional(),
-  "note?": type.string.describe(
-    "an optional free-text note appended to the dashboard.",
-  ),
+  "note?": type.string.describe("an optional free-text note appended to the dashboard."),
 });
 
 /**
@@ -185,16 +181,13 @@ export function UpsertRemediationDashboardTool(ctx: GitHubToolContext) {
       // Find the existing dashboard: a single OPEN issue carrying our label. The
       // listForRepo result includes PRs too (a PR is an issue), so exclude those
       // and require the marker — belt and braces against a label collision.
-      const candidates = await ctx.octokit.paginate(
-        ctx.octokit.rest.issues.listForRepo,
-        {
-          owner,
-          repo,
-          state: "open",
-          labels: DASHBOARD_LABEL,
-          per_page: 100,
-        },
-      );
+      const candidates = await ctx.octokit.paginate(ctx.octokit.rest.issues.listForRepo, {
+        owner,
+        repo,
+        state: "open",
+        labels: DASHBOARD_LABEL,
+        per_page: 100,
+      });
       const existing = candidates.find(
         (i) => !i.pull_request && (i.body ?? "").includes(DASHBOARD_MARKER),
       );

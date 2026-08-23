@@ -43,10 +43,7 @@ export function runFixMemory(ctx: LocalToolContext) {
     });
   }
 
-  const matched = matchPatternsForConcerns(
-    effectiveLibrary(ctx),
-    session.lastScanConcerns,
-  );
+  const matched = matchPatternsForConcerns(effectiveLibrary(ctx), session.lastScanConcerns);
   return toolOk({
     enabled: true,
     patterns: matched.map((p) => ({

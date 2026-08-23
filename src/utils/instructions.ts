@@ -92,9 +92,7 @@ function buildRuntimeContext(ctx: InstructionsContext): string {
   };
 
   // filter out undefined values
-  const filtered = Object.fromEntries(
-    Object.entries(data).filter(([_, v]) => v !== undefined),
-  );
+  const filtered = Object.fromEntries(Object.entries(data).filter(([_, v]) => v !== undefined));
 
   // runtime data carries untrusted-influenced fields (remediationCommand parsed
   // from a comment, git_status echoing repo paths) — apply the same banner-spoof
@@ -114,13 +112,10 @@ function neutralizeDelimiters(text: string): string {
 }
 
 function buildEventTitle(event: PayloadEvent): string {
-  const trimmedTitle =
-    typeof event.title === "string" ? event.title.trim() : "";
+  const trimmedTitle = typeof event.title === "string" ? event.title.trim() : "";
   if (!trimmedTitle) return "";
 
-  const prefix = event.issue_number
-    ? `${event.is_pr ? "PR" : "Issue"} #${event.issue_number}`
-    : "";
+  const prefix = event.issue_number ? `${event.is_pr ? "PR" : "Issue"} #${event.issue_number}` : "";
   const safeTitle = neutralizeDelimiters(trimmedTitle);
 
   return prefix ? `${prefix} ("${safeTitle}")` : `("${safeTitle}")`;
@@ -130,8 +125,7 @@ function buildEventMetadata(event: PayloadEvent): string {
   const { title: _t, body: _b, trigger, ...rest } = event;
 
   // include trigger in rest unless it's workflow_dispatch (not informative)
-  const restWithTrigger =
-    trigger === "workflow_dispatch" ? rest : { trigger, ...rest };
+  const restWithTrigger = trigger === "workflow_dispatch" ? rest : { trigger, ...rest };
 
   if (Object.keys(restWithTrigger).length === 0) {
     return "";
@@ -211,22 +205,15 @@ function buildTaskSection(ctx: PromptContext): string {
   const previousRunsNote = ctx.payload.previousRunsNote?.trim() ?? "";
 
   if (ctx.userQuoted) {
-    const parts = [
-      neutralizeDelimiters(ctx.userQuoted),
-      previousRunsNote,
-    ].filter(Boolean);
+    const parts = [neutralizeDelimiters(ctx.userQuoted), previousRunsNote].filter(Boolean);
     return `************* YOUR TASK *************
 
 ${parts.join("\n\n")}`;
   }
 
-  const eventInstructions = neutralizeDelimiters(
-    ctx.payload.eventInstructions ?? "",
-  );
+  const eventInstructions = neutralizeDelimiters(ctx.payload.eventInstructions ?? "");
   if (eventInstructions || previousRunsNote) {
-    const parts = [ctx.eventTitle, eventInstructions, previousRunsNote].filter(
-      Boolean,
-    );
+    const parts = [ctx.eventTitle, eventInstructions, previousRunsNote].filter(Boolean);
     return `************* YOUR TASK *************
 
 ${parts.join("\n\n")}`;
@@ -291,12 +278,8 @@ function buildEventContext(ctx: PromptContext): string {
   const isPr = ctx.payload.event.is_pr === true;
   const relatedLabel = isPr ? "--- related PR ---" : "--- related issue ---";
 
-  const titlePart = ctx.eventTitle
-    ? `${relatedLabel}\n\n${ctx.eventTitle}`
-    : "";
-  const metadataPart = ctx.eventMetadata
-    ? `--- event context ---\n\n${ctx.eventMetadata}`
-    : "";
+  const titlePart = ctx.eventTitle ? `${relatedLabel}\n\n${ctx.eventTitle}` : "";
+  const metadataPart = ctx.eventMetadata ? `--- event context ---\n\n${ctx.eventMetadata}` : "";
 
   const content = [titlePart, metadataPart].filter(Boolean).join("\n\n");
   if (!content) return "";
@@ -570,9 +553,7 @@ function assembleFullPrompt(ctx: {
   return rawFull.trim().replace(/\n{3,}/g, "\n\n");
 }
 
-export function resolveInstructions(
-  ctx: InstructionsContext,
-): ResolvedInstructions {
+export function resolveInstructions(ctx: InstructionsContext): ResolvedInstructions {
   const pctx = buildPromptContext(ctx);
 
   const task = buildTaskSection(pctx);
@@ -583,8 +564,7 @@ export function resolveInstructions(
 
   // build TOC from present sections (PROCEDURE, SYSTEM, RUNTIME are always present)
   const tocEntries: TocEntry[] = [];
-  if (task)
-    tocEntries.push({ label: "YOUR TASK", description: "what to accomplish" });
+  if (task) tocEntries.push({ label: "YOUR TASK", description: "what to accomplish" });
   if (setupFailure)
     tocEntries.push({
       label: "SETUP HOOK FAILED",
@@ -624,9 +604,7 @@ export function resolveInstructions(
     runtime: pctx.runtime,
   });
 
-  const event = [pctx.eventTitle, pctx.eventMetadata]
-    .filter(Boolean)
-    .join("\n\n---\n\n");
+  const event = [pctx.eventTitle, pctx.eventMetadata].filter(Boolean).join("\n\n---\n\n");
 
   return {
     full,

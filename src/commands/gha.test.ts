@@ -1,20 +1,8 @@
 import { dirname } from "node:path";
 import * as core from "@actions/core";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "#app/main";
-import {
-  acquireInstallationToken,
-  revokeInstallationToken,
-} from "#app/utils/token";
+import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/token";
 
 vi.mock("@actions/core", () => ({
   getInput: vi.fn(() => ""),
@@ -77,36 +65,28 @@ describe("runCli – help and arg handling", () => {
   it("prints gha usage when showHelp is set", async () => {
     await gha.runCli({ args: [], prog: "infraweaver", showHelp: true });
 
-    expect(loggedLines(logSpy)).toContain(
-      "usage: infraweaver gha [subcommand]",
-    );
+    expect(loggedLines(logSpy)).toContain("usage: infraweaver gha [subcommand]");
     expect(main).not.toHaveBeenCalled();
   });
 
   it("prints gha usage on --help", async () => {
     await gha.runCli({ args: ["--help"], prog: "infraweaver" });
 
-    expect(loggedLines(logSpy)).toContain(
-      "usage: infraweaver gha [subcommand]",
-    );
+    expect(loggedLines(logSpy)).toContain("usage: infraweaver gha [subcommand]");
   });
 
   it("errors with usage and exits 1 on an unknown option", async () => {
-    await expect(
-      gha.runCli({ args: ["--bogus"], prog: "infraweaver" }),
-    ).rejects.toThrow("process.exit:1");
-    expect(loggedLines(errorSpy)).toContain(
-      "usage: infraweaver gha [subcommand]",
+    await expect(gha.runCli({ args: ["--bogus"], prog: "infraweaver" })).rejects.toThrow(
+      "process.exit:1",
     );
+    expect(loggedLines(errorSpy)).toContain("usage: infraweaver gha [subcommand]");
   });
 
   it("errors and exits 1 on an unknown subcommand", async () => {
-    await expect(
-      gha.runCli({ args: ["frobnicate"], prog: "infraweaver" }),
-    ).rejects.toThrow("process.exit:1");
-    expect(loggedLines(errorSpy)).toContain(
-      "unknown gha subcommand: frobnicate",
+    await expect(gha.runCli({ args: ["frobnicate"], prog: "infraweaver" })).rejects.toThrow(
+      "process.exit:1",
     );
+    expect(loggedLines(errorSpy)).toContain("unknown gha subcommand: frobnicate");
   });
 
   it("runs the main action flow when no subcommand is given", async () => {
@@ -121,28 +101,22 @@ describe("runCli – gha token", () => {
   it("prints token usage on gha token --help", async () => {
     await gha.runCli({ args: ["token", "--help"], prog: "infraweaver" });
 
-    expect(loggedLines(logSpy)).toContain(
-      "usage: infraweaver gha token [--post]",
-    );
+    expect(loggedLines(logSpy)).toContain("usage: infraweaver gha token [--post]");
     expect(acquireInstallationToken).not.toHaveBeenCalled();
   });
 
   it("rejects unexpected positional arguments", async () => {
-    await expect(
-      gha.runCli({ args: ["token", "extra"], prog: "infraweaver" }),
-    ).rejects.toThrow("process.exit:1");
-    expect(loggedLines(errorSpy)).toContain(
-      "unexpected positional arguments for gha token: extra",
+    await expect(gha.runCli({ args: ["token", "extra"], prog: "infraweaver" })).rejects.toThrow(
+      "process.exit:1",
     );
+    expect(loggedLines(errorSpy)).toContain("unexpected positional arguments for gha token: extra");
   });
 
   it("errors with token usage on an unknown token option", async () => {
-    await expect(
-      gha.runCli({ args: ["token", "--bogus"], prog: "infraweaver" }),
-    ).rejects.toThrow("process.exit:1");
-    expect(loggedLines(errorSpy)).toContain(
-      "usage: infraweaver gha token [--post]",
+    await expect(gha.runCli({ args: ["token", "--bogus"], prog: "infraweaver" })).rejects.toThrow(
+      "process.exit:1",
     );
+    expect(loggedLines(errorSpy)).toContain("usage: infraweaver gha token [--post]");
   });
 
   it("acquires a token scoped to the current repo by default", async () => {
@@ -152,9 +126,7 @@ describe("runCli – gha token", () => {
     expect(core.setSecret).toHaveBeenCalledWith("inst-token");
     expect(core.saveState).toHaveBeenCalledWith("token", "inst-token");
     expect(core.setOutput).toHaveBeenCalledWith("token", "inst-token");
-    expect(core.info).toHaveBeenCalledWith(
-      "» installation token acquired (current repo only)",
-    );
+    expect(core.info).toHaveBeenCalledWith("» installation token acquired (current repo only)");
   });
 
   it("acquires a token for additional repos from the repos input", async () => {
@@ -183,9 +155,7 @@ describe("runCli – gha token", () => {
     await gha.runCli({ args: ["token", "--post"], prog: "infraweaver" });
 
     expect(revokeInstallationToken).not.toHaveBeenCalled();
-    expect(core.debug).toHaveBeenCalledWith(
-      "no token found in state, skipping revocation",
-    );
+    expect(core.debug).toHaveBeenCalledWith("no token found in state, skipping revocation");
   });
 });
 
@@ -206,9 +176,7 @@ describe("run – failure reporting", () => {
 
     await gha.run([]);
 
-    expect(core.setFailed).toHaveBeenCalledWith(
-      "action failed: agent execution failed",
-    );
+    expect(core.setFailed).toHaveBeenCalledWith("action failed: agent execution failed");
   });
 
   it("setFailed when main throws", async () => {
@@ -220,9 +188,7 @@ describe("run – failure reporting", () => {
   });
 
   it("setFailed when token acquisition throws", async () => {
-    vi.mocked(acquireInstallationToken).mockRejectedValueOnce(
-      new Error("no app key"),
-    );
+    vi.mocked(acquireInstallationToken).mockRejectedValueOnce(new Error("no app key"));
 
     await gha.run(["token"]);
 

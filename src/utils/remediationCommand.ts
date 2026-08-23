@@ -68,34 +68,27 @@ function parseStrategyToken(text: string): string | undefined {
  * default scope). Tolerant of surrounding prose — it scans for the mention then
  * the `fix` verb and its argument.
  */
-export function parseRemediationCommand(
-  body: string | undefined,
-): RemediationCommand | null {
+export function parseRemediationCommand(body: string | undefined): RemediationCommand | null {
   if (!body) return null;
   if (!MENTION.test(body)) return null;
 
   // everything after the mention; we keep original case for the file/concern-ref
   // capture (the lower-casing happens per match).
   const afterMention = body.slice(body.search(MENTION));
-  const isSeverity = (s: string): s is Severity =>
-    (SEVERITIES as readonly string[]).includes(s);
+  const isSeverity = (s: string): s is Severity => (SEVERITIES as readonly string[]).includes(s);
 
   // bulk — `fix rule <rule-id>` / `fix all rule <rule-id>`. Checked FIRST and
   // gated on the explicit `rule` keyword so a scanner rule id (`CKV_AWS_23`,
   // `terraform_required_version`, `trivy:AVD-AWS-0088`) is never confused with a
   // severity word, a filename, or a hex concern id. Rule ids are case-significant
   // — kept verbatim. The fix sweeps that ONE rule across every file it fires in.
-  const ruleId = afterMention.match(
-    /\bfix\s+(?:all\s+)?rule\s+([A-Za-z][A-Za-z0-9_.:-]+)\b/i,
-  )?.[1];
+  const ruleId = afterMention.match(/\bfix\s+(?:all\s+)?rule\s+([A-Za-z][A-Za-z0-9_.:-]+)\b/i)?.[1];
   if (ruleId) return { kind: "rule", ruleId };
 
   // `fix all <sev>[-severity]` / `fix all` — but a NON-severity word after "all"
   // (prose like "fix all the bugs") is NOT the command: fall through rather than
   // silently treating it as "fix everything".
-  const all = afterMention.match(
-    /\bfix\s+all\b(?:\s+([a-z]+)(?:\s*-?\s*severity)?)?/i,
-  );
+  const all = afterMention.match(/\bfix\s+all\b(?:\s+([a-z]+)(?:\s*-?\s*severity)?)?/i);
   if (all) {
     const trailing = all[1]?.toLowerCase();
     if (!trailing) return { kind: "all" };
@@ -104,9 +97,7 @@ export function parseRemediationCommand(
   }
 
   // `fix <sev>-severity` (without "all")
-  const sev = afterMention
-    .match(/\bfix\s+([a-z]+)\s*-?\s*severity\b/i)?.[1]
-    ?.toLowerCase();
+  const sev = afterMention.match(/\bfix\s+([a-z]+)\s*-?\s*severity\b/i)?.[1]?.toLowerCase();
   if (sev && isSeverity(sev)) return { kind: "severity", severity: sev };
 
   // `fix <path>.tf` / `fix <path>.tfvars` — a specific file's group. Checked
@@ -117,14 +108,10 @@ export function parseRemediationCommand(
 
   // `fix #<id>` or `fix <id>` — a concern id is hex (content hash, 6–40 chars).
   // carries an optional strategy label when the comment selects one.
-  const concernRef = afterMention
-    .match(/\bfix\s+#?([0-9a-f]{6,40})\b/i)?.[1]
-    ?.toLowerCase();
+  const concernRef = afterMention.match(/\bfix\s+#?([0-9a-f]{6,40})\b/i)?.[1]?.toLowerCase();
   if (concernRef) {
     const strategy = parseStrategyToken(afterMention);
-    return strategy
-      ? { kind: "concern", concernRef, strategy }
-      : { kind: "concern", concernRef };
+    return strategy ? { kind: "concern", concernRef, strategy } : { kind: "concern", concernRef };
   }
 
   // a strategy pick with no `fix` verb (e.g. an in-thread reply). If the
@@ -132,12 +119,8 @@ export function parseRemediationCommand(
   // concern is resolved from the thread the comment lives on.
   const strategy = parseStrategyToken(afterMention);
   if (strategy) {
-    const concernRef = afterMention
-      .match(/#([0-9a-f]{6,40})\b/i)?.[1]
-      ?.toLowerCase();
-    return concernRef
-      ? { kind: "concern", concernRef, strategy }
-      : { kind: "strategy", strategy };
+    const concernRef = afterMention.match(/#([0-9a-f]{6,40})\b/i)?.[1]?.toLowerCase();
+    return concernRef ? { kind: "concern", concernRef, strategy } : { kind: "strategy", strategy };
   }
 
   return null;

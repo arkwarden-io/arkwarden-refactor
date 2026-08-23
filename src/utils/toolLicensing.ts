@@ -148,5 +148,4 @@ export function isLicenseGated(id: ToolId): boolean {
 }
 
 /** every tool currently behind the licence gate (for docs / reporting). */
-export const LICENSE_GATED_TOOLS: ToolId[] =
-  ALL_TOOL_IDS.filter(isLicenseGated);
+export const LICENSE_GATED_TOOLS: ToolId[] = ALL_TOOL_IDS.filter(isLicenseGated);

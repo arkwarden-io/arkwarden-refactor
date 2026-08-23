@@ -1,8 +1,5 @@
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
-import {
-  FINDING_VERIFICATION_PASS,
-  REVIEW_FINDING_PRECEDENTS,
-} from "#app/reviewQuality";
+import { FINDING_VERIFICATION_PASS, REVIEW_FINDING_PRECEDENTS } from "#app/reviewQuality";
 import { PR_SUMMARY_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 

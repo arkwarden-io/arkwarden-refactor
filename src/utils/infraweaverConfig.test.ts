@@ -2,19 +2,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  loadInfraweaverConfig,
-  parseInfraweaverConfig,
-} from "#app/utils/infraweaverConfig";
+import { loadInfraweaverConfig, parseInfraweaverConfig } from "#app/utils/infraweaverConfig";
 
 describe("parseInfraweaverConfig", () => {
   it("reads scalar values verbatim", () => {
     const { values, warnings } = parseInfraweaverConfig(
-      [
-        "scan_scope: diff",
-        "severity_threshold: high",
-        "module_catalogue: ./modules/net",
-      ].join("\n"),
+      ["scan_scope: diff", "severity_threshold: high", "module_catalogue: ./modules/net"].join(
+        "\n",
+      ),
     );
     expect(values).toEqual({
       scan_scope: "diff",
@@ -40,29 +35,19 @@ describe("parseInfraweaverConfig", () => {
   });
 
   it("warns and skips an unrecognised key", () => {
-    const { values, warnings } = parseInfraweaverConfig(
-      "nope: 1\ntools_enabled: trivy",
-    );
+    const { values, warnings } = parseInfraweaverConfig("nope: 1\ntools_enabled: trivy");
     expect(values).toEqual({ tools_enabled: "trivy" });
-    expect(warnings).toEqual([
-      expect.stringContaining('unrecognised key "nope"'),
-    ]);
+    expect(warnings).toEqual([expect.stringContaining('unrecognised key "nope"')]);
   });
 
   it("warns and skips a value of the wrong shape (a mapping)", () => {
-    const { values, warnings } = parseInfraweaverConfig(
-      "tools_enabled:\n  a: 1",
-    );
+    const { values, warnings } = parseInfraweaverConfig("tools_enabled:\n  a: 1");
     expect(values).toEqual({});
-    expect(warnings).toEqual([
-      expect.stringContaining("expected a string or a list"),
-    ]);
+    expect(warnings).toEqual([expect.stringContaining("expected a string or a list")]);
   });
 
   it("ignores blank list entries, dropping the key when nothing remains", () => {
-    const { values } = parseInfraweaverConfig(
-      "allowed_paths:\n  - ''\n  - '   '",
-    );
+    const { values } = parseInfraweaverConfig("allowed_paths:\n  - ''\n  - '   '");
     expect(values.allowed_paths).toBeUndefined();
   });
 
@@ -75,9 +60,7 @@ describe("parseInfraweaverConfig", () => {
   });
 
   it("warns on malformed YAML instead of throwing", () => {
-    const { values, warnings } = parseInfraweaverConfig(
-      "tools_enabled: [unterminated",
-    );
+    const { values, warnings } = parseInfraweaverConfig("tools_enabled: [unterminated");
     expect(values).toEqual({});
     expect(warnings).toEqual([expect.stringContaining("not valid YAML")]);
   });
@@ -85,9 +68,7 @@ describe("parseInfraweaverConfig", () => {
   it("warns when the document is a list, not a mapping", () => {
     const { values, warnings } = parseInfraweaverConfig("- trivy\n- checkov");
     expect(values).toEqual({});
-    expect(warnings).toEqual([
-      expect.stringContaining("must be a YAML mapping"),
-    ]);
+    expect(warnings).toEqual([expect.stringContaining("must be a YAML mapping")]);
   });
 });
 
@@ -117,23 +98,15 @@ describe("parseInfraweaverConfig (json)", () => {
   });
 
   it("warns on malformed JSON instead of throwing", () => {
-    const { values, warnings } = parseInfraweaverConfig(
-      "{ not valid json",
-      "json",
-    );
+    const { values, warnings } = parseInfraweaverConfig("{ not valid json", "json");
     expect(values).toEqual({});
     expect(warnings).toEqual([expect.stringContaining("not valid JSON")]);
   });
 
   it("warns when the JSON document is an array, not an object", () => {
-    const { values, warnings } = parseInfraweaverConfig(
-      JSON.stringify(["trivy"]),
-      "json",
-    );
+    const { values, warnings } = parseInfraweaverConfig(JSON.stringify(["trivy"]), "json");
     expect(values).toEqual({});
-    expect(warnings).toEqual([
-      expect.stringContaining("must be a JSON object"),
-    ]);
+    expect(warnings).toEqual([expect.stringContaining("must be a JSON object")]);
   });
 
   it("treats an empty JSON file as a valid no-op (would otherwise throw)", () => {
@@ -153,8 +126,7 @@ describe("loadInfraweaverConfig", () => {
   const makeDir = (files: Record<string, string>): string => {
     const dir = mkdtempSync(join(tmpdir(), "infraweaver-cfg-"));
     dirs.push(dir);
-    for (const [name, content] of Object.entries(files))
-      writeFileSync(join(dir, name), content);
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
     return dir;
   };
   afterEach(() => {

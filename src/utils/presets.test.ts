@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  normalizeExtends,
-  resolvePresets,
-  INFRAWEAVER_PRESETS,
-} from "#app/utils/presets";
+import { normalizeExtends, resolvePresets, INFRAWEAVER_PRESETS } from "#app/utils/presets";
 import { parseInfraweaverConfig } from "#app/utils/infraweaverConfig";
 
 describe("resolvePresets", () => {
@@ -14,10 +10,7 @@ describe("resolvePresets", () => {
   });
 
   it("later preset wins over earlier on overlapping keys", () => {
-    const { values } = resolvePresets([
-      "infraweaver:recommended",
-      "infraweaver:strict",
-    ]);
+    const { values } = resolvePresets(["infraweaver:recommended", "infraweaver:strict"]);
     // strict sets severity_threshold low (recommended set medium)
     expect(values.severity_threshold).toBe("low");
     expect(values.grouping).toBe("rule");

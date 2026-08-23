@@ -250,7 +250,7 @@ describe("parseBlocks memoisation", () => {
 describe("lineMapFor agrees with the line counters it replaced", () => {
   const texts = [
     "a\nb\nc\n",
-    "\n\n\nresource \"x\" \"y\" {\n}\n",
+    '\n\n\nresource "x" "y" {\n}\n',
     "no trailing newline",
     "",
     "crlf\r\nlines\r\nhere\r\n",

@@ -29,7 +29,9 @@ function concern(over: Partial<Concern> = {}): Concern {
   };
 }
 
-function ctx(over: { payload?: Record<string, unknown>; session?: ScanSession } = {}): LocalToolContext {
+function ctx(
+  over: { payload?: Record<string, unknown>; session?: ScanSession } = {},
+): LocalToolContext {
   return {
     payload: { cwd: undefined, fixMemory: true, ...(over.payload ?? {}) },
     toolState: { scanSession: over.session ?? {} },
@@ -113,11 +115,16 @@ describe("verifyRemediation → proven-fix capture", () => {
   it("does NOT capture when the fix introduced a regression", async () => {
     // re-scan surfaces a concern NOT in the baseline → a regression → no capture.
     const regressing = {
-      runScanners: () => [{ source: "trivy" as const, ran: true, concerns: [concern({ id: "new999" })] }],
+      runScanners: () => [
+        { source: "trivy" as const, ran: true, concerns: [concern({ id: "new999" })] },
+      ],
     };
     const c = ctx({
       payload: { fixMemory: true },
-      session: { baselineConcernKeys: ["someOtherKey"], lastScanConcerns: [concern({ id: "gone" })] },
+      session: {
+        baselineConcernKeys: ["someOtherKey"],
+        lastScanConcerns: [concern({ id: "gone" })],
+      },
     });
     await runVerifyRemediation(c, { concern_ids: ["gone"] }, regressing);
     expect(c.toolState.scanSession?.provenFixCaptures).toBeUndefined();

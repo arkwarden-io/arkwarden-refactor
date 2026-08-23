@@ -1,8 +1,4 @@
-import type {
-  AgentResult,
-  TestRunnerOptions,
-  ValidationCheck,
-} from "../utils.ts";
+import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture, generateAgentUuids, getAgentOutput } from "../utils.ts";
 
 /**
@@ -61,9 +57,5 @@ export const test: TestRunnerOptions = {
   validator,
   agentEnv,
   env: { INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1" },
-  coverage: [
-    "src/utils/normalizeEnv.ts",
-    "src/mcp/shell.ts",
-    "src/agents/{claude,opencode}.ts",
-  ],
+  coverage: ["src/utils/normalizeEnv.ts", "src/mcp/shell.ts", "src/agents/{claude,opencode}.ts"],
 };
