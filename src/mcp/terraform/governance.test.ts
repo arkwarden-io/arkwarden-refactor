@@ -77,6 +77,19 @@ describe("findActionDeclarations", () => {
       { address: "action.aws_lambda_invoke.notify", line: 1 },
     ]);
   });
+
+  it("ignores unlabelled action blocks nested inside resource bodies", () => {
+    // A declaration is `action "<type>" "<name>" {}` — two labels. WAF rules
+    // (and friends) nest a label-less `action {}` that must not be inventoried.
+    const hcl = `resource "aws_wafv2_web_acl" "acl" {
+  rule {
+    action {
+      block {}
+    }
+  }
+}`;
+    expect(findActionDeclarations(hcl)).toEqual([]);
+  });
 });
 
 describe("action triggers → concerns", () => {

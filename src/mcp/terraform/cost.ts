@@ -4,6 +4,7 @@ import { type } from "arktype";
 import { resolveBaseRef } from "#app/mcp/terraform/paths";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { type RunResult, run } from "#app/mcp/terraform/subprocess";
+import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
 
 // --- infracost (cost lens) ------------------------------------------------
 
@@ -132,6 +133,12 @@ export function classifyCostEscalation(
 }
 
 export function runInfracostBreakdown(scanCwd: string, key: string): RunResult {
+  // Same supply-chain posture as trivy/tflint/checkov: probe the version and
+  // refuse a denylisted build BEFORE handing the binary a credential. There is
+  // no infracost advisory today, so this is a no-op gate — but it records the
+  // observed version for evidence provenance, and a future advisory needs only
+  // a denylist row (the stated rationale for probing checkov).
+  assertToolchainIntegrity("infracost", scanCwd);
   return run("infracost", ["breakdown", "--path", ".", "--format", "json", "--no-color"], scanCwd, {
     INFRACOST_API_KEY: key,
   });

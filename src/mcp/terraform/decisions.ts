@@ -388,6 +388,23 @@ const HUMAN_DECISION_SIGNATURES: { test: RegExp; reason: string }[] = [
     test: /allowed?[\s_-]?cidr|restrict.*cidr|specify.*cidr|known.*ip|real.*source/i,
     reason: "tightening an ingress CIDR needs the real allowed source — a human decision",
   },
+  // The two native rules that PROMISE "no automated remediation" in their own
+  // docs. Listing them here is what makes that promise policy instead of prose:
+  // without an entry, both classify `auto` and nothing structurally stops a
+  // remediation PR their own rule text says must not be opened.
+  {
+    test: /deprecated-state-locking/i,
+    reason:
+      "moving S3-backend locking to `use_lockfile` needs an operator running " +
+      "`terraform init -migrate-state` against real state — a config-only PR breaks `init` for everyone",
+  },
+  {
+    test: /deprecated-s3-bucket-argument/i,
+    reason:
+      "the v4 split migration is a state `import`, not a rename — rewriting the code without " +
+      "importing DESTROYS the setting on the next apply, and some import IDs are not derivable " +
+      "from configuration alone",
+  },
 ];
 
 /**

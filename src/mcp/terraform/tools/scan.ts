@@ -201,6 +201,18 @@ export async function runScan(
     // `scanners_ran` from implying full coverage; omitted entirely when empty so
     // the common result shape is unchanged.
     ...(partialScanners.length ? { scanners_partial: partialScanners } : {}),
+    // TC-0.2: which scanners ran behind the egress-denial env overlay. Reported
+    // per scanner from what the subprocess actually got, never from what the
+    // input asked for — "partial" states the env-contract bound (not a kernel
+    // boundary). Omitted when no overlay was applied, so the result can't
+    // imply a posture no scanner ran under.
+    ...(outcomes.some((o) => o.egress_isolation)
+      ? {
+          egress_isolation: Object.fromEntries(
+            outcomes.filter((o) => o.egress_isolation).map((o) => [o.source, o.egress_isolation]),
+          ),
+        }
+      : {}),
     // licence-aware tool posture: which non-permissive tools are off
     // for want of an explicit opt-in, and which were explicitly disabled.
     tool_selection: {

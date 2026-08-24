@@ -13,6 +13,9 @@
  * Degrades green everywhere: a per-source lookup failure is reported on that
  * row (`lookup: "error" | "not_found" | "unsupported_source"`), and only a
  * fully-unreachable registry (every lookup failed) becomes a tool-level skip.
+ * Dynamic-source modules (`source = var.x`) can never be looked up, so each
+ * gets an `unsupported_source` row plus the report's `unresolvable_count` —
+ * never a silent omission.
  */
 
 import {
@@ -278,6 +281,10 @@ export interface CurrencyReport {
   unpinned_count: number;
   lookups_attempted: number;
   lookups_failed: number;
+  /** dynamic-source modules (`source = var.x`) — present as rows with
+   * `lookup: "unsupported_source"`, never silently dropped, and never counted
+   * as attempted lookups (no registry call can be made for them). */
+  unresolvable_count: number;
 }
 
 /** bare `aws` in a legacy required_providers block means `hashicorp/aws`. */
@@ -290,7 +297,12 @@ export async function checkVersionCurrency(
   opts: { baseUrl?: string } = {},
 ): Promise<CurrencyReport> {
   const providerReqs = collectProviderRequirements(cwd);
-  const registryModules = collectModuleGraph(cwd).modules.filter((m) => m.kind === "registry");
+  const graphModules = collectModuleGraph(cwd).modules;
+  const registryModules = graphModules.filter((m) => m.kind === "registry");
+  // a dynamic `source = var.x` cannot be looked up, but omitting it entirely
+  // would report a workspace as fully checked (or as having no modules at all)
+  // when modules were found and discarded — it gets an explicit row instead.
+  const dynamicModules = graphModules.filter((m) => m.kind === "dynamic");
 
   // one lookup per distinct source — a workspace redeclaring `hashicorp/aws`
   // in every root must not turn into N identical registry calls.
@@ -353,15 +365,37 @@ export async function checkVersionCurrency(
     });
   }
 
+  // real lookups end here — the counters below must not see the dynamic rows,
+  // or "every lookup failed" (the registry-unreachable skip) would never be
+  // reachable in a workspace that also declares a dynamic module.
+  const lookupsAttempted = providers.length + modules.length;
   const failed = [...providers, ...modules].filter(
     (row) => row.lookup === "error" || row.lookup === "not_found",
   ).length;
+
+  for (const mod of dynamicModules) {
+    modules.push({
+      name: mod.name,
+      source: mod.source,
+      version: mod.version,
+      latest: null,
+      newest_satisfying: null,
+      outdated: false,
+      // `unpinned` means "pin it to latest" — advice that cannot apply to a
+      // source that resolves to nothing; the row's lookup status carries why.
+      unpinned: false,
+      lookup: "unsupported_source",
+      declared_in: mod.declaredIn,
+    });
+  }
+
   return {
     providers,
     modules,
     outdated_count: [...providers, ...modules].filter((r) => r.outdated).length,
     unpinned_count: modules.filter((m) => m.unpinned).length,
-    lookups_attempted: providers.length + modules.length,
+    lookups_attempted: lookupsAttempted,
     lookups_failed: failed,
+    unresolvable_count: dynamicModules.length,
   };
 }

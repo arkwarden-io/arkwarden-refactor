@@ -151,9 +151,14 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
       const declaredActionRefs = new Set(
         tfFiles.flatMap(({ hcl }) => findActionTriggers(hcl).flatMap((t) => t.actions)),
       );
+      // The plan addresses a module-nested invocation absolutely
+      // (`module.m.action.t.n`) while the HCL trigger writes the local form
+      // (`action.t.n`) — compare with the module path stripped, or every
+      // correctly-declared nested action reads as declared_in_code: false.
+      const localActionRef = (address: string) => address.replace(/^(?:module\.[^.]+\.)+/, "");
       const actionInvocations = summarizeActionInvocations(document).map((inv) => ({
         ...inv,
-        declared_in_code: declaredActionRefs.has(inv.address),
+        declared_in_code: declaredActionRefs.has(localActionRef(inv.address)),
       }));
 
       const configured = ctx.payload.severityThreshold as Severity | undefined;

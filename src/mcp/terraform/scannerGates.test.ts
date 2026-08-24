@@ -171,8 +171,10 @@ describe("egress denial reaches the subprocess", () => {
   });
 
   it("records egress_isolation only when the overlay was actually applied", () => {
-    // The evidence bundle repeats this claim to an auditor, so it must track what
-    // the subprocess got — never what the input asked for.
+    // terraform_scan surfaces this claim per scanner in its result, so it must
+    // track what the subprocess got — never what the input asked for. (It is
+    // deliberately NOT in the signed evidence bundle: adding it there is a
+    // schema change, tracked as part of the netns upgrade, roadmap #9.)
     versions.set("trivy", "Version: 0.69.3");
     const denied = runScanners(CWD, { toolsNetwork: deny() }).find((o) => o.source === "trivy");
     expect(denied?.egress_isolation).toBe("partial");

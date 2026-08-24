@@ -153,6 +153,27 @@ describe("forget is a coverage gap, not drift (Terraform removed / OpenTofu dest
       { address: "module.data.aws_db_instance.main", type: "aws_db_instance", stateful: true },
     ]);
   });
+
+  /**
+   * A for_each key may contain a dot, and the instance key rides on the address.
+   * A naive split-on-`.` reads `main["eu.west"]` as type `main["eu` — so a
+   * DATABASE leaving management would classify stateful: false and silently
+   * skip the needs-human escalation. The type parse must strip the key first.
+   */
+  it("classifies a stateful forget whose for_each key contains a dot", () => {
+    const d = PlanDocument.assert({
+      resource_changes: [
+        { address: 'module.data.aws_db_instance.main["eu.west"]', change: { actions: ["forget"] } },
+      ],
+    });
+    expect(classifyForgotten(d)).toEqual([
+      {
+        address: 'module.data.aws_db_instance.main["eu.west"]',
+        type: "aws_db_instance",
+        stateful: true,
+      },
+    ]);
+  });
 });
 
 describe("ephemeral lifecycle ops are never CRUD (TF 1.10 ephemeral values)", () => {

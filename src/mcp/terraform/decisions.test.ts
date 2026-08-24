@@ -256,6 +256,23 @@ describe("classifyRefusal (honest refusal)", () => {
       false,
     );
   });
+
+  it("flags the native rules whose own docs promise no automated remediation", () => {
+    // deprecated-state-locking: the fix needs `terraform init -migrate-state`
+    // against real state; deprecated-s3-bucket-argument: the migration is a
+    // state `import`, and a code-only rewrite destroys the setting on apply.
+    // Without these signatures the promise was documentation, not policy.
+    const locking = classifyRefusal(
+      c("infraweaver:deprecated-state-locking", "backend uses dynamodb_table without use_lockfile"),
+    );
+    expect(locking.refuse).toBe(true);
+    expect(locking.reason).toContain("-migrate-state");
+    const bucketArg = classifyRefusal(
+      c("infraweaver:deprecated-s3-bucket-argument", "acl moved out by the v4 split"),
+    );
+    expect(bucketArg.refuse).toBe(true);
+    expect(bucketArg.reason).toContain("import");
+  });
 });
 
 describe("buildRefusalReport", () => {

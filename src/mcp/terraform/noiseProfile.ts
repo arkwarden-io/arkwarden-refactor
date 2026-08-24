@@ -162,11 +162,15 @@ export function noiseAdjustmentFor(
  *
  * The floor is what keeps this a re-ordering rather than a disappearance: a
  * finding can be pushed down the list but never to zero, because zero reads as
- * "nothing here" and something is definitely here.
+ * "nothing here" and something is definitely here. A score already at or below
+ * the floor is left where it is — a penalty may never RAISE a score, or an
+ * `info` finding waived across the fleet would rank above an identical
+ * un-waived one (and `factors.noise` would flip positive, contradicting its
+ * own "negative contribution" contract).
  */
 export function applyNoisePenalty(score: number, adjustment: NoiseAdjustment | null): number {
   if (!adjustment) return score;
-  const adjusted = Math.max(NOISE_SCORE_FLOOR, score - adjustment.penalty);
+  const adjusted = Math.min(score, Math.max(NOISE_SCORE_FLOOR, score - adjustment.penalty));
   return Math.round(adjusted * 10) / 10;
 }
 

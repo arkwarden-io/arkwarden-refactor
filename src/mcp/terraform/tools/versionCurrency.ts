@@ -24,18 +24,27 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
       "unless the operator listed it in `allow_major_upgrade`, and always blocks one widened to float " +
       "across majors (`>= 4.0`). Pin to a single major (`~> 6.0`) or an exact version. Network-dependent and degrades " +
       "green: per-source lookup failures are reported per row, and an unreachable registry returns " +
-      "`ok: false` with code `registry_unreachable` (never an error).",
+      "`ok: false` with code `registry_unreachable` (never an error). Modules with a dynamic `source` " +
+      "expression cannot be checked and are reported as `unsupported_source` rows plus " +
+      "`unresolvable_count` — never silently dropped.",
     parameters: TerraformVersionCurrencyParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
       const report = await checkVersionCurrency(cwd);
+      const unresolvableNote =
+        report.unresolvable_count > 0
+          ? `${report.unresolvable_count} module(s) use a dynamic \`source\` expression and cannot be ` +
+            `checked against the registry — reported as lookup: "unsupported_source", not dropped`
+          : null;
       if (report.lookups_attempted === 0) {
         return toolOk({
           providers: [],
-          modules: [],
+          modules: report.modules,
           outdated_count: 0,
           unpinned_count: 0,
-          note: "no provider requirements or registry modules found in the workspace",
+          unresolvable_count: report.unresolvable_count,
+          note:
+            unresolvableNote ?? "no provider requirements or registry modules found in the workspace",
         });
       }
       if (report.lookups_failed === report.lookups_attempted) {
@@ -44,9 +53,16 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
           `all ${report.lookups_attempted} registry lookup(s) failed — registry.terraform.io unreachable from this runner; currency not checked`,
         );
       }
+      const notes = [
+        ...(report.lookups_failed > 0
+          ? [`${report.lookups_failed} lookup(s) failed — those rows report lookup != "ok"`]
+          : []),
+        ...(unresolvableNote ? [unresolvableNote] : []),
+      ];
       log.info(
         `» terraform_version_currency: ${report.outdated_count} outdated, ${report.unpinned_count} unpinned ` +
-          `across ${report.providers.length} provider(s) + ${report.modules.length} registry module(s)` +
+          `across ${report.providers.length} provider(s) + ${report.modules.length - report.unresolvable_count} registry module(s)` +
+          (report.unresolvable_count ? ` (+${report.unresolvable_count} dynamic, unresolvable)` : "") +
           (report.lookups_failed ? ` (${report.lookups_failed} lookup(s) failed)` : ""),
       );
       return toolOk({
@@ -54,11 +70,8 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
         modules: report.modules,
         outdated_count: report.outdated_count,
         unpinned_count: report.unpinned_count,
-        ...(report.lookups_failed > 0
-          ? {
-              note: `${report.lookups_failed} lookup(s) failed — those rows report lookup != "ok"`,
-            }
-          : {}),
+        unresolvable_count: report.unresolvable_count,
+        ...(notes.length > 0 ? { note: notes.join("; ") } : {}),
       });
     }),
   });

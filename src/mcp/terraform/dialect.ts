@@ -175,8 +175,13 @@ export function findDialectMarkers(text: string, file: string): DialectMarker[] 
     }
   }
 
-  // Terraform 1.14 — provider actions, declared and triggered.
+  // Terraform 1.14 — provider actions, declared and triggered. A declaration
+  // is `action "<type>" "<name>" { … }` — exactly two labels. The label guard
+  // is load-bearing: plenty of resource bodies nest an unlabelled `action {}`
+  // block (aws_wafv2_web_acl rules, for one), and counting those as dialect
+  // markers would let an ordinary WAF rule block a push as "foreign dialect".
   for (const action of parseBlocks(text, ["action"])) {
+    if (action.labels.length !== 2) continue;
     out.push({
       dialect: "terraform",
       feature: "provider-action",

@@ -167,7 +167,19 @@ describe("applyNoisePenalty", () => {
   it("never pushes a score below the floor", () => {
     const adj = noiseAdjustmentFor(concern(), profileOf("checkov:CKV_AWS_18", 500));
     expect(applyNoisePenalty(1.2, adj)).toBe(NOISE_SCORE_FLOOR);
-    expect(applyNoisePenalty(0.4, adj)).toBe(NOISE_SCORE_FLOOR);
+  });
+
+  /**
+   * The floor clamps a DOWNWARD move; it must never move a score UP. A sub-floor
+   * score (an `info` concern starts below 1.0) being "penalised" onto the floor
+   * would rank the waived finding above an identical un-waived one — a noise
+   * penalty acting as a promotion.
+   */
+  it("never raises a score that already sits at or below the floor", () => {
+    const adj = noiseAdjustmentFor(concern(), profileOf("checkov:CKV_AWS_18", 500));
+    expect(applyNoisePenalty(0.4, adj)).toBe(0.4);
+    expect(applyNoisePenalty(0, adj)).toBe(0);
+    expect(applyNoisePenalty(NOISE_SCORE_FLOOR, adj)).toBe(NOISE_SCORE_FLOOR);
   });
 
   it("keeps a heavily-waived medium above an untouched info", () => {
@@ -198,11 +210,17 @@ describe("scoreConcern with a noise profile", () => {
   });
 
   it("reports the clamped penalty when the floor absorbed part of it", () => {
-    // an info-severity concern starts near the floor, so the full penalty cannot apply
+    // an info-severity concern starts BELOW the floor, so no penalty can apply
+    // at all: the clamp absorbs everything rather than promoting the score to
+    // the floor (a "penalty" that raises a waived finding above an identical
+    // un-waived one would invert the whole feature).
+    const base = scoreConcern(concern({ severity: "info" }), EMPTY_NOISE_PROFILE).score;
     const r = scoreConcern(concern({ severity: "info" }), profileOf("checkov:CKV_AWS_18", 500));
-    expect(r.score).toBe(NOISE_SCORE_FLOOR);
+    expect(r.score).toBe(base);
     const { severity, exposure, fixability, noise } = r.factors;
     expect(severity + exposure + fixability + (noise ?? 0)).toBeCloseTo(r.score, 5);
+    // the noise factor is a NEGATIVE contribution or nothing — never a boost.
+    expect(noise ?? 0).toBeLessThanOrEqual(0);
     expect(Math.abs(noise ?? 0)).toBeLessThan(MAX_NOISE_PENALTY);
   });
 

@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { isStatefulResourceType } from "#app/mcp/terraform/governance";
+import { resourceTypeOf as typeFromAddress } from "#app/mcp/terraform/plan";
 import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
 
 /**
@@ -134,11 +135,13 @@ export function isSupportedPlanFormat(formatVersion: string | undefined): boolea
 
 /** The resource TYPE for a plan entry: the declared `type` when present, else
  *  parsed from the address (`module.a.aws_db_instance.b` → `aws_db_instance`).
- *  Null when neither yields one. Pure. */
+ *  Null when neither yields one. Delegates to `plan.ts`'s parser, which strips
+ *  module prefixes AND the instance key first — a naive split on `.` reads
+ *  `aws_db_instance.main["eu.west"]` as type `main["eu`, and a stateful forget
+ *  mis-typed that way would silently skip its needs-human escalation. Pure. */
 function resourceTypeOf(rc: { address: string; type?: string | undefined }): string | null {
   if (rc.type) return rc.type;
-  const segments = rc.address.split(".");
-  return segments.length >= 2 ? (segments[segments.length - 2] ?? null) : null;
+  return typeFromAddress(rc.address) || null;
 }
 
 export interface ForgottenResource {

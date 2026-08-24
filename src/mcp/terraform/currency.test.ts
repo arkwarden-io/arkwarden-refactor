@@ -278,6 +278,64 @@ describe("checkVersionCurrency", () => {
     expect(report.outdated_count).toBe(2);
     expect(report.unpinned_count).toBe(1);
     expect(report.lookups_failed).toBe(0);
+    expect(report.unresolvable_count).toBe(0);
+  });
+
+  it("reports dynamic-source modules as unsupported_source rows instead of dropping them", async () => {
+    const cwd = makeDir({
+      "main.tf": `
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "3.0.0"
+}
+
+module "dyn" {
+  source = var.module_source
+}
+`,
+    });
+    stubFetch(() => ({ status: 200, body: moduleBody(["5.8.1"]) }));
+
+    const report = await checkVersionCurrency(cwd);
+
+    expect(report.modules).toHaveLength(2);
+    expect(report.modules[1]).toMatchObject({
+      name: "dyn",
+      source: "var.module_source",
+      version: null,
+      latest: null,
+      outdated: false,
+      unpinned: false,
+      lookup: "unsupported_source",
+    });
+    expect(report.unresolvable_count).toBe(1);
+    // dynamic rows are not lookups: they must count neither as attempted nor
+    // as failed, or they'd distort the registry-unreachable skip condition.
+    expect(report.lookups_attempted).toBe(1);
+    expect(report.lookups_failed).toBe(0);
+    expect(report.unpinned_count).toBe(0);
+  });
+
+  it("still reaches the all-lookups-failed state when a dynamic module is present", async () => {
+    const cwd = makeDir({
+      "main.tf": `
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "3.0.0"
+}
+
+module "dyn" {
+  source = var.module_source
+}
+`,
+    });
+    stubFetch(() => "reject");
+
+    const report = await checkVersionCurrency(cwd);
+
+    expect(report.lookups_attempted).toBe(1);
+    expect(report.lookups_failed).toBe(1);
+    expect(report.unresolvable_count).toBe(1);
   });
 
   it("degrades one failed lookup to its row without hiding the rest", async () => {
@@ -348,5 +406,25 @@ describe("TerraformVersionCurrencyTool", () => {
       outdated_count: 0,
       unpinned_count: 0,
     });
+  });
+
+  it("does not claim 'no modules found' when only dynamic-source modules exist", async () => {
+    const cwd = makeDir({ "main.tf": `module "dyn" {\n  source = var.module_source\n}` });
+    stubFetch(() => {
+      throw new Error("no lookups expected");
+    });
+    const fn = TerraformVersionCurrencyTool(makeCtx(cwd)).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<Record<string, unknown>>;
+
+    const result = await fn({});
+
+    expect(result).toMatchObject({
+      ok: true,
+      unresolvable_count: 1,
+      note: expect.stringContaining("dynamic"),
+    });
+    expect((result.modules as unknown[]).length).toBe(1);
+    expect(result.note).not.toContain("no provider requirements");
   });
 });

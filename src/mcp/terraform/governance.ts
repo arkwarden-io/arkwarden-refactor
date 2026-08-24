@@ -97,12 +97,16 @@ export function findActionTriggers(hcl: string): ActionTriggerSite[] {
 
 /** Declared `action "<type>" "<name>" {}` blocks — the definitions the triggers
  *  reference. Reported as inventory, never as a finding: declaring an action is
- *  inert; only invoking one from a lifecycle event has an effect. */
+ *  inert; only invoking one from a lifecycle event has an effect. The two-label
+ *  guard keeps unlabelled `action {}` blocks nested inside resource bodies
+ *  (aws_wafv2_web_acl rules, for one) out of the inventory. */
 export function findActionDeclarations(hcl: string): { address: string; line: number }[] {
-  return parseBlocks(hcl, ["action"]).map((b) => ({
-    address: `action.${b.labels[0] ?? ""}.${b.labels[1] ?? ""}`,
-    line: b.line,
-  }));
+  return parseBlocks(hcl, ["action"])
+    .filter((b) => b.labels.length === 2)
+    .map((b) => ({
+      address: `action.${b.labels[0] ?? ""}.${b.labels[1] ?? ""}`,
+      line: b.line,
+    }));
 }
 
 export function actionTriggersToConcerns(sites: ActionTriggerSite[], file: string): Concern[] {

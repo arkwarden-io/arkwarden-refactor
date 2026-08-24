@@ -55,8 +55,12 @@ export async function runValidate(
   // recursive over the whole tree.
   const fmtOutcome = scanners.scanFmt(cwd);
   const validateOutcome = scanners.scanValidate(cwd, terraformEnv);
+  // the SAME egress directive as terraform_scan: without it, a validate call
+  // would spawn tflint (and its network-fetching `--init`, memoised per dir)
+  // with open egress under `tools_network: deny` — and whichever call inits
+  // first wins for the rest of the process.
   const tflintOutcome = selection.enabled("tflint")
-    ? scanners.scanTflint(cwd)
+    ? scanners.scanTflint(cwd, ctx.payload.toolsNetwork)
     : skipped("tflint", selection.offReason("tflint") ?? "disabled by tools_enabled");
 
   // PRE-EXISTING `terraform fmt` drift (captured by the pre-fix scan, before

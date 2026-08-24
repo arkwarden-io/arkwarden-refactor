@@ -6,6 +6,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import type { PlanSummary } from "#app/mcp/terraform/plan";
 import { type InfracostRunners, runInfracostDiff } from "#app/mcp/terraform/tools/infracostDiff";
 import { type PlanRunners, runPlan } from "#app/mcp/terraform/tools/plan";
+import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { runValidate, type ValidateScanners } from "#app/mcp/terraform/tools/validate";
 import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
 import { parseToolSelection } from "#app/utils/toolSelection";
@@ -130,6 +131,32 @@ describe("runValidate (injected scanners)", () => {
 
     expect(result.passed).toBe(false);
     expect(result.validate_incomplete).toBe(true);
+  });
+
+  it("threads the tools_network egress directive into tflint (same posture as terraform_scan)", async () => {
+    // regression guard: validate used to call scanTflint(cwd) bare, spawning
+    // tflint (and its network-fetching --init) with OPEN egress under
+    // `tools_network: deny` — and the per-dir init memo made whichever call
+    // ran first win for the whole process.
+    const scanTflint = vi.fn((_cwd: string, network?: unknown) => {
+      expect(network).toBeDefined();
+      return ran("tflint", []);
+    });
+    const scanners: ValidateScanners = {
+      scanFmt: () => ran("terraform-fmt", []),
+      scanValidate: () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+      scanTflint: scanTflint as unknown as ValidateScanners["scanTflint"],
+      collectProviderRequirements: () => [],
+      checkArgumentsAgainstSchema: () => ({ checked: true, unknown_arguments: [] }),
+    };
+    const ctx = makeCtx();
+    const directive = parseToolsNetwork("deny");
+    (ctx.payload as { toolsNetwork?: unknown }).toolsNetwork = directive;
+
+    await runValidate(ctx, scanners);
+
+    expect(scanTflint).toHaveBeenCalledTimes(1);
+    expect(scanTflint.mock.calls[0]?.[1]).toBe(directive);
   });
 });
 

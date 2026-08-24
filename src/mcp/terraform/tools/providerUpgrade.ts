@@ -196,13 +196,19 @@ function buildNote(results: PackResult[], needsHuman: number): string {
   return parts.join(" ");
 }
 
+// derived from the registry so a new pack can't be shipped invisible to the
+// model reading this description (aws v5→v6 and google v6→v7 once were).
+const PACK_LIST = BUILTIN_TRANSFORM_PACKS.map(
+  (p) => `${p.provider} v${p.from_major}→v${p.to_major}`,
+).join(", ");
+
 export function TerraformProviderUpgradeTool(ctx: LocalToolContext) {
   return tool({
     name: "terraform_provider_upgrade",
     description:
       "Codified provider-major migrations (transform packs). Reads the pinned provider majors from " +
-      "`required_providers`, selects the built-in pack for that major boundary (azurerm v3→v4, " +
-      "cloudflare v4→v5), and reports every documented breaking change this configuration actually " +
+      `\`required_providers\`, selects the built-in pack for that major boundary (${PACK_LIST}), ` +
+      "and reports every documented breaking change this configuration actually " +
       "contains: renamed and removed arguments, removed resource types, newly-required arguments, and " +
       "provider-block changes — each with the file it is in. Call it BEFORE editing when raising a " +
       "provider major. Two things it tells you that nothing else does: which changes MOVE STATE (those " +

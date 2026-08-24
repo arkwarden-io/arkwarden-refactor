@@ -11,7 +11,7 @@ import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityConte
 import { rejectIfLeadingDash } from "#app/mcp/git";
 import { commentableLinesForFile } from "#app/mcp/review";
 import { execute, tool } from "#app/mcp/shared";
-import { fenceUntrusted } from "#app/mcp/untrustedContent";
+import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { createChangeImpactArtifact } from "#app/utils/changeImpact";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
@@ -834,8 +834,13 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     return {
       success: true,
       number: prResponse.data.number,
-      title: prResponse.data.title,
-      body: prResponse.data.body,
+      // LLM01. Title and body are author-written free text — on a fork PR the
+      // most natural injection surface of all, and strictly more attacker-
+      // shaped than the commit subjects fenced below. Neutralised/fenced the
+      // same way: the short title loses structure, the long body keeps its
+      // line structure inside a fence.
+      title: neutralizeMarkup(prResponse.data.title),
+      body: prResponse.data.body ? fenceUntrusted("PR body", prResponse.data.body) : null,
       base: pr.baseRef,
       localBranch: `pr-${pull_number}`,
       remoteBranch: `refs/heads/${pr.headRef}`,

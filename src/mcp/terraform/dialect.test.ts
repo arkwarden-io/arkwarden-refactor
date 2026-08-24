@@ -122,6 +122,26 @@ describe("findDialectMarkers — Terraform-exclusive constructs", () => {
     expect(m?.dialect).toBe("terraform");
     expect(m?.feature).toBe("action-trigger");
   });
+
+  /**
+   * THE false-positive for the action half. Plenty of resource bodies nest an
+   * UNLABELLED `action {}` block — aws_wafv2_web_acl rules being the everyday
+   * case — and a declaration is `action "<type>" "<name>" {}`, two labels.
+   * Counting the nested form would flag an ordinary WAF rule as a
+   * Terraform-1.14 marker and block its push into an OpenTofu-marked repo.
+   */
+  it("never fires on an unlabelled action block nested in a resource", () => {
+    const hcl = `resource "aws_wafv2_web_acl" "acl" {
+  rule {
+    name     = "rate-limit"
+    priority = 1
+    action {
+      block {}
+    }
+  }
+}`;
+    expect(findDialectMarkers(hcl, "main.tf")).toEqual([]);
+  });
 });
 
 describe("findShadowPairs", () => {
