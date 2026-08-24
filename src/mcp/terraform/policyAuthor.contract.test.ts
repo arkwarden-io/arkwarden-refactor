@@ -1,26 +1,35 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
 import {
   evaluateSpec,
   type PolicyRuleSpec,
   selfTestSpec,
   validateSpec,
-} from "#app/mcp/terraform/policyAuthor";
+} from "@infraweaver-io/policy-spec/spec";
+import { describe, expect, it } from "vitest";
 
 /**
  * §5.2 cross-repo contract — the ENGINE side.
  *
- * `contracts/policy-rule-selftest.json` pins the rule-spec semantics that this
- * module and the Cloud's `policy-rule-spec.ts` must agree on. The Cloud refuses
- * a vacuous rule when a compliance officer saves it; this module refuses one
- * when the agent tries to emit it. If the two ever disagree, an org can store a
- * rule the engine would never have emitted — a policy that reads as enforced and
- * denies nothing, which is the single failure mode §5.2 exists to prevent.
+ * `contracts/policy-rule-selftest.json` pins the rule-spec semantics. Both sides
+ * used to carry their own implementation of them and this fixture was what held
+ * the two together; `@infraweaver-io/policy-spec` now declares them once, so what
+ * this file tests changed with it. It is an ACCEPTANCE test on the installed
+ * package: the version this engine resolves still answers every pinned case the
+ * way the contract says.
  *
- * Both repos carry their own copy of the fixture and both read their own, so a
- * one-sided change fails a test rather than drifting silently. See
- * `contracts/README.md`.
+ * That is not redundant with the package's own suite, which tests source in its
+ * workspace. This tests the built artifact this repo actually imports, at the
+ * version the lockfile pins — which is what a bad upgrade would break.
+ *
+ * The stake is unchanged: the Cloud refuses a vacuous rule when a compliance
+ * officer saves it; the engine refuses one when the agent tries to emit it. If
+ * the two disagree, an org stores a rule the engine will never emit — a policy
+ * that reads as enforced and denies nothing.
+ *
+ * DO NOT DELETE THE FIXTURE. The package's `spec.test.ts` reads it from this
+ * checkout as one of its two sibling corpora, so removing it here silently
+ * narrows that suite instead of failing anything. See `contracts/README.md`.
  */
 
 type ContractCase = {

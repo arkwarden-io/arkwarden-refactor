@@ -71,21 +71,29 @@ develop against unreleased package changes, temporarily flip a specifier back to
 
 **Hand-synced with the Cloud repo — change one, change both:**
 
-- `src/mcp/frameworks.ts` ⇄ UI `src/features/crosswalk/pack.ts` — framework registry.
-  Pinned from both sides by `contracts/frameworks.json` (`revision` is auditor-facing
-  and has drifted before; `reviewed` is deliberately NOT pinned — the two layers are
-  re-reviewed independently). An engine entry with no Cloud pack rows goes in the
-  fixture's `engine_only` list, or the contract test fails.
-- `src/utils/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts` — the report wire
-  contract. Pinned from both sides by `contracts/report-wire.json` (enums, field
-  names and caps). **Apply the Cloud side FIRST**: the server rejects a value its
-  enum does not carry, and a report is a full snapshot, so a drift 400s every
-  customer's run at once.
+- ~~`src/mcp/frameworks.ts` ⇄ UI `src/features/crosswalk/pack.ts`~~ — **retired.** The
+  framework registry is `@infraweaver-io/crosswalk`; this module attaches only its own
+  `reviewed` dates and throws on a framework the package does not carry.
+  `contracts/frameworks.json` stays as an acceptance test on the installed package —
+  and because the package's own suite reads THIS checkout's copy, so deleting it
+  narrows that suite silently. An engine entry with no Cloud pack rows still goes in
+  the fixture's `engine_only` list.
+- ~~`src/utils/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts`~~ — **retired.** Both
+  sides build their enums, field lists and caps from `@infraweaver-io/report-contract`;
+  `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
+  is unchanged**: the server rejects a value its enum does not carry, and a report is a
+  full snapshot, so a drift 400s every customer's run at once. Order is Cloud → package
+  → engine. NOTE the engine keeps its OWN `capWire`: the package's clips silently, this
+  one leaves a `…` so a truncated field cannot read as a complete one.
 - `contracts/cloud-suppressions.infraweaver.yml` — committed in BOTH repos; see
   `contracts/README.md`.
-- `src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/features/app/policy-rule-spec.ts` —
-  the §5.2 rule-spec semantics; pinned from both sides by
-  `contracts/policy-rule-selftest.json`.
+- ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/features/app/policy-rule-spec.ts`~~ —
+  **retired.** The rule-spec semantics are `@infraweaver-io/policy-spec`; this module
+  keeps only the emitters (Rego, tfpolicy HCL, plan fixture). The theme vocabulary came
+  with it — `authorPolicy` advertises `CROSSWALK_THEMES`, and `crosswalk.test.ts` pins
+  it against this engine's `THEME_TO_NIST` keys, which is what turns a theme into a
+  control citation. `contracts/policy-rule-selftest.json` stays for the same two reasons
+  as `frameworks.json`.
 - `src/brand.ts` `DOC_LINKS` ⇄ UI `src/app/[locale]/(marketing)/docs/{models,
   configuration}/page.tsx` heading ids — the deep links this engine prints into
   CI logs and PR comments. Pinned from both sides by `contracts/doc-links.json`;

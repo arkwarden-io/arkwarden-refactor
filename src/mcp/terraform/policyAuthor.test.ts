@@ -1,22 +1,24 @@
-import { describe, expect, it } from "vitest";
-import { THEME_TO_NIST } from "#app/mcp/crosswalk";
 import {
   authoredRuleId,
   buildFixtures,
-  emitPlanFixture,
-  emitPolicyHcl,
-  emitPolicyTestHcl,
-  emitRego,
   evaluateSpec,
   nestValue,
   POLICY_OPERATORS,
   type PolicyOperator,
   type PolicyRuleSpec,
-  policyHclFidelity,
   resolvePath,
   selfTestSpec,
   validateSpec,
   valueSatisfies,
+} from "@infraweaver-io/policy-spec/spec";
+import { describe, expect, it } from "vitest";
+import { THEME_TO_NIST } from "#app/mcp/crosswalk";
+import {
+  emitPlanFixture,
+  emitPolicyHcl,
+  emitPolicyTestHcl,
+  emitRego,
+  policyHclFidelity,
 } from "#app/mcp/terraform/policyAuthor";
 import { PolicyAuthorTool } from "#app/mcp/terraform/tools/authorPolicy";
 

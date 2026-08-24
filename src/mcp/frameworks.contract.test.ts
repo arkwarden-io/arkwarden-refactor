@@ -11,24 +11,29 @@ import {
 /**
  * Framework registry contract — the ENGINE side.
  *
- * `contracts/frameworks.json` pins the registry metadata this module shares with
- * the Cloud pack (infraweaver-ui `src/features/crosswalk/pack.ts`). Before this
- * fixture the seam was pinned from ONE side only: the Cloud test restated the
- * engine's revision strings in a hardcoded map, so an engine-side edit failed
- * nothing in this repo and the drift only surfaced if someone happened to run the
- * Cloud suite.
+ * The registry metadata this module shares with the Cloud pack (infraweaver-ui
+ * `src/features/crosswalk/pack.ts`) is `@infraweaver-io/crosswalk` — declared
+ * once, resolved by both. `FRAMEWORKS` here is that registry with this repo's own
+ * `reviewed` dates attached, so the two sides can no longer hold different values
+ * for a framework at all.
+ *
+ * What this file still tests is the UPGRADE. `contracts/frameworks.json` pins the
+ * metadata this engine ships, so a package version that quietly changes a
+ * `revision` or a `licence` fails here rather than reaching an auditor.
  *
  * `revision` is the field that matters most. It is the auditor-facing provenance
  * string naming the instrument revision a mapping was authored against, so two
- * sides stating different values is a compliance defect rather than a cosmetic
- * one — and it has drifted before (the engine carried the subset it emits while
- * the pack carried the authored scope).
+ * values for it is a compliance defect rather than a cosmetic one — and it drifted
+ * before the package existed (the engine carried the subset it emits while the
+ * pack carried the authored scope).
  *
- * `reviewed` is deliberately NOT pinned: the two layers are re-reviewed
- * independently and legitimately carry different dates.
+ * `reviewed` is deliberately NOT shared: this one means when the registry ENTRY
+ * was last checked, the Cloud's means when that framework's MAPPING was, and the
+ * layers are re-reviewed independently.
  *
- * Both repos carry their own copy and each side's test reads its own, so the guard
- * is real in an isolated CI run. See `contracts/README.md`.
+ * DO NOT DELETE THE FIXTURE. The crosswalk package's own test reads it from this
+ * checkout as one of its two sibling corpora, so removing it here silently narrows
+ * that suite instead of failing anything. See `contracts/README.md`.
  */
 
 const CONTRACT_PATH = fileURLToPath(new URL("../../contracts/frameworks.json", import.meta.url));

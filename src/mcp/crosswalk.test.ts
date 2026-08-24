@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { CROSSWALK_THEMES } from "@infraweaver-io/crosswalk/themes";
 import { describe, expect, it } from "vitest";
 import {
   assertCrosswalkIntegrity,
@@ -452,25 +453,17 @@ describe("crosswalk hub (§5.14): NIST 800-53 spine + CSF 2.0 pivot", () => {
   });
 
   it("every canonical theme has a hub row of well-formed 800-53 ids", () => {
-    // the 13 canonical themes — the front layer the hub rides behind.
-    const themes = [
-      "encryption-at-rest",
-      "encryption-in-transit",
-      "public-exposure",
-      "least-privilege",
-      "logging-audit",
-      "backup-resilience",
-      "secrets-management",
-      "network-segmentation",
-      "mfa-strong-auth",
-      "patch-currency",
-      "container-hardening",
-      "resource-governance",
-      // the governance band of the native rule pack (action triggers, dynamic
-      // destroy protection) — change-control facts, not misconfigurations.
-      "change-control",
-    ];
-    expect(Object.keys(THEME_TO_NIST).sort()).toEqual([...themes].sort());
+    // The theme list is `@infraweaver-io/crosswalk`, shared with the Cloud, and this
+    // is the seam that keeps it honest from THIS side. An authored rule's theme is
+    // validated against that vocabulary; the control citation it earns comes from
+    // `THEME_TO_NIST` here. A theme in the vocabulary with no hub row would validate
+    // and then cite nothing — a rule that passes review and evidences no control —
+    // and a hub row outside the vocabulary is a mapping no author can reach.
+    //
+    // `change-control` is in both because it is the governance band of the native
+    // rule pack (action triggers, dynamic destroy protection): change-control facts,
+    // not misconfigurations.
+    expect(Object.keys(THEME_TO_NIST).sort()).toEqual([...CROSSWALK_THEMES].sort());
     for (const [theme, ids] of Object.entries(THEME_TO_NIST)) {
       expect(ids.length, `theme ${theme} must anchor to the spine`).toBeGreaterThan(0);
       for (const id of ids) expect(id).toMatch(/^[A-Z]{2}-\d+(\(\d+\))?$/);

@@ -1,44 +1,34 @@
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { reportWireContract } from "@infraweaver-io/report-contract/contract";
 import { describe, expect, it, vi } from "vitest";
 import { emittableControlIds } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
-import {
-  buildReportBody,
-  CLOUD_POSTURES,
-  CLOUD_RUN_MODES,
-  derivePosture,
-  REFACTOR_VERDICTS,
-} from "#app/utils/cloudReport";
+import { buildReportBody, derivePosture } from "#app/utils/cloudReport";
 
 /**
  * Report wire contract — the ENGINE side.
  *
- * `contracts/report-wire.json` pins the enum sets, field names and caps that this
- * module and the Cloud's `reportSchema` (infraweaver-ui `src/features/api/
- * schemas.ts`) must agree on. Until this fixture existed the seam was held
- * together by a "change one, change both" line in two CLAUDE.md files and nothing
- * else — the Cloud's own note read "No automated cross-check; keep the enums
- * aligned by hand."
+ * The enum sets, field names and caps that this module and the Cloud's
+ * `reportSchema` (infraweaver-ui `src/features/api/schemas.ts`) must agree on are
+ * `@infraweaver-io/report-contract`. Both repos build from it, so the seam is no
+ * longer two declarations held together by a fixture — and
+ * `contracts/report-wire.json` is gone from both, because a committed copy beside
+ * the package that generates it is exactly the second source of truth the fixture
+ * existed to prevent.
+ *
+ * What this file still tests is everything the shared declaration cannot state:
+ * that `buildReportBody` emits no key outside `WIRE_FIELDS`, that it truncates to
+ * the shared caps, that the control ids this engine can actually emit are the ones
+ * the contract lists, and that `derivePosture` agrees with the Cloud's copy of the
+ * same predicate.
  *
  * The failure this closes is not subtle. The engine POSTs a full snapshot; a value
  * the Cloud's enum does not carry fails the run insert, and it fails it for every
  * customer at once, discovered in production rather than in CI. A field RENAMED on
  * one side is quieter and worse: the value simply stops arriving, and the
  * dashboard shows a blank column that reads as "nothing to report".
- *
- * Both repos carry their own copy and each side's test reads its own, so the guard
- * is real in an isolated CI run. See `contracts/README.md`.
  */
-
-const CONTRACT_PATH = fileURLToPath(new URL("../../contracts/report-wire.json", import.meta.url));
-
-// The Cloud UI's copy, only when it's checked out as a sibling (local dev).
-const SIBLING_CONTRACT = fileURLToPath(
-  new URL("../../../infraweaver-ui/contracts/report-wire.json", import.meta.url),
-);
 
 type ReportWireContract = {
   version: number;
@@ -48,7 +38,8 @@ type ReportWireContract = {
   limits: Record<string, number | string>;
 };
 
-const contract = JSON.parse(readFileSync(CONTRACT_PATH, "utf-8")) as ReportWireContract;
+// The package IS the contract — no file to read, nothing to keep in step.
+const contract = reportWireContract() as unknown as ReportWireContract;
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -92,21 +83,13 @@ describe("report wire contract — engine side", () => {
     expect(Object.keys(contract.limits).length).toBeGreaterThanOrEqual(8);
   });
 
-  it("the run_mode enum matches the contract exactly, in order", () => {
-    expect(
-      [...CLOUD_RUN_MODES],
-      "engine CLOUD_RUN_MODES differs from contracts/report-wire.json — apply the Cloud " +
-        "run_mode enum FIRST, then update the contract and both repos' copies.",
-    ).toEqual(contract.enums.run_mode);
-  });
-
-  it("the posture enum matches the contract", () => {
-    expect([...CLOUD_POSTURES].sort()).toEqual([...(contract.enums.posture ?? [])].sort());
-  });
-
-  it("the refactor verdict enum matches the contract exactly, in order", () => {
-    expect([...REFACTOR_VERDICTS]).toEqual(contract.enums.equivalence_verdict);
-  });
+  // There used to be three tests here comparing CLOUD_RUN_MODES / CLOUD_POSTURES /
+  // REFACTOR_VERDICTS against the fixture. They are gone rather than retargeted:
+  // those names are now re-exports OF the contract, so the assertions would read
+  // as drift guards while being incapable of failing — which is worse than no
+  // test, because it makes the seam look watched. What can still drift is the
+  // BEHAVIOUR below: which values this engine actually emits, and whether it
+  // truncates to the shared caps.
 
   it("every control id the engine can emit is in the contract", () => {
     // Equality, not containment, in BOTH directions. A new mapping that never
@@ -116,8 +99,8 @@ describe("report wire contract — engine side", () => {
     // to read as "passing" on the strength of nothing at all.
     expect(
       emittableControlIds(),
-      "the engine's emittable compliance[] control ids differ from contracts/report-wire.json — " +
-        "add the Cloud pack rows FIRST, then regenerate the contract in both repos.",
+      "the engine's emittable compliance[] control ids differ from @infraweaver-io/report-contract — " +
+        "add the Cloud pack rows FIRST, then the package, then bump this engine.",
     ).toEqual(contract.control_ids);
   });
 
@@ -225,9 +208,7 @@ describe("report wire contract — emitted body", () => {
   it("emits no top-level key the Cloud schema does not carry", () => {
     const allowed = new Set(contract.fields.report);
     for (const key of Object.keys(widestBody())) {
-      expect(allowed.has(key), `report key "${key}" is not in contracts/report-wire.json`).toBe(
-        true,
-      );
+      expect(allowed.has(key), `report key "${key}" is not in the shared contract`).toBe(true);
     }
   });
 
@@ -276,33 +257,4 @@ describe("report wire contract — emitted body", () => {
     const body = buildReportBody(toolState({ lastScanConcerns: many }));
     expect(body.findings.length).toBe(contract.limits.findings);
   });
-});
-
-// The fixture is committed in BOTH repos so each side's contract test is a real gate
-// in its own isolated CI (see contracts/README.md). Two copies can diverge, so when
-// the Cloud UI is checked out as a sibling — local dev, the only place this contract
-// is actually edited — assert the copies are byte-identical. Skips in isolated CI,
-// with the marker below so a skipped run isn't mistaken for a passing guarantee.
-const siblingPresent = existsSync(SIBLING_CONTRACT);
-const norm = (s: string) => s.replaceAll("\r\n", "\n").trimEnd();
-
-describe.skipIf(!siblingPresent)("cross-repo contract copies", () => {
-  it("this repo's contract is byte-identical to the Cloud UI's copy", () => {
-    expect(
-      norm(readFileSync(SIBLING_CONTRACT, "utf8")),
-      "contracts/report-wire.json differs between infraweaver-action and infraweaver-ui — " +
-        "update both copies in the same change.",
-    ).toBe(norm(readFileSync(CONTRACT_PATH, "utf8")));
-  });
-});
-
-describe("cross-repo contract drift guard", () => {
-  it(
-    siblingPresent
-      ? "ran against the sibling infraweaver-ui checkout"
-      : "skipped (no ../infraweaver-ui sibling)",
-    () => {
-      expect(typeof siblingPresent).toBe("boolean");
-    },
-  );
 });

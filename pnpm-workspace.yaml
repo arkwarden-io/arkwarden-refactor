@@ -38,9 +38,18 @@ overrides:
 # delete it in the next change that touches this file — a dependency bump replaces
 # the entry so the new version is re-reviewed before it is exempted.
 #
+# The gate also verifies the PRE-UPDATE lockfile, so bumping a package whose OLD
+# version is itself still inside its window needs both versions exempted for the
+# duration of the bump, then the old entry pruned once the lockfile no longer
+# names it. Registry publish timestamps are authoritative, not git tag dates.
+#
 # Live entries (delete once aged out):
-#   fastmcp@4.16.5                    — published 2026-08-19T00:39Z
-#   @anthropic-ai/claude-code@2.1.235 — platform binaries published up to 2026-08-18T19:52Z
-#   @infraweaver-io/{core@0.1.0,attest@0.1.1} — published 2026-08-18T21:02Z
-#   @infraweaver-io/{ci,models,sandbox}@0.1.2 — published 2026-08-19 (release #2)
-minimumReleaseAgeExclude: [ fastmcp@4.16.5, '@anthropic-ai/claude-code@2.1.235', '@anthropic-ai/claude-code-darwin-arm64@2.1.235', '@anthropic-ai/claude-code-darwin-x64@2.1.235', '@anthropic-ai/claude-code-linux-arm64-musl@2.1.235', '@anthropic-ai/claude-code-linux-arm64@2.1.235', '@anthropic-ai/claude-code-linux-x64-musl@2.1.235', '@anthropic-ai/claude-code-linux-x64@2.1.235', '@anthropic-ai/claude-code-win32-arm64@2.1.235', '@anthropic-ai/claude-code-win32-x64@2.1.235', '@infraweaver-io/core@0.1.0', '@infraweaver-io/attest@0.1.1', '@infraweaver-io/ci@0.1.2', '@infraweaver-io/models@0.1.2', '@infraweaver-io/sandbox@0.1.2' ]
+#   @infraweaver-io/{attest@0.1.3,ci@0.1.4,sandbox@0.1.4} — published 2026-08-23T19:00Z
+#   @infraweaver-io/core@0.1.1                            — published 2026-08-23T19:00Z
+#   @infraweaver-io/{crosswalk@1.0.0,report-contract@0.1.2} — published 2026-08-24T07:19Z
+#   @infraweaver-io/policy-spec@1.0.0                     — published 2026-08-24T07:19Z
+#
+# Pruned 2026-08-24 (aged past 24h): fastmcp@4.16.5, @anthropic-ai/claude-code@2.1.235
+# and its platform binaries, @infraweaver-io/models@0.1.2, and the four
+# @infraweaver-io versions this change replaced.
+minimumReleaseAgeExclude: [ '@infraweaver-io/attest@0.1.3', '@infraweaver-io/ci@0.1.4', '@infraweaver-io/core@0.1.1', '@infraweaver-io/crosswalk@1.0.0', '@infraweaver-io/policy-spec@1.0.0', '@infraweaver-io/report-contract@0.1.2', '@infraweaver-io/sandbox@0.1.4' ]

@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import * as core from "@actions/core";
 import { parseRetryAfter, retry } from "@infraweaver-io/core/retry";
+import type {
+  Posture as CloudPosture,
+  EquivalenceVerdict as RefactorVerdict,
+} from "@infraweaver-io/report-contract/enums";
+import { RUN_MODES as WIRE_RUN_MODES } from "@infraweaver-io/report-contract/enums";
+import { WIRE_LIMITS } from "@infraweaver-io/report-contract/limits";
 import { PRODUCT_NAME } from "#app/brand";
 import { CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
@@ -56,61 +62,38 @@ export async function resolveCloudCredential(
  * App path reports differently and standalone OSS runs don't report at all.
  *
  * The wire shape matches infraweaver-ui `reportSchema`
- * (src/features/api/schemas.ts) — kept in sync by hand across the action ⇄ cloud
- * JSON boundary (the two codebases can't share types).
+ * (src/features/api/schemas.ts). It is no longer kept in step by hand: both sides
+ * build their vocabularies and caps from `@infraweaver-io/report-contract`, so a
+ * value one side does not carry fails to type-check rather than 400ing a run.
  */
 
-/** The postures the Cloud accepts, mirrors infraweaver-ui `reportSchema.posture`.
- *  A const array rather than a bare union so the cross-repo contract test can
- *  compare the SET, not just assert that a type exists. */
-export const CLOUD_POSTURES = ["clean", "advisory", "action-required"] as const;
+export type {
+  EquivalenceVerdict as RefactorVerdict,
+  Posture as CloudPosture,
+} from "@infraweaver-io/report-contract/enums";
+/**
+ * The wire vocabularies, from `@infraweaver-io/report-contract` — the same
+ * declaration the Cloud validates against, so the two cannot hold different sets.
+ *
+ * Re-exported under this module's existing names because they read better at the
+ * call sites here: `CLOUD_*` says "the shape the server accepts", which is the
+ * distinction that matters when you are building a request body.
+ *
+ * ADDING A VALUE IS STILL A CLOUD-FIRST CHANGE. The server rejects a value its
+ * enum does not carry, and a report is a whole snapshot rather than a delta, so a
+ * value the Cloud has not deployed yet does not degrade one field — it 400s every
+ * customer's run at once. Publish the Cloud's enum, then the package, then bump
+ * the engine.
+ */
+export {
+  EQUIVALENCE_VERDICTS as REFACTOR_VERDICTS,
+  POSTURES as CLOUD_POSTURES,
+  RUN_MODES as CLOUD_RUN_MODES,
+} from "@infraweaver-io/report-contract/enums";
 
-export type CloudPosture = (typeof CLOUD_POSTURES)[number];
-
-// The Cloud `run_mode` enum. The engine's mode NAME is title-cased ("Remediate"),
-// so it must be lowered to the enum value or the server's run insert rejects it.
-// NOTE: "generate" was removed with infra-generation (2026-06-22) — the engine can no
-// longer select that mode, so it's dropped here too. "review" stays: the generic
-// PR-review surface is still reachable (IncrementalReview / select_mode). "refactor"
-// is the behaviour-preserving modularise verb (its proof rides in run.refactor below).
-// The 2026-06-27 CI verbs (PolicyGate/UpdateDependencies/ModernizeDeprecated/
-// CostOptimization) and the read-only posture verbs DriftDetect/ComplianceAudit
-// lower 1:1 onto matching Cloud enum values — apply the Cloud run_mode enum +
-// reportSchema additions BEFORE deploying this, or the run insert rejects.
-// DASH-1 (2026-08-01) reversed the old "PR-review surfaces report as undefined"
-// decision for IncrementalReview and its siblings. That reasoning held only while
-// the Cloud had nowhere to PUT a PR-scoped run: dropping the mode meant such a run
-// was indistinguishable from a misconfigured one. The Cloud now groups runs by
-// pull request, so the mode is the thing that makes the grouping legible.
-// (TerraformCodeReview remains absent — it is a review SURFACE reachable inside
-// other modes rather than a verb a workflow selects.)
-export const CLOUD_RUN_MODES = [
-  "remediate",
-  "assess",
-  "review",
-  "refactor",
-  "remediate-refactor",
-  "policygate",
-  "updatedependencies",
-  "modernizedeprecated",
-  "costoptimization",
-  "driftdetect",
-  "complianceaudit",
-  // DASH-1 the PR-scoped verbs. These shipped long before they had anywhere to
-  // land: they reported as an UNKNOWN mode, so `normalizeMode` dropped them and
-  // the Cloud recorded the run with no mode at all — a SummarizePr run was
-  // indistinguishable from a misconfigured one. Apply the Cloud enum values
-  // BEFORE the engine that emits them, as with every addition above.
-  "summarizepr",
-  "incrementalreview",
-  "addressreviews",
-  "resolveconflicts",
-] as const;
-
-// Exported as an ARRAY above (not the Set) so the cross-repo contract test can
-// compare it against `contracts/report-wire.json` in order. The Set is the lookup
-// `normalizeMode` uses.
-const RUN_MODES: ReadonlySet<string> = new Set<string>(CLOUD_RUN_MODES);
+// The lookup `normalizeMode` uses. The exported array above is the contract; this
+// is only its membership test.
+const RUN_MODE_SET: ReadonlySet<string> = new Set<string>(WIRE_RUN_MODES);
 
 // engine mode names that don't lower-case 1:1 onto the Cloud enum. The combined
 // verb "RemediateAndRefactor" reports as "remediate-refactor" (its refactor proof
@@ -169,20 +152,8 @@ function normalizeMode(mode: string | undefined): string | undefined {
   if (!mode) return undefined;
   const m = mode.toLowerCase();
   const aliased = RUN_MODE_ALIASES[m] ?? m;
-  return RUN_MODES.has(aliased) ? aliased : undefined;
+  return RUN_MODE_SET.has(aliased) ? aliased : undefined;
 }
-
-/** the Cloud-bound refactor (modularise) verdicts, mirrors infraweaver-ui
- *  reportSchema.run.refactor.equivalence_verdict. Declared as a const array so the
- *  cross-repo contract test can compare the set itself, not just a type. */
-export const REFACTOR_VERDICTS = [
-  "equivalence-proven",
-  "equivalence-failed",
-  "equivalence-unverifiable",
-  "proposed-unproven",
-] as const;
-
-export type RefactorVerdict = (typeof REFACTOR_VERDICTS)[number];
 
 /**
  * The refactor (modularise) proof for the Cloud report, or undefined on a
@@ -232,23 +203,24 @@ function textualHint(hint: string | null | undefined): string | undefined {
   return trimmed;
 }
 
-// The server's per-field zod caps (infraweaver-ui reportFindingSchema — hand-synced).
-// Mirrored HERE because the server's `findings` array has no `.catch()`: one
-// oversize string (an external-feed title, a giant validate `detail`, a long
-// inline waiver reason) would 400 the entire snapshot. Truncating the field
-// keeps the report deliverable; losing the tail of one string beats losing
-// the whole scan.
-const WIRE_CAPS = {
-  rule_id: 256,
-  evidence: 2000,
-  file: 1024,
-  code_snippet: 2000,
-  remediation_hint: 2000,
-  doc_url: 2048,
-  suppression_reason: 500,
-  suppression_expires: 32,
-} as const;
+// The server's per-field caps, from the shared contract rather than restated.
+// Truncating HERE is what keeps a report deliverable: the server's `findings`
+// array has no `.catch()`, so one oversize string (an external-feed title, a giant
+// validate `detail`, a long inline waiver reason) would 400 the entire snapshot.
+// Losing the tail of one string beats losing the whole scan — and an engine cap
+// ABOVE the Cloud's does not clip a field, it fails the request, which is the
+// asymmetry that makes one shared number worth more than two agreeing ones.
+const WIRE_CAPS = WIRE_LIMITS;
 
+/**
+ * Truncate to a cap, leaving a MARKER that truncation happened.
+ *
+ * Deliberately not the package's `capWire`, which clips silently. Both respect
+ * the cap; only this one lets a reader tell that the tail is missing. A clipped
+ * evidence string with no marker reads as the whole finding, which is the same
+ * class of quiet wrongness the caps exist to avoid — so the marker stays here
+ * until the shared helper carries one.
+ */
 function capWire(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
@@ -261,7 +233,7 @@ function capWireOpt(text: string | undefined, max: number): string | undefined {
  *  for tests; pure (reads only `toolState` + GitHub env). */
 export function buildReportBody(toolState: ToolState) {
   const concerns = scanSessionOf(toolState).lastScanConcerns ?? [];
-  const findings = concerns.slice(0, 2000).map((c) => ({
+  const findings = concerns.slice(0, WIRE_CAPS.findings).map((c) => ({
     concern_id: c.id,
     concern_key: concernKeyOf(c),
     source: c.source,
@@ -351,17 +323,19 @@ export function buildReportBody(toolState: ToolState) {
   // an org can carry a `#checkov:skip` that hides a real issue indefinitely and
   // see nothing anywhere. Capped like `findings` so a pathological tree can't
   // make the report unbounded.
-  const orphanNativeSkips = (session.orphanNativeSkips ?? []).slice(0, 500).map((s) => ({
-    file: s.file,
-    line: s.line,
-    tool: s.tool,
-    rule: s.rule,
-    // LLM01 / stored-XSS class: `reason` is the free text after the colon in a
-    // comment in the customer's own source. It is rendered as text, never HTML,
-    // and never interpolated into a prompt without the untrusted-data notice.
-    reason: s.reason,
-    expires: s.expires ?? undefined,
-  }));
+  const orphanNativeSkips = (session.orphanNativeSkips ?? [])
+    .slice(0, WIRE_CAPS.orphan_native_skips)
+    .map((s) => ({
+      file: s.file,
+      line: s.line,
+      tool: s.tool,
+      rule: s.rule,
+      // LLM01 / stored-XSS class: `reason` is the free text after the colon in a
+      // comment in the customer's own source. It is rendered as text, never HTML,
+      // and never interpolated into a prompt without the untrusted-data notice.
+      reason: s.reason,
+      expires: s.expires ?? undefined,
+    }));
   return {
     commit_sha: process.env.GITHUB_SHA || undefined,
     posture: derivePosture(concerns),

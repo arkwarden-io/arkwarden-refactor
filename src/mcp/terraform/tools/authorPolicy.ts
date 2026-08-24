@@ -1,28 +1,36 @@
-import { type } from "arktype";
-import { PRODUCT_NAME } from "#app/brand";
-import { hubControlsForThemes, packControlsForThemes, THEME_TO_NIST } from "#app/mcp/crosswalk";
-import { execute, tool, toolOk } from "#app/mcp/shared";
+import { CROSSWALK_THEMES } from "@infraweaver-io/crosswalk/themes";
 import {
   AUTHORED_RULE_PREFIX,
   authoredRuleId,
+  POLICY_OPERATORS,
+  type PolicyRuleSpec,
+  selfTestSpec,
+  validateSpec,
+} from "@infraweaver-io/policy-spec/spec";
+import { type } from "arktype";
+import { PRODUCT_NAME } from "#app/brand";
+import { hubControlsForThemes, packControlsForThemes } from "#app/mcp/crosswalk";
+import { execute, tool, toolOk } from "#app/mcp/shared";
+import {
   emitPlanFixture,
   emitPolicyHcl,
   emitPolicyTestHcl,
   emitRego,
-  POLICY_OPERATORS,
-  type PolicyRuleSpec,
   planFixtureFileName,
   policyFileName,
   policyHclFidelity,
   policyTestFileName,
   regoFileName,
-  selfTestSpec,
-  validateSpec,
 } from "#app/mcp/terraform/policyAuthor";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
-const THEMES = Object.keys(THEME_TO_NIST).sort();
+/** The themes an author may cite, taken from the shared vocabulary `validateSpec`
+ *  checks against — never a second list, or the tool would advertise a theme the
+ *  gate then rejects. `crosswalk.test.ts` pins that vocabulary against this
+ *  engine's `THEME_TO_NIST` keys, which are what turn a theme into a control
+ *  citation. */
+const THEMES = [...CROSSWALK_THEMES];
 
 export const PolicyAuthorParams = type({
   id: type.string.describe(

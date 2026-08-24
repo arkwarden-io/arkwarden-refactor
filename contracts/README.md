@@ -39,16 +39,28 @@ sibling repo → run both suites.
 
 ## `policy-rule-selftest.json` — the §5.2 rule-spec semantics
 
-The second seam, and the only one that pins **logic** rather than a file format.
+The only fixture that pins **logic** rather than a file format — which is the
+case a fixture handles worst, because two implementations can pass every pinned
+case and still disagree on an input neither covers. There is now one
+implementation: `@infraweaver-io/policy-spec`.
 
 A compliance officer authors a policy rule as a closed SPEC (one resource type,
 one dotted attribute, one of twelve operators, a required `when_absent`). Both
-sides then have to agree on what that spec MEANS:
+sides have to agree on what that spec MEANS, and both now resolve the same
+package to decide it.
 
 | Side | Test | Asserts |
 |------|------|---------|
-| Cloud gate | `infraweaver-ui/tests/policy-rule-contract.test.ts` | `policy-rule-spec.ts` validates, evaluates and self-tests each case identically |
-| Engine emitter | `infraweaver-action/src/mcp/terraform/policyAuthor.contract.test.ts` | `policyAuthor.ts` reaches the same verdicts before it emits Rego |
+| The package | `infraweaver-packages/packages/policy-spec/src/spec.test.ts` | the shared implementation answers every case in **both** repos' copies of this fixture |
+| Engine emitter | `infraweaver-action/src/mcp/terraform/policyAuthor.contract.test.ts` | the package version this repo resolves still reaches every pinned verdict before it emits Rego |
+| Cloud gate | `infraweaver-ui/tests/policy-rule-contract.test.ts` | the same, plus `gateSpec` still refusing what it must |
+
+**The file stays committed in both repos.** The package's test reads both
+checkouts' copies and skips the ones that are absent, so deleting a copy narrows
+that suite silently rather than failing anything. The repo-side tests are now
+acceptance tests on the installed package — they catch a bad upgrade, which the
+package's own suite cannot, since it tests source in its workspace rather than
+the built artifact at the version a lockfile pins.
 
 **Why this one matters more than the YAML seam.** Rego fails *silently*: a rule
 referencing a field the plan JSON does not have is not an error, it is vacuously
@@ -69,31 +81,41 @@ update both sides in the same change.
 
 ---
 
-## `report-wire.json` — the report wire contract
+## report wire — RETIRED as a fixture, now `@infraweaver-io/report-contract`
 
 The seam every run crosses. The engine POSTs a full findings snapshot to
 `/api/repo/{owner}/{repo}/report`; the Cloud parses it with `reportSchema`.
 
+`contracts/report-wire.json` **no longer exists in either repo.** Both sides build
+their enums, field lists and caps from the package, so the vocabulary is one
+declaration rather than three copies. Keeping a committed copy beside the package
+that generates it would be the second source of truth the fixture existed to
+prevent.
+
 | Side | Test | Asserts |
 |------|------|---------|
-| Cloud schema | `infraweaver-ui/tests/report-wire-contract.test.ts` | `reportSchema` accepts exactly the pinned fields, enums and caps |
-| Engine emitter | `infraweaver-action/src/utils/cloudReport.contract.test.ts` | `buildReportBody` emits only pinned keys, and `CLOUD_RUN_MODES` / `REFACTOR_VERDICTS` / `CLOUD_POSTURES` match |
+| Cloud schema | `infraweaver-ui/tests/report-wire-contract.test.ts` | `reportSchema` carries every declared field and applies each cap to the right one |
+| Engine emitter | `infraweaver-action/src/utils/cloudReport.contract.test.ts` | `buildReportBody` emits only declared keys, truncates to the shared caps, and emits only control ids the contract lists |
 
-**Why this one is the most urgent of the six.** A report is a full snapshot, so a
-value the Cloud's enum does not carry fails the run insert — and it fails it for
-*every customer at once*, discovered in production rather than in CI. A field
-RENAMED on one side is quieter and worse: the value simply stops arriving, and
-the dashboard renders a blank column, which reads as "nothing to report" rather
-than as a fault.
+The three tests that used to compare `CLOUD_RUN_MODES` / `REFACTOR_VERDICTS` /
+`CLOUD_POSTURES` against the fixture are gone rather than retargeted: those names
+are now re-exports OF the contract, so the assertions would read as drift guards
+while being incapable of failing.
 
-**Apply the Cloud side FIRST.** The server rejects a value its enum does not
-carry, so an engine that emits a new mode before the Cloud accepts it breaks
-every run that selects it. Widen the schema, deploy, then update the contract,
-both copies, and the engine.
+**Why this seam is still the most urgent.** A report is a full snapshot, so a
+value the Cloud's enum does not carry fails the run insert — for *every customer
+at once*, discovered in production rather than in CI. A field RENAMED on one side
+is quieter and worse: the value simply stops arriving, and the dashboard renders a
+blank column, which reads as "nothing to report" rather than as a fault.
 
-**Caps are part of the contract.** The engine truncates to them before sending;
-the Cloud rejects above them. An engine cap ABOVE the Cloud's 400s the whole
-snapshot rather than trimming one field.
+**Apply the Cloud side FIRST**, unchanged by any of this. Widen the schema, deploy,
+then publish the package, then bump the engine.
+
+**Caps are part of the contract.** The engine truncates to them before sending; the
+Cloud rejects above them. An engine cap ABOVE the Cloud's 400s the whole snapshot
+rather than trimming one field. The engine keeps its own `capWire` on top of the
+shared numbers: the package's clips silently, the engine's leaves a `…` so a
+truncated field cannot be read as a complete one.
 
 ---
 
@@ -101,21 +123,31 @@ snapshot rather than trimming one field.
 
 The engine's `FRAMEWORKS` (indicative crosswalk narration) and the Cloud's
 `CROSSWALK_PACK` (the maintained subscription pack) describe the same frameworks.
+They no longer each declare them: the registry metadata is
+`@infraweaver-io/crosswalk`, and each side attaches it by id — a layer naming a
+framework the registry does not carry throws at module load.
 
 | Side | Test | Asserts |
 |------|------|---------|
-| Cloud pack | `infraweaver-ui/tests/crosswalk-pack.test.ts` | every pack framework matches the contract on all eight shared fields |
-| Engine registry | `infraweaver-action/src/mcp/frameworks.contract.test.ts` | `FRAMEWORKS` matches, and every entry is either shared or listed `engine_only` |
+| The package | `infraweaver-packages/packages/crosswalk/src/frameworks.test.ts` | `FRAMEWORKS` reproduces **both** repos' copies of this fixture |
+| Cloud pack | `infraweaver-ui/tests/crosswalk-pack.test.ts` | the pack that repo ships still matches the contract on all eight shared fields |
+| Engine registry | `infraweaver-action/src/mcp/frameworks.contract.test.ts` | the registry this repo ships still matches, and every entry is either shared or listed `engine_only` |
 
 `revision` is the field that matters most: it is the auditor-facing provenance
 string naming the instrument revision the mapping was authored against, so two
-sides stating different values is a compliance defect, not a cosmetic one. It has
-drifted before — the engine carried the subset it emits while the pack carried
+values for it is a compliance defect, not a cosmetic one. It drifted before the
+package existed — the engine carried the subset it emits while the pack carried
 the authored scope.
 
-`reviewed` is deliberately **not** pinned. The two layers are re-reviewed
-independently and legitimately carry different dates; pinning it would force a
-false lockstep.
+`reviewed` is deliberately **not** shared. The engine's means when the registry
+ENTRY (name, revision, licence classification) was last checked; the Cloud pack's
+means when that framework's MAPPING was last reviewed. The layers are re-reviewed
+independently, so one field would force a false lockstep — each side keeps its own.
+
+**The file stays committed in both repos** for the same reason as
+`policy-rule-selftest.json`: the package's test reads both checkouts and skips what
+is absent, and each repo's own test is now an acceptance check that a package
+upgrade did not quietly restate a `revision` or a `licence`.
 
 `engine_only` lists the starter frameworks the engine narrates with no Cloud pack
 rows. It exists so that a framework's absence from the pack is a recorded
