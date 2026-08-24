@@ -1,0 +1,55 @@
+{
+  "$comment": "DECLARED GROUND TRUTH — what is actually wrong in this fixture, authored by hand from the source, by canonical taxonomy class. A captured baseline records what the scanners SAID; this records what is TRUE, which is the only thing precision and recall can be measured against. Every class id here must exist in src/mcp/terraform/taxonomy.ts.",
+  "target": "fixtures/terraform-critical-multicloud",
+  "defects": [
+    {
+      "class": "aws-s3-encryption",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket.unencrypted",
+      "min_severity": "high",
+      "why": "no server-side encryption configuration on the bucket"
+    },
+    {
+      "class": "aws-sg-unrestricted-ingress",
+      "file": "main.tf",
+      "resource": "aws_security_group.wide_open",
+      "min_severity": "high",
+      "why": "port 22 ingress from 0.0.0.0/0"
+    },
+    {
+      "class": "aws-rds-encryption",
+      "file": "main.tf",
+      "resource": "aws_db_instance.unencrypted",
+      "min_severity": "high",
+      "why": "storage_encrypted omitted on a data-bearing instance (defaults false)"
+    },
+    {
+      "class": "aws-ebs-encryption",
+      "file": "main.tf",
+      "resource": "aws_ebs_volume.unencrypted",
+      "min_severity": "high",
+      "why": "encrypted = false"
+    },
+    {
+      "class": "azure-storage-min-tls",
+      "file": "main.tf",
+      "resource": "azurerm_storage_account.insecure",
+      "min_severity": "medium",
+      "why": "min_tls_version = TLS1_0"
+    },
+    {
+      "class": "azure-storage-container-public-access",
+      "file": "main.tf",
+      "resource": "azurerm_storage_account.insecure",
+      "min_severity": "high",
+      "why": "allow_nested_items_to_be_public = true"
+    },
+    {
+      "class": "azure-nsg-ssh-from-internet",
+      "file": "main.tf",
+      "resource": "azurerm_network_security_group.eval",
+      "min_severity": "high",
+      "why": "inbound SSH allowed from source_address_prefix = *"
+    }
+  ]
+}

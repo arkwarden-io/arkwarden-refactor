@@ -7,6 +7,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   BUILTIN_TRANSFORM_PACKS,
   indexProvenTransforms,
+  isPureRename,
   matchTransforms,
   packsForRequirements,
   type SchemaLookup,
@@ -159,6 +160,11 @@ export function runProviderUpgrade(ctx: LocalToolContext) {
         confidence: m.confidence,
         schema_agreement: m.schema_agreement,
         state_move: m.entry.state_move,
+        // `kind` describes how the IDENTIFIER moves and says nothing about the
+        // value, so `argument_renamed` alone is not "safe to rename" (#13h(c)).
+        // Emitted on every row rather than only where it is false: a field that
+        // appears only sometimes is one a reader learns to stop looking for.
+        pure_rename: isPureRename(m.entry),
         needs_human: m.needs_human,
         ...(m.needs_human_reason ? { needs_human_reason: m.needs_human_reason } : {}),
         ...(m.entry.value_change ? { value_change: m.entry.value_change } : {}),
@@ -187,7 +193,7 @@ function buildNote(results: PackResult[], needsHuman: number): string {
   }
   if (needsHuman > 0) {
     parts.push(
-      `${needsHuman} transform(s) MOVE STATE or force replacement. Do not apply them autonomously: a config-only edit there destroys and recreates live resources. Split them into a separate PR, label it \`needs-human\`, and say in the body exactly which resources are affected.`,
+      `${needsHuman} transform(s) MOVE STATE, force replacement, or need the VALUE changed and not just the name. Do not apply them autonomously: the first two destroy and recreate live resources, and the third is worse for being silent — it parses, validates and plans clean while meaning something else. Split them into a separate PR, label it \`needs-human\`, and say in the body exactly which resources are affected.`,
     );
   }
   parts.push(

@@ -33,7 +33,7 @@ or re-scan to observe. Both gates read one policy file published when the mode i
 embed the same glob matcher the push-time gates use, so the two layers cannot disagree.
 
 - **Path allow-list.** Writes are restricted to Terraform sources only:
-  `**/*.tf`, `**/*.tfvars`.
+  `**/*.tf`, `**/*.tfvars`, `**/*.tofu`.
   - With the `terratest` input enabled, the allow-list also permits the Terratest scaffold:
     `**/*_test.go`, `**/*.tftest.hcl`, `test/**`, `tests/**`, `go.mod`, `go.sum`.
   - With the `docs` input enabled, the allow-list also permits documentation:

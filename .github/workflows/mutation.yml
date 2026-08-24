@@ -17,13 +17,27 @@ name: Mutation tests
 # stryker.config.json surface stay put, and `workflow_dispatch` is the one-click
 # re-test when upstream lands support. Do not read this as a guardrail regression:
 #
-#   1. Stryker 9.6.1 is incompatible with TypeScript 7. Its sandbox
+#   1. Stryker is incompatible with TypeScript 7. Its sandbox
 #      TSConfigPreprocessor calls `ts.parseConfigFileTextToJson`, one of the
 #      legacy JS compiler APIs that the Go-native TS 7 removed (`typescript@7.0.2`
 #      exports neither it nor `readConfigFile`), so the run dies before any
-#      mutant executes. 9.6.1 IS the latest release — there is no version to
-#      upgrade to. THIS is the unblock condition: when a Stryker release supports
-#      TS 7, re-enable the `schedule` below and re-baseline `thresholds.break`.
+#      mutant executes.
+#
+#      RE-TESTED 2026-08-24 and STILL BLOCKED — but the old note's reasoning had
+#      gone stale, which is the part worth keeping. It said "9.6.1 IS the latest
+#      release, there is no version to upgrade to"; a major HAS shipped since, and
+#      `@stryker-mutator/core@10.0.0` is what this repo installs today. The
+#      conclusion survived the upgrade only by luck of the check being redone.
+#
+#      So the unblock condition is written as a COMMAND rather than as a wait,
+#      because "wait for upstream" is a claim nothing on our side ever refutes:
+#
+#        grep -r parseConfigFileTextToJson node_modules/@stryker-mutator/core/dist/
+#
+#      Empty output = the API is gone from Stryker's sandbox path = re-enable the
+#      `schedule` below, clear blocker (2), and re-baseline `thresholds.break`.
+#      Non-empty (today: ts-config-preprocessor.js:46) = still blocked, and the
+#      version in package.json is irrelevant to that answer.
 #   2. Bypassing (1) locally, the DRY RUN still fails: `refactor.test.ts`'s
 #      "refuses a vacuous pass…" case shells out to real git and reports
 #      `Command failed: git add -A` inside Stryker's sandbox copy. Needs the

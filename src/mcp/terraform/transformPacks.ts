@@ -113,7 +113,10 @@ export interface TransformEntry {
    * → `bgp_route_propagation_enabled` inverts the boolean, and a mechanical
    * rename would silently flip the routing behaviour of a live network while
    * `validate`, `plan` and every scanner stayed green. When this is set, the
-   * transform is never presented as a rename.
+   * transform is never presented as a rename — enforced, not asserted:
+   * {@link isPureRename} returns false and {@link transformNeedsHuman} returns
+   * true for every entry carrying it, so it can neither be applied unattended
+   * nor captured as fleet-proven.
    */
   value_change?: string;
   /** one line the agent can act on. */
@@ -236,7 +239,40 @@ export function transformNeedsHuman(entry: TransformEntry): {
       reason: "forces resource replacement — confirm the plan before shipping",
     };
   }
+  // #13h(c). The two branches above are the LOUD failures: state moves and
+  // replacements announce themselves in the plan. `value_change` is the quiet
+  // one, and it is the reason this branch exists at all — every entry carrying
+  // it is a case where copying the value across parses, validates, plans and
+  // passes every scanner while meaning something different on live
+  // infrastructure (`disable_bgp_route_propagation` → `bgp_route_propagation_enabled`
+  // reverses routing; `encrypted`'s default flipped; `deletion_protection`
+  // appeared). "Do not apply autonomously" is exactly what `needs_human` means,
+  // so it is recorded there rather than left to a reader noticing a prose field.
+  if (entry.value_change) {
+    return {
+      needs: true,
+      reason:
+        "the VALUE changes, not just the name — a mechanical edit here parses, validates and plans clean while meaning something different on live infrastructure",
+    };
+  }
   return { needs: false, reason: null };
+}
+
+/**
+ * Whether this entry is what it looks like: an identifier moving, value intact.
+ *
+ * The distinction `value_change` draws is orthogonal to {@link TransformKind} —
+ * it lands on renamed arguments, newly-required arguments, provider settings and
+ * a renamed resource alike — so it is NOT expressible as another `kind` without
+ * mislabelling the majority of the entries that carry it (#13h(c) proposed one;
+ * this is why there isn't one). What was actually missing was a machine-readable
+ * form of the promise `value_change`'s own docstring makes — "the transform is
+ * never presented as a rename" — instead of leaving every consumer to
+ * rediscover that `kind === "argument_renamed"` is not sufficient. This is that
+ * form, and it is what the tool output reports as `pure_rename`.
+ */
+export function isPureRename(entry: TransformEntry): boolean {
+  return entry.kind === "argument_renamed" && entry.value_change === undefined;
 }
 
 /** Schema lookup seam. Returns the argument names known for a resource type, or

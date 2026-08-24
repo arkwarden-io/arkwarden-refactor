@@ -184,19 +184,23 @@ jobs:
   # drift is inspectable; making this blocking is a Phase 5 decision, taken
   # together with the full baseline re-capture.
   #
-  # Only terraform + tflint are installed, and that is not an oversight: the
-  # committed baseline records exactly `terraform-fmt`, `terraform-validate`
-  # and `tflint`. The harness judges findings ONLY for scanners present in both
-  # the baseline and the run, so installing trivy/checkov here would add CI
-  # minutes and produce no signal until the baseline is re-captured with them.
+  # THE FULL TOOLCHAIN runs here (terraform, tflint, trivy, checkov) — this is
+  # the full-toolchain host the re-capture always needed. Two things follow:
   #
-  # Known hole this job will REPORT rather than hide: the `infraweaver` native
-  # rule pack runs but is absent from the baseline, so its findings come back
-  # `uncovered` — the pack has grown since the baseline was captured and none of
-  # it is currently guarded. Fixing that means re-capturing, which must happen
-  # on a host with the FULL toolchain: re-capturing on a partial one would
-  # silently drop tflint's findings from the baseline and shrink the surface
-  # this job protects. That is the Phase 5 re-capture, not a step to take here.
+  #  1. ACCURACY is measurable. Each fixture carrying an `expected.json` is
+  #     scored against DECLARED ground truth (what is actually wrong, authored
+  #     by hand) rather than against a captured baseline (what the scanners
+  #     happened to say). That is the only comparison precision and recall can
+  #     be computed from, and the harness refuses to emit a number when a
+  #     declared defect had no covering scanner — see `test/eval/accuracy.ts`.
+  #  2. Re-capturing the drift baseline is safe FROM THIS JOB ONLY. Doing it on
+  #     a partial host silently shrinks the surface the baseline protects, which
+  #     is why the committed `terraform-bad` baseline was never refreshed
+  #     locally. Refresh it by running `pnpm eval:scan -- --write-baseline`
+  #     here (or on an equivalent host) and committing the result.
+  #
+  # Whether the accuracy numbers are PUBLISHED — or the eval stays trend-only —
+  # is an owner decision (ROADMAP #4b). This job measures either way.
   eval-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -236,9 +240,35 @@ jobs:
           tflint_version: v0.52.0
       - run: tflint --version | grep -qF "0.52.0"
 
+      # trivy + checkov at the Dockerfile's own pins, so "the toolchain" means
+      # one thing in the image, in CI and in a published accuracy number. The
+      # tool version is pinned as well as the action SHA: a SHA-pinned action
+      # still installs floating-latest, which is the half of the March 2026
+      # compromise the SHA pin did not cover.
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
+          version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+      - run: trivy --version | head -1 | grep -qF "0.72.0"
+      - run: pipx install "checkov==3.3.8"
+      - run: checkov --version | tail -1 | grep -qF "3.3.8"
+
+      # Drift against the committed baseline (terraform-bad is the only target
+      # with one today; see the note above on re-capturing).
       - name: Detection drift vs the committed baseline
         continue-on-error: true
         run: pnpm eval:scan
+
+      # Accuracy against DECLARED ground truth. These fixtures carry no drift
+      # baseline yet — deliberately: accuracy needs `expected.json`, not a
+      # baseline, so the measurement lands before the re-capture does.
+      - name: Detection accuracy vs declared ground truth (multi-provider)
+        continue-on-error: true
+        run: pnpm eval:scan -- --target fixtures/terraform-critical-multicloud
+
+      - name: Cross-scanner dedup vs declared ground truth
+        continue-on-error: true
+        run: pnpm eval:scan -- --target fixtures/terraform-dedup
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: always()

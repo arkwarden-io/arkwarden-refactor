@@ -63,7 +63,7 @@ inputs:
     description: "Terraform remediation: maximum remediation PRs opened per rolling hour, across runs. Rate-limits PR-creation velocity. Default: 0 (disabled)."
     required: false
   allowed_paths:
-    description: "Terraform remediation: comma-separated globs the agent may modify. Default: **/*.tf,**/*.tfvars."
+    description: "Terraform remediation: comma-separated globs the agent may modify. Default: **/*.tf,**/*.tfvars,**/*.tofu."
     required: false
   base_branch:
     description: "Branch the remediation/generation PR targets. Default: the repository's default branch (main, or master). Set this to pin a specific base (e.g. a release branch) regardless of where the run is dispatched."

@@ -11,6 +11,7 @@ import {
   captureProvenTransforms,
   coerceProvenTransforms,
   indexProvenTransforms,
+  isPureRename,
   matchTransforms,
   packsForRequirements,
   type SchemaLookup,
@@ -712,5 +713,77 @@ describe("google 6→7", () => {
     expect(GOOGLE.entries.some((e) => e.resource_type === "google_service_account_key")).toBe(
       false,
     );
+  });
+});
+
+describe("value_change is never presented as a safe rename (#13h(c))", () => {
+  const withValueChange = BUILTIN_TRANSFORM_PACKS.flatMap((p) =>
+    p.entries.filter((e) => e.value_change !== undefined).map((e) => [p.provider, e] as const),
+  );
+
+  it("covers every shipped pack, so the invariant below is not vacuous", () => {
+    // If a pack stops carrying value_change entries this assertion says so,
+    // rather than the invariant quietly passing over an empty list.
+    expect(withValueChange.length).toBeGreaterThan(30);
+    expect(new Set(withValueChange.map(([p]) => p)).size).toBe(BUILTIN_TRANSFORM_PACKS.length);
+  });
+
+  it("marks EVERY value_change entry as needing a human", () => {
+    // The whole point: these are the transforms that pass validate, plan and
+    // every scanner while meaning something different. Applying one unattended
+    // is how a live network silently gets its routing flipped, a cluster gets
+    // encrypted, or deletion protection appears. Asserted over the packs rather
+    // than over a sample, because the risk is a NEW entry added without it.
+    for (const [provider, entry] of withValueChange) {
+      const { needs, reason } = transformNeedsHuman(entry);
+      expect(needs, `${provider}: ${entry.id} carries value_change but not needs_human`).toBe(true);
+      expect(reason).not.toBeNull();
+    }
+  });
+
+  it("reports none of them as a pure rename", () => {
+    for (const [provider, entry] of withValueChange) {
+      expect(isPureRename(entry), `${provider}: ${entry.id} reported as a pure rename`).toBe(false);
+    }
+  });
+
+  it("still calls a genuine rename a pure rename", () => {
+    // The guard has to be able to say yes, or `pure_rename` carries no signal.
+    const plain = BUILTIN_TRANSFORM_PACKS.flatMap((p) => p.entries).filter(
+      (e) => e.kind === "argument_renamed" && e.value_change === undefined,
+    );
+    expect(plain.length).toBeGreaterThan(0);
+    for (const entry of plain) expect(isPureRename(entry)).toBe(true);
+  });
+
+  it("never calls a non-rename kind a pure rename, value_change or not", () => {
+    // `pure_rename` answers "is copying the identifier across the whole edit?".
+    // A removed resource or a newly-required argument is not a rename at all,
+    // whatever its value semantics do.
+    for (const entry of BUILTIN_TRANSFORM_PACKS.flatMap((p) => p.entries)) {
+      if (entry.kind === "argument_renamed") continue;
+      expect(isPureRename(entry), `${entry.id}`).toBe(false);
+    }
+  });
+
+  it("keeps every value_change entry out of the fleet-proven library", () => {
+    // captureProvenTransforms claims "safe to apply unattended". needs_human is
+    // its filter, so this is the consequence that actually matters downstream.
+    const matches = withValueChange.map(([provider, entry]) => {
+      const { needs, reason } = transformNeedsHuman(entry);
+      return {
+        entry,
+        provider,
+        from_major: 1,
+        to_major: 2,
+        file: "main.tf",
+        resource_name: "x",
+        confidence: "confirmed",
+        schema_agreement: "post-upgrade",
+        needs_human: needs,
+        needs_human_reason: reason,
+      } as TransformMatch;
+    });
+    expect(captureProvenTransforms({ verdict: "plan-proven" } as never, matches)).toEqual([]);
   });
 });

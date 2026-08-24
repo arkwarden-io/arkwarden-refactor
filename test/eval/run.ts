@@ -26,6 +26,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { log } from "#app/utils/cli";
+import { formatRate, type GroundTruth, scoreAccuracy } from "./accuracy.ts";
 import { captureFindings, diffFindings, type EvalBaseline, type EvalFinding } from "./harness.ts";
 import { fetchPrHead, parsePrRef } from "./prFetch.ts";
 
@@ -78,6 +79,47 @@ for (const s of capture.skipped) {
   log.info(`» scanner skipped: ${s.source} — ${s.reason}`);
 }
 
+// ---- accuracy vs DECLARED ground truth (optional, per target) --------------
+// A baseline diff measures drift from what the scanners said; `expected.json`
+// states what is actually wrong, which is the only thing precision/recall can
+// be computed against. Absent for a target => nothing printed, no failure.
+const truthPath = join(targetAbs, "expected.json");
+if (existsSync(truthPath)) {
+  const truth = JSON.parse(readFileSync(truthPath, "utf-8")) as GroundTruth;
+  const accuracy = scoreAccuracy(truth, capture);
+  const accuracyPath = join(repoRoot, values.out, `${basename(targetRel)}.accuracy.json`);
+  writeFileSync(
+    accuracyPath,
+    `${JSON.stringify(accuracy, null, 2)}
+`,
+  );
+
+  log.info(
+    `» accuracy: recall ${formatRate(accuracy.recall)} (${accuracy.scored.detected}/${accuracy.scored.total}) · ` +
+      `precision ${formatRate(accuracy.precision)}`,
+  );
+  for (const o of accuracy.outcomes.filter((x) => x.status === "missed")) {
+    log.error(
+      `NOT DETECTED: ${o.defect.class} @ ${o.defect.file}` +
+        (o.undergraded ? " (found, but below the declared severity floor)" : ""),
+    );
+  }
+  for (const o of accuracy.dedup_violations) {
+    log.error(
+      `DEDUP: ${o.defect.class} reported ${o.findings.length}x — the canonical table should collapse it to ${o.defect.max_findings_per_defect}`,
+    );
+  }
+  if (!accuracy.coverage_complete) {
+    // The load-bearing caveat: these numbers are NOT publishable from a partial
+    // toolchain, and the artefact says so rather than leaving a reader to infer it.
+    log.info(
+      `» coverage INCOMPLETE — ${accuracy.uncovered.length} declared defect(s) had no covering scanner ` +
+        `in [${accuracy.ran.join(", ")}]. These numbers describe this host, not the engine; do not publish them.`,
+    );
+  }
+  log.info(`» accuracy report: ${accuracyPath}`);
+}
+
 if (values["write-baseline"]) {
   const baseline: EvalBaseline = {
     target: targetRel,
@@ -97,6 +139,17 @@ if (values["write-baseline"]) {
 }
 
 if (!existsSync(baselinePath)) {
+  // A target carrying DECLARED ground truth is still fully evaluable without a
+  // captured baseline — accuracy (above) needs `expected.json`, not a baseline.
+  // Only drift needs one, so a missing baseline ends the run quietly here
+  // instead of failing a job that just produced a real accuracy measurement.
+  if (existsSync(truthPath)) {
+    log.info(
+      `» no drift baseline at ${baselinePath} — accuracy reported above; capture one with ` +
+        "--write-baseline on a FULL-toolchain host to add drift protection.",
+    );
+    process.exit(0);
+  }
   log.error(
     `no baseline at ${baselinePath} — run with --write-baseline first to capture ground truth.`,
   );

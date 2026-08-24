@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runAssessCli } from "#app/commands/assess";
 import { runCli as runGhaCli } from "#app/commands/gha";
 
 vi.mock("#app/commands/gha", () => ({ runCli: vi.fn(async () => {}) }));
+vi.mock("#app/commands/assess", () => ({ runAssessCli: vi.fn(async () => {}) }));
 
 const ORIGINAL_ARGV = process.argv;
 
@@ -104,6 +106,23 @@ describe("cli entry", () => {
       prog: "infraweaver",
       showHelp: true,
     });
+  });
+
+  it("routes assess to the assess command with its args", async () => {
+    const { rejection } = await importCli(["assess", "./infra", "--fail-on", "advisory"]);
+
+    expect(rejection).toBeUndefined();
+    expect(runAssessCli).toHaveBeenCalledWith({
+      args: ["./infra", "--fail-on", "advisory"],
+      prog: "infraweaver",
+      showHelp: false,
+    });
+  });
+
+  it("lists assess in the main usage", async () => {
+    await importCli([]);
+
+    expect(loggedLines(logSpy)).toContain("assess");
   });
 
   it("errors with usage on an unknown command", async () => {

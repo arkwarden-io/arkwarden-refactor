@@ -280,8 +280,27 @@ type ChecksListForRef = (args: {
   ref: string;
   per_page?: number;
 }) => Promise<{
-  data: { check_runs?: Array<{ status?: string; conclusion?: string | null }> };
+  data: {
+    check_runs?: Array<{
+      status?: string;
+      conclusion?: string | null;
+      /** the suite this run belongs to — the handle `get_check_suite_logs`
+       *  needs in order to fetch WHY the run went red. */
+      check_suite?: { id?: number | null } | null;
+    }>;
+  };
 }>;
+
+/** What one checks read yields: the state, plus the failing suite's id when
+ *  there is one to fetch logs from. */
+interface ChecksRead {
+  state: ChecksState;
+  failingCheckSuiteId: number | null;
+}
+
+/** A read that told us nothing. Shared so every degrade path returns the same
+ *  shape — an unknown state never carries a suite id. */
+const UNKNOWN_CHECKS: ChecksRead = { state: "unknown", failingCheckSuiteId: null };
 
 /**
  * Best-effort read of the latest CI conclusion on a PR head SHA via the Checks
@@ -294,20 +313,29 @@ async function readChecksState(
   owner: string,
   repo: string,
   sha: string | undefined,
-): Promise<ChecksState> {
+): Promise<ChecksRead> {
   const listForRef = (ctx.octokit.rest.checks as { listForRef?: ChecksListForRef } | undefined)
     ?.listForRef;
-  if (!sha || !listForRef) return "unknown";
+  if (!sha || !listForRef) return UNKNOWN_CHECKS;
   try {
     const res = await listForRef({ owner, repo, ref: sha, per_page: 100 });
     const runs = res.data?.check_runs ?? [];
-    if (runs.length === 0) return "unknown";
-    if (runs.some((c) => c.status !== "completed")) return "pending";
-    if (runs.some((c) => FAILING_CONCLUSIONS.has(c.conclusion ?? ""))) return "failing";
-    return "passing";
+    if (runs.length === 0) return UNKNOWN_CHECKS;
+    if (runs.some((c) => c.status !== "completed")) {
+      return { state: "pending", failingCheckSuiteId: null };
+    }
+    const failing = runs.filter((c) => FAILING_CONCLUSIONS.has(c.conclusion ?? ""));
+    if (failing.length > 0) {
+      // The FIRST failing run's suite. One suite covers every run of a workflow,
+      // and `get_check_suite_logs` reports every failed job inside it, so one id
+      // is enough — and picking the first failing run keeps it deterministic.
+      const suiteId = failing.find((c) => typeof c.check_suite?.id === "number")?.check_suite?.id;
+      return { state: "failing", failingCheckSuiteId: suiteId ?? null };
+    }
+    return { state: "passing", failingCheckSuiteId: null };
   } catch (e) {
     log.info(`» checks read skipped for ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : e}`);
-    return "unknown";
+    return UNKNOWN_CHECKS;
   }
 }
 
@@ -324,6 +352,11 @@ interface AssessedRemediationPr {
   commit_authors: string[];
   labels: string[];
   checks_state: ChecksState;
+  /** the failing CI suite's id, when `checks_state` is `failing` and GitHub
+   * reported one. Feeds `get_check_suite_logs` so a self-heal retry can read
+   * WHY the PR is red instead of blindly re-deriving the same fix. Null when
+   * the checks read degraded or nothing is failing. */
+  failing_check_suite_id: number | null;
   /** self-heal attempts already recorded (from the accumulated attempt labels). The
    * sweep stops auto-retrying a red PR once this hits the cap (default 3). */
   self_heal_attempts: number;
@@ -396,7 +429,8 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
           // login) must NOT be mistaken for Infraweaver's bot and force-overwritten.
           const hasNonBotCommits = (cmp.data.commits ?? []).some((c) => !isBotCommit(c));
           const labels = pr.labels.map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
-          const checksState = await readChecksState(ctx, owner, repo, pr.head.sha);
+          const checks = await readChecksState(ctx, owner, repo, pr.head.sha);
+          const checksState = checks.state;
           const attempts = selfHealAttempts(labels);
           const createdMs = new Date(pr.created_at).getTime();
           const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : 0;
@@ -421,6 +455,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
             commit_authors: commitAuthors,
             labels,
             checks_state: checksState,
+            failing_check_suite_id: checks.failingCheckSuiteId,
             self_heal_attempts: attempts,
             age_days: Math.round(ageDays),
             status: assessment.status,

@@ -447,6 +447,107 @@ describe("ListRemediationPrsTool", () => {
     expect(out).toContain("refresh");
   });
 
+  it("surfaces the FAILING suite's id so a self-heal retry can read why CI went red", async () => {
+    // Without this handle the sweep knows a PR is red but not why, so attempts
+    // 2 and 3 re-derive the identical fix and fail identically. The id comes
+    // from the failing check run's own suite; a passing/pending run must not
+    // contribute one.
+    const openPrs = [
+      {
+        number: 11,
+        html_url: "u11",
+        title: "fix e",
+        head: { ref: "remediate/eee", sha: "sha-eee" },
+        base: { ref: "main" },
+        labels: [],
+      },
+    ];
+    const listForRef = vi.fn(async () => ({
+      data: {
+        check_runs: [
+          { status: "completed", conclusion: "success", check_suite: { id: 111 } },
+          { status: "completed", conclusion: "failure", check_suite: { id: 222 } },
+        ],
+      },
+    }));
+    const ctx = {
+      repo: { owner: "o", name: "r" },
+      payload: {},
+      octokit: {
+        paginate: vi.fn(async () => openPrs),
+        rest: {
+          pulls: { list: vi.fn() },
+          repos: {
+            compareCommits: vi.fn(async () => ({
+              data: {
+                ahead_by: 1,
+                behind_by: 0,
+                commits: [{ author: { login: "infraweaver[bot]" } }],
+              },
+            })),
+          },
+          checks: { listForRef },
+        },
+      },
+    } as unknown as ToolContext;
+
+    const text = await execText(ListRemediationPrsTool(ctx))({}, {});
+    const out = text.content[0].text;
+    expect(out).toContain("checks_failing");
+    // the FAILING run's suite, never the passing one's
+    expect(out).toContain("222");
+    expect(out).not.toContain("111");
+  });
+
+  it("reports no suite id when checks are green or the read degraded", async () => {
+    const mk = (checkRuns: unknown[] | null) => {
+      const ctx = {
+        repo: { owner: "o", name: "r" },
+        payload: {},
+        octokit: {
+          paginate: vi.fn(async () => [
+            {
+              number: 12,
+              html_url: "u12",
+              title: "fix f",
+              head: { ref: "remediate/fff", sha: "sha-fff" },
+              base: { ref: "main" },
+              labels: [],
+            },
+          ]),
+          rest: {
+            pulls: { list: vi.fn() },
+            repos: {
+              compareCommits: vi.fn(async () => ({
+                data: {
+                  ahead_by: 1,
+                  behind_by: 2,
+                  commits: [{ author: { login: "infraweaver[bot]" } }],
+                },
+              })),
+            },
+            checks:
+              checkRuns === null
+                ? {}
+                : { listForRef: vi.fn(async () => ({ data: { check_runs: checkRuns } })) },
+          },
+        },
+      } as unknown as ToolContext;
+      return ctx;
+    };
+
+    for (const runs of [
+      [{ status: "completed", conclusion: "success", check_suite: { id: 333 } }],
+      null, // no Checks API at all — degrades to unknown
+    ]) {
+      const text = await execText(ListRemediationPrsTool(mk(runs)))({}, {});
+      const out = text.content[0].text;
+      // no suite id is offered when nothing is failing / nothing could be read
+      expect(out).not.toContain("333");
+      expect(out).toContain("failing_check_suite_id: null");
+    }
+  });
+
   it("escalates a red PR that has hit the self-heal retry cap (3 attempt labels)", async () => {
     const openPrs = [
       {

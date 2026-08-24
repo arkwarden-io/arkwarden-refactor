@@ -1,3 +1,4 @@
+import { parseBlocks } from "#app/mcp/terraform/hcl";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
@@ -18,6 +19,11 @@ export interface Suppression {
   reason: string;
   expires: string | null;
   paths: string[];
+  /** resource-address matcher — `aws_s3_bucket.data`, or a trailing-wildcard
+   *  prefix like `aws_s3_bucket.*`. Empty when the entry does not scope by
+   *  resource. A Concern carries file+line only, so the address is derived from
+   *  the enclosing HCL block at match time; see `resourceAddressAt`. */
+  resources: string[];
   file: string | null;
   /** Set when this came from a NATIVE scanner skip directive (checkov/tfsec/trivy)
    *  rather than a `#infraweaver:ignore`. The owning scanner already honours it; we
@@ -112,6 +118,7 @@ export function parseInlineSuppressions(content: string, file: string): ParsedSu
       reason,
       expires,
       paths: [],
+      resources: [],
       file,
     });
   }
@@ -203,6 +210,7 @@ export function collectNativeSkips(content: string, file: string): NativeSkip[] 
 export function parseNativeSuppressions(content: string, file: string): ParsedSuppressions {
   const suppressions: Suppression[] = collectNativeSkips(content, file).map((s) => ({
     source: "inline",
+    resources: [],
     tool: s.tool,
     rule: s.rule,
     reason: s.reason,
@@ -259,6 +267,9 @@ interface RawPolicyEntry {
   reason?: unknown;
   expires?: unknown;
   paths?: unknown;
+  /** `resource: aws_s3_bucket.data` or a list — G13. */
+  resource?: unknown;
+  resources?: unknown;
 }
 
 function normalizePaths(value: unknown): string[] {
@@ -329,12 +340,16 @@ export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): Pa
       }
       expires = exp;
     }
+    // `resource:` and `resources:` are the same field; accepting both spellings
+    // costs one line and removes the commonest possible authoring mistake.
+    const resources = [...normalizePaths(e.resource), ...normalizePaths(e.resources)];
     suppressions.push({
       source: "policy",
       rule,
       reason,
       expires,
       paths: normalizePaths(e.paths),
+      resources,
       file: null,
     });
   });
@@ -426,8 +441,69 @@ function scopeMatches(s: Suppression, file: string): boolean {
   return isPathAllowed(file, s.paths);
 }
 
-function matches(s: Suppression, concern: Concern, now: Date): boolean {
-  return isActive(s, now) && ruleMatches(s.rule, concern) && scopeMatches(s, concern.location.file);
+/**
+ * The `type.name` address of the resource/data block containing `line`, or null.
+ *
+ * A `Concern` carries file + line only — the wire contract has never had a
+ * resource address — so scoping a waiver to one resource means asking the source
+ * which block that line falls inside. Innermost wins: a `dynamic` or nested
+ * block sits inside its resource, and the resource is the address a human wrote
+ * in the waiver.
+ *
+ * Returns null for a line in no block at all (a provider block, a stray
+ * comment), which a resource-scoped waiver must treat as NOT a match — guessing
+ * would waive a finding the author never named.
+ */
+export function resourceAddressAt(content: string, line: number | null): string | null {
+  if (line === null) return null;
+  let best: { address: string; span: number } | null = null;
+  for (const block of parseBlocks(content, ["resource", "data"])) {
+    if (line < block.line || line > block.endLine) continue;
+    const [type, name] = block.labels;
+    if (!type || !name) continue;
+    const address = block.keyword === "data" ? `data.${type}.${name}` : `${type}.${name}`;
+    const span = block.endLine - block.line;
+    if (!best || span < best.span) best = { address, span };
+  }
+  return best?.address ?? null;
+}
+
+/** Exact match, or a trailing-`*` prefix (`aws_s3_bucket.*`). Deliberately not
+ *  a full glob: a waiver is a security-relevant statement, and `*` in the middle
+ *  of an address reads as more precise than it is. */
+function addressMatches(pattern: string, address: string): boolean {
+  const p = pattern.trim();
+  if (!p) return false;
+  if (p.endsWith(".*")) return address.startsWith(p.slice(0, -1));
+  if (p === "*") return true;
+  return p === address;
+}
+
+/** True when the entry does not scope by resource, or the concern's enclosing
+ *  resource matches one of the named addresses. */
+function resourceMatches(
+  s: Suppression,
+  concern: Concern,
+  resolveAddress: (file: string, line: number | null) => string | null,
+): boolean {
+  if (s.resources.length === 0) return true;
+  const address = resolveAddress(concern.location.file, concern.location.line);
+  if (address === null) return false;
+  return s.resources.some((pattern) => addressMatches(pattern, address));
+}
+
+function matches(
+  s: Suppression,
+  concern: Concern,
+  now: Date,
+  resolveAddress: (file: string, line: number | null) => string | null,
+): boolean {
+  return (
+    isActive(s, now) &&
+    ruleMatches(s.rule, concern) &&
+    scopeMatches(s, concern.location.file) &&
+    resourceMatches(s, concern, resolveAddress)
+  );
 }
 
 export interface ApplySuppressionsOptions {
@@ -436,6 +512,17 @@ export interface ApplySuppressionsOptions {
   now?: Date;
   readFile?: (relPath: string) => string | null;
   onWarn?: (warning: string) => void;
+  /**
+   * Called once per POLICY entry that matched nothing in this run.
+   *
+   * A waiver naming a rule id that does not exist — a typo, a renamed rule, a
+   * scanner that no longer runs — is silently inert today: nothing is
+   * suppressed, nothing is said, and the author believes a finding is covered
+   * when it is not. That is the same class of hole `auditNativeSkips` closes
+   * for native skips. Not an error: an entry can legitimately match nothing on
+   * a clean tree, so this is a signal, never a gate.
+   */
+  onUnused?: (suppression: Suppression) => void;
 }
 
 export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOptions): Concern[] {
@@ -452,10 +539,26 @@ export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOp
     return parsed;
   };
 
-  return concerns.map((concern) => {
+  // one parse per file, shared across every concern in it — the address lookup
+  // is only paid when a waiver actually scopes by resource.
+  const addressCache = new Map<string, string | null>();
+  const resolveAddress = (file: string, line: number | null): string | null => {
+    if (line === null) return null;
+    const key = `${file}:${line}`;
+    const cached = addressCache.get(key);
+    if (cached !== undefined) return cached;
+    const content = read(file);
+    const address = content === null ? null : resourceAddressAt(content, line);
+    addressCache.set(key, address);
+    return address;
+  };
+
+  const used = new Set<Suppression>();
+  const out = concerns.map((concern) => {
     const candidates = [...inlineFor(concern.location.file), ...opts.policy];
-    const hit = candidates.find((s) => matches(s, concern, now));
+    const hit = candidates.find((s) => matches(s, concern, now, resolveAddress));
     if (!hit) return concern;
+    used.add(hit);
     return {
       ...concern,
       // A native skip keeps source "inline" (it IS an inline directive) but tags its
@@ -467,6 +570,17 @@ export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOp
       },
     };
   });
+
+  if (opts.onUnused) {
+    // Only POLICY entries: an inline directive that matched nothing is already
+    // covered by the native-skip orphan audit, and an inline entry in a file
+    // with no concerns is the normal, quiet case.
+    for (const entry of opts.policy) {
+      if (!used.has(entry) && isActive(entry, now)) opts.onUnused(entry);
+    }
+  }
+
+  return out;
 }
 
 function collectInline(
@@ -497,5 +611,10 @@ export function suppressConcerns(concerns: Concern[], cwd: string, now?: Date): 
     cwd,
     ...(now ? { now } : {}),
     onWarn: (w) => log.warning(`» ${w}`),
+    onUnused: (s) =>
+      log.warning(
+        `» suppression for "${s.rule}" matched nothing this run — check the rule id ` +
+          "(a typo or a renamed rule waives nothing, silently)",
+      ),
   });
 }

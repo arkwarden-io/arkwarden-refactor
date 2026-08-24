@@ -81,3 +81,33 @@ silently dropped. **Remediate (the proven `✗→✓` fix loop) is always Terraf
 this setting** — Infraweaver never fakes a fix proof for a format the machinery can't verify. See the
 [multi-language guide](https://infraweaver.io/docs/configuration#multi-language-assess) and
 [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
+
+## Scoping a waiver to one resource
+
+A `suppressions:` entry matches by rule id, and optionally by path. It can also name the
+**resource** it applies to, so a waiver stops at the resource the author actually judged:
+
+```yaml
+suppressions:
+  - rule: AVD-AWS-0088
+    reason: public assets bucket — encryption handled at the CDN
+    resource: aws_s3_bucket.public_assets
+    expires: 2026-12-31
+```
+
+- `resource:` takes one address or a list (`resources:` is accepted as the same field). A `data`
+  block is addressed as `data.<type>.<name>`, so it can never collide with a resource of the same
+  name.
+- A trailing wildcard is supported (`aws_s3_bucket.*`); a wildcard in the middle of an address is
+  **not**, deliberately — a waiver is a security statement, and `aws_*.data` reads as more precise
+  than it is.
+- Without `resource:`, the entry behaves exactly as before and matches every resource the rule
+  fires on (scoped by `paths:` if given).
+
+A finding carries a file and a line, never a resource address, so the address is derived from the
+enclosing `resource`/`data` block at match time. **A line that resolves to no block does not
+match** — a waiver never waives a finding the author did not name.
+
+> Rule ids are matched namespaced (`infraweaver:deprecated-state-locking`) or bare
+> (`deprecated-state-locking`). An entry that matches nothing in a run is reported as a warning:
+> a typo'd or renamed rule id waives nothing, and silence there reads as coverage.

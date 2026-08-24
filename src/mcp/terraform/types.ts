@@ -291,10 +291,24 @@ export function rebaseConcern(c: Concern, relDir: string): Concern {
   };
 }
 
-/** true when a path is a Terraform source file Infraweaver may remediate. */
+/**
+ * True when a path is a Terraform-dialect source file Infraweaver may remediate.
+ *
+ * `.tofu` counts (2026-08-24, #13h(a)). It was excluded before, which meant the
+ * OpenTofu half of a `cross-dialect-syntax` conflict — a rule that fires only
+ * when BOTH binaries are excluded, so both halves are real — was dropped by
+ * `buildConcernResult` and never reached the fix loop. The agent was told the
+ * tree "also contains syntax the other binary cannot parse" and then shown only
+ * the `.tf` side of it.
+ *
+ * This list and `DEFAULT_ALLOWED_PATHS` (guardrails.ts) must agree: admitting a
+ * concern the push guard would then refuse to let us edit is the worse failure
+ * of the two — it burns fix attempts on a file that can never be written. The
+ * rationale for widening both is recorded on `DEFAULT_ALLOWED_PATHS`.
+ */
 export function isTerraformFile(file: string): boolean {
   const f = file.toLowerCase();
-  return f.endsWith(".tf") || f.endsWith(".tfvars");
+  return f.endsWith(".tf") || f.endsWith(".tfvars") || f.endsWith(".tofu");
 }
 
 /**

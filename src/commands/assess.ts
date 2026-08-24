@@ -1,0 +1,237 @@
+/**
+ * `infraweaver assess [dir]` — the read-only scorecard as a CI gate, without
+ * the Action.
+ *
+ * The Assess pipeline already existed in two places: the `Assess` agent mode and
+ * the `terraform_assess` MCP tool. Both need a host — a GitHub Actions runner or
+ * an MCP client — so a plain "score this directory and fail the build if it is
+ * bad" had no entry point, even though the pipeline itself is deterministic,
+ * offline and needs no GitHub context at all.
+ *
+ * This is a thin wrapper: the same `runAssessmentPipeline` on the same
+ * `buildLocalContext` the stdio MCP server uses, so a local gate reports the
+ * IDENTICAL posture as CI from the identical toolchain. No model, no network,
+ * no writes.
+ *
+ * **Exit codes are the product.** `posture` is a three-value word the pipeline
+ * already computes, and the code says the assess module itself expects it to be
+ * branchable, so the mapping is deliberately literal:
+ *
+ *   0 — `clean`      no open concerns at/above the threshold
+ *   0 — `advisory`   only medium/low/info (unless `--fail-on advisory`)
+ *   1 — `action-required` ≥1 critical/high
+ *   2 — the run could not produce a verdict (bad flags, unreadable dir)
+ *
+ * Exit 2 is separated from exit 1 on purpose: "the gate failed you" and "the
+ * gate could not run" must never be the same signal to a pipeline, or a broken
+ * invocation reads as a clean tree.
+ */
+import { existsSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import arg from "arg";
+import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
+import {
+  type AssessPosture,
+  renderAssessmentMarkdown,
+  runAssessmentPipeline,
+} from "#app/mcp/assess";
+import { buildLocalContext } from "#app/mcp/localServer";
+import type { Severity } from "#app/mcp/terraform/types";
+import { setLogSink } from "#app/utils/log";
+
+const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+type SeverityFlag = (typeof SEVERITIES)[number];
+
+/** the posture at (or above) which the command exits non-zero. */
+const FAIL_ON = ["action-required", "advisory", "never"] as const;
+type FailOnFlag = (typeof FAIL_ON)[number];
+
+const OUTPUT_FORMATS = ["markdown", "json"] as const;
+type OutputFormat = (typeof OUTPUT_FORMATS)[number];
+
+/** Exit codes. `USAGE` is deliberately distinct from `GATE_FAILED`. */
+export const ASSESS_EXIT = { OK: 0, GATE_FAILED: 1, USAGE: 2 } as const;
+
+function isSeverity(value: string): value is SeverityFlag {
+  return (SEVERITIES as readonly string[]).includes(value);
+}
+function isFailOn(value: string): value is FailOnFlag {
+  return (FAIL_ON as readonly string[]).includes(value);
+}
+function isFormat(value: string): value is OutputFormat {
+  return (OUTPUT_FORMATS as readonly string[]).includes(value);
+}
+
+/**
+ * Does this posture trip the gate?
+ *
+ * Pure and exported so the exit-code contract is testable without running a
+ * scan — the mapping IS the feature, and a wrong one silently un-gates a
+ * pipeline that believes it is protected.
+ */
+export function gateFails(posture: AssessPosture, failOn: FailOnFlag): boolean {
+  if (failOn === "never") return false;
+  if (failOn === "advisory") return posture !== "clean";
+  return posture === "action-required";
+}
+
+interface AssessCliParams {
+  args: string[];
+  prog: string;
+  showHelp?: boolean;
+}
+
+function printAssessUsage(params: { stream: typeof console.log; prog: string }): void {
+  const { stream, prog } = params;
+  stream(`usage: ${prog} assess [dir] [options]\n`);
+  stream(`read-only ${PRODUCT_NAME} scorecard for a directory: runs the deterministic`);
+  stream("check tools, maps findings to compliance controls, prints the posture, and");
+  stream("exits on it — a CI gate with no GitHub Action, no model and no network.");
+  stream("");
+  stream("exit codes:");
+  stream("  0  clean, or advisory (see --fail-on)");
+  stream("  1  the gate failed (default: posture is action-required)");
+  stream("  2  the assessment could not run (bad flags, unreadable directory)");
+  stream("");
+  stream("options:");
+  stream("  --cwd <dir>                   workspace to assess (default: [dir] or current dir)");
+  stream(`  --severity-threshold <sev>    minimum severity (${SEVERITIES.join("|")}, default low)`);
+  stream("  --fail-on <posture>           action-required (default) | advisory | never");
+  stream("  --format <fmt>                markdown (default) | json");
+  stream("  --iac-languages <list>        assess scope: auto (default) | terraform | comma list");
+  stream("  --module-catalogue <list>     approved modules to prefer (comma/newline-sep)");
+  stream("  --tools-enabled <list>        scanner selection (same syntax as the action input)");
+  stream("  --tools-network <policy>      per-scanner egress policy (same syntax as the input)");
+  stream("  -q, --quiet                   print only the posture line");
+  stream("  -h, --help                    show help");
+  stream("");
+  stream("examples:");
+  stream(`  ${prog} assess                       # gate the current directory`);
+  stream(`  ${prog} assess ./infra --fail-on advisory`);
+  stream(`  ${prog} assess --format json | jq .posture`);
+}
+
+function parseAssessArgs(args: string[]) {
+  return arg(
+    {
+      "--help": Boolean,
+      "--cwd": String,
+      "--severity-threshold": String,
+      "--fail-on": String,
+      "--format": String,
+      "--iac-languages": String,
+      "--module-catalogue": String,
+      "--tools-enabled": String,
+      "--tools-network": String,
+      "--quiet": Boolean,
+      "-h": "--help",
+      "-q": "--quiet",
+    },
+    { argv: args },
+  );
+}
+
+/** one-line human verdict, so `--quiet` still says something actionable. */
+function postureLine(posture: AssessPosture, total: number): string {
+  const noun = total === 1 ? "concern" : "concerns";
+  return `${PRODUCT_SLUG}: ${posture} — ${total} open ${noun}`;
+}
+
+export async function runAssessCli(params: AssessCliParams): Promise<void> {
+  if (params.showHelp) {
+    printAssessUsage({ stream: console.log, prog: params.prog });
+    return;
+  }
+
+  let parsed: ReturnType<typeof parseAssessArgs>;
+  try {
+    parsed = parseAssessArgs(params.args);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`${message}\n`);
+    printAssessUsage({ stream: console.error, prog: params.prog });
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+
+  if (parsed["--help"]) {
+    printAssessUsage({ stream: console.log, prog: params.prog });
+    return;
+  }
+
+  // `assess ./infra` and `assess --cwd ./infra` are the same thing; the
+  // positional wins nothing over the flag, so disagreeing is a usage error
+  // rather than a silent pick.
+  const positional = parsed._[0];
+  if (parsed._.length > 1) {
+    console.error(`unexpected positional arguments for assess: ${parsed._.join(" ")}\n`);
+    printAssessUsage({ stream: console.error, prog: params.prog });
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+  const rawCwd = parsed["--cwd"] ?? positional;
+  if (parsed["--cwd"] && positional && parsed["--cwd"] !== positional) {
+    console.error(
+      `assess: --cwd (${parsed["--cwd"]}) and the positional directory (${positional}) disagree — pass one`,
+    );
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+
+  let cwd = process.cwd();
+  if (rawCwd) cwd = isAbsolute(rawCwd) ? rawCwd : resolve(process.cwd(), rawCwd);
+  if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+    console.error(`assess: not a directory: ${cwd}`);
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+
+  const severityRaw = parsed["--severity-threshold"];
+  if (severityRaw !== undefined && !isSeverity(severityRaw)) {
+    console.error(
+      `invalid --severity-threshold: ${severityRaw} (expected ${SEVERITIES.join("|")})`,
+    );
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+  const failOnRaw = parsed["--fail-on"] ?? "action-required";
+  if (!isFailOn(failOnRaw)) {
+    console.error(`invalid --fail-on: ${failOnRaw} (expected ${FAIL_ON.join("|")})`);
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+  const formatRaw = parsed["--format"] ?? "markdown";
+  if (!isFormat(formatRaw)) {
+    console.error(`invalid --format: ${formatRaw} (expected ${OUTPUT_FORMATS.join("|")})`);
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+
+  // stdout carries the report (a caller may pipe it to jq or a job summary), so
+  // scanner chatter goes to stderr — the same split the stdio MCP server makes.
+  setLogSink("stderr");
+
+  const ctx = buildLocalContext({
+    cwd,
+    severityThreshold: severityRaw,
+    iacLanguages: parsed["--iac-languages"],
+    moduleCatalogue: parsed["--module-catalogue"],
+    toolsEnabled: parsed["--tools-enabled"],
+    toolsNetwork: parsed["--tools-network"],
+  });
+
+  const threshold: Severity = severityRaw ?? "low";
+  const result = runAssessmentPipeline(ctx, threshold);
+  const { scorecard } = result;
+
+  if (formatRaw === "json") {
+    // the scorecard verbatim — same shape `terraform_assess` returns, so a gate
+    // written against one works against the other.
+    console.log(JSON.stringify(scorecard, null, 2));
+  } else if (parsed["--quiet"]) {
+    console.log(postureLine(scorecard.posture, scorecard.total));
+  } else {
+    console.log(renderAssessmentMarkdown(scorecard, { delta: result.delta }));
+  }
+
+  if (gateFails(scorecard.posture, failOnRaw)) {
+    // the reason goes to stderr so `--format json`'s stdout stays parseable
+    console.error(
+      `\n${postureLine(scorecard.posture, scorecard.total)} — failing the gate (--fail-on ${failOnRaw})`,
+    );
+    process.exit(ASSESS_EXIT.GATE_FAILED);
+  }
+}

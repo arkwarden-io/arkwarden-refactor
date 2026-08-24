@@ -80,8 +80,35 @@ export const COST_OPTIMIZATION_MODE = "CostOptimization";
  * once terraform_equivalence_check runs; no-op until it does). */
 export const REMEDIATE_AND_REFACTOR_MODE = "RemediateAndRefactor";
 
-/** default paths these modes may modify/create: Terraform sources only. */
-export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars"] as const;
+/**
+ * Default paths these modes may modify/create: Terraform-dialect sources only.
+ *
+ * `.tofu` is in the DEFAULT deliberately (2026-08-24, the #13h(a) design call).
+ * It is a widening of the write surface, so the reasoning is recorded rather
+ * than implied:
+ *
+ *   - It is the same file CLASS, not a new one. A `.tofu` file is IaC source in
+ *     the repo under review — not CI config, not application code, not secrets.
+ *     The guard's job is "the agent edits infrastructure code and nothing else",
+ *     and `.tofu` is infrastructure code.
+ *   - Without it the fix loop silently under-covers every OpenTofu repo using
+ *     the shadow-file pattern — which this engine's own
+ *     `shadowed-configuration-file` rule describes as "the documented way to
+ *     ship one module both binaries can apply". OpenTofu loads the `.tofu`
+ *     *instead of* the `.tf`, so on those repos the real configuration is
+ *     exactly the half we refused to touch.
+ *   - The reachable surface is narrow and checkable: `cross-dialect-syntax` is
+ *     the only rule that reads `.tofu` at all (`RuleContext.tofuFiles`), so it
+ *     is also the only rule that can put a `.tofu` concern in front of the
+ *     fixer — and because that rule re-reads `.tofu` on the verify scan, the
+ *     ✗→✓ proof genuinely closes rather than going unverifiable.
+ *
+ * A caller who sets `allowed_paths` explicitly is unaffected: a configured list
+ * REPLACES this default (see `resolveAllowedPaths`), so this widens what an
+ * unconfigured run may write and nothing else. Reverting is a one-line change
+ * here plus `isTerraformFile`.
+ */
+export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars", "**/*.tofu"] as const;
 
 /** extra paths the Terratest scaffold writes, allowed only when the
  * `terratest` input is enabled (Go test files + native `*.tftest.hcl` tests fall
@@ -506,7 +533,7 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
  * Block a push that introduces IaC syntax exclusive to a binary this repo shows
  * no sign of using (TOFU-1).
  *
- * The `.tf`/`.tofu` write allow-list already stops us CREATING a file the
+ * The Terraform-dialect write allow-list already stops us CREATING a file the
  * customer's runner would ignore; this is the other half — writing OpenTofu-only
  * syntax into a repo that runs Terraform (or Terraform 1.14-only syntax into one
  * that runs OpenTofu), which parses fine here and fails at their `init`.

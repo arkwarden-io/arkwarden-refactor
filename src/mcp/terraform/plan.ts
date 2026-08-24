@@ -427,6 +427,11 @@ function asRecord(v: unknown): Record<string, unknown> | null {
  * a caller degrades to "no comparison available" (which the verdict layer
  * reports as unverifiable) instead of failing the run. Malformed JSON is the
  * one hard error — that means we were handed something that is not a plan.
+ *
+ * The tolerance is bounded, not absolute: `formatVersion` is left `""` when the
+ * document carries no `format_version`, and {@link isNoOpPlan} refuses to
+ * declare such a document a no-op. Parsing stays lenient; the safety CLAIM does
+ * not (#13h(b)).
  */
 export function parseTerraformPlanFile(stdout: string): PlanFile {
   const doc = asRecord(JSON.parse(stdout));
@@ -474,6 +479,23 @@ export function parseTerraformPlanFile(stdout: string): PlanFile {
  * empty plan alone cannot tell you.
  */
 export function isNoOpPlan(plan: PlanFile): boolean {
+  // FAIL CLOSED on a document we did not actually read as a plan (#13h(b)).
+  //
+  // `parseTerraformPlanFile` is tolerant by design: a missing or malformed
+  // `resource_changes` yields an empty list so a caller degrades to "no
+  // comparison available". That tolerance is right for the parser and WRONG
+  // here, because this function does not report data — it makes a safety CLAIM,
+  // and `every()` over an empty list is `true`. Handed `{}`, a truncated
+  // `terraform show` or a future output shape we cannot read, the old code
+  // answered "yes, pure no-op" from a plan it had never seen. In the O1 oracle
+  // that is a proof passing with zero evidence behind it.
+  //
+  // `format_version` is the gate because `terraform show -json` always emits it
+  // (it is the documented contract version of the output), so its absence means
+  // one thing only: this is not `terraform show -json` output. An empty plan
+  // that IS one — zero managed resources — still legitimately returns true; the
+  // caller distinguishes "no-op" from "moved nothing" via `movedAddresses`.
+  if (plan.formatVersion === "") return false;
   return plan.resourceChanges
     .filter((rc) => rc.mode === "managed")
     .every((rc) => rc.actions.length === 1 && rc.actions[0] === "no-op");

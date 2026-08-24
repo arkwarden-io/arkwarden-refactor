@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import arg from "arg";
 import pc from "picocolors";
 import { PRODUCT_SLUG } from "#app/brand";
+import { runAssessCli } from "#app/commands/assess";
 import { runCli as runGhaCli } from "#app/commands/gha";
 import { runMcpCli } from "#app/commands/mcp";
 import { runVerifyEvidenceCli } from "#app/commands/verifyEvidence";
@@ -14,6 +15,7 @@ const rawArgs = process.argv.slice(2);
 function printMainUsage(stream: typeof console.log): void {
   stream(`usage: ${PROG} <command>\n`);
   stream("commands:");
+  stream("  assess           score a directory read-only and exit on the posture (CI gate)");
   stream("  gha              run the github action runtime flow (used by action.yml)");
   stream("  mcp              start the local MCP server (stdio) with read-only terraform tools");
   stream("  verify-evidence  verify a signed evidence bundle's detached Ed25519 signature");
@@ -69,6 +71,15 @@ async function run(): Promise<void> {
     }
     printMainUsage(console.log);
     process.exit(0);
+  }
+
+  if (command === "assess") {
+    await runAssessCli({
+      args: commandArgs,
+      prog: PROG,
+      showHelp: globalParsed["--help"] === true,
+    });
+    return;
   }
 
   if (command === "gha") {

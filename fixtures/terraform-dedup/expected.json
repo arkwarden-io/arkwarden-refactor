@@ -1,0 +1,14 @@
+{
+  "$comment": "DECLARED GROUND TRUTH for the cross-scanner dedup assertion. Exactly one defect, which several scanners report under different rule ids; `max_findings_per_defect: 1` is the claim under test — that the canonical taxonomy collapses them. Measured only when at least two scanners that can see this class actually ran (see the harness's coverage handling); otherwise it is reported as uncovered, never as a pass.",
+  "target": "fixtures/terraform-dedup",
+  "defects": [
+    {
+      "class": "aws-s3-encryption",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket.single_defect",
+      "min_severity": "high",
+      "why": "no server-side encryption configuration on the bucket",
+      "max_findings_per_defect": 1
+    }
+  ]
+}

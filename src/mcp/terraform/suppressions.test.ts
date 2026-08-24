@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  resourceAddressAt,
   applySuppressions,
   auditNativeSkips,
   collectNativeSkips,
@@ -40,6 +41,7 @@ describe("parseInlineSuppressions", () => {
         reason: "we terminate TLS at the ALB",
         expires: null,
         paths: [],
+        resources: [],
         file: "main.tf",
       },
     ]);
@@ -96,6 +98,7 @@ describe("parseNativeSuppressions", () => {
         reason: "public assets bucket, logging not required",
         expires: null,
         paths: [],
+        resources: [],
         file: "s3.tf",
       },
     ]);
@@ -157,6 +160,7 @@ describe("parseSuppressionPolicy", () => {
     expect(suppressions).toEqual([
       {
         source: "policy",
+        resources: [],
         rule: "AVD-AWS-0088",
         reason: "encrypted at the bucket-policy layer",
         expires: "2026-12-31",
@@ -165,6 +169,7 @@ describe("parseSuppressionPolicy", () => {
       },
       {
         source: "policy",
+        resources: [],
         rule: "CKV_AWS_18",
         reason: "access logs ship via the platform module",
         expires: null,
@@ -271,6 +276,7 @@ describe("applySuppressions", () => {
     const policy: Suppression[] = [
       {
         source: "policy",
+        resources: [],
         rule: "AVD-AWS-0088",
         reason: "org policy",
         expires: null,
@@ -291,6 +297,7 @@ describe("applySuppressions", () => {
     const policy: Suppression[] = [
       {
         source: "policy",
+        resources: [],
         rule: "AVD-AWS-0088",
         reason: "modules only",
         expires: null,
@@ -321,6 +328,7 @@ describe("applySuppressions", () => {
     const policy: Suppression[] = [
       {
         source: "policy",
+        resources: [],
         rule: "avd-aws-0088",
         reason: "case-insensitive",
         expires: null,
@@ -341,6 +349,7 @@ describe("applySuppressions", () => {
     const policy: Suppression[] = [
       {
         source: "policy",
+        resources: [],
         rule: "AVD-AWS-0088",
         reason: "lapsed",
         expires: "2025-01-01",
@@ -361,6 +370,7 @@ describe("applySuppressions", () => {
     const policy: Suppression[] = [
       {
         source: "policy",
+        resources: [],
         rule: "AVD-AWS-0088",
         reason: "valid",
         expires: "2026-12-31",
@@ -382,6 +392,7 @@ describe("applySuppressions", () => {
       policy: [
         {
           source: "policy",
+          resources: [],
           rule: "SOME_OTHER_RULE",
           reason: "x",
           expires: null,
@@ -548,5 +559,316 @@ describe("suppression reasons — markup neutralisation (LLM01)", () => {
       "main.tf",
     );
     expect(suppressions[0]?.reason).toBe("public bucket is the documented CDN origin");
+  });
+});
+
+const HCL = `resource "aws_s3_bucket" "data" {
+  bucket = "x"
+}
+
+resource "aws_s3_bucket" "logs" {
+  bucket = "y"
+}
+
+data "aws_iam_policy_document" "p" {
+  statement {
+    actions = ["s3:*"]
+  }
+}`;
+
+describe("resourceAddressAt (G13 — resource-scoped waivers)", () => {
+  it("returns the address of the resource containing the line", () => {
+    expect(resourceAddressAt(HCL, 2)).toBe("aws_s3_bucket.data");
+    expect(resourceAddressAt(HCL, 6)).toBe("aws_s3_bucket.logs");
+  });
+
+  it("namespaces a data block so it can never collide with a resource", () => {
+    expect(resourceAddressAt(HCL, 10)).toBe("data.aws_iam_policy_document.p");
+  });
+
+  it("returns the INNERMOST enclosing block, not the outermost", () => {
+    // line 11 is inside `statement` inside the data block — the address a human
+    // would write in a waiver is still the data block's.
+    expect(resourceAddressAt(HCL, 11)).toBe("data.aws_iam_policy_document.p");
+  });
+
+  it("returns null for a line in no block, and for no line at all", () => {
+    expect(resourceAddressAt(HCL, 4)).toBeNull();
+    expect(resourceAddressAt(HCL, null)).toBeNull();
+  });
+});
+
+describe("applySuppressions — resource scoping (G13)", () => {
+  const withResource = (resources: string[]): Suppression[] => [
+    {
+      source: "policy",
+      resources,
+      rule: "AVD-AWS-0088",
+      reason: "logs bucket is public by design",
+      expires: null,
+      paths: [],
+      file: null,
+    },
+  ];
+  const read = () => HCL;
+
+  it("waives only the named resource, leaving its neighbour reported", () => {
+    const [logs, data] = applySuppressions(
+      [
+        concern({ location: { file: "main.tf", line: 6 } }),
+        concern({ location: { file: "main.tf", line: 2 } }),
+      ],
+      { policy: withResource(["aws_s3_bucket.logs"]), cwd: "/repo", now: NOW, readFile: read },
+    );
+
+    expect(logs?.suppression?.source).toBe("policy");
+    // the SAME rule in the SAME file, one resource over, is untouched — which is
+    // the entire point of the matcher: today this waiver would have taken both.
+    expect(data?.suppression).toBeUndefined();
+  });
+
+  it("supports a trailing-wildcard prefix but not a mid-address one", () => {
+    const wild = applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+      policy: withResource(["aws_s3_bucket.*"]),
+      cwd: "/repo",
+      now: NOW,
+      readFile: read,
+    });
+    expect(wild[0]?.suppression?.source).toBe("policy");
+
+    const mid = applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+      policy: withResource(["aws_*.data"]),
+      cwd: "/repo",
+      now: NOW,
+      readFile: read,
+    });
+    expect(mid[0]?.suppression).toBeUndefined();
+  });
+
+  it("does NOT waive when the line resolves to no resource at all", () => {
+    // Guessing here would waive a finding the author never named.
+    const out = applySuppressions([concern({ location: { file: "main.tf", line: 4 } })], {
+      policy: withResource(["aws_s3_bucket.data"]),
+      cwd: "/repo",
+      now: NOW,
+      readFile: read,
+    });
+    expect(out[0]?.suppression).toBeUndefined();
+  });
+
+  it("does not waive when the file cannot be read", () => {
+    const out = applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+      policy: withResource(["aws_s3_bucket.data"]),
+      cwd: "/repo",
+      now: NOW,
+      readFile: () => null,
+    });
+    expect(out[0]?.suppression).toBeUndefined();
+  });
+
+  it("leaves an unscoped policy entry matching every resource, as before", () => {
+    const out = applySuppressions([concern({ location: { file: "main.tf", line: 6 } })], {
+      policy: withResource([]),
+      cwd: "/repo",
+      now: NOW,
+      readFile: read,
+    });
+    expect(out[0]?.suppression?.source).toBe("policy");
+  });
+});
+
+const noFilesTop = (): string | null => null;
+
+describe("suppression of NATIVE + refactor rule ids (plan Phase 6)", () => {
+  // Phase 4 made these rule ids real; nothing pinned that a waiver can name
+  // one. Both the namespaced and the bare form must work, exactly as they do
+  // for a scanner rule.
+  const nativeConcern = (rule_id: string): Concern =>
+    concern({ source: "infraweaver", rule_id, location: { file: "main.tf", line: 2 } });
+
+  const policyFor = (rule: string): Suppression[] => [
+    {
+      source: "policy",
+      resources: [],
+      rule,
+      reason: "backend migration is scheduled separately",
+      expires: null,
+      paths: [],
+      file: null,
+    },
+  ];
+
+  it.each([
+    ["namespaced", "infraweaver:deprecated-state-locking"],
+    ["bare", "deprecated-state-locking"],
+  ])("waives a native rule named in its %s form", (_label, rule) => {
+    const out = applySuppressions([nativeConcern("infraweaver:deprecated-state-locking")], {
+      policy: policyFor(rule),
+      cwd: "/repo",
+      now: NOW,
+      readFile: noFilesTop,
+    });
+    expect(out[0]?.suppression?.source).toBe("policy");
+  });
+
+  it("does not let one native rule's waiver cover another", () => {
+    const out = applySuppressions([nativeConcern("infraweaver:imperative-action-trigger")], {
+      policy: policyFor("infraweaver:deprecated-state-locking"),
+      cwd: "/repo",
+      now: NOW,
+      readFile: noFilesTop,
+    });
+    expect(out[0]?.suppression).toBeUndefined();
+  });
+});
+
+describe("unknown / stale rule ids warn instead of failing silently", () => {
+  it("reports a policy entry that matched nothing", () => {
+    const unused: string[] = [];
+    const out = applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+      policy: [
+        {
+          source: "policy",
+          resources: [],
+          rule: "AVD-AWS-9999-typo",
+          reason: "meant to waive the encryption finding",
+          expires: null,
+          paths: [],
+          file: null,
+        },
+      ],
+      cwd: "/repo",
+      now: NOW,
+      readFile: noFilesTop,
+      onUnused: (s) => unused.push(s.rule),
+    });
+
+    // the concern is (correctly) still reported — and the author is told why
+    expect(out[0]?.suppression).toBeUndefined();
+    expect(unused).toEqual(["AVD-AWS-9999-typo"]);
+  });
+
+  it("does not crash or warn on an unknown id when no reporter is supplied", () => {
+    expect(() =>
+      applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+        policy: [
+          {
+            source: "policy",
+            resources: [],
+            rule: "not-a-real-rule",
+            reason: "r",
+            expires: null,
+            paths: [],
+            file: null,
+          },
+        ],
+        cwd: "/repo",
+        now: NOW,
+        readFile: noFilesTop,
+      }),
+    ).not.toThrow();
+  });
+
+  it("stays quiet about an entry that DID match", () => {
+    const unused: string[] = [];
+    applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+      policy: [
+        {
+          source: "policy",
+          resources: [],
+          rule: "AVD-AWS-0088",
+          reason: "handled at the bucket-policy layer",
+          expires: null,
+          paths: [],
+          file: null,
+        },
+      ],
+      cwd: "/repo",
+      now: NOW,
+      readFile: noFilesTop,
+      onUnused: (s) => unused.push(s.rule),
+    });
+    expect(unused).toEqual([]);
+  });
+
+  it("does not nag about an already-EXPIRED entry", () => {
+    // An expired waiver has already resurfaced its finding — that is the signal;
+    // a second warning about it is noise.
+    const unused: string[] = [];
+    applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+      policy: [
+        {
+          source: "policy",
+          resources: [],
+          rule: "AVD-AWS-0088",
+          reason: "temporary",
+          expires: "2020-01-01",
+          paths: [],
+          file: null,
+        },
+      ],
+      cwd: "/repo",
+      now: NOW,
+      readFile: noFilesTop,
+      onUnused: (s) => unused.push(s.rule),
+    });
+    expect(unused).toEqual([]);
+  });
+});
+
+describe("suppression precedence — which source wins (plan Phase 6)", () => {
+  /**
+   * Verified behaviour, pinned so it cannot drift silently:
+   *
+   *   inline directive  >  repo `.infraweaver.yml` policy  >  (nothing else)
+   *
+   * There is deliberately NO third tier here. The Cloud's org-level suppression
+   * policy does not reach this code path at all: run-context carries a
+   * `noiseProfile`, which re-orders and can never suppress. Whether an org
+   * waiver SHOULD apply inside CI is an open product decision — it would let an
+   * org-level actor waive a finding without the repo's own review seeing it —
+   * so this test states today's answer rather than assuming tomorrow's.
+   */
+  it("prefers the inline directive over a repo-policy entry for the same rule", () => {
+    const out = applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+      policy: [
+        {
+          source: "policy",
+          resources: [],
+          rule: "AVD-AWS-0088",
+          reason: "org-wide accepted risk",
+          expires: null,
+          paths: [],
+          file: null,
+        },
+      ],
+      cwd: "/repo",
+      now: NOW,
+      readFile: () => "# infraweaver:ignore:AVD-AWS-0088: local reason wins\n",
+    });
+
+    expect(out[0]?.suppression?.source).toBe("inline");
+    // the reason a human reads is the one written next to the code
+    expect(out[0]?.suppression?.reason).toBe("local reason wins");
+  });
+
+  it("falls back to the repo policy when no inline directive covers the finding", () => {
+    const out = applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {
+      policy: [
+        {
+          source: "policy",
+          resources: [],
+          rule: "AVD-AWS-0088",
+          reason: "org-wide accepted risk",
+          expires: null,
+          paths: [],
+          file: null,
+        },
+      ],
+      cwd: "/repo",
+      now: NOW,
+      readFile: () => "# unrelated comment\n",
+    });
+    expect(out[0]?.suppression?.source).toBe("policy");
   });
 });

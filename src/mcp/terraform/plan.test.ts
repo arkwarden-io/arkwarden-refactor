@@ -453,6 +453,10 @@ describe("parseTerraformPlanFile (plan file JSON)", () => {
     // adopting a third-party module forces `enable_dns_hostnames`/a Name tag:
     // zero adds, zero destroys, zero replaces — and still not a no-op.
     const updated = JSON.stringify({
+      // carried explicitly: without it the format_version gate below would
+      // answer false on its own, and this test would stop exercising the
+      // in-place-update rule it exists to pin.
+      format_version: "1.2",
       resource_changes: [
         {
           address: "module.vpc.aws_vpc.this",
@@ -474,5 +478,49 @@ describe("parseTerraformPlanFile (plan file JSON)", () => {
   it("degrades to an empty change set rather than throwing on a plan-shaped stranger", () => {
     expect(parseTerraformPlanFile("{}").resourceChanges).toEqual([]);
     expect(parseTerraformPlanFile('{"resource_changes":"nope"}').resourceChanges).toEqual([]);
+  });
+
+  /**
+   * #13h(b). The parser is lenient so a caller can degrade; `isNoOpPlan` is the
+   * one place that turns the parse into a CLAIM, and `every()` over an empty
+   * list is `true` — so before the gate, a document we could not read as a plan
+   * came back "yes, pure no-op". The O1 oracle asserts exactly that value, so
+   * the proof passed with nothing behind it.
+   */
+  describe("isNoOpPlan fails closed on a document that is not a plan", () => {
+    it("refuses an empty object", () => {
+      expect(isNoOpPlan(parseTerraformPlanFile("{}"))).toBe(false);
+    });
+
+    it("refuses a document with changes but no format_version", () => {
+      // The realistic shape of the bug: output that looks plan-ish (a
+      // truncated read, a wrapper, a future schema) still parses to something.
+      const noVersion = JSON.stringify({
+        resource_changes: [
+          {
+            address: "aws_s3_bucket.b",
+            mode: "managed",
+            type: "aws_s3_bucket",
+            name: "b",
+            change: { actions: ["no-op"], before: {}, after: {}, after_unknown: {} },
+          },
+        ],
+      });
+      expect(parseTerraformPlanFile(noVersion).resourceChanges).toHaveLength(1);
+      expect(isNoOpPlan(parseTerraformPlanFile(noVersion))).toBe(false);
+    });
+
+    it("still accepts a REAL plan that happens to contain no managed resources", () => {
+      // The gate must not turn "nothing to change" into a failure: that is a
+      // legitimate plan, and the caller separates it from "moved nothing" with
+      // movedAddresses.
+      const empty = JSON.stringify({
+        format_version: "1.2",
+        terraform_version: "1.9.8",
+        resource_changes: [],
+      });
+      expect(isNoOpPlan(parseTerraformPlanFile(empty))).toBe(true);
+      expect(movedAddresses(parseTerraformPlanFile(empty))).toEqual([]);
+    });
   });
 });
