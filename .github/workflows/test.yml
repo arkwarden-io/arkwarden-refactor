@@ -294,15 +294,27 @@ jobs:
   # SHA-pinned; zizmor covers the rest of the Actions threat model that pinning
   # does not — overbroad `permissions:`, template injection via untrusted
   # `github.*` interpolation, credential persistence, `pull_request_target`
-  # misuse (this repo has one, in cla.yml). Report-only on first landing so an
-  # existing-workflow baseline doesn't red-wall PRs; the same rollout posture the
-  # Cloud repo's security-scan.yml uses.
+  # misuse (this repo has one, in cla.yml).
+  #
+  # GATING, and it always was — this comment used to claim "report-only on first
+  # landing". It never was: `advanced-security: false` SKIPS the SARIF upload
+  # (its `if:` requires 'true'), and the action ends in `exit "${exitcode}"`,
+  # propagating zizmor's exit 13 on findings. The job failed on every finding
+  # while reading as advisory, and `security-events: write` was granted for an
+  # upload that never happened.
+  #
+  # The baseline has now been read (2026-08-24): every finding in both repos was
+  # one rule — `unpinned-tools` on setup-trivy — and a false positive. See
+  # .github/zizmor.yml for the justification and the scoping.
+  #
+  # `annotations: true` puts findings on the PR diff, where the person who can
+  # fix them is looking. It is mutually exclusive with `advanced-security`, and
+  # needs no `security-events` permission — so that write scope is gone.
   zizmor:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -310,4 +322,5 @@ jobs:
       - uses: zizmorcore/zizmor-action@3dc1ecc9bcb9e94e9b2c709687979e1298497054 # v0.6.2
         with:
           advanced-security: false
+          annotations: true
           persona: regular

@@ -107,6 +107,16 @@ export const REMEDIATE_AND_REFACTOR_MODE = "RemediateAndRefactor";
  * REPLACES this default (see `resolveAllowedPaths`), so this widens what an
  * unconfigured run may write and nothing else. Reverting is a one-line change
  * here plus `isTerraformFile`.
+ *
+ * WIDENING THE WRITE SURFACE WIDENS EVERY READER THAT JUDGES IT. Four places had
+ * to move with this list, and each was silent when it did not:
+ * `isTerraformFile` (which concerns are admitted), `changedTerraformFiles` (which
+ * survive a `scan_scope: "diff"` — including the VERIFY scan, where a filtered
+ * finding is indistinguishable from a fixed one), `assertNoUnreviewedMajorBump`
+ * (a `required_providers` float is valid in a `.tofu`), and
+ * `assertRefactorEquivalence` (the checker reads `.tf`/`.tfvars` only, so a
+ * `.tofu` edit is invisible on both sides of the comparison and must not be
+ * presented as proven). Adding another dialect means walking that list again.
  */
 export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars", "**/*.tofu"] as const;
 
@@ -657,14 +667,25 @@ export function partitionStatefulDestroy<T extends { address: string }>(
  *    is simply not autonomous. It is refused by default and unlocked per
  *    provider/module by `allow_major_upgrade`, mirroring `allow_replace`.
  *
- * No-op outside guarded modes, and no-op when no `.tf` file changed.
+ * No-op outside guarded modes, and no-op when no Terraform-dialect source
+ * changed.
+ *
+ * `.tofu` counts here for the same reason it counts in `DEFAULT_ALLOWED_PATHS`,
+ * and the two MUST move together: a `required_providers` block is valid in a
+ * `.tofu` file, and on a shadow-file repo it is the file OpenTofu actually
+ * loads. Filtering to `.tf` alone once the write surface included `.tofu` left
+ * this guard bypassable by putting the floated constraint in the other dialect's
+ * file — `changed.length === 0` returns early and nothing is checked.
+ * `.tfvars` is still excluded: it carries values, never version constraints.
  */
 export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const base = runStartSha(ctx);
   if (!base) return;
 
-  const changed = changedFilesSinceRunStart(ctx).filter((f) => f.endsWith(".tf"));
+  const changed = changedFilesSinceRunStart(ctx).filter(
+    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
+  );
   if (changed.length === 0) return;
 
   const readAt = (ref: string): SourceFile[] => {
@@ -762,6 +783,34 @@ export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
 export function assertRefactorEquivalence(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   const proof = scanSessionOf(ctx.toolState).refactorEquivalence;
+
+  // A proof computed BLIND to a changed file is not a proof of that file.
+  //
+  // `readTreeAtRef` / `readWorkingTree` build the before/after states from
+  // `.tf`/`.tfvars` only, while `DEFAULT_ALLOWED_PATHS` lets a guarded run write
+  // `.tofu`. An edit confined to a `.tofu` is therefore invisible on BOTH sides:
+  // the checker compares two trees that never contained it, finds them equal,
+  // and reports `equivalent: true` for a tree whose behaviour may have changed.
+  // That is the one thing an equivalence claim may never do.
+  //
+  // Refusing here rather than widening the readers is deliberate: on a
+  // shadow-file repo `main.tf` and `main.tofu` declare the SAME addresses, so
+  // feeding both into the comparison would introduce duplicate blocks and make
+  // the move detection mean something new. Narrowing the CLAIM is safe;
+  // widening the COMPARISON is a change to what equivalence means.
+  if (proof?.equivalent) {
+    const tofu = changedFilesSinceRunStart(ctx).filter((f) => f.endsWith(".tofu"));
+    if (tofu.length > 0) {
+      throw new Error(
+        "push blocked (refactor equivalence guardrail): this run changed " +
+          `${tofu.length} \`.tofu\` file(s), which terraform_equivalence_check does not read — ` +
+          'so its "behaviour-preserving" result was reached without them and must not be ' +
+          "presented as one. Revert the .tofu edits and refactor the .tf sources, or land this " +
+          `as an unproven change rather than an equivalence claim:\n${tofu.map((f) => `  - ${f}`).join("\n")}`,
+      );
+    }
+  }
+
   if (!proof || proof.equivalent) {
     if (proof?.equivalent)
       log.info("» refactor equivalence guardrail ok (behaviour-preserving proven)");

@@ -83,8 +83,9 @@ develop against unreleased package changes, temporarily flip a specifier back to
   `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
   is unchanged**: the server rejects a value its enum does not carry, and a report is a
   full snapshot, so a drift 400s every customer's run at once. Order is Cloud → package
-  → engine. NOTE the engine keeps its OWN `capWire`: the package's clips silently, this
-  one leaves a `…` so a truncated field cannot read as a complete one.
+  → engine. NOTE the engine still forks `capWire`: the package's clipped silently at 0.1.2,
+  so this one keeps a `…` marker. The package carries the marker now — delete the
+  fork at the next `report-contract` bump.
 - `contracts/cloud-suppressions.infraweaver.yml` — committed in BOTH repos; see
   `contracts/README.md`.
 - ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/features/app/policy-rule-spec.ts`~~ —

@@ -1415,6 +1415,28 @@ describe("changedTerraformFiles (diff scope plumbing)", () => {
     expect(changed).toEqual(new Set(["main.tf", "envs/prod.tfvars"]));
   });
 
+  it("keeps a `.tofu` change, so a diff-scoped verify cannot launder a finding", () => {
+    // The agent may WRITE `.tofu` (DEFAULT_ALLOWED_PATHS) and `isTerraformFile`
+    // admits `.tofu` concerns, so this set has to admit them too. When it did
+    // not, a diff-scoped scan dropped every `.tofu` concern — and on the VERIFY
+    // scan a finding filtered out is indistinguishable from one actually fixed,
+    // which is a false ✗→✓.
+    dispatch = (cmd, args) => {
+      if (cmd !== "git") return MISSING;
+      if (args[0] === "rev-parse" && args.includes("origin/HEAD")) {
+        return { status: 0, stdout: "origin/main\n" };
+      }
+      if (args[0] === "merge-base") return { status: 1 };
+      if (args.includes("--show-prefix")) return { status: 0, stdout: "" };
+      if (args[0] === "diff") {
+        return { status: 0, stdout: "main.tofu\nmain.tf\nnotes.md\n" };
+      }
+      return MISSING;
+    };
+
+    expect(changedTerraformFiles("/repo")).toEqual(new Set(["main.tofu", "main.tf"]));
+  });
+
   it("returns null when the diff itself fails", () => {
     dispatch = (cmd, args) => {
       if (cmd !== "git") return MISSING;

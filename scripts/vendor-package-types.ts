@@ -22,7 +22,17 @@ const distDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const vendorDir = join(distDir, "vendor", "@infraweaver-io");
 const nodeModulesScope = resolve(distDir, "..", "node_modules", "@infraweaver-io");
 
-const SPECIFIER = /"@infraweaver-io\/([a-z]+)(\/[\w./-]+)?"/g;
+/**
+ * The character class MUST include the hyphen. It did not until `policy-spec`
+ * and `report-contract` were adopted: every package before them was a single
+ * word, so `[a-z]+` matched everything and the gap was invisible. With the
+ * hyphen missing this regex drives BOTH halves of the script wrong in the same
+ * direction — the two packages are never discovered, so their types are never
+ * vendored, and the guard below cannot see the bare specifiers it exists to
+ * catch. The build passed while `dist/**\/*.d.ts` shipped
+ * `@infraweaver-io/policy-spec` references no external consumer can resolve.
+ */
+const SPECIFIER = /"@infraweaver-io\/([a-z-]+)(\/[\w./-]+)?"/g;
 
 /**
  * `#app/*` subpath imports survive declaration emit, and NodeNext resolves them

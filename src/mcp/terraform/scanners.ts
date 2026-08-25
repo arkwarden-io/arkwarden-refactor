@@ -20,6 +20,7 @@ import {
   buildConcern,
   type Concern,
   dedupe,
+  isTerraformFile,
   lowerSeverity,
   rebaseConcern,
   type ScannerOutcome,
@@ -883,7 +884,15 @@ export function changedTerraformFiles(cwd: string): Set<string> | null {
       if (!f.startsWith(prefix)) continue; // changed file lives outside the scanned subdir
       f = f.slice(prefix.length);
     }
-    if (f.endsWith(".tf") || f.endsWith(".tfvars")) files.push(f);
+    // `isTerraformFile`, not a fourth private copy of the extension list. This
+    // set filters which concerns a `scan_scope: "diff"` run keeps, so it must
+    // admit exactly what `buildConcernResult` admits: a dialect this misses is
+    // one whose concerns vanish from a diff-scoped scan — including the VERIFY
+    // scan, where a finding disappearing because it was filtered out is
+    // indistinguishable from one that was actually fixed. That is a false ✗→✓,
+    // the same finding-laundering the `download_external_modules` note guards
+    // against one file over.
+    if (isTerraformFile(f)) files.push(f);
   }
   return new Set(files);
 }

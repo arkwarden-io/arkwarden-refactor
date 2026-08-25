@@ -1,9 +1,9 @@
-import { parseBlocks } from "#app/mcp/terraform/hcl";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { parse as parseYaml } from "yaml";
 import { CONFIG_FILE, CONFIG_FILE_JSON } from "#app/brand";
+import { parseBlocks } from "#app/mcp/terraform/hcl";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import type { Concern, ConcernSuppression } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
@@ -539,8 +539,11 @@ export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOp
     return parsed;
   };
 
-  // one parse per file, shared across every concern in it — the address lookup
-  // is only paid when a waiver actually scopes by resource.
+  // Memoises the ADDRESS per file+line, so repeat concerns on the same line cost
+  // nothing; the parse itself is deduped one layer down by `parseBlocks`, which
+  // memoises on the content string. That memo has an eviction budget, so on a
+  // tree larger than the budget this still re-parses — acceptable because the
+  // lookup is only reached at all when a waiver actually scopes by resource.
   const addressCache = new Map<string, string | null>();
   const resolveAddress = (file: string, line: number | null): string | null => {
     if (line === null) return null;

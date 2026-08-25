@@ -30,7 +30,11 @@ export interface TerraformChangeSummary {
   counts: { added: number; removed: number; files: number };
 }
 
-const isTfFile = (file: string): boolean => /\.tf$|\.tfvars$/.test(file);
+/** Terraform-DIALECT sources. `.tofu` is included because the agent may write one
+ *  (`DEFAULT_ALLOWED_PATHS`), and on a shadow-file repo it is the file OpenTofu
+ *  actually loads — omitting it makes this tool report "nothing Terraform
+ *  changed" for the very edits the run just made. */
+const isTfFile = (file: string): boolean => /\.tf$|\.tfvars$|\.tofu$/.test(file);
 
 /**
  * Parse a Terraform block header into its address, or null when the line is not a
@@ -57,7 +61,7 @@ export function parseBlockAddress(line: string): string | null {
 /**
  * Summarise a unified `git diff` into added/removed Terraform block addresses +
  * the touched Terraform files. Tracks the current file from `+++ b/<path>`
- * headers and only considers `.tf`/`.tfvars` files. Pure; deterministic ordering
+ * headers and only considers `.tf`/`.tfvars`/`.tofu` files. Pure; deterministic ordering
  * (sorted, de-duplicated). A block counted as both added and removed (moved) is
  * left in both lists — the prose can describe the move.
  */
@@ -103,7 +107,7 @@ export function TerraformChangeSummaryTool(ctx: BaseBranchContext) {
     description:
       "A DETERMINISTIC anchor for a PR summary: the Terraform `resource`/`module`/`data`/`variable`/" +
       "`output` addresses ADDED and REMOVED on this branch vs its base, plus the Terraform files touched. " +
-      "Runs a merge-base `git diff` of `*.tf`/`*.tfvars` and parses the block headers, so the human-readable " +
+      "Runs a merge-base `git diff` of `*.tf`/`*.tfvars`/`*.tofu` and parses the block headers, so the human-readable " +
       "summary you write is grounded in real counts instead of guessed ones. Degrades green (returns " +
       "`ok: false`) when git can't resolve the base (fetch it first) or nothing Terraform changed — then " +
       "summarise from the diff yourself. In-place edits to an existing block surface as a touched `file` " +
@@ -111,7 +115,7 @@ export function TerraformChangeSummaryTool(ctx: BaseBranchContext) {
     parameters: TerraformChangeSummaryParams,
     execute: execute(async ({ base }) => {
       const baseBranch = base ?? resolveBaseBranch(ctx);
-      const pathspec = ["--", "*.tf", "*.tfvars"];
+      const pathspec = ["--", "*.tf", "*.tfvars", "*.tofu"];
       let diff: string | null = null;
       // prefer the remote-tracking base (origin/<base>), fall back to a local ref.
       for (const ref of [`origin/${baseBranch}`, baseBranch]) {

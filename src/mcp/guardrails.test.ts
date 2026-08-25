@@ -340,7 +340,10 @@ describe("destroy-block guardrail (never delete/replace a stateful resource)", (
 });
 
 describe("refactor equivalence guardrail (never push an unproven refactor)", () => {
-  // assertRefactorEquivalence reads only toolState.refactorEquivalence.
+  // assertRefactorEquivalence reads toolState.refactorEquivalence, plus — for the
+  // `.tofu` blind-spot check — the run's changed-file list. Without an
+  // `initialHead` there is no baseline, `changedFilesSinceRunStart` returns [],
+  // and that check is inert, which is what keeps these cases minimal.
   const ctx = (
     selectedMode: string | undefined,
     refactorEquivalence: ScanSession["refactorEquivalence"],
@@ -384,6 +387,53 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
       reasons: [],
     };
     expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, proven))).not.toThrow();
+  });
+
+  describe("a proof reached without reading `.tofu` is not a proof of it", () => {
+    const proven = {
+      equivalent: true,
+      resource_set_equivalent: true,
+      arg_names_equivalent: true,
+      moves_exhaustive: true,
+      moves_detected: 1,
+      validate_passed: true,
+      fmt_clean: true,
+      uncovered_moves: [],
+      reasons: [],
+    };
+    // With a baseline present the guard consults the changed-file list. The
+    // equivalence checker reads `.tf`/`.tfvars` only, so an edit confined to a
+    // `.tofu` is invisible on BOTH sides of the comparison and comes back
+    // "equivalent" from two trees that never contained it.
+    const provenCtx = () =>
+      ({
+        toolState: {
+          selectedMode: REFACTOR_MODE,
+          initialHead: { kind: "branch", name: "main" },
+          scanSession: { refactorEquivalence: proven },
+        },
+        payload: {},
+      }) as unknown as ToolContext;
+
+    beforeEach(() => {
+      shellMock.mockImplementation((_bin: string, args: string[]) =>
+        args[0] === "rev-parse" ? "basesha" : "main.tf\nmain.tofu\n",
+      );
+    });
+
+    it("refuses to present it as an equivalence claim, and names the files", () => {
+      expect(() => assertRefactorEquivalence(provenCtx())).toThrow(
+        /refactor equivalence guardrail/,
+      );
+      expect(() => assertRefactorEquivalence(provenCtx())).toThrow(/main\.tofu/);
+    });
+
+    it("still allows a proven refactor that touched no `.tofu`", () => {
+      shellMock.mockImplementation((_bin: string, args: string[]) =>
+        args[0] === "rev-parse" ? "basesha" : "main.tf\nmodules/net/vpc.tf\n",
+      );
+      expect(() => assertRefactorEquivalence(provenCtx())).not.toThrow();
+    });
   });
 
   it("no-ops when no equivalence check ran, or outside a guarded mode", () => {
@@ -1027,10 +1077,11 @@ ${constraint === null ? "" : `      version = "${constraint}"\n`}    }
     before: string | null,
     after: string | null,
     allowMajorUpgrade?: string[],
+    changedFile = "versions.tf",
   ) => {
     shellMock.mockImplementation((_bin: string, args: string[]) => {
       if (args[0] === "rev-parse") return "basesha";
-      if (args[0] === "diff") return "versions.tf";
+      if (args[0] === "diff") return changedFile;
       if (args[0] === "show") {
         return args[1]?.startsWith("basesha:") ? versionsTf(before) : versionsTf(after);
       }
@@ -1046,6 +1097,27 @@ ${constraint === null ? "" : `      version = "${constraint}"\n`}    }
     expect(() => assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", "~> 6.0"))).toThrow(
       /ACROSS A MAJOR/,
     );
+  });
+
+  it("sees a `.tofu` file, so the guard cannot be sidestepped by dialect", () => {
+    // `required_providers` is valid in a `.tofu`, and on a shadow-file repo that
+    // is the file OpenTofu actually loads. Once `DEFAULT_ALLOWED_PATHS` admitted
+    // `.tofu` this guard filtered to `.tf` alone, so the same floated constraint
+    // written one extension over returned early and was never checked.
+    expect(() =>
+      assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", "~> 6.0", undefined, "main.tofu")),
+    ).toThrow(/ACROSS A MAJOR/);
+    expect(() =>
+      assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", ">= 5.0", ["*"], "main.tofu")),
+    ).toThrow(/MORE THAN ONE MAJOR/);
+  });
+
+  it("still ignores a `.tfvars` change — values, never version constraints", () => {
+    expect(() =>
+      assertNoUnreviewedMajorBump(
+        ctx(REMEDIATE_MODE, "~> 5.0", "~> 6.0", undefined, "prod.tfvars"),
+      ),
+    ).not.toThrow();
   });
 
   it("allows a crossing the operator opted into (name, glob, or *)", () => {

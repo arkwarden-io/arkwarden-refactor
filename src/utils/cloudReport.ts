@@ -215,11 +215,14 @@ const WIRE_CAPS = WIRE_LIMITS;
 /**
  * Truncate to a cap, leaving a MARKER that truncation happened.
  *
- * Deliberately not the package's `capWire`, which clips silently. Both respect
- * the cap; only this one lets a reader tell that the tail is missing. A clipped
- * evidence string with no marker reads as the whole finding, which is the same
- * class of quiet wrongness the caps exist to avoid — so the marker stays here
- * until the shared helper carries one.
+ * A clipped evidence string with no marker reads as the whole finding, which is
+ * the same class of quiet wrongness the caps exist to avoid.
+ *
+ * RETIRE THIS. The package's `capWire` clipped silently when this engine adopted
+ * `@infraweaver-io/report-contract@0.1.2`, which is why the fork exists; the
+ * marker has since moved into the package. Delete this function and import
+ * `capWire` from `@infraweaver-io/report-contract/limits` at the next version
+ * bump — the semantics are identical, marker included.
  */
 function capWire(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;

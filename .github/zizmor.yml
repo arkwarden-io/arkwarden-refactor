@@ -41,3 +41,19 @@ rules:
       policies:
         infraweaver-io/*: ref-pin
         "*": hash-pin
+
+  # setup-trivy takes its version from `env.TRIVY_VERSION`, which zizmor cannot
+  # resolve statically — it reports the interpolation itself, at LOW confidence,
+  # as a possibly-unpinned tool. It is not: `TRIVY_VERSION` is a literal
+  # (`v0.72.0`) declared at the top of that same workflow, and every call site
+  # follows the install with `trivy --version | grep -qF "${TRIVY_VERSION#v}"`,
+  # so the tool is pinned by value AND verified at runtime — a stronger pin than
+  # the literal zizmor is asking for.
+  #
+  # Inlining the version at each call site would silence this by making three
+  # copies of the pin, which is the drift the single env var exists to prevent.
+  # Scoped to the one workflow that installs trivy, so a genuinely unpinned tool
+  # anywhere else still fails the build.
+  unpinned-tools:
+    ignore:
+      - supply-chain.yml
