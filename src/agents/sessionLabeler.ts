@@ -176,3 +176,11 @@ export function formatWithLabel(label: string, message: string): string {
     .map((line) => `${colored}${line}`)
     .join("\n");
 }
+
+/**
+ * Apply {@link formatWithLabel}, except for the orchestrator — whose lines are
+ * the default voice of the log and read wrong with a prefix on them.
+ */
+export function withLabel(label: string, message: string): string {
+  return label === ORCHESTRATOR_LABEL ? message : formatWithLabel(label, message);
+}

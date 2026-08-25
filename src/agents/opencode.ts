@@ -84,7 +84,7 @@ import {
   shouldRunReflection,
 } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
-import { formatWithLabel, ORCHESTRATOR_LABEL, SessionLabeler } from "#app/agents/sessionLabeler";
+import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
   type AgentResult,
   type AgentRunContext,
@@ -920,10 +920,6 @@ export function formatPartDuration(time: { start?: number; end?: number } | unde
   if (!time || typeof time.start !== "number" || typeof time.end !== "number") return "";
   if (time.end <= time.start) return "";
   return ` (${((time.end - time.start) / 1000).toFixed(1)}s)`;
-}
-
-function withLabel(label: string, message: string): string {
-  return label === ORCHESTRATOR_LABEL ? message : formatWithLabel(label, message);
 }
 
 // ── per-turn execution ─────────────────────────────────────────────────────────

@@ -54,7 +54,7 @@ import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import { startGateServer } from "#app/agents/gateServer";
 import { finalizeAgentResult } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
-import { formatWithLabel, ORCHESTRATOR_LABEL, SessionLabeler } from "#app/agents/sessionLabeler";
+import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
   type AgentResult,
   type AgentRunContext,
@@ -500,10 +500,6 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   function eventLabel(event: { session_id?: string; parent_tool_use_id?: string | null }): string {
     return labeler.labelFor(event.session_id ?? null, event.parent_tool_use_id ?? null);
   }
-  function withLabel(label: string, message: string): string {
-    return label === ORCHESTRATOR_LABEL ? message : formatWithLabel(label, message);
-  }
-
   // one ThinkingTimer per session — sharing a single timer across sessions
   // conflated cross-session interleaving as parent thinking time. each timer
   // formats its log lines through the session label so attribution is visible.
@@ -511,8 +507,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   function timerFor(label: string): ThinkingTimer {
     let t = thinkingTimers.get(label);
     if (!t) {
-      const formatLine = (line: string) =>
-        label === ORCHESTRATOR_LABEL ? line : formatWithLabel(label, line);
+      const formatLine = (line: string) => withLabel(label, line);
       t = new ThinkingTimer(formatLine);
       thinkingTimers.set(label, t);
     }

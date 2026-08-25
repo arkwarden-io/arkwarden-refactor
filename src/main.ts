@@ -3,27 +3,12 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { recordDiffReadFromToolUse } from "@infraweaver-io/ci/diffCoverage";
-import { resolveGit, setGitAuthServer } from "@infraweaver-io/ci/gitAuth";
+import { setGitAuthServer } from "@infraweaver-io/ci/gitAuth";
 import { startGitAuthServer } from "@infraweaver-io/ci/gitAuthServer";
-import { setEnvAllowlist } from "@infraweaver-io/core/secrets";
-import { Timer } from "@infraweaver-io/core/timer";
-import {
-  createCostQuota,
-  RUN_COST_QUOTA_INPUT,
-  resolveRunCostQuota,
-} from "@infraweaver-io/models/costQuota";
-import {
-  createTokenQuota,
-  RUN_TOKEN_QUOTA_INPUT,
-  resolveRunTokenQuota,
-} from "@infraweaver-io/models/tokenQuota";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import { killTrackedChildren } from "@infraweaver-io/sandbox/subprocess";
-import { agents } from "#app/agents/index";
 import { PRODUCT_SLUG } from "#app/brand";
 import { findDanglingPromptToolRefs } from "#app/external";
-import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import {
   orchestratorToolNames,
@@ -32,37 +17,27 @@ import {
   type ToolContext,
 } from "#app/mcp/server";
 import { computeModes } from "#app/modes";
+import { prepareRuntime } from "#app/phases/prepareRuntime";
+import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
-import { initToolState } from "#app/toolState";
-import {
-  type ActivityTimeout,
-  AGENT_ACTIVITY_TIMEOUT_MS,
-  createProcessOutputActivityTimeout,
-  DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
-} from "#app/utils/activity";
 import { emitActivity } from "#app/utils/activityFeed";
-import { raceAgentRun } from "#app/utils/agentRace";
 import { isBackendConfigured } from "#app/utils/apiUrl";
 import { resolveBody } from "#app/utils/body";
 import { log } from "#app/utils/cli";
-import { INFRAWEAVER_DATA_DIR } from "#app/utils/codexHome";
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github";
 import { resolveInstructions } from "#app/utils/instructions";
 import { persistLearnings, seedLearningsFile } from "#app/utils/learnings";
 import { describeSetupFailure, executeLifecycleHook } from "#app/utils/lifecycle";
-import { captureModelAuthority, resolveRunModel } from "#app/utils/modelResolver";
-import { normalizeEnv } from "#app/utils/normalizeEnv";
-import { applyOverrides } from "#app/utils/overrides";
+import { resolveRunModel } from "#app/utils/modelResolver";
 import {
   ensurePackageManager,
   packageManagerBinDir,
   resolvePackageManagerSpec,
 } from "#app/utils/packageManager";
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
-import { resolveOutputSchema, resolvePayload, resolvePromptInput } from "#app/utils/payload";
+import { resolveOutputSchema } from "#app/utils/payload";
 import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
 import { handleAgentResult, type MainResult } from "#app/utils/run";
-import { resolveRunContextData } from "#app/utils/runContextData";
 import { renderRunError } from "#app/utils/runErrorRenderer";
 import {
   finalizeSuccessRun,
@@ -71,15 +46,8 @@ import {
 } from "#app/utils/runLifecycle";
 import { logRunStartup } from "#app/utils/runStartupLog";
 import { markRunTerminalReported, saveRunTerminalState } from "#app/utils/runTerminalStatus";
-import { seedScanSessionLibraries } from "#app/utils/scanSessionSeed";
 import { createTempDirectory, setupGit, wipeRunnerLeakSurface } from "#app/utils/setup";
-import { createTodoTracker } from "#app/utils/todoTracking";
-import {
-  getGitHubInstallationToken,
-  getJobToken,
-  getMcpTokenRefresh,
-  resolveTokens,
-} from "#app/utils/token";
+import { getGitHubInstallationToken, getMcpTokenRefresh, resolveTokens } from "#app/utils/token";
 import {
   cleanupVertexCredentials,
   materializeVertexCredentials,
@@ -96,109 +64,18 @@ export { Inputs } from "#app/utils/payload";
 export type { MainResult };
 
 export async function main(): Promise<MainResult> {
-  // normalize env var names to uppercase (handles case-insensitive workflow files)
-  normalizeEnv();
+  // Phases return values; main() keeps the scopes — the `await using` disposables
+  // below must not be acquired inside a phase, which would dispose them on return.
+  const { timer, toolState, payload, runContext, authorizedModels, usageSummaryPath } =
+    await prepareRuntime();
 
-  // apply caller-supplied env overrides — JSON object forwarded as the
-  // UNSAFE_OVERRIDES env var (NOT a `with:` input). gated by `actions:write`
-  // on the repo and refuses integrity-critical names; see utils/overrides.ts
-  // for the deny-list, its threat model and its usage.
-  // the `unsafe` prefix is intentional: GH echoes the env-block value in the
-  // step-header log, so the raw JSON is visible to anyone with `actions:read`.
-  const overridesRaw = process.env.UNSAFE_OVERRIDES ?? "";
-  if (overridesRaw.trim()) {
-    const result = applyOverrides({ raw: overridesRaw, env: process.env });
-    if (result.applied.length > 0) {
-      log.info(`» applied ${result.applied.length} env override(s): ${result.applied.join(", ")}`);
-    }
-    if (result.denied.length > 0) {
-      log.warning(
-        `» refused to override ${result.denied.length} protected env var(s): ${result.denied.join(", ")}`,
-      );
-    }
-  }
-
-  // write usage summary on SIGINT/SIGTERM so the worker can read it after sandbox.exec
-  const usageSummaryPath = process.env.INFRAWEAVER_USAGE_SUMMARY_PATH;
-  if (usageSummaryPath) {
-    onExitSignal(() => writeGitHubUsageSummaryToFile(usageSummaryPath));
-  }
-
-  const timer = new Timer();
-  let activityTimeout: ActivityTimeout | null = null;
-  let safetyNetTimer: NodeJS.Timeout | undefined;
-
-  // parse prompt early to extract progressComment for toolState
-  const resolvedPromptInput = resolvePromptInput();
-
-  const toolState = initToolState({
-    progressComment:
-      typeof resolvedPromptInput !== "string" ? resolvedPromptInput.progressComment : undefined,
-  });
-
-  // resolve and fingerprint git binary before any agent code runs
-  resolveGit();
-
-  // get job token for initial API calls
-  const jobToken = getJobToken();
-  const initialOctokit = createOctokit(jobToken);
-  // Called for its side effect: `createTempDirectory()` sets INFRAWEAVER_TEMP_DIR,
-  // which `installFromNpmTarball` reads when the opencode CLI install runs below
-  // for BYOK introspection, and which agent + mcp server setup further down also
-  // consume. The returned path isn't needed directly here. Hoisted above the
-  // run-context fetch because the install started below needs it set.
-  createTempDirectory();
-
-  // Start the OpenCode install WITHOUT awaiting it. It is a multi-megabyte
-  // download plus an extract and an `npm install`; the run-context fetch is a
-  // Cloud round-trip. Neither reads anything the other produces, so running them
-  // one after the other spent the whole of the shorter one idle.
-  //
-  // The awaits below are ordered run-context FIRST so failures still surface in
-  // the order they used to: a Cloud outage must not be reported as an install
-  // problem because the install happened to reject a moment sooner. The bare
-  // `.catch` is what makes that safe — without a handler attached at creation, an
-  // install rejection during the await below is an unhandled rejection; the real
-  // rejection is still delivered to the `await`, since a promise may carry more
-  // than one handler.
-  const opencodeInstall = agents.opencode.install();
-  opencodeInstall.catch(() => {});
-
-  const runContext = await resolveRunContextData({ octokit: initialOctokit, token: jobToken });
-  timer.checkpoint("runContextData");
-
-  // ...then capture the BYOK model authority. The baseline→Codex-auth→authorized
-  // ordering that used to live inline here is owned by captureModelAuthority; the
-  // returned set feeds resolveRunModel. (The install is fs-cached, so the
-  // duplicate call inside the opencode agent's run() is a no-op.)
-  const opencodeCliPath = await opencodeInstall;
-  const authorizedModels = captureModelAuthority(opencodeCliPath);
-
-  // configure env allowlist for subprocess filtering
-  if (runContext.repoSettings.envAllowlist) {
-    setEnvAllowlist(runContext.repoSettings.envAllowlist);
-  }
-
-  // resolve payload to determine shell permission. The org's Cloud "required
-  // controls" policy (org-scoped, from run-context) is merged into the gate here.
-  const payload = resolvePayload(
-    resolvedPromptInput,
-    runContext.repoSettings,
-    runContext.requiredControls,
-    runContext.moduleCredentials,
-  );
-  toolState.model = payload.model;
-  // user-facing language for the fixed comment/footer chrome — mirrored onto the
-  // tool state so surfaces that only hold a ToolState (errorReport) localize too.
-  toolState.language = payload.language;
-  if (payload.event.trigger === "pull_request_synchronize") {
-    toolState.beforeSha = payload.event.before_sha;
-  }
-
-  // Seed the scan session with the three fleet-derived libraries Cloud sends down
-  // in the run context (proven fixes, noise profile, proven transforms). Which of
-  // them is opt-in and why lives with the code that reads them.
-  seedScanSessionLibraries({ toolState, payload, runContext });
+  // Written by phase 4 as each handle exists, so the catch/finally below reaches
+  // them even when that phase is what threw.
+  const teardown: RunTeardownHandles = {
+    activityTimeout: null,
+    safetyNetTimer: undefined,
+    todoTracker: undefined,
+  };
 
   // resolve tokens first — acquireNewToken needs OIDC env vars for token exchange
   await using tokenRef = await resolveTokens({ push: payload.push });
@@ -224,7 +101,6 @@ export async function main(): Promise<MainResult> {
   const runInfo = await resolveRun({ octokit });
   let toolContext: ToolContext | undefined;
   let progressCallbackDisabled = false;
-  let todoTracker: ReturnType<typeof createTodoTracker> | undefined;
   let vertexCredentials: VertexCredentials | undefined;
 
   try {
@@ -534,153 +410,27 @@ export async function main(): Promise<MainResult> {
       }
     }
 
-    // LLM10 — bound the run in TOKENS and in COST as well as in time. The
-    // watchdogs below bound idleness; a remediation loop that cannot converge
-    // streams the whole way and never trips them, and on a self-hosted run no
-    // Cloud meter sees it. Tokens bound volume; the cost ceiling bounds money —
-    // across models the same token count spans ~10× in spend.
-    const tokenQuota = createTokenQuota(resolveRunTokenQuota(payload.maxRunTokens));
-    log.info(
-      tokenQuota.limit > 0
-        ? `» run token quota: ${tokenQuota.limit.toLocaleString("en-GB")} billable tokens`
-        : `» run token quota: disabled (${RUN_TOKEN_QUOTA_INPUT}: 0)`,
-    );
-    const costQuota = createCostQuota(resolveRunCostQuota(payload.maxRunCostUsd));
-    log.info(
-      costQuota.limit > 0
-        ? `» run cost quota: $${costQuota.limit.toFixed(2)}`
-        : `» run cost quota: disabled (${RUN_COST_QUOTA_INPUT}: 0)`,
-    );
-
-    // run agent, optionally with timeout enforcement
-    activityTimeout = createProcessOutputActivityTimeout({
-      timeoutMs: AGENT_ACTIVITY_TIMEOUT_MS,
-      checkIntervalMs: DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
-    });
-    activityTimeout.promise.catch(() => {}); // prevent unhandled rejection if agent wins race
-    todoTracker = createTodoTracker(async (body) => {
-      if (progressCallbackDisabled || !toolContext) return;
-      try {
-        // liveProgress: this is the auto-rendered checklist, not a deliberate
-        // final answer — must not flip wasUpdated / lastProgressBody (see #868).
-        await reportProgress(toolContext, { body, liveProgress: true });
-      } catch (err) {
-        log.debug(`progress update failed: ${err}`);
-      }
-    });
-    toolState.todoTracker = todoTracker;
-
-    // on cancellation, stop scheduling new tracker writes immediately. without this, a
-    // debounced write queued just before SIGTERM could land at GitHub *after* the
-    // workflow_run.completed webhook has already replaced the comment with the
-    // "This run was cancelled" body, clobbering it back to the task list. we can't
-    // await in-flight writes (the process is exiting), but cancelling the timer
-    // shrinks the race window.
-    onExitSignal(() => {
-      todoTracker?.cancel();
-    });
-
-    // when the agent is killed for inner activity timeout, start a short
-    // safety-net timer — if the agent promise hasn't resolved within 5min
-    // after the inner kill, stop the MCP HTTP server (so mcp-proxy's SSE
-    // reconnect attempts don't keep the outer activity timer alive) and
-    // force-reject the outer timer so the run can exit.
-    //
-    // Both used to happen the instant the watchdog fired, and that is what
-    // made the salvage in `agents/opencode.ts` impossible: the re-prompt
-    // landed on a DEAD MCP server, so the agent could not call any tool and
-    // the "recovery" produced a confidently toolless turn. Deferring costs
-    // nothing — `forceReject` ends the run directly, so it never depended on
-    // the teardown — and `onTurnRecovered` cancels the whole thing the moment
-    // a turn actually comes back.
-    let innerTimeoutFired = false;
-    const onInnerActivityTimeout = () => {
-      if (innerTimeoutFired) return;
-      innerTimeoutFired = true;
-      log.info("» inner activity timeout fired — starting 5min safety-net timer");
-      safetyNetTimer = setTimeout(
-        () => {
-          // fire and forget — the server's dispose is idempotent so the
-          // `await using` cleanup at block exit is still safe.
-          mcpHttpServer[Symbol.asyncDispose]().catch((err) => {
-            log.debug(
-              `mcp server stop after inner kill failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          });
-          activityTimeout?.forceReject(
-            "agent still pending 5min after inner activity kill — forcing exit",
-          );
-        },
-        5 * 60 * 1000,
-      );
-      safetyNetTimer.unref?.();
-    };
-
-    // the aborted turn came back, so the harness is salvaging rather than
-    // dying. the net exists only to catch an abort the agent IGNORED; leaving
-    // it armed would force-exit a run that is legitimately working again.
-    // re-arming is safe because the watchdog fires per turn.
-    const onTurnRecovered = () => {
-      if (!innerTimeoutFired) return;
-      innerTimeoutFired = false;
-      if (safetyNetTimer) clearTimeout(safetyNetTimer);
-      safetyNetTimer = undefined;
-      // the one observable for this handshake, and the counterpart to the
-      // `log.info` above. only reachable on a run that already stalled, so it
-      // costs nothing on a healthy one — and without it a log shows the net
-      // armed and then nothing, leaving "stood down" indistinguishable from
-      // "still counting, the run just ended".
-      log.info("» inner activity safety net stood down — turn recovered");
-    };
-
-    const agentPromise = agent.run({
+    const outcome = await runAgentWithWatchdogs({
+      agent,
       payload,
+      toolContext,
+      toolState,
+      instructions,
       resolvedModel,
       mcpServerUrl: mcpHttpServer.url,
       mcpServerToken: mcpHttpServer.token,
       tmpdir,
-      // INFRAWEAVER_DATA_DIR (/var/lib/infraweaver) holds codex auth.json + any
-      // future infraweaver-managed on-disk secrets. bash via MCP tmpfs-overlays
-      // it; agent native FS tools deny it via the same secretDenyPaths plumbing
-      // used for vertex creds. see FS_MOUNTS in src/mcp/shell.ts.
-      secretDenyPaths: [
-        INFRAWEAVER_DATA_DIR,
-        ...(vertexCredentials ? [vertexCredentials.secretDir] : []),
-      ],
       subagentDeniedTools,
-      instructions,
-      todoTracker,
+      vertexCredentials,
       stopScript: runContext.repoSettings.stopScript,
-      toolState,
       apiToken: runContext.apiToken,
-      onActivityTimeout: onInnerActivityTimeout,
-      onTurnRecovered,
-      tokenQuota,
-      costQuota,
-      onToolUse: (event) => {
-        const wasTracked = recordDiffReadFromToolUse({
-          state: toolState.diffCoverage,
-          toolName: event.toolName,
-          input: event.input,
-          cwd: process.cwd(),
-        });
-        if (!wasTracked) return;
-        const trackedRanges = toolState.diffCoverage?.coveredRanges ?? [];
-        log.debug(
-          `» diff coverage tracked from tool ${event.toolName} (${trackedRanges.length} merged range${trackedRanges.length === 1 ? "" : "s"})`,
-        );
-      },
+      // Idempotent — the `await using` cleanup at block exit stays safe after this.
+      stopToolPlane: () => mcpHttpServer[Symbol.asyncDispose](),
+      // Live read, not a snapshot: the catch below flips this the moment it runs.
+      isProgressDisabled: () => progressCallbackDisabled,
+      handles: teardown,
     });
-    // Timeout enforcement: 1h by default, overridable from the prompt with
-    // `--timeout=2h` (any duration string) or disabled entirely with
-    // `--notimeout`. The activity watchdog bounds idleness either way, and the
-    // stranded-promise handling that keeps a lost race from killing the process
-    // mid-cleanup lives with the race itself.
-    const result = await raceAgentRun({
-      agentPromise,
-      activityTimeout,
-      timeout: payload.timeout,
-    });
+    const { result } = outcome;
 
     // accumulate top-level agent usage
     if (result.usage) {
@@ -728,7 +478,7 @@ export async function main(): Promise<MainResult> {
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : "unknown error occurred";
     progressCallbackDisabled = true;
-    todoTracker?.cancel();
+    teardown.todoTracker?.cancel();
     killTrackedChildren();
     log.error(errorMessage);
 
@@ -761,8 +511,8 @@ export async function main(): Promise<MainResult> {
       error: errorMessage,
     };
   } finally {
-    activityTimeout?.stop();
-    if (safetyNetTimer) clearTimeout(safetyNetTimer);
+    teardown.activityTimeout?.stop();
+    if (teardown.safetyNetTimer) clearTimeout(teardown.safetyNetTimer);
     // also reap on the success-with-failure path (agent returned
     // `{success: false}`) which skips the catch above and would otherwise hang
     // ~60s on the eager dep install. idempotent SIGKILL. see #862.

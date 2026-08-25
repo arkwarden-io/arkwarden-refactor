@@ -4,6 +4,7 @@ import {
   formatWithLabel,
   ORCHESTRATOR_LABEL,
   SessionLabeler,
+  withLabel,
 } from "#app/agents/sessionLabeler";
 
 describe("deriveLabelFromTaskInput", () => {
@@ -243,5 +244,22 @@ describe("formatWithLabel", () => {
   test("handles empty input without throwing", () => {
     const out = formatWithLabel("orchestrator", "");
     expect(out).toContain("[orchestrator]");
+  });
+});
+
+describe("withLabel", () => {
+  test("leaves orchestrator lines unprefixed — they are the log's default voice", () => {
+    expect(withLabel(ORCHESTRATOR_LABEL, "hello world")).toBe("hello world");
+  });
+
+  test("prefixes every other label exactly as formatWithLabel does", () => {
+    expect(withLabel("lens:security", "hello world")).toBe(
+      formatWithLabel("lens:security", "hello world"),
+    );
+  });
+
+  test("passes multi-line messages straight through for the orchestrator", () => {
+    const message = "line one\nline two";
+    expect(withLabel(ORCHESTRATOR_LABEL, message)).toBe(message);
   });
 });

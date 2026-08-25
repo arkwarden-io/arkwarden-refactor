@@ -1,0 +1,277 @@
+/**
+ * Phase-4 tests — the agent run and the four bounds around it.
+ *
+ * Mostly the safety-net handshake, which is the part with real state: two flags
+ * and four transitions, whose failure mode (a re-prompt landing on a dead MCP
+ * server) is documented at the production site.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Agent, AgentRunContext } from "#app/agents/shared";
+import type { ToolContext } from "#app/mcp/server";
+import type { ToolState } from "#app/toolState";
+import type { ResolvedInstructions } from "#app/utils/instructions";
+import type { ResolvedPayload } from "#app/utils/payload";
+
+vi.mock("#app/mcp/comment", () => ({ reportProgress: vi.fn(async () => {}) }));
+vi.mock("#app/utils/cli", () => ({
+  log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn() },
+}));
+vi.mock("@infraweaver-io/ci/diffCoverage", () => ({
+  recordDiffReadFromToolUse: vi.fn(() => false),
+}));
+vi.mock("@infraweaver-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
+vi.mock("#app/utils/codexHome", () => ({ INFRAWEAVER_DATA_DIR: "/var/lib/infraweaver" }));
+vi.mock("#app/utils/todoTracking", () => ({
+  createTodoTracker: vi.fn(() => ({
+    cancel: vi.fn(),
+    update: vi.fn(),
+    flush: vi.fn(async () => {}),
+  })),
+}));
+
+import { reportProgress } from "#app/mcp/comment";
+import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
+import { log } from "#app/utils/cli";
+
+/** Captured from the agent stub so a test can drive the watchdog callbacks. */
+let runCtx: AgentRunContext | undefined;
+
+function makeAgent(run: (ctx: AgentRunContext) => Promise<unknown>): Agent {
+  return {
+    name: "opencode",
+    install: vi.fn(async () => "/bin/opencode"),
+    run: vi.fn(async (ctx: AgentRunContext) => {
+      runCtx = ctx;
+      return (await run(ctx)) as never;
+    }),
+  } as unknown as Agent;
+}
+
+function freshHandles(): RunTeardownHandles {
+  return { activityTimeout: null, safetyNetTimer: undefined, todoTracker: undefined };
+}
+
+function makeParams(over: Record<string, unknown> = {}) {
+  const toolState = { todoTracker: undefined, diffCoverage: undefined } as unknown as ToolState;
+  const toolContext = { toolState } as unknown as ToolContext;
+  return {
+    agent: makeAgent(async () => ({ success: true })),
+    payload: {
+      maxRunTokens: undefined,
+      maxRunCostUsd: undefined,
+      timeout: undefined,
+    } as unknown as ResolvedPayload,
+    toolContext,
+    toolState,
+    instructions: { full: "", user: "", event: "" } as unknown as ResolvedInstructions,
+    resolvedModel: "claude-opus-5",
+    mcpServerUrl: "http://127.0.0.1:1234",
+    mcpServerToken: "tok",
+    tmpdir: "/tmp/iw",
+    subagentDeniedTools: [],
+    vertexCredentials: undefined,
+    stopScript: undefined,
+    apiToken: "api",
+    stopToolPlane: vi.fn(async () => {}),
+    isProgressDisabled: () => false,
+    handles: freshHandles(),
+    ...over,
+  } as Parameters<typeof runAgentWithWatchdogs>[0];
+}
+
+beforeEach(() => {
+  runCtx = undefined;
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+describe("phase 4 — teardown handles", () => {
+  it("publishes the activity timeout and todo tracker BEFORE the agent runs", async () => {
+    const handles = freshHandles();
+    let seenAtRunTime: { timeout: unknown; tracker: unknown } | undefined;
+    const params = makeParams({
+      handles,
+      agent: makeAgent(async () => {
+        seenAtRunTime = { timeout: handles.activityTimeout, tracker: handles.todoTracker };
+        return { success: true };
+      }),
+    });
+
+    await runAgentWithWatchdogs(params);
+
+    // Reachable while the agent runs is what lets main()'s catch tear them down.
+    expect(seenAtRunTime?.timeout).not.toBeNull();
+    expect(seenAtRunTime?.tracker).toBeDefined();
+  });
+
+  it("leaves the handles populated when the agent rejects", async () => {
+    const handles = freshHandles();
+    const params = makeParams({
+      handles,
+      agent: makeAgent(async () => {
+        throw new Error("agent exploded");
+      }),
+    });
+
+    await expect(runAgentWithWatchdogs(params)).rejects.toThrow("agent exploded");
+    // A return value cannot carry these out of a call that never returned.
+    expect(handles.activityTimeout).not.toBeNull();
+    expect(handles.todoTracker).toBeDefined();
+    handles.activityTimeout?.stop();
+  });
+});
+
+describe("phase 4 — inner-activity safety net", () => {
+  it("arms the net WITHOUT tearing down the MCP server", async () => {
+    const stopToolPlane = vi.fn(async () => {});
+    const handles = freshHandles();
+    const params = makeParams({
+      handles,
+      stopToolPlane,
+      agent: makeAgent(async (ctx) => {
+        ctx.onActivityTimeout?.();
+        return { success: true };
+      }),
+    });
+
+    await runAgentWithWatchdogs(params);
+
+    // Deferred so a re-prompt still finds a live MCP server.
+    expect(stopToolPlane).not.toHaveBeenCalled();
+    expect(handles.safetyNetTimer).toBeDefined();
+    expect(log.info).toHaveBeenCalledWith(
+      "» inner activity timeout fired — starting 5min safety-net timer",
+    );
+    if (handles.safetyNetTimer) clearTimeout(handles.safetyNetTimer);
+    handles.activityTimeout?.stop();
+  });
+
+  it("is idempotent — a second inner timeout does not re-arm", async () => {
+    const handles = freshHandles();
+    const params = makeParams({
+      handles,
+      agent: makeAgent(async (ctx) => {
+        ctx.onActivityTimeout?.();
+        const first = handles.safetyNetTimer;
+        ctx.onActivityTimeout?.();
+        expect(handles.safetyNetTimer).toBe(first);
+        return { success: true };
+      }),
+    });
+
+    await runAgentWithWatchdogs(params);
+    if (handles.safetyNetTimer) clearTimeout(handles.safetyNetTimer);
+    handles.activityTimeout?.stop();
+  });
+
+  it("stands the net down when a turn recovers, and re-arms on the next stall", async () => {
+    const handles = freshHandles();
+    const params = makeParams({
+      handles,
+      agent: makeAgent(async (ctx) => {
+        ctx.onActivityTimeout?.();
+        expect(handles.safetyNetTimer).toBeDefined();
+
+        ctx.onTurnRecovered?.();
+        // Cleared, not merely ignored — an armed net would force-exit a live run.
+        expect(handles.safetyNetTimer).toBeUndefined();
+
+        // The watchdog fires per turn, so re-arming must still work.
+        ctx.onActivityTimeout?.();
+        expect(handles.safetyNetTimer).toBeDefined();
+        return { success: true };
+      }),
+    });
+
+    await runAgentWithWatchdogs(params);
+    expect(log.info).toHaveBeenCalledWith(
+      "» inner activity safety net stood down — turn recovered",
+    );
+    if (handles.safetyNetTimer) clearTimeout(handles.safetyNetTimer);
+    handles.activityTimeout?.stop();
+  });
+
+  it("does nothing on a recovery that was never preceded by a stall", async () => {
+    const handles = freshHandles();
+    const params = makeParams({
+      handles,
+      agent: makeAgent(async (ctx) => {
+        ctx.onTurnRecovered?.();
+        return { success: true };
+      }),
+    });
+
+    await runAgentWithWatchdogs(params);
+    expect(handles.safetyNetTimer).toBeUndefined();
+    expect(log.info).not.toHaveBeenCalledWith(
+      "» inner activity safety net stood down — turn recovered",
+    );
+    handles.activityTimeout?.stop();
+  });
+});
+
+describe("phase 4 — progress callback", () => {
+  it("suppresses tracker writes once main() disables progress", async () => {
+    let disabled = false;
+    const params = makeParams({ isProgressDisabled: () => disabled });
+    await runAgentWithWatchdogs(params);
+
+    const onUpdate = vi.mocked((await import("#app/utils/todoTracking")).createTodoTracker).mock
+      .calls[0]?.[0];
+    expect(onUpdate).toBeDefined();
+
+    await onUpdate?.("a body");
+    expect(reportProgress).toHaveBeenCalledTimes(1);
+
+    disabled = true;
+    await onUpdate?.("another body");
+    // Read live, not captured at construction — main() flips this in its catch.
+    expect(reportProgress).toHaveBeenCalledTimes(1);
+    params.handles.activityTimeout?.stop();
+  });
+
+  it("swallows a failing progress report rather than failing the run", async () => {
+    vi.mocked(reportProgress).mockRejectedValueOnce(new Error("github 503"));
+    const params = makeParams();
+    await runAgentWithWatchdogs(params);
+
+    const onUpdate = vi.mocked((await import("#app/utils/todoTracking")).createTodoTracker).mock
+      .calls[0]?.[0];
+    await expect(onUpdate?.("a body")).resolves.toBeUndefined();
+    params.handles.activityTimeout?.stop();
+  });
+});
+
+describe("phase 4 — agent wiring", () => {
+  it("denies the infraweaver data dir, plus the vertex secret dir when present", async () => {
+    await runAgentWithWatchdogs(
+      makeParams({ vertexCredentials: { secretDir: "/tmp/vertex" } }),
+    ).then((r) => r);
+    expect(runCtx?.secretDenyPaths).toEqual(["/var/lib/infraweaver", "/tmp/vertex"]);
+  });
+
+  it("denies only the infraweaver data dir when there are no vertex credentials", async () => {
+    await runAgentWithWatchdogs(makeParams());
+    expect(runCtx?.secretDenyPaths).toEqual(["/var/lib/infraweaver"]);
+  });
+
+  it("logs both quotas as disabled when the inputs are zero", async () => {
+    await runAgentWithWatchdogs(
+      makeParams({
+        payload: {
+          maxRunTokens: 0,
+          maxRunCostUsd: 0,
+          timeout: undefined,
+        } as unknown as ResolvedPayload,
+      }),
+    );
+    const lines = vi.mocked(log.info).mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.startsWith("» run token quota: disabled"))).toBe(true);
+    expect(lines.some((l) => l.startsWith("» run cost quota: disabled"))).toBe(true);
+  });
+});
