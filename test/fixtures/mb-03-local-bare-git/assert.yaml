@@ -1,0 +1,74 @@
+suite: M-B
+intent: >
+  Source B — a module in another org's repo — with the network removed. Every
+  source here is a `git::file://` reference to a local bare repo, which is a
+  REAL git transport: the same resolution and pinning path a
+  `git::https://github.com/...` source takes, minus the one dependency that
+  would make this suite a function of the day rather than of the code.
+
+  What it pins is the classification that lands in the SIGNED evidence bundle.
+  mb-02 established the rule on `github.com` sources; this fixture is the one
+  that proves the rule is about the REF and not about the host, which is the
+  assumption a `file://` transport is uniquely able to falsify — a
+  scheme-sniffing implementation that special-cased github.com would pass mb-02
+  and fail here.
+
+detect:
+  module_provenance:
+    - source: "git::file:///srv/modules/terraform-aws-s3.git//modules/bucket?ref=v1.4.0"
+      kind: git
+      pinned: true
+      ref_kind: tag
+    - source: "git::file:///srv/modules/terraform-aws-s3.git//modules/bucket?ref=4d5c0b3a2918e7f6d5c4b3a2918e7f6d5c4b3a29"
+      kind: git
+      pinned: true
+      ref_kind: sha
+    - source: "git::file:///srv/modules/terraform-aws-s3.git//modules/bucket?ref=refs/tags/v1.4.0"
+      kind: git
+      pinned: true
+      ref_kind: tag
+    - source: "git::file:///srv/modules/terraform-aws-s3.git//modules/bucket?ref=develop"
+      kind: git
+      pinned: false
+      ref_kind: branch
+    # The pair that matters most. Same leaf — `v1.4.0` — opposite verdicts,
+    # because the fully-qualified form states its namespace and shape-matching
+    # the leaf would have called this a tag.
+    - source: "git::file:///srv/modules/terraform-aws-s3.git//modules/bucket?ref=refs/heads/v1.4.0"
+      kind: git
+      pinned: false
+      ref_kind: branch
+    - source: "git::file:///srv/modules/terraform-aws-s3.git//modules/bucket"
+      kind: git
+      pinned: false
+      ref_kind: none
+    - source: "git::file:///srv/modules/terraform-aws-s3.git//modules/bucket?ref=release-2024"
+      kind: git
+      pinned: false
+      ref_kind: unknown
+
+expect:
+  refactor: not-applicable
+
+notes: >
+  WHAT THIS FIXTURE DOES NOT COVER, and it is the larger half of M-B Tier 1.
+  Provenance is a DETECTOR: it reads source strings and never fetches. So this
+  proves the classification and the pin, and proves nothing about resolution —
+  whether `terraform init` can actually reach a `file://` bare repo, whether a
+  `//subdir` resolves to the right directory inside it, or whether an
+  inaccessible repo fails with an actionable message rather than a hallucinated
+  interface. Those need a bare repo to exist at test time, which needs harness
+  machinery this corpus does not have yet: a fixture cannot commit a live git
+  object store, so the harness would have to `git init --bare` from a seed
+  directory and rewrite the sources to the temporary path.
+
+  That is the honest reading of `oracles: []` here — not "nothing to check", but
+  "the checks this fixture can make do not need one". Do not read the absence as
+  M-B Tier 1 being finished.
+
+  `release-2024` is deliberately `unknown` rather than guessed. It is a
+  plausible tag and an equally plausible branch, and only resolving against the
+  remote's refs can settle it — which is exactly the thing a detector with no
+  network cannot do. `unknown` reports `pinned: false`, the safe direction: the
+  cost is a reviewer looking at a line that turns out to be fine, against a
+  supply-chain claim in a signed bundle that turns out to be false.

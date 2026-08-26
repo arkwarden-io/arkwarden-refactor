@@ -27,7 +27,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { collectModuleGraph, isInLocalModule, walkTfFiles } from "#app/mcp/modules";
+import { collectModuleGraph, isInHouseModule, walkTfFiles } from "#app/mcp/modules";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 
 export interface UnmappedArgument {
@@ -77,26 +77,6 @@ export interface PartialInterface {
   unmapped: UnmappedArgument[];
 }
 
-/**
- * A directory that is a MODULE rather than a root configuration.
- *
- * Deliberately structural rather than call-graph-derived. `collectModuleGraph`
- * only knows a directory is a module because something calls it, and the
- * fixtures this check exists for keep the module sitting in the repo uncalled,
- * waiting to be adopted. That is not an edge case; it is what "standardise onto
- * the house module" looks like the moment before it happens, and a check that
- * cannot see the target module is no check at all.
- *
- * The test is a parameterised interface with no provider of its own: at least
- * one `variable` block, at least one `resource`, and no top-level `provider`.
- * A root configures a provider; a module is handed one.
- */
-export function isModuleDir(hcl: string): boolean {
-  if (/(?:^|\n)\s*provider\s+"/.test(hcl)) return false;
-  if (!/(?:^|\n)\s*variable\s+"/.test(hcl)) return false;
-  return /(?:^|\n)\s*resource\s+"/.test(hcl);
-}
-
 /** every `.tf` file in one directory, concatenated (non-recursive). */
 function readDirHcl(cwd: string, dir: string): string {
   let text = "";
@@ -115,23 +95,11 @@ function readDirHcl(cwd: string, dir: string): string {
   return text;
 }
 
-/** the repo-relative directory a repo-relative file sits in (`""` for root). */
-function dirOf(file: string): string {
-  const i = file.lastIndexOf("/");
-  return i === -1 ? "" : file.slice(0, i);
-}
-
 /** discover the repo's house modules: dirs called as local modules, plus dirs
  *  that are structurally modules even though nothing calls them yet. */
 export function findModuleDirs(cwd: string): ModuleResources[] {
-  const dirs = new Set(collectModuleGraph(cwd).localModuleDirs.map((d) => d.dir));
-  for (const file of walkTfFiles(cwd)) {
-    const dir = dirOf(file);
-    if (!dir || dirs.has(dir)) continue;
-    if (isModuleDir(readDirHcl(cwd, dir))) dirs.add(dir);
-  }
   const out: ModuleResources[] = [];
-  for (const dir of [...dirs].sort()) {
+  for (const dir of collectModuleGraph(cwd).houseModuleDirs) {
     const resources = parseResourcesWithArgs(readDirHcl(cwd, dir)).map((r) => ({
       type: r.type,
       argNames: r.argNames,
@@ -160,8 +128,7 @@ export function findPartialInterfaces(cwd: string): PartialInterface[] {
   const out: PartialInterface[] = [];
   for (const file of walkTfFiles(cwd)) {
     // resources already inside a module ARE the module — nothing to convert.
-    if (isInLocalModule(file, graph)) continue;
-    if (modules.some((m) => m.dir === dirOf(file))) continue;
+    if (isInHouseModule(file, graph)) continue;
     let text: string;
     try {
       text = readFileSync(join(cwd, file), "utf8");

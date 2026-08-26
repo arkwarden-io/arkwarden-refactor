@@ -185,6 +185,24 @@ export const ExtractionExpectation = type({
   module: "string",
   "expected_moves?": MovedExpectation.array(),
   "unmapped_attributes?": "string[]",
+  /**
+   * Where this candidate must appear in the ranking, 0-based.
+   *
+   * Only worth declaring when a cluster has MORE THAN ONE candidate — which is
+   * the only situation in which the engine makes a choice at all. Without it a
+   * fixture asserting two candidates passes whichever order they come back in,
+   * so the thing it was authored to pin is the one thing it does not check.
+   */
+  "rank?": "number",
+  /**
+   * A regex the candidate's generated `selection_reason` must match.
+   *
+   * The reason is what the agent copies into the refactor PR body, so it is
+   * product surface, not a debug string: a reviewer's first question when two
+   * modules could have been adopted is why this one. Pinning it here is what
+   * stops the answer drifting into something composed rather than derived.
+   */
+  "selection_reason_matches?": "string",
 });
 export type ExtractionExpectation = typeof ExtractionExpectation.infer;
 

@@ -8,7 +8,6 @@
   "mutate": [
     "src/utils/agent/byokFallback.ts",
     "src/utils/agent/claudeSubscription.ts",
-    "src/utils/gitAuth.ts",
     "src/agents/claudePretoolGate.ts",
     "src/mcp/guardrails.ts",
     "src/mcp/comment.ts",
@@ -16,7 +15,6 @@
     "src/mcp/terraform/oscal.ts",
     "src/mcp/terraform/signing.ts",
     "src/mcp/terraform/vex.ts",
-    "src/utils/secrets.ts",
     "src/mcp/shell.ts",
     "src/mcp/git.ts",
     "src/utils/github/token.ts"

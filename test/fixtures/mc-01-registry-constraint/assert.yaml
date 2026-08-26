@@ -1,0 +1,73 @@
+suite: M-C
+intent: >
+  Source C — a public Terraform Registry module — and the question the evidence
+  bundle has to answer about one: is the version CHOSEN AND PINNED, or merely
+  written down?
+
+  A registry module pins through `version`, not through a `?ref=`, so it is
+  judged by a different rule from every source in mb-02 and mb-03 — and it is
+  the rule that is easiest to get wrong, because the floating forms all carry a
+  version string. `~> 5.0` looks pinned to a reader skimming for "is there a
+  version here", resolves to different module code next month, and would put a
+  false supply-chain claim in a signed bundle.
+
+detect:
+  module_provenance:
+    # Exact — the only registry form that resolves to one revision.
+    - source: "terraform-aws-modules/s3-bucket/aws"
+      kind: registry
+      pinned: true
+      ref_kind: none
+    - source: "terraform-aws-modules/kms/aws"
+      kind: registry
+      pinned: true
+      ref_kind: none
+    - source: "terraform-aws-modules/sqs/aws"
+      kind: registry
+      pinned: true
+      ref_kind: none
+
+    # Constrained but floating. Each of these carries a version string and none
+    # of them pins.
+    - source: "terraform-aws-modules/vpc/aws"
+      kind: registry
+      pinned: false
+      ref_kind: none
+    - source: "terraform-aws-modules/iam/aws"
+      kind: registry
+      pinned: false
+      ref_kind: none
+    - source: "terraform-aws-modules/eks/aws"
+      kind: registry
+      pinned: false
+      ref_kind: none
+    - source: "terraform-aws-modules/rds/aws"
+      kind: registry
+      pinned: false
+      ref_kind: none
+
+expect:
+  refactor: not-applicable
+
+notes: >
+  `ref_kind: none` on every row is the assertion that the two rules stay
+  separate. A registry module has no ref to classify, so folding the registry
+  case into the git one — or reporting some invented `ref_kind` for it — would
+  mean one of the two dependency families was being judged by the other's rule.
+  `pinned` is computed from `isExactVersion` here and from `refPins` there,
+  chosen by whether a ref exists at all.
+
+  WHAT THIS FIXTURE DELIBERATELY DOES NOT CLAIM. `pinned: false` is the same
+  answer for `~> 5.0`, `>= 19.0` and no constraint at all, and those are not the
+  same risk: the first is bounded to a major, the second will cross one on the
+  next release, the third already floats anywhere. The provenance record carries
+  the constraint verbatim in `version`, so a reader can tell them apart — but
+  nothing here grades them, and a fixture asserting a grade the code does not
+  produce would be asserting a feature rather than a fact. The
+  major-boundary guard is a separate code path (`allow_major_upgrade`), and
+  covering it belongs with that path, not here.
+
+  No `after/` and no oracles: nothing in this tree is a refactor. The registry
+  positive case that CAN reach zero-change — `terraform-aws-modules/iam//modules/iam-policy`,
+  16 lines and one resource — is what an M-C conversion fixture should be built
+  from, and is not this fixture. See the corpus README's vendored-fixture table.

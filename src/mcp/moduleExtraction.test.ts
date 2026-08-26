@@ -265,6 +265,121 @@ describe("serviceKeywords / matchCluster", () => {
   });
 });
 
+describe("matchCluster selection_reason", () => {
+  const VPC_CLUSTER = {
+    file: "env/dev/main.tf",
+    name_prefix: null,
+    resources: [
+      { type: "aws_vpc", name: "main" },
+      { type: "aws_subnet", name: "main" },
+      { type: "aws_route_table", name: "main" },
+    ],
+    resource_types: ["aws_route_table", "aws_subnet", "aws_vpc"],
+  };
+
+  /** a house module declaring exactly the cluster's three types. */
+  const house = (dir: string) => ({
+    dir,
+    resourceTypes: ["aws_route_table", "aws_subnet", "aws_vpc"],
+    requiredVariables: [],
+    resources: [
+      { type: "aws_vpc", name: "this", argNames: [] },
+      { type: "aws_subnet", name: "this", argNames: [] },
+      { type: "aws_route_table", name: "this", argNames: [] },
+    ],
+  });
+
+  it("states the basis and says so when there is nothing to compare against", () => {
+    const [only] = matchCluster(VPC_CLUSTER, [house("modules/network")], []);
+    expect(only?.selection_reason).toBe(
+      "./modules/network declares 3 of the cluster's 3 resource type(s) itself " +
+        "(signature overlap 1.00). Only candidate.",
+    );
+  });
+
+  it("names the runner-up and the overlap that separated them", () => {
+    const [top, second] = matchCluster(
+      VPC_CLUSTER,
+      [
+        house("modules/network"),
+        // covers the vpc and the subnet but not the route table — 2 of 3.
+        {
+          dir: "modules/partial",
+          resourceTypes: ["aws_subnet", "aws_vpc"],
+          requiredVariables: [],
+          resources: [
+            { type: "aws_vpc", name: "this", argNames: [] },
+            { type: "aws_subnet", name: "this", argNames: [] },
+          ],
+        },
+      ],
+      [],
+    );
+    expect(top?.selection_reason).toContain(
+      "Ranked above ./modules/partial, which covers 0.67 of the cluster against " +
+        "this candidate's 1.00.",
+    );
+    // A candidate that did NOT win explains only itself — "why not this one" is
+    // answered by the winner's clause, and repeating it on every row would make
+    // the losing rows read as competing recommendations.
+    expect(second?.selection_reason).toBe(
+      "./modules/partial declares 2 of the cluster's 3 resource type(s) itself " +
+        "(signature overlap 0.67).",
+    );
+  });
+
+  it("separates an equal-overlap tie by what the match actually read", () => {
+    const [top] = matchCluster(
+      VPC_CLUSTER,
+      [house("modules/vpc")],
+      // every cluster type has a service keyword in this name, so the keyword
+      // match also scores 1.00 — the tie the `match` test exists to break.
+      [
+        {
+          name: "vpc-subnet-route-table",
+          source: "terraform-aws-modules/vpc/aws",
+          version: "~> 5.0",
+          kind: "registry",
+        },
+      ],
+    );
+    expect(top?.selection_reason).toContain(
+      "Tied on overlap with terraform-aws-modules/vpc/aws; ranked above it because a " +
+        "resource-signature match reads the module's real resources while a name-keyword " +
+        "match reads only its name.",
+    );
+  });
+
+  it("admits an unbreakable tie rather than presenting the pick as considered", () => {
+    // Both derive the name `vpc` from their last path segment and declare the
+    // identical signature: nothing the detector can see separates them.
+    const modules = [house("modules/legacy/vpc"), house("modules/network/vpc")];
+    const [top] = matchCluster(VPC_CLUSTER, modules, []);
+
+    expect(top?.selection_reason).toContain("INDISTINGUISHABLE from ./modules/network/vpc");
+    expect(top?.selection_reason).toContain("stable but not meaningful");
+
+    // The point of the `source` tiebreak: the winner must not depend on the
+    // order the filesystem walk handed the modules over in. Reversing the input
+    // is the cheapest stand-in for a different host walking the tree.
+    const [reversedTop] = matchCluster(VPC_CLUSTER, [...modules].reverse(), []);
+    expect(reversedTop?.source).toBe(top?.source);
+    expect(reversedTop?.source).toBe("./modules/legacy/vpc");
+  });
+
+  it("does not claim a keyword match read the module", () => {
+    const [only] = matchCluster(VPC_CLUSTER, [], [
+      {
+        name: "vpc-subnet-route-table",
+        source: "terraform-aws-modules/vpc/aws",
+        version: "~> 5.0",
+        kind: "registry",
+      },
+    ]);
+    expect(only?.selection_reason).toContain("by NAME only — its resources were never read");
+  });
+});
+
 const ROOT_TF = `
 resource "aws_s3_bucket" "logs_bucket" { bucket = "x" }
 resource "aws_s3_bucket_versioning" "logs_versioning" {
@@ -307,6 +422,46 @@ describe("findExtractionCandidates", () => {
       source: "./modules/bucket",
       overlap: 1,
       required_variables: ["bucket_name"],
+    });
+  });
+
+  // The house-module test is structural (a parameterised interface with no
+  // provider of its own), not a `modules/` path-segment convention. The segment
+  // reading is wrong in both directions, and each direction has its own failure.
+  it("treats an environment root under modules/ as a ROOT, not a module", () => {
+    const cwd = makeDir({
+      // A root, despite the path: it configures its OWN provider. It also takes
+      // variables, the way a real environment root does — which is why a
+      // "has variables and resources under modules/" test misreads it.
+      "infra/modules/prod/main.tf": [
+        `provider "aws" { region = var.region }`,
+        `variable "region" { type = string }`,
+        ROOT_TF.replace(`module "existing" { source = "./modules/bucket" }`, ""),
+      ].join("\n"),
+    });
+
+    const found = findExtractionCandidates(cwd, undefined);
+
+    expect(found.length).toBeGreaterThan(0);
+    expect(found[0]?.cluster.file).toBe("infra/modules/prod/main.tf");
+    // and it must never be offered as somewhere to adopt INTO:
+    expect(found.flatMap((f) => f.candidates).map((c) => c.source)).not.toContain(
+      "./infra/modules/prod",
+    );
+  });
+
+  it("finds a house module that is not under a modules/ segment", () => {
+    const cwd = makeDir({
+      "main.tf": ROOT_TF.replace(`module "existing" { source = "./modules/bucket" }`, ""),
+      "tf-modules/bucket/main.tf": HOUSE_MODULE_TF,
+    });
+
+    const found = findExtractionCandidates(cwd, undefined);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]?.candidates[0]).toMatchObject({
+      match: "resource_signature",
+      source: "./tf-modules/bucket",
     });
   });
 

@@ -9,13 +9,14 @@ import {
   collectModuleInterface,
   dependencyOrderedModuleDirs,
   isExactVersion,
-  isInLocalModule,
+  isInHouseModule,
   ListModulesTool,
   type ModuleGraph,
   moduleDirExists,
   parseModuleBlocks,
   parseModuleCatalogue,
   parseModuleInterface,
+  parseOrgSources,
   readTextCapped,
   splitModuleSource,
   TerraformModuleGraphTool,
@@ -213,18 +214,33 @@ describe("parseModuleBlocks (real-world)", () => {
   });
 });
 
-describe("isInLocalModule", () => {
+describe("isInHouseModule", () => {
   const graph: ModuleGraph = {
     modules: [],
     localModuleDirs: [{ dir: "modules/net", callers: ["main.tf"] }],
+    houseModuleDirs: ["modules/net", "modules/uncalled"],
     externalCount: 1,
   };
 
-  it("matches a file inside a local module dir (exact prefix, not substring)", () => {
-    expect(isInLocalModule("modules/net/vpc.tf", graph)?.dir).toBe("modules/net");
-    expect(isInLocalModule("./modules/net/vpc.tf", graph)?.dir).toBe("modules/net");
-    expect(isInLocalModule("modules/network/vpc.tf", graph)).toBeNull();
-    expect(isInLocalModule("main.tf", graph)).toBeNull();
+  it("matches a file inside a house module dir (exact prefix, not substring)", () => {
+    expect(isInHouseModule("modules/net/vpc.tf", graph)?.dir).toBe("modules/net");
+    expect(isInHouseModule("./modules/net/vpc.tf", graph)?.dir).toBe("modules/net");
+    expect(isInHouseModule("modules/network/vpc.tf", graph)).toBeNull();
+    expect(isInHouseModule("main.tf", graph)).toBeNull();
+  });
+
+  it("matches a module nothing calls yet, with an empty caller list", () => {
+    const hit = isInHouseModule("modules/uncalled/main.tf", graph);
+    expect(hit?.dir).toBe("modules/uncalled");
+    expect(hit?.callers).toEqual([]);
+  });
+
+  it("attributes a nested module's file to the nested dir, not its parent", () => {
+    const nested: ModuleGraph = {
+      ...graph,
+      houseModuleDirs: ["modules/net", "modules/net/subnet"],
+    };
+    expect(isInHouseModule("modules/net/subnet/main.tf", nested)?.dir).toBe("modules/net/subnet");
   });
 });
 
@@ -347,7 +363,7 @@ describe("walkTfFiles + collectModuleGraph (recursive, multi-root)", () => {
     ]);
     expect(graph.externalCount).toBe(1); // the git bootstrap module in core/
     // a concern in the house module is fixable at source:
-    expect(isInLocalModule("modules/cloudwatch_logs/main.tf", graph)?.callers).toEqual([
+    expect(isInHouseModule("modules/cloudwatch_logs/main.tf", graph)?.callers).toEqual([
       "api_gateway.tf",
     ]);
   });
@@ -359,6 +375,7 @@ describe("dependencyOrderedModuleDirs", () => {
     modules: { source: string; declaredIn: string; kind?: string }[],
   ): ModuleGraph => ({
     localModuleDirs,
+    houseModuleDirs: localModuleDirs.map((d) => d.dir),
     externalCount: 0,
     modules: modules.map((m) => ({
       name: "m",
@@ -493,6 +510,41 @@ describe("parseModuleCatalogue (name/version edge cases)", () => {
   it("does not treat a slashed left-hand side of = as a name", () => {
     const [m] = parseModuleCatalogue("my/bad=./x");
     expect(m).toMatchObject({ source: "my/bad=./x", kind: "unknown" });
+  });
+});
+
+describe("parseOrgSources", () => {
+  it("collects org directives and dedupes them", () => {
+    expect(parseOrgSources("org:acme,vpc=./modules/vpc\norg:acme\norg:other")).toEqual({
+      orgs: ["acme", "other"],
+      malformed: [],
+    });
+  });
+
+  it("reports a login it will not send to the API rather than dropping it", () => {
+    // Silence here is the failure mode: an operator who typed an underscore
+    // gets an empty catalogue, a run that proposes no module, and nothing
+    // connecting the two.
+    expect(parseOrgSources("org:my_org,org:-lead,org:trail-").malformed).toEqual([
+      "org:my_org",
+      "org:-lead",
+      "org:trail-",
+    ]);
+  });
+
+  it("returns nothing for a catalogue that names no org", () => {
+    expect(parseOrgSources("vpc=./modules/vpc")).toEqual({ orgs: [], malformed: [] });
+    expect(parseOrgSources(undefined)).toEqual({ orgs: [], malformed: [] });
+  });
+
+  it("keeps an org directive OUT of the module entries", () => {
+    // `org:acme` classifies as an `unknown` source and derives the name
+    // `org_acme`, so without the exclusion the agent is handed a module whose
+    // source no Terraform can resolve — and nothing fails until the refactor PR
+    // is already written. A malformed one is excluded on the same prefix.
+    expect(parseModuleCatalogue("org:acme,org:my_org,vpc=./modules/vpc")).toEqual([
+      { name: "vpc", source: "./modules/vpc", version: null, kind: "local" },
+    ]);
   });
 });
 

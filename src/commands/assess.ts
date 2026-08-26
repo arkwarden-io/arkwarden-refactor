@@ -36,6 +36,7 @@ import {
   runAssessmentPipeline,
 } from "#app/mcp/assess";
 import { buildLocalContext } from "#app/mcp/localServer";
+import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import type { Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
 
@@ -203,6 +204,11 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
   // stdout carries the report (a caller may pipe it to jq or a job summary), so
   // scanner chatter goes to stderr — the same split the stdio MCP server makes.
   setLogSink("stderr");
+
+  // `assess` is offline by construction, so it has no client to enumerate an
+  // org with. Say so, rather than dropping the entry and leaving the operator
+  // with an empty catalogue and no reason for it.
+  warnUnexpandableOrgSources(parsed["--module-catalogue"], "infraweaver assess");
 
   const ctx = buildLocalContext({
     cwd,

@@ -2,11 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { isModuleDir } from "#app/mcp/modules";
 import {
   describePartialInterface,
   findModuleDirs,
   findPartialInterfaces,
-  isModuleDir,
   unmappedArguments,
 } from "#app/mcp/terraform/partialInterface";
 

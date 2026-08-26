@@ -45,6 +45,8 @@ detect:                         # what the deterministic detectors must say abou
       module: ./modules/s3
       expected_moves:
         - { from: aws_s3_bucket.data, to: module.data.aws_s3_bucket.this }
+      rank: 0                   # where it must land in the ranking (0-based)
+      selection_reason_matches: "declares 3 of the cluster's 3"
 
 expect:                         # the required verdict
   refactor: proven              # proven | declined | unverifiable | proposed-unproven
@@ -63,6 +65,8 @@ Oracles, as defined in the test plan:
 | **O4** | Keys-free | — | O1–O3 complete with no cloud credentials in the environment, and the run fails closed if it attempts credential use |
 | **O5** | Idempotency | — | re-running the detectors on `after/` yields no candidates — the engine must not refactor its own output |
 | **O6** | Scanner delta | scanners on PATH | targeted findings ✗→✓, no new findings introduced |
+
+`rank` and `selection_reason_matches` are only worth declaring on a cluster with **more than one** candidate, which is the only situation in which the engine makes a choice. Without `rank`, a fixture declaring two candidates passes in whichever order they come back — so the thing it was authored to pin is the one thing it does not check (`ma-06`). `selection_reason` is product surface, not a debug string: it is what the agent copies into the refactor PR body, because a reviewer's first question when two modules could have been adopted is *why this one*, and an answer the agent composed is an answer nobody can check.
 
 **O2 is the one that earns its keep and it is the cheapest.** It needs no state and no credentials: plan both trees from an empty state, and every resource shows up as a `create` carrying its full attribute set. Map `aws_s3_bucket.data` → `module.data.aws_s3_bucket.this`, diff the attributes, and silent config loss — the failure mode where a module simply doesn't expose an attribute the inline resource set — becomes impossible to miss. Build O2 first.
 
@@ -94,7 +98,7 @@ State is **generated, never hand-authored.** Hand-writing `.tfstate` means hand-
 
 `pnpm fixtures:state` (`scripts/synthesise-state.ts`) produces one `state/<root>/terraform.tfstate` per root module for every fixture declaring `O1`. It plans `before/` from empty, projects the planned creates into state shape, then plans AGAIN so the references that were unknown the first time resolve, merges those in, and repeats until the tree plans clean against its own state.
 
-**That last condition is the guarantee, and it is checked rather than asserted:** the generator refuses to emit a state that `before/` does not plan to all-`no-op` against. Terraform decides whether the state is faithful, not us. CI runs `--check`, which regenerates and compares in-process — deliberately not via `git diff`, since `test/fixtures/` is currently in `.gitignore` and a git-based check would pass by comparing nothing.
+**That last condition is the guarantee, and it is checked rather than asserted:** the generator refuses to emit a state that `before/` does not plan to all-`no-op` against. Terraform decides whether the state is faithful, not us. CI runs `--check`, which regenerates and compares in-process — deliberately not via `git diff`. The reason recorded here was once that `test/fixtures/` sat in `.gitignore`, so a git-based check would have passed by comparing nothing; that is no longer true (the corpus is tracked, `git check-ignore` says so). The in-process check stays anyway, for a better reason: `git diff` proves the committed bytes have not changed, and what has to hold is that TERRAFORM still plans the tree to all-`no-op` against the state. A regenerated-and-identical state is the only evidence of that, and it is evidence a clean `git status` cannot give.
 
 Consequence worth stating plainly: a generated state describes what Terraform *would* create, not what a cloud actually returned. It is sufficient for proving a move is a move, and it is not a substitute for the nightly tier running against real infrastructure state.
 
@@ -111,9 +115,9 @@ The hard limit: **data sources still execute during plan.** `aws_caller_identity
 
 | Suite | Covers | Notes |
 |---|---|---|
-| **M-A** | Module already in the repo | The primary case. In-repo module is the standard, whether or not it is currently used. |
-| **M-B** | Module in another GitHub org's repo | Tier 1 uses local bare git repos as `git::` sources — no network. Real private-repo auth is nightly-only. |
-| **M-C** | Public Terraform Registry module | Constraint selection and pinning. Registry responses are recorded, not live. |
+| **M-A** | Module already in the repo | The primary case. In-repo module is the standard, whether or not it is currently used (`ma-05`), including when two modules are equally good (`ma-06`) and when modules nest (`ma-07`). |
+| **M-B** | Module in another GitHub org's repo | Tier 1 uses local bare git repos as `git::` sources — no network. `mb-03` covers the **classification** half against `file://`; the resolution half (a real `init` against a bare repo) still needs harness machinery. Real private-repo auth is nightly-only. |
+| **M-C** | Public Terraform Registry module | Constraint selection and pinning (`mc-01`). Registry responses are recorded, not live. |
 | **M-E** | Private module registry | Secondary. Resolution path and host-scoped auth. |
 | **M-D** | No modules — current Terraform standards | One fixture per rule, so a regression names the rule. |
 | **DUP** | Duplication consolidation | Deferred; suite reserved. |

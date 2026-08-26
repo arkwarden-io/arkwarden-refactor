@@ -255,21 +255,16 @@ export function parseModuleCatalogue(raw: string | undefined): ModuleCatalogueEn
   if (!raw) return [];
   const out: ModuleCatalogueEntry[] = [];
   const seen = new Set<string>();
-  for (const piece of raw.split(/[\n,]+/)) {
-    const entry = piece.trim();
-    if (!entry) continue;
-    // optional `name=` prefix: the part before `=` must be a bare identifier
-    // (no `/`, so a registry source's slashes aren't mistaken for a name split).
-    let body = entry;
-    let name: string | null = null;
-    const eq = entry.indexOf("=");
-    if (eq > 0) {
-      const lhs = entry.slice(0, eq).trim();
-      if (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(lhs)) {
-        name = lhs;
-        body = entry.slice(eq + 1).trim();
-      }
-    }
+  for (const token of tokenizeCatalogue(raw)) {
+    // `org:<name>` is a DIRECTIVE TO ENUMERATE, not a module source, and must
+    // never survive into an entry. Left in, `classifyBase` would call it
+    // `unknown` and `deriveName` would call it `org_acme`, so the agent would be
+    // offered a module whose `source` no Terraform can resolve — a candidate
+    // that cannot fail until the refactor PR is already written. The tokenizer
+    // flags a MALFORMED or name-prefixed org token too, so it is dropped here
+    // rather than degrading into that same junk entry; the resolver reports it.
+    if (token.isOrgDirective) continue;
+    const { name, body } = token;
     // split source and optional trailing version constraint on whitespace.
     const parts = body.split(/\s+/);
     let source = parts[0] ?? "";
@@ -291,6 +286,141 @@ export function parseModuleCatalogue(raw: string | undefined): ModuleCatalogueEn
     out.push({ name: finalName, source, version: effectiveVersion, kind: parsed.kind });
   }
   return out;
+}
+
+/** The `org:` catalogue prefix. Not a Terraform source scheme — see below. */
+export const ORG_SOURCE_PREFIX = "org:";
+
+/**
+ * A legal `name=` prefix: a bare identifier, so a registry source's slashes are
+ * never mistaken for a name split.
+ *
+ * Exported because anything GENERATING a catalogue entry has to check it. A
+ * name that fails this is not dropped on re-parse — the whole `name=source`
+ * string becomes the source, which classifies as a plausible-looking entry and
+ * only fails once a refactor PR has been written against it.
+ */
+export const CATALOGUE_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
+/** Characters that would re-split a catalogue string: its own separators. */
+export const CATALOGUE_SEPARATORS = /[\n,\s]/;
+
+/** One catalogue token: split once, classified once. */
+export interface CatalogueToken {
+  /** exactly as written, for diagnostics. */
+  raw: string;
+  /** the `name=` prefix when the left side is a legal identifier, else null. */
+  name: string | null;
+  /** what follows the name prefix — a module source, or an `org:` directive. */
+  body: string;
+  /** true when {@link body} is an `org:` directive rather than a source. */
+  isOrgDirective: boolean;
+}
+
+/**
+ * Split a catalogue string into tokens ONCE.
+ *
+ * Every reader used to re-split the raw string with its own rule for spotting
+ * `org:`, and they disagreed. `acme=org:acme` — a natural thing to write, given
+ * the documented `[name=]<source>` grammar — was seen as an org by none of them
+ * and as a source by none either: no expansion, no warning, no candidate, and
+ * nothing connecting the operator's line to the empty catalogue they got. One
+ * tokenizer means a new directive cannot reintroduce that three ways at once.
+ */
+export function tokenizeCatalogue(raw: string | undefined): CatalogueToken[] {
+  if (!raw) return [];
+  const out: CatalogueToken[] = [];
+  for (const piece of raw.split(/[\n,]+/)) {
+    const entry = piece.trim();
+    if (!entry) continue;
+    let name: string | null = null;
+    let body = entry;
+    const eq = entry.indexOf("=");
+    if (eq > 0) {
+      const lhs = entry.slice(0, eq).trim();
+      if (CATALOGUE_NAME.test(lhs)) {
+        name = lhs;
+        body = entry.slice(eq + 1).trim();
+      }
+    }
+    out.push({
+      raw: entry,
+      name,
+      body,
+      // Case-insensitive: `ORG:acme` is the same operator intent, and matching
+      // it strictly would drop it into the junk-source path the exclusion exists
+      // to prevent.
+      isOrgDirective: body.toLowerCase().startsWith(ORG_SOURCE_PREFIX),
+    });
+  }
+  return out;
+}
+
+/**
+ * A GitHub org or user login: 1–39 chars, alphanumerics and hyphens, never
+ * leading or trailing a hyphen. Anchored, because the whole value of validating
+ * here is that a typo is reported rather than turned into an API call for a
+ * login that cannot exist.
+ */
+const ORG_SOURCE = /^org:([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)$/;
+
+/**
+ * The `org:<name>` entries in a catalogue — "treat every module repo in this
+ * GitHub org as a candidate" — separated from the malformed ones.
+ *
+ * This is a DIRECTIVE, not a source: it names a place to enumerate, and the
+ * enumeration needs a GitHub client that the detector deliberately does not
+ * have (`moduleExtraction.ts` is pure parsing over files already on disk, and
+ * `LocalToolContext` carries no octokit by construction). So the expansion
+ * happens once at the Action layer, where a token exists, and rewrites the
+ * catalogue string into ordinary entries before any detector reads it — which
+ * is why nothing downstream of here needs to know this form exists.
+ *
+ * `malformed` is returned rather than dropped because the failure it catches is
+ * silent by nature. `org:my_org` (underscore — not a legal GitHub login) parsed
+ * as nothing at all would leave an operator with an empty catalogue, a run that
+ * proposed no module, and no indication that the line they wrote was the
+ * reason. The resolver warns with the token in hand.
+ */
+export function parseOrgSources(raw: string | undefined): { orgs: string[]; malformed: string[] } {
+  const orgs: string[] = [];
+  const malformed: string[] = [];
+  for (const token of tokenizeCatalogue(raw)) {
+    if (!token.isOrgDirective) continue;
+    // Match the normalised body, so `acme=ORG:acme` reaches the same verdict as
+    // `org:acme` — every form the tokenizer calls a directive is answered here,
+    // as an org or as a reported malformation, and never with silence.
+    const match = ORG_SOURCE.exec(
+      `${ORG_SOURCE_PREFIX}${token.body.slice(ORG_SOURCE_PREFIX.length)}`,
+    );
+    if (!match?.[1]) {
+      malformed.push(token.raw);
+      continue;
+    }
+    if (!orgs.includes(match[1])) orgs.push(match[1]);
+  }
+  return { orgs, malformed };
+}
+
+/**
+ * Warn about `org:` tokens the CURRENT surface cannot expand.
+ *
+ * Expansion needs a GitHub client, which the Action layer has and the offline
+ * CLI surfaces deliberately do not. Those surfaces still accept the same
+ * `--module-catalogue` string, so an operator can hand one a form the docs
+ * advertise and get an empty catalogue, no candidates, and no diagnostic — the
+ * silence `malformed` exists to prevent, one surface over.
+ */
+export function warnUnexpandableOrgSources(raw: string | undefined, surface: string): void {
+  const directives = tokenizeCatalogue(raw)
+    .filter((token) => token.isOrgDirective)
+    .map((token) => token.raw);
+  if (directives.length === 0) return;
+  log.warning(
+    `module_catalogue: ${surface} cannot expand ${directives.join(", ")} — enumerating an org ` +
+      `needs a GitHub token, which this surface does not take. Ignored. Name the modules ` +
+      `explicitly here, or run the catalogue through the Action, which expands them.`,
+  );
 }
 
 // --- module call-graph ---------------------------------------------
@@ -404,9 +534,42 @@ export interface ModuleGraph {
   /** local module source dirs (repo-relative), each with the caller files that
    * reference it — fix a concern in one of these dirs ONCE at the source. */
   localModuleDirs: { dir: string; callers: string[] }[];
+  /**
+   * Every dir in the repo that IS a module, whether or not anything calls it:
+   * `localModuleDirs` plus the dirs that pass the structural test.
+   *
+   * The call graph alone cannot answer "is this a module", and both readings
+   * are wrong in opposite directions. A module nobody has adopted yet is
+   * invisible to it — which is exactly the standard a repo is converging on,
+   * the moment before it converges. And its own resources then look like a
+   * root's, so a detector will offer to extract a module out of a module.
+   *
+   * One field so every consumer agrees about a given directory. Two independent
+   * definitions of "house module" disagreed on the same dir before this existed.
+   */
+  houseModuleDirs: string[];
   /** count of registry/git/remote module references — concerns that live inside
    * one of these are NOT editable in this repo (open an issue instead). */
   externalCount: number;
+}
+
+/**
+ * A directory that is a MODULE rather than a root configuration.
+ *
+ * Structural, not positional: at least one `variable` block, at least one
+ * `resource`, and no top-level `provider`. A root configures a provider; a
+ * module is handed one.
+ *
+ * Deliberately NOT a `modules/` path-segment convention. That test both
+ * over- and under-matches: `infra/modules/prod` is an environment ROOT that
+ * happens to sit under the segment, and `tf-modules/vpc` is a module that does
+ * not. Getting it wrong in the first direction silences the detector across a
+ * whole tree; in the second it proposes extracting a module out of a module.
+ */
+export function isModuleDir(hcl: string): boolean {
+  if (/(?:^|\n)\s*provider\s+"/.test(hcl)) return false;
+  if (!/(?:^|\n)\s*variable\s+"/.test(hcl)) return false;
+  return /(?:^|\n)\s*resource\s+"/.test(hcl);
 }
 
 // per-file byte cap for HCL reads. real .tf files are a few KB; anything this
@@ -632,9 +795,15 @@ function normalizeRel(path: string): string {
 export function collectModuleGraph(cwd: string): ModuleGraph {
   const modules: ModuleBlock[] = [];
   const files = walkTfFiles(cwd);
+  // Concatenated HCL per directory, accumulated from the SAME read that feeds
+  // the call graph. The structural module test needs a whole directory's text,
+  // and re-walking the tree to get it was costing two extra full passes.
+  const textByDir = new Map<string, string>();
   for (const f of files) {
     const text = readTextCapped(join(cwd, f));
     if (text === null) continue;
+    const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "";
+    textByDir.set(dir, `${textByDir.get(dir) ?? ""}${text}\n`);
     for (const block of parseModuleBlocks(text)) {
       modules.push({ ...block, declaredIn: f });
     }
@@ -662,7 +831,17 @@ export function collectModuleGraph(cwd: string): ModuleGraph {
   const localModuleDirs = [...byDir.entries()]
     .map(([dir, callers]) => ({ dir, callers: [...callers].sort() }))
     .sort((a, b) => a.dir.localeCompare(b.dir));
-  return { modules, localModuleDirs, externalCount };
+
+  // Called dirs are modules by definition — something adopted them. The rest
+  // have to earn it structurally.
+  const houseDirs = new Set(localModuleDirs.map((d) => d.dir));
+  for (const [dir, text] of textByDir) {
+    if (!dir || houseDirs.has(dir)) continue;
+    if (isModuleDir(text)) houseDirs.add(dir);
+  }
+  const houseModuleDirs = [...houseDirs].sort((a, b) => a.localeCompare(b, "en"));
+
+  return { modules, localModuleDirs, houseModuleDirs, externalCount };
 }
 
 /**
@@ -727,17 +906,28 @@ export function dependencyOrderedModuleDirs(graph: ModuleGraph): string[] {
   return emitted;
 }
 
-/** true when `file` sits under one of the graph's local module dirs — i.e. a
- * concern there should be fixed at the module SOURCE (it propagates to callers). */
-export function isInLocalModule(
+/**
+ * The house module `file` sits in, or null when it sits in a root.
+ *
+ * Matches against `houseModuleDirs`, so a module nobody calls yet still counts:
+ * a concern there is fixed at the module SOURCE either way, and a detector must
+ * not offer to extract a module out of one. `callers` is empty for a dir nothing
+ * has adopted — the caller list is what propagates, not what qualifies.
+ *
+ * The most-specific (longest) containing dir wins, so a file in a nested module
+ * is attributed to the nested one rather than its parent.
+ */
+export function isInHouseModule(
   file: string,
   graph: ModuleGraph,
 ): { dir: string; callers: string[] } | null {
   const f = file.replace(/\\/g, "/").replace(/^\.\//, "");
-  for (const entry of graph.localModuleDirs) {
-    if (f === entry.dir || f.startsWith(`${entry.dir}/`)) return entry;
-  }
-  return null;
+  const owner = graph.houseModuleDirs
+    .filter((dir) => f === dir || f.startsWith(`${dir}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (owner === undefined) return null;
+  const called = graph.localModuleDirs.find((entry) => entry.dir === owner);
+  return { dir: owner, callers: called?.callers ?? [] };
 }
 
 // --- module interface introspection ----------------------------------------
@@ -907,22 +1097,27 @@ export function ListModulesTool(ctx: LocalToolContext) {
       "List the modules to PREFER over hand-rolling raw resources. Combines the operator-approved " +
       "`module_catalogue` input (registry modules like `terraform-aws-modules/vpc/aws` or house modules at " +
       "a local path) with `discovered_house_modules` — local modules already used in THIS repo (e.g. " +
-      "`modules/cloudwatch_logs`), auto-detected from the call-graph so an existing house module is reused " +
-      "with its real interface rather than re-implemented. Use a module's exact variable names and pin its " +
+      "`modules/cloudwatch_logs`), auto-detected so an existing house module is reused " +
+      "with its real interface rather than re-implemented. Includes modules nothing calls yet — an unadopted " +
+      "module is usually the standard the repo is converging on. Use a module's exact variable names and pin its " +
       "`version` (a git module's pin is its `?ref=`). When nothing is configured or discovered, fall back to " +
       "a well-maintained public registry module (pinned) or well-formed raw resources.",
     parameters: ListModulesParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
       const entries = parseModuleCatalogue(ctx.payload.moduleCatalogue);
-      // auto-discover house modules already used in this repo (the convention
-      // example-estate-style repos follow: `modules/<name>` referenced from the root).
+      // Auto-discover this repo's house modules. Read from `houseModuleDirs`,
+      // not the call graph: a module nobody has adopted YET is the one most
+      // worth telling the agent about, and it is invisible to the call graph by
+      // definition. `callers` is empty for those — which is the signal, not a
+      // gap. One definition of "house module" across every consumer.
       const graph = collectModuleGraph(cwd);
-      const discovered = graph.localModuleDirs.map((d) => ({
-        name: d.dir.split("/").pop() ?? d.dir,
-        path: d.dir,
-        callers: d.callers,
-        exists: moduleDirExists(cwd, d.dir),
+      const callersByDir = new Map(graph.localModuleDirs.map((d) => [d.dir, d.callers]));
+      const discovered = graph.houseModuleDirs.map((dir) => ({
+        name: dir.split("/").pop() ?? dir,
+        path: dir,
+        callers: callersByDir.get(dir) ?? [],
+        exists: moduleDirExists(cwd, dir),
       }));
       log.info(
         `» list_modules: ${entries.length} catalogue module(s), ${discovered.length} discovered house module(s)`,

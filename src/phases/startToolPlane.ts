@@ -21,6 +21,7 @@ import {
   persistSummary,
   seedSummaryFile,
 } from "#app/utils/github/prSummary";
+import { expandOrgSources, githubOrgModuleDeps } from "#app/utils/github/orgModules";
 import { getGitHubInstallationToken, type TokenRef } from "#app/utils/github/token";
 import { type ResolvedInstructions, resolveInstructions } from "#app/utils/prompt/instructions";
 import {
@@ -92,6 +93,17 @@ export async function buildToolContext(params: {
     postCheckoutScript: runContext.repoSettings.postCheckoutScript,
   });
   timer.checkpoint("git");
+
+  // Resolve any `org:<name>` catalogue entry into the org's pinned module repos
+  // — here, because this is the last point that has both the payload and a
+  // GitHub client. The detectors that read `moduleCatalogue` take a
+  // `LocalToolContext`, which carries no octokit by construction, so an
+  // expansion done any later would have to give one of those tools a network
+  // dependency it is specifically designed not to have.
+  payload.moduleCatalogue = await expandOrgSources(
+    payload.moduleCatalogue,
+    githubOrgModuleDeps(octokit),
+  );
 
   // pin the project's package manager via corepack BEFORE the setup hook
   // runs. without this, a customer setup script like `npm i -g pnpm &&

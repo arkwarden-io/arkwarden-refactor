@@ -178,7 +178,12 @@ describe.each(fixtures.map((f) => [f.name, f] as const))("%s", (_name, fixture) 
           const inRoot = found.filter(
             (e) => e.cluster.file === want.root || e.cluster.file.startsWith(`${want.root}/`),
           );
-          const got = inRoot.flatMap((e) => e.candidates).find((c) => c.source === want.module);
+          // The CLUSTER that offers this module, not a flatten across the root.
+          // `matchCluster` ranks one cluster's candidates, so every per-candidate
+          // assertion below has to be read out of the same list the engine
+          // sorted — see the `rank` note.
+          const offering = inRoot.filter((e) => e.candidates.some((c) => c.source === want.module));
+          const got = offering[0]?.candidates.find((c) => c.source === want.module);
           expect(
             got,
             `no candidate offering ${want.module} for ${want.root} — ` +
@@ -196,6 +201,37 @@ describe.each(fixtures.map((f) => [f.name, f] as const))("%s", (_name, fixture) 
           if (want.unmapped_attributes) {
             expect([...(got?.unmapped_attributes ?? [])].sort()).toEqual(
               [...want.unmapped_attributes].sort(),
+            );
+          }
+          // The RANKING, and the reason the engine gives for it. Only asserted
+          // where a contract declares them, because only a cluster with two or
+          // more candidates involves a choice — but where there is one, the
+          // choice is the whole fixture, and a contract that pinned only the
+          // candidate's presence would pass on either order.
+          //
+          // Rank is a WITHIN-CLUSTER ordinal. Resolving it against every
+          // candidate under the root concatenated together happened to agree
+          // while each fixture had one cluster, and fails in both directions the
+          // moment one does not: `rank: 0` on the second cluster's winner
+          // becomes unsatisfiable, and `rank: 1` starts passing for a candidate
+          // that is its own cluster's top pick. That is the ranking bug this
+          // field exists to catch, reintroduced in the thing doing the catching.
+          if (want.rank !== undefined) {
+            expect(
+              offering.length,
+              `${want.module} is offered by ${offering.length} clusters under ${want.root}, so ` +
+                `\`rank\` is ambiguous — pin the cluster (a narrower \`root\`) or drop the rank`,
+            ).toBe(1);
+            const ranked = offering[0]?.candidates ?? [];
+            expect(
+              ranked.findIndex((c) => c.source === want.module),
+              `${want.module} ranked in the wrong place among ` +
+                `${JSON.stringify(ranked.map((c) => c.source))}`,
+            ).toBe(want.rank);
+          }
+          if (want.selection_reason_matches) {
+            expect(got?.selection_reason ?? "").toMatch(
+              reasonPattern(want.selection_reason_matches),
             );
           }
         }

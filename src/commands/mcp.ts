@@ -3,6 +3,7 @@ import { isAbsolute, resolve } from "node:path";
 import arg from "arg";
 import { PRODUCT_SLUG } from "#app/brand";
 import { startLocalMcpServer } from "#app/mcp/localServer";
+import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { setLogSink } from "#app/utils/log";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
@@ -111,6 +112,10 @@ export async function runMcpCli(params: McpCliParams): Promise<void> {
 
   // stdout is the JSON-RPC channel from here on — every diagnostic goes to stderr.
   setLogSink("stderr");
+
+  // The stdio server takes no token, so an `org:` entry here cannot be
+  // enumerated. Announce it instead of dropping it silently.
+  warnUnexpandableOrgSources(parsed["--module-catalogue"], "infraweaver mcp");
 
   const server = await startLocalMcpServer({
     cwd,

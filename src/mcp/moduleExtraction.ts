@@ -19,7 +19,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import {
   collectModuleGraph,
   collectModuleInterface,
-  isInLocalModule,
+  isInHouseModule,
   type ModuleCatalogueEntry,
   type ModuleSourceKind,
   parseModuleCatalogue,
@@ -139,6 +139,28 @@ export interface CandidateModule {
   /** fraction of the cluster's resource types the candidate covers (signature
    * matches) or whose service keyword hits the candidate's name (keyword). */
   overlap: number;
+  /**
+   * Why this candidate ranks where it does — GENERATED from the comparison, not
+   * written as prose anywhere.
+   *
+   * The agent puts this in the refactor PR body. That is the whole reason it is
+   * a field rather than a paragraph in the tool description: when a cluster has
+   * two plausible modules, a reviewer's first question is "why that one?", and
+   * an answer composed by the agent is an answer nobody can check. Composed
+   * here, it names the comparison the ranking actually made, so a reviewer can
+   * disagree with the RANKING rather than with a sentence about it.
+   *
+   * The top candidate's reason carries the comparative clause against the
+   * runner-up; the rest state only their own basis, because they were not
+   * chosen and "why not" is answered by the winner's clause.
+   *
+   * The clause a reader should treat as a prompt to look harder is the
+   * source-order one: it means the two candidates are indistinguishable on
+   * every signal the detector has, and the pick is stable rather than
+   * meaningful. Stable still matters — an arbitrary-but-varying pick would
+   * produce a different PR on every run of an unchanged repo.
+   */
+  selection_reason: string;
   /** house modules only — what the call site must wire up. */
   required_variables?: string[];
   /**
@@ -206,22 +228,37 @@ export interface HouseModuleSignature {
   resources: { type: string; name: string; argNames: string[] }[];
 }
 
-/** fraction of cluster types present in the module's own resource-type set. */
-function signatureOverlap(clusterTypes: string[], moduleTypes: string[]): number {
-  if (clusterTypes.length === 0) return 0;
-  const moduleSet = new Set(moduleTypes);
-  const hit = clusterTypes.filter((t) => moduleSet.has(t)).length;
-  return hit / clusterTypes.length;
+/**
+ * How much of a cluster a candidate accounts for: the COUNT and the fraction.
+ *
+ * The count travels with the fraction because `selection_reason` states it
+ * ("declares 3 of the cluster's 3 resource types"), and re-deriving it from the
+ * fraction would mean multiplying a value already rounded to two decimals — a
+ * number that reads exact and is not.
+ */
+interface Overlap {
+  hits: number;
+  fraction: number;
 }
 
-/** fraction of cluster types with ≥1 service keyword in the candidate's name/source. */
-function keywordOverlap(clusterTypes: string[], haystack: string): number {
-  if (clusterTypes.length === 0) return 0;
+const NO_OVERLAP: Overlap = { hits: 0, fraction: 0 };
+
+/** cluster types present in the module's own resource-type set. */
+function signatureOverlap(clusterTypes: string[], moduleTypes: string[]): Overlap {
+  if (clusterTypes.length === 0) return NO_OVERLAP;
+  const moduleSet = new Set(moduleTypes);
+  const hits = clusterTypes.filter((t) => moduleSet.has(t)).length;
+  return { hits, fraction: hits / clusterTypes.length };
+}
+
+/** cluster types with ≥1 service keyword in the candidate's name/source. */
+function keywordOverlap(clusterTypes: string[], haystack: string): Overlap {
+  if (clusterTypes.length === 0) return NO_OVERLAP;
   const target = haystack.toLowerCase();
-  const hit = clusterTypes.filter((t) =>
+  const hits = clusterTypes.filter((t) =>
     serviceKeywords(t).some((kw) => target.includes(kw)),
   ).length;
-  return hit / clusterTypes.length;
+  return { hits, fraction: hits / clusterTypes.length };
 }
 
 /**
@@ -279,6 +316,99 @@ function movesIntoHouse(
   return { moves, unmovable };
 }
 
+/**
+ * A candidate mid-ranking: everything a `CandidateModule` has except its reason,
+ * plus the overlap NUMERATOR that reason needs.
+ *
+ * `covered` never leaves this module — it is dropped as the reason is attached.
+ * It exists because the reason states "3 of the cluster's 3 resource types", and
+ * by then `overlap` has been rounded to two decimals; multiplying a rounded
+ * fraction back out gives a count that reads exact and is not.
+ */
+interface RankedCandidate extends Omit<CandidateModule, "selection_reason"> {
+  covered: number;
+}
+
+/**
+ * The ranking, as ONE comparator, so the order and the stated reason cannot
+ * drift apart — `selectionReason` walks the same three tests in the same order.
+ *
+ * The final tiebreak is `source`, and ONLY `source`. It is not cosmetic:
+ * `name` is the module's last path segment, so `modules/network/vpc` and
+ * `modules/legacy/vpc` are both `vpc`, and a tie there used to fall through to
+ * whatever order the filesystem walk happened to produce. That is not stable
+ * across platforms, and it means a repo holding two same-named modules could get
+ * a different refactor PR depending on which host ran the job — with nothing in
+ * the output admitting a coin had been tossed. `source` is unique by
+ * construction, so the order is total and the pick is reproducible.
+ *
+ * Sorting on `name` FIRST was worse than redundant. It decided real ties — two
+ * differently-named modules, equal on every signal — while `selectionReason`
+ * told the reviewer the pick was source order, and the tool description has the
+ * agent copy that sentence into the PR body verbatim. The one field whose whole
+ * value is that it is derived rather than composed was stating a rule that had
+ * not applied, and sometimes one that would have chosen the other module.
+ *
+ * `localeCompare` is pinned to "en": its collation otherwise follows the host's
+ * ICU locale, and "the same pick on every host" is exactly the guarantee here.
+ */
+function compareCandidates(a: RankedCandidate, b: RankedCandidate): number {
+  if (b.overlap !== a.overlap) return b.overlap - a.overlap;
+  if (a.match !== b.match) return a.match === "resource_signature" ? -1 : 1;
+  return a.source.localeCompare(b.source, "en");
+}
+
+/**
+ * A candidate's own match basis, in the terms the ranking used.
+ *
+ * The keyword branch says "by NAME only" deliberately: a registry or git
+ * module's resources are not in this repo, so a keyword match is a guess from a
+ * string, and a PR body that presents it in the same voice as a signature match
+ * would be overstating what was checked.
+ */
+function ownBasis(candidate: RankedCandidate, typeCount: number): string {
+  const share = `${candidate.covered} of the cluster's ${typeCount} resource type(s)`;
+  return candidate.match === "resource_signature"
+    ? `${candidate.source} declares ${share} itself (signature overlap ${candidate.overlap.toFixed(2)})`
+    : `${candidate.source} matches a service keyword for ${share} by NAME only — its resources were never read (keyword overlap ${candidate.overlap.toFixed(2)})`;
+}
+
+/**
+ * Why the top candidate won, naming the runner-up and the test that separated
+ * them.
+ *
+ * The third branch is the one worth reading. When two candidates are equal on
+ * every signal the detector has, there is no reason — only a stable order — and
+ * saying so is the point of generating this from code. A sentence the agent
+ * composed would reach for a justification, because that is what prose does.
+ */
+function selectionReason(
+  top: RankedCandidate,
+  runnerUp: RankedCandidate | undefined,
+  typeCount: number,
+): string {
+  const basis = ownBasis(top, typeCount);
+  if (!runnerUp) return `${basis}. Only candidate.`;
+  if (top.overlap !== runnerUp.overlap) {
+    return (
+      `${basis}. Ranked above ${runnerUp.source}, which covers ${runnerUp.overlap.toFixed(2)} ` +
+      `of the cluster against this candidate's ${top.overlap.toFixed(2)}.`
+    );
+  }
+  if (top.match !== runnerUp.match) {
+    return (
+      `${basis}. Tied on overlap with ${runnerUp.source}; ranked above it because a ` +
+      `resource-signature match reads the module's real resources while a name-keyword ` +
+      `match reads only its name.`
+    );
+  }
+  return (
+    `${basis}. INDISTINGUISHABLE from ${runnerUp.source} on every signal available — same ` +
+    `overlap, same kind of match — so the pick is source order, which is stable but not ` +
+    `meaningful. Say so in the PR and let the reviewer choose.`
+  );
+}
+
 export function matchCluster(
   cluster: ExtractionCluster,
   houseModules: HouseModuleSignature[],
@@ -298,10 +428,10 @@ export function matchCluster(
   // wants — the source line already says which module it is.
   const callName = suggestedCallName(cluster);
 
-  const out: CandidateModule[] = [];
+  const out: RankedCandidate[] = [];
   for (const house of houseModules) {
     const overlap = signatureOverlap(cluster.resource_types, house.resourceTypes);
-    if (overlap < MIN_OVERLAP) continue;
+    if (overlap.fraction < MIN_OVERLAP) continue;
     const name = house.dir.split("/").filter(Boolean).pop() ?? house.dir;
     const mapped = movesIntoHouse(cluster, callName, house);
     out.push({
@@ -310,7 +440,8 @@ export function matchCluster(
       version: null,
       kind: "local",
       match: "resource_signature",
-      overlap: Number(overlap.toFixed(2)),
+      overlap: Number(overlap.fraction.toFixed(2)),
+      covered: overlap.hits,
       required_variables: house.requiredVariables,
       // G5. Only house modules can be checked — their resource bodies are in
       // this repo. See [[CandidateModule.unmapped_attributes]] for why the
@@ -339,14 +470,15 @@ export function matchCluster(
     // local catalogue entries are house modules — already covered by signature.
     if (entry.kind === "local") continue;
     const overlap = keywordOverlap(cluster.resource_types, `${entry.name} ${entry.source}`);
-    if (overlap < MIN_OVERLAP) continue;
+    if (overlap.fraction < MIN_OVERLAP) continue;
     out.push({
       name: entry.name,
       source: entry.source,
       version: entry.version,
       kind: entry.kind,
       match: "name_keyword",
-      overlap: Number(overlap.toFixed(2)),
+      overlap: Number(overlap.fraction.toFixed(2)),
+      covered: overlap.hits,
       // a registry/git module's resource bodies are not in this repo, so the
       // interface was never read and must not be reported as clean.
       unmapped_attributes: null,
@@ -359,11 +491,15 @@ export function matchCluster(
     });
   }
   // strongest candidates first; signature beats keyword at equal overlap.
-  return out.sort((a, b) => {
-    if (b.overlap !== a.overlap) return b.overlap - a.overlap;
-    if (a.match !== b.match) return a.match === "resource_signature" ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
+  out.sort(compareCandidates);
+  const typeCount = cluster.resource_types.length;
+  return out.map(({ covered, ...candidate }, i) => ({
+    ...candidate,
+    selection_reason:
+      i === 0
+        ? selectionReason({ ...candidate, covered }, out[1], typeCount)
+        : `${ownBasis({ ...candidate, covered }, typeCount)}.`,
+  }));
 }
 
 // --- workspace scan (I/O composition) ------------------------------------------
@@ -409,13 +545,20 @@ export function findExtractionCandidates(
   rawCatalogue: string | undefined,
 ): ExtractionCandidate[] {
   const graph = collectModuleGraph(cwd);
-  const houseModules = graph.localModuleDirs.map((d) => houseModuleSignature(cwd, d.dir));
+  // A module with no resources has nothing for a cluster to move into, so it
+  // cannot be a TARGET — but it stays a module dir for the exclusion below.
+  const houseModules = graph.houseModuleDirs
+    .map((dir) => houseModuleSignature(cwd, dir))
+    .filter((sig) => sig.resourceTypes.length > 0);
   const catalogue = parseModuleCatalogue(rawCatalogue);
 
   const out: ExtractionCandidate[] = [];
   for (const file of walkTfFiles(cwd)) {
     // resources already inside a module dir ARE the module — never re-extract.
-    if (isInLocalModule(file, graph)) continue;
+    // Checked against every house dir, not just the called ones: a module that
+    // has no caller yet is still a module, and offering to extract one out of it
+    // is the engine refactoring its own supply.
+    if (isInHouseModule(file, graph) !== null) continue;
     let text: string;
     try {
       text = readFileSync(join(cwd, file), "utf8");
@@ -456,7 +599,13 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "new module address). Files already inside a local module dir are never re-extracted. Refactor " +
       "contract: ONE PR per cluster on a `infraweaver/refactor-*` branch; replace the raw resources with the " +
       "candidate module call; emit every `moved {}` block (use `terraform_generate_moved`, or the " +
-      "candidate's `expected_moves`) so state is preserved; then PROVE behaviour-equivalence with " +
+      "candidate's `expected_moves`) so state is preserved. Candidates come back STRONGEST FIRST under a " +
+      "total order, each carrying `selection_reason` — generated, naming the runner-up it beat and the test " +
+      "that separated them. Put the top candidate's `selection_reason` in the PR body VERBATIM; never " +
+      "compose your own justification, because when a cluster had two plausible modules the reviewer's " +
+      "first question is why this one, and an answer you wrote is one nobody can check. A reason saying " +
+      "INDISTINGUISHABLE means the detector could not separate the two at all — raise that as an open " +
+      "question for the reviewer instead of presenting the pick as considered. Then PROVE behaviour-equivalence with " +
       "`terraform_equivalence_check` (keys-free — zero uncovered moves, resource set + argument names " +
       "preserved, validate + fmt clean) and, when cloud creds are present, corroborate with " +
       "`terraform_plan` (`refactor_safe: true`). A missing required variable is a PR question for the " +

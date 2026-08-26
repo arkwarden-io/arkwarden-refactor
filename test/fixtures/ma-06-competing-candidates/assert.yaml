@@ -1,0 +1,60 @@
+suite: M-A
+intent: >
+  Two house modules, modules/platform/s3 and modules/team/s3, written
+  independently and INDISTINGUISHABLE on every signal the detector has: same
+  three resource types, same leaf names, same derived module name (`s3`, the
+  last path segment of both). env/dev declares the same three resources inline.
+
+  The engine must pick one, must pick the SAME one on every host, and must say
+  which comparison it made. This fixture is the third of those: the top
+  candidate's `selection_reason` has to admit the tie is unbreakable rather than
+  narrate a reason it does not have.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/platform/s3
+      rank: 0
+      # The honest branch. Overlap equal, match kind equal, derived name equal —
+      # so the pick is source order, and the PR body must say so instead of
+      # implying the platform module was assessed as the better fit.
+      selection_reason_matches: "INDISTINGUISHABLE from \\./modules/team/s3 .* stable but not meaningful"
+      expected_moves:
+        - { from: aws_s3_bucket.data, to: module.data.aws_s3_bucket.this }
+        - { from: aws_s3_bucket_versioning.data, to: module.data.aws_s3_bucket_versioning.this }
+        - {
+            from: aws_s3_bucket_public_access_block.data,
+            to: module.data.aws_s3_bucket_public_access_block.this,
+          }
+    # The runner-up is still offered — a reviewer overruling the pick needs to
+    # see it — but it explains only itself. Repeating the comparison on the
+    # losing row would make two rows read as two recommendations.
+    - root: env/dev
+      module: ./modules/team/s3
+      rank: 1
+      selection_reason_matches: "^\\./modules/team/s3 declares 3 of the cluster's 3 resource type\\(s\\) itself \\(signature overlap 1\\.00\\)\\.$"
+
+expect:
+  refactor: proven
+
+oracles: [O2, O5]
+
+notes: >
+  WHY SOURCE ORDER AND NOT SOMETHING CLEVERER. Every tiebreak that looks smarter
+  is a guess dressed as a judgement: preferring the shorter path, the more
+  recently modified file, or the one with more callers would each pick a
+  different module here and none of them is evidence about which module env/dev
+  should adopt. Source order is unique by construction, so it is REPRODUCIBLE —
+  and reproducibility is the property that actually matters, because the
+  alternative is a repo nobody touched producing a different refactor PR on the
+  next run.
+
+  This is also why `rank` exists in the contract schema. Before it, a fixture
+  declaring two candidates passed whichever order they came back in — so the one
+  thing this fixture is for would have been the one thing it did not check.
+
+  The two modules are deliberately NOT byte-identical (their variable
+  descriptions differ) so that the tie is a property of the detector's signals
+  rather than of the files being the same. Consolidating the pair is the DUP
+  suite's job and is deferred; this fixture asserts only that the choice between
+  them is stated honestly.

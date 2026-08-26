@@ -1,0 +1,61 @@
+suite: M-A
+intent: >
+  modules/logging exists in the repo and NOBODY CALLS IT. env/dev still declares
+  its log group, stream and metric filter inline. The uncalled module is the
+  standard the repo is converging on — someone wrote it and the environments
+  have not caught up — and that gap is the M-A case ma-01 does not cover: ma-01's
+  module is already adopted by env/prod, so the call graph can see it.
+
+  This fixture pinned two live defects, both fixed by discovering house modules
+  from DIRECTORY SHAPE rather than from `module` blocks alone:
+
+  1. NOT DETECTED. `findExtractionCandidates` built its house-module list from
+     `ModuleGraph.localModuleDirs`, which is derived from `module` blocks, so a
+     module with no caller was invisible and env/dev was offered no candidate at
+     all. The repo's own standard was the one module the detector could not see.
+
+  2. THE MODULE WAS OFFERED AS A ROOT. The same gap ran the other way: an
+     uncalled module dir is not "inside a local module" either, so
+     modules/logging/main.tf was itself clustered and put up for extraction —
+     the engine proposing to extract a module out of a module.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/logging
+      # Derived from the module's real resource signature: the `to` leaf is the
+      # MODULE's name for each resource (`this`), never the root's (`app`).
+      expected_moves:
+        - { from: aws_cloudwatch_log_group.app, to: module.app.aws_cloudwatch_log_group.this }
+        - { from: aws_cloudwatch_log_stream.app, to: module.app.aws_cloudwatch_log_stream.this }
+        - {
+            from: aws_cloudwatch_log_metric_filter.app,
+            to: module.app.aws_cloudwatch_log_metric_filter.this,
+          }
+      # Sole candidate, and the reason must say so rather than implying a
+      # comparison that never happened.
+      rank: 0
+      selection_reason_matches: "(?i)declares 3 of the cluster's 3 resource type\\(s\\) itself.*Only candidate"
+
+expect:
+  refactor: proven
+
+oracles: [O2, O5]
+
+notes: >
+  O5 is the assertion that guards defect 2 from the other side: after the
+  refactor, the tree must propose NOTHING. Before the fix it proposed extracting
+  modules/logging into itself, so the fixture would have failed O5 while looking
+  like a successful conversion.
+
+  The convention test for an uncalled module is deliberately narrow — a
+  `modules/` path segment, at least one `variable`, at least one `resource`. A
+  directory that merely contains Terraform is a ROOT, and treating a root as a
+  module would have the detector propose adopting one environment into another.
+  env/dev is the negative case for exactly that: it has resources, it is under no
+  `modules/` segment, and it must never appear as a candidate MODULE.
+
+  No O1: generating state needs `terraform init` against the provider registry,
+  which this checkout has no filesystem mirror for. O2 plans both trees from
+  empty and needs no state, so it is the oracle that carries this fixture once
+  the plan oracle runs.

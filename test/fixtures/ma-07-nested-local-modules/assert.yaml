@@ -1,0 +1,43 @@
+suite: M-A
+intent: >
+  A module that is itself a caller: env/dev calls modules/platform, which calls
+  modules/platform/modules/logging. Every resource in the tree already lives
+  inside a module, at one of two depths, and the correct outcome is that the
+  engine proposes NOTHING.
+
+  This is the negative face of ma-05. Discovering house modules by directory
+  shape rather than by call graph widens what counts as a module, and the way
+  that goes wrong is at depth: modules/platform holds raw `resource` blocks and
+  a nested `modules/` segment of its own, so a detector that reasoned about only
+  one level would cluster the outer module's own resources and offer to extract
+  them into the inner one — a module refactored into its own submodule.
+
+detect:
+  # The whole assertion. Empty is not "nothing to say": it is the only form that
+  # can catch the detector inventing work, and here specifically inventing it
+  # inside a module.
+  module_extraction_candidates: []
+  normalization_candidates: []
+
+expect:
+  refactor: not-applicable
+
+oracles: [O5]
+
+notes: >
+  Both module dirs qualify under the convention test independently —
+  `modules/platform` and `modules/platform/modules/logging` each sit under a
+  `modules/` segment, declare a `variable` and declare a `resource` — so the
+  exclusion is checked against every discovered dir rather than against the
+  longest or the shortest match. A prefix check that stopped at the first hit
+  would still be correct here; one that only knew about CALLED dirs would not,
+  because the nested module is called from inside another module rather than
+  from a root.
+
+  env/dev carries no resources of its own, so it also serves as the check that a
+  root which is already conforming produces no proposal — the same property
+  conforming-01 asserts on a flat repo, at depth.
+
+  No after/ and no O2: there is no refactor to author. `not-applicable` is a
+  statement about the INPUT, and it is the honest verdict for a tree that is
+  already where the engine would take it.
