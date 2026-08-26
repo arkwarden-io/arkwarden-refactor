@@ -40,15 +40,15 @@ import { SessionLabeler } from "#app/agents/sessionLabeler";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
+import { installCodexAuth } from "#app/utils/agent/codexHome";
 import {
   AGENT_ACTIVITY_TIMEOUT_MS,
   AGENT_FIRST_EVENT_TIMEOUT_MS,
   watchdogBudgetMs,
-} from "#app/utils/activity";
-import { installCodexAuth } from "#app/utils/codexHome";
-import { OPENTOFU_MCP_URL } from "#app/utils/opentofuMcp";
-import { TERRAFORM_MCP_IMAGE } from "#app/utils/terraformMcp";
-import type { TodoTracker } from "#app/utils/todoTracking";
+} from "#app/utils/cloud/activity";
+import type { TodoTracker } from "#app/utils/prompt/todoTracking";
+import { OPENTOFU_MCP_URL } from "#app/utils/setup/opentofuMcp";
+import { TERRAFORM_MCP_IMAGE } from "#app/utils/setup/terraformMcp";
 
 // the harness spawns the opencode server binary directly — fake the child
 // process so tests never start a real subprocess on any OS.
@@ -87,12 +87,12 @@ vi.mock("#app/agents/postRun", async (importOriginal) => {
   return { ...actual, runPostRunRetryLoop: vi.fn() };
 });
 // codex auth materialization touches /var/lib in CI.
-vi.mock("#app/utils/codexHome", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/codexHome")>();
+vi.mock("#app/utils/agent/codexHome", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/agent/codexHome")>();
   return { ...actual, installCodexAuth: vi.fn(() => null) };
 });
 // skills install writes into the fake HOME.
-vi.mock("#app/utils/skills", () => ({ installBundledSkills: vi.fn() }));
+vi.mock("#app/utils/prompt/skills", () => ({ installBundledSkills: vi.fn() }));
 // terraform-mcp-server resolution probes for docker — pin it per test via the
 // mutable state (a plain closure, so mock resets can't wipe the default).
 const terraformMcpState = vi.hoisted(() => ({
@@ -102,8 +102,8 @@ const terraformMcpState = vi.hoisted(() => ({
     args?: string[];
   },
 }));
-vi.mock("#app/utils/terraformMcp", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/terraformMcp")>();
+vi.mock("#app/utils/setup/terraformMcp", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/setup/terraformMcp")>();
   return { ...actual, resolveTerraformMcp: () => terraformMcpState.resolution };
 });
 // child tracking installs process-wide signal handlers.

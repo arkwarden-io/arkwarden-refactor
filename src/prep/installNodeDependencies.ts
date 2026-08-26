@@ -10,7 +10,7 @@ import type {
   PrepOptions,
 } from "#app/prep/types";
 import { log } from "#app/utils/cli";
-import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
+import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/setup/packageManager";
 
 async function isCommandAvailable(command: string): Promise<boolean> {
   const result = await spawn({
@@ -173,7 +173,7 @@ export const installNodeDependencies: PrepDefinition = {
     // `npm-shrinkwrap.json` + `package-lock.json`, etc.). when none is
     // present, the project either has no installable dependencies or
     // opts into install via a `setup` lifecycle hook
-    // (`src/utils/lifecycle.ts`); either way, eager prep should skip.
+    // (`src/utils/run/lifecycle.ts`); either way, eager prep should skip.
     if (!detected) {
       log.info(
         `» skipping ${packageManager} install: no lockfile found (would otherwise risk lockfile drift)`,

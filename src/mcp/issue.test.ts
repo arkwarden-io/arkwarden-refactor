@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IssueTool } from "#app/mcp/issue";
 import type { ToolContext } from "#app/mcp/server";
-import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
+import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
-vi.mock("#app/utils/patchWorkflowRunFields", () => ({
+vi.mock("#app/utils/github/patchWorkflowRunFields", () => ({
   patchWorkflowRunFields: vi.fn(async () => undefined),
 }));
 

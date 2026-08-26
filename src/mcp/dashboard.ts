@@ -5,8 +5,8 @@ import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
+import type { UserFacingLanguage } from "#app/utils/config/payload";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
-import type { UserFacingLanguage } from "#app/utils/payload";
 
 /**
  * The per-repo "Remediation Dashboard" issue (Renovate's single pinned

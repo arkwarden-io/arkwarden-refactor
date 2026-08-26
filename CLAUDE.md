@@ -78,7 +78,7 @@ develop against unreleased package changes, temporarily flip a specifier back to
   and because the package's own suite reads THIS checkout's copy, so deleting it
   narrows that suite silently. An engine entry with no Cloud pack rows still goes in
   the fixture's `engine_only` list.
-- ~~`src/utils/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts`~~ — **retired.** Both
+- ~~`src/utils/cloud/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts`~~ — **retired.** Both
   sides build their enums, field lists and caps from `@infraweaver-io/report-contract`;
   `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
   is unchanged**: the server rejects a value its enum does not carry, and a report is a

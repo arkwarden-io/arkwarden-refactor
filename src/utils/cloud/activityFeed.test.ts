@@ -1,0 +1,120 @@
+/**
+ * ACT-1 — the activity feed's job is to be invisible when it fails, so the tests
+ * are mostly about what it does NOT do: throw, block, flood, or reorder.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  activityRunId,
+  emitActivity,
+  MAX_EVENTS,
+  resetActivityFeed,
+} from "#app/utils/cloud/activityFeed";
+import { cloudRequest } from "#app/utils/cloud/cloudClient";
+
+vi.mock("#app/utils/cloud/cloudClient", () => ({ cloudRequest: vi.fn() }));
+
+const posted = vi.mocked(cloudRequest);
+
+const target = { apiToken: "tok", repo: { owner: "acme", name: "platform" } };
+
+/** The last body handed to the transport. */
+function lastBody(): {
+  external_run_id: string;
+  events: { seq: number; phase: string; message: string; occurred_at: string }[];
+} {
+  const call = posted.mock.calls.at(-1)?.[0];
+  return call?.json as ReturnType<typeof lastBody>;
+}
+
+beforeEach(() => {
+  resetActivityFeed();
+  posted.mockReset();
+  posted.mockResolvedValue(new Response(null, { status: 202 }));
+  process.env.GITHUB_RUN_ID = "998877";
+});
+
+afterEach(() => {
+  delete process.env.GITHUB_RUN_ID;
+});
+
+describe("emitActivity", () => {
+  it("posts one event keyed on the CI run id, to the repo's activity route", () => {
+    const seq = emitActivity(target, { phase: "queued", message: "starting" });
+    expect(seq).toBe(0);
+    expect(posted).toHaveBeenCalledTimes(1);
+    const call = posted.mock.calls[0]?.[0];
+    expect(call?.path).toBe("/api/repo/acme/platform/activity");
+    expect(call?.method).toBe("POST");
+    expect(call?.credential).toBe("tok");
+    expect(lastBody().external_run_id).toBe("998877");
+    expect(lastBody().events[0]).toMatchObject({ seq: 0, phase: "queued", message: "starting" });
+    expect(lastBody().events[0]?.occurred_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  /**
+   * These are concurrent, un-awaited POSTs — two can land at the Cloud out of
+   * order. `seq` is what the surface sorts by, so it must be assigned at EMIT
+   * time and never depend on the transport.
+   */
+  it("assigns a monotonic seq per run", () => {
+    expect(emitActivity(target, { phase: "queued", message: "a" })).toBe(0);
+    expect(emitActivity(target, { phase: "progress", message: "b" })).toBe(1);
+    expect(emitActivity(target, { phase: "completed", message: "c" })).toBe(2);
+  });
+
+  /** The feed is a view of the run, never the record. Nothing it does may reach
+   *  the caller — a dropped progress line must not fail a customer's CI. */
+  it("never throws or rejects when the Cloud call fails", async () => {
+    posted.mockRejectedValue(new Error("ECONNRESET"));
+    expect(() => emitActivity(target, { phase: "progress", message: "x" })).not.toThrow();
+    // let the swallowed rejection settle; an unhandled one would fail the suite.
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+  it("returns synchronously without awaiting the request", () => {
+    let settled = false;
+    posted.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            settled = true;
+            resolve(new Response(null, { status: 202 }));
+          }, 50);
+        }),
+    );
+    emitActivity(target, { phase: "progress", message: "slow" });
+    expect(settled).toBe(false);
+  });
+
+  it("is inert without a run id — a local CLI run has no dashboard run to stream to", () => {
+    delete process.env.GITHUB_RUN_ID;
+    expect(activityRunId()).toBeNull();
+    expect(emitActivity(target, { phase: "queued", message: "x" })).toBeNull();
+    expect(posted).not.toHaveBeenCalled();
+  });
+
+  it("is inert without an api token — an unlinked OSS run has nowhere to post", () => {
+    expect(
+      emitActivity({ ...target, apiToken: null }, { phase: "queued", message: "x" }),
+    ).toBeNull();
+    expect(posted).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The cap is here, not only server-side, so a pathological agent loop does not
+   * even generate the traffic. Unbounded events would mean unbounded rows in
+   * someone's database behind a single run.
+   */
+  it("stops emitting at the per-run cap", () => {
+    for (let i = 0; i < MAX_EVENTS + 5; i++) {
+      emitActivity(target, { phase: "progress", message: `n${i}` });
+    }
+    expect(posted).toHaveBeenCalledTimes(MAX_EVENTS);
+    expect(emitActivity(target, { phase: "progress", message: "over" })).toBeNull();
+  });
+
+  it("truncates an over-long message rather than dropping the event", () => {
+    emitActivity(target, { phase: "progress", message: "x".repeat(5000) });
+    expect(lastBody().events[0]?.message.length).toBe(2000);
+  });
+});

@@ -40,7 +40,7 @@ import {
 } from "#app/mcp/terraform/tools";
 import { concernId } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { parseToolSelection } from "#app/utils/toolSelection";
+import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
 // --- fake subprocess plumbing ----------------------------------------------
 

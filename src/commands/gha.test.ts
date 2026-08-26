@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 import * as core from "@actions/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "#app/main";
-import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/token";
+import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/github/token";
 
 vi.mock("@actions/core", () => ({
   getInput: vi.fn(() => ""),
@@ -15,7 +15,7 @@ vi.mock("@actions/core", () => ({
   debug: vi.fn(),
 }));
 vi.mock("#app/main", () => ({ main: vi.fn(async () => ({ success: true })) }));
-vi.mock("#app/utils/token", () => ({
+vi.mock("#app/utils/github/token", () => ({
   acquireInstallationToken: vi.fn(async () => "inst-token"),
   revokeInstallationToken: vi.fn(async () => {}),
 }));

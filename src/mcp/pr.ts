@@ -8,13 +8,16 @@ import {
 } from "#app/mcp/guardrails";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
-import { buildInfraweaverFooter, stripExistingFooter } from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import type { ResolvedPayload } from "#app/utils/config/payload";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
-import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
-import type { ResolvedPayload } from "#app/utils/payload";
+import {
+  buildInfraweaverFooter,
+  stripExistingFooter,
+} from "#app/utils/github/buildInfraweaverFooter";
+import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { redactSecrets } from "#app/utils/redact";
-import type { RunContextData } from "#app/utils/runContextData";
 
 /**
  * The slice `resolveBaseBranch` reads: the declared base-branch input and the

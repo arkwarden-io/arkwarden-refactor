@@ -71,18 +71,18 @@ import {
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
-import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "#app/utils/activity";
-import { preflightClaudeSubscription } from "#app/utils/claudeSubscription";
+import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
+import { findProviderErrorMatch } from "#app/utils/agent/providerErrors";
+import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
+import { applyClaudeVertexEnv } from "#app/utils/agent/vertex";
 import { formatJsonValue, log } from "#app/utils/cli";
-import { installFromNpmTarball } from "#app/utils/install";
-import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
-import { findProviderErrorMatch } from "#app/utils/providerErrors";
-import { matchesRouteSentinel } from "#app/utils/routeSentinel";
-import { installBundledSkills } from "#app/utils/skills";
-import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
-import type { TodoTracker } from "#app/utils/todoTracking";
-import { getDevDependencyVersion } from "#app/utils/version";
-import { applyClaudeVertexEnv } from "#app/utils/vertex";
+import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "#app/utils/cloud/activity";
+import { installBundledSkills } from "#app/utils/prompt/skills";
+import type { TodoTracker } from "#app/utils/prompt/todoTracking";
+import { installFromNpmTarball } from "#app/utils/setup/install";
+import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/setup/opentofuMcp";
+import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
+import { getDevDependencyVersion } from "#app/utils/setup/version";
 
 async function installClaudeCli(): Promise<string> {
   return await installFromNpmTarball({

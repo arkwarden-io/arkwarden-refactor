@@ -72,7 +72,7 @@ export const test: TestRunnerOptions = {
   coverage: [
     "src/utils/gitAuth.ts",
     "src/utils/gitAuthServer.ts",
-    "src/utils/lifecycle.ts",
+    "src/utils/run/lifecycle.ts",
     "src/toolState.ts",
     "src/mcp/git.ts",
     "src/mcp/checkout.ts",

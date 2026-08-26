@@ -16,7 +16,7 @@ import {
   skipped,
 } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { parseToolSelection } from "#app/utils/toolSelection";
+import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
 const tempDirs: string[] = [];
 

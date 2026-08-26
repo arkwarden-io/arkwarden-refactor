@@ -1,24 +1,27 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
-import { keylessBundlePath, keylessSignStatement } from "#app/mcp/terraform/keyless";
-import { signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
-import { githubContext } from "#app/utils/env";
+import { type } from "arktype";
+import { PRODUCT_NAME } from "#app/brand";
+import { runAssessmentPipeline } from "#app/mcp/assess";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
+  buildInTotoStatement,
+  keylessBundlePath,
+  keylessSigningPossible,
+  keylessSignStatement,
+} from "#app/mcp/terraform/keyless";
+import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
+import { type Severity } from "#app/mcp/terraform/types";
+import {
+  buildVexDocument,
   CYCLONEDX_COMPATIBLE_SPEC_VERSION,
   CYCLONEDX_SPEC_VERSION,
   DEFAULT_VEX_PATH,
-  buildVexDocument,
 } from "#app/mcp/terraform/vex";
-import { PRODUCT_NAME } from "#app/brand";
-import { type Severity } from "#app/mcp/terraform/types";
-import { runAssessmentPipeline } from "#app/mcp/assess";
-import { loadSigningKey } from "#app/mcp/terraform/signing";
-import { basename, dirname } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { buildInTotoStatement, keylessSigningPossible } from "#app/mcp/terraform/keyless";
-import { type } from "arktype";
-import type { LocalToolContext } from "#app/mcp/localContext";
-import { execute, tool, toolOk } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
+import { githubContext } from "#app/utils/env";
 
 export const TerraformEmitVexParams = type({
   "output_path?": type.string.describe(

@@ -1,5 +1,5 @@
 import type { ToolState } from "#app/toolState";
-import type { ResolvedPayload } from "#app/utils/payload";
+import type { ResolvedPayload } from "#app/utils/config/payload";
 
 /**
  * The cwd-scoped, GitHub-free subset of `ToolContext` that the read-only

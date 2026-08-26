@@ -18,7 +18,7 @@ inputs:
   cwd:
     description: "Working directory for the agent (defaults to GITHUB_WORKSPACE)"
     required: false
-    # NOTE: the effective default is resolved in code (src/utils/payload.ts) as
+    # NOTE: the effective default is resolved in code (src/utils/config/payload.ts) as
     # `restricted`, NOT enabled — keep this description in sync with that.
   push:
     description: "Git push permission: disabled (read-only), restricted (push feature branches only — blocks pushes to the default branch, branch deletion, and tag pushes), or enabled (full push access). Default: restricted (safe by default; opt into 'enabled' only when a run must push to protected refs)."
@@ -151,7 +151,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   command:
-    description: "INTERNAL — the slash-command body forwarded by the issue-comment flow (e.g. the text of an `@infraweaver fix` comment); see examples/comment-fix.yml. It is read by the action (src/utils/payload.ts) and must be declared here so the runner does not emit an 'Unexpected input(s)' warning on every comment-triggered run. Not part of the supported public surface: prefer `prompt`/`mode` in a normal workflow."
+    description: "INTERNAL — the slash-command body forwarded by the issue-comment flow (e.g. the text of an `@infraweaver fix` comment); see examples/comment-fix.yml. It is read by the action (src/utils/config/payload.ts) and must be declared here so the runner does not emit an 'Unexpected input(s)' warning on every comment-triggered run. Not part of the supported public surface: prefer `prompt`/`mode` in a normal workflow."
     required: false
 
 outputs:

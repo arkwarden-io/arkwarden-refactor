@@ -1,0 +1,57 @@
+import { type ApiFetchOptions, apiFetch } from "#app/utils/cloud/apiFetch";
+import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
+
+/**
+ * Thin typed seam over `apiFetch` for the Infraweaver Cloud routes.
+ *
+ * Consumers previously hand-built each request: the `Authorization: Bearer`
+ * header (with `Authorization`/`authorization` casing drift), JSON serialization
+ * + content-type, and the timeout were re-inlined at every call site. This owns
+ * those three pieces once and returns the raw `Response`, so each caller keeps
+ * its own status/JSON/retry handling.
+ *
+ * The stdlib-only post hook (`entryPost.ts`) intentionally does NOT use this —
+ * it calls `cloudFetchCore` directly to stay free of node_modules imports.
+ */
+
+/** The one home for the bearer header — the org JWT (`apiToken`), a GitHub App
+ *  installation token, or an OIDC id-token, depending on the route. */
+export function bearer(credential: string): { Authorization: string } {
+  return { Authorization: `Bearer ${credential}` };
+}
+
+export type CloudRequest = {
+  path: string;
+  method?: string | undefined;
+  /** bearer token for the `Authorization` header; omit for an unauthenticated call. */
+  credential?: string | undefined;
+  /** extra headers beyond `Authorization` (e.g. `X-GitHub-OIDC-Token`). */
+  headers?: Record<string, string> | undefined;
+  /** a JSON body — serialized here, with `content-type: application/json` set. */
+  json?: unknown;
+  /** a pre-serialized body (used when the body is not JSON). */
+  body?: string | undefined;
+  /** request timeout in ms; defaults to the shared cloud ceiling. */
+  timeoutMs?: number | undefined;
+};
+
+/** Issue an authenticated Cloud API request; returns the raw `Response`. */
+export async function cloudRequest(req: CloudRequest): Promise<Response> {
+  const headers: Record<string, string> = { ...req.headers };
+  if (req.credential) Object.assign(headers, bearer(req.credential));
+
+  let body = req.body;
+  if (req.json !== undefined) {
+    body = JSON.stringify(req.json);
+    headers["content-type"] = "application/json";
+  }
+
+  const options: ApiFetchOptions = {
+    path: req.path,
+    method: req.method,
+    headers,
+    body,
+    signal: AbortSignal.timeout(req.timeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS),
+  };
+  return apiFetch(options);
+}

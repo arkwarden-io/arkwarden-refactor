@@ -30,12 +30,12 @@ import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
-import { preflightClaudeSubscription } from "#app/utils/claudeSubscription";
-import { installFromNpmTarball } from "#app/utils/install";
-import { OPENTOFU_MCP_URL } from "#app/utils/opentofuMcp";
-import { installBundledSkills } from "#app/utils/skills";
-import { TERRAFORM_MCP_IMAGE } from "#app/utils/terraformMcp";
-import type { TodoTracker } from "#app/utils/todoTracking";
+import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
+import { installBundledSkills } from "#app/utils/prompt/skills";
+import type { TodoTracker } from "#app/utils/prompt/todoTracking";
+import { installFromNpmTarball } from "#app/utils/setup/install";
+import { OPENTOFU_MCP_URL } from "#app/utils/setup/opentofuMcp";
+import { TERRAFORM_MCP_IMAGE } from "#app/utils/setup/terraformMcp";
 
 // installManagedSettings shells out to sudo in CI — fake execFileSync so the
 // CI=true path can be exercised without privileges (or a Linux host).
@@ -50,13 +50,13 @@ vi.mock("@infraweaver-io/sandbox/subprocess", async (importOriginal) => {
   return { ...actual, spawn: vi.fn() };
 });
 // CLI install hits the npm registry — never in unit tests.
-vi.mock("#app/utils/install", () => ({
+vi.mock("#app/utils/setup/install", () => ({
   installFromNpmTarball: vi.fn(async () => "/fake/bin/claude.exe"),
 }));
 // gate server binds a real HTTP port — replace with an inert handle.
 vi.mock("#app/agents/gateServer", () => ({ startGateServer: vi.fn() }));
 // subscription preflight makes a live Anthropic API call.
-vi.mock("#app/utils/claudeSubscription", () => ({
+vi.mock("#app/utils/agent/claudeSubscription", () => ({
   preflightClaudeSubscription: vi.fn(),
 }));
 // finalizeAgentResult shells out to git via collectPostRunIssues — passthrough.
@@ -64,7 +64,7 @@ vi.mock("#app/agents/postRun", () => ({
   finalizeAgentResult: vi.fn(async (params: { result: unknown }) => params.result),
 }));
 // skills install shells out to npx.
-vi.mock("#app/utils/skills", () => ({ installBundledSkills: vi.fn() }));
+vi.mock("#app/utils/prompt/skills", () => ({ installBundledSkills: vi.fn() }));
 // the transient-failure resume retry sleeps between attempts — make the
 // backoff instant so retry tests don't wait out real delays.
 vi.mock("node:timers/promises", async (importOriginal) => {
@@ -80,8 +80,8 @@ const terraformMcpState = vi.hoisted(() => ({
     args?: string[];
   },
 }));
-vi.mock("#app/utils/terraformMcp", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("#app/utils/terraformMcp")>();
+vi.mock("#app/utils/setup/terraformMcp", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/setup/terraformMcp")>();
   return { ...actual, resolveTerraformMcp: () => terraformMcpState.resolution };
 });
 

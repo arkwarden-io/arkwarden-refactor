@@ -1,0 +1,694 @@
+import * as core from "@actions/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CROSSWALK_VERSION } from "#app/mcp/crosswalk";
+import type { ScanSession } from "#app/mcp/terraform/scanSession";
+import type { Concern } from "#app/mcp/terraform/types";
+import type { ToolState } from "#app/toolState";
+import {
+  buildReportBody,
+  cyberEssentialsScore,
+  derivePosture,
+  pullRequestNumber,
+  reportToCloud,
+} from "#app/utils/cloud/cloudReport";
+
+vi.mock("#app/utils/cli", () => ({
+  log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
+}));
+
+// Mock the OIDC token mint so the tokenless path is deterministic. Default: no
+// id-token permission (throws) — individual tests opt in with mockResolvedValue.
+vi.mock("@actions/core", () => ({
+  getIDToken: vi.fn(async () => {
+    throw new Error("no id-token permission");
+  }),
+}));
+
+function concern(overrides: Partial<Concern> = {}): Concern {
+  return {
+    id: "abc123def456",
+    source: "trivy",
+    rule_id: "trivy:AVD-AWS-0088",
+    severity: "high",
+    category: "security",
+    evidence: "S3 bucket is not encrypted",
+    location: { file: "main.tf", line: 12 },
+    remediation_hint: "Add server_side_encryption_configuration",
+    ...overrides,
+  };
+}
+
+// Accepts the terraform-session fields flat (lastScanConcerns / refactorEquivalence /
+// refactorProposedUnproven) for test-authoring convenience and nests them into the
+// real `scanSession` channel the report reads through `scanSessionOf`.
+function toolState(
+  partial: Partial<ToolState> &
+    Partial<
+      Pick<
+        ScanSession,
+        | "lastScanConcerns"
+        | "refactorEquivalence"
+        | "refactorProposedUnproven"
+        | "orphanNativeSkips"
+      >
+    > = {},
+): ToolState {
+  const {
+    lastScanConcerns,
+    refactorEquivalence,
+    refactorProposedUnproven,
+    orphanNativeSkips,
+    ...rest
+  } = partial;
+  return {
+    ...rest,
+    scanSession: {
+      lastScanConcerns,
+      refactorEquivalence,
+      refactorProposedUnproven,
+      orphanNativeSkips,
+    },
+  } as ToolState;
+}
+
+function stubFetch(status = 200): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(async () => new Response("{}", { status }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("derivePosture", () => {
+  it("clean when there are no concerns", () => expect(derivePosture([])).toBe("clean"));
+  it("action-required when any concern is critical/high", () =>
+    expect(derivePosture([concern({ severity: "high" })])).toBe("action-required"));
+  it("advisory when only medium/low/info", () =>
+    expect(derivePosture([concern({ severity: "medium" })])).toBe("advisory"));
+});
+
+describe("cyberEssentialsScore", () => {
+  it("is 100 for a clean scan (no concerns)", () => expect(cyberEssentialsScore([])).toBe(100));
+
+  it("deducts a severity-weighted penalty for an open CE-mapped concern", () => {
+    // default concern: a high-severity unencrypted-S3 finding → maps to the
+    // Cyber Essentials "Secure Configuration" control; 100 − 12 (high) = 88.
+    expect(cyberEssentialsScore([concern({ severity: "high" })])).toBe(88);
+    expect(cyberEssentialsScore([concern({ severity: "critical" })])).toBe(75);
+  });
+
+  it("ignores concerns that map to no Cyber Essentials control", () => {
+    const naming = concern({
+      rule_id: "tflint:terraform_naming_convention",
+      category: "style",
+      evidence: "Resource name should be snake_case",
+    });
+    expect(cyberEssentialsScore([naming])).toBe(100);
+  });
+
+  it("does not count suppressed concerns against the score", () => {
+    const suppressed = concern({
+      severity: "critical",
+      suppression: { source: "inline", reason: "accepted risk", expires: null },
+    });
+    expect(cyberEssentialsScore([suppressed])).toBe(100);
+  });
+
+  it("never drops below 0", () => {
+    const many = Array.from({ length: 10 }, (_, i) =>
+      concern({ id: `c${i}`, severity: "critical", location: { file: `f${i}.tf`, line: i } }),
+    );
+    expect(cyberEssentialsScore(many)).toBe(0);
+  });
+});
+
+describe("buildReportBody", () => {
+  it("maps concerns to findings and includes run metadata", () => {
+    vi.stubEnv("GITHUB_SHA", "deadbeef");
+    vi.stubEnv("GITHUB_RUN_NUMBER", "42");
+    vi.stubEnv("GITHUB_EVENT_NAME", "pull_request");
+
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [concern()],
+        selectedMode: "Remediate",
+        remediationPrsOpened: 1,
+      }),
+    );
+
+    expect(body.commit_sha).toBe("deadbeef");
+    expect(body.posture).toBe("action-required");
+    // Cyber Essentials posture: one high CE-mapped finding ⇒ 100 − 12 = 88.
+    expect(body.ce_score).toBe(88);
+    expect(body.prs_open).toBe(1);
+    expect(body.findings).toHaveLength(1);
+    // The unencrypted-S3 concern (encryption-at-rest theme) maps to the maintained
+    // pack's encryption controls — CE A2.1, ISO A.8.24, NCSC P2 — the ids the Cloud
+    // dashboard joins its per-control verdicts on (no longer engine control names).
+    expect(body.findings[0]?.compliance).toEqual(expect.arrayContaining(["A2.1", "A.8.24", "P2"]));
+    expect(body.findings[0]?.compliance).not.toContain("Secure Configuration");
+    expect(body.findings[0]).toMatchObject({
+      concern_id: "abc123def456",
+      source: "trivy",
+      rule_id: "trivy:AVD-AWS-0088",
+      severity: "high",
+      file: "main.tf",
+      line: 12,
+    });
+    expect(body.findings[0]?.concern_key).toMatch(/^[0-9a-f]{12}$/);
+    // The rule's canonical docs page is derived from the trivy AVD id.
+    expect(body.findings[0]?.doc_url).toBe("https://avd.aquasec.com/misconfig/avd-aws-0088");
+    // 2b-viii: a composite risk score (0–10) rides along on every finding.
+    expect(body.findings[0]?.risk_score).toBeGreaterThan(0);
+    expect(body.findings[0]?.risk_score).toBeLessThanOrEqual(10);
+    expect(body.run).toMatchObject({
+      run_number: 42,
+      mode: "remediate",
+      trigger: "pull_request",
+      status: "success",
+    });
+    // The crosswalk revision each finding's compliance[] was computed against —
+    // the stamp that keeps a historical run's verdicts reproducible after the
+    // rule-pack moves.
+    expect(body.run.engine_crosswalk_version).toBe(CROSSWALK_VERSION);
+  });
+
+  it("drops a URL-only remediation_hint (keeping it as doc_url) but preserves a text hint", () => {
+    // Checkov's `guideline` is a docs URL, not guidance: it must surface as `doc_url`
+    // (via ruleDocUrl), never as a bare-URL `remediation_hint` the dashboard renders
+    // as advice. A genuine text hint (trivy's `Resolution`) is untouched.
+    const checkov = concern({
+      id: "ckv1",
+      source: "checkov",
+      rule_id: "checkov:CKV_AWS_23",
+      remediation_hint: "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws",
+    });
+    const trivy = concern({
+      id: "trv1",
+      remediation_hint: "Enable server-side encryption",
+      location: { file: "s3.tf", line: 3 },
+    });
+    const body = buildReportBody(toolState({ lastScanConcerns: [checkov, trivy] }));
+    const byId = Object.fromEntries(body.findings.map((f) => [f.concern_id, f]));
+    expect(byId.ckv1?.remediation_hint).toBeUndefined();
+    expect(byId.ckv1?.doc_url).toBe(
+      "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws",
+    );
+    expect(byId.trv1?.remediation_hint).toBe("Enable server-side encryption");
+  });
+
+  it("caps every finding string at the server's zod max so one oversize field cannot 400 the whole report", () => {
+    // The server's `findings` array has no .catch(): a single >2000-char
+    // evidence (an external-feed title, a giant validate detail) or a
+    // >500-char inline waiver reason used to reject the ENTIRE snapshot —
+    // the dashboard silently lost the whole scan. Caps mirror
+    // infraweaver-ui reportFindingSchema (hand-synced).
+    const oversize = concern({
+      id: "big1",
+      rule_id: `feed:${"r".repeat(400)}`,
+      evidence: "e".repeat(5000),
+      remediation_hint: "fix it ".repeat(1000),
+      code_snippet: "s".repeat(5000),
+      location: { file: `${"d/".repeat(600)}main.tf`, line: 1 },
+      suppression: {
+        reason: "w".repeat(900),
+        source: "inline",
+        expires: `2026-12-31T00:00:00.000Z${" ".repeat(40)}`,
+      },
+    });
+    const body = buildReportBody(toolState({ lastScanConcerns: [oversize] }));
+    const f = body.findings[0];
+    if (!f) throw new Error("expected the finding to survive");
+    expect(f.rule_id.length).toBeLessThanOrEqual(256);
+    expect(f.evidence.length).toBeLessThanOrEqual(2000);
+    expect(f.evidence.endsWith("…")).toBe(true);
+    expect(f.file.length).toBeLessThanOrEqual(1024);
+    expect(f.remediation_hint?.length).toBeLessThanOrEqual(2000);
+    expect(f.code_snippet?.length).toBeLessThanOrEqual(2000);
+    expect(f.suppression_reason?.length).toBeLessThanOrEqual(500);
+    expect(f.suppression_expires?.length).toBeLessThanOrEqual(32);
+  });
+
+  it("ranks an internet-exposed critical above a low advisory by risk_score", () => {
+    const exposed = concern({
+      id: "exposed",
+      severity: "critical",
+      category: "security",
+      rule_id: "trivy:aws-ec2-no-public-ingress",
+      evidence: "Security group allows 0.0.0.0/0 ingress",
+    });
+    const advisory = concern({
+      id: "advisory",
+      severity: "low",
+      category: "style",
+      evidence: "naming",
+    });
+    const body = buildReportBody(toolState({ lastScanConcerns: [advisory, exposed] }));
+    const byId = Object.fromEntries(body.findings.map((f) => [f.concern_id, f.risk_score]));
+    const exposedScore = byId.exposed;
+    const advisoryScore = byId.advisory;
+    if (exposedScore === undefined || advisoryScore === undefined) {
+      throw new Error("expected both findings to carry a risk_score");
+    }
+    expect(exposedScore).toBeGreaterThan(advisoryScore);
+  });
+
+  it("lowercases known modes and drops unknown ones", () => {
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Review" })).run.mode,
+    ).toBe("review");
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Refactor" })).run.mode,
+    ).toBe("refactor");
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "PolicyGate" })).run.mode,
+    ).toBe("policygate");
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "CostOptimization" })).run
+        .mode,
+    ).toBe("costoptimization");
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "Bespoke" })).run.mode,
+    ).toBeUndefined();
+  });
+
+  it("maps the combined verb onto the remediate-refactor enum value", () => {
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "RemediateAndRefactor" })).run
+        .mode,
+    ).toBe("remediate-refactor");
+  });
+
+  it("omits run.refactor on a non-refactor run (clean wire on every other mode)", () => {
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate" }),
+    );
+    expect(body.run).not.toHaveProperty("refactor");
+  });
+
+  it("carries the keys-free equivalence proof on a proven refactor", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [],
+        selectedMode: "Refactor",
+        refactorEquivalence: {
+          equivalent: true,
+          resource_set_equivalent: true,
+          arg_names_equivalent: true,
+          moves_exhaustive: true,
+          moves_detected: 3,
+          validate_passed: true,
+          fmt_clean: true,
+          uncovered_moves: [],
+          reasons: [],
+        },
+      }),
+    );
+    expect(body.run.refactor).toEqual({
+      equivalence_verdict: "equivalence-proven",
+      proposed_unproven: false,
+      moved_block_count: 3,
+      uncovered_moves: 0,
+    });
+  });
+
+  it("reports equivalence-failed with the uncovered-move count when the proof did not hold", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [],
+        selectedMode: "Refactor",
+        refactorEquivalence: {
+          equivalent: false,
+          resource_set_equivalent: true,
+          arg_names_equivalent: true,
+          moves_exhaustive: false,
+          moves_detected: 2,
+          validate_passed: true,
+          fmt_clean: true,
+          uncovered_moves: [{ from: "aws_s3_bucket.a", to: "module.m.aws_s3_bucket.a" }],
+          reasons: ["1 uncovered move"],
+        },
+      }),
+    );
+    expect(body.run.refactor).toMatchObject({
+      equivalence_verdict: "equivalence-failed",
+      proposed_unproven: false,
+      uncovered_moves: 1,
+    });
+  });
+
+  it("reports a b.4 adoption as proposed-unproven (no equivalence proof) — never upgraded", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [],
+        selectedMode: "Refactor",
+        refactorProposedUnproven: true,
+      }),
+    );
+    expect(body.run.refactor).toEqual({
+      equivalence_verdict: "proposed-unproven",
+      proposed_unproven: true,
+      moved_block_count: 0,
+      uncovered_moves: 0,
+    });
+  });
+
+  it("forwards the flagged source snippet when the scanner attached one", () => {
+    const withCode = concern({ code_snippet: 'cidr_blocks = ["0.0.0.0/0"]' });
+    const [finding] = buildReportBody(toolState({ lastScanConcerns: [withCode] })).findings;
+    expect(finding?.code_snippet).toBe('cidr_blocks = ["0.0.0.0/0"]');
+  });
+
+  it("caps the findings at 2000", () => {
+    const many = Array.from({ length: 2500 }, (_, i) =>
+      concern({ id: `c${i}`, location: { file: `f${i}.tf`, line: i } }),
+    );
+    expect(buildReportBody(toolState({ lastScanConcerns: many })).findings).toHaveLength(2000);
+  });
+});
+
+describe("pullRequestNumber (DASH-1)", () => {
+  it("reads the PR number from a merge ref", () => {
+    expect(pullRequestNumber("refs/pull/42/merge")).toBe(42);
+  });
+
+  it("reads it from a fork's head ref too", () => {
+    expect(pullRequestNumber("refs/pull/7/head")).toBe(7);
+  });
+
+  it("is undefined on a push or schedule run — there is no PR to attribute it to", () => {
+    expect(pullRequestNumber("refs/heads/main")).toBeUndefined();
+    expect(pullRequestNumber("refs/tags/v1.2.3")).toBeUndefined();
+    expect(pullRequestNumber(undefined)).toBeUndefined();
+  });
+
+  it("does not match a branch that merely looks like a PR ref", () => {
+    // A branch literally named `pull-requests/9` must not be read as PR 9.
+    expect(pullRequestNumber("refs/heads/pull-requests/9")).toBeUndefined();
+    expect(pullRequestNumber("refs/pull/notanumber/merge")).toBeUndefined();
+    // No trailing segment — not the shape GitHub produces.
+    expect(pullRequestNumber("refs/pull/42")).toBeUndefined();
+  });
+});
+
+describe("buildReportBody — DASH-1 run attribution", () => {
+  it("carries the PR number and the PR-scoped mode so the run can be grouped", () => {
+    vi.stubEnv("GITHUB_REF", "refs/pull/128/merge");
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], selectedMode: "SummarizePr" }),
+    );
+    expect(body.run.pr_number).toBe(128);
+    // Before DASH-1 this mode was dropped, so the run recorded no mode at all and
+    // read as a misconfiguration rather than a PR summary.
+    expect(body.run.mode).toBe("summarizepr");
+  });
+
+  it("carries no PR number on a push run", () => {
+    vi.stubEnv("GITHUB_REF", "refs/heads/main");
+    const body = buildReportBody(toolState({ lastScanConcerns: [concern()] }));
+    expect(body.run.pr_number).toBeUndefined();
+  });
+
+  it("normalises every PR-scoped verb onto a Cloud enum value", () => {
+    for (const [engineMode, expected] of [
+      ["SummarizePr", "summarizepr"],
+      ["IncrementalReview", "incrementalreview"],
+      ["AddressReviews", "addressreviews"],
+      ["ResolveConflicts", "resolveconflicts"],
+      ["Review", "review"],
+    ] as const) {
+      const body = buildReportBody(
+        toolState({ lastScanConcerns: [concern()], selectedMode: engineMode }),
+      );
+      expect(body.run.mode).toBe(expected);
+    }
+  });
+});
+
+describe("buildReportBody — orphan native skips (SKIP-1)", () => {
+  const skip = {
+    tool: "checkov",
+    rule: "checkov:CKV_AWS_20",
+    reason: "legacy bucket, ticket INFRA-41",
+    expires: null,
+    file: "main.tf",
+    line: 7,
+  };
+
+  it("reports an orphan skip the dashboard would otherwise never see", () => {
+    // The owning scanner drops the finding before it reaches our gate, posture
+    // or evidence bundle. Without this the ONLY place an orphan skip existed was
+    // a tool result the agent read and threw away.
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], orphanNativeSkips: [skip] }),
+    );
+    expect(body.orphan_native_skips).toEqual([
+      {
+        file: "main.tf",
+        line: 7,
+        tool: "checkov",
+        rule: "checkov:CKV_AWS_20",
+        reason: "legacy bucket, ticket INFRA-41",
+        expires: undefined,
+      },
+    ]);
+  });
+
+  it("sends an EMPTY array when a scan found none — an omitted key would leave the last set stranded", () => {
+    // Cloud replaces the repo's set per report. If the run that finally cleans up
+    // the last orphan skip omitted the key, the dashboard would keep showing it
+    // forever, and the fix would look like it had done nothing.
+    const body = buildReportBody(
+      toolState({ lastScanConcerns: [concern()], orphanNativeSkips: [] }),
+    );
+    expect(body.orphan_native_skips).toEqual([]);
+  });
+
+  it("omits the key entirely when NO scan ran, so absence is never read as all-clear", () => {
+    const body = buildReportBody(toolState({ lastScanConcerns: [concern()] }));
+    expect(body.orphan_native_skips).toBeUndefined();
+  });
+
+  it("carries an expiry when the directive had one", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [concern()],
+        orphanNativeSkips: [{ ...skip, expires: "2026-12-31" }],
+      }),
+    );
+    expect(body.orphan_native_skips?.[0]?.expires).toBe("2026-12-31");
+  });
+
+  it("caps the set so a pathological tree cannot make the report unbounded", () => {
+    const many = Array.from({ length: 900 }, (_, i) => ({ ...skip, line: i }));
+    expect(
+      buildReportBody(toolState({ lastScanConcerns: [concern()], orphanNativeSkips: many }))
+        .orphan_native_skips,
+    ).toHaveLength(500);
+  });
+});
+
+describe("reportToCloud", () => {
+  it("no-ops with neither an api token nor an OIDC token (pure OSS run)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()] }),
+      repo: { owner: "o", name: "r" },
+      apiToken: undefined,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a GitHub Actions OIDC token when no api_token is set", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "");
+    vi.mocked(core.getIDToken).mockResolvedValue("eyJ.oidc.jwt");
+    const fetchMock = stubFetch();
+
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()] }),
+      repo: { owner: "acme", name: "infra" },
+      apiToken: undefined,
+    });
+
+    expect(core.getIDToken).toHaveBeenCalledWith("infraweaver-api");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer eyJ.oidc.jwt" });
+  });
+
+  it("prefers an explicit api_token over OIDC (never requests an OIDC token)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    vi.mocked(core.getIDToken).mockResolvedValue("eyJ.oidc.jwt");
+    const fetchMock = stubFetch();
+
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()] }),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_secret",
+    });
+
+    expect(core.getIDToken).not.toHaveBeenCalled();
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toMatchObject({ Authorization: "Bearer iwvr_secret" });
+  });
+
+  it("no-ops when the backend is not configured (no API_URL)", async () => {
+    vi.stubEnv("API_URL", "");
+    const fetchMock = stubFetch();
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()] }),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("no-ops when no scan ran (lastScanConcerns undefined)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await reportToCloud({
+      toolState: toolState({}),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("POSTs the report with bearer auth to the repo report endpoint", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "");
+    const fetchMock = stubFetch();
+
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [concern()], selectedMode: "Remediate" }),
+      repo: { owner: "acme", name: "infra" },
+      apiToken: "iwvr_secret",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:3000/api/repo/acme/infra/report");
+    expect(init.method).toBe("POST");
+    expect(init.headers).toMatchObject({
+      Authorization: "Bearer iwvr_secret",
+      "content-type": "application/json",
+    });
+    const parsed = JSON.parse(init.body as string);
+    expect(parsed.findings).toHaveLength(1);
+    expect(parsed.posture).toBe("action-required");
+  });
+
+  it("swallows a non-ok response without throwing", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubFetch(401);
+    await expect(
+      reportToCloud({
+        toolState: toolState({ lastScanConcerns: [concern()] }),
+        repo: { owner: "o", name: "r" },
+        apiToken: "iwvr_x",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("reports a clean snapshot when the scan found nothing (empty, not undefined)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await reportToCloud({
+      toolState: toolState({ lastScanConcerns: [] }),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string).posture).toBe("clean");
+  });
+});
+
+/**
+ * The report is the ONLY write that creates a run row, and it happens once, at
+ * the very end of a run. Without a retry a single 502 lost the run entirely —
+ * not a stuck spinner, an absence. These pin the retry AND the idempotency key
+ * that makes retrying safe: without the key, a request that timed out after the
+ * server committed would be ingested twice.
+ */
+describe("reportToCloud durability", () => {
+  const state = () => toolState({ lastScanConcerns: [concern()] });
+
+  it("retries a 5xx and succeeds on a later attempt", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("", { status: 502 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("resends the SAME idempotency key on every attempt", async () => {
+    // The property the Cloud's replay check depends on. A key regenerated per
+    // attempt would look like a different report and be ingested again.
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+
+    const keys = fetchMock.mock.calls.map(
+      (call) => (call[1] as RequestInit).headers as Record<string, string>,
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[0]?.["idempotency-key"]).toBeTruthy();
+    expect(keys[1]?.["idempotency-key"]).toBe(keys[0]?.["idempotency-key"]);
+  });
+
+  it("does NOT retry a 4xx — that is a verdict, not a blip", async () => {
+    // Retrying a rejected enum or an expired token just repeats the same answer
+    // more slowly, and delays the run's exit for nothing.
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi.fn(async () => new Response("nope", { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reportToCloud({
+      toolState: state(),
+      repo: { owner: "o", name: "r" },
+      apiToken: "iwvr_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up after exhausting retries without throwing", async () => {
+    // Reporting must never flip an already-successful run to failed.
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = vi.fn(async () => new Response("", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      reportToCloud({
+        toolState: state(),
+        repo: { owner: "o", name: "r" },
+        apiToken: "iwvr_x",
+      }),
+    ).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+  });
+});

@@ -102,27 +102,27 @@ import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
 import type { ToolState } from "#app/toolState";
+import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
+import { installCodexAuth } from "#app/utils/agent/codexHome";
+import {
+  OPENAI_COMPATIBLE_PROVIDER,
+  openAiCompatibleProviderBlock,
+  resolveOpenAiCompatibleOpenCodeModel,
+} from "#app/utils/agent/openaiCompatible";
+import { findProviderErrorMatch } from "#app/utils/agent/providerErrors";
+import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
+import { resolveVertexOpenCodeModel } from "#app/utils/agent/vertex";
+import { formatJsonValue, log } from "#app/utils/cli";
 import {
   AGENT_ACTIVITY_TIMEOUT_MS,
   AGENT_FIRST_EVENT_TIMEOUT_MS,
   markActivity,
   watchdogBudgetMs,
-} from "#app/utils/activity";
-import type { AgentDiagnostic } from "#app/utils/agentHangReport";
-import { formatJsonValue, log } from "#app/utils/cli";
-import { installCodexAuth } from "#app/utils/codexHome";
-import {
-  OPENAI_COMPATIBLE_PROVIDER,
-  openAiCompatibleProviderBlock,
-  resolveOpenAiCompatibleOpenCodeModel,
-} from "#app/utils/openaiCompatible";
-import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
-import { findProviderErrorMatch } from "#app/utils/providerErrors";
-import { matchesRouteSentinel } from "#app/utils/routeSentinel";
-import { installBundledSkills } from "#app/utils/skills";
-import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
-import type { TodoTracker } from "#app/utils/todoTracking";
-import { resolveVertexOpenCodeModel } from "#app/utils/vertex";
+} from "#app/utils/cloud/activity";
+import { installBundledSkills } from "#app/utils/prompt/skills";
+import type { TodoTracker } from "#app/utils/prompt/todoTracking";
+import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/setup/opentofuMcp";
+import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
 
 const installCli = () => installOpencodeCli({ binPath: "bin/opencode.exe" });
 
@@ -1390,7 +1390,7 @@ export const opencode = agent({
 
     // materialize CODEX_AUTH_JSON into the runner's real $HOME/.local/share/
     // opencode/auth.json so OpenCode's CodexAuthPlugin picks it up. see
-    // src/utils/codexHome.ts.
+    // src/utils/agent/codexHome.ts.
     const codexAuth = installCodexAuth();
 
     // OPENCODE_PERMISSION has absolute highest precedence (merged after managed/MDM configs).

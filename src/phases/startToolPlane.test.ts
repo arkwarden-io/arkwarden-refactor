@@ -12,9 +12,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent } from "#app/agents/shared";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
-import type { ResolvedPayload } from "#app/utils/payload";
-import type { RunContextData } from "#app/utils/runContextData";
-import type { TokenRef } from "#app/utils/token";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { TokenRef } from "#app/utils/github/token";
 
 vi.mock("#app/utils/cli", () => ({
   log: {
@@ -26,57 +26,59 @@ vi.mock("#app/utils/cli", () => ({
     group: vi.fn(),
   },
 }));
-vi.mock("#app/utils/setup", () => ({ setupGit: vi.fn(async () => {}) }));
-vi.mock("#app/utils/packageManager", () => ({
+vi.mock("#app/utils/setup/setup", () => ({ setupGit: vi.fn(async () => {}) }));
+vi.mock("#app/utils/setup/packageManager", () => ({
   resolvePackageManagerSpec: vi.fn(async () => undefined),
   ensurePackageManager: vi.fn(async () => {}),
   packageManagerBinDir: vi.fn(() => "/tmp/bin"),
 }));
-vi.mock("#app/utils/lifecycle", () => ({
+vi.mock("#app/utils/run/lifecycle", () => ({
   executeLifecycleHook: vi.fn(async () => ({})),
   describeSetupFailure: vi.fn(() => undefined),
 }));
 vi.mock("#app/modes", () => ({ computeModes: vi.fn(() => ["Review"]) }));
-vi.mock("#app/utils/payload", () => ({ resolveOutputSchema: vi.fn(() => undefined) }));
+vi.mock("#app/utils/config/payload", () => ({ resolveOutputSchema: vi.fn(() => undefined) }));
 vi.mock("#app/reviewQuality", () => ({
   mergeReviewModeInstructions: vi.fn((base: unknown) => base),
   mergeRemediationModeInstructions: vi.fn((base: unknown) => base),
 }));
-vi.mock("#app/utils/runTerminalStatus", () => ({ saveRunTerminalState: vi.fn() }));
-vi.mock("#app/utils/token", () => ({ getGitHubInstallationToken: vi.fn(() => "live-mcp-token") }));
+vi.mock("#app/utils/cloud/runTerminalStatus", () => ({ saveRunTerminalState: vi.fn() }));
+vi.mock("#app/utils/github/token", () => ({
+  getGitHubInstallationToken: vi.fn(() => "live-mcp-token"),
+}));
 vi.mock("#app/mcp/server", () => ({
   orchestratorToolNames: vi.fn(() => ["push_branch"]),
   subagentDeniedToolNames: vi.fn(() => ["push_branch"]),
 }));
 vi.mock("#app/external", () => ({ findDanglingPromptToolRefs: vi.fn(() => []) }));
 vi.mock("#app/mcp/dependencies", () => ({ startInstallation: vi.fn() }));
-vi.mock("#app/utils/activityFeed", () => ({ emitActivity: vi.fn() }));
-vi.mock("#app/utils/apiUrl", () => ({ isBackendConfigured: vi.fn(() => false) }));
-vi.mock("#app/utils/instructions", () => ({
+vi.mock("#app/utils/cloud/activityFeed", () => ({ emitActivity: vi.fn() }));
+vi.mock("#app/utils/cloud/apiUrl", () => ({ isBackendConfigured: vi.fn(() => false) }));
+vi.mock("#app/utils/prompt/instructions", () => ({
   resolveInstructions: vi.fn(() => ({ full: "PROMPT", event: "EVENT" })),
 }));
-vi.mock("#app/utils/learnings", () => ({
+vi.mock("#app/utils/cloud/learnings", () => ({
   seedLearningsFile: vi.fn(async () => "/tmp/learnings.md"),
   persistLearnings: vi.fn(async () => {}),
 }));
-vi.mock("#app/utils/prSummary", () => ({
+vi.mock("#app/utils/github/prSummary", () => ({
   fetchPreviousSnapshot: vi.fn(async () => undefined),
   seedSummaryFile: vi.fn(async () => "/tmp/summary.md"),
   persistSummary: vi.fn(async () => {}),
 }));
-vi.mock("#app/utils/runStartupLog", () => ({ logRunStartup: vi.fn() }));
+vi.mock("#app/utils/run/runStartupLog", () => ({ logRunStartup: vi.fn() }));
 vi.mock("@infraweaver-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
 
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
 import { armToolPlane, type BuiltToolContext, buildToolContext } from "#app/phases/startToolPlane";
-import { isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
-import { seedLearningsFile } from "#app/utils/learnings";
-import { executeLifecycleHook } from "#app/utils/lifecycle";
-import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
-import { seedSummaryFile } from "#app/utils/prSummary";
-import { saveRunTerminalState } from "#app/utils/runTerminalStatus";
+import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
+import { seedLearningsFile } from "#app/utils/cloud/learnings";
+import { saveRunTerminalState } from "#app/utils/cloud/runTerminalStatus";
+import { seedSummaryFile } from "#app/utils/github/prSummary";
+import { executeLifecycleHook } from "#app/utils/run/lifecycle";
+import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/setup/packageManager";
 
 const agent = { name: "opencode" } as unknown as Agent;
 const timer = { checkpoint: vi.fn() };

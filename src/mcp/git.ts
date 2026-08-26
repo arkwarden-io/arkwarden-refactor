@@ -21,7 +21,7 @@ import { NON_COMMITTING_MODES } from "#app/modes";
 import type { StoredPushDest } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
-import { executeLifecycleHook, type LifecycleHookFailure } from "#app/utils/lifecycle";
+import { executeLifecycleHook, type LifecycleHookFailure } from "#app/utils/run/lifecycle";
 
 type PushDestination = {
   remoteName: string;

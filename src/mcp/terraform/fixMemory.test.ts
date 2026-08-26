@@ -10,8 +10,8 @@ import {
   loadFixMemory,
   matchPatternsForConcerns,
   mergeFixMemory,
-  parseFixMemory,
   type ProvenFixPattern,
+  parseFixMemory,
   serializeFixMemory,
 } from "#app/mcp/terraform/fixMemory";
 import type { Concern } from "#app/mcp/terraform/types";

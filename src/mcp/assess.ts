@@ -20,8 +20,8 @@ import {
   languageOfConcern,
   resolveLanguageScope,
 } from "#app/mcp/terraform/iacLanguages";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { attachSourceSnippets, runScanners } from "#app/mcp/terraform/scanners";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
   type Concern,
@@ -36,8 +36,8 @@ import {
   type VerificationSummary,
 } from "#app/mcp/terraform/verification";
 import { log } from "#app/utils/cli";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
-import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/toolSelection";
+import { type ResolvedToolSelection, resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 /**
  * Assess pillar — the read-only product. Infraweaver's scanner

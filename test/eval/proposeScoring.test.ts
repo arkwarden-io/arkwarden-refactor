@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STRATEGY_REPLY_HINT } from "#app/utils/remediationCommand";
+import { STRATEGY_REPLY_HINT } from "#app/utils/github/remediationCommand";
 import {
   classifyProposeBehavior,
   countStrategyOptions,

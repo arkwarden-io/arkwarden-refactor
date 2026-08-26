@@ -40,7 +40,7 @@ vi.mock("@infraweaver-io/ci/gitAuth", () => ({
   $git: mocks.$git,
   $gitFetchWithDeepen: mocks.$gitFetchWithDeepen,
 }));
-vi.mock("#app/utils/lifecycle", () => ({
+vi.mock("#app/utils/run/lifecycle", () => ({
   executeLifecycleHook: mocks.executeLifecycleHook,
 }));
 vi.mock("#app/mcp/guardrails", () => ({

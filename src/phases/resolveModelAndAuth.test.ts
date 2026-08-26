@@ -7,19 +7,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ToolState } from "#app/toolState";
-import type { ResolvedPayload } from "#app/utils/payload";
-import type { RunContextData } from "#app/utils/runContextData";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import type { ResolvedPayload } from "#app/utils/config/payload";
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
-vi.mock("#app/utils/modelResolver", () => ({ resolveRunModel: vi.fn() }));
-vi.mock("#app/utils/vertex", () => ({ materializeVertexCredentials: vi.fn(() => undefined) }));
+vi.mock("#app/utils/agent/modelResolver", () => ({ resolveRunModel: vi.fn() }));
+vi.mock("#app/utils/agent/vertex", () => ({
+  materializeVertexCredentials: vi.fn(() => undefined),
+}));
 
 import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
+import { resolveRunModel } from "#app/utils/agent/modelResolver";
+import { materializeVertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
-import { resolveRunModel } from "#app/utils/modelResolver";
-import { materializeVertexCredentials } from "#app/utils/vertex";
 
 const fakeAgent = { name: "opencode" } as never;
 

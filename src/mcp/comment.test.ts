@@ -11,11 +11,11 @@ import {
 } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
 import { initToolState, type ToolState } from "#app/toolState";
-import { INFRAWEAVER_DIVIDER } from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
-import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
+import { INFRAWEAVER_DIVIDER } from "#app/utils/github/buildInfraweaverFooter";
+import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
-vi.mock("#app/utils/patchWorkflowRunFields", () => ({
+vi.mock("#app/utils/github/patchWorkflowRunFields", () => ({
   patchWorkflowRunFields: vi.fn(async () => undefined),
 }));
 

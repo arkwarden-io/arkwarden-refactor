@@ -7,9 +7,9 @@ import { parseBlocks } from "#app/mcp/terraform/hcl";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import type { Concern, ConcernSuppression } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
-import { readConfigAtBaseRef } from "#app/utils/baseRefConfig";
 import { log } from "#app/utils/cli";
-import { INFRAWEAVER_CONFIG_FILENAMES } from "#app/utils/infraweaverConfig";
+import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
+import { INFRAWEAVER_CONFIG_FILENAMES } from "#app/utils/config/infraweaverConfig";
 
 export type SuppressionSource = ConcernSuppression["source"];
 

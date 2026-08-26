@@ -66,10 +66,10 @@ export const test: TestRunnerOptions = {
   },
   tags: ["agnostic"],
   coverage: [
-    "src/utils/byokFallback.ts",
-    "src/utils/apiKeys.ts",
-    "src/utils/agent.ts",
-    "src/utils/openCodeModels.ts",
+    "src/utils/agent/byokFallback.ts",
+    "src/utils/agent/apiKeys.ts",
+    "src/utils/agent/agent.ts",
+    "src/utils/agent/openCodeModels.ts",
     "src/main.ts",
   ],
 };

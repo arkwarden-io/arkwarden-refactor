@@ -20,8 +20,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modelAliases, resolveCliModel } from "@infraweaver-io/models/catalog";
 import { config } from "dotenv";
-import { installFromNpmTarball } from "#app/utils/install";
-import { getDevDependencyVersion } from "#app/utils/version";
+import { installFromNpmTarball } from "#app/utils/setup/install";
+import { getDevDependencyVersion } from "#app/utils/setup/version";
 
 config({ path: join(import.meta.dirname, "..", ".env") });
 config({ path: join(import.meta.dirname, "..", "..", ".env") });

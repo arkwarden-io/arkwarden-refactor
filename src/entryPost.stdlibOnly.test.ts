@@ -100,9 +100,9 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
   it("matches the modules entryPost actually imports today", () => {
     const direct = extractImports(ENTRY_FILE).sort();
     expect(direct).toEqual([
-      "#app/utils/codexWriteback",
-      "#app/utils/ghaCore",
-      "#app/utils/runTerminalStatus",
+      "#app/utils/agent/codexWriteback",
+      "#app/utils/cloud/runTerminalStatus",
+      "#app/utils/github/ghaCore",
     ]);
   });
 
@@ -113,9 +113,9 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
     const result = walk(ENTRY_FILE);
     const visited = [...result.visited].map((f) => f.replace(/\\/g, "/"));
     for (const mod of [
-      "src/utils/codexWriteback.ts",
-      "src/utils/cloudFetchCore.ts",
-      "src/utils/codexRefreshDetect.ts",
+      "src/utils/agent/codexWriteback.ts",
+      "src/utils/cloud/cloudFetchCore.ts",
+      "src/utils/agent/codexRefreshDetect.ts",
       "src/brand.ts",
     ]) {
       expect(

@@ -87,10 +87,10 @@ import { ScaffoldTerratestTool } from "#app/mcp/terratest";
 import { UploadFileTool } from "#app/mcp/upload";
 import type { Mode } from "#app/modes";
 import type { ToolState } from "#app/toolState";
-import type { OctokitWithPlugins } from "#app/utils/github";
-import type { ResolvedPayload } from "#app/utils/payload";
-import type { AccountPlan } from "#app/utils/runContext";
-import type { RunContextData } from "#app/utils/runContextData";
+import type { AccountPlan } from "#app/utils/cloud/runContext";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { OctokitWithPlugins } from "#app/utils/github/github";
 import packageJson from "#package.json" with { type: "json" };
 
 export interface ToolContext {

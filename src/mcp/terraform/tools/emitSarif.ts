@@ -22,8 +22,8 @@ import {
   sortConcerns,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
-import { resolveToolSelection } from "#app/utils/toolSelection";
+import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 export const TerraformEmitSarifParams = type({
   "output_path?": type.string.describe(

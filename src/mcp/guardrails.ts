@@ -17,10 +17,10 @@ import type { SourceFile } from "#app/mcp/terraform/tree";
 import { guardVersionConstraints } from "#app/mcp/terraform/versionGuard";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
-import type { OctokitWithPlugins } from "#app/utils/github";
-import type { ResolvedPayload } from "#app/utils/payload";
-import type { RunContextData } from "#app/utils/runContextData";
-import { resolveToolSelection } from "#app/utils/toolSelection";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { OctokitWithPlugins } from "#app/utils/github/github";
+import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 
 /**
  * The narrow context the push-time guardrails read: the payload (allow-lists,

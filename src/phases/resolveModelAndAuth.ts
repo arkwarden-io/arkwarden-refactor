@@ -1,10 +1,10 @@
 import type { Agent } from "#app/agents/shared";
 import type { ToolState } from "#app/toolState";
+import { resolveRunModel } from "#app/utils/agent/modelResolver";
+import { materializeVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
-import { resolveRunModel } from "#app/utils/modelResolver";
-import type { ResolvedPayload } from "#app/utils/payload";
-import type { RunContextData } from "#app/utils/runContextData";
-import { materializeVertexCredentials, type VertexCredentials } from "#app/utils/vertex";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import type { ResolvedPayload } from "#app/utils/config/payload";
 
 /**
  * Phase 2 of the run — decide which model and harness this run gets, and

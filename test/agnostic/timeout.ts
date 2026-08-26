@@ -33,7 +33,7 @@ export const test: TestRunnerOptions = {
     "src/utils/timer.ts",
     "src/utils/subprocess.ts",
     "src/utils/exitHandler.ts",
-    "src/utils/activity.ts",
+    "src/utils/cloud/activity.ts",
     "src/mcp/selectMode.ts",
   ],
 };

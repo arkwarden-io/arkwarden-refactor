@@ -4,7 +4,7 @@ import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
-import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
+import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 
 export const Issue = type({
   title: type.string.describe("the title of the issue"),

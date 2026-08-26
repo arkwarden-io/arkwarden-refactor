@@ -4,8 +4,8 @@ import { formatMcpToolRef } from "#app/external";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import { type AssembledPrompt, assemblePrompt, type Mode } from "#app/modes";
-import { emitActivity } from "#app/utils/activityFeed";
-import { cloudRequest } from "#app/utils/cloudClient";
+import { emitActivity } from "#app/utils/cloud/activityFeed";
+import { cloudRequest } from "#app/utils/cloud/cloudClient";
 
 export const SelectModeParams = type({
   mode: type.string.describe(

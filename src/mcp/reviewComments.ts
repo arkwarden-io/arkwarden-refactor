@@ -6,11 +6,11 @@ import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
-import { resolveBodyAssets } from "#app/utils/body";
-import { stripExistingFooter } from "#app/utils/buildInfraweaverFooter";
+import { isInfraweaver } from "#app/utils/config/payload";
 import { getTempDir } from "#app/utils/env";
+import { resolveBodyAssets } from "#app/utils/github/body";
+import { stripExistingFooter } from "#app/utils/github/buildInfraweaverFooter";
 import { log } from "#app/utils/log";
-import { isInfraweaver } from "#app/utils/payload";
 
 /**
  * A GraphQL review-thread fetch worth retrying: an HTTP 5xx / network blip

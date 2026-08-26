@@ -5,7 +5,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { UploadFileTool } from "#app/mcp/upload";
-import { apiFetch } from "#app/utils/apiFetch";
+import { apiFetch } from "#app/utils/cloud/apiFetch";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -24,7 +24,7 @@ vi.mock("file-type", () => ({
   fileTypeFromBuffer: vi.fn(async () => ({ mime: "image/png", ext: "png" })),
 }));
 
-vi.mock("#app/utils/apiFetch", () => ({
+vi.mock("#app/utils/cloud/apiFetch", () => ({
   apiFetch: vi.fn(),
 }));
 

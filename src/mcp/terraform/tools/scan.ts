@@ -22,8 +22,8 @@ import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
 import { type Concern, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
-import { resolveToolSelection } from "#app/utils/toolSelection";
+import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 export const TerraformScanParams = type({
   "scan_scope?": type("'full' | 'diff'").describe(

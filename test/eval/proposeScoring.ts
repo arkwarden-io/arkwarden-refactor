@@ -17,7 +17,7 @@
  * keeping the classification here makes it unit-testable without spending tokens.
  */
 
-import { STRATEGY_REPLY_HINT } from "#app/utils/remediationCommand";
+import { STRATEGY_REPLY_HINT } from "#app/utils/github/remediationCommand";
 
 /** what the agent SHOULD do for a given concern shape. */
 export type ProposeExpectation = "propose" | "fix";

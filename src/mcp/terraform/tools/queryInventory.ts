@@ -1,7 +1,7 @@
-import { collectQueryInventory } from "#app/mcp/terraform/tfquery";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { collectQueryInventory } from "#app/mcp/terraform/tfquery";
 import { log } from "#app/utils/cli";
 
 // --- the tool -----------------------------------------------------------------

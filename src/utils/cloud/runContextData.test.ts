@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// run-context is the run's first Cloud call. It must use the `api_token` as the
+// bearer when present (the org-token reporting path) — otherwise the org-token path
+// 401s on run-context and silently loses Cloud policy/settings. These tests pin that
+// bearer-selection so the regression that the live token-path run surfaced can't return.
+const getInput = vi.fn<(name: string) => string>();
+const getIDToken = vi.fn<() => Promise<string>>();
+vi.mock("@actions/core", () => ({
+  getInput: (n: string) => getInput(n),
+  getIDToken: () => getIDToken(),
+  setSecret: vi.fn(),
+}));
+
+const fetchRunContext = vi.fn();
+vi.mock("#app/utils/cloud/runContext", () => ({
+  fetchRunContext: (a: unknown) => fetchRunContext(a),
+}));
+vi.mock("#app/utils/github/github", () => ({
+  parseRepoContext: () => ({ owner: "acme", name: "infra" }),
+}));
+vi.mock("#app/utils/cloud/apiUrl", () => ({
+  cloudOidcAudience: () => "infraweaver-api",
+}));
+vi.mock("#app/utils/cli", () => ({ log: { info: vi.fn(), warning: vi.fn() } }));
+
+import { resolveRunContextData } from "#app/utils/cloud/runContextData";
+
+const octokit = {
+  repos: { get: vi.fn(async () => ({ data: { full_name: "acme/infra" } })) },
+} as never;
+
+const RC = {
+  settings: {},
+  apiToken: "",
+  oss: true,
+  plan: "none",
+  requiredControls: [],
+};
+
+beforeEach(() => {
+  getInput.mockReturnValue("");
+  getIDToken.mockRejectedValue(new Error("no oidc"));
+  fetchRunContext.mockReset().mockResolvedValue(RC);
+});
+
+describe("resolveRunContextData — Cloud bearer selection", () => {
+  it("uses the api_token as the run-context bearer when set (org-token path)", async () => {
+    getInput.mockImplementation((n) => (n === "api_token" ? "iwvr_orgtoken" : ""));
+
+    await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
+
+    expect(fetchRunContext).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "iwvr_orgtoken" }),
+    );
+  });
+
+  it("falls back to the job token + OIDC when no api_token is set (App path)", async () => {
+    getIDToken.mockResolvedValue("eyJ.oidc");
+
+    await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
+
+    expect(fetchRunContext).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "ghs_jobtoken", oidcToken: "eyJ.oidc" }),
+    );
+  });
+});

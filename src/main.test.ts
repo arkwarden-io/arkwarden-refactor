@@ -13,36 +13,44 @@ import { reportProgress } from "#app/mcp/comment";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
-import { createProcessOutputActivityTimeout } from "#app/utils/activity";
-import { isBackendConfigured } from "#app/utils/apiUrl";
-import { resolveBody } from "#app/utils/body";
-import { log } from "#app/utils/cli";
-import { INFRAWEAVER_DATA_DIR } from "#app/utils/codexHome";
-import { writeGitHubUsageSummaryToFile } from "#app/utils/github";
-import { persistLearnings, seedLearningsFile } from "#app/utils/learnings";
-import { executeLifecycleHook } from "#app/utils/lifecycle";
-import { captureModelAuthority, resolveRunModel } from "#app/utils/modelResolver";
-import { normalizeEnv } from "#app/utils/normalizeEnv";
-import { applyOverrides } from "#app/utils/overrides";
-import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
-import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
-import { type ResolvedPayload, resolveOutputSchema, resolvePayload } from "#app/utils/payload";
-import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
-import { handleAgentResult } from "#app/utils/run";
-import { type RunContextData, resolveRunContextData } from "#app/utils/runContextData";
-import { renderRunError } from "#app/utils/runErrorRenderer";
-import {
-  finalizeSuccessRun,
-  persistRunArtifacts,
-  writeRunErrorOutputs,
-} from "#app/utils/runLifecycle";
-import { setupGit, wipeRunnerLeakSurface } from "#app/utils/setup";
-import { createTodoTracker, type TodoTracker } from "#app/utils/todoTracking";
+import { INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
+import { captureModelAuthority, resolveRunModel } from "#app/utils/agent/modelResolver";
 import {
   cleanupVertexCredentials,
   materializeVertexCredentials,
   type VertexCredentials,
-} from "#app/utils/vertex";
+} from "#app/utils/agent/vertex";
+import { log } from "#app/utils/cli";
+import { createProcessOutputActivityTimeout } from "#app/utils/cloud/activity";
+import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
+import { persistLearnings, seedLearningsFile } from "#app/utils/cloud/learnings";
+import { type RunContextData, resolveRunContextData } from "#app/utils/cloud/runContextData";
+import { applyOverrides } from "#app/utils/config/overrides";
+import {
+  type ResolvedPayload,
+  resolveOutputSchema,
+  resolvePayload,
+} from "#app/utils/config/payload";
+import { resolveBody } from "#app/utils/github/body";
+import { writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
+import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
+import {
+  fetchPreviousSnapshot,
+  persistSummary,
+  seedSummaryFile,
+} from "#app/utils/github/prSummary";
+import { normalizeEnv } from "#app/utils/normalizeEnv";
+import { createTodoTracker, type TodoTracker } from "#app/utils/prompt/todoTracking";
+import { executeLifecycleHook } from "#app/utils/run/lifecycle";
+import { handleAgentResult } from "#app/utils/run/run";
+import { renderRunError } from "#app/utils/run/runErrorRenderer";
+import {
+  finalizeSuccessRun,
+  persistRunArtifacts,
+  writeRunErrorOutputs,
+} from "#app/utils/run/runLifecycle";
+import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/setup/packageManager";
+import { setupGit, wipeRunnerLeakSurface } from "#app/utils/setup/setup";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -82,7 +90,7 @@ vi.mock("#app/mcp/server", () => ({
   subagentDeniedToolNames: vi.fn(() => ["push_branch", "create_pull_request"]),
 }));
 vi.mock("#app/modes", () => ({ computeModes: vi.fn(() => []) }));
-vi.mock("#app/utils/activity", () => ({
+vi.mock("#app/utils/cloud/activity", () => ({
   AGENT_ACTIVITY_TIMEOUT_MS: 900_000,
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS: 5_000,
   createProcessOutputActivityTimeout: vi.fn(() => ({
@@ -91,13 +99,13 @@ vi.mock("#app/utils/activity", () => ({
     forceReject: vi.fn(),
   })),
 }));
-vi.mock("#app/utils/agent", () => ({ resolveAgent: vi.fn() }));
-vi.mock("#app/utils/apiKeys", () => ({ validateAgentApiKey: vi.fn() }));
-vi.mock("#app/utils/apiUrl", () => ({
+vi.mock("#app/utils/agent/agent", () => ({ resolveAgent: vi.fn() }));
+vi.mock("#app/utils/agent/apiKeys", () => ({ validateAgentApiKey: vi.fn() }));
+vi.mock("#app/utils/cloud/apiUrl", () => ({
   isBackendConfigured: vi.fn(() => false),
 }));
-vi.mock("#app/utils/body", () => ({ resolveBody: vi.fn(async () => null) }));
-vi.mock("#app/utils/modelResolver", () => ({
+vi.mock("#app/utils/github/body", () => ({ resolveBody: vi.fn(async () => null) }));
+vi.mock("#app/utils/agent/modelResolver", () => ({
   captureModelAuthority: vi.fn(() => new Set<string>()),
   resolveRunModel: vi.fn(),
 }));
@@ -111,7 +119,7 @@ vi.mock("#app/utils/cli", () => ({
     group: vi.fn((_title: string, fn?: () => void) => fn?.()),
   },
 }));
-vi.mock("#app/utils/codexHome", () => ({
+vi.mock("#app/utils/agent/codexHome", () => ({
   installCodexAuth: vi.fn(),
   INFRAWEAVER_DATA_DIR: "/var/lib/infraweaver",
 }));
@@ -135,11 +143,11 @@ vi.mock("@infraweaver-io/ci/gitAuthServer", () => ({
     [Symbol.asyncDispose]: vi.fn(async () => {}),
   })),
 }));
-vi.mock("#app/utils/github", () => ({
+vi.mock("#app/utils/github/github", () => ({
   createOctokit: vi.fn(() => ({})),
   writeGitHubUsageSummaryToFile: vi.fn(async () => {}),
 }));
-vi.mock("#app/utils/instructions", () => ({
+vi.mock("#app/utils/prompt/instructions", () => ({
   resolveInstructions: vi.fn(() => ({
     full: "FULL PROMPT",
     system: "",
@@ -149,61 +157,61 @@ vi.mock("#app/utils/instructions", () => ({
     runtime: "",
   })),
 }));
-vi.mock("#app/utils/learnings", () => ({
+vi.mock("#app/utils/cloud/learnings", () => ({
   persistLearnings: vi.fn(async () => {}),
   seedLearningsFile: vi.fn(async () => "/tmp/learnings.md"),
 }));
-vi.mock("#app/utils/lifecycle", () => ({
+vi.mock("#app/utils/run/lifecycle", () => ({
   describeSetupFailure: vi.fn(() => ""),
   executeLifecycleHook: vi.fn(async () => ({})),
 }));
 vi.mock("#app/utils/normalizeEnv", () => ({ normalizeEnv: vi.fn() }));
-vi.mock("#app/utils/openCodeModels", () => ({
+vi.mock("#app/utils/agent/openCodeModels", () => ({
   captureAuthorizedModels: vi.fn(),
   captureBaselineModels: vi.fn(),
   getAuthorizedModels: vi.fn(() => new Set<string>()),
 }));
-vi.mock("#app/utils/overrides", () => ({
+vi.mock("#app/utils/config/overrides", () => ({
   applyOverrides: vi.fn(() => ({ applied: [], denied: [] })),
 }));
-vi.mock("#app/utils/packageManager", () => ({
+vi.mock("#app/utils/setup/packageManager", () => ({
   ensurePackageManager: vi.fn(async () => true),
   packageManagerBinDir: vi.fn((tmpdir: string) => `${tmpdir}/pm-bin`),
   resolvePackageManagerSpec: vi.fn(async () => null),
 }));
-vi.mock("#app/utils/patchWorkflowRunFields", () => ({
+vi.mock("#app/utils/github/patchWorkflowRunFields", () => ({
   aggregateUsage: vi.fn(() => ({})),
   patchWorkflowRunFields: vi.fn(async () => {}),
 }));
-vi.mock("#app/utils/payload", () => ({
+vi.mock("#app/utils/config/payload", () => ({
   Inputs: {},
   resolveOutputSchema: vi.fn(() => undefined),
   resolvePayload: vi.fn(),
   resolvePromptInput: vi.fn(() => "plain text prompt"),
 }));
-vi.mock("#app/utils/prSummary", () => ({
+vi.mock("#app/utils/github/prSummary", () => ({
   fetchPreviousSnapshot: vi.fn(async () => null),
   persistSummary: vi.fn(async () => {}),
   seedSummaryFile: vi.fn(async () => "/tmp/summary.md"),
 }));
-vi.mock("#app/utils/run", () => ({
+vi.mock("#app/utils/run/run", () => ({
   handleAgentResult: vi.fn(async () => ({ success: true })),
 }));
-vi.mock("#app/utils/runContextData", () => ({
+vi.mock("#app/utils/cloud/runContextData", () => ({
   resolveRunContextData: vi.fn(),
 }));
-vi.mock("#app/utils/runErrorRenderer", () => ({
+vi.mock("#app/utils/run/runErrorRenderer", () => ({
   renderRunError: vi.fn(() => ({
     summary: "rendered-summary",
     comment: "rendered-comment",
   })),
 }));
-vi.mock("#app/utils/runLifecycle", () => ({
+vi.mock("#app/utils/run/runLifecycle", () => ({
   finalizeSuccessRun: vi.fn(async () => {}),
   persistRunArtifacts: vi.fn(async () => {}),
   writeRunErrorOutputs: vi.fn(async () => {}),
 }));
-vi.mock("#app/utils/runStartupLog", () => ({ logRunStartup: vi.fn() }));
+vi.mock("#app/utils/run/runStartupLog", () => ({ logRunStartup: vi.fn() }));
 // Spread the real module: other package modules (e.g. sandbox's `$`/`spawn`)
 // import from this same specifier, so a factory that returns ONLY the stubbed
 // symbol would blank `resolveEnv` for the rest of the graph.
@@ -211,13 +219,13 @@ vi.mock("@infraweaver-io/core/secrets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@infraweaver-io/core/secrets")>()),
   setEnvAllowlist: vi.fn(),
 }));
-vi.mock("#app/utils/setup", () => ({
+vi.mock("#app/utils/setup/setup", () => ({
   createTempDirectory: vi.fn(() => "/tmp/infraweaver-test"),
   setupGit: vi.fn(async () => {}),
   wipeRunnerLeakSurface: vi.fn(),
 }));
 vi.mock("@infraweaver-io/sandbox/subprocess", () => ({ killTrackedChildren: vi.fn() }));
-vi.mock("#app/utils/todoTracking", () => ({
+vi.mock("#app/utils/prompt/todoTracking", () => ({
   createTodoTracker: vi.fn(() => ({
     update: vi.fn(),
     flush: vi.fn(async () => {}),
@@ -229,7 +237,7 @@ vi.mock("#app/utils/todoTracking", () => ({
     hasPublished: false,
   })),
 }));
-vi.mock("#app/utils/token", () => ({
+vi.mock("#app/utils/github/token", () => ({
   getJobToken: vi.fn(() => "job-token"),
   getMcpTokenRefresh: vi.fn(() => undefined),
   getGitHubInstallationToken: vi.fn(() => "mcp-token"),
@@ -240,11 +248,11 @@ vi.mock("#app/utils/token", () => ({
     [Symbol.asyncDispose]: vi.fn(async () => {}),
   })),
 }));
-vi.mock("#app/utils/vertex", () => ({
+vi.mock("#app/utils/agent/vertex", () => ({
   cleanupVertexCredentials: vi.fn(),
   materializeVertexCredentials: vi.fn(() => undefined),
 }));
-vi.mock("#app/utils/workflow", () => ({
+vi.mock("#app/utils/github/workflow", () => ({
   resolveRun: vi.fn(async () => ({ runId: 42 })),
 }));
 

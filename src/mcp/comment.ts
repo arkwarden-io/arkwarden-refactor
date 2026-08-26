@@ -8,19 +8,22 @@ import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
-import { emitActivity } from "#app/utils/activityFeed";
-import { getApiUrl } from "#app/utils/apiUrl";
-import { buildInfraweaverFooter, stripExistingFooter } from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
+import { emitActivity } from "#app/utils/cloud/activityFeed";
+import { getApiUrl } from "#app/utils/cloud/apiUrl";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
-import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
+import {
+  buildInfraweaverFooter,
+  stripExistingFooter,
+} from "#app/utils/github/buildInfraweaverFooter";
+import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { redactSecrets } from "#app/utils/redact";
 
 // re-export for backward compat with anything importing the leaping helpers from mcp/comment
 export {
   isLeapingIntoActionCommentBody,
   LEAPING_INTO_ACTION_PREFIX,
-} from "#app/utils/leapingComment";
+} from "#app/utils/github/leapingComment";
 
 function isNotFoundError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("Not Found");

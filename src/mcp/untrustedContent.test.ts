@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 import {
   fenceUntrusted,
   neutralizeMarkup,
   neutralizeOptional,
   UNTRUSTED_DATA_NOTICE,
 } from "#app/mcp/untrustedContent";
-import { REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 
 describe("neutralizeMarkup", () => {
   it("leaves ordinary finding prose untouched", () => {

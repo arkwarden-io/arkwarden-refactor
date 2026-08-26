@@ -1,0 +1,150 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Mock the network + env + logger so we can assert the auth hint the engine logs
+// when Infraweaver Cloud rejects a run-context call (the #1 setup mistake: a
+// Cloud-connected workflow that grants neither `id-token: write` nor `api_token`).
+const apiFetchMock = vi.fn();
+vi.mock("#app/utils/cloud/apiFetch", () => ({
+  apiFetch: (args: unknown) => apiFetchMock(args),
+}));
+vi.mock("#app/utils/cloud/apiUrl", () => ({
+  isBackendConfigured: () => true,
+  cloudOidcAudience: () => "infraweaver-api",
+}));
+const warnMock = vi.fn();
+vi.mock("#app/utils/cli", () => ({
+  log: {
+    warning: (m: string) => warnMock(m),
+    info: vi.fn(),
+    debug: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+import { fetchRunContext, parseModuleCredentials } from "#app/utils/cloud/runContext";
+
+const repoContext = { owner: "acme", name: "infra" } as never;
+
+beforeEach(() => {
+  apiFetchMock.mockReset();
+  warnMock.mockReset();
+});
+
+/** every warning emitted by a call, joined for substring assertions. */
+const warnings = (): string => warnMock.mock.calls.flat().join("\n");
+
+describe("fetchRunContext — Cloud auth hint", () => {
+  it("on a 401 with NO OIDC token, tells the user to add id-token: write or api_token", async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 401 });
+
+    const ctx = await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: undefined,
+    });
+
+    expect(ctx.apiToken).toBe(""); // fell back to defaults — no minted token
+    const out = warnings();
+    expect(out).toContain("id-token: write");
+    expect(out).toContain("api_token");
+    expect(out).toContain("GitHub App");
+  });
+
+  it("on a 401 WITH an OIDC token, points at the App install / audience instead of permissions", async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 403 });
+
+    await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: "eyJ.oidc.jwt",
+    });
+
+    const out = warnings();
+    expect(out).toContain("GitHub App is installed");
+    expect(out).toContain("GITHUB_OIDC_AUDIENCE");
+    // must NOT mis-advise adding a permission that was already granted this run
+    expect(out).not.toContain("add `id-token: write`");
+  });
+
+  it("returns the parsed settings + minted apiToken on success (no warning)", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        settings: null,
+        apiToken: "iwvr_minted",
+        oss: false,
+        plan: "none",
+        requiredControls: ["A2.1"],
+      }),
+    });
+
+    const ctx = await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: "eyJ.jwt",
+    });
+
+    expect(ctx.apiToken).toBe("iwvr_minted");
+    expect(ctx.requiredControls).toEqual(["A2.1"]);
+    expect(warnMock).not.toHaveBeenCalled();
+  });
+
+  it("surfaces Cloud-managed module credentials when present", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        settings: null,
+        apiToken: "iwvr_minted",
+        moduleCredentials: {
+          moduleFetchToken: "pat_xyz",
+          registryToken: "reg_abc",
+        },
+      }),
+    });
+
+    const ctx = await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: "eyJ.jwt",
+    });
+
+    expect(ctx.moduleCredentials).toEqual({
+      moduleFetchToken: "pat_xyz",
+      registryToken: "reg_abc",
+    });
+  });
+
+  it("omits managed credentials when the field is absent (back-compat)", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ settings: null, apiToken: "iwvr_minted" }),
+    });
+
+    const ctx = await fetchRunContext({
+      token: "ghs_jobtoken",
+      repoContext,
+      oidcToken: "eyJ.jwt",
+    });
+
+    expect(ctx.moduleCredentials).toBeUndefined();
+  });
+});
+
+describe("parseModuleCredentials", () => {
+  it("keeps only non-empty string values", () => {
+    expect(parseModuleCredentials({ moduleFetchToken: "a", registryToken: "b" })).toEqual({
+      moduleFetchToken: "a",
+      registryToken: "b",
+    });
+    expect(parseModuleCredentials({ moduleFetchToken: "a" })).toEqual({
+      moduleFetchToken: "a",
+    });
+  });
+
+  it("is undefined for empty / missing / wrong-typed input", () => {
+    expect(parseModuleCredentials(undefined)).toBeUndefined();
+    expect(parseModuleCredentials({})).toBeUndefined();
+    expect(parseModuleCredentials({ moduleFetchToken: "  " })).toBeUndefined();
+    expect(parseModuleCredentials({ moduleFetchToken: 123 as unknown as string })).toBeUndefined();
+  });
+});

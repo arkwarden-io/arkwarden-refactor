@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type GroundTruth, formatRate, scoreAccuracy } from "./accuracy.ts";
+import { formatRate, type GroundTruth, scoreAccuracy } from "./accuracy.ts";
 import type { EvalCapture, EvalFinding } from "./harness.ts";
 
 /**

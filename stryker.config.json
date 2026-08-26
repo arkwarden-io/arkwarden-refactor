@@ -6,8 +6,8 @@
     "configFile": "vitest.stryker.config.ts"
   },
   "mutate": [
-    "src/utils/byokFallback.ts",
-    "src/utils/claudeSubscription.ts",
+    "src/utils/agent/byokFallback.ts",
+    "src/utils/agent/claudeSubscription.ts",
     "src/utils/gitAuth.ts",
     "src/agents/claudePretoolGate.ts",
     "src/mcp/guardrails.ts",
@@ -19,7 +19,7 @@
     "src/utils/secrets.ts",
     "src/mcp/shell.ts",
     "src/mcp/git.ts",
-    "src/utils/token.ts"
+    "src/utils/github/token.ts"
   ],
   "thresholds": {
     "high": 80,

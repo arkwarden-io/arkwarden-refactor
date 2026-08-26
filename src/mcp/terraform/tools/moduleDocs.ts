@@ -1,18 +1,17 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { $ } from "@infraweaver-io/sandbox/shell";
-import { toolSkip } from "#app/mcp/shared";
-import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
-import {
-  buildModuleReadme,
-  readFooterGitHead,
-  type ModuleDocsVerdict,
-} from "#app/mcp/terraform/moduleDocs";
-import { collectModuleInterface } from "#app/mcp/modules";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { execute, tool, toolOk } from "#app/mcp/shared";
+import { collectModuleInterface } from "#app/mcp/modules";
+import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
+import {
+  buildModuleReadme,
+  type ModuleDocsVerdict,
+  readFooterGitHead,
+} from "#app/mcp/terraform/moduleDocs";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 
 export const TerraformModuleDocsParams = type({

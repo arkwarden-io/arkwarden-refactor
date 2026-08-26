@@ -7,9 +7,9 @@
 // even when the main step died unexpectedly.
 //
 // Two jobs, both of which must survive the main step dying:
-//   - the Codex credential write-back (`#app/utils/codexWriteback`)
+//   - the Codex credential write-back (`#app/utils/agent/codexWriteback`)
 //   - closing the run's activity trail when the main step never got to
-//     (`#app/utils/runTerminalStatus`)
+//     (`#app/utils/cloud/runTerminalStatus`)
 // Each lives in its own module so the work stays importable and testable without
 // running the hook as a side effect.
 //
@@ -17,9 +17,9 @@
 // checked-out action repo, which has no node_modules for sha-pinned consumers.
 // `entryPost.stdlibOnly.test.ts` walks the transitive graph and enforces it.
 
-import { runCodexWriteback } from "#app/utils/codexWriteback";
-import * as core from "#app/utils/ghaCore";
-import { reportTerminalStatus } from "#app/utils/runTerminalStatus";
+import { runCodexWriteback } from "#app/utils/agent/codexWriteback";
+import { reportTerminalStatus } from "#app/utils/cloud/runTerminalStatus";
+import * as core from "#app/utils/github/ghaCore";
 
 // Independent and unordered: neither depends on the other, and one failing must
 // not skip the other. `allSettled` (not `all`) is what guarantees that — a

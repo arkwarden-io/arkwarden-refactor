@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import {
   buildLearningsReflectionPrompt,
   buildPostRunPrompt,
@@ -23,7 +24,6 @@ import {
 } from "#app/agents/shared";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
-import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 
 // getGitStatus shells out to `git status --porcelain` in the test runner's
 // cwd, which is the (frequently dirty) dev checkout — mock it so the

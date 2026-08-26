@@ -14,19 +14,19 @@ import type { Agent, AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
+import { raceAgentRun } from "#app/utils/agent/agentRace";
+import { INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
+import type { VertexCredentials } from "#app/utils/agent/vertex";
+import { log } from "#app/utils/cli";
 import {
   type ActivityTimeout,
   AGENT_ACTIVITY_TIMEOUT_MS,
   createProcessOutputActivityTimeout,
   DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
-} from "#app/utils/activity";
-import { raceAgentRun } from "#app/utils/agentRace";
-import { log } from "#app/utils/cli";
-import { INFRAWEAVER_DATA_DIR } from "#app/utils/codexHome";
-import type { ResolvedInstructions } from "#app/utils/instructions";
-import type { ResolvedPayload } from "#app/utils/payload";
-import { createTodoTracker } from "#app/utils/todoTracking";
-import type { VertexCredentials } from "#app/utils/vertex";
+} from "#app/utils/cloud/activity";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
+import { createTodoTracker } from "#app/utils/prompt/todoTracking";
 
 /**
  * Phase 4 of the run — spawn the agent and hold it inside four independent bounds:

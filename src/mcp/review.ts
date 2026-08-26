@@ -15,11 +15,11 @@ import { countOutstandingInfraweaverThreads } from "#app/mcp/reviewComments";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import type { CommentableLines } from "#app/toolState";
-import { getApiUrl } from "#app/utils/apiUrl";
-import { buildInfraweaverFooter } from "#app/utils/buildInfraweaverFooter";
 import { log } from "#app/utils/cli";
+import { getApiUrl } from "#app/utils/cloud/apiUrl";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
-import { patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
+import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
+import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { redactSecrets } from "#app/utils/redact";
 
 export type { CommentableLines };

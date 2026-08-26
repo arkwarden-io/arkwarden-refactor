@@ -12,11 +12,11 @@ import { rejectIfLeadingDash } from "#app/mcp/git";
 import { commentableLinesForFile } from "#app/mcp/review";
 import { execute, tool } from "#app/mcp/shared";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
-import { createChangeImpactArtifact } from "#app/utils/changeImpact";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
-import { executeLifecycleHook } from "#app/utils/lifecycle";
-import { computeIncrementalDiff } from "#app/utils/rangeDiff";
+import { computeIncrementalDiff } from "#app/utils/github/rangeDiff";
+import { createChangeImpactArtifact } from "#app/utils/prompt/changeImpact";
+import { executeLifecycleHook } from "#app/utils/run/lifecycle";
 
 /**
  * checkout_pr genuinely spans two capabilities: it reads the PR + its files over
@@ -205,7 +205,7 @@ export async function fetchAndFormatPrDiff(
   return { ...formatFilesWithLineNumbers(files), files };
 }
 
-import { captureInitialHead, type GitContext } from "#app/utils/setup";
+import { captureInitialHead, type GitContext } from "#app/utils/setup/setup";
 
 export type PrData = {
   number: number;

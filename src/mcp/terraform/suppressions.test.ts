@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  resourceAddressAt,
   applySuppressions,
   auditNativeSkips,
   collectNativeSkips,
@@ -8,6 +7,7 @@ import {
   parseInlineSuppressions,
   parseNativeSuppressions,
   parseSuppressionPolicy,
+  resourceAddressAt,
   type Suppression,
 } from "#app/mcp/terraform/suppressions";
 import type { Concern } from "#app/mcp/terraform/types";

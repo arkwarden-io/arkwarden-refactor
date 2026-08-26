@@ -27,7 +27,7 @@ vi.mock("#app/utils/cli", () => ({
   },
 }));
 
-vi.mock("#app/utils/packageManager", () => ({
+vi.mock("#app/utils/setup/packageManager", () => ({
   ensurePackageManager: vi.fn(async () => false),
   resolvePackageManagerSpec: vi.fn(async () => null),
 }));
@@ -40,7 +40,7 @@ import { existsSync } from "node:fs";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import { detect } from "package-manager-detector";
 import { resolveCommand } from "package-manager-detector/commands";
-import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
+import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/setup/packageManager";
 
 const existsSyncMock = vi.mocked(existsSync);
 const detectMock = vi.mocked(detect);

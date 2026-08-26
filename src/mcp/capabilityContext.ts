@@ -1,8 +1,8 @@
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
-import type { OctokitWithPlugins } from "#app/utils/github";
-import type { ResolvedPayload } from "#app/utils/payload";
-import type { RunContextData } from "#app/utils/runContextData";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 /**
  * Capability contexts: the narrow, per-family subsets of the 28-field

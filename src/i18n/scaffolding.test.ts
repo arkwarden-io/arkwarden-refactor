@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chromeStrings, dashboardStrings } from "#app/i18n/scaffolding";
-import type { UserFacingLanguage } from "#app/utils/payload";
+import type { UserFacingLanguage } from "#app/utils/config/payload";
 
 const LANGS: UserFacingLanguage[] = ["en", "de", "es", "pl", "ro"];
 

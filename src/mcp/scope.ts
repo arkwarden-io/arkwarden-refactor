@@ -1,6 +1,6 @@
 import { PRODUCT_SLUG } from "#app/brand";
 import type { ToolState } from "#app/toolState";
-import type { ResolvedPayload } from "#app/utils/payload";
+import type { ResolvedPayload } from "#app/utils/config/payload";
 
 /**
  * The slice of the run these scope guards read: the triggering event (for the

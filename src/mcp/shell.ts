@@ -135,7 +135,7 @@ const SOCKET_CLEANUP = [
 // code-execution config read-only inside the bash subprocess.
 //
 //   1. tmpfs over /var/lib/infraweaver/ — codex auth.json and any future
-//      infraweaver-managed on-disk secret live here (see src/utils/codexHome.ts
+//      infraweaver-managed on-disk secret live here (see src/utils/agent/codexHome.ts
 //      INFRAWEAVER_DATA_DIR). opencode's internal auth module runs in the agent
 //      process outside this namespace and reads the real file via bypass of
 //      external_directory; bash sees an empty tmpfs. mkdir -p the path

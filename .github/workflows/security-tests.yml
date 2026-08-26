@@ -103,7 +103,7 @@ jobs:
       # Fixture auth: a fine-grained PAT with Contents:R/W on infraweaver-io/test-repo,
       # stored as the TEST_REPO_TOKEN secret. It MUST be passed as GH_TOKEN (not
       # GITHUB_TOKEN): resolveTokens() uses an external GH_TOKEN directly for both
-      # the git and MCP tokens (src/utils/token.ts) instead of minting via the
+      # the git and MCP tokens (src/utils/github/token.ts) instead of minting via the
       # backend, and setup.ts clones the fixture with it. We deliberately do NOT
       # set GITHUB_TOKEN — the default runner token is scoped to this repo only
       # and setup.ts prefers it over GH_TOKEN, which would 404 the fixture clone.

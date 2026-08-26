@@ -9,28 +9,32 @@ import { orchestratorToolNames, subagentDeniedToolNames, type ToolContext } from
 import { computeModes } from "#app/modes";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
 import type { ToolState } from "#app/toolState";
-import { emitActivity } from "#app/utils/activityFeed";
-import { isBackendConfigured } from "#app/utils/apiUrl";
 import { log } from "#app/utils/cli";
-import { type ResolvedInstructions, resolveInstructions } from "#app/utils/instructions";
-import { persistLearnings, seedLearningsFile } from "#app/utils/learnings";
+import { emitActivity } from "#app/utils/cloud/activityFeed";
+import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
+import { persistLearnings, seedLearningsFile } from "#app/utils/cloud/learnings";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import { saveRunTerminalState } from "#app/utils/cloud/runTerminalStatus";
+import { type ResolvedPayload, resolveOutputSchema } from "#app/utils/config/payload";
+import {
+  fetchPreviousSnapshot,
+  persistSummary,
+  seedSummaryFile,
+} from "#app/utils/github/prSummary";
+import { getGitHubInstallationToken, type TokenRef } from "#app/utils/github/token";
+import { type ResolvedInstructions, resolveInstructions } from "#app/utils/prompt/instructions";
 import {
   describeSetupFailure,
   executeLifecycleHook,
   type LifecycleHookResult,
-} from "#app/utils/lifecycle";
+} from "#app/utils/run/lifecycle";
+import { logRunStartup } from "#app/utils/run/runStartupLog";
 import {
   ensurePackageManager,
   packageManagerBinDir,
   resolvePackageManagerSpec,
-} from "#app/utils/packageManager";
-import { type ResolvedPayload, resolveOutputSchema } from "#app/utils/payload";
-import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "#app/utils/prSummary";
-import type { RunContextData } from "#app/utils/runContextData";
-import { logRunStartup } from "#app/utils/runStartupLog";
-import { saveRunTerminalState } from "#app/utils/runTerminalStatus";
-import { setupGit } from "#app/utils/setup";
-import { getGitHubInstallationToken, type TokenRef } from "#app/utils/token";
+} from "#app/utils/setup/packageManager";
+import { setupGit } from "#app/utils/setup/setup";
 
 /**
  * Phase 3 of the run — stand up the tool plane the agent talks to.

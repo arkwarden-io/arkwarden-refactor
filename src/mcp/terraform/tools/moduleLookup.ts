@@ -3,7 +3,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { fetchModuleDetail, splitModuleAddress } from "#app/mcp/terraform/registry";
 import { skipResult } from "#app/mcp/terraform/types";
-import { registryHosts } from "#app/utils/registryAuth";
+import { registryHosts } from "#app/utils/setup/registryAuth";
 
 export const TerraformModuleLookupParams = type({
   source: type("string").describe(

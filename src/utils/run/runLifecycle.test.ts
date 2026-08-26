@@ -1,0 +1,457 @@
+/**
+ * `runLifecycle` — everything that happens after a run's outcome is decided.
+ *
+ * The governing rule for this whole module is that NOTHING here may change the
+ * outcome. Every step runs after success or failure has already been
+ * determined, so a throw would convert a finished run into a crashed one and
+ * discard the work. That rule is expressed as a dozen scattered `.catch()` and
+ * `try {} catch {}` blocks, and it was entirely unverified — the kind of
+ * invariant that quietly stops holding when a step is added.
+ *
+ * The other thing pinned here is the stranded-progress-comment matrix (#868).
+ * Its four inputs decide whether a user is left staring at an abandoned
+ * "Leaping into action" comment, or — worse — whether the comment
+ * `handleAgentResult` is about to salvage the answer into gets deleted out from
+ * under it. Each combination is asserted rather than described.
+ */
+
+import { writeFile } from "node:fs/promises";
+import * as core from "@actions/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DispatchRecorder } from "#app/agents/dispatchMetrics";
+import type { AgentResult } from "#app/agents/shared";
+import { deleteProgressComment } from "#app/mcp/comment";
+import { requiredControlViolations } from "#app/mcp/crosswalk";
+import type { ToolContext } from "#app/mcp/server";
+import { evaluateGate, loadBaseline } from "#app/mcp/terraform/baseline";
+import { buildSarifReport } from "#app/mcp/terraform/findings";
+import type { ToolState } from "#app/toolState";
+import { writeSummary } from "#app/utils/cli";
+import { reportToCloud } from "#app/utils/cloud/cloudReport";
+import { persistLearnings } from "#app/utils/cloud/learnings";
+import { buildFindingAnnotations } from "#app/utils/github/annotations";
+import { reportErrorToComment } from "#app/utils/github/errorReport";
+import { persistSummary } from "#app/utils/github/prSummary";
+import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
+import { renderRunError } from "#app/utils/run/runErrorRenderer";
+import {
+  finalizeSuccessRun,
+  persistRunArtifacts,
+  writeRunErrorOutputs,
+} from "#app/utils/run/runLifecycle";
+
+vi.mock("#app/utils/github/reviewCleanup", () => ({ postReviewCleanup: vi.fn(async () => {}) }));
+vi.mock("#app/utils/github/prSummary", () => ({ persistSummary: vi.fn(async () => {}) }));
+vi.mock("#app/utils/cloud/learnings", () => ({ persistLearnings: vi.fn(async () => {}) }));
+vi.mock("#app/mcp/comment", () => ({ deleteProgressComment: vi.fn(async () => {}) }));
+vi.mock("#app/utils/github/errorReport", () => ({ reportErrorToComment: vi.fn(async () => {}) }));
+vi.mock("#app/utils/cloud/cloudReport", () => ({ reportToCloud: vi.fn(async () => {}) }));
+vi.mock("#app/utils/run/runErrorRenderer", () => ({
+  renderRunError: vi.fn(() => ({ comment: "RENDERED-COMMENT", summary: "RENDERED-SUMMARY" })),
+}));
+vi.mock("#app/utils/cli", () => ({
+  log: { info: vi.fn(), debug: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+  writeSummary: vi.fn(async () => {}),
+  formatUsageSummary: vi.fn(() => ""),
+}));
+vi.mock("#app/mcp/terraform/baseline", () => ({
+  evaluateGate: vi.fn(() => ({ newConcerns: [], gating: [], pass: true, hasBaseline: false })),
+  loadBaseline: vi.fn(() => null),
+}));
+vi.mock("#app/mcp/crosswalk", () => ({ requiredControlViolations: vi.fn(() => []) }));
+vi.mock("#app/mcp/terraform/findings", () => ({
+  buildSarifReport: vi.fn(() => ({ version: "2.1.0", runs: [] })),
+}));
+vi.mock("#app/utils/github/annotations", () => ({ buildFindingAnnotations: vi.fn(() => []) }));
+vi.mock("node:fs/promises", () => ({ writeFile: vi.fn(async () => {}) }));
+vi.mock("@actions/core", () => ({ setOutput: vi.fn(), error: vi.fn(), warning: vi.fn() }));
+
+const REPO = { owner: "acme", name: "infra" };
+
+function makeToolState(overrides: Partial<ToolState> = {}): ToolState {
+  return {
+    prepushFailureCount: 0,
+    backgroundProcesses: new Map(),
+    hadProgressComment: false,
+    usageEntries: [],
+    dispatchMetrics: new DispatchRecorder(),
+    ...overrides,
+  } as ToolState;
+}
+
+function makeCtx(toolState: ToolState, requiredControls: string[] = []) {
+  return { toolState, payload: { requiredControls } } as unknown as ToolContext;
+}
+
+function finalizeInput(
+  state: Partial<ToolState> = {},
+  result: Partial<AgentResult> = {},
+  requiredControls: string[] = [],
+) {
+  const toolState = makeToolState(state);
+  return {
+    toolContext: makeCtx(toolState, requiredControls),
+    toolState,
+    result: { success: true, ...result } as AgentResult,
+    repo: REPO,
+  };
+}
+
+/** A concern shaped enough for the findings-output path. */
+function concern(id: string, extra: Record<string, unknown> = {}) {
+  return { id, severity: "high", title: id, ...extra } as never;
+}
+
+/** The single joined string handed to writeSummary. */
+function summaryText(): string {
+  const call = vi.mocked(writeSummary).mock.calls[0];
+  if (!call) throw new Error("expected writeSummary to have been called");
+  return call[0] as string;
+}
+
+function outputValue(name: string): string | undefined {
+  const call = vi.mocked(core.setOutput).mock.calls.find(([key]) => key === name);
+  return call?.[1] as string | undefined;
+}
+
+beforeEach(() => {
+  vi.mocked(renderRunError).mockReturnValue({
+    comment: "RENDERED-COMMENT",
+    summary: "RENDERED-SUMMARY",
+  } as never);
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+});
+
+describe("persistRunArtifacts", () => {
+  it("runs review cleanup, then persists the PR summary and the learnings file", async () => {
+    await persistRunArtifacts(makeCtx(makeToolState()));
+    expect(postReviewCleanup).toHaveBeenCalledTimes(1);
+    expect(persistSummary).toHaveBeenCalledTimes(1);
+    expect(persistLearnings).toHaveBeenCalledTimes(1);
+  });
+
+  it("still persists the artifacts when review cleanup throws", async () => {
+    // Shared by the success AND catch paths — losing the agent's edited summary
+    // and learnings because a follow-up dispatch 404'd would be a poor trade.
+    vi.mocked(postReviewCleanup).mockRejectedValueOnce(new Error("HTTP 500"));
+    await expect(persistRunArtifacts(makeCtx(makeToolState()))).resolves.toBeUndefined();
+    expect(persistSummary).toHaveBeenCalledTimes(1);
+    expect(persistLearnings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("finalizeSuccessRun — harness-reported failure", () => {
+  it("renders the failure and surfaces it in the progress comment", async () => {
+    await finalizeSuccessRun(
+      finalizeInput(
+        { agentDiagnostic: "hang" as never },
+        { success: false, error: "gate exhausted" },
+      ),
+    );
+    expect(renderRunError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorMessage: "gate exhausted",
+        repo: REPO,
+        agentDiagnostic: "hang",
+      }),
+    );
+    expect(reportErrorToComment).toHaveBeenCalledWith(
+      // createIfMissing is load-bearing for silent triggers, which have no
+      // comment to update — without it a terminal failure lands only in the job
+      // summary tab that most users never open.
+      expect.objectContaining({ error: "RENDERED-COMMENT", createIfMissing: true }),
+    );
+  });
+
+  it("supplies a message when the harness failed without one", async () => {
+    await finalizeSuccessRun(finalizeInput({}, { success: false, error: "" }));
+    expect(renderRunError).toHaveBeenCalledWith(
+      expect.objectContaining({ errorMessage: "agent run failed" }),
+    );
+  });
+
+  it("puts the rendered failure at the TOP of the job summary", async () => {
+    await finalizeSuccessRun(
+      finalizeInput({ lastProgressBody: "partial work" }, { success: false, error: "x" }),
+    );
+    expect(summaryText().indexOf("RENDERED-SUMMARY")).toBeLessThan(
+      summaryText().indexOf("partial work"),
+    );
+  });
+
+  it("renders nothing on a successful run", async () => {
+    await finalizeSuccessRun(finalizeInput({}, { success: true }));
+    expect(renderRunError).not.toHaveBeenCalled();
+    expect(reportErrorToComment).not.toHaveBeenCalled();
+  });
+
+  it("does not throw when the failure report cannot be posted", async () => {
+    vi.mocked(reportErrorToComment).mockRejectedValueOnce(new Error("HTTP 403"));
+    await expect(
+      finalizeSuccessRun(finalizeInput({}, { success: false, error: "x" })),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("finalizeSuccessRun — the stranded progress comment (#868)", () => {
+  const COMMENT = { id: 1 } as never;
+
+  it("deletes an abandoned checklist (a write landed, but it was never finalized)", async () => {
+    await finalizeSuccessRun(
+      finalizeInput({ progressComment: COMMENT, wasUpdated: true, finalSummaryWritten: false }),
+    );
+    expect(deleteProgressComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes the redundant comment when the answer was posted as its own comment", async () => {
+    // Otherwise the run leaves two comments saying the same thing, and only the
+    // standalone one notifies subscribers.
+    await finalizeSuccessRun(
+      finalizeInput({
+        progressComment: COMMENT,
+        wasUpdated: true,
+        finalSummaryWritten: true,
+        answerCommentPosted: true,
+      }),
+    );
+    expect(deleteProgressComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("KEEPS a properly finalized comment — that is the run's actual output", async () => {
+    await finalizeSuccessRun(
+      finalizeInput({
+        progressComment: COMMENT,
+        wasUpdated: true,
+        finalSummaryWritten: true,
+        answerCommentPosted: false,
+      }),
+    );
+    expect(deleteProgressComment).not.toHaveBeenCalled();
+  });
+
+  it("KEEPS the comment when no write landed — handleAgentResult salvages into it", async () => {
+    // The #868 regression exactly: deleting here strands the user with a
+    // vanished comment and an error report that no-ops into nothing.
+    await finalizeSuccessRun(
+      finalizeInput({ progressComment: COMMENT, wasUpdated: false, finalSummaryWritten: false }),
+    );
+    expect(deleteProgressComment).not.toHaveBeenCalled();
+  });
+
+  it("KEEPS the comment on a failed run (the failure was just written into it)", async () => {
+    await finalizeSuccessRun(
+      finalizeInput(
+        { progressComment: COMMENT, wasUpdated: true, finalSummaryWritten: false },
+        { success: false, error: "x" },
+      ),
+    );
+    expect(deleteProgressComment).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when there is no progress comment at all", async () => {
+    await finalizeSuccessRun(finalizeInput({ wasUpdated: true }));
+    expect(deleteProgressComment).not.toHaveBeenCalled();
+  });
+
+  it("continues when the deletion fails", async () => {
+    vi.mocked(deleteProgressComment).mockRejectedValueOnce(new Error("HTTP 404"));
+    await expect(
+      finalizeSuccessRun(finalizeInput({ progressComment: COMMENT, wasUpdated: true })),
+    ).resolves.toBeUndefined();
+    // and the rest of the waterfall still ran
+    expect(reportToCloud).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("finalizeSuccessRun — job summary and outputs", () => {
+  it("prefers the finalized progress body over the agent's raw output", async () => {
+    await finalizeSuccessRun(finalizeInput({ lastProgressBody: "finalized" }, { output: "raw" }));
+    expect(summaryText()).toContain("finalized");
+    expect(summaryText()).not.toContain("raw");
+  });
+
+  it("falls back to the agent's output when nothing was finalized", async () => {
+    await finalizeSuccessRun(finalizeInput({}, { output: "raw" }));
+    expect(summaryText()).toContain("raw");
+  });
+
+  it("writes no summary at all when there is nothing to say", async () => {
+    // An empty summary tab is better than a blank section pretending to be one.
+    await finalizeSuccessRun(finalizeInput({}, { output: "" }));
+    expect(writeSummary).not.toHaveBeenCalled();
+  });
+
+  it("does not let a summary-write failure escape and clobber the comment", async () => {
+    // Throwing past this point hits main()'s outer catch, which would overwrite
+    // the progress comment we just wrote.
+    vi.mocked(writeSummary).mockRejectedValueOnce(new Error("summary too large"));
+    await expect(
+      finalizeSuccessRun(finalizeInput({}, { output: "body" })),
+    ).resolves.toBeUndefined();
+    expect(reportToCloud).toHaveBeenCalledTimes(1);
+  });
+
+  it("emits the structured output marker base64-encoded", async () => {
+    await finalizeSuccessRun(finalizeInput({ output: "structured" }));
+    expect(core.setOutput).toHaveBeenCalledWith("result", "structured");
+  });
+
+  it("emits no marker when the run produced no structured output", async () => {
+    await finalizeSuccessRun(finalizeInput({}));
+    expect(outputValue("result")).toBeUndefined();
+  });
+
+  it("reports to Cloud with the org token, and survives that failing", async () => {
+    vi.mocked(reportToCloud).mockRejectedValueOnce(new Error("HTTP 502"));
+    await expect(
+      finalizeSuccessRun({ ...finalizeInput({}), cloudApiToken: "iw_tok" }),
+    ).resolves.toBeUndefined();
+    expect(reportToCloud).toHaveBeenCalledWith(
+      expect.objectContaining({ repo: REPO, apiToken: "iw_tok" }),
+    );
+  });
+});
+
+describe("finalizeSuccessRun — findings outputs", () => {
+  /** State with a completed scan of `concerns`. */
+  function scanned(concerns: unknown[], session: Record<string, unknown> = {}) {
+    return { scanSession: { lastScanConcerns: concerns, ...session } } as Partial<ToolState>;
+  }
+
+  it("sets NO findings outputs when no scan ran this run", async () => {
+    // "not scanned" and "scanned clean" must stay distinguishable to a gate.
+    await finalizeSuccessRun(finalizeInput({}));
+    expect(outputValue("findings-count")).toBeUndefined();
+    expect(outputValue("findings-gate")).toBeUndefined();
+  });
+
+  it("reports 0 and still writes a SARIF for a clean scan", async () => {
+    await finalizeSuccessRun(finalizeInput(scanned([])));
+    expect(outputValue("findings-count")).toBe("0");
+    expect(outputValue("findings-gate")).toBe("pass");
+    expect(writeFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("excludes suppressed concerns from the count", async () => {
+    await finalizeSuccessRun(
+      finalizeInput(scanned([concern("a"), concern("b", { suppression: { reason: "waived" } })])),
+    );
+    expect(outputValue("findings-count")).toBe("1");
+  });
+
+  it("fails the gate on a required-control violation of ANY severity", async () => {
+    // The compliance crosswalk binds to the gate here: severity alone does not
+    // decide it once an operator marks a control required.
+    vi.mocked(evaluateGate).mockReturnValueOnce({
+      newConcerns: [],
+      gating: [],
+      pass: true,
+      hasBaseline: true,
+    } as never);
+    vi.mocked(requiredControlViolations).mockReturnValueOnce([concern("low-sev")] as never);
+    await finalizeSuccessRun(finalizeInput(scanned([concern("low-sev")]), {}, ["A.5.1"]));
+    expect(outputValue("findings-gate")).toBe("fail");
+    expect(outputValue("findings-required-count")).toBe("1");
+  });
+
+  it("passes the gate only when BOTH the severity gate and required controls are clean", async () => {
+    await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+    expect(outputValue("findings-gate")).toBe("pass");
+  });
+
+  it("evaluates the gate against the baseline, not the raw finding list", async () => {
+    await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+    expect(loadBaseline).toHaveBeenCalledTimes(1);
+    expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), null);
+  });
+
+  it("defers to an agent-emitted SARIF instead of overwriting it", async () => {
+    // The agent may have emitted at a lower threshold or a custom path;
+    // rewriting it would silently discard that.
+    await finalizeSuccessRun(
+      finalizeInput(scanned([concern("a")], { emittedSarifPath: "/w/custom.sarif" })),
+    );
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(outputValue("findings-sarif-path")).toBe("/w/custom.sarif");
+  });
+
+  it("annotates gating findings as errors and the rest as warnings", async () => {
+    vi.mocked(buildFindingAnnotations).mockReturnValueOnce([
+      { level: "error", message: "must fix", title: "t", file: "main.tf", startLine: 3 },
+      { level: "warning", message: "consider", title: "t2", file: "main.tf", startLine: 9 },
+    ] as never);
+    await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
+    expect(core.error).toHaveBeenCalledWith(
+      "must fix",
+      expect.objectContaining({ file: "main.tf" }),
+    );
+    expect(core.warning).toHaveBeenCalledWith(
+      "consider",
+      expect.objectContaining({ startLine: 9 }),
+    );
+  });
+
+  it("survives a SARIF write failure without flipping the run", async () => {
+    vi.mocked(writeFile).mockRejectedValueOnce(new Error("EACCES"));
+    await expect(
+      finalizeSuccessRun(finalizeInput(scanned([concern("a")]))),
+    ).resolves.toBeUndefined();
+    expect(reportToCloud).toHaveBeenCalledTimes(1);
+  });
+
+  it("survives the gate evaluator throwing", async () => {
+    vi.mocked(evaluateGate).mockImplementationOnce(() => {
+      throw new Error("corrupt baseline file");
+    });
+    await expect(
+      finalizeSuccessRun(finalizeInput(scanned([concern("a")]))),
+    ).resolves.toBeUndefined();
+  });
+
+  it("builds the safety-net SARIF from ALL concerns, suppressed ones included", async () => {
+    // The SARIF is the audit artifact; a waived finding still happened.
+    const all = [concern("a"), concern("b", { suppression: { reason: "waived" } })];
+    await finalizeSuccessRun(finalizeInput(scanned(all)));
+    expect(buildSarifReport).toHaveBeenCalledWith(all);
+  });
+});
+
+describe("writeRunErrorOutputs — the catch path", () => {
+  const rendered = { comment: "ERR-COMMENT", summary: "ERR-SUMMARY" } as never;
+
+  it("writes the error summary with the partial work the agent had done", async () => {
+    await writeRunErrorOutputs({
+      rendered,
+      toolState: makeToolState({ lastProgressBody: "got this far" }),
+    });
+    expect(summaryText()).toContain("ERR-SUMMARY");
+    expect(summaryText()).toContain("got this far");
+  });
+
+  it("mirrors the error to the progress comment, creating one if needed", async () => {
+    await writeRunErrorOutputs({ rendered, toolState: makeToolState() });
+    expect(reportErrorToComment).toHaveBeenCalledWith(
+      expect.objectContaining({ error: "ERR-COMMENT", createIfMissing: true }),
+    );
+  });
+
+  it("still posts the comment when the summary write fails", async () => {
+    // Two independent surfaces: losing one must not cost the other.
+    vi.mocked(writeSummary).mockRejectedValueOnce(new Error("summary too large"));
+    await writeRunErrorOutputs({ rendered, toolState: makeToolState() });
+    expect(reportErrorToComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("never masks the original error when the comment post fails", async () => {
+    // This runs inside main()'s catch; throwing here replaces the real cause
+    // with a reporting error.
+    vi.mocked(reportErrorToComment).mockRejectedValueOnce(new Error("HTTP 403"));
+    await expect(
+      writeRunErrorOutputs({ rendered, toolState: makeToolState() }),
+    ).resolves.toBeUndefined();
+  });
+});

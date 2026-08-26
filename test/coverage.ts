@@ -38,9 +38,9 @@ export const ALWAYS_RUN_ALL: string[] = [
   "src/main.ts",
   "src/index.ts",
   "src/cli.ts",
-  "src/utils/setup.ts",
-  "src/utils/install.ts",
-  "src/utils/runFixture.ts",
+  "src/utils/setup/setup.ts",
+  "src/utils/setup/install.ts",
+  "src/utils/run/runFixture.ts",
   "src/utils/globals.ts",
   // local docker container plumbing (changes invalidate every test's environment)
   "Dockerfile",

@@ -7,10 +7,10 @@ import { modelAliases } from "@infraweaver-io/models/catalog";
 import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 import { deriveSubagentModels } from "#app/agents/subagentModels";
 import { PRIMARY_DOMAIN, PRODUCT_NAME } from "#app/brand";
+import { getAuthorizedModels } from "#app/utils/agent/openCodeModels";
 import { log } from "#app/utils/cli";
-import { installFromNpmTarball } from "#app/utils/install";
-import { getAuthorizedModels } from "#app/utils/openCodeModels";
-import { getDevDependencyVersion } from "#app/utils/version";
+import { installFromNpmTarball } from "#app/utils/setup/install";
+import { getDevDependencyVersion } from "#app/utils/setup/version";
 
 // ── config ─────────────────────────────────────────────────────────────────────
 

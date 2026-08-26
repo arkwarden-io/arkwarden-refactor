@@ -19,10 +19,10 @@ import { describe, expect, it } from "vitest";
 
 import { COST_FILE } from "#app/brand";
 import { COST_OPTIMIZATION_MODE } from "#app/mcp/guardrails";
-import { buildLocalContext } from "#app/mcp/localServer";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { TerraformEmitCostTool } from "#app/mcp/terraform/tools/emitCost";
+import { buildLocalContext } from "#app/mcp/localServer";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { TerraformEmitCostTool } from "#app/mcp/terraform/tools/emitCost";
 
 /** A resource the idle-floor catalog prices: an ALB bills at zero traffic. */
 const PRICED_TF = 'resource "aws_lb" "a" {\n  load_balancer_type = "application"\n}\n';

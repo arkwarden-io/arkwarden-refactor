@@ -62,7 +62,7 @@ import {
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { initToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
-import { parseToolSelection } from "#app/utils/toolSelection";
+import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
 export interface LocalMcpOptions {
   /** absolute workspace directory the tools operate on. */

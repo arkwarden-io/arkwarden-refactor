@@ -6,8 +6,8 @@ import { fileTypeFromBuffer } from "file-type";
 import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
-import { cloudRequest } from "#app/utils/cloudClient";
-import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/moduleFetch";
+import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/setup/moduleFetch";
 
 /** Server enforces this at `/api/upload/signed-url`; mirror it locally so an
  *  oversized file is rejected before being buffered into memory. */

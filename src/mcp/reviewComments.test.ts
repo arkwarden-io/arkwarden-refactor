@@ -13,6 +13,7 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
   };
 });
 
+import type { Octokit } from "@octokit/rest";
 import {
   buildThreadBlocks,
   countLines,
@@ -32,7 +33,6 @@ import {
   type ReviewThreadComment,
 } from "#app/mcp/reviewComments";
 import type { ToolContext } from "#app/mcp/server";
-import type { Octokit } from "@octokit/rest";
 
 // fixtures captured by scripts/refresh-test-fixtures.ts; re-run
 // (with creds) when GitHub's review/threads/listFiles response shape

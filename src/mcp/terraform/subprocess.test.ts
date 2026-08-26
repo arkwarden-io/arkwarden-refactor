@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resetTerraformCliCache, type RunResult, runTf } from "#app/mcp/terraform/subprocess";
+import { type RunResult, resetTerraformCliCache, runTf } from "#app/mcp/terraform/subprocess";
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },

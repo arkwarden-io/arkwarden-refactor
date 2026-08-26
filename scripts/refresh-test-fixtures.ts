@@ -28,7 +28,7 @@ import {
   type ReviewThread,
   type ReviewThreadsQueryResponse,
 } from "#app/mcp/reviewComments";
-import { acquireNewToken } from "#app/utils/github";
+import { acquireNewToken } from "#app/utils/github/github";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "../..");

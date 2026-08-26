@@ -37,7 +37,7 @@ export default defineConfig({
       //
       // The residual gap is concentrated in OS-conditional arms (win32/darwin),
       // defensive guards on states the public API can't produce, `satisfies
-      // never` exhaustiveness arms, and `src/utils/runFixture.ts` (the local
+      // never` exhaustiveness arms, and `src/utils/run/runFixture.ts` (the local
       // `pnpm dev:run` fixture runner, exercised by using it).
       thresholds: {
         statements: 90,

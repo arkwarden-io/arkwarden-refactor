@@ -13,8 +13,8 @@ import {
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
-import { resolveToolSelection } from "#app/utils/toolSelection";
+import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 export const TerraformVerifyRemediationParams = type({
   concern_ids: type.string

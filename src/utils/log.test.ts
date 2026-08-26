@@ -1,7 +1,6 @@
 import * as core from "@actions/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentUsage } from "#app/agents/shared";
-import { _resetRegisteredSecrets, registerSecret } from "#app/utils/redact";
 import {
   formatIndentedField,
   formatJsonValue,
@@ -11,6 +10,7 @@ import {
   withLogPrefix,
   writeSummary,
 } from "#app/utils/log";
+import { _resetRegisteredSecrets, registerSecret } from "#app/utils/redact";
 
 const coreMock = vi.hoisted(() => {
   const summary = {

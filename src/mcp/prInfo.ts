@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
-import { resolveBodyAssets } from "#app/utils/body";
+import { resolveBodyAssets } from "#app/utils/github/body";
 
 const CLOSING_ISSUES_QUERY = `
 query($owner: String!, $repo: String!, $number: Int!) {

@@ -5,7 +5,7 @@ import {
   REFACTOR_ADDENDUM_HEADING,
   REMEDIATION_ADDENDUM_HEADING,
 } from "#app/reviewQuality";
-import { resolveEffectivePrompt, VETTED_MODE_PROMPTS } from "#app/utils/payload";
+import { resolveEffectivePrompt, VETTED_MODE_PROMPTS } from "#app/utils/config/payload";
 
 describe("mergeRemediationModeInstructions", () => {
   it("returns the base untouched when neither input is set", () => {

@@ -167,7 +167,7 @@ that silently break:
   package side changed in the sibling repo.
 - **Hand-synced with `../infraweaver-ui`.** State whether the sibling side was
   updated in the same change: `src/mcp/frameworks.ts`,
-  `src/utils/cloudReport.ts`, `contracts/cloud-suppressions.infraweaver.yml`,
+  `src/utils/cloud/cloudReport.ts`, `contracts/cloud-suppressions.infraweaver.yml`,
   `src/mcp/terraform/policyAuthor.ts`, and the `DOC_LINKS` anchors in
   `src/brand.ts`. For the report wire contract the Cloud side must be applied
   FIRST — say which side shipped first.

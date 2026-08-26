@@ -3,7 +3,7 @@ import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 import type { PrepOptions, PrepResult } from "#app/prep/index";
 import { runPrepPhase } from "#app/prep/index";
-import { packageManagerBinDir } from "#app/utils/packageManager";
+import { packageManagerBinDir } from "#app/utils/setup/packageManager";
 
 // empty schema for tools with no parameters
 const EmptyParams = type({});

@@ -17,7 +17,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runTf } from "#app/mcp/terraform/subprocess";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
+import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
 

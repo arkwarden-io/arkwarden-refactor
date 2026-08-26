@@ -11,7 +11,7 @@ import arg from "arg";
 import { config } from "dotenv";
 import type { Inputs } from "#app/main";
 import { log } from "#app/utils/cli";
-import { run } from "#app/utils/runFixture";
+import { run } from "#app/utils/run/runFixture";
 import { defineFixture } from "./test/utils.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

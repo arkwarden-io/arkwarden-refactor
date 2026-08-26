@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import type { PlanSummary } from "#app/mcp/terraform/plan";
+import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { type InfracostRunners, runInfracostDiff } from "#app/mcp/terraform/tools/infracostDiff";
 import { type PlanRunners, runPlan } from "#app/mcp/terraform/tools/plan";
-import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { runValidate, type ValidateScanners } from "#app/mcp/terraform/tools/validate";
 import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
-import { parseToolSelection } from "#app/utils/toolSelection";
+import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
 // These suites prove the terraform tool orchestration is testable through the
 // injected runner/scanner seams alone — no `node:child_process` mock, no

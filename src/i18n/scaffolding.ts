@@ -17,7 +17,7 @@
  */
 
 import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
-import type { UserFacingLanguage } from "#app/utils/payload";
+import type { UserFacingLanguage } from "#app/utils/config/payload";
 
 /** the fixed strings the Remediation Dashboard body renders around its data. */
 export interface DashboardStrings {

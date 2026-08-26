@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { detectCodexRefresh } from "#app/utils/codexRefreshDetect";
+import { detectCodexRefresh } from "#app/utils/agent/codexRefreshDetect";
 import type { AgentResult, TestRunnerOptions, ValidationCheck } from "../utils.ts";
 import { defineFixture } from "../utils.ts";
 
@@ -98,8 +98,8 @@ export const test: TestRunnerOptions = {
     INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS: "1",
   },
   coverage: [
-    "src/utils/codexHome.ts",
-    "src/utils/codexRefreshDetect.ts",
+    "src/utils/agent/codexHome.ts",
+    "src/utils/agent/codexRefreshDetect.ts",
     "src/entryPost.ts",
     "src/agents/opencode.ts",
   ],

@@ -2,7 +2,6 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { resolveRoots } from "#app/mcp/terraform/paths";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
   checkArgumentsAgainstSchema,
   collectProviderRequirements,
@@ -10,10 +9,11 @@ import {
   scanTflint,
   scanValidate,
 } from "#app/mcp/terraform/scanners";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { dedupe, skipped, sortConcerns } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
-import { resolveToolSelection } from "#app/utils/toolSelection";
+import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 export const TerraformValidateParams = type({
   "paths?": type.string

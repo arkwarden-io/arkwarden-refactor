@@ -8,10 +8,10 @@ import type { AgentUsage } from "@infraweaver-io/models/usage";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";
 import type { PrepResult } from "#app/prep/types";
-import type { AgentDiagnostic } from "#app/utils/agentHangReport";
+import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import { log } from "#app/utils/cli";
-import type { UserFacingLanguage } from "#app/utils/payload";
-import type { TodoTracker } from "#app/utils/todoTracking";
+import type { UserFacingLanguage } from "#app/utils/config/payload";
+import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 
 export type BackgroundProcess = {
   pid: number;

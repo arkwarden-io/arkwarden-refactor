@@ -3,9 +3,9 @@ import { SelectModeTool } from "#app/mcp/selectMode";
 import type { ToolContext } from "#app/mcp/server";
 import type { Mode } from "#app/modes";
 import type { ToolState } from "#app/toolState";
-import { apiFetch } from "#app/utils/apiFetch";
+import { apiFetch } from "#app/utils/cloud/apiFetch";
 
-vi.mock("#app/utils/apiFetch", () => ({
+vi.mock("#app/utils/cloud/apiFetch", () => ({
   apiFetch: vi.fn(),
 }));
 

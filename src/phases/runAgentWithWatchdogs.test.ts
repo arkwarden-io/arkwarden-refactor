@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, AgentRunContext } from "#app/agents/shared";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
-import type { ResolvedInstructions } from "#app/utils/instructions";
-import type { ResolvedPayload } from "#app/utils/payload";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
 
 vi.mock("#app/mcp/comment", () => ({ reportProgress: vi.fn(async () => {}) }));
 vi.mock("#app/utils/cli", () => ({
@@ -21,8 +21,8 @@ vi.mock("@infraweaver-io/ci/diffCoverage", () => ({
   recordDiffReadFromToolUse: vi.fn(() => false),
 }));
 vi.mock("@infraweaver-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
-vi.mock("#app/utils/codexHome", () => ({ INFRAWEAVER_DATA_DIR: "/var/lib/infraweaver" }));
-vi.mock("#app/utils/todoTracking", () => ({
+vi.mock("#app/utils/agent/codexHome", () => ({ INFRAWEAVER_DATA_DIR: "/var/lib/infraweaver" }));
+vi.mock("#app/utils/prompt/todoTracking", () => ({
   createTodoTracker: vi.fn(() => ({
     cancel: vi.fn(),
     update: vi.fn(),
@@ -221,8 +221,8 @@ describe("phase 4 — progress callback", () => {
     const params = makeParams({ isProgressDisabled: () => disabled });
     await runAgentWithWatchdogs(params);
 
-    const onUpdate = vi.mocked((await import("#app/utils/todoTracking")).createTodoTracker).mock
-      .calls[0]?.[0];
+    const onUpdate = vi.mocked((await import("#app/utils/prompt/todoTracking")).createTodoTracker)
+      .mock.calls[0]?.[0];
     expect(onUpdate).toBeDefined();
 
     await onUpdate?.("a body");
@@ -240,8 +240,8 @@ describe("phase 4 — progress callback", () => {
     const params = makeParams();
     await runAgentWithWatchdogs(params);
 
-    const onUpdate = vi.mocked((await import("#app/utils/todoTracking")).createTodoTracker).mock
-      .calls[0]?.[0];
+    const onUpdate = vi.mocked((await import("#app/utils/prompt/todoTracking")).createTodoTracker)
+      .mock.calls[0]?.[0];
     await expect(onUpdate?.("a body")).resolves.toBeUndefined();
     params.handles.activityTimeout?.stop();
   });

@@ -4,17 +4,21 @@ import { Timer } from "@infraweaver-io/core/timer";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { initToolState, type ToolState } from "#app/toolState";
+import { captureModelAuthority } from "#app/utils/agent/modelResolver";
 import { log } from "#app/utils/cli";
-import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github";
-import { captureModelAuthority } from "#app/utils/modelResolver";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import { resolveRunContextData } from "#app/utils/cloud/runContextData";
+import { seedScanSessionLibraries } from "#app/utils/cloud/scanSessionSeed";
+import { applyOverrides } from "#app/utils/config/overrides";
+import {
+  type ResolvedPayload,
+  resolvePayload,
+  resolvePromptInput,
+} from "#app/utils/config/payload";
+import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
+import { getJobToken } from "#app/utils/github/token";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
-import { applyOverrides } from "#app/utils/overrides";
-import { type ResolvedPayload, resolvePayload, resolvePromptInput } from "#app/utils/payload";
-import type { RunContextData } from "#app/utils/runContextData";
-import { resolveRunContextData } from "#app/utils/runContextData";
-import { seedScanSessionLibraries } from "#app/utils/scanSessionSeed";
-import { createTempDirectory } from "#app/utils/setup";
-import { getJobToken } from "#app/utils/token";
+import { createTempDirectory } from "#app/utils/setup/setup";
 
 /**
  * Phase 1 of the run — everything that must be true before a credential is minted.

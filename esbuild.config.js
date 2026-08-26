@@ -107,7 +107,7 @@ writeFileSync(cliPath, `#!/usr/bin/env node\n${cliContent}`);
 
 // copy bundled SKILL.md files into dist/ so the npm-published runtime can read
 // them via readFileSync. source-mode runs (INFRAWEAVER_FORCE_LOCAL_CLI=1) read
-// directly from src/skills/ instead. see src/utils/skills.ts.
+// directly from src/skills/ instead. see src/utils/prompt/skills.ts.
 cpSync("./src/skills", "./dist/skills", { recursive: true });
 
 console.log("» build completed successfully");

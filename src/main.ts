@@ -9,26 +9,26 @@ import { prepareRuntime } from "#app/phases/prepareRuntime";
 import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
-import { emitActivity } from "#app/utils/activityFeed";
-import { resolveBody } from "#app/utils/body";
+import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
-import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github";
-import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/patchWorkflowRunFields";
-import { handleAgentResult, type MainResult } from "#app/utils/run";
-import { renderRunError } from "#app/utils/runErrorRenderer";
+import { emitActivity } from "#app/utils/cloud/activityFeed";
+import { markRunTerminalReported } from "#app/utils/cloud/runTerminalStatus";
+import { resolveBody } from "#app/utils/github/body";
+import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
+import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
+import { getMcpTokenRefresh, resolveTokens } from "#app/utils/github/token";
+import { resolveRun } from "#app/utils/github/workflow";
+import { handleAgentResult, type MainResult } from "#app/utils/run/run";
+import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
   finalizeSuccessRun,
   persistRunArtifacts,
   writeRunErrorOutputs,
-} from "#app/utils/runLifecycle";
-import { markRunTerminalReported } from "#app/utils/runTerminalStatus";
-import { createTempDirectory, wipeRunnerLeakSurface } from "#app/utils/setup";
-import { getMcpTokenRefresh, resolveTokens } from "#app/utils/token";
-import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/vertex";
-import { resolveRun } from "#app/utils/workflow";
+} from "#app/utils/run/runLifecycle";
+import { createTempDirectory, wipeRunnerLeakSurface } from "#app/utils/setup/setup";
 
-export { Inputs } from "#app/utils/payload";
-// MainResult's canonical home is now `#app/utils/run` (next to its sole
+export { Inputs } from "#app/utils/config/payload";
+// MainResult's canonical home is now `#app/utils/run/run` (next to its sole
 // producer, handleAgentResult); re-export it here so `#app/main` importers —
 // including `src/index.ts` — keep resolving it. See the type's doc comment for
 // why it moved (breaking the main ⇄ utils/run import cycle). Re-exported from

@@ -6,9 +6,9 @@ import { type AgentUsage, formatCostUsd } from "@infraweaver-io/models/usage";
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
-import type { ResolvedInstructions } from "#app/utils/instructions";
-import type { ResolvedPayload } from "#app/utils/payload";
-import type { TodoTracker } from "#app/utils/todoTracking";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
+import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 
 // re-export so the existing `#app/agents/shared` importers of AgentUsage +
 // formatCostUsd (claude.ts, opencode.ts, postRun.ts, patchWorkflowRunFields.ts,

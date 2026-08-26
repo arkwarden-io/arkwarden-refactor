@@ -1,0 +1,692 @@
+import { isAbsolute, resolve } from "node:path";
+import * as core from "@actions/core";
+import { parseRunCostQuota } from "@infraweaver-io/models/costQuota";
+import { parseRunTokenQuota } from "@infraweaver-io/models/tokenQuota";
+import { type } from "arktype";
+import { PRODUCT_SLUG } from "#app/brand";
+import type { AuthorPermission, PayloadEvent } from "#app/external";
+import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
+import { log } from "#app/utils/cli";
+import type { RepoSettings } from "#app/utils/cloud/runContext";
+import { applyBaseRefConfigPolicy } from "#app/utils/config/baseRefConfig";
+import { loadInfraweaverConfig } from "#app/utils/config/infraweaverConfig";
+import { validateCompatibility } from "#app/utils/config/versioning";
+import { parseRemediationCommand } from "#app/utils/github/remediationCommand";
+import { parseMode, resolveEffectivePrompt } from "#app/utils/prompt/modePrompts";
+import {
+  parseConcernIds,
+  parseLanguage,
+  parseRefactorSource,
+  withConcernFocus,
+  withLanguageDirective,
+  withRefactorSource,
+} from "#app/utils/prompt/promptDirectives";
+import { parseToolSelection } from "#app/utils/prompt/toolSelection";
+import packageJson from "#package.json" with { type: "json" };
+
+// E12 split: the vetted mode standards and the engine-owned prompt directives
+// were extracted to their own modules (`modePrompts.ts`, `promptDirectives.ts`)
+// and are re-exported here VERBATIM, so `#app/utils/config/payload` remains the one
+// import path every consumer and test already uses.
+export {
+  parseMode,
+  resolveEffectivePrompt,
+  VETTED_MODE_PROMPTS,
+} from "#app/utils/prompt/modePrompts";
+export {
+  parseConcernIds,
+  parseLanguage,
+  parseRefactorSource,
+  type RefactorSource,
+  type UserFacingLanguage,
+  withConcernFocus,
+  withLanguageDirective,
+  withRefactorSource,
+} from "#app/utils/prompt/promptDirectives";
+
+// tool permission enum types for inputs
+const ShellPermissionInput = type.enumerated("disabled", "restricted", "enabled");
+const PushPermissionInput = type.enumerated("disabled", "restricted", "enabled");
+
+// schema for JSON payload passed via prompt (internal dispatch invocation)
+// note: permissions are intentionally NOT included here to prevent injection attacks
+// permissions are derived from event.authorPermission instead
+export const JsonPayload = type({
+  "~infraweaver": "true",
+  version: "string",
+  "model?": "string | undefined",
+  prompt: "string",
+  "triggerer?": "string | undefined",
+
+  "eventInstructions?": "string",
+  "previousRunsNote?": "string",
+  "event?": "object",
+  "timeout?": "string | undefined",
+  "progressComment?": type({
+    id: "string",
+    type: "'issue' | 'review'",
+  }).or("undefined"),
+  "generateSummary?": "boolean | undefined",
+});
+
+// permission levels that indicate collaborator status (have push access)
+const COLLABORATOR_PERMISSIONS: AuthorPermission[] = ["admin", "maintain", "write"];
+
+// check if the event author has collaborator-level permissions
+function isCollaborator(event: PayloadEvent): boolean {
+  const perm = event.authorPermission;
+  return perm !== undefined && COLLABORATOR_PERMISSIONS.includes(perm);
+}
+
+// inputs schema - action inputs from core.getInput()
+// note: tool permissions use .or("undefined") because getInput() || undefined
+// explicitly sets the property to undefined when empty, which is different from
+// the property being absent. arktype's "prop?" means "optional to include" but
+// if included, must match the type - so we need to explicitly allow undefined.
+export const Inputs = type({
+  prompt: "string",
+  "model?": type.string.or("undefined"),
+  "mode?": type.string.or("undefined"),
+  "timeout?": type.string.or("undefined"),
+  "push?": PushPermissionInput.or("undefined"),
+  "shell?": ShellPermissionInput.or("undefined"),
+  "cwd?": type.string.or("undefined"),
+  "output_schema?": type.string.or("undefined"),
+  // Terraform remediation config (all optional; defaults applied downstream)
+  "scan_scope?": type.string.or("undefined"),
+  "iac_languages?": type.string.or("undefined"),
+  // language for user-facing prose (PR bodies, review text, summaries). en (default)
+  // | de | es | pl | ro — the LLM-authored explanations only; never the Terraform.
+  "language?": type.string.or("undefined"),
+  "severity_threshold?": type.string.or("undefined"),
+  "concern_ids?": type.string.or("undefined"),
+  "grouping?": type.string.or("undefined"),
+  "max_prs?": type.string.or("undefined"),
+  "max_run_tokens?": type.string.or("undefined"),
+  "max_run_cost_usd?": type.string.or("undefined"),
+  "pr_concurrent_limit?": type.string.or("undefined"),
+  "pr_hourly_limit?": type.string.or("undefined"),
+  "allowed_paths?": type.string.or("undefined"),
+  "base_branch?": type.string.or("undefined"),
+  "allow_replace?": type.string.or("undefined"),
+  "allow_major_upgrade?": type.string.or("undefined"),
+  "protected_paths?": type.string.or("undefined"),
+  "autonomy_threshold?": type.string.or("undefined"),
+  "repeated_literal_threshold?": type.string.or("undefined"),
+  "required_controls?": type.string.or("undefined"),
+  "gitleaks?": type.string.or("undefined"),
+  "cost_increase_block_usd?": type.string.or("undefined"),
+  "module_catalogue?": type.string.or("undefined"),
+  "terratest?": type.string.or("undefined"),
+  "docs?": type.string.or("undefined"),
+  "terraform_mcp?": type.string.or("undefined"),
+  "opentofu_mcp?": type.string.or("undefined"),
+  "fix_memory?": type.string.or("undefined"),
+  "tools_enabled?": type.string.or("undefined"),
+  "tools_network?": type.string.or("undefined"),
+  "module_fetch_token?": type.string.or("undefined"),
+  "module_fetch_ssh_key?": type.string.or("undefined"),
+  "registry_token?": type.string.or("undefined"),
+  "registry_host?": type.string.or("undefined"),
+  // Refactor: which module-source variant the operator wants (auto | same-repo |
+  // org-repo | author | third-party). Structured scope, not prompt text — see
+  // parseRefactorSource / withRefactorSource. Gates the behaviour-altering b.4.
+  "refactor_source?": type.string.or("undefined"),
+  "review_instructions?": type.string.or("undefined"),
+  "fp_filtering_instructions?": type.string.or("undefined"),
+  "remediation_instructions?": type.string.or("undefined"),
+  "refactor_instructions?": type.string.or("undefined"),
+  // Infraweaver Cloud org token (iwvr_...) — when present, the run reports its
+  // findings/posture to Cloud after success (utils/cloudReport.ts). Optional.
+  "api_token?": type.string.or("undefined"),
+});
+
+export type Inputs = typeof Inputs.infer;
+
+function isPayloadEvent(value: unknown): value is PayloadEvent {
+  return typeof value === "object" && value !== null && "trigger" in value;
+}
+
+function resolveCwd(cwd: string | undefined): string | undefined {
+  const workspace = process.env.GITHUB_WORKSPACE;
+  if (!cwd) return workspace;
+  if (isAbsolute(cwd)) return cwd;
+  return workspace ? resolve(workspace, cwd) : cwd;
+}
+
+export type ResolvedPromptInput = string | typeof JsonPayload.infer;
+
+export function resolvePromptInput(): ResolvedPromptInput {
+  // Two surfaces resolve here. `prompt` is the PUBLIC input (declared in
+  // action.yml): the free-form task for an un-pinned OSS/self-hosted run — the
+  // only way to task the action when no vetted mode is pinned and there is no
+  // dispatch UI. `command` is internal plumbing (NOT declared): the
+  // `@infraweaver fix …` comment flow (comment-fix.yml) forwards the comment
+  // body through it. A pinned vetted mode (remediate/assess/…) supplies its own
+  // task and IGNORES a free-form prompt — see resolveEffectivePrompt, the
+  // security boundary — so those runs send neither; resolvePayload validates
+  // one is present otherwise.
+  const command = core.getInput("command") || core.getInput("prompt");
+  if (!command.trim()) return "";
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(command);
+  } catch {
+    // JSON parse error is fine (plain text command)
+    return command;
+  }
+
+  if (!parsed || typeof parsed !== "object" || !("~infraweaver" in parsed)) {
+    // if it doesn't look like a infraweaver payload, return the plain text command
+    return command;
+  }
+
+  // validation errors should propagate
+  const jsonPayload = JsonPayload.assert(parsed);
+  validateCompatibility(jsonPayload.version, packageJson.version);
+  return jsonPayload;
+}
+
+function resolveNonPromptInputs() {
+  return Inputs.omit("prompt").assert({
+    model: core.getInput("model") || undefined,
+    mode: core.getInput("mode") || undefined,
+    timeout: core.getInput("timeout") || undefined,
+    cwd: core.getInput("cwd") || undefined,
+    push: core.getInput("push") || undefined,
+    shell: core.getInput("shell") || undefined,
+    scan_scope: core.getInput("scan_scope") || undefined,
+    iac_languages: core.getInput("iac_languages") || undefined,
+    language: core.getInput("language") || undefined,
+    severity_threshold: core.getInput("severity_threshold") || undefined,
+    concern_ids: core.getInput("concern_ids") || undefined,
+    grouping: core.getInput("grouping") || undefined,
+    max_prs: core.getInput("max_prs") || undefined,
+    max_run_tokens: core.getInput("max_run_tokens") || undefined,
+    max_run_cost_usd: core.getInput("max_run_cost_usd") || undefined,
+    pr_concurrent_limit: core.getInput("pr_concurrent_limit") || undefined,
+    pr_hourly_limit: core.getInput("pr_hourly_limit") || undefined,
+    allowed_paths: core.getInput("allowed_paths") || undefined,
+    base_branch: core.getInput("base_branch") || undefined,
+    allow_replace: core.getInput("allow_replace") || undefined,
+    allow_major_upgrade: core.getInput("allow_major_upgrade") || undefined,
+    protected_paths: core.getInput("protected_paths") || undefined,
+    autonomy_threshold: core.getInput("autonomy_threshold") || undefined,
+    repeated_literal_threshold: core.getInput("repeated_literal_threshold") || undefined,
+    required_controls: core.getInput("required_controls") || undefined,
+    gitleaks: core.getInput("gitleaks") || undefined,
+    cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
+    module_catalogue: core.getInput("module_catalogue") || undefined,
+    terratest: core.getInput("terratest") || undefined,
+    docs: core.getInput("docs") || undefined,
+    terraform_mcp: core.getInput("terraform_mcp") || undefined,
+    opentofu_mcp: core.getInput("opentofu_mcp") || undefined,
+    fix_memory: core.getInput("fix_memory") || undefined,
+    tools_enabled: core.getInput("tools_enabled") || undefined,
+    tools_network: core.getInput("tools_network") || undefined,
+    module_fetch_token: core.getInput("module_fetch_token") || undefined,
+    module_fetch_ssh_key: core.getInput("module_fetch_ssh_key") || undefined,
+    registry_token: core.getInput("registry_token") || undefined,
+    registry_host: core.getInput("registry_host") || undefined,
+    refactor_source: core.getInput("refactor_source") || undefined,
+    review_instructions: core.getInput("review_instructions") || undefined,
+    fp_filtering_instructions: core.getInput("fp_filtering_instructions") || undefined,
+    remediation_instructions: core.getInput("remediation_instructions") || undefined,
+    refactor_instructions: core.getInput("refactor_instructions") || undefined,
+    api_token: core.getInput("api_token") || undefined,
+  });
+}
+
+/** parse scan_scope; "diff" or "full" (default). */
+function parseScanScope(raw: string | undefined): "diff" | "full" | undefined {
+  const v = raw?.trim().toLowerCase();
+  return v === "diff" || v === "full" ? v : undefined;
+}
+
+/** parse the remediation grouping strategy; "file" (default — one PR per file,
+ * smaller blast radius) or "rule" (one PR per rule across files — for sweeping,
+ * low-risk fixes). undefined when unset/invalid, so the consumer default applies. */
+function parseGrouping(raw: string | undefined): "file" | "rule" | undefined {
+  const v = raw?.trim().toLowerCase();
+  return v === "file" || v === "rule" ? v : undefined;
+}
+
+const SEVERITY_VALUES = new Set(["critical", "high", "medium", "low", "info"]);
+
+/** parse the severity_threshold input; undefined when unset or not a valid level. */
+/**
+ * The `repeated_literal_threshold` input as a positive integer.
+ *
+ * Anything unusable — blank, non-numeric, zero, negative, fractional — falls
+ * back to the rule's own default rather than throwing. A malformed number here
+ * is a style knob set wrong, and failing the whole run over it would be a worse
+ * outcome than reporting on the default. Values below 2 are refused as well as
+ * clamped: a threshold of 1 makes every string in the repo a finding, which is
+ * not a setting anyone means.
+ */
+function parseRepeatThreshold(raw: string | undefined): number | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < 2) return undefined;
+  return n;
+}
+
+function parseSeverityThreshold(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const v = raw.trim().toLowerCase();
+  return SEVERITY_VALUES.has(v) ? v : undefined;
+}
+
+/** parse max_prs; a positive integer, else undefined (downstream default is 1). */
+function parseMaxPrs(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const n = Number.parseInt(raw.trim(), 10);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** parse a PR-flood limit (pr_concurrent_limit / pr_hourly_limit): a non-negative
+ * integer where 0 means "unlimited". undefined when unset or invalid, so the
+ * downstream default applies. */
+function parsePrLimit(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const n = Number.parseInt(raw.trim(), 10);
+  return Number.isInteger(n) && n >= 0 ? n : undefined;
+}
+
+/** parse cost_increase_block_usd; a positive number of dollars/month, else
+ * undefined (no cost escalation). */
+function parseCostIncreaseBlock(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const n = Number.parseFloat(raw.trim());
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** parse a comma- or newline-separated glob list (allowed_paths /
+ * protected_paths); undefined when unset or empty after trimming. Newlines are
+ * accepted so a YAML block scalar in the workflow — and a list in
+ * `.infraweaver.yml` (joined with newlines) — parse the same as a comma list. */
+function parseGlobList(raw: string | undefined): string[] | undefined {
+  if (!raw) return undefined;
+  const globs = raw
+    .split(/[\n,]/)
+    .map((g) => g.trim())
+    .filter(Boolean);
+  return globs.length > 0 ? globs : undefined;
+}
+
+/** parse a boolean-ish action input ("true"/"1"/"yes" → true). undefined/unset
+ * and any other value → false. */
+function parseBooleanInput(raw: string | undefined): boolean {
+  if (!raw) return false;
+  return ["true", "1", "yes", "on"].includes(raw.trim().toLowerCase());
+}
+
+/** parse the base_branch override; trims and strips a leading `refs/heads/`,
+ * undefined when unset (downstream resolves the run-start branch / default). */
+export function parseBaseBranch(raw: string | undefined): string | undefined {
+  const v = raw?.trim().replace(/^refs\/heads\//, "");
+  return v || undefined;
+}
+
+/** parse the comma-separated allow_replace list — resource addresses (or globs,
+ * or `*`/`all`) permitted to be destroyed/replaced; undefined when unset. */
+export function parseAllowReplace(raw: string | undefined): string[] | undefined {
+  if (!raw) return undefined;
+  const entries = raw
+    .split(",")
+    .map((a) => a.trim())
+    .filter(Boolean);
+  return entries.length > 0 ? entries : undefined;
+}
+
+/**
+ * true when `actor` is Infraweaver's own GitHub identity — the bot login
+ * (`infraweaver[bot]` / `infraweaverdev[bot]`) or the bare account. used to skip
+ * self-triggered events and to recognise Infraweaver-originated review threads
+ * (the never-approve-with-outstanding-findings gate). matches with or without
+ * the `[bot]` suffix since GraphQL and REST report the login differently.
+ */
+export const isInfraweaver = (actor: string | null | undefined): boolean => {
+  actor = actor?.replace("[bot]", "");
+  return !!actor && (actor === PRODUCT_SLUG || actor === `${PRODUCT_SLUG}dev`);
+};
+
+/** Union the locally-configured required controls (action input / `.infraweaver.yml`)
+ *  with the org's Cloud "required controls" policy (delivered over run-context).
+ *  Either source can mandate a control; both are the org's own settings. Undefined
+ *  when both are empty, to preserve the "no policy" shape the gate treats as a no-op. */
+function mergeRequiredControls(local: string[] | undefined, org: string[]): string[] | undefined {
+  const merged = [...new Set([...(local ?? []), ...org])];
+  return merged.length ? merged : undefined;
+}
+
+export function resolvePayload(
+  resolvedPromptInput: ResolvedPromptInput,
+  repoSettings: RepoSettings,
+  /** The org's mandatory pack-control ids from the Cloud run-context (org-scoped).
+   *  Merged with the local `required_controls` so the dashboard policy gates CI. */
+  orgRequiredControls: string[] = [],
+  /** Cloud-managed module credentials from the run-context (the dashboard Refactor
+   *  dialog). A FALLBACK only — an explicit `module_fetch_token` / `registry_token`
+   *  input always wins. undefined when none are stored for the repo. */
+  managedCredentials?: { moduleFetchToken?: string; registryToken?: string },
+) {
+  const [rawPrompt, jsonPayload] =
+    typeof resolvedPromptInput !== "string"
+      ? [resolvedPromptInput.prompt, resolvedPromptInput]
+      : [resolvedPromptInput, undefined];
+
+  const inputs = resolveNonPromptInputs();
+
+  // Deterministic mode pin for CI (action input only). Resolved here so the prompt
+  // can be locked to the mode's vetted standard below.
+  const mode = parseMode(inputs.mode);
+
+  // A `@infraweaver fix …` command parsed from the (raw) prompt — parse from rawPrompt
+  // so the comment-driven flow survives the vetted-prompt override below.
+  const remediationCommand = parseRemediationCommand(rawPrompt);
+
+  // For a pinned vetted mode the engine owns the prompt (free-form workflow prompt
+  // ignored); a recognised fix-command and the trusted JSON dispatch payload pass
+  // through. Otherwise the workflow prompt is used and required.
+  const basePrompt = resolveEffectivePrompt(
+    rawPrompt,
+    jsonPayload !== undefined,
+    mode,
+    remediationCommand !== null,
+  );
+  // A dashboard "Remediate" dispatch targets specific findings via the structured
+  // `concern_ids` input (NOT prose). Narrow the engine-owned Remediate task to
+  // those concerns; the comment-command path carries its own scope, so skip it there.
+  const concernIds = parseConcernIds(inputs.concern_ids);
+  // a pinned module-source variant (the Cloud refactor picker / `refactor_source`
+  // input) narrows the engine-owned Refactor task to one b-variant — structured
+  // scope, not prose. Applies to Refactor and the combined Remediate+Refactor mode.
+  const refactorSource = parseRefactorSource(inputs.refactor_source);
+  const wantsConcernFocus =
+    (mode === "Remediate" || mode === "RemediateAndRefactor") && remediationCommand === null;
+  const wantsRefactorSource = mode === "Refactor" || mode === "RemediateAndRefactor";
+  let prompt = basePrompt;
+  if (wantsConcernFocus) prompt = withConcernFocus(prompt, concernIds);
+  if (wantsRefactorSource) prompt = withRefactorSource(prompt, refactorSource);
+
+  // Mask credential inputs in logs the moment we read them — GitHub only auto-masks
+  // registered secrets, not arbitrary input values, so a token passed inline (or
+  // echoed by a debug line) would otherwise leak. Covers the Cloud org token and the
+  // private-module credentials (git-transport + private-registry).
+  for (const secret of [
+    inputs.api_token,
+    inputs.module_fetch_token,
+    inputs.module_fetch_ssh_key,
+    inputs.registry_token,
+  ]) {
+    if (secret) core.setSecret(secret);
+  }
+
+  // resolve event - use type guard for jsonPayload.event, fallback to unknown trigger
+  const rawEvent = jsonPayload?.event;
+  const event: PayloadEvent = isPayloadEvent(rawEvent) ? rawEvent : { trigger: "unknown" };
+
+  const model = jsonPayload?.model ?? inputs.model ?? repoSettings.model ?? undefined;
+
+  // determine shell permission - strictest setting wins
+  // precedence: disabled > restricted > enabled
+  // non-collaborators always get at least "restricted"
+  const isNonCollaborator = !isCollaborator(event);
+  const repoShell = repoSettings.shell ?? "restricted";
+  const inputShell = inputs.shell;
+
+  // resolve shell: start with repo setting, then apply restrictions
+  let resolvedShell = repoShell;
+
+  // input can only make it stricter (disabled > restricted > enabled)
+  if (inputShell === "disabled") {
+    resolvedShell = "disabled";
+  } else if (inputShell === "restricted" && resolvedShell === "enabled") {
+    resolvedShell = "restricted";
+  }
+
+  // non-collaborators get at least "restricted" (can't have "enabled")
+  if (isNonCollaborator && resolvedShell === "enabled") {
+    resolvedShell = "restricted";
+  }
+
+  const cwd = resolveCwd(inputs.cwd);
+  // repo-committed `.infraweaver.yml` policy, layered UNDER the
+  // action inputs: a workflow input always wins; the file fills the gaps. Read
+  // from the checked-out repo root; a missing file is a silent no-op. See
+  // utils/infraweaverConfig.ts for the trust boundary + supported keys.
+  //
+  // On a PULL-REQUEST run the checked-out ref is the PR's own head, so the
+  // GATE-relevant keys are re-resolved from the base ref: a PR must not be able
+  // to widen `allowed_paths`, empty `required_controls`, raise
+  // `severity_threshold` or disable a scanner in the very run that reviews it.
+  // Presentational keys still come from the head. Degrades honestly (keeps the
+  // head value + logs) when the base ref isn't fetched. See utils/baseRefConfig.ts.
+  const fileConfig = applyBaseRefConfigPolicy({
+    cwd,
+    headValues: loadInfraweaverConfig(cwd),
+    baseRef: process.env.GITHUB_BASE_REF?.trim() || undefined,
+  });
+
+  // Language for user-facing prose (input wins, then `.infraweaver.yml`). Appended
+  // as an engine-owned directive to the run's task (all modes + free-form), since
+  // it only governs the language of the explanations the run writes back. A no-op
+  // for the default English, so existing runs are byte-for-byte unchanged.
+  const language = parseLanguage(inputs.language ?? fileConfig.language);
+  prompt = withLanguageDirective(prompt, language);
+
+  // build payload - precedence: inputs > .infraweaver.yml > repoSettings > fallbacks
+  // note: modes are NOT in payload - they come from repoSettings in main()
+  return {
+    "~infraweaver": true as const,
+    version: jsonPayload?.version ?? packageJson.version,
+    model,
+    // deterministic mode pin for CI (action input only — not accepted from the
+    // JSON payload, which is the internal dispatch surface). undefined → the
+    // agent chooses via select_mode as before.
+    mode,
+    prompt,
+    triggerer:
+      jsonPayload?.triggerer ??
+      // it's not a common use case but GITHUB_ACTOR can be a user when the workflow is manually triggered by a user through GitHub Actions UI
+      (!isInfraweaver(process.env.GITHUB_ACTOR) ? process.env.GITHUB_ACTOR : undefined),
+    eventInstructions: jsonPayload?.eventInstructions,
+    previousRunsNote: jsonPayload?.previousRunsNote,
+    event,
+    timeout: inputs.timeout ?? jsonPayload?.timeout,
+    cwd,
+    progressComment: jsonPayload?.progressComment,
+    generateSummary: jsonPayload?.generateSummary,
+
+    // permissions: inputs > repoSettings > fallbacks
+    push: inputs.push ?? repoSettings.push ?? "restricted",
+    shell: resolvedShell,
+
+    // Terraform remediation config — consumed by mcp/terraform.ts + the
+    // Remediate mode. Defaults are applied at the consumer, not here, so
+    // "unset" stays distinguishable from an explicit value.
+    // Terraform policy fields accept a `.infraweaver.yml` fallback (input wins).
+    scanScope: parseScanScope(inputs.scan_scope ?? fileConfig.scan_scope),
+    // multi-language Assess scope for the READ-ONLY surfaces only. Raw string
+    // ("auto" | "terraform" | comma list); resolved against the tree by
+    // resolveLanguageScope at scan time. Input wins, then `.infraweaver.yml`.
+    // undefined → "auto" at the consumer. The fix loop ignores this (Terraform-first).
+    iacLanguages: (inputs.iac_languages ?? fileConfig.iac_languages)?.trim() || undefined,
+    severityThreshold: parseSeverityThreshold(
+      inputs.severity_threshold ?? fileConfig.severity_threshold,
+    ),
+    // repo-wide default remediation grouping (input wins, then the
+    // `.infraweaver.yml`/`.json` file). A per-scan `group_by` tool arg still wins
+    // over this. undefined → the consumer default ("file").
+    grouping: parseGrouping(inputs.grouping ?? fileConfig.grouping),
+    // specific concern ids a dashboard "Remediate" dispatch targets — narrows the
+    // run to the group(s) containing them (folded into the task by withConcernFocus
+    // above). Action-input only (not the untrusted repo file). undefined → the
+    // engine acts on the highest-severity group as usual.
+    concernIds,
+    maxPrs: parseMaxPrs(inputs.max_prs),
+    // LLM10 per-run token + cost ceilings. Action-input only, like the PR-flood
+    // guards below and TC-0.2's `tools_network`: a safety limit a pull request
+    // could raise from `.infraweaver.yml` in the run that reviews it is not a
+    // limit. Tokens bound volume; cost bounds money — tokens are a poor proxy
+    // for spend across models with ~10× price spreads.
+    maxRunTokens: parseRunTokenQuota(inputs.max_run_tokens),
+    maxRunCostUsd: parseRunCostQuota(inputs.max_run_cost_usd),
+    // Cross-run PR-flood guards (action-input only, like max_prs — deliberately
+    // NOT read from the untrusted repo file, so a malicious PR can't loosen them).
+    // prConcurrentLimit caps simultaneously-open remediation PRs (consumer default
+    // 10); prHourlyLimit caps creation velocity (consumer default 0 = off). 0 =
+    // unlimited for both. See guardrails.assertUnderOpenPrCaps.
+    prConcurrentLimit: parsePrLimit(inputs.pr_concurrent_limit),
+    prHourlyLimit: parsePrLimit(inputs.pr_hourly_limit),
+    allowedPaths: parseGlobList(inputs.allowed_paths ?? fileConfig.allowed_paths),
+    // globs the fixer must never auto-modify (inverse of allowed_paths).
+    protectedPaths: parseGlobList(inputs.protected_paths ?? fileConfig.protected_paths),
+    // minimum severity at which a security concern escalates to a human.
+    autonomyThreshold: parseSeverityThreshold(
+      inputs.autonomy_threshold ?? fileConfig.autonomy_threshold,
+    ),
+    // how many copies of a string literal in one directory make it a `local`.
+    repeatedLiteralThreshold: parseRepeatThreshold(
+      inputs.repeated_literal_threshold ?? fileConfig.repeated_literal_threshold,
+    ),
+    // compliance controls that must have NO open finding — a finding mapping to
+    // one fails the gate regardless of severity (the "required controls" policy:
+    // binds the crosswalk to the gate). Matched by framework / control /
+    // `framework|control` / title / theme / Cloud pack id. The local config (input
+    // > `.infraweaver.yml`) is UNIONED with the org's Cloud policy (run-context).
+    requiredControls: mergeRequiredControls(
+      parseGlobList(inputs.required_controls ?? fileConfig.required_controls),
+      orgRequiredControls,
+    ),
+    // opt in to the external gitleaks engine on top of the built-in
+    // secret scanner (best-effort; degrades to built-in only when absent).
+    gitleaks: parseBooleanInput(inputs.gitleaks),
+    // monthly $ increase at/above which a fix is escalated to a
+    // human (needs-human). undefined disables cost escalation.
+    costIncreaseBlockUsd: parseCostIncreaseBlock(inputs.cost_increase_block_usd),
+    // operator-approved modules a fix/generation
+    // should prefer; raw string, structured by `parseModuleCatalogue` in the
+    // `list_modules` tool.
+    moduleCatalogue: inputs.module_catalogue ?? fileConfig.module_catalogue,
+    // opt in to scaffolding a Go Terratest smoke test + a native
+    // `*.tftest.hcl` (both plan the module directly) when generating a reusable
+    // module; also widens the push allow-list so the test files can be written.
+    terratest: parseBooleanInput(inputs.terratest),
+    // opt in to evidence-backed module README generation on the refactor
+    // flow (terraform_module_docs); also widens the push allow-list to the
+    // DOCS_ALLOWED_PATHS carve-out (module READMEs + docs/infraweaver only).
+    docs: parseBooleanInput(inputs.docs),
+    // opt in to HashiCorp's terraform-mcp-server as a second MCP server
+    // for the agent (live Terraform Registry knowledge: current module versions
+    // and provider argument shapes). Requires docker on the runner; degrades
+    // green with a note when absent. See utils/terraformMcp.ts.
+    terraformMcp: parseBooleanInput(inputs.terraform_mcp),
+    // opt in to the OpenTofu Registry MCP server (registry knowledge for an
+    // OpenTofu repo) — the permissively-licensed sibling to terraform_mcp,
+    // reached at OpenTofu's hosted endpoint (no docker, no credentials). See
+    // utils/opentofuMcp.ts.
+    opentofuMcp: parseBooleanInput(inputs.opentofu_mcp),
+    // language for user-facing prose the run authors (PR bodies, review text, run
+    // summary, dashboard note). Folded into the engine-owned task by
+    // withLanguageDirective above; also threaded to the fixed-scaffolding renderers
+    // (buildDashboardBody) so section headers match. Input wins, then `.infraweaver.yml`.
+    // "en" default → no behaviour change. Never governs the Terraform itself.
+    language,
+    // opt in to reusable proven-fix memory: capture the transformation of
+    // each finding-type that goes ✗→✓, and offer it as a proven prior when the
+    // same finding-type recurs (still re-scanning ✗→✓ per target, never
+    // blind-applying). The fleet library rides the Cloud report/run-context;
+    // a local `.infraweaver.fix-library.json` is also read when present.
+    fixMemory: parseBooleanInput(inputs.fix_memory),
+    // the unified tool-selection allow/deny list. Parsed once here into a
+    // ToolDirective; resolveToolSelection(payload) combines it with the dedicated
+    // booleans + the licence gate so every consumer agrees on which tools run.
+    toolsEnabled: parseToolSelection(inputs.tools_enabled ?? fileConfig.tools_enabled),
+    // per-scanner egress policy (supply-chain 0.2). Deliberately INPUT-ONLY,
+    // never `.infraweaver.yml`: a security posture must belong to the workflow
+    // that dispatches the run, not to a file the scanned ref can edit.
+    toolsNetwork: inputs.tools_network ? parseToolsNetwork(inputs.tools_network) : undefined,
+    // scoped credential to FETCH private cross-repo `git::` modules at
+    // terraform init/plan (the ExampleEstate shape). Injected per-subprocess via
+    // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git. The
+    // action input wins; a Cloud-managed credential (from the run-context, set in
+    // the dashboard Refactor dialog) is the fallback when no input was supplied.
+    moduleFetchToken: inputs.module_fetch_token ?? managedCredentials?.moduleFetchToken,
+    // private-key counterpart for `git::ssh://…` / deploy-key module sources;
+    // written 0600 into the run tmpdir and exposed via a scoped GIT_SSH_COMMAND
+    // (resolveModuleFetchEnv), never the home dir or a committed path.
+    moduleFetchSshKey: inputs.module_fetch_ssh_key,
+    // scoped bearer token to fetch a private Terraform REGISTRY module (the
+    // refactor b.4 shape) at terraform init/plan. Re-admitted per-subprocess as
+    // `TF_TOKEN_<host>` by resolveRegistryTokenEnv (utils/registryAuth.ts); never
+    // persisted. `registryHost` names the host(s) it authorises (default: HCP).
+    // Action input wins; the Cloud-managed credential is the fallback.
+    registryToken: inputs.registry_token ?? managedCredentials?.registryToken,
+    registryHost: inputs.registry_host,
+    // which module-source variant a Refactor (or combined Remediate+Refactor) run
+    // is pinned to (auto | same-repo | org-repo | author | third-party). Folded
+    // into the engine-owned task by withRefactorSource above; also read by the
+    // Refactor mode for the b.4 consent gate. undefined → auto. Action-input/
+    // trusted-dispatch only (not the untrusted repo file).
+    refactorSource,
+    // a `@infraweaver fix …` command parsed from the triggering comment
+    // body (the raw prompt), scoping the run to a specific concern/severity/file.
+    // null when the prompt isn't a recognised command.
+    remediationCommand,
+    // explicit base-branch override; when unset the effective base is resolved
+    // at PR time (run-start branch → repo default) — see resolveBaseBranch.
+    baseBranch: parseBaseBranch(inputs.base_branch),
+    // resource addresses the operator allows the remediation to destroy/replace
+    // — consumed by the destroy-block guardrail (mcp/guardrails.ts). Unset means
+    // no destructive change to a stateful resource is permitted.
+    allowReplace: parseAllowReplace(inputs.allow_replace),
+    // provider/module names whose constraint may cross a major — consumed by
+    // the major-bump guardrail (mcp/guardrails.ts). Unset means no constraint
+    // may cross a major without a human. Same comma/glob syntax as
+    // allow_replace, so one mental model covers both escape hatches.
+    allowMajorUpgrade: parseAllowReplace(inputs.allow_major_upgrade),
+    // org-specific review policy + FP precedents from the workflow file
+    // (owner-controlled, same trust surface as repo settings). merged into the
+    // Review mode instructions in main() via mergeReviewModeInstructions.
+    reviewInstructions: inputs.review_instructions,
+    fpFilteringInstructions: inputs.fp_filtering_instructions,
+    // org-specific remediation/refactor policy — the same composable pattern,
+    // for the pinned Terraform-write modes: appended under a fixed heading via
+    // mergeRemediationModeInstructions in main(); NEVER replaces the vetted
+    // standard and does not reopen the free-form-prompt path.
+    remediationInstructions: inputs.remediation_instructions,
+    refactorInstructions: inputs.refactor_instructions,
+    // Infraweaver Cloud org token — read by finalizeSuccessRun to report this run
+    // to Cloud (utils/cloudReport.ts). Already masked above.
+    cloudApiToken: inputs.api_token,
+  };
+}
+
+export type ResolvedPayload = ReturnType<typeof resolvePayload>;
+
+/**
+ * Parse and validate the optional `output_schema` action input. Returns the
+ * parsed object when present, or `undefined` when absent. Throws on invalid
+ * JSON or non-object payloads — these are workflow-author errors that should
+ * surface immediately, not silently degrade to "no schema".
+ */
+export function resolveOutputSchema(): Record<string, unknown> | undefined {
+  const raw = core.getInput("output_schema");
+  if (!raw) return undefined;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`invalid output_schema: not valid JSON`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`invalid output_schema: must be a JSON object`);
+  }
+  log.info("» structured output schema provided — output will be required");
+  return parsed as Record<string, unknown>;
+}

@@ -49,26 +49,26 @@ export {
 } from "#app/external";
 export type { Mode } from "#app/modes";
 export { modes } from "#app/modes";
-export type { BuildInfraweaverFooterParams } from "#app/utils/buildInfraweaverFooter";
-export {
-  buildInfraweaverFooter,
-  INFRAWEAVER_DIVIDER,
-  stripExistingFooter,
-} from "#app/utils/buildInfraweaverFooter";
-export type { CodexAuthBody } from "#app/utils/codexOAuth";
+export type { CodexAuthBody } from "#app/utils/agent/codexOAuth";
 export {
   decodeJwtExpMs,
   OAuthInvalidGrantError,
   parseCodexAuthBody,
   refreshCodexAuthBody,
   stringifyCodexAuthBody,
-} from "#app/utils/codexOAuth";
-export type { ResourceUsage, UsageSummary } from "#app/utils/github";
-export {
-  isLeapingIntoActionCommentBody,
-  LEAPING_INTO_ACTION_PREFIX,
-} from "#app/utils/leapingComment";
+} from "#app/utils/agent/codexOAuth";
 export {
   MAX_LEARNINGS_LENGTH,
   truncateAtLineBoundary,
-} from "#app/utils/learningsTruncate";
+} from "#app/utils/cloud/learningsTruncate";
+export type { BuildInfraweaverFooterParams } from "#app/utils/github/buildInfraweaverFooter";
+export {
+  buildInfraweaverFooter,
+  INFRAWEAVER_DIVIDER,
+  stripExistingFooter,
+} from "#app/utils/github/buildInfraweaverFooter";
+export type { ResourceUsage, UsageSummary } from "#app/utils/github/github";
+export {
+  isLeapingIntoActionCommentBody,
+  LEAPING_INTO_ACTION_PREFIX,
+} from "#app/utils/github/leapingComment";

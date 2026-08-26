@@ -24,7 +24,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { MAX_TF_TOTAL_BYTES, walkFilesBySuffixDetailed, type WalkResult } from "#app/mcp/modules";
+import { MAX_TF_TOTAL_BYTES, type WalkResult, walkFilesBySuffixDetailed } from "#app/mcp/modules";
 
 /** one file of Terraform source, repo-relative and POSIX-separated. */
 export interface SourceFile {

@@ -28,7 +28,7 @@ import {
   skipped,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { type ResolvedToolSelection, scannerToolId } from "#app/utils/toolSelection";
+import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 // dirs already `terraform init`-ed this process, so repeated scans don't re-init.
 const initedDirs = new Set<string>();

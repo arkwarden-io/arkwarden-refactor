@@ -14,7 +14,7 @@ import { scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { EquivalenceVerdict } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { resolveModuleCredentialEnv } from "#app/utils/registryAuth";
+import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 export const TerraformEquivalenceCheckParams = type({});
 
