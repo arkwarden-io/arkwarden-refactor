@@ -17,7 +17,6 @@ export default defineConfig({
       "src/utils/normalizeEnv.test.ts",
       "src/utils/agent/agent.test.ts",
       "src/utils/setup/setup.test.ts",
-      "src/utils/subprocess.test.ts",
     ],
   },
 });

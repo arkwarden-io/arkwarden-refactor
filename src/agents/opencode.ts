@@ -1407,7 +1407,7 @@ export const opencode = agent({
     // like .git/HEAD, and ASKPASS keeps live tokens out of .git/config). `*` is
     // recursive in opencode's Wildcard dialect. grep/glob match the search
     // pattern not a filepath, so they can't be path-denied. canonical
-    // surfaces: src/agents/nativeFsDenies.ts.
+    // surfaces: @infraweaver-io/sandbox/nativeFsDenies.
     const permissionOverride = JSON.stringify({
       external_directory: { "*": "deny", "/tmp/*": "allow" },
       read: { "*": "allow", ...GIT_NATIVE_READ_DENY_OPENCODE },

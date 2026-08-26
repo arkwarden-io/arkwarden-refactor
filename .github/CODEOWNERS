@@ -15,8 +15,13 @@
 /src/mcp/shell.ts       @IgnatG
 /src/mcp/git.ts         @IgnatG
 /src/agents/*Gate*.ts   @IgnatG
-/src/agents/nativeFsDenies.ts @IgnatG
-/src/utils/secrets.ts   @IgnatG
-/src/utils/gitAuth*.ts  @IgnatG
+/src/utils/github/token.ts       @IgnatG
+/src/utils/agent/apiKeys.ts      @IgnatG
+/src/utils/agent/codexOAuth.ts   @IgnatG
+/src/utils/agent/codexWriteback.ts @IgnatG
+/src/utils/cloud/keylessOidc.ts  @IgnatG
+/src/utils/setup/registryAuth.ts @IgnatG
+/src/utils/normalizeEnv.ts       @IgnatG
+/src/utils/redact.ts             @IgnatG
 /.github/workflows/     @IgnatG
 /action.yml             @IgnatG

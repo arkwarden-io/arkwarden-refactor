@@ -1123,7 +1123,7 @@ const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
 //
 // permissions.deny blocks native tools (Read, Grep, Edit, Glob) from accessing /proc and /sys,
 // the git surfaces (blanket Edit(.git/**) write deny + narrow .git/config read deny — see
-// nativeFsDenies.ts), and any path passed in via ctx.secretDenyPaths (codex auth dir, vertex
+// @infraweaver-io/sandbox/nativeFsDenies), and any path passed in via ctx.secretDenyPaths (codex auth dir, vertex
 // creds dir, etc.).
 // sandbox.filesystem.denyRead blocks the Bash tool sandbox from reading those paths.
 // allowManagedPermissionRulesOnly prevents malicious PRs from adding allow rules that override
@@ -1238,7 +1238,7 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         // writes .git via native tools; real commits go through MCP git tools
         // outside this gate) + narrow Read/Grep/Glob(.git/config) read deny.
         // mirrors opencode's edit-blanket / read-narrow split. canonical:
-        // src/agents/nativeFsDenies.ts.
+        // @infraweaver-io/sandbox/nativeFsDenies.
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(process.env.HOME),
