@@ -22,6 +22,7 @@ import {
   isOpenAiCompatibleRoute,
   OPENAI_COMPATIBLE_BASE_URL_ENV,
 } from "#app/utils/openaiCompatible";
+import { matchesRouteSentinel } from "#app/utils/routeSentinel";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/vertex";
 
 /**
@@ -144,14 +145,14 @@ export function resolveAgent(ctx: { model?: string | undefined }): Agent {
   //    Anthropic IDs through claude-code (which supports Bedrock natively
   //    once CLAUDE_CODE_USE_BEDROCK=1) and everything else through opencode's
   //    `amazon-bedrock` provider.
-  if (ctx.model && hasBedrockAuth() && process.env[BEDROCK_MODEL_ID_ENV]?.trim() === ctx.model) {
+  if (ctx.model && hasBedrockAuth() && matchesRouteSentinel(BEDROCK_MODEL_ID_ENV, ctx.model)) {
     return isBedrockAnthropicId(ctx.model) ? agents.claude : agents.opencode;
   }
 
   // 3. Vertex routing: same shape as Bedrock, but Anthropic Vertex IDs are
   //    anchored `claude-*` IDs and non-Anthropic models use opencode's
   //    `google-vertex` provider.
-  if (ctx.model && hasVertexAuth() && process.env[VERTEX_MODEL_ID_ENV]?.trim() === ctx.model) {
+  if (ctx.model && hasVertexAuth() && matchesRouteSentinel(VERTEX_MODEL_ID_ENV, ctx.model)) {
     return isVertexAnthropicId(ctx.model) ? agents.claude : agents.opencode;
   }
 

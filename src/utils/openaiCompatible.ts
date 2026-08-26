@@ -1,5 +1,6 @@
 import { OPENAI_COMPATIBLE_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
 import { readEnv } from "#app/utils/env";
+import { matchesRouteSentinel } from "#app/utils/routeSentinel";
 
 /** endpoint base URL for the `openai-compatible/byok` route (e.g. an Ollama, vLLM,
  *  TGI, HuggingFace Inference Endpoint, or Azure OpenAI base URL). */
@@ -13,16 +14,15 @@ export const OPENAI_COMPATIBLE_API_KEY_ENV = "OPENAI_COMPATIBLE_API_KEY";
 export const OPENAI_COMPATIBLE_PROVIDER = "openai-compatible";
 
 /**
- * Is `model` the resolved id for the `openai-compatible/byok` route? Detected by
- * the env sentinel — after `resolveModel`, a routing slug becomes its raw backing
- * id (here `OPENAI_COMPATIBLE_MODEL_ID`), so this is how the harness re-identifies
- * the route downstream (same pattern as `isVertexRoute` / the Bedrock sentinel).
+ * Is `model` the resolved id for the `openai-compatible/byok` route? One of the
+ * three env-sentinel routes — see {@link matchesRouteSentinel}, which now owns the
+ * predicate this used to spell out (and which documented, rather than removed, the
+ * fact that it was "the same pattern as `isVertexRoute` / the Bedrock sentinel").
  * A HuggingFace model id can itself contain a `/`, so callers must NOT rely on the
  * slash heuristic that distinguishes raw Bedrock/Vertex ids — use this instead.
  */
 export function isOpenAiCompatibleRoute(model: string | undefined): boolean {
-  const id = readEnv(OPENAI_COMPATIBLE_MODEL_ID_ENV);
-  return model !== undefined && id !== undefined && id === model;
+  return matchesRouteSentinel(OPENAI_COMPATIBLE_MODEL_ID_ENV, model);
 }
 
 /** When the route is active, the opencode model string is `openai-compatible/<id>`. */

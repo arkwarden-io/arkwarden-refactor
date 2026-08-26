@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { VERTEX_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
 import { PRODUCT_SLUG } from "#app/brand";
 import { hasEnvVar } from "#app/utils/env";
+import { matchesRouteSentinel } from "#app/utils/routeSentinel";
 
 export const VERTEX_SERVICE_ACCOUNT_JSON_ENV = "VERTEX_SERVICE_ACCOUNT_JSON";
 export const GOOGLE_APPLICATION_CREDENTIALS_ENV = "GOOGLE_APPLICATION_CREDENTIALS";
@@ -16,9 +17,10 @@ export type VertexCredentials = {
   secretDir: string;
 };
 
+/** Is `model` the resolved id for the Vertex route? See {@link matchesRouteSentinel}
+ *  for why an env sentinel is the only available discriminant. */
 export function isVertexRoute(model: string | undefined): boolean {
-  const vertexId = process.env[VERTEX_MODEL_ID_ENV]?.trim();
-  return model !== undefined && vertexId !== undefined && vertexId === model;
+  return matchesRouteSentinel(VERTEX_MODEL_ID_ENV, model);
 }
 
 export function readProjectIdFromVertexServiceAccountJson(): string | undefined {

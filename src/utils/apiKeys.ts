@@ -13,6 +13,7 @@ import {
   OPENAI_COMPATIBLE_BASE_URL_ENV,
 } from "#app/utils/openaiCompatible";
 import { getModelsFailure } from "#app/utils/openCodeModels";
+import { matchesRouteSentinel } from "#app/utils/routeSentinel";
 import {
   GOOGLE_CLOUD_PROJECT_ENV,
   readProjectIdFromVertexServiceAccountJson,
@@ -236,7 +237,7 @@ export function validateAgentApiKey(params: {
     // Bedrock/Vertex provider plugins need region/location/model-id wired
     // through env regardless of CLI-side auth.
     if (!params.model.includes("/")) {
-      if (process.env[VERTEX_MODEL_ID_ENV]?.trim() === params.model) {
+      if (matchesRouteSentinel(VERTEX_MODEL_ID_ENV, params.model)) {
         validateVertexSetup({ owner: params.owner, name: params.name });
         return;
       }

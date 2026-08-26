@@ -118,6 +118,7 @@ import {
 } from "#app/utils/openaiCompatible";
 import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
 import { findProviderErrorMatch } from "#app/utils/providerErrors";
+import { matchesRouteSentinel } from "#app/utils/routeSentinel";
 import { installBundledSkills } from "#app/utils/skills";
 import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
@@ -1361,9 +1362,7 @@ export const opencode = agent({
     // in `amazon-bedrock/<bedrock-id>` form. detect via env-var sentinel
     // (same pattern as claude.ts). do not gate on Anthropic-vs-other — that
     // discriminant lives in resolveAgent.
-    const bedrockModelId = process.env[BEDROCK_MODEL_ID_ENV]?.trim();
-    const isBedrockRoute =
-      rawModel !== undefined && bedrockModelId !== undefined && bedrockModelId === rawModel;
+    const isBedrockRoute = matchesRouteSentinel(BEDROCK_MODEL_ID_ENV, rawModel);
     const vertexModel = resolveVertexOpenCodeModel(rawModel);
     // openai-compatible route: opencode's custom-provider block is keyed on
     // `openai-compatible/<id>`; the provider definition (baseURL/apiKey/models)

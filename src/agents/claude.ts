@@ -77,6 +77,7 @@ import { formatJsonValue, log } from "#app/utils/cli";
 import { installFromNpmTarball } from "#app/utils/install";
 import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/opentofuMcp";
 import { findProviderErrorMatch } from "#app/utils/providerErrors";
+import { matchesRouteSentinel } from "#app/utils/routeSentinel";
 import { installBundledSkills } from "#app/utils/skills";
 import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/terraformMcp";
 import type { TodoTracker } from "#app/utils/todoTracking";
@@ -1307,23 +1308,25 @@ export const claude = agent({
     // `eu.anthropic.claude-opus-4-7`). detect via the env-var sentinel: if
     // BEDROCK_MODEL_ID is set and matches the resolved specifier, this is a
     // bedrock route. see docs/models.md "Routing entries (Bedrock / Vertex)".
-    const bedrockModelId = process.env[BEDROCK_MODEL_ID_ENV]?.trim();
-    const isBedrockRoute =
+    //
+    // The sentinel comparison itself lives in `matchesRouteSentinel`; the
+    // Anthropic-ness gate on top of it is claude-specific and stays here,
+    // because this harness can only drive an Anthropic model. (opencode's
+    // bedrock detection deliberately omits it — that discriminant lives in
+    // `resolveAgent` there.)
+    const onBedrock =
+      matchesRouteSentinel(BEDROCK_MODEL_ID_ENV, specifier) &&
       specifier !== undefined &&
-      bedrockModelId !== undefined &&
-      bedrockModelId === specifier &&
       isBedrockAnthropicId(specifier);
-    const vertexModelId = process.env[VERTEX_MODEL_ID_ENV]?.trim();
-    const isVertexRoute =
+    const onVertex =
+      matchesRouteSentinel(VERTEX_MODEL_ID_ENV, specifier) &&
       specifier !== undefined &&
-      vertexModelId !== undefined &&
-      vertexModelId === specifier &&
       isVertexAnthropicId(specifier);
     const model = !specifier
       ? undefined
-      : isBedrockRoute
+      : onBedrock
         ? specifier
-        : isVertexRoute
+        : onVertex
           ? undefined
           : stripProviderPrefix(specifier);
 
@@ -1374,7 +1377,7 @@ export const claude = agent({
       "--disallowedTools",
       CLAUDE_DISALLOWED_TOOLS,
       "--agents",
-      buildAgentsJson({ isBedrock: isBedrockRoute, isVertex: isVertexRoute }),
+      buildAgentsJson({ isBedrock: onBedrock, isVertex: onVertex }),
     ];
 
     if (model) {
@@ -1403,10 +1406,10 @@ export const claude = agent({
     // Remediate/Build runs from hitting the hard context limit mid-task. Respect
     // an operator override; revalidate when the pinned CLI or model windows change.
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ||= "500000";
-    if (isBedrockRoute) {
+    if (onBedrock) {
       env.CLAUDE_CODE_USE_BEDROCK = "1";
     }
-    if (isVertexRoute) {
+    if (onVertex) {
       applyClaudeVertexEnv(env);
       env.ANTHROPIC_MODEL = specifier;
     }
@@ -1435,7 +1438,7 @@ export const claude = agent({
     //     somewhere api.anthropic.com knows nothing about, so its verdict on
     //     the subscription answers a question we did not ask.
     const subscriptionOutrankedBy =
-      isBedrockRoute || isVertexRoute || !!env.ANTHROPIC_AUTH_TOKEN || !!env.ANTHROPIC_BASE_URL;
+      onBedrock || onVertex || !!env.ANTHROPIC_AUTH_TOKEN || !!env.ANTHROPIC_BASE_URL;
     if (env.CLAUDE_CODE_OAUTH_TOKEN && !subscriptionOutrankedBy && env.ANTHROPIC_API_KEY) {
       const preflight = await preflightClaudeSubscription({
         token: env.CLAUDE_CODE_OAUTH_TOKEN,
