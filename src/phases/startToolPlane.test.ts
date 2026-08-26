@@ -1,0 +1,244 @@
+/**
+ * Phase-3 tests — the tool plane, both halves.
+ *
+ * The behaviours pinned here are the ones main() used to hold as prose comments:
+ * the package-manager pin runs BEFORE the customer setup hook (#844), the
+ * context reaches `publish` before anything after it can throw, the ToolContext
+ * token getters are live rather than mint-time snapshots (#891/#964), and the
+ * learnings/summary seeds fire only on their documented gates.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Agent } from "#app/agents/shared";
+import type { ToolContext } from "#app/mcp/server";
+import type { ToolState } from "#app/toolState";
+import type { ResolvedPayload } from "#app/utils/payload";
+import type { RunContextData } from "#app/utils/runContextData";
+import type { TokenRef } from "#app/utils/token";
+
+vi.mock("#app/utils/cli", () => ({
+  log: {
+    info: vi.fn(),
+    debug: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+    box: vi.fn(),
+    group: vi.fn(),
+  },
+}));
+vi.mock("#app/utils/setup", () => ({ setupGit: vi.fn(async () => {}) }));
+vi.mock("#app/utils/packageManager", () => ({
+  resolvePackageManagerSpec: vi.fn(async () => undefined),
+  ensurePackageManager: vi.fn(async () => {}),
+  packageManagerBinDir: vi.fn(() => "/tmp/bin"),
+}));
+vi.mock("#app/utils/lifecycle", () => ({
+  executeLifecycleHook: vi.fn(async () => ({})),
+  describeSetupFailure: vi.fn(() => undefined),
+}));
+vi.mock("#app/modes", () => ({ computeModes: vi.fn(() => ["Review"]) }));
+vi.mock("#app/utils/payload", () => ({ resolveOutputSchema: vi.fn(() => undefined) }));
+vi.mock("#app/reviewQuality", () => ({
+  mergeReviewModeInstructions: vi.fn((base: unknown) => base),
+  mergeRemediationModeInstructions: vi.fn((base: unknown) => base),
+}));
+vi.mock("#app/utils/runTerminalStatus", () => ({ saveRunTerminalState: vi.fn() }));
+vi.mock("#app/utils/token", () => ({ getGitHubInstallationToken: vi.fn(() => "live-mcp-token") }));
+vi.mock("#app/mcp/server", () => ({
+  orchestratorToolNames: vi.fn(() => ["push_branch"]),
+  subagentDeniedToolNames: vi.fn(() => ["push_branch"]),
+}));
+vi.mock("#app/external", () => ({ findDanglingPromptToolRefs: vi.fn(() => []) }));
+vi.mock("#app/mcp/dependencies", () => ({ startInstallation: vi.fn() }));
+vi.mock("#app/utils/activityFeed", () => ({ emitActivity: vi.fn() }));
+vi.mock("#app/utils/apiUrl", () => ({ isBackendConfigured: vi.fn(() => false) }));
+vi.mock("#app/utils/instructions", () => ({
+  resolveInstructions: vi.fn(() => ({ full: "PROMPT", event: "EVENT" })),
+}));
+vi.mock("#app/utils/learnings", () => ({
+  seedLearningsFile: vi.fn(async () => "/tmp/learnings.md"),
+  persistLearnings: vi.fn(async () => {}),
+}));
+vi.mock("#app/utils/prSummary", () => ({
+  fetchPreviousSnapshot: vi.fn(async () => undefined),
+  seedSummaryFile: vi.fn(async () => "/tmp/summary.md"),
+  persistSummary: vi.fn(async () => {}),
+}));
+vi.mock("#app/utils/runStartupLog", () => ({ logRunStartup: vi.fn() }));
+vi.mock("@infraweaver-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() }));
+
+import { findDanglingPromptToolRefs } from "#app/external";
+import { startInstallation } from "#app/mcp/dependencies";
+import { armToolPlane, type BuiltToolContext, buildToolContext } from "#app/phases/startToolPlane";
+import { isBackendConfigured } from "#app/utils/apiUrl";
+import { log } from "#app/utils/cli";
+import { seedLearningsFile } from "#app/utils/learnings";
+import { executeLifecycleHook } from "#app/utils/lifecycle";
+import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/packageManager";
+import { seedSummaryFile } from "#app/utils/prSummary";
+import { saveRunTerminalState } from "#app/utils/runTerminalStatus";
+
+const agent = { name: "opencode" } as unknown as Agent;
+const timer = { checkpoint: vi.fn() };
+
+function makeTokenRef(): TokenRef {
+  return {
+    gitToken: "git-1",
+    mcpToken: "mcp-1",
+    refreshGitToken: undefined,
+  } as unknown as TokenRef;
+}
+
+function makeBuildParams(over: Record<string, unknown> = {}) {
+  return {
+    payload: { shell: "disabled", event: {} } as unknown as ResolvedPayload,
+    runContext: {
+      repo: { owner: "acme", name: "infra" },
+      apiToken: "iwvr_x",
+      oss: false,
+      plan: "team",
+      repoSettings: { modes: ["Extra"] },
+    } as unknown as RunContextData,
+    toolState: {} as ToolState,
+    tokenRef: makeTokenRef(),
+    octokit: {} as ToolContext["octokit"],
+    agent,
+    resolvedModel: "claude-sonnet-4",
+    runId: "run-1" as never,
+    tmpdir: "/tmp/run",
+    timer,
+    publish: vi.fn(),
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(executeLifecycleHook).mockResolvedValue({} as never);
+  vi.mocked(resolvePackageManagerSpec).mockResolvedValue(undefined as never);
+  vi.mocked(isBackendConfigured).mockReturnValue(false);
+});
+
+describe("buildToolContext", () => {
+  it("pins the package manager BEFORE the customer setup hook runs (#844)", async () => {
+    const order: string[] = [];
+    vi.mocked(resolvePackageManagerSpec).mockImplementation(async () => {
+      order.push("pmResolve");
+      return { name: "pnpm", version: "11.0.0" } as never;
+    });
+    vi.mocked(ensurePackageManager).mockImplementation(async () => {
+      order.push("pmEnsure");
+      return true;
+    });
+    vi.mocked(executeLifecycleHook).mockImplementation(async () => {
+      order.push("setupHook");
+      return {} as never;
+    });
+    await buildToolContext(makeBuildParams());
+    expect(order).toEqual(["pmResolve", "pmEnsure", "setupHook"]);
+  });
+
+  it("publishes the context BEFORE the terminal-state save, so a throw there still reaches main()'s catch", async () => {
+    const publish = vi.fn();
+    vi.mocked(saveRunTerminalState).mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    await expect(buildToolContext(makeBuildParams({ publish }))).rejects.toThrow("disk full");
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0]?.[0]).toMatchObject({ agentId: "opencode" });
+  });
+
+  it("composes modes from the agent's computed set plus the repo settings", async () => {
+    const { toolContext } = await buildToolContext(makeBuildParams());
+    expect(toolContext.modes).toEqual(["Review", "Extra"]);
+  });
+
+  it("wires LIVE token getters, not mint-time snapshots (#891/#964)", async () => {
+    const tokenRef = makeTokenRef();
+    const { toolContext } = await buildToolContext(makeBuildParams({ tokenRef }));
+    expect(toolContext.gitToken).toBe("git-1");
+    (tokenRef as { gitToken: string }).gitToken = "git-2-after-remint";
+    expect(toolContext.gitToken).toBe("git-2-after-remint");
+    expect(toolContext.githubInstallationToken).toBe("live-mcp-token");
+  });
+
+  it("leaves the MCP server fields blank — main() owns the disposable that fills them", async () => {
+    const { toolContext } = await buildToolContext(makeBuildParams());
+    expect(toolContext.mcpServerUrl).toBe("");
+    expect(toolContext.mcpServerToken).toBe("");
+  });
+});
+
+describe("armToolPlane", () => {
+  async function makeBuilt(over: Record<string, unknown> = {}): Promise<BuiltToolContext> {
+    return await buildToolContext(makeBuildParams(over));
+  }
+
+  function makeArmParams(built: BuiltToolContext, over: Record<string, unknown> = {}) {
+    return {
+      built,
+      payload: built.toolContext.payload,
+      runContext: {
+        repo: { owner: "acme", name: "infra" },
+        repoSettings: {},
+      } as unknown as RunContextData,
+      toolState: built.toolContext.toolState,
+      agent,
+      resolvedModel: "claude-sonnet-4",
+      tmpdir: "/tmp/run",
+      timer,
+      ...over,
+    };
+  }
+
+  it("skips the learnings seed with no backend, seeds it with one", async () => {
+    const built = await makeBuilt();
+    await armToolPlane(makeArmParams(built));
+    expect(seedLearningsFile).not.toHaveBeenCalled();
+
+    vi.mocked(isBackendConfigured).mockReturnValue(true);
+    const built2 = await makeBuilt();
+    await armToolPlane(makeArmParams(built2));
+    expect(seedLearningsFile).toHaveBeenCalledTimes(1);
+    expect(built2.toolContext.toolState.learningsFilePath).toBe("/tmp/learnings.md");
+  });
+
+  it("a learnings seed failure warns and continues — it must never fail the run", async () => {
+    vi.mocked(isBackendConfigured).mockReturnValue(true);
+    vi.mocked(seedLearningsFile).mockRejectedValueOnce(new Error("ENOSPC"));
+    const built = await makeBuilt();
+    const plane = await armToolPlane(makeArmParams(built));
+    expect(plane.instructions.full).toBe("PROMPT");
+    expect(log.warning).toHaveBeenCalledWith(expect.stringContaining("learnings seed failed"));
+  });
+
+  it("seeds the PR summary only for a PR event that asked for one", async () => {
+    const built = await makeBuilt();
+    await armToolPlane(makeArmParams(built));
+    expect(seedSummaryFile).not.toHaveBeenCalled();
+
+    const prPayload = {
+      shell: "disabled",
+      generateSummary: true,
+      event: { is_pr: true, issue_number: 7 },
+    } as unknown as ResolvedPayload;
+    const built2 = await makeBuilt({ payload: prPayload });
+    await armToolPlane(makeArmParams(built2, { payload: prPayload }));
+    expect(seedSummaryFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns on dangling prompt tool refs but never throws — customer text controls the predicate", async () => {
+    vi.mocked(findDanglingPromptToolRefs).mockReturnValueOnce(["made_up_tool"]);
+    const built = await makeBuilt();
+    const plane = await armToolPlane(makeArmParams(built));
+    expect(plane.subagentDeniedTools).toEqual(["push_branch"]);
+    expect(log.warning).toHaveBeenCalledWith(expect.stringContaining("made_up_tool"));
+  });
+
+  it("starts the dependency install and returns the resolved instructions", async () => {
+    const built = await makeBuilt();
+    const plane = await armToolPlane(makeArmParams(built));
+    expect(startInstallation).toHaveBeenCalledWith(built.toolContext);
+    expect(plane.instructions).toEqual({ full: "PROMPT", event: "EVENT" });
+  });
+});

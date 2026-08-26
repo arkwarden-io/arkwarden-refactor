@@ -1,0 +1,75 @@
+import type { Agent } from "#app/agents/shared";
+import type { ToolState } from "#app/toolState";
+import { log } from "#app/utils/cli";
+import { resolveRunModel } from "#app/utils/modelResolver";
+import type { ResolvedPayload } from "#app/utils/payload";
+import type { RunContextData } from "#app/utils/runContextData";
+import { materializeVertexCredentials, type VertexCredentials } from "#app/utils/vertex";
+
+/**
+ * Phase 2 of the run — decide which model and harness this run gets, and
+ * materialize the credentials that decision needs.
+ *
+ * One call to {@link resolveRunModel} carries the whole routing pipeline (BYOK
+ * gate → managed EU Bedrock proxy overlay → env patch → api-key validation) and
+ * may throw a `BillingError` before any agent runs; this phase adds the
+ * run-scoped bookkeeping around it: surfacing the routing warnings, recording a
+ * free-model fallback on the tool state so the report can say so, materializing
+ * the Vertex service-account file when the route needs one, and stamping the
+ * EFFECTIVE model onto `toolState.model` — `payload.model` is just the stored
+ * slug, often undefined when the agent auto-selects.
+ *
+ * Ordering inside the phase is load-bearing: Vertex credentials are
+ * materialized only after routing succeeds, so a routing throw leaves nothing
+ * on disk to clean up — which is why `main()` assigns its `vertexCredentials`
+ * (the handle its `finally` cleans) from this phase's RETURN value rather than
+ * through a mutable handle: the only statement that creates the secret is the
+ * last one that can fail.
+ */
+export type RoutedModel = {
+  agent: Agent;
+  /** The concrete model id, or undefined when the harness auto-selects. */
+  resolvedModel: string | undefined;
+  /** The slug to surface in footers/logs; undefined → auto-select. */
+  effectiveSlug: string | undefined;
+  /** Set only on a Vertex route with a service-account blob in the env —
+   *  `main()`'s `finally` owns the cleanup. */
+  vertexCredentials: VertexCredentials | undefined;
+};
+
+export async function resolveModelAndAuth(params: {
+  payload: ResolvedPayload;
+  runContext: RunContextData;
+  authorizedModels: Set<string>;
+  toolState: ToolState;
+}): Promise<RoutedModel> {
+  const { payload, runContext, toolState } = params;
+
+  // Resolve the model + auth in one call: BYOK gate → managed EU Bedrock proxy
+  // overlay → env patch → api-key validation. Surfaces a BillingError if the org
+  // has no payment method; keeps the free fallback if the proxy isn't live.
+  const routed = await resolveRunModel({
+    slug: payload.model,
+    plan: runContext.plan,
+    credential: runContext.apiToken,
+    authorized: params.authorizedModels,
+    repo: { owner: runContext.repo.owner, name: runContext.repo.name },
+  });
+  for (const warning of routed.warnings) {
+    log.warning(warning);
+  }
+  if (routed.fallback) {
+    toolState.modelFallback = { from: routed.fallback.from };
+  }
+
+  const resolvedModel = routed.model;
+  const effectiveSlug = routed.effectiveSlug;
+
+  const vertexCredentials = materializeVertexCredentials({ model: resolvedModel });
+
+  // surface the effective model in comment/review footers. payload.model is
+  // just the stored slug (often undefined when the agent auto-selects).
+  toolState.model = resolvedModel ?? effectiveSlug;
+
+  return { agent: routed.agent, resolvedModel, effectiveSlug, vertexCredentials };
+}
