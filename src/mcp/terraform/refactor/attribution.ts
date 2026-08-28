@@ -5,8 +5,9 @@
  * it lives at `module.data.aws_s3_bucket.this`, once per call, and at
  * `module.env["dev"].module.data.aws_s3_bucket.this` when the call itself is
  * multiplied. Working that out is a graph walk over the whole tree: read every
- * directory's module calls, follow the local ones, and carry each call's
- * multiplicity down into the addresses it produces.
+ * directory's module calls, follow the local ones (and the git ones whose
+ * fetched content the caller supplied), and carry each call's multiplicity
+ * down into the addresses it produces.
  *
  * It is separated from [[equivalence]] because it answers a question about ONE
  * tree. The proof compares two, and keeping "what does this tree contain" apart
@@ -22,6 +23,7 @@
 
 import { posix } from "node:path";
 import { parseModuleBlocks } from "#app/mcp/modules";
+import type { FetchedModules } from "#app/mcp/terraform/refactor/workspace";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import {
   type Multiplicity,
@@ -35,10 +37,13 @@ import { pushInto } from "#app/utils/collect";
 /**
  * A resolved `module "<name>" { source = "./dir" }` call.
  *
- * Only LOCAL sources appear here. A registry or git module has no `.tf` files
- * in the tree to attribute, so its resources are invisible to a static read —
- * which is why adopting a third-party module is an ALTERING change this proof
- * declines rather than blesses.
+ * LOCAL sources always resolve here. A GIT source resolves only when the
+ * caller supplies the content `terraform init` fetched for it (see
+ * [[readFetchedGitModules]]) — matched on the verbatim source string, ref
+ * included, so a ref change between two trees never silently resolves to one
+ * side's content. A REGISTRY module never resolves: adopting a third-party
+ * module is an ALTERING change this proof declines rather than blesses, and an
+ * unresolved source of any kind contributes nothing rather than a guess.
  */
 interface ModuleCall {
   /** repo-relative posix dir the source resolves to. */
@@ -60,16 +65,25 @@ interface ParsedFile {
   moved: MovedBlock[];
 }
 
-function parseTree(files: SourceFile[]): Map<string, ParsedFile[]> {
+function parseTree(
+  files: SourceFile[],
+  fetchedBySource?: Map<string, string>,
+): Map<string, ParsedFile[]> {
   const byDir = new Map<string, ParsedFile[]>();
   for (const f of files) {
     const dir = posix.dirname(f.path);
     const callMultiplicity = moduleCallMultiplicity(f.hcl);
     const calls: ModuleCall[] = [];
     for (const block of parseModuleBlocks(f.hcl)) {
-      if (block.kind !== "local") continue;
+      const targetDir =
+        block.kind === "local"
+          ? posix.normalize(posix.join(dir, block.source)).replace(/\/+$/, "")
+          : block.kind === "git"
+            ? (fetchedBySource?.get(block.source) ?? null)
+            : null;
+      if (targetDir === null) continue;
       calls.push({
-        dir: posix.normalize(posix.join(dir, block.source)).replace(/\/+$/, ""),
+        dir: targetDir,
         callName: block.name,
         multiplicity: callMultiplicity.get(block.name) ?? null,
       });
@@ -155,9 +169,9 @@ export interface Attribution {
  */
 export function attributeAddresses(
   files: SourceFile[],
-  opts: { moduleDirs?: Iterable<string> } = {},
+  opts: { moduleDirs?: Iterable<string>; fetchedBySource?: Map<string, string> } = {},
 ): Attribution {
-  const byDir = parseTree(files);
+  const byDir = parseTree(files, opts.fetchedBySource);
   const moduleDirs = new Set<string>(opts.moduleDirs ?? []);
   for (const parsed of byDir.values())
     for (const p of parsed) for (const c of p.calls) moduleDirs.add(c.dir);
@@ -242,17 +256,34 @@ export function attributeAddresses(
  *
  * Taking the union of both trees' module targets settles it symmetrically and
  * without a heuristic: a directory either tree instantiates is a module in both.
+ *
+ * `fetched` extends the same symmetry to git-sourced calls: the content
+ * `terraform init` fetched is injected into BOTH trees (so a call present on
+ * either side resolves to the same pinned content), and every fetched dir is a
+ * module dir even in the tree that does not call it — otherwise the before
+ * tree of an adoption would read the fetched files as a root full of
+ * resources the refactor then "added".
  */
 export function attributePair(
   beforeFiles: SourceFile[],
   afterFiles: SourceFile[],
+  fetched?: FetchedModules,
 ): { before: Attribution; after: Attribution } {
   const moduleDirs = new Set([
     ...localModuleTargets(beforeFiles),
     ...localModuleTargets(afterFiles),
+    ...(fetched?.dirs ?? []),
   ]);
+  const withFetched = (files: SourceFile[]): SourceFile[] => {
+    if (!fetched || fetched.files.length === 0) return files;
+    const present = new Set(files.map((f) => f.path));
+    return [...files, ...fetched.files.filter((f) => !present.has(f.path))];
+  };
+  const opts = fetched
+    ? { moduleDirs, fetchedBySource: fetched.bySource }
+    : { moduleDirs };
   return {
-    before: attributeAddresses(beforeFiles, { moduleDirs }),
-    after: attributeAddresses(afterFiles, { moduleDirs }),
+    before: attributeAddresses(withFetched(beforeFiles), opts),
+    after: attributeAddresses(withFetched(afterFiles), opts),
   };
 }

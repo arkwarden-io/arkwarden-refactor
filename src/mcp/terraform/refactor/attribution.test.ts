@@ -103,6 +103,46 @@ describe("attributeAddresses", () => {
     expect(before.uninstantiated).toEqual(["m"]);
     expect(after.resources.map((r) => r.address)).toEqual(["module.a.aws_x.this"]);
   });
+
+  it("resolves a git call through fetched content, symmetrically in both trees (b.1)", () => {
+    // the b.1 shape: an inline resource replaced by an org-repo `git::` module
+    // call. The fetched content is injected into BOTH trees; in the before tree
+    // (which does not call it) it is an excluded module dir, never a root.
+    const src = "git::https://github.com/acme/mods.git//s3?ref=abc123";
+    const fetchedDir = ".terraform/modules/s3/s3";
+    const fetched = {
+      files: [
+        { path: `${fetchedDir}/main.tf`, hcl: `resource "aws_s3_bucket" "this" {}` },
+      ] as SourceFile[],
+      bySource: new Map([[src, fetchedDir]]),
+      dirs: new Set([fetchedDir]),
+    };
+    const beforeFiles = [{ path: "main.tf", hcl: `resource "aws_s3_bucket" "logs" {}` }];
+    const afterFiles = [{ path: "main.tf", hcl: `module "s3" { source = "${src}" }` }];
+
+    const { before, after } = attributePair(beforeFiles, afterFiles, fetched);
+    expect(before.resources.map((r) => r.address)).toEqual(["aws_s3_bucket.logs"]);
+    expect(after.resources.map((r) => r.address)).toEqual(["module.s3.aws_s3_bucket.this"]);
+    // fetched-but-uncalled shows as uninstantiated (the tool filters it out of
+    // its report); it must never surface as a root full of "added" resources.
+    expect(before.roots).toEqual(["."]);
+    expect(after.roots).toEqual(["."]);
+  });
+
+  it("does NOT resolve a git call whose source string has no fetched entry (ref drift)", () => {
+    // a ref change between the trees means different content; resolving either
+    // side to the one fetched dir would wash a real change out as a no-op.
+    const fetched = {
+      files: [
+        { path: ".terraform/modules/s3/main.tf", hcl: `resource "aws_x" "this" {}` },
+      ] as SourceFile[],
+      bySource: new Map([["git::https://h/m.git?ref=abc", ".terraform/modules/s3"]]),
+      dirs: new Set([".terraform/modules/s3"]),
+    };
+    const files = [{ path: "main.tf", hcl: `module "s3" { source = "git::https://h/m.git?ref=OTHER" }` }];
+    const { after } = attributePair([], files, fetched);
+    expect(after.resources).toEqual([]);
+  });
 });
 
 // --- computeEquivalence (the heart of the proof) ------------------------------

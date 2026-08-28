@@ -28,6 +28,12 @@
  * only visible as a CHANGE — the before tree had a constraint and the after
  * tree does not.
  *
+ * A NEW requirement is judged by the same promise. A provider or registry
+ * module the run ADDS with `>= 4.0` — or with no constraint at all — floats
+ * across majors just as surely as a widened one; that it had no "before" does
+ * not make the float any less the run's doing. A new PINNED constraint is the
+ * behaviour the product encourages and is reported as `added`, never escalated.
+ *
  * Direction is not considered. A downgrade from 6 to 5 crosses exactly as much
  * interface as the upgrade did, and "it went down" is not evidence anyone
  * checked.
@@ -178,6 +184,20 @@ export function classifyConstraintChange(
   return beforeMajor === afterMajor ? "same-major" : "crosses-major";
 }
 
+/**
+ * Classify a requirement that is NEW in the after tree.
+ *
+ * No constraint at all is the floating case for the same reason removal is:
+ * the requirement resolves to whatever is newest, and the run is what put it
+ * there. `classifyConstraintChange(null, null)` deliberately answers `unknown`
+ * — for a CHANGED pair that means "both sides unreadable, claim nothing" — so
+ * the new-entry case needs its own answer rather than borrowing that one.
+ */
+function classifyNewConstraint(after: string | null): ConstraintVerdict {
+  if (!after) return "floats-major";
+  return classifyConstraintChange(null, after);
+}
+
 /** every provider requirement in a tree, keyed by provider name. */
 function providerConstraints(
   files: SourceFile[],
@@ -222,16 +242,14 @@ export function findConstraintChanges(
   const afterProviders = providerConstraints(after);
   for (const [name, a] of afterProviders) {
     const b = beforeProviders.get(name);
-    // a provider that is NEW in the after tree had no constraint to change.
-    if (!b) continue;
-    if (b.version === a.version) continue;
+    if (b && b.version === a.version) continue;
     out.push({
       kind: "provider",
       name,
-      source: a.source ?? b.source,
-      before: b.version,
+      source: a.source ?? b?.source ?? null,
+      before: b?.version ?? null,
       after: a.version,
-      verdict: classifyConstraintChange(b.version, a.version),
+      verdict: b ? classifyConstraintChange(b.version, a.version) : classifyNewConstraint(a.version),
     });
   }
 
@@ -239,19 +257,28 @@ export function findConstraintChanges(
   const afterModules = moduleConstraints(after);
   for (const [key, a] of afterModules) {
     const b = beforeModules.get(key);
-    if (!b) continue;
-    if (b.version === a.version) continue;
+    if (b && b.version === a.version) continue;
     out.push({
       kind: "module",
       name: key.split("|")[0] ?? key,
       source: a.source,
-      before: b.version,
+      before: b?.version ?? null,
       after: a.version,
-      verdict: classifyConstraintChange(b.version, a.version),
+      verdict: b ? classifyConstraintChange(b.version, a.version) : classifyNewConstraint(a.version),
     });
   }
 
   return out.sort((x, y) => x.kind.localeCompare(y.kind) || x.name.localeCompare(y.name));
+}
+
+/**
+ * Render the after side of a change for a human. A null `after` means two
+ * different things depending on the before side: the constraint was REMOVED,
+ * or a new requirement never had one — and "(removed)" on an addition would
+ * describe an edit nobody made.
+ */
+export function describeAfter(c: ConstraintChange): string {
+  return c.after ?? (c.before !== null ? "(removed)" : "(none)");
 }
 
 export interface VersionGuardResult {
@@ -280,7 +307,7 @@ export function guardVersionConstraints(
   const reasons = [
     ...floating.map(
       (c) =>
-        `${c.kind} ${c.name}: '${c.before ?? "(none)"}' → '${c.after ?? "(removed)"}' admits more than one major, so a later init can install a new major with no commit here`,
+        `${c.kind} ${c.name}: '${c.before ?? "(none)"}' → '${describeAfter(c)}' admits more than one major, so a later init can install a new major with no commit here`,
     ),
     ...crossing.map(
       (c) =>

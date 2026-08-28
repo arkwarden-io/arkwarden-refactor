@@ -15,7 +15,7 @@ import {
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
-import { guardVersionConstraints } from "#app/mcp/terraform/versionGuard";
+import { describeAfter, guardVersionConstraints } from "#app/mcp/terraform/versionGuard";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
@@ -709,10 +709,7 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
         `with no commit in this repo — the one thing pinning exists to prevent. Pin each to a single ` +
         `major (\`~> 5.0\`) or an exact version. This is not unlockable by \`allow_major_upgrade\`:\n` +
         verdict.floating
-          .map(
-            (c) =>
-              `  - ${c.kind} ${c.name}: '${c.before ?? "(none)"}' → '${c.after ?? "(removed)"}'`,
-          )
+          .map((c) => `  - ${c.kind} ${c.name}: '${c.before ?? "(none)"}' → '${describeAfter(c)}'`)
           .join("\n"),
     );
   }

@@ -14,10 +14,10 @@
  * gathered.
  */
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { walkTfFiles } from "#app/mcp/modules";
+import { splitModuleSource, walkTfFiles } from "#app/mcp/modules";
 import { run } from "#app/mcp/terraform/subprocess";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 
@@ -84,4 +84,168 @@ export function changedFilesSinceBase(cwd: string, base: string): string[] {
     .split("\n")
     .map((l) => l.trim().replace(/\\/g, "/"))
     .filter(Boolean);
+}
+
+// --- fetched module content ---------------------------------------------------
+//
+// A `git::`-sourced module has no `.tf` files in the working tree, so a static
+// read cannot attribute its resources — which made adopting an org-repo module
+// (the mode's b.1 path) unprovable by the proof the mode itself demands: the
+// conversion always read as the cluster being DELETED. But by the time the
+// proof runs, `terraform init -backend=false` has already fetched the module at
+// its pinned ref into `.terraform/modules/`, and `modules.json` records which
+// directory holds which source. Reading that back gives the proof the module's
+// real resources without any network of its own: the fetch already happened,
+// authenticated by the same credentials validate used.
+//
+// GIT SOURCES ONLY, deliberately — plus the local modules nested INSIDE a
+// fetched git package, which the manifest lists as their own entries. A
+// registry module resolves during init too, but adopting a third-party module
+// is the b.4 path — behaviour-altering by construction, proven by a reviewed
+// plan delta or shipped `proposed — unproven`, never by this equivalence
+// claim. Widening the static proof to registry content would quietly change
+// that contract, so it is not done here.
+//
+// FAIL-SAFE BY ABSENCE. No `.terraform` (init never ran, or fetch failed —
+// offline, bad credentials, deleted repo) simply means no entries: the git
+// call stays unattributable, the conversion reads as a resource-set change,
+// and the proof declines exactly as it always did.
+
+/** fetched module content, keyed for the attribution walk. */
+export interface FetchedModules {
+  /** every fetched git module's `.tf` files, repo-relative posix paths under
+   *  `.terraform/modules/` — injected into BOTH attribution trees so a call
+   *  present on either side resolves to the same content. */
+  files: SourceFile[];
+  /** verbatim module source string (ref included) → the repo-relative dir
+   *  holding its fetched content. Matching on the FULL string is the point: a
+   *  ref change between the two trees must NOT silently resolve to one side's
+   *  content and wash out as "no change". */
+  bySource: Map<string, string>;
+  /** every fetched dir — treated as a module dir, never a root, even in a tree
+   *  where nothing calls it (the before tree of an adoption). */
+  dirs: Set<string>;
+}
+
+const NO_FETCHED: FetchedModules = { files: [], bySource: new Map(), dirs: new Set() };
+
+/** how deep to look for roots carrying a `.terraform` dir. Mirrors the tf-file
+ *  walk bound: real repos nest roots a few levels down, not eight. */
+const ROOT_SEARCH_DEPTH = 8;
+
+/** dirs that cannot contain a Terraform root. */
+const MANIFEST_SKIP = new Set([".git", "node_modules", ".terraform"]);
+
+interface ManifestEntry {
+  Key?: string;
+  Source?: string;
+  Dir?: string;
+}
+
+/**
+ * Read every root's `.terraform/modules/modules.json` under `cwd` and collect
+ * the git-sourced entries. Pure over the filesystem; never touches the network.
+ */
+export function readFetchedGitModules(cwd: string): FetchedModules {
+  const manifests = findManifests(cwd);
+  if (manifests.length === 0) return NO_FETCHED;
+
+  const files: SourceFile[] = [];
+  const bySource = new Map<string, string>();
+  const dirs = new Set<string>();
+  const seenFile = new Set<string>();
+
+  for (const rootRel of manifests) {
+    let entries: ManifestEntry[];
+    try {
+      const raw = readFileSync(join(cwd, rootRel, ".terraform", "modules", "modules.json"), "utf8");
+      const parsed: unknown = JSON.parse(raw);
+      const mods = (parsed as { Modules?: unknown }).Modules;
+      if (!Array.isArray(mods)) continue;
+      entries = mods as ManifestEntry[];
+    } catch {
+      continue; // unreadable or malformed manifest: nothing fetched to read.
+    }
+    for (const entry of entries) {
+      if (!entry.Key || !entry.Source || !entry.Dir) continue; // Key "" is the root itself
+      const kind = splitModuleSource(entry.Source).kind;
+      // git packages, plus the LOCAL modules nested inside one (the manifest
+      // lists each with its own Dir under the package). A repo-local module's
+      // entry fails the containment check below; a registry module is excluded
+      // by kind — its adoption is the b.4 path and must stay unattributable.
+      if (kind !== "git" && kind !== "local") continue;
+      const dir = posix.normalize(posix.join(rootRel, entry.Dir));
+      // The manifest is a file in the working tree, so its Dir values are not
+      // trusted to stay put: only content under this root's own fetch dir is
+      // read, never a path the manifest points elsewhere.
+      if (!dir.startsWith(posix.join(rootRel, ".terraform/modules/"))) continue;
+      // nested local calls resolve by path join during attribution; only a git
+      // source needs the source→dir key.
+      const keySource = kind === "git" ? entry.Source : null;
+      if (dirs.has(dir)) {
+        if (keySource && !bySource.has(keySource)) bySource.set(keySource, dir);
+        continue;
+      }
+      const dirFiles = readTfDir(cwd, dir);
+      if (dirFiles.length === 0) continue;
+      dirs.add(dir);
+      if (keySource && !bySource.has(keySource)) bySource.set(keySource, dir);
+      for (const f of dirFiles) {
+        if (seenFile.has(f.path)) continue;
+        seenFile.add(f.path);
+        files.push(f);
+      }
+    }
+  }
+  return { files, bySource, dirs };
+}
+
+/** repo-relative posix dirs (from `cwd`) that hold a fetched-module manifest. */
+function findManifests(cwd: string, rel = ".", depth = 0): string[] {
+  const out: string[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(join(cwd, rel), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
+  } catch {
+    return out;
+  }
+  if (names.includes(".terraform")) {
+    try {
+      readFileSync(join(cwd, rel, ".terraform", "modules", "modules.json"), "utf8");
+      out.push(posix.normalize(rel));
+    } catch {
+      // a .terraform with no module manifest (providers only) has nothing here.
+    }
+  }
+  if (depth >= ROOT_SEARCH_DEPTH) return out;
+  for (const name of names) {
+    if (MANIFEST_SKIP.has(name) || name.startsWith(".")) continue;
+    out.push(...findManifests(cwd, rel === "." ? name : `${rel}/${name}`, depth + 1));
+  }
+  return out;
+}
+
+/** the `.tf` files of ONE directory — a Terraform module is a directory and
+ *  never recurses; a nested module dir arrives via its own manifest entry. */
+function readTfDir(cwd: string, dir: string): SourceFile[] {
+  const out: SourceFile[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(join(cwd, dir), { withFileTypes: true })
+      .filter((d) => d.isFile() && d.name.endsWith(".tf"))
+      .map((d) => d.name)
+      .sort();
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    try {
+      out.push({ path: `${dir}/${name}`, hcl: readFileSync(join(cwd, dir, name), "utf8") });
+    } catch {
+      // a file that vanished mid-read contributes nothing rather than throwing.
+    }
+  }
+  return out;
 }

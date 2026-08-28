@@ -172,6 +172,61 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
     expect(ctx.toolState.scanSession?.refactorEquivalence).toBeDefined();
   });
 
+  it("proves a b.1 relocation into an org-repo git module from what init fetched", async () => {
+    const gitSource = "git::https://github.com/acme/terraform-modules.git//s3?ref=abc123";
+    const moduleContent = `resource "aws_s3_bucket" "logs" {}
+resource "aws_s3_bucket_policy" "logs" {}
+`;
+    const { dir, baseSha } = makeRepo({ "main.tf": moduleContent });
+    // after: the cluster replaced by the git-sourced call, moved blocks written
+    // against the MODULE's real leaf names, and the fetched content on disk
+    // exactly as `terraform init` leaves it.
+    writeFiles(dir, {
+      "main.tf": `module "s3" { source = "${gitSource}" }
+moved { from = aws_s3_bucket.logs  to = module.s3.aws_s3_bucket.logs }
+moved { from = aws_s3_bucket_policy.logs  to = module.s3.aws_s3_bucket_policy.logs }
+`,
+      ".terraform/modules/modules.json": JSON.stringify({
+        Modules: [
+          { Key: "", Source: "", Dir: "." },
+          { Key: "s3", Source: gitSource, Dir: ".terraform/modules/s3/s3" },
+        ],
+      }),
+      ".terraform/modules/s3/s3/main.tf": moduleContent,
+    });
+    const ctx = localCtx(dir, baseSha);
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+
+    expect(out.ok).toBe(true);
+    expect(out.resource_set_equivalent).toBe(true);
+    expect(out.arg_names_equivalent).toBe(true);
+    expect(out.moves_exhaustive).toBe(true);
+    expect(out.moves_detected).toBe(2);
+    // the fetched dir is expected to be uncalled in the before tree — it must
+    // not be reported as an excluded module of the customer's own repo.
+    expect(out.uninstantiated_modules).toEqual([]);
+  });
+
+  it("declines the same b.1 relocation when nothing was fetched (init failed / no access)", async () => {
+    const gitSource = "git::https://github.com/acme/terraform-modules.git//s3?ref=abc123";
+    const { dir, baseSha } = makeRepo({ "main.tf": `resource "aws_s3_bucket" "logs" {}\n` });
+    writeFiles(dir, {
+      "main.tf": `module "s3" { source = "${gitSource}" }
+moved { from = aws_s3_bucket.logs  to = module.s3.aws_s3_bucket.logs }
+`,
+    });
+    const ctx = localCtx(dir, baseSha);
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+
+    expect(out.ok).toBe(true);
+    // no fetched content → the module is invisible → the cluster reads as
+    // removed and the proof declines. Fail-safe, exactly the old behaviour.
+    expect(out.resource_set_equivalent).toBe(false);
+    expect(out.equivalent).toBe(false);
+  });
+
   it("degrades to a no_baseline skip when the run-start commit is unknown", async () => {
     const { dir } = makeRepo({
       "main.tf": `resource "aws_s3_bucket" "logs" {}`,

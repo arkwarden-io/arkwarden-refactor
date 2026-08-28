@@ -6,6 +6,7 @@ import { attributePair } from "#app/mcp/terraform/refactor/attribution";
 import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
 import {
   changedFilesSinceBase,
+  readFetchedGitModules,
   readTreeAtRef,
   readWorkingTree,
   resolveBaseSha,
@@ -29,9 +30,13 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       "then runs `terraform validate` + `terraform fmt -check`. Returns `equivalent` (the overall verdict; " +
       "the push guardrail HARD-BLOCKS when false), plus `uncovered_moves` (a missed `moved {}` = a silent " +
       "destroy/recreate on apply — fix before pushing), `expected_moves`, `resource_set_diff`, and " +
-      "`arg_diffs`. For a behaviour-ALTERING change (b.4, adopting a third-party module) equivalence is " +
-      "expected to be false — do not claim it. Optional stronger proof: a real `terraform_plan` that is a " +
-      "pure-move plan (`refactor_safe: true`) corroborates this floor when cloud creds are present.",
+      "`arg_diffs`. An org-repo `git::` module (b.1) IS attributable: the proof reads the content " +
+      "`terraform init` fetched at the pinned ref (this tool's own validate step runs the init), so a b.1 " +
+      "conversion proves equivalence exactly like a local extraction — when the fetch fails (no access), " +
+      "the module stays invisible and the proof declines. For a behaviour-ALTERING change (b.4, adopting a " +
+      "third-party module) equivalence is expected to be false — do not claim it. Optional stronger proof: " +
+      "a real `terraform_plan` that is a pure-move plan (`refactor_safe: true`) corroborates this floor " +
+      "when cloud creds are present.",
     parameters: TerraformEquivalenceCheckParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
@@ -66,9 +71,25 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       }
       const afterFiles = readWorkingTree(cwd);
 
+      // validate + fmt FIRST (the keys-free proof's correctness gates). The
+      // credentials let a private cross-repo `git::` module or a private-registry
+      // module resolve during init, mirroring validate — and that init is also
+      // what fetches a git module's content into `.terraform/modules/`, which
+      // the attribution below reads back. Order matters: attribute before
+      // validate and an org-repo adoption is invisible to the proof.
+      const terraformEnv = resolveModuleCredentialEnv(ctx.payload, {
+        sshKeyDir: ctx.tmpdir,
+      });
+      const fmtOutcome = scanFmt(cwd);
+      const validateOutcome = scanValidate(cwd, terraformEnv);
+
       // Attributed as a PAIR: whether a directory is a module or a root is a
       // property of the change, not of one snapshot. See [[attributePair]].
-      const { before, after } = attributePair(beforeFiles, afterFiles);
+      // `fetched` lets a `git::`-sourced call (b.1, the org-repo module) resolve
+      // to the content init fetched at its pinned ref; absent a fetch, the call
+      // stays unattributable and the proof declines as before (fail-safe).
+      const fetched = readFetchedGitModules(cwd);
+      const { before, after } = attributePair(beforeFiles, afterFiles, fetched);
       // `moved {}` blocks come back already resolved to the root they act in and
       // prefixed with the module path they were found under — a block inside a
       // module applies once per caller, which a flat scan of root files misses.
@@ -80,15 +101,6 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         undefined,
         { priorMoved: before.moved },
       );
-
-      // validate + fmt (the keys-free proof's correctness gates). The credentials
-      // let a private cross-repo `git::` module or a private-registry module
-      // resolve during init, mirroring validate.
-      const terraformEnv = resolveModuleCredentialEnv(ctx.payload, {
-        sshKeyDir: ctx.tmpdir,
-      });
-      const fmtOutcome = scanFmt(cwd);
-      const validateOutcome = scanValidate(cwd, terraformEnv);
       const validateRan = validateOutcome.ran;
       const validatePassed =
         validateRan &&
@@ -165,10 +177,12 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         // module directories nothing instantiates. Their resources are in no
         // state and are excluded from the comparison — reported so the exclusion
         // is visible rather than silent, since a directory wrongly classified
-        // here would take real resources out of the proof.
-        uninstantiated_modules: [
-          ...new Set([...before.uninstantiated, ...after.uninstantiated]),
-        ].sort(),
+        // here would take real resources out of the proof. Fetched dirs are not
+        // reported: the before tree of an adoption never calls them, which is
+        // expected rather than a warning about the customer's own modules.
+        uninstantiated_modules: [...new Set([...before.uninstantiated, ...after.uninstantiated])]
+          .filter((d) => !fetched.dirs.has(d))
+          .sort(),
         reasons,
         note: equivalent
           ? "behaviour-preserving refactor PROVEN (keys-free). For the stronger proof, run terraform_plan — refactor_safe:true corroborates it."
