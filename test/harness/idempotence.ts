@@ -25,7 +25,9 @@
  */
 
 import { findExtractionCandidates } from "#app/mcp/moduleExtraction";
+import { findConsolidationGroups } from "#app/mcp/terraform/consolidation";
 import { findNormalizationCandidates } from "#app/mcp/terraform/normalization";
+import { readTree } from "./contract.ts";
 
 export interface Proposals {
   /** resource clusters that matched at least one module — the ones that would
@@ -34,6 +36,11 @@ export interface Proposals {
   extraction: string[];
   /** `file:line` of every normalization site the scanner would offer to rewrite. */
   normalization: string[];
+  /** duplicate-shape groups the engine would offer to collapse onto one shared
+   *  module. `near_groups` and `declined_groups` are deliberately absent: those
+   *  are REPORTS about duplication the engine will not touch, and a report is
+   *  not a proposal. Only a group would become a PR. */
+  consolidation: string[];
 }
 
 /** Everything the engine would PROPOSE about a tree, as flat labels that read
@@ -46,12 +53,15 @@ export function proposalsFor(dir: string): Proposals {
   const normalization = findNormalizationCandidates(dir)
     .flatMap((f) => f.sites.map((s) => `${f.file}:${s.line} ${s.kind}`))
     .sort();
-  return { extraction, normalization };
+  const consolidation = findConsolidationGroups(readTree(dir))
+    .groups.map((g) => `${g.members.map((m) => m.dir).join(" + ")} -> ${g.proposed_module.path}`)
+    .sort();
+  return { extraction, normalization, consolidation };
 }
 
 /** true when the engine would open no refactor PR against this tree. */
 export function isQuiescent(p: Proposals): boolean {
-  return p.extraction.length === 0 && p.normalization.length === 0;
+  return p.extraction.length === 0 && p.normalization.length === 0 && p.consolidation.length === 0;
 }
 
 /** every proposal as one message — what an O5 failure should print. */
@@ -59,5 +69,6 @@ export function describeProposals(p: Proposals): string {
   return [
     ...p.extraction.map((e) => `extraction: ${e}`),
     ...p.normalization.map((n) => `normalization: ${n}`),
+    ...p.consolidation.map((c) => `consolidation: ${c}`),
   ].join("\n");
 }

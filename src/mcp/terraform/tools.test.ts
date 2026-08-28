@@ -225,7 +225,7 @@ describe("TerraformScanTool", () => {
   // concern counts for the scanner aggregation, so the fixture is completed
   // rather than the counts padded with findings the tests are not about.
   const tf =
-    'terraform {\n  required_version = ">= 1.9.0"\n\n  required_providers {\n' +
+    'terraform {\n  required_version = "~> 1.9"\n\n  required_providers {\n' +
     '    aws = {\n      source  = "hashicorp/aws"\n      version = "~> 5.0"\n    }\n  }\n}\n\n' +
     'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
 
@@ -514,7 +514,7 @@ describe("TerraformAssessTool — toolchain transparency (read-only surface)", (
   // concern counts for the scanner aggregation, so the fixture is completed
   // rather than the counts padded with findings the tests are not about.
   const tf =
-    'terraform {\n  required_version = ">= 1.9.0"\n\n  required_providers {\n' +
+    'terraform {\n  required_version = "~> 1.9"\n\n  required_providers {\n' +
     '    aws = {\n      source  = "hashicorp/aws"\n      version = "~> 5.0"\n    }\n  }\n}\n\n' +
     'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}\n';
 

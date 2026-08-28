@@ -2,6 +2,7 @@ import type { ProvenFixPattern } from "#app/mcp/terraform/fixMemory";
 import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
 import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
+import type { PairAnalysis } from "#app/mcp/terraform/planPairs";
 import type { NativeSkip } from "#app/mcp/terraform/suppressions";
 import {
   buildUpgradeStatement,
@@ -133,6 +134,15 @@ export interface ScanSession {
     fmt_clean: boolean;
     uncovered_moves: { from: string; to: string }[];
     reasons: string[];
+    /** a real plan of the same tree agreed with the static reading. Optional:
+     *  a verdict recorded before the pairing was wired carries none. */
+    plan_corroborated?: boolean;
+    /** how many relocated argument VALUES were resolved back to their call site
+     *  and proven unchanged — the check the name-only comparison structurally
+     *  cannot make (see [[verifyParameterSubstitution]]). Optional: a session
+     *  recorded before the value check existed carries none, and 0 means no
+     *  relocation put a resource behind a module boundary. */
+    values_verified?: number;
   };
   // set by terraform_emit_evidence when it records a b.4 third-party-module
   // adoption shipped WITHOUT a plan (the `proposed — unproven` marker). read by
@@ -140,6 +150,12 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
+  // the agent recorded the REVIEWED-PLAN outcome (b.4 with credentials) via
+  // terraform_emit_evidence `reviewed_plan: true` — refused there unless a plan
+  // actually ran this session. Read by the refactor proof gate as one of the
+  // three legitimate proofs; session-only, never sent to the Cloud (the wire
+  // verdict enum is unchanged).
+  refactorReviewedPlan?: boolean;
   // why the extraction detector ranked each candidate as it did, keyed by module
   // source. captured by module_extraction_candidates; consumed by
   // create_pull_request / update_pull_request_body, which append the adopted
@@ -182,6 +198,25 @@ export interface ScanSession {
   // the raw add/change/destroy totals were missing, and the upgrade evidence
   // statement needs them to state what the plan actually showed.
   lastPlanTotals?: { to_add: number; to_change: number; to_destroy: number; destructive: number };
+  // was the last plan PURELY `moved` state operations (every address preserved,
+  // zero add/change/destroy)? Set by terraform_plan beside the totals. Read by
+  // the refactor proof gate: a plan may stand in for the equivalence check ONLY
+  // when it is a pure move — a plan that changes anything proves the opposite.
+  lastPlanPureMove?: boolean;
+  // a fingerprint of the tree the last plan SAW, recorded by terraform_plan
+  // whether or not the plan could be read back for pairing. Read by the refactor
+  // proof gate, which honours a plan-derived discharge (`lastPlanPureMove`, or
+  // the `reviewed_plan` marker) only while it still describes the tree being
+  // pushed — the agent goes on editing after a plan, and a pure-move plan of an
+  // earlier tree says nothing about the one in the PR.
+  lastPlanFingerprint?: string;
+  // the create/delete pairing the last plan implied, with a fingerprint of the
+  // tree that plan SAW. Set by terraform_plan (per root, then concatenated);
+  // read by terraform_equivalence_check, which folds it into the verdict only
+  // when the fingerprint still matches the tree it is proving — the agent edits
+  // between the two tools, and a stale pairing corroborates nothing. Addresses
+  // and attribute NAMES only; the plan's values are never stored.
+  lastPlanPairs?: { fingerprint: string; pairs: PairAnalysis };
   // was the upgrade ALREADY detected when this plan ran? Set by
   // terraform_plan from whether `upgradeIntent` existed at that moment.
   //

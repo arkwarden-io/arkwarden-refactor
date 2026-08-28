@@ -20,7 +20,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { walkTfFiles } from "#app/mcp/modules";
-import { lineMapFor, precedingChar } from "#app/mcp/terraform/hcl";
+import { lineMapFor, parseBlocks, precedingChar } from "#app/mcp/terraform/hcl";
 import {
   BAND_SEVERITY,
   LEGACY_BLOCK_ASSIGNMENT,
@@ -231,30 +231,56 @@ export function findRedundantInterpolations(hcl: string): NormalizationSite[] {
 // --- legacy HCL0.11 map-argument block syntax (pure) --------------------------
 
 /**
- * HCL0.11 assigned a map/object argument with a bare block — `config { … }` — where
- * HCL2 requires `config = { … }`. The argument is the same name and the same data,
+ * HCL0.11 assigned a map/object argument with a bare block — `vars { … }` — where
+ * HCL2 requires `vars = { … }`. The argument is the same name and the same data,
  * so the conversion is behaviour-preserving (and `terraform validate` rejects the
- * old form on modern Terraform). Limited to the well-known offenders so the
- * line-level match can't mistake a genuine nested block for a map argument.
+ * old form on modern Terraform).
+ *
+ * The match requires BOTH halves: the argument name AND an enclosing block type
+ * known to take that name as a map. A bare name match reported
+ * `google_composer_environment`'s genuine `config` BLOCK as legacy syntax — a
+ * nested block is exactly what this rule promises never to mistake for a map
+ * argument, and `config` is only one on the types named here. The trade stays
+ * missed instances, never false ones.
  */
-const LEGACY_BLOCK_ARGS: ReadonlySet<string> = new Set(["config", "vars"]);
+const LEGACY_BLOCK_ARGS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  // the HCL 0.11 classics: `data "template_file" { vars { … } }` and
+  // `data "terraform_remote_state" { config { … } }`.
+  ["vars", new Set(["template_file"])],
+  ["config", new Set(["terraform_remote_state"])],
+]);
 
 export function findLegacyBlockAssignments(hcl: string): NormalizationSite[] {
   const out: NormalizationSite[] = [];
+  // block spans of the types that can enclose a legacy map argument — computed
+  // once; the line loop just asks which span a hit falls inside.
+  const enclosing = parseBlocks(hcl, ["resource", "data"]).filter((b) => b.labels[0]);
+  const encloserAt = (line: number): string | null => {
+    // innermost wins: the narrowest span containing the line.
+    let best: { type: string; span: number } | null = null;
+    for (const b of enclosing) {
+      if (line < b.line || line > b.endLine) continue;
+      const span = b.endLine - b.line;
+      if (!best || span < best.span) best = { type: b.labels[0] ?? "", span };
+    }
+    return best?.type ?? null;
+  };
   const lines = hcl.split("\n");
   for (let n = 0; n < lines.length; n++) {
     const m = /^(\s*)([A-Za-z_][A-Za-z0-9_]*)\s*\{\s*$/.exec(lines[n] ?? "");
-    if (m && LEGACY_BLOCK_ARGS.has(m[2] ?? "")) {
-      out.push({
-        kind: "legacy_block_assignment",
-        // terraform fmt does not add the equals sign; on modern Terraform this
-        // form does not even parse, so there is nothing for a formatter to reach.
-        position: "fmt-leaves",
-        line: n + 1,
-        before: `${m[2]} {`,
-        after: `${m[2]} = {`,
-      });
-    }
+    const allowedIn = m ? LEGACY_BLOCK_ARGS.get(m[2] ?? "") : undefined;
+    if (!allowedIn) continue;
+    const type = encloserAt(n + 1);
+    if (type === null || !allowedIn.has(type)) continue;
+    out.push({
+      kind: "legacy_block_assignment",
+      // terraform fmt does not add the equals sign; on modern Terraform this
+      // form does not even parse, so there is nothing for a formatter to reach.
+      position: "fmt-leaves",
+      line: n + 1,
+      before: `${m?.[2]} {`,
+      after: `${m?.[2]} = {`,
+    });
   }
   return out;
 }
@@ -358,7 +384,7 @@ const NORMALIZATION_HINT: Record<NormalizationKind, string> = {
     "`terraform_normalization_candidates` returns the exact `before`/`after` for every site, including " +
     "the ones `terraform fmt` will fix on its own and this rule deliberately stays quiet about.",
   legacy_block_assignment:
-    "Add the `=` — `config {` becomes `config = {`. Same value, same plan; the block form is a leftover " +
+    "Add the `=` — `vars {` becomes `vars = {`. Same value, same plan; the block form is a leftover " +
     "from HCL 0.11 that modern Terraform still tolerates.",
 };
 

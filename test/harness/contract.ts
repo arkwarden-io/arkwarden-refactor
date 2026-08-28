@@ -237,6 +237,93 @@ export function extractionExpectations(
 }
 
 /**
+ * A `detect.consolidation_candidates` expectation — one set of root directories
+ * declaring the same shape, and what the engine must derive from them.
+ *
+ * `variables` and `module_body_values` are the fields worth being strict about,
+ * and they are strict as EXACT SETS. The split between them is the whole
+ * proposal: an attribute the engine calls identical goes into the shared module
+ * body once, so mistaking a per-environment value for an identical one silently
+ * gives every environment ONE of the N values it used to have. `dup-04` is the
+ * case that is easy to get wrong — three roots writing the same `var.bucket_name`
+ * text is three DIFFERENT values, because a root variable resolves per root.
+ */
+export const ConsolidationExpectation = type({
+  /** the member root directories, exact set. */
+  members: "string[]",
+  /** the environment-twin pattern, or null when the dirs are not path twins.
+   *  A LABEL on a group established from content — declaring it null (as
+   *  `dup-05` does) is what proves the grouping is not path-driven. */
+  "pattern?": "string | null",
+  /** `<type>.<name>` of every resource in the shared shape, exact set. */
+  "resources?": "string[]",
+  /** the `variable` names the proposed module must take, exact set. */
+  "variables?": "string[]",
+  /** `<type>.<name>.<argument>` for every attribute that must stay in the
+   *  MODULE BODY rather than becoming a variable. */
+  "module_body_values?": "string[]",
+  /** the `moved {}` blocks one named member root needs. */
+  "expected_moves?": type({ dir: "string", moves: MovedExpectation.array() }).array(),
+});
+export type ConsolidationExpectation = typeof ConsolidationExpectation.infer;
+
+/** A `detect.consolidation_near_groups` / `consolidation_declined` expectation:
+ *  duplication the engine SEES and refuses to act on, plus why. The `reason`
+ *  regex is what makes such a fixture worth keeping — "proposed nothing" alone
+ *  is also satisfied by a detector that sees nothing at all. */
+export const ConsolidationRefusal = type({
+  dirs: "string[]",
+  "reason_matches?": "string",
+});
+export type ConsolidationRefusal = typeof ConsolidationRefusal.infer;
+
+/** parse one `detect.<key>` block against its schema, or null when the contract
+ *  declares none. A declared block that does NOT match throws rather than
+ *  degrading to null — silently ignoring a malformed expectation is how a
+ *  fixture goes on looking like coverage while asserting nothing. */
+function parseDetect<T>(
+  name: string,
+  contract: Contract,
+  key: string,
+  schema: (raw: unknown) => T | type.errors,
+): T | null {
+  const raw = (contract.detect as Record<string, unknown> | undefined)?.[key];
+  if (raw === undefined) return null;
+  const parsed = schema(raw);
+  if (parsed instanceof type.errors) {
+    throw new Error(`${name}: detect.${key} is not a valid expectation: ${parsed.summary}`);
+  }
+  return parsed;
+}
+
+/** The `consolidation_candidates` expectations, or null when none are declared.
+ *  `[]` is NOT null — it is the assertion that the engine must offer no
+ *  consolidation at all, which is the only form that can catch the detector
+ *  grouping directories that merely resemble each other. */
+export function consolidationExpectations(
+  name: string,
+  contract: Contract,
+): ConsolidationExpectation[] | null {
+  return parseDetect(name, contract, "consolidation_candidates", ConsolidationExpectation.array());
+}
+
+/** The `consolidation_near_groups` expectations, or null. */
+export function nearGroupExpectations(
+  name: string,
+  contract: Contract,
+): ConsolidationRefusal[] | null {
+  return parseDetect(name, contract, "consolidation_near_groups", ConsolidationRefusal.array());
+}
+
+/** The `consolidation_declined` expectations, or null. */
+export function declinedGroupExpectations(
+  name: string,
+  contract: Contract,
+): ConsolidationRefusal[] | null {
+  return parseDetect(name, contract, "consolidation_declined", ConsolidationRefusal.array());
+}
+
+/**
  * Whether a contract declares `normalization_candidates`, and what it declares.
  *
  * Only the EMPTY form is meaningful today and it is the only form any fixture
@@ -332,6 +419,9 @@ const COVERED_DETECTORS = new Set([
   "module_provenance",
   "native_rules",
   "module_extraction_candidates",
+  "consolidation_candidates",
+  "consolidation_near_groups",
+  "consolidation_declined",
 ]);
 
 function uncoveredOf(contract: Contract, hasPlanOracle: boolean, hasState: boolean): string[] {

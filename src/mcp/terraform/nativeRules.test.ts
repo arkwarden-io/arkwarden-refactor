@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TOOL_NAME } from "#app/brand";
 import { mapConcernToControls } from "#app/mcp/crosswalk";
@@ -87,5 +89,71 @@ describe("the native rule registry", () => {
     for (const rule of NATIVE_RULES) {
       if (rule.category === "style") expect(rule.band, rule.id).toBe("advisory");
     }
+  });
+});
+
+/**
+ * The pack's prose, held to the pack.
+ *
+ * `docs/native-rules.md` is hand-written — deliberately, since most of its value
+ * is the reasoning behind each rule and nothing can render that. What it must
+ * not do is silently fall behind the registry: two rules were added and the doc
+ * went on saying "Sixteen findings" and listing three version-requirement rules
+ * where there were four, so a reader was being told the pack is smaller than it
+ * is. These two assertions are the cheapest thing that would have caught that,
+ * and neither constrains how the prose is written.
+ */
+describe("docs/native-rules.md", () => {
+  const doc = readFileSync(
+    join(import.meta.dirname, "..", "..", "..", "docs", "native-rules.md"),
+    "utf8",
+  );
+
+  it("names every rule in the registry", () => {
+    const undocumented = NATIVE_RULES.map((r) => r.id).filter((id) => !doc.includes(`\`${id}\``));
+    expect(
+      undocumented,
+      `add a section to docs/native-rules.md for: ${undocumented.join(", ")}`,
+    ).toEqual([]);
+  });
+
+  it("states the pack's real size", () => {
+    // Spelled out, as the doc spells them. These are the two headline numbers a
+    // reader takes on trust and cannot check without opening the source.
+    const WORDS = [
+      "zero",
+      "one",
+      "two",
+      "three",
+      "four",
+      "five",
+      "six",
+      "seven",
+      "eight",
+      "nine",
+      "ten",
+      "eleven",
+      "twelve",
+      "thirteen",
+      "fourteen",
+      "fifteen",
+      "sixteen",
+      "seventeen",
+      "eighteen",
+      "nineteen",
+      "twenty",
+      "twenty-one",
+      "twenty-two",
+      "twenty-three",
+    ];
+    const capitalise = (w: string | undefined): string =>
+      w === undefined ? "" : w[0]?.toUpperCase() + w.slice(1);
+    const total = WORDS[NATIVE_RULES.length];
+    const mapped = WORDS[NATIVE_RULES.filter((r) => r.category !== "style").length];
+    expect(total, "the registry outgrew this test's number words").toBeDefined();
+    expect(mapped).toBeDefined();
+
+    expect(doc).toContain(`${capitalise(total)} findings are the exception`);
+    expect(doc).toContain(`${capitalise(mapped)} of the ${total} map through the crosswalk`);
   });
 });

@@ -34,6 +34,7 @@ import { TerraformModuleTestsTool } from "#app/mcp/moduleTests";
 import { TerraformProviderSchemaTool } from "#app/mcp/providerSchema";
 import { TerraformRootsTool } from "#app/mcp/roots";
 import {
+  ConsolidationCandidatesTool,
   DetectPlanDriftTool,
   InfracostDiffTool,
   IngestExternalFindingsTool,
@@ -166,6 +167,7 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformModuleTestsTool(ctx),
     ModuleExtractionCandidatesTool(ctx),
     NormalizationCandidatesTool(ctx),
+    ConsolidationCandidatesTool(ctx),
     TerraformQueryInventoryTool(ctx),
     TerraformEquivalenceCheckTool(ctx),
     TerraformGenerateMovedTool(ctx),

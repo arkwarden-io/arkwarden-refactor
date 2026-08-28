@@ -20,9 +20,9 @@
 
 import {
   matchBraceBody,
-  skipNonCode,
   stripTrailingComment,
   topLevelAssignments,
+  topLevelEntries,
 } from "#app/mcp/terraform/hcl";
 
 export interface ResourceRef {
@@ -183,54 +183,12 @@ const META_ARGUMENTS: ReadonlySet<string> = new Set([
  * can't fabricate a name. Returned sorted for stable comparison. */
 function topLevelArgNames(body: string): string[] {
   const names = new Set<string>();
-  let depth = 0;
-  let atStmtStart = true;
-  for (let i = 0; i < body.length; i++) {
-    const span = skipNonCode(body, i);
-    if (span !== null) {
-      // a comment/heredoc ends the line; a string does not. The shared scanner
-      // reports that directly, so this no longer has to infer it from whether
-      // the span text happened to contain a newline.
-      atStmtStart = span.endsLine;
-      i = span.end;
-      continue;
-    }
-    const ch = body[i]!;
-    if (ch === "{") {
-      depth++;
-      atStmtStart = false;
-      continue;
-    }
-    if (ch === "}") {
-      depth--;
-      atStmtStart = false;
-      continue;
-    }
-    if (ch === "\n") {
-      atStmtStart = true;
-      continue;
-    }
-    if (ch === " " || ch === "\t" || ch === "\r") continue;
-    if (depth === 0 && atStmtStart && /[A-Za-z_]/.test(ch)) {
-      let j = i;
-      while (j < body.length && /[A-Za-z0-9_-]/.test(body[j]!)) j++;
-      const ident = body.slice(i, j);
-      let k = j;
-      while (k < body.length && (body[k] === " " || body[k] === "\t")) k++;
-      const next = body[k];
-      if (next === "=" && body[k + 1] !== "=") {
-        if (!META_ARGUMENTS.has(ident)) names.add(ident);
-      } else if (next === "{") {
-        if (!META_ARGUMENTS.has(ident)) names.add(ident);
-      } else if (next === '"' && ident === "dynamic") {
-        const labelEnd = body.indexOf('"', k + 1);
-        if (labelEnd !== -1) names.add(body.slice(k + 1, labelEnd));
-      }
-      i = j - 1;
-      atStmtStart = false;
-      continue;
-    }
-    atStmtStart = false;
+  for (const entry of topLevelEntries(body)) {
+    // a `dynamic "x"` block generates `x`, so its LABEL is the argument name and
+    // the meta-argument filter does not apply to it — `dynamic` itself is never
+    // the name.
+    if (entry.kind === "dynamic") names.add(entry.name);
+    else if (!META_ARGUMENTS.has(entry.name)) names.add(entry.name);
   }
   return [...names].sort();
 }

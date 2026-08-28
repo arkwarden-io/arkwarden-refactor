@@ -3,6 +3,10 @@ export {
   PolicyAuthorTool,
 } from "#app/mcp/terraform/tools/authorPolicy";
 export {
+  ConsolidationCandidatesParams,
+  ConsolidationCandidatesTool,
+} from "#app/mcp/terraform/tools/consolidationCandidates";
+export {
   DetectPlanDriftParams,
   DetectPlanDriftTool,
 } from "#app/mcp/terraform/tools/detectPlanDrift";

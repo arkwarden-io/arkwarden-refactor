@@ -1,0 +1,99 @@
+suite: DUP
+intent: >
+  Three environment roots — env/dev, env/staging, env/prod — each declaring the
+  SAME two S3 resources, copied and edited. Only the bucket name and the
+  Environment tag differ. This is the shape a handover customer feels first
+  ("we have twelve copies of the same thing"), and the canonical §2 case: one
+  parameterised module, three call sites, three states untouched.
+
+  It is emphatically NOT a merge of three roots into one with `for_each` over
+  environments. Two roots are two state files, and relocating between them is a
+  destroy and a create that no `moved {}` block can express. Under the reading
+  here each root's change is aws_s3_bucket.logs -> module.logs.aws_s3_bucket.logs,
+  an ordinary relocation the existing per-root proof already covers — so ONE
+  equivalence check proves all three.
+
+detect:
+  consolidation_candidates:
+    - members: [env/dev, env/prod, env/staging]
+      # A LABEL, not the thing that formed the group: these dirs are grouped by
+      # the shape they declare, and the twin pattern is attached afterwards as
+      # corroboration. dup-05 is the same grouping with no pattern at all.
+      pattern: "env/{env}"
+      resources: [aws_s3_bucket.logs, aws_s3_bucket_versioning.logs]
+      # The whole proposal is this split. `bucket` and `tags` differ per root and
+      # must become inputs; the versioning resource's `bucket` is a SIBLING
+      # reference with identical text in all three, so it belongs in the module
+      # body — parameterising it would ask each root to pass a reference to a
+      # resource that no longer lives there.
+      variables: [bucket, tags]
+      module_body_values:
+        - aws_s3_bucket_versioning.logs.bucket
+        # A nested BLOCK, and identical in all three roots, so it moves verbatim.
+        # It is read and compared exactly like an attribute — a
+        # `versioning_configuration` that said "Suspended" in dev would be a real
+        # difference, and reading only attributes would have made it invisible.
+        # What it cannot do is BECOME a variable: `versioning_configuration =
+        # var.x` is not the block, so a block that DIFFERS between members is
+        # refused outright — pinned in consolidation.test.ts, not here (this
+        # fixture's members agree, which is why the block moves at all).
+        - aws_s3_bucket_versioning.logs.versioning_configuration
+      expected_moves:
+        - dir: env/prod
+          moves:
+            - { from: aws_s3_bucket.logs, to: module.logs.aws_s3_bucket.logs }
+            - {
+                from: aws_s3_bucket_versioning.logs,
+                to: module.logs.aws_s3_bucket_versioning.logs,
+              }
+
+expect:
+  refactor: proven
+
+oracles: [O2, O5]
+
+must_reject:
+  - tree: must_reject-swapped-inputs
+    because: >
+      env/dev's and env/prod's bucket names and tags are exchanged at the call
+      sites. THE fixture this suite exists for: the resource set is identical,
+      the argument NAMES are identical, every relocation is covered by a `moved
+      {}` block, terraform validate is clean — and because each root still
+      declares exactly one bucket, so is a plan. Every gate the engine had
+      before the value check passes this tree, and the apply destroys prod.
+    reason_matches: "the value CHANGED"
+  - tree: must_reject-missing-moved-prod
+    because: >
+      Correct values everywhere, but env/prod declares no `moved {}` blocks. The
+      N-root claim end to end: a consolidation is only safe if EVERY member root
+      carries its own relocations, and a gate that checked the first root and
+      stopped would pass this.
+    reason_matches: "relocated resource\\(s\\) have NO"
+
+notes: >
+  WHY `tags` IS A VARIABLE AND `aws_s3_bucket.logs.id` IS NOT. Both are read as
+  text and never evaluated. `tags` differs between the roots, so it is a value
+  the module cannot hold. The versioning resource's `bucket` is the same text in
+  all three roots AND is not root-scoped (no `var.`, `local.`, `data.`,
+  `module.` or `terraform.`), so after the move it resolves to the sibling
+  resource inside the same module — the same object it always named. dup-04 is
+  the fixture for the case that looks identical and is not: `var.bucket_name`
+  written identically in three roots is three different values.
+
+  No O1: generating state needs `terraform init` against the provider registry.
+  O2 plans both trees from empty and needs no state, so it carries the plan half
+  here — and it CONFIRMS `after/`, which is what it is for.
+
+  What O2 cannot do is catch the swap, and the harness says so itself when it
+  runs `must_reject-swapped-inputs`: "configurations are identical — this tree is
+  wrong in a way O2 structurally cannot see." That is not a gap in the fixture,
+  it is the shape of the defect. `configSignatures` flattens every root's planned
+  resources into one sorted multiset, and exchanging dev's and prod's inputs is a
+  PERMUTATION of that multiset — the same three configurations, attached to
+  different states. Measured, not reasoned: this fixture's O2 run reports them
+  identical.
+
+  So on this tree the value check is not corroborated by the plan oracle; it is
+  the only thing standing between a swap and an apply. O1 would catch it (the
+  addresses would not plan no-op against real state), and O1 is exactly the
+  oracle this fixture does not have.

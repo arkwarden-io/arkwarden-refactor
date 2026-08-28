@@ -12,7 +12,7 @@ This mode migrates DEPRECATED Terraform patterns to modern ones. Unlike Refactor
 
 1. **task list**: create your task list for this run as your first action.
 
-2. **detect**: find deprecated patterns. \`${t("terraform_version_currency")}\` surfaces EOL provider pins; read the Terraform for the well-known deprecated forms — \`aws_launch_configuration\` (→ \`aws_launch_template\`), \`aws_elb\` (→ \`aws_lb\`), the \`template_file\` data source / archived \`hashicorp/template\` provider (→ the built-in \`templatefile()\` function), and other documented EOL resources. Pick **one pattern class** to migrate this run.
+2. **detect**: find deprecated patterns. \`${t("terraform_version_currency")}\` surfaces EOL provider pins; \`${t("terraform_scan")}\` reports the well-known superseded forms deterministically as \`superseded-resource-type\` findings — \`aws_launch_configuration\` (→ \`aws_launch_template\`), \`aws_elb\` (→ \`aws_lb\`), the \`template_file\` data source / archived \`hashicorp/template\` provider (→ the built-in \`templatefile()\` function) — and read the Terraform for other documented EOL resources. Pick **one pattern class** to migrate this run.
 
 3. **pick scope — ONE pattern class per PR**: migrate every site of that single pattern (e.g. all \`aws_launch_configuration\` → \`aws_launch_template\`) in one coherent PR; do NOT mix pattern classes. **Targeted directive override:** if YOUR TASK names a pattern or files, act only on those. Unless asked for more, open **at most one PR this run**.
 

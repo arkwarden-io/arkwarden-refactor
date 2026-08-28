@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -293,6 +293,117 @@ describe("runPlan (injected runners)", () => {
       stateful: [],
       ephemeral: [],
     });
+  });
+
+  it("records the pure-move VERDICT, not just the totals (the refactor proof gate reads it)", async () => {
+    // an empty plan is not a pure move — a pure move MOVES something. The gate
+    // that accepts a plan in place of the equivalence check must be able to
+    // tell the two apart, which bare totals cannot.
+    const empty = makeCtx();
+    await runPlan(empty, runners());
+    expect(empty.toolState.scanSession?.lastPlanTotals).toEqual({
+      to_add: 0,
+      to_change: 0,
+      to_destroy: 0,
+      destructive: 0,
+    });
+    expect(empty.toolState.scanSession?.lastPlanPureMove).toBe(false);
+
+    const moved = makeCtx();
+    await runPlan(
+      moved,
+      runners({
+        planOneRoot: () => ({
+          ran: true,
+          summary: summary({
+            moved: [{ address: "module.s.aws_s3_bucket.b", previousAddress: "aws_s3_bucket.b" }],
+          }),
+          stable: true,
+        }),
+      }),
+    );
+    expect(moved.toolState.scanSession?.lastPlanPureMove).toBe(true);
+  });
+
+  it("concatenates the per-root pairings and stamps the tree they describe", async () => {
+    // pairing must happen per ROOT (two roots are two state files); the session
+    // carries the union plus a fingerprint of the tree the plan saw, so a later
+    // equivalence check can tell a stale pairing from a current one.
+    const ctx = makeCtx();
+    const pairsFor = (create: string) => ({
+      moves: [],
+      ambiguous: [],
+      unmatchedCreates: [create],
+      unmatchedDeletes: [],
+    });
+    let call = 0;
+    await runPlan(
+      ctx,
+      runners({
+        planOneRoot: () => ({
+          ran: true,
+          summary: summary(),
+          stable: true,
+          pairs: pairsFor(`aws_s3_bucket.r${call++}`),
+        }),
+      }),
+    );
+    const recorded = ctx.toolState.scanSession?.lastPlanPairs;
+    expect(recorded?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(recorded?.pairs.unmatchedCreates).toEqual(["aws_s3_bucket.r0"]);
+  });
+
+  it("leaves no pairing behind when the plan could not be read back", async () => {
+    const ctx = makeCtx();
+    ctx.toolState.scanSession = {
+      lastPlanPairs: {
+        fingerprint: "from-an-earlier-plan",
+        pairs: { moves: [], ambiguous: [], unmatchedCreates: [], unmatchedDeletes: [] },
+      },
+    };
+    await runPlan(ctx, runners());
+    // an earlier plan's pairing must never stand in for this one's.
+    expect(ctx.toolState.scanSession?.lastPlanPairs).toBeUndefined();
+    // ...but the tree the plan SAW is still recorded: the refactor proof gate
+    // needs it for a plan that was never paired at all.
+    expect(ctx.toolState.scanSession?.lastPlanFingerprint).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("discards the pairing when only SOME roots could be read back", async () => {
+    // concatenating a partial capture would look whole, and the equivalence
+    // check would then record `plan_corroborated` — a claim that a real plan of
+    // this tree agreed — while one root's half was never examined.
+    const ctx = makeCtx();
+    const cwd = ctx.payload.cwd as string;
+    for (const env of ["dev", "prod"]) {
+      mkdirSync(join(cwd, "env", env), { recursive: true });
+      writeFileSync(
+        join(cwd, "env", env, "main.tf"),
+        `provider "aws" {\n  region = "eu-west-2"\n}\n`,
+      );
+    }
+    let call = 0;
+    await runPlan(
+      ctx,
+      runners({
+        planOneRoot: () => ({
+          ran: true,
+          summary: summary(),
+          stable: true,
+          pairs:
+            call++ === 0
+              ? {
+                  moves: [],
+                  ambiguous: [],
+                  unmatchedCreates: ["aws_s3_bucket.a"],
+                  unmatchedDeletes: [],
+                }
+              : undefined,
+        }),
+      }),
+    );
+    expect(call).toBeGreaterThan(1); // the tree really did produce two roots
+    expect(ctx.toolState.scanSession?.lastPlanPairs).toBeUndefined();
   });
 
   it("escalates to human review when a stateful resource would be destroyed", async () => {

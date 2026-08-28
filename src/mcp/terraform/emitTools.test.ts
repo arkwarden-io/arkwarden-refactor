@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildLocalContext } from "#app/mcp/localServer";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { verifyBytes } from "#app/mcp/terraform/signing";
 import { TerraformEmitEvidenceTool } from "#app/mcp/terraform/tools/emitEvidence";
 import { TerraformEmitVexTool } from "#app/mcp/terraform/tools/emitVex";
@@ -151,6 +152,59 @@ describe("terraform_emit_evidence (signing integration)", () => {
     // and the signature covers those bytes.
     const sig = readFileSync(`${bundlePath}.sig`, "utf8");
     expect(verifyBytes(bytes, sig, key.publicPem)).toBe(true);
+  });
+
+  describe("reviewed_plan — b.4's opt-in proof, recorded rather than inferred", () => {
+    const plannedTotals = { to_add: 3, to_change: 1, to_destroy: 0, destructive: 0 };
+
+    it("refuses the claim when no plan ran this session", async () => {
+      // a reviewed-plan claim with no plan to review is a lie, and the push gate
+      // reads this marker — so it is refused loudly rather than recorded.
+      vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
+      const ctx = buildLocalContext({ cwd: workspace() });
+      const tool = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
+      const result = await tool.execute({ reviewed_plan: true });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain("NO terraform plan ran this session");
+      expect(scanSessionOf(ctx.toolState).refactorReviewedPlan).toBeUndefined();
+    });
+
+    it("records the marker when a plan ran, and states the delta rather than denying the plan", async () => {
+      vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
+      const cwd = workspace();
+      const ctx = buildLocalContext({ cwd });
+      scanSessionOf(ctx.toolState).lastPlanTotals = plannedTotals;
+      const tool = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
+      const result = await tool.execute({ reviewed_plan: true });
+      expect(result.isError).toBeUndefined();
+      // the marker the refactor proof gate reads — session-only.
+      expect(scanSessionOf(ctx.toolState).refactorReviewedPlan).toBe(true);
+      // ...and NOT the Cloud-facing proposed-unproven flag: that would render a
+      // plan-reviewed adoption on the dashboard as "shipped without a plan".
+      expect(scanSessionOf(ctx.toolState).refactorProposedUnproven).toBeUndefined();
+
+      const bundle = JSON.parse(
+        readFileSync(join(cwd, "compliance", "infraweaver-evidence.json"), "utf8"),
+      );
+      // the wire verdict is unchanged (the enum lives in report-contract).
+      expect(bundle.refactor.verdict).toBe("proposed-unproven");
+      // the prose no longer claims no plan was run, and quotes the delta.
+      expect(bundle.refactor.does_not_assert).not.toMatch(/no terraform plan was run/);
+      expect(bundle.refactor.does_not_assert).toContain("+3 ~1 -0");
+    });
+
+    it("still says 'no terraform plan was run' for the credential-free b.4 path", async () => {
+      vi.stubEnv("INFRAWEAVER_SIGNING_KEY", "");
+      const cwd = workspace();
+      const ctx = buildLocalContext({ cwd });
+      const tool = TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool;
+      await tool.execute({ proposed_unproven: true });
+      expect(scanSessionOf(ctx.toolState).refactorProposedUnproven).toBe(true);
+      const bundle = JSON.parse(
+        readFileSync(join(cwd, "compliance", "infraweaver-evidence.json"), "utf8"),
+      );
+      expect(bundle.refactor.does_not_assert).toMatch(/no terraform plan was run/);
+    });
   });
 });
 

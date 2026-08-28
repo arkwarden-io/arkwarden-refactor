@@ -143,11 +143,21 @@ metadata_options {
 
 ### Deprecations & style
 
-- **Provider v4→v5 S3 split** — inline `server_side_encryption_configuration` /
-  `versioning` / `acl` / `logging` blocks on `aws_s3_bucket` are deprecated; move
-  each to its standalone resource (above). Don't bump the provider major version
-  as a side effect of a remediation — if a fix genuinely requires a newer
-  provider, report that as a blocker.
+- **Provider v4+ S3 split** — inline `server_side_encryption_configuration` /
+  `versioning` / `acl` / `logging` blocks on `aws_s3_bucket` are deprecated.
+  Two different situations, two different rules:
+  - **ADDING a setting the bucket doesn't have** (e.g. remediating missing
+    versioning on a v4+ provider): author the standalone resource (as above) —
+    it's a new state entry for a setting that didn't exist, so nothing is lost.
+  - **An EXISTING inline block flagged `deprecated-s3-bucket-argument`**: do NOT
+    move it. The migration is an `import`, not a `moved {}` — the standalone
+    resource is a NEW state entry, so rewriting the configuration without
+    importing makes the next apply DESTROY the setting and recreate it, and some
+    import IDs aren't derivable from code alone. Report the finding and leave
+    the migration to a human-run import.
+
+  Don't bump the provider major version as a side effect of a remediation — if
+  a fix genuinely requires a newer provider, report that as a blocker.
 - **`terraform-fmt:unformatted`** — run `terraform fmt` on the named file only;
   never fold a formatting pass into a behavioural fix.
 

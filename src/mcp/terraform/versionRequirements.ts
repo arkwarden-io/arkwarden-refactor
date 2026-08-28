@@ -1,6 +1,6 @@
 /**
  * M-D rule 1 — `required_version`, `required_providers`, and whether the
- * provider constraints actually pin.
+ * constraints — the providers' AND the core CLI's — actually pin.
  *
  * These were delegated to tflint, which is **off by default**, so a repo with no
  * version constraints at all produced no finding on a default run. Promoting
@@ -30,12 +30,14 @@
  */
 
 import { classifyRootDirs, groupFilesByDir, type RootClassification } from "#app/mcp/roots";
+import { parseBlocks } from "#app/mcp/terraform/hcl";
 import {
   BAND_SEVERITY,
   MISSING_REQUIRED_PROVIDERS,
   MISSING_REQUIRED_VERSION,
   NATIVE_SOURCE,
   UNPINNED_PROVIDER_VERSION,
+  UNPINNED_REQUIRED_VERSION,
 } from "#app/mcp/terraform/nativeRules";
 import { where } from "#app/mcp/terraform/prose";
 import { parseRequiredProviders } from "#app/mcp/terraform/scanners";
@@ -43,10 +45,44 @@ import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 import { spansMajors } from "#app/mcp/terraform/versionGuard";
 
-/** a `terraform { … }` top-level block. */
+/** a `terraform { … }` top-level block. Used only to ANCHOR absence findings;
+ *  presence is judged from the parsed block's body, so a `required_version`
+ *  outside any `terraform {}` block — which Terraform does not honour — no
+ *  longer satisfies the rule. */
 const TERRAFORM_BLOCK = /(?:^|\n)\s*terraform\s*\{/;
 const REQUIRED_VERSION = /(?:^|\n)\s*required_version\s*=/;
 const REQUIRED_PROVIDERS = /(?:^|\n)\s*required_providers\s*\{/;
+/** `required_version = "<constraint>"` — a plain string only. An expression is
+ *  not judged: the guard refuses on what it establishes. */
+const REQUIRED_VERSION_VALUE = /(?:^|\n)([ \t]*)required_version\s*=\s*"([^"\n]*)"/;
+
+/** every `terraform {}` block body's `required_version` in a file, with its
+ *  absolute 1-based line, plus whether the blocks declare the two requirements
+ *  at all — the block-scoped reading of what the two loose regexes above used
+ *  to answer from the whole file. */
+function terraformBlockRequirements(file: SourceFile): {
+  hasRequiredVersion: boolean;
+  hasRequiredProviders: boolean;
+  requiredVersions: { version: string; line: number }[];
+} {
+  let hasRequiredVersion = false;
+  let hasRequiredProviders = false;
+  const requiredVersions: { version: string; line: number }[] = [];
+  for (const block of parseBlocks(file.hcl, ["terraform"])) {
+    if (block.labels.length > 0) continue; // `terraform "x" {}` is not the settings block
+    if (REQUIRED_VERSION.test(`\n${block.body}`)) hasRequiredVersion = true;
+    if (REQUIRED_PROVIDERS.test(`\n${block.body}`)) hasRequiredProviders = true;
+    const m = REQUIRED_VERSION_VALUE.exec(`\n${block.body}`);
+    if (m) {
+      const bodyRelativeLine = `\n${block.body}`.slice(0, m.index + 1).split("\n").length - 1;
+      requiredVersions.push({
+        version: m[2] ?? "",
+        line: block.bodyLine + bodyRelativeLine - 1,
+      });
+    }
+  }
+  return { hasRequiredVersion, hasRequiredProviders, requiredVersions };
+}
 
 /** 1-based line of the first match, or null. */
 function lineOf(hcl: string, re: RegExp): number | null {
@@ -90,6 +126,9 @@ export interface RootRequirements {
   hasRequiredProviders: boolean;
   /** provider requirements whose constraint does not confine them to one major. */
   unpinned: { name: string; version: string | null; file: string; line: number }[];
+  /** `required_version` declarations whose constraint admits more than one
+   *  major of the CLI — present, but not pinned. */
+  unpinnedCore: { version: string; file: string; line: number }[];
   anchor: { file: string; line: number };
 }
 
@@ -99,7 +138,6 @@ export interface RootRequirements {
  */
 export function findVersionRequirements(files: readonly SourceFile[]): RootRequirements[] {
   const byDir = groupFilesByDir(files);
-  const combinedOf = new Map(byDir.map(([dir, f]) => [dir, f.map((s) => s.hcl).join("\n")]));
   // ONE definition of "root", shared with the module-interface rules. Both used
   // to decide this for themselves, from opposite directions, and disagreed about
   // `fixtures/terraform-bad` — see [[roots]]'s `classifyRootDirs`.
@@ -108,10 +146,22 @@ export function findVersionRequirements(files: readonly SourceFile[]): RootRequi
   const out: RootRequirements[] = [];
   for (const [dir, dirFiles] of byDir) {
     if (!roots.has(dir)) continue;
-    const combined = combinedOf.get(dir) ?? "";
 
+    let hasRequiredVersion = false;
+    let hasRequiredProviders = false;
     const unpinned: RootRequirements["unpinned"] = [];
-    for (const { path: file, hcl } of dirFiles) {
+    const unpinnedCore: RootRequirements["unpinnedCore"] = [];
+    for (const file of dirFiles) {
+      const { path, hcl } = file;
+      const inBlocks = terraformBlockRequirements(file);
+      hasRequiredVersion ||= inBlocks.hasRequiredVersion;
+      hasRequiredProviders ||= inBlocks.hasRequiredProviders;
+      for (const rv of inBlocks.requiredVersions) {
+        // same boundary as the provider rule: one major is pinned, more is not.
+        // An unparseable constraint is not judged — spansMajors answers false.
+        if (!spansMajors(rv.version)) continue;
+        unpinnedCore.push({ version: rv.version, file: path, line: rv.line });
+      }
       for (const req of parseRequiredProviders(hcl)) {
         // a version confined to one major IS pinned — `~> 5.0` is the norm and
         // reporting it would drown the cases that matter.
@@ -119,7 +169,7 @@ export function findVersionRequirements(files: readonly SourceFile[]): RootRequi
         unpinned.push({
           name: req.name,
           version: req.version,
-          file,
+          file: path,
           line: lineOf(hcl, new RegExp(`(?:^|\\n)\\s*${req.name}\\s*=`)) ?? 1,
         });
       }
@@ -128,9 +178,10 @@ export function findVersionRequirements(files: readonly SourceFile[]): RootRequi
     out.push({
       dir,
       via,
-      hasRequiredVersion: REQUIRED_VERSION.test(combined),
-      hasRequiredProviders: REQUIRED_PROVIDERS.test(combined),
+      hasRequiredVersion,
+      hasRequiredProviders,
       unpinned,
+      unpinnedCore,
       anchor: anchorFor(dirFiles),
     });
   }
@@ -192,6 +243,27 @@ export function versionRequirementsToConcerns(roots: RootRequirements[]): Concer
             'confined to one major — e.g. `aws = { source = "hashicorp/aws", version = "~> 5.0" }`. ' +
             "The `source` matters as much as the version: without it the local name is resolved " +
             "against `hashicorp/`, which is not always the right namespace.",
+        }),
+      );
+    }
+
+    for (const rv of root.unpinnedCore) {
+      concerns.push(
+        buildConcern({
+          source: NATIVE_SOURCE,
+          rule: UNPINNED_REQUIRED_VERSION,
+          file: rv.file,
+          line: rv.line,
+          severity: BAND_SEVERITY.verified,
+          category: "correctness",
+          evidence:
+            `\`required_version = "${rv.version}"\` admits more than one major of the CLI, so ` +
+            "contributors can run under any newer major — and state written by a newer CLI cannot be " +
+            "read by an older one, so the constraint does not do the one job it exists for",
+          remediation_hint:
+            "Constrain the CLI to the major you have tested with the pessimistic operator — e.g. " +
+            '`required_version = "~> 1.9"`. The same boundary as provider pinning: within one major ' +
+            "may float, across a major may not.",
         }),
       );
     }

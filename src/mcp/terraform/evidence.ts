@@ -281,6 +281,10 @@ export interface RefactorEquivalenceInput {
   validate_passed: boolean;
   fmt_clean: boolean;
   uncovered_moves: { from: string; to: string }[];
+  /** relocated argument values resolved back to their call site and proven
+   * unchanged. Optional and additive: the assertion below names it only when it
+   * actually happened, so a bundle never claims a value check that did not run. */
+  values_verified?: number;
 }
 
 /**
@@ -293,9 +297,19 @@ export function buildRefactorStatement(args: {
   equivalence?: RefactorEquivalenceInput | undefined;
   provenance: ModuleProvenance[];
   proposedUnproven: boolean;
+  /** the recorded plan's aggregate totals, when one ran this session. Prose
+   * only: with a reviewed plan the statement must not claim "no terraform plan
+   * was run", but the VERDICT stays `proposed-unproven` — the claim rests on a
+   * human reviewing that plan, which is not something this bundle can assert. */
+  planTotals?:
+    | { to_add: number; to_change: number; to_destroy: number; destructive: number }
+    | undefined;
+  /** the agent recorded the reviewed-plan outcome (b.4 with credentials). */
+  reviewedPlan?: boolean;
 }): EvidenceRefactorStatement | undefined {
-  const { equivalence, provenance, proposedUnproven } = args;
-  if (!equivalence && !proposedUnproven && provenance.length === 0) return undefined;
+  const { equivalence, provenance, proposedUnproven, planTotals, reviewedPlan } = args;
+  if (!equivalence && !proposedUnproven && !reviewedPlan && provenance.length === 0)
+    return undefined;
 
   let verdict: EvidenceRefactorStatement["verdict"];
   let asserts: string;
@@ -303,7 +317,13 @@ export function buildRefactorStatement(args: {
   if (equivalence?.equivalent) {
     verdict = "equivalence-proven";
     asserts =
-      "structure changed, behaviour preserved — same resource set, identical arguments, every relocation covered by a `moved {}` block, terraform validate + fmt clean.";
+      "structure changed, behaviour preserved — same resource set, identical arguments, every relocation covered by a `moved {}` block, terraform validate + fmt clean." +
+      // Named only when it ran. A refactor that relocated nothing behind a
+      // module boundary has no parameterisation to verify, and a statement
+      // implying otherwise would overclaim on a signed artefact.
+      ((equivalence.values_verified ?? 0) > 0
+        ? ` ${equivalence.values_verified} relocated argument value(s) were resolved back to their call site and are unchanged.`
+        : "");
     doesNotAssert =
       "that unrelated resources are correct or the configuration is otherwise optimal; completeness is never claimed.";
   } else if (equivalence?.verdict === "unverifiable") {
@@ -324,10 +344,20 @@ export function buildRefactorStatement(args: {
   } else {
     // proposed-unproven b.4 (or provenance recorded with no proof context).
     verdict = "proposed-unproven";
-    asserts =
-      "nothing about runtime behaviour — this third-party-module adoption is PROPOSED only and was not verified against a plan.";
-    doesNotAssert =
-      "behaviour-equivalence (it alters behaviour and is not claimed equivalent); no terraform plan was run.";
+    if (planTotals) {
+      asserts =
+        "nothing about runtime behaviour beyond what the recorded terraform plan shows — this " +
+        "module adoption is behaviour-ALTERING and ships for human review of that plan.";
+      doesNotAssert =
+        "behaviour-equivalence (it alters behaviour and is not claimed equivalent). A terraform " +
+        `plan WAS recorded (+${planTotals.to_add} ~${planTotals.to_change} -${planTotals.to_destroy}); ` +
+        "the claim rests on a human reviewing that delta, which this bundle cannot assert.";
+    } else {
+      asserts =
+        "nothing about runtime behaviour — this third-party-module adoption is PROPOSED only and was not verified against a plan.";
+      doesNotAssert =
+        "behaviour-equivalence (it alters behaviour and is not claimed equivalent); no terraform plan was run.";
+    }
   }
 
   return {

@@ -27,7 +27,7 @@ const scan = (files: SourceFile[]): Concern[] => {
 const report = (files: SourceFile[]) => buildStandardsReport(files, scan(files));
 
 const ROOT = `terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
 
   required_providers {
     aws = {

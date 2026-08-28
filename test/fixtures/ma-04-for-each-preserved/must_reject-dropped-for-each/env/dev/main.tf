@@ -3,7 +3,7 @@
 # refuse this tree. It currently does not.
 
 terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
 
   required_providers {
     aws = {

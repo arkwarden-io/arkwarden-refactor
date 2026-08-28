@@ -349,9 +349,12 @@ const SUBJECT: Record<string, RegExp> = {
   "cross-dialect-syntax": ANY_BLOCK,
   "shadowed-configuration-file": ANY_BLOCK,
   "deprecated-s3-bucket-argument": /(?:^|\n)\s*resource\s+"aws_s3_bucket"/,
+  "superseded-resource-type":
+    /(?:^|\n)\s*(?:resource\s+"(?:aws_launch_configuration|aws_elb)"|data\s+"template_file")/,
   "missing-required-version": /(?:^|\n)\s*(?:resource|module|provider)\s+"/,
   "missing-required-providers": /(?:^|\n)\s*(?:resource|module|provider)\s+"/,
   "unpinned-provider-version": /required_providers/,
+  "unpinned-required-version": /required_version/,
   // both read every string in the tree, so any block is subject enough.
   "legacy-interpolation": ANY_BLOCK,
   "legacy-block-assignment": ANY_BLOCK,

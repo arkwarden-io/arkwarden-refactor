@@ -473,19 +473,79 @@ export interface HclAssignment {
 }
 
 /**
- * Top-level `name = value` assignments in a block body, string/comment/heredoc-
- * aware and depth-0 only (a `password` inside a nested block belongs to that
- * block, not this one). Nested BLOCKS are ignored here — use `parseBlocks` on the
- * body for those.
+ * One top-level entry of a block body: an attribute, a nested block, or a
+ * `dynamic` block's generated label.
  *
- * The value is captured raw to the end of its line, which is right for the
- * single-line assignments every rule here inspects (`password = var.x`,
- * `prevent_destroy = true`). A multi-line value (a list or object literal
- * spanning lines) is captured only as far as its first line; no rule asserts on
- * such a value, and each is written to skip what it cannot read.
+ * The three walkers that used to answer this question separately —
+ * `topLevelAssignments` here, `topLevelArgNames` in [[resources]], and the
+ * bracket tracking each did inline — differed only in what they threw away.
+ * One walker, three views.
  */
-export function topLevelAssignments(body: string): HclAssignment[] {
-  const out: HclAssignment[] = [];
+export interface HclEntry {
+  /** the attribute name, the nested block's keyword, or a `dynamic` block's
+   *  label (`dynamic "ingress"` reports `ingress`). */
+  name: string;
+  kind: "attr" | "block" | "dynamic";
+  /**
+   * `attr`: the raw right-hand side, trimmed, spanning as many lines as the
+   * value actually occupies. `block`: the block's inner text. `dynamic`: null —
+   * a dynamic block's body describes generation, not a value.
+   */
+  value: string | null;
+  /** 1-based line of the entry, RELATIVE TO THE BODY text. */
+  bodyLine: number;
+  /**
+   * False when the entry's brackets never closed — a truncated or malformed
+   * body. The value is then whatever was readable, and a caller that cannot act
+   * on a partial value should decline rather than use it.
+   */
+  complete: boolean;
+}
+
+/**
+ * The end of a value starting at `from`, and whether it closed cleanly.
+ *
+ * ONE RULE, applied uniformly: track `{`/`[`/`(` depth, skip strings, comments
+ * and heredocs wholesale, and stop at the first newline seen at depth 0. That
+ * single rule covers every shape without a case per shape — a bare
+ * `"literal"`, a multi-line `{ … }` object, a `[ … ]` list, a
+ * `merge(\n …\n)` call whose parenthesis is what spans the lines, and a
+ * heredoc whose body is arbitrary text.
+ */
+function valueEnd(body: string, from: number): { end: number; complete: boolean } {
+  let depth = 0;
+  for (let i = from; i < body.length; i++) {
+    const span = skipNonCode(body, i);
+    if (span) {
+      // A COMMENT ends the value at depth 0 (inside brackets it annotates one
+      // element and the value continues). A HEREDOC is the opposite: it IS the
+      // value, however many lines it runs to. `skipNonCode` reports both as
+      // `endsLine`, so they are told apart here by what actually opened.
+      const isComment = body[i] === "#" || (body[i] === "/" && body[i + 1] === "/");
+      if (isComment && depth === 0) return { end: i - 1, complete: true };
+      i = span.end;
+      continue;
+    }
+    const ch = body[i];
+    if (ch === "{" || ch === "[" || ch === "(") depth++;
+    else if (ch === "}" || ch === "]" || ch === ")") depth--;
+    else if (ch === "\n" && depth <= 0) return { end: i - 1, complete: depth === 0 };
+  }
+  return { end: body.length - 1, complete: depth === 0 };
+}
+
+/**
+ * Every top-level entry of a block body, string/comment/heredoc-aware and
+ * depth-0 only (a `password` inside a nested block belongs to that block, not
+ * this one).
+ *
+ * Unlike [[topLevelAssignments]], which this backs, an attribute's value is
+ * captured in FULL however many lines it spans — which is what lets a caller
+ * compare `tags = {\n Env = "dev"\n}` between two trees instead of comparing
+ * the string `"{"` with itself.
+ */
+export function topLevelEntries(body: string): HclEntry[] {
+  const out: HclEntry[] = [];
   let depth = 0;
   let atStmtStart = true;
   for (let i = 0; i < body.length; i++) {
@@ -517,17 +577,84 @@ export function topLevelAssignments(body: string): HclAssignment[] {
       const name = body.slice(i, j);
       let k = j;
       while (k < body.length && (body[k] === " " || body[k] === "\t")) k++;
+      const bodyLine = lineOf(body, i);
       // `=` but not `==` — an equality inside a bare expression is not an assignment.
       if (body[k] === "=" && body[k + 1] !== "=") {
-        const eol = body.indexOf("\n", k);
-        const value = body.slice(k + 1, eol === -1 ? body.length : eol).trim();
-        out.push({ name, value, bodyLine: lineOf(body, i) });
+        const span2 = valueEnd(body, k + 1);
+        out.push({
+          name,
+          kind: "attr",
+          value: body.slice(k + 1, span2.end + 1).trim(),
+          bodyLine,
+          complete: span2.complete,
+        });
+        i = span2.end;
+        atStmtStart = false;
+        continue;
+      }
+      if (body[k] === "{") {
+        const matched = matchBraceBody(body, k);
+        out.push({
+          name,
+          kind: "block",
+          value: matched?.text ?? body.slice(k + 1),
+          bodyLine,
+          complete: matched !== null,
+        });
+        // depth is left alone: the whole block is consumed here, so the walker
+        // resumes AFTER it rather than counting its way back out.
+        i = matched ? matched.end : body.length;
+        atStmtStart = false;
+        continue;
+      }
+      if (body[k] === '"' && name === "dynamic") {
+        const labelEnd = body.indexOf('"', k + 1);
+        if (labelEnd !== -1) {
+          out.push({
+            name: body.slice(k + 1, labelEnd),
+            kind: "dynamic",
+            value: null,
+            bodyLine,
+            complete: true,
+          });
+        }
       }
       i = j - 1;
       atStmtStart = false;
       continue;
     }
     atStmtStart = false;
+  }
+  return out;
+}
+
+/**
+ * Top-level `name = value` assignments in a block body, string/comment/heredoc-
+ * aware and depth-0 only (a `password` inside a nested block belongs to that
+ * block, not this one). Nested BLOCKS are ignored here — use `parseBlocks` on the
+ * body for those.
+ *
+ * The value is captured raw to the end of its line, which is right for the
+ * single-line assignments every rule here inspects (`password = var.x`,
+ * `prevent_destroy = true`). A multi-line value (a list or object literal
+ * spanning lines) is captured only as far as its first line; no rule asserts on
+ * such a value, and each is written to skip what it cannot read.
+ */
+export function topLevelAssignments(body: string): HclAssignment[] {
+  const out: HclAssignment[] = [];
+  for (const entry of topLevelEntries(body)) {
+    if (entry.kind !== "attr" || entry.value === null) continue;
+    // FIRST LINE ONLY, preserving this function's long-standing contract (see
+    // the note above). [[topLevelEntries]] now reads the whole value, but every
+    // rule built on this one was written against the truncated form and asserts
+    // on single-line values; widening it here would change seven rules at once.
+    // A caller that wants the full value calls the entries walker directly.
+    const nl = entry.value.indexOf("\n");
+    out.push({
+      name: entry.name,
+      value: (nl === -1 ? entry.value : entry.value.slice(0, nl)).trim(),
+      bodyLine: entry.bodyLine,
+    });
   }
   return out;
 }

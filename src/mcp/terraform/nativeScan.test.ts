@@ -69,7 +69,7 @@ const LEGACY_S3_TF = `resource "aws_s3_bucket" "data" {\n  bucket = "b"\n  acl  
  * accidental extra finding, which is most of what these tests are for.
  */
 const WELL_FORMED_ROOT = `terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
 
   required_providers {
     aws = {

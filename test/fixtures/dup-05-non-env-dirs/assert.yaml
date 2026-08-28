@@ -1,0 +1,45 @@
+suite: DUP
+intent: >
+  tenants/acme and tenants/globex declare the same two resources. Neither path
+  contains an environment token, and there is no `dev`, `staging` or `prod`
+  anywhere in the tree.
+
+  The engine must group them anyway, because the grouping is derived from the
+  SHAPE the directories declare, not from what they are called. `pattern: null`
+  is the assertion: there is no twin label to attach, and the group exists
+  regardless.
+
+detect:
+  consolidation_candidates:
+    - members: [tenants/acme, tenants/globex]
+      # No environment tokens in these paths, so no twin label — and the group
+      # is formed all the same.
+      pattern: null
+      resources: [aws_s3_bucket.assets, aws_s3_bucket_versioning.assets]
+      variables: [bucket]
+      module_body_values:
+        - aws_s3_bucket_versioning.assets.bucket
+        - aws_s3_bucket_versioning.assets.versioning_configuration
+      expected_moves:
+        - dir: tenants/acme
+          moves:
+            - { from: aws_s3_bucket.assets, to: module.assets.aws_s3_bucket.assets }
+            - {
+                from: aws_s3_bucket_versioning.assets,
+                to: module.assets.aws_s3_bucket_versioning.assets,
+              }
+
+expect:
+  refactor: proven
+
+oracles: [O2, O5]
+
+notes: >
+  This fixture is the reason the grouper is not built on `detectEnvironmentTwins`.
+  That function matches PATH NAMES against a fixed `ENV_TOKENS` list and never
+  reads a file, so it fails in both directions at once: it would miss
+  `tenants/acme` entirely, and it would happily pair a `test/` directory with
+  `prod/` on the strength of their names while their contents had nothing in
+  common. Twin detection is now attached to a content-derived group as a
+  corroborating label — which is also the first time a twin claim in this engine
+  has anything behind it.

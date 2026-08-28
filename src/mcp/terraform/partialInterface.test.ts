@@ -42,7 +42,7 @@ variable "tags" {
 };
 
 const ROOT_HEADER = `terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
 }
 
 provider "aws" {

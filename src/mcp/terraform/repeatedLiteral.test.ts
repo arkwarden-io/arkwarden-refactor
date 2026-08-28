@@ -54,7 +54,7 @@ describe("hoistableLiterals — what counts as a value", () => {
     // `required_providers` and `backend` outright, so `version = local.x` does
     // not load. A local proposed here breaks the configuration.
     const hcl = `terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
   required_providers {
     aws = {
       source  = "hashicorp/aws"

@@ -921,6 +921,12 @@ const THEME_LOCKED: ReadonlyMap<string, string> = new Map([
   ["missing-required-version", "patch-currency"],
   ["missing-required-providers", "patch-currency"],
   ["unpinned-provider-version", "patch-currency"],
+  // the core CLI's constraint, held to the same boundary as the providers' —
+  // same lock, same theme, same reason.
+  ["unpinned-required-version", "patch-currency"],
+  // a superseded type is patch-currency in the same sense as the v4-split rule:
+  // the ecosystem moved, the code did not.
+  ["superseded-resource-type", "patch-currency"],
 ]);
 
 /** the bare rule id, with any `<source>:` namespace stripped. */

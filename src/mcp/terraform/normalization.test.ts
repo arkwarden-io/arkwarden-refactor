@@ -110,11 +110,36 @@ describe("findLegacyBlockAssignments", () => {
     expect(findLegacyBlockAssignments(`  config = {\n`)).toEqual([]);
     expect(findLegacyBlockAssignments(`  lifecycle {\n  }\n`)).toEqual([]);
   });
+
+  it("does NOT flag a genuine `config` BLOCK on a type where it is one", () => {
+    // google_composer_environment's `config` is a real nested block, not a map
+    // argument — the bare name match used to report it as legacy syntax, and
+    // "rewriting" it to `config = {` would break the resource. The enclosing
+    // block type is part of the match precisely for this case.
+    const hcl = `resource "google_composer_environment" "test" {
+  name   = "example"
+  config {
+    node_count = 3
+  }
+}`;
+    expect(findLegacyBlockAssignments(hcl)).toEqual([]);
+  });
+
+  it("requires the enclosing type even for `vars` — a bare match is never enough", () => {
+    expect(
+      findLegacyBlockAssignments(`resource "unrelated_thing" "x" {\n  vars {\n  }\n}`),
+    ).toEqual([]);
+    const sites = findLegacyBlockAssignments(
+      `data "template_file" "init" {\n  vars {\n    port = 80\n  }\n}`,
+    );
+    expect(sites).toHaveLength(1);
+    expect(sites[0]).toMatchObject({ line: 2, after: "vars = {" });
+  });
 });
 
 describe("scanNormalizations", () => {
   it("merges both kinds in line order", () => {
-    const hcl = `vars {\n}\nx = "\${var.y}"`;
+    const hcl = `data "template_file" "a" {\n  vars {\n  }\n  x = "\${var.y}"\n}`;
     const kinds = scanNormalizations(hcl).map((s) => s.kind);
     expect(kinds).toEqual(["legacy_block_assignment", "redundant_interpolation"]);
   });
@@ -193,7 +218,7 @@ describe("legacy-interpolation / legacy-block-assignment (the native rules)", ()
 
   it("reports the legacy map-argument block form", () => {
     expect(
-      ids([{ path: "main.tf", hcl: `provisioner "x" {\n  vars {\n    a = 1\n  }\n}` }]),
+      ids([{ path: "main.tf", hcl: `data "template_file" "x" {\n  vars {\n    a = 1\n  }\n}` }]),
     ).toEqual(["legacy-block-assignment"]);
   });
 
@@ -252,12 +277,17 @@ describe("legacy-interpolation / legacy-block-assignment (the native rules)", ()
     // "individually addressable and independently suppressible" is the point of
     // promoting a detector to a rule; one id covering both would defeat it.
     expect(
-      ids([{ path: "main.tf", hcl: `${inMap()}\nprovisioner "p" {\n  vars {\n    b = 1\n  }\n}` }]),
+      ids([
+        {
+          path: "main.tf",
+          hcl: `${inMap()}\ndata "template_file" "p" {\n  vars {\n    b = 1\n  }\n}`,
+        },
+      ]),
     ).toEqual(["legacy-block-assignment", "legacy-interpolation"]);
   });
 
   it("emits in a fixed order regardless of which site appears first", () => {
-    const block = `provisioner "p" {\n  vars {\n    b = 1\n  }\n}`;
+    const block = `data "template_file" "p" {\n  vars {\n    b = 1\n  }\n}`;
     const first = scanNormalizationRules([{ path: "main.tf", hcl: `${block}\n${inMap()}` }]);
     const second = scanNormalizationRules([{ path: "main.tf", hcl: `${inMap()}\n${block}` }]);
     expect(first.map((c) => c.rule_id)).toEqual(second.map((c) => c.rule_id));

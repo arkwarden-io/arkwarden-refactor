@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addressKey, isModuleAddress } from "#app/mcp/terraform/refactor/addresses";
 import { generateMovedBlocks, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 
 describe("parseMovedBlocks", () => {
@@ -66,6 +67,36 @@ describe("generateMovedBlocks", () => {
     expect(expected_moves).toEqual([
       { from: "module.old.aws_vpc.main", to: "module.network.aws_vpc.main" },
     ]);
+  });
+
+  it("survives a module instance key containing a DOT", () => {
+    // `[^.]+` split the quoted key in half and produced the leaf
+    // `west"].aws_s3_bucket.b` — a moved block pointing at an address no
+    // configuration declares.
+    const { expected_moves } = generateMovedBlocks(
+      ['module.env["eu.west"].aws_s3_bucket.b'],
+      "storage",
+    );
+    expect(expected_moves).toEqual([
+      { from: 'module.env["eu.west"].aws_s3_bucket.b', to: "module.storage.aws_s3_bucket.b" },
+    ]);
+  });
+});
+
+// --- address helpers (bracket-aware) ------------------------------------------
+
+describe("addressKey / isModuleAddress with bracketed keys", () => {
+  it("addressKey strips keyed module hops, dots in the key included", () => {
+    expect(addressKey('module.env["eu.west"].aws_db_instance.main[0]')).toBe(
+      "aws_db_instance.main",
+    );
+    expect(addressKey("module.db.aws_db_instance.main")).toBe("aws_db_instance.main");
+  });
+
+  it("isModuleAddress recognises keyed module calls", () => {
+    expect(isModuleAddress('module.env["eu.west"]')).toBe(true);
+    expect(isModuleAddress('module.env["eu.west"].module.db')).toBe(true);
+    expect(isModuleAddress('module.env["eu.west"].aws_s3_bucket.b')).toBe(false);
   });
 });
 

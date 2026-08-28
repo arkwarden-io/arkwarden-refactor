@@ -33,6 +33,7 @@ vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
 });
 
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { TerraformEquivalenceCheckTool } from "#app/mcp/terraform/tools/equivalenceCheck";
 import { TerraformGenerateMovedTool } from "#app/mcp/terraform/tools/generateMoved";
 import { initToolState } from "#app/toolState";
@@ -172,6 +173,74 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
     expect(ctx.toolState.scanSession?.refactorEquivalence).toBeDefined();
   });
 
+  it("BLOCKS a consolidation that swapped two environments' inputs", async () => {
+    // The §2 failure mode nothing else here can see: identical resource set,
+    // identical argument names, complete `moved {}` blocks, and — since each
+    // root still declares exactly one bucket — a clean plan too. The apply
+    // destroys prod.
+    const { dir, baseSha } = makeRepo({
+      "env/dev/main.tf": `resource "aws_s3_bucket" "logs" { bucket = "acme-dev-logs" }\n`,
+      "env/prod/main.tf": `resource "aws_s3_bucket" "logs" { bucket = "acme-prod-logs" }\n`,
+    });
+    const call = (bucket: string) => `module "logging" {
+  source = "../../modules/logging"
+  bucket = "${bucket}"
+}
+moved { from = aws_s3_bucket.logs  to = module.logging.aws_s3_bucket.logs }
+`;
+    writeFiles(dir, {
+      "env/dev/main.tf": call("acme-prod-logs"),
+      "env/prod/main.tf": call("acme-dev-logs"),
+      "modules/logging/main.tf": `variable "bucket" { type = string }
+resource "aws_s3_bucket" "logs" { bucket = var.bucket }
+`,
+    });
+    const ctx = localCtx(dir, baseSha);
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+
+    // every keys-free invariant passes...
+    expect(out.resource_set_equivalent).toBe(true);
+    expect(out.arg_names_equivalent).toBe(true);
+    expect(out.moves_exhaustive).toBe(true);
+    // ...and the value check is what refuses it.
+    expect(out.values_preserved).toBe(false);
+    expect(out.equivalent).toBe(false);
+    expect(out.value_mismatches).toHaveLength(2);
+    // established, not merely unsettled: both values were read as text.
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.verdict).toBe("declined");
+    expect((out.reasons as string[]).some((r) => r.includes("the value CHANGED"))).toBe(true);
+  });
+
+  it("proves the same consolidation once each root gets its OWN value back", async () => {
+    const { dir, baseSha } = makeRepo({
+      "env/dev/main.tf": `resource "aws_s3_bucket" "logs" { bucket = "acme-dev-logs" }\n`,
+      "env/prod/main.tf": `resource "aws_s3_bucket" "logs" { bucket = "acme-prod-logs" }\n`,
+    });
+    const call = (bucket: string) => `module "logging" {
+  source = "../../modules/logging"
+  bucket = "${bucket}"
+}
+moved { from = aws_s3_bucket.logs  to = module.logging.aws_s3_bucket.logs }
+`;
+    writeFiles(dir, {
+      "env/dev/main.tf": call("acme-dev-logs"),
+      "env/prod/main.tf": call("acme-prod-logs"),
+      "modules/logging/main.tf": `variable "bucket" { type = string }
+resource "aws_s3_bucket" "logs" { bucket = var.bucket }
+`,
+    });
+    const ctx = localCtx(dir, baseSha);
+    const fn = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await fn({});
+
+    expect(out.values_preserved).toBe(true);
+    expect(out.value_mismatches).toEqual([]);
+    // ONE module, TWO roots, one proof — the whole point of the shared-module
+    // reading of §2.
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.values_verified).toBe(2);
+  });
+
   it("proves a b.1 relocation into an org-repo git module from what init fetched", async () => {
     const gitSource = "git::https://github.com/acme/terraform-modules.git//s3?ref=abc123";
     const moduleContent = `resource "aws_s3_bucket" "logs" {}
@@ -225,6 +294,76 @@ moved { from = aws_s3_bucket.logs  to = module.s3.aws_s3_bucket.logs }
     // removed and the proof declines. Fail-safe, exactly the old behaviour.
     expect(out.resource_set_equivalent).toBe(false);
     expect(out.equivalent).toBe(false);
+  });
+
+  describe("plan-pair corroboration (the layer above the keys-free floor)", () => {
+    // a complete, statically-proven relocation — the floor says `equivalent`.
+    const provenRelocation = () => {
+      const beforeMain = `resource "aws_s3_bucket" "logs" {}\n`;
+      const { dir, baseSha } = makeRepo({ "main.tf": beforeMain });
+      writeFiles(dir, {
+        "main.tf": `module "storage" { source = "./modules/storage" }
+moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
+`,
+        "modules/storage/main.tf": beforeMain,
+      });
+      return { dir, baseSha };
+    };
+
+    const emptyPairs = {
+      moves: [],
+      ambiguous: [],
+      unmatchedCreates: [],
+      unmatchedDeletes: [],
+    };
+
+    it("DECLINES when a real plan of the same tree shows a create the static read missed", async () => {
+      const { dir, baseSha } = provenRelocation();
+      const ctx = localCtx(dir, baseSha);
+      // the plan saw this exact tree, and it says a resource is being created —
+      // the static reading cannot see that, which is the whole point of layering.
+      ctx.toolState.scanSession = {
+        lastPlanPairs: {
+          fingerprint: workingTreeFingerprint(readWorkingTree(dir)),
+          pairs: { ...emptyPairs, unmatchedCreates: ["aws_s3_bucket.extra"] },
+        },
+      };
+      const out = await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+
+      expect(out.plan_corroborated).toBe(true);
+      expect(out.equivalent).toBe(false);
+      expect(ctx.toolState.scanSession?.refactorEquivalence?.verdict).toBe("declined");
+      expect(ctx.toolState.scanSession?.refactorEquivalence?.plan_corroborated).toBe(true);
+    });
+
+    it("IGNORES a pairing whose tree fingerprint no longer matches", async () => {
+      const { dir, baseSha } = provenRelocation();
+      const ctx = localCtx(dir, baseSha);
+      // the agent edited after planning: this pairing describes code that is no
+      // longer there, and folding it in would decline a refactor on evidence
+      // about a different tree.
+      ctx.toolState.scanSession = {
+        lastPlanPairs: {
+          fingerprint: "stale-tree-digest",
+          pairs: { ...emptyPairs, unmatchedCreates: ["aws_s3_bucket.extra"] },
+        },
+      };
+      const out = await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+
+      expect(out.plan_corroborated).toBe(false);
+      // the static floor stands on its own — the relocation is still proven.
+      expect(out.resource_set_equivalent).toBe(true);
+      expect(out.moves_exhaustive).toBe(true);
+    });
+
+    it("reports plan_corroborated: false when no plan ran at all", async () => {
+      const { dir, baseSha } = provenRelocation();
+      const out = await (
+        TerraformEquivalenceCheckTool(localCtx(dir, baseSha)).execute as unknown as ToolFn
+      )({});
+      expect(out.plan_corroborated).toBe(false);
+      expect(out.moves_exhaustive).toBe(true);
+    });
   });
 
   it("degrades to a no_baseline skip when the run-start commit is unknown", async () => {

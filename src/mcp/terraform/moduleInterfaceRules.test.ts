@@ -13,7 +13,7 @@ const ids = (files: SourceFile[]) =>
 
 /** a root: configures a provider, so the documentation rules stay silent on it. */
 const ROOT = `terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
 
   required_providers {
     aws = {

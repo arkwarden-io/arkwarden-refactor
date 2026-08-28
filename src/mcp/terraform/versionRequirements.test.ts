@@ -10,9 +10,11 @@ const ids = (files: SourceFile[]) =>
     .map((c) => c.rule_id.replace("infraweaver:", ""))
     .sort();
 
-/** a conforming root: provider configured, both requirements declared, pinned. */
+/** a conforming root: provider configured, both requirements declared, pinned.
+ *  `~> 1.9`, not `>= 1.9.0` — the core constraint is held to the same one-major
+ *  boundary as the providers' (unpinned-required-version). */
 const CONFORMING = `terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
 
   required_providers {
     aws = {
@@ -118,17 +120,25 @@ describe("missing-required-version / missing-required-providers", () => {
     // scan would report the second file as missing what the first declares.
     expect(
       ids([
-        { path: "versions.tf", hcl: `terraform {\n  required_version = ">= 1.9.0"\n}` },
+        { path: "versions.tf", hcl: `terraform {\n  required_version = "~> 1.9"\n}` },
         { path: "main.tf", hcl: `provider "aws" {}` },
       ]),
     ).toEqual(["missing-required-providers"]);
+  });
+
+  it("a required_version OUTSIDE any terraform block does not satisfy presence", () => {
+    // Terraform only honours the argument inside a `terraform {}` block; a
+    // stray top-level assignment satisfied the old whole-file regex.
+    expect(
+      ids([{ path: "main.tf", hcl: `required_version = "~> 1.9"\nprovider "aws" {}` }]),
+    ).toEqual(["missing-required-providers", "missing-required-version"]);
   });
 
   it("anchors a missing declaration on the terraform block when one exists", () => {
     const [concern] = scanVersionRequirements([
       {
         path: "main.tf",
-        hcl: `# a comment\n\nterraform {\n  required_version = ">= 1.9.0"\n}\n\nprovider "aws" {}`,
+        hcl: `# a comment\n\nterraform {\n  required_version = "~> 1.9"\n}\n\nprovider "aws" {}`,
       },
     ]);
     expect(concern?.rule_id).toBe("infraweaver:missing-required-providers");
@@ -151,7 +161,7 @@ describe("unpinned-provider-version", () => {
     {
       path: "main.tf",
       hcl: `terraform {
-  required_version = ">= 1.9.0"
+  required_version = "~> 1.9"
 
   required_providers {
     aws = {
@@ -209,5 +219,61 @@ provider "aws" {}`,
     ]);
     expect(concern?.evidence).toContain("the repository root");
     expect(concern?.evidence).not.toContain("``");
+  });
+});
+
+describe("unpinned-required-version", () => {
+  const withCore = (constraint: string): SourceFile[] => [
+    {
+      path: "main.tf",
+      hcl: `terraform {
+  required_version = "${constraint}"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+provider "aws" {}`,
+    },
+  ];
+
+  it.each(["~> 1.9", "~> 1", "1.9.5", ">= 1.5, < 2.0"])(
+    "%s is confined to one major, so it is NOT reported",
+    (constraint) => {
+      expect(ids(withCore(constraint))).toEqual([]);
+    },
+  );
+
+  it.each([">= 0.12", ">= 1.5", "> 1.0"])(
+    "%s admits more than one major of the CLI, so it IS reported",
+    (constraint) => {
+      // the audit's headline case: `>= 0.12` passed "present and pinned" while
+      // pinning nothing — presence was the whole test.
+      expect(ids(withCore(constraint))).toEqual(["unpinned-required-version"]);
+    },
+  );
+
+  it("anchors on the required_version line and quotes the constraint", () => {
+    const [concern] = scanVersionRequirements(withCore(">= 0.12"));
+    expect(concern?.rule_id).toBe("infraweaver:unpinned-required-version");
+    expect(concern?.location).toEqual({ file: "main.tf", line: 2 });
+    expect(concern?.evidence).toContain(`required_version = ">= 0.12"`);
+  });
+
+  it("does not judge a value that is not a plain string constraint", () => {
+    // an expression is not judged — the rule refuses on what it establishes,
+    // and presence is still satisfied.
+    expect(
+      ids([
+        {
+          path: "main.tf",
+          hcl: `terraform {\n  required_version = var.tf_version\n  required_providers {\n    aws = { source = "hashicorp/aws", version = "~> 5.0" }\n  }\n}\nprovider "aws" {}`,
+        },
+      ]),
+    ).toEqual([]);
   });
 });

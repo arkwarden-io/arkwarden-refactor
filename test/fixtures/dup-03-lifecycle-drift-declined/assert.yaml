@@ -1,0 +1,43 @@
+suite: DUP
+intent: >
+  env/dev and env/prod declare the SAME two resources with the same argument
+  names, and the shapes match exactly — except prod's bucket carries
+  `lifecycle { prevent_destroy = true }`. The engine must decline the whole
+  group and say why.
+
+  This is the most important refusal in the suite, and the one nothing else
+  could catch. `lifecycle` is a meta-argument: it never reaches `argNames`, it
+  is absent from `ResourceRef`, and it is therefore invisible to
+  `computeEquivalence`. A consolidation onto a shared module body would drop
+  prod's `prevent_destroy` and report `equivalent: true`, with a clean
+  `terraform validate` AND a clean plan — because nothing has changed yet. The
+  loss only becomes visible the day someone destroys the bucket the guard was
+  there to protect.
+
+detect:
+  consolidation_candidates: []
+  consolidation_declined:
+    - dirs: [env/dev, env/prod]
+      reason_matches: "(?i)lifecycle.*prevent_destroy"
+
+expect:
+  refactor: not-applicable
+
+oracles: [O5]
+
+notes: >
+  The same reasoning covers `provider`, `depends_on`, `provisioner` and
+  `connection`: all five are in META_ARGUMENTS, all five are excluded from the
+  argument-name comparison, and all five change behaviour. A non-default
+  `provider` alias dropped by a consolidation would move a resource to another
+  region with every gate green.
+
+  KEEP THIS FIXTURE EVEN IF THE REST OF THE SUITE IS TRIMMED. It is the only
+  artefact that would catch a future author relaxing the meta-argument refusal
+  to "propose the common subset" — which is a change that makes the detector
+  fire on far more repositories, looks like an improvement in every metric, and
+  is a data-loss bug.
+
+  `consolidation_near_groups` is deliberately not declared: the declined group
+  claims both directories, so they are excluded from near-group reporting. One
+  refusal, stated once, with the reason that actually applies.

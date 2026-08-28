@@ -3,7 +3,7 @@
 Almost everything Infraweaver reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Sixteen findings are the exception, because no upstream scanner can produce them. They carry
+Eighteen findings are the exception, because no upstream scanner can produce them. They carry
 `source: infraweaver` and a `rule_id` of `infraweaver:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -317,7 +317,7 @@ claim is worse than citing nothing.
 
 ---
 
-## `missing-required-version` / `missing-required-providers` / `unpinned-provider-version` — band `verified`
+## `missing-required-version` / `missing-required-providers` / `unpinned-provider-version` / `unpinned-required-version` — band `verified`
 
 These were tflint's job, and tflint is **off by default** — so a repository with no version
 constraints at all produced no finding on a default run. Promoting them makes them individually
@@ -329,6 +329,7 @@ not have licensed on.
 | `missing-required-version` | a root declares no `required_version` in any of its `.tf` files |
 | `missing-required-providers` | a root declares no `required_providers` block |
 | `unpinned-provider-version` | a declared provider has no `version`, or one admitting more than one major |
+| `unpinned-required-version` | a root's `required_version` admits more than one Terraform major |
 
 ### Why `~> 5.0` is not reported
 
@@ -338,6 +339,18 @@ reading the rule. `>= 4.0`, `>= 4.0, < 6.0` and a missing `version` all admit mo
 so a later `init` can install a new major with no commit in the repository. That is the same test
 the push guardrail applies when it refuses a constraint change, deliberately: one definition of
 "pinned" across detection and enforcement, or the two disagree about the same file.
+
+### The core CLI's constraint is held to the same boundary
+
+`unpinned-required-version` applies the *same* `spansMajors` test to `required_version` that
+`unpinned-provider-version` applies to a provider's. `>= 0.12` and `>= 1.5` are reported — a
+`terraform` binary from a later major can rewrite state in a format the previous one cannot read,
+which is not a difference a plan shows you beforehand. `~> 1.9` is not reported, for the reason
+above: one major is a pin.
+
+A non-string value is **not judged**. `required_version` is almost always a literal, but the
+expression forms exist, and reporting one as unpinned would be asserting something about a value
+this rule did not read.
 
 ### Scope, and the fallback that matters
 
@@ -358,12 +371,45 @@ not re-derived. See their section for the contradiction that made it shared.
 
 ### Theme lock
 
-All three are pinned to `patch-currency`, for the **opposite** reason to the S3 rule above: they do
+All four are pinned to `patch-currency`, for the **opposite** reason to the S3 rule above: they do
 not over-match, they match nothing. Their evidence talks about `required_version`,
 `required_providers` and version constraints, none of which appear in any signal list — so without
 a lock each finding would reach a compliance report citing no control at all. `patch-currency` is
 the right home rather than the nearest: an unconstrained dependency is precisely a software-currency
 control question (Cyber Essentials *Security Update Management*, CIS 7.3, NCSC Principle 5).
+
+---
+
+## `superseded-resource-type` — band `advisory`
+
+The ecosystem replaced a resource type and the code did not follow. Three, deterministically:
+
+| Written | Superseded by |
+| --- | --- |
+| `aws_launch_configuration` | `aws_launch_template` |
+| `aws_elb` | `aws_lb` |
+| `data "template_file"` | the built-in `templatefile()` function |
+
+### Why a static list and not the provider schema
+
+A superseded type is not a *deprecated* one: the provider still accepts all three, so nothing in
+the schema marks them. Deprecation in this ecosystem is announced in documentation and release
+notes, which no schema read can reach. A hand-maintained list of three is honest about that — it
+says exactly what it knows, and a type it has never heard of produces no finding rather than a
+guess. Verified against the current AWS provider documentation when written; extending it is a
+one-line change with a test.
+
+### Why advisory, and why detection only
+
+Every one of these is a **replacement**, not a rewrite: swapping `aws_elb` for `aws_lb` destroys
+the load balancer and creates a different one, and `template_file` → `templatefile()` changes
+where the rendering happens. So the rule reports and the ModernizeDeprecated flow cites the rule id
+rather than reading the tree for itself — but no automatic fix is offered, because there is no
+behaviour-preserving one. The same reasoning as `deprecated-s3-bucket-argument`, and the same
+stopping point.
+
+Theme-locked to `patch-currency`, in the same sense as the S3 v4-split rule: the ecosystem moved,
+the code did not.
 
 ---
 
@@ -515,15 +561,15 @@ than the PR's own head. Raising it hides findings, and "can hide a finding" — 
 
 ## Compliance mapping
 
-Ten of the sixteen map through the crosswalk like any other finding; the six `style` rules
+Twelve of the eighteen map through the crosswalk like any other finding; the six `style` rules
 deliberately map to nothing, for the reason their own section gives. `secret-persisted-to-state` lands on the
 existing `secrets-management` theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`); the two governance rules
 land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`), as do the two dialect rules — a tree no
 binary can apply, and a file the runner never loads, are both cases where the declared baseline is
-not what gets deployed; `deprecated-state-locking`, `deprecated-s3-bucket-argument` and the three
-version-requirement rules all land on `patch-currency` (`SI-2`, `SA-22`) — a mechanism with an
+not what gets deployed; `deprecated-state-locking`, `deprecated-s3-bucket-argument`, `superseded-resource-type` and the
+four version-requirement rules all land on `patch-currency` (`SI-2`, `SA-22`) — a mechanism with an
 announced end date is exactly what `SA-22` (unsupported components) is for, and a dependency whose
-version you do not control is the same question asked earlier. Four of those five are pinned to the
+version you do not control is the same question asked earlier. Six of those seven are pinned to the
 theme rather than matched into it, for the two opposite reasons their own sections give. Each fans
 out to CSF 2.0, the DORA RTS and the NCSC CAF automatically through the 800-53 spine.
 

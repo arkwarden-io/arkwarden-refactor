@@ -22,12 +22,47 @@ export function normaliseAddress(addr: string): string {
     .replace(/\s+/g, " ");
 }
 
+/**
+ * One module hop, bracket-aware: `module.<name>` with an optional
+ * `[index]`/`["key"]` on the call. `[^.[]+` (not `[^.]+`) is the load-bearing
+ * character class — a quoted instance key can contain a dot
+ * (`module.env["eu.west"]`), and a class that stops at the first dot splits the
+ * key in half, producing a leaf like `west"].aws_s3_bucket.b`.
+ */
+const MODULE_HOP = String.raw`module\.[^.[]+(?:\[[^\]]*\])?`;
+
+/** strip leading `module.X.` / `module.X["key"].` hops off an address. */
+export function stripModuleHops(address: string): string {
+  return address.replace(new RegExp(`^(?:${MODULE_HOP}\\.)+`), "");
+}
+
+/**
+ * The module CALL NAMES an address passes through, outermost first, with any
+ * instance key dropped: `module.env["dev"].module.data.aws_s3_bucket.this` →
+ * `["env", "data"]`.
+ *
+ * Shares `MODULE_HOP` with the strippers deliberately. A caller that needs to
+ * WALK the calls (rather than discard them) was otherwise obliged to write a
+ * second hop pattern, and two readings of "where does one hop end" is exactly
+ * the disagreement this file exists to prevent.
+ */
+export function moduleHops(address: string): string[] {
+  const hops: string[] = [];
+  const re = new RegExp(`^(${MODULE_HOP})\\.`);
+  let rest = normaliseAddress(address);
+  for (;;) {
+    const m = re.exec(rest);
+    if (m?.[1] === undefined) return hops;
+    hops.push(m[1].slice("module.".length).replace(/\[[^\]]*\]$/, ""));
+    rest = rest.slice(m[0].length);
+  }
+}
+
 /** the leaf `<type>.<name>` of an address, stripping leading `module.X.` hops and
  * any `[index]`/`["key"]` instance suffix. `module.db.aws_db_instance.main[0]`
  * → `aws_db_instance.main`. */
 export function addressKey(address: string): string {
-  const noModules = address.replace(/^(?:module\.[^.]+\.)+/, "");
-  return noModules.replace(/\[[^\]]*\]$/, "");
+  return stripModuleHops(address).replace(/\[[^\]]*\]$/, "");
 }
 
 /** a resource's globally-unique identity. An address is only unique inside its
@@ -50,5 +85,5 @@ export function stripIndices(address: string): string {
  *  move it would look like N uncovered relocations and hard-fail a change that
  *  is entirely correct. */
 export function isModuleAddress(address: string): boolean {
-  return /^module\.[^.]+(?:\.module\.[^.]+)*$/.test(address);
+  return new RegExp(`^${MODULE_HOP}(?:\\.${MODULE_HOP})*$`).test(address);
 }

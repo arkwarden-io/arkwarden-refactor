@@ -9,6 +9,7 @@ import {
   parseBlocks,
   stripTrailingComment,
   topLevelAssignments,
+  topLevelEntries,
 } from "#app/mcp/terraform/hcl";
 
 // This module is the substrate every native rule reads through. A bug here does
@@ -121,6 +122,82 @@ describe("topLevelAssignments", () => {
   it("does not descend into a bracketed list's contents", () => {
     const body = `\n  events = [after_create, after_update]\n  actions = [action.a.b]\n`;
     expect(topLevelAssignments(body).map((x) => x.name)).toEqual(["events", "actions"]);
+  });
+
+  it("still truncates a multi-line value at its first line — the contract seven rules rely on", () => {
+    // topLevelEntries reads the whole value now; this wrapper must not, or the
+    // rules built on it would start asserting on text they never saw before.
+    const body = `\n  tags = {\n    Env = "dev"\n  }\n  name = "x"\n`;
+    expect(topLevelAssignments(body)).toEqual([
+      { name: "tags", value: "{", bodyLine: 2 },
+      { name: "name", value: '"x"', bodyLine: 5 },
+    ]);
+  });
+
+  it("keeps a heredoc opener as the value, not the empty string", () => {
+    // the heredoc IS the value; an earlier draft of the shared walker treated it
+    // like a comment and ended the value before it, which silently produced
+    // `password_wo = ` in a proposed rewrite.
+    const body = `\n  data = <<EOF\nsecret\nEOF\n`;
+    expect(topLevelAssignments(body)[0]).toEqual({ name: "data", value: "<<EOF", bodyLine: 2 });
+  });
+});
+
+describe("topLevelEntries", () => {
+  it("reads a multi-line object value in full", () => {
+    const body = `\n  tags = {\n    Env = "dev"\n    Team = "core"\n  }\n`;
+    const [entry] = topLevelEntries(body);
+    expect(entry).toMatchObject({ name: "tags", kind: "attr", complete: true, bodyLine: 2 });
+    expect(entry?.value).toBe('{\n    Env = "dev"\n    Team = "core"\n  }');
+  });
+
+  it("reads a multi-line list, and a call whose parenthesis spans the lines", () => {
+    const body = `\n  a = [\n    1,\n    2,\n  ]\n  b = merge(\n    var.x,\n    { y = 1 },\n  )\n`;
+    const entries = topLevelEntries(body);
+    expect(entries.map((e) => e.name)).toEqual(["a", "b"]);
+    expect(entries[0]?.value).toBe("[\n    1,\n    2,\n  ]");
+    expect(entries[1]?.value).toBe("merge(\n    var.x,\n    { y = 1 },\n  )");
+    expect(entries.every((e) => e.complete)).toBe(true);
+  });
+
+  it("reads a heredoc value whole", () => {
+    const body = `\n  script = <<EOF\nline one\nline two\nEOF\n  after = 1\n`;
+    const entries = topLevelEntries(body);
+    expect(entries.map((e) => e.name)).toEqual(["script", "after"]);
+    expect(entries[0]?.value).toBe("<<EOF\nline one\nline two\nEOF");
+  });
+
+  it("is not fooled by a closing brace inside a string", () => {
+    const body = `\n  tags = {\n    Pattern = "}"\n  }\n  after = 1\n`;
+    const entries = topLevelEntries(body);
+    expect(entries.map((e) => e.name)).toEqual(["tags", "after"]);
+    expect(entries[0]?.value).toBe('{\n    Pattern = "}"\n  }');
+  });
+
+  it("stops an attribute value at a trailing comment, but not at one inside brackets", () => {
+    expect(topLevelEntries(`\n  a = 1 # why\n`)[0]?.value).toBe("1");
+    const nested = topLevelEntries(`\n  a = {\n    b = 1 # why\n  }\n`)[0];
+    expect(nested?.value).toBe("{\n    b = 1 # why\n  }");
+  });
+
+  it("distinguishes nested blocks and dynamic labels from attributes", () => {
+    const body = `\n  bucket = "x"\n  versioning {\n    status = "Enabled"\n  }\n  dynamic "ingress" {\n    for_each = var.rules\n  }\n`;
+    expect(topLevelEntries(body).map((e) => [e.name, e.kind])).toEqual([
+      ["bucket", "attr"],
+      ["versioning", "block"],
+      ["ingress", "dynamic"],
+    ]);
+    expect(topLevelEntries(body)[1]?.value).toBe('\n    status = "Enabled"\n  ');
+  });
+
+  it("reports an unterminated value as incomplete rather than guessing", () => {
+    const [entry] = topLevelEntries(`\n  tags = {\n    Env = "dev"\n`);
+    expect(entry).toMatchObject({ name: "tags", complete: false });
+  });
+
+  it("resumes cleanly after a nested block, without counting its way back out", () => {
+    const body = `\n  a = 1\n  nested {\n    inner = 2\n    deeper {\n      x = 3\n    }\n  }\n  b = 4\n`;
+    expect(topLevelEntries(body).map((e) => e.name)).toEqual(["a", "nested", "b"]);
   });
 });
 

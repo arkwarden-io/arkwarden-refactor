@@ -16,7 +16,7 @@
  */
 
 import { matchBraceBody } from "#app/mcp/terraform/hcl";
-import { normaliseAddress } from "#app/mcp/terraform/refactor/addresses";
+import { normaliseAddress, stripModuleHops } from "#app/mcp/terraform/refactor/addresses";
 
 export interface MovedBlock {
   from: string;
@@ -79,7 +79,10 @@ export function generateMovedBlocks(
   for (const raw of addresses) {
     const from = normaliseAddress(raw);
     if (!from) continue;
-    const leaf = from.replace(/^(?:module\.[^.]+\.)+/, "");
+    // bracket-aware: a quoted module instance key can contain a dot
+    // (`module.env["eu.west"].aws_s3_bucket.b`), so the strip is shared with
+    // [[addressKey]] rather than a second `[^.]+` here.
+    const leaf = stripModuleHops(from);
     moves.push({ from, to: `module.${toModule}.${leaf}` });
   }
   const hcl = moves.map((mv) => `moved {\n  from = ${mv.from}\n  to   = ${mv.to}\n}`).join("\n\n");

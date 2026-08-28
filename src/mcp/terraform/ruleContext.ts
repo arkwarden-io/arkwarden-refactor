@@ -1,7 +1,7 @@
 /**
  * What every native rule is handed, and the shape every native rule has.
  *
- * WHY THIS EXISTS. `NATIVE_RULES` declares sixteen rules with uniform metadata —
+ * WHY THIS EXISTS. `NATIVE_RULES` declares its rules with uniform metadata —
  * id, band, category, what the finding asserts and what it pointedly does not —
  * and that registry is the reason a rule cannot quietly promote itself into a
  * verdict it has no evidence for. Execution had no equivalent. The scan

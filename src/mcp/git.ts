@@ -10,6 +10,7 @@ import type { GitToolContext } from "#app/mcp/capabilityContext";
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
@@ -429,6 +430,13 @@ export function PushBranchTool(ctx: GitToolContext) {
       // rather than from a recorded tool result, so not calling
       // terraform_version_currency cannot bypass it.
       assertNoUnreviewedMajorBump(ctx);
+
+      // State-safety guardrail, EVERY guarded mode: refuse to push a diff that
+      // renames a resource address without a `moved {}` block or an
+      // `allow_replace` entry. Terraform applies a rename as a destroy and a
+      // create; the destroy gate above cannot see it without a plan, and the
+      // equivalence proof below covers only the two refactor modes.
+      assertNoUncoveredRename(ctx);
 
       // Refactor-mode guardrail: refuse to push if terraform_equivalence_check
       // could not prove the refactor preserves behaviour — most critically an

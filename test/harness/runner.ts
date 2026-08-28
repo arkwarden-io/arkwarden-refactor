@@ -21,12 +21,21 @@ import { attributeAddresses, attributePair } from "#app/mcp/terraform/refactor/a
 import type { EquivalenceResult } from "#app/mcp/terraform/refactor/equivalence";
 import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
 import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
+import type { SubstitutionResult } from "#app/mcp/terraform/refactor/substitution";
+import { verifyParameterSubstitution } from "#app/mcp/terraform/refactor/substitution";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import type { FixtureVerdict } from "./contract.ts";
 
 export interface StaticResult {
   verdict: FixtureVerdict;
+  /** the gate's answer — the keys-free proof AND the value check. Distinct from
+   *  `equivalence.equivalent`, which is the structural half alone: a fixture that
+   *  swaps two environments' inputs is structurally flawless and must still be
+   *  refused. */
+  equivalent: boolean;
   equivalence: EquivalenceResult;
+  /** did every relocated argument's VALUE survive being parameterised. */
+  substitution: SubstitutionResult;
   /** the `moved {}` blocks declared across the after tree. */
   movedBlocks: MovedBlock[];
   reasons: string[];
@@ -62,13 +71,34 @@ export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResu
     },
   );
 
+  // The VALUE half, which `computeEquivalence` structurally cannot reach: it
+  // compares argument NAMES, so a consolidation that hands prod's inputs to dev
+  // is equivalent by every check above. Driven by `expected_moves` so both halves
+  // speak about exactly the same relocations. See [[verifyParameterSubstitution]].
+  const substitution = verifyParameterSubstitution(before, after, equivalence.expected_moves);
+  const valuesPreserved = substitution.value_mismatches.length === 0;
+  const reasons = [...equivalence.reasons, ...substitution.reasons];
+
   const unchanged =
     before.length === after.length &&
     before.every((f, i) => f.path === after[i]?.path && f.hcl === after[i]?.hcl);
   const verdict: FixtureVerdict =
-    unchanged && equivalence.moves_detected === 0 ? "not-applicable" : equivalence.verdict;
+    unchanged && equivalence.moves_detected === 0
+      ? "not-applicable"
+      : // a mismatch is `declined`, never `unverifiable`: both values were read
+        // as text and they differ.
+        valuesPreserved
+        ? equivalence.verdict
+        : "declined";
 
-  return { verdict, equivalence, movedBlocks, reasons: equivalence.reasons };
+  return {
+    verdict,
+    equivalent: equivalence.equivalent && valuesPreserved,
+    equivalence,
+    substitution,
+    movedBlocks,
+    reasons,
+  };
 }
 
 /**

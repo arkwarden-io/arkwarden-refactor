@@ -58,6 +58,7 @@ import { addTools, type InfraweaverTool } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
+  ConsolidationCandidatesTool,
   DetectPlanDriftTool,
   InfracostDiffTool,
   IngestExternalFindingsTool,
@@ -226,6 +227,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Infrawea
     TerraformModuleTestsTool(ctx),
     ModuleExtractionCandidatesTool(ctx),
     NormalizationCandidatesTool(ctx),
+    ConsolidationCandidatesTool(ctx),
     TerraformQueryInventoryTool(ctx),
     TerraformEquivalenceCheckTool(ctx),
     TerraformGenerateMovedTool(ctx),

@@ -16,7 +16,8 @@ export function NormalizationCandidatesTool(ctx: LocalToolContext) {
       "companion to module_extraction_candidates for code that is already modular but stylistically dated. " +
       "Detects (1) redundant whole-string interpolation wrapping — a quoted string that is exactly one " +
       "interpolation, unwrapped to the bare expression (the canonical HCL 0.11→0.12 cleanup) — and (2) legacy " +
-      "HCL0.11 map-argument block syntax (`config {`/`vars {` → `config = {`). Both " +
+      "HCL0.11 map-argument block syntax (`vars {` → `vars = {` on a `template_file`; the enclosing block " +
+      "type is part of the match, so a genuine nested block named the same is never reported). Both " +
       "leave the managed-resource set and every resource's argument NAMES identical, so they need ZERO " +
       "`moved {}` blocks and are proven a no-op by terraform_equivalence_check (resource set + args unchanged, " +
       "validate + fmt clean). This is the path when there are no extraction clusters worth a module but the " +

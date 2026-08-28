@@ -12,7 +12,10 @@ import {
   findDialectMarkers,
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
+import { addressKey, stripIndices } from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
+import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
+import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { describeAfter, guardVersionConstraints } from "#app/mcp/terraform/versionGuard";
@@ -207,7 +210,14 @@ export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
   // onError handler) — so a genuine git failure here propagates and the caller
   // fails closed (the push is refused) rather than treating an errored diff as
   // "nothing changed". `git diff --name-only` exits 0 on a clean diff.
-  const out = $("git", ["diff", "--name-only", base, "HEAD"], { log: false });
+  //
+  // `--no-renames` because every caller is a GATE, and a gate reasons about what
+  // a path no longer holds as much as about what a new one does. With detection
+  // on, git reports a rename as the new path ALONE: `git mv prod/main.tf
+  // staging/main.tf` never mentions `prod/`, so the protected-path gate misses
+  // that prod was gutted and the rename gate never reads the old file's
+  // resources. Both halves are needed, so both are asked for.
+  const out = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], { log: false });
   return out
     .split("\n")
     .map((l) => l.trim())
@@ -796,6 +806,146 @@ function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[
 }
 
 /**
+ * Block a push whose diff RENAMES a resource without saying so.
+ *
+ * The scope's state-safety promise — a refactor is a state MOVE, never a
+ * destroy and recreate — was enforced only inside the two refactor modes, and
+ * only through the equivalence proof. Every other guarded mode could change a
+ * resource address and ship it: nothing at push time read Terraform at all
+ * beyond `moved {}` blocks, version constraints and file paths. A renamed
+ * address is a destroy and a create on the next apply, and the destroy gate
+ * cannot see it either — that one needs a plan (cloud credentials) and acts
+ * only on STATEFUL types, so a renamed security group or IAM role passes it
+ * silently.
+ *
+ * WHAT COUNTS AS A SUSPECTED RENAME, and why the test is deliberately narrow: a
+ * resource of some type disappears from a directory while another of the SAME
+ * type appears in it, in the same run. Terraform's unit of configuration is the
+ * directory, not the file, so moving a block between files in one directory is
+ * correctly invisible here. A pure delete is not a rename (nothing replaced it —
+ * that is the destroy gate's subject), and a pure add is not one either.
+ * A type CHANGE is not a rename: `aws_launch_configuration` →
+ * `aws_launch_template`, the S3 v4 split, and the dependency packs'
+ * `resource_renamed` transforms all move to a different type, so none of them
+ * pair — which is what keeps ModernizeDeprecated and UpdateDependencies clean.
+ *
+ * TWO WAYS PAST IT, both explicit. Write the `moved {}` block (the change was a
+ * relocation — say so and it is a state move), or name the address in
+ * `allow_replace` (the replacement is genuinely intended, the same input and
+ * the same reasoning as the destroy gate). Neither is a flag that turns the
+ * gate off; both are statements about the change.
+ *
+ * DERIVED FROM GIT, like the major-bump guard: it re-reads both trees rather
+ * than trusting a tool the agent chose to run, so skipping a tool cannot
+ * sidestep it. The push path has already refused a dirty working tree, so HEAD
+ * is the after-tree. The diff it reads is `--no-renames`, without which a run
+ * that renamed the FILE as well as the resource inside it reported only the new
+ * path — the old file was never read, so the disappearance was invisible and the
+ * rename shipped ungated.
+ *
+ * KNOWN, DELIBERATE GAPS. A relocation ACROSS directories forms no same-dir
+ * pair and is not caught here (in the refactor modes the equivalence proof
+ * covers it; elsewhere it is out of reach of a header-level read). Instance
+ * keys are not modelled — headers carry no keys, so a `count`→`for_each`
+ * conversion keeps its name and never pairs. And the unguarded modes (Build,
+ * Task) stay unguarded: they are operator-driven work, not a proposed refactor.
+ */
+export function assertNoUncoveredRename(ctx: GuardrailContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const base = runStartSha(ctx);
+  if (!base) return;
+
+  const changed = changedFilesSinceRunStart(ctx).filter(
+    (f) => f.endsWith(".tf") || f.endsWith(".tofu"),
+  );
+  if (changed.length === 0) return;
+
+  // One pass per ref reads BOTH what a directory declares and what it relocates:
+  // the rename test and its coverage test are the same two trees, and reading
+  // them twice would double the git calls for no new information.
+  //
+  // `<dir>` → the `<type>.<name>` set that directory declares. A Terraform
+  // configuration is a DIRECTORY of files, so a block moving between two files
+  // of the same directory must not read as removed-and-added.
+  const treeAt = (ref: string) => {
+    const byDir = new Map<string, Map<string, Set<string>>>();
+    const moved = new Map<string, Set<string>>();
+    for (const path of changed) {
+      // `$` IGNORES the onError callback's return value and yields the trimmed
+      // stdout, so a file absent at this ref reads as "" — which parses to no
+      // resources and no moves, exactly the right reading for one that was added
+      // or deleted here.
+      const hcl = $("git", ["show", `${ref}:${path}`], { log: false, onError: () => {} });
+      if (!hcl) continue;
+      const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+      const byType = byDir.get(dir) ?? new Map<string, Set<string>>();
+      for (const r of parseResourcesWithArgs(hcl)) {
+        const names = byType.get(r.type) ?? new Set<string>();
+        names.add(r.name);
+        byType.set(r.type, names);
+      }
+      byDir.set(dir, byType);
+      // instance suffixes stripped: a `for_each` migration writes one block per
+      // key and every one describes the same relocation of the same block.
+      //
+      // Kept PER DIRECTORY for the same reason the resources are: a `moved {}`
+      // block is read by the configuration that contains it, so one written in
+      // `env/dev` says nothing about a disappearance in `env/prod`.
+      const declaredHere = moved.get(dir) ?? new Set<string>();
+      for (const mv of parseMovedBlocks(hcl)) declaredHere.add(addressKey(stripIndices(mv.from)));
+      moved.set(dir, declaredHere);
+    }
+    return { byDir, moved };
+  };
+
+  const before = treeAt(base);
+  const after = treeAt("HEAD");
+  // only blocks this RUN added declare this run's relocations — a repo carrying
+  // moves from an earlier refactor is not relocating now.
+  const declaredIn = (dir: string) => {
+    const had = before.moved.get(dir);
+    return new Set([...(after.moved.get(dir) ?? [])].filter((m) => !had?.has(m)));
+  };
+  const allow = resolveAllowReplace(ctx);
+
+  const suspected: { dir: string; from: string; to: string[] }[] = [];
+  for (const [dir, beforeTypes] of before.byDir) {
+    const afterTypes = after.byDir.get(dir);
+    if (!afterTypes) continue;
+    const declared = declaredIn(dir);
+    for (const [type, beforeNames] of beforeTypes) {
+      const afterNames = afterTypes.get(type);
+      if (!afterNames) continue;
+      const removed = [...beforeNames].filter((n) => !afterNames.has(n)).sort();
+      const added = [...afterNames].filter((n) => !beforeNames.has(n)).sort();
+      if (removed.length === 0 || added.length === 0) continue;
+      for (const name of removed) {
+        const address = `${type}.${name}`;
+        const qualified = dir === "." ? address : `${dir}/${address}`;
+        if (declared.has(address)) continue;
+        if (isReplaceAllowed(address, allow) || isReplaceAllowed(qualified, allow)) continue;
+        suspected.push({ dir, from: address, to: added.map((n) => `${type}.${n}`) });
+      }
+    }
+  }
+
+  if (suspected.length === 0) {
+    log.info("» rename guardrail ok (no uncovered resource rename in the diff)");
+    return;
+  }
+  throw new Error(
+    `push blocked (state-safety guardrail): this change REMOVES ${suspected.length} resource ` +
+      "address(es) while adding another of the same type in the same directory — a rename, which " +
+      "Terraform applies as a DESTROY and a CREATE, not a move. Either declare the relocation with " +
+      "a `moved {}` block (use terraform_generate_moved) so state carries over, or, ONLY if the " +
+      "replacement is genuinely intended, name the address in the `allow_replace` input:\n" +
+      suspected
+        .map((s) => `  - ${s.dir}: ${s.from} disappeared; ${s.to.join(", ")} appeared`)
+        .join("\n"),
+  );
+}
+
+/**
  * Refuse a **Refactor**-mode push that carries no proof AT ALL.
  *
  * {@link assertRefactorEquivalence} judges a recorded verdict, so it is silent on
@@ -804,7 +954,7 @@ function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[
  * the model following its prompt, which is exactly the prompt-only weakness the
  * major-version guard was moved into code to remove.
  *
- * Two things satisfy this gate, because the mode ships two different proofs:
+ * Four things satisfy this gate, because the mode ships that many proof shapes:
  *
  *   - a recorded `terraform_equivalence_check` verdict (b.1/b.2/b.3) — whatever
  *     it says; `assertRefactorEquivalence` then judges it;
@@ -813,12 +963,30 @@ function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[
  *     about runtime. b.4 must never run the equivalence check — equivalence is
  *     false there by construction — so the honest marker is its proof of
  *     honesty, and requiring it before the push is what stops a b.4 change
- *     reaching a reviewer with neither a proof nor a disclaimer.
+ *     reaching a reviewer with neither a proof nor a disclaimer;
+ *   - `refactorReviewedPlan` (b.4's opt-in variant): where read-only credentials
+ *     were supplied, the reviewed plan delta replaces the proposed-unproven
+ *     marker — recorded via `terraform_emit_evidence` `reviewed_plan: true`,
+ *     which refuses the claim unless a plan actually ran;
+ *   - a recorded plan that was PURELY `moved` operations (`lastPlanPureMove`) —
+ *     the strong corroboration of a b.1–b.3 relocation.
  *
- * `lastPlanTotals` counts as well, for b.4's opt-in variant: where read-only
- * credentials were supplied, the reviewed plan delta REPLACES the
- * proposed-unproven marker as that path's proof, so demanding the marker too
- * would refuse the stronger evidence.
+ * What no longer satisfies it — the hole this list closes (2026-08-28) — is a
+ * bare `lastPlanTotals`. Every `terraform_plan` records totals whatever they
+ * say, so "any plan at all" let a Refactor run skip the equivalence check, plan
+ * a destroy/recreate of non-stateful resources (which the destroy gate ignores
+ * by design), and push a relocation with zero `moved {}` blocks. A plan may
+ * stand in for the proof only when it is a pure move; anything else needs one
+ * of the three explicit proofs above.
+ *
+ * BOTH plan-derived discharges are additionally bound to the tree being pushed
+ * ({@link planDescribesPushedTree}). A plan is evidence about the tree it read,
+ * and the agent keeps editing afterwards; without that binding, one clean
+ * pure-move plan early in a run licensed every later edit — including the
+ * cross-directory relocation the rename gate deliberately cannot pair. The two
+ * explicit proofs need no such binding: the equivalence verdict is judged
+ * against the trees it compared, and `proposed_unproven` asserts nothing about
+ * runtime that a later edit could falsify.
  *
  * **RemediateAndRefactor is covered too, but on a narrower trigger.** A run of
  * that verb may legitimately do only the remediation half, which records neither
@@ -840,12 +1008,48 @@ function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[
  * `enforceRemediationPaths` runs first at the same choke point and already
  * refuses the push outright when the baseline can't be established.
  */
+/**
+ * Does the last plan still describe the tree about to be pushed?
+ *
+ * Both plan-derived discharges of the refactor proof gate are claims about a
+ * SPECIFIC tree: "this plan was purely moves", "a human reviewed this plan".
+ * Neither survives the agent editing afterwards, and it edits freely between
+ * tools — so a run could plan a clean pure move, then relocate a resource across
+ * directories (which the rename gate deliberately does not pair) with no
+ * `moved {}` block, and push it on the earlier plan's authority.
+ *
+ * The comparison is the same fingerprint `terraform_equivalence_check` uses to
+ * discard stale plan pairings, computed the same way over the same file set. The
+ * push path has already refused a dirty working tree, so the tree on disk is the
+ * tree being pushed.
+ *
+ * FAILS CLOSED. No recorded fingerprint (a plan from before this was tracked),
+ * or a tree that cannot be read, means the discharge is not honoured and the
+ * gate asks for a proof — refusing a push that could have been allowed costs a
+ * tool call, and allowing one that should not have been costs infrastructure.
+ */
+function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boolean {
+  const recorded = session.lastPlanFingerprint;
+  if (!recorded) return false;
+  try {
+    return workingTreeFingerprint(readWorkingTree(process.cwd())) === recorded;
+  } catch {
+    return false;
+  }
+}
+
 export function assertRefactorProofExists(ctx: GuardrailContext): void {
   const mode = ctx.toolState.selectedMode;
   const combined = mode === REMEDIATE_AND_REFACTOR_MODE;
   if (mode !== REFACTOR_MODE && !combined) return;
   const session = scanSessionOf(ctx.toolState);
-  if (session.refactorEquivalence || session.refactorProposedUnproven || session.lastPlanTotals)
+  const planDerived =
+    session.refactorReviewedPlan || Boolean(session.lastPlanTotals && session.lastPlanPureMove);
+  if (
+    session.refactorEquivalence ||
+    session.refactorProposedUnproven ||
+    (planDerived && planDescribesPushedTree(session))
+  )
     return;
 
   const changed = changedFilesSinceRunStart(ctx).filter(
@@ -873,7 +1077,12 @@ export function assertRefactorProofExists(ctx: GuardrailContext): void {
       "  - a third-party module adoption (b.4) → equivalence is false by construction, so " +
       "call terraform_emit_evidence with `proposed_unproven: true` (and label + banner the PR) " +
       "before pushing, so the change asserts nothing about runtime — or, where read-only " +
-      "credentials were supplied, run terraform_plan and ship the reviewed plan delta instead.\n" +
+      "credentials were supplied, run terraform_plan AND record the reviewed-plan outcome via " +
+      "terraform_emit_evidence `reviewed_plan: true` before pushing.\n" +
+      "A plan alone no longer discharges this gate unless it was PURELY `moved` operations " +
+      "(refactor_safe: true) — a plan that adds, changes or destroys anything proves the " +
+      "opposite of what a refactor claims — and it must describe the tree you are pushing: " +
+      "if you edited after planning, plan again.\n" +
       `Changed:\n${changed.map((f) => `  - ${f}`).join("\n")}`,
   );
 }

@@ -8,7 +8,7 @@ import {
 
 const withDynamo = `
 terraform {
-  required_version = ">= 1.5"
+  required_version = "~> 1.5"
   backend "s3" {
     bucket         = "acme-tfstate"
     key            = "prod/terraform.tfstate"

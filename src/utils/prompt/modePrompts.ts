@@ -84,7 +84,7 @@ export const VETTED_MODE_PROMPTS: Readonly<Record<string, string>> = {
     "      extract), with a `moved {}` block for every relocated address.",
     "  (b) NORMALISE in place — apply provably-equivalent idiomatic cleanups that change SYNTAX,",
     "      not behaviour: drop redundant whole-string interpolation wrapping, convert legacy",
-    "      HCL0.11 block-assignment (`config {` / `vars {`) to `= {`, split an overgrown file.",
+    "      HCL0.11 block-assignment (`vars {` on a `template_file`) to `= {`, split an overgrown file.",
     "      These relocate nothing, so they need no `moved {}` blocks and are proven the same",
     "      way (same resource set, same argument names, validate + fmt clean).",
     "Use `module_extraction_candidates` and `terraform_normalization_candidates` to find both.",

@@ -25,6 +25,9 @@ export interface Suppression {
    *  the enclosing HCL block at match time; see `resourceAddressAt`. */
   resources: string[];
   file: string | null;
+  /** 1-based line of an INLINE directive — what scopes it to a line/block
+   *  instead of the whole file. Policy entries have none. */
+  line?: number;
   /** Set when this came from a NATIVE scanner skip directive (checkov/tfsec/trivy)
    *  rather than a `#infraweaver:ignore`. The owning scanner already honours it; we
    *  carry the provenance so the unified audit trail shows where it came from. */
@@ -120,6 +123,7 @@ export function parseInlineSuppressions(content: string, file: string): ParsedSu
       paths: [],
       resources: [],
       file,
+      line: i + 1,
     });
   }
   return { suppressions, warnings };
@@ -217,6 +221,7 @@ export function parseNativeSuppressions(content: string, file: string): ParsedSu
     expires: s.expires,
     paths: [],
     file: s.file,
+    line: s.line,
   }));
   return { suppressions, warnings: [] };
 }
@@ -435,10 +440,41 @@ function ruleMatches(rule: string, concern: Concern): boolean {
   return ruleId.endsWith(`:${wanted}`);
 }
 
-function scopeMatches(s: Suppression, file: string): boolean {
-  if (s.source === "inline") return s.file === file;
-  if (s.paths.length === 0) return true;
-  return isPathAllowed(file, s.paths);
+/**
+ * Where a suppression reaches.
+ *
+ * An INLINE directive is line-scoped, the way its native counterparts are:
+ * `#tfsec:ignore` and `#trivy:ignore` cover the line they sit on or the line
+ * below, and `#checkov:skip` covers the resource block it sits inside. Until
+ * 2026-08-28 the inline forms here were FILE-wide — one directive anywhere in a
+ * file waived every matching concern in it, a strictly wider reach than the
+ * same directive has under the tool that defines it. Now a directive matches a
+ * concern on its own line, on the line immediately below (the above-the-line
+ * placement), or anywhere in the same enclosing resource/data block (the
+ * checkov placement). Two deliberate leftovers of the old reach: a concern
+ * with NO line (a file-scoped finding like `terraform-fmt:unformatted`) is
+ * matched by any directive in its file, because a file-scoped finding has no
+ * line to put the directive on; and a directive parsed without a line keeps
+ * the file-wide reach rather than silently matching nothing.
+ */
+function scopeMatches(
+  s: Suppression,
+  concern: Concern,
+  resolveAddress: (file: string, line: number | null) => string | null,
+): boolean {
+  if (s.source !== "inline") {
+    if (s.paths.length === 0) return true;
+    return isPathAllowed(concern.location.file, s.paths);
+  }
+  if (s.file !== concern.location.file) return false;
+  const concernLine = concern.location.line;
+  if (concernLine === null || s.line === undefined) return true;
+  if (concernLine === s.line || concernLine === s.line + 1) return true;
+  const directiveAddress = resolveAddress(s.file, s.line);
+  return (
+    directiveAddress !== null &&
+    directiveAddress === resolveAddress(concern.location.file, concernLine)
+  );
 }
 
 /**
@@ -501,7 +537,7 @@ function matches(
   return (
     isActive(s, now) &&
     ruleMatches(s.rule, concern) &&
-    scopeMatches(s, concern.location.file) &&
+    scopeMatches(s, concern, resolveAddress) &&
     resourceMatches(s, concern, resolveAddress)
   );
 }

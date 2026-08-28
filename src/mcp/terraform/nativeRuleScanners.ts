@@ -41,9 +41,11 @@ import {
   REPEATED_LITERAL,
   SECRET_PERSISTED_TO_STATE,
   SHADOWED_CONFIGURATION_FILE,
+  SUPERSEDED_RESOURCE_TYPE,
   UNDOCUMENTED_OUTPUT,
   UNDOCUMENTED_VARIABLE,
   UNPINNED_PROVIDER_VERSION,
+  UNPINNED_REQUIRED_VERSION,
   UNTYPED_VARIABLE,
 } from "#app/mcp/terraform/nativeRules";
 import { scanNormalizationRules } from "#app/mcp/terraform/normalization";
@@ -54,6 +56,7 @@ import {
   deprecatedStateLockingToConcerns,
   findDeprecatedStateLocking,
 } from "#app/mcp/terraform/stateLocking";
+import { scanSupersededResources } from "#app/mcp/terraform/supersededResources";
 import { scanVersionRequirements } from "#app/mcp/terraform/versionRequirements";
 import { scanWriteOnlyFiles } from "#app/mcp/terraform/writeOnly";
 
@@ -129,8 +132,20 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
     },
   },
   {
+    name: "superseded-resources",
+    rules: [SUPERSEDED_RESOURCE_TYPE],
+    // A static ecosystem-level list (unlike the schema-backed S3 split), so it
+    // needs no provider schema and can never report a coverage gap.
+    scan: (ctx) => ({ concerns: scanSupersededResources(ctx.files) }),
+  },
+  {
     name: "version-requirements",
-    rules: [MISSING_REQUIRED_VERSION, MISSING_REQUIRED_PROVIDERS, UNPINNED_PROVIDER_VERSION],
+    rules: [
+      MISSING_REQUIRED_VERSION,
+      MISSING_REQUIRED_PROVIDERS,
+      UNPINNED_PROVIDER_VERSION,
+      UNPINNED_REQUIRED_VERSION,
+    ],
     // Whole-tree: "is this a root" and "is the constraint declared anywhere in
     // this directory" are both properties of a DIRECTORY, and declaring
     // required_version in versions.tf and the provider in main.tf is the common
@@ -140,8 +155,9 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
   {
     name: "normalization",
     rules: [LEGACY_INTERPOLATION, LEGACY_BLOCK_ASSIGNMENT],
-    // Per FILE, one finding per legacy form rather than per site: a 0.11-era
-    // file carries dozens of the same wrapper and the fix is one pass over it.
+    // Per SITE, and only sites `terraform fmt` does not reach — the exact-line
+    // granularity and the fmt filter are both G17 decisions; see the module
+    // note in [[normalization]].
     scan: (ctx) => ({ concerns: scanNormalizationRules(ctx.files) }),
   },
   {

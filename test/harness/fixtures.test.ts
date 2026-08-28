@@ -17,16 +17,20 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { findExtractionCandidates } from "#app/mcp/moduleExtraction";
+import { findConsolidationGroups } from "#app/mcp/terraform/consolidation";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import { findNormalizationCandidates } from "#app/mcp/terraform/normalization";
 import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
 import {
+  consolidationExpectations,
+  declinedGroupExpectations,
   expectsNoNormalization,
   extractionExpectations,
   isPinnedFailure,
   loadFixtures,
   nativeRuleExpectations,
+  nearGroupExpectations,
   provenanceExpectations,
   reasonPattern,
 } from "./contract.ts";
@@ -65,6 +69,8 @@ describe("fixture corpus", () => {
     expect(extraction.extraction.length).toBeGreaterThan(0);
     const normalization = proposalsFor(join(FIXTURES, "md-01-legacy-interpolation", "before"));
     expect(normalization.normalization.length).toBeGreaterThan(0);
+    const consolidation = proposalsFor(join(FIXTURES, "dup-01-three-env-roots", "before"));
+    expect(consolidation.consolidation.length).toBeGreaterThan(0);
   });
 });
 
@@ -263,6 +269,94 @@ describe.each(fixtures.map((f) => [f.name, f] as const))("%s", (_name, fixture) 
     });
   }
 
+  // `detect.consolidation_candidates` — the same resource shape declared in
+  // several ROOTS, collapsed onto one parameterised module those roots all call.
+  //
+  // The split between `variables` and `module_body_values` is the assertion that
+  // matters. An attribute the engine reads as identical goes into the shared
+  // module body ONCE, so mistaking a per-environment value for an identical one
+  // gives every environment one of the N values it used to have — a data loss no
+  // downstream gate can see, since the resulting tree is structurally flawless.
+  const consolidationExpected = consolidationExpectations(fixture.name, contract);
+  const nearExpected = nearGroupExpectations(fixture.name, contract);
+  const declinedExpected = declinedGroupExpectations(fixture.name, contract);
+  if (consolidationExpected || nearExpected || declinedExpected) {
+    const label =
+      consolidationExpected?.length === 0
+        ? "offers no consolidation at all"
+        : `groups ${consolidationExpected?.length ?? 0} duplicated shape(s) as declared`;
+    it(label, () => {
+      const result = findConsolidationGroups(fixture.before);
+
+      if (consolidationExpected) {
+        // The negative case first: directories that merely resemble each other
+        // must not be grouped. A detector that grouped on path names would pass
+        // every positive assertion below and fail exactly here.
+        expect(
+          result.groups.map((g) => g.members.map((m) => m.dir).join(" + ")).sort(),
+          "grouped members",
+        ).toEqual(consolidationExpected.map((w) => [...w.members].sort().join(" + ")).sort());
+
+        for (const want of consolidationExpected) {
+          const key = [...want.members].sort().join(" + ");
+          const got = result.groups.find((g) => g.members.map((m) => m.dir).join(" + ") === key);
+          expect(got, `no group for ${key}`).toBeDefined();
+          if (want.pattern !== undefined) expect(got?.pattern ?? null).toBe(want.pattern);
+          if (want.resources) {
+            expect([...(got?.resources ?? [])].map((r) => `${r.type}.${r.name}`).sort()).toEqual(
+              [...want.resources].sort(),
+            );
+          }
+          // EXACT sets, both of them — see the note above.
+          if (want.variables) {
+            expect([...(got?.variables ?? [])].map((v) => v.name).sort()).toEqual(
+              [...want.variables].sort(),
+            );
+          }
+          if (want.module_body_values) {
+            expect(
+              [...(got?.module_body_values ?? [])].map((v) => `${v.resource}.${v.argument}`).sort(),
+            ).toEqual([...want.module_body_values].sort());
+          }
+          for (const wantMoves of want.expected_moves ?? []) {
+            const by = (m: { from: string; to: string }) => `${m.from}=>${m.to}`;
+            const gotMoves = got?.expected_moves_by_member.find((m) => m.dir === wantMoves.dir);
+            expect(gotMoves, `no moves generated for ${wantMoves.dir}`).toBeDefined();
+            expect([...(gotMoves?.moves ?? [])].map(by).sort()).toEqual(
+              [...wantMoves.moves].map(by).sort(),
+            );
+          }
+        }
+      }
+
+      // Duplication the engine SEES and refuses to act on. Asserting only
+      // "proposed nothing" would also be satisfied by a detector that sees
+      // nothing at all, which is why the reason is pinned too.
+      const checkRefusals = (
+        want: ReturnType<typeof nearGroupExpectations>,
+        actual: { dirs: string[]; reason: string }[],
+        kind: string,
+      ): void => {
+        if (!want) return;
+        expect(actual.map((g) => [...g.dirs].sort().join(" + ")).sort(), kind).toEqual(
+          want.map((w) => [...w.dirs].sort().join(" + ")).sort(),
+        );
+        for (const w of want) {
+          if (!w.reason_matches) continue;
+          const key = [...w.dirs].sort().join(" + ");
+          const got = actual.find((g) => [...g.dirs].sort().join(" + ") === key);
+          expect(got?.reason ?? "", `${kind} ${key}`).toMatch(reasonPattern(w.reason_matches));
+        }
+      };
+      checkRefusals(
+        nearExpected,
+        result.near_groups.map((g) => ({ dirs: g.dirs, reason: g.differences.join(" | ") })),
+        "near groups",
+      );
+      checkRefusals(declinedExpected, result.declined_groups, "declined groups");
+    });
+  }
+
   // `detect.normalization_candidates: []` — a clean tree must yield no
   // idiomatic-normalisation proposal either. Only the empty form is executed;
   // `md-01` pins the non-empty case far more precisely through `native_rules`.
@@ -353,7 +447,7 @@ describe.each(fixtures.map((f) => [f.name, f] as const))("%s", (_name, fixture) 
       // block the gate — but `proven` on a tree we know is wrong is the failure
       // that would make every other assertion here meaningless.
       expect(result.verdict, `${reject.because}\n${result.reasons.join(" | ")}`).not.toBe("proven");
-      expect(result.equivalence.equivalent).toBe(false);
+      expect(result.equivalent).toBe(false);
       // Refused is necessary; refused FOR THE STATED REASON is what makes the
       // tree worth keeping. A gate that rejected everything would satisfy the
       // assertion above and nothing else in this corpus.

@@ -1,3 +1,5 @@
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { type } from "arktype";
 import { isGuardedModeName, partitionStatefulDestroy } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -10,9 +12,12 @@ import {
   computeBlastRadius,
   isPureMovePlan,
   type PlanSummary,
+  parseTerraformPlanFile,
   parseTerraformPlanJson,
   type RootPlan,
 } from "#app/mcp/terraform/plan";
+import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPairs";
+import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runTf } from "#app/mcp/terraform/subprocess";
 import { skipResult } from "#app/mcp/terraform/types";
@@ -21,6 +26,9 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 const PLAN_JSON_ARGS = ["plan", "-input=false", "-no-color", "-lock=false", "-json"];
 
+/** distinguishes the saved plans of a multi-root run within one process. */
+let planFileSeq = 0;
+
 interface RootPlanOutcome {
   ran: boolean;
   skipReason?: string | undefined;
@@ -28,11 +36,60 @@ interface RootPlanOutcome {
   stable?: boolean | undefined;
   stabilityReason?: string | undefined;
   planText?: string | undefined;
+  /** the create/delete pairing this root's plan implies — addresses and
+   * attribute NAMES only (see [[capturePlanPairs]]). Absent when the saved plan
+   * could not be read back. */
+  pairs?: PairAnalysis | undefined;
+}
+
+/**
+ * Read the saved plan back as `terraform show -json` and derive the move set it
+ * implies.
+ *
+ * WHY THE SECOND READ. The plan the tool runs is the `-json` EVENT STREAM, which
+ * carries counts and addresses but no attribute values — and pairing a delete
+ * with the create that replaces it is a comparison OF values. The saved plan
+ * file has them, so `-out` costs nothing extra (same plan) and one `show`
+ * recovers the shape [[analysePlanPairs]] needs.
+ *
+ * PER ROOT, NEVER MERGED BEFORE PAIRING. Two roots are two state files: an
+ * attribute-identical delete in `env/dev` and create in `env/prod` are not a
+ * relocation, and pairing across a merged change list would invent one. The
+ * caller concatenates the per-root results after each has been paired alone.
+ *
+ * WHAT SURVIVES. Only the `PairAnalysis` — addresses, attribute NAMES that could
+ * not be compared, counts. The plan file itself is deleted immediately and its
+ * values are never stored, which is what keeps the b.4 promise that a supplied
+ * credential and the plan's detail are consumed at runtime.
+ *
+ * BEST EFFORT. A failed `show`, an unreadable file or malformed JSON (the parser
+ * throws on that deliberately) yields no pairs, and the proof degrades to the
+ * keys-free floor it always had.
+ */
+function capturePlanPairs(
+  absDir: string,
+  planFile: string,
+  creds: Record<string, string>,
+): PairAnalysis | undefined {
+  try {
+    const shown = runTf(["show", "-json", planFile], absDir, creds);
+    if (shown.status !== 0 || !shown.stdout.trim()) return undefined;
+    return analysePlanPairs(parseTerraformPlanFile(shown.stdout).resourceChanges);
+  } catch {
+    return undefined;
+  } finally {
+    // the saved plan holds attribute VALUES — never leave it on the runner.
+    rmSync(planFile, { force: true });
+  }
 }
 
 /** init + plan (+ a stability re-plan + a human-readable plan) in a SINGLE root.
  * Used by terraform_plan once per discovered root. */
-function planOneRoot(absDir: string, creds: Record<string, string>): RootPlanOutcome {
+function planOneRoot(
+  absDir: string,
+  creds: Record<string, string>,
+  tmpdir?: string,
+): RootPlanOutcome {
   // `terraform` when installed, else `tofu` (identical plan CLI, resolved by
   // runTf) — an OpenTofu-only runner keeps the plan gate instead of skipping it.
   const init = runTf(["init", "-input=false", "-no-color"], absDir, creds);
@@ -43,13 +100,25 @@ function planOneRoot(absDir: string, creds: Record<string, string>): RootPlanOut
       skipReason: `terraform init failed: ${init.stderr.trim().slice(0, 200) || "unknown error"}`,
     };
   }
-  const plan = runTf(PLAN_JSON_ARGS, absDir, creds);
+  // `-out` on the FIRST plan: same run, saved so the pairing below can read the
+  // attribute values the `-json` event stream does not carry. It goes to the
+  // run's TMPDIR, never into the repository — the file holds attribute values,
+  // and a stray one left by a crash would land in the customer's diff. Absent a
+  // tmpdir (a caller that did not supply one) the pairing is simply skipped.
+  const planFile = tmpdir ? join(tmpdir, `plan-${process.pid}-${planFileSeq++}.tfplan`) : undefined;
+  const plan = runTf(
+    planFile ? [...PLAN_JSON_ARGS, `-out=${planFile}`] : PLAN_JSON_ARGS,
+    absDir,
+    creds,
+  );
   if (plan.status !== 0) {
+    if (planFile) rmSync(planFile, { force: true });
     return {
       ran: false,
       skipReason: `terraform plan failed: ${plan.stderr.trim().slice(0, 200) || "unknown error"}`,
     };
   }
+  const pairs = planFile ? capturePlanPairs(absDir, planFile, creds) : undefined;
   const summary = parseTerraformPlanJson(plan.stdout);
   const hasChanges =
     summary.add + summary.change + summary.destroy > 0 || summary.changed.length > 0;
@@ -72,7 +141,7 @@ function planOneRoot(absDir: string, creds: Record<string, string>): RootPlanOut
     if (readable.status === 0 && readable.stdout.trim())
       planText = readable.stdout.trim().slice(0, 12_000);
   }
-  return { ran: true, summary, stable, stabilityReason, planText };
+  return { ran: true, summary, stable, stabilityReason, planText, pairs };
 }
 
 // env vars that signal a cloud provider credential is present — terraform plan
@@ -149,7 +218,9 @@ export function collectCloudCredentials(): Record<string, string> {
 export const TerraformPlanParams = type({});
 
 export interface PlanRunners {
-  planOneRoot: (absDir: string, creds: Record<string, string>) => RootPlanOutcome;
+  /** `tmpdir` is where the saved plan file goes — outside the repository,
+   *  because it holds attribute values. */
+  planOneRoot: (absDir: string, creds: Record<string, string>, tmpdir?: string) => RootPlanOutcome;
   hasCloudCredentials: () => boolean;
 }
 
@@ -181,7 +252,7 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   const roots = resolveRoots(cwd);
   const perRoot = roots.map((r) => ({
     dir: r.relDir || ".",
-    outcome: runners.planOneRoot(r.absDir, creds),
+    outcome: runners.planOneRoot(r.absDir, creds, ctx.tmpdir),
   }));
   const ran = perRoot.filter((p) => p.outcome.ran);
   if (ran.length === 0) {
@@ -235,6 +306,46 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
     to_destroy: agg.destroy,
     destructive: agg.destructive.length,
   };
+  // the pure-move VERDICT, not just the totals. The refactor proof gate
+  // accepts a recorded plan in place of the equivalence check ONLY when the
+  // plan was purely `moved` operations — a plan that adds, changes or
+  // destroys anything proves the opposite of what that gate exists to
+  // establish, and until this was recorded (2026-08-28) any plan at all
+  // discharged it.
+  session.lastPlanPureMove = isPureMovePlan(agg);
+  // the tree this plan SAW. Recorded whether or not the plan could be read back
+  // for pairing, because the refactor proof gate needs it for a plan that was
+  // never paired at all — the agent edits after planning, and a verdict about an
+  // earlier tree is not a verdict about the one being pushed.
+  const planFingerprint = workingTreeFingerprint(readWorkingTree(cwd));
+  session.lastPlanFingerprint = planFingerprint;
+  // the create/delete pairing this plan implies, per root and concatenated —
+  // the corroboration terraform_equivalence_check folds into its verdict.
+  //
+  // EVERY root that planned must have paired. A partial capture (root A read
+  // back, root B's `show` failed) would concatenate into a pairing that looks
+  // whole, and the equivalence check would then record `plan_corroborated` — a
+  // claim that a real plan of this tree agreed — while half the plan was never
+  // examined. Best-effort means degrading to the keys-free floor, not narrowing
+  // what the corroboration covers without saying so.
+  const pairsPerRoot = ran.map((p) => p.outcome.pairs);
+  const paired = pairsPerRoot.filter((p) => p !== undefined);
+  if (paired.length > 0 && paired.length === pairsPerRoot.length) {
+    session.lastPlanPairs = {
+      fingerprint: planFingerprint,
+      pairs: {
+        moves: paired.flatMap((p) => p.moves),
+        ambiguous: paired.flatMap((p) => p.ambiguous),
+        unmatchedCreates: paired.flatMap((p) => p.unmatchedCreates),
+        unmatchedDeletes: paired.flatMap((p) => p.unmatchedDeletes),
+      },
+    };
+  } else {
+    // a plan that could not be read back — or could be read back for only some
+    // of its roots — must not leave an EARLIER plan's pairing standing as if it
+    // described this one.
+    delete session.lastPlanPairs;
+  }
   // Ordering is what makes this plan proof OF the upgrade rather than merely
   // contemporaneous with it: a plan produced before terraform_provider_upgrade
   // ran describes the pre-migration configuration and proves nothing about it.

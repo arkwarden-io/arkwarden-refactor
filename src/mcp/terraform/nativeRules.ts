@@ -67,6 +67,8 @@ export const DEPRECATED_S3_BUCKET_ARGUMENT = "deprecated-s3-bucket-argument";
 export const MISSING_REQUIRED_VERSION = "missing-required-version";
 export const MISSING_REQUIRED_PROVIDERS = "missing-required-providers";
 export const UNPINNED_PROVIDER_VERSION = "unpinned-provider-version";
+export const UNPINNED_REQUIRED_VERSION = "unpinned-required-version";
+export const SUPERSEDED_RESOURCE_TYPE = "superseded-resource-type";
 export const LEGACY_INTERPOLATION = "legacy-interpolation";
 export const LEGACY_BLOCK_ASSIGNMENT = "legacy-block-assignment";
 export const UNTYPED_VARIABLE = "untyped-variable";
@@ -213,6 +215,38 @@ export const NATIVE_RULES: readonly NativeRule[] = [
       "push guardrail both draw",
   },
   {
+    id: UNPINNED_REQUIRED_VERSION,
+    title: "Core `required_version` constraint admits more than one major",
+    band: "verified",
+    category: "correctness",
+    asserts:
+      "this root declares a `required_version` whose constraint admits more than one MAJOR of the CLI " +
+      "(`>= 0.12`, or an unbounded `>= 1.5`), so contributors and CI can run under any newer major — " +
+      "and Terraform state written by a newer CLI cannot be read by an older one, so the constraint " +
+      "does not do the one job it exists for",
+    doesNotAssert:
+      "that a single-major constraint is exact — `~> 1.9` floats within major 1 and is deliberately " +
+      "not reported, the same boundary `unpinned-provider-version` draws. A `required_version` whose " +
+      "value is not a plain string constraint is not judged at all",
+  },
+  {
+    id: SUPERSEDED_RESOURCE_TYPE,
+    title: "Resource type superseded by a current replacement",
+    band: "advisory",
+    category: "correctness",
+    asserts:
+      "this configuration declares a type its own ecosystem has moved past — `aws_launch_configuration` " +
+      "(AWS discourages launch configurations in favour of launch templates and no longer extends them " +
+      "to new instance types), `aws_elb` (the Classic Load Balancer generation before `aws_lb`), or " +
+      '`data "template_file"` (the archived template provider, replaced by the built-in ' +
+      "`templatefile()` function)",
+    doesNotAssert:
+      `that the configuration is broken today — each form still plans and applies. Nor that ` +
+      `${PRODUCT_NAME} will convert it as a refactor: every one of these migrations ALTERS the resource ` +
+      "set (a new resource replaces an old one, or a data source becomes a function call), so it is " +
+      "Remediate-with-a-reviewed-plan work, never an equivalence-proven relocation",
+  },
+  {
     id: LEGACY_INTERPOLATION,
     title: "Legacy whole-string interpolation wrapping",
     band: "advisory",
@@ -225,8 +259,9 @@ export const NATIVE_RULES: readonly NativeRule[] = [
       "`moved {}` blocks",
     doesNotAssert:
       "that the file is wrong or will stop working. The wrapped form has no deprecation date, so this " +
-      "is form and not behaviour. It is reported per FILE rather than per site on purpose: the fix is " +
-      "one pass over the file, and a 0.11-era file carries dozens of them",
+      "is form and not behaviour. Sites `terraform fmt` already rewrites are not reported — the rule " +
+      "names only the positions (map literals, lists, calls, conditionals) the formatter never touches, " +
+      "one finding per site so a reviewer gets the exact lines",
   },
   {
     id: LEGACY_BLOCK_ASSIGNMENT,
@@ -234,13 +269,14 @@ export const NATIVE_RULES: readonly NativeRule[] = [
     band: "advisory",
     category: "style",
     asserts:
-      "this file assigns a well-known map ARGUMENT (`config`, `vars`) with HCL 0.11 block syntax " +
-      "(`config {`) instead of an assignment (`config = {`). Both parse to the same value on modern " +
-      "Terraform",
+      "this file assigns a well-known map ARGUMENT with HCL 0.11 block syntax — `vars {` on a " +
+      "`template_file`, `config {` on a `terraform_remote_state` — instead of an assignment " +
+      "(`vars = {`). Both forms parse to the same value on modern Terraform",
     doesNotAssert:
-      "that a genuine nested BLOCK is being reported. The match is deliberately limited to the small " +
-      "set of arguments known to be maps, precisely so a real nested block of some other name is never " +
-      "mistaken for one — the trade is missed instances, never false ones",
+      "that a genuine nested BLOCK is being reported. The match requires BOTH the argument name and an " +
+      "enclosing block type known to take it as a map — a bare name match reported " +
+      "`google_composer_environment`'s real `config` block as legacy syntax, which is why the enclosing " +
+      "type is part of the rule. The trade is missed instances, never false ones",
   },
   {
     id: UNTYPED_VARIABLE,

@@ -1,0 +1,50 @@
+suite: DUP
+intent: >
+  Three environment roots whose bucket resource is BYTE-IDENTICAL: every one of
+  them writes `bucket = var.bucket_name`. The values differ only in each root's
+  own `variable "bucket_name"` default.
+
+  The trap is that a text comparison says these three values are the same, so
+  the naive consolidation moves `bucket = var.bucket_name` into the shared
+  module body — where `var.bucket_name` now means the MODULE's variable, one
+  value for all three environments. Two of the three buckets are renamed, which
+  on apply is a destroy and a create. The equivalence proof cannot see it: the
+  argument names are unchanged and the `moved {}` blocks are complete.
+
+  So `var.` / `local.` / `data.` / `module.` / `terraform.` are classified as
+  REFERENCES and become module inputs even when their text matches exactly.
+  Identical text is not an identical value when the text is scoped to the root
+  that wrote it.
+
+detect:
+  consolidation_candidates:
+    - members: [env/dev, env/prod, env/staging]
+      pattern: "env/{env}"
+      resources: [aws_s3_bucket.logs]
+      # The assertion. `bucket` is a variable DESPITE being identical text.
+      variables: [bucket]
+      module_body_values: []
+      expected_moves:
+        - dir: env/staging
+          moves:
+            - { from: aws_s3_bucket.logs, to: module.logs.aws_s3_bucket.logs }
+
+expect:
+  refactor: proven
+
+oracles: [O2, O5]
+
+notes: >
+  ONE resource, THREE members — the other side of the group threshold. Two
+  directories sharing a one-resource shape is plausibly coincidence (two roots
+  each with a bucket carrying `bucket` and `tags` prove nothing about each
+  other), so the bar is two axes: at least two resources, OR at least three
+  members. dup-01 clears the first, this fixture clears the second, and between
+  them the threshold is pinned from both directions.
+
+  The `after/` tree keeps each root's own `variable "bucket_name"` and forwards
+  it at the call site — `bucket = var.bucket_name`. That is what makes the value
+  check pass: the call site sits IN the root, so `var.bucket_name` there and
+  `var.bucket_name` in the old resource are the same expression in the same
+  scope. Resolution stops at the root rather than guessing what a `.tfvars` file
+  or a `-var` flag sets it to.

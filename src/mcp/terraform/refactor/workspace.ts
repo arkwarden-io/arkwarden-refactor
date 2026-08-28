@@ -14,6 +14,7 @@
  * gathered.
  */
 
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -52,6 +53,32 @@ export function readWorkingTree(cwd: string): SourceFile[] {
     }
   }
   return files;
+}
+
+/**
+ * A stable digest of the Terraform tree, so a reading taken by one tool can be
+ * recognised as stale by another.
+ *
+ * `terraform_plan` and `terraform_equivalence_check` both read the WORKING TREE,
+ * and the agent edits between them. A commit sha cannot express that — the
+ * uncommitted state is the point — so the fingerprint is over the file set the
+ * proof actually compares. Both directions of staleness mislead: pairs derived
+ * from a since-fixed tree would decline a correct refactor, and pairs from a
+ * since-broken one would report the proof as plan-corroborated when the plan
+ * never saw the code being proven.
+ */
+export function workingTreeFingerprint(files: SourceFile[]): string {
+  const h = createHash("sha256");
+  // NUL delimits, for the same reason [[qualify]] uses it: it is the one byte a
+  // path or an HCL body cannot contain, so two different trees can never hash
+  // the same by running one field into the next.
+  for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path, "en"))) {
+    h.update(f.path);
+    h.update("\u0000");
+    h.update(f.hcl);
+    h.update("\u0000");
+  }
+  return h.digest("hex");
 }
 
 /** the mode that remediates AND refactors on one branch — its refactor half is

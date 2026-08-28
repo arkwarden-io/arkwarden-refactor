@@ -4,12 +4,14 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { attributePair } from "#app/mcp/terraform/refactor/attribution";
 import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
+import { verifyParameterSubstitution } from "#app/mcp/terraform/refactor/substitution";
 import {
   changedFilesSinceBase,
   readFetchedGitModules,
   readTreeAtRef,
   readWorkingTree,
   resolveBaseSha,
+  workingTreeFingerprint,
 } from "#app/mcp/terraform/refactor/workspace";
 import { scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -27,6 +29,9 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       "against the run-start commit and proves the refactor preserved behaviour: (1) the same multiset of " +
       "managed resources, (2) identical top-level argument names per resource, and (3) — the highest-risk " +
       "invariant — that EVERY relocated address is covered by a `moved {}` block (zero uncovered moves), " +
+      "and (4) that a relocated argument now written as `var.<x>` still resolves, AT THAT ROOT'S CALL SITE, " +
+      "to the value it had before — the check that catches a consolidation handing prod's inputs to dev, " +
+      "which every other gate here (and a plan) passes; " +
       "then runs `terraform validate` + `terraform fmt -check`. Returns `equivalent` (the overall verdict; " +
       "the push guardrail HARD-BLOCKS when false), plus `uncovered_moves` (a missed `moved {}` = a silent " +
       "destroy/recreate on apply — fix before pushing), `expected_moves`, `resource_set_diff`, and " +
@@ -35,8 +40,10 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       "conversion proves equivalence exactly like a local extraction — when the fetch fails (no access), " +
       "the module stays invisible and the proof declines. For a behaviour-ALTERING change (b.4, adopting a " +
       "third-party module) equivalence is expected to be false — do not claim it. Optional stronger proof: " +
-      "a real `terraform_plan` that is a pure-move plan (`refactor_safe: true`) corroborates this floor " +
-      "when cloud creds are present.",
+      "run `terraform_plan` first (cloud creds present) and then re-run this check — the plan's own " +
+      "create/delete pairing folds into the verdict, and `plan_corroborated: true` records that a real plan " +
+      "of THIS tree agreed with the static reading. The pairing is tied to the exact tree the plan saw and " +
+      "is discarded if you edited in between.",
     parameters: TerraformEquivalenceCheckParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
@@ -90,6 +97,22 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       // stays unattributable and the proof declines as before (fail-safe).
       const fetched = readFetchedGitModules(cwd);
       const { before, after } = attributePair(beforeFiles, afterFiles, fetched);
+      // The plan's own reading of what moved, when terraform_plan ran against
+      // THIS tree. It is corroboration layered on the keys-free floor, never a
+      // substitute: an unmatched create/delete the static proof missed declines
+      // the refactor, and an ambiguous pairing makes it unverifiable. Discarded
+      // when the tree has changed since the plan — a pairing of code that is no
+      // longer there proves nothing in either direction.
+      const recordedPairs = scanSessionOf(ctx.toolState).lastPlanPairs;
+      const treeFingerprint = workingTreeFingerprint(afterFiles);
+      const planPairs =
+        recordedPairs && recordedPairs.fingerprint === treeFingerprint
+          ? recordedPairs.pairs
+          : undefined;
+      if (recordedPairs && !planPairs)
+        log.info(
+          "» terraform_equivalence_check: discarding the recorded plan pairing — the tree changed since that plan ran",
+        );
       // `moved {}` blocks come back already resolved to the root they act in and
       // prefixed with the module path they were found under — a block inside a
       // module applies once per caller, which a flat scan of root files misses.
@@ -98,9 +121,23 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         after.resources,
         after.moved,
         [...new Set([...before.ambiguous, ...after.ambiguous])],
-        undefined,
+        planPairs,
         { priorMoved: before.moved },
       );
+      // The VALUE half, which the keys-free core structurally cannot do: it
+      // compares argument NAMES, so a consolidation that hands prod's bucket
+      // name to dev passes every check above — and the plan too, since each root
+      // still declares exactly one bucket. Driven by `expected_moves` so it
+      // speaks about exactly the relocations the proof established.
+      const substitution = verifyParameterSubstitution(
+        beforeFiles,
+        [...afterFiles, ...fetched.files.filter((f) => !afterFiles.some((a) => a.path === f.path))],
+        result.expected_moves,
+        { fetchedBySource: fetched.bySource },
+      );
+      const valuesVerified =
+        substitution.value_substitutions?.filter((s) => s.match === true).length ?? 0;
+
       const validateRan = validateOutcome.ran;
       const validatePassed =
         validateRan &&
@@ -118,7 +155,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       ];
       const fmtClean = fmtOutcome.ran && fmtDriftFiles.length === 0;
 
-      const reasons = [...result.reasons];
+      const reasons = [...result.reasons, ...substitution.reasons];
       if (!validatePassed)
         reasons.push(
           validateRan
@@ -130,7 +167,8 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
           `\`terraform fmt\` reports drift in changed file(s): ${fmtDriftFiles.join(", ")}`,
         );
 
-      const equivalent = result.equivalent && validatePassed && fmtClean;
+      const valuesPreserved = substitution.value_mismatches.length === 0;
+      const equivalent = result.equivalent && validatePassed && fmtClean && valuesPreserved;
 
       // The wrapper's own verdict, which the static core cannot reach: a
       // validate that RAN and failed is an established defect (`declined`), but a
@@ -138,8 +176,12 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       // and is exactly what `unverifiable` is for. Folding the two together is
       // how "we could not check" comes out sounding like "we checked and it is
       // wrong". `equivalent` is untouched: the gate behaves as it always did.
+      //
+      // A value mismatch is `declined` and never `unverifiable`: both sides were
+      // read as text and they differ. That is an established violation.
       const toolVerdict: EquivalenceVerdict =
         result.verdict === "declined" ||
+        !valuesPreserved ||
         (validateRan && !validatePassed) ||
         (fmtOutcome.ran && !fmtClean)
           ? "declined"
@@ -160,15 +202,26 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         fmt_clean: fmtClean,
         uncovered_moves: result.uncovered_moves,
         reasons,
+        // whether a real plan of THIS tree corroborated the static reading —
+        // recorded so the evidence bundle states which of the two proofs backed
+        // the verdict rather than implying the stronger one.
+        plan_corroborated: result.plan_corroborated,
+        values_verified: valuesVerified,
       };
 
       log.info(
-        `» terraform_equivalence_check: equivalent=${equivalent} (moves ${result.expected_moves.length}, uncovered ${result.uncovered_moves.length}, resource-set ${result.resource_set_equivalent}, args ${result.arg_names_equivalent}, validate ${validatePassed}, fmt ${fmtClean})`,
+        `» terraform_equivalence_check: equivalent=${equivalent} (moves ${result.expected_moves.length}, uncovered ${result.uncovered_moves.length}, resource-set ${result.resource_set_equivalent}, args ${result.arg_names_equivalent}, values ${valuesVerified} verified / ${substitution.value_mismatches.length} changed, validate ${validatePassed}, fmt ${fmtClean}, plan-corroborated ${result.plan_corroborated})`,
       );
 
       return toolOk({
         ...result,
         equivalent,
+        // the VALUE half. `value_substitutions: null` means NOT CHECKED — no
+        // relocation put a resource behind a module boundary, so there was no
+        // parameterisation to verify.
+        values_preserved: valuesPreserved,
+        value_substitutions: substitution.value_substitutions,
+        value_mismatches: substitution.value_mismatches,
         validate_passed: validatePassed,
         validate_ran: validateRan,
         fmt_clean: fmtClean,
@@ -186,7 +239,9 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         reasons,
         note: equivalent
           ? "behaviour-preserving refactor PROVEN (keys-free). For the stronger proof, run terraform_plan — refactor_safe:true corroborates it."
-          : "NOT equivalent — the push will be blocked. Fix the issues in `reasons` (an uncovered move is the dangerous one — add the missing `moved {}` block).",
+          : valuesPreserved
+            ? "NOT equivalent — the push will be blocked. Fix the issues in `reasons` (an uncovered move is the dangerous one — add the missing `moved {}` block)."
+            : "NOT equivalent — a relocated argument's VALUE changed. See `value_mismatches`: each root must receive its OWN value at its OWN call site. Copy the values from the before tree verbatim; do not retype them.",
       });
     }),
   });

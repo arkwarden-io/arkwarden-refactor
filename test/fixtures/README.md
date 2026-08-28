@@ -126,7 +126,7 @@ The hard limit: **data sources still execute during plan.** `aws_caller_identity
 | **M-C** | Public Terraform Registry module | Constraint selection and pinning (`mc-01`). Registry responses are recorded, not live. |
 | **M-E** | Private module registry | Secondary. Catalogue PRECEDENCE — the org's own registry module beats the public equivalent when both fit (`me-01`) — plus, still to come, the resolution path and host-scoped auth. |
 | **M-D** | No modules — current Terraform standards | One fixture per rule, so a regression names the rule. |
-| **DUP** | Duplication consolidation | Deferred; suite reserved. |
+| **DUP** | Duplication consolidation | The same shape in several **roots**, collapsed onto one parameterised module they all call — never merged into one root, since two roots are two state files. `dup-01` is canonical (three envs) and carries the swapped-inputs tree; `dup-02`/`dup-03` are the refusals; `dup-04` pins that identical `var.x` text is not an identical value; `dup-05` proves the grouping is content-driven, not path-driven. |
 | **RPT** | Standards report | Conventions detected, violations, conforming state. |
 | **S** | Security standardisation | Checkov/Trivy, normalisation, ✗→✓. |
 | **C** | Suppressions | Including suppression of a *refactor* rule, not just a check. |

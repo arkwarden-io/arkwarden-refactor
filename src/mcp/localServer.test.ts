@@ -24,6 +24,9 @@ describe("buildLocalTools", () => {
       "module_extraction_candidates",
       "read_findings",
       "terraform_assess",
+      // cross-directory duplicate-shape detection: pure reads, proposes nothing
+      // and writes nothing — the agent acts on it through the Refactor mode.
+      "terraform_consolidation_candidates",
       "terraform_emit_cost",
       "terraform_emit_evidence",
       "terraform_emit_oscal",

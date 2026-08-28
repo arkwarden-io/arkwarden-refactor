@@ -1,0 +1,36 @@
+suite: DUP
+intent: >
+  env/dev and env/prod are recognisably the same stack — same bucket, same
+  versioning — except prod also carries an aws_s3_bucket_public_access_block
+  that dev does not. The engine must SEE the duplication, REPORT it, and
+  PROPOSE NOTHING.
+
+  This is the honest half of §2. Consolidating a near-group means deciding
+  whether prod's extra resource is dropped, or made conditional on a new
+  variable nobody asked for — a design judgement, not a derivation. Either
+  choice is the engine authoring a change to production that no downstream gate
+  can question: dropping the block passes `terraform validate`, and the
+  equivalence proof would be comparing the consolidated tree against itself.
+
+detect:
+  consolidation_candidates: []
+  consolidation_near_groups:
+    - dirs: [env/dev, env/prod]
+      reason_matches: "env/prod declares aws_s3_bucket_public_access_block\\.logs, env/dev does not"
+
+expect:
+  refactor: not-applicable
+
+oracles: [O5]
+
+notes: >
+  WHY OVERLAP AND NOT EQUALITY. The first implementation required the two dirs
+  to declare the same SET of resource types before they were even considered
+  near — so prod's extra resource made them not near at all, and the fixture
+  this feature exists for reported nothing. Relatedness is now the share of
+  resource types the two have in common (half is enough); the extra resource is
+  then the DIFFERENCE, which is what a reviewer needs to read.
+
+  There is deliberately no `after/`. Authoring one would mean choosing which of
+  the two readings is correct, and the fixture's whole claim is that the engine
+  must not.

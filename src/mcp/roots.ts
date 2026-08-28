@@ -226,6 +226,17 @@ export interface EnvironmentTwinGroup {
  * a pattern, and groups by that pattern. Only groups with ≥2 DISTINCT
  * environments are returned (a single match isn't a twin set). Pure +
  * deterministic (sorted).
+ *
+ * PATH NAMES ONLY — IT NEVER READS THE FILES. Two directories called `dev` and
+ * `prod` are twins here even when they contain entirely unrelated stacks, and
+ * `tenants/acme` / `tenants/globex` are not twins however identical they are,
+ * because neither carries a token from [[ENV_TOKENS]]. That is the right
+ * reading for its own job — offering a fix to the sibling stacks a human
+ * NAMED as environments — but it is a claim about naming, never about content.
+ * Where the question is "do these directories actually declare the same
+ * thing?", the answer comes from [[findConsolidationGroups]], which derives its
+ * groups from the resources themselves and attaches a twin pattern only as a
+ * corroborating label.
  */
 export function detectEnvironmentTwins(paths: string[]): EnvironmentTwinGroup[] {
   const byPattern = new Map<string, Map<string, string>>(); // pattern → env → dir

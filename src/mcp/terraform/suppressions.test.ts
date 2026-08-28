@@ -43,6 +43,7 @@ describe("parseInlineSuppressions", () => {
         paths: [],
         resources: [],
         file: "main.tf",
+        line: 1,
       },
     ]);
   });
@@ -100,6 +101,7 @@ describe("parseNativeSuppressions", () => {
         paths: [],
         resources: [],
         file: "s3.tf",
+        line: 1,
       },
     ]);
   });
@@ -223,13 +225,19 @@ describe("parseSuppressionPolicy", () => {
 describe("applySuppressions", () => {
   const noFiles = () => null;
 
-  it("suppresses a concern matched by an inline directive in its own file", () => {
+  // the default concern sits at main.tf:12 — content putting the directive on
+  // the line ABOVE it (the tfsec/trivy placement this scoping mirrors).
+  const directiveAbove = (directive: string) =>
+    [...Array.from({ length: 10 }, () => "# filler"), directive, ""].join("\n");
+
+  it("suppresses a concern whose line the inline directive sits directly above", () => {
     const concerns = [concern()];
     const out = applySuppressions(concerns, {
       policy: [],
       cwd: "/repo",
       now: NOW,
-      readFile: (f) => (f === "main.tf" ? "# infraweaver:ignore:AVD-AWS-0088: ALB TLS\n" : null),
+      readFile: (f) =>
+        f === "main.tf" ? directiveAbove("# infraweaver:ignore:AVD-AWS-0088: ALB TLS") : null,
     });
     expect(out[0]?.suppression).toEqual({
       source: "inline",
@@ -238,12 +246,58 @@ describe("applySuppressions", () => {
     });
   });
 
-  it("honours a native checkov:skip on a surviving concern and tags its provenance", () => {
+  it("an inline directive is LINE-scoped — elsewhere in the file it does not reach", () => {
+    // until 2026-08-28 one directive anywhere in a file waived every matching
+    // concern in it — a strictly wider reach than the same directive has under
+    // tfsec/trivy/checkov, which all scope to a line or a block.
+    const out = applySuppressions([concern()], {
+      policy: [],
+      cwd: "/repo",
+      now: NOW,
+      // directive on line 1; the concern is at line 12, in no shared block.
+      readFile: (f) => (f === "main.tf" ? "# infraweaver:ignore:AVD-AWS-0088: ALB TLS\n" : null),
+    });
+    expect(out[0]?.suppression).toBeUndefined();
+  });
+
+  it("a directive in a file still reaches a FILE-scoped concern (line null)", () => {
+    // a whole-file finding (terraform-fmt:unformatted) has no line to put the
+    // directive on, so the file's directive is its only possible anchor.
+    const out = applySuppressions(
+      [
+        concern({
+          source: "terraform-fmt",
+          rule_id: "terraform-fmt:unformatted",
+          location: { file: "main.tf", line: null },
+        }),
+      ],
+      {
+        policy: [],
+        cwd: "/repo",
+        now: NOW,
+        readFile: (f) =>
+          f === "main.tf"
+            ? "# infraweaver:ignore:terraform-fmt:unformatted: generated file\n"
+            : null,
+      },
+    );
+    expect(out[0]?.suppression).toMatchObject({ source: "inline" });
+  });
+
+  it("honours a native checkov:skip anywhere in the concern's enclosing block", () => {
+    // checkov's own semantics: a skip inside a resource block covers the block.
+    const block = [
+      `resource "aws_s3_bucket" "assets" {`, // 1
+      `  # checkov:skip=CKV_AWS_18: public assets`, // 2
+      ...Array.from({ length: 9 }, () => "  # filler"), // 3-11
+      `  bucket = "b"`, // 12 — the concern's line
+      `}`,
+    ].join("\n");
     const out = applySuppressions([concern({ source: "checkov", rule_id: "checkov:CKV_AWS_18" })], {
       policy: [],
       cwd: "/repo",
       now: NOW,
-      readFile: (f) => (f === "main.tf" ? "# checkov:skip=CKV_AWS_18: public assets\n" : null),
+      readFile: (f) => (f === "main.tf" ? block : null),
     });
     expect(out[0]?.suppression).toEqual({
       source: "inline",
@@ -253,13 +307,26 @@ describe("applySuppressions", () => {
   });
 
   it("resurfaces an expired native trivy:ignore", () => {
-    const out = applySuppressions([concern({ rule_id: "trivy:AVD-AWS-0088" })], {
+    // the directive sits directly above the concern's line, so SCOPE is
+    // satisfied and the expiry is the only thing that can resurface it —
+    // without that the assertion would pass whatever the date said.
+    const resurfaced = applySuppressions([concern({ rule_id: "trivy:AVD-AWS-0088" })], {
       policy: [],
       cwd: "/repo",
       now: NOW,
-      readFile: (f) => (f === "main.tf" ? "# trivy:ignore:AVD-AWS-0088 exp:2025-01-01\n" : null),
+      readFile: (f) =>
+        f === "main.tf" ? directiveAbove("# trivy:ignore:AVD-AWS-0088 exp:2025-01-01") : null,
     });
-    expect(out[0]?.suppression).toBeUndefined();
+    expect(resurfaced[0]?.suppression).toBeUndefined();
+
+    const live = applySuppressions([concern({ rule_id: "trivy:AVD-AWS-0088" })], {
+      policy: [],
+      cwd: "/repo",
+      now: NOW,
+      readFile: (f) =>
+        f === "main.tf" ? directiveAbove("# trivy:ignore:AVD-AWS-0088 exp:2027-01-01") : null,
+    });
+    expect(live[0]?.suppression).toMatchObject({ source: "inline" });
   });
 
   it("does not let an inline directive leak across files", () => {

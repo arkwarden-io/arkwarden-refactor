@@ -19,9 +19,24 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...actual, spawnSync: spawnSyncMock };
 });
 
+// the refactor proof gate fingerprints the tree being pushed, to tell a plan
+// that describes it from one taken before the agent went on editing. Stubbed so
+// the gate's tests state the tree's identity outright instead of walking the
+// repo's own fixtures to derive one.
+const CURRENT_TREE = "fingerprint-of-the-pushed-tree";
+vi.mock("#app/mcp/terraform/refactor/workspace", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/refactor/workspace")>();
+  return {
+    ...actual,
+    readWorkingTree: vi.fn(() => []),
+    workingTreeFingerprint: vi.fn(() => CURRENT_TREE),
+  };
+});
+
 import {
   assertNoBlockedDestroy,
   assertNoSecretsInDiff,
+  assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
@@ -446,6 +461,173 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
   });
 });
 
+describe("rename guardrail (a rename is a destroy + create, in EVERY guarded mode)", () => {
+  // both trees come from `git show <ref>:<path>`; the mock answers rev-parse,
+  // the changed-file list, and each ref's content separately.
+  const withTrees = (
+    base: Record<string, string>,
+    head: Record<string, string>,
+    changed?: string,
+  ) =>
+    shellMock.mockImplementation((_bin: string, args: string[]) => {
+      if (args[0] === "rev-parse") return "basesha";
+      if (args[0] === "diff") return changed ?? `${Object.keys({ ...base, ...head }).join("\n")}\n`;
+      const spec = args[1] ?? "";
+      const [ref, path] = [spec.slice(0, spec.indexOf(":")), spec.slice(spec.indexOf(":") + 1)];
+      const tree = ref === "basesha" ? base : head;
+      // `$` IGNORES the onError callback's return value and yields the trimmed
+      // stdout, so a path absent at this ref reads as "" in production — the mock
+      // must say the same or the gate is tested against semantics it never sees.
+      return tree[path] ?? "";
+    });
+
+  const ctx = (selectedMode: string | undefined, allowReplace?: string[]) =>
+    ({
+      toolState: { selectedMode, initialHead: { kind: "branch", name: "main" }, scanSession: {} },
+      payload: { allowReplace },
+    }) as unknown as ToolContext;
+
+  const SG = (name: string) => `resource "aws_security_group" "${name}" {\n  name = "x"\n}`;
+
+  it("refuses a rename with nothing declaring it", () => {
+    withTrees({ "main.tf": SG("open") }, { "main.tf": SG("locked") });
+    const run = () => assertNoUncoveredRename(ctx(REMEDIATE_MODE));
+    expect(run).toThrow(/DESTROY and a CREATE/);
+    // the addresses are named — this is the resource at risk.
+    expect(run).toThrow(/aws_security_group\.open disappeared/);
+    expect(run).toThrow(/aws_security_group\.locked appeared/);
+  });
+
+  it("accepts the rename when a `moved {}` block declares it", () => {
+    withTrees(
+      { "main.tf": SG("open") },
+      {
+        "main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`,
+      },
+    );
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  it("does not credit a `moved {}` block that was already there", () => {
+    // a repo carrying moves from an EARLIER refactor is not relocating now, so
+    // an old block must not license today's rename.
+    const OLD_MOVE = `moved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`;
+    withTrees(
+      { "main.tf": `${SG("open")}\n${OLD_MOVE}` },
+      { "main.tf": `${SG("locked")}\n${OLD_MOVE}` },
+    );
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(/DESTROY and a CREATE/);
+  });
+
+  it("accepts an instance-keyed `moved {}` block — one block per key, one relocation", () => {
+    withTrees(
+      { "main.tf": SG("open") },
+      {
+        "main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open["a"]\n  to   = aws_security_group.locked["a"]\n}`,
+      },
+    );
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  it("catches a rename that also RENAMED the file", () => {
+    // the bypass `--no-renames` closes: with git's rename detection on, `git
+    // diff --name-only` reports only `infra.tf`, the old file is never read, and
+    // the disappearance of aws_security_group.open is invisible.
+    withTrees(
+      { "main.tf": SG("open") },
+      { "infra.tf": SG("locked") },
+      "main.tf\ninfra.tf\n", // what --no-renames yields: BOTH halves
+    );
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(
+      /aws_security_group\.open disappeared/,
+    );
+  });
+
+  it("does not fire when a file is renamed but its resources are not", () => {
+    // the same diff shape as above, and the gate must stay quiet: the directory
+    // still declares exactly what it did before.
+    withTrees({ "main.tf": SG("open") }, { "infra.tf": SG("open") }, "main.tf\ninfra.tf\n");
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  it("does not let a `moved {}` in one directory license another's rename", () => {
+    // a moved block is read by the configuration that CONTAINS it, so one in
+    // env/dev says nothing about a disappearance in env/prod.
+    withTrees(
+      { "env/dev/main.tf": SG("open"), "env/prod/main.tf": SG("open") },
+      {
+        "env/dev/main.tf": `${SG("locked")}\nmoved {\n  from = aws_security_group.open\n  to   = aws_security_group.locked\n}`,
+        "env/prod/main.tf": SG("locked"),
+      },
+    );
+    const run = () => assertNoUncoveredRename(ctx(REMEDIATE_MODE));
+    expect(run).toThrow(/env\/prod/);
+    expect(run).not.toThrow(/env\/dev:/);
+  });
+
+  it("accepts the rename when the operator allowed the replacement", () => {
+    withTrees({ "main.tf": SG("open") }, { "main.tf": SG("locked") });
+    expect(() =>
+      assertNoUncoveredRename(ctx(REMEDIATE_MODE, ["aws_security_group.open"])),
+    ).not.toThrow();
+    // and via a glob, the same matcher the destroy gate uses.
+    expect(() =>
+      assertNoUncoveredRename(ctx(REMEDIATE_MODE, ["aws_security_group.*"])),
+    ).not.toThrow();
+  });
+
+  it("does NOT fire on a type change — the modernisation migrations stay clean", () => {
+    // aws_launch_configuration → aws_launch_template, the S3 v4 split and the
+    // dependency packs' resource_renamed transforms all change the TYPE.
+    withTrees(
+      { "main.tf": `resource "aws_launch_configuration" "web" {}` },
+      { "main.tf": `resource "aws_launch_template" "web" {}` },
+    );
+    expect(() => assertNoUncoveredRename(ctx("ModernizeDeprecated"))).not.toThrow();
+  });
+
+  it("does NOT fire on a pure delete, a pure add, or an in-place edit", () => {
+    withTrees({ "main.tf": SG("open") }, { "main.tf": "" });
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+    withTrees({ "main.tf": "" }, { "main.tf": SG("open") });
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+    withTrees(
+      { "main.tf": SG("open") },
+      { "main.tf": `resource "aws_security_group" "open" {\n  name = "y"\n}` },
+    );
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  it("does NOT fire when a block moves between FILES of one directory", () => {
+    // Terraform's unit is the directory: main.tf → s3.tf is not a rename.
+    withTrees(
+      { "main.tf": SG("open"), "sg.tf": "" },
+      { "main.tf": "", "sg.tf": SG("open") },
+      "main.tf\nsg.tf\n",
+    );
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  it("scopes the pairing to ONE directory — two envs are two configurations", () => {
+    withTrees(
+      { "env/dev/main.tf": SG("open"), "env/prod/main.tf": SG("locked") },
+      { "env/dev/main.tf": "", "env/prod/main.tf": `${SG("locked")}\n${SG("extra")}` },
+      "env/dev/main.tf\nenv/prod/main.tf\n",
+    );
+    // dev lost one and prod gained one, but they are different states — a delete
+    // in dev must never pair with an add in prod.
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).not.toThrow();
+  });
+
+  it("covers `.tofu`, and no-ops outside guarded modes", () => {
+    withTrees({ "main.tofu": SG("open") }, { "main.tofu": SG("locked") }, "main.tofu\n");
+    expect(() => assertNoUncoveredRename(ctx(REMEDIATE_MODE))).toThrow(/DESTROY and a CREATE/);
+    for (const mode of ["Build", undefined]) {
+      expect(() => assertNoUncoveredRename(ctx(mode))).not.toThrow();
+    }
+  });
+});
+
 describe("refactor proof-EXISTS guardrail (skipping the check is not a way past it)", () => {
   // The gate reads the session for any recorded proof, then the run's changed
   // files. Without an `initialHead` there is no baseline, so every case sets one
@@ -491,14 +673,94 @@ describe("refactor proof-EXISTS guardrail (skipping the check is not a way past 
     ).not.toThrow();
   });
 
-  it("accepts the b.4 proposed-unproven marker, and a b.4 reviewed plan", () => {
+  it("accepts the b.4 proposed-unproven marker, and the recorded reviewed-plan marker", () => {
+    expect(() =>
+      assertRefactorProofExists(ctx(REFACTOR_MODE, { refactorProposedUnproven: true })),
+    ).not.toThrow();
+    // b.4's opt-in variant: the reviewed plan is recorded as an explicit marker
+    // (terraform_emit_evidence reviewed_plan: true), never inferred from totals.
+    expect(() =>
+      assertRefactorProofExists(
+        ctx(REFACTOR_MODE, {
+          refactorReviewedPlan: true,
+          lastPlanTotals: { to_add: 1, to_change: 0, to_destroy: 0, destructive: 0 },
+          lastPlanFingerprint: CURRENT_TREE,
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("REFUSES a bare plan that changed anything — the closed plan-substitution hatch", () => {
+    // Until 2026-08-28 any recorded plan discharged this gate: a Refactor run
+    // could skip the equivalence check, plan a destroy/recreate of non-stateful
+    // resources (invisible to the destroy gate), and push a relocation with
+    // zero moved blocks. Totals alone are not a proof of anything.
+    expect(() =>
+      assertRefactorProofExists(
+        ctx(REFACTOR_MODE, {
+          lastPlanTotals: { to_add: 2, to_change: 0, to_destroy: 2, destructive: 2 },
+          lastPlanPureMove: false,
+        }),
+      ),
+    ).toThrow(/recorded NO proof/);
+  });
+
+  it("accepts a recorded PURE-MOVE plan — the strong corroboration of a relocation", () => {
+    expect(() =>
+      assertRefactorProofExists(
+        ctx(REFACTOR_MODE, {
+          lastPlanTotals: { to_add: 0, to_change: 0, to_destroy: 0, destructive: 0 },
+          lastPlanPureMove: true,
+          lastPlanFingerprint: CURRENT_TREE,
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("REFUSES a plan-derived discharge once the tree has moved on", () => {
+    // a plan is evidence about the tree it read. Without this binding one clean
+    // pure-move plan early in a run licensed every later edit — including the
+    // cross-directory relocation the rename gate deliberately cannot pair.
+    const stale = {
+      lastPlanTotals: { to_add: 0, to_change: 0, to_destroy: 0, destructive: 0 },
+      lastPlanPureMove: true,
+      lastPlanFingerprint: "fingerprint-of-an-earlier-tree",
+    };
+    expect(() => assertRefactorProofExists(ctx(REFACTOR_MODE, stale))).toThrow(/recorded NO proof/);
+    // the message says what to do about it rather than only that it refused.
+    expect(() => assertRefactorProofExists(ctx(REFACTOR_MODE, stale))).toThrow(/plan again/);
+    // the reviewed-plan marker is bound the same way — it too is a claim about
+    // one tree.
+    expect(() =>
+      assertRefactorProofExists(
+        ctx(REFACTOR_MODE, { refactorReviewedPlan: true, lastPlanFingerprint: "earlier" }),
+      ),
+    ).toThrow(/recorded NO proof/);
+  });
+
+  it("fails CLOSED when no plan fingerprint was recorded at all", () => {
+    expect(() =>
+      assertRefactorProofExists(
+        ctx(REFACTOR_MODE, {
+          lastPlanTotals: { to_add: 0, to_change: 0, to_destroy: 0, destructive: 0 },
+          lastPlanPureMove: true,
+        }),
+      ),
+    ).toThrow(/recorded NO proof/);
+  });
+
+  it("does NOT bind the two explicit proofs to the tree", () => {
+    // an equivalence verdict is judged against the trees it compared, and
+    // proposed_unproven asserts nothing about runtime that a later edit could
+    // falsify — neither needs a fingerprint, and demanding one would refuse
+    // correct pushes.
     expect(() =>
       assertRefactorProofExists(ctx(REFACTOR_MODE, { refactorProposedUnproven: true })),
     ).not.toThrow();
     expect(() =>
       assertRefactorProofExists(
         ctx(REFACTOR_MODE, {
-          lastPlanTotals: { to_add: 1, to_change: 0, to_destroy: 0, destructive: 0 },
+          refactorEquivalence: { equivalent: true, uncovered_moves: [], reasons: [] },
         }),
       ),
     ).not.toThrow();
@@ -683,7 +945,7 @@ function gitStub(out: { diffNames?: string; diff?: string; failRevParse?: boolea
       if (out.failRevParse) throw new Error("fatal: unknown revision");
       return "base-sha";
     }
-    if (args[0] === "diff" && args[1] === "--name-only") return out.diffNames ?? "";
+    if (args.includes("--name-only")) return out.diffNames ?? "";
     if (args[0] === "diff") return out.diff ?? "";
     throw new Error(`unexpected git args: ${args.join(" ")}`);
   });
@@ -1030,9 +1292,14 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
     expect(shellMock).toHaveBeenCalledWith("git", ["rev-parse", "main"], {
       log: false,
     });
-    expect(shellMock).toHaveBeenCalledWith("git", ["diff", "--name-only", "base-sha", "HEAD"], {
-      log: false,
-    });
+    // `--no-renames` is load-bearing, not tidiness: with detection on, git
+    // reports a rename as the new path ALONE, hiding from every gate what the
+    // old path no longer holds.
+    expect(shellMock).toHaveBeenCalledWith(
+      "git",
+      ["diff", "--no-renames", "--name-only", "base-sha", "HEAD"],
+      { log: false },
+    );
   });
 
   it("resolves a detached head via its sha", () => {
