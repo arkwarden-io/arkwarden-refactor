@@ -30,6 +30,8 @@ import { findPartialInterfaces, unmappedArguments } from "#app/mcp/terraform/par
 import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/registry";
 import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
+import { readFetchedGitModules } from "#app/mcp/terraform/refactor/workspace";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
 
@@ -171,9 +173,11 @@ export interface CandidateModule {
    * module extended first; it is never something to fix by deleting the
    * argument.
    *
-   * `null` means NOT CHECKED, and the distinction is the point. A registry or
-   * git module's resource bodies are not in this repo, so nothing was read and
-   * `[]` would claim a clean interface on the strength of never having looked.
+   * `null` means NOT CHECKED, and the distinction is the point. A module whose
+   * resource bodies were never read — a registry module, or a git module
+   * `terraform init` has not fetched into `.terraform/modules/` — reports null,
+   * because `[]` would claim a clean interface on the strength of never having
+   * looked. A git module WITH fetched content is checked like a house module.
    */
   unmapped_attributes: string[] | null;
   /**
@@ -200,8 +204,8 @@ export interface CandidateModule {
    * denominator the equivalence proof needs, and adopting the candidate as-is
    * would leave those resources behind.
    *
-   * `null` means NOT CHECKED — a registry or git module's resource bodies are
-   * not in this repo, so nothing was read.
+   * `null` means NOT CHECKED — the module's resource bodies were never read
+   * (a registry module, or a git module init has not fetched).
    */
   unmovable_addresses: string[] | null;
 }
@@ -458,11 +462,87 @@ function selectionReason(
   );
 }
 
+/** the identity half of a signature-checked candidate — where it resolves from. */
+interface CandidateIdentity {
+  name: string;
+  source: string;
+  version: string | null;
+  kind: ModuleSourceKind;
+  publicRegistry: boolean;
+}
+
+/** sorted-array equality — both sides come pre-sorted from [[distinctTypes]]. */
+function sameTypeSet(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((t, i) => t === b[i]);
+}
+
+/**
+ * Build a candidate whose signature was actually READ — a house module, or a
+ * git module whose content `terraform init` already fetched. One builder for
+ * both so the G5 check, the real-leaf `moved {}` mapping and the overlap maths
+ * cannot drift between the two provenances.
+ */
+function signatureCandidate(
+  cluster: ExtractionCluster,
+  callName: string,
+  sig: HouseModuleSignature,
+  identity: CandidateIdentity,
+  clusterArgs?: Map<string, string[]>,
+): RankedCandidate | null {
+  const overlap = signatureOverlap(cluster.resource_types, sig.resourceTypes);
+  if (overlap.fraction < MIN_OVERLAP) return null;
+  const mapped = movesIntoHouse(cluster, callName, sig);
+  return {
+    ...identity,
+    match: "resource_signature",
+    overlap: Number(overlap.fraction.toFixed(2)),
+    covered: overlap.hits,
+    required_variables: sig.requiredVariables,
+    // G5. Checked because the resource bodies were read — from the repo, or
+    // from the fetched content. See [[CandidateModule.unmapped_attributes]]
+    // for why unread modules report null rather than an empty list.
+    unmapped_attributes: clusterArgs
+      ? [
+          ...new Set(
+            cluster.resources.flatMap((r) =>
+              unmappedArguments(
+                {
+                  type: r.type,
+                  name: r.name,
+                  argNames: clusterArgs.get(`${r.type}.${r.name}`) ?? [],
+                },
+                sig.resources,
+              ).map((u) => u.name),
+            ),
+          ),
+        ].sort()
+      : null,
+    expected_moves: mapped.moves,
+    unmovable_addresses: mapped.unmovable,
+  };
+}
+
 export function matchCluster(
   cluster: ExtractionCluster,
   houseModules: HouseModuleSignature[],
   catalogue: ModuleCatalogueEntry[],
   clusterArgs?: Map<string, string[]>,
+  /** verbatim git source → the signature of its `terraform init`-fetched
+   *  content (see [[readFetchedGitModules]]) — lets a catalogue git module be
+   *  matched by its REAL resources instead of its name. */
+  fetchedSignatures?: Map<string, HouseModuleSignature>,
+  opts: {
+    /**
+     * Exact-duplication mode, for groups below the cluster threshold: only a
+     * module whose signature IS the group's — same type set, every address
+     * mappable — is offered. At 1–2 resources any looser match is noise, but
+     * an exact duplicate of a module the repo already trusts is precisely the
+     * "inline resources duplicating an existing module" promise, and skipping
+     * it because the group is small left those conversions undetectable.
+     * Keyword candidates never appear here: a name is not a duplication.
+     */
+    exactDuplicate?: boolean;
+  } = {},
 ): CandidateModule[] {
   // the cluster's resources as current root addresses — the exhaustive `from`
   // set every candidate's `moved {}` mapping must cover.
@@ -477,49 +557,50 @@ export function matchCluster(
   // wants — the source line already says which module it is.
   const callName = suggestedCallName(cluster);
 
+  const exactEnough = (sig: HouseModuleSignature, candidate: RankedCandidate): boolean =>
+    !opts.exactDuplicate ||
+    (sameTypeSet(cluster.resource_types, sig.resourceTypes) &&
+      candidate.unmovable_addresses?.length === 0);
+
   const out: RankedCandidate[] = [];
   for (const house of houseModules) {
-    const overlap = signatureOverlap(cluster.resource_types, house.resourceTypes);
-    if (overlap.fraction < MIN_OVERLAP) continue;
     const name = house.dir.split("/").filter(Boolean).pop() ?? house.dir;
-    const mapped = movesIntoHouse(cluster, callName, house);
-    out.push({
-      name,
-      source: `./${house.dir}`,
-      version: null,
-      kind: "local",
-      match: "resource_signature",
-      overlap: Number(overlap.fraction.toFixed(2)),
-      covered: overlap.hits,
+    const candidate = signatureCandidate(
+      cluster,
+      callName,
+      house,
       // an in-repo module is the most internal thing there is.
-      publicRegistry: false,
-      required_variables: house.requiredVariables,
-      // G5. Only house modules can be checked — their resource bodies are in
-      // this repo. See [[CandidateModule.unmapped_attributes]] for why the
-      // others report null rather than an empty list.
-      unmapped_attributes: clusterArgs
-        ? [
-            ...new Set(
-              cluster.resources.flatMap((r) =>
-                unmappedArguments(
-                  {
-                    type: r.type,
-                    name: r.name,
-                    argNames: clusterArgs.get(`${r.type}.${r.name}`) ?? [],
-                  },
-                  house.resources,
-                ).map((u) => u.name),
-              ),
-            ),
-          ].sort()
-        : null,
-      expected_moves: mapped.moves,
-      unmovable_addresses: mapped.unmovable,
-    });
+      { name, source: `./${house.dir}`, version: null, kind: "local", publicRegistry: false },
+      clusterArgs,
+    );
+    if (candidate && exactEnough(house, candidate)) out.push(candidate);
   }
   for (const entry of catalogue) {
     // local catalogue entries are house modules — already covered by signature.
     if (entry.kind === "local") continue;
+    // a git module whose content init already fetched is matched by its REAL
+    // resource signature — same reading as a house module, same G5 check, same
+    // real leaf names in `expected_moves`.
+    const fetchedSig = entry.kind === "git" ? fetchedSignatures?.get(entry.source) : undefined;
+    if (fetchedSig) {
+      const candidate = signatureCandidate(
+        cluster,
+        callName,
+        fetchedSig,
+        {
+          name: entry.name,
+          source: entry.source,
+          version: entry.version,
+          kind: entry.kind,
+          // an org's git module is internal — same side as the house modules.
+          publicRegistry: false,
+        },
+        clusterArgs,
+      );
+      if (candidate && exactEnough(fetchedSig, candidate)) out.push(candidate);
+      continue;
+    }
+    if (opts.exactDuplicate) continue;
     const overlap = keywordOverlap(cluster.resource_types, `${entry.name} ${entry.source}`);
     if (overlap.fraction < MIN_OVERLAP) continue;
     out.push({
@@ -531,13 +612,12 @@ export function matchCluster(
       overlap: Number(overlap.fraction.toFixed(2)),
       covered: overlap.hits,
       publicRegistry: isPublicRegistry(entry.kind, entry.source),
-      // a registry/git module's resource bodies are not in this repo, so the
+      // an unread module's resource bodies are not available, so the
       // interface was never read and must not be reported as clean.
       unmapped_attributes: null,
-      // A registry/git module's resource bodies are not in this repo, so the
-      // leaf names cannot be read and these moves keep the root's own names —
-      // a template the agent must correct against the module's real addresses,
-      // which is what `unmovable_addresses: null` says.
+      // An unread module's leaf names cannot be known, so these moves keep the
+      // root's own names — a template the agent must correct against the
+      // module's real addresses, which is what `unmovable_addresses: null` says.
       expected_moves: movesInto(callName),
       unmovable_addresses: null,
     });
@@ -604,6 +684,14 @@ export function findExtractionCandidates(
     .map((dir) => houseModuleSignature(cwd, dir))
     .filter((sig) => sig.resourceTypes.length > 0);
   const catalogue = parseModuleCatalogue(rawCatalogue);
+  // git catalogue modules whose content `terraform init` already fetched (the
+  // repo calls them somewhere and a scan/validate has run) — matched by their
+  // real signature below. Absent a fetch, the entry falls back to keyword.
+  const fetchedSignatures = new Map<string, HouseModuleSignature>();
+  for (const [source, dir] of readFetchedGitModules(cwd).bySource) {
+    const sig = houseModuleSignature(cwd, dir);
+    if (sig.resourceTypes.length > 0) fetchedSignatures.set(source, sig);
+  }
 
   const out: ExtractionCandidate[] = [];
   for (const file of walkTfFiles(cwd)) {
@@ -618,17 +706,47 @@ export function findExtractionCandidates(
     } catch {
       continue;
     }
+    const resources = parseResourceBlocks(text);
     // the arguments each root resource SETS — the other half of the G5 check.
     // Read from the same text the clusters come from, so a candidate can never
     // be judged against a stale reading of the file.
     const clusterArgs = new Map(
       parseResourcesWithArgs(text).map((r) => [`${r.type}.${r.name}`, r.argNames] as const),
     );
-    for (const cluster of clusterResources(file, parseResourceBlocks(text))) {
+    const clustered = new Set<string>();
+    for (const cluster of clusterResources(file, resources)) {
+      for (const r of cluster.resources) clustered.add(`${r.type}.${r.name}`);
       out.push({
         cluster,
-        candidates: matchCluster(cluster, houseModules, catalogue, clusterArgs),
+        candidates: matchCluster(cluster, houseModules, catalogue, clusterArgs, fetchedSignatures),
       });
+      if (out.length >= MAX_CANDIDATES) return out;
+    }
+    // Below-threshold groups: 1–2 resources are not worth AUTHORING a module
+    // for, but an inline resource that exactly duplicates a module the repo
+    // already trusts is the convergence case the scope promises to detect at
+    // any size. Matched in exact-duplication mode (same type set, every address
+    // mappable) so a lone bucket is only offered a module that IS a lone bucket.
+    const leftovers = new Map<string, ParsedResource[]>();
+    for (const r of resources) {
+      if (clustered.has(`${r.type}.${r.name}`)) continue;
+      pushInto(leftovers, namePrefix(r.name), r);
+    }
+    for (const [prefix, members] of [...leftovers.entries()].sort(([a], [b]) =>
+      a.localeCompare(b),
+    )) {
+      if (members.length >= MIN_CLUSTER_SIZE) continue; // would have clustered
+      const cluster: ExtractionCluster = {
+        file,
+        name_prefix: prefix,
+        resources: members,
+        resource_types: distinctTypes(members),
+      };
+      const candidates = matchCluster(cluster, houseModules, catalogue, clusterArgs, fetchedSignatures, {
+        exactDuplicate: true,
+      });
+      if (candidates.length === 0) continue;
+      out.push({ cluster, candidates });
       if (out.length >= MAX_CANDIDATES) return out;
     }
   }
@@ -647,7 +765,10 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "remediation). Deterministically clusters each root file's resources by shared name prefix " +
       "(falling back to a cohesive whole file), then matches every cluster against the repo's house " +
       "modules (by their REAL resource-type signature, with `required_variables` so you wire the actual " +
-      "interface) and the operator's `module_catalogue` (by service keyword). Each candidate carries " +
+      "interface) and the operator's `module_catalogue` — a git catalogue module whose content terraform " +
+      "init already fetched is matched by its real signature too; otherwise by service keyword. Groups " +
+      "BELOW the cluster threshold (1-2 resources) are also offered when they EXACTLY duplicate an " +
+      "existing module (same type set, every address mappable) — the convergence case. Each candidate carries " +
       "`expected_moves` — the EXHAUSTIVE `moved {}` mapping for adopting it (every cluster resource → its " +
       "new module address). Files already inside a local module dir are never re-extracted. Refactor " +
       "contract: ONE PR per cluster on a `infraweaver/refactor-*` branch; replace the raw resources with the " +
@@ -672,6 +793,18 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       const cwd = ctx.payload.cwd ?? process.cwd();
       const candidates = findExtractionCandidates(cwd, ctx.payload.moduleCatalogue);
       const matched = candidates.filter((c) => c.candidates.length > 0);
+      // Record every candidate's reason, keyed by source, for create_pull_request:
+      // when a refactor PR's diff adopts one of these modules and the agent left
+      // the reason out of the body, the PR tool appends it — "the reason stated
+      // in the PR" enforced in code rather than left to the prompt. First
+      // occurrence wins: clusters come strongest-first, and one source's reason
+      // differs across clusters only in the runner-up clause.
+      const reasons: Record<string, string> = {};
+      for (const c of candidates)
+        for (const candidate of c.candidates)
+          if (!(candidate.source in reasons)) reasons[candidate.source] = candidate.selection_reason;
+      if (Object.keys(reasons).length > 0)
+        scanSessionOf(ctx.toolState).extractionSelectionReasons = reasons;
       // G5, the pre-edit half. Clustering needs ≥3 related resources, but a
       // partial interface is dangerous at any size — a single bucket losing
       // `object_lock_enabled` is unrecoverable, and object lock cannot be
@@ -691,7 +824,7 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
         partial_interfaces: partialInterfaces,
         note:
           candidates.length === 0
-            ? "no extraction-worthy resource clusters found (root files with ≥3 related raw resources)"
+            ? "no extraction-worthy resource clusters found (root files with ≥3 related raw resources, and no smaller group exactly duplicating an existing module)"
             : "prove any refactor with terraform_equivalence_check (keys-free; every candidate's `expected_moves` must all be present) and, when cloud creds exist, terraform_plan (refactor_safe must be true)",
         ...(partialInterfaces.length > 0
           ? {

@@ -188,7 +188,7 @@ export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
 }
 
 /** the run-entry commit sha, used as the baseline for "what this run changed". */
-function runStartSha(ctx: GuardrailContext): string | null {
+export function runStartSha(ctx: GuardrailContext): string | null {
   const head = ctx.toolState.initialHead;
   if (!head) return null;
   try {
@@ -200,7 +200,7 @@ function runStartSha(ctx: GuardrailContext): string | null {
 }
 
 /** files changed on the current branch since the run started. */
-function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
+export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
   const base = runStartSha(ctx);
   if (!base) return [];
   // `$` returns trimmed stdout on success and throws on a non-zero exit (no

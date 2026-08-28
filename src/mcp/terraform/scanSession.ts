@@ -140,6 +140,12 @@ export interface ScanSession {
   // marker rather than implying a proof. An actual equivalence proof
   // (refactorEquivalence) always takes precedence over this flag.
   refactorProposedUnproven?: boolean;
+  // why the extraction detector ranked each candidate as it did, keyed by module
+  // source. captured by module_extraction_candidates; consumed by
+  // create_pull_request / update_pull_request_body, which append the adopted
+  // candidate's reason to a refactor PR body the agent left without one — the
+  // scope's "reason stated in the PR" enforced in code rather than by prompt.
+  extractionSelectionReasons?: Record<string, string>;
   // proven-fix memory — the library of proven-fix patterns loaded at run
   // start (local `.infraweaver.fix-library.json` ∪ the org's Cloud library), read by
   // the terraform_fix_memory tool to offer the fixer a proven prior for the

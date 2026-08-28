@@ -4,8 +4,14 @@ import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
+  changedFilesSinceRunStart,
+  REFACTOR_MODE,
+  REMEDIATE_AND_REFACTOR_MODE,
   recordRemediationPrOpened,
+  runStartSha,
 } from "#app/mcp/guardrails";
+import { parseModuleBlocks } from "#app/mcp/modules";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
@@ -91,6 +97,67 @@ export function resolveBaseBranch(ctx: BaseBranchContext): string {
   });
 }
 
+/**
+ * Append the extraction detector's `selection_reason` for each adopted module
+ * the body does not already state — pure half, so the rule is testable without
+ * git. Containment is checked whitespace-collapsed: the prompt says to paste
+ * the reason verbatim, and a reflowed paste must not earn a duplicate section.
+ */
+export function appendSelectionReasons(
+  body: string,
+  adoptedSources: string[],
+  reasons: Record<string, string>,
+): string {
+  const collapse = (s: string) => s.replace(/\s+/g, " ");
+  const flatBody = collapse(body);
+  const missing = [
+    ...new Set(
+      adoptedSources
+        .map((s) => reasons[s])
+        .filter((r): r is string => r !== undefined && !flatBody.includes(collapse(r))),
+    ),
+  ];
+  if (missing.length === 0) return body;
+  return `${body.replace(/\s+$/, "")}\n\n### Module selection\n\n${missing.join("\n\n")}\n`;
+}
+
+/**
+ * The scope promises the module-selection reason is "stated in the PR", and the
+ * detector generates that reason precisely so nobody has to trust a sentence
+ * the agent composed — but pasting it into the body was itself only a prompt
+ * instruction, the one unenforced inch. So the PR tools close it: when a
+ * refactor-mode PR's diff adopts a module the detector ranked, and the body
+ * does not carry its recorded reason, the reason is appended. Best-effort by
+ * design — no recorded reasons, no baseline, or a git hiccup leaves the body
+ * exactly as the agent wrote it.
+ */
+function withSelectionReasons(ctx: GitHubWriteToolContext, body: string): string {
+  const mode = ctx.toolState.selectedMode;
+  if (mode !== REFACTOR_MODE && mode !== REMEDIATE_AND_REFACTOR_MODE) return body;
+  const reasons = scanSessionOf(ctx.toolState).extractionSelectionReasons;
+  if (!reasons) return body;
+  const base = runStartSha(ctx);
+  if (!base) return body;
+  const adopted: string[] = [];
+  try {
+    for (const file of changedFilesSinceRunStart(ctx)) {
+      if (!file.endsWith(".tf") && !file.endsWith(".tofu")) continue;
+      // HEAD, not the working tree: the PR presents what was pushed.
+      const now = $("git", ["show", `HEAD:${file}`], { log: false, onError: () => null });
+      if (now === null) continue;
+      const before =
+        $("git", ["show", `${base}:${file}`], { log: false, onError: () => null }) ?? "";
+      const had = new Set(parseModuleBlocks(before).map((b) => b.source));
+      for (const block of parseModuleBlocks(now)) {
+        if (!had.has(block.source)) adopted.push(block.source);
+      }
+    }
+  } catch {
+    return body; // a failed diff must not fail the PR — the gate is best-effort.
+  }
+  return appendSelectionReasons(body, adopted, reasons);
+}
+
 function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): string {
   const footer = buildInfraweaverFooter({
     triggeredBy: true,
@@ -102,7 +169,7 @@ function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): strin
   const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
   // LLM02: scrub any secret the agent echoed from a hostile repo before it lands in
   // a durable, public artifact. redactSecrets is idempotent + a no-op on clean text.
-  return redactSecrets(`${bodyWithoutFooter}${footer}`);
+  return redactSecrets(`${withSelectionReasons(ctx, bodyWithoutFooter)}${footer}`);
 }
 
 export const UpdatePullRequestBody = type({

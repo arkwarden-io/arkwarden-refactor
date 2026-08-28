@@ -3,9 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
+  changedFilesSinceRunStart,
   recordRemediationPrOpened,
+  runStartSha,
 } from "#app/mcp/guardrails";
 import {
+  appendSelectionReasons,
   CreatePullRequestTool,
   pickBaseBranch,
   resolveBaseBranch,
@@ -24,6 +27,12 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertUnderPrCap: vi.fn(),
   assertUnderOpenPrCaps: vi.fn(async () => undefined),
   recordRemediationPrOpened: vi.fn(),
+  // the selection-reason append reads these; the mode constants must be the
+  // real strings so a toolState.selectedMode comparison behaves as in prod.
+  REFACTOR_MODE: "Refactor",
+  REMEDIATE_AND_REFACTOR_MODE: "RemediateAndRefactor",
+  runStartSha: vi.fn(() => null),
+  changedFilesSinceRunStart: vi.fn(() => []),
 }));
 
 vi.mock("#app/utils/github/patchWorkflowRunFields", () => ({
@@ -195,6 +204,80 @@ function makeToolCtx(overrides?: {
   } as unknown as ToolContext;
   return { ctx, octokit, toolState };
 }
+
+describe("appendSelectionReasons (the 'reason stated in the PR' promise, enforced)", () => {
+  const REASON = "./modules/bucket declares 3 of the cluster's 3 resource type(s). Only candidate.";
+  const REASONS = { "./modules/bucket": REASON };
+
+  it("appends the adopted module's reason when the body lacks it", () => {
+    const out = appendSelectionReasons("## What changed\nstuff\n", ["./modules/bucket"], REASONS);
+    expect(out).toContain("### Module selection");
+    expect(out).toContain(REASON);
+  });
+
+  it("leaves the body alone when the reason is already stated, even reflowed", () => {
+    const reflowed = `## What changed\n${REASON.replace(". Only", ".\nOnly")}\n`;
+    expect(appendSelectionReasons(reflowed, ["./modules/bucket"], REASONS)).toBe(reflowed);
+  });
+
+  it("appends nothing for a module the detector never ranked", () => {
+    const body = "## What changed\n";
+    expect(appendSelectionReasons(body, ["./modules/other"], REASONS)).toBe(body);
+    expect(appendSelectionReasons(body, [], REASONS)).toBe(body);
+  });
+
+  it("states one reason once, even when two files adopt the same module", () => {
+    const out = appendSelectionReasons("body", ["./modules/bucket", "./modules/bucket"], REASONS);
+    expect(out.split(REASON)).toHaveLength(2);
+  });
+});
+
+describe("CreatePullRequestTool — selection reason appended for a refactor adoption", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("appends the recorded reason when the pushed diff adopts a ranked module", async () => {
+    const src = "./modules/bucket";
+    const reason = `${src} declares 1 of the cluster's 1 resource type(s). Only candidate.`;
+    const { ctx, octokit } = makeToolCtx({
+      toolState: {
+        selectedMode: "Refactor",
+        scanSession: { extractionSelectionReasons: { [src]: reason } },
+      } as Partial<ToolState>,
+    });
+    vi.mocked(runStartSha).mockReturnValue("basesha");
+    vi.mocked(changedFilesSinceRunStart).mockReturnValue(["main.tf"]);
+    shellMock.mockImplementation((_cmd, args) => {
+      const a = (args ?? []) as string[];
+      if (a[0] === "show" && a[1]?.startsWith("HEAD:"))
+        return `module "data" { source = "${src}" }`;
+      if (a[0] === "show") return ""; // the base ref had no module call
+      return "feature-branch";
+    });
+
+    await runTool(CreatePullRequestTool(ctx), {
+      title: "refactor(tf): extract bucket",
+      body: "## What changed\nadopted the module\n",
+    });
+
+    const sent = octokit.rest.pulls.create.mock.calls[0]?.[0] as { body: string };
+    expect(sent.body).toContain("### Module selection");
+    expect(sent.body).toContain(reason);
+  });
+
+  it("outside refactor modes the body is untouched", async () => {
+    const { ctx, octokit } = makeToolCtx({
+      toolState: {
+        selectedMode: "Remediate",
+        scanSession: { extractionSelectionReasons: { x: "y" } },
+      } as Partial<ToolState>,
+    });
+    await runTool(CreatePullRequestTool(ctx), { title: "t", body: "plain" });
+    const sent = octokit.rest.pulls.create.mock.calls[0]?.[0] as { body: string };
+    expect(sent.body).not.toContain("### Module selection");
+  });
+});
 
 describe("UpdatePullRequestBodyTool", () => {
   beforeEach(() => {

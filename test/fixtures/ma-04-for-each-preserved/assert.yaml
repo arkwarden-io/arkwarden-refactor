@@ -12,22 +12,14 @@ intent: >
   That claim is currently false, and this fixture is the acceptance criterion
   for making it true.
 
-# Pinned 2026-08-21, when detect.module_extraction_candidates started executing
-# for the first time. NOT a defect in this fixture and not a regression: the
-# clustering threshold is MIN_CLUSTER_SIZE = 3, and env/dev declares ONE
-# resource, so no cluster forms and no candidate is offered.
-#
-# The declaration is kept rather than deleted because the question it asks is
-# real and unanswered: the threshold is the right answer for DISCOVERING a new
-# module out of raw resources, and arguably the wrong one for ADOPTING a house
-# module that already implements exactly this resource — which is requirement
-# 1's headline case. Lowering it globally would flood every repo; exempting an
-# exact house-module signature match would not. That is a product call, so the
-# fixture records the disagreement instead of either side quietly winning.
-#
-# This fixture's HEADLINE assertion is unaffected and still executes.
-expected_fail: [detect.module_extraction_candidates]
-
+# UNPINNED 2026-08-28. This was EXPECTED-FAIL from 2026-08-21: the clustering
+# threshold (MIN_CLUSTER_SIZE = 3) meant env/dev's single resource formed no
+# cluster and no candidate was offered — recorded then as an unresolved product
+# call between lowering the threshold globally (floods every repo) and
+# exempting an exact house-module signature match. The exemption side shipped:
+# below-threshold groups are now matched in exact-duplication mode (same type
+# set, every address mappable, house/fetched-git signatures only), so this
+# assertion executes and guards.
 detect:
   module_extraction_candidates:
     - root: env/dev

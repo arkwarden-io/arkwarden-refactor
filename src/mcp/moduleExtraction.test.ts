@@ -613,6 +613,107 @@ describe("findExtractionCandidates", () => {
       version: "~> 4.0",
     });
   });
+
+  const GIT_SOURCE = "git::https://github.com/acme/terraform-modules.git//bucket?ref=abc123";
+
+  it("matches a git catalogue module by its REAL signature when init already fetched it", () => {
+    const cwd = makeDir({
+      "main.tf": ROOT_TF.replace(`module "existing" { source = "./modules/bucket" }`, ""),
+      ".terraform/modules/modules.json": JSON.stringify({
+        Modules: [
+          { Key: "", Source: "", Dir: "." },
+          { Key: "bucket", Source: GIT_SOURCE, Dir: ".terraform/modules/bucket/bucket" },
+        ],
+      }),
+      ".terraform/modules/bucket/bucket/main.tf": HOUSE_MODULE_TF,
+    });
+
+    const found = findExtractionCandidates(cwd, GIT_SOURCE);
+
+    expect(found).toHaveLength(1);
+    const candidate = found[0]?.candidates[0];
+    // no longer a keyword guess: the fetched content was read like a house
+    // module — real overlap, real interface, real leaf names, real G5.
+    expect(candidate).toMatchObject({
+      match: "resource_signature",
+      kind: "git",
+      source: GIT_SOURCE,
+      overlap: 1,
+      required_variables: ["bucket_name"],
+    });
+    expect(candidate?.expected_moves).toEqual([
+      { from: "aws_s3_bucket.logs_bucket", to: "module.this.aws_s3_bucket.this" },
+      {
+        from: "aws_s3_bucket_versioning.logs_versioning",
+        to: "module.this.aws_s3_bucket_versioning.this",
+      },
+      {
+        from: "aws_s3_bucket_public_access_block.logs_pab",
+        to: "module.this.aws_s3_bucket_public_access_block.this",
+      },
+    ]);
+    expect(candidate?.unmovable_addresses).toEqual([]);
+    expect(candidate?.unmapped_attributes).toEqual([]);
+  });
+
+  it("falls back to keyword matching for a git module whose ref was never fetched", () => {
+    const cwd = makeDir({
+      "main.tf": ROOT_TF.replace(`module "existing" { source = "./modules/bucket" }`, ""),
+    });
+    const found = findExtractionCandidates(cwd, GIT_SOURCE);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.candidates[0]).toMatchObject({
+      match: "name_keyword",
+      source: GIT_SOURCE,
+      unmapped_attributes: null,
+      unmovable_addresses: null,
+    });
+  });
+
+  it("offers a BELOW-THRESHOLD group that exactly duplicates an existing module", () => {
+    // one inline bucket, one single-resource house module: too small to cluster,
+    // but exactly the "inline resource duplicating an existing local module"
+    // convergence case — offered with the module's real leaf name.
+    const cwd = makeDir({
+      "main.tf": `resource "aws_s3_bucket" "data" { bucket = "d" }`,
+      "modules/bucket/main.tf": `variable "bucket_name" { type = string }
+resource "aws_s3_bucket" "this" { bucket = var.bucket_name }`,
+    });
+
+    const found = findExtractionCandidates(cwd, undefined);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]?.cluster.resources).toEqual([res("aws_s3_bucket", "data")]);
+    expect(found[0]?.candidates[0]).toMatchObject({
+      match: "resource_signature",
+      source: "./modules/bucket",
+    });
+    expect(found[0]?.candidates[0]?.expected_moves).toEqual([
+      { from: "aws_s3_bucket.data", to: "module.data.aws_s3_bucket.this" },
+    ]);
+  });
+
+  it("does NOT offer a small group a module with a broader signature — exact means exact", () => {
+    // the three-resource house module is not a duplicate of a lone bucket:
+    // adopting it would CREATE versioning + public-access-block, which the
+    // equivalence proof would only catch after the work was done. At 1–2
+    // resources, anything but an exact signature is noise.
+    const cwd = makeDir({
+      "main.tf": `resource "aws_s3_bucket" "data" { bucket = "d" }`,
+      "modules/bucket/main.tf": HOUSE_MODULE_TF,
+    });
+    expect(findExtractionCandidates(cwd, undefined)).toEqual([]);
+  });
+
+  it("small-group exactness also declines a module declaring the type twice", () => {
+    const cwd = makeDir({
+      "main.tf": `resource "aws_s3_bucket" "data" { bucket = "d" }`,
+      "modules/pair/main.tf": `resource "aws_s3_bucket" "primary" {}
+resource "aws_s3_bucket" "replica" {}`,
+    });
+    // same type set, but the address mapping is a guess — never offered.
+    expect(findExtractionCandidates(cwd, undefined)).toEqual([]);
+  });
 });
 
 describe("ModuleExtractionCandidatesTool", () => {
@@ -638,6 +739,10 @@ describe("ModuleExtractionCandidatesTool", () => {
       matched_count: 1,
     });
     expect(String(result.note)).toContain("refactor_safe");
+    // the reasons are recorded for create_pull_request, which appends the
+    // adopted candidate's reason to a refactor PR body the agent left bare.
+    const reasons = ctx.toolState.scanSession?.extractionSelectionReasons ?? {};
+    expect(reasons["./modules/bucket"]).toContain("declares");
   });
 
   it("degrades green on a workspace with nothing to extract", async () => {
