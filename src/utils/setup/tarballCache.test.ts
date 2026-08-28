@@ -20,10 +20,10 @@ describe("tarballCacheKey", () => {
   });
 
   it("produces a key free of characters that are awkward in a cache key", () => {
-    const key = tarballCacheKey("@anthropic-ai/claude-code", "2.1.235");
+    const key = tarballCacheKey("@anthropic-ai/claude-code", "2.1.247");
     expect(key).not.toContain("@");
     expect(key).not.toContain("/");
-    expect(key).toContain("2.1.235");
+    expect(key).toContain("2.1.247");
   });
 
   it("is stable for the same input — a key that drifted would never hit", () => {
