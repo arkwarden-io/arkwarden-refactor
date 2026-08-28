@@ -25,6 +25,7 @@ import {
   assertNoUnreviewedMajorBump,
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
+  assertRefactorProofExists,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   DEFAULT_ALLOWED_PATHS,
@@ -442,6 +443,134 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
     // an unproven verdict in a non-guarded mode is ignored.
     expect(() => assertRefactorEquivalence(ctx("Build", uncovered))).not.toThrow();
     expect(() => assertRefactorEquivalence(ctx(undefined, uncovered))).not.toThrow();
+  });
+});
+
+describe("refactor proof-EXISTS guardrail (skipping the check is not a way past it)", () => {
+  // The gate reads the session for any recorded proof, then the run's changed
+  // files. Without an `initialHead` there is no baseline, so every case sets one
+  // and drives the file list through the shell mock.
+  const ctx = (selectedMode: string | undefined, scanSession: Record<string, unknown> = {}) =>
+    ({
+      toolState: { selectedMode, initialHead: { kind: "branch", name: "main" }, scanSession },
+      payload: {},
+    }) as unknown as ToolContext;
+
+  const changedTf = (files = "main.tf\n") =>
+    shellMock.mockImplementation((_bin: string, args: string[]) =>
+      args[0] === "rev-parse" ? "basesha" : files,
+    );
+
+  // a BLOCK body, not an expression: `changedTf()` returns the mock itself, and
+  // a hook that returns a function hands vitest a teardown callback — which it
+  // then calls with no arguments, inside the mock.
+  beforeEach(() => {
+    changedTf();
+  });
+
+  it("refuses a Refactor push that recorded no proof at all", () => {
+    expect(() => assertRefactorProofExists(ctx(REFACTOR_MODE))).toThrow(/recorded NO proof/);
+    // the message names the files, so the agent can see what it is being asked
+    // to prove rather than guessing.
+    expect(() => assertRefactorProofExists(ctx(REFACTOR_MODE))).toThrow(/main\.tf/);
+  });
+
+  it("reaches the same refusal through the push-time entry point", () => {
+    // assertRefactorEquivalence is what push_branch calls; the new gate must fire
+    // from there, not only when called directly.
+    expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE))).toThrow(/recorded NO proof/);
+  });
+
+  it("accepts any recorded equivalence verdict — judging it is the other gate's job", () => {
+    // deliberately a FAILED verdict: this gate asks whether a proof exists, and
+    // assertRefactorEquivalence then refuses this one on its merits. Splitting
+    // them is what keeps each message accurate.
+    const failed = { equivalent: false, uncovered_moves: [], reasons: ["r"] };
+    expect(() =>
+      assertRefactorProofExists(ctx(REFACTOR_MODE, { refactorEquivalence: failed })),
+    ).not.toThrow();
+  });
+
+  it("accepts the b.4 proposed-unproven marker, and a b.4 reviewed plan", () => {
+    expect(() =>
+      assertRefactorProofExists(ctx(REFACTOR_MODE, { refactorProposedUnproven: true })),
+    ).not.toThrow();
+    expect(() =>
+      assertRefactorProofExists(
+        ctx(REFACTOR_MODE, {
+          lastPlanTotals: { to_add: 1, to_change: 0, to_destroy: 0, destructive: 0 },
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("covers every dialect the mode may write, not just `.tf`", () => {
+    // `.tofu` and `.tfvars` are in DEFAULT_ALLOWED_PATHS, so filtering to `.tf`
+    // alone would leave a refactor written in the other dialect ungated.
+    for (const file of ["main.tofu", "prod.tfvars"]) {
+      changedTf(`${file}\n`);
+      expect(() => assertRefactorProofExists(ctx(REFACTOR_MODE))).toThrow(/recorded NO proof/);
+    }
+  });
+
+  it("no-ops when the run changed no Terraform file", () => {
+    changedTf("modules/net/README.md\n");
+    expect(() => assertRefactorProofExists(ctx(REFACTOR_MODE))).not.toThrow();
+  });
+
+  it("no-ops outside the two refactor-capable modes", () => {
+    // A remediation proves via ✗→✓ and records neither signal.
+    for (const mode of [REMEDIATE_MODE, "Build", undefined]) {
+      expect(() => assertRefactorProofExists(ctx(mode))).not.toThrow();
+    }
+  });
+
+  describe("RemediateAndRefactor — gated on the RELOCATION, not on the edit", () => {
+    // The session cannot tell a remediate-only run from a refactor half that
+    // skipped its proof; the diff can. `git show <ref>:<path>` supplies both
+    // sides, so the mock answers rev-parse, diff and show separately.
+    const withTree = (baseHcl: string, headHcl: string) =>
+      shellMock.mockImplementation((_bin: string, args: string[]) => {
+        if (args[0] === "rev-parse") return "basesha";
+        if (args[0] === "diff") return "main.tf\n";
+        return args[1]?.startsWith("basesha:") ? baseHcl : headHcl;
+      });
+
+    const MOVE = "moved {\n  from = aws_s3_bucket.data\n  to   = module.data.aws_s3_bucket.this\n}";
+
+    it("lets a remediate-only run through — no move, no proof demanded", () => {
+      withTree(
+        'resource "aws_s3_bucket" "data" {}',
+        'resource "aws_s3_bucket" "data" { acl = "private" }',
+      );
+      expect(() => assertRefactorProofExists(ctx(REMEDIATE_AND_REFACTOR_MODE))).not.toThrow();
+    });
+
+    it("refuses a run that relocated an address with nothing to prove it", () => {
+      withTree('resource "aws_s3_bucket" "data" {}', MOVE);
+      const run = () => assertRefactorProofExists(ctx(REMEDIATE_AND_REFACTOR_MODE));
+      expect(run).toThrow(/relocated 1 resource address/);
+      // the address is named: this is the destroy-and-recreate case, and the
+      // agent needs to see WHICH resource is at risk.
+      expect(run).toThrow(/aws_s3_bucket\.data → module\.data\.aws_s3_bucket\.this/);
+    });
+
+    it("does not count a `moved {}` block that was already there", () => {
+      // A repo carrying moves from an EARLIER refactor is not relocating now.
+      // Reading only the head tree would refuse every later run on that repo.
+      withTree(MOVE, `${MOVE}\nresource "aws_s3_bucket" "data" {}`);
+      expect(() => assertRefactorProofExists(ctx(REMEDIATE_AND_REFACTOR_MODE))).not.toThrow();
+    });
+
+    it("accepts a relocation that DID record a proof", () => {
+      withTree('resource "aws_s3_bucket" "data" {}', MOVE);
+      const proven = { equivalent: true, uncovered_moves: [], reasons: [] };
+      expect(() =>
+        assertRefactorProofExists(
+          ctx(REMEDIATE_AND_REFACTOR_MODE, { refactorEquivalence: proven }),
+        ),
+      ).not.toThrow();
+    });
   });
 });
 

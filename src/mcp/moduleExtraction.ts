@@ -27,6 +27,7 @@ import {
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { findPartialInterfaces, unmappedArguments } from "#app/mcp/terraform/partialInterface";
+import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/registry";
 import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 import { log } from "#app/utils/cli";
@@ -327,11 +328,50 @@ function movesIntoHouse(
  */
 interface RankedCandidate extends Omit<CandidateModule, "selection_reason"> {
   covered: number;
+  /** true for a PUBLIC registry module — see {@link isPublicRegistry}. Internal
+   *  like `covered`: dropped as the reason is attached. */
+  publicRegistry: boolean;
+}
+
+/**
+ * Is this candidate a module from the PUBLIC Terraform Registry?
+ *
+ * The distinction the scope document draws for source D: a host-prefixed
+ * registry address (`app.terraform.io/acme/s3/aws`, `acme.jfrog.io/…`) targets
+ * the organisation's OWN registry, while a bare `namespace/name/provider`
+ * resolves to `registry.terraform.io` — a stranger's module. Everything that is
+ * not a public registry address counts as internal here: an in-repo module, an
+ * `org:`-discovered or `git::` module from the org's repos, and a private
+ * registry.
+ *
+ * Deliberately derived from the SOURCE rather than recorded per entry. The
+ * catalogue is a list of strings, so an entry cannot carry a flag saying which
+ * side it is on; asking the address is the only reading that cannot drift from
+ * what Terraform will actually resolve.
+ */
+function isPublicRegistry(kind: ModuleSourceKind, source: string): boolean {
+  if (kind !== "registry") return false;
+  const { host } = splitModuleAddress(source);
+  return host === null || host === PUBLIC_REGISTRY_HOST;
 }
 
 /**
  * The ranking, as ONE comparator, so the order and the stated reason cannot
  * drift apart — `selectionReason` walks the same three tests in the same order.
+ *
+ * The third test is PROVENANCE: where an internal module and a public-registry
+ * one fit equally well, the internal one wins. That is the entire reason an
+ * organisation maintains a module catalogue — it has already decided which
+ * modules it trusts, and a tool that offered a stranger's module ahead of the
+ * org's own would be arguing with a decision it was never asked about.
+ *
+ * It sits BELOW overlap and match kind on purpose. A public module that covers
+ * more of the cluster still wins, and a signature match still beats a keyword
+ * one, so this test only ever separates candidates the two above it tied — which
+ * before it meant separating them ALPHABETICALLY. `app.terraform.io/...` beat
+ * `terraform-aws-modules/...` by the letter "a", and an org whose registry is
+ * `zcorp.jfrog.io` lost to the public module for the same reason. The rule was
+ * right by accident half the time, which is the hardest kind of wrong to notice.
  *
  * The final tiebreak is `source`, and ONLY `source`. It is not cosmetic:
  * `name` is the module's last path segment, so `modules/network/vpc` and
@@ -355,6 +395,7 @@ interface RankedCandidate extends Omit<CandidateModule, "selection_reason"> {
 function compareCandidates(a: RankedCandidate, b: RankedCandidate): number {
   if (b.overlap !== a.overlap) return b.overlap - a.overlap;
   if (a.match !== b.match) return a.match === "resource_signature" ? -1 : 1;
+  if (a.publicRegistry !== b.publicRegistry) return a.publicRegistry ? 1 : -1;
   return a.source.localeCompare(b.source, "en");
 }
 
@@ -402,6 +443,14 @@ function selectionReason(
       `match reads only its name.`
     );
   }
+  if (top.publicRegistry !== runnerUp.publicRegistry) {
+    return (
+      `${basis}. Tied with ${runnerUp.source} on overlap and on kind of match; ranked above ` +
+      `it because this module is the organisation's own and ${runnerUp.source} is a public ` +
+      `registry module. Fit was equal — this is a provenance rule, not an assessment that ` +
+      `the internal module is better.`
+    );
+  }
   return (
     `${basis}. INDISTINGUISHABLE from ${runnerUp.source} on every signal available — same ` +
     `overlap, same kind of match — so the pick is source order, which is stable but not ` +
@@ -442,6 +491,8 @@ export function matchCluster(
       match: "resource_signature",
       overlap: Number(overlap.fraction.toFixed(2)),
       covered: overlap.hits,
+      // an in-repo module is the most internal thing there is.
+      publicRegistry: false,
       required_variables: house.requiredVariables,
       // G5. Only house modules can be checked — their resource bodies are in
       // this repo. See [[CandidateModule.unmapped_attributes]] for why the
@@ -479,6 +530,7 @@ export function matchCluster(
       match: "name_keyword",
       overlap: Number(overlap.fraction.toFixed(2)),
       covered: overlap.hits,
+      publicRegistry: isPublicRegistry(entry.kind, entry.source),
       // a registry/git module's resource bodies are not in this repo, so the
       // interface was never read and must not be reported as clean.
       unmapped_attributes: null,
@@ -490,15 +542,16 @@ export function matchCluster(
       unmovable_addresses: null,
     });
   }
-  // strongest candidates first; signature beats keyword at equal overlap.
+  // strongest candidates first; signature beats keyword at equal overlap, and
+  // the org's own module beats a public-registry one that ties both.
   out.sort(compareCandidates);
   const typeCount = cluster.resource_types.length;
-  return out.map(({ covered, ...candidate }, i) => ({
+  return out.map(({ covered, publicRegistry, ...candidate }, i) => ({
     ...candidate,
     selection_reason:
       i === 0
-        ? selectionReason({ ...candidate, covered }, out[1], typeCount)
-        : `${ownBasis({ ...candidate, covered }, typeCount)}.`,
+        ? selectionReason({ ...candidate, covered, publicRegistry }, out[1], typeCount)
+        : `${ownBasis({ ...candidate, covered, publicRegistry }, typeCount)}.`,
   }));
 }
 

@@ -820,14 +820,29 @@ describe("suppression precedence — which source wins (plan Phase 6)", () => {
   /**
    * Verified behaviour, pinned so it cannot drift silently:
    *
-   *   inline directive  >  repo `.infraweaver.yml` policy  >  (nothing else)
+   *   inline directive  >  repo `.infraweaver.yml` policy
    *
-   * There is deliberately NO third tier here. The Cloud's org-level suppression
-   * policy does not reach this code path at all: run-context carries a
-   * `noiseProfile`, which re-orders and can never suppress. Whether an org
-   * waiver SHOULD apply inside CI is an open product decision — it would let an
-   * org-level actor waive a finding without the repo's own review seeing it —
-   * so this test states today's answer rather than assuming tomorrow's.
+   * There is deliberately no third tier IN CI. An org-level waiver authored in
+   * the Cloud never reaches this code path: run-context carries a
+   * `noiseProfile`, which re-orders and can never suppress. That is a deliberate
+   * boundary, not a missing feature — an org-level actor must not be able to
+   * waive a finding without the repo's own review seeing it, and the gate that
+   * blocks the PR is decided here.
+   *
+   * It does NOT follow that a Cloud waiver does nothing. The org policy is
+   * applied at the OTHER end, when the report is ingested
+   * (`infraweaver-ui/src/features/api/report-ingest-core.ts` →
+   * `applyOrgSuppressions`), marking the finding `suppression_source: "org"` and
+   * re-deriving posture. So a waiver has two possible effects and they are
+   * scoped differently: in-repo silences the CI gate AND the dashboard, Cloud
+   * silences the dashboard only.
+   *
+   * The two points compose in one direction only, and the Cloud side pins its
+   * half: `applyOrgSuppressions` skips a finding this file already suppressed
+   * (`infraweaver-ui/tests/suppression-match.test.ts`, "leaves an
+   * already-suppressed finding untouched"), so an org policy can only ever ADD
+   * a waiver — never overwrite the reason a human wrote next to the code, and
+   * never un-suppress.
    */
   it("prefers the inline directive over a repo-policy entry for the same rule", () => {
     const out = applySuppressions([concern({ location: { file: "main.tf", line: 2 } })], {

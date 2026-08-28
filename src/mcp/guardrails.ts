@@ -12,6 +12,7 @@ import {
   findDialectMarkers,
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
+import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { guardVersionConstraints } from "#app/mcp/terraform/versionGuard";
@@ -770,6 +771,117 @@ export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
 }
 
 /**
+ * `moved {}` blocks this run ADDED — the relocations it is proposing.
+ *
+ * Read from git at both refs rather than from the working tree, because the
+ * question is what CHANGED: a repo that already carried `moved {}` blocks from
+ * an earlier refactor would otherwise look like it were relocating on every
+ * subsequent run. Keyed by `from → to`, so re-formatting an existing block is
+ * not an addition and moving one between files is not two.
+ *
+ * Returns [] when the baseline can't be established, which cannot happen at the
+ * push choke point: `enforceRemediationPaths` runs first and refuses outright.
+ */
+function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[] {
+  const base = runStartSha(ctx);
+  if (!base) return [];
+  const at = (ref: string, path: string): MovedBlock[] => {
+    const hcl = $("git", ["show", `${ref}:${path}`], { log: false, onError: () => null });
+    return hcl === null ? [] : parseMovedBlocks(hcl);
+  };
+  const key = (m: MovedBlock) => `${m.from}=>${m.to}`;
+  const before = new Set(changed.flatMap((p) => at(base, p)).map(key));
+  const out: MovedBlock[] = [];
+  for (const block of changed.flatMap((p) => at("HEAD", p))) {
+    if (!before.has(key(block))) out.push(block);
+  }
+  return out;
+}
+
+/**
+ * Refuse a **Refactor**-mode push that carries no proof AT ALL.
+ *
+ * {@link assertRefactorEquivalence} judges a recorded verdict, so it is silent on
+ * the one case it cannot see: the check never ran. Skipping step 8 of the
+ * checklist therefore left the push ungated — the mode's whole claim rested on
+ * the model following its prompt, which is exactly the prompt-only weakness the
+ * major-version guard was moved into code to remove.
+ *
+ * Two things satisfy this gate, because the mode ships two different proofs:
+ *
+ *   - a recorded `terraform_equivalence_check` verdict (b.1/b.2/b.3) — whatever
+ *     it says; `assertRefactorEquivalence` then judges it;
+ *   - `refactorProposedUnproven` (b.4, adopting a third-party module), the
+ *     marker `terraform_emit_evidence` sets for a change that asserts NOTHING
+ *     about runtime. b.4 must never run the equivalence check — equivalence is
+ *     false there by construction — so the honest marker is its proof of
+ *     honesty, and requiring it before the push is what stops a b.4 change
+ *     reaching a reviewer with neither a proof nor a disclaimer.
+ *
+ * `lastPlanTotals` counts as well, for b.4's opt-in variant: where read-only
+ * credentials were supplied, the reviewed plan delta REPLACES the
+ * proposed-unproven marker as that path's proof, so demanding the marker too
+ * would refuse the stronger evidence.
+ *
+ * **RemediateAndRefactor is covered too, but on a narrower trigger.** A run of
+ * that verb may legitimately do only the remediation half, which records neither
+ * signal, so demanding a proof from every such run would refuse correct ones.
+ * What the SESSION cannot distinguish, the DIFF can: a relocation is exactly a
+ * `moved {}` block that was not there at run start. So for the combined verb the
+ * gate fires only when the run ADDED one — which is the case that destroys
+ * infrastructure when it is wrong, and is never something a remediation does.
+ *
+ * That trigger is deliberately partial, and the gap is stated rather than
+ * papered over: an in-place idiomatic normalisation relocates nothing and so
+ * adds no `moved {}`, meaning the combined verb can still ship one of those
+ * unproven. It carries no destroy risk — no address changes — which is why the
+ * narrower gate is worth having rather than holding out for a whole-design
+ * answer. Refactor mode itself is covered on the broad trigger regardless.
+ *
+ * No-op when the run changed no Terraform-dialect file (a docs-only or empty
+ * run has nothing to prove). A missing run-start baseline is not handled here:
+ * `enforceRemediationPaths` runs first at the same choke point and already
+ * refuses the push outright when the baseline can't be established.
+ */
+export function assertRefactorProofExists(ctx: GuardrailContext): void {
+  const mode = ctx.toolState.selectedMode;
+  const combined = mode === REMEDIATE_AND_REFACTOR_MODE;
+  if (mode !== REFACTOR_MODE && !combined) return;
+  const session = scanSessionOf(ctx.toolState);
+  if (session.refactorEquivalence || session.refactorProposedUnproven || session.lastPlanTotals)
+    return;
+
+  const changed = changedFilesSinceRunStart(ctx).filter(
+    (f) => f.endsWith(".tf") || f.endsWith(".tofu") || f.endsWith(".tfvars"),
+  );
+  if (changed.length === 0) return;
+
+  // The combined verb fires on the RELOCATION, not on the edit — see above.
+  const relocated = combined ? addedMovedBlocks(ctx, changed) : [];
+  if (combined && relocated.length === 0) return;
+
+  const subject = combined
+    ? `relocated ${relocated.length} resource address(es) — ${relocated
+        .map((m) => `${m.from} → ${m.to}`)
+        .join(", ")} — but recorded NO proof, so nothing establishes that the move is a move ` +
+      "rather than a destroy and recreate"
+    : `${changed.length} Terraform file(s) but recorded NO proof, so there is nothing to ` +
+      "back the equivalence claim a refactor PR makes";
+
+  throw new Error(
+    `push blocked (refactor equivalence guardrail): this run changed ${subject}. ` +
+      "Run the proof this refactor is:\n" +
+      "  - a relocation or an in-place normalisation (b.1/b.2/b.3) → call " +
+      "terraform_equivalence_check and reach `equivalent: true` before pushing;\n" +
+      "  - a third-party module adoption (b.4) → equivalence is false by construction, so " +
+      "call terraform_emit_evidence with `proposed_unproven: true` (and label + banner the PR) " +
+      "before pushing, so the change asserts nothing about runtime — or, where read-only " +
+      "credentials were supplied, run terraform_plan and ship the reviewed plan delta instead.\n" +
+      `Changed:\n${changed.map((f) => `  - ${f}`).join("\n")}`,
+  );
+}
+
+/**
  * Block a push whose `refactor` did not PROVE behaviour-equivalence. Acts on the
  * `terraform_equivalence_check` verdict recorded in tool state — most critically
  * an UNCOVERED `moved {}` block, which would silently destroy and recreate live
@@ -779,9 +891,13 @@ export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
  * recorded → nothing to act on → no-op (so a remediation, which never runs the
  * check, is unaffected). No-op outside a guarded mode. When the recorded verdict
  * is `equivalent: false`, the push is refused with the proof's own reasons.
+ *
+ * In **Refactor** mode the absence of evidence is itself refused — see
+ * {@link assertRefactorProofExists}, which runs first.
  */
 export function assertRefactorEquivalence(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
+  assertRefactorProofExists(ctx);
   const proof = scanSessionOf(ctx.toolState).refactorEquivalence;
 
   // A proof computed BLIND to a changed file is not a proof of that file.

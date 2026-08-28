@@ -368,15 +368,149 @@ describe("matchCluster selection_reason", () => {
   });
 
   it("does not claim a keyword match read the module", () => {
-    const [only] = matchCluster(VPC_CLUSTER, [], [
-      {
-        name: "vpc-subnet-route-table",
-        source: "terraform-aws-modules/vpc/aws",
-        version: "~> 5.0",
-        kind: "registry",
-      },
-    ]);
+    const [only] = matchCluster(
+      VPC_CLUSTER,
+      [],
+      [
+        {
+          name: "vpc-subnet-route-table",
+          source: "terraform-aws-modules/vpc/aws",
+          version: "~> 5.0",
+          kind: "registry",
+        },
+      ],
+    );
     expect(only?.selection_reason).toContain("by NAME only — its resources were never read");
+  });
+});
+
+describe("matchCluster — internal modules outrank a public-registry one (M-E precedence)", () => {
+  const VPC_CLUSTER = {
+    file: "env/dev/main.tf",
+    name_prefix: null,
+    resources: [
+      { type: "aws_vpc", name: "main" },
+      { type: "aws_subnet", name: "main" },
+      { type: "aws_route_table", name: "main" },
+    ],
+    resource_types: ["aws_route_table", "aws_subnet", "aws_vpc"],
+  };
+
+  const entry = (source: string, name = "vpc-subnet-route-table") => ({
+    name,
+    source,
+    version: null,
+    kind: "registry" as const,
+  });
+
+  const PUBLIC = "terraform-aws-modules/vpc/aws";
+
+  // Each of these ties the public module on overlap and on kind of match, so
+  // before the provenance test the winner was whichever sorted first
+  // ALPHABETICALLY — which the first row won by the letter "a" and the second
+  // row lost by the letter "z". The rule was right by accident, half the time.
+  it.each([
+    ["HCP Terraform", "app.terraform.io/acme/vpc/aws"],
+    ["a self-hosted registry sorting after the public one", "zcorp.jfrog.io/acme/vpc/aws"],
+  ])("prefers the org's own registry module over the public one (%s)", (_label, internal) => {
+    const [top, second] = matchCluster(VPC_CLUSTER, [], [entry(PUBLIC), entry(internal)]);
+    expect(top?.source).toBe(internal);
+    expect(second?.source).toBe(PUBLIC);
+  });
+
+  it("is stated as a provenance rule, not as an assessment of fit", () => {
+    const [top] = matchCluster(
+      VPC_CLUSTER,
+      [],
+      [entry(PUBLIC), entry("app.terraform.io/acme/vpc/aws")],
+    );
+    // The reviewer must not read this as "the internal module was judged
+    // better" — nothing about the two modules' contents was compared, and
+    // saying otherwise would be the same overstatement the keyword branch
+    // exists to avoid.
+    expect(top?.selection_reason).toContain("this module is the organisation's own");
+    expect(top?.selection_reason).toContain(
+      "provenance rule, not an assessment that the internal module is better",
+    );
+  });
+
+  it("treats a git:: module from the org's repos as internal too", () => {
+    const [top] = matchCluster(
+      VPC_CLUSTER,
+      [],
+      [
+        entry(PUBLIC),
+        {
+          name: "vpc-subnet-route-table",
+          source: "git::https://github.com/acme/tf-modules//vpc?ref=v1.2.0",
+          version: null,
+          kind: "git",
+        },
+      ],
+    );
+    expect(top?.kind).toBe("git");
+  });
+
+  it("does NOT let provenance beat a better fit", () => {
+    // The public module covers all three types; the internal one covers fewer.
+    // Preferring the org's own module here would be preferring a WORSE refactor,
+    // which is not what a catalogue expresses — overlap stays the first test.
+    const [top] = matchCluster(
+      VPC_CLUSTER,
+      [],
+      [entry(PUBLIC), entry("app.terraform.io/acme/vpc-only/aws", "vpc")],
+    );
+    expect(top?.source).toBe(PUBLIC);
+  });
+
+  it("does NOT let provenance beat a signature match", () => {
+    // A house module's resources were actually read; the internal registry
+    // module's were not. Reading beats provenance, exactly as it beats a public
+    // keyword match.
+    const [top] = matchCluster(
+      VPC_CLUSTER,
+      [
+        {
+          dir: "modules/network",
+          resourceTypes: ["aws_route_table", "aws_subnet", "aws_vpc"],
+          requiredVariables: [],
+          resources: [
+            { type: "aws_vpc", name: "this", argNames: [] },
+            { type: "aws_subnet", name: "this", argNames: [] },
+            { type: "aws_route_table", name: "this", argNames: [] },
+          ],
+        },
+      ],
+      [entry("app.terraform.io/acme/vpc/aws")],
+    );
+    expect(top?.source).toBe("./modules/network");
+  });
+
+  it("still falls through to source order between two internal modules", () => {
+    // Provenance separates internal from public, never internal from internal —
+    // so the INDISTINGUISHABLE branch has to survive it.
+    const [top] = matchCluster(
+      VPC_CLUSTER,
+      [],
+      [entry("b.example.com/acme/vpc/aws"), entry("a.example.com/acme/vpc/aws")],
+    );
+    expect(top?.source).toBe("a.example.com/acme/vpc/aws");
+    expect(top?.selection_reason).toContain("INDISTINGUISHABLE");
+  });
+
+  it("counts an explicit registry.terraform.io host as public", () => {
+    // `registry.terraform.io/terraform-aws-modules/vpc/aws` is the same module
+    // as the bare form; a host-prefix check that only asked "is there a host"
+    // would call it internal.
+    const [top] = matchCluster(
+      VPC_CLUSTER,
+      [],
+      [
+        entry("registry.terraform.io/terraform-aws-modules/vpc/aws"),
+        entry("app.terraform.io/acme/vpc/aws"),
+      ],
+    );
+    expect(top?.source).toBe("app.terraform.io/acme/vpc/aws");
   });
 });
 

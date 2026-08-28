@@ -39,6 +39,12 @@ intent: >                       # prose: what a human should understand this pro
   env/dev declares S3 inline while modules/s3 already exists and is used by
   env/prod. The repo's own module is the standard; dev must be converted to it.
 
+catalogue: |                    # optional: the operator's `module_catalogue` input
+  s3=tfregistry.acme.io/platform/s3-bucket/aws 1.4.0
+                                # a fixture TREE cannot express this — the catalogue is
+                                # configuration, not repository code — so without it no
+                                # fixture can reach sources B, C or D at all.
+
 detect:                         # what the deterministic detectors must say about before/
   module_extraction_candidates:
     - root: env/dev
@@ -118,7 +124,7 @@ The hard limit: **data sources still execute during plan.** `aws_caller_identity
 | **M-A** | Module already in the repo | The primary case. In-repo module is the standard, whether or not it is currently used (`ma-05`), including when two modules are equally good (`ma-06`) and when modules nest (`ma-07`). |
 | **M-B** | Module in another GitHub org's repo | Tier 1 uses local bare git repos as `git::` sources — no network. `mb-03` covers the **classification** half against `file://`; the resolution half (a real `init` against a bare repo) still needs harness machinery. Real private-repo auth is nightly-only. |
 | **M-C** | Public Terraform Registry module | Constraint selection and pinning (`mc-01`). Registry responses are recorded, not live. |
-| **M-E** | Private module registry | Secondary. Resolution path and host-scoped auth. |
+| **M-E** | Private module registry | Secondary. Catalogue PRECEDENCE — the org's own registry module beats the public equivalent when both fit (`me-01`) — plus, still to come, the resolution path and host-scoped auth. |
 | **M-D** | No modules — current Terraform standards | One fixture per rule, so a regression names the rule. |
 | **DUP** | Duplication consolidation | Deferred; suite reserved. |
 | **RPT** | Standards report | Conventions detected, violations, conforming state. |

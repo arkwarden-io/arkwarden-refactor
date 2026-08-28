@@ -163,7 +163,11 @@ describe.each(fixtures.map((f) => [f.name, f] as const))("%s", (_name, fixture) 
         ? "offers no extraction candidate at all"
         : `offers ${extractionExpected.length} extraction candidate(s) as declared`;
     it(`${label}${pinned ? " (pinned EXPECTED-FAIL)" : ""}`, () => {
-      const found = findExtractionCandidates(join(fixture.dir, "before"), undefined);
+      // `catalogue` is the operator's `module_catalogue` input. Passing it is
+      // what lets a fixture exercise a module the tree does not contain — every
+      // extraction assertion before this one was implicitly about in-repo
+      // modules, because `undefined` was hard-coded here.
+      const found = findExtractionCandidates(join(fixture.dir, "before"), contract.catalogue);
 
       if (extractionExpected.length === 0) {
         // The negative case: a conforming repo must not be told to refactor. A

@@ -58,6 +58,14 @@ export const Contract = type({
   intent: "string",
   "status?": "'EXPECTED-FAIL'",
   "expected_fail?": PinnedFailure.array(),
+  /**
+   * The operator's `module_catalogue` input, as the raw string the Action would
+   * receive. A fixture tree cannot express this — the catalogue is CONFIGURATION,
+   * not code in the repo — so without it no fixture could exercise sources B, C
+   * or D at all, and every extraction assertion in this corpus was implicitly
+   * about in-repo modules only.
+   */
+  "catalogue?": "string",
   "detect?": "object",
   expect: {
     refactor: FixtureVerdict,

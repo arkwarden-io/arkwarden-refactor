@@ -26,6 +26,7 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
       "infraweaver_set_output",
       "infraweaver_terraform_assess",
       "infraweaver_terraform_emit_sarif",
+      "infraweaver_terraform_standards_report",
       "infraweaver_terraform_version_currency",
     ],
   },
@@ -451,6 +452,7 @@ exports[`assemblePrompt — outline snapshot per built-in mode > tool references
     "mcp__infraweaver__set_output",
     "mcp__infraweaver__terraform_assess",
     "mcp__infraweaver__terraform_emit_sarif",
+    "mcp__infraweaver__terraform_standards_report",
     "mcp__infraweaver__terraform_version_currency",
   ],
   "Build": [

@@ -79,6 +79,7 @@ import {
   TerraformProviderUpgradeTool,
   TerraformQueryInventoryTool,
   TerraformScanTool,
+  TerraformStandardsReportTool,
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
   TerraformVersionCurrencyTool,
@@ -202,6 +203,11 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Infrawea
     // Remediate mode can scan + gate without extra perms.
     TerraformScanTool(ctx),
     TerraformAssessTool(ctx),
+    // the STANDARDS report — a rendering over the frozen native rule set, and a
+    // different question from TerraformAssessTool's security posture. Registered
+    // here as well as in the local server because the Action run is where a
+    // customer meets it first (Assess mode, step 3).
+    TerraformStandardsReportTool(ctx),
     TerraformValidateTool(ctx),
     TerraformVerifyRemediationTool(ctx),
     TerraformFixMemoryTool(ctx),

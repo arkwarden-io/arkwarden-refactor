@@ -1,0 +1,69 @@
+suite: M-E
+intent: >
+  Source D — a PRIVATE module registry — against source C, the public one, for
+  the same cluster. `env/dev` declares three S3 resources inline and the repo
+  holds no module of its own, so the only candidates are the two the operator's
+  `module_catalogue` names: the organisation's own module on its own registry
+  host, and the public `terraform-aws-modules` equivalent.
+
+  The rule under test is the entire reason source D exists: where an internal
+  module and a public one both fit, the internal one wins. An organisation that
+  has built a curated catalogue has already decided which modules it trusts, and
+  a tool that offered a stranger's module ahead of the org's own would be
+  overruling a decision it was never asked about.
+
+  The two sources are chosen so that the OLD behaviour would fail this fixture.
+  Both match by keyword with overlap 1.00, so before the provenance test the
+  ranking fell through to alphabetical source order — and
+  `tfregistry.acme.io/...` sorts AFTER `terraform-aws-modules/...`, so the
+  public module won. Picking an internal host that sorted first (say
+  `app.terraform.io`) would have produced a fixture that passed both before and
+  after the rule existed, which is a fixture that proves nothing.
+
+catalogue: |
+  s3=tfregistry.acme.io/platform/s3-bucket/aws 1.4.0
+  s3-public=terraform-aws-modules/s3-bucket/aws 4.1.2
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: tfregistry.acme.io/platform/s3-bucket/aws
+      rank: 0
+      selection_reason_matches: "organisation's own and terraform-aws-modules/s3-bucket/aws is a public registry module"
+    # The public module is still OFFERED — a reviewer overruling the pick needs
+    # to see what was rejected — it is simply ranked below.
+    - root: env/dev
+      module: terraform-aws-modules/s3-bucket/aws
+      rank: 1
+
+expect:
+  refactor: not-applicable
+
+notes: >
+  WHAT THIS FIXTURE DELIBERATELY DOES NOT CLAIM. Nothing here says the internal
+  module is BETTER. Neither module's resources were read — both are external, so
+  both match by name keyword and both report `unmapped_attributes: null`, which
+  means NOT CHECKED rather than clean. The generated `selection_reason` says so
+  in those words, and that wording is asserted: a reviewer must be able to tell
+  a provenance rule from an assessment of fit, because only one of the two is
+  evidence about the modules.
+
+  WHY `refactor: not-applicable` AND NO ORACLES. This tree is not refactored
+  here. Adopting either module is a source-C/D adoption — behaviour-ALTERING by
+  construction, since a third-party module's defaults add resources — so its
+  proof is a reviewed plan delta or the `proposed — unproven` marker, never the
+  keys-free equivalence check. A fixture asserting `proven` over a third-party
+  adoption would be asserting exactly the false claim the b.4 path exists to
+  refuse. What this fixture pins is the CHOICE, which is made before any of that
+  and is deterministic.
+
+  WHY THE CATALOGUE IS IN THE CONTRACT AND NOT IN THE TREE. `module_catalogue`
+  is an operator INPUT, not repository code, so there is nowhere in `before/` it
+  could live. Until this fixture the harness hard-coded it to `undefined`, which
+  meant every extraction assertion in the corpus was implicitly about in-repo
+  modules and no fixture could reach sources B, C or D at all — the same shape
+  of hole as a declared assertion that never executes.
+
+  The version strings are exact on both entries, deliberately: the M-C rule is
+  that a registry module pins through `version`, and a floating constraint here
+  would quietly make this fixture assert two things at once.
