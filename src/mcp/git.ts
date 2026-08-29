@@ -17,6 +17,7 @@ import {
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
   enforceProtectedPaths,
+  withChangedFilesMemo,
   enforceRemediationPaths,
 } from "#app/mcp/guardrails";
 import { execute, tool } from "#app/mcp/shared";
@@ -419,63 +420,69 @@ export function PushBranchTool(ctx: GitToolContext) {
         );
       }
 
-      // Remediate-mode guardrail: refuse to push if the run touched files
-      // outside the Terraform allow-list. No-op in every other mode.
-      enforceRemediationPaths(ctx);
+      // ONE `git diff` for the whole gate sequence. Each gate below derives its
+      // evidence from the same changed-file list and used to ask git for it
+      // itself; nothing here commits, so they can share one answer. The scope
+      // ends with the sequence — see `withChangedFilesMemo`.
+      withChangedFilesMemo(ctx, () => {
+        // Remediate-mode guardrail: refuse to push if the run touched files
+        // outside the Terraform allow-list. No-op in every other mode.
+        enforceRemediationPaths(ctx);
 
-      // Remediate-mode guardrail: refuse to push if terraform_plan showed the
-      // change would destroy/replace a stateful (data-bearing) resource, unless
-      // the operator allowed it via `allow_replace`. No-op when no plan ran.
-      assertNoBlockedDestroy(ctx);
+        // Remediate-mode guardrail: refuse to push if terraform_plan showed the
+        // change would destroy/replace a stateful (data-bearing) resource, unless
+        // the operator allowed it via `allow_replace`. No-op when no plan ran.
+        assertNoBlockedDestroy(ctx);
 
-      // Dependency guardrail: refuse to push if the diff moves a provider or
-      // registry-module constraint across a MAJOR without the operator's
-      // opt-in, or widens one so it floats across majors. Derived from git
-      // rather than from a recorded tool result, so not calling
-      // terraform_version_currency cannot bypass it.
-      assertNoUnreviewedMajorBump(ctx);
+        // Dependency guardrail: refuse to push if the diff moves a provider or
+        // registry-module constraint across a MAJOR without the operator's
+        // opt-in, or widens one so it floats across majors. Derived from git
+        // rather than from a recorded tool result, so not calling
+        // terraform_version_currency cannot bypass it.
+        assertNoUnreviewedMajorBump(ctx);
 
-      // State-safety guardrail, EVERY guarded mode: refuse to push a diff that
-      // renames a resource address without a `moved {}` block or an
-      // `allow_replace` entry. Terraform applies a rename as a destroy and a
-      // create; the destroy gate above cannot see it without a plan, and the
-      // equivalence proof below covers only the two refactor modes.
-      assertNoUncoveredRename(ctx);
+        // State-safety guardrail, EVERY guarded mode: refuse to push a diff that
+        // renames a resource address without a `moved {}` block or an
+        // `allow_replace` entry. Terraform applies a rename as a destroy and a
+        // create; the destroy gate above cannot see it without a plan, and the
+        // equivalence proof below covers only the two refactor modes.
+        assertNoUncoveredRename(ctx);
 
-      // Refactor-mode guardrail: refuse to push if terraform_equivalence_check
-      // could not prove the refactor preserves behaviour — most critically an
-      // uncovered `moved {}` block (a silent destroy/recreate). No-op when no
-      // equivalence check ran (i.e. every non-refactor flow).
-      assertRefactorEquivalence(ctx);
+        // Refactor-mode guardrail: refuse to push if terraform_equivalence_check
+        // could not prove the refactor preserves behaviour — most critically an
+        // uncovered `moved {}` block (a silent destroy/recreate). No-op when no
+        // equivalence check ran (i.e. every non-refactor flow).
+        assertRefactorEquivalence(ctx);
 
-      // Refactor-mode guardrail: refuse to push if the run edited FETCHED
-      // (vendored) module code — a b.1 cross-repo or b.4 registry module is
-      // read-only; its concerns are fixed at the call site, never in the vendored
-      // copy. No-op when nothing under the module cache changed.
-      assertNoVendoredModuleEdits(ctx);
+        // Refactor-mode guardrail: refuse to push if the run edited FETCHED
+        // (vendored) module code — a b.1 cross-repo or b.4 registry module is
+        // read-only; its concerns are fixed at the call site, never in the vendored
+        // copy. No-op when nothing under the module cache changed.
+        assertNoVendoredModuleEdits(ctx);
 
-      // refuse to push if the run touched a path the operator marked
-      // never-auto-modify via `protected_paths`. No-op when unset.
-      enforceProtectedPaths(ctx);
+        // refuse to push if the run touched a path the operator marked
+        // never-auto-modify via `protected_paths`. No-op when unset.
+        enforceProtectedPaths(ctx);
 
-      // Dialect guardrail: refuse to push syntax exclusive to a binary this
-      // repository shows no sign of using — OpenTofu-only constructs written
-      // into a Terraform repo (or Terraform 1.14-only ones into an OpenTofu
-      // repo) parse here and fail at the customer's own `init`.
-      //
-      // Placed last among the git-derived gates on purpose. It is the only one
-      // that walks the whole repository to build its evidence set, so that walk
-      // is paid only by a push nothing cheaper has already refused; and it
-      // deliberately fails OPEN on a missing run-start baseline, so it must sit
-      // behind `enforceRemediationPaths`, which refuses that case outright —
-      // ahead of it, it would only log a skip for a push that is dead anyway.
-      // It stays before the secret scan so the optional gitleaks subprocess
-      // remains the last thing a push pays for.
-      assertNoForeignDialectIntroduced(ctx);
+        // Dialect guardrail: refuse to push syntax exclusive to a binary this
+        // repository shows no sign of using — OpenTofu-only constructs written
+        // into a Terraform repo (or Terraform 1.14-only ones into an OpenTofu
+        // repo) parse here and fail at the customer's own `init`.
+        //
+        // Placed last among the git-derived gates on purpose. It is the only one
+        // that walks the whole repository to build its evidence set, so that walk
+        // is paid only by a push nothing cheaper has already refused; and it
+        // deliberately fails OPEN on a missing run-start baseline, so it must sit
+        // behind `enforceRemediationPaths`, which refuses that case outright —
+        // ahead of it, it would only log a skip for a push that is dead anyway.
+        // It stays before the secret scan so the optional gitleaks subprocess
+        // remains the last thing a push pays for.
+        assertNoForeignDialectIntroduced(ctx);
 
-      // refuse to push if the diff inlines a literal secret (a fix must
-      // reference a variable/secret store, never paste the value).
-      assertNoSecretsInDiff(ctx);
+        // refuse to push if the diff inlines a literal secret (a fix must
+        // reference a variable/secret store, never paste the value).
+        assertNoSecretsInDiff(ctx);
+      });
 
       // validate push destination matches expected URL
       const pushDest = validatePushDestination(ctx, branch);

@@ -153,10 +153,36 @@ describe("detectProviderError", () => {
       expect(detectProviderError('"status": "UNAVAILABLE"')).toBe("provider unavailable");
     });
 
-    it("detects 500 / 503 only when adjacent to a status key", () => {
+    it("detects 500 / 502 / 503 only when adjacent to a status key", () => {
       expect(detectProviderError('"statusCode": 500')).toBe("provider 500 error");
+      expect(detectProviderError('"statusCode": 502')).toBe("provider bad gateway (502)");
       expect(detectProviderError('"statusCode": 503')).toBe("provider unavailable (503)");
       expect(detectProviderError("v1.503.0 release notes")).toBeNull();
+      expect(detectProviderError("built 502 modules in 4s")).toBeNull();
+    });
+
+    it("classifies the managed proxy's upstream-error body", () => {
+      // The exact shape the EU Bedrock gateway returns for every upstream
+      // failure. Before this pattern existed the whole payload classified as
+      // nothing: no "rate limit", no "quota", no recognised status — so a
+      // managed-model run that paused for a provider failure printed no
+      // `» provider error detected` line at all, and the operator was left
+      // with a retry and no reason for it.
+      const stderr = JSON.stringify({
+        error: { name: "APIError", statusCode: 502 },
+        body: { error: { type: "api_error", message: "upstream model error" } },
+      });
+      expect(detectProviderError(stderr)).toBe("provider bad gateway (502)");
+    });
+
+    it("a proxy throttle reported as 429 reads as a rate limit, not a gateway fault", () => {
+      // Forward-looking: the gateway currently collapses a Bedrock throttle into
+      // the same 502 as an outage. When it maps throttles to 429, this is the
+      // classification that must result — the whole reason the mapping is worth
+      // making, since 502 and 429 call for different operator responses.
+      // Nothing needs to change here for that to work; this pins it.
+      const stderr = JSON.stringify({ error: { statusCode: 429 } });
+      expect(detectProviderError(stderr)).toBe("rate limited (429)");
     });
 
     it("detects quota and zero-quota responses", () => {

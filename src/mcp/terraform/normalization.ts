@@ -20,7 +20,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { walkTfFiles } from "#app/mcp/modules";
-import { lineMapFor, parseBlocks, precedingChar } from "#app/mcp/terraform/hcl";
+import {
+  commentOrHeredocEnd,
+  lineMapFor,
+  parseBlocks,
+  precedingChar,
+} from "#app/mcp/terraform/hcl";
 import {
   BAND_SEVERITY,
   LEGACY_BLOCK_ASSIGNMENT,
@@ -161,29 +166,13 @@ export function findRedundantInterpolations(hcl: string): NormalizationSite[] {
   const lineMap = lineMapFor(hcl);
   for (let i = 0; i < hcl.length; i++) {
     const ch = hcl[i];
-    // skip line comments
-    if (ch === "#" || (ch === "/" && hcl[i + 1] === "/")) {
-      const nl = hcl.indexOf("\n", i);
-      if (nl === -1) break;
-      i = nl;
+    // Comments and heredoc bodies are skipped wholesale (a heredoc body is a
+    // template we don't normalise); strings are NOT, since a redundant
+    // interpolation is a string.
+    const skipTo = commentOrHeredocEnd(hcl, i);
+    if (skipTo !== null) {
+      i = skipTo;
       continue;
-    }
-    // skip block comments
-    if (ch === "/" && hcl[i + 1] === "*") {
-      const close = hcl.indexOf("*/", i + 2);
-      i = close === -1 ? hcl.length : close + 1;
-      continue;
-    }
-    // skip heredocs (their bodies are templates we don't normalise)
-    if (ch === "<" && hcl[i + 1] === "<") {
-      const m = /^<<[-~]?([A-Za-z_][A-Za-z0-9_]*)/.exec(hcl.slice(i, i + 80));
-      if (m) {
-        const openNl = hcl.indexOf("\n", i);
-        if (openNl === -1) break;
-        const cm = new RegExp(`\\n[ \\t]*${m[1]}[ \\t]*(?=\\n|$)`).exec(hcl.slice(openNl));
-        i = cm ? openNl + cm.index + cm[0].length - 1 : hcl.length;
-        continue;
-      }
     }
     if (ch === "{") {
       stack.push(braceKind(hcl, i));

@@ -1,9 +1,9 @@
 /**
- * Source for the opencode plugin we drop into the per-run tmpdir at
- * `<XDG_CONFIG_HOME>/opencode/plugin/infraweaver-events.ts`. The harness already
- * redirects `XDG_CONFIG_HOME` to `ctx.tmpdir/.config` (see `opencode.ts`
- * `homeEnv`), so opencode's auto-discovery scans the tmpdir, never the user's
- * working tree. opencode's `Global.Path.config` resolves to
+ * Source for the opencode subagent-gate plugin, dropped into the per-run tmpdir
+ * at `<XDG_CONFIG_HOME>/opencode/plugin/infraweaver-subagent-gate.ts`. The
+ * harness already redirects `XDG_CONFIG_HOME` to `ctx.tmpdir/.config` (see
+ * `opencode.ts` `homeEnv`), so opencode's auto-discovery scans the tmpdir, never
+ * the user's working tree. opencode's `Global.Path.config` resolves to
  * `path.join(xdgConfig, "opencode")` and the config layer auto-discovers
  * plugins from every directory in its scan list — including
  * `Global.Path.config` — by globbing `{plugin,plugins}/*.{ts,js}` via
@@ -15,39 +15,18 @@
  * XDG_CONFIG_HOME is so harness-side files (config, plugins, scratch state)
  * land in the tmpdir.
  *
- * Why the events plugin exists: opencode's `task` tool runs subagents
- * in-process and the CLI's `cli/cmd/run.ts` event loop filters
- * `part.sessionID !== sessionID`, so subagent-internal `message.part.updated`
- * events are silently discarded before reaching our parent NDJSON stream.
- * plugins, by contrast, receive EVERY bus event via `bus.subscribeAll()`
- * regardless of session.
+ * The gate is the load-bearing security fence: a `tool.execute.before` hook that
+ * hard-blocks state-mutating MCP tool calls from a subagent session and enforces
+ * the write policy for every session. Deny set: derived per-run from each MCP
+ * tool's `mutates` flag (`subagentDeniedToolNames` in src/mcp/server.ts).
  *
- * The events plugin re-emits every relevant bus event onto opencode's stdout
- * as a single JSON line wrapped in a sentinel envelope. our `runOpenCode`
- * parser recognises the envelope, unpacks it, and routes the inner part
- * through the existing handlers with a per-session label from `SessionLabeler`
- * so each subagent's tool calls / text appear inline alongside the
- * orchestrator's.
- *
- * The subagent gate (the `tool.execute.before` hook that hard-blocks
- * state-mutating MCP tool calls from a subagent session) lives in a SEPARATE
- * plugin — `buildOpencodeSubagentGateSource` below — because it's the
- * load-bearing security fence and must ship into the opencode harness,
- * whereas this events re-emitter was only needed by the legacy CLI-parsing
- * path (the active `opencode.ts` reads subagent events directly off the SDK
- * event stream, so it installs ONLY the gate plugin). Deny set: derived per-run
- * from each MCP tool's `mutates` flag (`subagentDeniedToolNames` in
- * src/mcp/server.ts).
- *
- * Dumb plugin / smart parent split: the events plugin emits every part for
- * every session. the parent dedupes against the orchestrator's own session id
- * (which it already knows from the `init` event). this keeps the plugin trivial
- * and keeps the per-session attribution logic on the parent side where the
- * SessionLabeler already lives.
- *
- * Event-name prefixing: the wrapped event-type sentinel is
- * `infraweaver_bus_event` — picked to be unmistakably ours so a future opencode
- * release that introduces a coincidentally-named event type won't collide.
+ * A second plugin used to ship beside it — an events re-emitter that forwarded
+ * every bus event onto opencode's stdout, because the CLI's `cli/cmd/run.ts`
+ * event loop filtered subagent parts out of the NDJSON stream we parsed. The
+ * in-process harness reads subagent events straight off the SDK event stream, so
+ * that plugin lost its only consumer with the CLI-parsing path and is gone. If a
+ * future harness ever needs bus events again, note the reason it worked: a
+ * plugin receives EVERY event via `bus.subscribeAll()`, regardless of session.
  */
 
 import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
@@ -61,115 +40,16 @@ import { PRODUCT_NAME } from "#app/brand";
  */
 export const OPENCODE_WRITE_TOOL_NAMES = ["write", "edit", "patch"] as const;
 
-export const INFRAWEAVER_BUS_EVENT_TYPE = "infraweaver_bus_event" as const;
-
-export const INFRAWEAVER_OPENCODE_PLUGIN_FILENAME = "infraweaver-events.ts" as const;
-
 export const INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME = "infraweaver-subagent-gate.ts" as const;
-
-/**
- * Source written verbatim to `<XDG_CONFIG_HOME>/opencode/plugin/infraweaver-events.ts`.
- *
- * - Structural typing only (no runtime import of `@opencode-ai/plugin`):
- *   opencode installs that dep into the directory containing the plugin
- *   alongside discovery, but a) the dep isn't required for the structural
- *   shape we use, and b) keeping zero imports avoids any module-resolution
- *   coupling to opencode's plugin-loader internals across versions.
- * - default export is the plugin factory (opencode's plugin loader accepts
- *   default exports as the server entrypoint).
- * - we only forward `message.part.updated`. that's where the user-visible
- *   subagent activity (tool calls, text, step transitions) lives. add more
- *   event types here if the parent needs them.
- * - JSON.stringify+single write keeps the line atomic up to PIPE_BUF (4KB on
- *   Linux). longer parts may interleave with concurrent stdout writers; the
- *   parser tolerates non-JSON lines (logs them at debug) so a torn line is a
- *   missed event, not a crash.
- */
-export const INFRAWEAVER_OPENCODE_PLUGIN_SOURCE = `// AUTOGENERATED by ${PRODUCT_NAME}. do not edit; it'll be overwritten on the next run.
-// surfaces opencode subagent activity that the CLI's run-loop discards. see
-// src/agents/opencodePlugin.ts in infraweaver-io/infraweaver-action for why
-// this exists. lives inside the per-run tmpdir (XDG_CONFIG_HOME/opencode/plugin/), never inside
-// the user's working tree. the subagent gate ships as a separate plugin
-// (infraweaver-subagent-gate.ts).
-
-const INFRAWEAVER_BUS_EVENT_TYPE = ${JSON.stringify(INFRAWEAVER_BUS_EVENT_TYPE)};
-
-// orchestratorSessionID locks to the first sessionID we observe on the bus
-// (\`message.part.updated\`). opencode's run command creates exactly one
-// top-level session before any subagent is dispatched, and the orchestrator
-// emits at least one event before any subagent does — so first-seen-wins
-// captures the orchestrator; every subagent part has a non-matching
-// sessionID.
-let orchestratorSessionID: string | undefined;
-
-function isOrchestratorTaskDispatch(part: {
-  type?: string;
-  tool?: string;
-  state?: { status?: string };
-} | undefined): boolean {
-  if (!part || part.type !== "tool") return false;
-  if (part.tool !== "task") return false;
-  // only forward at status="running" (not "pending"). at pending the
-  // state.input is still {} — the orchestrator has emitted the part shell
-  // but the LLM hasn't filled in description/subagent_type/prompt yet. by
-  // running, input is populated and recordTaskDispatch can derive the lens
-  // label correctly.
-  return part.state?.status === "running";
-}
-
-export default async function infraweaverEventsPlugin() {
-  return {
-    event: async (input: {
-      event: {
-        type: string;
-        properties?: {
-          part?: {
-            sessionID?: string;
-            type?: string;
-            tool?: string;
-            state?: { status?: string };
-          };
-        };
-      };
-    }) => {
-      const event = input?.event;
-      if (!event || typeof event !== "object") return;
-      if (event.type !== "message.part.updated") return;
-      const part = event.properties?.part;
-      const sessionID = part?.sessionID;
-      if (typeof sessionID !== "string" || sessionID.length === 0) return;
-      if (orchestratorSessionID === undefined) orchestratorSessionID = sessionID;
-
-      if (sessionID === orchestratorSessionID) {
-        // skip orchestrator events EXCEPT early task dispatches.
-        if (!isOrchestratorTaskDispatch(part)) return;
-      }
-
-      try {
-        const line = JSON.stringify({
-          type: INFRAWEAVER_BUS_EVENT_TYPE,
-          bus_event: event,
-        });
-        process.stdout.write(line + "\\n");
-      } catch {
-        // a circular reference or BigInt etc. would throw; swallow rather
-        // than letting a single bad event take down the plugin.
-      }
-    },
-  };
-}
-`;
 
 /**
  * Standalone subagent gate plugin written to
  * `<XDG_CONFIG_HOME>/opencode/plugin/infraweaver-subagent-gate.ts`. Installed by
- * the in-process `opencode.ts` harness — the gate is the load-bearing security
- * fence, so it ships independently of the events re-emitter above (which the
- * in-process harness doesn't need).
+ * the in-process `opencode.ts` harness.
  *
  * Hard-blocks state-mutating MCP tool calls originating from a subagent
- * session via `tool.execute.before`, complementing the runtime backstops from
- * the runtime backstops in src/mcp/checkout.ts and src/mcp/git.ts.
+ * session via `tool.execute.before`, complementing the runtime backstops in
+ * src/mcp/checkout.ts and src/mcp/git.ts.
  *
  * `deniedTools` is the per-run deny set derived from each MCP tool's `mutates`
  * flag (see `subagentDeniedToolNames`), embedded into the plugin's `Set` literal

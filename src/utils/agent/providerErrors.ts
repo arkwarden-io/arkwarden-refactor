@@ -44,6 +44,20 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   },
   { regex: new RegExp(`${statusKey}429\\b`, "i"), label: "rate limited (429)" },
   { regex: new RegExp(`${statusKey}500\\b`, "i"), label: "provider 500 error" },
+  // 502 is what the MANAGED model proxy returns for every Bedrock failure —
+  // throttle, outage, malformed input alike — as
+  // `{"error":{"type":"api_error","message":"upstream model error"}}`. That body
+  // carries no "rate limit" or "quota" text, so without this pattern a managed
+  // run's provider failure was classified as nothing at all: retried correctly
+  // (502 is a 5xx, so `isRetryableApiStatus` already returns true) but reported
+  // to the operator with no `» provider error detected` line to explain the
+  // pause. When the proxy learns to distinguish a throttle as 429, those stop
+  // arriving here and start matching the pattern above — which is the point:
+  // the two become tellable apart in the log rather than both reading as 502.
+  {
+    regex: new RegExp(`${statusKey}502\\b`, "i"),
+    label: "provider bad gateway (502)",
+  },
   {
     regex: new RegExp(`${statusKey}503\\b`, "i"),
     label: "provider unavailable (503)",

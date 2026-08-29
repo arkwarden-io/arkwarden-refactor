@@ -58,6 +58,8 @@ import {
   scanDiffForSecrets,
   TERRATEST_ALLOWED_PATHS,
   UPDATE_DEPENDENCIES_MODE,
+  changedFilesSinceRunStart,
+  withChangedFilesMemo,
 } from "#app/mcp/guardrails";
 import type { ToolContext } from "#app/mcp/server";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
@@ -1718,5 +1720,126 @@ ${constraint === null ? "" : `      version = "${constraint}"\n`}    }
       payload: {},
     } as unknown as ToolContext;
     expect(() => assertNoUnreviewedMajorBump(c)).not.toThrow();
+  });
+});
+
+describe("withChangedFilesMemo — one git diff for a whole gate sequence", () => {
+  // Counted at the SHELL boundary, because the saving is spawns, not calls: a
+  // memo that returned the right answer while still shelling out would satisfy
+  // every other assertion in this file and save nothing.
+  const gitDiffs = () =>
+    shellMock.mock.calls.filter(
+      (call) => call[0] === "git" && Array.isArray(call[1]) && call[1][0] === "diff",
+    ).length;
+
+  const ctx = () =>
+    ({
+      toolState: {
+        selectedMode: REMEDIATE_MODE,
+        initialHead: { kind: "branch", name: "main" },
+      },
+      payload: {},
+    }) as unknown as ToolContext;
+
+  beforeEach(() => {
+    shellMock.mockReset();
+    shellMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "git" && args[0] === "rev-parse") return "basesha";
+      if (cmd === "git" && args[0] === "diff") return "main.tf\nvariables.tf";
+      return "";
+    });
+  });
+
+  it("asks git once however many gates read the list", () => {
+    const c = ctx();
+    withChangedFilesMemo(c, () => {
+      for (let i = 0; i < 5; i++) changedFilesSinceRunStart(c);
+    });
+    expect(gitDiffs()).toBe(1);
+  });
+
+  it("still returns the real list, not an empty one", () => {
+    const c = ctx();
+    withChangedFilesMemo(c, () => {
+      expect(changedFilesSinceRunStart(c)).toEqual(["main.tf", "variables.tf"]);
+      expect(changedFilesSinceRunStart(c)).toEqual(["main.tf", "variables.tf"]);
+    });
+  });
+
+  it("does not leak across scopes — a later push sees its own diff", () => {
+    // The whole reason this is scoped rather than cached on the run: a memo that
+    // outlived the push would answer the next one from before its commits.
+    const c = ctx();
+    withChangedFilesMemo(c, () => changedFilesSinceRunStart(c));
+    shellMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "git" && args[0] === "rev-parse") return "basesha";
+      if (cmd === "git" && args[0] === "diff") return "second-push.tf";
+      return "";
+    });
+    withChangedFilesMemo(c, () => {
+      expect(changedFilesSinceRunStart(c)).toEqual(["second-push.tf"]);
+    });
+    expect(gitDiffs()).toBe(2);
+  });
+
+  it("computes nothing when no gate asks", () => {
+    // Lazy on purpose: precomputing would make every mode pay a git diff, and
+    // would let a git failure refuse a push whose gates never needed one.
+    withChangedFilesMemo(ctx(), () => {
+      /* a mode whose gates are all no-ops */
+    });
+    expect(gitDiffs()).toBe(0);
+  });
+
+  it("outside a scope, every call still asks git", () => {
+    const c = ctx();
+    changedFilesSinceRunStart(c);
+    changedFilesSinceRunStart(c);
+    expect(gitDiffs()).toBe(2);
+  });
+
+  it("the scope is CLOSED on exit, not merely replaced on the next entry", () => {
+    // The leak this catches is quiet: if the scope is never torn down, a caller
+    // that reads the list outside any push — with no `withChangedFilesMemo` to
+    // reset it — keeps getting the answer from the last push, indefinitely.
+    // Entering a new scope would paper over it, so the check has to be a bare
+    // call after the scope has ended.
+    const c = ctx();
+    withChangedFilesMemo(c, () => changedFilesSinceRunStart(c));
+    expect(c.toolState.changedFilesMemo).toBeUndefined();
+
+    shellMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "git" && args[0] === "rev-parse") return "basesha";
+      if (cmd === "git" && args[0] === "diff") return "after-the-push.tf";
+      return "";
+    });
+    expect(changedFilesSinceRunStart(c)).toEqual(["after-the-push.tf"]);
+  });
+
+  it("never caches a failed diff — the next gate retries and still fails closed", () => {
+    // The fail-closed contract: a git error must propagate from whichever gate
+    // asked, never be absorbed into a memo as "nothing changed".
+    const c = ctx();
+    shellMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "git" && args[0] === "rev-parse") return "basesha";
+      throw new Error("fatal: bad revision");
+    });
+    withChangedFilesMemo(c, () => {
+      expect(() => changedFilesSinceRunStart(c)).toThrow(/bad revision/);
+      expect(() => changedFilesSinceRunStart(c)).toThrow(/bad revision/);
+    });
+  });
+
+  it("restores the outer scope when nested", () => {
+    const c = ctx();
+    withChangedFilesMemo(c, () => {
+      changedFilesSinceRunStart(c);
+      withChangedFilesMemo(c, () => {
+        changedFilesSinceRunStart(c);
+      });
+      // back in the outer scope: still memoised, no third diff
+      changedFilesSinceRunStart(c);
+    });
+    expect(gitDiffs()).toBe(2);
   });
 });

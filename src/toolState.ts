@@ -124,6 +124,12 @@ export interface ToolState {
   // while this is 0 and skips it once non-zero; never decremented within
   // a run.
   prepushFailureCount: number;
+  // open memo scope for `changedFilesSinceRunStart` — see
+  // `withChangedFilesMemo` in mcp/guardrails.ts. Present only while a push's
+  // gate sequence is running; `files` is null until the first gate asks. NOT a
+  // run-lifetime cache: it exists so ~7 gates that run back-to-back with no
+  // commit between them share one `git diff` instead of spawning their own.
+  changedFilesMemo?: { files: string[] | null } | undefined;
   backgroundProcesses: Map<string, BackgroundProcess>;
   review?: {
     id: number;

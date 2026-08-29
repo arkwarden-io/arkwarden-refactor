@@ -40,7 +40,7 @@
  */
 
 import { groupFilesByDir } from "#app/mcp/roots";
-import { lineMapFor, precedingChar, stringEnd } from "#app/mcp/terraform/hcl";
+import { commentOrHeredocEnd, lineMapFor, precedingChar, stringEnd } from "#app/mcp/terraform/hcl";
 import { BAND_SEVERITY, NATIVE_SOURCE, REPEATED_LITERAL } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
@@ -140,28 +140,13 @@ export function hoistableLiterals(hcl: string): { value: string; line: number }[
   const out: { value: string; line: number }[] = [];
   for (let i = 0; i < hcl.length; i++) {
     const ch = hcl[i];
-    if (ch === "#" || (ch === "/" && hcl[i + 1] === "/")) {
-      const nl = hcl.indexOf("\n", i);
-      if (nl === -1) break;
-      i = nl;
+    // Comments are skipped, and so is a heredoc body — a template, whose content
+    // is not a literal anyone hoists into a `local` one line at a time. Strings
+    // are NOT skipped: a hoistable literal IS a string.
+    const skipTo = commentOrHeredocEnd(hcl, i);
+    if (skipTo !== null) {
+      i = skipTo;
       continue;
-    }
-    if (ch === "/" && hcl[i + 1] === "*") {
-      const close = hcl.indexOf("*/", i + 2);
-      i = close === -1 ? hcl.length : close + 1;
-      continue;
-    }
-    // A heredoc body is a template, and its content is not a literal anyone
-    // hoists into a `local` one line at a time.
-    if (ch === "<" && hcl[i + 1] === "<") {
-      const m = /^<<[-~]?([A-Za-z_][A-Za-z0-9_]*)/.exec(hcl.slice(i, i + 80));
-      if (m) {
-        const openNl = hcl.indexOf("\n", i);
-        if (openNl === -1) break;
-        const cm = new RegExp(`\\n[ \\t]*${m[1]}[ \\t]*(?=\\n|$)`).exec(hcl.slice(openNl));
-        i = cm ? openNl + cm.index + cm[0].length - 1 : hcl.length;
-        continue;
-      }
     }
     if (ch !== '"') continue;
     const end = stringEnd(hcl, i);

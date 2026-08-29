@@ -18,7 +18,8 @@
  */
 
 /**
- * A non-code span in HCL — a `"…"` string, a `#`/`//` line comment, or a
+ * A non-code span in HCL — a `"…"` string, a `#`/`//` line comment, a slash-star
+ * block comment, or a
  * `<<EOF` heredoc — that the brace/argument scanners must skip wholesale (an
  * interpolation's `${…}`, a commented `}`, or a heredoc's `key = value` lines
  * would otherwise corrupt brace depth or fabricate an argument). Returned for a
@@ -56,6 +57,58 @@ export function skipNonCode(s: string, i: number): { end: number; endsLine: bool
   if (ch === "#" || (ch === "/" && s[i + 1] === "/")) {
     const nl = s.indexOf("\n", i);
     return { end: nl === -1 ? s.length - 1 : nl, endsLine: true };
+  }
+  // `/* … */` block comment. HCL2 has these, and this scanner used not to know
+  // it — so a `}` inside one was counted as a real brace and every consumer
+  // (writeOnly, governance, tfquery, the provider-schema cross-check) closed the
+  // block early, at the wrong line. `endsLine` is false because a block comment
+  // can end mid-statement (`foo = /* why */ "x"`); one that ends at a line
+  // boundary is handled by the caller's own newline branch. The cost is that a
+  // block comment OPENING a line hides the argument after it on that same line
+  // (`/* note */ foo = 1`) — a missed finding, never a wrong one, which is the
+  // direction this module degrades in everywhere else.
+  if (ch === "/" && s[i + 1] === "*") {
+    const close = s.indexOf("*/", i + 2);
+    // unterminated: the rest of the file is comment, which is what HCL does too.
+    return { end: close === -1 ? s.length - 1 : close + 1, endsLine: false };
+  }
+  return null;
+}
+
+/**
+ * Where a comment or heredoc starting at `i` ends — for the rules that must SKIP
+ * comments and heredocs while still INSPECTING strings.
+ *
+ * [[skipNonCode]] cannot serve them: it swallows `"…"` strings too, and a string
+ * is the very thing [[findRedundantInterpolations]] and [[hoistableLiterals]]
+ * are looking at. That difference is load-bearing, but the comment/heredoc half
+ * is not — it was copied verbatim into both rules, so a heredoc-delimiter fix
+ * had to be made in three places and silently wasn't.
+ *
+ * Returns the index a `for (let i = …; i++)` loop should assign to `i`, so the
+ * increment lands on the first character after the span; `s.length` therefore
+ * ends the scan, which is what an unterminated comment or heredoc means. null
+ * when `i` does not start one.
+ */
+export function commentOrHeredocEnd(s: string, i: number): number | null {
+  const ch = s[i];
+  if (ch === "#" || (ch === "/" && s[i + 1] === "/")) {
+    const nl = s.indexOf("\n", i);
+    return nl === -1 ? s.length : nl;
+  }
+  if (ch === "/" && s[i + 1] === "*") {
+    const close = s.indexOf("*/", i + 2);
+    return close === -1 ? s.length : close + 1;
+  }
+  if (ch === "<" && s[i + 1] === "<") {
+    const m = /^<<[-~]?([A-Za-z_][A-Za-z0-9_]*)/.exec(s.slice(i, i + 80));
+    if (m) {
+      const openNl = s.indexOf("\n", i);
+      if (openNl === -1) return s.length;
+      // the closing delimiter sits alone on its own line (optionally indented).
+      const cm = new RegExp(`\\n[ \\t]*${m[1]}[ \\t]*(?=\\n|$)`).exec(s.slice(openNl));
+      return cm ? openNl + cm.index + cm[0].length - 1 : s.length;
+    }
   }
   return null;
 }

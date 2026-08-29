@@ -56,6 +56,10 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertRefactorEquivalence: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
+  // Runs the body — the memo scope is transparent to what the gates DO, and
+  // these tests are about the gates. Its own behaviour is proved in
+  // guardrails.test.ts, at the shell boundary where the saving is visible.
+  withChangedFilesMemo: <T>(_ctx: unknown, body: () => T): T => body(),
 }));
 
 /** invoke a tool's execute the way fastmcp would, bypassing schema validation */

@@ -202,9 +202,46 @@ export function runStartSha(ctx: GuardrailContext): string | null {
   }
 }
 
+/**
+ * Run `body` with the changed-file list memoised across it.
+ *
+ * Every push-time gate below derives its evidence from the same question — what
+ * has this branch changed since the run started — and each one asked git
+ * independently: a `rev-parse` plus a `git diff` per gate, ~14 spawns per push,
+ * of which ~12 returned byte-identical answers.
+ *
+ * Scoped rather than cached for the run, and lazy rather than precomputed, and
+ * both matter:
+ *
+ *  - SCOPED, because a memo that outlived the push would answer the next one
+ *    from before its commits. The scope is the gate sequence in `push_branch`,
+ *    which is synchronous and commits nothing, so the answer provably cannot go
+ *    stale inside it. Nesting restores the outer scope rather than clobbering it.
+ *  - LAZY, because computing up front would make every mode pay a `git diff` —
+ *    and, worse, would let a git failure refuse a push whose gates never needed
+ *    the diff at all. Modes that never ask still never ask.
+ *
+ * The fail-closed contract is untouched: only a SUCCESSFUL result is stored, so
+ * a throwing diff propagates from whichever gate asked, exactly as before.
+ */
+export function withChangedFilesMemo<T>(ctx: GuardrailContext, body: () => T): T {
+  const outer = ctx.toolState.changedFilesMemo;
+  ctx.toolState.changedFilesMemo = { files: null };
+  try {
+    return body();
+  } finally {
+    ctx.toolState.changedFilesMemo = outer;
+  }
+}
+
 /** files changed on the current branch since the run started. */
 export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
+  const memo = ctx.toolState.changedFilesMemo;
+  if (memo?.files) return memo.files;
   const base = runStartSha(ctx);
+  // Deliberately NOT memoised: with no baseline every gate gets the same empty
+  // answer for free, and caching it would fix that state in place for the whole
+  // scope even if a later gate could establish one.
   if (!base) return [];
   // `$` returns trimmed stdout on success and throws on a non-zero exit (no
   // onError handler) — so a genuine git failure here propagates and the caller
@@ -218,10 +255,14 @@ export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
   // that prod was gutted and the rename gate never reads the old file's
   // resources. Both halves are needed, so both are asked for.
   const out = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], { log: false });
-  return out
+  const files = out
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
+  // Only on success — a throw above never reaches here, so a failed diff is
+  // never cached as an answer.
+  if (memo) memo.files = files;
+  return files;
 }
 
 /**

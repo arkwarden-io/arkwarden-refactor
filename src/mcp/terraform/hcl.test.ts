@@ -371,3 +371,37 @@ describe("lineMapFor agrees with the line counters it replaced", () => {
     expect(cold).toEqual([[3, 3, 5]]);
   });
 });
+
+describe("block comments", () => {
+  // HCL2 has `/* … */` and this scanner used not to know it, so a brace inside
+  // one was counted as real. That is not a parse error — it is a block that
+  // closes early, and every rule reading through here then reports at a line
+  // that is not the line of the problem.
+  const OPEN = "/*";
+  const CLOSE = "*/";
+  const names = (body: string) => topLevelAssignments(body).map((x) => x.name);
+
+  it("does not let a brace inside a block comment close the block", () => {
+    const hcl = `{\n  ${OPEN} } ${CLOSE}\n  a = 1\n}`;
+    const matched = matchBraceBody(hcl, 0);
+    expect(matched?.end).toBe(hcl.length - 1);
+    expect(matched?.text).toContain("a = 1");
+  });
+
+  it("reads an argument that a commented-out brace used to hide", () => {
+    const body = `\n  ${OPEN} old_block { ${CLOSE}\n  region = "eu-west-2"\n`;
+    expect(names(body)).toEqual(["region"]);
+  });
+
+  it("skips a multi-line block comment whole", () => {
+    const body = `\n  ${OPEN}\n  bucket = "not-real"\n  ${CLOSE}\n  bucket = "real"\n`;
+    expect(topLevelAssignments(body)).toEqual([{ name: "bucket", value: '"real"', bodyLine: 5 }]);
+  });
+
+  it("treats an unterminated block comment as running to end of file", () => {
+    // The alternative — resuming inside the comment — invents arguments out of
+    // prose, which is worse than seeing nothing.
+    const body = `\n  name = "a"\n  ${OPEN} bucket = "b"\n`;
+    expect(names(body)).toEqual(["name"]);
+  });
+});

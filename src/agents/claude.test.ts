@@ -393,6 +393,12 @@ describe("isRetryableApiStatus", () => {
   it("retries rate limits and upstream 5xx (including 529 overloaded)", () => {
     expect(isRetryableApiStatus(429)).toBe(true);
     expect(isRetryableApiStatus(500)).toBe(true);
+    // 502 is what the managed model proxy returns for every upstream Bedrock
+    // failure, throttle included. Stated explicitly because it is the status a
+    // managed run actually sees, and because when the proxy learns to map
+    // throttles to 429 the retry behaviour must not change — both are retryable,
+    // so the mapping is a diagnosis improvement, not a control-flow change.
+    expect(isRetryableApiStatus(502)).toBe(true);
     expect(isRetryableApiStatus(503)).toBe(true);
     expect(isRetryableApiStatus(529)).toBe(true);
   });
