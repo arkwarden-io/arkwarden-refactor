@@ -31,7 +31,7 @@ import { isAbsolute, resolve } from "node:path";
 import arg from "arg";
 import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import {
-  type AssessPosture,
+  type AssessSeverityBand,
   renderAssessmentMarkdown,
   runAssessmentPipeline,
 } from "#app/mcp/assess";
@@ -70,7 +70,7 @@ function isFormat(value: string): value is OutputFormat {
  * scan — the mapping IS the feature, and a wrong one silently un-gates a
  * pipeline that believes it is protected.
  */
-export function gateFails(posture: AssessPosture, failOn: FailOnFlag): boolean {
+export function gateFails(posture: AssessSeverityBand, failOn: FailOnFlag): boolean {
   if (failOn === "never") return false;
   if (failOn === "advisory") return posture !== "clean";
   return posture === "action-required";
@@ -133,7 +133,7 @@ function parseAssessArgs(args: string[]) {
 }
 
 /** one-line human verdict, so `--quiet` still says something actionable. */
-function postureLine(posture: AssessPosture, total: number): string {
+function postureLine(posture: AssessSeverityBand, total: number): string {
   const noun = total === 1 ? "concern" : "concerns";
   return `${PRODUCT_SLUG}: ${posture} — ${total} open ${noun}`;
 }

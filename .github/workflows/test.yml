@@ -59,12 +59,20 @@ jobs:
       - run: pnpm check:entrypoints
       # Dead-code / dead-dependency gate. Scoped (knip.json `exclude`) to the
       # high-signal categories — unused FILES, unused and unlisted DEPENDENCIES,
-      # unlisted BINARIES — and green today. Unused *exports* are deliberately
-      # excluded: there are ~160, mostly types and constants held for tests or the
-      # internal API surface, and gating on that backlog would train people to
-      # ignore the tool. This is the check that would have caught the five unused
-      # devDependencies the updater had been bumping for nothing.
+      # unlisted BINARIES — and green today. This is the check that would have
+      # caught the five unused devDependencies the updater had been bumping for
+      # nothing.
       - run: pnpm knip
+      # Unused EXPORTS stay out of `pnpm knip` above (knip.json `exclude`) because
+      # the backlog is 251 symbols, mostly types and constants held for tests or
+      # the internal API surface: gating on all of them would red-wall unrelated
+      # PRs and train people to ignore the tool. But a blanket exclusion measures
+      # nothing, so the backlog used to grow unobserved. This is the ratchet
+      # instead: it counts those categories and compares them to the committed
+      # knip-baseline.json, failing ONLY on an increase. Shrinking is free (and
+      # `pnpm check:unused-exports --update` locks the smaller number in); raising
+      # the baseline is a hand edit with a stated reason.
+      - run: pnpm check:unused-exports
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
       - run: pnpm test:coverage

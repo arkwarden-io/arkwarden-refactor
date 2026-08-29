@@ -118,7 +118,7 @@ jobs:
           #   read_findings (remediate someone else's scanner output instead of scanning).
 
           # ── hosted (open-core) backend — leave unset for standalone BYOK ──────
-          # API_URL: ${{ secrets.API_URL }}   # enables learnings + human-edit-capture persistence
+          # API_URL: ${{ secrets.API_URL }}   # enables learnings persistence
           # api_token (an INPUT, not env): set `api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}` under `with:`
           #   above — a iwvr_ org token (report:write) that POSTs this run's findings/posture to the Infraweaver
           #   Cloud dashboard after a successful run. Omit for pure OSS (results stay in CI). The GitHub App path

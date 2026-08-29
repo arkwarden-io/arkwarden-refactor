@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { assessPosture, buildAssessment, renderAssessmentMarkdown } from "#app/mcp/assess";
+import { buildAssessment, renderAssessmentMarkdown, severityBand } from "#app/mcp/assess";
 import { buildCrosswalkReport } from "#app/mcp/crosswalk";
 import type { LanguageScope } from "#app/mcp/terraform/iacLanguages";
 import type { Concern, ScannerOutcome, Severity } from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
+import { derivePosture } from "#app/utils/cloud/cloudReport";
 
 /** build a scorecard with the verification summary the tool would attach. An
  * optional `outcomes` lets a test exercise the coverage (verified/inconclusive)
@@ -38,18 +39,18 @@ function concern(severity: Severity, partial: Partial<Concern> = {}): Concern {
   };
 }
 
-describe("assessPosture", () => {
+describe("severityBand", () => {
   const zero = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
   it("is action-required on any critical/high", () => {
-    expect(assessPosture({ ...zero, high: 1 })).toBe("action-required");
-    expect(assessPosture({ ...zero, critical: 1 })).toBe("action-required");
+    expect(severityBand({ ...zero, high: 1 })).toBe("action-required");
+    expect(severityBand({ ...zero, critical: 1 })).toBe("action-required");
   });
   it("is advisory when only medium/low/info", () => {
-    expect(assessPosture({ ...zero, medium: 2 })).toBe("advisory");
-    expect(assessPosture({ ...zero, info: 1 })).toBe("advisory");
+    expect(severityBand({ ...zero, medium: 2 })).toBe("advisory");
+    expect(severityBand({ ...zero, info: 1 })).toBe("advisory");
   });
   it("is clean when there are no concerns", () => {
-    expect(assessPosture(zero)).toBe("clean");
+    expect(severityBand(zero)).toBe("clean");
   });
 });
 
@@ -178,7 +179,7 @@ describe("buildAssessment", () => {
 });
 
 describe("renderAssessmentMarkdown", () => {
-  it("renders the posture banner, counts, top risks and the indicative-crosswalk note", () => {
+  it("renders the severity-count banner, counts, top risks and the indicative-crosswalk note", () => {
     const concerns = [
       concern("critical", {
         rule_id: "trivy:AVD-AWS-0088",
@@ -194,7 +195,9 @@ describe("renderAssessmentMarkdown", () => {
     );
     const md = renderAssessmentMarkdown(assess(concerns, crosswalk));
     expect(md).toContain("[!CAUTION]");
-    expect(md).toContain("Action required");
+    // the banner reports a COUNT, never a posture verdict.
+    expect(md).toContain("**1 critical/high concern found**");
+    expect(md).not.toContain("Action required");
     expect(md).toContain("`critical: 1`");
     expect(md).toContain("trivy:AVD-AWS-0088");
     expect(md).toContain("not an audit verdict");
@@ -202,11 +205,43 @@ describe("renderAssessmentMarkdown", () => {
     expect(md).toContain("no Terraform was modified");
   });
 
-  it("renders a clean banner with no top-risk section when there are no concerns", () => {
+  it("renders a zero-count banner with no top-risk section when there are no concerns", () => {
     const md = renderAssessmentMarkdown(assess([]));
     expect(md).toContain("[!NOTE]");
-    expect(md).toContain("Clean");
+    expect(md).toContain("**0 concerns found**");
     expect(md).not.toContain("### Top risks");
+  });
+
+  // The banner and the Cloud answer two different questions about ONE scan, and
+  // for a critical `not-code-verifiable` finding they answer them differently:
+  // the histogram counts it, `derivePosture` (the shared contract function the
+  // Cloud runs) does not. That is allowed — what is not allowed is the banner
+  // announcing a VERDICT the Cloud contradicts, which is what it used to do.
+  it("reports the count without claiming a posture derivePosture would contradict", () => {
+    // an IAM least-privilege concern is a human decision → not-code-verifiable.
+    const c = concern("critical", {
+      rule_id: "checkov:CKV_AWS_1",
+      evidence: "IAM policy uses a wildcard *",
+    });
+    const s = assess([c]);
+
+    // the premise: one open critical, and it is NOT code-verifiable.
+    expect(s.verification.counts.not_code_verifiable).toBe(1);
+    expect(s.verification.counts.fail).toBe(0);
+    // the two derivations legitimately disagree...
+    expect(s.posture).toBe("action-required");
+    expect(derivePosture([c])).toBe("clean");
+
+    const md = renderAssessmentMarkdown(s);
+    // ...so the banner states the count it actually measured,
+    expect(md).toContain("**1 critical/high concern found**");
+    // never a verdict word that would contradict the recorded `clean` posture,
+    expect(md).not.toContain("Action required");
+    expect(md).not.toMatch(/\*\*Advisory\*\*|\*\*Clean\*\*/);
+    // and it says how to reconcile the two numbers, naming the section that does.
+    expect(md).toContain("not a posture verdict");
+    expect(md).toContain("not code-verifiable");
+    expect(md).toContain("Verification coverage");
   });
 
   it("leads with the Cyber Essentials posture headline", () => {

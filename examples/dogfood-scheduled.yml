@@ -4,9 +4,11 @@
 #
 # Point this at the sanctioned dogfood target (terraform-aws-repo-examples), NOT
 # at production infra. Each run opens a small, bounded batch of fix PRs; a human
-# reviews + merges them; the 6.20 human-edit capture records whether each merge
-# needed edits. `npm run dogfood:metrics` (in infraweaver-ui) reads those outcomes
-# and prints the gate verdict.
+# reviews + merges them; Infraweaver Cloud records whether each merge needed
+# edits. That record is made server-side, not by this workflow: the run that
+# OPENS a PR is long finished by the time a human merges it, so only the Cloud is
+# still around to observe the close. `npm run dogfood:metrics` (in infraweaver-ui)
+# reads those outcomes and prints the gate verdict.
 #
 # The merge-without-edit RATE is what proves the engine is good enough to ship the
 # OSS action confidently — it's an OUTCOME only real review-and-merge over time

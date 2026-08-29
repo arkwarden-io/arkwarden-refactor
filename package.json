@@ -58,6 +58,7 @@
     "check:docs": "node scripts/check-generated-docs.ts",
     "check:entrypoints": "node scripts/check-entrypoint-imports.ts",
     "check:readme-i18n": "node scripts/check-readme-i18n.ts",
+    "check:unused-exports": "node scripts/check-unused-exports.ts",
     "dev:run": "node dev-run.ts",
     "docker": "node docker.ts",
     "docs:inputs": "node scripts/generate-input-docs.ts",

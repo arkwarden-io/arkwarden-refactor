@@ -53,7 +53,23 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
  * framework-mapped report.
  */
 
-export type AssessPosture = "clean" | "advisory" | "action-required";
+/**
+ * The band of the OPEN-concern severity histogram: nothing · only medium/low/info
+ * · at least one critical/high. A raw count bucket, NOT a posture.
+ *
+ * It is named as a band rather than a posture because it has no assessability
+ * predicate. `derivePosture` — the shared `@infraweaver-io/report-contract`
+ * function the Cloud runs over the SAME concerns — counts a concern as open only
+ * when it FAILS and is unsuppressed, so a `not-code-verifiable` finding is
+ * excluded there and counted at full severity here. The two answers therefore
+ * disagree by design, and a scan whose only open concern is a critical
+ * `not-code-verifiable` one lands in `action-required` here while the Cloud
+ * records `clean`.
+ *
+ * The string values are kept as-is: the scorecard's `posture` field and the
+ * `infraweaver assess --fail-on` gate are both branched on by users.
+ */
+export type AssessSeverityBand = "clean" | "advisory" | "action-required";
 
 export interface AssessTopRisk {
   rule_id: string;
@@ -94,8 +110,10 @@ export interface AssessmentLanguages {
 }
 
 export interface AssessmentScorecard {
-  /** clean (0 concerns) · advisory (only medium/low/info) · action-required (≥1 critical/high). */
-  posture: AssessPosture;
+  /** clean (0 concerns) · advisory (only medium/low/info) · action-required (≥1 critical/high).
+   *  A band of the raw severity histogram, not the Cloud's posture — the field
+   *  name is kept because CI gates branch on it. See {@link AssessSeverityBand}. */
+  posture: AssessSeverityBand;
   total: number;
   by_severity: Record<Severity, number>;
   /** multi-language breadth: which IaC languages were detected/scanned/unsupported
@@ -130,9 +148,10 @@ export interface AssessmentScorecard {
   verification: VerificationSummary;
 }
 
-/** posture from the severity distribution: any critical/high ⇒ action-required;
- * any lower-severity concern ⇒ advisory; nothing ⇒ clean. */
-export function assessPosture(bySeverity: Record<Severity, number>): AssessPosture {
+/** band from the severity distribution: any critical/high ⇒ action-required;
+ * any lower-severity concern ⇒ advisory; nothing ⇒ clean. A severity histogram
+ * bucket only — see {@link AssessSeverityBand} for why it is not a posture. */
+export function severityBand(bySeverity: Record<Severity, number>): AssessSeverityBand {
   if (bySeverity.critical > 0 || bySeverity.high > 0) return "action-required";
   if (bySeverity.medium > 0 || bySeverity.low > 0 || bySeverity.info > 0) return "advisory";
   return "clean";
@@ -216,7 +235,7 @@ export function buildAssessment(
     }));
 
   return {
-    posture: assessPosture(by_severity),
+    posture: severityBand(by_severity),
     total: concerns.length,
     by_severity,
     languages,
@@ -238,13 +257,53 @@ export function buildAssessment(
   };
 }
 
-const POSTURE_BANNER: Record<AssessPosture, string> = {
-  clean: "> [!NOTE]\n> ✅ **Clean** — no best-practice concerns found at the configured threshold.",
-  advisory:
-    "> [!WARNING]\n> ⚠️ **Advisory** — concerns found, but none critical/high. Plan to address them.",
-  "action-required":
-    "> [!CAUTION]\n> 🚨 **Action required** — critical/high-severity concerns found. Review before relying on this Terraform.",
-};
+/** The reconciliation line. The banner counts every open concern at its stated
+ *  severity; a posture counts only the ones the engine can PROVE fail. Naming
+ *  that difference in the banner itself is what stops the two numbers reading as
+ *  a contradiction, and points at the section that resolves them. */
+const BANNER_RECONCILE =
+  "Raw count by severity — not a posture verdict. It includes concerns that are " +
+  "**not code-verifiable**, which a posture excludes, so this can be non-zero " +
+  "for a scan recorded as `clean`. See **Verification coverage** below for how " +
+  "many of these are code-proven.";
+
+/**
+ * The severity-count banner: what the histogram actually measures, stated as a
+ * count rather than a verdict.
+ *
+ * This used to render "🚨 Action required" / "Advisory" / "Clean" — posture
+ * words — off {@link severityBand}, which has no assessability predicate. The
+ * Cloud derives the SAME scan's posture with `derivePosture`, which does, so a
+ * scan whose only open concern was a critical `not-code-verifiable` finding
+ * printed "Action required" here and was recorded as `clean` there: two verdicts
+ * on one scan, with nothing in the report to reconcile them. Counting is the
+ * honest claim this section can make, so it counts and defers the verdict.
+ *
+ * Which band renders is unchanged (still {@link severityBand}); only the words
+ * are. Pure.
+ */
+function renderSeverityBanner(s: AssessmentScorecard): string {
+  const highBand = s.by_severity.critical + s.by_severity.high;
+  const plural = (n: number) => (n === 1 ? "" : "s");
+  switch (s.posture) {
+    case "clean":
+      return "> [!NOTE]\n> ✅ **0 concerns found** at the configured threshold.";
+    case "advisory":
+      return (
+        "> [!WARNING]\n" +
+        `> ⚠️ **${s.total} concern${plural(s.total)} found** — none critical/high. ` +
+        "Plan to address them.\n>\n" +
+        `> ${BANNER_RECONCILE}`
+      );
+    default:
+      return (
+        "> [!CAUTION]\n" +
+        `> 🚨 **${highBand} critical/high concern${plural(highBand)} found** ` +
+        `(${s.total} open in total). Review before relying on this Terraform.\n>\n` +
+        `> ${BANNER_RECONCILE}`
+      );
+  }
+}
 
 /** Optional render-time context the scorecard can't hold on its own. `delta` is
  *  the run-to-run change vs the committed baseline checkpoint (null when no
@@ -370,7 +429,7 @@ export function renderAssessmentMarkdown(
   ctx: AssessRenderContext = {},
 ): string {
   const lines: string[] = [];
-  lines.push(POSTURE_BANNER[s.posture]);
+  lines.push(renderSeverityBanner(s));
   lines.push("");
   lines.push(renderCyberEssentialsHeadline(s));
   lines.push("");
