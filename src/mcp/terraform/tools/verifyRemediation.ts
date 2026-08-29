@@ -45,7 +45,7 @@ export async function runVerifyRemediation(
   // verification and the ✗→✓ partition stays apples-to-apples. Carry the
   // external-module resolution through too so the re-scan can't launder
   // findings hidden inside an adopted module.
-  const outcomes = scanners.runScanners(cwd, {
+  const outcomes = await scanners.runScanners(cwd, {
     selection: resolveToolSelection(ctx.payload),
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
       sshKeyDir: ctx.tmpdir,

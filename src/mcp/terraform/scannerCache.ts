@@ -1,17 +1,30 @@
 /**
- * Per-process cache for the read-only `terraform_scan` tool (the deferred 3.5
- * "tool-result caching", scoped safely).
+ * Per-process cache for the READ-ONLY scan paths (the deferred 3.5 "tool-result
+ * caching", scoped safely).
  *
  * The cache key is a CONTENT hash of the Terraform tree plus the active toolchain,
  * which makes it self-invalidating: any file edit — a remediation fix above all —
  * changes the hash, so a stale result can never be returned for a changed tree.
  *
- * It is DELIBERATELY wired only into `terraform_scan`. The ✗→✓ verifier
- * (`terraform_verify_remediation`) ALWAYS re-scans fresh by calling `runScanners`
- * directly, never through here — so a cache can never make the verifier read a
- * fixed tree as still-broken or vice-versa. Within one run the only thing that
- * varies between repeated `terraform_scan` calls on an UNCHANGED tree is nothing,
- * so those repeats become instant; the first scan after any edit always re-runs.
+ * WHAT IS WIRED IN, AND WHY THAT SET. `terraform_scan`, and `runAssessmentPipeline`
+ * — which means terraform_assess, terraform_emit_sarif, terraform_emit_evidence,
+ * terraform_emit_oscal and terraform_emit_vex, plus the assess CLI. The Assess mode
+ * prompt drives assess → emit_sarif → optionally the evidence bundle in one run, so
+ * before this the full scanner suite (fmt, validate+init, tflint, trivy, checkov,
+ * native) executed 3–5 times over a tree that had not changed between them.
+ *
+ * WHAT IS DELIBERATELY NOT. The ✗→✓ verifier (`terraform_verify_remediation`)
+ * ALWAYS re-scans fresh by calling `runScanners` directly, never through here — so
+ * a cache can never make the verifier read a fixed tree as still-broken or
+ * vice-versa. That is the one caller whose whole purpose is to observe a CHANGE,
+ * and it is the reason this file exists as a separate seam rather than caching
+ * inside `runScanners` itself. Adding a caller here means asserting it only ever
+ * reports on a tree it did not modify.
+ *
+ * The returned array is SHARED with every later hit, so callers must treat it as
+ * immutable. Today's post-processing does: `dedupe`, `attachSourceSnippets` and
+ * `applySuppressions` all build new arrays and spread new Concern objects rather
+ * than writing through to the originals.
  */
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
@@ -102,6 +115,13 @@ function toolchainSignature(opts: RunScannersOptions): string {
     // with it on must never be served a cached scan that had it off (else the
     // b.4 internal findings would silently vanish — the laundering this guards).
     externalModules: opts.downloadExternalModules ?? false,
+    // checkov's framework list changes WHICH files checkov even looks at — a
+    // multi-language scan served a Terraform-only cache entry would silently
+    // drop every non-Terraform finding (same laundering class as above).
+    checkovFrameworks: opts.checkovFrameworks ? [...opts.checkovFrameworks].sort() : null,
+    // the native repeated-literal rule keys its findings on this threshold, so
+    // two scans differing only here produce different finding sets.
+    repeatedLiteralThreshold: opts.repeatedLiteralThreshold ?? null,
     // egress policy changes both the subprocess env AND the outcome's
     // `egress_isolation` marker — a denied scan must not serve an open-scan
     // cache entry (or vice versa), else the run summary lies about isolation.
@@ -120,7 +140,10 @@ function toolchainSignature(opts: RunScannersOptions): string {
  * read-only scan path. Identical signature to `runScanners`. Never call this from
  * the verifier; call `runScanners` there so it always re-scans fresh.
  */
-export function runScannersCached(cwd: string, opts: RunScannersOptions = {}): ScannerOutcome[] {
+export async function runScannersCached(
+  cwd: string,
+  opts: RunScannersOptions = {},
+): Promise<ScannerOutcome[]> {
   const key = treeHash(cwd, toolchainSignature(opts));
   const hit = cache.get(key);
   if (hit) {
@@ -129,7 +152,7 @@ export function runScannersCached(cwd: string, opts: RunScannersOptions = {}): S
     cache.set(key, hit);
     return hit;
   }
-  const out = runScanners(cwd, opts);
+  const out = await runScanners(cwd, opts);
   cache.set(key, out);
   if (cache.size > MAX_ENTRIES) {
     const oldest = cache.keys().next();

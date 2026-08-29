@@ -12,7 +12,7 @@
  * no subprocess, no network — mirroring the modules.ts design.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -26,7 +26,11 @@ import {
   walkTfFiles,
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { findPartialInterfaces, unmappedArguments } from "#app/mcp/terraform/partialInterface";
+import {
+  findPartialInterfaces,
+  readDirHcl,
+  unmappedArguments,
+} from "#app/mcp/terraform/partialInterface";
 import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/registry";
 import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
@@ -644,19 +648,7 @@ export interface ExtractionCandidate {
 
 /** non-recursive resource-type signature of a local module dir. */
 function houseModuleSignature(cwd: string, dir: string): HouseModuleSignature {
-  let text = "";
-  try {
-    for (const f of readdirSync(join(cwd, dir))) {
-      if (!f.endsWith(".tf")) continue;
-      try {
-        text += `${readFileSync(join(cwd, dir, f), "utf8")}\n`;
-      } catch {
-        /* skip unreadable file */
-      }
-    }
-  } catch {
-    /* missing dir → empty signature */
-  }
+  const text = readDirHcl(cwd, dir);
   return {
     dir,
     resourceTypes: distinctTypes(parseResourceBlocks(text)),

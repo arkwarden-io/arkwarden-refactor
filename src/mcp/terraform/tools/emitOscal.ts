@@ -39,7 +39,7 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
     execute: execute(async ({ output_path, severity_threshold }) => {
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
-      const { cwd, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
+      const { cwd, scorecard, crosswalk } = await runAssessmentPipeline(ctx, threshold);
 
       // SECURITY: confine the agent-supplied path to the workspace (same guard as
       // terraform_emit_evidence / terraform_emit_sarif).

@@ -1,0 +1,135 @@
+/**
+ * The ordering contract of the concurrent scan path.
+ *
+ * `runScanners` runs the read-only scanners at the same time, which is only safe
+ * because of three invariants that nothing else asserts. Each one below is a
+ * property a plausible future refactor would break silently — the scan would get
+ * FASTER and start producing findings that depend on process timing, which in a
+ * product that hashes findings into stable ids means a flapping gate rather than
+ * a visible failure.
+ *
+ * Observation is by spawn order: the mocked subprocess records the start and end
+ * of every invocation, so "did A finish before B started" is answerable without
+ * timers or sleeps.
+ */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { RunResult } from "#app/mcp/terraform/subprocess";
+import { resetToolVersionCache } from "#app/mcp/terraform/toolchainIntegrity";
+
+type Event = { phase: "start" | "end"; cmd: string; args: string[] };
+
+const { events, inFlight, maxInFlight } = vi.hoisted(() => ({
+  events: [] as Event[],
+  inFlight: { n: 0 },
+  maxInFlight: { n: 0 },
+}));
+
+vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
+  const versionResult = (cmd: string): RunResult =>
+    ({ status: 0, stdout: `${cmd} 9.9.9`, stderr: "", missing: false }) as RunResult;
+  return {
+    ...actual,
+    // the integrity probe stays synchronous, and must not be counted as scan work
+    run: (cmd: string, args: string[]) =>
+      args[0] === "--version"
+        ? versionResult(cmd)
+        : ({ status: 0, stdout: "{}", stderr: "", missing: false } as RunResult),
+    runAsync: async (cmd: string, args: string[]) => spy(cmd, args),
+    // `runTfAsync` calls `runAsync` through a module-internal reference the mock
+    // cannot intercept, so stub it directly — otherwise `terraform init` really
+    // spawns (it did: 2.7s of network) and the ordering it establishes is
+    // invisible to this file, which is the invariant most worth pinning.
+    runTfAsync: async (args: string[]) => spy("terraform", args),
+  };
+});
+
+async function spy(cmd: string, args: string[]): Promise<RunResult> {
+  events.push({ phase: "start", cmd, args });
+  inFlight.n += 1;
+  maxInFlight.n = Math.max(maxInFlight.n, inFlight.n);
+  // yield twice so a genuinely concurrent caller has a chance to overlap;
+  // a sequential caller cannot, however many turns we give it.
+  await Promise.resolve();
+  await Promise.resolve();
+  inFlight.n -= 1;
+  events.push({ phase: "end", cmd, args });
+  return { status: 0, stdout: "{}", stderr: "", missing: false } as RunResult;
+}
+
+const { runScanners } = await import("#app/mcp/terraform/scanners");
+
+const CWD = mkdtempSync(`${tmpdir()}/iw-conc-`);
+writeFileSync(join(CWD, "main.tf"), 'resource "null_resource" "a" {}\n');
+
+const startIndexOf = (pred: (e: Event) => boolean): number =>
+  events.findIndex((e) => e.phase === "start" && pred(e));
+const endIndexOf = (pred: (e: Event) => boolean): number =>
+  events.findIndex((e) => e.phase === "end" && pred(e));
+
+const isInit = (e: Event) => e.args[0] === "init";
+const isCheckov = (e: Event) => e.cmd === "checkov";
+const isReader = (e: Event) => e.cmd === "trivy" || e.cmd === "tflint";
+
+beforeEach(() => {
+  events.length = 0;
+  inFlight.n = 0;
+  maxInFlight.n = 0;
+  resetToolVersionCache();
+});
+
+describe("runScanners ordering contract", () => {
+  it("finishes `terraform init` before any scanner reads the tree", async () => {
+    // init WRITES `.terraform/` into the directory the other scanners are about
+    // to read. Overlapping them lets trivy/checkov see a half-populated module
+    // tree — findings that appear or vanish with download timing.
+    await runScanners(CWD);
+
+    const initEnd = endIndexOf(isInit);
+    expect(initEnd, "terraform init never ran, so this asserts nothing").toBeGreaterThanOrEqual(0);
+    const firstReaderStart = startIndexOf(isReader);
+    expect(firstReaderStart, "no tree-reading scanner ran").toBeGreaterThanOrEqual(0);
+    expect(initEnd).toBeLessThan(firstReaderStart);
+  });
+
+  it("actually overlaps the read-only scanners", async () => {
+    // The whole point of the change. If someone re-serialises this loop the scan
+    // stays correct and silently loses the speedup, so assert the overlap.
+    await runScanners(CWD);
+    expect(maxInFlight.n).toBeGreaterThan(1);
+  });
+
+  it("holds a module-downloading checkov back until every reader has finished", async () => {
+    // `--download-external-modules true` makes checkov WRITE `.external_modules/`
+    // into the tree tflint and trivy are reading. Today it runs last; a race here
+    // would let them scan files checkov had not finished writing.
+    await runScanners(CWD, { downloadExternalModules: true });
+
+    const checkovStart = startIndexOf(isCheckov);
+    expect(checkovStart, "checkov never ran").toBeGreaterThanOrEqual(0);
+    const lastReaderEnd = events.reduce(
+      (acc, e, i) => (e.phase === "end" && isReader(e) ? i : acc),
+      -1,
+    );
+    expect(lastReaderEnd, "no tree-reading scanner ran").toBeGreaterThanOrEqual(0);
+    expect(lastReaderEnd).toBeLessThan(checkovStart);
+  });
+
+  it("lets a read-only checkov join the parallel phase", async () => {
+    // The common case: with no module download checkov writes nothing, so it has
+    // no reason to be serialised behind the others.
+    await runScanners(CWD);
+
+    const checkovStart = startIndexOf(isCheckov);
+    const lastReaderEnd = events.reduce(
+      (acc, e, i) => (e.phase === "end" && isReader(e) ? i : acc),
+      -1,
+    );
+    expect(checkovStart).toBeGreaterThanOrEqual(0);
+    expect(checkovStart).toBeLessThan(lastReaderEnd);
+  });
+});

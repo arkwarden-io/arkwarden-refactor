@@ -71,7 +71,7 @@ if (!existsSync(targetAbs)) {
 }
 
 log.info(`» scanning ${targetRel} ...`);
-const capture = captureFindings(targetAbs);
+const capture = await captureFindings(targetAbs);
 log.info(
   `» ${capture.findings.length} finding(s) from [${capture.ran.join(", ")}] in ${capture.runtimeMs}ms`,
 );

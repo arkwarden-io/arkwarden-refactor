@@ -11,12 +11,13 @@ import type { ResolvedPayload } from "#app/utils/config/payload";
 import type { ResolvedInstructions } from "#app/utils/prompt/instructions";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 
-// re-export so the existing `#app/agents/shared` importers of AgentUsage +
-// formatCostUsd (claude.ts, opencode.ts, postRun.ts, patchWorkflowRunFields.ts,
-// index.ts, …) stay untouched now that their canonical home is the leaf `usage`
-// module — which `#app/toolState` and `#app/utils/log` import directly, breaking
-// the shared ⇄ toolState and shared → cli → log → shared import cycles.
-export { type AgentUsage, formatCostUsd };
+// re-export so the existing `#app/agents/shared` importers of AgentUsage
+// (postRun.ts and the test files) stay untouched now that its canonical home is
+// the leaf `usage` module — which `#app/toolState` and `#app/utils/log` import
+// directly, breaking the shared ⇄ toolState and shared → cli → log → shared
+// import cycles. formatCostUsd is used below but no longer re-exported: every
+// consumer imports it from @infraweaver-io/models/usage directly.
+export type { AgentUsage };
 
 // maximum number of stderr lines to keep in the rolling buffer during agent execution
 export const MAX_STDERR_LINES = 20;

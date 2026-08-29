@@ -82,7 +82,7 @@ describe("runFixMemory", () => {
 });
 
 describe("verifyRemediation → proven-fix capture", () => {
-  const cleanScan = { runScanners: () => [{ source: "trivy" as const, ran: true, concerns: [] }] };
+  const cleanScan = { runScanners: async () => [{ source: "trivy" as const, ran: true, concerns: [] }] };
 
   it("captures the resolved finding-type on a clean ✗→✓ proof when fix_memory is on", async () => {
     const c = ctx({
@@ -115,7 +115,7 @@ describe("verifyRemediation → proven-fix capture", () => {
   it("does NOT capture when the fix introduced a regression", async () => {
     // re-scan surfaces a concern NOT in the baseline → a regression → no capture.
     const regressing = {
-      runScanners: () => [
+      runScanners: async () => [
         { source: "trivy" as const, ran: true, concerns: [concern({ id: "new999" })] },
       ],
     };

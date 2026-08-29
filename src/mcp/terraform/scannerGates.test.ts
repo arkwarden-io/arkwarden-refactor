@@ -32,16 +32,32 @@ const { calls, versions } = vi.hoisted(() => ({
 
 vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
+  const record = (
+    cmd: string,
+    args: string[],
+    extraEnv?: Record<string, string>,
+  ): RunResult => {
+    calls.push({ cmd, args, env: extraEnv });
+    if (args[0] === "--version") {
+      const v = versions.get(cmd);
+      return { status: 0, stdout: v ?? "", stderr: "", missing: v === undefined } as RunResult;
+    }
+    return { status: 0, stdout: "{}", stderr: "", missing: false } as RunResult;
+  };
   return {
     ...actual,
-    run: (cmd: string, args: string[], _cwd: string, extraEnv?: Record<string, string>) => {
-      calls.push({ cmd, args, env: extraEnv });
-      if (args[0] === "--version") {
-        const v = versions.get(cmd);
-        return { status: 0, stdout: v ?? "", stderr: "", missing: v === undefined } as RunResult;
-      }
-      return { status: 0, stdout: "{}", stderr: "", missing: false } as RunResult;
-    },
+    run: (cmd: string, args: string[], _cwd: string, extraEnv?: Record<string, string>) =>
+      record(cmd, args, extraEnv),
+    // The scan path spawns through `runAsync` now that the read-only scanners run
+    // concurrently; the integrity probe stays on `run`. Both seams are stubbed so
+    // this file keeps asserting what reached the subprocess, not which of the two
+    // helpers the caller happened to use.
+    runAsync: async (
+      cmd: string,
+      args: string[],
+      _cwd: string,
+      extraEnv?: Record<string, string>,
+    ) => record(cmd, args, extraEnv),
   };
 });
 
@@ -60,45 +76,45 @@ beforeEach(() => {
 });
 
 describe("compromised-scanner gate is consulted before a scanner runs", () => {
-  it("refuses a known-compromised trivy — and never spawns it", () => {
+  it("refuses a known-compromised trivy — and never spawns it", async () => {
     versions.set("trivy", "Version: 0.69.4");
 
-    expect(() => runScanners(CWD)).toThrow(/known-compromised/);
+    await expect(runScanners(CWD)).rejects.toThrow(/known-compromised/);
 
     // The whole point of failing closed: the backdoored binary did not run. A
     // message would be worthless if the scan happened anyway.
     expect(scanOf("trivy"), "trivy was executed despite the integrity gate").toBeUndefined();
   });
 
-  it("names the advisory and the remedy, not just 'refused'", () => {
+  it("names the advisory and the remedy, not just 'refused'", async () => {
     versions.set("trivy", "Version: 0.69.5");
-    expect(() => runScanners(CWD)).toThrow(/GHSA-69fq-xp46-6x23/);
+    await expect(runScanners(CWD)).rejects.toThrow(/GHSA-69fq-xp46-6x23/);
   });
 
-  it("throws rather than degrading to a skipped outcome", () => {
+  it("throws rather than degrading to a skipped outcome", async () => {
     // Every OTHER scanner problem degrades to `skipped`, so a missing tool cannot
     // block a run. Knowingly executing malware is the one case that must stop the
     // run — a regression to `skipped` here would be silent and total.
     versions.set("trivy", "Version: 0.69.6");
     let outcome: unknown;
     try {
-      outcome = runScanners(CWD);
+      outcome = await runScanners(CWD);
     } catch {
       outcome = "threw";
     }
     expect(outcome).toBe("threw");
   });
 
-  it("still runs a clean release — the gate must never fail a good run", () => {
+  it("still runs a clean release — the gate must never fail a good run", async () => {
     versions.set("trivy", "Version: 0.69.3");
-    expect(() => runScanners(CWD)).not.toThrow();
+    await expect(runScanners(CWD)).resolves.toBeDefined();
     expect(scanOf("trivy")).toBeDefined();
   });
 
-  it("probes tflint and checkov too, so a future advisory needs only a denylist row", () => {
+  it("probes tflint and checkov too, so a future advisory needs only a denylist row", async () => {
     versions.set("tflint", "TFLint version 0.52.0");
     versions.set("checkov", "3.2.451");
-    runScanners(CWD);
+    await runScanners(CWD);
     for (const tool of ["tflint", "checkov"]) {
       expect(
         calls.some((c) => c.cmd === tool && c.args[0] === "--version"),
@@ -111,9 +127,9 @@ describe("compromised-scanner gate is consulted before a scanner runs", () => {
 describe("egress denial reaches the subprocess", () => {
   const deny = () => parseToolsNetwork("deny");
 
-  it("hands a denied trivy the blackhole proxy in its env", () => {
+  it("hands a denied trivy the blackhole proxy in its env", async () => {
     versions.set("trivy", "Version: 0.69.3");
-    runScanners(CWD, { toolsNetwork: deny() });
+    await runScanners(CWD, { toolsNetwork: deny() });
 
     const scan = scanOf("trivy");
     expect(scan?.env, "trivy ran with no env overlay — egress denial was not applied").toBeTruthy();
@@ -122,19 +138,19 @@ describe("egress denial reaches the subprocess", () => {
     expect(scan?.env?.https_proxy).toBe("http://127.0.0.1:9");
   });
 
-  it("admits exactly the denied tool's own documented endpoints via NO_PROXY", () => {
+  it("admits exactly the denied tool's own documented endpoints via NO_PROXY", async () => {
     versions.set("trivy", "Version: 0.69.3");
     versions.set("tflint", "TFLint version 0.52.0");
-    runScanners(CWD, { toolsNetwork: deny() });
+    await runScanners(CWD, { toolsNetwork: deny() });
 
     expect(scanOf("trivy")?.env?.NO_PROXY).toContain("ghcr.io"); // trivy's DB registry
     expect(scanOf("trivy")?.env?.NO_PROXY).not.toContain("github.com"); // tflint's, not trivy's
     expect(scanOf("tflint")?.env?.NO_PROXY).toContain("github.com");
   });
 
-  it("passes an operator's private mirror through to the running scanner", () => {
+  it("passes an operator's private mirror through to the running scanner", async () => {
     versions.set("trivy", "Version: 0.69.3");
-    runScanners(CWD, { toolsNetwork: parseToolsNetwork("deny,allow=mirror.internal.example") });
+    await runScanners(CWD, { toolsNetwork: parseToolsNetwork("deny,allow=mirror.internal.example") });
     expect(scanOf("trivy")?.env?.NO_PROXY).toContain("mirror.internal.example");
   });
 
@@ -155,34 +171,36 @@ describe("egress denial reaches the subprocess", () => {
     expect(init?.env?.NO_PROXY).toContain("github.com");
   });
 
-  it("leaves an open policy completely alone — deny is opt-in", () => {
+  it("leaves an open policy completely alone — deny is opt-in", async () => {
     versions.set("trivy", "Version: 0.69.3");
-    runScanners(CWD, { toolsNetwork: parseToolsNetwork("open") });
+    await runScanners(CWD, { toolsNetwork: parseToolsNetwork("open") });
     expect(scanOf("trivy")?.env).toBeUndefined();
   });
 
-  it("honours a per-tool override at the call site, not just in the parser", () => {
+  it("honours a per-tool override at the call site, not just in the parser", async () => {
     versions.set("trivy", "Version: 0.69.3");
     versions.set("tflint", "TFLint version 0.52.0");
-    runScanners(CWD, { toolsNetwork: parseToolsNetwork("deny,trivy=open") });
+    await runScanners(CWD, { toolsNetwork: parseToolsNetwork("deny,trivy=open") });
 
     expect(scanOf("trivy")?.env).toBeUndefined();
     expect(scanOf("tflint")?.env?.HTTPS_PROXY).toBe("http://127.0.0.1:9");
   });
 
-  it("records egress_isolation only when the overlay was actually applied", () => {
+  it("records egress_isolation only when the overlay was actually applied", async () => {
     // terraform_scan surfaces this claim per scanner in its result, so it must
     // track what the subprocess got — never what the input asked for. (It is
     // deliberately NOT in the signed evidence bundle: adding it there is a
     // schema change, tracked as part of the netns upgrade, roadmap #9.)
     versions.set("trivy", "Version: 0.69.3");
-    const denied = runScanners(CWD, { toolsNetwork: deny() }).find((o) => o.source === "trivy");
+    const denied = (await runScanners(CWD, { toolsNetwork: deny() })).find(
+      (o) => o.source === "trivy",
+    );
     expect(denied?.egress_isolation).toBe("partial");
 
     calls.length = 0;
     resetToolVersionCache();
     versions.set("trivy", "Version: 0.69.3");
-    const open = runScanners(CWD).find((o) => o.source === "trivy");
+    const open = (await runScanners(CWD)).find((o) => o.source === "trivy");
     expect(open?.egress_isolation).toBeUndefined();
   });
 });

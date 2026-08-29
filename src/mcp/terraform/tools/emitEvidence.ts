@@ -69,7 +69,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
               "proposed_unproven: true instead.",
           );
         }
-        const { cwd, open, scorecard, crosswalk } = runAssessmentPipeline(ctx, threshold);
+        const { cwd, open, scorecard, crosswalk } = await runAssessmentPipeline(ctx, threshold);
 
         // refactor statement (omitted on a non-refactor run): the recorded keys-free
         // equivalence proof + adopted-module provenance + the proposed-unproven marker.

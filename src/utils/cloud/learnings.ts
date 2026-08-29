@@ -8,8 +8,6 @@ import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary } from "#app/utils/cloud/learningsTruncate";
 
-export { MAX_LEARNINGS_LENGTH, truncateAtLineBoundary };
-
 /**
  * Repo-level learnings — operational facts about a repo (setup steps, test
  * commands, conventions, gotchas) that accumulate across agent runs and feed

@@ -20,7 +20,8 @@ import {
   languageOfConcern,
   resolveLanguageScope,
 } from "#app/mcp/terraform/iacLanguages";
-import { attachSourceSnippets, runScanners } from "#app/mcp/terraform/scanners";
+import { runScannersCached } from "#app/mcp/terraform/scannerCache";
+import { attachSourceSnippets } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import {
@@ -560,10 +561,10 @@ export const TerraformAssessParams = type({
  * Shared by `terraform_assess` and the evidence-bundle emitter so both report the
  * identical posture from the identical toolchain. Pure-ish (only the scanners do
  * I/O); no writes. */
-export function runAssessmentPipeline(
+export async function runAssessmentPipeline(
   ctx: LocalToolContext,
   threshold: Severity,
-): {
+): Promise<{
   cwd: string;
   selection: ResolvedToolSelection;
   /** the resolved multi-language scope (detected / scanned / unsupported). */
@@ -580,7 +581,7 @@ export function runAssessmentPipeline(
   scorecard: AssessmentScorecard;
   /** run-to-run change vs the committed baseline; null when no baseline exists. */
   delta: { delta: BaselineDelta; since: string | null } | null;
-} {
+}> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   const minRank = SEVERITY_RANK[threshold];
 
@@ -600,7 +601,13 @@ export function runAssessmentPipeline(
   // toolchain (gated / disabled / mistyped tokens) as terraform_scan is — silence
   // on the assess side would read as "fully covered".
   const selection = resolveToolSelection(ctx.payload);
-  const outcomes = runScanners(cwd, {
+  // Cached by tree-content hash + toolchain signature. An Assess run drives
+  // terraform_assess, then terraform_emit_sarif, then optionally the evidence
+  // bundle — every one of which lands here, so an uncached pipeline re-ran the
+  // whole scanner suite 3–5 times over a tree that had not changed between them.
+  // The cache is self-invalidating on any edit; the ✗→✓ verifier deliberately
+  // does NOT come through here (see scannerCache.ts).
+  const outcomes = await runScannersCached(cwd, {
     selection,
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
       sshKeyDir: ctx.tmpdir,
@@ -691,7 +698,7 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
       const threshold: Severity = severity_threshold ?? configured ?? "low";
 
       const { cwd, selection, languageScope, outcomes, concerns, scorecard, delta } =
-        runAssessmentPipeline(ctx, threshold);
+        await runAssessmentPipeline(ctx, threshold);
       // a mistyped iac_languages token is silently ignored otherwise — surface it
       // like a mistyped tools_enabled token so the operator knows their scope
       // narrowing didn't take.

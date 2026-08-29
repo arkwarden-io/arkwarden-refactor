@@ -14,7 +14,13 @@ import {
 } from "#app/mcp/terraform/paths";
 import { egressEnvFor, type ToolsNetworkDirective } from "#app/mcp/terraform/scannerEgress";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
-import { run, runTf } from "#app/mcp/terraform/subprocess";
+import {
+  run,
+  runAsync,
+  type RunResult,
+  runTf,
+  runTfAsync,
+} from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
 import {
   buildConcern,
@@ -28,6 +34,7 @@ import {
   skipped,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { mapWithConcurrency } from "#app/utils/concurrency";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 // dirs already `terraform init`-ed this process, so repeated scans don't re-init.
@@ -55,13 +62,41 @@ function ensureTerraformInit(cwd: string, extraEnv?: Record<string, string>): vo
   }
 }
 
+/**
+ * `ensureTerraformInit` for every root, awaited — the ONE step in a scan that
+ * writes into the tree being scanned (`.terraform/modules`, `.terraform.lock.hcl`).
+ *
+ * It is hoisted out of `scanValidate` and awaited before any scanner starts so
+ * that the parallel phase reads a tree in exactly the state the old sequential
+ * order produced. Racing init against trivy/checkov would let them read a
+ * half-populated module directory, and this product hashes findings into ids —
+ * a finding that appears or vanishes with download timing is a flapping gate,
+ * not a speedup.
+ */
+async function primeTerraformInit(
+  roots: ResolvedRoot[],
+  extraEnv?: Record<string, string>,
+): Promise<void> {
+  for (const root of roots) {
+    if (initedDirs.has(root.absDir)) continue;
+    const r = await runTfAsync(
+      ["init", "-backend=false", "-input=false", "-no-color"],
+      root.absDir,
+      extraEnv,
+    );
+    initedDirs.add(root.absDir);
+    if (r.status !== 0 && !r.missing) {
+      log.info(
+        `» terraform init (for validate) did not complete cleanly — validate may be shallow`,
+      );
+    }
+  }
+}
+
 // --- terraform fmt -------------------------------------------------------
 
-export function scanFmt(cwd: string): ScannerOutcome {
-  // `terraform` when installed, else `tofu` — OpenTofu-only runners keep fmt
-  // coverage (identical CLI surface; the source label stays "terraform-fmt" so
-  // rule ids and content hashes never fork on the binary name).
-  const r = runTf(["fmt", "-check", "-recursive", "-list=true"], cwd);
+/** shape a `terraform fmt` result into an outcome; shared by both call styles. */
+function fmtOutcome(r: RunResult, cwd: string): ScannerOutcome {
   if (r.missing) return skipped("terraform-fmt", "terraform (or tofu) not installed");
   // exit 0 = all formatted; exit 3 = files need formatting (lists them on stdout);
   // other non-zero = real error (e.g. parse failure) — surface nothing, validate covers it.
@@ -71,6 +106,22 @@ export function scanFmt(cwd: string): ScannerOutcome {
     ran: true,
     concerns: parseFmtOutput(r.stdout, cwd),
   };
+}
+
+export function scanFmt(cwd: string): ScannerOutcome {
+  // `terraform` when installed, else `tofu` — OpenTofu-only runners keep fmt
+  // coverage (identical CLI surface; the source label stays "terraform-fmt" so
+  // rule ids and content hashes never fork on the binary name).
+  return fmtOutcome(runTf(["fmt", "-check", "-recursive", "-list=true"], cwd), cwd);
+}
+
+/**
+ * Safe to run alongside `terraform init`: `fmt -recursive` skips dot-directories,
+ * so it never reads the `.terraform/` tree init is writing (verified against the
+ * installed CLI — an unformatted file planted under `.terraform/` is not reported).
+ */
+async function scanFmtAsync(cwd: string): Promise<ScannerOutcome> {
+  return fmtOutcome(await runTfAsync(["fmt", "-check", "-recursive", "-list=true"], cwd), cwd);
 }
 
 /** `terraform fmt -check -list=true` prints one unformatted file path per line. */
@@ -140,6 +191,61 @@ function scanValidateRoot(root: ResolvedRoot, extraEnv?: Record<string, string>)
  * whole tree), so a multi-root repo only catches subdir-root validate errors
  * when we visit each root.
  */
+/** aggregate per-root validate outcomes; shared by both call styles. */
+function validateOutcome(outcomes: ScannerOutcome[]): ScannerOutcome {
+  const concerns: Concern[] = [];
+  let anyRan = false;
+  let sawMissing = false;
+  let unvalidated = 0;
+  for (const outcome of outcomes) {
+    unvalidated += outcome.unvalidated ?? 0;
+    if (outcome.ran) {
+      anyRan = true;
+      concerns.push(...outcome.concerns);
+    } else if (outcome.skipped_reason?.includes("not installed")) {
+      sawMissing = true;
+    }
+  }
+  if (!anyRan) {
+    return sawMissing
+      ? skipped("terraform-validate", "terraform not installed")
+      : {
+          ...skipped("terraform-validate", "could not parse `terraform validate -json` output"),
+          unvalidated,
+        };
+  }
+  return {
+    source: "terraform-validate",
+    ran: true,
+    concerns: dedupe(concerns),
+    unvalidated,
+  };
+}
+
+/**
+ * Per-root `validate` only — `terraform init` is NOT run here, because
+ * `primeTerraformInit` has already done it for every root before the parallel
+ * phase starts. Read-only from here, so the roots run concurrently.
+ */
+async function scanValidateAsync(roots: ResolvedRoot[]): Promise<ScannerOutcome> {
+  const outcomes = await mapWithConcurrency(roots, 4, async (root) => {
+    const r = await runTfAsync(["validate", "-json"], root.absDir);
+    if (r.missing) return skipped("terraform-validate", "terraform (or tofu) not installed");
+    try {
+      const concerns = parseValidateOutput(r.stdout, root.absDir).map((c) =>
+        rebaseConcern(c, root.relDir),
+      );
+      return { source: "terraform-validate" as const, ran: true, concerns };
+    } catch {
+      return {
+        ...skipped("terraform-validate", "could not parse `terraform validate -json` output"),
+        unvalidated: 1,
+      };
+    }
+  });
+  return validateOutcome(outcomes);
+}
+
 export function scanValidate(cwd: string, extraEnv?: Record<string, string>): ScannerOutcome {
   const roots = resolveRoots(cwd);
   const concerns: Concern[] = [];
@@ -550,11 +656,8 @@ function ensureTflintInit(cwd: string, extraEnv?: Record<string, string>): void 
   }
 }
 
-export function scanTflint(cwd: string, network?: ToolsNetworkDirective): ScannerOutcome {
-  assertToolchainIntegrity("tflint", cwd);
-  const egress = egressEnvFor("tflint", network);
-  ensureTflintInit(cwd, egress ?? undefined);
-  const r = run("tflint", ["--format", "json", "--recursive"], cwd, egress ?? undefined);
+/** shape a tflint result into an outcome; shared by both call styles. */
+function tflintOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcome {
   if (r.missing) return skipped("tflint", "tflint not installed");
   try {
     return {
@@ -566,6 +669,31 @@ export function scanTflint(cwd: string, network?: ToolsNetworkDirective): Scanne
   } catch {
     return skipped("tflint", "could not parse tflint json output");
   }
+}
+
+export function scanTflint(cwd: string, network?: ToolsNetworkDirective): ScannerOutcome {
+  assertToolchainIntegrity("tflint", cwd);
+  const egress = egressEnvFor("tflint", network);
+  ensureTflintInit(cwd, egress ?? undefined);
+  const r = run("tflint", ["--format", "json", "--recursive"], cwd, egress ?? undefined);
+  return tflintOutcome(r, cwd, egress);
+}
+
+async function scanTflintAsync(
+  cwd: string,
+  network?: ToolsNetworkDirective,
+): Promise<ScannerOutcome> {
+  // The integrity gate THROWS on a known-compromised build, and must keep doing
+  // so from inside the parallel phase — `runScanners` lets that rejection
+  // propagate rather than folding it into an outcome.
+  assertToolchainIntegrity("tflint", cwd);
+  const egress = egressEnvFor("tflint", network);
+  // `tflint --init` installs ruleset plugins outside the scanned tree, and is
+  // awaited before the scan proper, so it neither races the other scanners nor
+  // reorders within this one.
+  ensureTflintInit(cwd, egress ?? undefined);
+  const r = await runAsync("tflint", ["--format", "json", "--recursive"], cwd, egress ?? undefined);
+  return tflintOutcome(r, cwd, egress);
 }
 
 /** parse `tflint --format json` output into concerns. */
@@ -595,15 +723,8 @@ const TflintOutput = type({ "issues?": TflintIssue.array().or("null") });
 
 // --- trivy ----------------------------------------------------------------
 
-// tfsec was archived by Aqua and folded into Trivy; `trivy config` is its
-// maintained successor with a larger ruleset (the AVD-* checks). `--quiet`
-// keeps Trivy's progress chatter off stdout so the JSON parses cleanly.
-function scanTrivy(cwd: string, network?: ToolsNetworkDirective): ScannerOutcome {
-  // Supply-chain gate: refuse to execute a known-compromised trivy build
-  // (GHSA-69fq-xp46-6x23). Throws — a backdoored scanner is not a 'skip'.
-  assertToolchainIntegrity("trivy", cwd);
-  const egress = egressEnvFor("trivy", network);
-  const r = run("trivy", ["config", "--format", "json", "--quiet", "."], cwd, egress ?? undefined);
+/** shape a trivy result into an outcome. */
+function trivyOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcome {
   if (r.missing) return skipped("trivy", "trivy not installed");
   try {
     return {
@@ -615,6 +736,26 @@ function scanTrivy(cwd: string, network?: ToolsNetworkDirective): ScannerOutcome
   } catch {
     return skipped("trivy", "could not parse trivy json output");
   }
+}
+
+// tfsec was archived by Aqua and folded into Trivy; `trivy config` is its
+// maintained successor with a larger ruleset (the AVD-* checks). `--quiet`
+// keeps Trivy's progress chatter off stdout so the JSON parses cleanly.
+async function scanTrivyAsync(
+  cwd: string,
+  network?: ToolsNetworkDirective,
+): Promise<ScannerOutcome> {
+  // Supply-chain gate: refuse to execute a known-compromised trivy build
+  // (GHSA-69fq-xp46-6x23). Throws — a backdoored scanner is not a 'skip'.
+  assertToolchainIntegrity("trivy", cwd);
+  const egress = egressEnvFor("trivy", network);
+  const r = await runAsync(
+    "trivy",
+    ["config", "--format", "json", "--quiet", "."],
+    cwd,
+    egress ?? undefined,
+  );
+  return trivyOutcome(r, cwd, egress);
 }
 
 /**
@@ -754,12 +895,7 @@ const TrivyOutput = type({ "Results?": TrivyResult.array().or("null") });
 
 // --- checkov --------------------------------------------------------------
 
-function scanCheckov(
-  cwd: string,
-  downloadExternalModules = false,
-  frameworks: string[] = ["terraform", "terraform_json"],
-  network?: ToolsNetworkDirective,
-): ScannerOutcome {
+function checkovArgs(downloadExternalModules: boolean, frameworks: string[]): string[] {
   // `--framework` pins checkov to EXACTLY the languages this run scopes to
   // (derived from `iac_languages` ∩ what the tree contains — see
   // checkovFrameworksFor). The default stays Terraform-only so the fix loop's
@@ -776,15 +912,13 @@ function scanCheckov(
   // naive re-scan with it off stops looking inside the adopted module, so a pile
   // of findings would vanish without being fixed — a false ✗→✓ ("finding-
   // laundering"). Off by default keeps the normal scan fast and offline.
-  // Same integrity gate as trivy/tflint. No checkov advisory exists today, so
-  // this is a no-op denylist check — but it also probes the version, which the
-  // evidence bundle's provenance block records: the signed bundle names
-  // the exact scanner builds that produced its findings.
-  assertToolchainIntegrity("checkov", cwd);
-  const egress = egressEnvFor("checkov", network);
   const args = ["-d", ".", "--framework", ...frameworks, "-o", "json", "--quiet"];
   if (downloadExternalModules) args.push("--download-external-modules", "true");
-  const r = run("checkov", args, cwd, egress ?? undefined);
+  return args;
+}
+
+/** shape a checkov result into an outcome. */
+function checkovOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcome {
   if (r.missing) return skipped("checkov", "checkov not installed");
   try {
     return {
@@ -796,6 +930,27 @@ function scanCheckov(
   } catch {
     return skipped("checkov", "could not parse checkov json output");
   }
+}
+
+async function scanCheckovAsync(
+  cwd: string,
+  downloadExternalModules = false,
+  frameworks: string[] = ["terraform", "terraform_json"],
+  network?: ToolsNetworkDirective,
+): Promise<ScannerOutcome> {
+  // Same integrity gate as trivy/tflint. No checkov advisory exists today, so
+  // this is a no-op denylist check — but it also probes the version, which the
+  // evidence bundle's provenance block records: the signed bundle names
+  // the exact scanner builds that produced its findings.
+  assertToolchainIntegrity("checkov", cwd);
+  const egress = egressEnvFor("checkov", network);
+  const r = await runAsync(
+    "checkov",
+    checkovArgs(downloadExternalModules, frameworks),
+    cwd,
+    egress ?? undefined,
+  );
+  return checkovOutcome(r, cwd, egress);
 }
 
 /** parse `checkov -o json` output (object for one framework, array for several).
@@ -928,10 +1083,16 @@ export interface RunScannersOptions {
  * deterministic remediation verifier so both see the identical toolchain. A
  * scanner the selection has turned off is emitted as `skipped` (never run), so
  * the gate applies identically to the scan and its verification re-scan. */
-export function runScanners(cwd: string, opts: RunScannersOptions = {}): ScannerOutcome[] {
+export async function runScanners(
+  cwd: string,
+  opts: RunScannersOptions = {},
+): Promise<ScannerOutcome[]> {
   const { selection, terraformEnv, downloadExternalModules, checkovFrameworks, toolsNetwork } =
     opts;
-  const gate = (source: Concern["source"], runner: () => ScannerOutcome): ScannerOutcome => {
+  const gate = async (
+    source: Concern["source"],
+    runner: () => Promise<ScannerOutcome>,
+  ): Promise<ScannerOutcome> => {
     if (!selection) return runner();
     const id = scannerToolId(source);
     if (id && !selection.enabled(id)) {
@@ -939,20 +1100,60 @@ export function runScanners(cwd: string, opts: RunScannersOptions = {}): Scanner
     }
     return runner();
   };
-  const upstream = [
-    // validate runs first so its `terraform init` has happened by the time the
-    // native pack asks for the provider schema — otherwise the persisted-secret
-    // rule would report a coverage gap on a tree that could in fact be judged.
-    gate("terraform-fmt", () => scanFmt(cwd)),
-    gate("terraform-validate", () => scanValidate(cwd, terraformEnv)),
-    gate("tflint", () => scanTflint(cwd, toolsNetwork)),
-    gate("trivy", () => scanTrivy(cwd, toolsNetwork)),
-    gate("checkov", () =>
-      scanCheckov(cwd, downloadExternalModules, checkovFrameworks, toolsNetwork),
-    ),
+
+  // PHASE 1 — the only step that writes into the tree being scanned. Awaited
+  // before anything reads, so every scanner below sees the same fully-initialised
+  // tree the old sequential order gave it. (Skipped when validate is gated off:
+  // nothing then needs the provider schema that init produces.)
+  const validateToolId = scannerToolId("terraform-validate");
+  const validateOn = !selection || !validateToolId || selection.enabled(validateToolId);
+  // one root walk, shared by init and validate — the sequential version resolved
+  // them once inside scanValidate, and this must not become two walks.
+  const roots = validateOn ? resolveRoots(cwd) : [];
+  if (validateOn) await primeTerraformInit(roots, terraformEnv);
+
+  // PHASE 2 — read-only scanners, concurrently. This is the win: the wall clock
+  // becomes the slowest scanner rather than the sum of all of them.
+  //
+  // checkov joins this phase ONLY when it is not downloading external modules.
+  // With `--download-external-modules true` it WRITES `.external_modules/` into
+  // the tree, which tflint and trivy are reading — today it runs last, so they
+  // never see it, and that must not change on a timing race.
+  const checkovIsWriter = downloadExternalModules === true;
+  const parallel: Promise<ScannerOutcome>[] = [
+    gate("terraform-fmt", () => scanFmtAsync(cwd)),
+    gate("terraform-validate", () => scanValidateAsync(roots)),
+    gate("tflint", () => scanTflintAsync(cwd, toolsNetwork)),
+    gate("trivy", () => scanTrivyAsync(cwd, toolsNetwork)),
+    ...(checkovIsWriter
+      ? []
+      : [
+          gate("checkov", () =>
+            scanCheckovAsync(cwd, downloadExternalModules, checkovFrameworks, toolsNetwork),
+          ),
+        ]),
   ];
+  // Not `Promise.all`: an integrity gate REFUSING a compromised scanner throws,
+  // and with Promise.all the other rejections would surface as unhandled while
+  // the first propagated. allSettled collects them, then the first rejection is
+  // rethrown — so a backdoored trivy still aborts the scan, exactly as before.
+  const settled = await Promise.allSettled(parallel);
+  const rejection = settled.find((s) => s.status === "rejected");
+  if (rejection?.status === "rejected") throw rejection.reason;
+  const upstream = settled.map((s) => (s as PromiseFulfilledResult<ScannerOutcome>).value);
+
+  // PHASE 3 — the tree-writing checkov, after every reader has finished.
+  if (checkovIsWriter) {
+    upstream.push(
+      await gate("checkov", () =>
+        scanCheckovAsync(cwd, downloadExternalModules, checkovFrameworks, toolsNetwork),
+      ),
+    );
+  }
+
   // The native pack is never gated: it is our own code, carries no third-party
   // licence, and shells out to nothing (`scannerToolId` returns null for it).
+  // It reads the provider schema that PHASE 1's init produced.
   return [
     ...upstream,
     scanNative(cwd, { repeatedLiteralThreshold: opts.repeatedLiteralThreshold }),

@@ -78,7 +78,7 @@ export interface PartialInterface {
 }
 
 /** every `.tf` file in one directory, concatenated (non-recursive). */
-function readDirHcl(cwd: string, dir: string): string {
+export function readDirHcl(cwd: string, dir: string): string {
   let text = "";
   try {
     for (const f of readdirSync(join(cwd, dir))) {

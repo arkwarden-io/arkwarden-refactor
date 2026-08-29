@@ -20,12 +20,6 @@ import {
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { redactSecrets } from "#app/utils/redact";
 
-// re-export for backward compat with anything importing the leaping helpers from mcp/comment
-export {
-  isLeapingIntoActionCommentBody,
-  LEAPING_INTO_ACTION_PREFIX,
-} from "#app/utils/github/leapingComment";
-
 function isNotFoundError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("Not Found");
 }

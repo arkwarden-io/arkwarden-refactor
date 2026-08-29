@@ -31,7 +31,6 @@ vi.mock("node:child_process", async (importOriginal) => {
 vi.mock("@infraweaver-io/sandbox/shell", () => ({ $: vi.fn(() => "") }));
 
 vi.mock("#app/utils/globals", () => ({
-  isCloudflareSandbox: false,
   isGitHubActions: false,
   isInsideDocker: false,
 }));

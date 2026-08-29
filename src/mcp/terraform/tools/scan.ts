@@ -82,7 +82,7 @@ export async function runScan(
   // scan on an UNCHANGED tree is instant. Self-invalidating (any edit busts the
   // hash). The ✗→✓ verifier below uses runScanners DIRECTLY — never the cache —
   // so verification always re-scans fresh.
-  const outcomes = scanners.runScannersCached(cwd, {
+  const outcomes = await scanners.runScannersCached(cwd, {
     selection,
     terraformEnv,
     downloadExternalModules: download_external_modules,

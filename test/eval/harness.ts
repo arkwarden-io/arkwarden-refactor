@@ -76,9 +76,9 @@ export interface EvalReport {
 
 /** Run the full deterministic scanner toolchain over `cwd` and flatten to the
  * same deduped, sorted concern set `terraform_scan` reports. */
-export function captureFindings(cwd: string): EvalCapture {
+export async function captureFindings(cwd: string): Promise<EvalCapture> {
   const startedAt = Date.now();
-  const outcomes = runScanners(cwd);
+  const outcomes = await runScanners(cwd);
   const findings = sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns))).map<EvalFinding>(
     (c) => ({
       source: c.source,

@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,10 +8,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // invocation funnels through `spawnSync` (via `run()` in terraform/types.ts and
 // `loadProvidersSchema`), so one dispatcher fakes the whole toolchain.
 const spawnSyncMock = vi.hoisted(() => vi.fn());
+// The read-only scanners run concurrently now, so they reach the boundary
+// through `spawn` rather than `spawnSync`. Both are faked from the SAME
+// dispatcher: a scanner must answer identically whichever helper called it,
+// and without this the concurrent path escapes the fake and really spawns.
+const spawnMock = vi.hoisted(() => vi.fn());
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
-  return { ...actual, spawnSync: spawnSyncMock };
+  return { ...actual, spawnSync: spawnSyncMock, spawn: spawnMock };
 });
 
 // Unwrap the ToolResult envelope so tests assert on the raw object a tool
@@ -143,6 +149,36 @@ beforeEach(() => {
       stdout: r.stdout ?? "",
       stderr: r.stderr ?? "",
     };
+  });
+
+  // Minimal ChildProcess stand-in: `runAsync` only ever reads stdout/stderr
+  // `data` and the `close`/`error` events, so a bare EventEmitter with two
+  // stream-shaped emitters covers the whole surface it touches.
+  spawnMock.mockReset();
+  spawnMock.mockImplementation((cmd: unknown, args: unknown, opts: unknown) => {
+    const cwd = String((opts as { cwd?: string } | undefined)?.cwd ?? "");
+    const r = dispatch(String(cmd), Array.isArray(args) ? (args as string[]) : [], cwd);
+    const child = new EventEmitter() as EventEmitter & {
+      stdout: EventEmitter & { setEncoding: () => void };
+      stderr: EventEmitter & { setEncoding: () => void };
+      kill: () => void;
+    };
+    child.stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+    child.stderr = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+    child.kill = () => {};
+    // emit on a later turn so the caller has attached its listeners first
+    setImmediate(() => {
+      if (r.missing) {
+        child.emit("error", Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), {
+          code: "ENOENT",
+        }));
+        return;
+      }
+      if (r.stdout) child.stdout.emit("data", r.stdout);
+      if (r.stderr) child.stderr.emit("data", r.stderr);
+      child.emit("close", r.status ?? 0);
+    });
+    return child;
   });
 });
 

@@ -1,99 +1,30 @@
-export {
-  PolicyAuthorParams,
-  PolicyAuthorTool,
-} from "#app/mcp/terraform/tools/authorPolicy";
-export {
-  ConsolidationCandidatesParams,
-  ConsolidationCandidatesTool,
-} from "#app/mcp/terraform/tools/consolidationCandidates";
-export {
-  DetectPlanDriftParams,
-  DetectPlanDriftTool,
-} from "#app/mcp/terraform/tools/detectPlanDrift";
-export {
-  TerraformEmitCostParams,
-  TerraformEmitCostTool,
-} from "#app/mcp/terraform/tools/emitCost";
-export {
-  TerraformEmitEvidenceParams,
-  TerraformEmitEvidenceTool,
-} from "#app/mcp/terraform/tools/emitEvidence";
-export {
-  TerraformEmitOscalParams,
-  TerraformEmitOscalTool,
-} from "#app/mcp/terraform/tools/emitOscal";
-export {
-  TerraformEmitSarifParams,
-  TerraformEmitSarifTool,
-} from "#app/mcp/terraform/tools/emitSarif";
-export { TerraformEmitVexParams, TerraformEmitVexTool } from "#app/mcp/terraform/tools/emitVex";
-export {
-  TerraformEquivalenceCheckParams,
-  TerraformEquivalenceCheckTool,
-} from "#app/mcp/terraform/tools/equivalenceCheck";
-export {
-  TerraformFixMemoryParams,
-  TerraformFixMemoryTool,
-} from "#app/mcp/terraform/tools/fixMemory";
-export {
-  TerraformGenerateMovedParams,
-  TerraformGenerateMovedTool,
-} from "#app/mcp/terraform/tools/generateMoved";
-export {
-  InfracostDiffParams,
-  InfracostDiffTool,
-} from "#app/mcp/terraform/tools/infracostDiff";
-export {
-  IngestExternalFindingsParams,
-  IngestExternalFindingsTool,
-} from "#app/mcp/terraform/tools/ingestExternalFindings";
-export {
-  TerraformModuleDocsParams,
-  TerraformModuleDocsTool,
-} from "#app/mcp/terraform/tools/moduleDocs";
-export {
-  TerraformModuleLookupParams,
-  TerraformModuleLookupTool,
-} from "#app/mcp/terraform/tools/moduleLookup";
-export {
-  TerraformModuleSearchParams,
-  TerraformModuleSearchTool,
-} from "#app/mcp/terraform/tools/moduleSearch";
-export {
-  NormalizationCandidatesParams,
-  NormalizationCandidatesTool,
-} from "#app/mcp/terraform/tools/normalizationCandidates";
-export {
-  collectCloudCredentials,
-  TerraformPlanParams,
-  TerraformPlanTool,
-} from "#app/mcp/terraform/tools/plan";
-export {
-  TerraformProviderUpgradeParams,
-  TerraformProviderUpgradeTool,
-} from "#app/mcp/terraform/tools/providerUpgrade";
-export {
-  TerraformQueryInventoryParams,
-  TerraformQueryInventoryTool,
-} from "#app/mcp/terraform/tools/queryInventory";
-export {
-  ReadFindingsParams,
-  ReadFindingsTool,
-} from "#app/mcp/terraform/tools/readFindings";
-export { TerraformScanParams, TerraformScanTool } from "#app/mcp/terraform/tools/scan";
-export {
-  TerraformStandardsReportParams,
-  TerraformStandardsReportTool,
-} from "#app/mcp/terraform/tools/standardsReport";
-export {
-  TerraformValidateParams,
-  TerraformValidateTool,
-} from "#app/mcp/terraform/tools/validate";
-export {
-  TerraformVerifyRemediationParams,
-  TerraformVerifyRemediationTool,
-} from "#app/mcp/terraform/tools/verifyRemediation";
-export {
-  TerraformVersionCurrencyParams,
-  TerraformVersionCurrencyTool,
-} from "#app/mcp/terraform/tools/versionCurrency";
+// The Tool factories only. Each tool module also exports its arktype *Params
+// schema, but nothing ever imported one through this barrel — a caller that
+// wants a schema imports the tool's own module. Keeping the barrel to the
+// factories keeps the unused-exports ratchet honest.
+export { PolicyAuthorTool } from "#app/mcp/terraform/tools/authorPolicy";
+export { ConsolidationCandidatesTool } from "#app/mcp/terraform/tools/consolidationCandidates";
+export { DetectPlanDriftTool } from "#app/mcp/terraform/tools/detectPlanDrift";
+export { TerraformEmitCostTool } from "#app/mcp/terraform/tools/emitCost";
+export { TerraformEmitEvidenceTool } from "#app/mcp/terraform/tools/emitEvidence";
+export { TerraformEmitOscalTool } from "#app/mcp/terraform/tools/emitOscal";
+export { TerraformEmitSarifTool } from "#app/mcp/terraform/tools/emitSarif";
+export { TerraformEmitVexTool } from "#app/mcp/terraform/tools/emitVex";
+export { TerraformEquivalenceCheckTool } from "#app/mcp/terraform/tools/equivalenceCheck";
+export { TerraformFixMemoryTool } from "#app/mcp/terraform/tools/fixMemory";
+export { TerraformGenerateMovedTool } from "#app/mcp/terraform/tools/generateMoved";
+export { InfracostDiffTool } from "#app/mcp/terraform/tools/infracostDiff";
+export { IngestExternalFindingsTool } from "#app/mcp/terraform/tools/ingestExternalFindings";
+export { TerraformModuleDocsTool } from "#app/mcp/terraform/tools/moduleDocs";
+export { TerraformModuleLookupTool } from "#app/mcp/terraform/tools/moduleLookup";
+export { TerraformModuleSearchTool } from "#app/mcp/terraform/tools/moduleSearch";
+export { NormalizationCandidatesTool } from "#app/mcp/terraform/tools/normalizationCandidates";
+export { TerraformPlanTool } from "#app/mcp/terraform/tools/plan";
+export { TerraformProviderUpgradeTool } from "#app/mcp/terraform/tools/providerUpgrade";
+export { TerraformQueryInventoryTool } from "#app/mcp/terraform/tools/queryInventory";
+export { ReadFindingsTool } from "#app/mcp/terraform/tools/readFindings";
+export { TerraformScanTool } from "#app/mcp/terraform/tools/scan";
+export { TerraformStandardsReportTool } from "#app/mcp/terraform/tools/standardsReport";
+export { TerraformValidateTool } from "#app/mcp/terraform/tools/validate";
+export { TerraformVerifyRemediationTool } from "#app/mcp/terraform/tools/verifyRemediation";
+export { TerraformVersionCurrencyTool } from "#app/mcp/terraform/tools/versionCurrency";

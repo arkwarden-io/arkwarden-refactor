@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
 import { log } from "#app/utils/cli";
@@ -59,6 +59,72 @@ export function run(
   };
 }
 
+/**
+ * `run`, without blocking the event loop — the ONLY difference. Same restricted
+ * env, same output cap, same timeout, and the same `missing` contract, because
+ * every caller's degrade-to-"skipped" path keys on it.
+ *
+ * Deliberately not `@infraweaver-io/sandbox`'s `spawn`, which is the right tool
+ * for agent subprocesses and the wrong one here: it collapses ENOENT into
+ * `exitCode: 1` (losing the missing/failed distinction a scanner's "skipped"
+ * depends on), logs every absent binary to stderr though a missing scanner is a
+ * NORMAL degraded state here, retains the output TAIL (a head-truncated JSON
+ * document parses as garbage rather than failing cleanly), and applies an
+ * activity timeout that would kill a legitimately quiet `terraform init`.
+ */
+export function runAsync(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  extraEnv?: Record<string, string>,
+): Promise<RunResult> {
+  return new Promise<RunResult>((resolve) => {
+    const child = spawnChild(cmd, args, {
+      cwd,
+      env: resolveEnv(extraEnv ?? "restricted") as NodeJS.ProcessEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (r: RunResult): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    // Match spawnSync's maxBuffer semantics: past the cap the child is killed
+    // and the call reports failure, rather than growing the string unbounded.
+    const overflow = (stream: string): boolean => stream.length > DEFAULT_MAX_BUFFER;
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ status: -1, stdout, stderr: `${cmd} timed out`, missing: false });
+    }, SUBPROCESS_TIMEOUT_MS);
+    child.stdout?.setEncoding("utf-8");
+    child.stderr?.setEncoding("utf-8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout += chunk;
+      if (overflow(stdout)) {
+        child.kill("SIGKILL");
+        finish({ status: -1, stdout: "", stderr: `${cmd} exceeded the output cap`, missing: false });
+      }
+    });
+    child.stderr?.on("data", (chunk: string) => {
+      stderr += chunk;
+      if (overflow(stderr)) {
+        child.kill("SIGKILL");
+        finish({ status: -1, stdout: "", stderr: `${cmd} exceeded the output cap`, missing: false });
+      }
+    });
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      finish({ status: -1, stdout: "", stderr: error.message, missing: error.code === "ENOENT" });
+    });
+    child.on("close", (code) => {
+      finish({ status: code ?? -1, stdout, stderr, missing: false });
+    });
+  });
+}
+
 // which Terraform-compatible CLI answered, resolved lazily from the first real
 // invocation (not a separate probe) and memoised so the fallback is attempted at
 // most once per process. `undefined` = not yet resolved.
@@ -101,5 +167,36 @@ export function runTf(
     return tofu;
   }
   // neither installed — return terraform's missing result (caller skips).
+  return tf;
+}
+
+/**
+ * `runTf`, without blocking the event loop. Shares `resolvedTfCli` with the sync
+ * path, so whichever resolves first settles the choice for the process.
+ *
+ * The CLI probe is not serialised across concurrent callers: two racing to
+ * resolve both spend an extra spawn on a tofu-only runner, and then agree —
+ * `terraform` either is on PATH or is not, so the probe is idempotent and the
+ * memo can only ever be written with the same answer. Serialising it would buy
+ * nothing and add a lock to the scan path.
+ */
+export async function runTfAsync(
+  args: string[],
+  cwd: string,
+  extraEnv?: Record<string, string>,
+  runner: typeof runAsync = runAsync,
+): Promise<RunResult> {
+  if (resolvedTfCli) return runner(resolvedTfCli, args, cwd, extraEnv);
+  const tf = await runner("terraform", args, cwd, extraEnv);
+  if (!tf.missing) {
+    resolvedTfCli = "terraform";
+    return tf;
+  }
+  const tofu = await runner("tofu", args, cwd, extraEnv);
+  if (!tofu.missing) {
+    resolvedTfCli = "tofu";
+    log.info("» terraform not found on PATH — using OpenTofu (tofu) for fmt/validate/plan");
+    return tofu;
+  }
   return tf;
 }

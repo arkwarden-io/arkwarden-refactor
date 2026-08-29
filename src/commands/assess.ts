@@ -220,7 +220,7 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
   });
 
   const threshold: Severity = severityRaw ?? "low";
-  const result = runAssessmentPipeline(ctx, threshold);
+  const result = await runAssessmentPipeline(ctx, threshold);
   const { scorecard } = result;
 
   if (formatRaw === "json") {

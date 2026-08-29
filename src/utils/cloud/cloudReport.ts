@@ -69,29 +69,16 @@ export async function resolveCloudCredential(
  * value one side does not carry fails to type-check rather than 400ing a run.
  */
 
-export type {
-  EquivalenceVerdict as RefactorVerdict,
-  Posture as CloudPosture,
-} from "@infraweaver-io/report-contract/enums";
-/**
- * The wire vocabularies, from `@infraweaver-io/report-contract` — the same
- * declaration the Cloud validates against, so the two cannot hold different sets.
- *
- * Re-exported under this module's existing names because they read better at the
- * call sites here: `CLOUD_*` says "the shape the server accepts", which is the
- * distinction that matters when you are building a request body.
- *
- * ADDING A VALUE IS STILL A CLOUD-FIRST CHANGE. The server rejects a value its
- * enum does not carry, and a report is a whole snapshot rather than a delta, so a
- * value the Cloud has not deployed yet does not degrade one field — it 400s every
- * customer's run at once. Publish the Cloud's enum, then the package, then bump
- * the engine.
- */
-export {
-  EQUIVALENCE_VERDICTS as REFACTOR_VERDICTS,
-  POSTURES as CLOUD_POSTURES,
-  RUN_MODES as CLOUD_RUN_MODES,
-} from "@infraweaver-io/report-contract/enums";
+// The wire vocabularies come from `@infraweaver-io/report-contract/enums` — the
+// same declaration the Cloud validates against, so the two cannot hold different
+// sets. (This module used to re-export them under CLOUD_* aliases; nothing ever
+// imported the aliases, so they are gone — import the package directly.)
+//
+// ADDING A VALUE IS STILL A CLOUD-FIRST CHANGE. The server rejects a value its
+// enum does not carry, and a report is a whole snapshot rather than a delta, so a
+// value the Cloud has not deployed yet does not degrade one field — it 400s every
+// customer's run at once. Publish the Cloud's enum, then the package, then bump
+// the engine.
 
 // The lookup `normalizeMode` uses. The exported array above is the contract; this
 // is only its membership test.

@@ -6,6 +6,7 @@ import { addFooter } from "#app/mcp/comment";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
+import { mapWithConcurrency } from "#app/utils/concurrency";
 
 /**
  * Stale-fix self-healing. A Infraweaver remediation PR is "base + a minimal,
@@ -406,9 +407,11 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
       });
       const remediation = open.filter((pr) => isRemediationBranch(pr.head.ref)).slice(0, cap);
 
-      const prs: AssessedRemediationPr[] = [];
-      const errors: { number: number; error: string }[] = [];
-      for (const pr of remediation) {
+      // Bounded parallelism: each PR costs a compareCommits + a checks read, and
+      // running the (up to 30) PRs serially cost the SUM of those round trips.
+      // Per-item failure isolation lives in the try/catch, so a worker never
+      // rejects; results come back in input order.
+      const assessed = await mapWithConcurrency(remediation, 5, async (pr) => {
         try {
           // base..head: ahead_by = the PR's own commits, behind_by = commits on
           // the base the PR lacks (how far the base moved since the fork point).
@@ -443,34 +446,39 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
             selfHealAttempts: attempts,
             ageDays,
           });
-          prs.push({
-            number: pr.number,
-            url: pr.html_url,
-            title: pr.title,
-            branch: pr.head.ref,
-            base: pr.base.ref,
-            group_id: groupIdFromBranch(pr.head.ref),
-            base_behind_by: cmp.data.behind_by,
-            head_ahead_by: cmp.data.ahead_by,
-            has_non_bot_commits: hasNonBotCommits,
-            commit_authors: commitAuthors,
-            labels,
-            checks_state: checksState,
-            failing_check_suite_id: checks.failingCheckSuiteId,
-            self_heal_attempts: attempts,
-            age_days: Math.round(ageDays),
-            status: assessment.status,
-            recommended_action: assessment.action,
-            zombie: assessment.zombie,
-            reason: assessment.reason,
-          });
+          return {
+            ok: true as const,
+            pr: {
+              number: pr.number,
+              url: pr.html_url,
+              title: pr.title,
+              branch: pr.head.ref,
+              base: pr.base.ref,
+              group_id: groupIdFromBranch(pr.head.ref),
+              base_behind_by: cmp.data.behind_by,
+              head_ahead_by: cmp.data.ahead_by,
+              has_non_bot_commits: hasNonBotCommits,
+              commit_authors: commitAuthors,
+              labels,
+              checks_state: checksState,
+              failing_check_suite_id: checks.failingCheckSuiteId,
+              self_heal_attempts: attempts,
+              age_days: Math.round(ageDays),
+              status: assessment.status,
+              recommended_action: assessment.action,
+              zombie: assessment.zombie,
+              reason: assessment.reason,
+            } satisfies AssessedRemediationPr,
+          };
         } catch (e) {
-          errors.push({
-            number: pr.number,
-            error: errorMessage(e),
-          });
+          return {
+            ok: false as const,
+            error: { number: pr.number, error: errorMessage(e) },
+          };
         }
-      }
+      });
+      const prs = assessed.filter((r) => r.ok).map((r) => r.pr);
+      const errors = assessed.filter((r) => !r.ok).map((r) => r.error);
 
       const counts = {
         refresh: prs.filter((p) => p.recommended_action === "refresh").length,

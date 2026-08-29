@@ -76,7 +76,7 @@ describe("runScan (injected scanners)", () => {
     const critical = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
     const low = concern("tflint", "terraform_unused_declarations", "main.tf", 4, "low");
     const scanners: ScanScanners = {
-      runScannersCached: () => [
+      runScannersCached: async () => [
         ranOutcome("trivy", [critical]),
         ranOutcome("tflint", [low]),
         skipped("checkov", "checkov not installed"),
@@ -124,7 +124,7 @@ describe("runScan (injected scanners)", () => {
     const inChanged = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high");
     const outsideChanged = concern("trivy", "AVD-AWS-0002", "other.tf", 1, "high");
     const scanners: ScanScanners = {
-      runScannersCached: () => [ranOutcome("trivy", [inChanged, outsideChanged])],
+      runScannersCached: async () => [ranOutcome("trivy", [inChanged, outsideChanged])],
       changedTerraformFiles: () => new Set(["main.tf"]),
     };
     const ctx = makeCtx(cwd);
@@ -148,7 +148,7 @@ describe("runScan (injected scanners)", () => {
     // carried the notice since it shipped — the asymmetry was the defect.
     const cwd = makeDir({ "main.tf": TF });
     const scanners: ScanScanners = {
-      runScannersCached: () => [
+      runScannersCached: async () => [
         ranOutcome("trivy", [concern("trivy", "AVD-AWS-0001", "main.tf", 2, "high")]),
       ],
       changedTerraformFiles: () => null,
@@ -168,7 +168,7 @@ describe("runVerifyRemediation (injected scanners)", () => {
     const cwd = makeDir({ "main.tf": TF });
     const shifted = concern("tflint", "terraform_unused_declarations", "main.tf", 9, "low");
     const scanners: VerifyScanners = {
-      runScanners: () => [ranOutcome("tflint", [shifted])],
+      runScanners: async () => [ranOutcome("tflint", [shifted])],
     };
     const ctx = makeCtx(cwd, {
       scanSession: {
@@ -201,7 +201,7 @@ describe("runVerifyRemediation (injected scanners)", () => {
     const cwd = makeDir({ "main.tf": TF });
     const introduced = concern("trivy", "AVD-AWS-0099", "main.tf", 7, "high");
     const scanners: VerifyScanners = {
-      runScanners: () => [ranOutcome("trivy", [introduced])],
+      runScanners: async () => [ranOutcome("trivy", [introduced])],
     };
     const ctx = makeCtx(cwd, {
       scanSession: {

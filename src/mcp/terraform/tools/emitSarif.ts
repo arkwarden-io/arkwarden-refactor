@@ -3,28 +3,13 @@ import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { SARIF_FILE } from "#app/brand";
+import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
-import {
-  checkovFrameworksFor,
-  detectIacLanguages,
-  inLanguageScope,
-  resolveLanguageScope,
-} from "#app/mcp/terraform/iacLanguages";
-import { runScanners } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { suppressConcerns } from "#app/mcp/terraform/suppressions";
-import {
-  dedupe,
-  SEVERITY_RANK,
-  type Severity,
-  skipResult,
-  sortConcerns,
-} from "#app/mcp/terraform/types";
+import { type Severity, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
-import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
-import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
 export const TerraformEmitSarifParams = type({
   "output_path?": type.string.describe(
@@ -47,35 +32,17 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       "green: writes an empty-result report when the tree is clean.",
     parameters: TerraformEmitSarifParams,
     execute: execute(async ({ output_path, severity_threshold }) => {
-      const cwd = ctx.payload.cwd ?? process.cwd();
       const configured = ctx.payload.severityThreshold as Severity | undefined;
       const threshold: Severity = severity_threshold ?? configured ?? "low";
-      const minRank = SEVERITY_RANK[threshold];
-      // Mirror the Assess pillar's multi-language scope so the Security tab reflects
-      // exactly what the assessment reports — Terraform plus every other IaC language
-      // the scanners parse (scoped by `iac_languages`), not Terraform alone.
-      const languageScope = resolveLanguageScope(ctx.payload.iacLanguages, detectIacLanguages(cwd));
-      // same selection + module-fetch credential as terraform_scan, so the
-      // SARIF report mirrors exactly what a scan reports (no extra gated tools).
-      const outcomes = runScanners(cwd, {
-        selection: resolveToolSelection(ctx.payload),
-        terraformEnv: resolveModuleCredentialEnv(ctx.payload, {
-          sshKeyDir: ctx.tmpdir,
-        }),
-        checkovFrameworks: checkovFrameworksFor(languageScope.scanned),
-        toolsNetwork: ctx.payload.toolsNetwork,
-        // the SAME threshold everywhere a scan happens. A verifier running on a
-        // different one would report a finding resolved because the knob moved.
-        repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
-      });
-      const inScope = inLanguageScope(languageScope);
-      const concerns = suppressConcerns(
-        sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns)))
-          .filter(inScope)
-          .filter((c) => SEVERITY_RANK[c.severity] >= minRank),
-        cwd,
-      );
-      const suppressedCount = concerns.filter((c) => c.suppression).length;
+      // The assessment pipeline itself, not a second copy of its front half.
+      // This block used to re-implement detect → scope → scan → filter → suppress,
+      // and had already drifted: it omitted `applyScannerAvailability`, so when a
+      // covering scanner was licence-gated or absent the scorecard honestly
+      // reported a coverage gap while the SARIF still filtered by the pre-check
+      // scope — silently claiming Security-tab coverage of a language nothing had
+      // scanned. Sharing the pipeline also puts this call on the scanner cache.
+      const { cwd, concerns, suppressed } = await runAssessmentPipeline(ctx, threshold);
+      const suppressedCount = suppressed.length;
       const report = buildSarifReport(concerns);
       // SECURITY: confine the agent-supplied output_path to the workspace so it
       // can't be used to clobber arbitrary files on the runner (the action
