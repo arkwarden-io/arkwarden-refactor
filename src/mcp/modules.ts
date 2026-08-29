@@ -714,7 +714,9 @@ export function walkFilesBySuffixDetailed(
   const out: string[] = [];
   // Depth truncation is only a real gap when the walk was CUT SHORT by it —
   // a tree shallower than the limit is fully seen. So it is recorded when a
-  // directory is actually refused for depth, not merely when one is deep.
+  // directory is actually refused for depth, not merely when one is deep —
+  // and even then only when the refused directory could hold what the walk
+  // sought (the probe in `visit` below).
   let hitDepth = false;
   // Likewise the cap: a tree holding EXACTLY `cap` files was seen in full, so
   // the count alone cannot distinguish "stopped early" from "finished on the
@@ -723,7 +725,28 @@ export function walkFilesBySuffixDetailed(
   let hitCap = false;
   const visit = (dir: string, rel: string, depth: number): void => {
     if (depth > maxDepth) {
-      hitDepth = true;
+      // Refused for depth — but that is a coverage gap only when the
+      // directory could actually hold what the walk was looking for. Probe
+      // it one level without descending: a matching file is evidence the
+      // walk missed, and a subdirectory (one the walk would not have skipped
+      // anyway) hides content nobody read. A deep chain of nothing relevant
+      // — a vendored JS tree, a fixtures dir — was seen in full, and a false
+      // gap here silently disables every caller that fails open on one.
+      let entries: import("node:fs").Dirent[];
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return; // unreadable is a smaller tree at any depth, never a truncated one
+      }
+      for (const e of entries) {
+        if (
+          (e.isDirectory() && !SKIP_DIRS.has(e.name)) ||
+          (e.isFile() && e.name.endsWith(suffix))
+        ) {
+          hitDepth = true;
+          return;
+        }
+      }
       return;
     }
     if (out.length >= cap) {

@@ -55,6 +55,35 @@ describe("bounded walk", () => {
     expect(walk.truncated).toBeNull();
   });
 
+  it("does not claim depth truncation when the refused directory holds nothing relevant", () => {
+    // a chain of irrelevant directories past the limit is a fully-seen tree,
+    // not a gap: the walk probes the directory it refuses, and only a
+    // matching file or a non-skipped subdirectory there marks lost coverage.
+    // (node_modules would have been skipped at ANY depth, so it counts for
+    // nothing here either.)
+    const walk = walkFilesBySuffixDetailed(
+      makeTree({ "a.tf": "", "one/two/vendored.js": "", "one/two/node_modules/pkg/x.tf": "" }),
+      ".tf",
+      1,
+      2000,
+    );
+    expect(walk.files).toEqual(["a.tf"]);
+    expect(walk.truncated).toBeNull();
+  });
+
+  it("claims depth truncation when the refused directory hides a deeper subtree", () => {
+    // a subdirectory past the probe is unknowable without a real descent, so
+    // the conservative answer stands there.
+    const walk = walkFilesBySuffixDetailed(
+      makeTree({ "one/two/three/notes.txt": "" }),
+      ".tf",
+      1,
+      2000,
+    );
+    expect(walk.files).toEqual([]);
+    expect(walk.truncated?.reason).toBe("max-depth");
+  });
+
   it("prefers the file cap when both limits were hit", () => {
     const files: Record<string, string> = { "deep/deeper/deepest/x.tf": "" };
     for (let i = 0; i < 6; i++) files[`f${i}.tf`] = "";

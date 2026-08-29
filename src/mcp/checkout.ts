@@ -192,7 +192,7 @@ export type CheckoutPrResult = {
  * fetches PR files from GitHub and formats them with line numbers and TOC.
  * this is the core diff formatting logic, extracted for testability.
  */
-export async function fetchAndFormatPrDiff(
+async function fetchAndFormatPrDiff(
   ctx: CheckoutToolContext,
   pullNumber: number,
 ): Promise<FetchAndFormatPrDiffResult> {

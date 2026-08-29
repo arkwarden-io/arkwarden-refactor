@@ -282,7 +282,7 @@ function keywordOverlap(clusterTypes: string[], haystack: string): Overlap {
  * The cluster's shared resource name when it has one (three resources all named
  * `data` → `module "data"`), else its name prefix, else `this`.
  */
-export function suggestedCallName(cluster: ExtractionCluster): string {
+function suggestedCallName(cluster: ExtractionCluster): string {
   const names = new Set(cluster.resources.map((r) => r.name));
   if (names.size === 1) return [...names][0]!;
   return cluster.name_prefix ?? "this";

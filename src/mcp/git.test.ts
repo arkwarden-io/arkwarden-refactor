@@ -33,6 +33,9 @@ const mocks = vi.hoisted(() => ({
   $gitFetchWithDeepen:
     vi.fn<(args: string[], opts?: unknown, label?: string) => Promise<unknown>>(),
   executeLifecycleHook: vi.fn<(params: unknown) => Promise<{ failure?: unknown }>>(),
+  // hoisted rather than inlined below because the push-path tests drive this
+  // one: they need to make it throw the way the real gate does.
+  assertNoForeignDialectIntroduced: vi.fn<(ctx: unknown) => void>(),
 }));
 
 vi.mock("@infraweaver-io/sandbox/shell", () => ({ $: mocks.$ }));
@@ -45,6 +48,7 @@ vi.mock("#app/utils/run/lifecycle", () => ({
 }));
 vi.mock("#app/mcp/guardrails", () => ({
   assertNoBlockedDestroy: vi.fn(),
+  assertNoForeignDialectIntroduced: mocks.assertNoForeignDialectIntroduced,
   assertNoSecretsInDiff: vi.fn(),
   assertNoUncoveredRename: vi.fn(),
   assertNoUnreviewedMajorBump: vi.fn(),
@@ -974,6 +978,28 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { force: false });
     expect(result.isError).toBeUndefined();
     expect(textOf(result)).toContain("successfully pushed feature to origin/feature");
+  });
+
+  it("runs the dialect guardrail on the push path", async () => {
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+    const t = PushBranchTool(featureCtx());
+    const result = await runTool(t, { force: false });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.assertNoForeignDialectIntroduced).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces a dialect-guardrail refusal and never reaches the remote", async () => {
+    happyDispatch();
+    mocks.assertNoForeignDialectIntroduced.mockImplementation(() => {
+      throw new Error(
+        "push blocked (dialect guardrail): the change introduces syntax exclusive to a binary this repository shows no sign of using",
+      );
+    });
+    const t = PushBranchTool(featureCtx());
+    const result = await runTool(t, { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("push blocked (dialect guardrail)");
+    expect(mocks.$git).not.toHaveBeenCalled();
   });
 
   it("blocks pushing from a dirty working tree, including the status output", async () => {

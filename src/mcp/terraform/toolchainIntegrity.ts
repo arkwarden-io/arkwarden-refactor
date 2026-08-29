@@ -96,14 +96,6 @@ export function probedToolVersions(): { tool: string; version: string | null }[]
 }
 
 /**
- * Detect a tool's version by running `<tool> --version`. Returns null when the
- * binary is absent or prints nothing recognisable.
- */
-export function detectToolVersion(tool: string, cwd: string): string | null {
-  return integrity.detectToolVersion(tool, cwd);
-}
-
-/**
  * Fail-closed gate: throws when `tool` on PATH is a known-compromised release.
  * A no-op for an absent tool, an unknown version, or any tool with no advisory.
  */

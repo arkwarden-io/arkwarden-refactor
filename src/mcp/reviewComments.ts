@@ -215,7 +215,10 @@ export type ReviewThreadsQueryResponse = {
   } | null;
 };
 
-export function countLines(str: string): number {
+// how many rendered lines one entry of a `\n`-joined array occupies — so `""`
+// is 1 (a blank line), unlike `countLines` in `@infraweaver-io/ci/diffCoverage`,
+// which counts a whole document and answers 0 for empty content.
+export function countRenderedLines(str: string): number {
   let count = 1;
   let index = -1;
   // biome-ignore lint/suspicious/noAssignInExpressions: assignment in while condition is intentional for indexOf loop pattern
@@ -485,7 +488,7 @@ export function formatReviewThreads(
   const reviewBodyLines: string[] = [];
   if (header.reviewBody) {
     reviewBodyLines.push("## Review Body", "", header.reviewBody, "");
-    currentLine += reviewBodyLines.reduce((sum, line) => sum + countLines(line), 0);
+    currentLine += reviewBodyLines.reduce((sum, line) => sum + countRenderedLines(line), 0);
   }
 
   const tocEntries: string[] = [];
@@ -493,7 +496,7 @@ export function formatReviewThreads(
 
   for (const block of threadBlocks) {
     const startLine = currentLine;
-    const actualLineCount = block.content.reduce((sum, line) => sum + countLines(line), 0);
+    const actualLineCount = block.content.reduce((sum, line) => sum + countRenderedLines(line), 0);
     const endLine = currentLine + actualLineCount - 1;
     tocEntries.push(`- ${block.path}:${block.lineRange} → lines ${startLine}-${endLine}`);
     threadLines.push(...block.content);

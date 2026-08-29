@@ -16,8 +16,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 import type { Octokit } from "@octokit/rest";
 import {
   buildThreadBlocks,
-  countLines,
   countOutstandingInfraweaverThreads,
+  countRenderedLines,
   type FormatReviewDataInput,
   formatReactionCounts,
   formatReviewData,
@@ -99,12 +99,12 @@ describe("formatReviewData", () => {
   });
 });
 
-describe("countLines", () => {
+describe("countRenderedLines", () => {
   it("counts newline-separated lines (1 for an empty string)", () => {
-    expect(countLines("")).toBe(1);
-    expect(countLines("a")).toBe(1);
-    expect(countLines("a\nb\nc")).toBe(3);
-    expect(countLines("a\n")).toBe(2);
+    expect(countRenderedLines("")).toBe(1);
+    expect(countRenderedLines("a")).toBe(1);
+    expect(countRenderedLines("a\nb\nc")).toBe(3);
+    expect(countRenderedLines("a\n")).toBe(2);
   });
 });
 

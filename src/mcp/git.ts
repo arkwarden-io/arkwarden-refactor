@@ -9,6 +9,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import type { GitToolContext } from "#app/mcp/capabilityContext";
 import {
   assertNoBlockedDestroy,
+  assertNoForeignDialectIntroduced,
   assertNoSecretsInDiff,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
@@ -260,6 +261,11 @@ export function classifyPushError(msg: string): PushErrorKind {
 // e2e); ~60s rides it out while still bounding a permanently-failing push.
 const TRANSIENT_RETRY_DELAYS_MS = [2000, 4000, 8000, 16000, 30000];
 
+// spread a backoff delay over ±25% so several agents hit by the same upstream
+// blip don't retry in lockstep.
+const jitteredDelayMs = (baseMs: number): number =>
+  Math.round(baseMs * (0.75 + Math.random() * 0.5));
+
 /**
  * push with backoff retry on transient failures (network 5xx, connection
  * reset, and the freshly-minted-token 401 github surfaces as "Invalid
@@ -314,7 +320,7 @@ async function pushWithRetry(
           throw err;
         }
         currentToken = refreshed;
-        const delay = Math.round(1000 * (0.75 + Math.random() * 0.5));
+        const delay = jitteredDelayMs(1000);
         log.info(
           `push attempt ${attempt + 1} failed (auth), re-minted token, retrying in ${delay}ms: ${msg.slice(0, 300)}`,
         );
@@ -326,8 +332,7 @@ async function pushWithRetry(
       // exponential backoff with the same token. jitter avoids lockstep retries
       // when several agents are hit by the same upstream blip simultaneously.
       if (kind === "transient" || kind === "transient-auth") {
-        const baseDelay = TRANSIENT_RETRY_DELAYS_MS[attempt] ?? 5000;
-        const delay = Math.round(baseDelay * (0.75 + Math.random() * 0.5));
+        const delay = jitteredDelayMs(TRANSIENT_RETRY_DELAYS_MS[attempt] ?? 5000);
         log.info(
           `push attempt ${attempt + 1} failed (transient), retrying in ${delay}ms: ${msg.slice(0, 300)}`,
         );
@@ -453,6 +458,21 @@ export function PushBranchTool(ctx: GitToolContext) {
       // refuse to push if the run touched a path the operator marked
       // never-auto-modify via `protected_paths`. No-op when unset.
       enforceProtectedPaths(ctx);
+
+      // Dialect guardrail: refuse to push syntax exclusive to a binary this
+      // repository shows no sign of using — OpenTofu-only constructs written
+      // into a Terraform repo (or Terraform 1.14-only ones into an OpenTofu
+      // repo) parse here and fail at the customer's own `init`.
+      //
+      // Placed last among the git-derived gates on purpose. It is the only one
+      // that walks the whole repository to build its evidence set, so that walk
+      // is paid only by a push nothing cheaper has already refused; and it
+      // deliberately fails OPEN on a missing run-start baseline, so it must sit
+      // behind `enforceRemediationPaths`, which refuses that case outright —
+      // ahead of it, it would only log a skip for a push that is dead anyway.
+      // It stays before the secret scan so the optional gitleaks subprocess
+      // remains the last thing a push pays for.
+      assertNoForeignDialectIntroduced(ctx);
 
       // refuse to push if the diff inlines a literal secret (a fix must
       // reference a variable/secret store, never paste the value).

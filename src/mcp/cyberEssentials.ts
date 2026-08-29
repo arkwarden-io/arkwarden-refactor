@@ -8,7 +8,7 @@ import type { Concern, Severity } from "#app/mcp/terraform/types";
  * the score is never the model's word.
  */
 
-export const CE_FRAMEWORK = "Cyber Essentials";
+const CE_FRAMEWORK = "Cyber Essentials";
 
 // Points deducted from a perfect 100 per OPEN Cyber-Essentials concern, by
 // severity. Tuned so a handful of mediums stays in the 80s while a single
@@ -24,7 +24,7 @@ const CE_SEVERITY_PENALTY: Record<Severity, number> = {
 /** The Cyber Essentials control labels a concern touches (via the indicative
  *  crosswalk), or `[]` when it maps to none — what the finding-detail "Maps to
  *  Cyber Essentials" panel renders. */
-export function cyberEssentialsControls(concern: Concern): string[] {
+function cyberEssentialsControls(concern: Concern): string[] {
   return mapConcernToControls(concern)
     .controls.filter((c) => c.framework === CE_FRAMEWORK)
     .map((c) => c.control);

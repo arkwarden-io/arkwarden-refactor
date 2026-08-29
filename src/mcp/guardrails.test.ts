@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { globToRegex, isPathAllowed } from "@infraweaver-io/sandbox/glob";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // the guardrails read git through `$` (@infraweaver-io/sandbox/shell) and run
 // gitleaks via `spawnSync` — both are mocked so no real subprocess executes.
@@ -35,6 +35,7 @@ vi.mock("#app/mcp/terraform/refactor/workspace", async (importOriginal) => {
 
 import {
   assertNoBlockedDestroy,
+  assertNoForeignDialectIntroduced,
   assertNoSecretsInDiff,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
@@ -1187,6 +1188,155 @@ describe("assertNoSecretsInDiff (at push time)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("dialect guardrail (never introduce a binary the repo shows no sign of using)", () => {
+  // OpenTofu-exclusive; either one on its own makes a repo demonstrably OpenTofu.
+  const ENABLED =
+    'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  lifecycle {\n    enabled = false\n  }\n}';
+  const ENCRYPTION = 'terraform {\n  encryption {\n    method "aes_gcm" "m" {}\n  }\n}';
+  const PLAIN = 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}';
+
+  let repo: string;
+  let entryCwd: string;
+
+  // The gate reads THREE things: git's changed-file list, both refs' content via
+  // `git show`, and — for what the repo already demonstrates — the real working
+  // tree. So `untouched` lands on disk and the rest is answered by the mock.
+  const withTrees = (
+    base: Record<string, string>,
+    head: Record<string, string>,
+    untouched: Record<string, string> = {},
+    changed?: string,
+  ) => {
+    for (const [path, text] of Object.entries(untouched)) writeFileSync(join(repo, path), text);
+    shellMock.mockImplementation((_bin: string, args: string[]) => {
+      if (args[0] === "rev-parse") return "basesha";
+      if (args[0] === "diff") return changed ?? `${Object.keys({ ...base, ...head }).join("\n")}\n`;
+      const spec = args[1] ?? "";
+      const [ref, path] = [spec.slice(0, spec.indexOf(":")), spec.slice(spec.indexOf(":") + 1)];
+      const tree = ref === "basesha" ? base : head;
+      // absent at that ref — the gate catches the throw and reads "".
+      const text = tree[path];
+      if (text === undefined) throw new Error(`fatal: path '${path}' does not exist`);
+      return text;
+    });
+  };
+
+  const ctx = (selectedMode: string | undefined = REMEDIATE_MODE) =>
+    ({
+      toolState: { selectedMode, initialHead: { kind: "branch", name: "main" } },
+      payload: {},
+    }) as unknown as ToolContext;
+
+  beforeEach(() => {
+    entryCwd = process.cwd();
+    repo = mkdtempSync(join(tmpdir(), "infraweaver-dialect-"));
+    process.chdir(repo);
+  });
+  afterEach(() => {
+    process.chdir(entryCwd);
+    rmSync(repo, { recursive: true, force: true });
+  });
+
+  it("blocks a push that writes OpenTofu-only syntax into a repo showing no sign of it", () => {
+    withTrees({ "main.tf": PLAIN }, { "main.tf": ENABLED });
+    const run = () => assertNoForeignDialectIntroduced(ctx());
+    expect(run).toThrow(/push blocked \(dialect guardrail\)/);
+    // the construct is named with its file, line and the binary it belongs to,
+    // so the agent can rewrite the line rather than guess at the objection.
+    expect(run).toThrow(/main\.tf:\d+ .*the enabled meta-argument.* — opentofu-only/);
+  });
+
+  it("allows the same construct once the repo demonstrates that dialect elsewhere", () => {
+    // "whatever the repo already does is permission to keep doing it" — the
+    // evidence comes from a file this run did NOT touch, so it is read off disk.
+    withTrees({ "main.tf": PLAIN }, { "main.tf": ENABLED }, { "backend.tf": ENCRYPTION });
+    expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
+  });
+
+  it("does not fire on a marker the changed file ALREADY carried", () => {
+    // pre-existing content is not an introduction, even when the changed file is
+    // the repo's only evidence of the dialect.
+    withTrees({ "main.tf": ENABLED }, { "main.tf": `${ENABLED}\n${PLAIN}` });
+    expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
+  });
+
+  it("does not fire when a marker merely MOVES between two changed files", () => {
+    withTrees({ "main.tf": ENABLED, "buckets.tf": "" }, { "main.tf": "", "buckets.tf": ENABLED });
+    expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
+  });
+
+  it("does not fire when the run RENAMED the file the marker lives in", () => {
+    // the `--no-renames` case: with git's rename detection on the diff names only
+    // `envs/dev/main.tf`, whose `before` is empty at that path — so the dialect
+    // the repo has used all along reads as one this run introduced.
+    withTrees(
+      { "env/main.tf": ENABLED },
+      { "envs/dev/main.tf": ENABLED },
+      {},
+      "env/main.tf\nenvs/dev/main.tf\n", // what --no-renames yields: BOTH halves
+    );
+    expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
+    expect(shellMock).toHaveBeenCalledWith(
+      "git",
+      ["diff", "--no-renames", "--name-only", "basesha", "HEAD"],
+      expect.anything(),
+    );
+  });
+
+  it("passes a clean Terraform diff, and skips a run that changed no .tf/.tofu", () => {
+    withTrees({ "main.tf": PLAIN }, { "main.tf": `${PLAIN}\n# comment` });
+    expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
+
+    withTrees({}, {}, {}, "docs/infraweaver/notes.md\n");
+    expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
+  });
+
+  it("fails OPEN when the evidence walk was cut short, and warns that the gate went dark", () => {
+    // a bounded walk that stopped early cannot say what the repo does NOT
+    // demonstrate, so the gate declines to claim it. The tree here nests a
+    // .tf file one directory deeper than the walk's depth limit — a refusal
+    // that genuinely hides Terraform. The skip is a WARNING that names the
+    // limit, because it means this push went unchecked.
+    mkdirSync(join(repo, "a/b/c/d/e/f/g/h/i"), { recursive: true });
+    writeFileSync(join(repo, "a/b/c/d/e/f/g/h/i/deep.tf"), PLAIN);
+    withTrees({ "main.tf": PLAIN }, { "main.tf": ENABLED });
+    const warnSpy = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("dialect guardrail skipped"));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("depth limit"));
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("not being checked for this push"),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("still runs the gate when the deep refusal could not have hidden Terraform", () => {
+    // the trigger that used to disable this gate silently: a 9-deep chain of
+    // directories holding no .tf/.tofu at all (a vendored JS tree, say). The
+    // walk probes the directory it refuses, sees nothing relevant below it,
+    // and the evidence claim stands — the foreign introduction still blocks.
+    mkdirSync(join(repo, "a/b/c/d/e/f/g/h/i"), { recursive: true });
+    writeFileSync(join(repo, "a/b/c/d/e/f/g/h/i/vendored.js"), "// not terraform");
+    withTrees({ "main.tf": PLAIN }, { "main.tf": ENABLED });
+    expect(() => assertNoForeignDialectIntroduced(ctx())).toThrow(
+      /push blocked \(dialect guardrail\)/,
+    );
+  });
+
+  it("fails OPEN on a missing run-start baseline, and no-ops outside a guarded mode", () => {
+    shellMock.mockImplementation(() => {
+      throw new Error("fatal: unknown revision");
+    });
+    expect(() => assertNoForeignDialectIntroduced(ctx())).not.toThrow();
+
+    withTrees({ "main.tf": PLAIN }, { "main.tf": ENABLED });
+    expect(() => assertNoForeignDialectIntroduced(ctx("Review"))).not.toThrow();
   });
 });
 

@@ -5,7 +5,7 @@ import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { globToRegex, isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { $ } from "@infraweaver-io/sandbox/shell";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
-import { walkFilesBySuffix, walkTfFiles } from "#app/mcp/modules";
+import { walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
 import {
   type DialectMarker,
@@ -567,7 +567,8 @@ export function assertNoSecretsInDiff(ctx: GuardrailContext): void {
  * Fails OPEN on a missing run-start baseline, unlike the secret gate: an inlined
  * secret is unrecoverable once pushed, whereas a dialect slip fails loudly and
  * harmlessly in the customer's own `init`, and blocking every push on a baseline
- * we could not read would trade a real fix for a hypothetical one.
+ * we could not read would trade a real fix for a hypothetical one. It fails open
+ * for the same reason on a TRUNCATED evidence walk — see below.
  */
 export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
@@ -576,7 +577,14 @@ export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
     log.info("» dialect guardrail skipped — no run-start baseline to compare against");
     return;
   }
-  const names = $("git", ["diff", "--name-only", base, "HEAD"], { log: false })
+  // `--no-renames` for the reason `changedFilesSinceRunStart` documents, and it
+  // is load-bearing HERE in a way it is nowhere else: with detection on, git
+  // reports a rename as the NEW path alone, so `git mv env/main.tf
+  // envs/dev/main.tf` yields one changed file whose `before` is empty at that
+  // path — and every dialect marker the file already carried reads as one this
+  // run introduced. The old path is what proves the repo already used that
+  // dialect, so it must be in the diff.
+  const names = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], { log: false })
     .split("\n")
     .map((l) => l.trim().replace(/\\/g, "/"))
     .filter((l) => l.endsWith(".tf") || l.endsWith(".tofu"));
@@ -598,9 +606,31 @@ export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
   }));
 
   // what the repo already demonstrated, from the files this run did NOT touch.
+  //
+  // The walk is BOUNDED (depth + file cap), and a partial evidence set cannot
+  // carry this gate's claim. "This repository shows no sign of that dialect" read
+  // off a tree we only half-walked says we did not look, not that it is not
+  // there — and on a monorepo whose one OpenTofu-demonstrating file fell past the
+  // cap, every subsequent OpenTofu edit would be refused as foreign. So a walk
+  // that was cut short skips the gate, the same fail-open posture as the missing
+  // baseline above.
   const established: DialectMarker[] = [];
   const cwd = process.cwd();
-  for (const rel of [...walkTfFiles(cwd), ...walkFilesBySuffix(cwd, ".tofu")]) {
+  const walks = [walkFilesBySuffixDetailed(cwd, ".tf"), walkFilesBySuffixDetailed(cwd, ".tofu")];
+  const cutShort = walks.find((w) => w.truncated !== null)?.truncated;
+  if (cutShort) {
+    // a WARNING, not an info line: the skip means a whole gate went dark for
+    // this push, and an operator scanning the log should see that cost.
+    log.warning(
+      `» dialect guardrail skipped — evidence walk truncated (${
+        cutShort.reason === "file-cap"
+          ? `hit the ${cutShort.cap}-file cap`
+          : `refused a directory past the ${cutShort.maxDepth}-level depth limit`
+      }); foreign-dialect introduction is not being checked for this push`,
+    );
+    return;
+  }
+  for (const rel of walks.flatMap((w) => w.files)) {
     const file = rel.replace(/\\/g, "/");
     if (changedSet.has(file)) continue;
     try {

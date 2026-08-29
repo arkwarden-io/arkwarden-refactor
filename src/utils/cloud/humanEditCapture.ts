@@ -12,10 +12,25 @@
  * (`persistHumanEditRecord`) mirrors the `learnings` seam: it POSTs the record
  * to the open-core backend ONLY when `API_URL` is set — a standalone BYOK run
  * has nowhere to persist, so it no-ops cleanly instead of POSTing into the
- * marketing host. The remaining external dependency is the `pull_request`
- * `closed`/`merged` EVENT that triggers a capture run; that event wiring is the
- * hosted product's (it dispatches the action on PR-close). `captureRemediationOutcome`
- * is the single entry point an event handler calls: build → persist.
+ * marketing host. `captureRemediationOutcome` is the single entry point an event
+ * handler calls: build → persist.
+ *
+ * DELIBERATELY UNCALLED — this is where the wiring STOPS, not where it was
+ * forgotten. The trigger is the `pull_request` `closed`/`merged` event, and no
+ * entry point in this repository can observe it: the Action's `main` step and its
+ * `post` step both run inside the run that OPENS the PR, and by the time a human
+ * merges or closes that PR this process is long gone. So there is no honest
+ * in-repo call site and none is written — a commented-out call on the post step
+ * would claim a seam that does not exist there, which is worse than an empty one.
+ *
+ * WHAT WOULD COMPLETE IT is a caller outside this repository, and the contract it
+ * must satisfy is exactly {@link RemediationPrClose}: on the close of a
+ * Infraweaver remediation PR — the PR number, whether it merged, the concern
+ * id(s) the PR targeted, the unified diff of Infraweaver's OWN first commit, and
+ * the unified diff that was actually merged. Given those, this module builds the
+ * record and POSTs it to `/api/repo/<owner>/<name>/remediation-outcomes`. It stays
+ * here rather than being deleted because the record shape and the delta maths are
+ * the durable half of the flywheel; only the trigger is somebody else's.
  */
 
 import { log } from "#app/utils/cli";
@@ -53,6 +68,58 @@ function addedLines(diff: string): string[] {
 }
 
 /**
+ * The one comparison both public functions are asking about: which added lines
+ * are the human's, and which of Infraweaver's did not survive.
+ *
+ * Classifying the outcome and building the record are two questions about the
+ * SAME two added-line sets, and `captureRemediationOutcome` asks them back to
+ * back — so computing it once and handing it to both is not an optimisation of
+ * one path, it is the removal of a second, identical one. Kept private: the
+ * exported surface stays the two diffs in, a verdict/record out.
+ */
+interface AddedLineDelta {
+  /** lines the merged patch added that Infraweaver had not written. */
+  humanAddedLines: string[];
+  /** lines from Infraweaver's original fix that the merged patch does not carry. */
+  removedFromOriginal: string[];
+}
+
+function addedLineDelta(originalFixDiff: string, mergedDiff: string): AddedLineDelta {
+  const original = addedLines(originalFixDiff);
+  const merged = addedLines(mergedDiff);
+  const originalSet = new Set(original);
+  const mergedSet = new Set(merged);
+  return {
+    humanAddedLines: merged.filter((l) => !originalSet.has(l)),
+    removedFromOriginal: original.filter((l) => !mergedSet.has(l)),
+  };
+}
+
+/** `merged_clean` exactly when the human's added-line set is Infraweaver's. */
+function classifyMerge(delta: AddedLineDelta): RemediationOutcome["outcome"] {
+  return delta.humanAddedLines.length > 0 || delta.removedFromOriginal.length > 0
+    ? "merged_with_edits"
+    : "merged_clean";
+}
+
+function buildRecord(
+  concernIds: string[],
+  outcome: RemediationOutcome["outcome"],
+  delta: AddedLineDelta,
+): HumanEditRecord {
+  return {
+    concernIds,
+    outcome,
+    humanIntervened:
+      outcome === "rejected" ||
+      (outcome === "merged_with_edits" &&
+        (delta.humanAddedLines.length > 0 || delta.removedFromOriginal.length > 0)),
+    humanAddedLines: delta.humanAddedLines,
+    removedFromOriginal: delta.removedFromOriginal,
+  };
+}
+
+/**
  * Build the structured human-edit record from a finished remediation PR. Pure:
  * the caller supplies Infraweaver's original diff and the merged diff; this diffs
  * the two added-line sets to isolate what the human changed. `rejected` (PR
@@ -61,26 +128,7 @@ function addedLines(diff: string): string[] {
  * from Infraweaver's.
  */
 export function computeHumanEditDelta(o: RemediationOutcome): HumanEditRecord {
-  const original = addedLines(o.originalFixDiff);
-  const merged = addedLines(o.mergedDiff);
-  const originalSet = new Set(original);
-  const mergedSet = new Set(merged);
-
-  const humanAddedLines = merged.filter((l) => !originalSet.has(l));
-  const removedFromOriginal = original.filter((l) => !mergedSet.has(l));
-
-  const humanIntervened =
-    o.outcome === "rejected" ||
-    (o.outcome === "merged_with_edits" &&
-      (humanAddedLines.length > 0 || removedFromOriginal.length > 0));
-
-  return {
-    concernIds: o.concernIds,
-    outcome: o.outcome,
-    humanIntervened,
-    humanAddedLines,
-    removedFromOriginal,
-  };
+  return buildRecord(o.concernIds, o.outcome, addedLineDelta(o.originalFixDiff, o.mergedDiff));
 }
 
 /**
@@ -88,7 +136,8 @@ export function computeHumanEditDelta(o: RemediationOutcome): HumanEditRecord {
  * `rejected`; a merge whose final added-lines differ from Infraweaver's original
  * is `merged_with_edits`; an identical merge is `merged_clean`. Pure — the same
  * added-line comparison `computeHumanEditDelta` uses, lifted so a caller can
- * classify the event before (or without) building the full delta.
+ * classify the event before (or without) building the full delta. An unmerged
+ * close is settled by the flag alone, so neither diff is parsed for it.
  */
 export function deriveRemediationOutcome(
   merged: boolean,
@@ -96,12 +145,7 @@ export function deriveRemediationOutcome(
   mergedDiff: string,
 ): RemediationOutcome["outcome"] {
   if (!merged) return "rejected";
-  const original = addedLines(originalFixDiff);
-  const mergedSet = new Set(addedLines(mergedDiff));
-  const originalSet = new Set(original);
-  const addedByHuman = addedLines(mergedDiff).some((l) => !originalSet.has(l));
-  const removedInfraweaver = original.some((l) => !mergedSet.has(l));
-  return addedByHuman || removedInfraweaver ? "merged_with_edits" : "merged_clean";
+  return classifyMerge(addedLineDelta(originalFixDiff, mergedDiff));
 }
 
 /** the input an event handler hands to `captureRemediationOutcome`: the closed
@@ -163,24 +207,17 @@ export async function persistHumanEditRecord(params: {
  * structured delta, and persist it (no-op without a backend). Returns the record
  * and whether it was persisted, so the caller can log/surface it. Pure parts are
  * separately testable (`deriveRemediationOutcome` / `computeHumanEditDelta`);
- * this just composes them with the dormant persistence seam.
+ * this composes them over ONE added-line comparison rather than calling both
+ * public wrappers and parsing each diff twice for the same answer.
  */
 export async function captureRemediationOutcome(params: {
   repo: { owner: string; name: string };
   apiToken: string;
   event: RemediationPrClose;
 }): Promise<{ record: HumanEditRecord; persisted: boolean; reason?: string }> {
-  const outcome = deriveRemediationOutcome(
-    params.event.merged,
-    params.event.originalFixDiff,
-    params.event.mergedDiff,
-  );
-  const record = computeHumanEditDelta({
-    concernIds: params.event.concernIds,
-    originalFixDiff: params.event.originalFixDiff,
-    mergedDiff: params.event.mergedDiff,
-    outcome,
-  });
+  const delta = addedLineDelta(params.event.originalFixDiff, params.event.mergedDiff);
+  const outcome = params.event.merged ? classifyMerge(delta) : "rejected";
+  const record = buildRecord(params.event.concernIds, outcome, delta);
   const result = await persistHumanEditRecord({
     repo: params.repo,
     apiToken: params.apiToken,

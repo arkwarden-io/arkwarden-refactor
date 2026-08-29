@@ -7,6 +7,7 @@ import type {
 } from "@infraweaver-io/report-contract/enums";
 import { RUN_MODES as WIRE_RUN_MODES } from "@infraweaver-io/report-contract/enums";
 import { WIRE_LIMITS } from "@infraweaver-io/report-contract/limits";
+import { derivePosture as scorePosture } from "@infraweaver-io/report-contract/posture";
 import { PRODUCT_NAME } from "#app/brand";
 import { CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
@@ -105,26 +106,36 @@ const RUN_MODE_ALIASES: Readonly<Record<string, string>> = {
 /**
  * Posture from the open concern set — any critical/high ⇒ action-required.
  *
- * MUST STAY IDENTICAL TO the Cloud's `derivePosture` (infraweaver-ui
- * `src/features/api/report-ingest.ts`), which filters
- * `assessability === "fail" && !suppressed`. Both run over the same findings —
- * the engine's value rides on the wire and the Cloud re-derives on the paths
- * where it is absent — so two different predicates means one snapshot with two
- * postures and no way to tell which the customer is looking at.
+ * The DERIVATION is `@infraweaver-io/report-contract`'s `derivePosture`, the same
+ * function object the Cloud runs. This module used to carry its own copy under a
+ * comment promising it would stay identical to the Cloud's, which is precisely
+ * the arrangement the shared module exists to end: a promise in a comment is not
+ * a mechanism, and the two copies had already drifted once — the engine filtered
+ * on `!suppressed` alone while the Cloud also required `assessability === "fail"`,
+ * and they agreed only because the engine was not sending `assessability` at all.
+ * One snapshot carrying two postures is invisible until a customer asks which
+ * number is right.
  *
- * The `fail` half is not decoration. A `not-code-verifiable` concern is one the
- * engine deliberately declines to call a proven violation; counting it as
- * failing here would announce `action-required` for something we have said in
- * the same breath that code cannot decide.
+ * What stays here is the only engine-specific half: mapping a `Concern` onto the
+ * `ScorableFinding` the shared predicate scores. It is deliberately the SAME
+ * mapping `buildReportBody` puts on the wire below — `assessability` from
+ * `concernVerificationStatus`, `suppressed` from the presence of a suppression —
+ * so the posture this engine reports and the one the Cloud re-derives from the
+ * findings it received are the same code over the same inputs.
+ *
+ * The `fail` half of the predicate is not decoration. A `not-code-verifiable`
+ * concern is one the engine deliberately declines to call a proven violation;
+ * counting it as failing would announce `action-required` for something we have
+ * said in the same breath that code cannot decide.
  */
 export function derivePosture(concerns: Concern[]): CloudPosture {
-  const open = concerns.filter(
-    (c) => concernVerificationStatus(c).status === "fail" && !c.suppression,
+  return scorePosture(
+    concerns.map((c) => ({
+      severity: c.severity,
+      assessability: concernVerificationStatus(c).status,
+      suppressed: c.suppression !== undefined,
+    })),
   );
-  if (open.length === 0) return "clean";
-  return open.some((c) => c.severity === "critical" || c.severity === "high")
-    ? "action-required"
-    : "advisory";
 }
 
 /**
@@ -163,7 +174,7 @@ function normalizeMode(mode: string | undefined): string | undefined {
  * only what the engine proved: a failed/absent proof is reported as such, never
  * upgraded. Pure over `toolState`. Mirrors infraweaver-ui reportSchema.run.refactor.
  */
-export function buildRefactorReport(toolState: ToolState):
+function buildRefactorReport(toolState: ToolState):
   | {
       equivalence_verdict: RefactorVerdict;
       proposed_unproven: boolean;

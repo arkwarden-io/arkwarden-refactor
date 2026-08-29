@@ -30,13 +30,3 @@ export function pushInto<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   if (bucket) bucket.push(value);
   else map.set(key, [value]);
 }
-
-/**
- * Group `items` by `keyOf` in one pass. The returned `Map` iterates in
- * first-seen key order, and each bucket in encounter order.
- */
-export function groupBy<K, V>(items: Iterable<V>, keyOf: (item: V) => K): Map<K, V[]> {
-  const out = new Map<K, V[]>();
-  for (const item of items) pushInto(out, keyOf(item), item);
-  return out;
-}

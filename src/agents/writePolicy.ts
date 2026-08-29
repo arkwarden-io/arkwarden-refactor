@@ -53,7 +53,7 @@ import { resolveRepoRoot } from "#app/mcp/shell";
 
 export type { WritePolicy };
 
-export const WRITE_POLICY_FILENAME = "infraweaver-write-policy.json" as const;
+const WRITE_POLICY_FILENAME = "infraweaver-write-policy.json" as const;
 
 /**
  * Derive the policy for the current run, or `null` when no restriction applies
@@ -61,7 +61,7 @@ export const WRITE_POLICY_FILENAME = "infraweaver-write-policy.json" as const;
  * Assess and friends legitimately write files the Terraform-only allow-list
  * would reject, so gating them would break them).
  */
-export function buildWritePolicy(ctx: GuardrailContext): WritePolicy | null {
+function buildWritePolicy(ctx: GuardrailContext): WritePolicy | null {
   const mode = ctx.toolState.selectedMode;
   if (!mode || !isGuardedModeName(mode)) return null;
   return {

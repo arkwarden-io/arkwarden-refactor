@@ -19,7 +19,7 @@ export type VertexCredentials = {
 
 /** Is `model` the resolved id for the Vertex route? See {@link matchesRouteSentinel}
  *  for why an env sentinel is the only available discriminant. */
-export function isVertexRoute(model: string | undefined): boolean {
+function isVertexRoute(model: string | undefined): boolean {
   return matchesRouteSentinel(VERTEX_MODEL_ID_ENV, model);
 }
 

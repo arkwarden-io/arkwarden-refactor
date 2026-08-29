@@ -48,7 +48,7 @@ export type ProxyMintResult =
  * Operators can additionally pin exact hosts via `INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS`
  * (comma-separated); unset = trust any https host the Cloud returns.
  */
-export function isSafeProxyEndpoint(endpoint: string): boolean {
+function isSafeProxyEndpoint(endpoint: string): boolean {
   let url: URL;
   try {
     url = new URL(endpoint);

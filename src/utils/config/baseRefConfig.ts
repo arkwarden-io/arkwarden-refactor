@@ -123,11 +123,6 @@ function baseRefCandidates(baseRef: string): string[] {
 // cannot change mid-run.
 const cache = new Map<string, BaseConfigSource>();
 
-/** Drop the base-ref read cache — tests only. */
-export function resetBaseConfigCache(): void {
-  cache.clear();
-}
-
 /**
  * Read `.infraweaver.*` as it exists on the PR's base ref.
  *

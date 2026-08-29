@@ -1,10 +1,5 @@
-import {
-  computeIncrementalDiff as computeSharedIncrementalDiff,
-  postProcessRangeDiff,
-} from "@infraweaver-io/ci/rangeDiff";
+import { computeIncrementalDiff as computeSharedIncrementalDiff } from "@infraweaver-io/ci/rangeDiff";
 import { $ } from "@infraweaver-io/sandbox/shell";
-
-export { postProcessRangeDiff };
 
 type ComputeIncrementalDiffParams = {
   baseBranch: string;
