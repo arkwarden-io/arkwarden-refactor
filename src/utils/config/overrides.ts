@@ -11,6 +11,7 @@
  */
 
 import * as core from "@actions/core";
+import { errorMessage } from "@infraweaver-io/core/errors";
 
 /**
  * Names refused even when present in the input. Overriding these would let a
@@ -46,9 +47,7 @@ export function parseOverrides(raw: string): Record<string, string> {
   try {
     parsed = JSON.parse(trimmed);
   } catch (err) {
-    throw new Error(
-      `invalid UNSAFE_OVERRIDES: not valid JSON (${err instanceof Error ? err.message : String(err)})`,
-    );
+    throw new Error(`invalid UNSAFE_OVERRIDES: not valid JSON (${errorMessage(err)})`);
   }
 
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {

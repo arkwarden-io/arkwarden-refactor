@@ -41,6 +41,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { decodeJwtExpMs, parseCodexAuthBody } from "#app/utils/agent/codexOAuth";
 import { log } from "#app/utils/cli";
 
@@ -188,7 +189,7 @@ function bootstrapInfraweaverDataDir(): void {
     });
   } catch (err) {
     throw new Error(
-      `failed to bootstrap ${INFRAWEAVER_DATA_DIR} (required for codex auth in CI): ${err instanceof Error ? err.message : String(err)}. ` +
+      `failed to bootstrap ${INFRAWEAVER_DATA_DIR} (required for codex auth in CI): ${errorMessage(err)}. ` +
         `the MCP shell's mount-namespace sandbox cannot protect the auth file when it lives under $HOME, ` +
         `and silently falling back would leave the auth file unprotected. ` +
         `passwordless sudo is required for codex auth on this runner — either configure it, or remove ` +

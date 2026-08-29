@@ -3,6 +3,7 @@ import {
   getDiffCoverageBreakdown,
   renderDiffCoverageBreakdown,
 } from "@infraweaver-io/ci/diffCoverage";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { retry } from "@infraweaver-io/core/retry";
 import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
@@ -707,7 +708,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         // we surface a dedicated message that tells the agent to wait-and-
         // retry or fall back to a body-only review.
         if (isTransientReviewError(err)) {
-          const rawMsg = err instanceof Error ? err.message : String(err);
+          const rawMsg = errorMessage(err);
           throw new Error(
             `GitHub returned a transient 422 "internal error" on the reviews endpoint after ${TRANSIENT_REVIEW_RETRY_DELAYS_MS.length + 1} attempts. ` +
               `This is a GitHub-side issue, not a problem with your review content. ` +
@@ -731,7 +732,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         // blocks, etc. include the verbatim GitHub error so the agent can
         // diagnose non-anchor 422s without us having to enumerate every
         // possible GitHub validation rule.
-        const rawMsg = err instanceof Error ? err.message : String(err);
+        const rawMsg = errorMessage(err);
         const checkoutRef = formatMcpToolRef(ctx.agentId, "checkout_pr");
         throw new Error(
           `GitHub rejected the review with 422 even after pre-validation. ` +
@@ -948,7 +949,7 @@ export async function clearStrandedPendingReview(
       // surface at info so operators not running at debug still see that
       // recovery was attempted (and why) before the original 422 bubbles up.
       log.info(
-        `» listReviews failed during pending-review cleanup, surfacing original 422: ${listErr instanceof Error ? listErr.message : String(listErr)}`,
+        `» listReviews failed during pending-review cleanup, surfacing original 422: ${errorMessage(listErr)}`,
       );
       throw originalErr;
     });
@@ -1079,7 +1080,7 @@ async function createAndSubmitWithFooter(
       log.debug(`» deleted leftover pending review ${pending.data.id} after failure`);
     } catch (cleanupErr) {
       log.debug(
-        `» failed to delete pending review ${pending.data.id}: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
+        `» failed to delete pending review ${pending.data.id}: ${errorMessage(cleanupErr)}`,
       );
     }
     throw err;

@@ -28,6 +28,7 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import arg from "arg";
 import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import {
@@ -148,8 +149,7 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
   try {
     parsed = parseAssessArgs(params.args);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`${message}\n`);
+    console.error(`${errorMessage(error)}\n`);
     printAssessUsage({ stream: console.error, prog: params.prog });
     process.exit(ASSESS_EXIT.USAGE);
   }

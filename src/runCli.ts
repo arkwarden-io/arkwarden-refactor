@@ -27,6 +27,10 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
 // despite their pin. Exact-pinning makes the executed code match the vetted ref.
 const FALLBACK_PACKAGE_SPEC = `${PRODUCT_SLUG}@${actionPackageJson.version}`;
 
+// Deliberately NOT `errorMessage` from `@infraweaver-io/core/errors`: this file
+// is on `src/entry.ts`'s import graph, which GHA runs straight from the action
+// checkout before any node_modules exists, so every import here must be stdlib
+// or path-relative. `pnpm check:entrypoints` enforces that.
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

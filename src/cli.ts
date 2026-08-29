@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import arg from "arg";
 import pc from "picocolors";
 import { PRODUCT_SLUG } from "#app/brand";
@@ -51,8 +52,7 @@ async function run(): Promise<void> {
   try {
     globalParsed = parseGlobalArgs(rawArgs);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    exitWithUsageError(message);
+    exitWithUsageError(errorMessage(error));
   }
 
   if (globalParsed["--version"]) {
@@ -122,7 +122,6 @@ async function run(): Promise<void> {
 try {
   await run();
 } catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(pc.red(message));
+  console.error(pc.red(errorMessage(error)));
   process.exit(1);
 }

@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import arg from "arg";
 import { PRODUCT_SLUG } from "#app/brand";
 import { startLocalMcpServer } from "#app/mcp/localServer";
@@ -70,8 +71,7 @@ export async function runMcpCli(params: McpCliParams): Promise<void> {
   try {
     parsed = parseMcpArgs(params.args);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`${message}\n`);
+    console.error(`${errorMessage(error)}\n`);
     printMcpUsage({ stream: console.error, prog: params.prog });
     process.exit(1);
   }

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
@@ -166,9 +167,7 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
       dist = registryData.versions?.[resolvedVersion]?.dist;
       log.debug(`» resolved to version ${resolvedVersion}`);
     } catch (error) {
-      log.warning(
-        `Failed to resolve version from registry: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      log.warning(`Failed to resolve version from registry: ${errorMessage(error)}`);
       throw error;
     }
   }

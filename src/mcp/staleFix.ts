@@ -1,3 +1,4 @@
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { type } from "arktype";
 import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
@@ -334,7 +335,7 @@ async function readChecksState(
     }
     return { state: "passing", failingCheckSuiteId: null };
   } catch (e) {
-    log.info(`» checks read skipped for ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : e}`);
+    log.info(`» checks read skipped for ${sha.slice(0, 7)}: ${errorMessage(e)}`);
     return UNKNOWN_CHECKS;
   }
 }
@@ -466,7 +467,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
         } catch (e) {
           errors.push({
             number: pr.number,
-            error: e instanceof Error ? e.message : String(e),
+            error: errorMessage(e),
           });
         }
       }

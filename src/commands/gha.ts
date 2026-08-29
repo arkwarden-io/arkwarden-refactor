@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import * as core from "@actions/core";
+import { errorMessage, errorMessageOr } from "@infraweaver-io/core/errors";
 import arg from "arg";
 import { main } from "#app/main";
 import { acquireInstallationToken, revokeInstallationToken } from "#app/utils/github/token";
@@ -24,8 +25,7 @@ async function runMain(): Promise<void> {
       throw new Error(result.error || "agent execution failed");
     }
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : "unknown error occurred";
-    core.setFailed(`action failed: ${errorMessage}`);
+    core.setFailed(`action failed: ${errorMessageOr(error, "unknown error occurred")}`);
   }
 }
 
@@ -116,8 +116,7 @@ export async function runCli(params: GhaCliParams): Promise<void> {
   try {
     parsed = parseGhaArgs(params.args);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`${message}\n`);
+    console.error(`${errorMessage(error)}\n`);
     printGhaUsage({ stream: console.error, prog: params.prog });
     process.exit(1);
   }
@@ -146,8 +145,7 @@ export async function runCli(params: GhaCliParams): Promise<void> {
   try {
     tokenParsed = parseGhaTokenArgs(positional.slice(1));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`${message}\n`);
+    console.error(`${errorMessage(error)}\n`);
     printGhaTokenUsage({ stream: console.error, prog: params.prog });
     process.exit(1);
   }
@@ -182,7 +180,6 @@ export async function run(args: string[]) {
       await runMain();
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    core.setFailed(message);
+    core.setFailed(errorMessage(error));
   }
 }

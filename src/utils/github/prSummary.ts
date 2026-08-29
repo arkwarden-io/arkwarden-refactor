@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { SUMMARY_FILE } from "#app/brand";
 import type { ToolContext } from "#app/mcp/server";
 import { log } from "#app/utils/cli";
@@ -143,6 +144,6 @@ export async function persistSummary(ctx: ToolContext): Promise<void> {
     return;
   }
   await patchWorkflowRunFields(ctx, { summarySnapshot: snapshot }).catch((err) => {
-    log.debug(`pr summary persist failed: ${err instanceof Error ? err.message : String(err)}`);
+    log.debug(`pr summary persist failed: ${errorMessage(err)}`);
   });
 }

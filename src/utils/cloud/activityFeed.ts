@@ -1,3 +1,4 @@
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 import { githubContext } from "#app/utils/env";
@@ -117,9 +118,7 @@ export function emitActivity(
   }).catch((error: unknown) => {
     // Debug, not warn: a dropped progress line is not a problem the operator can
     // or should act on, and a warning per event would drown the log it decorates.
-    log.debug(
-      `» activity feed post failed (ignored): ${error instanceof Error ? error.message : String(error)}`,
-    );
+    log.debug(`» activity feed post failed (ignored): ${errorMessage(error)}`);
   });
   return seq;
 }

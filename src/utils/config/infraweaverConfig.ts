@@ -28,6 +28,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { parse as parseYaml } from "yaml";
 import { CONFIG_FILE, CONFIG_FILE_JSON, CONFIG_FILE_YAML } from "#app/brand";
 import { log } from "#app/utils/cli";
@@ -115,20 +116,18 @@ export function parseInfraweaverConfig(
     try {
       doc = JSON.parse(raw);
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
       return {
         values: {},
-        warnings: [`${label} is not valid JSON — ignored (${detail})`],
+        warnings: [`${label} is not valid JSON — ignored (${errorMessage(err)})`],
       };
     }
   } else {
     try {
       doc = parseYaml(raw);
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
       return {
         values: {},
-        warnings: [`${label} is not valid YAML — ignored (${detail})`],
+        warnings: [`${label} is not valid YAML — ignored (${errorMessage(err)})`],
       };
     }
   }

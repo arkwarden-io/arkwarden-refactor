@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as core from "@actions/core";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { parseRetryAfter, retry } from "@infraweaver-io/core/retry";
 import type {
   Posture as CloudPosture,
@@ -485,6 +486,6 @@ export async function reportToCloud(input: {
     }
     log.info(`» reported ${body.findings.length} finding(s) to ${PRODUCT_NAME} Cloud`);
   } catch (error) {
-    log.warning(`cloud report failed: ${error instanceof Error ? error.message : String(error)}`);
+    log.warning(`cloud report failed: ${errorMessage(error)}`);
   }
 }

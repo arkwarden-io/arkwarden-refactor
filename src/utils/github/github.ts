@@ -2,6 +2,7 @@ import { createSign } from "node:crypto";
 import { rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { retry } from "@infraweaver-io/core/retry";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
@@ -389,9 +390,7 @@ const findInstallationId = async (
   const detail =
     lastError === undefined
       ? ""
-      : ` Last error while probing ${installations.length} installation(s): ${
-          lastError instanceof Error ? lastError.message : String(lastError)
-        }`;
+      : ` Last error while probing ${installations.length} installation(s): ${errorMessage(lastError)}`;
   throw new Error(
     `No installation found with access to ${repoOwner}/${repoName}. ` +
       `Ensure the GitHub App is installed on the target repository.${detail}`,

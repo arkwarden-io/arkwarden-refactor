@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
@@ -97,7 +98,7 @@ export function TerraformEmitCostTool(ctx: LocalToolContext) {
       } catch (e) {
         return skipResult(
           "cost_write_failed",
-          `could not write the cost artifact to ${target}: ${e instanceof Error ? e.message : String(e)}`,
+          `could not write the cost artifact to ${target}: ${errorMessage(e)}`,
           { key: "found", reasonKey: "reason", extra: { items: [], providers: [] } },
         );
       }

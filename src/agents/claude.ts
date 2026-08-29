@@ -23,6 +23,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { ThinkingTimer } from "@infraweaver-io/core/timer";
 import {
   BEDROCK_MODEL_ID_ENV,
@@ -875,9 +876,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     try {
       (handler as (e: ClaudeEvent) => void)(event);
     } catch (err) {
-      log.info(
-        `» ${params.label} handler for type=${event.type} threw: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.info(`» ${params.label} handler for type=${event.type} threw: ${errorMessage(err)}`);
     }
   };
 
@@ -1069,7 +1068,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   } catch (error) {
     params.todoTracker?.cancel();
     const duration = performance.now() - startTime;
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     const isActivityTimeout =
       error instanceof SpawnTimeoutError && error.code === SPAWN_ACTIVITY_TIMEOUT_CODE;
 
@@ -1077,11 +1076,11 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     // the hang diagnosis ("N events processed before the hang") would misdirect
     // the operator into looking for a stall that never happened.
     if (error instanceof TokenQuotaExceededError || error instanceof CostQuotaExceededError) {
-      log.info(`» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${errorMessage}`);
+      log.info(`» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${message}`);
       return {
         success: false,
         output: finalOutput || output.toString(),
-        error: errorMessage,
+        error: message,
         usage: buildUsage(),
         sessionId,
       };
@@ -1095,7 +1094,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
         : `${eventCount} events were processed before the hang`;
 
     log.info(
-      `» ${params.label} ${isActivityTimeout ? "hung" : "failed"} after ${(duration / 1000).toFixed(1)}s: ${errorMessage}`,
+      `» ${params.label} ${isActivityTimeout ? "hung" : "failed"} after ${(duration / 1000).toFixed(1)}s: ${message}`,
     );
     log.info(`» diagnosis: ${diagnosis}`);
     if (stderrContext)
@@ -1106,7 +1105,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     return {
       success: false,
       output: finalOutput || output.toString(),
-      error: `${errorMessage} [${diagnosis}]`,
+      error: `${message} [${diagnosis}]`,
       usage: buildUsage(),
       sessionId,
     };
@@ -1289,7 +1288,7 @@ function installManagedSettings(params: ManagedSettingsParams): void {
     // could execute and Read(/proc/self/environ) could exfiltrate API keys.
     // A CI run that cannot install this layer must not start.
     throw new Error(
-      `failed to install managed settings (the bypass-immune security layer) — refusing to run without it: ${err instanceof Error ? err.message : String(err)}`,
+      `failed to install managed settings (the bypass-immune security layer) — refusing to run without it: ${errorMessage(err)}`,
     );
   }
 }

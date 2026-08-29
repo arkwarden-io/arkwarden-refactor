@@ -3,6 +3,7 @@ import { statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { countLines, createDiffCoverageState } from "@infraweaver-io/ci/diffCoverage";
 import { $git, $gitFetchWithDeepen } from "@infraweaver-io/ci/gitAuth";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { retry } from "@infraweaver-io/core/retry";
 import { $ } from "@infraweaver-io/sandbox/shell";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
@@ -252,9 +253,7 @@ async function createTempBranch(params: CreateTempBranchParams) {
         });
         log.debug(`» deleted temp branch ${params.ref}`);
       } catch (e) {
-        log.debug(
-          `» failed to delete temp branch ${params.ref}: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        log.debug(`» failed to delete temp branch ${params.ref}: ${errorMessage(e)}`);
       }
     },
   };
@@ -287,7 +286,7 @@ async function ensureBeforeShaReachable(params: EnsureBeforeShaParams): Promise<
     log.debug(`» fetched before_sha via temp branch ${tempBranch}`);
     return true;
   } catch (e) {
-    log.debug(`» failed to fetch before_sha: ${e instanceof Error ? e.message : String(e)}`);
+    log.debug(`» failed to fetch before_sha: ${errorMessage(e)}`);
     return false;
   }
 }
@@ -328,9 +327,7 @@ function cleanupStaleGitLocks(): void {
       unlinkSync(relPath);
       log.warning(`» removed stale ${relPath} from prior run`);
     } catch (e) {
-      log.debug(
-        `» failed to remove stale ${relPath}: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      log.debug(`» failed to remove stale ${relPath}: ${errorMessage(e)}`);
     }
   }
 }
@@ -762,7 +759,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
           );
         }
       } catch (err) {
-        log.warning(`» change impact skipped: ${err instanceof Error ? err.message : String(err)}`);
+        log.warning(`» change impact skipped: ${errorMessage(err)}`);
       }
     }
 
@@ -811,9 +808,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
       });
     } catch (err) {
       commitLogUnavailable = true;
-      log.debug(
-        `» unable to compute commit metadata for ${baseRange}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.debug(`» unable to compute commit metadata for ${baseRange}: ${errorMessage(err)}`);
     }
     const commitLogTruncated = commitCount > COMMIT_LOG_MAX;
 

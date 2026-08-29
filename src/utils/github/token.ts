@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import * as core from "@actions/core";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import type { PushPermission } from "#app/external";
 import { log } from "#app/utils/cli";
@@ -273,8 +274,6 @@ export async function revokeGitHubInstallationToken(token: string): Promise<void
     });
     log.debug("» installation token revoked");
   } catch (error) {
-    log.info(
-      `Failed to revoke installation token: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    log.info(`Failed to revoke installation token: ${errorMessage(error)}`);
   }
 }

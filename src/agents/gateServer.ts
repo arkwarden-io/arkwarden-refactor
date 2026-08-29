@@ -23,6 +23,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import {
   buildLearningsReflectionPrompt,
   buildPostRunPrompt,
@@ -139,8 +140,7 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
         }
         send('{"block":false}');
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        log.warning(`» gate-server handler error: ${msg}`);
+        log.warning(`» gate-server handler error: ${errorMessage(err)}`);
         // never block claude on a server-side fault — allow the stop and
         // let the harness's terminal hard-fail path own the decision.
         send('{"block":false}');

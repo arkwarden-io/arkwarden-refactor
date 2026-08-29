@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import type { Agent } from "#app/agents/shared";
 import { findDanglingPromptToolRefs } from "#app/external";
@@ -257,7 +258,7 @@ export async function armToolPlane(params: {
       onExitSignal(() => persistLearnings(ctxForExit));
     } catch (err) {
       log.warning(
-        `» learnings seed failed: ${err instanceof Error ? err.message : String(err)} — continuing without learnings file`,
+        `» learnings seed failed: ${errorMessage(err)} — continuing without learnings file`,
       );
     }
   } else {

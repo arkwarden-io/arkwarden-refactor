@@ -2,6 +2,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { $ } from "@infraweaver-io/sandbox/shell";
 import { BOT_EMAIL, BOT_LOGIN, PRODUCT_SLUG } from "#app/brand";
 import type { ShellPermission } from "#app/external";
@@ -196,9 +197,7 @@ export function removeIncludeIfEntries(repoDir: string): void {
         env,
       });
     } catch (error) {
-      log.debug(
-        `» failed to unset ${key}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      log.debug(`» failed to unset ${key}: ${errorMessage(error)}`);
     }
   }
   if (seen.size > 0)
@@ -282,7 +281,7 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
   } catch (error) {
     // If git config fails, log warning but don't fail the action
     // This can happen if we're not in a git repo or git isn't available
-    log.info(`Failed to set git config: ${error instanceof Error ? error.message : String(error)}`);
+    log.info(`Failed to set git config: ${errorMessage(error)}`);
   }
 
   // 2. setup authentication

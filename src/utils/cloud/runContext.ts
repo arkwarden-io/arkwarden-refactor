@@ -1,3 +1,4 @@
+import { errorMessageOr } from "@infraweaver-io/core/errors";
 import { PRODUCT_NAME, TOKEN_PREFIX } from "#app/brand";
 import type { PushPermission, ShellPermission } from "#app/external";
 import { log } from "#app/utils/cli";
@@ -262,6 +263,6 @@ export async function fetchRunContext(params: {
     };
   } catch (err) {
     clearTimeout(timeoutId);
-    return fellBackToDefaults(err instanceof Error ? err.message : "request failed");
+    return fellBackToDefaults(errorMessageOr(err, "request failed"));
   }
 }

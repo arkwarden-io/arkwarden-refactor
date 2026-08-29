@@ -11,8 +11,7 @@
 import { type EidasSeal, eidasSealFor as sharedEidasSealFor } from "@infraweaver-io/attest/eidas";
 import { SIGNING_KEY_ENV, type SignatureMetadata } from "#app/mcp/terraform/signing";
 
-export type { EidasSeal, EidasSealLevel } from "@infraweaver-io/attest/eidas";
-export { grantsEuPresumption } from "@infraweaver-io/attest/eidas";
+export type { EidasSeal } from "@infraweaver-io/attest/eidas";
 
 /** Declare the eIDAS assurance level for a bundle, naming this product's
  *  signing-key env var in the unsigned-case text. */

@@ -1,3 +1,4 @@
+import { errorMessage } from "@infraweaver-io/core/errors";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   SPAWN_TIMEOUT_CODE,
@@ -140,7 +141,7 @@ export async function executeLifecycleHook(
             `ask the repo owner to simplify the hook (e.g. move long-running work out of the hook, add caching, or split it).`,
         };
       } else {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = errorMessage(err);
         result = {
           failure: { kind: "spawn", spawnError: msg },
           warning:

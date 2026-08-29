@@ -1,4 +1,5 @@
 import { recordDiffReadFromToolUse } from "@infraweaver-io/ci/diffCoverage";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import {
   createCostQuota,
   RUN_COST_QUOTA_INPUT,
@@ -150,9 +151,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
         // fire and forget — the server's dispose is idempotent so the
         // `await using` cleanup at block exit is still safe.
         params.stopToolPlane().catch((err) => {
-          log.debug(
-            `mcp server stop after inner kill failed: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          log.debug(`mcp server stop after inner kill failed: ${errorMessage(err)}`);
         });
         activityTimeout.forceReject(
           "agent still pending 5min after inner activity kill — forcing exit",

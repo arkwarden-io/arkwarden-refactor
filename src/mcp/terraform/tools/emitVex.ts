@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -103,7 +104,7 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
           log.info(`» terraform_emit_vex: keyless Sigstore attestation → ${keylessBundleFile}`);
         } catch (e) {
           log.warning(
-            `» terraform_emit_vex: keyless signing failed (VEX still emitted): ${e instanceof Error ? e.message : String(e)}`,
+            `» terraform_emit_vex: keyless signing failed (VEX still emitted): ${errorMessage(e)}`,
           );
         }
       }

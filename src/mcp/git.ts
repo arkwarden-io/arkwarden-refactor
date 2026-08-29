@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { $git, $gitFetchWithDeepen } from "@infraweaver-io/ci/gitAuth";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { $ } from "@infraweaver-io/sandbox/shell";
 import { regex } from "arkregex";
 import { type } from "arktype";
@@ -314,9 +315,7 @@ async function pushWithRetry(
         try {
           refreshed = await refreshGitToken(currentToken);
         } catch (refreshErr) {
-          log.warning(
-            `push token re-mint failed: ${refreshErr instanceof Error ? refreshErr.message : String(refreshErr)}`,
-          );
+          log.warning(`push token re-mint failed: ${errorMessage(refreshErr)}`);
           throw err;
         }
         currentToken = refreshed;

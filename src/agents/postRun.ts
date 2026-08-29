@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   SPAWN_TIMEOUT_CODE,
@@ -121,9 +122,8 @@ export async function executeStopHook(script: string): Promise<StopHookFailure |
     const isTimeout =
       err instanceof SpawnTimeoutError &&
       (err.code === SPAWN_TIMEOUT_CODE || err.code === SPAWN_ACTIVITY_TIMEOUT_CODE);
-    const msg = err instanceof Error ? err.message : String(err);
     log.warning(
-      `stop hook ${isTimeout ? "timed out" : "failed to spawn"}: ${msg} — skipping retry`,
+      `stop hook ${isTimeout ? "timed out" : "failed to spawn"}: ${errorMessage(err)} — skipping retry`,
     );
     return null;
   }

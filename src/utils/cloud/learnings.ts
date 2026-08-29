@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { LEARNINGS_FILE } from "#app/brand";
 import type { ToolContext } from "#app/mcp/server";
 import { log } from "#app/utils/cli";
@@ -131,6 +132,6 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
     }
     log.info("» learnings updated");
   } catch (err) {
-    log.warning(`learnings persist failed: ${err instanceof Error ? err.message : String(err)}`);
+    log.warning(`learnings persist failed: ${errorMessage(err)}`);
   }
 }

@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { SARIF_FILE } from "#app/brand";
@@ -86,7 +87,7 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       } catch (e) {
         return skipResult(
           "sarif_write_failed",
-          `could not write SARIF to ${target}: ${e instanceof Error ? e.message : String(e)}`,
+          `could not write SARIF to ${target}: ${errorMessage(e)}`,
         );
       }
       // record the agent-emitted path so the end-of-run findings-output safety

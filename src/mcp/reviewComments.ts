@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { isTransientServerError, retry } from "@infraweaver-io/core/retry";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
@@ -993,9 +994,7 @@ async function assertThreadInScope(ctx: GitHubToolContext, threadId: string): Pr
     }>(REVIEW_THREAD_PR_QUERY, { id: threadId });
     prNumber = lookup.node?.pullRequest?.number;
   } catch (e) {
-    log.debug(
-      `resolve_review_thread scope lookup failed (allowing): ${e instanceof Error ? e.message : String(e)}`,
-    );
+    log.debug(`resolve_review_thread scope lookup failed (allowing): ${errorMessage(e)}`);
     return;
   }
   if (typeof prNumber === "number") {

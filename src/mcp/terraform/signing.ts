@@ -23,13 +23,7 @@ import {
 import { ENV_PREFIX } from "#app/brand";
 
 export type { SignatureMetadata, SigningKey } from "@infraweaver-io/attest/signing";
-export {
-  publicKeyFingerprint,
-  SIGNATURE_ALGORITHM,
-  signatureMetadata,
-  signBytes,
-  verifyBytes,
-} from "@infraweaver-io/attest/signing";
+export { signatureMetadata, signBytes, verifyBytes } from "@infraweaver-io/attest/signing";
 
 /** Env var carrying the base64-encoded PKCS#8 Ed25519 private key PEM. */
 export const SIGNING_KEY_ENV = `${ENV_PREFIX}SIGNING_KEY`;

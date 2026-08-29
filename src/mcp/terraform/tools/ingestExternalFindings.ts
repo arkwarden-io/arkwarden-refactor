@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -99,10 +100,7 @@ export function IngestExternalFindingsTool(ctx: LocalToolContext) {
       } catch (error) {
         // A refused path is a named skip like every other unusable feed, not a
         // tool error: the run must not die because a link points outside.
-        return unusableFeed(
-          "external_findings_outside_workspace",
-          error instanceof Error ? error.message : String(error),
-        );
+        return unusableFeed("external_findings_outside_workspace", errorMessage(error));
       }
       // size gate BEFORE the read: the feed is untrusted input and JSON.parse
       // needs the whole string in memory — refuse oversized feeds by name.

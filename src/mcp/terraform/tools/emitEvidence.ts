@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -173,7 +174,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
             );
           } catch (e) {
             log.warning(
-              `» terraform_emit_evidence: keyless signing failed (evidence still emitted): ${e instanceof Error ? e.message : String(e)}`,
+              `» terraform_emit_evidence: keyless signing failed (evidence still emitted): ${errorMessage(e)}`,
             );
           }
         }

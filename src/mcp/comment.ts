@@ -3,6 +3,7 @@ import {
   deleteProgressCommentApi,
   updateProgressComment,
 } from "@infraweaver-io/ci/progressComment";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { type } from "arktype";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
@@ -175,9 +176,7 @@ async function assertCommentInScope(ctx: GitHubWriteToolContext, commentId: numb
     });
     issueNumber = issueNumberFromUrl(data.issue_url);
   } catch (e) {
-    log.debug(
-      `edit_issue_comment scope lookup failed (allowing): ${e instanceof Error ? e.message : String(e)}`,
-    );
+    log.debug(`edit_issue_comment scope lookup failed (allowing): ${errorMessage(e)}`);
     return;
   }
   if (issueNumber !== undefined) {

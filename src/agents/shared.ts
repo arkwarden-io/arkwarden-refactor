@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import type { RunCostQuota } from "@infraweaver-io/models/costQuota";
 import type { RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
 import { type AgentUsage, formatCostUsd } from "@infraweaver-io/models/usage";
@@ -39,9 +40,7 @@ export function getGitStatus(): string {
     // agent-spawned process) is otherwise indistinguishable from a clean tree,
     // silently disabling the dirty-tree gate — surface it so a lost-work run
     // can be diagnosed.
-    log.warning(
-      `git status failed — dirty-tree gate skipped for this check: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.warning(`git status failed — dirty-tree gate skipped for this check: ${errorMessage(err)}`);
     return "";
   }
 }

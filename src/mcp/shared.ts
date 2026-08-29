@@ -1,3 +1,4 @@
+import { errorMessage } from "@infraweaver-io/core/errors";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { FastMCP, Tool } from "fastmcp";
 import { isGeminiRouted, sanitizeToolForGemini } from "#app/mcp/geminiSanitizer";
@@ -64,12 +65,11 @@ export const handleToolSuccess = (data: Record<string, any> | string): ToolResul
 };
 
 export const handleToolError = (error: unknown): ToolResult => {
-  const errorMessage = error instanceof Error ? error.message : String(error);
   return {
     content: [
       {
         type: "text",
-        text: `Error: ${errorMessage}`,
+        text: `Error: ${errorMessage(error)}`,
       },
     ],
     isError: true,
@@ -91,9 +91,8 @@ export const execute = <T, R extends Record<string, any> | string>(
       const result = await fn(params);
       return handleToolSuccess(result);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
       const prefix = toolName ? `[${toolName}]` : "tool";
-      log.info(`${prefix} error: ${errorMessage}`);
+      log.info(`${prefix} error: ${errorMessage(error)}`);
       log.debug(`${prefix} params: ${formatJsonValue(params)}`);
       return handleToolError(error);
     }

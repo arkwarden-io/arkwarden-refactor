@@ -3,6 +3,7 @@ import "#app/mcp/arkConfig";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { FastMCP } from "fastmcp";
 import { type AgentId, infraweaverMcpName } from "#app/external";
 import { TerraformAssessTool } from "#app/mcp/assess";
@@ -164,13 +165,8 @@ function isPortAvailable(port: number): Promise<boolean> {
   });
 }
 
-function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
-}
-
 function isAddressInUse(error: unknown): boolean {
-  const message = getErrorMessage(error).toLowerCase();
+  const message = errorMessage(error).toLowerCase();
   return message.includes("eaddrinuse") || message.includes("address already in use");
 }
 
@@ -430,7 +426,7 @@ async function selectMcpPort(
     }
   }
 
-  const message = getErrorMessage(lastError);
+  const message = errorMessage(lastError);
   throw new Error(
     `could not find available mcp port starting at ${mcpPortStart} (last error: ${message})`,
   );

@@ -2,6 +2,7 @@
 
 import { setGitAuthServer } from "@infraweaver-io/ci/gitAuth";
 import { startGitAuthServer } from "@infraweaver-io/ci/gitAuthServer";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { killTrackedChildren } from "@infraweaver-io/sandbox/subprocess";
 import { PRODUCT_SLUG } from "#app/brand";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
@@ -224,16 +225,20 @@ export async function main(): Promise<MainResult> {
       silent: payload.event.silent ?? false,
     });
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : "unknown error occurred";
+    // NOT `errorMessage()` from @infraweaver-io/core/errors: this string is
+    // both classified by `renderRunError` (startsWith/substring matches) and
+    // published verbatim into the job summary and the PR comment, so widening
+    // it is a copy change, not a mechanical swap.
+    const message = error instanceof Error ? error.message : "unknown error occurred";
     progressCallbackDisabled = true;
     teardown.todoTracker?.cancel();
     killTrackedChildren();
-    log.error(errorMessage);
+    log.error(message);
 
     // classify (BillingError reclassification + hang detection + API-key auth
     // detection) and render to {summary, comment} markdown bodies.
     const rendered = renderRunError({
-      errorMessage,
+      errorMessage: message,
       repo: runContext.repo,
       agentDiagnostic: toolState.agentDiagnostic,
     });
@@ -243,7 +248,7 @@ export async function main(): Promise<MainResult> {
     // dashboard would show a run stuck mid-progress forever, which reads as
     // "still going" rather than "this failed" — the more misleading of the two.
     if (toolContext) {
-      emitActivity(toolContext, { phase: "failed", message: errorMessage });
+      emitActivity(toolContext, { phase: "failed", message });
       // Handled failure IS a closed trail — the hook stands down.
       markRunTerminalReported();
     }
@@ -256,7 +261,7 @@ export async function main(): Promise<MainResult> {
 
     return {
       success: false,
-      error: errorMessage,
+      error: message,
     };
   } finally {
     teardown.activityTimeout?.stop();
@@ -272,9 +277,7 @@ export async function main(): Promise<MainResult> {
       try {
         await writeGitHubUsageSummaryToFile(usageSummaryPath);
       } catch (err) {
-        log.debug(
-          `failed to write usage summary to ${usageSummaryPath}: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        log.debug(`failed to write usage summary to ${usageSummaryPath}: ${errorMessage(err)}`);
       }
     }
 

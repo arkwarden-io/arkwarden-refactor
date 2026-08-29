@@ -50,6 +50,7 @@ import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as core from "@actions/core";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { BEDROCK_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
 import { CostQuotaExceededError, type RunCostQuota } from "@infraweaver-io/models/costQuota";
 import { type RunTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
@@ -611,7 +612,7 @@ export async function consumeEvents(ctx: RunnerContext, signal: AbortSignal): Pr
           await dispatchEvent(ctx, event);
         } catch (err) {
           log.debug(
-            `» event dispatch threw for type=${(event as { type?: string }).type ?? "?"}: ${err instanceof Error ? err.message : String(err)}`,
+            `» event dispatch threw for type=${(event as { type?: string }).type ?? "?"}: ${errorMessage(err)}`,
           );
         }
       }
@@ -619,9 +620,7 @@ export async function consumeEvents(ctx: RunnerContext, signal: AbortSignal): Pr
       log.debug("» opencode event stream ended — resubscribing");
     } catch (err) {
       if (signal.aborted) return;
-      log.warning(
-        `» opencode event stream dropped: ${err instanceof Error ? err.message : String(err)} — reconnecting`,
-      );
+      log.warning(`» opencode event stream dropped: ${errorMessage(err)} — reconnecting`);
     }
     const delayMs =
       SSE_RECONNECT_DELAYS_MS[Math.min(reconnectAttempt, SSE_RECONNECT_DELAYS_MS.length - 1)] ??
@@ -913,7 +912,7 @@ async function logUnseenToolCalls(ctx: RunnerContext): Promise<void> {
       }
     }
   } catch (err) {
-    log.debug(`» logUnseenToolCalls failed: ${err instanceof Error ? err.message : String(err)}`);
+    log.debug(`» logUnseenToolCalls failed: ${errorMessage(err)}`);
   }
 }
 
@@ -1002,7 +1001,7 @@ export async function runPromptTurn(
         networkError = "opencode prompt returned neither data nor error";
       }
     } catch (err) {
-      networkError = err instanceof Error ? err.message : String(err);
+      networkError = errorMessage(err);
     }
     const delayMs = PROMPT_TRANSPORT_RETRY_DELAYS_MS[attempt];
     if (!networkError || params.signal.aborted || delayMs === undefined) break;
@@ -1150,9 +1149,7 @@ async function aggregateTurnUsage(
         sessionBillable,
       );
     } catch (err) {
-      log.debug(
-        `» aggregateTurnUsage failed for session ${sessionID}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.debug(`» aggregateTurnUsage failed for session ${sessionID}: ${errorMessage(err)}`);
     }
   }
 
@@ -1316,9 +1313,7 @@ export function startInnerActivityWatchdog(params: {
     try {
       params.ctx.onActivityTimeout?.();
     } catch (err) {
-      log.debug(
-        `inner activity callback threw: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.debug(`inner activity callback threw: ${errorMessage(err)}`);
     }
   }, 5_000);
   id.unref?.();
@@ -1576,9 +1571,7 @@ export const opencode = agent({
         // SSE stream breakage during cleanup is expected; only surface during
         // active operation.
         if (!runController.signal.aborted) {
-          log.warning(
-            `» opencode event subscription ended: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          log.warning(`» opencode event subscription ended: ${errorMessage(err)}`);
         }
       });
 
@@ -1704,9 +1697,7 @@ export const opencode = agent({
       }
     } finally {
       await server.close().catch((err) => {
-        log.debug(
-          `opencode server close failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        log.debug(`opencode server close failed: ${errorMessage(err)}`);
       });
       await dispatcher.close().catch(() => {});
     }
@@ -1731,12 +1722,12 @@ export async function runTurnGuarded(
   try {
     return await fn();
   } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    log.info(`» ${ctx.label} turn failed: ${errorMessage}`);
+    const message = errorMessage(err);
+    log.info(`» ${ctx.label} turn failed: ${message}`);
     return {
       success: false,
       output: ctx.currentTurn?.finalText ?? "",
-      error: errorMessage,
+      error: message,
     };
   }
 }

@@ -6,6 +6,7 @@ import { closeSync, openSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
@@ -519,9 +520,7 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         // a kill failure is logged instead of becoming a silent unhandled rejection.
         // The exit race still resolves the call either way.
         void killProcessGroup(proc).catch((err) => {
-          log.warning(
-            `shell timeout: failed to kill process group: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          log.warning(`shell timeout: failed to kill process group: ${errorMessage(err)}`);
         });
       }, timeout);
 

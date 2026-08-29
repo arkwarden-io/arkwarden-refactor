@@ -1,3 +1,4 @@
+import { errorMessage } from "@infraweaver-io/core/errors";
 import type { AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
@@ -21,10 +22,6 @@ export interface HandleAgentResultParams {
   result: AgentResult;
   toolContext: ToolContext;
   silent: boolean | undefined;
-}
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export async function handleAgentResult(ctx: HandleAgentResultParams): Promise<MainResult> {
@@ -93,7 +90,7 @@ export async function handleAgentResult(ctx: HandleAgentResultParams): Promise<M
       } catch (writeError) {
         // the write itself is failing (auth/permissions) — surface THAT, not
         // the generic "no progress" message, so the real cause isn't masked.
-        const error = `failed to deliver agent result: ${getErrorMessage(writeError)}`;
+        const error = `failed to deliver agent result: ${errorMessage(writeError)}`;
         await reportErrorToComment({ toolState, error, title: "Error" }).catch(() => {});
         return { success: false, error, output: ctx.result.output || "" };
       }

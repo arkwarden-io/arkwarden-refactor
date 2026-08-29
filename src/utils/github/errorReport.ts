@@ -1,4 +1,5 @@
 import { updateProgressComment } from "@infraweaver-io/ci/progressComment";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -79,8 +80,6 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
     ctx.toolState.progressComment = { id: created.data.id, type: "issue" };
     ctx.toolState.wasUpdated = true;
   } catch (error) {
-    log.warning(
-      `[errorReport] fallback comment create failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    log.warning(`[errorReport] fallback comment create failed: ${errorMessage(error)}`);
   }
 }

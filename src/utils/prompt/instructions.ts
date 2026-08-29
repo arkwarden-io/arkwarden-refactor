@@ -5,6 +5,7 @@ import {
   infraweaverMcpName,
   type PayloadEvent,
 } from "#app/external";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import type { Mode } from "#app/modes";
 import { log } from "#app/utils/cli";
@@ -71,9 +72,7 @@ function buildRuntimeContext(ctx: InstructionsContext): string {
   } catch (error) {
     // surface the degradation (git missing / not a repo) at debug rather than
     // silently dropping repo-state the agent is told to trust in its context.
-    log.debug(
-      `git status unavailable for runtime context: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    log.debug(`git status unavailable for runtime context: ${errorMessage(error)}`);
   }
 
   const data: Record<string, unknown> = {
