@@ -7,7 +7,7 @@ import type {
   EquivalenceVerdict as RefactorVerdict,
 } from "@infraweaver-io/report-contract/enums";
 import { RUN_MODES as WIRE_RUN_MODES } from "@infraweaver-io/report-contract/enums";
-import { WIRE_LIMITS } from "@infraweaver-io/report-contract/limits";
+import { capWire, WIRE_LIMITS } from "@infraweaver-io/report-contract/limits";
 import { derivePosture as scorePosture } from "@infraweaver-io/report-contract/posture";
 import { PRODUCT_NAME } from "#app/brand";
 import { CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
@@ -211,22 +211,8 @@ function textualHint(hint: string | null | undefined): string | undefined {
 // asymmetry that makes one shared number worth more than two agreeing ones.
 const WIRE_CAPS = WIRE_LIMITS;
 
-/**
- * Truncate to a cap, leaving a MARKER that truncation happened.
- *
- * A clipped evidence string with no marker reads as the whole finding, which is
- * the same class of quiet wrongness the caps exist to avoid.
- *
- * RETIRE THIS. The package's `capWire` clipped silently when this engine adopted
- * `@infraweaver-io/report-contract@0.1.2`, which is why the fork exists; the
- * marker has since moved into the package. Delete this function and import
- * `capWire` from `@infraweaver-io/report-contract/limits` at the next version
- * bump — the semantics are identical, marker included.
- */
-function capWire(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
+/** `capWire` for an optional field. The truncation itself — marker included —
+ *  is the package's, so there is one truncation semantic rather than two. */
 function capWireOpt(text: string | undefined, max: number): string | undefined {
   return text === undefined ? undefined : capWire(text, max);
 }
