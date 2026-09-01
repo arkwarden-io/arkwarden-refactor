@@ -17,3 +17,12 @@ terraform.tfstate.backup
 # missing on a fresh checkout — the O1 oracle silently proving nothing in CI
 # while passing locally, where the untracked files are still on disk.
 !*/state/**/terraform.tfstate
+
+# ...and everything inside a VENDORED corpus, which is a byte-identical copy of
+# an upstream tree. `provenance.test.ts` hashes every file in it, so a lock file
+# or a state file that upstream ships is part of the artefact, not a local build
+# product — ignoring it made the vendored copy incomplete on a fresh checkout and
+# failed the byte-identical check in CI while passing locally, where the
+# untracked originals are still on disk. Re-vendor to change these; never edit.
+!vendor/**/.terraform.lock.hcl
+!vendor/**/terraform.tfstate

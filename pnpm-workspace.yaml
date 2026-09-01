@@ -44,12 +44,20 @@ overrides:
 # names it. Registry publish timestamps are authoritative, not git tag dates.
 #
 # Live entries (delete once aged out):
-#   @infraweaver-io/{attest@0.1.3,ci@0.1.4,sandbox@0.1.4} — published 2026-08-23T19:00Z
-#   @infraweaver-io/core@0.1.1                            — published 2026-08-23T19:00Z
-#   @infraweaver-io/{crosswalk@1.0.0,report-contract@0.1.2} — published 2026-08-24T07:19Z
-#   @infraweaver-io/policy-spec@1.0.0                     — published 2026-08-24T07:19Z
+#   @infraweaver-io/report-contract@0.1.3 — published 2026-09-01T08:26Z
+#     Reviewed and taken inside its window: first-party, from our own release
+#     pipeline, and the engine currently truncates WRONGLY without it. `capWire`
+#     carries the truncation marker only from 0.1.3 — 0.1.2 clips silently — and
+#     the engine deleted its own marked fork when it adopted the package's. On
+#     0.1.2 an over-long evidence string reaches the dashboard looking like the
+#     whole finding, which is the quiet wrongness the caps exist to prevent.
+#     `cloudReport.test.ts` asserts the marker and fails against 0.1.2.
 #
+# Pruned 2026-09-01 (aged past 24h): the seven @infraweaver-io versions published
+# 2026-08-23/24 — attest@0.1.3, ci@0.1.4, core@0.1.1, crosswalk@1.0.0,
+# policy-spec@1.0.0, report-contract@0.1.2, sandbox@0.1.4. The lockfile still
+# names six of them; they simply no longer need an exemption to install.
 # Pruned 2026-08-24 (aged past 24h): fastmcp@4.16.5, @anthropic-ai/claude-code@2.1.235
 # and its platform binaries, @infraweaver-io/models@0.1.2, and the four
-# @infraweaver-io versions this change replaced.
-minimumReleaseAgeExclude: [ '@infraweaver-io/attest@0.1.3', '@infraweaver-io/ci@0.1.4', '@infraweaver-io/core@0.1.1', '@infraweaver-io/crosswalk@1.0.0', '@infraweaver-io/policy-spec@1.0.0', '@infraweaver-io/report-contract@0.1.2', '@infraweaver-io/sandbox@0.1.4' ]
+# @infraweaver-io versions that change replaced.
+minimumReleaseAgeExclude: [ '@infraweaver-io/report-contract@0.1.3' ]

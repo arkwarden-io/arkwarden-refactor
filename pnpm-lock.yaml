@@ -47,8 +47,8 @@ importers:
         specifier: ^1.0.0
         version: 1.0.0
       '@infraweaver-io/report-contract':
-        specifier: ^0.1.2
-        version: 0.1.2
+        specifier: ^0.1.3
+        version: 0.1.3
       '@infraweaver-io/sandbox':
         specifier: ^0.1.4
         version: 0.1.4
@@ -753,8 +753,8 @@ packages:
     resolution: {integrity: sha512-6aMTCLVaRIrh7kYsSUjDQhR1h+6Sd2/md66py+YwQ5h4ZbfygEpk5yT+IR44MLite19OKhMo0luHPGLr1eaYxg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/policy-spec/1.0.0/cf851222cbfb2f7429ad263af8fa37b9661bbc14}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/report-contract@0.1.2':
-    resolution: {integrity: sha512-IpUienE4CPW+oAywCZgzgCyx3gRT5sbdjSuOqWawUcPWU8pLC1wFlTYQDdai49ONRoawIwr/U+DmaMVKZOi1AA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.1.2/b44f662911e390031c592cd7824b9674f91dab77}
+  '@infraweaver-io/report-contract@0.1.3':
+    resolution: {integrity: sha512-zgALVJ/OS8WYJ2yHZBKzseQD31WRzv4d8UipF29eTxxkzoxtuP7o9/p4J/nidUe4hB/gGXPJQjpKe2CoekoUGw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.1.3/b90989bcdd843eca369444613521907f52d549f3}
     engines: {node: '>=24'}
 
   '@infraweaver-io/sandbox@0.1.4':
@@ -3761,9 +3761,9 @@ snapshots:
   '@infraweaver-io/policy-spec@1.0.0':
     dependencies:
       '@infraweaver-io/crosswalk': 1.0.0
-      '@infraweaver-io/report-contract': 0.1.2
+      '@infraweaver-io/report-contract': 0.1.3
 
-  '@infraweaver-io/report-contract@0.1.2': {}
+  '@infraweaver-io/report-contract@0.1.3': {}
 
   '@infraweaver-io/sandbox@0.1.4':
     dependencies:
