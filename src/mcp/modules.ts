@@ -759,6 +759,14 @@ export function walkFilesBySuffixDetailed(
     } catch {
       return;
     }
+    // SORTED, and it is load-bearing rather than tidiness. `readdirSync` returns
+    // filesystem order, which differs between the ext4 runner and the NTFS
+    // workstation — and this walk is capped. An unsorted walk therefore drops a
+    // DIFFERENT set of files on different hosts, so the extraction detector's
+    // clusters, the candidates its own cap truncates, and the selection reason a
+    // PR ends up stating all vary by machine. The per-candidate ranking is a
+    // total order for exactly this reason; the input it ranks has to be one too.
+    entries.sort((a, b) => a.name.localeCompare(b.name, "en"));
     for (const e of entries) {
       if (out.length >= cap) {
         hitCap = true;
@@ -1097,7 +1105,9 @@ export function collectModuleInterface(cwd: string, moduleDir: string): ModuleIn
     full = cwd;
   }
   try {
-    for (const f of readdirSync(full)) {
+    // sorted: the concatenation stops at a byte cap, so filesystem order decides
+    // WHICH files a large module's interface was read from.
+    for (const f of readdirSync(full).sort((a, b) => a.localeCompare(b, "en"))) {
       if (!f.endsWith(".tf")) continue;
       if (text.length >= MAX_TF_TOTAL_BYTES) break;
       const t = readTextCapped(join(full, f));

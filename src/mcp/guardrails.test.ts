@@ -42,6 +42,7 @@ import {
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
   assertRefactorProofExists,
+  assertThirdPartyAdoptionOptIn,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   DEFAULT_ALLOWED_PATHS,
@@ -391,6 +392,90 @@ describe("refactor equivalence guardrail (never push an unproven refactor)", () 
     expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, uncovered))).toThrow(
       /aws_s3_bucket\.logs/,
     );
+  });
+
+  describe("the one `unverifiable` a plan can settle — a repetition that changed level", () => {
+    // The correct refactor that used to be un-pushable: `for_each` moved onto the
+    // module call, one per-key `moved {}` block for every instance, and a
+    // keys-free proof that cannot confirm the key set is complete without
+    // evaluating `local.buckets`. Terraform's own pure-move plan answers exactly
+    // that question, so it discharges this doubt and no other.
+    const keyedRelevel = {
+      equivalent: false,
+      verdict: "unverifiable" as const,
+      resource_set_equivalent: true,
+      arg_names_equivalent: true,
+      moves_exhaustive: true,
+      moves_detected: 2,
+      validate_passed: true,
+      fmt_clean: true,
+      uncovered_moves: [],
+      reasons: [
+        "the repetition moved between levels — Corroborate with a plan against real state.",
+      ],
+      unsettled_only_keyed_relevel: true,
+    };
+    const withPlan = (
+      refactorEquivalence: ScanSession["refactorEquivalence"],
+      session: Partial<ScanSession> = {},
+    ) =>
+      ({
+        toolState: {
+          selectedMode: REFACTOR_MODE,
+          scanSession: {
+            refactorEquivalence,
+            lastPlanTotals: { to_add: 0, to_change: 0, to_destroy: 0, destructive: 0 },
+            lastPlanPureMove: true,
+            lastPlanFingerprint: CURRENT_TREE,
+            ...session,
+          },
+        },
+      }) as unknown as ToolContext;
+
+    it("allows it when a pure-move plan of THIS tree corroborates the per-key blocks", () => {
+      expect(() => assertRefactorEquivalence(withPlan(keyedRelevel))).not.toThrow();
+    });
+
+    it("still refuses it with no plan at all — the floor alone does not settle it", () => {
+      expect(() => assertRefactorEquivalence(ctx(REFACTOR_MODE, keyedRelevel))).toThrow(
+        /Corroborate with a plan/,
+      );
+    });
+
+    it("refuses a plan that was not a pure move", () => {
+      expect(() =>
+        assertRefactorEquivalence(
+          withPlan(keyedRelevel, {
+            lastPlanPureMove: false,
+            lastPlanTotals: { to_add: 1, to_change: 0, to_destroy: 1, destructive: 1 },
+          }),
+        ),
+      ).toThrow(/refactor equivalence guardrail/);
+    });
+
+    it("refuses once the tree has moved on past the plan", () => {
+      expect(() =>
+        assertRefactorEquivalence(
+          withPlan(keyedRelevel, { lastPlanFingerprint: "fingerprint-of-an-earlier-tree" }),
+        ),
+      ).toThrow(/refactor equivalence guardrail/);
+    });
+
+    it("discharges THIS doubt only — never an uncovered move or another unsettled check", () => {
+      // The narrowness is the whole safety property. A pure-move plan sitting in
+      // the session must not license a verdict that failed for any other reason.
+      expect(() => assertRefactorEquivalence(withPlan(uncovered))).toThrow(/aws_s3_bucket\.logs/);
+      expect(() =>
+        assertRefactorEquivalence(
+          withPlan({ ...keyedRelevel, unsettled_only_keyed_relevel: false }),
+        ),
+      ).toThrow(/refactor equivalence guardrail/);
+      // and a verdict this session recorded as an established violation is never
+      // reached by the escape, whatever the flag says.
+      expect(() =>
+        assertRefactorEquivalence(withPlan({ ...keyedRelevel, verdict: "declined" })),
+      ).toThrow(/refactor equivalence guardrail/);
+    });
   });
 
   it("allows the push when equivalence was proven", () => {
@@ -836,6 +921,65 @@ describe("refactor proof-EXISTS guardrail (skipping the check is not a way past 
         ),
       ).not.toThrow();
     });
+  });
+});
+
+describe("third-party adoption opt-in guardrail (b.4 is the operator's call)", () => {
+  // Until now `refactor_source` was a prompt directive with nothing behind it: a
+  // run pinned to `same-repo` could adopt a community module and push it,
+  // correctly labelled and entirely outside what the operator selected.
+  const ctx = (
+    selectedMode: string | undefined,
+    scanSession: Record<string, unknown> = {},
+    refactorSource?: string,
+  ) =>
+    ({
+      toolState: { selectedMode, scanSession },
+      payload: { refactorSource },
+    }) as unknown as ToolContext;
+
+  it("refuses a b.4 adoption when the operator did not ask for one", () => {
+    for (const source of [undefined, "auto", "same-repo", "org-repo", "author"]) {
+      expect(() =>
+        assertThirdPartyAdoptionOptIn(
+          ctx(REFACTOR_MODE, { refactorProposedUnproven: true }, source),
+        ),
+      ).toThrow(/refactor scope guardrail/);
+    }
+    // the reviewed-plan variant is the same adoption with better evidence, not a
+    // different decision.
+    expect(() =>
+      assertThirdPartyAdoptionOptIn(
+        ctx(REFACTOR_MODE, { refactorReviewedPlan: true }, "same-repo"),
+      ),
+    ).toThrow(/third-party/i);
+  });
+
+  it("allows it when the operator opted in", () => {
+    expect(() =>
+      assertThirdPartyAdoptionOptIn(
+        ctx(REFACTOR_MODE, { refactorProposedUnproven: true }, "third-party"),
+      ),
+    ).not.toThrow();
+  });
+
+  it("never fires on a relocation or an in-place normalisation", () => {
+    // keyed on the b.4 markers, which no other flow sets — so b.1/b.2/b.3 and
+    // every remediation pass straight through whatever the input says.
+    expect(() =>
+      assertThirdPartyAdoptionOptIn(
+        ctx(REFACTOR_MODE, { refactorEquivalence: { equivalent: true } }, "same-repo"),
+      ),
+    ).not.toThrow();
+    expect(() => assertThirdPartyAdoptionOptIn(ctx(REFACTOR_MODE, {}, "same-repo"))).not.toThrow();
+  });
+
+  it("no-ops outside a guarded mode", () => {
+    for (const mode of ["Build", undefined]) {
+      expect(() =>
+        assertThirdPartyAdoptionOptIn(ctx(mode, { refactorProposedUnproven: true }, "same-repo")),
+      ).not.toThrow();
+    }
   });
 });
 

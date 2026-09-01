@@ -61,6 +61,28 @@ export function groupConcerns(concerns: Concern[]): ConcernGroup[] {
 }
 
 /**
+ * Every form a `fix rule <id>` request may name ONE rule by, canonical id first.
+ *
+ * A rule id is namespaced (`terraform-fmt:unformatted`, `checkov:CKV_AWS_23`)
+ * but the id a reviewer types is whichever half is in front of them: the
+ * scanner's own name for a whole-source sweep (`fix rule terraform-fmt`, the
+ * documented way to ask for a repo-wide `terraform fmt` PR), or the bare rule
+ * as the scanner's docs print it (`CKV_AWS_23`). The suppression policy already
+ * tolerates all three forms — see `ruleMatches` in [[suppressions]] — and a
+ * by-rule group advertises them for the same reason: a command that matches
+ * nothing is indistinguishable, to the person who typed it, from a rule that
+ * fires nowhere.
+ */
+export function ruleSelectors(concern: Pick<Concern, "rule_id" | "source">): string[] {
+  // strip only the leading `<source>:` namespace (not every colon), the same
+  // split `preventiveControlFor` makes, so a rule name containing a colon
+  // survives intact.
+  const prefix = `${concern.source}:`;
+  if (!concern.rule_id.startsWith(prefix)) return [concern.rule_id];
+  return [...new Set([concern.rule_id, concern.rule_id.slice(prefix.length), concern.source])];
+}
+
+/**
  * group concerns by RULE across files instead of by file. When a single
  * rule fires in many files ("add `tags` to every resource", "enable encryption
  * on every bucket"), fixing it as ONE coherent change is far better than N
@@ -68,6 +90,12 @@ export function groupConcerns(concerns: Concern[]): ConcernGroup[] {
  * `file` it spans; the branch key (`remediate/<id>`) is rule-derived and stable.
  * Opt-in (scan `group_by: "rule"`) — by-file stays the default because it keeps
  * each PR's blast radius smaller; by-rule suits sweeping, low-risk rules.
+ *
+ * `rule_ids` carries the canonical id FIRST and then the forms a bulk request
+ * may name it by (see [[ruleSelectors]]), because a by-rule group is selected by
+ * "the group whose `rule_ids` include the requested id" — a group advertising
+ * only `terraform-fmt:unformatted` is unreachable from the `fix rule
+ * terraform-fmt` the docs tell people to type.
  */
 export function groupConcernsByRule(concerns: Concern[]): ConcernGroup[] {
   const byRule = new Map<string, Concern[]>();
@@ -86,7 +114,9 @@ export function groupConcernsByRule(concerns: Concern[]): ConcernGroup[] {
       grouping: "rule",
       severity: maxSeverity(cs),
       concern_count: cs.length,
-      rule_ids: [ruleId],
+      // a rule id is namespaced by its source, so every concern under one
+      // `rule_id` shares one source — the first is representative.
+      rule_ids: ruleSelectors(cs[0]!),
       concern_ids: cs.map((c) => c.id),
     });
   }

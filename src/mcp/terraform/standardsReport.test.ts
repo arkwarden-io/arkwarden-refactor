@@ -366,6 +366,113 @@ describe("gates the review added", () => {
 });
 
 /**
+ * `terraform fmt` is the one convention the CLI adjudicates for itself, so the
+ * report has no native rule for it — and until it carried a row, a repository
+ * with formatting drift read as one with none. The row owes the same three
+ * answers every rule owes: it ran clean, it found departures, or it never ran.
+ */
+describe("the formatting row", () => {
+  const unformatted = (file: string): Concern => ({
+    id: `fmt|${file}`,
+    source: "terraform-fmt",
+    rule_id: "terraform-fmt:unformatted",
+    severity: "low",
+    category: "style",
+    evidence: "File does not match `terraform fmt` canonical style.",
+    location: { file, line: null },
+    remediation_hint: null,
+  });
+
+  const withFmt = (formatting: { ran: boolean; concerns: Concern[]; skipped_reason?: string }) =>
+    buildStandardsReport(CONFORMING, scan(CONFORMING), { formatting });
+
+  it("reports a clean fmt run as conforming", () => {
+    const r = withFmt({ ran: true, concerns: [] });
+    expect(r.conforming.map((c) => c.rule)).toContain("terraform-fmt:unformatted");
+    expect(r.convention_departures.map((d) => d.rule)).not.toContain("terraform-fmt:unformatted");
+    expect(r.inconclusive).toEqual([]);
+    expect(r.summary.clean).toBe(true);
+  });
+
+  it("rolls unformatted files into one convention departure row", () => {
+    const r = withFmt({ ran: true, concerns: [unformatted("z.tf"), unformatted("a.tf")] });
+    const row = r.convention_departures.find((d) => d.rule === "terraform-fmt:unformatted");
+    expect(row?.count).toBe(2);
+    // "where to start reading" is the first file in file order, not arrival order.
+    expect(row?.first).toEqual({ file: "a.tf", line: null });
+    expect(r.summary.convention_departures).toBe(2);
+    expect(r.summary.clean).toBe(false);
+    expect(r.conforming.map((c) => c.rule)).not.toContain("terraform-fmt:unformatted");
+  });
+
+  it("reports a fmt that could not run as inconclusive, never as conforming", () => {
+    // terraform AND tofu absent, or the scanner gated off by `tools_enabled` —
+    // either way nothing was checked, so nothing passed.
+    const r = withFmt({ ran: false, concerns: [], skipped_reason: "disabled by tools_enabled" });
+    expect(r.conforming.map((c) => c.rule)).not.toContain("terraform-fmt:unformatted");
+    expect(r.convention_departures.map((d) => d.rule)).not.toContain("terraform-fmt:unformatted");
+    expect(r.inconclusive).toContainEqual({
+      rule: "terraform-fmt:unformatted",
+      title: "Files match `terraform fmt` canonical style",
+      reason: "disabled by tools_enabled",
+    });
+  });
+
+  it("says nothing about formatting when the caller never ran fmt", () => {
+    const r = buildStandardsReport(CONFORMING, scan(CONFORMING));
+    const ids = [
+      ...r.conforming.map((c) => c.rule),
+      ...r.inconclusive.map((c) => c.rule),
+      ...r.convention_departures.map((d) => d.rule),
+    ];
+    expect(ids).not.toContain("terraform-fmt:unformatted");
+  });
+
+  it("claims nothing about the formatting of an empty tree", () => {
+    const r = buildStandardsReport([], [], { formatting: { ran: true, concerns: [] } });
+    expect(r.conforming).toEqual([]);
+    expect(r.summary.applicable_rules).toBe(0);
+  });
+
+  it("keeps the schema gap's reason attached to the schema rows", () => {
+    // two independent reasons in one `inconclusive` list: printing only the
+    // first would attribute one row's excuse to the other's.
+    const files = [f("main.tf", `${ROOT}\nresource "aws_s3_bucket" "a" {\n  bucket = "b"\n}`)];
+    const md = renderStandardsReportMarkdown(
+      buildStandardsReport(files, scan(files), {
+        blind: { rules: ["deprecated-s3-bucket-argument"], reason: "provider schema unavailable" },
+        formatting: {
+          ran: false,
+          concerns: [],
+          skipped_reason: "terraform (or tofu) not installed",
+        },
+      }),
+    );
+    expect(md).toContain("*provider schema unavailable.*");
+    expect(md).toContain("*terraform (or tofu) not installed.*");
+    expect(md).toContain(
+      "- `terraform-fmt:unformatted` — Files match `terraform fmt` canonical style",
+    );
+  });
+
+  it("counts the row in the applicable set whichever way it lands", () => {
+    for (const formatting of [
+      { ran: true, concerns: [] },
+      { ran: true, concerns: [unformatted("a.tf")] },
+      { ran: false, concerns: [], skipped_reason: "not installed" },
+    ]) {
+      const r = withFmt(formatting);
+      const accounted =
+        r.violations.length +
+        r.convention_departures.length +
+        r.conforming.length +
+        r.inconclusive.length;
+      expect(accounted, JSON.stringify(formatting)).toBe(r.summary.applicable_rules);
+    }
+  });
+});
+
+/**
  * A truncated walk undermines BOTH halves of this report at once — a convention
  * counted off a fraction of the estate is not the estate's convention, and a
  * rule that found nothing in files it never saw has not found nothing. The

@@ -16,6 +16,7 @@ import {
   assertNoUnreviewedMajorBump,
   assertNoVendoredModuleEdits,
   assertRefactorEquivalence,
+  assertThirdPartyAdoptionOptIn,
   enforceProtectedPaths,
   withChangedFilesMemo,
   enforceRemediationPaths,
@@ -453,6 +454,12 @@ export function PushBranchTool(ctx: GitToolContext) {
         // uncovered `moved {}` block (a silent destroy/recreate). No-op when no
         // equivalence check ran (i.e. every non-refactor flow).
         assertRefactorEquivalence(ctx);
+
+        // Refactor-mode guardrail: refuse to push a third-party module adoption
+        // when `refactor_source` did not ask for one. Behaviour-altering by
+        // construction, so it is the operator's call, not the agent's. No-op
+        // when the run recorded no b.4 marker.
+        assertThirdPartyAdoptionOptIn(ctx);
 
         // Refactor-mode guardrail: refuse to push if the run edited FETCHED
         // (vendored) module code — a b.1 cross-repo or b.4 registry module is

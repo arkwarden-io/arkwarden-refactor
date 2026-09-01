@@ -28,13 +28,17 @@ import {
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
   findPartialInterfaces,
+  MAX_PARTIAL_INTERFACE_FINDINGS,
   readDirHcl,
   unmappedArguments,
 } from "#app/mcp/terraform/partialInterface";
 import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/registry";
 import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
-import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
-import { readFetchedGitModules } from "#app/mcp/terraform/refactor/workspace";
+import { type Multiplicity, parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
+import {
+  readFetchedGitModules,
+  readFetchedRegistryModuleDirs,
+} from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
@@ -79,10 +83,40 @@ export interface ExtractionCluster {
   resources: ParsedResource[];
   /** distinct resource types, sorted — the cluster's signature. */
   resource_types: string[];
+  /**
+   * The `count` / `for_each` the cluster's resources carry, if any.
+   *
+   * Reported because it decides the SHAPE of the `moved {}` blocks, and getting
+   * that wrong destroys infrastructure. Adopting a module can either keep the
+   * repetition on the resource — where one unindexed block covers the whole
+   * collection — or move it onto the module call, where the instance key changes
+   * position in the address and one block per key is the only form that works.
+   * The detector cannot know which the conversion will choose, so it states that
+   * a repetition is in play and leaves the choice where it is made.
+   *
+   * Absent when no resource in the cluster repeats.
+   */
+  repetitions?: { resource: string; kind: "count" | "for_each"; expression: string }[];
 }
 
 function distinctTypes(resources: ParsedResource[]): string[] {
   return [...new Set(resources.map((r) => r.type))].sort();
+}
+
+/** attach the cluster's repetitions, read from the file's own parse. Clustering
+ *  itself works off headers alone, so this is added where the bodies were read
+ *  rather than threaded through it. */
+function withRepetitions(
+  cluster: ExtractionCluster,
+  multiplicity: Map<string, Multiplicity | null>,
+): ExtractionCluster {
+  const repetitions = cluster.resources
+    .map((r) => {
+      const m = multiplicity.get(`${r.type}.${r.name}`);
+      return m ? { resource: `${r.type}.${r.name}`, kind: m.kind, expression: m.expression } : null;
+    })
+    .filter((r) => r !== null);
+  return repetitions.length > 0 ? { ...cluster, repetitions } : cluster;
 }
 
 /** the leading token of a resource name (`web_server` → `web`, `db-main` → `db`). */
@@ -178,10 +212,12 @@ export interface CandidateModule {
    * argument.
    *
    * `null` means NOT CHECKED, and the distinction is the point. A module whose
-   * resource bodies were never read — a registry module, or a git module
-   * `terraform init` has not fetched into `.terraform/modules/` — reports null,
-   * because `[]` would claim a clean interface on the strength of never having
-   * looked. A git module WITH fetched content is checked like a house module.
+   * resource bodies were never read — one `terraform init` has not fetched into
+   * `.terraform/modules/` — reports null, because `[]` would claim a clean
+   * interface on the strength of never having looked. A module WITH fetched
+   * content is checked, whether it came from git or a registry; the registry one
+   * keeps its keyword match and templated moves regardless, because reading what
+   * a module declares says nothing about whether its addresses line up.
    */
   unmapped_attributes: string[] | null;
   /**
@@ -480,6 +516,28 @@ function sameTypeSet(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((t, i) => t === b[i]);
 }
 
+/** The G5 check for one cluster against one module's READ resources: the
+ *  arguments the cluster sets that the module cannot carry. One reading, shared
+ *  by every provenance whose code is on disk, so a house module and a fetched
+ *  one cannot answer the same question differently. */
+function unmappedForCluster(
+  cluster: ExtractionCluster,
+  moduleResources: { type: string; argNames: string[] }[],
+  clusterArgs?: Map<string, string[]>,
+): string[] | null {
+  if (!clusterArgs) return null;
+  return [
+    ...new Set(
+      cluster.resources.flatMap((r) =>
+        unmappedArguments(
+          { type: r.type, name: r.name, argNames: clusterArgs.get(`${r.type}.${r.name}`) ?? [] },
+          moduleResources,
+        ).map((u) => u.name),
+      ),
+    ),
+  ].sort();
+}
+
 /**
  * Build a candidate whose signature was actually READ — a house module, or a
  * git module whose content `terraform init` already fetched. One builder for
@@ -505,22 +563,7 @@ function signatureCandidate(
     // G5. Checked because the resource bodies were read — from the repo, or
     // from the fetched content. See [[CandidateModule.unmapped_attributes]]
     // for why unread modules report null rather than an empty list.
-    unmapped_attributes: clusterArgs
-      ? [
-          ...new Set(
-            cluster.resources.flatMap((r) =>
-              unmappedArguments(
-                {
-                  type: r.type,
-                  name: r.name,
-                  argNames: clusterArgs.get(`${r.type}.${r.name}`) ?? [],
-                },
-                sig.resources,
-              ).map((u) => u.name),
-            ),
-          ),
-        ].sort()
-      : null,
+    unmapped_attributes: unmappedForCluster(cluster, sig.resources, clusterArgs),
     expected_moves: mapped.moves,
     unmovable_addresses: mapped.unmovable,
   };
@@ -535,6 +578,13 @@ export function matchCluster(
    *  content (see [[readFetchedGitModules]]) — lets a catalogue git module be
    *  matched by its REAL resources instead of its name. */
   fetchedSignatures?: Map<string, HouseModuleSignature>,
+  /** verbatim registry source → the resources of its `terraform init`-fetched
+   *  content. Feeds the G5 interface check ONLY: a registry module keeps its
+   *  keyword match and its templated moves, because reading what it declares
+   *  says nothing about whether its addresses line up — but it does say what
+   *  adopting it would DROP, which is otherwise reported as `null` (not checked)
+   *  for every registry candidate including an org's own. */
+  registrySignatures?: Map<string, { type: string; argNames: string[] }[]>,
   opts: {
     /**
      * Exact-duplication mode, for groups below the cluster threshold: only a
@@ -616,9 +666,16 @@ export function matchCluster(
       overlap: Number(overlap.fraction.toFixed(2)),
       covered: overlap.hits,
       publicRegistry: isPublicRegistry(entry.kind, entry.source),
-      // an unread module's resource bodies are not available, so the
-      // interface was never read and must not be reported as clean.
-      unmapped_attributes: null,
+      // An unread module's resource bodies are not available, so the interface
+      // was never read and must not be reported as clean. A registry module
+      // `terraform init` HAS fetched is a different case: its code is on disk,
+      // so the G5 check runs and reports what adopting it would drop. The match
+      // stays `name_keyword` and the moves stay a template — reading the
+      // interface says nothing about whether the addresses line up, and a
+      // registry adoption is behaviour-altering either way.
+      unmapped_attributes: registrySignatures?.get(entry.source)
+        ? unmappedForCluster(cluster, registrySignatures.get(entry.source) ?? [], clusterArgs)
+        : null,
       // An unread module's leaf names cannot be known, so these moves keep the
       // root's own names — a template the agent must correct against the
       // module's real addresses, which is what `unmovable_addresses: null` says.
@@ -684,6 +741,16 @@ export function findExtractionCandidates(
     const sig = houseModuleSignature(cwd, dir);
     if (sig.resourceTypes.length > 0) fetchedSignatures.set(source, sig);
   }
+  // registry modules the same fetch put on disk. Their resources feed the G5
+  // interface check only — see the `registrySignatures` parameter of matchCluster.
+  const registrySignatures = new Map<string, { type: string; argNames: string[] }[]>();
+  for (const [source, dir] of readFetchedRegistryModuleDirs(cwd)) {
+    const resources = parseResourcesWithArgs(readDirHcl(cwd, dir)).map((r) => ({
+      type: r.type,
+      argNames: r.argNames,
+    }));
+    if (resources.length > 0) registrySignatures.set(source, resources);
+  }
 
   const out: ExtractionCandidate[] = [];
   for (const file of walkTfFiles(cwd)) {
@@ -702,15 +769,26 @@ export function findExtractionCandidates(
     // the arguments each root resource SETS — the other half of the G5 check.
     // Read from the same text the clusters come from, so a candidate can never
     // be judged against a stale reading of the file.
-    const clusterArgs = new Map(
-      parseResourcesWithArgs(text).map((r) => [`${r.type}.${r.name}`, r.argNames] as const),
+    const parsed = parseResourcesWithArgs(text);
+    const clusterArgs = new Map(parsed.map((r) => [`${r.type}.${r.name}`, r.argNames] as const));
+    // read from the same parse as the arguments, for the same reason: a
+    // repetition decides the shape of the `moved {}` blocks the conversion needs.
+    const clusterMultiplicity = new Map(
+      parsed.map((r) => [`${r.type}.${r.name}`, r.multiplicity] as const),
     );
     const clustered = new Set<string>();
     for (const cluster of clusterResources(file, resources)) {
       for (const r of cluster.resources) clustered.add(`${r.type}.${r.name}`);
       out.push({
-        cluster,
-        candidates: matchCluster(cluster, houseModules, catalogue, clusterArgs, fetchedSignatures),
+        cluster: withRepetitions(cluster, clusterMultiplicity),
+        candidates: matchCluster(
+          cluster,
+          houseModules,
+          catalogue,
+          clusterArgs,
+          fetchedSignatures,
+          registrySignatures,
+        ),
       });
       if (out.length >= MAX_CANDIDATES) return out;
     }
@@ -734,11 +812,17 @@ export function findExtractionCandidates(
         resources: members,
         resource_types: distinctTypes(members),
       };
-      const candidates = matchCluster(cluster, houseModules, catalogue, clusterArgs, fetchedSignatures, {
-        exactDuplicate: true,
-      });
+      const candidates = matchCluster(
+        cluster,
+        houseModules,
+        catalogue,
+        clusterArgs,
+        fetchedSignatures,
+        registrySignatures,
+        { exactDuplicate: true },
+      );
       if (candidates.length === 0) continue;
-      out.push({ cluster, candidates });
+      out.push({ cluster: withRepetitions(cluster, clusterMultiplicity), candidates });
       if (out.length >= MAX_CANDIDATES) return out;
     }
   }
@@ -765,7 +849,11 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "new module address). Files already inside a local module dir are never re-extracted. Refactor " +
       "contract: ONE PR per cluster on a `infraweaver/refactor-*` branch; replace the raw resources with the " +
       "candidate module call; emit every `moved {}` block (use `terraform_generate_moved`, or the " +
-      "candidate's `expected_moves`) so state is preserved. Candidates come back STRONGEST FIRST under a " +
+      "candidate's `expected_moves`) so state is preserved. A cluster carrying `repetitions` needs a " +
+      "decision BEFORE the moves are written: if `count`/`for_each` moves onto the module call, the " +
+      "instance key changes position in the address and `expected_moves` (one unindexed block) is WRONG — " +
+      "call `terraform_generate_moved` with `instance_keys` for one block per instance, or keep the " +
+      "repetition on the resource and the unindexed block stands. Candidates come back STRONGEST FIRST under a " +
       "total order, each carrying `selection_reason` — generated, naming the runner-up it beat and the test " +
       "that separated them. Put the top candidate's `selection_reason` in the PR body VERBATIM; never " +
       "compose your own justification, because when a cluster had two plausible modules the reviewer's " +
@@ -794,7 +882,8 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       const reasons: Record<string, string> = {};
       for (const c of candidates)
         for (const candidate of c.candidates)
-          if (!(candidate.source in reasons)) reasons[candidate.source] = candidate.selection_reason;
+          if (!(candidate.source in reasons))
+            reasons[candidate.source] = candidate.selection_reason;
       if (Object.keys(reasons).length > 0)
         scanSessionOf(ctx.toolState).extractionSelectionReasons = reasons;
       // G5, the pre-edit half. Clustering needs ≥3 related resources, but a
@@ -818,6 +907,19 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
           candidates.length === 0
             ? "no extraction-worthy resource clusters found (root files with ≥3 related raw resources, and no smaller group exactly duplicating an existing module)"
             : "prove any refactor with terraform_equivalence_check (keys-free; every candidate's `expected_moves` must all be present) and, when cloud creds exist, terraform_plan (refactor_safe must be true)",
+        // Both lists are capped, and a full page must not read as a complete
+        // one — "nothing else was found" and "we stopped looking" are different
+        // answers, and only one of them means the tree is clean.
+        ...(candidates.length >= MAX_CANDIDATES
+          ? {
+              candidates_truncated: `stopped at ${MAX_CANDIDATES} clusters — more may exist. Convert these, then re-run.`,
+            }
+          : {}),
+        ...(partialInterfaces.length >= MAX_PARTIAL_INTERFACE_FINDINGS
+          ? {
+              partial_interfaces_truncated: `stopped at ${MAX_PARTIAL_INTERFACE_FINDINGS} findings — more may exist. This list is NOT exhaustive; a module absent from it was not necessarily checked.`,
+            }
+          : {}),
         ...(partialInterfaces.length > 0
           ? {
               partial_interface_note:

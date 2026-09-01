@@ -29,6 +29,7 @@
 import { PRODUCT_NAME } from "#app/brand";
 import { describeMissingMoves, type PairAnalysis } from "#app/mcp/terraform/planPairs";
 import {
+  instanceKeysOf,
   isModuleAddress,
   normaliseAddress,
   qualify,
@@ -37,6 +38,7 @@ import {
 import { type MovedBlock, moveId } from "#app/mcp/terraform/refactor/movedBlocks";
 import {
   describeMultiplicity,
+  enumerateInstanceKeys,
   type ResourceRef,
   sameMultiplicity,
   sameMultiplicityLevels,
@@ -99,9 +101,25 @@ export interface EquivalenceResult {
    * now sits on a module call, or the reverse (G15). The instance key moves to a
    * different position in the address, so the same instances live at entirely
    * different addresses while `multiplicity_preserved` stays true throughout.
-   * `keyed: false` is an established destroy; `keyed: true` is the right shape
-   * with an unprovable key set. */
-  relevelled_repetitions: { resource: string; from: string; to: string; keyed: boolean }[];
+   * `keyed: false` is an established destroy; `keyed: true` is the right shape,
+   * settled by `keys_verified` when the collection could be read statically. */
+  relevelled_repetitions: {
+    resource: string;
+    from: string;
+    to: string;
+    keyed: boolean;
+    /** whether the per-key blocks were proven to cover the WHOLE collection.
+     * `true` settles the relocation; `false` is an established destroy (a key
+     * with no block); absent means the expression is not a literal, so the key
+     * set could not be read without evaluating it. */
+    keys_verified?: boolean;
+  }[];
+  /** a keyed re-levelling with an unreadable key set is the SOLE thing keeping
+   * this verdict off `proven` — nothing else is unsettled, and nothing at all is
+   * established against the change. The one doubt a real plan of this same tree
+   * can discharge, which is why the push gate is allowed to ask that question and
+   * no other. False whenever anything else is wrong. */
+  unsettled_only_keyed_relevel: boolean;
   /** addresses that couldn't be attributed deterministically — a module call
    * cycle, or a call graph past the expansion limits. Equivalence is reported
    * but flagged incomplete (`unverifiable`), never guessed. */
@@ -141,6 +159,10 @@ interface Pairing {
   via: PairingBasis;
   /** true when an instance-keyed block carried this pairing. */
   keyed: boolean;
+  /** the declared blocks that carried it — every per-key block of a keyed
+   * migration, so the keys the author actually covered can be read back. Empty
+   * for a pairing no declaration established. */
+  blocks: MovedBlock[];
 }
 
 interface Correspondence {
@@ -201,10 +223,16 @@ function correspond(
   const freeAfterAt = (root: string, address: string): ResourceRef | undefined =>
     (afterByAddress.get(qualify(root, address)) ?? []).find((r) => !takenAfter.has(r));
 
-  const pair = (b: ResourceRef, a: ResourceRef, via: PairingBasis, keyed = false): void => {
+  const pair = (
+    b: ResourceRef,
+    a: ResourceRef,
+    via: PairingBasis,
+    keyed = false,
+    blocks: MovedBlock[] = [],
+  ): void => {
     takenBefore.add(b);
     takenAfter.add(a);
-    pairs.push({ before: b, after: a, via, keyed });
+    pairs.push({ before: b, after: a, via, keyed, blocks });
   };
 
   // 1. the address is unchanged — nothing moved, nothing to cover.
@@ -295,12 +323,18 @@ function correspond(
       for (const e of dest.via) illegal.push(...e.blocks);
       continue;
     }
-    for (const e of dest.via) for (const blk of e.blocks) used.add(blk);
+    const carried: MovedBlock[] = [];
+    for (const e of dest.via)
+      for (const blk of e.blocks) {
+        used.add(blk);
+        carried.push(blk);
+      }
     pair(
       b,
       a,
       "moved",
       dest.via.some((e) => e.keyed),
+      carried,
     );
   }
 
@@ -334,6 +368,39 @@ function correspond(
     illegal,
     conflicts,
   };
+}
+
+/**
+ * Which instances of a relevelled repetition have NO `moved {}` block, or null
+ * when the collection cannot be read without evaluating it.
+ *
+ * A relevelled repetition needs one block per instance, and the whole risk is a
+ * key the author missed: that instance is destroyed and recreated while every
+ * other check stays green. Where the collection is a literal, this is a set
+ * comparison that no credentials can improve on — so the proof makes it, rather
+ * than sending a correct refactor away for a plan it does not need.
+ *
+ * Abstains (null) on anything it cannot read exactly: a chain of more than one
+ * repetition, an expression that is not a literal collection, or a declared block
+ * that names no single instance. Extra blocks naming keys the collection does not
+ * contain are NOT an error — a `moved` block whose source never existed is a
+ * no-op, and a mistyped key shows up as the missing one it left behind.
+ */
+function uncoveredInstanceKeys(p: Pairing): string[] | null {
+  const level = p.before.multiplicity;
+  if (level.length !== 1 || level[0] === undefined) return null;
+  const expected = enumerateInstanceKeys(level[0]);
+  if (expected === null) return null;
+  const declared = new Set<string>();
+  for (const blk of p.blocks) {
+    // read the key off whichever side carries it: the point of a relevelling is
+    // that only one of them does, and which one depends on the direction.
+    const keys = instanceKeysOf(blk.from).concat(instanceKeysOf(blk.to));
+    const unique = new Set(keys);
+    if (unique.size !== 1) return null;
+    for (const k of unique) declared.add(k);
+  }
+  return expected.filter((k) => !declared.has(k));
 }
 
 /**
@@ -432,6 +499,7 @@ export function computeEquivalence(
   // `must_reject-unkeyed-move` tree plans exactly that.
   const relevelled: EquivalenceResult["relevelled_repetitions"] = [];
   const seenRelevel = new Set<string>();
+  const missingKeys = new Map<string, string[]>();
   for (const p of corr.pairs) {
     if (p.before.multiplicity.length === 0) continue;
     if (!sameMultiplicity(p.before.multiplicity, p.after.multiplicity)) continue;
@@ -439,15 +507,22 @@ export function computeEquivalence(
     const id = `${p.before.address}=>${p.after.address}`;
     if (seenRelevel.has(id)) continue;
     seenRelevel.add(id);
+    const missing = p.keyed ? uncoveredInstanceKeys(p) : null;
+    if (missing !== null && missing.length > 0) missingKeys.set(p.before.key, missing);
     relevelled.push({
       resource: p.before.key,
       from: p.before.address,
       to: p.after.address,
       keyed: p.keyed,
+      ...(missing === null ? {} : { keys_verified: missing.length === 0 }),
     });
   }
   const relevelledUnkeyed = relevelled.filter((r) => !r.keyed);
-  const relevelledKeyed = relevelled.filter((r) => r.keyed);
+  // three outcomes, and they are three different verdicts: a covered key set
+  // SETTLES the relocation, a key with no block is an established destroy, and an
+  // expression this proof will not evaluate leaves it genuinely open.
+  const relevelledKeyedIncomplete = relevelled.filter((r) => r.keyed && r.keys_verified === false);
+  const relevelledKeyedUnread = relevelled.filter((r) => r.keyed && r.keys_verified === undefined);
   for (const r of relevelledUnkeyed)
     reasons.push(
       `${r.resource}: the repetition moved between levels (${r.from} → ${r.to}), so every instance ` +
@@ -455,7 +530,15 @@ export function computeEquivalence(
         `instance key. Terraform would DESTROY and RECREATE every instance. Write one per-key ` +
         `\`moved {}\` block instead.`,
     );
-  for (const r of relevelledKeyed)
+  for (const r of relevelledKeyedIncomplete)
+    reasons.push(
+      `${r.resource}: the repetition moved between levels (${r.from} → ${r.to}) and the collection ` +
+        `is written out in the configuration, so the instance keys are known — and ` +
+        `${(missingKeys.get(r.resource) ?? []).length} of them have NO \`moved {}\` block: ` +
+        `${(missingKeys.get(r.resource) ?? []).map((k) => `"${k}"`).join(", ")}. Terraform would ` +
+        `DESTROY and RECREATE those instances. Write one per-key block for each.`,
+    );
+  for (const r of relevelledKeyedUnread)
     reasons.push(
       `${r.resource}: the repetition moved between levels (${r.from} → ${r.to}) and the per-key ` +
         `\`moved {}\` blocks are the correct shape — but proving that instance key set is COMPLETE ` +
@@ -553,13 +636,11 @@ export function computeEquivalence(
     !movesExhaustive ||
     illegalMoves.length > 0 ||
     relevelledUnkeyed.length > 0 ||
+    relevelledKeyedIncomplete.length > 0 ||
     planShowsUncoveredMove ||
     planShowsRealChange;
-  const unsettled =
-    ambiguous.length > 0 ||
-    corr.conflicts.length > 0 ||
-    relevelledKeyed.length > 0 ||
-    planAmbiguous;
+  const otherDoubt = ambiguous.length > 0 || corr.conflicts.length > 0 || planAmbiguous;
+  const unsettled = otherDoubt || relevelledKeyedUnread.length > 0;
   const verdict: EquivalenceVerdict = established
     ? "declined"
     : unsettled
@@ -585,6 +666,8 @@ export function computeEquivalence(
     multiplicity_preserved: multiplicityPreserved,
     multiplicity_diffs: multiplicityDiffs,
     relevelled_repetitions: relevelled,
+    unsettled_only_keyed_relevel:
+      verdict === "unverifiable" && relevelledKeyedUnread.length > 0 && !otherDoubt,
     ambiguous,
     reasons,
   };

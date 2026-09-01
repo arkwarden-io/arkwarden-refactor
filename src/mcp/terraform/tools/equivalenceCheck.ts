@@ -207,6 +207,16 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         // the verdict rather than implying the stronger one.
         plan_corroborated: result.plan_corroborated,
         values_verified: valuesVerified,
+        // whether the ONE doubt a plan can discharge is the only one left. The
+        // static core answers that about its own checks; the wrapper's two
+        // subprocesses can each raise `unverifiable` on their own account, and a
+        // proof incomplete because `terraform validate` never ran is not a proof
+        // a pure-move plan settles. So both must have RUN for the claim to hold.
+        unsettled_only_keyed_relevel:
+          result.unsettled_only_keyed_relevel &&
+          toolVerdict === "unverifiable" &&
+          validateRan &&
+          fmtOutcome.ran,
       };
 
       log.info(

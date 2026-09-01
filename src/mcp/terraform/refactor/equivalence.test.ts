@@ -6,6 +6,7 @@ import {
   PROPOSED_UNPROVEN_LABEL,
 } from "#app/mcp/terraform/refactor/equivalence";
 import {
+  enumerateInstanceKeys,
   type Multiplicity,
   parseMultiplicity,
   type ResourceRef,
@@ -411,6 +412,63 @@ describe("computeEquivalence — the four-value verdict (G3)", () => {
   });
 });
 
+describe("enumerateInstanceKeys — literal collections only", () => {
+  const forEach = (expression: string): Multiplicity => ({ kind: "for_each", expression });
+  const count = (expression: string): Multiplicity => ({ kind: "count", expression });
+
+  it("reads a literal map's keys, quoted or bare", () => {
+    expect(enumerateInstanceKeys(forEach("{ logs = {}, artifacts = {} }"))).toEqual([
+      "logs",
+      "artifacts",
+    ]);
+    expect(enumerateInstanceKeys(forEach('{ "eu.west" = {}, "us-east" = {} }'))).toEqual([
+      "eu.west",
+      "us-east",
+    ]);
+  });
+
+  it("reads a literal list or set, whose values ARE its keys", () => {
+    expect(enumerateInstanceKeys(forEach('["logs", "artifacts"]'))).toEqual(["logs", "artifacts"]);
+    expect(enumerateInstanceKeys(forEach('toset(["logs"])'))).toEqual(["logs"]);
+  });
+
+  it("counts from zero for an integer count", () => {
+    expect(enumerateInstanceKeys(count("3"))).toEqual(["0", "1", "2"]);
+    expect(enumerateInstanceKeys(count("0"))).toEqual([]);
+    expect(enumerateInstanceKeys(count("length(var.subnets)"))).toBeNull();
+  });
+
+  it("ABSTAINS on anything that would have to be evaluated", () => {
+    // The whole safety property. Each of these is a collection whose keys are
+    // knowable only by running Terraform, and a guess in either direction is a
+    // confident falsehood about live infrastructure.
+    expect(enumerateInstanceKeys(forEach("local.buckets"))).toBeNull();
+    expect(enumerateInstanceKeys(forEach("var.buckets"))).toBeNull();
+    expect(enumerateInstanceKeys(forEach("merge(local.a, local.b)"))).toBeNull();
+    expect(enumerateInstanceKeys(forEach("{ for k, v in local.b : k => v }"))).toBeNull();
+    // biome-ignore-start lint/suspicious/noTemplateCurlyInString: HCL interpolation is the subject under test, not a JS template
+    expect(enumerateInstanceKeys(forEach('[for b in local.b : "${b}-logs"]'))).toBeNull();
+    expect(enumerateInstanceKeys(forEach('{ "${var.env}-logs" = {} }'))).toBeNull();
+    // biome-ignore-end lint/suspicious/noTemplateCurlyInString: see above
+    expect(enumerateInstanceKeys(forEach("toset(local.names)"))).toBeNull();
+  });
+
+  it("ABSTAINS when the element separators are gone", () => {
+    // `parseMultiplicity` collapses newlines, and HCL separates object elements
+    // by a comma OR a newline. Reading this as one element would report a single
+    // key and call a covering set complete while it misses every other one.
+    expect(enumerateInstanceKeys(forEach("{ logs = {} artifacts = {} }"))).toBeNull();
+  });
+
+  it("ABSTAINS on a duplicate key rather than picking a winner", () => {
+    expect(enumerateInstanceKeys(forEach("{ logs = {}, logs = {} }"))).toBeNull();
+  });
+
+  it("refuses to enumerate an absurd count", () => {
+    expect(enumerateInstanceKeys(count("100000"))).toBeNull();
+  });
+});
+
 describe("G15 — the repetition's LEVEL, not just its size", () => {
   const forEach = (at: "module" | "resource") => [
     { kind: "for_each" as const, expression: "local.buckets", at },
@@ -460,6 +518,88 @@ describe("G15 — the repetition's LEVEL, not just its size", () => {
     expect(r.verdict).toBe("unverifiable");
     expect(r.relevelled_repetitions[0]?.keyed).toBe(true);
     expect(r.reasons.join(" ")).toMatch(/Corroborate with a plan/);
+  });
+
+  it("PROVES a relevelling whose collection is written out and fully covered", () => {
+    // The same correct shape as the case above, with one difference that decides
+    // it: the collection is a literal, so "is there a block for every key?" is a
+    // set comparison rather than an evaluation. No credentials, no plan, proven.
+    const literal = (at: "module" | "resource") => [
+      {
+        kind: "for_each" as const,
+        expression: "{ logs = { versioned = true }, artifacts = {} }",
+        at,
+      },
+    ];
+    const r = computeEquivalence(
+      [ref("aws_s3_bucket.data", ["bucket"], literal("resource"))],
+      [ref("module.data.aws_s3_bucket.this", ["bucket"], literal("module"))],
+      [
+        { from: 'aws_s3_bucket.data["logs"]', to: 'module.data["logs"].aws_s3_bucket.this' },
+        {
+          from: 'aws_s3_bucket.data["artifacts"]',
+          to: 'module.data["artifacts"].aws_s3_bucket.this',
+        },
+      ],
+    );
+    expect(r.verdict).toBe("proven");
+    expect(r.relevelled_repetitions[0]?.keys_verified).toBe(true);
+    expect(r.unsettled_only_keyed_relevel).toBe(false);
+  });
+
+  it("DECLINES a literal collection with a key nobody covered", () => {
+    // The instance the author forgot. Every other check is green — the count is
+    // the same, the arguments are the same — and `artifacts` is destroyed and
+    // recreated on apply. Reading the keys is what turns this from an
+    // `unverifiable` a plan might have caught into a stated defect.
+    const literal = (at: "module" | "resource") => [
+      { kind: "for_each" as const, expression: 'toset(["logs", "artifacts"])', at },
+    ];
+    const r = computeEquivalence(
+      [ref("aws_s3_bucket.data", ["bucket"], literal("resource"))],
+      [ref("module.data.aws_s3_bucket.this", ["bucket"], literal("module"))],
+      [{ from: 'aws_s3_bucket.data["logs"]', to: 'module.data["logs"].aws_s3_bucket.this' }],
+    );
+    expect(r.verdict).toBe("declined");
+    expect(r.relevelled_repetitions[0]?.keys_verified).toBe(false);
+    expect(r.reasons.join(" ")).toMatch(/"artifacts"/);
+    expect(r.reasons.join(" ")).toMatch(/DESTROY and RECREATE those instances/);
+  });
+
+  it("flags the keyed relevelling as the SOLE doubt when the keys cannot be read", () => {
+    // What the push gate keys on: nothing is established against this change and
+    // nothing else is unsettled, so a pure-move plan of the same tree is evidence
+    // about exactly the question left open.
+    const r = computeEquivalence(
+      [ref("aws_s3_bucket.data", ["bucket"], forEach("resource"))],
+      [ref("module.data.aws_s3_bucket.this", ["bucket"], forEach("module"))],
+      [
+        { from: 'aws_s3_bucket.data["logs"]', to: 'module.data["logs"].aws_s3_bucket.this' },
+        {
+          from: 'aws_s3_bucket.data["artifacts"]',
+          to: 'module.data["artifacts"].aws_s3_bucket.this',
+        },
+      ],
+    );
+    expect(r.verdict).toBe("unverifiable");
+    expect(r.unsettled_only_keyed_relevel).toBe(true);
+  });
+
+  it("does NOT call it the sole doubt when something else is unsettled too", () => {
+    const r = computeEquivalence(
+      [ref("aws_s3_bucket.data", ["bucket"], forEach("resource"))],
+      [ref("module.data.aws_s3_bucket.this", ["bucket"], forEach("module"))],
+      [
+        { from: 'aws_s3_bucket.data["logs"]', to: 'module.data["logs"].aws_s3_bucket.this' },
+        {
+          from: 'aws_s3_bucket.data["artifacts"]',
+          to: 'module.data["artifacts"].aws_s3_bucket.this',
+        },
+      ],
+      ["aws_s3_bucket.somewhere_unattributable"],
+    );
+    expect(r.verdict).toBe("unverifiable");
+    expect(r.unsettled_only_keyed_relevel).toBe(false);
   });
 
   it("says nothing when the repetition stays at the same level", () => {

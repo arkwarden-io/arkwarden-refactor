@@ -11,8 +11,10 @@
  * finding baseline stays scanner-owned.
  *
  * Degrades green everywhere: a per-source lookup failure is reported on that
- * row (`lookup: "error" | "not_found" | "unsupported_source"`), and only a
- * fully-unreachable registry (every lookup failed) becomes a tool-level skip.
+ * row (`lookup: "error" | "not_found" | "unsupported_source"`, plus
+ * `"host_not_allowed" | "auth_required"` for a private-registry module the run
+ * never authorised), and only a fully-unreachable registry (every lookup
+ * failed) becomes a tool-level skip.
  * Dynamic-source modules (`source = var.x`) can never be looked up, so each
  * gets an `unsupported_source` row plus the report's `unresolvable_count` —
  * never a silent omission.
@@ -155,8 +157,9 @@ export function classifyCurrency(params: {
 
 export type LookupStatus = "ok" | "not_found" | "error" | "unsupported_source";
 
-/** strip a leading default-registry host; reject other hosts (private/TFE
- * registries use different auth + paths — out of scope for the public check). */
+/** strip a leading default-registry host; reject other hosts. Provider lookups
+ * only — a private PROVIDER registry is out of scope, while a private MODULE
+ * registry is resolved by `fetchModuleVersions` via service discovery. */
 export function normalizeRegistryPath(base: string, expectedSegments: number): string | null {
   const segments = base.split("/").filter(Boolean);
   if (segments.length === expectedSegments + 1 && segments[0]?.includes(".")) {
@@ -199,8 +202,9 @@ export async function fetchRegistryJson(
 async function fetchVersionList(
   url: string,
   extract: (body: unknown) => string[] | null,
+  headers?: Record<string, string>,
 ): Promise<{ status: LookupStatus; versions: string[] }> {
-  const { status, body } = await fetchRegistryJson(url);
+  const { status, body } = await fetchRegistryJson(url, headers);
   if (status !== "ok") return { status, versions: [] };
   const versions = extract(body);
   if (versions === null) return { status: "error", versions: [] };
@@ -232,20 +236,146 @@ export async function fetchProviderVersions(
   return fetchVersionList(`${base}/v1/providers/${path}/versions`, extractVersionsArray);
 }
 
-/** GET /v1/modules/{namespace}/{name}/{provider}/versions — registry-module
- * release list (the response nests per-module records; the first is the
- * requested module, the rest are dependency records we don't want). */
+// --- module registry resolution (public vs private host) ---------------------
+
+/** the default public registry host — a bare `namespace/name/provider` (or a
+ * `registry.terraform.io/`-prefixed source) resolves here with no auth. */
+export const PUBLIC_REGISTRY_HOST = "registry.terraform.io";
+
+/** a module lookup's outcome: the shared `LookupStatus` plus two private-registry
+ * policy outcomes the tools surface with their own message. */
+export type ModuleLookupStatus = LookupStatus | "host_not_allowed" | "auth_required";
+
+/**
+ * Split a module source into its optional registry `host` and the
+ * `namespace/name/provider` path. A host-prefixed source
+ * (`app.terraform.io/acme/vpc/aws`) targets a PRIVATE registry; a bare
+ * `namespace/name/provider` targets the public default registry (host === null).
+ * `path` is null when the source isn't a valid module address (the detected host,
+ * if any, is still returned for the caller's error message).
+ */
+export function splitModuleAddress(source: string): { host: string | null; path: string | null } {
+  const segments = source.split("/").filter(Boolean);
+  const first = segments[0];
+  const host = first?.includes(".") ? first.toLowerCase() : null;
+  if (segments.length === 4 && host !== null) {
+    return { host, path: segments.slice(1).join("/") };
+  }
+  if (segments.length === 3) return { host: null, path: segments.join("/") };
+  return { host, path: null };
+}
+
+export interface PrivateRegistryAuth {
+  /** the host(s) `token` authorises — a private source's host must be one of them.
+   * This is the security boundary: the agent names the source, but we only ever
+   * send the token to a host the operator allow-listed via `registry_host`. */
+  allowedHosts: string[];
+  /** the bearer token, or undefined when the run supplied no `registry_token`. */
+  token: string | undefined;
+}
+
+/** discovered `modules.v1` API base per private host (a run hits the same registry
+ * repeatedly). Successful resolutions only — a transient failure must not poison
+ * the run. Cleared between tests via `_clearModuleDiscoveryCache`. */
+const discoveryCache = new Map<string, string>();
+
+/** test seam: drop the per-host discovery cache. */
+export function _clearModuleDiscoveryCache(): void {
+  discoveryCache.clear();
+}
+
+/** true when `base`'s hostname is in `allowedHosts` (lowercased, as `allowedHosts`
+ * entries and `splitModuleAddress` hosts are). A base that fails to parse is denied. */
+function baseHostAllowed(base: string, allowedHosts: string[]): boolean {
+  try {
+    return allowedHosts.includes(new URL(base).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve a private registry's module API base via the standard service-discovery
+ * document (`GET https://<host>/.well-known/terraform.json` → its `modules.v1`
+ * entry). This is how Terraform itself finds the API, so it works for HCP Terraform,
+ * Terraform Enterprise, and any protocol-compliant registry regardless of the path
+ * they mount it at. Returns null when discovery fails or the host advertises no
+ * module API.
+ */
+export async function discoverModulesV1Base(
+  host: string,
+  token: string,
+  allowedHosts: string[],
+): Promise<string | null> {
+  const cached = discoveryCache.get(host);
+  if (cached !== undefined) return cached;
+  const { status, body } = await fetchRegistryJson(`https://${host}/.well-known/terraform.json`, {
+    Authorization: `Bearer ${token}`,
+  });
+  if (status !== "ok" || !isRecord(body) || typeof body["modules.v1"] !== "string") return null;
+  const modulesPath = body["modules.v1"].replace(/\/$/, "");
+  const base = modulesPath.startsWith("http") ? modulesPath : `https://${host}${modulesPath}`;
+  // SECURITY: `modules.v1` may be an ABSOLUTE url on ANY host, and we attach
+  // `Authorization: Bearer <registry_token>` to every call against `base`.
+  // The allow-list only vetted the DISCOVERY host, so re-validate the resolved
+  // base's host is still operator-authorised — otherwise a compromised (but
+  // allow-listed) registry could redirect the bearer token to an attacker host.
+  // The relative branch is inherently safe (`base` keeps the allow-listed host).
+  if (!baseHostAllowed(base, allowedHosts)) return null;
+  discoveryCache.set(host, base);
+  return base;
+}
+
+/** GET {base}/{namespace}/{name}/{provider}/versions from an already-resolved API
+ * base (`…/v1/modules` for the public registry, the discovered `modules.v1` for a
+ * private one). The response nests per-module records; the first is the requested
+ * module, the rest are dependency records we don't want. `token`, when present,
+ * authenticates the private call. */
+async function fetchModuleVersionsFrom(
+  base: string,
+  path: string,
+  token?: string | undefined,
+): Promise<{ status: LookupStatus; versions: string[] }> {
+  return fetchVersionList(
+    `${base}/${path}/versions`,
+    (body) => {
+      if (!isRecord(body) || !Array.isArray(body.modules)) return null;
+      return extractVersionsArray(body.modules[0]);
+    },
+    token ? { Authorization: `Bearer ${token}` } : undefined,
+  );
+}
+
+/**
+ * Registry-module release list. A bare `namespace/name/provider` hits the public
+ * default registry (no auth). A host-prefixed `host/namespace/name/provider`
+ * targets a PRIVATE registry (HCP Terraform / Terraform Enterprise / Artifactory /
+ * Nexus / any protocol-compliant host): the host must be in `auth.allowedHosts`
+ * AND a token supplied, then the API base is resolved via service discovery and
+ * the version list fetched with `Authorization: Bearer …`. An unauthorised host
+ * gets `host_not_allowed` / `auth_required` on its row, never a silent success.
+ */
 export async function fetchModuleVersions(
   sourceBase: string,
-  opts: { baseUrl?: string } = {},
-): Promise<{ status: LookupStatus; versions: string[] }> {
-  const path = normalizeRegistryPath(sourceBase, 3);
+  opts: { baseUrl?: string; auth?: PrivateRegistryAuth | undefined } = {},
+): Promise<{ status: ModuleLookupStatus; versions: string[] }> {
+  const { host, path } = splitModuleAddress(sourceBase);
   if (path === null) return { status: "unsupported_source", versions: [] };
-  const base = opts.baseUrl ?? DEFAULT_REGISTRY_BASE_URL;
-  return fetchVersionList(`${base}/v1/modules/${path}/versions`, (body) => {
-    if (!isRecord(body) || !Array.isArray(body.modules)) return null;
-    return extractVersionsArray(body.modules[0]);
-  });
+
+  // public default registry — no auth.
+  if (host === null || host === PUBLIC_REGISTRY_HOST) {
+    const base = `${opts.baseUrl ?? DEFAULT_REGISTRY_BASE_URL}/v1/modules`;
+    return fetchModuleVersionsFrom(base, path);
+  }
+
+  // private registry — the host must be operator-authorised AND a token supplied.
+  if (!opts.auth?.allowedHosts.includes(host)) {
+    return { status: "host_not_allowed", versions: [] };
+  }
+  if (!opts.auth.token) return { status: "auth_required", versions: [] };
+  const modulesBase = await discoverModulesV1Base(host, opts.auth.token, opts.auth.allowedHosts);
+  if (modulesBase === null) return { status: "error", versions: [] };
+  return fetchModuleVersionsFrom(modulesBase, path, opts.auth.token);
 }
 
 // --- workspace report (orchestration) ----------------------------------------
@@ -270,7 +400,7 @@ export interface ModuleCurrencyRow {
   outdated: boolean;
   /** registry module with no `version` attribute — pin it (to `latest`). */
   unpinned: boolean;
-  lookup: LookupStatus;
+  lookup: ModuleLookupStatus;
   declared_in: string;
 }
 
@@ -294,7 +424,7 @@ function providerSource(name: string, source: string | null): string {
 
 export async function checkVersionCurrency(
   cwd: string,
-  opts: { baseUrl?: string } = {},
+  opts: { baseUrl?: string; auth?: PrivateRegistryAuth | undefined } = {},
 ): Promise<CurrencyReport> {
   const providerReqs = collectProviderRequirements(cwd);
   const graphModules = collectModuleGraph(cwd).modules;
@@ -313,7 +443,10 @@ export async function checkVersionCurrency(
       providerLookups.set(source, fetchProviderVersions(source, opts));
     }
   }
-  const moduleLookups = new Map<string, Promise<{ status: LookupStatus; versions: string[] }>>();
+  const moduleLookups = new Map<
+    string,
+    Promise<{ status: ModuleLookupStatus; versions: string[] }>
+  >();
   for (const mod of registryModules) {
     const base = splitModuleSource(mod.source).base;
     if (!moduleLookups.has(base)) {

@@ -158,6 +158,193 @@ export function sameMultiplicityLevels(a: Multiplicity[], b: Multiplicity[]): bo
   });
 }
 
+// --- static instance keys ----------------------------------------------------
+
+/**
+ * The instance keys a repetition produces, or null when they cannot be read off
+ * the source alone.
+ *
+ * The keys-free proof never evaluates an expression, and that is not weakened
+ * here: this reads a LITERAL collection and nothing else. `for_each = local.buckets`
+ * returns null, because settling it would mean resolving a local, then whatever
+ * the local reads, and the moment this file starts doing that it is a partial
+ * Terraform interpreter whose disagreements with the real one are silent wrong
+ * answers about live infrastructure.
+ *
+ * What it IS for: a repetition that moved between levels re-addresses every
+ * instance, so the per-key `moved {}` blocks have to name each one. Where the
+ * collection is written out in the file, "did the author cover every key?" is a
+ * set comparison, and answering it is the difference between a correct refactor
+ * proving itself with no credentials and a correct refactor being refused.
+ *
+ * Null is the safe answer everywhere: it leaves the relocation unsettled rather
+ * than blessing it, so every abstention below fails towards asking for a plan.
+ */
+export function enumerateInstanceKeys(m: Multiplicity): string[] | null {
+  const expr = m.expression.trim();
+  if (m.kind === "count") {
+    if (!/^\d+$/.test(expr)) return null;
+    const n = Number(expr);
+    return n > MAX_ENUMERATED_KEYS ? null : Array.from({ length: n }, (_, i) => String(i));
+  }
+  const inner = unwrapToset(expr);
+  const opens = inner.startsWith("[") ? "]" : inner.startsWith("{") ? "}" : null;
+  if (opens === null || !inner.endsWith(opens)) return null;
+  const body = inner.slice(1, -1).trim();
+  // a `for` expression is a computation, not a literal, and it opens with the
+  // same brace or bracket — so it is rejected explicitly rather than parsed.
+  if (/^for\b/.test(body)) return null;
+  return opens === "]" ? listKeys(body) : objectKeys(body);
+}
+
+/** beyond this a key set is not cheaper to enumerate than to plan, and a `count`
+ *  typo'd by three orders of magnitude should not become a million-entry set. */
+const MAX_ENUMERATED_KEYS = 256;
+
+/** a string literal with no interpolation and no escapes — the only spelling of
+ *  a key this reads. `"${var.env}-logs"` is an expression and returns null. */
+const PLAIN_STRING = /^"([^"\\$]*)"$/;
+
+/** unwrap one `toset(...)`, the idiomatic wrapper on a `for_each` list. Anything
+ *  else (`merge`, `keys`, a bare reference) is left alone and fails the literal
+ *  test below. */
+function unwrapToset(expr: string): string {
+  const m = /^toset\s*\((.*)\)$/s.exec(expr);
+  if (!m?.[1]) return expr;
+  const inner = m[1].trim();
+  // `toset(a) + toset(b)` also matches the regex above; only take the unwrap
+  // when the captured text is itself balanced, so the parens really were a pair.
+  return depthOf(inner) === 0 ? inner : expr;
+}
+
+/** net bracket depth of a span, or NaN if a quote or bracket is unbalanced. */
+function depthOf(text: string): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === "[" || c === "{" || c === "(") depth++;
+    else if (c === "]" || c === "}" || c === ")") {
+      depth--;
+      if (depth < 0) return Number.NaN;
+    }
+  }
+  return quoted ? Number.NaN : depth;
+}
+
+/** split on depth-0 commas, or null when the text is unbalanced. */
+function splitTopLevel(text: string): string[] | null {
+  const parts: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === "[" || c === "{" || c === "(") depth++;
+    else if (c === "]" || c === "}" || c === ")") {
+      depth--;
+      if (depth < 0) return null;
+    } else if (c === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (quoted || depth !== 0) return null;
+  parts.push(text.slice(start));
+  return parts.map((p) => p.trim()).filter((p) => p !== "");
+}
+
+/** indices of the depth-0 `=` that are assignments — not `==`, `!=`, `>=`, `<=`
+ *  or `=>`. */
+function topLevelAssignmentIndices(text: string): number[] | null {
+  const out: number[] = [];
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === "[" || c === "{" || c === "(") depth++;
+    else if (c === "]" || c === "}" || c === ")") {
+      depth--;
+      if (depth < 0) return null;
+    } else if (c === "=" && depth === 0) {
+      const prev = text[i - 1];
+      const next = text[i + 1];
+      if (prev === "=" || prev === "!" || prev === ">" || prev === "<") continue;
+      if (next === "=" || next === ">") {
+        i++;
+        continue;
+      }
+      out.push(i);
+    }
+  }
+  return quoted || depth !== 0 ? null : out;
+}
+
+/** keys of a literal list/set: every element must be a plain string, because a
+ *  `for_each` over a set of strings keys each instance by its own value. */
+function listKeys(body: string): string[] | null {
+  const parts = splitTopLevel(body);
+  if (parts === null) return null;
+  const keys: string[] = [];
+  for (const p of parts) {
+    const m = PLAIN_STRING.exec(p);
+    if (m?.[1] === undefined) return null;
+    keys.push(m[1]);
+  }
+  return distinct(keys);
+}
+
+/**
+ * Keys of a literal object.
+ *
+ * HCL separates object elements by a comma OR a newline, and `parseMultiplicity`
+ * has already collapsed the newlines — so a comma-free body is one where the
+ * separators are gone and the elements can no longer be told apart. That reads as
+ * a SINGLE element with several assignments in it, which would under-count the
+ * keys and report a covering set as complete when it is missing every key but
+ * the first. Requiring exactly one assignment per comma-separated part is what
+ * turns that into an abstention instead of a wrong answer.
+ */
+function objectKeys(body: string): string[] | null {
+  const parts = splitTopLevel(body);
+  if (parts === null || parts.length === 0) return null;
+  const keys: string[] = [];
+  for (const p of parts) {
+    const eq = topLevelAssignmentIndices(p);
+    if (eq === null || eq.length !== 1 || eq[0] === undefined) return null;
+    const raw = p.slice(0, eq[0]).trim();
+    const quoted = PLAIN_STRING.exec(raw);
+    if (quoted?.[1] !== undefined) keys.push(quoted[1]);
+    else if (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(raw)) keys.push(raw);
+    else return null;
+  }
+  return distinct(keys);
+}
+
+/** a duplicate key is malformed input, and guessing which one wins is not this
+ *  file's call to make. */
+function distinct(keys: string[]): string[] | null {
+  return new Set(keys).size === keys.length ? keys : null;
+}
+
 /** render a chain for a human-readable reason. */
 export function describeMultiplicity(m: Multiplicity[]): string {
   return m.length === 0

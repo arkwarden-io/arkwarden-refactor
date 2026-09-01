@@ -12,6 +12,17 @@ export const TerraformGenerateMovedParams = type({
   to_module: type.string.describe(
     'the local name of the `module "<name>"` call the resources are moving INTO (the new address prefix).',
   ),
+  instance_keys: type.string
+    .array()
+    .describe(
+      "REQUIRED when the resource's `count`/`for_each` is moving onto the module call: every instance " +
+        'key of the collection (["logs", "artifacts"], or ["0", "1"] for count). One block is then ' +
+        "generated per key, with the key repositioned onto the module call — the only form that works, " +
+        "because a single unindexed block would name a source address that no longer exists and " +
+        "Terraform would DESTROY and RECREATE every instance. Omit it when the repetition stays on the " +
+        "resource, or when there is none.",
+    )
+    .optional(),
 });
 
 export function TerraformGenerateMovedTool(ctx: LocalToolContext) {
@@ -26,14 +37,22 @@ export function TerraformGenerateMovedTool(ctx: LocalToolContext) {
       "writing so none is forgotten.",
     parameters: TerraformGenerateMovedParams,
     // pure string generation — no state change, safe for subagents.
-    execute: execute(async ({ resources, to_module }) => {
+    execute: execute(async ({ resources, to_module, instance_keys }) => {
       void ctx;
-      const { hcl, expected_moves } = generateMovedBlocks(resources, to_module);
+      const { hcl, expected_moves } = generateMovedBlocks(
+        resources,
+        to_module,
+        instance_keys ? { instanceKeys: instance_keys } : {},
+      );
       return toolOk({
         count: expected_moves.length,
         expected_moves,
         hcl,
-        note: "paste `hcl` into a root .tf file, then prove the refactor with terraform_equivalence_check (and terraform_plan when cloud creds are available).",
+        note:
+          "paste `hcl` into a root .tf file, then prove the refactor with terraform_equivalence_check (and terraform_plan when cloud creds are available)." +
+          (instance_keys?.length
+            ? ""
+            : " If the resource's `count`/`for_each` is moving onto the module call, these blocks are NOT sufficient — re-run with `instance_keys` so each instance is covered."),
       });
     }),
   });

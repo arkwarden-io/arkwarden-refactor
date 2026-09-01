@@ -85,6 +85,35 @@ describe("groupConcernsByRule (one group per rule across files)", () => {
     expect(g!.files).toEqual(["only.tf"]);
   });
 
+  // `fix rule <id>` selects "the group whose rule_ids include <id>", and the
+  // docs tell people to type the scanner's own name for a formatting sweep. A
+  // group advertising only the namespaced id makes that command match nothing.
+  it("advertises the namespaced, bare and scanner-name forms of the rule", () => {
+    const fmt: Concern = {
+      id: "f1",
+      source: "terraform-fmt",
+      rule_id: "terraform-fmt:unformatted",
+      severity: "low",
+      category: "style",
+      evidence: "x",
+      location: { file: "main.tf", line: null },
+      remediation_hint: null,
+    };
+    const [g] = groupConcernsByRule([fmt]);
+    // the canonical id stays first — it is what a PR body should print.
+    expect(g!.rule_ids[0]).toBe("terraform-fmt:unformatted");
+    expect(g!.rule_ids).toContain("terraform-fmt");
+    expect(g!.rule_ids).toContain("unformatted");
+    // and nothing beyond the three real forms.
+    expect(g!.rule_ids).not.toContain("terraform_fmt");
+    expect(g!.rule_ids).toHaveLength(3);
+  });
+
+  it("leaves an un-namespaced rule id alone", () => {
+    const [g] = groupConcernsByRule([concern("a.tf", "low", "AVD-1")]);
+    expect(g!.rule_ids).toEqual(["AVD-1"]);
+  });
+
   it("gives a stable, rule-derived group id distinct from the by-file id", () => {
     const byRule = groupConcernsByRule([concern("a.tf", "low", "tflint:x")])[0]!;
     const byFile = groupConcerns([concern("a.tf", "low", "tflint:x")])[0]!;

@@ -81,7 +81,9 @@ export interface PartialInterface {
 export function readDirHcl(cwd: string, dir: string): string {
   let text = "";
   try {
-    for (const f of readdirSync(join(cwd, dir))) {
+    // sorted so a module's concatenated text — and anything derived from its
+    // ORDER — is the same on every host, not filesystem order.
+    for (const f of readdirSync(join(cwd, dir)).sort((a, b) => a.localeCompare(b, "en"))) {
       if (!f.endsWith(".tf")) continue;
       try {
         text += `${readFileSync(join(cwd, dir, f), "utf8")}\n`;
@@ -109,8 +111,11 @@ export function findModuleDirs(cwd: string): ModuleResources[] {
   return out;
 }
 
-/** cap on reported pairs, so a large estate reports something a human reads. */
-const MAX_FINDINGS = 20;
+/** cap on reported pairs, so a large estate reports something a human reads.
+ *  Exported so the tool can SAY it truncated: a caller that reads exactly this
+ *  many findings has no way to tell a complete list from a cut-off one, and
+ *  "no more partial interfaces" is the wrong thing to infer from a full page. */
+export const MAX_PARTIAL_INTERFACE_FINDINGS = 20;
 
 /**
  * Every (root file, house module) pair where adopting the module would drop an
@@ -143,7 +148,7 @@ export function findPartialInterfaces(cwd: string): PartialInterface[] {
         .sort((a, b) => a.address.localeCompare(b.address) || a.name.localeCompare(b.name));
       if (unmapped.length === 0) continue;
       out.push({ file: file.replace(/\\/g, "/"), module: mod.dir, unmapped });
-      if (out.length >= MAX_FINDINGS) return out;
+      if (out.length >= MAX_PARTIAL_INTERFACE_FINDINGS) return out;
     }
   }
   return out;

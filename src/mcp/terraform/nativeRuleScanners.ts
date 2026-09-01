@@ -44,10 +44,12 @@ import {
   SUPERSEDED_RESOURCE_TYPE,
   UNDOCUMENTED_OUTPUT,
   UNDOCUMENTED_VARIABLE,
+  UNPINNED_MODULE_VERSION,
   UNPINNED_PROVIDER_VERSION,
   UNPINNED_REQUIRED_VERSION,
   UNTYPED_VARIABLE,
 } from "#app/mcp/terraform/nativeRules";
+import { scanUnpinnedModules } from "#app/mcp/terraform/moduleVersionConstraints";
 import { scanNormalizationRules } from "#app/mcp/terraform/normalization";
 import { scanRepeatedLiterals } from "#app/mcp/terraform/repeatedLiteral";
 import type { NativeRuleScanner } from "#app/mcp/terraform/ruleContext";
@@ -151,6 +153,13 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
     // required_version in versions.tf and the provider in main.tf is the common
     // layout — a per-file scan would report the second as missing the first.
     scan: (ctx) => ({ concerns: scanVersionRequirements(ctx.files) }),
+  },
+  {
+    name: "module-version-constraints",
+    rules: [UNPINNED_MODULE_VERSION],
+    // Whole-tree: one loose pin on a module called from four roots is one thing
+    // to fix, and a per-file scan would report it four times.
+    scan: (ctx) => ({ concerns: scanUnpinnedModules(ctx.files) }),
   },
   {
     name: "normalization",

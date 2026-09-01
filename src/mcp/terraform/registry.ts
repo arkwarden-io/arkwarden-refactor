@@ -8,15 +8,36 @@
  * wire a `module {}` block against a real, published interface — an organisation's
  * own published modules included — instead of guessing variable names.
  *
- * Read-only, public default registry only (private/TFE hosts are rejected, same
- * scope as the currency check), and degrades green on every failure.
+ * Read-only and degrades green on every failure. A bare `namespace/name/provider`
+ * hits the public default registry with no auth; a host-prefixed source resolves
+ * against a PRIVATE registry (HCP Terraform / Terraform Enterprise / any
+ * protocol-compliant host) only when the operator allow-listed that host and
+ * supplied a token — the same gate the currency check applies to its module
+ * version lookups. Module SEARCH stays public-registry only.
  */
 
 import {
   DEFAULT_REGISTRY_BASE_URL,
+  discoverModulesV1Base,
   fetchRegistryJson,
   isRecord,
   type LookupStatus,
+  type ModuleLookupStatus,
+  type PrivateRegistryAuth,
+  PUBLIC_REGISTRY_HOST,
+  splitModuleAddress,
+} from "#app/mcp/terraform/currency";
+
+// the module-address split, the allow-list gate and the service discovery that
+// feeds it live in `./currency.ts` — the module-version lookups there need the
+// SAME token boundary, and that module is the one this file already depends on.
+// Re-exported here because callers reach for them alongside `fetchModuleDetail`.
+export {
+  _clearModuleDiscoveryCache,
+  type ModuleLookupStatus,
+  type PrivateRegistryAuth,
+  PUBLIC_REGISTRY_HOST,
+  splitModuleAddress,
 } from "#app/mcp/terraform/currency";
 
 const SEARCH_LIMIT_DEFAULT = 10;
@@ -115,96 +136,6 @@ function parseModuleDetail(body: unknown): ModuleDetail | null {
     inputs: parseInputs(root),
     outputs: parseOutputs(root),
   };
-}
-
-// --- registry resolution (public vs private host) ---------------------------
-
-/** the default public registry host — a bare `namespace/name/provider` (or a
- * `registry.terraform.io/`-prefixed source) resolves here with no auth. */
-export const PUBLIC_REGISTRY_HOST = "registry.terraform.io";
-
-/** a module lookup's outcome: the shared `LookupStatus` plus two private-registry
- * policy outcomes the tool surfaces with their own message. */
-export type ModuleLookupStatus = LookupStatus | "host_not_allowed" | "auth_required";
-
-/**
- * Split a module source into its optional registry `host` and the
- * `namespace/name/provider` path. A host-prefixed source
- * (`app.terraform.io/acme/vpc/aws`) targets a PRIVATE registry; a bare
- * `namespace/name/provider` targets the public default registry (host === null).
- * `path` is null when the source isn't a valid module address (the detected host,
- * if any, is still returned for the caller's error message).
- */
-export function splitModuleAddress(source: string): { host: string | null; path: string | null } {
-  const segments = source.split("/").filter(Boolean);
-  const first = segments[0];
-  const host = first?.includes(".") ? first.toLowerCase() : null;
-  if (segments.length === 4 && host !== null) {
-    return { host, path: segments.slice(1).join("/") };
-  }
-  if (segments.length === 3) return { host: null, path: segments.join("/") };
-  return { host, path: null };
-}
-
-export interface PrivateRegistryAuth {
-  /** the host(s) `token` authorises — a private source's host must be one of them.
-   * This is the security boundary: the agent names the source, but we only ever
-   * send the token to a host the operator allow-listed via `registry_host`. */
-  allowedHosts: string[];
-  /** the bearer token, or undefined when the run supplied no `registry_token`. */
-  token: string | undefined;
-}
-
-/** discovered `modules.v1` API base per private host (a run hits the same registry
- * repeatedly). Successful resolutions only — a transient failure must not poison
- * the run. Cleared between tests via `_clearModuleDiscoveryCache`. */
-const discoveryCache = new Map<string, string>();
-
-/** test seam: drop the per-host discovery cache. */
-export function _clearModuleDiscoveryCache(): void {
-  discoveryCache.clear();
-}
-
-/**
- * Resolve a private registry's module API base via the standard service-discovery
- * document (`GET https://<host>/.well-known/terraform.json` → its `modules.v1`
- * entry). This is how Terraform itself finds the API, so it works for HCP Terraform,
- * Terraform Enterprise, and any protocol-compliant registry regardless of the path
- * they mount it at. Returns null when discovery fails or the host advertises no
- * module API.
- */
-async function discoverModulesV1Base(
-  host: string,
-  token: string,
-  allowedHosts: string[],
-): Promise<string | null> {
-  const cached = discoveryCache.get(host);
-  if (cached !== undefined) return cached;
-  const { status, body } = await fetchRegistryJson(`https://${host}/.well-known/terraform.json`, {
-    Authorization: `Bearer ${token}`,
-  });
-  if (status !== "ok" || !isRecord(body) || typeof body["modules.v1"] !== "string") return null;
-  const modulesPath = body["modules.v1"].replace(/\/$/, "");
-  const base = modulesPath.startsWith("http") ? modulesPath : `https://${host}${modulesPath}`;
-  // SECURITY: `modules.v1` may be an ABSOLUTE url on ANY host, and we attach
-  // `Authorization: Bearer <registry_token>` to the detail fetch against `base`.
-  // The allow-list only vetted the DISCOVERY host, so re-validate the resolved
-  // base's host is still operator-authorised — otherwise a compromised (but
-  // allow-listed) registry could redirect the bearer token to an attacker host.
-  // The relative branch is inherently safe (`base` keeps the allow-listed host).
-  if (!baseHostAllowed(base, allowedHosts)) return null;
-  discoveryCache.set(host, base);
-  return base;
-}
-
-/** true when `base`'s hostname is in `allowedHosts` (lowercased, as `allowedHosts`
- * entries and `splitModuleAddress` hosts are). A base that fails to parse is denied. */
-function baseHostAllowed(base: string, allowedHosts: string[]): boolean {
-  try {
-    return allowedHosts.includes(new URL(base).hostname.toLowerCase());
-  } catch {
-    return false;
-  }
 }
 
 /** fetch + parse a module's detail from an already-resolved API base

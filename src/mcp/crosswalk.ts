@@ -924,6 +924,10 @@ const THEME_LOCKED: ReadonlyMap<string, string> = new Map([
   // the core CLI's constraint, held to the same boundary as the providers' —
   // same lock, same theme, same reason.
   ["unpinned-required-version", "patch-currency"],
+  // and the third constraint kind. A module's major bump changes the resources
+  // it manages, so "the version of the thing you depend on is not under your
+  // control" is if anything more literally true here than for a provider.
+  ["unpinned-module-version", "patch-currency"],
   // a superseded type is patch-currency in the same sense as the v4-split rule:
   // the ecosystem moved, the code did not.
   ["superseded-resource-type", "patch-currency"],

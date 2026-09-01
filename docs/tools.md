@@ -109,7 +109,7 @@ compliance/documentation tool family (until the site page catches up):
 
 ## The native rule pack (`infraweaver:` findings)
 
-Sixteen findings Infraweaver produces itself, because no upstream scanner can. They appear as
+Nineteen findings Infraweaver produces itself, because no upstream scanner can. They appear as
 ordinary concerns with `source: infraweaver`, are re-derived on every scan (so the ✗→✓ loop and
 `fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 
@@ -129,6 +129,9 @@ asserts and what it deliberately does not.
 | `missing-required-version` | verified | `fail` | A root module declares no `required_version`. |
 | `missing-required-providers` | verified | `fail` | A root module declares no `required_providers`, so every provider's source namespace and version are implicit. |
 | `unpinned-provider-version` | verified | `fail` | A provider requirement admits more than one major (or carries no `version`). `~> 5.0` is confined to one major and is deliberately not reported. |
+| `unpinned-required-version` | verified | `fail` | A root's `required_version` admits more than one CLI **major** (`>= 0.12`, an unbounded `>= 1.5`), so state written by a newer major cannot be read by an older one. `~> 1.9` floats within one major and is not reported. |
+| `unpinned-module-version` | verified | `fail` | A registry `module {}` call admits more than one major (or carries no `version`), so a later `init` can adopt a new major of the module with no commit in the repo. Git modules pin by `?ref=` and are not judged here. The push guardrail covers constraints a run CHANGES; this covers the ones a codebase arrived with. |
+| `superseded-resource-type` | advisory | `not-code-verifiable` | The configuration declares a type its ecosystem has moved past — `aws_launch_configuration`, `aws_elb`, or `data "template_file"`. Never an equivalence-proven relocation: each migration alters the resource set. |
 | `legacy-interpolation` | advisory | `not-code-verifiable` | A whole string is one interpolation (`"${expr}"`), the HCL 0.11 form, **in a position `terraform fmt` does not reach** — inside a map literal, list, call or conditional. Positions fmt rewrites itself are deliberately silent. |
 | `legacy-block-assignment` | advisory | `not-code-verifiable` | A known map argument (`config`, `vars`) is written with 0.11 block syntax instead of `= {`. |
 | `untyped-variable` | advisory | `not-code-verifiable` | A `variable` declares no `type`. Applies to roots as well as modules — a type is a validation contract, not documentation. |

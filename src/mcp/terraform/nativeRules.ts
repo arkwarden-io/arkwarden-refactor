@@ -68,6 +68,7 @@ export const MISSING_REQUIRED_VERSION = "missing-required-version";
 export const MISSING_REQUIRED_PROVIDERS = "missing-required-providers";
 export const UNPINNED_PROVIDER_VERSION = "unpinned-provider-version";
 export const UNPINNED_REQUIRED_VERSION = "unpinned-required-version";
+export const UNPINNED_MODULE_VERSION = "unpinned-module-version";
 export const SUPERSEDED_RESOURCE_TYPE = "superseded-resource-type";
 export const LEGACY_INTERPOLATION = "legacy-interpolation";
 export const LEGACY_BLOCK_ASSIGNMENT = "legacy-block-assignment";
@@ -228,6 +229,21 @@ export const NATIVE_RULES: readonly NativeRule[] = [
       "that a single-major constraint is exact — `~> 1.9` floats within major 1 and is deliberately " +
       "not reported, the same boundary `unpinned-provider-version` draws. A `required_version` whose " +
       "value is not a plain string constraint is not judged at all",
+  },
+  {
+    id: UNPINNED_MODULE_VERSION,
+    title: "Registry module constraint admits more than one major",
+    band: "verified",
+    category: "correctness",
+    asserts:
+      "a registry `module {}` call either carries no `version` at all or carries one that admits more " +
+      "than one major version, so a later `init` can adopt a new major of that module — with the " +
+      "resources, defaults and removals that come with it — and no commit in this repository",
+    doesNotAssert:
+      "that a single-major constraint is exact: `~> 5.0` floats within major 5 and is deliberately NOT " +
+      "reported, the same boundary the provider and CLI rules draw. Git-sourced modules are not judged " +
+      "here at all — a `?ref=` pins by tag or SHA and has no major to cross. The push guardrail already " +
+      "refuses a constraint a RUN widens; this rule is what sees the ones a codebase arrived with",
   },
   {
     id: SUPERSEDED_RESOURCE_TYPE,

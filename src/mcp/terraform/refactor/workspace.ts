@@ -170,6 +170,47 @@ interface ManifestEntry {
 }
 
 /**
+ * Where `terraform init` put each REGISTRY module, by source address.
+ *
+ * Deliberately a separate reader returning only directories, never files. A
+ * registry module's content is exactly what the partial-interface check needs —
+ * the alternative is reporting `unmapped_attributes: null` for every registry
+ * candidate, which means NOT CHECKED and reads as clean — but it must not reach
+ * attribution, which is why {@link readFetchedGitModules} excludes it and why
+ * this does not extend that function's `files`. Adopting a registry module is
+ * the behaviour-ALTERING path: its addresses stay unattributable and its
+ * equivalence claim stays unproven, whatever this reads.
+ *
+ * Pure over the filesystem; never touches the network. Empty when nothing has
+ * been fetched, which is the ordinary state on a runner that never ran `init`.
+ */
+export function readFetchedRegistryModuleDirs(cwd: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const rootRel of findManifests(cwd)) {
+    let entries: ManifestEntry[];
+    try {
+      const raw = readFileSync(join(cwd, rootRel, ".terraform", "modules", "modules.json"), "utf8");
+      const parsed: unknown = JSON.parse(raw);
+      const mods = (parsed as { Modules?: unknown }).Modules;
+      if (!Array.isArray(mods)) continue;
+      entries = mods as ManifestEntry[];
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.Key || !entry.Source || !entry.Dir) continue;
+      if (splitModuleSource(entry.Source).kind !== "registry") continue;
+      const dir = posix.normalize(posix.join(rootRel, entry.Dir));
+      // same containment rule as the git reader: the manifest is a file in the
+      // working tree and its `Dir` is not trusted to stay under this root.
+      if (!dir.startsWith(posix.join(rootRel, ".terraform/modules/"))) continue;
+      if (!out.has(entry.Source)) out.set(entry.Source, dir);
+    }
+  }
+  return out;
+}
+
+/**
  * Read every root's `.terraform/modules/modules.json` under `cwd` and collect
  * the git-sourced entries. Pure over the filesystem; never touches the network.
  */

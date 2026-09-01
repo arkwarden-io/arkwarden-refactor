@@ -79,6 +79,27 @@ export function stripIndices(address: string): string {
   return address.replace(/\[[^\]]*\]/g, "");
 }
 
+/**
+ * Every instance key written into an address, outermost first and unquoted:
+ * `aws_s3_bucket.data["logs"]` → `["logs"]`, `module.data["logs"].aws_s3_bucket.this`
+ * → `["logs"]`, `aws_instance.a[0]` → `["0"]`.
+ *
+ * The counterpart to {@link stripIndices}, which throws these away so an
+ * instance-level block pairs with the block it relocates. Both readings are
+ * needed and they answer different questions: pairing asks WHICH RESOURCE moved,
+ * and a relevelled repetition then asks WHICH INSTANCES the author covered — the
+ * key survives the move while its position in the address does not.
+ */
+export function instanceKeysOf(address: string): string[] {
+  const out: string[] = [];
+  for (const m of normaliseAddress(address).matchAll(/\[([^\]]*)\]/g)) {
+    const raw = (m[1] ?? "").trim();
+    const quoted = raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"');
+    out.push(quoted ? raw.slice(1, -1) : raw);
+  }
+  return out;
+}
+
 /** true when an address names a module CALL rather than a resource — `module.a`,
  *  `module.a.module.b`. Renaming a module call relocates everything inside it in
  *  a single line, which is the commonest refactor there is; read as a resource

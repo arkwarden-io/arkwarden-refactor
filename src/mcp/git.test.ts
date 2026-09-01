@@ -54,6 +54,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertNoUnreviewedMajorBump: vi.fn(),
   assertNoVendoredModuleEdits: vi.fn(),
   assertRefactorEquivalence: vi.fn(),
+  assertThirdPartyAdoptionOptIn: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
   // Runs the body — the memo scope is transparent to what the gates DO, and

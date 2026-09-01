@@ -4,6 +4,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { checkVersionCurrency } from "#app/mcp/terraform/currency";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { registryHosts } from "#app/utils/setup/registryAuth";
 
 export const TerraformVersionCurrencyParams = type({});
 
@@ -30,7 +31,16 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
     parameters: TerraformVersionCurrencyParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      const report = await checkVersionCurrency(cwd);
+      // the same host-scoped credential terraform_module_lookup uses — without
+      // it a module on the org's OWN registry reports `unsupported_source`, so
+      // the estate most likely to have a curated catalogue is the one that gets
+      // no currency answer at all. The allow-list is the boundary, not the token.
+      const report = await checkVersionCurrency(cwd, {
+        auth: {
+          allowedHosts: registryHosts(ctx.payload.registryHost),
+          token: ctx.payload.registryToken,
+        },
+      });
       const unresolvableNote =
         report.unresolvable_count > 0
           ? `${report.unresolvable_count} module(s) use a dynamic \`source\` expression and cannot be ` +
@@ -44,7 +54,8 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
           unpinned_count: 0,
           unresolvable_count: report.unresolvable_count,
           note:
-            unresolvableNote ?? "no provider requirements or registry modules found in the workspace",
+            unresolvableNote ??
+            "no provider requirements or registry modules found in the workspace",
         });
       }
       if (report.lookups_failed === report.lookups_attempted) {
@@ -62,7 +73,9 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
       log.info(
         `» terraform_version_currency: ${report.outdated_count} outdated, ${report.unpinned_count} unpinned ` +
           `across ${report.providers.length} provider(s) + ${report.modules.length - report.unresolvable_count} registry module(s)` +
-          (report.unresolvable_count ? ` (+${report.unresolvable_count} dynamic, unresolvable)` : "") +
+          (report.unresolvable_count
+            ? ` (+${report.unresolvable_count} dynamic, unresolvable)`
+            : "") +
           (report.lookups_failed ? ` (${report.lookups_failed} lookup(s) failed)` : ""),
       );
       return toolOk({

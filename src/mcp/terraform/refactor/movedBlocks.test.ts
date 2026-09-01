@@ -81,6 +81,46 @@ describe("generateMovedBlocks", () => {
       { from: 'module.env["eu.west"].aws_s3_bucket.b', to: "module.storage.aws_s3_bucket.b" },
     ]);
   });
+
+  it("writes one block per key when the repetition moves onto the module call", () => {
+    // The default unindexed shape is a destroy here: `aws_s3_bucket.data` is not
+    // an address that exists once the collection is expanded, so Terraform would
+    // recreate every instance. The key moves from the resource to the module
+    // call, which is the relocation being declared.
+    const { expected_moves, hcl } = generateMovedBlocks(["aws_s3_bucket.data"], "data", {
+      instanceKeys: ["logs", "artifacts"],
+    });
+    expect(expected_moves).toEqual([
+      { from: 'aws_s3_bucket.data["logs"]', to: 'module.data["logs"].aws_s3_bucket.data' },
+      {
+        from: 'aws_s3_bucket.data["artifacts"]',
+        to: 'module.data["artifacts"].aws_s3_bucket.data',
+      },
+    ]);
+    expect(hcl).toContain('from = aws_s3_bucket.data["logs"]');
+  });
+
+  it("writes numeric keys unquoted, as `count` addresses them", () => {
+    const { expected_moves } = generateMovedBlocks(["aws_instance.web"], "web", {
+      instanceKeys: ["0", "1"],
+    });
+    expect(expected_moves).toEqual([
+      { from: "aws_instance.web[0]", to: "module.web[0].aws_instance.web" },
+      { from: "aws_instance.web[1]", to: "module.web[1].aws_instance.web" },
+    ]);
+  });
+
+  it("keeps the unindexed block when no keys are given", () => {
+    // The repetition staying on the resource is equally correct and commoner —
+    // one block covers the whole collection there, and demanding keys would
+    // reject it.
+    const { expected_moves } = generateMovedBlocks(["aws_s3_bucket.data"], "data", {
+      instanceKeys: [],
+    });
+    expect(expected_moves).toEqual([
+      { from: "aws_s3_bucket.data", to: "module.data.aws_s3_bucket.data" },
+    ]);
+  });
 });
 
 // --- address helpers (bracket-aware) ------------------------------------------

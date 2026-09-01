@@ -1109,6 +1109,42 @@ function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boo
   }
 }
 
+/**
+ * Refuse a behaviour-ALTERING third-party adoption the operator did not ask for.
+ *
+ * `refactor_source` narrows the Refactor task to one variant, and every variant
+ * but `third-party` — `auto` included, which is what an unset input means — tells
+ * the engine not to adopt a registry module at all, because doing so alters
+ * behaviour by construction. Until now that was a directive in the prompt and
+ * nothing else: a run pinned to `same-repo` that adopted a community module
+ * still pushed, correctly labelled `proposed-unproven` and entirely outside what
+ * the operator selected. The prompt describes the opt-in as required, so this is
+ * the code that makes "required" true.
+ *
+ * Keyed on the b.4 markers rather than on the diff. `proposed_unproven` and the
+ * reviewed-plan marker are exactly the two ways an adoption can land, both are
+ * set by `terraform_emit_evidence`, and neither is set by any other flow — so a
+ * relocation or an in-place normalisation never reaches the throw.
+ *
+ * No-op outside a guarded mode, and no-op when the operator DID opt in.
+ */
+export function assertThirdPartyAdoptionOptIn(ctx: GuardrailContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const selected = ctx.payload.refactorSource;
+  if (selected === "third-party") return;
+  const session = scanSessionOf(ctx.toolState);
+  if (!session.refactorProposedUnproven && !session.refactorReviewedPlan) return;
+  throw new Error(
+    "push blocked (refactor scope guardrail): this run recorded a THIRD-PARTY module adoption " +
+      `(b.4), which alters behaviour by construction — but \`refactor_source\` is ` +
+      `\`${selected ?? "auto"}\`, which does not permit one. Adopting a community module creates ` +
+      "resources at the module's own defaults, so it is only ever done when an operator asks for " +
+      "it. Either refactor against a module this repo or the org already owns (b.1/b.2/b.3) and " +
+      "prove equivalence, or re-run with `refactor_source: third-party` if that adoption is what " +
+      "was wanted.",
+  );
+}
+
 export function assertRefactorProofExists(ctx: GuardrailContext): void {
   const mode = ctx.toolState.selectedMode;
   const combined = mode === REMEDIATE_AND_REFACTOR_MODE;
@@ -1167,7 +1203,10 @@ export function assertRefactorProofExists(ctx: GuardrailContext): void {
  * engages only on evidence the proof tool actually produced: no equivalence check
  * recorded → nothing to act on → no-op (so a remediation, which never runs the
  * check, is unaffected). No-op outside a guarded mode. When the recorded verdict
- * is `equivalent: false`, the push is refused with the proof's own reasons.
+ * is `equivalent: false`, the push is refused with the proof's own reasons —
+ * with one narrow exception, an `unverifiable` whose only open question is a
+ * repetition that changed level, which a pure-move plan of the same tree
+ * discharges without upgrading the verdict. See the comment on that branch.
  *
  * In **Refactor** mode the absence of evidence is itself refused — see
  * {@link assertRefactorProofExists}, which runs first.
@@ -1175,7 +1214,8 @@ export function assertRefactorProofExists(ctx: GuardrailContext): void {
 export function assertRefactorEquivalence(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;
   assertRefactorProofExists(ctx);
-  const proof = scanSessionOf(ctx.toolState).refactorEquivalence;
+  const session = scanSessionOf(ctx.toolState);
+  const proof = session.refactorEquivalence;
 
   // A proof computed BLIND to a changed file is not a proof of that file.
   //
@@ -1209,6 +1249,46 @@ export function assertRefactorEquivalence(ctx: GuardrailContext): void {
       log.info("» refactor equivalence guardrail ok (behaviour-preserving proven)");
     return;
   }
+
+  // The one `unverifiable` a plan can settle, and it is settled by the plan
+  // rather than waved through.
+  //
+  // A repetition that moves onto the module call wrapping it keeps every instance
+  // and re-addresses all of them. Where the collection is written out in the
+  // configuration the static proof reads the keys and settles it outright; where
+  // it is `local.buckets`, settling it means EVALUATING that expression, which
+  // this proof does not do at any severity. Without this the correct refactor —
+  // per-key `moved {}` blocks, every instance covered — was refused for being
+  // correct in a way the keys-free floor cannot see, which is a worse failure
+  // than the one the gate exists to prevent.
+  //
+  // The discharge is deliberately narrow. A pure-move plan is Terraform's own
+  // answer to the exact question left open: it read the real state, matched every
+  // instance through the `moved` blocks, and found nothing to create or destroy.
+  // It stands in for THIS doubt only — `unsettled_only_keyed_relevel` is false
+  // the moment anything else is unsettled, and an established violation never
+  // reaches here. And it is bound to the pushed tree, for the same reason the
+  // proof-exists gate binds its own plan discharge: a plan is evidence about the
+  // tree it read, and the agent keeps editing afterwards.
+  //
+  // The VERDICT is not upgraded. The evidence bundle and the Cloud still say
+  // `unverifiable`, because that is what a keys-free proof plus a plan
+  // establishes — the push is allowed, the claim is not inflated.
+  if (
+    proof.verdict === "unverifiable" &&
+    proof.unsettled_only_keyed_relevel === true &&
+    session.lastPlanTotals &&
+    session.lastPlanPureMove === true &&
+    planDescribesPushedTree(session)
+  ) {
+    log.info(
+      "» refactor equivalence guardrail ok (unverifiable: a repetition changed level over a " +
+        "collection this proof does not evaluate, and a pure-move plan of this tree corroborates " +
+        "the per-key `moved` blocks — the verdict stays `unverifiable`)",
+    );
+    return;
+  }
+
   const uncovered =
     proof.uncovered_moves.length > 0
       ? `\nUNCOVERED moves (these would be DESTROYED and RECREATED on apply — add a \`moved {}\` block for each):\n` +

@@ -143,6 +143,12 @@ export interface ScanSession {
      *  recorded before the value check existed carries none, and 0 means no
      *  relocation put a resource behind a module boundary. */
     values_verified?: number;
+    /** an `unverifiable` whose SOLE open question is a repetition that moved
+     *  between levels over a collection this proof will not evaluate. Read by the
+     *  push gate, which lets a pure-move plan of the same tree discharge that one
+     *  doubt and nothing else. Session-only, never sent to the Cloud: the wire
+     *  verdict stays `equivalence-unverifiable`, because that is what it is. */
+    unsettled_only_keyed_relevel?: boolean;
   };
   // set by terraform_emit_evidence when it records a b.4 third-party-module
   // adoption shipped WITHOUT a plan (the `proposed — unproven` marker). read by

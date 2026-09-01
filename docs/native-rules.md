@@ -3,7 +3,7 @@
 Almost everything Infraweaver reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Eighteen findings are the exception, because no upstream scanner can produce them. They carry
+Nineteen findings are the exception, because no upstream scanner can produce them. They carry
 `source: infraweaver` and a `rule_id` of `infraweaver:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -317,7 +317,7 @@ claim is worse than citing nothing.
 
 ---
 
-## `missing-required-version` / `missing-required-providers` / `unpinned-provider-version` / `unpinned-required-version` — band `verified`
+## `missing-required-version` / `missing-required-providers` / `unpinned-provider-version` / `unpinned-required-version` / `unpinned-module-version` — band `verified`
 
 These were tflint's job, and tflint is **off by default** — so a repository with no version
 constraints at all produced no finding on a default run. Promoting them makes them individually
@@ -330,6 +330,7 @@ not have licensed on.
 | `missing-required-providers` | a root declares no `required_providers` block |
 | `unpinned-provider-version` | a declared provider has no `version`, or one admitting more than one major |
 | `unpinned-required-version` | a root's `required_version` admits more than one Terraform major |
+| `unpinned-module-version` | a registry `module {}` call has no `version`, or one admitting more than one major |
 
 ### Why `~> 5.0` is not reported
 
@@ -351,6 +352,18 @@ above: one major is a pin.
 A non-string value is **not judged**. `required_version` is almost always a literal, but the
 expression forms exist, and reporting one as unpinned would be asserting something about a value
 this rule did not read.
+
+### And the modules a codebase arrived with
+
+`unpinned-module-version` applies that same `spansMajors` test to a registry `module {}` call. The
+push guardrail already refuses a constraint a **run** widens or floats — but an inherited
+`module { version = ">= 3.0" }` was never changed by any run, so no guard ever spoke about it, and a
+codebase inherited rather than authored is exactly where one is likely to be sitting. A module's
+major bump adds, renames and removes the resources it manages, so this is the constraint kind where
+floating costs the most.
+
+Git-sourced modules are not judged here: a `?ref=` pins by tag or SHA and has no major to cross.
+That question is module **provenance**, and is reported there.
 
 ### Scope, and the fallback that matters
 
@@ -561,7 +574,7 @@ than the PR's own head. Raising it hides findings, and "can hide a finding" — 
 
 ## Compliance mapping
 
-Twelve of the eighteen map through the crosswalk like any other finding; the six `style` rules
+Thirteen of the nineteen map through the crosswalk like any other finding; the six `style` rules
 deliberately map to nothing, for the reason their own section gives. `secret-persisted-to-state` lands on the
 existing `secrets-management` theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`); the two governance rules
 land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`), as do the two dialect rules — a tree no

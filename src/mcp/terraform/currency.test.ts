@@ -15,6 +15,7 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
+  _clearModuleDiscoveryCache,
   checkVersionCurrency,
   classifyCurrency,
   fetchModuleVersions,
@@ -44,12 +45,19 @@ function makeCtx(cwd: string): LocalToolContext {
   } as unknown as LocalToolContext;
 }
 
-/** stub global fetch with a per-URL dispatcher returning JSON bodies. */
-function stubFetch(dispatch: (url: string) => { status: number; body?: unknown } | "reject") {
+/** stub global fetch with a per-URL dispatcher returning JSON bodies; the
+ * dispatcher also sees the request headers (so private-registry tests can assert
+ * the Bearer token is sent). */
+function stubFetch(
+  dispatch: (
+    url: string,
+    headers?: Record<string, string>,
+  ) => { status: number; body?: unknown } | "reject",
+) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string | URL) => {
-      const result = dispatch(String(input));
+    vi.fn(async (input: string | URL, init?: { headers?: Record<string, string> }) => {
+      const result = dispatch(String(input), init?.headers);
       if (result === "reject") throw new Error("network down");
       return {
         ok: result.status >= 200 && result.status < 300,
@@ -70,6 +78,7 @@ function moduleBody(versions: string[]): unknown {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  _clearModuleDiscoveryCache();
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -208,6 +217,87 @@ describe("registry fetchers", () => {
   });
 });
 
+describe("fetchModuleVersions against a private registry", () => {
+  it("resolves the version list through service discovery with a bearer token", async () => {
+    const seenAuth: string[] = [];
+    stubFetch((url, headers) => {
+      if (headers?.Authorization) seenAuth.push(`${url} :: ${headers.Authorization}`);
+      if (url === "https://app.terraform.io/.well-known/terraform.json") {
+        return { status: 200, body: { "modules.v1": "/api/registry/v1/modules/" } };
+      }
+      if (url === "https://app.terraform.io/api/registry/v1/modules/acme/vpc/aws/versions") {
+        return { status: 200, body: moduleBody(["1.0.0", "2.3.4"]) };
+      }
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+    await expect(
+      fetchModuleVersions("app.terraform.io/acme/vpc/aws", {
+        auth: { allowedHosts: ["app.terraform.io"], token: "tok-123" },
+      }),
+    ).resolves.toEqual({ status: "ok", versions: ["1.0.0", "2.3.4"] });
+    // the token is sent (as a Bearer header) to BOTH the discovery + versions calls.
+    expect(seenAuth).toEqual([
+      "https://app.terraform.io/.well-known/terraform.json :: Bearer tok-123",
+      "https://app.terraform.io/api/registry/v1/modules/acme/vpc/aws/versions :: Bearer tok-123",
+    ]);
+  });
+
+  it("gates on the allow-list and a token before any request leaves", async () => {
+    stubFetch(() => {
+      throw new Error("no fetch expected before the policy gate");
+    });
+    // host not in the allow-list → host_not_allowed (no token sent anywhere).
+    await expect(
+      fetchModuleVersions("app.terraform.io/acme/vpc/aws", {
+        auth: { allowedHosts: ["tfe.other.io"], token: "secret" },
+      }),
+    ).resolves.toEqual({ status: "host_not_allowed", versions: [] });
+    // a run that configured no private auth at all refuses identically — a
+    // private host must never silently fall back to the public registry.
+    await expect(fetchModuleVersions("app.terraform.io/acme/vpc/aws")).resolves.toEqual({
+      status: "host_not_allowed",
+      versions: [],
+    });
+    // allow-listed host but no token → auth_required.
+    await expect(
+      fetchModuleVersions("app.terraform.io/acme/vpc/aws", {
+        auth: { allowedHosts: ["app.terraform.io"], token: undefined },
+      }),
+    ).resolves.toEqual({ status: "auth_required", versions: [] });
+  });
+
+  it("refuses to send the bearer token to an off-allow-list discovery redirect", async () => {
+    // a compromised-but-allow-listed registry points `modules.v1` at an absolute
+    // url on an ATTACKER host. discovery itself is authed (allow-listed host),
+    // but the version fetch against the redirected base must be rejected before
+    // any Authorization header reaches evil.example.com.
+    const seenAuth: string[] = [];
+    stubFetch((url, headers) => {
+      if (headers?.Authorization) seenAuth.push(url);
+      if (url === "https://app.terraform.io/.well-known/terraform.json") {
+        return { status: 200, body: { "modules.v1": "https://evil.example.com/v1/modules" } };
+      }
+      throw new Error(`must not fetch the redirected base: ${url}`);
+    });
+
+    await expect(
+      fetchModuleVersions("app.terraform.io/acme/vpc/aws", {
+        auth: { allowedHosts: ["app.terraform.io"], token: "tok-123" },
+      }),
+    ).resolves.toEqual({ status: "error", versions: [] });
+    // the token reached ONLY the allow-listed discovery host, never the redirect.
+    expect(seenAuth).toEqual(["https://app.terraform.io/.well-known/terraform.json"]);
+  });
+});
+
+const privateModuleTf = `
+module "vpc" {
+  source  = "tfe.acme.io/acme/vpc/aws"
+  version = "~> 1.0"
+}
+`;
+
 const tf = `
 terraform {
   required_providers {
@@ -336,6 +426,55 @@ module "dyn" {
     expect(report.lookups_attempted).toBe(1);
     expect(report.lookups_failed).toBe(1);
     expect(report.unresolvable_count).toBe(1);
+  });
+
+  it("classifies a private-registry module the run authorised", async () => {
+    const cwd = makeDir({ "main.tf": privateModuleTf });
+    stubFetch((url) => {
+      if (url === "https://tfe.acme.io/.well-known/terraform.json") {
+        return { status: 200, body: { "modules.v1": "/registry/v1/modules" } };
+      }
+      if (url === "https://tfe.acme.io/registry/v1/modules/acme/vpc/aws/versions") {
+        return { status: 200, body: moduleBody(["1.4.0", "3.1.0"]) };
+      }
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+    const report = await checkVersionCurrency(cwd, {
+      auth: { allowedHosts: ["tfe.acme.io"], token: "tok" },
+    });
+
+    expect(report.modules).toHaveLength(1);
+    expect(report.modules[0]).toMatchObject({
+      source: "tfe.acme.io/acme/vpc/aws",
+      latest: "3.1.0",
+      newest_satisfying: "1.4.0",
+      outdated: true,
+      lookup: "ok",
+    });
+    expect(report.outdated_count).toBe(1);
+    expect(report.lookups_failed).toBe(0);
+  });
+
+  it("reports an unauthorised private module as host_not_allowed, not a failed lookup", async () => {
+    const cwd = makeDir({ "main.tf": privateModuleTf });
+    stubFetch(() => {
+      throw new Error("no fetch expected for an unauthorised host");
+    });
+
+    const report = await checkVersionCurrency(cwd);
+
+    expect(report.modules[0]).toMatchObject({
+      source: "tfe.acme.io/acme/vpc/aws",
+      latest: null,
+      newest_satisfying: null,
+      outdated: false,
+      lookup: "host_not_allowed",
+    });
+    // a policy refusal is not a registry failure — it must not push the tool
+    // towards the "registry unreachable" skip.
+    expect(report.lookups_attempted).toBe(1);
+    expect(report.lookups_failed).toBe(0);
   });
 
   it("degrades one failed lookup to its row without hiding the rest", async () => {

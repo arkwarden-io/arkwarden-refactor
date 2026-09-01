@@ -70,12 +70,24 @@ export function moveId(mv: MovedBlock): string {
  * leaf `<type>.<name>[index]`; the new address prefixes it with `module.<to_module>.`.
  * Works for root→module and module→module — the
  * leaf is taken after stripping any existing `module.X.` hops.
+ *
+ * `instanceKeys` is for the one relocation this default shape gets WRONG: a
+ * repetition that moves off the resource and onto the module call taking it. The
+ * instances are unchanged, but the key moves position in the address —
+ * `aws_s3_bucket.data["logs"]` becomes `module.data["logs"].aws_s3_bucket.this` —
+ * and a single unindexed block then names a source that does not exist, so
+ * Terraform destroys and recreates every instance. Pass the keys and each one
+ * gets its own block, with the key repositioned onto the module call. Leave it
+ * out when the repetition stays where it is (or there is none), where one
+ * unindexed block correctly covers the whole collection.
  */
 export function generateMovedBlocks(
   addresses: string[],
   toModule: string,
+  opts: { instanceKeys?: string[] } = {},
 ): { hcl: string; expected_moves: MovedBlock[] } {
   const moves: MovedBlock[] = [];
+  const keys = opts.instanceKeys?.filter((k) => k !== "") ?? [];
   for (const raw of addresses) {
     const from = normaliseAddress(raw);
     if (!from) continue;
@@ -83,7 +95,18 @@ export function generateMovedBlocks(
     // (`module.env["eu.west"].aws_s3_bucket.b`), so the strip is shared with
     // [[addressKey]] rather than a second `[^.]+` here.
     const leaf = stripModuleHops(from);
-    moves.push({ from, to: `module.${toModule}.${leaf}` });
+    if (keys.length === 0) {
+      moves.push({ from, to: `module.${toModule}.${leaf}` });
+      continue;
+    }
+    // the key is written on the resource before the move and on the module call
+    // after it — that repositioning IS the relocation being declared.
+    const bare = leaf.replace(/\[[^\]]*\]$/, "");
+    const source = from.replace(/\[[^\]]*\]$/, "");
+    for (const key of keys) {
+      const index = /^\d+$/.test(key) ? `[${key}]` : `["${key}"]`;
+      moves.push({ from: `${source}${index}`, to: `module.${toModule}${index}.${bare}` });
+    }
   }
   const hcl = moves.map((mv) => `moved {\n  from = ${mv.from}\n  to   = ${mv.to}\n}`).join("\n\n");
   return { hcl, expected_moves: moves };

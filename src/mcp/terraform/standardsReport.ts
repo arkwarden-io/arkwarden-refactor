@@ -6,9 +6,13 @@
  * scanner severity, this one asks what conventions the repository actually
  * follows, where it departs from them, and what is already conforming.
  *
- * A rendering over the frozen native rule set — it runs no scanner of its own
- * and invents no rule. Everything it reports either comes from `NATIVE_RULES` or
- * is an OBSERVATION counted off the tree.
+ * A rendering over the frozen native rule set — it invents no rule. Everything
+ * it reports either comes from `NATIVE_RULES`, is an OBSERVATION counted off the
+ * tree, or is the one thing the Terraform CLI adjudicates for itself: whether
+ * the tree is `terraform fmt` clean. That last row is not a native rule (there
+ * is nothing for the pack to re-implement) but it owes a reader the same three
+ * answers every rule owes, so it travels through the same lists rather than a
+ * parallel field of its own.
  *
  * THE ONE DISCIPLINE THIS FILE EXISTS TO ENFORCE: **no invented conventions.**
  * A convention is something the repository demonstrably does, so a dimension
@@ -19,15 +23,17 @@
  * `not-applicable` is this file's `null`.
  *
  * THE SAME DISCIPLINE, ONE LEVEL DOWN: a rule that did not RUN is never
- * reported as conforming. Two of the sixteen read the installed provider schema
+ * reported as conforming. Two of the eighteen read the installed provider schema
  * (`SCHEMA_BACKED_RULES`) and go blind together when it is unavailable — no
  * `terraform init`, or no terraform at all, which is the ordinary case on a
  * plain CI runner. Listing them under "already conforming" would turn "we never
  * looked" into "we looked and it was fine", which is the single most misleading
  * thing a handover report could say. They are reported as `inconclusive`, with
- * the scanner's own reason.
+ * the scanner's own reason. The formatting row goes through exactly the same
+ * gate: no `terraform`/`tofu` on the runner, or the fmt scanner gated off by
+ * `tools_enabled`, and the row is `inconclusive` — never a silent pass.
  *
- * AND WHY VIOLATIONS AND CONVENTIONS ARE SEPARATE LISTS. Six of the sixteen
+ * AND WHY VIOLATIONS AND CONVENTIONS ARE SEPARATE LISTS. Six of the eighteen
  * native rules are `category: "style"` and deliberately cite no compliance
  * control — see [[nativeRules]]. Rendering a missing `description` beside a
  * missing `required_version` under one "violations" heading would present a
@@ -48,14 +54,14 @@ import {
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import { count, verb } from "#app/mcp/terraform/prose";
 import { collectModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
-import { parseRequiredProviders } from "#app/mcp/terraform/scanners";
+import { parseRequiredProviders, scanFmt } from "#app/mcp/terraform/scanners";
 import {
   describeTruncation,
   readTfTree,
   type SourceFile,
   type TreeTruncation,
 } from "#app/mcp/terraform/tree";
-import type { Concern } from "#app/mcp/terraform/types";
+import type { Concern, ScannerOutcome } from "#app/mcp/terraform/types";
 import { spansMajors } from "#app/mcp/terraform/versionGuard";
 import { pushInto } from "#app/utils/collect";
 
@@ -263,7 +269,8 @@ export interface StandardsReport {
    *  as a gate. */
   convention_departures: RuleRollup[];
   /** rules that COULD have fired here, DID run, and found nothing. Only rules
-   *  whose subject exists in this tree — see [[conformingRules]]. */
+   *  whose subject exists in this tree — see [[conformingRules]]. Plus the
+   *  formatting row when `terraform fmt -check` ran clean. */
   conforming: { rule: string; title: string }[];
   /** rules whose subject exists but which could not run, with the scanner's own
    *  reason. Kept out of `conforming` deliberately: "we never looked" reported
@@ -355,6 +362,9 @@ const SUBJECT: Record<string, RegExp> = {
   "missing-required-providers": /(?:^|\n)\s*(?:resource|module|provider)\s+"/,
   "unpinned-provider-version": /required_providers/,
   "unpinned-required-version": /required_version/,
+  // a tree with no `module` call has no module constraint to pin, so the rule
+  // is not applicable rather than passing.
+  "unpinned-module-version": /(?:^|\n)\s*module\s+"/,
   // both read every string in the tree, so any block is subject enough.
   "legacy-interpolation": ANY_BLOCK,
   "legacy-block-assignment": ANY_BLOCK,
@@ -429,7 +439,23 @@ export interface StandardsReportInput {
    * top rather than quietly rendering a percentage of an unknown denominator.
    */
   truncated?: TreeTruncation;
+  /**
+   * The `terraform fmt -check` outcome, when the caller ran it. Shaped as the
+   * scanner's own result so `standardsReport` can hand its outcome straight
+   * over. `ran: false` — no `terraform`/`tofu` on the runner, or the scanner
+   * gated off by `tools_enabled` — is reported `inconclusive` with the
+   * scanner's reason, never as a clean format.
+   *
+   * Omitted ⇒ the report says nothing about formatting, because a caller that
+   * never ran fmt has not established even that it could not run.
+   */
+  formatting?: Pick<ScannerOutcome, "ran" | "concerns" | "skipped_reason"> | undefined;
 }
+
+/** the formatting row's id and title. The id is the `rule_id` the fmt scanner
+ *  itself emits, so a reader can take it straight to `fix rule terraform-fmt`. */
+const FORMATTING_RULE = "terraform-fmt:unformatted";
+const FORMATTING_TITLE = "Files match `terraform fmt` canonical style";
 
 export function buildStandardsReport(
   files: SourceFile[],
@@ -449,6 +475,37 @@ export function buildStandardsReport(
     (r) => blindSet.has(r.id) && applicable.has(r.id) && !found.has(r.id),
   ).map((r) => ({ rule: r.id, title: r.title, reason: input.blind?.reason ?? "" }));
 
+  // The formatting row, appended after the native rows so the schema-gap reason
+  // stays the head of `inconclusive`. Its subject is a `.tf` file existing at
+  // all: claiming a tree with nothing in it is formatted correctly is the same
+  // empty claim `conformingRules` refuses to make.
+  const fmt = input.formatting;
+  const fmtApplicable = fmt !== undefined && files.length > 0;
+  if (fmtApplicable) {
+    if (!fmt.ran) {
+      inconclusive.push({
+        rule: FORMATTING_RULE,
+        title: FORMATTING_TITLE,
+        reason: fmt.skipped_reason ?? "`terraform fmt` did not run",
+      });
+    } else if (fmt.concerns.length > 0) {
+      const sorted = [...fmt.concerns].sort((a, b) =>
+        a.location.file.localeCompare(b.location.file),
+      );
+      departures.push({
+        rule: FORMATTING_RULE,
+        title: FORMATTING_TITLE,
+        // the CLI itself is the authority on its own canonical style — there is
+        // no interpretation left over for a human to make.
+        band: "verified",
+        count: fmt.concerns.length,
+        first: { file: sorted[0]!.location.file, line: null },
+      });
+    } else {
+      conforming.push({ rule: FORMATTING_RULE, title: FORMATTING_TITLE });
+    }
+  }
+
   const violationCount = violations.reduce((n, r) => n + r.count, 0);
   const departureCount = departures.reduce((n, r) => n + r.count, 0);
   return {
@@ -463,7 +520,9 @@ export function buildStandardsReport(
       convention_departures: departureCount,
       conforming: conforming.length,
       inconclusive: inconclusive.length,
-      applicable_rules: applicable.size,
+      // the formatting row is one more thing that could have been reported
+      // here, so it counts toward the denominator the four lists partition.
+      applicable_rules: applicable.size + (fmtApplicable ? 1 : 0),
       files_scanned: files.length,
       // A truncated walk means every count above is a floor, not a total. The
       // flag travels in the summary so a consumer reading only the summary
@@ -500,6 +559,11 @@ export function standardsReport(cwd: string): StandardsReport {
   const schemaGap = gaps.find((g) => g.check === PROVIDER_SCHEMA_GAP);
   return buildStandardsReport(tree.files, outcome.concerns, {
     blind: schemaGap ? { rules: SCHEMA_BACKED_RULES, reason: schemaGap.reason } : undefined,
+    // `terraform fmt -check` is the only scanner this report runs, because it is
+    // the only convention here the CLI adjudicates rather than the native pack.
+    // It degrades to `ran: false` (→ `inconclusive`) with no terraform or tofu
+    // installed, which is the ordinary case on a plain CI runner.
+    formatting: scanFmt(cwd),
     // The tree the conventions were counted off is the same one the scan saw,
     // so if it was cut short BOTH halves of this report describe a fraction of
     // the estate. Saying so is the whole point of the file's discipline.
@@ -590,7 +654,13 @@ export function renderStandardsReportMarkdown(report: StandardsReport): string {
     lines.push("### Not checked", "");
     for (const c of report.inconclusive) lines.push(`- \`${c.rule}\` — ${c.title}`);
     lines.push("");
-    lines.push(`*${report.inconclusive[0]?.reason ?? ""}.*`);
+    // One line per DISTINCT reason. The schema-backed rules go blind together
+    // for one reason, but the formatting row can be blind for another (fmt
+    // gated off while the schema is fine), and printing only the first would
+    // attribute one row's excuse to another's.
+    for (const reason of [...new Set(report.inconclusive.map((c) => c.reason))]) {
+      lines.push(`*${reason}.*`);
+    }
     lines.push("");
     lines.push(
       "*These rules did not run. They are listed apart from **already " +
