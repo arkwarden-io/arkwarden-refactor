@@ -73,7 +73,7 @@ export function groupConcerns(concerns: Concern[]): ConcernGroup[] {
  * nothing is indistinguishable, to the person who typed it, from a rule that
  * fires nowhere.
  */
-export function ruleSelectors(concern: Pick<Concern, "rule_id" | "source">): string[] {
+function ruleSelectors(concern: Pick<Concern, "rule_id" | "source">): string[] {
   // strip only the leading `<source>:` namespace (not every colon), the same
   // split `preventiveControlFor` makes, so a rule name containing a colon
   // survives intact.

@@ -124,7 +124,15 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/terraform.zip "$url"
           echo "${TF_SHA256}  /tmp/terraform.zip" | sha256sum -c -
           sudo unzip -o -q /tmp/terraform.zip -d /usr/local/bin
-          terraform version | head -1 | grep -qF "v${TF_VERSION}"
+          # Captured, not piped. `cmd | head -1 | grep -q` races: both readers
+          # exit early, the writer gets SIGPIPE (exit 141), and `pipefail` — on
+          # by default in an Actions `run:` — fails the step for it. Intermittent
+          # by construction, and it says nothing about which version installed.
+          tf_version="$(terraform version)"
+          [[ "$tf_version" == *"v${TF_VERSION}"* ]] || {
+            echo "::error::expected terraform v${TF_VERSION}, got: ${tf_version%%$'\n'*}"
+            exit 1
+          }
 
       # tfautomv (Apache-2.0) is the I2 cross-check: a second implementation that
       # derives the same relocations from a PLAN rather than from HCL. Same
@@ -141,7 +149,12 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/tfautomv.tar.gz "$url"
           echo "${TFAUTOMV_SHA256}  /tmp/tfautomv.tar.gz" | sha256sum -c -
           sudo tar -xzf /tmp/tfautomv.tar.gz -C /usr/local/bin tfautomv
-          tfautomv --version | grep -qF "${TFAUTOMV_VERSION}"
+          # captured, not piped — see the terraform step above.
+          tfautomv_version="$(tfautomv --version)"
+          [[ "$tfautomv_version" == *"${TFAUTOMV_VERSION}"* ]] || {
+            echo "::error::expected tfautomv ${TFAUTOMV_VERSION}, got: ${tfautomv_version%%$'\n'*}"
+            exit 1
+          }
 
       # Providers are the slow part, not the plans. Keyed on the fixture lock
       # files so a provider bump busts it and nothing else does.
@@ -239,14 +252,28 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/terraform.zip "$url"
           echo "${TF_SHA256}  /tmp/terraform.zip" | sha256sum -c -
           sudo unzip -o -q /tmp/terraform.zip -d /usr/local/bin
-          terraform version | head -1 | grep -qF "v${TF_VERSION}"
+          # Captured, not piped. `cmd | head -1 | grep -q` races: both readers
+          # exit early, the writer gets SIGPIPE (exit 141), and `pipefail` — on
+          # by default in an Actions `run:` — fails the step for it. Intermittent
+          # by construction, and it says nothing about which version installed.
+          tf_version="$(terraform version)"
+          [[ "$tf_version" == *"v${TF_VERSION}"* ]] || {
+            echo "::error::expected terraform v${TF_VERSION}, got: ${tf_version%%$'\n'*}"
+            exit 1
+          }
 
       # tflint at the Dockerfile's pin, so the eval measures the same linter the
       # shipped image runs. The action verifies the release checksum itself.
       - uses: terraform-linters/setup-tflint@6e1e0642c0289bd619021bf6b34e3c08ed1e005a # v6.3.0
         with:
           tflint_version: v0.52.0
-      - run: tflint --version | grep -qF "0.52.0"
+      # captured, not piped — see the terraform step above for why.
+      - run: |
+          tflint_version="$(tflint --version)"
+          [[ "$tflint_version" == *"0.52.0"* ]] || {
+            echo "::error::expected tflint 0.52.0, got: ${tflint_version%%$'\n'*}"
+            exit 1
+          }
 
       # trivy + checkov at the Dockerfile's own pins, so "the toolchain" means
       # one thing in the image, in CI and in a published accuracy number. The
@@ -257,9 +284,19 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: trivy --version | head -1 | grep -qF "0.72.0"
+      - run: |
+          trivy_version="$(trivy --version)"
+          [[ "$trivy_version" == *"0.72.0"* ]] || {
+            echo "::error::expected trivy 0.72.0, got: ${trivy_version%%$'\n'*}"
+            exit 1
+          }
       - run: pipx install "checkov==3.3.8"
-      - run: checkov --version | tail -1 | grep -qF "3.3.8"
+      - run: |
+          checkov_version="$(checkov --version)"
+          [[ "$checkov_version" == *"3.3.8"* ]] || {
+            echo "::error::expected checkov 3.3.8, got: ${checkov_version##*$'\n'}"
+            exit 1
+          }
 
       # Drift against the committed baseline (terraform-bad is the only target
       # with one today; see the note above on re-capturing).

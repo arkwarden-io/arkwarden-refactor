@@ -9,4 +9,11 @@ terraform.tfstate.backup
 
 # ...except the bootstrapped state fixtures, which ARE committed on purpose so
 # CI never regenerates them (see README, "State fixtures").
-!*/state/terraform.tfstate
+#
+# The `**` is load-bearing: a multi-root fixture keeps one state file PER ROOT
+# (`<fixture>/state/env/dev/terraform.tfstate`), and a single-segment negation
+# re-included only the single-root layout. The multi-root ones stayed ignored,
+# so they were never committed and `synthesise-state.ts --check` reported them
+# missing on a fresh checkout — the O1 oracle silently proving nothing in CI
+# while passing locally, where the untracked files are still on disk.
+!*/state/**/terraform.tfstate

@@ -70,7 +70,15 @@ jobs:
         with:
           version: ${{ env.TRIVY_VERSION }}
       - name: Verify the pinned Trivy is the one installed
-        run: trivy --version | head -1 | grep -qF "${TRIVY_VERSION#v}"
+        # Captured, not piped. `cmd | head -1 | grep -q` races: both readers exit
+        # early, the writer gets SIGPIPE (exit 141), and `pipefail` — on by
+        # default in an Actions `run:` — fails the step for it.
+        run: |
+          trivy_version="$(trivy --version)"
+          [[ "$trivy_version" == *"${TRIVY_VERSION#v}"* ]] || {
+            echo "::error::expected trivy ${TRIVY_VERSION#v}, got: ${trivy_version%%$'\n'*}"
+            exit 1
+          }
 
       # Warm the vulnerability DB once, with retries. Both scans below run
       # --skip-db-update so a mid-job refresh cannot make the two sides
@@ -127,7 +135,13 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: ${{ env.TRIVY_VERSION }}
-      - run: trivy --version | head -1 | grep -qF "${TRIVY_VERSION#v}"
+      # captured, not piped — see the pr-gate job above for why.
+      - run: |
+          trivy_version="$(trivy --version)"
+          [[ "$trivy_version" == *"${TRIVY_VERSION#v}"* ]] || {
+            echo "::error::expected trivy ${TRIVY_VERSION#v}, got: ${trivy_version%%$'\n'*}"
+            exit 1
+          }
 
       # Everything, including what has no fix — the inventory's job is to be
       # complete, not actionable. `--exit-code 0` is not a rollout flag waiting

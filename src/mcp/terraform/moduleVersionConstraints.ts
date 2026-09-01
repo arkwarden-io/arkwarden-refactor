@@ -79,7 +79,7 @@ export function findUnpinnedModules(files: readonly SourceFile[]): UnpinnedModul
 }
 
 /** Turn the findings into native concerns. */
-export function unpinnedModulesToConcerns(modules: UnpinnedModule[]): Concern[] {
+function unpinnedModulesToConcerns(modules: UnpinnedModule[]): Concern[] {
   return modules.map((m) =>
     buildConcern({
       source: NATIVE_SOURCE,
