@@ -145,7 +145,7 @@ jobs:
 
       # Providers are the slow part, not the plans. Keyed on the fixture lock
       # files so a provider bump busts it and nothing else does.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.terraform.d/plugin-cache
           key: tf-plugins-${{ runner.os }}-${{ hashFiles('test/fixtures/**/*.tf') }}
@@ -278,7 +278,7 @@ jobs:
         continue-on-error: true
         run: pnpm eval:scan -- --target fixtures/terraform-dedup
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
           name: eval-scan-report
