@@ -95,7 +95,7 @@ export function summarizeTerraformResourceDiff(diff: string): TerraformChangeSum
   };
 }
 
-export const TerraformChangeSummaryParams = type({
+const TerraformChangeSummaryParams = type({
   "base?": type.string.describe(
     "base branch to diff against (default: the run's resolved base branch — main/master or the base_branch input).",
   ),

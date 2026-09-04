@@ -28,9 +28,9 @@ import { log } from "#app/utils/cli";
  * a failed checkout.
  */
 
-export type ChangeKind = "added" | "removed";
+type ChangeKind = "added" | "removed";
 
-export interface ChangeLocation {
+interface ChangeLocation {
   path: string;
   line: number;
   kind: ChangeKind;

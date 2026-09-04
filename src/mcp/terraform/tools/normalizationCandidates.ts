@@ -6,7 +6,7 @@ import { log } from "#app/utils/cli";
 
 // --- the tool ----------------------------------------------------------------
 
-export const NormalizationCandidatesParams = type({});
+const NormalizationCandidatesParams = type({});
 
 export function NormalizationCandidatesTool(ctx: LocalToolContext) {
   return tool({

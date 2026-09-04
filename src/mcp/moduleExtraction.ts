@@ -32,13 +32,13 @@ import {
   readDirHcl,
   unmappedArguments,
 } from "#app/mcp/terraform/partialInterface";
-import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/registry";
 import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { type Multiplicity, parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 import {
   readFetchedGitModules,
   readFetchedRegistryModuleDirs,
 } from "#app/mcp/terraform/refactor/workspace";
+import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/registry";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
@@ -831,7 +831,7 @@ export function findExtractionCandidates(
 
 // --- the tool -------------------------------------------------------------------
 
-export const ModuleExtractionCandidatesParams = type({});
+const ModuleExtractionCandidatesParams = type({});
 
 export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
   return tool({

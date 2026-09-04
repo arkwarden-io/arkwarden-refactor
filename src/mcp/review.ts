@@ -52,7 +52,7 @@ export function isTransientReviewError(err: unknown): boolean {
 // reviews endpoint. 3 attempts total (initial + 2 retries) with 1s/3s delays
 // — most transient GH errors clear within a few seconds, and longer delays
 // push review submission past agent-perceived responsiveness.
-export const TRANSIENT_REVIEW_RETRY_DELAYS_MS = [1_000, 3_000];
+const TRANSIENT_REVIEW_RETRY_DELAYS_MS = [1_000, 3_000];
 
 type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"][number];
 
@@ -260,7 +260,7 @@ export function duplicateReviewDecision(params: {
  * review body (see `src/modes/review.ts`). Their presence is the cheapest
  * reliable proof that a body is a real review rather than a probe payload.
  */
-export const VERDICT_MARKERS = ["> ✅", "> ℹ️", "> [!IMPORTANT]", "> [!CAUTION]"];
+const VERDICT_MARKERS = ["> ✅", "> ℹ️", "> [!IMPORTANT]", "> [!CAUTION]"];
 
 /**
  * Shortest body accepted without a verdict marker. The margin is thin on
@@ -389,7 +389,7 @@ export function formatDroppedCommentsNote(dropped: DroppedComment[]): string {
 }
 
 // one-shot review tool
-export const CreatePullRequestReview = type({
+const CreatePullRequestReview = type({
   pull_number: type.number.describe("The pull request number to review"),
   // REQUIRED on purpose, not because an empty review is invalid — pass "" for
   // that. Models emitting tool calls under a broken constrained decoder drop

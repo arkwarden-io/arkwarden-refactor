@@ -71,14 +71,14 @@ develop against unreleased package changes, temporarily flip a specifier back to
 
 **Hand-synced with the Cloud repo — change one, change both:**
 
-- ~~`src/mcp/frameworks.ts` ⇄ UI `src/features/crosswalk/pack.ts`~~ — **retired.** The
+- ~~`src/mcp/frameworks.ts` ⇄ UI `src/domain/crosswalk/pack.ts`~~ — **retired.** The
   framework registry is `@infraweaver-io/crosswalk`; this module attaches only its own
   `reviewed` dates and throws on a framework the package does not carry.
   `contracts/frameworks.json` stays as an acceptance test on the installed package —
   and because the package's own suite reads THIS checkout's copy, so deleting it
   narrows that suite silently. An engine entry with no Cloud pack rows still goes in
   the fixture's `engine_only` list.
-- ~~`src/utils/cloud/cloudReport.ts` ⇄ UI `src/features/api/schemas.ts`~~ — **retired.** Both
+- ~~`src/utils/cloud/cloudReport.ts` ⇄ UI `src/domain/wire/schemas.ts`~~ — **retired.** Both
   sides build their enums, field lists and caps from `@infraweaver-io/report-contract`;
   `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
   is unchanged**: the server rejects a value its enum does not carry, and a report is a
@@ -88,7 +88,7 @@ develop against unreleased package changes, temporarily flip a specifier back to
   fork at the next `report-contract` bump.
 - `contracts/cloud-suppressions.infraweaver.yml` — committed in BOTH repos; see
   `contracts/README.md`.
-- ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/features/app/policy-rule-spec.ts`~~ —
+- ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/domain/policy/policy-rule-spec.ts`~~ —
   **retired.** The rule-spec semantics are `@infraweaver-io/policy-spec`; this module
   keeps only the emitters (Rego, tfpolicy HCL, plan fixture). The theme vocabulary came
   with it — `authorPolicy` advertises `CROSSWALK_THEMES`, and `crosswalk.test.ts` pins

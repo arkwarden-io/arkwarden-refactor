@@ -486,10 +486,17 @@ function nextQuotaSourceId(): number {
   return quotaSourceCounter;
 }
 
-export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
-  const startTime = performance.now();
-  let eventCount = 0;
-
+/**
+ * Everything one `runClaude` invocation accumulates while the CLI's NDJSON
+ * stream is consumed. Threaded explicitly through the handlers below rather
+ * than captured by closures so each handler is a plain function over a typed
+ * state — the same shape as `opencode.ts`'s `RunnerContext`, so the two
+ * adapters converge rather than diverge.
+ */
+interface ClaudeRunState {
+  params: RunParams;
+  startTime: number;
+  eventCount: number;
   // per-session labeler so parallel subagent log lines can be differentiated.
   // claude-agent-sdk runs subagents inside the orchestrator's session — they
   // share `session_id` — and stamps every subagent message with a non-null
@@ -498,27 +505,14 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   // labelFor short-circuits to the direct mapping when parent_tool_use_id is
   // set. orchestrator events (parent_tool_use_id === null) flow through the
   // sessionID path and bind to ORCHESTRATOR_LABEL on first sighting.
-  const labeler = new SessionLabeler();
-  function eventLabel(event: { session_id?: string; parent_tool_use_id?: string | null }): string {
-    return labeler.labelFor(event.session_id ?? null, event.parent_tool_use_id ?? null);
-  }
+  labeler: SessionLabeler;
   // one ThinkingTimer per session — sharing a single timer across sessions
   // conflated cross-session interleaving as parent thinking time. each timer
   // formats its log lines through the session label so attribution is visible.
-  const thinkingTimers = new Map<string, ThinkingTimer>();
-  function timerFor(label: string): ThinkingTimer {
-    let t = thinkingTimers.get(label);
-    if (!t) {
-      const formatLine = (line: string) => withLabel(label, line);
-      t = new ThinkingTimer(formatLine);
-      thinkingTimers.set(label, t);
-    }
-    return t;
-  }
-
-  let finalOutput = "";
-  let sessionId: string | undefined;
-  let resultErrorSubtype: string | null = null;
+  thinkingTimers: Map<string, ThinkingTimer>;
+  finalOutput: string;
+  sessionId: string | undefined;
+  resultErrorSubtype: string | null;
   // captures the structured error string from a result event with
   // `is_error: true` (e.g. mid-stream provider auth failures the CLI
   // surfaces as `subtype: "success"` synthetic-stop events, or the
@@ -526,7 +520,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   // stdout/stderr in the exit-non-zero path so the GitHub Actions
   // `##[error]` line shows the actionable message instead of an 8KB+
   // NDJSON dump.
-  let lastResultError: string | null = null;
+  lastResultError: string | null;
   // set only for synthetic-stop `subtype: "success"` + `is_error: true`
   // events, where `accumulatedTokens` from prior `assistant` events is
   // stale and logging it would mislead operators into thinking billable
@@ -534,351 +528,613 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   // `error_max_turns` / `error_during_execution` / `error_*` subtypes
   // because those runs genuinely consumed tokens and operators need
   // billing visibility for them.
-  let syntheticStopFailure = false;
+  syntheticStopFailure: boolean;
   // provider HTTP status from the synthetic-stop result event, used to decide
   // whether the failure is worth a `--resume` retry (see isRetryableApiStatus).
-  let lastApiErrorStatus: number | null = null;
-  let accumulatedTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  lastApiErrorStatus: number | null;
+  accumulatedTokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
   // Claude CLI reports a single end-of-run `total_cost_usd` on the result
   // event. per-message events don't carry cost, so there's nothing to sum —
   // we just capture the final value when it arrives.
-  let accumulatedCostUsd = 0;
-  let tokensLogged = false;
-
+  accumulatedCostUsd: number;
+  tokensLogged: boolean;
   // LLM10. The activity watchdog bounds silence; a remediation loop that keeps
   // emitting tokens is never silent, so it needs its own bound. Aborting the
   // spawn is what actually stops consumption — returning a flag would let the
   // CLI keep burning tokens until it happened to finish.
-  const quotaAbort = new AbortController();
+  quotaAbort: AbortController;
   // The source key must be unique PER INVOCATION, not per label: a `--resume`
   // retry reuses the label but starts a fresh accumulator from zero, and the
   // quota charges only increases — so a shared key would make every retry's
   // tokens free until it happened to exceed the previous attempt's total.
-  const quotaSource = `${params.label}#${nextQuotaSourceId()}`;
-  function chargeTokenQuota(): void {
-    const quota = params.tokenQuota;
-    if (!quota || quotaAbort.signal.aborted) return;
-    if (!quota.observe(quotaSource, accumulatedTokens)) return;
-    log.info(`» ${params.label}: ${quota.gap()}`);
-    quotaAbort.abort(new TokenQuotaExceededError(quota.gap()));
-  }
-  // The money half of the same bound. Claude Code reports cost only on the
-  // terminal `result` event, so within one spawn this trips when that figure
-  // lands — but the quota is RUN-scoped, so a spawn that starts after the run
-  // is over budget observes the accumulated total on its first message and
-  // stops before spending anything.
-  function chargeCostQuota(): void {
-    const quota = params.costQuota;
-    if (!quota || quotaAbort.signal.aborted) return;
-    if (!quota.observe(quotaSource, accumulatedCostUsd)) return;
-    log.info(`» ${params.label}: ${quota.gap()}`);
-    quotaAbort.abort(new CostQuotaExceededError(quota.gap()));
-  }
-
-  function buildUsage(): AgentUsage | undefined {
-    return buildAgentUsage({
-      agent: "claude",
-      input: accumulatedTokens.input,
-      output: accumulatedTokens.output,
-      cacheRead: accumulatedTokens.cacheRead,
-      cacheWrite: accumulatedTokens.cacheWrite,
-      costUsd: accumulatedCostUsd,
-    });
-  }
-
-  const handlers = {
-    system: (event: ClaudeSystemEvent) => {
-      // claude-agent-sdk only emits system:init for the top-level query, so
-      // this binds the orchestrator label and never appears in subagent flow.
-      // we still route through eventLabel so a subagent system event (if the
-      // SDK ever adds one) wouldn't go silently misattributed.
-      const label = eventLabel(event);
-      log.debug(withLabel(label, `» ${params.label} system event`));
-    },
-    assistant: (event: ClaudeAssistantEvent) => {
-      const content = event.message?.content;
-      if (!content) return;
-
-      const label = eventLabel(event);
-      const boxTitle = label === ORCHESTRATOR_LABEL ? params.label : `${params.label} [${label}]`;
-
-      for (const block of content) {
-        if (block.type === "text" && block.text?.trim()) {
-          const message = block.text.trim();
-          log.box(message, { title: boxTitle });
-          // only the orchestrator's text becomes the run's "output" — subagent
-          // report-back text would otherwise clobber the parent's final answer.
-          if (label === ORCHESTRATOR_LABEL) {
-            finalOutput = message;
-          }
-        } else if (block.type === "tool_use") {
-          const toolName = block.name || "unknown";
-          // only the orchestrator's tool calls feed the diff-coverage tracker —
-          // a specialist subagent reading the diff cannot satisfy the primary
-          // reviewer's coverage obligation. Matches the opencode path's
-          // `isOrchestrator` gate on ctx.onToolUse.
-          if (params.onToolUse && label === ORCHESTRATOR_LABEL) {
-            params.onToolUse({
-              toolName,
-              input: block.input,
-            });
-          }
-          timerFor(label).markToolCall();
-          const inputFormatted = formatJsonValue(block.input || {});
-          const toolCallLine =
-            inputFormatted !== "{}" ? `» ${toolName}(${inputFormatted})` : `» ${toolName}()`;
-          log.info(withLabel(label, toolCallLine));
-
-          // when the orchestrator dispatches a subagent, bind the Agent
-          // tool_use id to the dispatched label so future events carrying
-          // `parent_tool_use_id === block.id` resolve directly to the right
-          // lens. v2.1.63+ renamed the tool to "Agent"; older versions
-          // emitted "Task". match both for forward-compat.
-          if (
-            (toolName === "Task" || toolName === "Agent") &&
-            block.input &&
-            typeof block.input === "object"
-          ) {
-            const taskInput = block.input as {
-              description?: string;
-              subagent_type?: string;
-              prompt?: string;
-            };
-            const dispatchedLabel = labeler.recordTaskDispatch(taskInput, block.id ?? null);
-            // the specialist-routing watch. counted here, at the Task call, not
-            // at completion: a dispatch that errors out still cost the routing
-            // decision and usually the tokens. See agents/dispatchMetrics.ts.
-            params.dispatchMetrics?.recordDispatch(dispatchedLabel);
-            log.info(
-              withLabel(
-                label,
-                `» dispatching subagent: ${dispatchedLabel}` +
-                  (taskInput.subagent_type ? ` (subagent_type=${taskInput.subagent_type})` : ""),
-              ),
-            );
-          }
-
-          // agent's explicit MCP report_progress takes priority over todo tracking
-          if (toolName.includes("report_progress") && params.todoTracker) {
-            log.debug("» report_progress detected, disabling todo tracking");
-            params.todoTracker.cancel();
-          }
-
-          // parse TodoWrite events for live progress tracking. only honor the
-          // orchestrator's todos — subagents emit their own todo lists which
-          // would otherwise clobber the visible progress comment.
-          if (
-            toolName === "TodoWrite" &&
-            params.todoTracker?.enabled &&
-            label === ORCHESTRATOR_LABEL
-          ) {
-            params.todoTracker.update(block.input);
-          }
-        }
-      }
-
-      // accumulate per-message usage if available. capture cache fields too
-      // so the fallback token table (used when no final `result` event fires)
-      // still reports the full breakdown instead of silently dropping cache.
-      const msgUsage = event.message?.usage;
-      if (msgUsage) {
-        accumulatedTokens.input += msgUsage.input_tokens || 0;
-        accumulatedTokens.output += msgUsage.output_tokens || 0;
-        accumulatedTokens.cacheRead += msgUsage.cache_read_input_tokens || 0;
-        accumulatedTokens.cacheWrite += msgUsage.cache_creation_input_tokens || 0;
-        // attribute the same message to orchestrator-vs-subagent. `label`
-        // already resolved above from session_id / parent_tool_use_id, so this
-        // costs one addition and no extra bookkeeping — and per-message is the
-        // only granularity at which the two are separable at all (the terminal
-        // `result` event reports one run-wide total).
-        params.dispatchMetrics?.recordTokens(
-          label,
-          (msgUsage.input_tokens || 0) +
-            (msgUsage.cache_read_input_tokens || 0) +
-            (msgUsage.cache_creation_input_tokens || 0) +
-            (msgUsage.output_tokens || 0),
-        );
-        // per-message is the only point at which a runaway is still cheap to
-        // stop; the `result` event arrives after the tokens are already spent.
-        chargeTokenQuota();
-        chargeCostQuota();
-      }
-    },
-    user: (event: ClaudeUserEvent) => {
-      const content = event.message?.content;
-      if (!content) return;
-
-      const label = eventLabel(event);
-
-      for (const block of content) {
-        if (typeof block === "string") continue;
-        if (block.type === "tool_result") {
-          timerFor(label).markToolResult();
-
-          const outputContent =
-            typeof block.content === "string"
-              ? block.content
-              : Array.isArray(block.content)
-                ? (block.content as unknown[])
-                    .map((entry: unknown) =>
-                      typeof entry === "string"
-                        ? entry
-                        : typeof entry === "object" && entry !== null && "text" in entry
-                          ? String((entry as { text: unknown }).text)
-                          : JSON.stringify(entry),
-                    )
-                    .join("\n")
-                : String(block.content);
-
-          if (block.is_error) {
-            log.info(withLabel(label, `» tool error: ${outputContent}`));
-          } else {
-            log.debug(withLabel(label, `» tool output: ${outputContent}`));
-          }
-        }
-      }
-    },
-    result: (event: ClaudeResultEvent) => {
-      if (event.session_id) sessionId = event.session_id;
-      const subtype = event.subtype || "unknown";
-      const numTurns = event.num_turns || 0;
-
-      // claude CLI emits synthetic-stop result events with `subtype: "success"`
-      // but `is_error: true` when an upstream provider fails mid-stream (e.g.
-      // 401 from anthropic). short-circuit before the usage/token-table path
-      // so we don't log a usage table for a failed attempt and so downstream
-      // (`resultErrorSubtype` branch) surfaces the structured error. gated on
-      // `subtype === "success"` because the `error_*` subtypes also set
-      // `is_error: true` but carry their payload in `errors: string[]` and
-      // are handled by the dedicated branches below.
-      if (event.is_error === true && subtype === "success") {
-        const apiStatus = event.api_error_status;
-        lastResultError =
-          event.result?.trim() ||
-          `claude reported is_error=true with no result text (api_error_status=${apiStatus ?? "unknown"})`;
-        resultErrorSubtype = subtype;
-        syntheticStopFailure = true;
-        lastApiErrorStatus = typeof apiStatus === "number" ? apiStatus : null;
-        log.info(
-          `» ${params.label} result error: subtype=${subtype}, api_error_status=${apiStatus ?? "unknown"}, message=${lastResultError}`,
-        );
-        return;
-      }
-
-      if (subtype === "success") {
-        // extract detailed usage from result event (most accurate source).
-        // note: `input` here is non-cached input tokens only, matching the
-        // semantics of OpenCode's step_finish.tokens.input — the logTokenTable
-        // helper sums Input + Cache Read + Cache Write + Output into the Total
-        // column so consumers get the real billable figure.
-        const usage = event.usage;
-        const inputTokens = usage?.input_tokens || 0;
-        const cacheRead = usage?.cache_read_input_tokens || 0;
-        const cacheWrite = usage?.cache_creation_input_tokens || 0;
-        const outputTokens = usage?.output_tokens || 0;
-        // guard against NaN/Infinity from malformed CLI output poisoning the total
-        const costUsd =
-          typeof event.total_cost_usd === "number" && Number.isFinite(event.total_cost_usd)
-            ? event.total_cost_usd
-            : 0;
-
-        accumulatedTokens = {
-          input: inputTokens,
-          output: outputTokens,
-          cacheRead,
-          cacheWrite,
-        };
-        accumulatedCostUsd = costUsd;
-        // the authoritative figure REPLACES the per-message accumulation above,
-        // so the quota charges only the increase (see tokenQuota.ts). This turn
-        // is already over — recording it keeps a multi-attempt run's total
-        // honest, which is what bounds the NEXT attempt.
-        chargeTokenQuota();
-        chargeCostQuota();
-
-        log.info(`» ${params.label} result: subtype=${subtype}, turns=${numTurns}`);
-
-        if (!tokensLogged) {
-          logTokenTable({
-            input: inputTokens,
-            cacheRead,
-            cacheWrite,
-            output: outputTokens,
-            costUsd,
-          });
-          tokensLogged = true;
-        }
-      } else if (subtype === "error_max_turns") {
-        resultErrorSubtype = subtype;
-        lastResultError = event.errors?.join("\n").trim() || null;
-        log.info(`» ${params.label} max turns reached: ${JSON.stringify(event)}`);
-      } else if (subtype === "error_during_execution") {
-        resultErrorSubtype = subtype;
-        lastResultError = event.errors?.join("\n").trim() || null;
-        log.info(`» ${params.label} execution error: ${JSON.stringify(event)}`);
-      } else if (subtype.startsWith("error")) {
-        resultErrorSubtype = subtype;
-        lastResultError = event.errors?.join("\n").trim() || null;
-        log.info(`» ${params.label} result: subtype=${subtype}, data=${JSON.stringify(event)}`);
-      } else {
-        log.info(`» ${params.label} result: subtype=${subtype}, data=${JSON.stringify(event)}`);
-      }
-
-      if (event.result?.trim()) {
-        finalOutput = event.result.trim();
-      }
-    },
-    // additional Claude CLI event types — debug-logged only
-    stream_event: () => {},
-    tool_progress: () => {},
-    tool_use_summary: () => {},
-    auth_status: () => {},
-  };
-
-  const recentStderr: string[] = [];
+  quotaSource: string;
+  recentStderr: string[];
   // ring buffer of recent non-JSON stdout lines. Claude CLI prints
   // human-readable TTY chrome (status bubbles, quota notices, etc.)
   // alongside the NDJSON event stream. when the CLI exits non-zero without
   // emitting a structured error event, these lines are the only actionable
   // signal — preferring them over the NDJSON tail keeps progress comments
   // readable. issue #643.
-  const recentNonJsonStdout: string[] = [];
-
-  let lastProviderError: string | null = null;
-
+  recentNonJsonStdout: string[];
+  lastProviderError: string | null;
   // capped accumulator — see opencode.ts for rationale (issue #680).
-  const output = new TailBuffer(DEFAULT_MAX_RETAINED_BYTES);
-  let stdoutBuffer = "";
+  output: TailBuffer;
+  stdoutBuffer: string;
+}
 
-  // parse + dispatch a single already-trimmed NDJSON line. shared between the
-  // streaming chunk handler and the post-exit flush of the final unterminated
-  // line, so a `result` event on a stream that ends without a trailing newline
-  // is never dropped.
-  const dispatchLine = (trimmed: string): void => {
-    let event: ClaudeEvent;
-    try {
-      event = JSON.parse(trimmed) as ClaudeEvent;
-    } catch {
-      log.debug(`» non-JSON stdout line: ${trimmed.substring(0, 200)}`);
-      recentNonJsonStdout.push(trimmed);
-      if (recentNonJsonStdout.length > MAX_STDERR_LINES) recentNonJsonStdout.shift();
-      return;
-    }
-
-    eventCount++;
-    log.debug(JSON.stringify(event, null, 2));
-
-    const handler = handlers[event.type as keyof typeof handlers];
-    if (!handler) {
-      log.debug(`» ${params.label} event (unhandled): type=${event.type}`);
-      return;
-    }
-    try {
-      (handler as (e: ClaudeEvent) => void)(event);
-    } catch (err) {
-      log.info(`» ${params.label} handler for type=${event.type} threw: ${errorMessage(err)}`);
-    }
+function newClaudeRunState(params: RunParams): ClaudeRunState {
+  return {
+    params,
+    startTime: performance.now(),
+    eventCount: 0,
+    labeler: new SessionLabeler(),
+    thinkingTimers: new Map(),
+    finalOutput: "",
+    sessionId: undefined,
+    resultErrorSubtype: null,
+    lastResultError: null,
+    syntheticStopFailure: false,
+    lastApiErrorStatus: null,
+    accumulatedTokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    accumulatedCostUsd: 0,
+    tokensLogged: false,
+    quotaAbort: new AbortController(),
+    quotaSource: `${params.label}#${nextQuotaSourceId()}`,
+    recentStderr: [],
+    recentNonJsonStdout: [],
+    lastProviderError: null,
+    output: new TailBuffer(DEFAULT_MAX_RETAINED_BYTES),
+    stdoutBuffer: "",
   };
+}
+
+function eventLabel(
+  state: ClaudeRunState,
+  event: { session_id?: string; parent_tool_use_id?: string | null },
+): string {
+  return state.labeler.labelFor(event.session_id ?? null, event.parent_tool_use_id ?? null);
+}
+
+function timerFor(state: ClaudeRunState, label: string): ThinkingTimer {
+  let t = state.thinkingTimers.get(label);
+  if (!t) {
+    const formatLine = (line: string) => withLabel(label, line);
+    t = new ThinkingTimer(formatLine);
+    state.thinkingTimers.set(label, t);
+  }
+  return t;
+}
+
+function chargeTokenQuota(state: ClaudeRunState): void {
+  const quota = state.params.tokenQuota;
+  if (!quota || state.quotaAbort.signal.aborted) return;
+  if (!quota.observe(state.quotaSource, state.accumulatedTokens)) return;
+  log.info(`» ${state.params.label}: ${quota.gap()}`);
+  state.quotaAbort.abort(new TokenQuotaExceededError(quota.gap()));
+}
+
+// The money half of the same bound. Claude Code reports cost only on the
+// terminal `result` event, so within one spawn this trips when that figure
+// lands — but the quota is RUN-scoped, so a spawn that starts after the run
+// is over budget observes the accumulated total on its first message and
+// stops before spending anything.
+function chargeCostQuota(state: ClaudeRunState): void {
+  const quota = state.params.costQuota;
+  if (!quota || state.quotaAbort.signal.aborted) return;
+  if (!quota.observe(state.quotaSource, state.accumulatedCostUsd)) return;
+  log.info(`» ${state.params.label}: ${quota.gap()}`);
+  state.quotaAbort.abort(new CostQuotaExceededError(quota.gap()));
+}
+
+function buildUsage(state: ClaudeRunState): AgentUsage | undefined {
+  return buildAgentUsage({
+    agent: "claude",
+    input: state.accumulatedTokens.input,
+    output: state.accumulatedTokens.output,
+    cacheRead: state.accumulatedTokens.cacheRead,
+    cacheWrite: state.accumulatedTokens.cacheWrite,
+    costUsd: state.accumulatedCostUsd,
+  });
+}
+
+// ── NDJSON event handlers ───────────────────────────────────────────────────────
+
+function onSystemEvent(state: ClaudeRunState, event: ClaudeSystemEvent): void {
+  // claude-agent-sdk only emits system:init for the top-level query, so
+  // this binds the orchestrator label and never appears in subagent flow.
+  // we still route through eventLabel so a subagent system event (if the
+  // SDK ever adds one) wouldn't go silently misattributed.
+  const label = eventLabel(state, event);
+  log.debug(withLabel(label, `» ${state.params.label} system event`));
+}
+
+function onAssistantToolUse(state: ClaudeRunState, label: string, block: ContentBlock): void {
+  const { params } = state;
+  const toolName = block.name || "unknown";
+  // only the orchestrator's tool calls feed the diff-coverage tracker —
+  // a specialist subagent reading the diff cannot satisfy the primary
+  // reviewer's coverage obligation. Matches the opencode path's
+  // `isOrchestrator` gate on ctx.onToolUse.
+  if (params.onToolUse && label === ORCHESTRATOR_LABEL) {
+    params.onToolUse({
+      toolName,
+      input: block.input,
+    });
+  }
+  timerFor(state, label).markToolCall();
+  const inputFormatted = formatJsonValue(block.input || {});
+  const toolCallLine =
+    inputFormatted !== "{}" ? `» ${toolName}(${inputFormatted})` : `» ${toolName}()`;
+  log.info(withLabel(label, toolCallLine));
+
+  // when the orchestrator dispatches a subagent, bind the Agent
+  // tool_use id to the dispatched label so future events carrying
+  // `parent_tool_use_id === block.id` resolve directly to the right
+  // lens. v2.1.63+ renamed the tool to "Agent"; older versions
+  // emitted "Task". match both for forward-compat.
+  if (
+    (toolName === "Task" || toolName === "Agent") &&
+    block.input &&
+    typeof block.input === "object"
+  ) {
+    const taskInput = block.input as {
+      description?: string;
+      subagent_type?: string;
+      prompt?: string;
+    };
+    const dispatchedLabel = state.labeler.recordTaskDispatch(taskInput, block.id ?? null);
+    // the specialist-routing watch. counted here, at the Task call, not
+    // at completion: a dispatch that errors out still cost the routing
+    // decision and usually the tokens. See agents/dispatchMetrics.ts.
+    params.dispatchMetrics?.recordDispatch(dispatchedLabel);
+    log.info(
+      withLabel(
+        label,
+        `» dispatching subagent: ${dispatchedLabel}` +
+          (taskInput.subagent_type ? ` (subagent_type=${taskInput.subagent_type})` : ""),
+      ),
+    );
+  }
+
+  // agent's explicit MCP report_progress takes priority over todo tracking
+  if (toolName.includes("report_progress") && params.todoTracker) {
+    log.debug("» report_progress detected, disabling todo tracking");
+    params.todoTracker.cancel();
+  }
+
+  // parse TodoWrite events for live progress tracking. only honor the
+  // orchestrator's todos — subagents emit their own todo lists which
+  // would otherwise clobber the visible progress comment.
+  if (toolName === "TodoWrite" && params.todoTracker?.enabled && label === ORCHESTRATOR_LABEL) {
+    params.todoTracker.update(block.input);
+  }
+}
+
+function onAssistantEvent(state: ClaudeRunState, event: ClaudeAssistantEvent): void {
+  const content = event.message?.content;
+  if (!content) return;
+
+  const { params } = state;
+  const label = eventLabel(state, event);
+  const boxTitle = label === ORCHESTRATOR_LABEL ? params.label : `${params.label} [${label}]`;
+
+  for (const block of content) {
+    if (block.type === "text" && block.text?.trim()) {
+      const message = block.text.trim();
+      log.box(message, { title: boxTitle });
+      // only the orchestrator's text becomes the run's "output" — subagent
+      // report-back text would otherwise clobber the parent's final answer.
+      if (label === ORCHESTRATOR_LABEL) {
+        state.finalOutput = message;
+      }
+    } else if (block.type === "tool_use") {
+      onAssistantToolUse(state, label, block);
+    }
+  }
+
+  // accumulate per-message usage if available. capture cache fields too
+  // so the fallback token table (used when no final `result` event fires)
+  // still reports the full breakdown instead of silently dropping cache.
+  const msgUsage = event.message?.usage;
+  if (msgUsage) {
+    state.accumulatedTokens.input += msgUsage.input_tokens || 0;
+    state.accumulatedTokens.output += msgUsage.output_tokens || 0;
+    state.accumulatedTokens.cacheRead += msgUsage.cache_read_input_tokens || 0;
+    state.accumulatedTokens.cacheWrite += msgUsage.cache_creation_input_tokens || 0;
+    // attribute the same message to orchestrator-vs-subagent. `label`
+    // already resolved above from session_id / parent_tool_use_id, so this
+    // costs one addition and no extra bookkeeping — and per-message is the
+    // only granularity at which the two are separable at all (the terminal
+    // `result` event reports one run-wide total).
+    params.dispatchMetrics?.recordTokens(
+      label,
+      (msgUsage.input_tokens || 0) +
+        (msgUsage.cache_read_input_tokens || 0) +
+        (msgUsage.cache_creation_input_tokens || 0) +
+        (msgUsage.output_tokens || 0),
+    );
+    // per-message is the only point at which a runaway is still cheap to
+    // stop; the `result` event arrives after the tokens are already spent.
+    chargeTokenQuota(state);
+    chargeCostQuota(state);
+  }
+}
+
+function onUserEvent(state: ClaudeRunState, event: ClaudeUserEvent): void {
+  const content = event.message?.content;
+  if (!content) return;
+
+  const label = eventLabel(state, event);
+
+  for (const block of content) {
+    if (typeof block === "string") continue;
+    if (block.type === "tool_result") {
+      timerFor(state, label).markToolResult();
+
+      const outputContent =
+        typeof block.content === "string"
+          ? block.content
+          : Array.isArray(block.content)
+            ? (block.content as unknown[])
+                .map((entry: unknown) =>
+                  typeof entry === "string"
+                    ? entry
+                    : typeof entry === "object" && entry !== null && "text" in entry
+                      ? String((entry as { text: unknown }).text)
+                      : JSON.stringify(entry),
+                )
+                .join("\n")
+            : String(block.content);
+
+      if (block.is_error) {
+        log.info(withLabel(label, `» tool error: ${outputContent}`));
+      } else {
+        log.debug(withLabel(label, `» tool output: ${outputContent}`));
+      }
+    }
+  }
+}
+
+function onResultEvent(state: ClaudeRunState, event: ClaudeResultEvent): void {
+  const { params } = state;
+  if (event.session_id) state.sessionId = event.session_id;
+  const subtype = event.subtype || "unknown";
+  const numTurns = event.num_turns || 0;
+
+  // claude CLI emits synthetic-stop result events with `subtype: "success"`
+  // but `is_error: true` when an upstream provider fails mid-stream (e.g.
+  // 401 from anthropic). short-circuit before the usage/token-table path
+  // so we don't log a usage table for a failed attempt and so downstream
+  // (`resultErrorSubtype` branch) surfaces the structured error. gated on
+  // `subtype === "success"` because the `error_*` subtypes also set
+  // `is_error: true` but carry their payload in `errors: string[]` and
+  // are handled by the dedicated branches below.
+  if (event.is_error === true && subtype === "success") {
+    const apiStatus = event.api_error_status;
+    state.lastResultError =
+      event.result?.trim() ||
+      `claude reported is_error=true with no result text (api_error_status=${apiStatus ?? "unknown"})`;
+    state.resultErrorSubtype = subtype;
+    state.syntheticStopFailure = true;
+    state.lastApiErrorStatus = typeof apiStatus === "number" ? apiStatus : null;
+    log.info(
+      `» ${params.label} result error: subtype=${subtype}, api_error_status=${apiStatus ?? "unknown"}, message=${state.lastResultError}`,
+    );
+    return;
+  }
+
+  if (subtype === "success") {
+    // extract detailed usage from result event (most accurate source).
+    // note: `input` here is non-cached input tokens only, matching the
+    // semantics of OpenCode's step_finish.tokens.input — the logTokenTable
+    // helper sums Input + Cache Read + Cache Write + Output into the Total
+    // column so consumers get the real billable figure.
+    const usage = event.usage;
+    const inputTokens = usage?.input_tokens || 0;
+    const cacheRead = usage?.cache_read_input_tokens || 0;
+    const cacheWrite = usage?.cache_creation_input_tokens || 0;
+    const outputTokens = usage?.output_tokens || 0;
+    // guard against NaN/Infinity from malformed CLI output poisoning the total
+    const costUsd =
+      typeof event.total_cost_usd === "number" && Number.isFinite(event.total_cost_usd)
+        ? event.total_cost_usd
+        : 0;
+
+    state.accumulatedTokens = {
+      input: inputTokens,
+      output: outputTokens,
+      cacheRead,
+      cacheWrite,
+    };
+    state.accumulatedCostUsd = costUsd;
+    // the authoritative figure REPLACES the per-message accumulation above,
+    // so the quota charges only the increase (see tokenQuota.ts). This turn
+    // is already over — recording it keeps a multi-attempt run's total
+    // honest, which is what bounds the NEXT attempt.
+    chargeTokenQuota(state);
+    chargeCostQuota(state);
+
+    log.info(`» ${params.label} result: subtype=${subtype}, turns=${numTurns}`);
+
+    if (!state.tokensLogged) {
+      logTokenTable({
+        input: inputTokens,
+        cacheRead,
+        cacheWrite,
+        output: outputTokens,
+        costUsd,
+      });
+      state.tokensLogged = true;
+    }
+  } else if (subtype === "error_max_turns") {
+    state.resultErrorSubtype = subtype;
+    state.lastResultError = event.errors?.join("\n").trim() || null;
+    log.info(`» ${params.label} max turns reached: ${JSON.stringify(event)}`);
+  } else if (subtype === "error_during_execution") {
+    state.resultErrorSubtype = subtype;
+    state.lastResultError = event.errors?.join("\n").trim() || null;
+    log.info(`» ${params.label} execution error: ${JSON.stringify(event)}`);
+  } else if (subtype.startsWith("error")) {
+    state.resultErrorSubtype = subtype;
+    state.lastResultError = event.errors?.join("\n").trim() || null;
+    log.info(`» ${params.label} result: subtype=${subtype}, data=${JSON.stringify(event)}`);
+  } else {
+    log.info(`» ${params.label} result: subtype=${subtype}, data=${JSON.stringify(event)}`);
+  }
+
+  if (event.result?.trim()) {
+    state.finalOutput = event.result.trim();
+  }
+}
+
+const eventHandlers: {
+  [K in ClaudeEvent["type"]]: (
+    state: ClaudeRunState,
+    event: Extract<ClaudeEvent, { type: K }>,
+  ) => void;
+} = {
+  system: onSystemEvent,
+  assistant: onAssistantEvent,
+  user: onUserEvent,
+  result: onResultEvent,
+  // additional Claude CLI event types — debug-logged only
+  stream_event: () => {},
+  tool_progress: () => {},
+  tool_use_summary: () => {},
+  auth_status: () => {},
+};
+
+// ── stream consumption ──────────────────────────────────────────────────────────
+
+// parse + dispatch a single already-trimmed NDJSON line. shared between the
+// streaming chunk handler and the post-exit flush of the final unterminated
+// line, so a `result` event on a stream that ends without a trailing newline
+// is never dropped.
+function dispatchLine(state: ClaudeRunState, trimmed: string): void {
+  let event: ClaudeEvent;
+  try {
+    event = JSON.parse(trimmed) as ClaudeEvent;
+  } catch {
+    log.debug(`» non-JSON stdout line: ${trimmed.substring(0, 200)}`);
+    state.recentNonJsonStdout.push(trimmed);
+    if (state.recentNonJsonStdout.length > MAX_STDERR_LINES) state.recentNonJsonStdout.shift();
+    return;
+  }
+
+  state.eventCount++;
+  log.debug(JSON.stringify(event, null, 2));
+
+  const handler = eventHandlers[event.type as keyof typeof eventHandlers];
+  if (!handler) {
+    log.debug(`» ${state.params.label} event (unhandled): type=${event.type}`);
+    return;
+  }
+  try {
+    (handler as (s: ClaudeRunState, e: ClaudeEvent) => void)(state, event);
+  } catch (err) {
+    log.info(`» ${state.params.label} handler for type=${event.type} threw: ${errorMessage(err)}`);
+  }
+}
+
+function onStdoutChunk(state: ClaudeRunState, chunk: Buffer | string): void {
+  // capture idle BEFORE markActivity resets the clock, so the gap that
+  // elapsed while the agent was silent (inside a long tool call) is
+  // actually observable — reading it after markActivity always yields ~0.
+  const idleBeforeChunk = getIdleMs();
+  const text = chunk.toString();
+  state.output.append(text);
+  markActivity();
+
+  if (idleBeforeChunk > 10000) {
+    log.info(
+      `» no activity for ${(idleBeforeChunk / 1000).toFixed(1)}s (${state.params.label} may be processing internally) (${state.eventCount} events processed so far)`,
+    );
+  }
+
+  state.stdoutBuffer += text;
+  const lines = state.stdoutBuffer.split("\n");
+  state.stdoutBuffer = lines.pop() || "";
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    dispatchLine(state, trimmed);
+  }
+}
+
+function onStderrChunk(state: ClaudeRunState, chunk: string): void {
+  const trimmed = chunk.trim();
+  if (!trimmed) return;
+
+  state.recentStderr.push(trimmed);
+  if (state.recentStderr.length > MAX_STDERR_LINES) state.recentStderr.shift();
+
+  const match = findProviderErrorMatch(trimmed);
+  if (match) {
+    state.lastProviderError = match.label;
+    log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
+  } else {
+    log.debug(trimmed);
+  }
+}
+
+// ── outcome ─────────────────────────────────────────────────────────────────────
+
+/** The result for a spawn that returned (any exit code). */
+function finishRun(state: ClaudeRunState, exitCode: number): ClaudeRunResult {
+  const { params } = state;
+  const duration = performance.now() - state.startTime;
+  log.info(`» ${params.label} completed in ${Math.round(duration)}ms with exit code ${exitCode}`);
+
+  if (state.eventCount === 0) {
+    const stderrContext = state.recentStderr.join("\n");
+    const diagnosis = state.lastProviderError
+      ? `provider error: ${state.lastProviderError}`
+      : "unknown cause (no stdout events received)";
+    log.info(`» ${params.label} produced 0 events (${diagnosis})`);
+    if (stderrContext) log.info(`» last stderr output:\n${stderrContext}`);
+  }
+
+  // skip the fallback token table only for the synthetic-stop
+  // `subtype: "success"` + `is_error: true` case: `accumulatedTokens` from
+  // prior `assistant` events is stale there and logging it would mislead
+  // operators into thinking billable tokens were spent on a successful turn.
+  // `error_max_turns` / `error_during_execution` / `error_*` subtypes
+  // represent runs that genuinely consumed tokens, so they still get the
+  // table for billing visibility.
+  const t = state.accumulatedTokens;
+  if (
+    !state.tokensLogged &&
+    !state.syntheticStopFailure &&
+    (t.input > 0 || t.output > 0 || t.cacheRead > 0 || t.cacheWrite > 0)
+  ) {
+    logTokenTable({ ...t, costUsd: state.accumulatedCostUsd });
+    state.tokensLogged = true;
+  }
+
+  const usage = buildUsage(state);
+  const sessionId = state.sessionId;
+  const retryableTransient =
+    state.syntheticStopFailure && isRetryableApiStatus(state.lastApiErrorStatus);
+
+  if (exitCode !== 0) {
+    const errorContext = state.lastProviderError ? ` (${state.lastProviderError})` : "";
+    // prefer the structured `lastResultError` (parsed from a result event
+    // with `is_error: true`) over raw stdout. raw stdout is the full NDJSON
+    // event stream — dumping it into a GitHub Actions `##[error]` line both
+    // hides the actionable provider message and pollutes the run log. cap
+    // the stdout fallback to the last 2KB so it stays readable when neither
+    // a structured error nor stderr is available.
+    //
+    // result.stdout / result.stderr are empty because we pass retain:"none"
+    // to spawn (see issue #680); the agent layer keeps its own bounded
+    // mirrors via `output` (TailBuffer) and `recentStderr` (ring buffer).
+    const stdoutSnapshot = state.output.toString();
+    const stderrSnapshot = state.recentStderr.join("\n");
+    const truncatedStdout = stdoutSnapshot ? tailLines(stdoutSnapshot, 2048) : "";
+    // prefer non-JSON stdout (human-readable TTY chrome the CLI prints,
+    // including status bubbles and quota notices) over the raw NDJSON
+    // tail. when the CLI exits 1 without emitting `is_error` (issue #643),
+    // the NDJSON fallback would otherwise dump 2KB of `system/init` events
+    // into the progress comment with no mention of the actual cause.
+    const nonJsonStdoutSnapshot = state.recentNonJsonStdout.join("\n");
+    const errorMessage =
+      state.lastResultError ||
+      stderrSnapshot ||
+      nonJsonStdoutSnapshot ||
+      truncatedStdout ||
+      `unknown error - no output from Claude CLI${errorContext}`;
+    log.error(`${params.label} exited with code ${exitCode}${errorContext}: ${errorMessage}`);
+    log.debug(`stdout: ${stdoutSnapshot.substring(0, 500)}`);
+    log.debug(`stderr: ${stderrSnapshot.substring(0, 500)}`);
+    return {
+      success: false,
+      output: state.finalOutput || stdoutSnapshot,
+      error: errorMessage,
+      usage,
+      sessionId,
+      retryableTransient,
+    };
+  }
+
+  if (state.eventCount === 0 && state.lastProviderError) {
+    return {
+      success: false,
+      output: state.finalOutput || state.output.toString(),
+      error: `provider error: ${state.lastProviderError}`,
+      usage,
+      sessionId,
+    };
+  }
+
+  if (state.resultErrorSubtype) {
+    return {
+      success: false,
+      output: state.finalOutput || state.output.toString(),
+      error: state.lastResultError || `result subtype: ${state.resultErrorSubtype}`,
+      usage,
+      sessionId,
+      retryableTransient,
+    };
+  }
+
+  return {
+    success: true,
+    output: state.finalOutput || state.output.toString(),
+    usage,
+    sessionId,
+  };
+}
+
+/** The result for a spawn that threw (timeout, quota abort, spawn failure). */
+function failRun(state: ClaudeRunState, error: unknown): ClaudeRunResult {
+  const { params } = state;
+  const duration = performance.now() - state.startTime;
+  const message = errorMessage(error);
+  const isActivityTimeout =
+    error instanceof SpawnTimeoutError && error.code === SPAWN_ACTIVITY_TIMEOUT_CODE;
+
+  // A quota abort is a decision we made, not a fault to diagnose. Appending
+  // the hang diagnosis ("N events processed before the hang") would misdirect
+  // the operator into looking for a stall that never happened.
+  if (error instanceof TokenQuotaExceededError || error instanceof CostQuotaExceededError) {
+    log.info(`» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${message}`);
+    return {
+      success: false,
+      output: state.finalOutput || state.output.toString(),
+      error: message,
+      usage: buildUsage(state),
+      sessionId: state.sessionId,
+    };
+  }
+
+  const stderrContext = state.recentStderr.slice(-10).join("\n");
+  const diagnosis = state.lastProviderError
+    ? `likely cause: ${state.lastProviderError}`
+    : state.eventCount === 0
+      ? "Claude produced 0 stdout events - check if the API is reachable"
+      : `${state.eventCount} events were processed before the hang`;
+
+  log.info(
+    `» ${params.label} ${isActivityTimeout ? "hung" : "failed"} after ${(duration / 1000).toFixed(1)}s: ${message}`,
+  );
+  log.info(`» diagnosis: ${diagnosis}`);
+  if (stderrContext)
+    log.info(
+      `» recent stderr (last ${Math.min(state.recentStderr.length, 10)} lines):\n${stderrContext}`,
+    );
+
+  return {
+    success: false,
+    output: state.finalOutput || state.output.toString(),
+    error: `${message} [${diagnosis}]`,
+    usage: buildUsage(state),
+    sessionId: state.sessionId,
+  };
+}
+
+export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
+  const state = newClaudeRunState(params);
 
   try {
     const result = await spawn({
@@ -892,7 +1148,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       onActivityTimeout: params.onActivityTimeout,
       // LLM10: kills the CLI (and its group) the moment the run's token
       // ceiling is reached. See chargeTokenQuota above.
-      abortSignal: quotaAbort.signal,
+      abortSignal: state.quotaAbort.signal,
       stdio: ["ignore", "pipe", "pipe"],
       // run claude in its own process group so SIGKILL on activity timeout /
       // outer cancellation reaches any subprocesses it spawns (rg, file
@@ -905,54 +1161,16 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       // spawn wrapper would grow unbounded for long sessions and previously
       // crashed the wrapper with RangeError. see issue #680.
       retain: "none",
-      onStdout: async (chunk) => {
-        // capture idle BEFORE markActivity resets the clock, so the gap that
-        // elapsed while the agent was silent (inside a long tool call) is
-        // actually observable — reading it after markActivity always yields ~0.
-        const idleBeforeChunk = getIdleMs();
-        const text = chunk.toString();
-        output.append(text);
-        markActivity();
-
-        if (idleBeforeChunk > 10000) {
-          log.info(
-            `» no activity for ${(idleBeforeChunk / 1000).toFixed(1)}s (${params.label} may be processing internally) (${eventCount} events processed so far)`,
-          );
-        }
-
-        stdoutBuffer += text;
-        const lines = stdoutBuffer.split("\n");
-        stdoutBuffer = lines.pop() || "";
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          dispatchLine(trimmed);
-        }
-      },
-      onStderr: (chunk) => {
-        const trimmed = chunk.trim();
-        if (!trimmed) return;
-
-        recentStderr.push(trimmed);
-        if (recentStderr.length > MAX_STDERR_LINES) recentStderr.shift();
-
-        const match = findProviderErrorMatch(trimmed);
-        if (match) {
-          lastProviderError = match.label;
-          log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
-        } else {
-          log.debug(trimmed);
-        }
-      },
+      onStdout: async (chunk) => onStdoutChunk(state, chunk),
+      onStderr: (chunk) => onStderrChunk(state, chunk),
     });
 
     // flush a final line that arrived without a trailing newline. the CLI's
     // terminal `{"type":"result",…}` event can land here if the stream ends
     // (or is SIGKILLed) between the write and its `\n` — dropping it would lose
     // the authoritative usage/cost and the structured is_error payload.
-    const tail = stdoutBuffer.trim();
-    if (tail) dispatchLine(tail);
+    const tail = state.stdoutBuffer.trim();
+    if (tail) dispatchLine(state, tail);
 
     if (result.exitCode === 0) {
       await params.todoTracker?.flush();
@@ -960,155 +1178,10 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       params.todoTracker?.cancel();
     }
 
-    const duration = performance.now() - startTime;
-    log.info(
-      `» ${params.label} completed in ${Math.round(duration)}ms with exit code ${result.exitCode}`,
-    );
-
-    if (eventCount === 0) {
-      const stderrContext = recentStderr.join("\n");
-      const diagnosis = lastProviderError
-        ? `provider error: ${lastProviderError}`
-        : "unknown cause (no stdout events received)";
-      log.info(`» ${params.label} produced 0 events (${diagnosis})`);
-      if (stderrContext) log.info(`» last stderr output:\n${stderrContext}`);
-    }
-
-    // skip the fallback token table only for the synthetic-stop
-    // `subtype: "success"` + `is_error: true` case: `accumulatedTokens` from
-    // prior `assistant` events is stale there and logging it would mislead
-    // operators into thinking billable tokens were spent on a successful turn.
-    // `error_max_turns` / `error_during_execution` / `error_*` subtypes
-    // represent runs that genuinely consumed tokens, so they still get the
-    // table for billing visibility.
-    if (
-      !tokensLogged &&
-      !syntheticStopFailure &&
-      (accumulatedTokens.input > 0 ||
-        accumulatedTokens.output > 0 ||
-        accumulatedTokens.cacheRead > 0 ||
-        accumulatedTokens.cacheWrite > 0)
-    ) {
-      logTokenTable({ ...accumulatedTokens, costUsd: accumulatedCostUsd });
-      tokensLogged = true;
-    }
-
-    const usage = buildUsage();
-    const retryableTransient = syntheticStopFailure && isRetryableApiStatus(lastApiErrorStatus);
-
-    if (result.exitCode !== 0) {
-      const errorContext = lastProviderError ? ` (${lastProviderError})` : "";
-      // prefer the structured `lastResultError` (parsed from a result event
-      // with `is_error: true`) over raw stdout. raw stdout is the full NDJSON
-      // event stream — dumping it into a GitHub Actions `##[error]` line both
-      // hides the actionable provider message and pollutes the run log. cap
-      // the stdout fallback to the last 2KB so it stays readable when neither
-      // a structured error nor stderr is available.
-      //
-      // result.stdout / result.stderr are empty because we pass retain:"none"
-      // to spawn (see issue #680); the agent layer keeps its own bounded
-      // mirrors via `output` (TailBuffer) and `recentStderr` (ring buffer).
-      const stdoutSnapshot = output.toString();
-      const stderrSnapshot = recentStderr.join("\n");
-      const truncatedStdout = stdoutSnapshot ? tailLines(stdoutSnapshot, 2048) : "";
-      // prefer non-JSON stdout (human-readable TTY chrome the CLI prints,
-      // including status bubbles and quota notices) over the raw NDJSON
-      // tail. when the CLI exits 1 without emitting `is_error` (issue #643),
-      // the NDJSON fallback would otherwise dump 2KB of `system/init` events
-      // into the progress comment with no mention of the actual cause.
-      const nonJsonStdoutSnapshot = recentNonJsonStdout.join("\n");
-      const errorMessage =
-        lastResultError ||
-        stderrSnapshot ||
-        nonJsonStdoutSnapshot ||
-        truncatedStdout ||
-        `unknown error - no output from Claude CLI${errorContext}`;
-      log.error(
-        `${params.label} exited with code ${result.exitCode}${errorContext}: ${errorMessage}`,
-      );
-      log.debug(`stdout: ${stdoutSnapshot.substring(0, 500)}`);
-      log.debug(`stderr: ${stderrSnapshot.substring(0, 500)}`);
-      return {
-        success: false,
-        output: finalOutput || stdoutSnapshot,
-        error: errorMessage,
-        usage,
-        sessionId,
-        retryableTransient,
-      };
-    }
-
-    if (eventCount === 0 && lastProviderError) {
-      return {
-        success: false,
-        output: finalOutput || output.toString(),
-        error: `provider error: ${lastProviderError}`,
-        usage,
-        sessionId,
-      };
-    }
-
-    if (resultErrorSubtype) {
-      return {
-        success: false,
-        output: finalOutput || output.toString(),
-        error: lastResultError || `result subtype: ${resultErrorSubtype}`,
-        usage,
-        sessionId,
-        retryableTransient,
-      };
-    }
-
-    return {
-      success: true,
-      output: finalOutput || output.toString(),
-      usage,
-      sessionId,
-    };
+    return finishRun(state, result.exitCode);
   } catch (error) {
     params.todoTracker?.cancel();
-    const duration = performance.now() - startTime;
-    const message = errorMessage(error);
-    const isActivityTimeout =
-      error instanceof SpawnTimeoutError && error.code === SPAWN_ACTIVITY_TIMEOUT_CODE;
-
-    // A quota abort is a decision we made, not a fault to diagnose. Appending
-    // the hang diagnosis ("N events processed before the hang") would misdirect
-    // the operator into looking for a stall that never happened.
-    if (error instanceof TokenQuotaExceededError || error instanceof CostQuotaExceededError) {
-      log.info(`» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${message}`);
-      return {
-        success: false,
-        output: finalOutput || output.toString(),
-        error: message,
-        usage: buildUsage(),
-        sessionId,
-      };
-    }
-
-    const stderrContext = recentStderr.slice(-10).join("\n");
-    const diagnosis = lastProviderError
-      ? `likely cause: ${lastProviderError}`
-      : eventCount === 0
-        ? "Claude produced 0 stdout events - check if the API is reachable"
-        : `${eventCount} events were processed before the hang`;
-
-    log.info(
-      `» ${params.label} ${isActivityTimeout ? "hung" : "failed"} after ${(duration / 1000).toFixed(1)}s: ${message}`,
-    );
-    log.info(`» diagnosis: ${diagnosis}`);
-    if (stderrContext)
-      log.info(
-        `» recent stderr (last ${Math.min(recentStderr.length, 10)} lines):\n${stderrContext}`,
-      );
-
-    return {
-      success: false,
-      output: finalOutput || output.toString(),
-      error: `${message} [${diagnosis}]`,
-      usage: buildUsage(),
-      sessionId,
-    };
+    return failRun(state, error);
   }
 }
 

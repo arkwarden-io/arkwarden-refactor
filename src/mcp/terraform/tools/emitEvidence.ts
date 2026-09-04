@@ -27,7 +27,7 @@ import type { Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 
-export const TerraformEmitEvidenceParams = type({
+const TerraformEmitEvidenceParams = type({
   "output_path?": type.string.describe(
     `where to write the evidence bundle (default: ./${DEFAULT_EVIDENCE_PATH} in the workspace). Commit it so the compliance/ path is the auditable evidence trail.`,
   ),

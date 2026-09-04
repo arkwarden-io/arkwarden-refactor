@@ -101,7 +101,7 @@ export function applyModelEnv(env: Record<string, string>): void {
 
 /** Mint a managed-model proxy token from the Cloud. Never throws — network/parse
  *  failures classify as `transient` so the caller can fall back to the free model. */
-export async function mintProxyToken(opts: {
+async function mintProxyToken(opts: {
   credential: string;
   model?: string | undefined;
   fetchImpl?: typeof apiFetch;

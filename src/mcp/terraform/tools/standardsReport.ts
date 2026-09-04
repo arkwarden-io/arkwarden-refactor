@@ -5,7 +5,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { renderStandardsReportMarkdown, standardsReport } from "#app/mcp/terraform/standardsReport";
 import { log } from "#app/utils/cli";
 
-export const TerraformStandardsReportParams = type({
+const TerraformStandardsReportParams = type({
   "markdown?": "boolean",
 });
 

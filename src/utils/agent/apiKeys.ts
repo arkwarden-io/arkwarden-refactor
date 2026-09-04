@@ -316,7 +316,7 @@ export function isApiKeyAuthError(text: string): boolean {
  * The fix is to refresh/re-mint the credential, not rotate an API key, so it gets its
  * own CTA in {@link formatApiKeyErrorSummary}.
  */
-export function isOAuthCredentialExpiredError(text: string): boolean {
+function isOAuthCredentialExpiredError(text: string): boolean {
   if (!text) return false;
   return (
     /authentication token has expired/i.test(text) ||

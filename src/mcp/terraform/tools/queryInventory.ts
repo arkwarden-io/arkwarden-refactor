@@ -6,7 +6,7 @@ import { log } from "#app/utils/cli";
 
 // --- the tool -----------------------------------------------------------------
 
-export const TerraformQueryInventoryParams = type({});
+const TerraformQueryInventoryParams = type({});
 
 export function TerraformQueryInventoryTool(ctx: LocalToolContext) {
   return tool({

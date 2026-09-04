@@ -35,7 +35,7 @@ import {
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 
-export type NormalizationKind = "redundant_interpolation" | "legacy_block_assignment";
+type NormalizationKind = "redundant_interpolation" | "legacy_block_assignment";
 
 /**
  * Whether `terraform fmt` already rewrites this site.
@@ -58,7 +58,7 @@ export type NormalizationKind = "redundant_interpolation" | "legacy_block_assign
  * position `fmt` fixes for free claims credit for someone else's work and
  * inflates the violation count in the standards report.
  */
-export type SitePosition = "fmt-rewrites" | "fmt-leaves";
+type SitePosition = "fmt-rewrites" | "fmt-leaves";
 
 export interface NormalizationSite {
   kind: NormalizationKind;
@@ -384,7 +384,7 @@ const NORMALIZATION_HINT: Record<NormalizationKind, string> = {
  * file with both kinds produces a stable sequence — two runs over the same tree
  * that disagree about ordering make a diff of the findings unreadable.
  */
-export function normalizationsToConcerns(sites: NormalizationSite[], file: string): Concern[] {
+function normalizationsToConcerns(sites: NormalizationSite[], file: string): Concern[] {
   const concerns: Concern[] = [];
   for (const kind of Object.keys(NORMALIZATION_RULE) as NormalizationKind[]) {
     for (const site of sites) {

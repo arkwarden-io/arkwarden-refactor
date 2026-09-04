@@ -2,7 +2,7 @@ import { resolveTimeoutMs, TIMEOUT_DISABLED } from "@infraweaver-io/core/time";
 import { log } from "#app/utils/cli";
 
 /** The 1h default when no `--timeout` flag was given, or the one given is unusable. */
-export const DEFAULT_AGENT_TIMEOUT_MS = 3_600_000;
+const DEFAULT_AGENT_TIMEOUT_MS = 3_600_000;
 
 /** Just the piece of `ActivityTimeout` this race needs: the promise that rejects
  *  when the agent has produced no output for long enough. Narrowed so the race

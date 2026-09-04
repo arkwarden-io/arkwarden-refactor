@@ -17,7 +17,7 @@
  */
 import { type Concern, SEVERITY_RANK } from "#app/mcp/terraform/types";
 
-export interface CanonicalClass {
+interface CanonicalClass {
   /** stable id, e.g. "aws-s3-encryption". */
   id: string;
   /** short human title for the merged finding. */

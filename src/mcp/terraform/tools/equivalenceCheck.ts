@@ -19,7 +19,7 @@ import type { EquivalenceVerdict } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
-export const TerraformEquivalenceCheckParams = type({});
+const TerraformEquivalenceCheckParams = type({});
 
 export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
   return tool({

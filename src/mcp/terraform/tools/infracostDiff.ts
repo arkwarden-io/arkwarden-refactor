@@ -14,7 +14,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
-export const InfracostDiffParams = type({});
+const InfracostDiffParams = type({});
 
 export interface InfracostRunners {
   runInfracostBreakdown: typeof runInfracostBreakdown;

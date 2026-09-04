@@ -26,13 +26,10 @@
  */
 import {
   canEmbedControlText,
-  type FrameworkLicence,
   type FrameworkRegistryEntry,
-  type FrameworkTier,
   FRAMEWORKS as REGISTRY,
 } from "@infraweaver-io/crosswalk/frameworks";
 
-export type { FrameworkLicence, FrameworkTier };
 export { canEmbedControlText };
 
 export interface FrameworkDef extends FrameworkRegistryEntry {

@@ -3,7 +3,7 @@ import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveBodyAssets } from "#app/utils/github/body";
 
-export const GetIssueComments = type({
+const GetIssueComments = type({
   issue_number: type.number.describe("The issue number to get comments for"),
 });
 

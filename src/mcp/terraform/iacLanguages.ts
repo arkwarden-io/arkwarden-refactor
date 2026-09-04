@@ -19,7 +19,7 @@ import { WALK_SKIP_DIRS } from "#app/mcp/modules";
  * silently dropped and never given fabricated findings.
  */
 
-export const IAC_LANGUAGES = [
+const IAC_LANGUAGES = [
   "terraform",
   "cloudformation",
   "kubernetes",
@@ -55,46 +55,44 @@ export const LANGUAGE_LABEL: Record<IacLanguage, string> = {
  * run is a COVERAGE GAP, not a pass, and a language neither covers is reported
  * `unsupported`, never scanned-and-silent.
  */
-export const LANGUAGE_COVERAGE: Record<
-  IacLanguage,
-  { trivy: boolean; checkov: boolean; note?: string }
-> = {
-  terraform: {
-    trivy: true,
-    checkov: true,
-    note: "OpenTofu: `.tf` repos are fully covered; `.tofu` files are scanned by trivy only (checkov does not read them yet)",
-  },
-  cloudformation: { trivy: true, checkov: true },
-  kubernetes: { trivy: true, checkov: true },
-  helm: {
-    trivy: true,
-    checkov: true,
-    note: "trivy renders charts built-in; checkov's helm framework needs the `helm` binary on the runner (skipped without it)",
-  },
-  kustomize: {
-    trivy: false,
-    checkov: true,
-    note: "checkov only, and it needs the `kustomize` binary on the runner",
-  },
-  dockerfile: { trivy: true, checkov: true },
-  arm: { trivy: true, checkov: true },
-  bicep: {
-    trivy: false,
-    checkov: true,
-    note: "checkov scans .bicep natively; trivy needs `az bicep build` to ARM JSON first",
-  },
-  serverless: { trivy: false, checkov: true },
-  ansible: {
-    trivy: false,
-    checkov: true,
-    note: "checkov's ansible framework; trivy's ansible scanner is experimental (AWS S3 modules only) and not relied on",
-  },
-  pulumi: {
-    trivy: false,
-    checkov: false,
-    note: "no static scanner can parse Pulumi programs (TypeScript/Python/Go); `pulumi preview` needs the Pulumi engine + backend credentials",
-  },
-};
+const LANGUAGE_COVERAGE: Record<IacLanguage, { trivy: boolean; checkov: boolean; note?: string }> =
+  {
+    terraform: {
+      trivy: true,
+      checkov: true,
+      note: "OpenTofu: `.tf` repos are fully covered; `.tofu` files are scanned by trivy only (checkov does not read them yet)",
+    },
+    cloudformation: { trivy: true, checkov: true },
+    kubernetes: { trivy: true, checkov: true },
+    helm: {
+      trivy: true,
+      checkov: true,
+      note: "trivy renders charts built-in; checkov's helm framework needs the `helm` binary on the runner (skipped without it)",
+    },
+    kustomize: {
+      trivy: false,
+      checkov: true,
+      note: "checkov only, and it needs the `kustomize` binary on the runner",
+    },
+    dockerfile: { trivy: true, checkov: true },
+    arm: { trivy: true, checkov: true },
+    bicep: {
+      trivy: false,
+      checkov: true,
+      note: "checkov scans .bicep natively; trivy needs `az bicep build` to ARM JSON first",
+    },
+    serverless: { trivy: false, checkov: true },
+    ansible: {
+      trivy: false,
+      checkov: true,
+      note: "checkov's ansible framework; trivy's ansible scanner is experimental (AWS S3 modules only) and not relied on",
+    },
+    pulumi: {
+      trivy: false,
+      checkov: false,
+      note: "no static scanner can parse Pulumi programs (TypeScript/Python/Go); `pulumi preview` needs the Pulumi engine + backend credentials",
+    },
+  };
 
 /** The checkov `--framework` values a language enables. `terraform_json` rides
  *  with terraform so CDKTF synth output (`cdk.tf.json`) is covered. */

@@ -12,7 +12,7 @@ import { type Concern, cvssScoreForSeverity } from "#app/mcp/terraform/types";
 const EXPOSURE_SIGNAL =
   /(0\.0\.0\.0\/0|::\/0|\bpublic(ly)?\b|\binternet\b|\bingress\b|\bunrestricted\b|world[-\s]?readable|\banonymous\b|\bexposed?\b)/i;
 
-export interface RiskFactors {
+interface RiskFactors {
   severity: number;
   exposure: number;
   fixability: number;

@@ -84,7 +84,7 @@ query ($owner: String!, $name: String!, $prNumber: Int!) {
  * must hold on PRs with more than 100 threads: a silent first-page cap would let
  * a finding beyond thread #100 slip an approval through.
  */
-export const OUTSTANDING_THREADS_QUERY = `
+const OUTSTANDING_THREADS_QUERY = `
 query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $prNumber) {
@@ -431,7 +431,7 @@ function extractFromFilePatches(
   return result.join("\n");
 }
 
-export const GetReviewComments = type({
+const GetReviewComments = type({
   pull_number: type.number.describe("The pull request number"),
   review_id: type.number.describe("The review ID to get comments for"),
 });
@@ -708,12 +708,12 @@ export interface FormatReviewDataInput {
   reviewId: number;
 }
 
-export type ReviewResponse = {
+type ReviewResponse = {
   body: string | null | undefined;
   user: { login: string } | null | undefined;
 };
 
-export type ReviewPrFile = {
+type ReviewPrFile = {
   filename: string;
   patch?: string | undefined;
 };
@@ -908,7 +908,7 @@ export function GetReviewCommentsTool(ctx: GitHubToolContext) {
   });
 }
 
-export const ListPullRequestReviews = type({
+const ListPullRequestReviews = type({
   pull_number: type.number.describe("The pull request number to list reviews for"),
 });
 
@@ -1002,7 +1002,7 @@ async function assertThreadInScope(ctx: GitHubToolContext, threadId: string): Pr
   }
 }
 
-export const ResolveReviewThread = type({
+const ResolveReviewThread = type({
   thread_id: type.string.describe("The GraphQL node ID of the review thread to resolve"),
 });
 

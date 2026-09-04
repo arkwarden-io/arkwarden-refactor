@@ -75,7 +75,7 @@ export const REFACTOR_MODE = "Refactor";
  * prove via plan, so they never record an equivalence verdict and that one gate
  * no-ops for them. */
 export const UPDATE_DEPENDENCIES_MODE = "UpdateDependencies";
-export const MODERNIZE_DEPRECATED_MODE = "ModernizeDeprecated";
+const MODERNIZE_DEPRECATED_MODE = "ModernizeDeprecated";
 export const COST_OPTIMIZATION_MODE = "CostOptimization";
 /** the combined verb: it both remediates (a ✗→✓ fix, like Remediate) and
  * refactors (an equivalence-proven modularisation, like Refactor) on one branch,
@@ -694,11 +694,11 @@ export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
 }
 
 /** resource addresses the operator has explicitly allowed to be destroyed/replaced. */
-export function resolveAllowReplace(ctx: GuardrailContext): string[] {
+function resolveAllowReplace(ctx: GuardrailContext): string[] {
   return ctx.payload.allowReplace ?? [];
 }
 
-export function isReplaceAllowed(address: string, allowList: string[]): boolean {
+function isReplaceAllowed(address: string, allowList: string[]): boolean {
   return allowList.some(
     (a) => a === "*" || a === "all" || a === address || globToRegex(a).test(address),
   );
@@ -1333,12 +1333,12 @@ export function recordRemediationPrOpened(ctx: GuardrailContext): void {
 
 /** max simultaneously-open remediation PRs before new ones are held back
  * (default 10; 0 disables the cap). Action-input only (see payload.ts). */
-export function resolvePrConcurrentLimit(ctx: GuardrailContext): number {
+function resolvePrConcurrentLimit(ctx: GuardrailContext): number {
   return ctx.payload.prConcurrentLimit ?? 10;
 }
 
 /** max remediation PRs opened per rolling hour (default 0 = no hourly cap). */
-export function resolvePrHourlyLimit(ctx: GuardrailContext): number {
+function resolvePrHourlyLimit(ctx: GuardrailContext): number {
   return ctx.payload.prHourlyLimit ?? 0;
 }
 

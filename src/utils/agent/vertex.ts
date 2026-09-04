@@ -8,7 +8,7 @@ import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { hasEnvVar } from "#app/utils/env";
 
 export const VERTEX_SERVICE_ACCOUNT_JSON_ENV = "VERTEX_SERVICE_ACCOUNT_JSON";
-export const GOOGLE_APPLICATION_CREDENTIALS_ENV = "GOOGLE_APPLICATION_CREDENTIALS";
+const GOOGLE_APPLICATION_CREDENTIALS_ENV = "GOOGLE_APPLICATION_CREDENTIALS";
 export const GOOGLE_CLOUD_PROJECT_ENV = "GOOGLE_CLOUD_PROJECT";
 export const VERTEX_LOCATION_ENV = "VERTEX_LOCATION";
 

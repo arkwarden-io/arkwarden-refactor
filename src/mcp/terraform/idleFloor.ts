@@ -51,7 +51,7 @@ import type { TfResourceEntry } from "#app/mcp/terraform/cspm";
 export const HOURS_PER_MONTH = 730;
 
 /** A cloud whose idle floor this catalog can price. */
-export type CloudProvider = "aws" | "azure";
+type CloudProvider = "aws" | "azure";
 
 /** One vendor's bundled price snapshot. */
 interface PriceSnapshot {
@@ -241,7 +241,7 @@ const RULES: IdleFloorRule[] = [
 ];
 
 /** One resource billing at zero traffic. */
-export interface IdleFloorItem {
+interface IdleFloorItem {
   /** `type.name` of the Terraform resource. */
   address: string;
   resourceType: string;
@@ -263,7 +263,7 @@ export interface IdleFloorItem {
 
 /** A catalogued resource type whose tier could not be identified, so it was not
  *  priced. Reported so the floor states exactly what it left out. */
-export interface UnpricedResource {
+interface UnpricedResource {
   address: string;
   resourceType: string;
   provider: CloudProvider;
@@ -273,7 +273,7 @@ export interface UnpricedResource {
 }
 
 /** One provider's subtotal. Never added to another's — see the module note. */
-export interface ProviderFloor {
+interface ProviderFloor {
   provider: CloudProvider;
   currency: string;
   region: string;

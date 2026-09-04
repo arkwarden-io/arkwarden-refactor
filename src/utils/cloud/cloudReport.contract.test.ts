@@ -10,7 +10,7 @@ import { buildReportBody, derivePosture } from "#app/utils/cloud/cloudReport";
  * Report wire contract — the ENGINE side.
  *
  * The enum sets, field names and caps that this module and the Cloud's
- * `reportSchema` (infraweaver-ui `src/features/api/schemas.ts`) must agree on are
+ * `reportSchema` (infraweaver-ui `src/domain/wire/schemas.ts`) must agree on are
  * `@infraweaver-io/report-contract`. Both repos build from it, so the seam is no
  * longer two declarations held together by a fixture — and
  * `contracts/report-wire.json` is gone from both, because a committed copy beside

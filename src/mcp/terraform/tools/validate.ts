@@ -15,7 +15,7 @@ import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
-export const TerraformValidateParams = type({
+const TerraformValidateParams = type({
   "paths?": type.string
     .array()
     .describe(

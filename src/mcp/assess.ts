@@ -72,7 +72,7 @@ import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
  */
 export type AssessSeverityBand = "clean" | "advisory" | "action-required";
 
-export interface AssessTopRisk {
+interface AssessTopRisk {
   rule_id: string;
   severity: Severity;
   file: string;
@@ -96,7 +96,7 @@ export interface AssessWaiver {
  *  construction: a language is either `scanned` (a scanner covered it) or listed
  *  in `unsupported` (detected, but no static scanner can assess it — e.g. Pulumi),
  *  never silently dropped. `by_language` counts OPEN concerns per scanned language. */
-export interface AssessmentLanguages {
+interface AssessmentLanguages {
   /** every IaC language detected in the tree (superset of scanned + unsupported). */
   detected: IacLanguage[];
   /** languages this run reported on (scope ∩ what a scanner can read). */
@@ -550,7 +550,7 @@ function severityEmoji(sev: Severity): string {
   }
 }
 
-export const TerraformAssessParams = type({
+const TerraformAssessParams = type({
   "severity_threshold?": type("'critical' | 'high' | 'medium' | 'low' | 'info'").describe(
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),

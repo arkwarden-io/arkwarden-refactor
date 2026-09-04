@@ -79,7 +79,7 @@ function lit(v: unknown): string {
  * time (see `pathComprehension`); `_members` is the non-recursive primitive that
  * makes each step uniform.
  */
-export const REGO_PRELUDE = `# Shared helpers for ${PRODUCT_NAME}-authored policies. Reviewed once, used by every rule.
+const REGO_PRELUDE = `# Shared helpers for ${PRODUCT_NAME}-authored policies. Reviewed once, used by every rule.
 # _members normalises a node to a list so an array-valued block and a single
 # block traverse identically — the same rule ${PRODUCT_NAME}'s own evaluator applies.
 _members(x) := x if is_array(x)

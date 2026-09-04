@@ -7,7 +7,7 @@ import { type AssembledPrompt, assemblePrompt, type Mode } from "#app/modes";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
 
-export const SelectModeParams = type({
+const SelectModeParams = type({
   mode: type.string.describe(
     "the name of the mode to select (e.g., 'Build', 'Plan', 'Review', 'IncrementalReview', 'Fix', 'AddressReviews', 'Task', 'ResolveConflicts')",
   ),

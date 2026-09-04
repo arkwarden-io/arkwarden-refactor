@@ -13,15 +13,8 @@
  * audience), distinct from Infraweaver Cloud's own `cloudOidcAudience()`.
  */
 
-import {
-  fetchSigstoreOidcToken,
-  keylessOidcAvailable,
-  SIGSTORE_OIDC_AUDIENCE,
-  setOidcTokenFetcher,
-} from "@infraweaver-io/attest/keylessOidc";
+import { setOidcTokenFetcher } from "@infraweaver-io/attest/keylessOidc";
 import { fetchOidcIdToken, type OidcCreds } from "#app/utils/github/github";
-
-export { fetchSigstoreOidcToken, keylessOidcAvailable, SIGSTORE_OIDC_AUDIENCE };
 
 /** Record the OIDC request creds for later keyless signing. Call once at startup
  *  (before the restricted-mode env scrub), passing `readOidcCreds()`. `undefined`

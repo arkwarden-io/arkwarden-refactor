@@ -22,7 +22,7 @@ import { log } from "#app/utils/cli";
  * The parsing is pure + unit-tested; the tool just shells out and parses.
  */
 
-export interface PolicyFailure {
+interface PolicyFailure {
   /** the policy rule message (the human-readable violation). */
   msg: string;
   /** the file conftest evaluated (repo-relative when conftest reported it). */
@@ -107,7 +107,7 @@ function resolvePolicyDir(cwd: string, explicit: string | undefined): string | n
   return null;
 }
 
-export const PolicyCheckParams = type({
+const PolicyCheckParams = type({
   "target?": type.string.describe(
     "the file conftest evaluates — a terraform plan JSON (preferred; produce it with `terraform show -json plan.tfplan`) or an HCL file. Default: ./plan.json, then ./tfplan.json, in the workspace.",
   ),

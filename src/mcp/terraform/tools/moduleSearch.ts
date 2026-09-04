@@ -4,7 +4,7 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { searchRegistryModules } from "#app/mcp/terraform/registry";
 import { skipResult } from "#app/mcp/terraform/types";
 
-export const TerraformModuleSearchParams = type({
+const TerraformModuleSearchParams = type({
   query: type("string").describe("free-text search, e.g. `vpc`, `eks cluster`, `s3 bucket`."),
   "namespace?": type("string").describe(
     "limit results to one publisher namespace — pass your organisation's registry namespace to surface ONLY your own published modules to reuse.",

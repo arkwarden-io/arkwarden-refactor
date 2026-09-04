@@ -61,7 +61,7 @@ export interface StopHookFailure {
   output: string;
 }
 
-export interface SummaryStale {
+interface SummaryStale {
   /** absolute path to the seeded snapshot file the agent was meant to edit. */
   filePath: string;
 }
@@ -108,7 +108,7 @@ export function hasPostRunIssues(issues: PostRunIssues): boolean {
  * cache hit ratio at a glance. Dashboards that query `WorkflowRun.inputTokens`
  * directly are seeing the full total, not the log column.
  */
-export interface AgentToolUseEvent {
+interface AgentToolUseEvent {
   toolName: string;
   input: unknown;
 }

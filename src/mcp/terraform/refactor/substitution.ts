@@ -44,7 +44,7 @@ import { addressKey, moduleHops, normaliseAddress } from "#app/mcp/terraform/ref
 import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 
-export interface ValueSubstitution {
+interface ValueSubstitution {
   /** the root the relocation happened in. */
   root: string;
   /** the BEFORE address, as `expected_moves` spells it. */

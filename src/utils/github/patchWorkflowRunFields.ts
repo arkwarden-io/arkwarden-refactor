@@ -9,7 +9,7 @@ import { cloudRequest } from "#app/utils/cloud/cloudClient";
  * are created during the run. Strings only (GraphQL node IDs).
  * Keep in sync with `STRING_FIELDS` in `app/api/workflow-run/[runId]/route.ts`.
  */
-export type WorkflowRunArtifactPatchKey =
+type WorkflowRunArtifactPatchKey =
   | "prNodeId"
   | "issueNodeId"
   | "reviewNodeId"
@@ -22,7 +22,7 @@ export type WorkflowRunArtifactPatchKey =
  * run); `costUsd` is a Decimal populated by provider-reported dollar amounts.
  * Keep in sync with `INT_FIELDS` + `DECIMAL_FIELDS` in the server route.
  */
-export type WorkflowRunUsagePatchKey =
+type WorkflowRunUsagePatchKey =
   | "inputTokens"
   | "outputTokens"
   | "cacheReadTokens"

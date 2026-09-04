@@ -10,11 +10,11 @@ import {
   DEFAULT_OSCAL_PATH,
   OSCAL_VERSION,
 } from "#app/mcp/terraform/oscal";
-import { type Severity } from "#app/mcp/terraform/types";
+import type { Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 
-export const TerraformEmitOscalParams = type({
+const TerraformEmitOscalParams = type({
   "output_path?": type.string.describe(
     `where to write the OSCAL Assessment Results (default: ./${DEFAULT_OSCAL_PATH}). Commit it so the compliance/ path is the auditable, GRC-importable trail.`,
   ),

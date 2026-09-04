@@ -13,7 +13,7 @@ import { log } from "#app/utils/cli";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 
-export type BackgroundProcess = {
+type BackgroundProcess = {
   pid: number;
   outputPath: string;
   pidPath: string;

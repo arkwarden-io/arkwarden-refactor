@@ -44,7 +44,7 @@ export const TERMINAL_SEQ = 201;
 
 /** What the main step stashes for the hook. Written early, so it is present even
  *  when the run dies long before it would have finished. */
-export type RunTerminalState = {
+type RunTerminalState = {
   apiToken: string;
   owner: string;
   name: string;

@@ -14,7 +14,7 @@ import {
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 
-export const TerraformModuleDocsParams = type({
+const TerraformModuleDocsParams = type({
   module_dir: type.string.describe(
     "the module's repo-relative dir (the one the refactor created/adopted, e.g. 'modules/logging').",
   ),

@@ -22,7 +22,7 @@ import { type Concern, concernKeyOf, SEVERITY_RANK, type Severity } from "#app/m
 export const BASELINE_FILENAME = BASELINE_FILE;
 
 /** Findings at/above this severity fail the gate. High = high + critical. */
-export const DEFAULT_GATE_SEVERITY: Severity = "high";
+const DEFAULT_GATE_SEVERITY: Severity = "high";
 
 export interface BaselineFile {
   version: 1;

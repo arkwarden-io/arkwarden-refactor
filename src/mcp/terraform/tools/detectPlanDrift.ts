@@ -24,7 +24,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
-export const DetectPlanDriftParams = type({
+const DetectPlanDriftParams = type({
   "path?": type.string.describe(
     "path to a `terraform show -json` plan artifact. Defaults to $INFRAWEAVER_PLAN_JSON_PATH, then ./plan.json.",
   ),

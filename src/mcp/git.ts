@@ -18,8 +18,8 @@ import {
   assertRefactorEquivalence,
   assertThirdPartyAdoptionOptIn,
   enforceProtectedPaths,
-  withChangedFilesMemo,
   enforceRemediationPaths,
+  withChangedFilesMemo,
 } from "#app/mcp/guardrails";
 import { execute, tool } from "#app/mcp/shared";
 import { NON_COMMITTING_MODES } from "#app/modes";
@@ -179,7 +179,7 @@ function validatePushDestination(ctx: GitToolContext, branch: string): PushDesti
   return dest;
 }
 
-export const PushBranch = type({
+const PushBranch = type({
   branchName: type.string
     .describe("The branch name to push (defaults to current branch)")
     .optional(),

@@ -215,7 +215,7 @@ export function collectCloudCredentials(): Record<string, string> {
   return env;
 }
 
-export const TerraformPlanParams = type({});
+const TerraformPlanParams = type({});
 
 export interface PlanRunners {
   /** `tmpdir` is where the saved plan file goes — outside the repository,

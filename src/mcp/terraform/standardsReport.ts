@@ -72,7 +72,7 @@ import { pushInto } from "#app/utils/collect";
  * observe, which is NOT the same as "followed". Every other verdict is a count
  * of real instances.
  */
-export type ConventionVerdict = "followed" | "mixed" | "not-followed" | "not-applicable";
+type ConventionVerdict = "followed" | "mixed" | "not-followed" | "not-applicable";
 
 export interface ConventionObservation {
   /** stable id, for a UI to key on. */
@@ -248,7 +248,7 @@ export function observeConventions(files: SourceFile[]): ConventionObservation[]
 }
 
 /** One rule's findings, collapsed to a row. */
-export interface RuleRollup {
+interface RuleRollup {
   rule: string;
   title: string;
   band: NativeBand;

@@ -7,7 +7,7 @@ import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 
-export const CommitInfo = type({
+const CommitInfo = type({
   sha: type.string.describe("the commit SHA (full or abbreviated) to fetch"),
 });
 

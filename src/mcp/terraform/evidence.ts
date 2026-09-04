@@ -98,7 +98,7 @@ import packageJson from "#package.json" with { type: "json" };
 export const EVIDENCE_SCHEMA = "infraweaver-evidence/v0.9" as const;
 export const DEFAULT_EVIDENCE_PATH = `compliance/${EVIDENCE_FILE}`;
 
-export interface EvidenceControlStatement {
+interface EvidenceControlStatement {
   concern_id: string;
   /** line-independent anchor (sha1(source|rule|file), see `concernKeyOf`) — the
    * stable deep-link key into this bundle: a dashboard finding carries the same

@@ -48,7 +48,7 @@ import type { PlanResourceChange } from "#app/mcp/terraform/plan";
  *   `<KIND>:<RESOURCE TYPE>:<ATTRIBUTE PATH>[:<KIND ARGUMENT>]`
  * Nested attributes join with dots (`parent_obj.child_field`, `parent_list.0`).
  */
-export type IgnoreKind = "everything" | "whitespace" | "prefix";
+type IgnoreKind = "everything" | "whitespace" | "prefix";
 
 export interface IgnoreRule {
   kind: IgnoreKind;
@@ -193,8 +193,6 @@ function deepEqual(a: unknown, b: unknown): boolean {
 
 // --- pair comparison ---------------------------------------------------------
 
-export type AttributeVerdict = "equal" | "differs" | "unknown";
-
 export interface PairComparison {
   /** address of the resource the plan would delete. */
   deleted: string;
@@ -272,7 +270,7 @@ export function comparePair(
 
 // --- matching ----------------------------------------------------------------
 
-export interface DerivedMove {
+interface DerivedMove {
   from: string;
   to: string;
   /** attributes that could not be compared. Non-empty means the move is the
@@ -280,7 +278,7 @@ export interface DerivedMove {
   unknownAttributes: string[];
 }
 
-export interface AmbiguousPair {
+interface AmbiguousPair {
   address: string;
   candidates: string[];
   reason: string;

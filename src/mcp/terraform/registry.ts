@@ -53,7 +53,7 @@ function asNumber(value: unknown): number | null {
 
 // --- module detail (interface lookup) ---------------------------------------
 
-export interface ModuleInput {
+interface ModuleInput {
   name: string;
   type: string | null;
   description: string | null;

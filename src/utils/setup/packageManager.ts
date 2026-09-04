@@ -1,10 +1,6 @@
 import { ensurePackageManager as ensureSharedPackageManager } from "@infraweaver-io/core/packageManager";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
 
-export type {
-  PackageManagerSpec,
-  SupportedPackageManager,
-} from "@infraweaver-io/core/packageManager";
 export {
   packageManagerBinDir,
   resolvePackageManagerSpec,

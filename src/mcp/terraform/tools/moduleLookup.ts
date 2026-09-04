@@ -5,7 +5,7 @@ import { fetchModuleDetail, splitModuleAddress } from "#app/mcp/terraform/regist
 import { skipResult } from "#app/mcp/terraform/types";
 import { registryHosts } from "#app/utils/setup/registryAuth";
 
-export const TerraformModuleLookupParams = type({
+const TerraformModuleLookupParams = type({
   source: type("string").describe(
     "the module address. Public registry: `namespace/name/provider` (e.g. `terraform-aws-modules/vpc/aws`, or your own `your-org/networking/aws`); a leading `registry.terraform.io/` is accepted. PRIVATE registry (HCP Terraform / Terraform Enterprise): host-prefix it — `app.terraform.io/your-org/networking/aws` — and the run must supply `registry_token` (+ `registry_host` for a non-default host).",
   ),

@@ -2,7 +2,7 @@ import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
 
-export const GetIssueEvents = type({
+const GetIssueEvents = type({
   issue_number: type.number.describe("The issue number to get events for"),
 });
 

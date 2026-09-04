@@ -48,10 +48,6 @@ import { GOOGLE_6_TO_7 } from "#app/mcp/terraform/packs/google-6-7";
 import { STATEFUL_RESOURCE_TYPES } from "#app/mcp/terraform/plan";
 import type { LocatedResource, ProviderRequirement } from "#app/mcp/terraform/scanners";
 
-/** Bumped when the pack SHAPE changes (not when an individual pack's content
- *  does — each pack carries its own `version`). Mirrors `FixMemoryFile.version`. */
-export const TRANSFORM_PACK_SCHEMA = "infraweaver-transform-pack/v1" as const;
-
 /**
  * The built-in packs.
  *
@@ -80,9 +76,9 @@ export const BUILTIN_TRANSFORM_PACKS: readonly TransformPack[] = [
  * entry cannot be carried across: without `state rm` + `import`, applying the
  * change DESTROYS and RECREATES the resource.
  */
-export type StateMove = "auto" | "moved_block" | "manual_import";
+type StateMove = "auto" | "moved_block" | "manual_import";
 
-export type TransformKind =
+type TransformKind =
   | "resource_renamed"
   | "resource_removed"
   | "argument_renamed"
@@ -162,7 +158,7 @@ export type SchemaAgreement = "pre-upgrade" | "post-upgrade" | "unverified";
  * as "the identifier was found") would tell the reader the exact opposite of
  * what happened.
  */
-export type MatchConfidence = "confirmed" | "nested" | "absent";
+type MatchConfidence = "confirmed" | "nested" | "absent";
 
 export interface TransformMatch {
   entry: TransformEntry;
@@ -412,7 +408,7 @@ export interface ProvenTransform {
   disabled?: boolean;
 }
 
-export function isProvenTransform(value: unknown): value is ProvenTransform {
+function isProvenTransform(value: unknown): value is ProvenTransform {
   if (!value || typeof value !== "object") return false;
   const p = value as Record<string, unknown>;
   return (

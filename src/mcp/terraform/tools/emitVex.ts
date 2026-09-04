@@ -14,7 +14,7 @@ import {
   keylessSignStatement,
 } from "#app/mcp/terraform/keyless";
 import { loadSigningKey, signatureMetadata, signBytes } from "#app/mcp/terraform/signing";
-import { type Severity } from "#app/mcp/terraform/types";
+import type { Severity } from "#app/mcp/terraform/types";
 import {
   buildVexDocument,
   CYCLONEDX_COMPATIBLE_SPEC_VERSION,
@@ -24,7 +24,7 @@ import {
 import { log } from "#app/utils/cli";
 import { githubContext } from "#app/utils/env";
 
-export const TerraformEmitVexParams = type({
+const TerraformEmitVexParams = type({
   "output_path?": type.string.describe(
     `where to write the CycloneDX VEX (default: ./${DEFAULT_VEX_PATH}). Commit it so the compliance/ path is the auditable trail.`,
   ),

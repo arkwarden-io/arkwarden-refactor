@@ -18,7 +18,7 @@ export interface PythonPrepResult extends PrepResultBase {
   configFile: string;
 }
 
-export interface UnknownLanguagePrepResult extends PrepResultBase {
+interface UnknownLanguagePrepResult extends PrepResultBase {
   language: "unknown";
 }
 

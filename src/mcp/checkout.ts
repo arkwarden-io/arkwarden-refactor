@@ -155,7 +155,7 @@ function padNum(n: number): string {
   return n.toString().padStart(4, " ");
 }
 
-export const CheckoutPr = type({
+const CheckoutPr = type({
   pull_number: type.number.describe("the pull request number to checkout"),
 });
 

@@ -11,9 +11,9 @@ import {
   runStartSha,
 } from "#app/mcp/guardrails";
 import { parseModuleBlocks } from "#app/mcp/modules";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import type { ResolvedPayload } from "#app/utils/config/payload";
@@ -172,7 +172,7 @@ function buildPrBodyWithFooter(ctx: GitHubWriteToolContext, body: string): strin
   return redactSecrets(`${withSelectionReasons(ctx, bodyWithoutFooter)}${footer}`);
 }
 
-export const UpdatePullRequestBody = type({
+const UpdatePullRequestBody = type({
   pull_number: type.number.describe("the pull request number to update"),
   body: type.string.describe("the new body content for the pull request"),
 });

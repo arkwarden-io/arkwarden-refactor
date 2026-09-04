@@ -1,7 +1,7 @@
 type ProviderErrorPattern = { regex: RegExp; label: string };
 
 /** Stable label for the BYOK provider-billing-exhausted classification. */
-export const PROVIDER_BILLING_EXHAUSTED_LABEL = "provider billing exhausted";
+const PROVIDER_BILLING_EXHAUSTED_LABEL = "provider billing exhausted";
 
 // status codes are only treated as provider errors when they are adjacent to
 // a recognised status key. this rejects commit SHAs that happen to contain

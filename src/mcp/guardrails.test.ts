@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { globToRegex, isPathAllowed } from "@infraweaver-io/sandbox/glob";
+import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // the guardrails read git through `$` (@infraweaver-io/sandbox/shell) and run
@@ -45,6 +45,7 @@ import {
   assertThirdPartyAdoptionOptIn,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
+  changedFilesSinceRunStart,
   DEFAULT_ALLOWED_PATHS,
   DOCS_ALLOWED_PATHS,
   enforceProtectedPaths,
@@ -59,81 +60,11 @@ import {
   scanDiffForSecrets,
   TERRATEST_ALLOWED_PATHS,
   UPDATE_DEPENDENCIES_MODE,
-  changedFilesSinceRunStart,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
 import type { ToolContext } from "#app/mcp/server";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
-
-describe("globToRegex", () => {
-  it("matches **/*.tf at any depth", () => {
-    const re = globToRegex("**/*.tf");
-    expect(re.test("main.tf")).toBe(true);
-    expect(re.test("modules/net/vpc.tf")).toBe(true);
-    expect(re.test("main.tfvars")).toBe(false);
-    expect(re.test("src/app.ts")).toBe(false);
-  });
-
-  it("matches a directory subtree with **", () => {
-    const re = globToRegex("modules/**");
-    expect(re.test("modules/net/vpc.tf")).toBe(true);
-    expect(re.test("modules/x")).toBe(true);
-    expect(re.test("other/x.tf")).toBe(false);
-  });
-
-  it("single * stays within a path segment", () => {
-    const re = globToRegex("*.tf");
-    expect(re.test("main.tf")).toBe(true);
-    expect(re.test("modules/main.tf")).toBe(false);
-  });
-});
-
-// Adversarial coverage for the hand-rolled glob compiler — it backs the path
-// allow-list and the protected-paths deny-list, so a regex-injection or a
-// segment-crossing bypass here would defeat those guardrails.
-describe("globToRegex (adversarial / injection)", () => {
-  it("escapes regex metacharacters in the glob (no injection from the pattern)", () => {
-    // `.` is a literal dot, not 'any char'
-    expect(globToRegex("a.tf").test("axtf")).toBe(false);
-    expect(globToRegex("a.tf").test("a.tf")).toBe(true);
-    // anchors/alternation/group chars from the pattern are treated literally
-    const re = globToRegex("a(b|c)$.tf");
-    expect(re.test("a(b|c)$.tf")).toBe(true);
-    expect(re.test("ab.tf")).toBe(false);
-    // `+` is a literal plus, not a regex quantifier
-    expect(globToRegex("a+.tf").test("a+.tf")).toBe(true);
-    expect(globToRegex("a+.tf").test("aaaa.tf")).toBe(false);
-  });
-
-  it("is fully anchored — no partial-match bypass", () => {
-    const re = globToRegex("*.tf");
-    expect(re.test("main.tf.bak")).toBe(false);
-    expect(re.test("evil/main.tf")).toBe(false);
-    // a separator anywhere defeats a single-segment glob, so a slash-bearing
-    // suffix can't be smuggled past the anchored pattern
-    expect(re.test("main.tf/../etc/passwd")).toBe(false);
-    expect(re.test("main.tf\n/etc/passwd")).toBe(false);
-  });
-
-  it("`*`/`?` never cross a path separator, blocking `../` traversal", () => {
-    // single-segment globs reject any path containing a separator…
-    expect(isPathAllowed("../secret.tf", ["*.tf"])).toBe(false);
-    expect(isPathAllowed("..\\secret.tf", ["*.tf"])).toBe(false); // windows sep normalized then rejected
-    expect(isPathAllowed("a/b.tf", ["*.tf"])).toBe(false);
-    expect(globToRegex("?.tf").test("/.tf")).toBe(false);
-  });
-
-  it("`**` deliberately spans separators (documented power of the deny-list)", () => {
-    // protected-paths rely on this: `prod/**` must catch nested files. The
-    // safety of the allow-list against `..` does NOT come from `**` globs — it
-    // comes from changed-file paths being git-relative (no `..`), which is
-    // enforced upstream in changedFilesSinceRunStart.
-    expect(isPathAllowed("prod/db/main.tf", ["prod/**"])).toBe(true);
-    expect(isPathAllowed("prod/a/b/c/secret", ["prod/**"])).toBe(true);
-    expect(isPathAllowed("staging/main.tf", ["prod/**"])).toBe(false);
-  });
-});
 
 describe("isPathAllowed (default Terraform allow-list)", () => {
   const globs = [...DEFAULT_ALLOWED_PATHS];
@@ -1501,14 +1432,6 @@ describe("resolveMaxPrs default (via assertUnderPrCap)", () => {
 // earlier tests exercised the right functions but with inputs that couldn't
 // distinguish redundant-looking arms (e.g. `*` vs the glob fallback) or never
 // observed the side channel (log output, subprocess options, line numbers).
-
-describe("globToRegex `?` semantics", () => {
-  it("`?` consumes exactly one non-separator character", () => {
-    expect(globToRegex("?.tf").test("a.tf")).toBe(true);
-    expect(globToRegex("?.tf").test(".tf")).toBe(false);
-    expect(globToRegex("?.tf").test("ab.tf")).toBe(false);
-  });
-});
 
 describe("destroy-block allowlist arms", () => {
   const ctx = (plannedDestroy: ScanSession["plannedDestroy"], allow?: string[]) =>

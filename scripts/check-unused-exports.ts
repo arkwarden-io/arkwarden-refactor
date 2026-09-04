@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
  * Ratchet on the unused-export backlog.
  *
  * `knip.json` excludes the `exports` / `types` categories from `pnpm knip`, and
- * that exclusion is deliberate: the backlog is hundreds of symbols, mostly types
- * and constants held for tests or for the internal API surface, and flipping the
+ * that exclusion is deliberate: the backlog was hundreds of symbols when this
+ * landed (29 after the 2026-09 sweep), mostly types and constants held for tests
+ * or for the internal API surface, and flipping the
  * main gate to fail-on-any would red-wall every unrelated PR on day one — which is
  * how a tool gets routed around rather than used.
  *

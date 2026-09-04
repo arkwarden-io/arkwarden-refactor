@@ -1,14 +1,11 @@
 import { performance } from "node:perf_hooks";
-import {
-  DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
-  DEFAULT_ACTIVITY_TIMEOUT_MS,
-} from "@infraweaver-io/sandbox/activity";
+import { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS } from "@infraweaver-io/sandbox/activity";
 
 /**
  * Re-exported so the budgets named here cannot drift from the ones `spawn()`
  * actually enforces.
  */
-export { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS, DEFAULT_ACTIVITY_TIMEOUT_MS };
+export { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS };
 
 function isMonitorDebugEnabled(): boolean {
   return (

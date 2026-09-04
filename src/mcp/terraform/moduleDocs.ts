@@ -8,7 +8,7 @@ export type ModuleDocsVerdict =
   | "equivalence-unverifiable"
   | "proposed-unproven";
 
-export interface ModuleDocsRefactorInput {
+interface ModuleDocsRefactorInput {
   /** every relocated address, `from → to` — from terraform_generate_moved. */
   moves: { from: string; to: string }[];
   /** worded exactly as the evidence layer's refactor statement. */

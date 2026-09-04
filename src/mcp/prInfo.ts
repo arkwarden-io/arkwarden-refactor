@@ -23,7 +23,7 @@ type ClosingIssuesResponse = {
   };
 };
 
-export const PullRequestInfo = type({
+const PullRequestInfo = type({
   pull_number: type.number.describe("The pull request number to fetch"),
 });
 

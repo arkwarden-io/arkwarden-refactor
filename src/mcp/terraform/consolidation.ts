@@ -235,9 +235,9 @@ function clustersOf(dir: string, resources: MemberResource[]): Cluster[] {
 
 // --- the group ----------------------------------------------------------------
 
-export type VariableClass = "differing" | "reference";
+type VariableClass = "differing" | "reference";
 
-export interface ConsolidationVariable {
+interface ConsolidationVariable {
   /** the suggested `variable` name in the new module. */
   name: string;
   resource: string;
@@ -252,7 +252,7 @@ export interface ConsolidationVariable {
   per_member: { dir: string; value: string }[];
 }
 
-export interface ConsolidationGroup {
+interface ConsolidationGroup {
   /** the twin pattern when the member dirs also look like environment twins by
    *  path, else null. A LABEL on a group established from content — never the
    *  thing that formed it. */
@@ -277,13 +277,13 @@ export interface ConsolidationGroup {
   expected_moves_by_member: { dir: string; moves: MovedBlock[] }[];
 }
 
-export interface NearGroup {
+interface NearGroup {
   dirs: string[];
   /** why these are NOT the same shape, in the terms a reviewer can act on. */
   differences: string[];
 }
 
-export interface DeclinedGroup {
+interface DeclinedGroup {
   dirs: string[];
   reason: string;
 }

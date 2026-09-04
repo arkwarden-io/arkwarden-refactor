@@ -8,7 +8,7 @@ import {
 } from "#app/mcp/terraform/fixMemory";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 
-export const TerraformFixMemoryParams = type({});
+const TerraformFixMemoryParams = type({});
 
 /**
  * The effective library for this run: the one loaded at run start

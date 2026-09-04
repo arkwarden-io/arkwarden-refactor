@@ -8,7 +8,7 @@ import { mapWithConcurrency, mapWithConcurrencySettled } from "#app/utils/concur
 import { getTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 
-export const GetCheckSuiteLogs = type({
+const GetCheckSuiteLogs = type({
   check_suite_id: type.number.describe("the id from check_suite.id"),
 });
 

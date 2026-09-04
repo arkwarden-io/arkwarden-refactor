@@ -138,7 +138,7 @@ export function CreateCommentTool(ctx: GitHubWriteToolContext) {
   });
 }
 
-export const EditComment = type({
+const EditComment = type({
   commentId: type.number.describe("the ID of the comment to edit"),
   body: type.string.describe("the new comment body content"),
 });
@@ -207,7 +207,7 @@ export function EditCommentTool(ctx: GitHubWriteToolContext) {
   });
 }
 
-export const ReportProgress = type({
+const ReportProgress = type({
   body: type.string.describe("the progress update content to share"),
   "target_plan_comment?": type("boolean").describe(
     "for revising an existing plan comment ONLY. set to true only when the PlanEdit checklist from select_mode tells you to (i.e. a prior plan comment was found for this issue). NEVER set on the initial plan post — the initial plan reuses the run's progress comment and is posted by calling report_progress without this flag.",
@@ -515,7 +515,7 @@ export async function deleteProgressComment(ctx: GitHubWriteToolContext): Promis
   return true;
 }
 
-export const ReplyToReviewComment = type({
+const ReplyToReviewComment = type({
   pull_number: type.number.describe("the pull request number"),
   comment_id: type.number.describe("the ID of the review comment to reply to"),
   body: type.string.describe(

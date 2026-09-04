@@ -85,7 +85,7 @@ import {
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
   TerraformVersionCurrencyTool,
-} from "#app/mcp/terraform";
+} from "#app/mcp/terraform/tools";
 import { ScaffoldTerratestTool } from "#app/mcp/terratest";
 import { UploadFileTool } from "#app/mcp/upload";
 import type { Mode } from "#app/modes";

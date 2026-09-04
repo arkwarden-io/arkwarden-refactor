@@ -101,7 +101,7 @@ export const SEVERITY_RANK: Record<Severity, number> = {
   info: 0,
 };
 
-export const SEVERITY_CVSS_SCORE: Record<Severity, number> = {
+const SEVERITY_CVSS_SCORE: Record<Severity, number> = {
   critical: 9.5,
   high: 8.0,
   medium: 5.0,
@@ -109,7 +109,7 @@ export const SEVERITY_CVSS_SCORE: Record<Severity, number> = {
   info: 0.0,
 };
 
-export const CVSS_SEVERITY_BANDS: ReadonlyArray<{
+const CVSS_SEVERITY_BANDS: ReadonlyArray<{
   min: number;
   severity: Severity;
 }> = [
@@ -414,15 +414,3 @@ export type BlastTier = "low" | "medium" | "high";
  * not in what it is allowed to do.
  */
 export type EquivalenceVerdict = "proven" | "declined" | "unverifiable";
-
-/**
- * What a refactor RUN reports — the computation's three verdicts plus the b.4
- * case, matching the four values each fixture's `assert.yaml` expects.
- *
- * `proposed-unproven` is deliberately NOT something `computeEquivalence` can
- * return: it classifies a third-party-module adoption that was never put to an
- * equivalence test at all (and per the module research frequently CANNOT reach
- * zero-change, because modules create extra resources at default settings). It
- * is set by the run, not concluded from the code.
- */
-export type RefactorRunVerdict = EquivalenceVerdict | "proposed-unproven";

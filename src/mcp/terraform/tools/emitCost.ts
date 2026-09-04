@@ -25,7 +25,7 @@ import packageJson from "#package.json" with { type: "json" };
  *  push time or — worse, for a path like `main.tf` that IS allow-listed —
  *  overwrite Terraform source with markdown. Fixing the name makes the tool's
  *  write surface exactly the surface the guardrail permits. */
-export const TerraformEmitCostParams = type({});
+const TerraformEmitCostParams = type({});
 
 /** Read every `.tf` file under `cwd` into `{ file, hcl }` pairs for the resource index. */
 function readTfFiles(cwd: string): { file: string; hcl: string }[] {

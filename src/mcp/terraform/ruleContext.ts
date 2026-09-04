@@ -53,7 +53,7 @@ export interface RuleContext {
 }
 
 /** what a rule scanner returns: its findings, and anything it could not see. */
-export interface RuleScanResult {
+interface RuleScanResult {
   concerns: Concern[];
   /** gaps in THIS scanner's coverage. Absent when it saw everything it needed. */
   gaps?: CoverageGap[];

@@ -199,7 +199,7 @@ const ROOT_BECAUSE: Record<RootRequirements["via"], string> = {
 };
 
 /** Turn the per-root findings into native concerns. */
-export function versionRequirementsToConcerns(roots: RootRequirements[]): Concern[] {
+function versionRequirementsToConcerns(roots: RootRequirements[]): Concern[] {
   const concerns: Concern[] = [];
   for (const root of roots) {
     if (!root.anchor.file) continue;

@@ -7,7 +7,6 @@
 import { readEnvDir, requireEnvDir } from "@infraweaver-io/core/env";
 import { ENV_PREFIX, PRODUCT_SLUG } from "#app/brand";
 
-export type { GitHubContext } from "@infraweaver-io/core/env";
 export { githubContext, hasEnvVar, readEnv } from "@infraweaver-io/core/env";
 
 /** The action's shared temp dir env var, created by `createTempDirectory()` in setup.ts. */

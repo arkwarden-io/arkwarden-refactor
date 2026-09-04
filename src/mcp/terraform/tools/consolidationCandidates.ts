@@ -5,7 +5,7 @@ import { findConsolidationGroups } from "#app/mcp/terraform/consolidation";
 import { readWorkingTree } from "#app/mcp/terraform/refactor/workspace";
 import { log } from "#app/utils/cli";
 
-export const ConsolidationCandidatesParams = type({});
+const ConsolidationCandidatesParams = type({});
 
 export function ConsolidationCandidatesTool(ctx: LocalToolContext) {
   return tool({

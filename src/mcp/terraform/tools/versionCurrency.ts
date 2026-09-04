@@ -6,7 +6,7 @@ import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { registryHosts } from "#app/utils/setup/registryAuth";
 
-export const TerraformVersionCurrencyParams = type({});
+const TerraformVersionCurrencyParams = type({});
 
 export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
   return tool({

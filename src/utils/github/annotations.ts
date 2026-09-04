@@ -15,7 +15,7 @@ import type { Concern } from "#app/mcp/terraform/types";
 import { redactSecrets } from "#app/utils/redact";
 
 /** Max annotations emitted per run (GitHub throttles display well below this). */
-export const MAX_ANNOTATIONS = 50;
+const MAX_ANNOTATIONS = 50;
 
 export interface FindingAnnotation {
   level: "error" | "warning";

@@ -25,7 +25,7 @@ import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
-export const TerraformScanParams = type({
+const TerraformScanParams = type({
   "scan_scope?": type("'full' | 'diff'").describe(
     "'full' (default) scans the whole workspace; 'diff' limits concerns to Terraform files changed vs the base branch.",
   ),

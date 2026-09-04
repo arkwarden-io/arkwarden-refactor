@@ -51,8 +51,6 @@ import {
 } from "#app/mcp/guardrails";
 import { resolveRepoRoot } from "#app/mcp/shell";
 
-export type { WritePolicy };
-
 const WRITE_POLICY_FILENAME = "infraweaver-write-policy.json" as const;
 
 /**

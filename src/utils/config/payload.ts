@@ -505,7 +505,7 @@ export function resolvePayload(
     push: inputs.push ?? repoSettings.push ?? "restricted",
     shell: resolvedShell,
 
-    // Terraform remediation config — consumed by mcp/terraform.ts + the
+    // Terraform remediation config — consumed by mcp/terraform/ + the
     // Remediate mode. Defaults are applied at the consumer, not here, so
     // "unset" stays distinguishable from an explicit value.
     // Terraform policy fields accept a `.infraweaver.yml` fallback (input wins).

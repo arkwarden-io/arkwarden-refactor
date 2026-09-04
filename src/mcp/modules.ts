@@ -302,9 +302,6 @@ export const ORG_SOURCE_PREFIX = "org:";
  */
 export const CATALOGUE_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-/** Characters that would re-split a catalogue string: its own separators. */
-export const CATALOGUE_SEPARATORS = /[\n,\s]/;
-
 /** One catalogue token: split once, classified once. */
 export interface CatalogueToken {
   /** exactly as written, for diagnostics. */
@@ -682,8 +679,8 @@ export function walkTfFiles(cwd: string, maxDepth = 8, cap = 2000): string[] {
 
 /** the default bounds, named so a caller reporting a truncated walk can state
  *  which limit it hit without duplicating the numbers. */
-export const WALK_MAX_DEPTH = 8;
-export const WALK_FILE_CAP = 2000;
+const WALK_MAX_DEPTH = 8;
+const WALK_FILE_CAP = 2000;
 
 /**
  * A bounded walk together with WHETHER IT WAS BOUNDED.
@@ -1121,7 +1118,7 @@ export function collectModuleInterface(cwd: string, moduleDir: string): ModuleIn
 
 // --- the tools -------------------------------------------------------------
 
-export const ListModulesParams = type({});
+const ListModulesParams = type({});
 
 export function ListModulesTool(ctx: LocalToolContext) {
   return tool({
@@ -1168,7 +1165,7 @@ export function ListModulesTool(ctx: LocalToolContext) {
   });
 }
 
-export const TerraformModuleGraphParams = type({});
+const TerraformModuleGraphParams = type({});
 
 export function TerraformModuleGraphTool(ctx: LocalToolContext) {
   return tool({
@@ -1210,7 +1207,7 @@ export function TerraformModuleGraphTool(ctx: LocalToolContext) {
   });
 }
 
-export const TerraformModuleInterfaceParams = type({
+const TerraformModuleInterfaceParams = type({
   module_dir: type.string.describe(
     "the module's repo-relative dir (e.g. 'modules/cloudwatch_logs' or a discovered house module's path).",
   ),

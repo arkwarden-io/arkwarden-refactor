@@ -25,7 +25,7 @@ import { SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/typ
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 
-export const IngestExternalFindingsParams = type({
+const IngestExternalFindingsParams = type({
   "path?": type.string.describe(
     "path to a CSPM / external-findings JSON file. Defaults to $INFRAWEAVER_EXTERNAL_FINDINGS_PATH, then ./external-findings.json.",
   ),

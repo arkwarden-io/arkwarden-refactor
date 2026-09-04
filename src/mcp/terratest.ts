@@ -159,7 +159,7 @@ ${varLines || "    # (no variables detected)"}
   return { path: `${opts.modulePath}/tests/${name}.tftest.hcl`, content };
 }
 
-export const ScaffoldTerratestParams = type({
+const ScaffoldTerratestParams = type({
   module_name: type.string.describe("the generated module's name (e.g. 'vpc')."),
   module_path: type.string.describe("the module's repo-relative dir (e.g. 'modules/vpc')."),
   "variables?": type({ name: "string", "required?": "boolean" })

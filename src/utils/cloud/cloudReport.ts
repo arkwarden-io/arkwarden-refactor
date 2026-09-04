@@ -10,7 +10,7 @@ import { RUN_MODES as WIRE_RUN_MODES } from "@infraweaver-io/report-contract/enu
 import { capWire, WIRE_LIMITS } from "@infraweaver-io/report-contract/limits";
 import { derivePosture as scorePosture } from "@infraweaver-io/report-contract/posture";
 import { PRODUCT_NAME } from "#app/brand";
-import { CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
+import { ENGINE_CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
 import { cyberEssentialsScore } from "#app/mcp/cyberEssentials";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
@@ -43,9 +43,7 @@ export { cloudOidcAudience };
  *      `permissions: id-token: write`; the App installation is the consent gate
  *      Cloud checks. Returns undefined when neither is available (pure OSS run).
  */
-export async function resolveCloudCredential(
-  apiToken: string | undefined,
-): Promise<string | undefined> {
+async function resolveCloudCredential(apiToken: string | undefined): Promise<string | undefined> {
   if (apiToken) return apiToken;
   try {
     const oidc = await core.getIDToken(cloudOidcAudience());
@@ -64,7 +62,7 @@ export async function resolveCloudCredential(
  * App path reports differently and standalone OSS runs don't report at all.
  *
  * The wire shape matches infraweaver-ui `reportSchema`
- * (src/features/api/schemas.ts). It is no longer kept in step by hand: both sides
+ * (src/domain/wire/schemas.ts). It is no longer kept in step by hand: both sides
  * build their vocabularies and caps from `@infraweaver-io/report-contract`, so a
  * value one side does not carry fails to type-check rather than 400ing a run.
  */
@@ -354,7 +352,7 @@ export function buildReportBody(toolState: ToolState) {
       // The engine crosswalk revision each finding's `compliance[]` was computed
       // against — stamped so a historical run's verdicts stay reproducible after
       // the rule-pack moves (Cloud stamps its own pack version at ingest).
-      engine_crosswalk_version: CROSSWALK_VERSION,
+      engine_crosswalk_version: ENGINE_CROSSWALK_VERSION,
       ...(refactor ? { refactor } : {}),
     },
   };

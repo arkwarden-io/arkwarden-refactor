@@ -160,7 +160,7 @@ export type LookupStatus = "ok" | "not_found" | "error" | "unsupported_source";
 /** strip a leading default-registry host; reject other hosts. Provider lookups
  * only — a private PROVIDER registry is out of scope, while a private MODULE
  * registry is resolved by `fetchModuleVersions` via service discovery. */
-export function normalizeRegistryPath(base: string, expectedSegments: number): string | null {
+function normalizeRegistryPath(base: string, expectedSegments: number): string | null {
   const segments = base.split("/").filter(Boolean);
   if (segments.length === expectedSegments + 1 && segments[0]?.includes(".")) {
     if (segments[0] !== "registry.terraform.io") return null;
@@ -380,7 +380,7 @@ export async function fetchModuleVersions(
 
 // --- workspace report (orchestration) ----------------------------------------
 
-export interface ProviderCurrencyRow {
+interface ProviderCurrencyRow {
   name: string;
   source: string;
   constraint: string | null;
@@ -391,7 +391,7 @@ export interface ProviderCurrencyRow {
   lookup: LookupStatus;
 }
 
-export interface ModuleCurrencyRow {
+interface ModuleCurrencyRow {
   name: string;
   source: string;
   version: string | null;

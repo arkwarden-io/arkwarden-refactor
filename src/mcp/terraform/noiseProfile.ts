@@ -61,7 +61,7 @@ export const NOISE_SCORE_FLOOR = 1;
 const MAX_REASONS_SURFACED = 3;
 
 /** One rule's dismissal history across an org's fleet. */
-export interface NoiseEntry {
+interface NoiseEntry {
   /** the waived rule id, exactly as the org recorded it. */
   rule: string;
   /** DISTINCT repos that have waived it — never a raw policy count. */

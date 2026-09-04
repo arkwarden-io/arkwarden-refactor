@@ -27,7 +27,7 @@ import { log } from "#app/utils/cli";
  * verdict. No open crosswalk to UK frameworks exists; this is the wedge.
  */
 
-export const CROSSWALK_VERSION = "0.7.0";
+export const ENGINE_CROSSWALK_VERSION = "0.7.0";
 /** the date this rule-pack's framework references were last reviewed (absolute). */
 export const CROSSWALK_REVIEWED = "2026-08-02";
 
@@ -979,7 +979,7 @@ export function mapConcernToControls(concern: {
 
 /**
  * Authored mapping from a defect THEME → the maintained Cloud crosswalk PACK
- * control ids it evidences (infraweaver-ui `src/features/crosswalk/pack.ts`). This
+ * control ids it evidences (infraweaver-ui `src/domain/crosswalk/pack.ts`). This
  * is the engine⇄Cloud JOIN KEY: a reported finding carries these ids in its
  * `compliance[]`, so the Cloud `/compliance` verdicts and the required-control
  * violation detection bind to REAL findings (without it they keyed on engine
@@ -1047,7 +1047,7 @@ function stableStringify(value: unknown): string {
 /** The canonical payload of the curated crosswalk tables + version stamps. Pure. */
 export function canonicalCrosswalkPayload(): string {
   return stableStringify({
-    version: CROSSWALK_VERSION,
+    version: ENGINE_CROSSWALK_VERSION,
     reviewed: CROSSWALK_REVIEWED,
     crosswalk: CROSSWALK,
     themeToPackControls: THEME_TO_PACK_CONTROLS,
@@ -1153,7 +1153,7 @@ export interface ConcernForCrosswalk {
   location?: { file: string; line: number | null };
 }
 
-export interface CrosswalkEntry {
+interface CrosswalkEntry {
   concern_id: string;
   rule_id: string;
   themes: string[];
@@ -1214,7 +1214,7 @@ export function buildCrosswalkReport(concerns: ConcernForCrosswalk[]): Crosswalk
       .sort((a, b) => a.control.localeCompare(b.control));
   }
   return {
-    version: CROSSWALK_VERSION,
+    version: ENGINE_CROSSWALK_VERSION,
     reviewed: CROSSWALK_REVIEWED,
     entries,
     by_framework,
@@ -1268,7 +1268,7 @@ export function requiredControlViolations(concerns: Concern[], required: string[
   );
 }
 
-export const ComplianceCrosswalkParams = type({
+const ComplianceCrosswalkParams = type({
   concerns: type({
     id: type.string,
     rule_id: type.string,

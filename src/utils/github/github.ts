@@ -22,7 +22,7 @@ interface OctokitResponseShim {
   headers: Record<string, string | number | undefined>;
 }
 
-export interface InstallationToken {
+interface InstallationToken {
   token: string;
   expires_at: string;
   installation_id: number;

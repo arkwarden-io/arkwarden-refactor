@@ -33,6 +33,7 @@ import {
 import { TerraformModuleTestsTool } from "#app/mcp/moduleTests";
 import { TerraformProviderSchemaTool } from "#app/mcp/providerSchema";
 import { TerraformRootsTool } from "#app/mcp/roots";
+import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import {
   ConsolidationCandidatesTool,
   DetectPlanDriftTool,
@@ -59,8 +60,7 @@ import {
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
   TerraformVersionCurrencyTool,
-} from "#app/mcp/terraform";
-import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
+} from "#app/mcp/terraform/tools";
 import { initToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { parseToolSelection } from "#app/utils/prompt/toolSelection";

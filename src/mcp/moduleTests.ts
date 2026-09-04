@@ -24,7 +24,7 @@ import { log } from "#app/utils/cli";
  * the collector just reads the conventional locations (no full-repo walk).
  */
 
-export type ModuleTestAssetKind = "example" | "native-test" | "go-test";
+type ModuleTestAssetKind = "example" | "native-test" | "go-test";
 
 export interface ModuleTestAsset {
   /** repo-relative path: a dir for examples, a file for native/go tests. */
@@ -34,7 +34,7 @@ export interface ModuleTestAsset {
   set_variables: string[];
 }
 
-export interface ModuleTestDrift {
+interface ModuleTestDrift {
   path: string;
   kind: ModuleTestAssetKind;
   /** required module variables the asset does NOT set (would break plan/test). */
@@ -372,7 +372,7 @@ export function analyzeModuleTests(cwd: string, moduleDir: string): ModuleTestRe
   };
 }
 
-export const TerraformModuleTestsParams = type({
+const TerraformModuleTestsParams = type({
   module_dir: type.string.describe(
     "the reusable module's repo-relative dir (e.g. 'modules/vpc') — typically a `local_module_dir` from terraform_module_graph that you just fixed.",
   ),

@@ -32,7 +32,7 @@ import { log } from "#app/utils/cli";
  *  citation. */
 const THEMES = [...CROSSWALK_THEMES];
 
-export const PolicyAuthorParams = type({
+const PolicyAuthorParams = type({
   id: type.string.describe(
     `kebab-case rule id, unique within the pack — e.g. \`s3-bucket-encryption-aes256\`. Becomes the filename and the \`${AUTHORED_RULE_PREFIX}:<id>\` rule id in every emitted artifact.`,
   ),

@@ -216,7 +216,7 @@ export function matchResource(
 }
 
 /** Why an alert couldn't be mapped to a resource in code (for honest reporting). */
-export interface UnmappedFinding {
+interface UnmappedFinding {
   rule_id: string;
   provider: string | null;
   resource: ExternalFinding["resource"] | null;

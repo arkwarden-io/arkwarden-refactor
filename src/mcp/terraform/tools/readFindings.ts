@@ -11,7 +11,7 @@ import { type Concern, SEVERITY_RANK, type Severity, skipResult } from "#app/mcp
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 
-export const ReadFindingsParams = type({
+const ReadFindingsParams = type({
   "path?": type.string.describe(
     "path to the Assessor's findings.json. Defaults to $INFRAWEAVER_FINDINGS_PATH, then ./findings.json in the workspace.",
   ),

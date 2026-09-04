@@ -32,21 +32,21 @@ export const DASHBOARD_MARKER = "<!-- infraweaver:remediation-dashboard -->";
 export const DASHBOARD_LABEL = "infraweaver-dashboard";
 export const DASHBOARD_TITLE = `${PRODUCT_NAME} — Remediation Dashboard`;
 
-export interface DashboardOpenPr {
+interface DashboardOpenPr {
   number: number;
   title: string;
   url: string;
   group_id?: string;
   zombie?: boolean;
 }
-export interface DashboardPending {
+interface DashboardPending {
   title: string;
   severity?: string;
   files?: string;
   group_id?: string;
   reason?: string;
 }
-export interface DashboardSuppressed {
+interface DashboardSuppressed {
   title: string;
   reason?: string;
 }
@@ -115,7 +115,7 @@ export function buildDashboardBody(
   return lines.join("\n");
 }
 
-export const RemediationDashboardParams = type({
+const RemediationDashboardParams = type({
   open_prs: type({
     number: type.number,
     title: type.string,

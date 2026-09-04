@@ -64,7 +64,7 @@ const NEVER_HOIST: ReadonlySet<string> = new Set(["true", "false", "null", "", "
  */
 const MIN_LENGTH = 3;
 
-export interface LiteralOccurrence {
+interface LiteralOccurrence {
   file: string;
   line: number;
 }
@@ -205,7 +205,7 @@ function whereList(occurrences: LiteralOccurrence[]): string {
 }
 
 /** Turn repeated literals into native concerns — one per (directory, literal). */
-export function repeatedLiteralsToConcerns(repeated: RepeatedLiteral[]): Concern[] {
+function repeatedLiteralsToConcerns(repeated: RepeatedLiteral[]): Concern[] {
   return repeated.map((r) => {
     const first = r.occurrences[0]!;
     return buildConcern({

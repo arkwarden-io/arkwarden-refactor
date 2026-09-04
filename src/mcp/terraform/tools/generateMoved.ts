@@ -3,7 +3,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { generateMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 
-export const TerraformGenerateMovedParams = type({
+const TerraformGenerateMovedParams = type({
   resources: type.string
     .array()
     .describe(

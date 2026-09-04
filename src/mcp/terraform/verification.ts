@@ -78,7 +78,7 @@ export function concernVerificationStatus(concern: Pick<Concern, "rule_id" | "ev
   return { status: "fail" };
 }
 
-export interface VerifiedConcern {
+interface VerifiedConcern {
   id: string;
   status: ConcernVerificationStatus;
   reason?: string;

@@ -80,7 +80,7 @@ const NON_MUTATING: ReadonlySet<string> = new Set([
   "close",
 ]);
 
-export type DriftKind = "modified" | "deleted" | "recreated" | "replaced";
+type DriftKind = "modified" | "deleted" | "recreated" | "replaced";
 
 export interface DriftItem {
   address: string;
@@ -123,7 +123,7 @@ function classify(actions: string[]): DriftKind | null {
  * do not declare. Only a MAJOR bump is called out — and even then as an honest
  * coverage gap for the caller to surface, never a silent mis-parse.
  */
-export const SUPPORTED_PLAN_FORMAT_MAJOR = 1;
+const SUPPORTED_PLAN_FORMAT_MAJOR = 1;
 
 /** True when a plan document's `format_version` is one this parser understands.
  *  An absent version is accepted (pre-versioning artifacts). Pure. */
@@ -243,7 +243,7 @@ export function detectDrift(doc: typeof PlanDocument.infer): DriftItem[] {
  * — a field an operator can hand-edit in the console never belongs here, because
  * filtering it would be exactly the false no-drift the roadmap forbids.
  */
-export const PROVIDER_NOISE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+const PROVIDER_NOISE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   aws: ["tags_all"],
   google: ["effective_labels", "terraform_labels"],
 };
@@ -436,7 +436,7 @@ const DRIFT_EVIDENCE: Record<DriftKind, string> = {
 export type LocationResolver = (address: string) => { file: string; line: number } | null;
 
 /** A drift item that couldn't be tied to a resource block in code (reported, not dropped). */
-export interface UnlocatedDrift {
+interface UnlocatedDrift {
   address: string;
   kind: DriftKind;
   reason: string;

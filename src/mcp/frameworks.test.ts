@@ -8,7 +8,7 @@ import {
 
 /**
  * The framework registry is HAND-SYNCED with infraweaver-ui's
- * src/features/crosswalk/pack.ts. The Cloud side pins the shared `revision`
+ * src/domain/crosswalk/pack.ts. The Cloud side pins the shared `revision`
  * strings from its own suite (tests/crosswalk-pack.test.ts); this side pins the
  * invariants that live here — lookup keys and the licence gate that decides
  * whether control text may be reproduced.

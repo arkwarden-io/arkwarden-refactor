@@ -73,7 +73,7 @@ export const S3_SPLIT_TARGETS: ReadonlyMap<string, string> = new Map([
 
 /** The resource type the split applies to. Deliberately a constant rather than a
  *  parameter: the mapping above is specific to this one resource's history. */
-export const S3_BUCKET = "aws_s3_bucket";
+const S3_BUCKET = "aws_s3_bucket";
 
 const BLOCK_KEYWORDS: readonly string[] = [...S3_SPLIT_TARGETS.keys()];
 
@@ -82,7 +82,7 @@ const BLOCK_KEYWORDS: readonly string[] = [...S3_SPLIT_TARGETS.keys()];
  * `null` means the schema is unavailable or does not know the type — the caller
  * must then make NO claim.
  */
-export interface S3BucketSchema {
+interface S3BucketSchema {
   /** every attribute and nested block the provider declares. */
   declared: ReadonlySet<string>;
   /** the settable subset it marks deprecated. */
@@ -91,7 +91,7 @@ export interface S3BucketSchema {
 export type S3SchemaLookup = () => S3BucketSchema | null;
 
 /** How far along the removal this argument is, per the INSTALLED provider. */
-export type S3SplitStatus =
+type S3SplitStatus =
   /** the provider still accepts it and warns. Plans work; the clock is running. */
   | "deprecated"
   /** the provider no longer declares it at all — this configuration cannot plan. */

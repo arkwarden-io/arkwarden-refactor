@@ -4,7 +4,7 @@ import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
 
-export const SetOutputParams = type({
+const SetOutputParams = type({
   value: type.string.describe("the output value to expose as a GitHub Action output"),
 });
 

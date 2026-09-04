@@ -19,7 +19,7 @@ import { log } from "#app/utils/cli";
  * installed or the dir isn't initialised.
  */
 
-export interface ResourceSchema {
+interface ResourceSchema {
   attributes: Set<string>;
   blocks: Set<string>;
   /**
@@ -154,7 +154,7 @@ export function _clearProviderSchemaCache(): void {
   schemaCache.clear();
 }
 
-export const TerraformProviderSchemaParams = type({
+const TerraformProviderSchemaParams = type({
   resource_type: type.string.describe(
     "the Terraform resource type to inspect, e.g. 'aws_s3_bucket'.",
   ),

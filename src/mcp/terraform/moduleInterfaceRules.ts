@@ -56,7 +56,7 @@ import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 
 /** a declaration this file reports on: enough to name it and to point at it. */
-export interface InterfaceSite {
+interface InterfaceSite {
   name: string;
   file: string;
   line: number;
@@ -141,7 +141,7 @@ function nameList(sites: InterfaceSite[]): string {
 /** "1 variable" / "3 variables". */
 
 /** Turn the per-directory findings into native concerns. */
-export function interfaceHygieneToConcerns(dirs: InterfaceHygiene[]): Concern[] {
+function interfaceHygieneToConcerns(dirs: InterfaceHygiene[]): Concern[] {
   const concerns: Concern[] = [];
   for (const d of dirs) {
     if (d.untyped.length > 0) {

@@ -16,7 +16,7 @@ import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
-export const TerraformVerifyRemediationParams = type({
+const TerraformVerifyRemediationParams = type({
   concern_ids: type.string
     .array()
     .describe(

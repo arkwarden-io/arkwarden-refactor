@@ -219,7 +219,7 @@ export function parseFixMemory(raw: string): ProvenFixPattern[] | null {
 }
 
 /** Structural guard for one untrusted pattern (from a file or the Cloud library). */
-export function isProvenFixPattern(value: unknown): value is ProvenFixPattern {
+function isProvenFixPattern(value: unknown): value is ProvenFixPattern {
   if (!value || typeof value !== "object") return false;
   const p = value as Record<string, unknown>;
   return (

@@ -11,7 +11,7 @@ import { log } from "#app/utils/cli";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
 import { INFRAWEAVER_CONFIG_FILENAMES } from "#app/utils/config/infraweaverConfig";
 
-export type SuppressionSource = ConcernSuppression["source"];
+type SuppressionSource = ConcernSuppression["source"];
 
 export interface Suppression {
   source: SuppressionSource;
@@ -361,7 +361,7 @@ export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): Pa
   return { suppressions, warnings };
 }
 
-export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressions {
+function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
   for (const name of INFRAWEAVER_CONFIG_FILENAMES) {
     let raw: string;
@@ -388,7 +388,7 @@ export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressio
  * Everything degrades to the head value with a warning when the base ref can't
  * be read (shallow clone) or the run isn't a PR — stated, never silent.
  */
-export function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSuppressions {
+function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
   const baseRef = process.env.GITHUB_BASE_REF?.trim() || undefined;
   if (!baseRef) return loadSuppressionPolicy(root);

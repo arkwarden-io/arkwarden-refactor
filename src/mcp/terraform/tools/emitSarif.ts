@@ -11,7 +11,7 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { type Severity, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
-export const TerraformEmitSarifParams = type({
+const TerraformEmitSarifParams = type({
   "output_path?": type.string.describe(
     `where to write the SARIF file (default: ./${SARIF_FILE} in the workspace). Upload it with github/codeql-action/upload-sarif to populate the repo's Security tab.`,
   ),

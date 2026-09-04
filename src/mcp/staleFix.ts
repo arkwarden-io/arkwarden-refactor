@@ -105,14 +105,14 @@ export function isBotCommit(commit: CommitAuthorship): boolean {
   return matchesBotIdentity(name) || isBotEmail(email);
 }
 
-export type StaleFixStatus = "current" | "stale" | "human_touched" | "checks_failing";
-export type StaleFixAction = "skip" | "refresh" | "escalate";
+type StaleFixStatus = "current" | "stale" | "human_touched" | "checks_failing";
+type StaleFixAction = "skip" | "refresh" | "escalate";
 
 /** the latest CI conclusion on a remediation PR's head, used to self-heal a PR
  * whose own checks are red (a failed `terraform plan`, a failing module test, a
  * policy gate) even when its base hasn't moved. `unknown` = no checks reported or
  * the read failed (treated as "no signal" — never manufactures a refresh). */
-export type ChecksState = "passing" | "failing" | "pending" | "unknown";
+type ChecksState = "passing" | "failing" | "pending" | "unknown";
 
 /** check-run conclusions that count as a hard CI failure for self-heal purposes.
  * `neutral`/`skipped`/`stale`/`cancelled`/`success` are NOT failures. */
@@ -130,7 +130,7 @@ export interface StaleFixAssessment {
 
 /** age (in days, PR open duration) past which a stale, untouched remediation PR
  * is flagged as a likely zombie for prioritized cleanup. */
-export const DEFAULT_STALE_AFTER_DAYS = 30;
+const DEFAULT_STALE_AFTER_DAYS = 30;
 
 /**
  * How many times the sweep will auto re-derive a remediation PR to clear a FAILING
@@ -369,7 +369,7 @@ interface AssessedRemediationPr {
   reason: string;
 }
 
-export const ListRemediationPrsParams = type({
+const ListRemediationPrsParams = type({
   "limit?": type.number.describe(
     "max open remediation PRs to assess (default 30). Each is one compare-commits API call.",
   ),
@@ -508,7 +508,7 @@ export function ListRemediationPrsTool(ctx: GitHubToolContext) {
   });
 }
 
-export const ClosePullRequest = type({
+const ClosePullRequest = type({
   pull_number: type.number.describe("the pull request number to close (not merge)."),
   "comment?": type.string.describe(
     "an optional comment explaining why it's being closed — posted before closing (e.g. 'concern already resolved on the base; this fix is now redundant').",

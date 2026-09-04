@@ -15,7 +15,7 @@ import {
   type TransformPack,
 } from "#app/mcp/terraform/transformPacks";
 
-export const TerraformProviderUpgradeParams = type({});
+const TerraformProviderUpgradeParams = type({});
 
 /**
  * Provider-upgrade transform detection.

@@ -278,7 +278,7 @@ export function detectEnvironmentTwins(paths: string[]): EnvironmentTwinGroup[] 
   return groups.sort((a, b) => a.pattern.localeCompare(b.pattern));
 }
 
-export const TerraformRootsParams = type({});
+const TerraformRootsParams = type({});
 
 export function TerraformRootsTool(ctx: LocalToolContext) {
   return tool({
