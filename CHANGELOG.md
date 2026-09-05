@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.3.5](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.4...v0.3.5) (2026-09-05)
+
+
+### Features
+
+* Add fixtures for unused house modules and competing candidates ([9b99e44](https://github.com/infraweaver-io/infraweaver-action/commit/9b99e44cd5f1d312926021339cb6ba1dd9443748))
+* add static runner for fixture contracts and tfautomv cross-check ([1f8d939](https://github.com/infraweaver-io/infraweaver-action/commit/1f8d939de3488a20e5484e609e920179b10bf6bf))
+* add vendored corpus integrity tests and update state files for resource movements ([beff571](https://github.com/infraweaver-io/infraweaver-action/commit/beff571982951565bb02e72c4059c51b8392ac2b))
+* enhance cloud report functionality with idempotency and retry logic ([be6c0b8](https://github.com/infraweaver-io/infraweaver-action/commit/be6c0b8a9efb3a719aa6ce5caabc51989b4acb0c))
+* enhance module extraction and PR handling ([bebc1b9](https://github.com/infraweaver-io/infraweaver-action/commit/bebc1b9825bb437f22545f07aaddc4bd5d32a365))
+* enhance provider upgrade process with value change detection ([bda4880](https://github.com/infraweaver-io/infraweaver-action/commit/bda48802639b1f48e054185a7c93878d66f93a9b))
+* enhance support for .tofu files in Terraform processing and guardrails ([d0b3885](https://github.com/infraweaver-io/infraweaver-action/commit/d0b38852d277546e98a9fae7d324912851ef07af))
+* implement matchesRouteSentinel utility for consistent route matching across agents to reduce duplication ([a76cb2d](https://github.com/infraweaver-io/infraweaver-action/commit/a76cb2d9a94c7a8d512a5727931c98bd3ee1b572))
+* implement module catalogue precedence for internal vs public modules ([dbd22b9](https://github.com/infraweaver-io/infraweaver-action/commit/dbd22b961566cb104077a02120e74fcbec423a88))
+* refactor agent execution with watchdogs and prepare runtime phases ([7ccaf06](https://github.com/infraweaver-io/infraweaver-action/commit/7ccaf0654de8f7acd72fac2a420824a7f762a534))
+* refactor policy authoring and testing modules ([9a3b8fa](https://github.com/infraweaver-io/infraweaver-action/commit/9a3b8fa21fbcae40b15e3d78b33ee28f383fcd2d))
+* refactor Terraform workspace handling and improve code organization ([9b91922](https://github.com/infraweaver-io/infraweaver-action/commit/9b919228c5b552845b7f6d5d12344a6421aa9dbc))
+* **refactor:** enhance attribution for git-sourced modules and improve version guard logic ([d8e6e66](https://github.com/infraweaver-io/infraweaver-action/commit/d8e6e66130ab7c2a39c29c94c0b041b4d991f891))
+* **terraform:** add root consolidation and harden refactor gates ([402cf64](https://github.com/infraweaver-io/infraweaver-action/commit/402cf64c8f74d2d4a724dec500a1697bae61d347))
+* **terraform:** add support for reading fetched registry module directories ([5cd8912](https://github.com/infraweaver-io/infraweaver-action/commit/5cd891289bf6bd812dd2a2435d0122a2cb5bf633))
+* **terraform:** implement caching for parseBlocks and enhance tree reading limits ([a23772e](https://github.com/infraweaver-io/infraweaver-action/commit/a23772e372c451777e760f63f2f441a80a8fab98))
+* **terraform:** introduce asynchronous subprocess handling and refactor tools ([f040405](https://github.com/infraweaver-io/infraweaver-action/commit/f040405d3ee90637de64726ceb0e5c6c623b6016))
+
+
+### Bug Fixes
+
+* implement unused exports check and enhance assessment logic ([3ec63b6](https://github.com/infraweaver-io/infraweaver-action/commit/3ec63b61f9f578d774e026b5f7ceac076eb48144))
+* **mcp:** deny the dashboard tool to subagents, bound the serial fan-outs ([6b0250c](https://github.com/infraweaver-io/infraweaver-action/commit/6b0250cf368c36c7c0bc385187b3ecbb4c50aff9))
+* refactored and enhanced various components for improved functionality and maintainability ([7bad9d1](https://github.com/infraweaver-io/infraweaver-action/commit/7bad9d1fd70a257fc7da3bf0014b0ecd07510810))
+* update comments in report-wire.json for clarity and consistency ([04120c5](https://github.com/infraweaver-io/infraweaver-action/commit/04120c51879b734fbf884d4ec6129dc9b08b645d))
+* update unused exports count and improve error detection ([073ed87](https://github.com/infraweaver-io/infraweaver-action/commit/073ed87a8c6eddc7617cc8d4d6ac0676a9479cf7))
+
+
+### Performance
+
+* add benchmarking for native scan and optimize line mapping ([873d341](https://github.com/infraweaver-io/infraweaver-action/commit/873d3412d2c285ff0b6d5bb0d8dde9a207e869a9))
+
+
+### Refactoring
+
+* change exported constants to local constants in various files ([1006fd1](https://github.com/infraweaver-io/infraweaver-action/commit/1006fd12931cde7560696d56f2cc3d46c4def868))
+* enhance PR handling and security measures ([c556fb2](https://github.com/infraweaver-io/infraweaver-action/commit/c556fb2d280bfe84a6bc772ebf19e74cb88b3356))
+* migrate from semver to verkits' versioning utilities ([932dad2](https://github.com/infraweaver-io/infraweaver-action/commit/932dad204f84baa179ce8ba000154d038db211ba))
+* replace deprecated capWire function with import from report-contract ([6ea28dd](https://github.com/infraweaver-io/infraweaver-action/commit/6ea28dd7d1149b47a3a36d2f7d2a365460c41fd1))
+* standardize error handling across MCP modules using errorMessage utility ([10f88de](https://github.com/infraweaver-io/infraweaver-action/commit/10f88defbc50fcc3752294a57ef7a3d5295412c1))
+* update CODEOWNERS and fix references to nativeFsDenies in agent files ([db3f524](https://github.com/infraweaver-io/infraweaver-action/commit/db3f5245e910d8d1bfecc2e1e859e9b1b546607d))
+* update version checks in workflows to avoid race conditions and improve error reporting ([ba76494](https://github.com/infraweaver-io/infraweaver-action/commit/ba764942acd1f184be2983d7c97a462158035cf3))
+* updated the folder structure for the src/utils folder to make it easier to maintain ([c7a7144](https://github.com/infraweaver-io/infraweaver-action/commit/c7a7144dbfbe4e3ea604e8b7bc87a89c58b394f4))
+* updated the main.ts file and split the functionality into separate concerns ([4a8b8c4](https://github.com/infraweaver-io/infraweaver-action/commit/4a8b8c474aa68b4e965e5059839c05f5c738b083))
+
 ## [0.3.4](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.3...v0.3.4) (2026-08-19)
 
 
