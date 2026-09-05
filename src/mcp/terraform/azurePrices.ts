@@ -9,30 +9,30 @@ export const AZURE_PRICE_REGION = "westeurope";
 /** Currency of every price below. */
 export const AZURE_PRICE_CURRENCY = "EUR";
 /** ISO date the snapshot was captured — surfaced in cost.md so staleness is visible. */
-export const AZURE_PRICE_FETCHED_AT = "2026-07-25";
+export const AZURE_PRICE_FETCHED_AT = "2026-09-03";
 
 /** meter key → list price per HOUR. */
 export const AZURE_HOURLY_PRICES: Record<string, number> = {
-  "app-service-p0v3": 0.0781,
-  "app-service-p1v3": 0.1562,
-  "app-service-p2v3": 0.3124,
-  "app-service-p3v3": 0.6248,
-  "bastion-basic": 0.1667,
-  "bastion-premium": 0.3949,
-  "bastion-standard": 0.2545,
-  "firewall-basic": 0.3466,
-  "firewall-premium": 1.5358,
-  "firewall-standard": 1.097,
-  "redis-c0": 0.0241,
-  "redis-c1": 0.0606,
-  "redis-c2": 0.0983,
-  "redis-c3": 0.1975,
-  "redis-p1": 0.2431,
-  "redis-p2": 0.4871,
-  "redis-p3": 0.9732,
-  "vpn-gateway-vpngw1": 0.1667,
-  "vpn-gateway-vpngw2": 0.43,
-  "vpn-gateway-vpngw3": 1.097,
-  "vpn-gateway-vpngw4": 1.8429,
-  "vpn-gateway-vpngw5": 3.2032,
+  "app-service-p0v3": 0.0764,
+  "app-service-p1v3": 0.1528,
+  "app-service-p2v3": 0.3057,
+  "app-service-p3v3": 0.6114,
+  "bastion-basic": 0.1631,
+  "bastion-premium": 0.3864,
+  "bastion-standard": 0.249,
+  "firewall-basic": 0.3392,
+  "firewall-premium": 1.5027,
+  "firewall-standard": 1.0733,
+  "redis-c0": 0.0236,
+  "redis-c1": 0.0592,
+  "redis-c2": 0.0962,
+  "redis-c3": 0.1932,
+  "redis-p1": 0.2378,
+  "redis-p2": 0.4766,
+  "redis-p3": 0.9523,
+  "vpn-gateway-vpngw1": 0.1631,
+  "vpn-gateway-vpngw2": 0.4207,
+  "vpn-gateway-vpngw3": 1.0733,
+  "vpn-gateway-vpngw4": 1.8032,
+  "vpn-gateway-vpngw5": 3.1341,
 };
