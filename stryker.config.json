@@ -5,6 +5,7 @@
   "vitest": {
     "configFile": "vitest.stryker.config.ts"
   },
+  "tsconfigFile": "tsconfig.stryker-skip-rewrite.json",
   "mutate": [
     "src/utils/agent/byokFallback.ts",
     "src/utils/agent/claudeSubscription.ts",

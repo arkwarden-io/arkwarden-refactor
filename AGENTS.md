@@ -105,6 +105,14 @@ develop against unreleased package changes, temporarily flip a specifier back to
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
 
+**Mutation testing: `pnpm test:mutation`** runs Stryker over the twelve security-critical
+modules listed in `stryker.config.json` (≈3 000 mutants, about an hour). Two things keep it
+runnable: `tsconfigFile` names a file that does not exist, because Stryker's tsconfig rewrite
+needs the TypeScript compiler API and TypeScript 7 has none (see `vitest.stryker.config.ts`);
+and Stryker's vitest runner uses worker threads, where `process.chdir()` throws — a suite that
+needs a working directory passes it in (`payload.cwd`) rather than chdir'ing. A mutant that
+SURVIVES is a line no test would notice changing; the report is in `reports/mutation/`.
+
 **Before committing:** `pnpm typecheck && pnpm lint:rules && pnpm check:entrypoints && pnpm check:docs && pnpm check:readme-i18n && pnpm test:coverage && pnpm build`.
 Editing `README.md` invalidates the i18n stamp — re-review `docs/i18n/README.*.md`,
 then `node scripts/check-readme-i18n.ts --stamp`.

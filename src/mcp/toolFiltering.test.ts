@@ -1,6 +1,5 @@
 import { createServer } from "node:net";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { type } from "arktype";
 import { FastMCP } from "fastmcp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,10 +17,21 @@ function getRandomPort(): Promise<number> {
   });
 }
 
+/**
+ * A real MCP client against the FastMCP server under test.
+ *
+ * `legacy` negotiation, not the default `auto`: FastMCP implements the 2025-era
+ * `initialize` handshake and has no `server/discover`, so probing for the
+ * 2026-07-28 era only costs a round trip that must time out before falling
+ * back. Naming the era keeps the test fast and says which protocol this server
+ * actually speaks.
+ */
 async function connectMcpClient(url: string): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL(url));
-  const client = new Client({ name: "test-client", version: "0.0.1" });
-  // @ts-expect-error — exactOptionalPropertyTypes mismatch: SDK Transport.sessionId?: string vs StreamableHTTPClientTransport getter returning string | undefined
+  const client = new Client(
+    { name: "test-client", version: "0.0.1" },
+    { versionNegotiation: { mode: "legacy" } },
+  );
   await client.connect(transport);
   return client;
 }

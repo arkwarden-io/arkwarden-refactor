@@ -1276,7 +1276,6 @@ describe("dialect guardrail (never introduce a binary the repo shows no sign of 
   const PLAIN = 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n}';
 
   let repo: string;
-  let entryCwd: string;
 
   // The gate reads THREE things: git's changed-file list, both refs' content via
   // `git show`, and — for what the repo already demonstrates — the real working
@@ -1301,19 +1300,19 @@ describe("dialect guardrail (never introduce a binary the repo shows no sign of 
     });
   };
 
+  // The evidence walk is anchored on `payload.cwd` (the run's workspace), so the
+  // fixture repo is handed in rather than chdir'd into — `process.chdir()` is
+  // unavailable in worker threads, which is where Stryker runs this suite.
   const ctx = (selectedMode: string | undefined = REMEDIATE_MODE) =>
     ({
       toolState: { selectedMode, initialHead: { kind: "branch", name: "main" } },
-      payload: {},
+      payload: { cwd: repo },
     }) as unknown as ToolContext;
 
   beforeEach(() => {
-    entryCwd = process.cwd();
     repo = mkdtempSync(join(tmpdir(), "infraweaver-dialect-"));
-    process.chdir(repo);
   });
   afterEach(() => {
-    process.chdir(entryCwd);
     rmSync(repo, { recursive: true, force: true });
   });
 

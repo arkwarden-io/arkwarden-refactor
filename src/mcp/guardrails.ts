@@ -656,7 +656,7 @@ export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
   // that was cut short skips the gate, the same fail-open posture as the missing
   // baseline above.
   const established: DialectMarker[] = [];
-  const cwd = process.cwd();
+  const cwd = ctx.payload.cwd ?? process.cwd();
   const walks = [walkFilesBySuffixDetailed(cwd, ".tf"), walkFilesBySuffixDetailed(cwd, ".tofu")];
   const cutShort = walks.find((w) => w.truncated !== null)?.truncated;
   if (cutShort) {

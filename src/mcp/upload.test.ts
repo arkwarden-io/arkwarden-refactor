@@ -1,202 +1,162 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { fileTypeFromBuffer } from "file-type";
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudToolContext } from "#app/mcp/capabilityContext";
 import { UploadFileTool } from "#app/mcp/upload";
-import { apiFetch } from "#app/utils/cloud/apiFetch";
+import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { MODULE_FETCH_CRED_SUBDIR } from "#app/utils/setup/moduleFetch";
 
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  return {
-    ...actual,
-    default: actual,
-    realpathSync: vi.fn((p: unknown) => String(p)),
-    readFileSync: vi.fn(() => Buffer.from("file-bytes")),
-    // upload.ts stat()s the file for its 10MB size pre-check before reading it;
-    // mock a small size so the check passes (the real FS has no `/ws/repo/...`).
-    statSync: vi.fn(() => ({ size: 10 }) as unknown as fs.Stats),
-  };
-});
-
-vi.mock("file-type", () => ({
-  fileTypeFromBuffer: vi.fn(async () => ({ mime: "image/png", ext: "png" })),
+vi.mock("#app/utils/cloud/cloudClient", () => ({ cloudRequest: vi.fn() }));
+vi.mock("#app/utils/cli", () => ({
+  log: { info: vi.fn(), warning: vi.fn(), debug: vi.fn(), error: vi.fn() },
+  formatJsonValue: (value: unknown) => JSON.stringify(value),
 }));
 
-vi.mock("#app/utils/cloud/apiFetch", () => ({
-  apiFetch: vi.fn(),
-}));
+/**
+ * `upload_file` hands back a PERMANENT PUBLIC URL, which makes an unconstrained
+ * read a one-shot exfiltration primitive under prompt injection (auth.json, a
+ * materialised cloud credential, $GITHUB_EVENT_PATH). The path guard is the
+ * whole security story of the tool and it sat at 8% coverage: every refusal
+ * below is a file an injected agent would ask for first.
+ */
+const signed = vi.mocked(cloudRequest);
+const realFetch = globalThis.fetch;
 
-const apiFetchMock = vi.mocked(apiFetch);
-const fileTypeMock = vi.mocked(fileTypeFromBuffer);
-const realpathMock = vi.mocked(fs.realpathSync);
-
-type ToolResultShape = { content: [{ type: "text"; text: string }]; isError?: boolean };
-
-async function runTool(t: { execute?: unknown }, params: unknown): Promise<ToolResultShape> {
-  const exec = t.execute as (p: unknown, c: unknown) => Promise<ToolResultShape>;
-  return exec(params, {});
-}
-
-const REPO_ROOT = path.join(path.sep, "ws", "repo");
-
-// no `as unknown as ToolContext` cast: the upload tool declares exactly the
-// cloud capability it uses, so the test double is a real, fully-typed value.
-function makeCtx(): CloudToolContext {
-  return { apiToken: "jwt-token", runId: undefined };
-}
-
-function signedUrlResponse(body: Record<string, unknown>, ok = true) {
-  return {
-    ok,
-    json: async () => body,
-    text: async () => JSON.stringify(body),
-  } as unknown as Response;
-}
-
-const putFetch = vi.fn(async () => ({ ok: true, statusText: "OK" }));
+let work: string;
+let repo: string;
+const origWorkspace = process.env.GITHUB_WORKSPACE;
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  realpathMock.mockImplementation((p: unknown) => String(p));
-  fileTypeMock.mockResolvedValue({ mime: "image/png", ext: "png" } as never);
-  vi.stubEnv("GITHUB_WORKSPACE", REPO_ROOT);
-  vi.stubGlobal("fetch", putFetch);
-  putFetch.mockImplementation(async () => ({ ok: true, statusText: "OK" }));
-  apiFetchMock.mockResolvedValue(
-    signedUrlResponse({
-      uploadUrl: "https://bucket/upload?sig=1",
-      publicUrl: "https://cdn/file.png",
+  work = mkdtempSync(join(tmpdir(), "infraweaver-upload-"));
+  repo = join(work, "repo");
+  mkdirSync(join(repo, ".git"), { recursive: true });
+  writeFileSync(join(repo, "main.tf"), "resource {}");
+  writeFileSync(join(repo, ".git", "config"), "[core]");
+  process.env.GITHUB_WORKSPACE = repo;
+  signed.mockReset();
+  signed.mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      uploadUrl: "https://bucket.example/signed",
+      publicUrl: "https://cdn.example/f/main.tf",
+      contentDisposition: 'attachment; filename="main.tf"',
     }),
-  );
+  } as unknown as Response);
+  globalThis.fetch = vi.fn(
+    async () => new Response("", { status: 200 }),
+  ) as unknown as typeof fetch;
 });
-
 afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
+  globalThis.fetch = realFetch;
+  if (origWorkspace === undefined) delete process.env.GITHUB_WORKSPACE;
+  else process.env.GITHUB_WORKSPACE = origWorkspace;
+  rmSync(work, { recursive: true, force: true });
 });
 
-// POSIX-only fixtures: REPO_ROOT is built from `path.sep` (`\ws\repo`) with no
-// drive letter, so on Windows the tool's workspace-containment check resolves the
-// file to the cwd drive (`D:\ws\repo\…`) while the boundary stays drive-less and
-// every upload is rejected as outside the workspace. The tool's path handling is
-// platform-correct in production; this suite is exercised on Linux CI.
-describe.skipIf(process.platform === "win32")("UploadFileTool", () => {
-  it("uploads a repo file and returns the public URL", async () => {
-    const filePath = path.join(REPO_ROOT, "shot.png");
-    const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });
+async function run(path: string) {
+  const tool = UploadFileTool({ apiToken: "tok" } as unknown as CloudToolContext) as unknown as {
+    execute: (p: { path: string }) => Promise<{ content: [{ text: string }]; isError?: boolean }>;
+  };
+  const r = await tool.execute({ path });
+  return { text: r.content[0].text, isError: r.isError === true };
+}
 
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0].text).toContain("https://cdn/file.png");
-    expect(result.content[0].text).toContain("filename: shot.png");
-    expect(result.content[0].text).toContain("contentType: image/png");
-    expect(apiFetchMock).toHaveBeenCalledWith(
+describe("upload_file — the path guard", () => {
+  it("uploads a file inside the repo working tree", async () => {
+    const r = await run(join(repo, "main.tf"));
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("https://cdn.example/f/main.tf");
+    expect(signed).toHaveBeenCalledWith(
       expect.objectContaining({
         path: "/api/upload/signed-url",
         method: "POST",
-        headers: expect.objectContaining({ Authorization: "Bearer jwt-token" }),
-      }),
-    );
-    expect(putFetch).toHaveBeenCalledWith(
-      "https://bucket/upload?sig=1",
-      expect.objectContaining({
-        method: "PUT",
-        headers: expect.objectContaining({
-          "Content-Type": "image/png",
-          "Content-Length": String(Buffer.from("file-bytes").length),
-        }),
+        credential: "tok",
+        json: { filename: "main.tf", contentType: "application/octet-stream", contentLength: 11 },
       }),
     );
   });
 
-  it("allows files inside the OS temp dir", async () => {
-    const filePath = path.join(os.tmpdir(), "scratch", "artifact.txt");
-    const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });
-
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0].text).toContain("success: true");
+  it("uploads a file from the OS temp dir (where agents scratch screenshots)", async () => {
+    const scratch = join(work, "shot.txt");
+    writeFileSync(scratch, "x");
+    expect((await run(scratch)).isError).toBe(false);
   });
 
-  it("refuses to read a file outside the repo and the temp dir", async () => {
-    const filePath = path.join(path.sep, "etc", "secrets", "auth.json");
-    const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("refusing to read");
-    expect(apiFetchMock).not.toHaveBeenCalled();
-    expect(vi.mocked(fs.readFileSync)).not.toHaveBeenCalled();
-  });
-
-  it("refuses to read from the .git directory", async () => {
-    const filePath = path.join(REPO_ROOT, ".git", "config");
-    const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain(".git directory");
-  });
-
-  it("refuses to read the run credentials dir even though it is under the temp root", async () => {
-    // the module-fetch SSH private key lives here; upload_file yields a permanent
-    // public URL, so reading it would be a prompt-injection exfiltration sink.
-    const filePath = path.join(os.tmpdir(), ".infraweaver-credentials", "module_fetch_key");
-    const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("credentials directory");
-    expect(apiFetchMock).not.toHaveBeenCalled();
-    expect(vi.mocked(fs.readFileSync)).not.toHaveBeenCalled();
-  });
-
-  it("falls back to process.cwd() when GITHUB_WORKSPACE is unset", async () => {
-    vi.stubEnv("GITHUB_WORKSPACE", "");
-    const filePath = path.join(process.cwd(), "inside.txt");
-    const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });
-
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0].text).toContain("success: true");
-  });
-
-  it("defaults the content type when file-type cannot detect one", async () => {
-    fileTypeMock.mockResolvedValue(undefined as never);
-    const filePath = path.join(REPO_ROOT, "notes.txt");
-    const result = await runTool(UploadFileTool(makeCtx()), { path: filePath });
-
-    expect(result.content[0].text).toContain("contentType: application/octet-stream");
-  });
-
-  it("sets Content-Disposition only when the API returns one", async () => {
-    apiFetchMock.mockResolvedValue(
-      signedUrlResponse({
-        uploadUrl: "https://bucket/upload",
-        publicUrl: "https://cdn/f",
-        contentDisposition: "attachment",
-      }),
+  it("refuses a file outside both the repo and the temp dir", async () => {
+    const r = await run(join(process.cwd(), "package.json"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(
+      /refusing to read .* only files inside the repo working tree or the temp dir/,
     );
-    await runTool(UploadFileTool(makeCtx()), { path: path.join(REPO_ROOT, "f.bin") });
-
-    const headers = (putFetch.mock.calls[0] as unknown[])[1] as { headers: Record<string, string> };
-    expect(headers.headers["Content-Disposition"]).toBe("attachment");
+    expect(signed).not.toHaveBeenCalled();
   });
 
-  it("surfaces a signed-url failure as a tool error", async () => {
-    apiFetchMock.mockResolvedValue(signedUrlResponse({ error: "quota exceeded" }, false));
-    const result = await runTool(UploadFileTool(makeCtx()), {
-      path: path.join(REPO_ROOT, "f.bin"),
+  it("refuses anything under .git", async () => {
+    const r = await run(join(repo, ".git", "config"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/refusing to read from the \.git directory/);
+  });
+
+  it("refuses the run credentials directory even though it lives in the temp dir", async () => {
+    const credDir = join(work, MODULE_FETCH_CRED_SUBDIR);
+    mkdirSync(credDir);
+    writeFileSync(join(credDir, "module_fetch_key"), "-----BEGIN OPENSSH PRIVATE KEY-----");
+    const r = await run(join(credDir, "module_fetch_key"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/refusing to read from the run credentials directory/);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file that does not exist rather than guessing", async () => {
+    const r = await run(join(repo, "missing.tf"));
+    expect(r.isError).toBe(true);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file over 10MB before buffering it", async () => {
+    const big = join(repo, "big.bin");
+    writeFileSync(big, "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    const r = await run(big);
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/exceeding the 10485760-byte \(10MB\) limit/);
+    expect(signed).not.toHaveBeenCalled();
+  });
+});
+
+describe("upload_file — the upload", () => {
+  it("PUTs the bytes to the signed URL with the signed headers and a timeout", async () => {
+    await run(join(repo, "main.tf"));
+    const put = vi.mocked(globalThis.fetch).mock.calls[0]!;
+    expect(put[0]).toBe("https://bucket.example/signed");
+    const init = put[1] as RequestInit;
+    expect(init.method).toBe("PUT");
+    expect(init.headers).toMatchObject({
+      "Content-Type": "application/octet-stream",
+      "Content-Length": "11",
+      "Content-Disposition": 'attachment; filename="main.tf"',
     });
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("failed to get upload URL");
-    expect(putFetch).not.toHaveBeenCalled();
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("surfaces a failed PUT upload as a tool error", async () => {
-    putFetch.mockImplementation(async () => ({ ok: false, statusText: "Forbidden" }));
-    const result = await runTool(UploadFileTool(makeCtx()), {
-      path: path.join(REPO_ROOT, "f.bin"),
-    });
+  it("reports a signed-URL refusal with the Cloud's body", async () => {
+    signed.mockResolvedValue({
+      ok: false,
+      text: async () => "quota exceeded",
+    } as unknown as Response);
+    const r = await run(join(repo, "main.tf"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/failed to get upload URL: quota exceeded/);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
 
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("failed to upload file: Forbidden");
+  it("reports a failed PUT by its status text", async () => {
+    globalThis.fetch = vi.fn(
+      async () => new Response("", { status: 403, statusText: "Forbidden" }),
+    ) as unknown as typeof fetch;
+    const r = await run(join(repo, "main.tf"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/failed to upload file: Forbidden/);
   });
 });
