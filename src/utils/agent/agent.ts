@@ -11,6 +11,7 @@ import {
 import type { Agent } from "#app/agents/index";
 import { agents } from "#app/agents/index";
 import { DOC_LINKS } from "#app/brand";
+import { BYOK_SLUG_MARKER } from "#app/utils/agent/apiKeys";
 import {
   buildUnavailableModelError,
   hasProviderKeyForModel,
@@ -69,7 +70,7 @@ function resolveSlug(slug: string): string | undefined {
     const bedrockId = process.env[BEDROCK_MODEL_ID_ENV]?.trim();
     if (!bedrockId) {
       throw new Error(
-        `${BEDROCK_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
+        `${BEDROCK_MODEL_ID_ENV} ${BYOK_SLUG_MARKER} "${slug}". ` +
           `set it to an AWS Bedrock model ID from the Bedrock console. ` +
           `see ${DOC_LINKS.bedrock} for setup.`,
       );
@@ -80,7 +81,7 @@ function resolveSlug(slug: string): string | undefined {
     const vertexId = process.env[VERTEX_MODEL_ID_ENV]?.trim();
     if (!vertexId) {
       throw new Error(
-        `${VERTEX_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
+        `${VERTEX_MODEL_ID_ENV} ${BYOK_SLUG_MARKER} "${slug}". ` +
           `set it to a Google Vertex AI model ID from Model Garden. ` +
           `see ${DOC_LINKS.vertex} for setup.`,
       );
@@ -91,7 +92,7 @@ function resolveSlug(slug: string): string | undefined {
     const modelId = process.env[OPENAI_COMPATIBLE_MODEL_ID_ENV]?.trim();
     if (!modelId) {
       throw new Error(
-        `${OPENAI_COMPATIBLE_MODEL_ID_ENV} env var is required when the model is set to "${slug}". ` +
+        `${OPENAI_COMPATIBLE_MODEL_ID_ENV} ${BYOK_SLUG_MARKER} "${slug}". ` +
           `set it to the model id your endpoint serves (and ${OPENAI_COMPATIBLE_BASE_URL_ENV} to the endpoint URL). ` +
           `see ${DOC_LINKS.openaiCompatible} for setup.`,
       );

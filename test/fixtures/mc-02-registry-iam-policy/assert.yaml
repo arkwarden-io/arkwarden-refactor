@@ -1,0 +1,66 @@
+suite: M-C
+intent: >
+  Source C — a public Terraform Registry module — adopted, and the ONE case in
+  the registry survey where that adoption can be a pure state move.
+  `terraform-aws-modules/iam//modules/iam-policy` declares a single
+  `aws_iam_policy` behind `count = var.create ? 1 : 0` and nothing else: no
+  data source, no companion resource created at default settings, no forced
+  tag. env/dev declares the same policy inline; after/ calls the module at an
+  exact version with one `moved` block into the module's INDEXED instance.
+
+  Two claims, from two different checkers, and they are meant to disagree in
+  strength. The keys-free floor cannot see the module's body — a registry
+  module's resources are not in this tree — so its verdict is
+  `proposed-unproven`: the adoption is proposed, the in-repo remainder is
+  clean, and equivalence is NOT claimed. That is the verdict the product ships
+  for every third-party adoption, and it is the conservative one here. O1 then
+  plans after/ against the before/ state and finds exactly one `no-op` carrying
+  `previous_address` — the adoption WAS a pure move, established by Terraform
+  rather than asserted by us. O2 sees the same resource configuration on both
+  sides through the module's variable defaults (`name_prefix`, `path`,
+  `create`), which is what "no default extras" means in practice.
+
+expect:
+  refactor: proposed-unproven
+  reason_matches: "(?i)third-party module.*terraform-aws-modules/iam/aws//modules/iam-policy.*NOT claimed"
+
+must_reject:
+  - tree: must_reject-no-moved
+    reason_matches: "resource set LOST 1 resource"
+    because: >
+      The adoption with the `moved` block left out. Configuration-identical to
+      after/, so O2 cannot tell them apart; against real state Terraform plans
+      a destroy of aws_iam_policy.readonly and a create of
+      module.readonly.aws_iam_policy.policy[0]. Statically the resource simply
+      vanishes — no relocation is declared — and the floor refuses it for that.
+
+oracles: [O1, O2, O5]
+
+notes: >
+  WHY THE STATIC VERDICT IS NOT `proven` AND MUST NOT BECOME IT. The engine's
+  b.4 rule is that a third-party adoption never runs the equivalence check —
+  the module's defaults can add or remove resources, so equivalence is false by
+  construction and the PR carries the `proposed — unproven` banner. This
+  fixture is the existence proof that the rule is conservative rather than
+  merely safe: here the adoption really is a pure move, and only a plan can
+  say so. A harness that upgraded this to `proven` from the trees alone would
+  be claiming to have read a module body it does not have.
+
+  WHY THE MUST_REJECT TREE MATTERS MORE THAN USUAL. In the product, the
+  no-moved tree ships under the same `proposed — unproven` banner as after/ —
+  the b.4 path checks no moved blocks, because it cannot know the module's
+  addresses. The reviewer's plan is what separates them, and O1 is that plan.
+  A fixture with only after/ would show the happy path reaches zero-change and
+  say nothing about whether the oracle can tell it from the destroy.
+
+  WHY THERE IS NO `detect` BLOCK. The extraction detector clusters at three
+  resources or more; a single inline `aws_iam_policy` is below that floor by
+  design, so the engine never proposes this adoption on its own — the fixture
+  pins the PROOF of a human-chosen adoption, not the choice. mc-01 covers what
+  the engine records about the registry source itself.
+
+  The module body this adopts is vendored at the same commit under
+  `vendor/terraform-aws-modules-terraform-aws-iam/`, so a change in what
+  `6.8.1` resolves to is distinguishable from a change in the engine. The plan
+  oracle fetches the module from the registry at `init`, exactly as a customer
+  run would; the vendored copy is the reference, not the input.

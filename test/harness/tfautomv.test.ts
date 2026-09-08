@@ -49,7 +49,15 @@ if (ENABLED && !READY) {
 // structural with configuration change "leads to bad matches", so a fixture that
 // adopts a third-party module is out of scope by design rather than by omission.
 const fixtures = loadFixtures(FIXTURES, { planOracle: true }).filter(
-  (f) => f.after !== null && f.stateDir !== null && (f.contract.oracles ?? []).includes("O1"),
+  (f) =>
+    f.after !== null &&
+    f.stateDir !== null &&
+    (f.contract.oracles ?? []).includes("O1") &&
+    // and not `proposed-unproven` (mc-02): the static check derives NO move for
+    // a third-party adoption by design — the module's resources are not in the
+    // tree — so there is no set of ours for tfautomv to agree with. O1 owns that
+    // fixture; a cross-check against an empty set would only ever report "missed".
+    f.contract.expect.refactor !== "proposed-unproven",
 );
 
 describe("stripMovedBlocks", () => {

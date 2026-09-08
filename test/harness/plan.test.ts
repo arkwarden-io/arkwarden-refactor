@@ -116,7 +116,17 @@ describe.skipIf(!HAVE_TF)("O1 — state-move safety (real terraform, prior state
       // halves agreeing rather than each being separately unfalsifiable. Where it
       // claims none (md-01 unwraps interpolation and moves nothing), the no-op IS
       // the whole assertion.
-      const claimed = runStatic(fixture.before, after).equivalence.moves_detected;
+      //
+      // A third-party adoption is the one shape where the static check derives
+      // NO relocation — the module's resources are not in the tree — while the
+      // after/ tree still declares one. There the declared blocks are the claim
+      // Terraform has to have honoured; `previous_address` is what shows the
+      // adoption reached zero-change as a MOVE rather than by doing nothing.
+      const stat = runStatic(fixture.before, after);
+      const claimed =
+        stat.verdict === "proposed-unproven"
+          ? stat.movedBlocks.length
+          : stat.equivalence.moves_detected;
       if (claimed > 0) {
         expect(
           safety.moves.length,

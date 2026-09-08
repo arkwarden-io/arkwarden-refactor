@@ -50,15 +50,21 @@
  * branding + rerun links.
  */
 
-import { PRODUCT_NAME } from "#app/brand";
+import { DOC_LINKS, PRODUCT_NAME } from "#app/brand";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import { formatAgentHangBody } from "#app/utils/agent/agentHangReport";
-import { formatApiKeyErrorSummary, isApiKeyAuthError } from "#app/utils/agent/apiKeys";
+import {
+  formatApiKeyErrorSummary,
+  isApiKeyAuthError,
+  isByokSetupError,
+} from "#app/utils/agent/apiKeys";
 import {
   extractProviderId,
   isProviderBillingExhausted,
+  isProviderMissingCredential,
   isRouterKeylimitExhaustedError,
 } from "#app/utils/agent/providerErrors";
+import { getApiUrl } from "#app/utils/cloud/apiUrl";
 import { BillingError, formatBillingErrorSummary } from "#app/utils/cloud/billingErrors";
 
 export type RenderedRunError = {
@@ -157,6 +163,37 @@ function formatProviderBillingExhausted(input: { errorMessage: string }): string
   ].join("\n");
 }
 
+function formatProviderMissingCredential(input: {
+  owner: string;
+  name: string;
+  errorMessage: string;
+}): string {
+  return [
+    "**No credential reached the model provider.**",
+    "",
+    "The run started without a key for the provider it ended up using, so the request was refused before any model work happened. Nothing was billed, and no key of yours was rejected — add a provider key, or pick a model you already have one for.",
+    "",
+    `[Configure model →](${getApiUrl()}/console/${input.owner}/${input.name}) · [Setup docs →](${DOC_LINKS.providerKeys})`,
+    "",
+    `\`\`\`\n${input.errorMessage}\n\`\`\``,
+  ].join("\n");
+}
+
+/**
+ * A BYOK provider setup is incomplete. The thrown message is already
+ * customer-ready — what is missing, the remedy, a docs link — so it is passed
+ * through verbatim under a headline and a console link rather than rewritten.
+ */
+function formatByokSetupSummary(input: { owner: string; name: string; raw: string }): string {
+  return [
+    "**This repo's model isn't fully set up yet.**",
+    "",
+    input.raw,
+    "",
+    `[Configure model →](${getApiUrl()}/console/${input.owner}/${input.name})`,
+  ].join("\n");
+}
+
 function formatProviderModelNotFoundSummary(input: {
   owner: string;
   name: string;
@@ -224,6 +261,35 @@ export function renderRunError(input: {
     };
   }
 
+  // an ABSENT credential, not a rejected one — the remedies share nothing.
+  // neither pattern matches `isApiKeyAuthError` today; both previously fell
+  // through to the generic renderer with no CTA at all. checked ahead of the
+  // api-key branch so a later widening there cannot start answering "rotate
+  // your key" to a run that never held one (upstream #1256).
+  if (isProviderMissingCredential(input.errorMessage)) {
+    const body = formatProviderMissingCredential({
+      owner: input.repo.owner,
+      name: input.repo.name,
+      errorMessage: input.errorMessage,
+    });
+    return { summary: `### ❌ ${PRODUCT_NAME} failed\n\n${body}`, comment: body };
+  }
+
+  // both BYOK setup layers — `resolveSlug`'s routing-slug refusal and the
+  // per-provider `validate*Setup` checks — already name what is missing, the
+  // remedy and the docs page. none carries provider or status text, so nothing
+  // above matches them and the generic branch below collapsed the comment to
+  // `Run failed.`, writing the answer to the job summary and nowhere the
+  // customer looks (upstream #1306).
+  if (isByokSetupError(input.errorMessage)) {
+    const body = formatByokSetupSummary({
+      owner: input.repo.owner,
+      name: input.repo.name,
+      raw: input.errorMessage,
+    });
+    return { summary: `### ❌ ${PRODUCT_NAME} failed\n\n${body}`, comment: body };
+  }
+
   const apiKeySource = hangBody ?? input.errorMessage;
   const apiKeyErrorSummary = isApiKeyAuthError(apiKeySource)
     ? formatApiKeyErrorSummary({
@@ -247,15 +313,25 @@ export function renderRunError(input: {
   }
 
   if (hangBody) {
-    // a hang masking billing exhaustion (#778) renders an actionable top-up
-    // CTA inside `hangBody` — keep that in the comment. every other hang is
-    // non-actionable noise for the average user, so the comment collapses to
-    // a one-liner and the diagnostic stays in the Actions job summary.
-    const isBillingExhausted =
-      input.agentDiagnostic?.lastProviderError === "provider billing exhausted";
+    // a hang the harness can EXPLAIN keeps its body in the comment: a hang
+    // masking billing exhaustion (#778) renders an actionable top-up CTA, and
+    // every other classified provider error (rate limit, quota, usage cap)
+    // names a cause and, often, a reset time — pinning this to one label gave
+    // customers a blank comment while we held that message (upstream #1183).
+    //
+    // silence is explained too: whether opencode writes a `stream error`
+    // inside the watchdog window is luck, so one throttling episode rendered
+    // `rate limited` on one run and a blank comment on the next in the same
+    // repo. `sawModelOutput === false` is the condition itself rather than a
+    // trace of it (upstream #1258). an unexplained hang still collapses to a
+    // one-liner — watchdog jargon, event counts and a benign stderr tail are
+    // operator-grade detail that only alarm the average user.
+    const explained =
+      input.agentDiagnostic?.lastProviderError !== undefined ||
+      input.agentDiagnostic?.sawModelOutput === false;
     return {
       summary: `### ❌ ${PRODUCT_NAME} failed\n\n${hangBody}`,
-      comment: isBillingExhausted ? hangBody : formatMinimalFailureComment(input.repo),
+      comment: explained ? hangBody : formatMinimalFailureComment(input.repo),
     };
   }
 

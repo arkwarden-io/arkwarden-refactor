@@ -513,6 +513,11 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
       result = preResume;
       break;
     }
+    // the summary gate exists to refresh a snapshot file, so its resume turn
+    // narrates that ("the summary has been updated successfully...") and must
+    // not replace the answer the run already produced. same guard the
+    // reflection turn takes above.
+    if (onlySummaryStale) result = { ...result, output: preResume.output || result.output };
     gateResumeCount++;
   }
 

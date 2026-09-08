@@ -505,7 +505,6 @@ function makeRunnerCtx(client: FakeClient, overrides?: Partial<RunnerContext>): 
     currentTurn: null,
     eventCount: 0,
     lastEventAt: performance.now(),
-    sawModelOutput: false,
     promptMessageID: undefined,
     taskDispatchByCallID: new Map(),
     loggedToolCallIDs: new Set(),
@@ -517,6 +516,8 @@ function makeRunnerCtx(client: FakeClient, overrides?: Partial<RunnerContext>): 
       recentStderr: [],
       lastProviderError: undefined,
       eventCount: 0,
+      idleSec: undefined,
+      sawModelOutput: false,
     },
     tokenQuota: undefined,
     tokenQuotaExceeded: false,
@@ -1890,7 +1891,7 @@ describe("pre-first-token budget (upstream #1129)", () => {
     const ctx = makeRunnerCtx(makeClient());
     ctx.currentTurn = newTurn();
     await dispatchEvent(ctx, partUpdated(sdkTextPart("the prompt", ORCH_SESSION)));
-    expect(ctx.sawModelOutput).toBe(false);
+    expect(ctx.diagnostic.sawModelOutput).toBe(false);
   });
 
   it("counts a text part on a later message as model output", async () => {
@@ -1902,7 +1903,7 @@ describe("pre-first-token budget (upstream #1129)", () => {
       messageID: "msg_2",
     } as unknown as Part;
     await dispatchEvent(ctx, partUpdated(reply));
-    expect(ctx.sawModelOutput).toBe(true);
+    expect(ctx.diagnostic.sawModelOutput).toBe(true);
   });
 
   it("counts a non-text part as model output even as the first part", async () => {
@@ -1917,7 +1918,7 @@ describe("pre-first-token budget (upstream #1129)", () => {
         type: "step-start",
       } as unknown as Part),
     );
-    expect(ctx.sawModelOutput).toBe(true);
+    expect(ctx.diagnostic.sawModelOutput).toBe(true);
   });
 
   it("fires at the tight budget before any model output", () => {
@@ -1949,7 +1950,7 @@ describe("pre-first-token budget (upstream #1129)", () => {
     try {
       const onActivityTimeout = vi.fn();
       const ctx = makeRunnerCtx(makeClient(), { onActivityTimeout });
-      ctx.sawModelOutput = true;
+      ctx.diagnostic.sawModelOutput = true;
       ctx.lastEventAt = performance.now() - AGENT_FIRST_EVENT_TIMEOUT_MS - 5_000;
       const abortController = new AbortController();
       const watchdog = startInnerActivityWatchdog({

@@ -122,8 +122,8 @@ The hard limit: **data sources still execute during plan.** `aws_caller_identity
 | Suite | Covers | Notes |
 |---|---|---|
 | **M-A** | Module already in the repo | The primary case. In-repo module is the standard, whether or not it is currently used (`ma-05`), including when two modules are equally good (`ma-06`) and when modules nest (`ma-07`). |
-| **M-B** | Module in another GitHub org's repo | Tier 1 uses local bare git repos as `git::` sources — no network. `mb-03` covers the **classification** half against `file://`; the resolution half (a real `init` against a bare repo) still needs harness machinery. Real private-repo auth is nightly-only. |
-| **M-C** | Public Terraform Registry module | Constraint selection and pinning (`mc-01`). Registry responses are recorded, not live. |
+| **M-B** | Module in another GitHub org's repo | Tier 1 uses local bare git repos as `git::` sources — no network. `mb-03` covers the **classification** half against `file://`; `test/harness/gitResolution.test.ts` covers the **resolution** half, building the bare repo from `mb-03/seed/` and running a real `init` (opt-in with the plan oracles). Real private-repo auth is nightly-only. |
+| **M-C** | Public Terraform Registry module | Constraint selection and pinning (`mc-01`), and the one adoption that can be a pure move (`mc-02`: `proposed-unproven` statically, zero-change under O1). The plan oracle fetches `mc-02`'s module from the registry at `init`, as a customer run would. |
 | **M-E** | Private module registry | Secondary. Catalogue PRECEDENCE — the org's own registry module beats the public equivalent when both fit (`me-01`) — plus, still to come, the resolution path and host-scoped auth. |
 | **M-D** | No modules — current Terraform standards | One fixture per rule, so a regression names the rule. |
 | **DUP** | Duplication consolidation | The same shape in several **roots**, collapsed onto one parameterised module they all call — never merged into one root, since two roots are two state files. `dup-01` is canonical (three envs) and carries the swapped-inputs tree; `dup-02`/`dup-03` are the refusals; `dup-04` pins that identical `var.x` text is not an identical value; `dup-05` proves the grouping is content-driven, not path-driven. |
@@ -140,7 +140,7 @@ Allowed licences are Apache-2.0, MIT, BSD-2/3, MPL-2.0, CC0 and Unlicense — no
 
 Two obligations that specifically bite this directory. Apache-2.0 §4(b) requires every **modified** file to state that it was modified — and a refactoring corpus is made of modified files by definition, so apply the header uniformly and mechanically. And a dataset's licence never relicenses its contents: files inside a CC-BY-licensed corpus keep their own upstream terms.
 
-Worth taking when the corresponding suite starts:
+All five are vendored (see `vendor/README.md`):
 
 | Source | Licence | For |
 |---|---|---|
@@ -148,7 +148,7 @@ Worth taking when the corresponding suite starts:
 | `hashicorp/terraform` @ **`v0.12.31`** `configs/configupgrade/testdata/` | MPL-2.0 at that tag | M-D — 36 `input/`→`want/` golden pairs, plus `already-upgraded/` don't-touch negatives. Fetch at tag; deleted by v0.13. |
 | `opentofu/opentofu` `testing/equivalence-tests/outputs/moved_*` | MPL-2.0 | O1 — move semantics incl. drift and refresh-only variants. |
 | `hashicorp/terraform-json` `testdata/no_changes/` | MPL-2.0 | O1 — the only `.tf` + state + all-no-op plan quad. Ships a trap: its `output_changes` are `create`, so a naive "all no-op" assertion fails. |
-| `terraform-aws-modules/iam//modules/iam-policy` | Apache-2.0 | M-C positive — 16 lines, one resource, no default extras. The only registry module surveyed that can reach zero-change. |
+| `terraform-aws-modules/iam//modules/iam-policy` @ **`v6.8.1`** | Apache-2.0 | M-C positive (`mc-02`) — one resource behind `count = var.create ? 1 : 0`, no default extras. The only registry module surveyed that can reach zero-change; the vendored copy pins what the version `mc-02` adopts resolves to. |
 
 Never from `hashicorp/terraform@main` — BUSL-1.1 since v1.6.0. OpenTofu's fixtures are byte-identical to pre-1.6 Terraform's and are MPL.
 

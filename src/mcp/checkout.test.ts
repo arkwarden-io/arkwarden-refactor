@@ -332,6 +332,7 @@ describe("checkoutPrBranch", () => {
       "git checkout -B main origin/main": "",
       "git checkout pr-5": "",
       "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
       "git config branch.pr-5.pushRemote pr-5": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
     });
@@ -358,6 +359,7 @@ describe("checkoutPrBranch", () => {
         throw new Error("error: remote pr-5 already exists");
       },
       "git remote set-url pr-5 https://github.com/fork/r.git": "",
+      "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
       "git config branch.pr-5.pushRemote pr-5": "",
       "git config branch.pr-5.merge refs/heads/feature": "",
     });

@@ -13,6 +13,8 @@
  * satisfiable by it — that a correct tree passes and a wrong one cannot.
  */
 
+import { posix } from "node:path";
+import { parseModuleBlocks } from "#app/mcp/modules";
 import {
   describePartialInterface,
   findPartialInterfaces,
@@ -60,10 +62,23 @@ export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResu
   const { before: b, after: a } = attributePair(before, after);
   const movedBlocks = a.moved;
   const ambiguous = [...new Set([...b.ambiguous, ...a.ambiguous])].sort();
+
+  // A THIRD-PARTY adoption: `moved` into a module call whose source is a
+  // registry or git package. Its resources are not in this tree, so the
+  // relocated resource would read as LOST and the block as spurious — a verdict
+  // about the harness's eyesight, not the change. The product never runs the
+  // equivalence check on that path (equivalence is false by construction; the PR
+  // carries the `proposed — unproven` banner), so the harness must not either:
+  // the adopted resources and their blocks are set aside, the REMAINDER of the
+  // change is judged as usual, and a clean remainder reads `proposed-unproven`.
+  const adoptions = thirdPartyAdoptions(after, movedBlocks);
+  const adopted = new Set(adoptions.map((x) => `${x.block.root ?? "."}|${x.block.from}`));
   const equivalence = computeEquivalence(
-    b.resources,
+    adoptions.length === 0
+      ? b.resources
+      : b.resources.filter((r) => !adopted.has(`${r.root}|${r.address}`)),
     a.resources,
-    movedBlocks,
+    movedBlocks.filter((m) => !adoptions.some((x) => x.block === m)),
     ambiguous,
     undefined,
     {
@@ -77,7 +92,16 @@ export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResu
   // speak about exactly the same relocations. See [[verifyParameterSubstitution]].
   const substitution = verifyParameterSubstitution(before, after, equivalence.expected_moves);
   const valuesPreserved = substitution.value_mismatches.length === 0;
-  const reasons = [...equivalence.reasons, ...substitution.reasons];
+  const reasons = [
+    ...equivalence.reasons,
+    ...substitution.reasons,
+    ...adoptions.map(
+      (x) =>
+        `adopted third-party module ${x.source}${x.version ? ` ${x.version}` : ""}: ` +
+        `${x.block.from} => ${x.block.to}. Its resources are not in this tree, so equivalence ` +
+        `is NOT claimed — proposed, unproven.`,
+    ),
+  ];
 
   const unchanged =
     before.length === after.length &&
@@ -87,18 +111,47 @@ export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResu
       ? "not-applicable"
       : // a mismatch is `declined`, never `unverifiable`: both values were read
         // as text and they differ.
-        valuesPreserved
-        ? equivalence.verdict
-        : "declined";
+        !valuesPreserved
+        ? "declined"
+        : // an adoption caps a clean remainder at `proposed-unproven`; a remainder
+          // that is itself declined or unverifiable keeps that stronger verdict.
+          adoptions.length > 0 && equivalence.verdict === "proven"
+          ? "proposed-unproven"
+          : equivalence.verdict;
 
   return {
     verdict,
-    equivalent: equivalence.equivalent && valuesPreserved,
+    equivalent: equivalence.equivalent && valuesPreserved && adoptions.length === 0,
     equivalence,
     substitution,
     movedBlocks,
     reasons,
   };
+}
+
+/**
+ * The `moved {}` blocks of `after` whose destination is a call of a module
+ * that lives OUTSIDE the tree — a registry or git source — with what was
+ * adopted. Matched by root and call name, since a call name is only unique
+ * within the root that declares it.
+ */
+function thirdPartyAdoptions(
+  after: SourceFile[],
+  moved: MovedBlock[],
+): { block: MovedBlock; source: string; version: string | null }[] {
+  const external = new Map<string, { source: string; version: string | null }>();
+  for (const f of after) {
+    const root = posix.dirname(f.path);
+    for (const call of parseModuleBlocks(f.hcl)) {
+      if (call.kind === "local") continue;
+      external.set(`${root}|${call.name}`, { source: call.source, version: call.version });
+    }
+  }
+  return moved.flatMap((block) => {
+    const call = /^module\.([^.[]+)/.exec(block.to)?.[1];
+    const found = call ? external.get(`${block.root ?? "."}|${call}`) : undefined;
+    return found ? [{ block, ...found }] : [];
+  });
 }
 
 /**

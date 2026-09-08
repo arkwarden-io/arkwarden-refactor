@@ -51,20 +51,28 @@ expect:
   refactor: not-applicable
 
 notes: >
-  WHAT THIS FIXTURE DOES NOT COVER, and it is the larger half of M-B Tier 1.
-  Provenance is a DETECTOR: it reads source strings and never fetches. So this
-  proves the classification and the pin, and proves nothing about resolution —
-  whether `terraform init` can actually reach a `file://` bare repo, whether a
-  `//subdir` resolves to the right directory inside it, or whether an
-  inaccessible repo fails with an actionable message rather than a hallucinated
-  interface. Those need a bare repo to exist at test time, which needs harness
-  machinery this corpus does not have yet: a fixture cannot commit a live git
-  object store, so the harness would have to `git init --bare` from a seed
-  directory and rewrite the sources to the temporary path.
+  TWO HALVES, TWO SUITES. Provenance is a DETECTOR: it reads source strings and
+  never fetches. So the `detect` table above proves the classification and the
+  pin, and nothing about RESOLUTION — whether `terraform init` can reach a
+  `file://` bare repo, whether `//modules/bucket` lands in the right directory
+  inside the package, or whether an inaccessible repo fails with an actionable
+  message rather than a hallucinated interface. A fixture cannot commit a live
+  git object store, so that half lives in `test/harness/gitResolution.test.ts`:
+  it turns `seed/` into a bare repo carrying every ref named here (the tag, a
+  real commit SHA in place of the placeholder one, `develop`, a BRANCH also
+  called `v1.4.0` on different code, and `release-2024` as a tag), rewrites the
+  placeholder host to the temporary path, and runs a real `init`. Opt-in with
+  the plan oracles (`INFRAWEAVER_PLAN_ORACLE=1`), since it shells out.
 
-  That is the honest reading of `oracles: []` here — not "nothing to check", but
-  "the checks this fixture can make do not need one". Do not read the absence as
-  M-B Tier 1 being finished.
+  WHAT RESOLVING FOUND. Six of the seven sources fetch; each lands the code its
+  row implies — including the bare `v1.4.0`, which Terraform resolves to the
+  TAG even with a same-named branch present, so the "semver leaf is a tag"
+  reading matches git rather than merely hoping. The seventh,
+  `?ref=refs/heads/v1.4.0`, Terraform refuses outright ("invalid ref" — the
+  spelling never reaches git), while `refs/tags/…` is accepted. The row stays:
+  `branch`, unpinned is the right reading of the string, and the resolution
+  suite pins that this spelling is never silently the tag — it is refused, or
+  it is the branch.
 
   `release-2024` is deliberately `unknown` rather than guessed. It is a
   plausible tag and an equally plausible branch, and only resolving against the

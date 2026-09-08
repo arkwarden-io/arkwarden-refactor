@@ -135,6 +135,29 @@ describe("the corpora still contain what they were chosen for", () => {
     ]);
   });
 
+  it("iam-policy: one resource, gated only by `create`, so adoption can reach zero-change", () => {
+    // The property mc-02 rests on. Every other registry module surveyed adds
+    // resources at default settings (a public-policy attachment, default
+    // security groups, a time_sleep), which makes adoption an ALTERATION that
+    // no moved block can make a pure move. This one declares exactly one
+    // resource, and its only meta-argument is a `create` switch that defaults
+    // on — so `moved { to = module.x.aws_iam_policy.policy[0] }` is the whole
+    // relocation. If upstream ever grows a second resource or a data source,
+    // this fails and mc-02's `proposed-unproven` stops being the conservative
+    // verdict for a change that actually is a pure move.
+    const root = join(VENDOR, "terraform-aws-modules-terraform-aws-iam", "tree");
+    const tf = readdirSync(root)
+      .filter((f) => f.endsWith(".tf"))
+      .map((f) => readFileSync(join(root, f), "utf8"))
+      .join("\n");
+    expect(
+      [...tf.matchAll(/^resource\s+"([^"]+)"\s+"([^"]+)"/gm)].map((m) => `${m[1]}.${m[2]}`),
+    ).toEqual(["aws_iam_policy.policy"]);
+    expect([...tf.matchAll(/^data\s+"/gm)]).toHaveLength(0);
+    expect(tf).toMatch(/^\s*count\s*=\s*var\.create \? 1 : 0/m);
+    expect(tf).toMatch(/variable "create" \{[^}]*default\s*=\s*true/s);
+  });
+
   it("configupgrade: input→want golden pairs, plus the don't-touch negative", () => {
     const root = join(VENDOR, "hashicorp-terraform-configupgrade", "tree");
     expect(existsSync(join(root, "already-upgraded"))).toBe(true);

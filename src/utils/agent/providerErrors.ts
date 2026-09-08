@@ -3,6 +3,15 @@ type ProviderErrorPattern = { regex: RegExp; label: string };
 /** Stable label for the BYOK provider-billing-exhausted classification. */
 const PROVIDER_BILLING_EXHAUSTED_LABEL = "provider billing exhausted";
 
+/**
+ * A SUBSCRIPTION usage window that has run out, which is deliberately NOT
+ * `PROVIDER_BILLING_EXHAUSTED_LABEL`: that label routes to a body whose CTA is
+ * "top up your provider balance", and a capped ChatGPT or Zen plan has no
+ * balance to top up — it resets on its own. This label carries the cause into
+ * the headline and lets the generic body stand.
+ */
+const PROVIDER_USAGE_LIMIT_LABEL = "provider usage limit reached";
+
 // status codes are only treated as provider errors when they are adjacent to
 // a recognised status key. this rejects commit SHAs that happen to contain
 // "429", version strings, file hashes, etc.
@@ -25,6 +34,13 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
     label: PROVIDER_BILLING_EXHAUSTED_LABEL,
   },
   { regex: /spending cap/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
+  // OpenCode Zen / Codex-subscription cap: `AI_APICallError: The usage limit has
+  // been reached`. Its noun is "usage limit" with no "rate", no status code and
+  // no wallet wording, so every pattern here missed it and `lastProviderError`
+  // stayed unset — which suppresses nothing, so the run was reported as "The
+  // model produced no output at all … usually transient; re-running often
+  // succeeds" while the same log held nine of these (upstream #1308).
+  { regex: /\bthe usage limit has been reached\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
   // auth patterns must come BEFORE rate-limit patterns. OpenRouter 401 error
   // payloads carry `x-ratelimit-*` response headers in the dump, and the
   // free-form rate-limit regex below would otherwise win on word-boundary
@@ -184,6 +200,19 @@ export function isRouterKeylimitExhaustedError(text: string): boolean {
  */
 export function isProviderBillingExhausted(text: string): boolean {
   return findProviderErrorMatch(text)?.label === PROVIDER_BILLING_EXHAUSTED_LABEL;
+}
+
+/**
+ * The provider was reached with NO credential at all — the AI SDK's shared
+ * `loadApiKey` refusal, so it is provider-agnostic. NOT `isApiKeyAuthError`,
+ * which is a key we hold being rejected: "rotate your key" names a credential
+ * that does not exist here (upstream #1256).
+ */
+export function isProviderMissingCredential(text: string): boolean {
+  return (
+    /API key is missing\. Pass it using the/i.test(text) ||
+    /Missing Authentication header/i.test(text)
+  );
 }
 
 /**

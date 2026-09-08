@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 
 const repo = { owner: "acme", name: "widget" };
@@ -91,5 +92,95 @@ describe("renderRunError ProviderModelNotFoundError (#816)", () => {
       agentDiagnostic: undefined,
     });
     expect(result.summary).not.toContain("free fallback model is no longer available");
+  });
+});
+
+describe("renderRunError absent credential (upstream #1256)", () => {
+  const raw =
+    "AI_LoadAPIKeyError: OpenAI API key is missing. Pass it using the 'apiKey' parameter or the OPENAI_API_KEY environment variable.";
+
+  it("renders the no-credential CTA on both surfaces, not the rotate-your-key one", () => {
+    const result = renderRunError({ errorMessage: raw, repo, agentDiagnostic: undefined });
+    expect(result.summary).toContain("### ❌ Infraweaver failed");
+    expect(result.summary).toContain("No credential reached the model provider");
+    expect(result.comment).toContain("No credential reached the model provider");
+    expect(result.comment).toContain("/console/acme/widget");
+    expect(result.comment).not.toContain("Rotate the key");
+    expect(result.comment).not.toContain("### ❌ Infraweaver failed");
+  });
+});
+
+describe("renderRunError BYOK setup incomplete (upstream #1306)", () => {
+  const routingSlugRaw =
+    'BEDROCK_MODEL_ID env var is required when the model is set to "bedrock/byok". set it to an AWS Bedrock model ID from the Bedrock console.';
+  const validatorRaw =
+    "Google Vertex AI model selected but required configuration is missing: VERTEX_LOCATION.\n\nadd the missing secret(s)…";
+
+  it("passes the routing-slug refusal through to the PR comment verbatim", () => {
+    const result = renderRunError({
+      errorMessage: routingSlugRaw,
+      repo,
+      agentDiagnostic: undefined,
+    });
+    expect(result.comment).toContain("isn't fully set up yet");
+    expect(result.comment).toContain(routingSlugRaw);
+    expect(result.comment).toContain("/console/acme/widget");
+    expect(result.comment).not.toBe("**Run failed.**");
+  });
+
+  it("passes the per-provider validator message through too", () => {
+    const result = renderRunError({ errorMessage: validatorRaw, repo, agentDiagnostic: undefined });
+    expect(result.comment).toContain("VERTEX_LOCATION");
+    expect(result.summary).toContain("### ❌ Infraweaver failed");
+  });
+
+  it("does not republish text that merely QUOTES a setup error", () => {
+    // a stop hook's own output can quote our message; matching anywhere in the
+    // text would publish everything around it to the customer's PR.
+    const quoted = `stop hook failed (exit code 1): saw "${routingSlugRaw}" in the log, plus 4 KB of private script output`;
+    const result = renderRunError({ errorMessage: quoted, repo, agentDiagnostic: undefined });
+    expect(result.comment).not.toContain("private script output");
+    expect(result.comment).toContain("Run failed");
+  });
+});
+
+describe("renderRunError hang explanation (upstream #1183, #1258)", () => {
+  const diagnostic = (overrides: Partial<AgentDiagnostic>): AgentDiagnostic => ({
+    label: "Infraweaver",
+    recentStderr: [],
+    lastProviderError: undefined,
+    eventCount: 3,
+    ...overrides,
+  });
+
+  it("keeps the hang body in the comment when ANY provider error explains it", () => {
+    const result = renderRunError({
+      errorMessage: "activity timeout: no output for 302s",
+      repo,
+      agentDiagnostic: diagnostic({ lastProviderError: "rate limited", sawModelOutput: true }),
+    });
+    expect(result.comment).toContain("likely cause: `rate limited`");
+    expect(result.comment).not.toContain("Run failed.");
+  });
+
+  it("treats a provider that never returned a first token as explained", () => {
+    const result = renderRunError({
+      errorMessage: "activity timeout: no output for 120s",
+      repo,
+      agentDiagnostic: diagnostic({ sawModelOutput: false, idleSec: 120 }),
+    });
+    expect(result.comment).toContain("produced no output at all before the stall");
+    expect(result.comment).not.toContain("Run failed.");
+  });
+
+  it("still collapses an unexplained hang to the one-liner", () => {
+    const result = renderRunError({
+      errorMessage: "activity timeout: no output for 302s",
+      repo,
+      agentDiagnostic: diagnostic({ sawModelOutput: true, idleSec: 302 }),
+    });
+    expect(result.summary).toContain("stopped emitting events for 302s");
+    expect(result.comment).toContain("Run failed.");
+    expect(result.comment).not.toContain("stopped emitting events");
   });
 });

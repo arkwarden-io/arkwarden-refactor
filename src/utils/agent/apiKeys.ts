@@ -23,6 +23,41 @@ import { getApiUrl } from "#app/utils/cloud/apiUrl";
 
 /** marker prefix on the throw message for the catch-side reclassification path */
 const MISSING_KEY_MARKER = "no API key found";
+/** shared sentence in the routing-slug throws of `resolveSlug` (utils/agent/agent.ts). */
+export const BYOK_SLUG_MARKER = "env var is required when the model is set to";
+/** shared sentence in the three `validate*Setup` throws below. */
+const BYOK_CONFIG_MARKER = "selected but required configuration is missing:";
+
+/**
+ * What an owned setup error looks like from character zero: an ALL-CAPS env var
+ * name before the slug marker, or a capitalised provider name (up to four words,
+ * for `Google Vertex AI model`) before the config marker. Neither marker contains
+ * a regex metacharacter, so both interpolate literally.
+ */
+const BYOK_SETUP_PATTERN = new RegExp(
+  `^(?:[A-Z][A-Z0-9_]+ ${BYOK_SLUG_MARKER}|[A-Z][\\w-]*(?: [\\w-]+){0,3} ${BYOK_CONFIG_MARKER})`,
+);
+
+/**
+ * A BYOK provider setup is incomplete, at either of the two points that catch it:
+ * `resolveSlug` refusing a routing slug whose backing env var is unset, and the
+ * per-provider `validate*Setup` check that runs once the slug resolves. All six
+ * messages already name what is missing, the remedy and a docs page, so the
+ * renderer passes them through rather than rewriting them. Before this they
+ * matched no branch at all, and `renderRunError` writes `errorMessage` to the job
+ * summary but not to the comment — so the answer existed on every one of these
+ * runs and the customer's PR comment read `Run failed.` (upstream #1306).
+ *
+ * Matched from character zero rather than searched anywhere in the text, because
+ * a match publishes the WHOLE message verbatim to a customer's PR and
+ * `errorMessage` is not always ours: `postRun` builds one out of a repo's own
+ * stop-hook output, which is arbitrary text the customer's script printed. A
+ * message that merely CONTAINS one of these errors is something quoting us, and
+ * passing it through would republish everything around it.
+ */
+export function isByokSetupError(text: string): boolean {
+  return BYOK_SETUP_PATTERN.test(text);
+}
 
 /** Markdown body used for both the thrown error and the formatted PR comment summary. */
 function buildMissingApiKeyError(params: { owner: string; name: string }): string {
@@ -43,7 +78,7 @@ function buildBedrockSetupError(params: {
 }): string {
   const githubSecretsUrl = `https://github.com/${params.owner}/${params.name}/settings/secrets/actions`;
 
-  return `Bedrock model selected but required configuration is missing: ${params.missing.join(", ")}.
+  return `Bedrock model ${BYOK_CONFIG_MARKER} ${params.missing.join(", ")}.
 
 add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then reference them in your workflow's \`env:\` block:
 
@@ -59,7 +94,7 @@ for full setup instructions, see ${DOC_LINKS.bedrock}`;
 function buildVertexSetupError(params: { owner: string; name: string; missing: string[] }): string {
   const githubSecretsUrl = `https://github.com/${params.owner}/${params.name}/settings/secrets/actions`;
 
-  return `Google Vertex AI model selected but required configuration is missing: ${params.missing.join(", ")}.
+  return `Google Vertex AI model ${BYOK_CONFIG_MARKER} ${params.missing.join(", ")}.
 
 add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then reference them in your workflow's \`env:\` block:
 
@@ -78,7 +113,7 @@ function buildOpenAiCompatibleSetupError(params: {
 }): string {
   const githubSecretsUrl = `https://github.com/${params.owner}/${params.name}/settings/secrets/actions`;
 
-  return `OpenAI-compatible endpoint selected but required configuration is missing: ${params.missing.join(", ")}.
+  return `OpenAI-compatible endpoint ${BYOK_CONFIG_MARKER} ${params.missing.join(", ")}.
 
 add the missing secret(s) to your GitHub repository at ${githubSecretsUrl}, then reference them in your workflow's \`env:\` block:
 
@@ -236,13 +271,22 @@ export function validateAgentApiKey(params: {
     // setup validator — `opencode models` doesn't help here because the
     // Bedrock/Vertex provider plugins need region/location/model-id wired
     // through env regardless of CLI-side auth.
+    // both sentinels are checked, because `resolveSlug` returns the env var's
+    // value verbatim — so a slash-less model matching NEITHER did not come from
+    // a routing slug at all. It is an unknown slug `resolveModel` passed through
+    // (having already warned "agent will auto-select"), and answering that with
+    // "Bedrock model selected but required configuration is missing" is advice
+    // about a provider the user never picked. Falling through sends it to the
+    // ordinary checks below (upstream #1306).
     if (!params.model.includes("/")) {
       if (matchesRouteSentinel(VERTEX_MODEL_ID_ENV, params.model)) {
         validateVertexSetup({ owner: params.owner, name: params.name });
         return;
       }
-      validateBedrockSetup({ owner: params.owner, name: params.name });
-      return;
+      if (matchesRouteSentinel(BEDROCK_MODEL_ID_ENV, params.model)) {
+        validateBedrockSetup({ owner: params.owner, name: params.name });
+        return;
+      }
     }
 
     if (params.agent.name === "opencode") {

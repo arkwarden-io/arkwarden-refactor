@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   formatApiKeyErrorSummary,
   isApiKeyAuthError,
+  isByokSetupError,
   validateAgentApiKey,
 } from "#app/utils/agent/apiKeys";
 
@@ -184,6 +185,53 @@ describe("validateAgentApiKey — Bedrock routing", () => {
         model: "eu.anthropic.claude-opus-4-6-v1",
       }),
     ).toThrow("AWS_BEARER_TOKEN_BEDROCK");
+  });
+
+  // a slash-less model matching NEITHER sentinel did not come from a routing
+  // slug — it is an unknown slug resolveModel passed through, and "Bedrock model
+  // selected but…" is advice about a provider the user never picked.
+  it("does not give Bedrock advice for a slash-less model that matches no sentinel", () => {
+    expect(() =>
+      validateAgentApiKey({
+        ...params,
+        model: "not-a-real-slug",
+      }),
+    ).toThrow(/no API key found/);
+    expect(() =>
+      validateAgentApiKey({
+        ...params,
+        model: "not-a-real-slug",
+      }),
+    ).not.toThrow(/Bedrock model/);
+  });
+});
+
+describe("isByokSetupError", () => {
+  const slugRefusal =
+    'VERTEX_MODEL_ID env var is required when the model is set to "vertex/byok". set it…';
+  const validator = "Bedrock model selected but required configuration is missing: AWS_REGION.";
+
+  it("matches both setup layers from character zero", () => {
+    expect(isByokSetupError(slugRefusal)).toBe(true);
+    expect(isByokSetupError(validator)).toBe(true);
+    expect(
+      isByokSetupError("Google Vertex AI model selected but required configuration is missing: X."),
+    ).toBe(true);
+    expect(
+      isByokSetupError(
+        "OpenAI-compatible endpoint selected but required configuration is missing: X.",
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects text that merely contains a setup error", () => {
+    expect(isByokSetupError(`stop hook failed: ${slugRefusal}`)).toBe(false);
+    expect(isByokSetupError(`  ${validator}`)).toBe(false);
+  });
+
+  it("rejects unrelated errors", () => {
+    expect(isByokSetupError("no API key found")).toBe(false);
+    expect(isByokSetupError("Invalid API key")).toBe(false);
   });
 });
 

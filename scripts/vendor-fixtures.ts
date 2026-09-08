@@ -15,13 +15,14 @@
  * SHA-256 per file, which makes "unmodified" CHECKABLE rather than asserted —
  * `provenance.test.ts` verifies every hash on every run.
  *
- * Licence posture: this batch is MIT and MPL-2.0 only. MIT is satisfied by
- * shipping the upstream LICENSE; MPL-2.0 is file-level copyleft that imposes
+ * Licence posture: MIT, MPL-2.0 and one Apache-2.0 source. MIT and Apache-2.0
+ * are satisfied by shipping the upstream LICENSE (the Apache source ships no
+ * NOTICE, so §4(d) is a non-event); MPL-2.0 is file-level copyleft that imposes
  * nothing on a private tree and requires notices be preserved, which is exactly
  * what "copy verbatim, keep the LICENSE" does. Apache-2.0 §4(b) — the clause
  * that would require a per-file "this file was changed" statement — does not
- * arise: no Apache source here, and nothing is changed. If an Apache-2.0 source
- * is ever added AND modified, that clause has to be handled then.
+ * arise: nothing is changed. If an Apache-2.0 source is ever MODIFIED, that
+ * clause has to be handled then.
  *
  * Usage: `node scripts/vendor-fixtures.ts [id ...]`  (no args = every source)
  */
@@ -111,6 +112,19 @@ const SOURCES: Source[] = [
     include: (p) => p.startsWith("moved_"),
     omitted:
       "the other ~45 scenario directories — they exercise plan rendering of value types, not move semantics.",
+  },
+  {
+    id: "terraform-aws-modules-terraform-aws-iam",
+    owner: "terraform-aws-modules",
+    repo: "terraform-aws-iam",
+    commit: "ba3fd6ded6911e0454092147fe3704171cc05e00",
+    ref: "tag v6.8.1",
+    upstreamPath: "modules/iam-policy",
+    spdx: "Apache-2.0",
+    licensePath: "LICENSE",
+    purpose:
+      "The M-C positive case: the one public registry module surveyed that can reach zero-change on adoption — a single aws_iam_policy behind count = var.create ? 1 : 0, no default extras, no data sources. mc-02 adopts it from the registry at exactly this version; this copy pins what that version's body IS, so a drift in the registry artefact is distinguishable from a drift in the engine.",
+    omitted: "nothing from this subtree.",
   },
 ];
 

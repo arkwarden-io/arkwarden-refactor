@@ -8,8 +8,10 @@ import { BOT_EMAIL, BOT_LOGIN, PRODUCT_SLUG } from "#app/brand";
 import type { ShellPermission } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
+import * as core from "#app/utils/github/ghaCore";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 import { isInsideDocker } from "#app/utils/globals";
+import { TEMP_DIR_STATE_KEY } from "#app/utils/setup/tempDirCleanup";
 
 export interface SetupOptions {
   tempDir: string;
@@ -21,6 +23,11 @@ export interface SetupOptions {
 export function createTempDirectory(): string {
   const sharedTempDir = mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-`));
   process.env.INFRAWEAVER_TEMP_DIR = sharedTempDir;
+  // Hand the path to the `post:` hook so it can delete the directory. The env
+  // var alone is not enough: `post:` runs in a separate node process, so it
+  // never sees a `process.env` mutation made here. `$GITHUB_STATE` survives
+  // that boundary and is explicitly preserved by `wipeRunnerLeakSurface()`.
+  core.saveState(TEMP_DIR_STATE_KEY, sharedTempDir);
   log.info(`» created temp dir at ${sharedTempDir}`);
   return sharedTempDir;
 }
@@ -306,6 +313,14 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
   // in $git() calls. this prevents token leakage to git hooks and subprocesses.
   const originUrl = `https://github.com/${params.owner}/${params.name}.git`;
   $("git", ["remote", "set-url", "origin", originUrl], { cwd: repoDir });
+
+  // `set-url` writes remote.origin.url only, but push_branch reads `get-url --push`,
+  // which prefers a pre-existing remote.origin.pushurl and honours
+  // url.*.pushInsteadOf from the runner's global config. --replace-all is exit-0
+  // for absent, single- and multi-valued.
+  $("git", ["config", "--local", "--replace-all", "remote.origin.pushurl", originUrl], {
+    cwd: repoDir,
+  });
 
   // initialize pushUrl to base repo - may be updated by checkout_pr for fork PRs
   params.toolState.pushUrl = originUrl;

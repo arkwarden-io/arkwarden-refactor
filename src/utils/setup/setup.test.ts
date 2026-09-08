@@ -1,5 +1,5 @@
 import { execFileSync, execSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "@infraweaver-io/sandbox/shell";
@@ -215,6 +215,31 @@ describe("createTempDirectory", () => {
       rmSync(dir, { recursive: true, force: true });
       if (saved === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
       else process.env.INFRAWEAVER_TEMP_DIR = saved;
+    }
+  });
+
+  // the `post:` hook is a separate node process and never sees the env var
+  // mutation above — `$GITHUB_STATE` is the only channel that reaches it.
+  it("hands the path to the post hook via $GITHUB_STATE", () => {
+    const savedEnv = process.env.INFRAWEAVER_TEMP_DIR;
+    const savedState = process.env.GITHUB_STATE;
+    const stateDir = mkdtempSync(join(tmpdir(), "iw-state-"));
+    const stateFile = join(stateDir, "state");
+    writeFileSync(stateFile, "");
+    process.env.GITHUB_STATE = stateFile;
+    let dir: string | undefined;
+    try {
+      dir = createTempDirectory();
+      const state = readFileSync(stateFile, "utf8");
+      expect(state).toMatch(/^infraweaver_temp_dir<<ghadelimiter_/m);
+      expect(state).toContain(`\n${dir}\n`);
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+      rmSync(stateDir, { recursive: true, force: true });
+      if (savedEnv === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
+      else process.env.INFRAWEAVER_TEMP_DIR = savedEnv;
+      if (savedState === undefined) delete process.env.GITHUB_STATE;
+      else process.env.GITHUB_STATE = savedState;
     }
   });
 });
@@ -453,6 +478,19 @@ describe("setupGit (mocked git)", () => {
     expect($).toHaveBeenCalledWith("git", ["config", "--local", "credential.helper", ""], {
       cwd: process.cwd(),
     });
+    // push_branch reads `get-url --push`, which a runner-wide url.*.pushInsteadOf
+    // rewrites unless the push URL is pinned explicitly.
+    expect($).toHaveBeenCalledWith(
+      "git",
+      [
+        "config",
+        "--local",
+        "--replace-all",
+        "remote.origin.pushurl",
+        "https://github.com/acme/repo.git",
+      ],
+      { cwd: process.cwd() },
+    );
     expect(params.toolState.pushUrl).toBe("https://github.com/acme/repo.git");
     expect(params.toolState.initialHead).toEqual({
       kind: "branch",

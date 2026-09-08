@@ -6,10 +6,12 @@
 // auth.json during the run, the refreshed token must land back in Infraweaver
 // even when the main step died unexpectedly.
 //
-// Two jobs, both of which must survive the main step dying:
+// Three jobs, all of which must survive the main step dying:
 //   - the Codex credential write-back (`#app/utils/agent/codexWriteback`)
 //   - closing the run's activity trail when the main step never got to
 //     (`#app/utils/cloud/runTerminalStatus`)
+//   - removing the run's shared temp dir, which otherwise accumulates one
+//     checkout per run on a self-hosted runner (`#app/utils/setup/tempDirCleanup`)
 // Each lives in its own module so the work stays importable and testable without
 // running the hook as a side effect.
 //
@@ -20,11 +22,13 @@
 import { runCodexWriteback } from "#app/utils/agent/codexWriteback";
 import { reportTerminalStatus } from "#app/utils/cloud/runTerminalStatus";
 import * as core from "#app/utils/github/ghaCore";
+import { cleanupTempDir } from "#app/utils/setup/tempDirCleanup";
 
 // Independent and unordered: neither depends on the other, and one failing must
 // not skip the other. `allSettled` (not `all`) is what guarantees that — a
 // rejected write-back would otherwise swallow the terminal report, which is
-// exactly the run that most needs it.
+// exactly the run that most needs it. The temp-dir removal runs LAST so nothing
+// the other two read can be pulled out from under them.
 void Promise.allSettled([
   runCodexWriteback().catch((err) => {
     core.warning(`codex post-hook: unexpected error — ${err}`);
@@ -32,4 +36,4 @@ void Promise.allSettled([
   reportTerminalStatus().catch((err) => {
     core.warning(`terminal post-hook: unexpected error — ${err}`);
   }),
-]);
+]).finally(cleanupTempDir);

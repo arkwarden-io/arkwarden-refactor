@@ -103,6 +103,7 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
       "#app/utils/agent/codexWriteback",
       "#app/utils/cloud/runTerminalStatus",
       "#app/utils/github/ghaCore",
+      "#app/utils/setup/tempDirCleanup",
     ]);
   });
 

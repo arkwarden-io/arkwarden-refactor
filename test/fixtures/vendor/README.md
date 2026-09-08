@@ -33,9 +33,9 @@ The plan called for per-file SPDX headers. We record provenance in `PROVENANCE.t
 2. It cannot be applied consistently — `plan.json` and `terraform.tfstate` cannot carry a comment.
 3. A hash makes "unmodified" **checkable**. A header only asserts it.
 
-Apache-2.0 §4(b) — the clause requiring a per-file "this file was changed" statement — does not arise here: this batch is MIT and MPL-2.0 only, and nothing is changed. If an Apache-2.0 source is ever vendored **and modified**, that clause must be handled at that point.
+Apache-2.0 §4(b) — the clause requiring a per-file "this file was changed" statement — does not arise here: nothing is changed. The one Apache-2.0 source (`terraform-aws-modules-terraform-aws-iam`) is copied verbatim, and upstream ships no `NOTICE` file, so §4(d) is a non-event too. If an Apache-2.0 source is ever vendored **and modified**, §4(b) must be handled at that point.
 
-MIT is satisfied by shipping the upstream `LICENSE`. MPL-2.0 is file-level copyleft that imposes nothing on the surrounding tree and requires notices be preserved — which verbatim copying plus the `LICENSE` does.
+MIT and Apache-2.0 are satisfied by shipping the upstream `LICENSE`. MPL-2.0 is file-level copyleft that imposes nothing on the surrounding tree and requires notices be preserved — which verbatim copying plus the `LICENSE` does.
 
 ## What is here, and what each proves
 
@@ -45,6 +45,7 @@ MIT is satisfied by shipping the upstream `LICENSE`. MPL-2.0 is file-level copyl
 | `hashicorp-terraform-configupgrade` | `configs/configupgrade/testdata` @ **tag v0.12.31** | MPL-2.0 | The reference implementation's own HCL1→HCL2 conformance suite — `input/`→`want/` golden pairs whose names map onto the M-D rules, plus `already-upgraded/` as a don't-touch negative. **Pinned at the tag because the directory was deleted in v0.13**, and because v0.12.31 predates the BUSL relicence (the boundary is v1.6.0) |
 | `hashicorp-terraform-json` | `testdata/no_changes` | MPL-2.0 | The only public full quad: `.tf` + state + an all-no-op plan. It ships a **deliberate trap** — 8 `create` actions in `output_changes` against 6 resources that are all `no-op`. Confirmed present. A no-op check that reads outputs as infrastructure change fails here, which is the point |
 | `opentofu-opentofu-moved` | `testing/equivalence-tests/outputs/moved_*` | MPL-2.0 | Move semantics under a usable licence: `moved_simple`, `moved_with_drift`, `moved_with_refresh_only`, `moved_with_update` — the assertions behind "a relocated resource carries `previous_address`", which is what separates a clean move from the engine having done nothing |
+| `terraform-aws-modules-terraform-aws-iam` | `modules/iam-policy` @ **tag v6.8.1** | Apache-2.0 | The M-C positive case, `mc-02`. One `aws_iam_policy` behind `count = var.create ? 1 : 0`, no data source, no companion resource at default settings — the only registry module surveyed whose adoption can be a pure state move. `mc-02` fetches it from the registry at `init`; this copy is the reference for what `6.8.1` IS, so a drift in the registry artefact is distinguishable from a drift in the engine. `provenance.test.ts` pins the one-resource / `create`-gated shape |
 
 ## Deliberate omissions
 

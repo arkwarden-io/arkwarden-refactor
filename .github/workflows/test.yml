@@ -164,9 +164,10 @@ jobs:
           key: tf-plugins-${{ runner.os }}-${{ hashFiles('test/fixtures/**/*.tf') }}
           restore-keys: tf-plugins-${{ runner.os }}-
 
-      # O2 (configuration fidelity), O1 (state-move safety) and I2 (the tfautomv
-      # cross-check). All three refuse to skip silently: with the flag set and a
-      # binary missing, they throw.
+      # O2 (configuration fidelity), O1 (state-move safety), I2 (the tfautomv
+      # cross-check) and the M-B resolution half (a real `init` against a bare
+      # git repo built at test time). All four refuse to skip silently: with the
+      # flag set and a binary missing, they throw.
       #
       # `--no-file-parallelism` is load-bearing, not tidiness. Terraform's plugin
       # cache is not concurrency-safe, so two `terraform init` processes sharing
@@ -180,7 +181,7 @@ jobs:
           TF_PLUGIN_CACHE_DIR: ~/.terraform.d/plugin-cache
         run: |
           mkdir -p ~/.terraform.d/plugin-cache
-          npx vitest run --no-file-parallelism test/harness/plan.test.ts test/harness/tfautomv.test.ts
+          npx vitest run --no-file-parallelism test/harness/plan.test.ts test/harness/tfautomv.test.ts test/harness/gitResolution.test.ts
 
       # The state fixtures are generated, so they can drift from the trees they
       # claim to represent — and a state that has drifted makes O1 prove nothing.

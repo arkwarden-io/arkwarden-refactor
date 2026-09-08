@@ -3,8 +3,41 @@ import {
   extractProviderId,
   findProviderErrorMatch,
   isProviderBillingExhausted,
+  isProviderMissingCredential,
   isRouterKeylimitExhaustedError,
 } from "#app/utils/agent/providerErrors";
+
+describe("subscription usage cap (upstream #1308)", () => {
+  const zenCap =
+    'ERROR providerID=opencode modelID=gpt-5.6-sol error={"name":"AI_APICallError","message":"The usage limit has been reached"}';
+
+  it("classifies the Zen / Codex-subscription cap as a usage limit, not billing", () => {
+    expect(detectProviderError(zenCap)).toBe("provider usage limit reached");
+    // a capped plan has no balance to top up — it must NOT route to the
+    // "top up your provider balance" body.
+    expect(isProviderBillingExhausted(zenCap)).toBe(false);
+  });
+
+  it("is not tripped by a rate-limit message that merely mentions a limit", () => {
+    expect(detectProviderError("rate_limit_exceeded: try again later")).toBe("rate limited");
+  });
+});
+
+describe("isProviderMissingCredential (upstream #1256)", () => {
+  it("matches the AI SDK's provider-agnostic loadApiKey refusal", () => {
+    expect(
+      isProviderMissingCredential(
+        "AI_LoadAPIKeyError: OpenAI API key is missing. Pass it using the 'apiKey' parameter or the OPENAI_API_KEY environment variable.",
+      ),
+    ).toBe(true);
+    expect(isProviderMissingCredential("401 Missing Authentication header")).toBe(true);
+  });
+
+  it("does not match a REJECTED key — that is isApiKeyAuthError's job", () => {
+    expect(isProviderMissingCredential("Invalid API key · Fix external API key")).toBe(false);
+    expect(isProviderMissingCredential("authentication_error: Invalid bearer token")).toBe(false);
+  });
+});
 
 describe("detectProviderError", () => {
   describe("false positives previously seen in production", () => {

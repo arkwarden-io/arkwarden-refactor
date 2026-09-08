@@ -692,4 +692,28 @@ describe("runPostRunRetryLoop", () => {
     expect(resume).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
   });
+
+  // the summary gate exists to refresh a snapshot file; its resume turn
+  // narrates that and must not replace the answer the run already produced.
+  it("keeps the pre-resume output when a summary-stale-only resume succeeds", async () => {
+    const filePath = join(tempDir, "summary-loop-output.md");
+    writeFileSync(filePath, "seed content");
+    const resume = vi.fn<ResumeFn>(async () => ({
+      success: true,
+      output: "The summary has been updated successfully.",
+    }));
+    const result = await runPostRunRetryLoop({
+      ctx: makeCtx({
+        selectedMode: "Plan",
+        hadProgressComment: false,
+        summaryFilePath: filePath,
+        summarySeed: "seed content",
+      }),
+      initialResult: { success: true, output: "task output" },
+      initialUsage: undefined,
+      resume,
+    });
+    expect(result.success).toBe(true);
+    expect(result.output).toBe("task output");
+  });
 });
