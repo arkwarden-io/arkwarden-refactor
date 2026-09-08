@@ -12,12 +12,12 @@ describe("deriveSubagentModels", () => {
 
   describe("anthropic family — opus → sonnet", () => {
     it("direct anthropic opus", () => {
-      expect(deriveSubagentModels("anthropic/claude-opus-4-8")).toEqual({
+      expect(deriveSubagentModels("anthropic/claude-opus-5")).toEqual({
         reviewer: "anthropic/claude-sonnet-5",
       });
     });
     it("opencode-vendored opus stays on opencode prefix", () => {
-      expect(deriveSubagentModels("opencode/claude-opus-4-8")).toEqual({
+      expect(deriveSubagentModels("opencode/claude-opus-5")).toEqual({
         reviewer: "opencode/claude-sonnet-5",
       });
     });
@@ -25,7 +25,7 @@ describe("deriveSubagentModels", () => {
       // both the anthropic alias and the opencode alias have the same
       // openRouterResolve. first-match-wins by alias declaration order
       // (anthropic declared first in providers).
-      expect(deriveSubagentModels("openrouter/anthropic/claude-opus-4.8")).toEqual({
+      expect(deriveSubagentModels("openrouter/anthropic/claude-opus-5")).toEqual({
         reviewer: "openrouter/anthropic/claude-sonnet-5",
       });
     });
@@ -39,29 +39,35 @@ describe("deriveSubagentModels", () => {
   });
 
   describe("openai family", () => {
-    it("gpt-pro → gpt (direct)", () => {
-      expect(deriveSubagentModels("openai/gpt-5.5-pro")).toEqual({ reviewer: "openai/gpt-5.5" });
+    it("gpt-astra → gpt-sol (direct)", () => {
+      expect(deriveSubagentModels("openai/gpt-6-astra")).toEqual({ reviewer: "openai/gpt-5.6-sol" });
     });
-    it("gpt → gpt-5.4 (direct)", () => {
-      expect(deriveSubagentModels("openai/gpt-5.5")).toEqual({ reviewer: "openai/gpt-5.4" });
+    it("gpt-pro → gpt-sol (direct)", () => {
+      expect(deriveSubagentModels("openai/gpt-5.5-pro")).toEqual({ reviewer: "openai/gpt-5.6-sol" });
     });
-    it("gpt → gpt-5.4 (opencode-vendored)", () => {
-      expect(deriveSubagentModels("opencode/gpt-5.5")).toEqual({ reviewer: "opencode/gpt-5.4" });
+    it("gpt-sol → gpt-terra (direct)", () => {
+      expect(deriveSubagentModels("openai/gpt-5.6-sol")).toEqual({ reviewer: "openai/gpt-5.6-terra" });
     });
-    it("gpt-pro → gpt (openrouter)", () => {
+    it("gpt-sol → gpt-terra (opencode-vendored)", () => {
+      expect(deriveSubagentModels("opencode/gpt-5.6-sol")).toEqual({
+        reviewer: "opencode/gpt-5.6-terra",
+      });
+    });
+    it("gpt-pro → gpt-sol (openrouter)", () => {
       expect(deriveSubagentModels("openrouter/openai/gpt-5.5-pro")).toEqual({
-        reviewer: "openrouter/openai/gpt-5.5",
+        reviewer: "openrouter/openai/gpt-5.6-sol",
       });
     });
-    it("gpt → gpt-5.4 (openrouter)", () => {
-      expect(deriveSubagentModels("openrouter/openai/gpt-5.5")).toEqual({
-        reviewer: "openrouter/openai/gpt-5.4",
+    it("gpt-sol → gpt-terra (openrouter)", () => {
+      expect(deriveSubagentModels("openrouter/openai/gpt-5.6-sol")).toEqual({
+        reviewer: "openrouter/openai/gpt-5.6-terra",
       });
     });
-    it("gpt-5.4 itself (the hidden subagent target) has no further downshift", () => {
+    it("gpt-terra (the subagent target) has no further downshift", () => {
+      expect(deriveSubagentModels("openai/gpt-5.6-terra")).toEqual({ reviewer: undefined });
+    });
+    it("the folded-forward pre-5.6 tiers carry no subagent of their own", () => {
       expect(deriveSubagentModels("openai/gpt-5.4")).toEqual({ reviewer: undefined });
-    });
-    it("gpt-mini has no downshift", () => {
       expect(deriveSubagentModels("openai/gpt-5.4-mini")).toEqual({ reviewer: undefined });
     });
   });

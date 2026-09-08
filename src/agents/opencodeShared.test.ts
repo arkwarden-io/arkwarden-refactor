@@ -37,9 +37,9 @@ describe("autoSelectModel", () => {
   it("picks the preferred catalog hit whose credential is present", () => {
     process.env.ANTHROPIC_API_KEY = "sk-ant";
     mocks.getAuthorizedModels.mockReturnValue(
-      new Set(["anthropic/claude-opus-4-8", "anthropic/claude-sonnet-4-6"]),
+      new Set(["anthropic/claude-opus-5", "anthropic/claude-sonnet-4-6"]),
     );
-    expect(autoSelectModel()).toBe("anthropic/claude-opus-4-8");
+    expect(autoSelectModel()).toBe("anthropic/claude-opus-5");
   });
 
   // `opencode models` lists a provider's catalog whether or not the run holds
@@ -48,7 +48,7 @@ describe("autoSelectModel", () => {
   it("skips a catalog hit with no credential in favour of one we can serve", () => {
     process.env.ANTHROPIC_API_KEY = "sk-ant";
     mocks.getAuthorizedModels.mockReturnValue(new Set(["xai/grok-4.3"]));
-    expect(autoSelectModel()).toBe("anthropic/claude-opus-4-8");
+    expect(autoSelectModel()).toBe("anthropic/claude-opus-5");
   });
 
   // `opencode models` can exit 0 having printed only an alphabetical PREFIX of
@@ -56,7 +56,7 @@ describe("autoSelectModel", () => {
   it("falls back to a credentialed alias when the truncated catalog lists none", () => {
     process.env.OPENAI_API_KEY = "sk-openai";
     mocks.getAuthorizedModels.mockReturnValue(new Set(["zzz/not-an-alias"]));
-    expect(autoSelectModel()).toBe("openai/gpt-5.5");
+    expect(autoSelectModel()).toBe("openai/gpt-5.6-sol");
   });
 
   it("never picks a routing sentinel or a deprecated alias", () => {

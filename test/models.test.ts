@@ -15,10 +15,12 @@ import { describe, expect, it } from "vitest";
 
 // models that have no OpenRouter equivalent and require BYOK.
 // add a model here ONLY when it genuinely doesn't exist on both models.dev and OpenRouter.
-// claude-fable: OpenRouter serves anthropic/claude-fable-5, but models.dev's
-// OpenRouter mirror hasn't indexed it yet (shipped 2026-06-09) — the catalog
-// drift gate can't validate an openRouterResolve until it does.
-const BYOK_ONLY_MODELS = new Set(["anthropic/claude-fable"]);
+const BYOK_ONLY_MODELS = new Set<string>([]);
+
+// providers whose every alias is BYOK-only BY DESIGN: a gateway pick (Vercel AI
+// Gateway) has no Router path on purpose — silently rerouting it over the Router
+// proxy would bill the wallet for traffic the user pointed at their own gateway.
+const BYOK_ONLY_PROVIDERS = new Set(["vercel"]);
 
 describe("openRouterResolve completeness", () => {
   for (const alias of modelAliases) {
@@ -28,6 +30,7 @@ describe("openRouterResolve completeness", () => {
     // from a per-run env var.
     if (alias.routing) continue;
     if (BYOK_ONLY_MODELS.has(alias.slug)) continue;
+    if (BYOK_ONLY_PROVIDERS.has(alias.provider)) continue;
     it(`${alias.slug} has openRouterResolve`, () => {
       expect(
         alias.openRouterResolve,
