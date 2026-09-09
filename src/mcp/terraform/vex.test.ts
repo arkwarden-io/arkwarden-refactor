@@ -9,6 +9,7 @@ import {
   CYCLONEDX_SPEC_VERSION,
   vexAnalysisState,
 } from "#app/mcp/terraform/vex";
+import packageJson from "#package.json" with { type: "json" };
 
 function concern(partial: Partial<Concern> = {}): Concern {
   return {
@@ -213,5 +214,139 @@ describe("buildVexDocument — secrets never enter the VEX (LLM02)", () => {
       generatedAt: "2026-01-01T00:00:00.000Z",
     });
     expect(JSON.stringify(doc)).not.toContain("opaque-value-here");
+  });
+});
+
+type Subject = Parameters<typeof buildVexDocument>[0]["subject"];
+
+/**
+ * The honesty note, verbatim: it is the one place the document itself tells a
+ * downstream VEX consumer what the statuses do and do not mean, so it is pinned
+ * as text rather than as a shape.
+ */
+const HONESTY_NOTE =
+  "Indicative, scanner-derived VEX from a deterministic rule-pack — statuses are code-verified " +
+  "only. `not_affected` is never emitted: an unfired control is a coverage gap, not a clearance.";
+
+describe("buildVexDocument — document metadata", () => {
+  it("stamps the timestamp, the emitting tool and the honesty note", () => {
+    const d = doc([concern()]);
+    expect(d.version).toBe(1);
+    expect(d.metadata.timestamp).toBe(WHEN);
+    expect(d.metadata.tools).toEqual({
+      components: [{ type: "application", name: "infraweaver", version: "0.3.0" }],
+    });
+    expect(d.metadata.properties[0]).toEqual({
+      name: "infraweaver:honesty",
+      value: HONESTY_NOTE,
+    });
+  });
+
+  it("defaults the tool version to this package's version", () => {
+    const d = buildVexDocument({ concerns: [concern()], subject: SUBJECT, generatedAt: WHEN });
+    expect(d.metadata.tools.components[0]?.version).toBe(packageJson.version);
+  });
+
+  it("identifies the scanned workspace as the subject component", () => {
+    expect(doc([concern()]).metadata.component).toEqual({
+      type: "application",
+      "bom-ref": "infraweaver:workspace",
+      name: "acme/infra@main",
+    });
+  });
+
+  it("names the subject repo@ref, repo alone, or the scanned directory", () => {
+    const name = (subject: Subject) =>
+      buildVexDocument({ concerns: [], subject, generatedAt: WHEN }).metadata.component.name;
+    expect(name({ scanned_dir: "/repo", repo: "acme/infra", ref: "main" })).toBe("acme/infra@main");
+    expect(name({ scanned_dir: "/repo", repo: "acme/infra" })).toBe("acme/infra");
+    expect(name({ scanned_dir: "/work/tf" })).toBe("/work/tf");
+  });
+
+  it("pins the serial number and the vulnerability bom-ref to their seeds", () => {
+    // Both are name-based ids over `<commit>|<generatedAt>`; a consumer that has
+    // already ingested this document re-identifies it by these values.
+    const d = doc([concern()]);
+    expect(d.serialNumber).toBe("urn:uuid:ab4fe979-7352-5603-ac74-3a99ac92e210");
+    expect(d.vulnerabilities[0]?.["bom-ref"]).toBe("c83c05a2-2b5f-52ea-8ba9-1097bcdbf657");
+  });
+
+  it("re-identifies the document when only the commit changes", () => {
+    const serial = (subject: Subject) =>
+      buildVexDocument({ concerns: [concern()], subject, generatedAt: WHEN }).serialNumber;
+    expect(serial({ scanned_dir: "/repo", commit: "aaaaaaa" })).not.toBe(
+      serial({ scanned_dir: "/repo", commit: "bbbbbbb" }),
+    );
+    // and falls back to the scanned directory when there is no commit
+    expect(serial({ scanned_dir: "/one" })).not.toBe(serial({ scanned_dir: "/two" }));
+  });
+});
+
+describe("buildVexDocument — file components", () => {
+  it("strips only a LEADING ./ from the path", () => {
+    const file = "modules/./networking/main.tf";
+    const d = doc([concern({ location: { file, line: 3 } })]);
+    expect(d.components[0]?.name).toBe(file);
+    expect(d.vulnerabilities[0]?.properties).toContainEqual({
+      name: "infraweaver:file",
+      value: file,
+    });
+  });
+
+  it("emits one component per distinct file, sorted by name", () => {
+    const d = doc([
+      concern({ id: "z", location: { file: "zone.tf", line: 1 } }),
+      concern({ id: "a", location: { file: "alarms.tf", line: 2 } }),
+    ]);
+    expect(d.components.map((c) => c.name)).toEqual(["alarms.tf", "zone.tf"]);
+  });
+
+  it("collapses two concerns in the same file onto one component", () => {
+    const d = doc([
+      concern({ id: "one", evidence: "bucket is unencrypted at rest" }),
+      concern({ id: "two", evidence: "bucket has no access logging" }),
+    ]);
+    expect(d.vulnerabilities).toHaveLength(2);
+    expect(d.components).toEqual([{ type: "file", "bom-ref": "file:main.tf", name: "main.tf" }]);
+    expect(d.vulnerabilities.map((v) => v.affects)).toEqual([
+      [{ ref: "file:main.tf" }],
+      [{ ref: "file:main.tf" }],
+    ]);
+  });
+});
+
+describe("buildVexDocument — per-vulnerability payload", () => {
+  it("rates the concern's severity and carries its identity as properties", () => {
+    const v = doc([concern({ severity: "critical", location: { file: "main.tf", line: 7 } })])
+      .vulnerabilities[0]!;
+    expect(v.ratings).toEqual([{ severity: "critical", method: "other" }]);
+    expect(v.properties).toEqual([
+      { name: "infraweaver:concern_id", value: "abc123" },
+      { name: "infraweaver:file", value: "main.tf" },
+      { name: "infraweaver:line", value: "7" },
+      { name: "infraweaver:verification_status", value: "fail" },
+    ]);
+  });
+
+  it("spells out what a code-verified violation means", () => {
+    const v = doc([concern()]).vulnerabilities[0]!;
+    expect(v.analysis.state).toBe("exploitable");
+    expect(v.analysis.detail).toBe("code-verified violation (five-status verdict: fail)");
+  });
+
+  it("spells out why a human-decision control cannot be proved from code", () => {
+    const v = doc([
+      concern({ id: "iam", rule_id: "checkov:CKV_AWS_1", evidence: "IAM wildcard * policy" }),
+    ]).vulnerabilities[0]!;
+    expect(v.analysis.state).toBe("in_triage");
+    expect(v.analysis.detail).toBe(
+      "needs human/process evidence — IaC cannot prove it (five-status verdict: " +
+        "not-code-verifiable; narrowing an IAM policy needs the exact action/resource set " +
+        "the workload uses — a human decision)",
+    );
+    expect(v.properties).toContainEqual({
+      name: "infraweaver:verification_status",
+      value: "not-code-verifiable",
+    });
   });
 });

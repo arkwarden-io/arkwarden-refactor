@@ -27,8 +27,9 @@ describe("TOOL_LICENSES catalogue", () => {
 });
 
 describe("isLicenseGated", () => {
-  it("gates non-permissive optional tools (tflint, terraform_mcp, opentofu_mcp)", () => {
+  it("gates non-permissive optional tools (tflint, terratag, terraform_mcp, opentofu_mcp)", () => {
     expect(isLicenseGated("tflint")).toBe(true);
+    expect(isLicenseGated("terratag")).toBe(true);
     expect(isLicenseGated("terraform_mcp")).toBe(true);
     expect(isLicenseGated("opentofu_mcp")).toBe(true);
   });
@@ -50,6 +51,11 @@ describe("isLicenseGated", () => {
     const expected = ALL_TOOL_IDS.filter((id: ToolId) => isLicenseGated(id));
     expect([...LICENSE_GATED_TOOLS].sort()).toEqual([...expected].sort());
     // and it matches the documented gated tools.
-    expect([...LICENSE_GATED_TOOLS].sort()).toEqual(["opentofu_mcp", "terraform_mcp", "tflint"]);
+    expect([...LICENSE_GATED_TOOLS].sort()).toEqual([
+      "opentofu_mcp",
+      "terraform_mcp",
+      "terratag",
+      "tflint",
+    ]);
   });
 });

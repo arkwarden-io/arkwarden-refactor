@@ -51,6 +51,9 @@ describe("buildLocalTools", () => {
       "terraform_roots",
       "terraform_scan",
       "terraform_standards_report",
+      // the one external tool that WRITES: gated by licence (MPL-2.0 terratag,
+      // off until named) and by allowed_paths before it runs.
+      "terraform_tag",
       "terraform_validate",
       "terraform_verify_remediation",
       "terraform_version_currency",

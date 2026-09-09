@@ -57,6 +57,7 @@ import {
   TerraformQueryInventoryTool,
   TerraformScanTool,
   TerraformStandardsReportTool,
+  TerraformTagTool,
   TerraformValidateTool,
   TerraformVerifyRemediationTool,
   TerraformVersionCurrencyTool,
@@ -110,6 +111,9 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       allowMajorUpgrade: undefined,
       moduleCatalogue: options.moduleCatalogue,
       toolsEnabled: parseToolSelection(options.toolsEnabled),
+      // no allowed_paths input on the local server, so the one writing tool
+      // (terraform_tag) is bounded by the default Terraform-file globs.
+      allowedPaths: undefined,
       toolsNetwork: options.toolsNetwork ? parseToolsNetwork(options.toolsNetwork) : undefined,
       gitleaks: false,
       terratest: false,
@@ -149,6 +153,7 @@ export function buildLocalTools(ctx: LocalToolContext): Tool<any, any>[] {
     TerraformPlanTool(ctx),
     TerraformProviderUpgradeTool(ctx),
     TerraformStandardsReportTool(ctx),
+    TerraformTagTool(ctx),
     TerraformVersionCurrencyTool(ctx),
     TerraformModuleLookupTool(ctx),
     TerraformModuleSearchTool(ctx),

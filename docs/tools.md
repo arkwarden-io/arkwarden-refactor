@@ -54,6 +54,14 @@ compliance/documentation tool family (until the site page catches up):
   derivable from Terraform. Each cloud is subtotalled in its **own currency** and the two are never
   converted or added together. Also lands as the optional `cost` block in the signed evidence
   bundle. Writes are fenced to `cost.md`. → [cost analysis](cost-analysis.md)
+- `terraform_tag` — the mechanical fix for a missing-required-tags finding: applies a tag set to
+  every taggable resource under a directory with env0's [terratag](https://github.com/env0/terratag)
+  (MPL-2.0, so OFF until `terratag` is named in `tools_enabled`), rewriting `.tf` files **in place**
+  (no `.terratag.tf` twins, no `.tf.bak`) and keeping any value a resource already carries unless
+  told otherwise. The one external tool that writes to the tree, so it is bounded by the run's
+  `allowed_paths` **before** it runs: if any `.tf` under `dir` falls outside them it refuses rather
+  than writes. Needs the directory `terraform init`-ed (terratag reads the installed provider
+  schema); returns the files it changed for `terraform_validate` to gate.
 - `terraform_module_docs` — evidence-backed module README on the Refactor flow (opt-in via the
   `docs` input): interface table parsed from the module's real variables/outputs, moved-address
   list, and the equivalence verdict — never hand-written prose. Writes are fenced to

@@ -335,6 +335,10 @@ jobs:
         with:
           skip_push: "true"
           fix: "false"
+          # the SHA is the pin; the `# vX.Y.Z` comment is what a reviewer reads.
+          # verify makes the comment match the SHA, so a bumped hash under a
+          # stale label (or a label under a hash it never tagged) fails here.
+          verify: "true"
 
   # Static analysis of the workflows themselves. pinact proves every `uses:` is
   # SHA-pinned; zizmor covers the rest of the Actions threat model that pinning

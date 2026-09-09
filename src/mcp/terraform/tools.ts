@@ -25,6 +25,7 @@ export { TerraformQueryInventoryTool } from "#app/mcp/terraform/tools/queryInven
 export { ReadFindingsTool } from "#app/mcp/terraform/tools/readFindings";
 export { TerraformScanTool } from "#app/mcp/terraform/tools/scan";
 export { TerraformStandardsReportTool } from "#app/mcp/terraform/tools/standardsReport";
+export { TerraformTagTool } from "#app/mcp/terraform/tools/tag";
 export { TerraformValidateTool } from "#app/mcp/terraform/tools/validate";
 export { TerraformVerifyRemediationTool } from "#app/mcp/terraform/tools/verifyRemediation";
 export { TerraformVersionCurrencyTool } from "#app/mcp/terraform/tools/versionCurrency";

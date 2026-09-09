@@ -22,6 +22,7 @@ export type ToolId =
   | "gitleaks"
   | "conftest"
   | "terratest"
+  | "terratag"
   | "terraform_mcp"
   | "opentofu_mcp";
 
@@ -106,6 +107,15 @@ export const TOOL_LICENSES: Readonly<Record<ToolId, ToolLicense>> = {
     name: "Terratest",
     license: "Apache-2.0",
     class: "permissive",
+  },
+  // env0's terratag rewrites `.tf` files in place to apply a tag set — the one
+  // external tool that WRITES to the tree, so it is gated twice: by licence here
+  // and by the run's allowed-paths policy at the call site (`terraform_tag`).
+  terratag: {
+    id: "terratag",
+    name: "Terratag",
+    license: "MPL-2.0",
+    class: "copyleft",
   },
   // HashiCorp's terraform-mcp-server, run as a Docker image — a redistribution-
   // sensitive HashiCorp surface, so it is gated like tflint.

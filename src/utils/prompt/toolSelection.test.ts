@@ -57,6 +57,14 @@ describe("resolveToolSelection — default (no tools_enabled)", () => {
     expect(sel.gated).toEqual(expect.arrayContaining(["tflint", "terraform_mcp"]));
   });
 
+  it("gates terratag off by default and turns it on only when named", () => {
+    expect(sel.enabled("terratag")).toBe(false);
+    expect(sel.offReason("terratag")).toMatch(/licence-gated.*Terratag.*MPL-2\.0/i);
+    const named = resolveToolSelection({ toolsEnabled: parseToolSelection("terratag") });
+    expect(named.enabled("terratag")).toBe(true);
+    expect(named.gated).not.toContain("terratag");
+  });
+
   it("keeps the flag-opt-in extras off until their input is set", () => {
     expect(sel.enabled("gitleaks")).toBe(false);
     expect(sel.enabled("terratest")).toBe(false);

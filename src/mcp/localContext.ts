@@ -40,6 +40,9 @@ export interface LocalToolContext {
     // the unified tool selection + module-fetch/registry credentials are honoured
     // on the local stdio MCP server too (read-only scans + private-module init).
     | "toolsEnabled"
+    // the write-path policy, so the one tool that rewrites `.tf` files itself
+    // (`terraform_tag`) is bounded by the same globs push_branch enforces.
+    | "allowedPaths"
     // per-scanner egress policy (supply-chain 0.2) — honoured wherever the
     // scanners run, so a local session gets the same bounded-egress toolchain.
     | "toolsNetwork"

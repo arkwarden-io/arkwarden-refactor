@@ -73,6 +73,7 @@ const TOKEN_ALIASES: Readonly<Record<string, ToolId>> = {
   opa: "conftest",
   policy: "conftest",
   terratest: "terratest",
+  terratag: "terratag",
   terraform_mcp: "terraform_mcp",
   "terraform-mcp": "terraform_mcp",
   "terraform-mcp-server": "terraform_mcp",
