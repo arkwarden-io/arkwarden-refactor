@@ -37,7 +37,12 @@ export type ProxyMintResult =
   | { ok: true; token: string; endpoint: string }
   | {
       ok: false;
-      reason: "requires_card" | "requires_upgrade" | "unconfigured" | "transient";
+      reason:
+        | "requires_card"
+        | "requires_upgrade"
+        | "unconfigured"
+        | "model_unavailable"
+        | "transient";
     };
 
 /**
@@ -67,7 +72,7 @@ function isSafeProxyEndpoint(endpoint: string): boolean {
  *  (aside from the optional `INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS` host pin). */
 export function classifyProxyMint(
   status: number,
-  body: { token?: unknown; endpoint?: unknown } | null,
+  body: { token?: unknown; endpoint?: unknown; code?: unknown } | null,
 ): ProxyMintResult {
   if (
     status === 200 &&
@@ -80,13 +85,27 @@ export function classifyProxyMint(
     return { ok: true, token: body.token, endpoint: body.endpoint };
   }
   // 402 = router_requires_card (no payment method); 403 = the requested managed
-  // model needs a higher plan (Opus / Sonnet run on OSS + Team, Claude Fable is
-  // Enterprise); 501 = proxy not deployed yet.
+  // model needs a higher plan. 501 covers two different things, and they read
+  // very differently in a job log, so split them on the body's `code`: the
+  // managed proxy not being deployed at all, versus it being deployed and simply
+  // not serving the model that was asked for.
   if (status === 402) return { ok: false, reason: "requires_card" };
   if (status === 403) return { ok: false, reason: "requires_upgrade" };
-  if (status === 501) return { ok: false, reason: "unconfigured" };
+  if (status === 501) {
+    return body?.code === "managed_model_unavailable"
+      ? { ok: false, reason: "model_unavailable" }
+      : { ok: false, reason: "unconfigured" };
+  }
   return { ok: false, reason: "transient" };
 }
+
+/** What the job log says when a mint failed in a way the run can degrade through.
+ *  Prose, not the enum: the reader is looking at a run that quietly changed model. */
+const PROXY_FALLBACK_NOTES: Record<"unconfigured" | "model_unavailable" | "transient", string> = {
+  unconfigured: "the managed-model proxy is not configured",
+  model_unavailable: "the managed proxy does not serve that model",
+  transient: "the managed-model proxy could not be reached",
+};
 
 /** The env that points the Anthropic-compatible harness at the managed proxy. Pure. */
 export function managedProxyEnv(token: string, endpoint: string): Record<string, string> {
@@ -117,9 +136,10 @@ async function mintProxyToken(opts: {
       },
       body: JSON.stringify(opts.model ? { model: opts.model } : {}),
     });
-    let body: { token?: unknown; endpoint?: unknown } | null = null;
+    // `code` is carried too: it is what separates the two 501s (see classifyProxyMint).
+    let body: { token?: unknown; endpoint?: unknown; code?: unknown } | null = null;
     try {
-      body = (await res.json()) as { token?: unknown; endpoint?: unknown };
+      body = (await res.json()) as { token?: unknown; endpoint?: unknown; code?: unknown };
     } catch {
       body = null;
     }
@@ -145,12 +165,14 @@ async function mintProxyToken(opts: {
 export type ProxyMint = typeof mintProxyToken;
 
 /**
- * The model the managed EU Bedrock proxy should serve for this run. The managed
- * gateway is Anthropic-on-Bedrock, and unlike a BYOK key it can serve the whole
- * Claude family — including Claude Fable, which the BYOK catalog deprecates to Opus
- * (many BYOK Anthropic keys can't invoke Fable). So for an `anthropic/*` selection
- * we mint for the slug's *undeprecated* resolve (e.g. `anthropic/claude-fable`
- * stays Fable) rather than the fallback-collapsed model the BYOK gate produced.
+ * The model the managed EU Bedrock proxy should serve for this run. For an
+ * `anthropic/*` selection we mint for the slug's *undeprecated* resolve rather
+ * than the fallback-collapsed model the BYOK gate produced: the gate collapses
+ * Claude models a BYOK key often cannot invoke, and that collapse is about the
+ * user's key, not about the gateway. Asking for what the user actually chose is
+ * also what lets the Cloud REFUSE a model the proxy does not serve — a refusal
+ * degrades to the free model with a warning, whereas silently minting a
+ * collapsed model would answer under a name nobody asked for.
  * Non-Anthropic selections keep the gate's resolved model (the proxy maps anything
  * else to its default Claude model anyway). Returns undefined when there is no
  * usable Anthropic override, so the caller keeps `gate.fallback.from`.
@@ -210,8 +232,8 @@ export async function applyManagedProxy(input: {
 
   if (result.reason === "requires_upgrade") {
     throw new BillingError(
-      `The managed model ${requested} needs a higher plan — Claude Opus and Sonnet run on OSS + Team, ` +
-        `Claude Fable is on Enterprise. Upgrade, or pick a managed model your plan includes.`,
+      `The managed model ${requested} needs a higher plan. Upgrade, or pick a managed model ` +
+        `your plan includes.`,
       { code: "router_requires_upgrade" },
     );
   }
@@ -220,7 +242,7 @@ export async function applyManagedProxy(input: {
     ...gate,
     warnings: [
       ...gate.warnings,
-      `» managed-model proxy ${result.reason}; using the free fallback model`,
+      `» ${PROXY_FALLBACK_NOTES[result.reason]}; using the free fallback model`,
     ],
   };
 }

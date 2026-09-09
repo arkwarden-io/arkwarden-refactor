@@ -39,6 +39,17 @@ describe("classifyProxyMint", () => {
     expect(classifyProxyMint(503, null)).toEqual({ ok: false, reason: "transient" });
   });
 
+  it("splits the two 501s: proxy not deployed vs proxy will not serve that model", () => {
+    expect(classifyProxyMint(501, { code: "managed_model_proxy_unconfigured" })).toEqual({
+      ok: false,
+      reason: "unconfigured",
+    });
+    expect(classifyProxyMint(501, { code: "managed_model_unavailable" })).toEqual({
+      ok: false,
+      reason: "model_unavailable",
+    });
+  });
+
   it("refuses a cleartext or malformed proxy endpoint (no bearer to http/garbage)", () => {
     expect(classifyProxyMint(200, { token: "tmpx_x", endpoint: "http://p" })).toEqual({
       ok: false,
@@ -155,19 +166,28 @@ describe("applyManagedProxy", () => {
     ).rejects.toThrow(/payment method/i);
   });
 
-  it("keeps the free fallback when the proxy is not configured (501) or transient", async () => {
-    for (const reason of ["unconfigured", "transient"] as const) {
+  it("keeps the free fallback when the proxy is unconfigured, unavailable or transient", async () => {
+    // The note is prose, not the enum: a reader looking at a run that quietly
+    // changed model needs to know WHICH of these happened.
+    const notes = {
+      unconfigured: /not configured/i,
+      model_unavailable: /does not serve that model/i,
+      transient: /could not be reached/i,
+    } as const;
+
+    for (const [reason, note] of Object.entries(notes)) {
       const gate = fallbackGate();
       const out = await applyManagedProxy({
         gate,
         plan: "payg",
         credential: "iwvr_x",
         resolveAgent,
-        mint: mintWith({ ok: false, reason }),
+        mint: mintWith({ ok: false, reason: reason as keyof typeof notes }),
       });
       expect(out.model).toBe("opencode/big-pickle");
       expect(out.envToApply).toBeUndefined();
-      expect(out.warnings.some((w) => w.includes(reason))).toBe(true);
+      expect(out.warnings.some((w) => note.test(w))).toBe(true);
+      expect(out.warnings.some((w) => w.includes(reason))).toBe(false);
     }
   });
 });
