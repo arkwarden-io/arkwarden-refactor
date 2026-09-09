@@ -44,15 +44,18 @@ overrides:
 # names it. Registry publish timestamps are authoritative, not git tag dates.
 #
 # Live entries (delete once aged out):
-#   @infraweaver-io/report-contract@0.1.3 — published 2026-09-01T08:26Z
+#   @infraweaver-io/models@0.1.4 — published 2026-09-08T17:33Z
 #     Reviewed and taken inside its window: first-party, from our own release
-#     pipeline, and the engine currently truncates WRONGLY without it. `capWire`
-#     carries the truncation marker only from 0.1.3 — 0.1.2 clips silently — and
-#     the engine deleted its own marked fork when it adopted the package's. On
-#     0.1.2 an over-long evidence string reaches the dashboard looking like the
-#     whole finding, which is the quiet wrongness the caps exist to prevent.
-#     `cloudReport.test.ts` asserts the marker and fails against 0.1.2.
+#     pipeline, and the catalog it carries is the one the rest of this change
+#     targets. 0.1.2 resolves the retired model generation, so on it the id-pinning
+#     suites (`subagentModels`, `agent`, `proxyModel`, `opencodeShared`) and the
+#     `check:docs` guard over `docs/models.md` all fail, and the managed proxy would
+#     send a specifier the EU Bedrock map has no key for — metering the run at the
+#     default model's rate instead of the one the user picked.
 #
+# Pruned 2026-09-08 (aged past 24h): @infraweaver-io/report-contract@0.1.3
+# (published 2026-09-01) and fastmcp@4.20.3 (published 2026-09-06T22:12Z). Both are
+# still named by the lockfile; they simply no longer need an exemption to install.
 # Pruned 2026-09-01 (aged past 24h): the seven @infraweaver-io versions published
 # 2026-08-23/24 — attest@0.1.3, ci@0.1.4, core@0.1.1, crosswalk@1.0.0,
 # policy-spec@1.0.0, report-contract@0.1.2, sandbox@0.1.4. The lockfile still
@@ -60,4 +63,4 @@ overrides:
 # Pruned 2026-08-24 (aged past 24h): fastmcp@4.16.5, @anthropic-ai/claude-code@2.1.235
 # and its platform binaries, @infraweaver-io/models@0.1.2, and the four
 # @infraweaver-io versions that change replaced.
-minimumReleaseAgeExclude: [ '@infraweaver-io/report-contract@0.1.3', fastmcp@4.20.3 ]
+minimumReleaseAgeExclude: [ '@infraweaver-io/models@0.1.4', '@anthropic-ai/claude-code-darwin-arm64@2.1.266', '@anthropic-ai/claude-code-darwin-x64@2.1.266', '@anthropic-ai/claude-code-linux-arm64-musl@2.1.266', '@anthropic-ai/claude-code-linux-arm64@2.1.266', '@anthropic-ai/claude-code-linux-x64-musl@2.1.266', '@anthropic-ai/claude-code-linux-x64@2.1.266', '@anthropic-ai/claude-code-win32-arm64@2.1.266', '@anthropic-ai/claude-code-win32-x64@2.1.266', '@anthropic-ai/claude-code@2.1.266', knip@6.35.0, opencode-ai@1.18.30, opencode-darwin-arm64@1.18.30, opencode-darwin-x64-baseline@1.18.30, opencode-darwin-x64@1.18.30, opencode-linux-arm64-musl@1.18.30, opencode-linux-arm64@1.18.30, opencode-linux-x64-baseline-musl@1.18.30, opencode-linux-x64-baseline@1.18.30, opencode-linux-x64-musl@1.18.30, opencode-linux-x64@1.18.30, opencode-windows-arm64@1.18.30, opencode-windows-x64-baseline@1.18.30, opencode-windows-x64@1.18.30, '@opencode-ai/sdk@1.18.30' ]

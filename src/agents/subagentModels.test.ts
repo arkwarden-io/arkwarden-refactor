@@ -40,13 +40,19 @@ describe("deriveSubagentModels", () => {
 
   describe("openai family", () => {
     it("gpt-astra → gpt-sol (direct)", () => {
-      expect(deriveSubagentModels("openai/gpt-6-astra")).toEqual({ reviewer: "openai/gpt-5.6-sol" });
+      expect(deriveSubagentModels("openai/gpt-6-astra")).toEqual({
+        reviewer: "openai/gpt-5.6-sol",
+      });
     });
     it("gpt-pro → gpt-sol (direct)", () => {
-      expect(deriveSubagentModels("openai/gpt-5.5-pro")).toEqual({ reviewer: "openai/gpt-5.6-sol" });
+      expect(deriveSubagentModels("openai/gpt-5.5-pro")).toEqual({
+        reviewer: "openai/gpt-5.6-sol",
+      });
     });
     it("gpt-sol → gpt-terra (direct)", () => {
-      expect(deriveSubagentModels("openai/gpt-5.6-sol")).toEqual({ reviewer: "openai/gpt-5.6-terra" });
+      expect(deriveSubagentModels("openai/gpt-5.6-sol")).toEqual({
+        reviewer: "openai/gpt-5.6-terra",
+      });
     });
     it("gpt-sol → gpt-terra (opencode-vendored)", () => {
       expect(deriveSubagentModels("opencode/gpt-5.6-sol")).toEqual({

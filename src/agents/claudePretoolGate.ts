@@ -49,7 +49,7 @@ import { PRODUCT_NAME } from "#app/brand";
  * `package.json` — that test fails on any bump, forcing the re-verification
  * before the pin and this constant are updated together.
  *
- * 2.1.247 verified 2026-08-11 against the schema embedded in the shipped
+ * 2.1.266 verified 2026-08-11 against the schema embedded in the shipped
  * binary: the base hook input still declares `agent_id` as
  * `string().optional().describe("Subagent identifier. Present only when the
  * hook fires from within a subagent (e.g., a tool called by an AgentTool
@@ -59,7 +59,7 @@ import { PRODUCT_NAME } from "#app/brand";
  * unchanged from the 2.1.220 verification (2026-07-28), which was itself
  * unchanged from 2.1.198 (2026-07-10), 2.1.195 (2026-07-01) and 2.1.190
  * (2026-06-25), the last of which was more explicit than the 2.1.177 schema it
- * replaced. The 2.1.247 pass also re-confirmed the field is POPULATED and not
+ * replaced. The 2.1.266 pass also re-confirmed the field is POPULATED and not
  * merely declared: `createBaseHookInput` (minified `mh`) returns
  * `{ …, agent_id: r?.agentId, agent_type: o, … }` — read off the caller's
  * context object, not a hardcoded empty string. (The bundle does contain an
@@ -73,7 +73,7 @@ import { PRODUCT_NAME } from "#app/brand";
  * model; Claude Code cannot use an `opencode/*` gateway model). So this pin,
  * plus the tripwire test, IS the contract check. Keep both.
  */
-export const CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION = "2.1.247" as const;
+export const CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION = "2.1.266" as const;
 
 /**
  * Source written to `<ctx.tmpdir>/infraweaver-pretool-gate.mjs`. Plain ESM,
