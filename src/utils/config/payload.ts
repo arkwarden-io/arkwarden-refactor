@@ -529,7 +529,7 @@ export function resolvePayload(
     concernIds,
     maxPrs: parseMaxPrs(inputs.max_prs),
     // LLM10 per-run token + cost ceilings. Action-input only, like the PR-flood
-    // guards below and TC-0.2's `tools_network`: a safety limit a pull request
+    // guards below and `tools_network`: a safety limit a pull request
     // could raise from `.infraweaver.yml` in the run that reviews it is not a
     // limit. Tokens bound volume; cost bounds money — tokens are a poor proxy
     // for spend across models with ~10× price spreads.

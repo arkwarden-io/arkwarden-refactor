@@ -4,7 +4,7 @@ import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { verifyParameterSubstitution } from "#app/mcp/terraform/refactor/substitution";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 
-/** the canonical §2 before tree: two environments, one copied bucket each. */
+/** the canonical duplication before tree: two environments, one copied bucket each. */
 const BEFORE: SourceFile[] = [
   {
     path: "env/dev/main.tf",

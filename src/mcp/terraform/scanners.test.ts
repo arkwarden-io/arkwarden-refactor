@@ -71,7 +71,7 @@ describe("parseTrivyOutput code_snippet", () => {
   });
 });
 
-describe("scanner language tagging (§5.9)", () => {
+describe("scanner language tagging", () => {
   it("tags a trivy concern with the IaC language from the result Type", () => {
     const stdout = JSON.stringify({
       Results: [

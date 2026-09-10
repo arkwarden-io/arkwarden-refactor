@@ -20,7 +20,7 @@
  *    the documented way to protect production and not ephemeral environments.
  *    Whether THIS resource is protected therefore depends on values supplied at
  *    plan time. The honest verdict is UNVERIFIABLE — and the rule that matters is
- *    the one written into the roadmap: any static rule asserting on
+ *    the standing one: any static rule asserting on
  *    `prevent_destroy` must return unverifiable when the value is an unresolved
  *    expression, never pass and never fail. This rule is that assertion, made
  *    explicit and reported in the ADVISORY band, scoped to stateful resources so

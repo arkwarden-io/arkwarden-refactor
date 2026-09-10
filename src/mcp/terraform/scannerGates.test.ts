@@ -190,7 +190,7 @@ describe("egress denial reaches the subprocess", () => {
     // terraform_scan surfaces this claim per scanner in its result, so it must
     // track what the subprocess got — never what the input asked for. (It is
     // deliberately NOT in the signed evidence bundle: adding it there is a
-    // schema change, tracked as part of the netns upgrade, roadmap #9.)
+    // schema change, tracked as part of the netns upgrade.)
     versions.set("trivy", "Version: 0.69.3");
     const denied = (await runScanners(CWD, { toolsNetwork: deny() })).find(
       (o) => o.source === "trivy",

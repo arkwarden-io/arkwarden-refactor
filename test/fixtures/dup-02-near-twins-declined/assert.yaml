@@ -5,7 +5,7 @@ intent: >
   that dev does not. The engine must SEE the duplication, REPORT it, and
   PROPOSE NOTHING.
 
-  This is the honest half of §2. Consolidating a near-group means deciding
+  This is the honest half of consolidation. Consolidating a near-group means deciding
   whether prod's extra resource is dropped, or made conditional on a new
   variable nobody asked for — a design judgement, not a derivation. Either
   choice is the engine authoring a change to production that no downstream gate

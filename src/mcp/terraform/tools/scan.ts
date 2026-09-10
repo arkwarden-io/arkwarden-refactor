@@ -201,7 +201,7 @@ export async function runScan(
     // `scanners_ran` from implying full coverage; omitted entirely when empty so
     // the common result shape is unchanged.
     ...(partialScanners.length ? { scanners_partial: partialScanners } : {}),
-    // TC-0.2: which scanners ran behind the egress-denial env overlay. Reported
+    // Which scanners ran behind the egress-denial env overlay. Reported
     // per scanner from what the subprocess actually got, never from what the
     // input asked for — "partial" states the env-contract bound (not a kernel
     // boundary). Omitted when no overlay was applied, so the result can't

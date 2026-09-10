@@ -92,7 +92,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     expect(Array.isArray(bundle.provenance.scanners)).toBe(true);
   });
 
-  it("carries the drift statement into the signed bundle after detect_plan_drift ran (TC-2.1)", async () => {
+  it("carries the drift statement into the signed bundle after detect_plan_drift ran", async () => {
     const key = freshKey();
     vi.stubEnv("INFRAWEAVER_SIGNING_KEY", key.b64);
     // NB: no .tf files on purpose (matching the rest of this suite) — every
@@ -138,7 +138,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const bundlePath = join(cwd, "compliance", "infraweaver-evidence.json");
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
-    // the drift block is INSIDE the signed bytes — the TC-2.1 claim.
+    // the drift block is INSIDE the signed bytes — the whole claim.
     expect(bundle.drift.detected).toBe(1);
     expect(bundle.drift.items).toEqual([{ address: "aws_instance.web", kind: "modified" }]);
     expect(bundle.drift.unlocated).toBe(1);

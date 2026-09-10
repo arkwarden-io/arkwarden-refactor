@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": { "command": "npx vitest run --config vitest.stryker.config.ts" },
+  "tsconfigFile": "tsconfig.stryker-skip-rewrite.json",
+  "mutate": [
+    "src/utils/agent/byokFallback.ts",
+    "src/utils/agent/claudeSubscription.ts",
+    "src/agents/claudePretoolGate.ts",
+    "src/mcp/guardrails.ts",
+    "src/mcp/comment.ts",
+    "src/mcp/terraform/evidence.ts",
+    "src/mcp/terraform/oscal.ts",
+    "src/mcp/terraform/signing.ts",
+    "src/mcp/terraform/vex.ts",
+    "src/mcp/shell.ts",
+    "src/mcp/git.ts",
+    "src/utils/github/token.ts"
+  ],
+  "coverageAnalysis": "off",
+  "reporters": ["clear-text", "progress", "json", "html"],
+  "concurrency": 4,
+  "timeoutMS": 300000,
+  "thresholds": { "high": 80, "low": 60, "break": null },
+  "tempDirName": ".stryker-tmp"
+}

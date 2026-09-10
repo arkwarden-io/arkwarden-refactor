@@ -105,13 +105,26 @@ develop against unreleased package changes, temporarily flip a specifier back to
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
 
-**Mutation testing: `pnpm test:mutation`** runs Stryker over the twelve security-critical
-modules listed in `stryker.config.json` (≈3 000 mutants, about an hour). Two things keep it
-runnable: `tsconfigFile` names a file that does not exist, because Stryker's tsconfig rewrite
-needs the TypeScript compiler API and TypeScript 7 has none (see `vitest.stryker.config.ts`);
-and Stryker's vitest runner uses worker threads, where `process.chdir()` throws — a suite that
-needs a working directory passes it in (`payload.cwd`) rather than chdir'ing. A mutant that
-SURVIVES is a line no test would notice changing; the report is in `reports/mutation/`.
+**Mutation testing.** Both configs cover the same twelve security-critical modules
+(≈3 000 mutants). `tsconfigFile` names a file that does not exist in both, because Stryker's
+tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (see
+`vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;
+the report is in `reports/mutation/`.
+
+- **`pnpm test:mutation:slow`** (`stryker.command.config.json`) is the one that currently
+  tells the truth. The command runner re-runs the whole suite per mutant — roughly 70s each,
+  so scope it with `--mutate <file>` rather than running all 3 000. `coverageAnalysis` must be
+  `off` for this runner, which forbids `ignoreStatic`, so it also reports static mutants.
+- **`pnpm test:mutation`** (`stryker.config.json`, the vitest runner) **does not work against
+  Vitest 5** and reports a false 0.00%: coverage collection succeeds (mutants carry correct
+  `coveredBy` lists) but the runner returns no test results, so everything scores `Survived`
+  and the footer prints `Ran 0.00 tests per mutant on average`. `@stryker-mutator/vitest-runner@10`
+  declares `vitest >=2.0.0`, so nothing warns; 10.0.0 is the newest published. Proven by
+  running `signing.ts` both ways: 0/3 killed under the vitest runner, 3/3 under the command
+  runner. Do not trust a score from this path until the pair is fixed upstream.
+- Stryker's vitest runner uses worker threads, where `process.chdir()` throws — a suite that
+  needs a working directory passes it in (`payload.cwd`) rather than chdir'ing. That still
+  holds for whichever runner is used.
 
 **Before committing:** `pnpm typecheck && pnpm lint:rules && pnpm check:entrypoints && pnpm check:docs && pnpm check:readme-i18n && pnpm test:coverage && pnpm build`.
 Editing `README.md` invalidates the i18n stamp — re-review `docs/i18n/README.*.md`,

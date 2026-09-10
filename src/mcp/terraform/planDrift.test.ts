@@ -188,7 +188,7 @@ describe("ephemeral lifecycle ops are never CRUD (TF 1.10 ephemeral values)", ()
   });
 });
 
-describe("provider-noise filter (TC-2.1 — auditable, never a false no-drift)", () => {
+describe("provider-noise filter — auditable, never a false no-drift", () => {
   const update = (address: string, before: unknown, after: unknown) =>
     PlanDocument.assert({
       resource_changes: [
@@ -322,7 +322,7 @@ describe("action_invocations (TF 1.15 — the runtime counterpart of imperative-
   });
 });
 
-describe("buildDriftStatement (TC-2.1 — the signed claim, bounds included)", () => {
+describe("buildDriftStatement — the signed claim, bounds included", () => {
   const forgotten = [{ address: "aws_db_instance.d", type: "aws_db_instance", stateful: true }];
 
   it("asserts live-matches-code ONLY for a clean, fully-readable plan", () => {

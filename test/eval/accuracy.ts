@@ -24,8 +24,7 @@
  * publishing a number the artefact itself declares incomplete.
  *
  * Nothing here decides whether to PUBLISH. It produces the measurement; whether
- * accuracy numbers go public or the eval stays trend-only is an owner call
- * (ROADMAP #4b).
+ * accuracy numbers go public or the eval stays trend-only is an owner call.
  */
 
 import { canonicalClassOf } from "#app/mcp/terraform/taxonomy";

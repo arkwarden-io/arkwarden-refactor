@@ -1,5 +1,5 @@
 /**
- * §2 — duplication consolidation: the same resource shape declared in several
+ * Duplication consolidation: the same resource shape declared in several
  * root modules, collapsed to ONE parameterised module those roots all call.
  *
  * THE READING THAT SHIPS. "Consolidate to a single parameterised module with
@@ -606,7 +606,7 @@ function isBareLiteral(value: string): boolean {
  * Directories that look like the same stack but are not the same shape.
  *
  * Reported so a human can see the duplication the engine will not touch, and
- * WHY — which is the honest half of §2. Consolidating a near-group means
+ * WHY — which is the honest half of consolidation. Consolidating a near-group means
  * choosing whether prod's extra resource is dropped or made conditional, and
  * that is a design decision, not a derivation.
  */

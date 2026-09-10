@@ -323,7 +323,7 @@ describe("renderAssessmentMarkdown", () => {
   });
 });
 
-describe("multi-language Assess (§5.9)", () => {
+describe("multi-language Assess", () => {
   const scope = (over: Partial<LanguageScope> = {}): LanguageScope => ({
     scanned: ["terraform"],
     detected: ["terraform"],

@@ -251,7 +251,7 @@ describe("topRisks with a noise profile", () => {
   });
 
   /**
-   * "Surfaced, reason-logged" is the roadmap's requirement, and it is also what
+   * "Surfaced, reason-logged" is the requirement, and it is also what
    * makes the feature reviewable: an unexplained demotion is indistinguishable
    * from a bug.
    */

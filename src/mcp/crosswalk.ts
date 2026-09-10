@@ -1288,7 +1288,7 @@ export function ComplianceCrosswalkTool(ctx: LocalToolContext) {
       "Map a scan's concerns to the UK public-sector + general compliance controls they touch — NCSC " +
       "Cloud Security Principles, Cyber Essentials, NHS DSPT, Secure by Design, CIS Controls, SOC 2, plus the " +
       "NIST SP 800-53 rev 5 spine, NIST CSF 2.0 pivot, DORA RTS (EU) 2024/1774 and the NCSC Cyber " +
-      "Assessment Framework v4.0 (§5.14 crosswalk hub) — so a " +
+      "Assessment Framework v4.0 — so a " +
       "remediation PR can be narrated to an ASSESSOR in their own framework. Pass the `concerns` from " +
       "terraform_scan/read_findings; returns a per-concern control mapping plus a `by_framework` index and an " +
       "honest `unmapped_concern_ids` list. The mapping is an INDICATIVE starter rule-pack (version + review " +

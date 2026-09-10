@@ -1,5 +1,5 @@
 /**
- * Supply-chain guard for the workflow templates we ship (TC-0.1's open half).
+ * Supply-chain guard for the workflow templates we ship.
  *
  * `toolchainIntegrity.ts` refuses to EXECUTE a known-compromised scanner. That is
  * the backstop, not the fix: it only fires once a poisoned build is already on the

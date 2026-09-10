@@ -241,7 +241,7 @@ export function detectDrift(doc: typeof PlanDocument.infer): DriftItem[] {
  *
  * The list is deliberately SHORT and only ever names fields a provider computes
  * — a field an operator can hand-edit in the console never belongs here, because
- * filtering it would be exactly the false no-drift the roadmap forbids.
+ * filtering it would be exactly the false no-drift this must never report.
  */
 const PROVIDER_NOISE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   aws: ["tags_all"],

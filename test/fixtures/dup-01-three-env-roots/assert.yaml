@@ -3,7 +3,7 @@ intent: >
   Three environment roots — env/dev, env/staging, env/prod — each declaring the
   SAME two S3 resources, copied and edited. Only the bucket name and the
   Environment tag differ. This is the shape a handover customer feels first
-  ("we have twelve copies of the same thing"), and the canonical §2 case: one
+  ("we have twelve copies of the same thing"), and the canonical consolidation case: one
   parameterised module, three call sites, three states untouched.
 
   It is emphatically NOT a merge of three roots into one with `for_each` over

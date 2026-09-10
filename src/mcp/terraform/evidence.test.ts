@@ -139,7 +139,7 @@ describe("buildEvidenceBundle", () => {
   });
 
   /**
-   * §5.16 — the signature says HOW the bytes were signed; the seal block says
+   * The signature says HOW the bytes were signed; the seal block says
    * what that is worth legally. Always present (an omitted section is
    * ambiguous), and tracks the signature rather than any configuration, so an
    * unsigned bundle cannot declare a seal it does not have.
@@ -175,7 +175,7 @@ describe("buildEvidenceBundle", () => {
     expect(b.provenance.scanners).toEqual([{ tool: "trivy", version: "0.72.0" }]);
   });
 
-  it("carries the drift statement into the signed bundle when drift ran (TC-2.1)", () => {
+  it("carries the drift statement into the signed bundle when drift ran", () => {
     const crosswalk = buildCrosswalkReport([]);
     const scorecard = buildAssessment([], crosswalk, buildVerificationSummary([], []));
     const drift = {
@@ -322,7 +322,7 @@ describe("buildRefactorStatement", () => {
   });
 });
 
-describe("buildCostStatement (§5.19 cost block)", () => {
+describe("buildCostStatement (the cost block)", () => {
   const report = () =>
     detectIdleFloor(
       indexTfResources([

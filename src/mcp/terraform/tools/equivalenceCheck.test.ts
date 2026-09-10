@@ -174,7 +174,7 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
   });
 
   it("BLOCKS a consolidation that swapped two environments' inputs", async () => {
-    // The §2 failure mode nothing else here can see: identical resource set,
+    // The consolidation failure mode nothing else here can see: identical resource set,
     // identical argument names, complete `moved {}` blocks, and — since each
     // root still declares exactly one bucket — a clean plan too. The apply
     // destroys prod.
@@ -237,7 +237,7 @@ resource "aws_s3_bucket" "logs" { bucket = var.bucket }
     expect(out.values_preserved).toBe(true);
     expect(out.value_mismatches).toEqual([]);
     // ONE module, TWO roots, one proof — the whole point of the shared-module
-    // reading of §2.
+    // reading of consolidation.
     expect(ctx.toolState.scanSession?.refactorEquivalence?.values_verified).toBe(2);
   });
 

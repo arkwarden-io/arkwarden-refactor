@@ -9,7 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 /**
- * §5.2 cross-repo contract — the ENGINE side.
+ * The policy-rule cross-repo contract — the ENGINE side.
  *
  * `contracts/policy-rule-selftest.json` pins the rule-spec semantics. Both sides
  * used to carry their own implementation of them and this fixture was what held
@@ -47,7 +47,7 @@ const contract = JSON.parse(
   ),
 ) as { version: number; cases: ContractCase[] };
 
-describe("§5.2 policy-rule contract — engine side", () => {
+describe("policy-rule contract — engine side", () => {
   it("reads a contract with cases (a silently-empty fixture would pass everything)", () => {
     expect(contract.version).toBe(1);
     expect(contract.cases.length).toBeGreaterThan(5);

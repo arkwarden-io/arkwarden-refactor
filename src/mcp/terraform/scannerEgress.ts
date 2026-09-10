@@ -13,7 +13,7 @@
  * which bypass the proxy and connect directly). Go and Python HTTP stacks both
  * honour these variables, which covers all three scanners.
  *
- * HONESTY. This is the *degrade path* of the roadmap item — an env contract,
+ * HONESTY. This is the *degrade path* of egress isolation — an env contract,
  * not a kernel boundary: a malicious binary can ignore proxy vars. So an
  * outcome produced under this control records `egress_isolation: "partial"`,
  * never a stronger claim. The netns default-deny (a real kernel boundary) is

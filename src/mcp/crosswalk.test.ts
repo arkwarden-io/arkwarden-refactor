@@ -274,7 +274,7 @@ describe("crosswalk v0.2 themes (expansion)", () => {
       evidence: "lambda uses a deprecated, end-of-life runtime",
     });
     expect(themes).toContain("patch-currency");
-    // patch-currency has no honest UK pack control; the §5.14 hub gave it real
+    // patch-currency has no honest UK pack control; the crosswalk hub gave it real
     // homes (flaw remediation / unsupported components) — and nothing else.
     expect(packControlsForConcern({ rule_id: "x", evidence: "deprecated runtime" })).toEqual([
       "B4.d",
@@ -304,7 +304,7 @@ describe("crosswalk v0.2 themes (expansion)", () => {
   });
 });
 
-describe("drift → change-control mapping (TC-2.1)", () => {
+describe("drift → change-control mapping", () => {
   it("maps every drift kind's rule token to change-control (CM-2/3/4/5 via the hub)", () => {
     for (const kind of ["modified", "deleted", "recreated", "replaced"]) {
       const { themes } = mapConcernToControls({
@@ -324,7 +324,7 @@ describe("drift → change-control mapping (TC-2.1)", () => {
   });
 });
 
-describe("multi-language crosswalk mapping (§5.9)", () => {
+describe("multi-language crosswalk mapping", () => {
   it("maps a Kubernetes privileged-container finding to container-hardening", () => {
     const { themes, controls } = mapConcernToControls({
       rule_id: "checkov:CKV_K8S_16",
@@ -531,7 +531,7 @@ describe("crosswalk hub (§5.14): NIST 800-53 spine + CSF 2.0 pivot", () => {
   });
 });
 
-describe("DORA technical layer (§5.15)", () => {
+describe("DORA technical layer", () => {
   it("rides the hub: an encryption finding reaches the RTS crypto articles", () => {
     const { controls } = mapConcernToControls({
       rule_id: "trivy:AVD-AWS-0088",

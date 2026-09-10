@@ -86,6 +86,7 @@
     "test:catalog": "vitest run --config vitest.main.config.ts",
     "test:coverage": "vitest run --coverage",
     "test:mutation": "stryker run",
+    "test:mutation:slow": "stryker run stryker.command.config.json",
     "typecheck": "tsc --noEmit",
     "upDeps": "pnpm up --latest"
   },
