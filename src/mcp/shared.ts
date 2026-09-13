@@ -16,6 +16,81 @@ import { toonEncode } from "#app/utils/toon";
  */
 export type InfraweaverTool = Tool<any, any> & { mutates?: boolean };
 
+/**
+ * The modes that need a given tool, for the tools worth withholding from the
+ * ones that don't. Absent from this map = advertised on every run, which is the
+ * safe default and what every tool did before: only a tool listed here can ever
+ * be withheld, so a mis-entry can under-advertise but never silently break a
+ * mode that was relying on an untagged tool.
+ *
+ * Why withhold anything: the advertised tool block is re-sent as context on every
+ * turn, and the full surface measures ~24.6k tokens across 72 tools. A pinned
+ * `Plan` run needs 17 of them. That is both money on a metered plan and a
+ * double-digit percentage of the context window spent before any work starts,
+ * and selection accuracy falls as the list grows.
+ *
+ * The entries are derived from the mode prompts — a mode names the tools it
+ * expects an agent to call — and `modeToolCoverage.test.ts` re-derives that
+ * mapping from the prompts and fails if any mode would lose a tool it names.
+ * So this map cannot drift out of sync with the prompts in the direction that
+ * breaks a run.
+ */
+export const MODE_SCOPED_TOOLS: Readonly<Record<string, readonly string[]>> = {
+  // compliance / evidence emitters
+  terraform_emit_evidence: [
+    "ComplianceAudit",
+    "ModernizeDeprecated",
+    "Refactor",
+    "UpdateDependencies",
+  ],
+  terraform_emit_vex: ["ComplianceAudit"],
+  terraform_emit_oscal: ["ComplianceAudit"],
+  terraform_emit_sarif: ["Assess", "Remediate"],
+  terraform_emit_cost: ["CostOptimization"],
+  terraform_compliance_crosswalk: ["ComplianceAudit", "Remediate"],
+  terraform_standards_report: ["Assess"],
+  // refactor / module surgery
+  module_extraction_candidates: ["Refactor", "RemediateAndRefactor"],
+  terraform_consolidation_candidates: ["Refactor"],
+  terraform_normalization_candidates: ["Refactor", "RemediateAndRefactor"],
+  terraform_equivalence_check: [
+    "ModernizeDeprecated",
+    "Refactor",
+    "RemediateAndRefactor",
+    "UpdateDependencies",
+  ],
+  terraform_generate_moved: ["ModernizeDeprecated", "Refactor", "RemediateAndRefactor"],
+  terraform_module_docs: ["Refactor", "RemediateAndRefactor"],
+  // finding intake + the remediation-PR fleet
+  ingest_external_findings: ["Remediate"],
+  read_findings: ["Remediate"],
+  list_remediation_prs: ["Remediate", "RefreshRemediation"],
+  close_pull_request: ["Remediate", "RefreshRemediation"],
+  upsert_remediation_dashboard: ["Remediate", "RefreshRemediation"],
+  // single-mode specialists
+  detect_plan_drift: ["DriftDetect"],
+  terraform_change_summary: ["SummarizePr"],
+};
+
+/**
+ * Filter an advertised tool set down to one pinned mode.
+ *
+ * `mode` is the canonical name from `payload.mode` (a CI-only pin), or undefined
+ * when the run lets the agent choose with `select_mode` — in which case nothing
+ * can be withheld, because the choice has not been made yet, and the full set is
+ * returned unchanged.
+ */
+export function toolsForMode<T extends { name: string }>(
+  tools: readonly T[],
+  mode: string | undefined,
+): T[] {
+  if (!mode) return [...tools];
+  return tools.filter((t) => {
+    const needed = MODE_SCOPED_TOOLS[t.name];
+    return !needed || needed.includes(mode);
+  });
+}
+
 export const tool = <const params>(
   toolDef: Tool<any, StandardSchemaV1<params>> & { mutates?: boolean },
 ): Tool<any, StandardSchemaV1<params>> & { mutates?: boolean } => toolDef;

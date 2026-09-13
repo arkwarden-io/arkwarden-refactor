@@ -55,7 +55,7 @@ import {
 } from "#app/mcp/reviewComments";
 import { TerraformRootsTool } from "#app/mcp/roots";
 import { SelectModeTool } from "#app/mcp/selectMode";
-import { addTools, type InfraweaverTool } from "#app/mcp/shared";
+import { addTools, type InfraweaverTool, toolsForMode } from "#app/mcp/shared";
 import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
@@ -254,27 +254,32 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Infrawea
     tools.push(KillBackgroundTool(ctx));
   }
 
-  return tools;
+  // Withhold the tools a pinned mode has no use for. No-op when the run lets the
+  // agent pick its own mode, since nothing is known to withhold against yet.
+  return toolsForMode(tools, ctx.payload.mode);
 }
 
 function buildOrchestratorTools(ctx: ToolContext, outputSchema?: JsonSchema): InfraweaverTool[] {
-  return [
-    ...buildCommonTools(ctx, outputSchema),
-    ReportProgressTool(ctx),
-    SelectModeTool(ctx),
-    PushBranchTool(ctx),
-    PushTagsTool(ctx),
-    DeleteBranchTool(ctx),
-    CreatePullRequestTool(ctx),
-    UpdatePullRequestBodyTool(ctx),
-    // stale-fix self-healing — list open remediation PRs + close a redundant
-    // one. Orchestrator-only (close is a write; the sweep is an orchestrator job).
-    ListRemediationPrsTool(ctx),
-    ClosePullRequestTool(ctx),
-    // the single per-repo Remediation Dashboard issue (open PRs / waiting
-    // groups with on-demand checkboxes / suppressed). Upsert, so one issue total.
-    UpsertRemediationDashboardTool(ctx),
-  ];
+  return toolsForMode(
+    [
+      ...buildCommonTools(ctx, outputSchema),
+      ReportProgressTool(ctx),
+      SelectModeTool(ctx),
+      PushBranchTool(ctx),
+      PushTagsTool(ctx),
+      DeleteBranchTool(ctx),
+      CreatePullRequestTool(ctx),
+      UpdatePullRequestBodyTool(ctx),
+      // stale-fix self-healing — list open remediation PRs + close a redundant
+      // one. Orchestrator-only (close is a write; the sweep is an orchestrator job).
+      ListRemediationPrsTool(ctx),
+      ClosePullRequestTool(ctx),
+      // the single per-repo Remediation Dashboard issue (open PRs / waiting
+      // groups with on-demand checkboxes / suppressed). Upsert, so one issue total.
+      UpsertRemediationDashboardTool(ctx),
+    ],
+    ctx.payload.mode,
+  );
 }
 
 /**

@@ -15,6 +15,8 @@ import {
   buildManagedSettings,
   buildStopHookScript,
   CLAUDE_EXEC_TOOL_DENY_RULES,
+  CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT,
+  CLAUDE_MAX_SUBAGENTS_PER_SESSION_DEFAULT,
   claude,
   isRetryableApiStatus,
   runClaude,
@@ -1196,6 +1198,25 @@ describe("claude.run", () => {
     expect(opts.args).not.toContain("--model");
     expect(opts.env?.ANTHROPIC_MODEL).toBe("claude-opus-4-1@20250805");
     expect(opts.env?.CLAUDE_CODE_USE_VERTEX).toBe("1");
+  });
+
+  it("bounds subagent fan-out by default and lets the operator override it", async () => {
+    await claude.run(makeRunCtx());
+    let env = lastSpawnOptions().env ?? {};
+    expect(env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe(CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT);
+    expect(env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION).toBe(
+      CLAUDE_MAX_SUBAGENTS_PER_SESSION_DEFAULT,
+    );
+    // no default for depth — a wrong zero point would disable subagents outright.
+    expect(env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH).toBeUndefined();
+
+    // an operator value wins, same contract as CLAUDE_CODE_AUTO_COMPACT_WINDOW.
+    vi.stubEnv("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", "9");
+    vi.stubEnv("CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION", "40");
+    await claude.run(makeRunCtx());
+    env = lastSpawnOptions().env ?? {};
+    expect(env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe("9");
+    expect(env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION).toBe("40");
   });
 
   it("strips ANTHROPIC_API_KEY when the OAuth subscription preflight passes", async () => {

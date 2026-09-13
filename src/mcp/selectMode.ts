@@ -140,6 +140,20 @@ export function SelectModeTool(ctx: ToolContext) {
         };
       }
 
+      // A pinned run (the `mode` action input) is deterministic by contract, and
+      // the tool server took that at its word: it withheld the tools the other
+      // modes need before the agent ever spoke. Honouring a different choice here
+      // would hand the agent a playbook whose tools were never registered, so
+      // the pin is enforced, not merely instructed. The refusal names the mode
+      // the prompt already told the agent to select.
+      const pinnedMode = ctx.payload.mode;
+      if (pinnedMode && selectedMode.name !== pinnedMode) {
+        return {
+          error: `this run is pinned to "${pinnedMode}" mode by the workflow; "${selectedMode.name}" cannot be selected. call select_mode with mode: "${pinnedMode}".`,
+          pinnedMode,
+        };
+      }
+
       ctx.toolState.selectedMode = selectedMode.name;
       // ACT-1 — the run's shape is decided here and nowhere else. Mode selection
       // is final, so this is the one place the dashboard can learn what the run

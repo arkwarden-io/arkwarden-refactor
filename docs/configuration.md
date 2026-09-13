@@ -69,6 +69,30 @@ defaults to `infraweaver-api`. A self-hosted Cloud that validates a different au
 override it with the `GITHUB_OIDC_AUDIENCE` env var on the action step — the token is minted
 with, and the server must expect, the same value. Hosted Infraweaver Cloud needs no override.
 
+## Pinned modes advertise fewer tools
+
+When the workflow pins a mode with the `mode` input, the run is deterministic, and the MCP server
+uses that: tools that only other modes need (the compliance emitters, the refactor and module
+surgery tools, the remediation-PR fleet tools, and the single-mode specialists) are not registered
+for that run. The advertised tool list is re-sent to the model on every turn, so a pinned run
+spends 23–38% fewer tokens on it before any work starts. A tool a mode's own playbook names is
+never withheld from that mode — the test suite derives that from the playbooks. A run without a
+pin registers every tool, because the choice has not been made yet. The pin is enforced:
+`select_mode` refuses any other mode on a pinned run rather than hand the agent a playbook whose
+tools were never registered.
+
+## Subagent limits
+
+On the Claude Code harness the orchestrator can delegate to parallel subagents, and how many it
+spawns is otherwise the model's decision. The action sets two defaults on the agent process so
+fan-out stays bounded — `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=4` (running at once) and
+`CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION=16` (total per run). A spawn past either limit is refused
+by the CLI with a message naming the variable, so the model falls back to its own tools rather
+than failing the run. Set either variable in the workflow's `env:` block to override; a nesting
+limit (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`) is honoured if you set it but carries no default.
+These are defence in depth — the managed-model spend cap already bounds what a run can cost.
+The action sets no equivalent for the OpenCode harness.
+
 ## Multi-language Assess
 
 `Assess` (and the read-only SARIF / evidence surfaces) is Terraform-first but reads every IaC

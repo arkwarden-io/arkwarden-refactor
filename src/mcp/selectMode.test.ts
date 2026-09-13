@@ -59,6 +59,23 @@ beforeEach(() => {
 });
 
 describe("SelectModeTool", () => {
+  it("enforces a pinned mode — the tool server withheld the other modes' tools", async () => {
+    const { ctx, toolState } = makeCtx();
+    (ctx.payload as { mode?: string }).mode = "Plan";
+
+    // the envelope is TOON-encoded, so inner quotes arrive escaped — assert on
+    // the quote-free phrases, like the other refusal tests in this file.
+    const refused = await runTool(SelectModeTool(ctx), { mode: "Build" });
+    expect(refused.content[0].text).toContain("pinned to");
+    expect(refused.content[0].text).toContain("cannot be selected");
+    expect(refused.content[0].text).toContain("pinnedMode: Plan");
+    expect(toolState.selectedMode).toBeUndefined();
+
+    const accepted = await runTool(SelectModeTool(ctx), { mode: "plan" });
+    expect(accepted.content[0].text).not.toContain("pinned to");
+    expect(toolState.selectedMode).toBe("Plan");
+  });
+
   it("rejects a second selection once a mode is chosen", async () => {
     const { ctx } = makeCtx({ toolState: { selectedMode: "Build" } });
     const result = await runTool(SelectModeTool(ctx), { mode: "Review" });

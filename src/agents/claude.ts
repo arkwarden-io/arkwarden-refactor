@@ -134,6 +134,17 @@ const CLAUDE_DISALLOWED_TOOLS = CLAUDE_EXEC_TOOL_DENY_RULES.join(",");
 // raw token, which travels via MCP_SERVER_TOKEN_ENV on the agent's spawn env.
 const INFRAWEAVER_MCP_AUTH_HEADER = `Bearer \${${MCP_SERVER_TOKEN_ENV}}`;
 
+/**
+ * Default subagent limits set on the claude-code process unless the operator
+ * has set the variable already. Exported so the test and the docs quote one
+ * source. Concurrency 4 keeps a burst of parallel delegations from racing the
+ * spend cap; 16 per session bounds a loop that spawns serially. There is no
+ * default for spawn depth: its zero point is not documented, and a wrong value
+ * would silently disable the reviewer subagent the product depends on.
+ */
+export const CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT = "4" as const;
+export const CLAUDE_MAX_SUBAGENTS_PER_SESSION_DEFAULT = "16" as const;
+
 export function writeMcpConfig(ctx: AgentRunContext): string {
   const configDir = join(ctx.tmpdir, ".claude");
   mkdirSync(configDir, { recursive: true });
@@ -1478,6 +1489,15 @@ export const claude = agent({
     // Remediate/Build runs from hitting the hard context limit mid-task. Respect
     // an operator override; revalidate when the pinned CLI or model windows change.
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ||= "500000";
+    // Subagent fan-out is the model's call and otherwise unbounded. The spend cap
+    // already bounds what a run can cost, so these are defence in depth: they
+    // keep a burst of parallel subagents from racing the budget and keep the
+    // per-session log attributable (parallel subagent lines interleave; see
+    // sessionLabeler). Operator overrides win, like the compaction window.
+    // Read from claude-code 2.1.266's env registry — the CLI refuses the extra
+    // spawn with a message naming the variable, so the model self-corrects.
+    env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS ||= CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT;
+    env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION ||= CLAUDE_MAX_SUBAGENTS_PER_SESSION_DEFAULT;
     if (onBedrock) {
       env.CLAUDE_CODE_USE_BEDROCK = "1";
     }
