@@ -119,10 +119,12 @@ describe("no invented conventions", () => {
 describe("a rule that did not run is never `conforming`", () => {
   it("moves a blind rule out of conforming and into inconclusive", () => {
     const files = [f("main.tf", `${ROOT}\nresource "aws_s3_bucket" "a" {\n  bucket = "b"\n}`)];
-    const blind = {
-      rules: ["deprecated-s3-bucket-argument", "secret-persisted-to-state"],
-      reason: "provider schema unavailable",
-    };
+    const blind = [
+      {
+        rules: ["deprecated-s3-bucket-argument", "secret-persisted-to-state"],
+        reason: "provider schema unavailable",
+      },
+    ];
     const withSchema = buildStandardsReport(files, scan(files));
     const without = buildStandardsReport(files, scan(files), { blind });
 
@@ -137,7 +139,7 @@ describe("a rule that did not run is never `conforming`", () => {
     // v4-split rule "inconclusive" here, it makes it irrelevant.
     const files = [f("main.tf", `${ROOT}\nresource "aws_kms_key" "k" {}`)];
     const r = buildStandardsReport(files, scan(files), {
-      blind: { rules: ["deprecated-s3-bucket-argument"], reason: "no schema" },
+      blind: [{ rules: ["deprecated-s3-bucket-argument"], reason: "no schema" }],
     });
     expect(r.inconclusive).toEqual([]);
   });
@@ -146,7 +148,9 @@ describe("a rule that did not run is never `conforming`", () => {
     const files = [f("main.tf", `${ROOT}\nresource "aws_s3_bucket" "a" {\n  bucket = "b"\n}`)];
     const md = renderStandardsReportMarkdown(
       buildStandardsReport(files, scan(files), {
-        blind: { rules: ["deprecated-s3-bucket-argument"], reason: "provider schema unavailable" },
+        blind: [
+          { rules: ["deprecated-s3-bucket-argument"], reason: "provider schema unavailable" },
+        ],
       }),
     );
     expect(md).toContain("could not run — see **Not checked**");
@@ -295,6 +299,34 @@ describe("rendering", () => {
 });
 
 describe("gates the review added", () => {
+  it("never calls committed-state-file conforming when git could not be asked", () => {
+    // The failure this forbids is the one the module note calls the most
+    // misleading thing a handover report could say: turning "we never looked"
+    // into "we looked and it was fine". Its cause is independent of the
+    // provider-schema gap, which is why `blind` is a list.
+    const files = [{ path: "main.tf", hcl: 'resource "aws_s3_bucket" "b" {}' }];
+    const blinded = buildStandardsReport(files, [], {
+      blind: [{ rules: ["committed-state-file"], reason: "git is not available" }],
+    });
+    expect(blinded.conforming.map((c) => c.rule)).not.toContain("committed-state-file");
+    const row = blinded.inconclusive.find((r) => r.rule === "committed-state-file");
+    expect(row?.reason).toBe("git is not available");
+  });
+
+  it("gives each blind cause its own reason rather than one shared string", () => {
+    const files = [{ path: "main.tf", hcl: 'resource "aws_s3_bucket" "b" {}' }];
+    const report = buildStandardsReport(files, [], {
+      blind: [
+        { rules: ["deprecated-s3-bucket-argument"], reason: "provider schema unavailable" },
+        { rules: ["committed-state-file"], reason: "git is not available" },
+      ],
+    });
+    const reasonOf = (rule: string): string | undefined =>
+      report.inconclusive.find((r) => r.rule === rule)?.reason;
+    expect(reasonOf("deprecated-s3-bucket-argument")).toBe("provider schema unavailable");
+    expect(reasonOf("committed-state-file")).toBe("git is not available");
+  });
+
   it("every native rule has a declared subject — a new one cannot go unspoken", () => {
     // Same discipline as `baseRefConfig`'s key partition: the safe default here
     // is to UNDER-claim (a rule with no subject is never called conforming), and
@@ -326,7 +358,7 @@ describe("gates the review added", () => {
   it("conforming and inconclusive never overlap", () => {
     const files = [f("main.tf", `${ROOT}\nresource "aws_s3_bucket" "a" {\n  bucket = "b"\n}`)];
     const r = buildStandardsReport(files, scan(files), {
-      blind: { rules: ["deprecated-s3-bucket-argument"], reason: "no schema" },
+      blind: [{ rules: ["deprecated-s3-bucket-argument"], reason: "no schema" }],
     });
     const conforming = new Set(r.conforming.map((c) => c.rule));
     for (const c of r.inconclusive) expect(conforming.has(c.rule), c.rule).toBe(false);
@@ -440,7 +472,9 @@ describe("the formatting row", () => {
     const files = [f("main.tf", `${ROOT}\nresource "aws_s3_bucket" "a" {\n  bucket = "b"\n}`)];
     const md = renderStandardsReportMarkdown(
       buildStandardsReport(files, scan(files), {
-        blind: { rules: ["deprecated-s3-bucket-argument"], reason: "provider schema unavailable" },
+        blind: [
+          { rules: ["deprecated-s3-bucket-argument"], reason: "provider schema unavailable" },
+        ],
         formatting: {
           ran: false,
           concerns: [],

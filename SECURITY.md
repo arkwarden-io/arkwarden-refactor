@@ -62,6 +62,11 @@ handling in CI. Out of scope: vulnerabilities in third-party scanners
 (`terraform`, `tflint`, `trivy`, `checkov`, …) or LLM providers — report those
 upstream, though we welcome a heads-up if Infraweaver's use amplifies them.
 
+For the threat model itself — the trust boundaries, the threats each guardrail
+answers, and an explicit list of what the product does **not** claim — see
+[`ASSURANCE_CASE.md`](ASSURANCE_CASE.md). If it overstates what the code does,
+that is worth reporting too.
+
 ## Supported versions and support period
 
 Security fixes target the default branch (`main`). Pin the action to a commit

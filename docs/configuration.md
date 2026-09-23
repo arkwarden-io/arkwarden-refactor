@@ -84,14 +84,100 @@ tools were never registered.
 ## Subagent limits
 
 On the Claude Code harness the orchestrator can delegate to parallel subagents, and how many it
-spawns is otherwise the model's decision. The action sets two defaults on the agent process so
-fan-out stays bounded — `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=4` (running at once) and
-`CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION=16` (total per run). A spawn past either limit is refused
+spawns is otherwise the model's decision. The action sets `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=4`
+(running at once) on the agent process so fan-out stays bounded. A spawn past the limit is refused
 by the CLI with a message naming the variable, so the model falls back to its own tools rather
-than failing the run. Set either variable in the workflow's `env:` block to override; a nesting
-limit (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`) is honoured if you set it but carries no default.
+than failing the run. Set the variable in the workflow's `env:` block to override it with a whole
+number of 1 or more; any other value is replaced by the default with a warning, because the CLI
+would ignore it and allow 20. A nesting limit (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`) is honoured
+if you set it but carries no default. The CLI has no limit on the total spawned per run.
 These are defence in depth — the managed-model spend cap already bounds what a run can cost.
 The action sets no equivalent for the OpenCode harness.
+
+## Explaining a path: `infraweaver explain`
+
+Configuration is layered — engine default, a preset the repo `extends`, the repo's own file, the
+workflow input — and a finding can be waived by a policy entry nobody has re-read since it was
+written. When a scan reports too much or too little, the question is always *which layer decided
+that*.
+
+```console
+$ infraweaver explain env/prod/main.tf
+path: env/prod/main.tf
+config: .infraweaver.yml (extends infraweaver:strict)
+
+resolved settings:
+  allowed_paths              env/**/*.tf                  .infraweaver.yml
+  severity_threshold         high                         .infraweaver.yml
+  grouping                   rule                         extends: infraweaver:strict
+  module_catalogue           —                            unset (engine default)
+
+this path:
+  writable (allowed_paths)   true
+  protected_paths            false
+  terraform source           true
+  iac language               terraform
+
+suppressions matching this path (1):
+  trivy:AVD-AWS-0088   policy   env/prod/**  expires 2020-01-01 (EXPIRED — no longer waives)
+      reason: bucket is public by design for the docs site
+```
+
+It reads configuration and nothing else — no scanner, no model, no network — so it is instant and
+safe to run against any tree. `--format json` for a machine-readable report, `--cwd` to point it at
+another checkout.
+
+Two things it will not do. It never restates an engine default as though the repo had set it: an
+unset key reads `unset (engine default)`, because the default has one home and this is not it. And
+it always explains **the checkout in front of you** — on a pull request the run sources gate keys
+from the base ref instead (see above), and the output says so.
+
+## OpenTelemetry traces
+
+Off unless you set an endpoint. With `OTEL_EXPORTER_OTLP_ENDPOINT` in the workflow's `env:` block, a
+run exports one trace: a root span carrying the mode, model, total tokens and cost, and a child span
+per MCP tool call. Spans carry names, counts and outcomes — never prompts, diffs, tool arguments or
+finding text — and export is best-effort, so a collector that is down costs a log line and never a
+run.
+
+Configured by environment only, never from `.infraweaver.yml`: an endpoint readable from the repo
+under review would let a pull request redirect its own run's telemetry.
+
+Full guide, including the collector shape and why only `http/json` is accepted:
+[Telemetry](telemetry.md). Copy-pasteable workflow:
+[`examples/telemetry.yml`](../examples/telemetry.yml).
+
+## The grace turn: a budget that runs out still delivers
+
+`max_run_tokens` and `max_run_cost_usd` bound a run (OWASP LLM10). The failure they used to have is
+that a review agent gathers findings across many turns and posts them in ONE call at the end: a
+ceiling reached before that call meant the whole budget was spent and the user got nothing.
+
+A slice of each ceiling is now held back: 5% of `max_run_cost_usd`, and 5% of `max_run_tokens` but
+never less than 1.5M tokens. The token floor exists because the quota counts cache reads, so each
+call of a resumed session is billed roughly its whole context again; 1.5M covers three calls at the
+500k auto-compact window. When the working ceiling trips with a review
+still unsubmitted, the agent is resumed **once**, inside that reserve, on a narrowed prompt that
+tells it to post what it already has and stop. The turn is charged like any other.
+
+The reserve is carved **out of** your ceiling, never added to it, so the number you set stays a true
+maximum: a run can finish at it, never over it. Both halves are visible in the job log:
+
+```text
+» run cost quota: $200.00 ($190.00 for the run, the rest reserved to deliver findings if it runs out)
+```
+
+A run that is rescued this way still reports as **incomplete** — the budget really was exhausted,
+and a recovered review must not present as a clean run. Ceilings of `0` (unlimited) and small
+ceilings — under 6M tokens or $1 — reserve nothing: there is no ceiling to trip, or the operator
+meant every unit to go on the work. If either ceiling you set is too small to reserve from, the
+grace turn is off for that run.
+
+**Claude Code only, today.** That harness resumes by spawning a fresh `--resume` process, which
+works after a quota stop. The OpenCode harness stops by aborting its run-scoped controller, which
+takes the event loop with it and leaves no live session to prompt — so a run there still ends with
+its findings unsent. Making it work means changing what a quota trip aborts, which is a change to
+the runaway guard itself.
 
 ## Multi-language Assess
 

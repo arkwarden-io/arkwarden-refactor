@@ -117,6 +117,17 @@ jobs:
           # INFRAWEAVER_FINDINGS_PATH: ${{ github.workspace }}/findings.json  # a reviewer findings.json or SARIF for
           #   read_findings (remediate someone else's scanner output instead of scanning).
 
+          # ── OpenTelemetry traces (off unless an endpoint is set) ─────────────
+          # OTEL_EXPORTER_OTLP_ENDPOINT: https://otel.example.internal:4318  # /v1/traces is appended.
+          #   Exports one trace per run: an `infraweaver run` root span (run.mode, run.model, run.tokens,
+          #   run.cost_usd) and a `tool <name>` child span per MCP tool call. Names, counts and outcomes
+          #   only — never prompts, diffs, tool arguments or finding text. See docs/telemetry.md.
+          # OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: https://otel.example.internal/otlp/traces  # used verbatim
+          # OTEL_EXPORTER_OTLP_HEADERS: authorization=Bearer ${{ secrets.OTEL_TOKEN }}  # k=v,k2=v2
+          # OTEL_SERVICE_NAME: infraweaver-ci  # defaults to `infraweaver`
+          # OTEL_EXPORTER_OTLP_PROTOCOL: http/json  # the ONLY supported value; grpc/http-protobuf
+          #   turn telemetry off with a line in the job log rather than posting a rejected payload.
+
           # ── hosted (open-core) backend — leave unset for standalone BYOK ──────
           # API_URL: ${{ secrets.API_URL }}   # enables learnings persistence
           # api_token (an INPUT, not env): set `api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}` under `with:`

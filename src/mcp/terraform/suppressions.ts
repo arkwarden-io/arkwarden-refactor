@@ -361,7 +361,7 @@ export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): Pa
   return { suppressions, warnings };
 }
 
-function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressions {
+export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
   for (const name of INFRAWEAVER_CONFIG_FILENAMES) {
     let raw: string;

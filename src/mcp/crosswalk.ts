@@ -931,6 +931,14 @@ const THEME_LOCKED: ReadonlyMap<string, string> = new Map([
   // a superseded type is patch-currency in the same sense as the v4-split rule:
   // the ecosystem moved, the code did not.
   ["superseded-resource-type", "patch-currency"],
+  // A committed state file matches `secrets-management` on prose today ("plaintext",
+  // "credential") and that is exactly why it is locked: the theme it cites must not
+  // depend on which nouns the evidence sentence happens to use. `secrets-management`
+  // is the right home and not merely the nearest — CIS 16.4 is "securely store
+  // credentials", and state in git is the canonical failure of it. It deliberately
+  // does NOT also cite `encryption-at-rest`: whether the repository is encrypted is
+  // not what the finding establishes.
+  ["committed-state-file", "secrets-management"],
 ]);
 
 /** the bare rule id, with any `<source>:` namespace stripped. */
@@ -1051,6 +1059,10 @@ export function canonicalCrosswalkPayload(): string {
     reviewed: CROSSWALK_REVIEWED,
     crosswalk: CROSSWALK,
     themeToPackControls: THEME_TO_PACK_CONTROLS,
+    // a locked rule bypasses the signal match entirely, so re-pointing one at
+    // another theme re-attributes every finding it raises — as much a mapping
+    // change as editing the table above.
+    themeLocked: Object.fromEntries(THEME_LOCKED),
     // hub layers — a poisoned spine or layer table would mis-verdict every
     // downstream framework, so the digest covers them (and the registry) too.
     frameworks: FRAMEWORKS,

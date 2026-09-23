@@ -15,7 +15,7 @@ compliance/documentation tool family (until the site page catches up):
   `languages` block reports what was scanned and any detected-but-unscannable language (e.g. Pulumi)
   as an honest coverage gap. Remediate stays Terraform-only. See
   [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
-- `terraform_emit_evidence` — the backend-free evidence bundle (`infraweaver-evidence/v0.9`); each
+- `terraform_emit_evidence` — the backend-free evidence bundle (`infraweaver-evidence/v0.10`); each
   control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
   dashboard finding deep-links to its entry. Always carries a `provenance` block — WHO produced the
   evidence: the resolved model driving the agent, the runtime, and the exact scanner versions the
@@ -23,10 +23,25 @@ compliance/documentation tool family (until the site page catches up):
   `suppressions` block recording what the posture **excludes** because a human accepted it (count,
   per-mechanism tally, never-expiring count, and every entry with its reason and expiry). That block
   is present even at `count: 0`, so a genuinely clean repo is distinguishable from a quiet one using
-  the signed bytes alone. When `detect_plan_drift` ran this session, the bundle also carries its
+  the signed bytes alone. A `languages` block states which IaC languages the tree contains, which of
+  them the run reported on, and which no installed scanner can read — `coverage` answers which tools
+  ran, and this answers over what, so a Terraform-plus-Pulumi repo cannot present a signed `clean`
+  posture without the unread half being named in the same bytes. Its `truncated: true` says the
+  language walk stopped at its depth or file budget, so the detected set is a floor, not the whole
+  tree. When `detect_plan_drift` ran this
+  session, the bundle also carries its
   `drift` statement (see below), and when `terraform_provider_upgrade` matched a pack, its `upgrade`
   statement. Signed with a detached Ed25519 `.sig` when `INFRAWEAVER_SIGNING_KEY`
   is set, verifiable offline with `infraweaver verify-evidence <bundle> <sig> <pubkey>`.
+- `create_pull_request_review` — the review submission. Three mechanical guards sit in front of
+  GitHub: a comment whose line misses the diff is **re-anchored** from the verbatim `existing_code`
+  snippet when that text occurs exactly once (ambiguous or absent, and it drops as before); a
+  comment whose span substantially overlaps (IoU ≥ 0.6, same file and side) an open Infraweaver
+  thread is **withheld as a duplicate** and listed in the review body rather than silently dropped
+  — a check that stands down whenever the review is not anchored at the PR's current head, since
+  the threads' line numbers would then mean different lines; and the submission records how much
+  of the diff was actually read (`diffCoverage`), since the coverage pre-flight nudges once and
+  then stands down.
 - `terraform_provider_upgrade` — codified provider-major migrations (transform packs). Reads the
   pinned majors from `required_providers`, selects the built-in pack for that boundary (`azurerm`
   v3→v4, `cloudflare` v4→v5) and reports the documented breaking changes this configuration
@@ -117,7 +132,7 @@ compliance/documentation tool family (until the site page catches up):
 
 ## The native rule pack (`infraweaver:` findings)
 
-Nineteen findings Infraweaver produces itself, because no upstream scanner can. They appear as
+Twenty findings Infraweaver produces itself, because no upstream scanner can. They appear as
 ordinary concerns with `source: infraweaver`, are re-derived on every scan (so the ✗→✓ loop and
 `fix_memory` work normally), and are gated by nothing — our own code, no third-party licence.
 
@@ -128,6 +143,7 @@ asserts and what it deliberately does not.
 | Rule | Band | Verdict | What fires it |
 | --- | --- | --- | --- |
 | `secret-persisted-to-state` | verified | `fail` | An argument is written where the **installed provider's schema** declares a write-only (`_wo`) counterpart, so the value lands in state in plain text. `medium` for a referenced value (mechanical fix: rename + `_wo_version = 1`), `high` for a hardcoded literal (rotate first — a rename would leave the secret committed). |
+| `committed-state-file` | verified | `fail` | Git **tracks** a `.tfstate` / `.tfstate.backup`, so the plaintext record of every attribute Terraform read back — resource ids, generated passwords, private keys — is in the history of every clone and fork. Asks git, not the filesystem, so a local `apply`'s untracked state is not a finding; the file is never opened, so the evidence cannot itself become the leak. |
 | `imperative-action-trigger` | review-required | `not-code-verifiable` | A `lifecycle.action_trigger` invokes a provider `action`, so an apply does work that is outside the resource graph and absent from state. A change-control fact, not a defect. |
 | `dynamic-destroy-protection` | advisory | `not-code-verifiable` | `prevent_destroy` on a **stateful** resource is bound to an expression (OpenTofu 1.12), so protection depends on plan-time input. Legitimate for multi-environment stacks — reported as unverifiable, never as a failure. |
 | `deprecated-state-locking` | advisory | `not-code-verifiable` | A `backend "s3"` locks via `dynamodb_table` with no `use_lockfile`. Never auto-remediated: a backend edit needs `terraform init -migrate-state`. |

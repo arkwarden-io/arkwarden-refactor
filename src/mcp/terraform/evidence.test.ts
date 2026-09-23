@@ -132,7 +132,7 @@ describe("buildEvidenceBundle", () => {
 
   it("records an explicit signature: null when no signing key is configured — never fake", () => {
     const b = bundleFor([concern()]);
-    expect(b.schema).toBe("infraweaver-evidence/v0.9");
+    expect(b.schema).toBe("infraweaver-evidence/v0.10");
     expect(b.signature).toBeNull();
     // the field must be PRESENT (explicit null), not merely absent.
     expect(Object.hasOwn(b, "signature")).toBe(true);
@@ -363,6 +363,75 @@ resource "azurerm_service_plan" "p" { sku_name = "F1" }`,
     );
     const s = buildCostStatement(r);
     expect(s?.unpriced.map((u) => u.address)).toEqual(["azurerm_service_plan.p"]);
+  });
+});
+
+describe("language coverage in the signed bundle", () => {
+  // `coverage` answers which TOOLS ran; this answers over WHAT. Without it a
+  // repo whose Pulumi half no scanner can read yields a signed `clean` posture
+  // with nothing in the bytes saying a language went unread.
+  const scopeWithPulumi = {
+    scanned: ["terraform" as const],
+    detected: ["terraform" as const, "pulumi" as const],
+    fileCounts: { terraform: 4, pulumi: 2 },
+    unsupported: [
+      { language: "pulumi" as const, reason: "no static scanner can parse Pulumi programs" },
+    ],
+    unknown_tokens: [],
+    truncated: false,
+  };
+
+  function bundleWithScope(concerns: Concern[], scope = scopeWithPulumi) {
+    const crosswalk = buildCrosswalkReport(
+      concerns.map((c) => ({ id: c.id, rule_id: c.rule_id, evidence: c.evidence })),
+    );
+    return buildEvidenceBundle({
+      scorecard: buildAssessment(
+        concerns,
+        crosswalk,
+        buildVerificationSummary(concerns, []),
+        [],
+        scope,
+      ),
+      crosswalk,
+      subject: { scanned_dir: "/repo", repo: "acme/infra", ref: "main", commit: "abc123" },
+      generatedAt: "2026-06-13T00:00:00.000Z",
+      version: "0.2.0",
+      provenance: PROVENANCE,
+    });
+  }
+
+  it("names the detected-but-unscannable language even on a clean posture", () => {
+    const b = bundleWithScope([]);
+    expect(b.posture).toBe("clean");
+    expect(b.languages.detected).toContain("pulumi");
+    expect(b.languages.scanned).not.toContain("pulumi");
+    expect(b.languages.unsupported).toEqual([
+      { language: "pulumi", reason: "no static scanner can parse Pulumi programs" },
+    ]);
+  });
+
+  it("states in the signed bytes when the language walk was cut short", () => {
+    expect(bundleWithScope([]).languages.truncated).toBe(false);
+    expect(bundleWithScope([], { ...scopeWithPulumi, truncated: true }).languages.truncated).toBe(
+      true,
+    );
+  });
+
+  it("carries the per-language file counts, so breadth is auditable", () => {
+    expect(bundleWithScope([]).languages.file_counts).toMatchObject({ terraform: 4, pulumi: 2 });
+  });
+
+  it("signs the same bytes whatever order the language walk counted in", () => {
+    // `file_counts` is filled in directory-read order, which differs between
+    // filesystems; the signed bytes must not.
+    const swapped = { ...scopeWithPulumi, fileCounts: { pulumi: 2, terraform: 4 } };
+    expect(JSON.stringify(bundleWithScope([], swapped))).toBe(JSON.stringify(bundleWithScope([])));
+  });
+
+  it("reports a single scanned language for a Terraform-only tree", () => {
+    // the default (no scope supplied) shape every other caller gets
+    expect(bundleFor([concern()]).languages.scanned).toEqual(["terraform"]);
   });
 });
 

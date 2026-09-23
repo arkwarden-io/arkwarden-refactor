@@ -383,6 +383,8 @@ export interface LanguageScope {
   unsupported: { language: IacLanguage; reason: string }[];
   /** iac_languages tokens that matched no known language (operator typo). */
   unknown_tokens: string[];
+  /** the detection walk stopped early, so `detected` is a floor, not the full set. */
+  truncated: boolean;
 }
 
 /** membership test for the scope filter (terraform is always in scope). */
@@ -438,6 +440,7 @@ export function resolveLanguageScope(
     fileCounts: detection.fileCounts,
     unsupported,
     unknown_tokens,
+    truncated: detection.truncated,
   };
 }
 

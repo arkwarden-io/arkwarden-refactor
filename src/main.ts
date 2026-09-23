@@ -27,6 +27,7 @@ import {
   writeRunErrorOutputs,
 } from "#app/utils/run/runLifecycle";
 import { createTempDirectory, wipeRunnerLeakSurface } from "#app/utils/setup/setup";
+import { flushTelemetry, initTelemetry, type SpanHandle, startSpan } from "#app/utils/telemetry";
 
 export { Inputs } from "#app/utils/config/payload";
 // MainResult's canonical home is now `#app/utils/run/run` (next to its sole
@@ -36,7 +37,41 @@ export { Inputs } from "#app/utils/config/payload";
 // the value imported alongside handleAgentResult below.
 export type { MainResult };
 
+/**
+ * Trace wrapper. The run span has to outlive `runMain`'s own try/finally,
+ * because the first statements of a run — runtime preparation, token
+ * resolution — sit OUTSIDE it: a run that dies in setup is exactly the one an
+ * operator wants a trace for, and would otherwise export nothing at all.
+ */
 export async function main(): Promise<MainResult> {
+  // No-op unless an OTLP endpoint is set in the environment (never from repo
+  // config — see utils/telemetry.ts).
+  initTelemetry();
+  const runSpan = startSpan("infraweaver run");
+  let failed = false;
+  try {
+    const result = await runMain(runSpan);
+    // A HANDLED failure returns `{success:false}` rather than throwing — that is
+    // the common shape (`runMain`'s own catch renders the error and returns),
+    // so keying the span's status on the throw alone would mark nearly every
+    // failed run OK. The thrown case below is the rarer one: a setup failure
+    // before `runMain`'s try is entered.
+    failed = !result.success;
+    return result;
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    // The ONLY place the span is ended. `runMain` attaches the run's attributes
+    // but never finishes it, because only this frame knows whether the run
+    // failed — and a setup failure, which never reaches `runMain`'s finally at
+    // all, still exports a span from here.
+    runSpan.end({}, failed);
+    await flushTelemetry();
+  }
+}
+
+async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // Phases return values; main() keeps the scopes — the `await using` disposables
   // below must not be acquired inside a phase, which would dispose them on return.
   const { timer, toolState, payload, runContext, authorizedModels, usageSummaryPath } =
@@ -292,12 +327,28 @@ export async function main(): Promise<MainResult> {
     // usage was never pushed, so nothing gets persisted for that run. runs
     // that returned AgentResult with success=false still report their partial
     // usage because the harness populates AgentUsage before returning.
+    const usage = aggregateUsage(toolState.usageEntries);
     if (toolContext) {
-      const patch = aggregateUsage(toolState.usageEntries);
-      if (Object.keys(patch).length > 0) {
-        await patchWorkflowRunFields(toolContext, patch);
+      if (Object.keys(usage).length > 0) {
+        await patchWorkflowRunFields(toolContext, usage);
       }
     }
     cleanupVertexCredentials(vertexCredentials);
+
+    // Attach what an operator actually asks a trace: which mode ran, on which
+    // model, and what it cost. ATTRIBUTES ONLY — `main`'s finally ends the span
+    // and records the status, because this frame runs on the success and the
+    // handled-failure paths alike and cannot tell them apart.
+    const tokens =
+      (usage.inputTokens ?? 0) +
+      (usage.outputTokens ?? 0) +
+      (usage.cacheReadTokens ?? 0) +
+      (usage.cacheWriteTokens ?? 0);
+    runSpan.attr({
+      "run.mode": toolState.selectedMode ?? payload.mode ?? "unpinned",
+      "run.model": payload.model ?? "auto",
+      ...(tokens > 0 ? { "run.tokens": tokens } : {}),
+      ...(usage.costUsd != null ? { "run.cost_usd": usage.costUsd } : {}),
+    });
   }
 }

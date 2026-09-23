@@ -393,6 +393,16 @@ describe("crosswalk integrity gate (LLM04)", () => {
     expect(poisonedDigest).not.toBe(EXPECTED_CROSSWALK_DIGEST);
     expect(() => assertCrosswalkIntegrity(poisonedDigest)).toThrow();
   });
+
+  it("covers the locked-theme table, so re-pointing a locked rule trips the gate", () => {
+    const real = canonicalCrosswalkPayload();
+    const poisoned = real.replace(
+      '"committed-state-file":"secrets-management"',
+      '"committed-state-file":"patch-currency"',
+    );
+    expect(poisoned).not.toBe(real);
+    expect(createHash("sha256").update(poisoned).digest("hex")).not.toBe(EXPECTED_CROSSWALK_DIGEST);
+  });
 });
 
 /** One concern per canonical theme — a full-coverage sweep, so the registry,

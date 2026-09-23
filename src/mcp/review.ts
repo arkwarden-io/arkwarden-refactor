@@ -12,7 +12,14 @@ import { formatMcpToolRef } from "#app/external";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
-import { countOutstandingInfraweaverThreads } from "#app/mcp/reviewComments";
+import { formatReanchoredNote, patchLinesBySide, reanchorComments } from "#app/mcp/reviewAnchor";
+import { listOpenInfraweaverThreads, type OpenInfraweaverThread } from "#app/mcp/reviewComments";
+import {
+  type DuplicateComment,
+  formatDuplicateCommentsNote,
+  partitionDuplicateComments,
+  type ThreadSpan,
+} from "#app/mcp/reviewDedup";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import type { CommentableLines } from "#app/toolState";
@@ -63,35 +70,18 @@ type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"
  * on LEFT.
  */
 export function commentableLinesForFile(patch: string | undefined): CommentableLines {
-  const right = new Set<number>();
-  const left = new Set<number>();
-  if (!patch) return { RIGHT: right, LEFT: left };
-
-  let oldLine = 0;
-  let newLine = 0;
-  for (const line of patch.split("\n")) {
-    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) {
-      oldLine = parseInt(hunk[1]!, 10);
-      newLine = parseInt(hunk[2]!, 10);
-      continue;
-    }
-    const changeType = line[0];
-    if (changeType === "+") {
-      right.add(newLine);
-      newLine++;
-    } else if (changeType === "-") {
-      left.add(oldLine);
-      oldLine++;
-    } else if (changeType === " ") {
-      right.add(newLine);
-      left.add(oldLine);
-      newLine++;
-      oldLine++;
-    }
-    // "\" (no newline marker) and anything else: skip, don't advance counters
-  }
-  return { RIGHT: right, LEFT: left };
+  if (!patch) return { RIGHT: new Set<number>(), LEFT: new Set<number>() };
+  // ONE parser for both the anchor sets and re-anchoring's snippet search: a
+  // second copy that drifted would let re-anchoring move a comment onto a line
+  // these sets reject (or miss one they accept).
+  const sides = patchLinesBySide(patch);
+  return {
+    RIGHT: new Set(sides.RIGHT.map((l) => l.line)),
+    LEFT: new Set(sides.LEFT.map((l) => l.line)),
+    // carried through so re-anchoring reads the text these sets were derived
+    // from, at the same sha. see CommentableLines in toolState.ts.
+    patch,
+  };
 }
 
 export async function buildCommentableMap(
@@ -440,6 +430,11 @@ const CreatePullRequestReview = type({
         "Start line for multi-line comment ranges. Omit for single-line comments. The range [start_line, line] defines which lines a suggestion replaces. Both `start_line` and `line` must sit inside the same `@@` hunk — a `start_line` outside the hunk causes the whole comment to be dropped even when `line` is valid. If you need to comment on context just above/below a hunk, shrink the range to a single line that is provably modified.",
       )
       .optional(),
+    existing_code: type.string
+      .describe(
+        "The exact text of the lines [start_line, line], copied verbatim from the diff. ALWAYS pass this: it is the recovery path for a wrong line number. If the anchor misses the diff, the comment is re-anchored to where this text occurs, so the finding posts instead of being dropped. Recovery needs the text to be unique in that file's diff; a snippet matching several places is ambiguous and drops as before.",
+      )
+      .optional(),
   })
     .array()
     .describe(
@@ -531,14 +526,23 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // Enforce it mechanically against the FULL set of open Infraweaver-originated
       // review threads. Applies regardless of prApproveEnabled — a downgrade to
       // COMMENT would still leave a misleading "no issues" body on a PR that has
-      // unresolved findings. see #990.
-      if (approved) {
-        const outstanding = await countOutstandingInfraweaverThreads({
+      // unresolved findings.
+      // one fetch serves both the approval gate below and the duplicate gate
+      // further down, so a non-approving review pays for it once and an
+      // approving one costs no more than it did before.
+      let openThreadsCache: OpenInfraweaverThread[] | undefined;
+      const openInfraweaverThreads = async (): Promise<OpenInfraweaverThread[]> => {
+        openThreadsCache ??= await listOpenInfraweaverThreads({
           octokit: ctx.octokit,
           owner: ctx.repo.owner,
           name: ctx.repo.name,
           pullNumber: pull_number,
         });
+        return openThreadsCache;
+      };
+
+      if (approved) {
+        const outstanding = (await openInfraweaverThreads()).length;
         if (outstanding > 0) {
           const listRef = formatMcpToolRef(ctx.agentId, "get_review_comments");
           const resolveRef = formatMcpToolRef(ctx.agentId, "resolve_review_thread");
@@ -592,6 +596,24 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       let latestHeadSha: string | undefined;
       if (commit_id) {
         params.commit_id = commit_id;
+        // Fetch the head anyway. It is not needed to anchor — the caller named
+        // the commit — but both the mid-run-push detection below and the
+        // duplicate gate's stand-down turn on knowing whether the PR has moved
+        // past `checkoutSha`. Leaving it undefined on this branch meant an
+        // agent that passes `commit_id` silently got neither.
+        try {
+          const pr = await ctx.octokit.rest.pulls.get({
+            owner: ctx.repo.owner,
+            repo: ctx.repo.name,
+            pull_number,
+          });
+          latestHeadSha = pr.data.head.sha;
+        } catch (err) {
+          // unknown head ⇒ we cannot prove the anchors are current, and the
+          // duplicate gate below stands down rather than compare line numbers
+          // it cannot vouch for.
+          log.info(`could not read the PR head (${errorMessage(err)})`);
+        }
       } else {
         const pr = await ctx.octokit.rest.pulls.get({
           owner: ctx.repo.owner,
@@ -611,8 +633,25 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
 
       runDiffCoveragePreflight({ ctx });
 
+      // the anchoring snapshot is needed twice — once to recover comments whose
+      // line numbers miss the diff, once to validate what is left — so fetch it
+      // before mapping to GitHub's comment shape (which has no room for
+      // `existing_code`).
+      const commentableMap =
+        comments.length > 0 ? await buildCommentableMap(ctx, pull_number) : undefined;
+      let inlineComments = comments;
+      if (commentableMap) {
+        const reanchored = reanchorComments(comments, commentableMap);
+        inlineComments = reanchored.comments;
+        if (reanchored.moved.length > 0) {
+          log.info(
+            `re-anchored ${reanchored.moved.length}/${comments.length} inline comment(s) that missed the diff:\n${formatReanchoredNote(reanchored.moved)}`,
+          );
+        }
+      }
+
       type ReviewComment = NonNullable<typeof params.comments>[number];
-      const reviewComments = comments.map((comment) => {
+      const reviewComments = inlineComments.map((comment) => {
         let commentBody = fixDoubleEscapedString(comment.body || "");
         if (comment.suggestion !== undefined) {
           const suggestionBlock = `\`\`\`suggestion\n${comment.suggestion}\n\`\`\``;
@@ -638,8 +677,8 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // comment that does not anchor to a line inside a hunk, rather than
       // letting GitHub 422 and sink the whole review.
       let droppedComments: DroppedComment[] = [];
-      if (reviewComments.length > 0) {
-        const commentableMap = await buildCommentableMap(ctx, pull_number);
+      let duplicateComments: DuplicateComment[] = [];
+      if (reviewComments.length > 0 && commentableMap) {
         const validation = validateInlineComments(reviewComments, commentableMap);
         droppedComments = validation.dropped;
         if (droppedComments.length > 0) {
@@ -647,9 +686,61 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             `dropping ${droppedComments.length}/${reviewComments.length} inline comment(s) that do not anchor to PR diff lines`,
           );
         }
+        // then withhold anything that restates a thread already open on this PR.
+        // runs AFTER anchor validation so an unanchored comment is reported as
+        // unanchored (the actionable reason) rather than as a duplicate.
+        //
+        // DEGRADES, never blocks. The approval gate treats a failure of this
+        // same fetch as fatal, and must: approving past an unresolved finding is
+        // the invariant it exists for. Deduplication is the opposite trade — the
+        // cost of not running it is a repeated comment, and the cost of failing
+        // here would be losing the whole review to a transient 502 on a call the
+        // submission never used to make.
+        //
+        // AND ONLY WHILE THE TWO SIDES SHARE A SHA. An open thread's `line` is
+        // numbered against the PR's CURRENT head; these comments are anchored at
+        // `checkoutSha`. If the contributor pushed while the review was running,
+        // the same number means a different line, and a genuinely new finding
+        // could be withheld as a duplicate of an unrelated thread. Suppressing a
+        // real finding is the one outcome worse than a repeated comment, so on a
+        // mid-run push dedup stands down.
+        let spans: ThreadSpan[] = [];
+        // Fails SAFE: dedup runs only on a POSITIVE match. An unknown head, or
+        // no `checkoutSha` to compare it against (a run that never called
+        // `checkout_pr` and supplied its own `commit_id`), both mean we cannot
+        // prove the two numberings agree — and withholding a real finding is
+        // worse than repeating one. The comments are numbered against the
+        // commit the review is SUBMITTED at, so a caller-supplied `commit_id`
+        // other than the head (e.g. an older `head_sha` from the event payload)
+        // is the same mismatch even when the checkout is current.
+        const anchorsAreCurrent =
+          latestHeadSha !== undefined &&
+          ctx.toolState.checkoutSha !== undefined &&
+          latestHeadSha === ctx.toolState.checkoutSha &&
+          params.commit_id === latestHeadSha;
+        if (!anchorsAreCurrent) {
+          log.info(
+            "cannot confirm the reviewed diff matches the PR head — posting without duplicate suppression (open-thread line numbers may not line up with these comments)",
+          );
+        } else {
+          try {
+            spans = (await openInfraweaverThreads()).flatMap((t) => (t.span ? [t.span] : []));
+          } catch (err) {
+            log.info(
+              `could not read open review threads (${errorMessage(err)}) — posting without duplicate suppression`,
+            );
+          }
+        }
+        const deduped = partitionDuplicateComments(validation.valid, spans);
+        duplicateComments = deduped.duplicates;
+        if (duplicateComments.length > 0) {
+          log.info(
+            `withholding ${duplicateComments.length}/${reviewComments.length} inline comment(s) that duplicate open review threads`,
+          );
+        }
         // always reassign so all-dropped reviews leave params.comments empty
         // instead of carrying the original invalid set (which would 422).
-        params.comments = validation.valid;
+        params.comments = deduped.kept;
       }
 
       // if we dropped comments, surface them in the review body so the
@@ -659,6 +750,44 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // drop is visible and the agent can re-anchor on retry.
       if (droppedComments.length > 0) {
         const note = formatDroppedCommentsNote(droppedComments);
+        body = body ? body + note : note.replace(/^\n\n/, "");
+      }
+      // Unlike a DROPPED comment — which the agent must see in order to
+      // re-anchor — a withheld duplicate is already on the PR, so a submission
+      // whose every comment was withheld has nothing of its own left to say.
+      //
+      // It still SUBMITS, with a verdict body saying so. Skipping instead would
+      // leave `toolState.review` unset, and the unsubmitted-review gate reads
+      // that as "this Review mode produced nothing": it nudges the agent to
+      // review again, the retry budget runs out, the run ends failed and the
+      // progress comment is deleted — so the PR ends up with neither a review
+      // nor an explanation. A short, true review is the honest outcome.
+      const hasOwnContent = Boolean(body) || (params.comments?.length ?? 0) > 0;
+      if (duplicateComments.length > 0) {
+        if (!hasOwnContent) {
+          log.info(
+            `every inline comment restated an open thread (${duplicateComments.length} withheld) — submitting a no-new-findings review`,
+          );
+          // A blocking verdict cannot survive this. `request_changes` was
+          // justified by comments that are all already on the PR, so leaving
+          // the event set would post a REQUEST_CHANGES with no comments and a
+          // body saying nothing new was found — a merge gate held shut by a
+          // review that states it has nothing to say.
+          if (event === "REQUEST_CHANGES") {
+            log.info(
+              "downgrading REQUEST_CHANGES to COMMENT — every comment backing it is already open",
+            );
+            event = "COMMENT";
+            params.event = event;
+          }
+          // The same verdict marker the mode prompts use for a clean review, so
+          // the body renders exactly like any other and passes the degenerate-
+          // body guard. English: this is engine chrome, and review prose is
+          // localised by the agent's own `language` directive, not from here.
+          body =
+            "> ✅ No new issues — every finding this run identified is already open on this PR.";
+        }
+        const note = formatDuplicateCommentsNote(duplicateComments);
         body = body ? body + note : note.replace(/^\n\n/, "");
       }
 
@@ -671,6 +800,18 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           reason: "all inline comments were invalid — nothing to post",
           droppedComments,
         };
+      }
+
+      // How much of the diff was actually read before this submission. Recorded
+      // rather than discarded — see summariseDiffCoverage.
+      const diffCoverage = summariseDiffCoverage(ctx);
+      if (diffCoverage) {
+        log.info(
+          `» review diff coverage: ${diffCoverage.percent}% (${diffCoverage.readLines}/${diffCoverage.totalLines} lines)` +
+            (diffCoverage.unreadFiles.length > 0
+              ? `, unread in ${diffCoverage.unreadFiles.map((f) => `${f.path} (${f.unreadLines})`).join(", ")}`
+              : ""),
+        );
       }
 
       // no body → single-step createReview (no footer needed)
@@ -809,6 +950,8 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           user: result.data.user?.login,
           submitted_at: result.data.submitted_at,
           droppedComments: droppedComments.length > 0 ? droppedComments : undefined,
+          duplicateComments: duplicateComments.length > 0 ? duplicateComments : undefined,
+          diffCoverage,
           newCommits: {
             from: fromSha,
             to: toSha,
@@ -828,9 +971,58 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         user: result.data.user?.login,
         submitted_at: result.data.submitted_at,
         droppedComments: droppedComments.length > 0 ? droppedComments : undefined,
+        duplicateComments: duplicateComments.length > 0 ? duplicateComments : undefined,
+        diffCoverage,
       };
     }),
   });
+}
+
+/**
+ * What proportion of the PR diff the agent actually read before submitting.
+ *
+ * The pre-flight above nudges ONCE and then stands down, deliberately — it is a
+ * prompt for attention, not a gate, and a gate that blocks every submission
+ * would hold a good review hostage to a line the agent had no reason to open.
+ * The cost of standing down is that a review which read 40% of the diff and one
+ * that read all of it come out indistinguishable, and the low-coverage one is
+ * the one a reader would want to weigh differently.
+ *
+ * So the number is recorded on the submission rather than discarded. Not in the
+ * review body — a contributor is owed findings, not our telemetry — but in the
+ * tool result and the job log, where the agent can see what it skipped and an
+ * operator can see it in CI. Same discipline as the scan's coverage gaps: what
+ * was not looked at is part of the result, not an absence in it.
+ */
+type ReviewDiffCoverage = {
+  readLines: number;
+  totalLines: number;
+  percent: number;
+  /** files with at least one unread region, most-unread first, capped */
+  unreadFiles: { path: string; unreadLines: number }[];
+};
+
+/** how many unread files the summary names before it stops listing them */
+const MAX_UNREAD_FILES_REPORTED = 10;
+
+function summariseDiffCoverage(ctx: GitHubWriteToolContext): ReviewDiffCoverage | undefined {
+  const state = ctx.toolState.diffCoverage;
+  if (!state || state.totalLines === 0) return undefined;
+  const breakdown = getDiffCoverageBreakdown({ state });
+  const unreadFiles = breakdown.files
+    .filter((f) => f.unreadRanges.length > 0)
+    .map((f) => ({
+      path: f.filename,
+      unreadLines: countLinesInRanges({ ranges: f.unreadRanges }),
+    }))
+    .sort((a, b) => b.unreadLines - a.unreadLines)
+    .slice(0, MAX_UNREAD_FILES_REPORTED);
+  return {
+    readLines: breakdown.coveredLines,
+    totalLines: breakdown.totalLines,
+    percent: Math.round(breakdown.coveragePercent),
+    unreadFiles,
+  };
 }
 
 function runDiffCoveragePreflight(params: { ctx: GitHubWriteToolContext }): void {

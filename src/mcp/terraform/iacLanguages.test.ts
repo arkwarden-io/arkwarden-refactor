@@ -173,6 +173,12 @@ describe("resolveLanguageScope", () => {
     expect(scope.unsupported[0]?.reason).toMatch(/no static scanner/i);
   });
 
+  it("carries a cut-short detection through, so `detected` is not read as complete", () => {
+    const d = { detected: [...detection.detected], fileCounts: detection.fileCounts };
+    expect(resolveLanguageScope("auto", { ...d, truncated: false }).truncated).toBe(false);
+    expect(resolveLanguageScope("auto", { ...d, truncated: true }).truncated).toBe(true);
+  });
+
   it("'terraform' restores Terraform-only scope", () => {
     const scope = resolveLanguageScope("terraform", {
       detected: [...detection.detected],

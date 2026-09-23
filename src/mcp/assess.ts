@@ -96,7 +96,7 @@ export interface AssessWaiver {
  *  construction: a language is either `scanned` (a scanner covered it) or listed
  *  in `unsupported` (detected, but no static scanner can assess it — e.g. Pulumi),
  *  never silently dropped. `by_language` counts OPEN concerns per scanned language. */
-interface AssessmentLanguages {
+export interface AssessmentLanguages {
   /** every IaC language detected in the tree (superset of scanned + unsupported). */
   detected: IacLanguage[];
   /** languages this run reported on (scope ∩ what a scanner can read). */
@@ -108,6 +108,9 @@ interface AssessmentLanguages {
   /** detected languages NO installed scanner can statically assess — surfaced,
    * never scanned-and-silent (each with the honest reason). */
   unsupported: { language: IacLanguage; reason: string }[];
+  /** the language walk stopped at its depth or file budget, so `detected` is a
+   * floor: a language past the cut-off is neither scanned nor listed above. */
+  truncated: boolean;
 }
 
 export interface AssessmentScorecard {
@@ -198,6 +201,7 @@ export function buildAssessment(
         file_counts: languageScope.fileCounts,
         by_language,
         unsupported: languageScope.unsupported,
+        truncated: languageScope.truncated,
       }
     : {
         detected: ["terraform"],
@@ -205,6 +209,7 @@ export function buildAssessment(
         file_counts: {},
         by_language,
         unsupported: [],
+        truncated: false,
       };
 
   const top_risks = [...concerns]
@@ -738,6 +743,7 @@ export function TerraformAssessTool(ctx: LocalToolContext) {
           scanned: languageScope.scanned,
           unsupported: languageScope.unsupported,
           unknown_tokens: languageScope.unknown_tokens,
+          truncated: languageScope.truncated,
         },
         // parity with terraform_scan: which tools were licence-gated off, which
         // the operator disabled, and which tokens were unrecognised — so the

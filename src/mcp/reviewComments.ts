@@ -5,6 +5,7 @@ import { isTransientServerError, retry } from "@infraweaver-io/core/retry";
 import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
+import type { ThreadSpan } from "#app/mcp/reviewDedup";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { isInfraweaver } from "#app/utils/config/payload";
@@ -76,13 +77,14 @@ query ($owner: String!, $name: String!, $prNumber: Int!) {
 `;
 
 /**
- * Lightweight PAGINATED query for the approval gate. It fetches only each
- * thread's resolved state and its ROOT author (oldest comment, hence
- * `comments(first: 1)`) — everything {@link countOutstandingInfraweaverThreads}
- * needs and nothing more. Distinct from {@link REVIEW_THREADS_QUERY} (a single
- * `first: 100` page with full comment bodies) precisely because the invariant
- * must hold on PRs with more than 100 threads: a silent first-page cap would let
- * a finding beyond thread #100 slip an approval through.
+ * Lightweight PAGINATED query for the approval and duplicate gates. It fetches
+ * each thread's resolved/outdated state, its anchor span, and its ROOT author
+ * (oldest comment, hence `comments(first: 1)`) — everything
+ * {@link listOpenInfraweaverThreads} needs and nothing more. Distinct from
+ * {@link REVIEW_THREADS_QUERY} (a single `first: 100` page with full comment
+ * bodies) precisely because the invariant must hold on PRs with more than 100
+ * threads: a silent first-page cap would let a finding beyond thread #100 slip
+ * an approval through.
  */
 const OUTSTANDING_THREADS_QUERY = `
 query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
@@ -92,6 +94,11 @@ query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
         pageInfo { hasNextPage endCursor }
         nodes {
           isResolved
+          isOutdated
+          path
+          line
+          startLine
+          diffSide
           comments(first: 1) { nodes { author { login } } }
         }
       }
@@ -108,6 +115,11 @@ export type OutstandingThreadsResponse = {
         nodes:
           | ({
               isResolved: boolean;
+              isOutdated?: boolean;
+              path?: string;
+              line?: number | null;
+              startLine?: number | null;
+              diffSide?: "LEFT" | "RIGHT";
               comments: {
                 nodes: ({ author: { login: string } | null } | null)[] | null;
               } | null;
@@ -118,27 +130,33 @@ export type OutstandingThreadsResponse = {
   } | null;
 };
 
+export type OpenInfraweaverThread = {
+  isOutdated: boolean;
+  /** anchor span on the current diff — absent for an outdated thread */
+  span?: ThreadSpan;
+};
+
 /**
- * Count unresolved review threads on a PR whose ROOT comment was authored by
- * Infraweaver's bot — the full set of open Infraweaver findings on the PR. Basis
- * for the never-approve-with-outstanding-findings invariant (see the approval
- * gate in `create_pull_request_review`).
+ * Every unresolved review thread on a PR whose ROOT comment was authored by
+ * Infraweaver's bot — the full set of open Infraweaver findings on the PR.
  *
- * It's a function of ALL open findings, not just the latest commit's delta, so
- * an incremental review can't approve past a prior unresolved thread. Outdated-
- * but-unresolved threads still count: GitHub marks a thread `[OUTDATED]` when the
- * anchor line moved (reformat, rename, force-push), which is not the concern
- * being addressed. Human-reviewer threads are excluded — they belong to those
- * reviewers to resolve. Walks every page (bounded) so a long-lived PR with >100
- * threads can't hide an outstanding finding. #990.
+ * Human-reviewer threads are excluded: they belong to those reviewers to
+ * resolve. Walks every page (bounded) so a long-lived PR with >100 threads
+ * can't hide an outstanding finding.
+ *
+ * Outdated-but-unresolved threads are INCLUDED, with no span. GitHub marks a
+ * thread `[OUTDATED]` when its anchor moved (reformat, rename, force-push),
+ * which is not the concern being addressed — so it still counts as outstanding
+ * for the approval gate, but carries no line range the duplicate gate could
+ * compare against.
  */
-export async function countOutstandingInfraweaverThreads(input: {
+export async function listOpenInfraweaverThreads(input: {
   octokit: Octokit;
   owner: string;
   name: string;
   pullNumber: number;
-}): Promise<number> {
-  let count = 0;
+}): Promise<OpenInfraweaverThread[]> {
+  const open: OpenInfraweaverThread[] = [];
   let cursor: string | null = null;
   // bound the walk so a misbehaving cursor can't loop forever; 50 pages = 5000
   // threads, orders of magnitude beyond any real PR.
@@ -161,12 +179,38 @@ export async function countOutstandingInfraweaverThreads(input: {
     for (const thread of conn?.nodes ?? []) {
       if (!thread || thread.isResolved) continue;
       const root = thread.comments?.nodes?.find((c) => c != null);
-      if (root && isInfraweaver(root.author?.login)) count += 1;
+      if (!root || !isInfraweaver(root.author?.login)) continue;
+      const entry: OpenInfraweaverThread = { isOutdated: thread.isOutdated === true };
+      // a thread with no current `line` has no comparable span — outdated, or a
+      // file-level comment. counted, never matched against.
+      if (!entry.isOutdated && thread.path && thread.line != null) {
+        entry.span = {
+          path: thread.path,
+          side: thread.diffSide === "LEFT" ? "LEFT" : "RIGHT",
+          startLine: thread.startLine ?? thread.line,
+          line: thread.line,
+        };
+      }
+      open.push(entry);
     }
     if (!conn?.pageInfo.hasNextPage) break;
     cursor = conn.pageInfo.endCursor;
   }
-  return count;
+  return open;
+}
+
+/**
+ * Count of open Infraweaver findings on a PR. Basis for the
+ * never-approve-with-outstanding-findings invariant (see the approval gate in
+ * `create_pull_request_review`).
+ */
+export async function countOutstandingInfraweaverThreads(input: {
+  octokit: Octokit;
+  owner: string;
+  name: string;
+  pullNumber: number;
+}): Promise<number> {
+  return (await listOpenInfraweaverThreads(input)).length;
 }
 
 export type ReviewThreadComment = {

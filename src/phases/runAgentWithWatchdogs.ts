@@ -11,6 +11,7 @@ import {
   resolveRunTokenQuota,
 } from "@infraweaver-io/models/tokenQuota";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
+import { buildGraceQuotas, buildRunQuotas, hasGraceReserve } from "#app/agents/quotaReserve";
 import type { Agent, AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
@@ -84,16 +85,37 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
   // streams the whole way and never trips them, and on a self-hosted run no
   // Cloud meter sees it. Tokens bound volume; the cost ceiling bounds money —
   // across models the same token count spans ~10× in spend.
-  const tokenQuota = createTokenQuota(resolveRunTokenQuota(params.payload.maxRunTokens));
+  // The ceilings the operator set, with a small slice held back so a run that
+  // exhausts its budget can still post what it already found. The reserve is
+  // carved OUT of the ceiling, never added to it — see [[quotaReserve]].
+  //
+  // ONLY ON A HARNESS THAT CAN SPEND IT. The grace turn resumes by spawning a
+  // fresh `--resume` process, which only the Claude harness does; OpenCode's
+  // quota stop aborts its run-scoped controller and leaves no session to
+  // prompt. Reserving on a harness that can never use the reserve would shrink
+  // that run's working budget for nothing.
+  const graceCapable = params.agent.name === "claude";
+  const quotas = buildRunQuotas(
+    resolveRunTokenQuota(params.payload.maxRunTokens),
+    resolveRunCostQuota(params.payload.maxRunCostUsd),
+  );
+  const reserved = graceCapable && hasGraceReserve(quotas);
+  const tokenQuota = reserved ? quotas.token : createTokenQuota(quotas.tokenLimit.full);
+  const costQuota = reserved ? quotas.cost : createCostQuota(quotas.costLimit.full);
   log.info(
-    tokenQuota.limit > 0
-      ? `» run token quota: ${tokenQuota.limit.toLocaleString("en-GB")} billable tokens`
+    quotas.tokenLimit.full > 0
+      ? `» run token quota: ${quotas.tokenLimit.full.toLocaleString("en-GB")} billable tokens` +
+          (reserved
+            ? ` (${tokenQuota.limit.toLocaleString("en-GB")} for the run, the rest reserved to deliver findings if it runs out)`
+            : "")
       : `» run token quota: disabled (${RUN_TOKEN_QUOTA_INPUT}: 0)`,
   );
-  const costQuota = createCostQuota(resolveRunCostQuota(params.payload.maxRunCostUsd));
   log.info(
-    costQuota.limit > 0
-      ? `» run cost quota: $${costQuota.limit.toFixed(2)}`
+    quotas.costLimit.full > 0
+      ? `» run cost quota: $${quotas.costLimit.full.toFixed(2)}` +
+          (reserved
+            ? ` ($${costQuota.limit.toFixed(2)} for the run, the rest reserved to deliver findings if it runs out)`
+            : "")
       : `» run cost quota: disabled (${RUN_COST_QUOTA_INPUT}: 0)`,
   );
 
@@ -203,6 +225,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     onTurnRecovered,
     tokenQuota,
     costQuota,
+    graceQuotas: reserved ? buildGraceQuotas(quotas) : undefined,
     onToolUse: (event) => {
       const wasTracked = recordDiffReadFromToolUse({
         state: toolState.diffCoverage,

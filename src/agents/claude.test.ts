@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createCostQuota } from "@infraweaver-io/models/costQuota";
+import { createTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
 import { runnerHomeWriteDenyClaude } from "@infraweaver-io/sandbox/nativeFsDenies";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
@@ -16,7 +18,6 @@ import {
   buildStopHookScript,
   CLAUDE_EXEC_TOOL_DENY_RULES,
   CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT,
-  CLAUDE_MAX_SUBAGENTS_PER_SESSION_DEFAULT,
   claude,
   isRetryableApiStatus,
   runClaude,
@@ -27,12 +28,13 @@ import {
 } from "#app/agents/claude";
 import { CLAUDE_WRITE_TOOL_NAMES } from "#app/agents/claudePretoolGate";
 import { startGateServer } from "#app/agents/gateServer";
-import { finalizeAgentResult } from "#app/agents/postRun";
+import { finalizeAgentResult, getUnsubmittedReview } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
+import { log } from "#app/utils/cli";
 import { installBundledSkills } from "#app/utils/prompt/skills";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { installFromNpmTarball } from "#app/utils/setup/install";
@@ -64,6 +66,11 @@ vi.mock("#app/utils/agent/claudeSubscription", () => ({
 // finalizeAgentResult shells out to git via collectPostRunIssues — passthrough.
 vi.mock("#app/agents/postRun", () => ({
   finalizeAgentResult: vi.fn(async (params: { result: unknown }) => params.result),
+  // The grace turn (claude.ts, after the transient-resume loop) asks whether a
+  // review is still unsubmitted. Stubbed to "nothing to rescue" so these tests
+  // exercise the ordinary path; the grace-turn tests queue their own answers.
+  getUnsubmittedReview: vi.fn(() => null),
+  buildUnsubmittedReviewPrompt: vi.fn(() => "submit the review"),
 }));
 // skills install shells out to npx.
 vi.mock("#app/utils/prompt/skills", () => ({ installBundledSkills: vi.fn() }));
@@ -1181,6 +1188,67 @@ describe("claude.run", () => {
     expect(spawnMock).toHaveBeenCalledTimes(3);
   });
 
+  describe("grace turn after a quota stop", () => {
+    const quotaStop = (sessionId: string): SpawnScript => ({
+      stdout: [line({ type: "system", subtype: "init", session_id: sessionId })],
+      reject: new TokenQuotaExceededError("run token quota exhausted"),
+    });
+
+    it("resumes the session once, bounded by the grace quotas, and stays failed", async () => {
+      // unsent before the turn; delivered by it
+      vi.mocked(getUnsubmittedReview).mockReturnValueOnce("Review").mockReturnValueOnce(null);
+      spawnMock.mockReset();
+      scriptSpawnOnce(quotaStop("ses_quota"));
+      scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+      const graceQuotas = { token: createTokenQuota(500_000), cost: createCostQuota(10) };
+
+      const result = await claude.run(makeRunCtx({ graceQuotas }));
+
+      expect(spawnMock).toHaveBeenCalledTimes(2);
+      const graceArgs = (spawnMock.mock.calls[1]![0] as SpawnOptions).args;
+      expect(graceArgs[graceArgs.indexOf("--resume") + 1]).toBe("ses_quota");
+      expect(graceArgs.at(-1)).toContain("FINAL turn");
+      // the turn charged the RESERVE quotas, not the run's tripped ones
+      expect(graceQuotas.token.used()).toBeGreaterThan(0);
+      expect(result.success).toBe(false);
+      expect(result.stopReason).toBe("quota");
+      expect(result.usage?.costUsd).toBe(0.42);
+    });
+
+    // IncrementalReview may legitimately deliver via report_progress, which
+    // never sets toolState.review — the outcome line must not call that a miss
+    it("logs a report_progress delivery as delivered", async () => {
+      vi.mocked(getUnsubmittedReview)
+        .mockReturnValueOnce("IncrementalReview")
+        .mockReturnValueOnce(null);
+      const info = vi.spyOn(log, "info");
+      spawnMock.mockReset();
+      scriptSpawnOnce(quotaStop("ses_quota"));
+      scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+
+      await claude.run(
+        makeRunCtx({
+          graceQuotas: { token: createTokenQuota(500_000), cost: createCostQuota(10) },
+          toolState: { finalSummaryWritten: true } as unknown as ToolState,
+        }),
+      );
+
+      expect(info).toHaveBeenCalledWith("» grace turn delivered the review");
+      info.mockRestore();
+    });
+
+    it("does not resume without a reserve", async () => {
+      vi.mocked(getUnsubmittedReview).mockReturnValueOnce("Review");
+      spawnMock.mockReset();
+      scriptSpawnOnce(quotaStop("ses_quota"));
+
+      const result = await claude.run(makeRunCtx());
+
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      expect(result.stopReason).toBe("quota");
+    });
+  });
+
   it("passes the bare Bedrock id through and sets CLAUDE_CODE_USE_BEDROCK", async () => {
     vi.stubEnv("BEDROCK_MODEL_ID", "eu.anthropic.claude-opus-4-7");
     await claude.run(makeRunCtx({ resolvedModel: "eu.anthropic.claude-opus-4-7" }));
@@ -1204,20 +1272,30 @@ describe("claude.run", () => {
     await claude.run(makeRunCtx());
     let env = lastSpawnOptions().env ?? {};
     expect(env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe(CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT);
-    expect(env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION).toBe(
-      CLAUDE_MAX_SUBAGENTS_PER_SESSION_DEFAULT,
-    );
+    // the pinned CLI never reads a per-session total, so none is set.
+    expect(env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION).toBeUndefined();
     // no default for depth — a wrong zero point would disable subagents outright.
     expect(env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH).toBeUndefined();
 
     // an operator value wins, same contract as CLAUDE_CODE_AUTO_COMPACT_WINDOW.
     vi.stubEnv("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", "9");
-    vi.stubEnv("CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION", "40");
     await claude.run(makeRunCtx());
     env = lastSpawnOptions().env ?? {};
     expect(env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe("9");
-    expect(env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION).toBe("40");
   });
+
+  it.each(["0", "-1", "4.5", "abc", " "])(
+    "keeps the default when the operator's concurrency %j is one the CLI would ignore",
+    async (value) => {
+      // the CLI treats anything but a whole number ≥ 1 as unset and falls back to
+      // 20, so passing it through would silently raise the cap five-fold.
+      vi.stubEnv("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", value);
+      await claude.run(makeRunCtx());
+      expect(lastSpawnOptions().env?.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe(
+        CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT,
+      );
+    },
+  );
 
   it("strips ANTHROPIC_API_KEY when the OAuth subscription preflight passes", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "api-key");

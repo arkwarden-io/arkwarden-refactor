@@ -31,6 +31,7 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { walkTfFiles } from "#app/mcp/modules";
 import { type RunScannersOptions, runScanners } from "#app/mcp/terraform/scanners";
+import { findCommittedStateFiles } from "#app/mcp/terraform/stateFiles";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
 
 /**
@@ -144,7 +145,11 @@ export async function runScannersCached(
   cwd: string,
   opts: RunScannersOptions = {},
 ): Promise<ScannerOutcome[]> {
-  const key = treeHash(cwd, toolchainSignature(opts));
+  // The committed-state-file rule reads the git index, not the `.tf` tree, so
+  // the tracked state files join the key: staging or untracking one must not be
+  // served the scan from before (a stale "clean" would reach signed evidence).
+  const stateFiles = JSON.stringify(findCommittedStateFiles(cwd));
+  const key = treeHash(cwd, `${toolchainSignature(opts)}\0${stateFiles}`);
   const hit = cache.get(key);
   if (hit) {
     // re-insert so a key still in use is not the one evicted next.

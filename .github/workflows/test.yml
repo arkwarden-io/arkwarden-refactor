@@ -56,6 +56,22 @@ jobs:
       # `pnpm format`, and this gate stays honest about what it does and doesn't
       # enforce.
       - run: pnpm lint:rules
+      # Line-ending gate. `.gitattributes` already declares the policy
+      # (`* text=auto eol=lf`, with `*.ps1` crlf and the binary markers); this
+      # asserts the index actually matches it, using that file as the spec
+      # rather than a bespoke grep. It is cheap insurance on a repo whose
+      # contributors check out on Windows: a CRLF blob committed once shows up
+      # later as an unrelated whole-file diff, and the formatter is not on to
+      # catch it (see the lint:rules note above). Verified clean when added —
+      # 0 of 1186 tracked files carry CRLF in the index.
+      - name: Line endings match .gitattributes
+        run: |
+          git add --renormalize .
+          git diff --cached --quiet || {
+            echo "::error::Line endings disagree with .gitattributes. Run 'git add --renormalize .' locally and commit the result."
+            git diff --cached --name-only
+            exit 1
+          }
       - run: pnpm check:entrypoints
       # Dead-code / dead-dependency gate. Scoped (knip.json `exclude`) to the
       # high-signal categories — unused FILES, unused and unlisted DEPENDENCIES,

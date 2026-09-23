@@ -354,7 +354,7 @@ export const VENDORED_MODULE_PATHS = [
 
 /**
  * Block a push that committed an edit to FETCHED (vendored) module code. The
- * Terraform-only allow-list (`**​/*.tf`) would otherwise PERMIT
+ * Terraform-only allow-list (any `.tf` file, at any depth) would otherwise PERMIT
  * `.terraform/modules/<x>/main.tf`, so without this a refactor could silently
  * vendor-and-edit a read-only module's source — exactly what the b.1/b.4 contract
  * forbids ("never open a write PR against a read-only module repo; never edit
@@ -1008,7 +1008,8 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
     `push blocked (state-safety guardrail): this change REMOVES ${suspected.length} resource ` +
       "address(es) while adding another of the same type in the same directory — a rename, which " +
       "Terraform applies as a DESTROY and a CREATE, not a move. Either declare the relocation with " +
-      "a `moved {}` block (use terraform_generate_moved) so state carries over, or, ONLY if the " +
+      "a `moved {}` block (write it directly, or with terraform_generate_moved where this run " +
+      "offers it) so state carries over, or, ONLY if the " +
       "replacement is genuinely intended, name the address in the `allow_replace` input:\n" +
       suspected
         .map((s) => `  - ${s.dir}: ${s.from} disappeared; ${s.to.join(", ")} appeared`)

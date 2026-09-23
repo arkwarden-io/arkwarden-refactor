@@ -1,0 +1,75 @@
+# Example: OpenTelemetry traces — export one trace per run to your collector, so
+# "where did the time and the tokens go" is answerable from your own dashboards
+# instead of by reading a job log.
+#
+# Telemetry is OFF unless OTEL_EXPORTER_OTLP_ENDPOINT (or the traces-specific
+# OTEL_EXPORTER_OTLP_TRACES_ENDPOINT) is set. Setting it is the whole switch;
+# there is no action input, and deliberately no .infraweaver.yml
+# key — repo config is authored by whoever opens a pull request, and a PR that
+# could name the collector could redirect its own run's telemetry.
+#
+# What a run exports:
+#   infraweaver run   — the whole run: run.mode, run.model, run.tokens, run.cost_usd
+#   tool <name>     — each MCP tool call: tool.name, tool.mutates, OK/ERROR status
+#
+# What it never exports: prompts, completions, the diff, file contents, tool
+# arguments, finding text, credentials. Names, counts, durations and outcomes
+# only — and every string is secret-redacted on the way out.
+#
+# The exporter speaks OTLP over HTTP with a JSON body and nothing else. Setting
+# OTEL_EXPORTER_OTLP_PROTOCOL to grpc or http/protobuf turns telemetry OFF with a
+# line in the job log, rather than posting a payload your collector would reject.
+# Leave it unset and the OpenTelemetry Collector's HTTP receiver accepts it.
+#
+# Export is best-effort: a collector that is down, slow or unhappy costs a debug
+# line and never the run. Full guide: docs/telemetry.md.
+#
+# Copy into .github/workflows/. Third-party actions are SHA-pinned (version in the
+# trailing comment) — the supply-chain-safe default; see SECURITY.md.
+
+name: infraweaver-assess-traced
+
+on:
+  pull_request:
+    paths:
+      - "**/*.tf"
+      - "**/*.tofu"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read # read-only assess: no branch, no PR
+
+concurrency:
+  group: infraweaver-assess-traced-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  assess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_wrapper: false
+
+      - name: Assess (traced)
+        uses: infraweaver-io/infraweaver-action@v0.3 # pin a SHA for stricter supply-chain control
+        # Telemetry env lives on THIS step, not the job: the collector bearer
+        # token has no business in the environment of `checkout` or any other
+        # step, and only this process reads these variables.
+        env:
+          # The switch. /v1/traces is appended — set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+          # instead if your collector does not sit at the conventional path.
+          OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.OTEL_EXPORTER_OTLP_ENDPOINT }}
+          # Collector auth, as k=v,k2=v2 (values percent-decoded, so a vendor's
+          # `Authorization=Basic%20…` works as documented). Omit for an
+          # unauthenticated in-cluster one.
+          OTEL_EXPORTER_OTLP_HEADERS: authorization=Bearer ${{ secrets.OTEL_TOKEN }}
+          # Defaults to `infraweaver`; name it per pipeline if you run several.
+          OTEL_SERVICE_NAME: infraweaver-ci
+        with:
+          mode: assess

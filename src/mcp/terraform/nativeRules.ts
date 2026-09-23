@@ -58,6 +58,7 @@ export interface NativeRule {
 }
 
 export const SECRET_PERSISTED_TO_STATE = "secret-persisted-to-state";
+export const COMMITTED_STATE_FILE = "committed-state-file";
 export const IMPERATIVE_ACTION_TRIGGER = "imperative-action-trigger";
 export const DYNAMIC_DESTROY_PROTECTION = "dynamic-destroy-protection";
 export const DEPRECATED_STATE_LOCKING = "deprecated-state-locking";
@@ -89,6 +90,18 @@ export const NATIVE_RULES: readonly NativeRule[] = [
     doesNotAssert:
       "that the state file is exposed, or that the value is a real credential — state may be encrypted " +
       "and the value may be a placeholder; the finding is about persistence, not about who can read it",
+  },
+  {
+    id: COMMITTED_STATE_FILE,
+    title: "Terraform state file committed to the repository",
+    band: "verified",
+    category: "security",
+    asserts:
+      "git tracks a `.tfstate` / `.tfstate.backup` file at this path, so the plaintext record of every " +
+      "attribute Terraform read back from the provider is in the history of every clone and fork",
+    doesNotAssert:
+      "that the state contains a live credential, or that anyone has read it — the file is never opened; " +
+      "the finding is that state is under version control, and what it recorded is for the owner to say",
   },
   {
     id: IMPERATIVE_ACTION_TRIGGER,

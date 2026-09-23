@@ -4,6 +4,7 @@ import type { FastMCP, Tool } from "fastmcp";
 import { isGeminiRouted, sanitizeToolForGemini } from "#app/mcp/geminiSanitizer";
 import type { ToolContext } from "#app/mcp/server";
 import { formatJsonValue, log } from "#app/utils/cli";
+import { startSpan, telemetryEnabled } from "#app/utils/telemetry";
 import { toonEncode } from "#app/utils/toon";
 
 /**
@@ -37,10 +38,14 @@ export type InfraweaverTool = Tool<any, any> & { mutates?: boolean };
  */
 export const MODE_SCOPED_TOOLS: Readonly<Record<string, readonly string[]>> = {
   // compliance / evidence emitters
+  // RemediateAndRefactor never names it in its prompt, but a pinned
+  // `refactor_source: third-party` adoption can only clear the refactor push
+  // gate through it (`proposed_unproven` / `reviewed_plan`).
   terraform_emit_evidence: [
     "ComplianceAudit",
     "ModernizeDeprecated",
     "Refactor",
+    "RemediateAndRefactor",
     "UpdateDependencies",
   ],
   terraform_emit_vex: ["ComplianceAudit"],
@@ -175,10 +180,48 @@ export const execute = <T, R extends Record<string, any> | string>(
   return _fn;
 };
 
+/**
+ * Wrap one tool's execute in a telemetry span.
+ *
+ * Here rather than in {@link execute} because this is where the tool's NAME is
+ * known for every tool — `execute`'s name argument is optional and most callers
+ * omit it, so instrumenting there would produce a trace of anonymous spans.
+ * Records the name, whether the tool mutates, and whether the call errored;
+ * never the arguments, which are agent-authored text quoting a repo we do not
+ * trust. A no-op when telemetry is not armed.
+ */
+function instrument(tool: InfraweaverTool): InfraweaverTool {
+  if (!telemetryEnabled() || typeof tool.execute !== "function") return tool;
+  const inner = tool.execute.bind(tool);
+  return {
+    ...tool,
+    execute: async (...args: Parameters<typeof inner>) => {
+      const span = startSpan(`tool ${tool.name}`, {
+        "tool.name": tool.name,
+        "tool.mutates": tool.mutates === true,
+      });
+      try {
+        const result = await inner(...args);
+        // `execute` already converts a throw into an isError result, so the
+        // error signal is in the payload, not in an exception.
+        const failed =
+          typeof result === "object" && result !== null && "isError" in result
+            ? result.isError === true
+            : false;
+        span.end({}, failed);
+        return result;
+      } catch (err) {
+        span.end({}, true);
+        throw err;
+      }
+    },
+  } as InfraweaverTool;
+}
+
 export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: InfraweaverTool[]) => {
   const shouldSanitize = isGeminiRouted(ctx);
   for (const tool of tools) {
-    server.addTool(shouldSanitize ? sanitizeToolForGemini(tool) : tool);
+    server.addTool(instrument(shouldSanitize ? sanitizeToolForGemini(tool) : tool));
   }
   return server;
 };

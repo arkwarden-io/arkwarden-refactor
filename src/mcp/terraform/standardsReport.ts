@@ -45,7 +45,9 @@ import { classifyRootDirs, groupFilesByDir } from "#app/mcp/roots";
 import { PROVIDER_SCHEMA_GAP } from "#app/mcp/terraform/nativeRuleScanners";
 import {
   BAND_SEVERITY,
+  COMMITTED_STATE_FILE,
   NATIVE_RULES,
+  NATIVE_SOURCE,
   type NativeBand,
   type NativeRule,
   nativeRuleOf,
@@ -355,6 +357,12 @@ const SUBJECT: Record<string, RegExp> = {
   "deprecated-state-locking": /(?:^|\n)\s*backend\s+"s3"/,
   "cross-dialect-syntax": ANY_BLOCK,
   "shadowed-configuration-file": ANY_BLOCK,
+  // Its subject is the REPOSITORY, not a construct in the HCL — so the cheapest
+  // thing that must exist is a Terraform tree at all. A directory with any block
+  // in it is one a state file could have been committed beside, which makes this
+  // rule's silence a real statement. Whether git could answer is handled one
+  // level up by the blind set: a run that could not ask is never conforming.
+  "committed-state-file": ANY_BLOCK,
   "deprecated-s3-bucket-argument": /(?:^|\n)\s*resource\s+"aws_s3_bucket"/,
   "superseded-resource-type":
     /(?:^|\n)\s*(?:resource\s+"(?:aws_launch_configuration|aws_elb)"|data\s+"template_file")/,
@@ -427,8 +435,16 @@ function rollup(concerns: Concern[], want: (rule: NativeRule) => boolean): RuleR
  * a lucky scan).
  */
 export interface StandardsReportInput {
-  /** rules that could not run, and why. From the scan's `partial` coverage gap. */
-  blind?: { rules: readonly string[]; reason: string } | undefined;
+  /**
+   * Rules that could not run, and why. From the scan's `partial` coverage gaps.
+   *
+   * A LIST, because blindness has more than one cause and they are independent:
+   * the schema-backed rules go dark together when no provider schema is
+   * available, and `committed-state-file` goes dark on its own when git cannot
+   * be asked. Folding them into one entry would print one cause against a rule
+   * that was blinded by the other.
+   */
+  blind?: readonly { rules: readonly string[]; reason: string }[] | undefined;
   /**
    * Non-null when the workspace walk was bounded before it finished.
    *
@@ -466,14 +482,19 @@ export function buildStandardsReport(
   const departures = rollup(concerns, (r) => r.category === "style");
   const found = new Set([...violations, ...departures].map((r) => r.rule));
   const applicable = applicableRules(files);
-  const blindSet = new Set(input.blind?.rules ?? []);
+  const blindEntries = input.blind ?? [];
+  const blindSet = new Set(blindEntries.flatMap((e) => [...e.rules]));
   const conforming = conformingRules(files, found, blindSet, applicable);
   // A blind rule is only worth reporting when its subject is here at all — a
   // missing provider schema does not make the S3-split rule "inconclusive" on a
   // repo with no S3 buckets, it makes it irrelevant.
   const inconclusive = NATIVE_RULES.filter(
     (r) => blindSet.has(r.id) && applicable.has(r.id) && !found.has(r.id),
-  ).map((r) => ({ rule: r.id, title: r.title, reason: input.blind?.reason ?? "" }));
+  ).map((r) => ({
+    rule: r.id,
+    title: r.title,
+    reason: blindEntries.find((e) => e.rules.includes(r.id))?.reason ?? "",
+  }));
 
   // The formatting row, appended after the native rows so the schema-gap reason
   // stays the head of `inconclusive`. Its subject is a `.tf` file existing at
@@ -557,8 +578,14 @@ export function standardsReport(cwd: string): StandardsReport {
   const outcome = scanNative(cwd, { tree });
   const gaps = outcome.partial ?? [];
   const schemaGap = gaps.find((g) => g.check === PROVIDER_SCHEMA_GAP);
+  const stateGap = gaps.find((g) => g.check === `${NATIVE_SOURCE}:${COMMITTED_STATE_FILE}`);
   return buildStandardsReport(tree.files, outcome.concerns, {
-    blind: schemaGap ? { rules: SCHEMA_BACKED_RULES, reason: schemaGap.reason } : undefined,
+    blind: [
+      ...(schemaGap ? [{ rules: SCHEMA_BACKED_RULES, reason: schemaGap.reason }] : []),
+      // Its own cause, its own entry: git being unavailable says nothing about
+      // the provider schema, and vice versa.
+      ...(stateGap ? [{ rules: [COMMITTED_STATE_FILE], reason: stateGap.reason }] : []),
+    ],
     // `terraform fmt -check` is the only scanner this report runs, because it is
     // the only convention here the CLI adjudicates rather than the native pack.
     // It degrades to `ran: false` (→ `inconclusive`) with no terraform or tofu

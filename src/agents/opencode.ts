@@ -1060,6 +1060,7 @@ export async function runPromptTurn(
     // the caller. classify it as an `activity timeout` so `renderRunError`
     // routes it through the hang renderer; any other transport failure falls
     // through to the generic humanized renderer.
+    const quotaStopped = ctx.tokenQuotaExceeded || ctx.costQuotaExceeded;
     return {
       success: false,
       output: finalText,
@@ -1074,6 +1075,10 @@ export async function runPromptTurn(
             ? `activity timeout: the model went silent and the turn was aborted by the activity watchdog (${networkError})`
             : `opencode prompt failed: ${networkError}`,
       usage,
+      // typed, so a caller can branch on the cause rather than on the prose
+      // above — which is assembled from three different sources. No grace turn
+      // reads it on this harness (see postRun.ts for why).
+      ...(quotaStopped ? { stopReason: "quota" as const } : {}),
     };
   }
   if (assistant?.error) {

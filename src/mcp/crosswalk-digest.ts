@@ -3,4 +3,4 @@
 // verified fail-closed before any compliance verdict is produced; see crosswalk.ts.
 // Regenerate this file whenever the crosswalk tables in crosswalk.ts change intentionally.
 export const EXPECTED_CROSSWALK_DIGEST =
-  "928841ace22405a263cca347c7a4c9420dd9083c63e86cf521de2f6e3bfa4517";
+  "95afd7e402f0f1875fa0aac33aeee8b6b54f869ec65499fb727f515ee2101ee1";

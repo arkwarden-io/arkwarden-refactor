@@ -330,6 +330,7 @@ describe("multi-language Assess", () => {
     fileCounts: {},
     unsupported: [],
     unknown_tokens: [],
+    truncated: false,
     ...over,
   });
 

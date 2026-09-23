@@ -86,7 +86,12 @@ export const FINDING_VERIFICATION_PASS = `**Adversarial verification — require
    - the absolute \`diffPath\` (and \`incrementalDiffPath\` when available) named verbatim — the reviewer's baked-in system prompt selects its first action on this token;
    - the single finding under test: file, line, intended severity, the claim, and the evidence you collected;
    - the **Finding precedents** section — plus any \`### Finding precedents — org addendum\` section from your instructions — included verbatim (the subagent cannot see your prompt);
-   - this charge: "Attempt to REFUTE this finding. Read the actual code — do not trust the claim's description of it. Apply the finding precedents. Report a verdict (\`confirmed\` / \`refuted\` / \`uncertain\`), a confidence score 1–10, and a 2–3 sentence justification quoting the code that decides it. When the attack or failure path is theoretical rather than demonstrated, bias toward \`refuted\`."
+   - this charge: "Attempt to REFUTE this finding. Read the actual code — do not trust the claim's description of it. Apply the finding precedents. Answer in this order and no other: first a 2–3 sentence \`justification\` quoting the code that decides it, then a \`verdict\` (\`confirmed\` / \`refuted\` / \`uncertain\`), then a \`confidence\` score 1–10. When the attack or failure path is theoretical rather than demonstrated, bias toward \`refuted\`."
+
+   The ORDER of those three fields is load-bearing, not cosmetic. A judge that names its verdict
+   first has committed to it, and the justification it then writes is a rationalisation of a choice
+   already made — including, observably, justifications that argue against the verdict sitting above
+   them. Reasoning first means the verdict is read off evidence the subagent has just had to state.
 
    Set the Task \`description\` to \`verify:<file>:<line>\` so parallel verifications are distinguishable in CI logs. Asking for a verdict schema is correct here and does not violate the discovery-lens "no finding schema" discipline — the subagent is judging one claim, not exploring.
 

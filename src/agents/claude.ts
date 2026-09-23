@@ -53,7 +53,12 @@ import {
 } from "#app/agents/claudePretoolGate";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import { startGateServer } from "#app/agents/gateServer";
-import { finalizeAgentResult } from "#app/agents/postRun";
+import {
+  buildUnsubmittedReviewPrompt,
+  finalizeAgentResult,
+  getUnsubmittedReview,
+} from "#app/agents/postRun";
+import { buildGracePrompt, shouldRunGraceTurn } from "#app/agents/quotaReserve";
 import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
@@ -135,15 +140,15 @@ const CLAUDE_DISALLOWED_TOOLS = CLAUDE_EXEC_TOOL_DENY_RULES.join(",");
 const INFRAWEAVER_MCP_AUTH_HEADER = `Bearer \${${MCP_SERVER_TOKEN_ENV}}`;
 
 /**
- * Default subagent limits set on the claude-code process unless the operator
- * has set the variable already. Exported so the test and the docs quote one
- * source. Concurrency 4 keeps a burst of parallel delegations from racing the
- * spend cap; 16 per session bounds a loop that spawns serially. There is no
- * default for spawn depth: its zero point is not documented, and a wrong value
- * would silently disable the reviewer subagent the product depends on.
+ * Default subagent concurrency set on the claude-code process unless the
+ * operator has set a valid value already. Exported so the test and the docs
+ * quote one source. 4 keeps a burst of parallel delegations from racing the
+ * spend cap. There is no per-session total: claude-code 2.1.266 lists
+ * `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION` but never reads it. There is no
+ * default for spawn depth either: its zero point is not documented, and a wrong
+ * value would silently disable the reviewer subagent the product depends on.
  */
 export const CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT = "4" as const;
-export const CLAUDE_MAX_SUBAGENTS_PER_SESSION_DEFAULT = "16" as const;
 
 export function writeMcpConfig(ctx: AgentRunContext): string {
   const configDir = join(ctx.tmpdir, ".claude");
@@ -657,6 +662,12 @@ function onSystemEvent(state: ClaudeRunState, event: ClaudeSystemEvent): void {
   // SDK ever adds one) wouldn't go silently misattributed.
   const label = eventLabel(state, event);
   log.debug(withLabel(label, `» ${state.params.label} system event`));
+  // The session id is known from init onward, not only from the terminal
+  // `result` event. A token-quota abort lands mid-stream, before any result
+  // event, and the grace turn cannot `--resume` a session it never learned.
+  if (event.subtype === "init" && event.session_id && !event.parent_tool_use_id) {
+    state.sessionId = event.session_id;
+  }
 }
 
 function onAssistantToolUse(state: ClaudeRunState, label: string, block: ContentBlock): void {
@@ -1116,6 +1127,8 @@ function failRun(state: ClaudeRunState, error: unknown): ClaudeRunResult {
       error: message,
       usage: buildUsage(state),
       sessionId: state.sessionId,
+      // typed, so the grace turn branches on the cause rather than on prose
+      stopReason: "quota",
     };
   }
 
@@ -1490,14 +1503,23 @@ export const claude = agent({
     // an operator override; revalidate when the pinned CLI or model windows change.
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ||= "500000";
     // Subagent fan-out is the model's call and otherwise unbounded. The spend cap
-    // already bounds what a run can cost, so these are defence in depth: they
-    // keep a burst of parallel subagents from racing the budget and keep the
+    // already bounds what a run can cost, so this is defence in depth: it keeps
+    // a burst of parallel subagents from racing the budget and keeps the
     // per-session log attributable (parallel subagent lines interleave; see
-    // sessionLabeler). Operator overrides win, like the compaction window.
-    // Read from claude-code 2.1.266's env registry — the CLI refuses the extra
-    // spawn with a message naming the variable, so the model self-corrects.
-    env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS ||= CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT;
-    env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION ||= CLAUDE_MAX_SUBAGENTS_PER_SESSION_DEFAULT;
+    // sessionLabeler). claude-code 2.1.266 refuses the extra spawn with a message
+    // naming the variable, so the model self-corrects. A valid operator value
+    // wins; anything the CLI would not accept as a whole number ≥ 1 ("0", "-1",
+    // "4.5") it silently treats as unset, lifting the cap to its own default of
+    // 20 — so such a value gets this default instead, with a warning.
+    const concurrent = env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS;
+    if (!concurrent || !/^\d+$/.test(concurrent) || Number(concurrent) < 1) {
+      if (concurrent) {
+        log.warning(
+          `» CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=${JSON.stringify(concurrent)} is not a whole number ≥ 1; using ${CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT}`,
+        );
+      }
+      env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT;
+    }
     if (onBedrock) {
       env.CLAUDE_CODE_USE_BEDROCK = "1";
     }
@@ -1608,6 +1630,64 @@ export const claude = agent({
         usage: mergeAgentUsage(result.usage, attempt.usage),
       };
       resumeSessionId = attempt.sessionId ?? resumeSessionId;
+    }
+
+    // GRACE TURN — the budget ran out with a deliverable still unsent.
+    //
+    // The Stop hook that normally nudges an unsubmitted review runs INSIDE the
+    // subprocess, and a quota abort kills that subprocess, so the nudge never
+    // fires on this path: the run spent its whole budget and the user gets
+    // nothing. One `--resume` turn against the same session — bounded by the
+    // reserve carved out of the ceiling, so the operator's maximum still holds
+    // — converts spent-and-lost into spent-and-delivered. See [[quotaReserve]].
+    // `resumeSessionId`, not `result.sessionId`: the transient-resume loop above
+    // refreshes it from every attempt, and an attempt that quota-aborts before
+    // emitting its init event carries no session id of its own — the live
+    // session is the one the loop last saw.
+    const graceSessionId = resumeSessionId ?? result.sessionId;
+    const unsubmitted = getUnsubmittedReview(ctx.toolState, ctx.payload?.mode);
+    if (
+      shouldRunGraceTurn({
+        stopReason: result.stopReason,
+        hasReserve: ctx.graceQuotas != null,
+        canResume: Boolean(graceSessionId),
+        unsubmitted,
+      }) &&
+      ctx.graceQuotas &&
+      unsubmitted &&
+      graceSessionId
+    ) {
+      log.info(
+        `» budget exhausted with no review submitted — resuming session ${graceSessionId} once, inside the reserve, to deliver what was found`,
+      );
+      const graceResult = await runClaude({
+        ...runParams,
+        // Quotas sized at the RESERVE, so this turn's bound and the main run's
+        // sum to the operator's ceiling rather than doubling it.
+        tokenQuota: ctx.graceQuotas.token,
+        costQuota: ctx.graceQuotas.cost,
+        args: [
+          ...baseArgs,
+          "--resume",
+          graceSessionId,
+          "-p",
+          buildGracePrompt(buildUnsubmittedReviewPrompt(unsubmitted)),
+        ],
+      });
+      // Usage merges either way: the turn was paid for whether or not it
+      // delivered. The run stays FAILED — the budget really was exhausted, and
+      // a grace turn that rescues the review must not present as a clean run.
+      result = {
+        ...result,
+        usage: mergeAgentUsage(result.usage, graceResult.usage),
+      };
+      // the same predicate that decided the turn, so an IncrementalReview that
+      // delivered via `report_progress` is not logged as a miss
+      log.info(
+        getUnsubmittedReview(ctx.toolState, ctx.payload?.mode) === null
+          ? "» grace turn delivered the review"
+          : "» grace turn did not produce a review; the run stands as incomplete",
+      );
     }
 
     // every follow-up turn (reflection + gate retries) has already happened

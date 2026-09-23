@@ -99,7 +99,13 @@ describe("scanNative", () => {
       "infraweaver:imperative-action-trigger",
       "infraweaver:secret-persisted-to-state",
     ]);
-    expect(outcome.partial).toBeUndefined();
+    // the state-file rule reports its own gap here: a temp dir is not a git
+    // repository, so whether state is committed could not be established
+    expect(
+      outcome.partial?.filter(
+        (g: { check: string }) => g.check !== "infraweaver:committed-state-file",
+      ),
+    ).toEqual([]);
   });
 
   it("still RUNS without a provider schema, but says which half went blind", () => {
@@ -132,7 +138,12 @@ describe("scanNative", () => {
       "infraweaver:deprecated-s3-bucket-argument",
       "infraweaver:deprecated-s3-bucket-argument",
     ]);
-    expect(outcome.partial).toBeUndefined();
+    // as above: the only gap a temp dir produces is the state-file rule's
+    expect(
+      outcome.partial?.filter(
+        (g: { check: string }) => g.check !== "infraweaver:committed-state-file",
+      ),
+    ).toEqual([]);
   });
 
   it("goes blind on the S3 split too when there is no provider schema", () => {
@@ -243,10 +254,15 @@ describe("workspace truncation", () => {
     });
     // the reason `partial` is a list: these causes are independent and a reader
     // told only about one would draw the wrong conclusion about the other.
-    expect(outcome.partial?.map((g) => g.check).sort()).toEqual([
-      "infraweaver:provider-schema",
-      "infraweaver:workspace-truncated",
-    ]);
+    // (The state-file rule adds a third here for the same reason — a temp dir
+    // is not a git repository — and is filtered out to keep this assertion
+    // about the two the test is named for.)
+    expect(
+      outcome.partial
+        ?.map((g) => g.check)
+        .filter((c) => c !== "infraweaver:committed-state-file")
+        .sort(),
+    ).toEqual(["infraweaver:provider-schema", "infraweaver:workspace-truncated"]);
   });
 
   it("reports the schema gap once, not once per blind rule", () => {

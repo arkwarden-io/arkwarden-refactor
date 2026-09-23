@@ -754,7 +754,7 @@ describe("CreatePullRequestReviewTool", () => {
     expect(result.reason).toMatch(/neither `body` nor `comments`/);
   });
 
-  it("blocks an approval while an unresolved Infraweaver review thread remains open (#990)", async () => {
+  it("blocks an approval while an unresolved Infraweaver review thread remains open", async () => {
     // graphql reports one unresolved infraweaver-authored root thread → the gate
     // must reject the approval before any createReview call.
     const createReview = vi.fn();
@@ -898,6 +898,420 @@ describe("CreatePullRequestReviewTool", () => {
     const submitted = submitReview.mock.calls[0]?.[0] as { body: string };
     expect(submitted.body).toContain("**Note:** 1 inline comment(s) dropped");
     expect(createReview.mock.calls[0]?.[0]).toMatchObject({ comments: [] });
+  });
+
+  describe("diff coverage on the submission", () => {
+    // The pre-flight nudges once and stands down, so without this a review that
+    // read 40% of the diff and one that read all of it are indistinguishable.
+    const coverageState = (covered: Array<{ startLine: number; endLine: number }>) => ({
+      diffPath: "/tmp/pr.diff",
+      totalLines: 10,
+      tocEntries: [{ filename: "src/foo.ts", startLine: 1, endLine: 10 }],
+      coveredRanges: covered,
+      coveragePreflightRan: true,
+    });
+
+    it("reports what proportion of the diff was read, and which files were not", async () => {
+      const createReview = vi.fn().mockResolvedValue(reviewResponse(80));
+      const ctx = makeCtx({
+        toolState: snapshotState({ diffCoverage: coverageState([{ startLine: 1, endLine: 5 }]) }),
+        octokit: { rest: { pulls: { createReview } } },
+      });
+      const result = await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        comments: [{ path: "src/foo.ts", line: 11, body: "x" }],
+      });
+      expect(result.diffCoverage).toMatchObject({ readLines: 5, totalLines: 10, percent: 50 });
+      const unread = (result.diffCoverage as { unreadFiles: { path: string }[] }).unreadFiles;
+      expect(unread.map((f) => f.path)).toEqual(["src/foo.ts"]);
+    });
+
+    it("reports 100% when the whole diff was read", async () => {
+      const createReview = vi.fn().mockResolvedValue(reviewResponse(81));
+      const ctx = makeCtx({
+        toolState: snapshotState({ diffCoverage: coverageState([{ startLine: 1, endLine: 10 }]) }),
+        octokit: { rest: { pulls: { createReview } } },
+      });
+      const result = await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        comments: [{ path: "src/foo.ts", line: 11, body: "x" }],
+      });
+      expect(result.diffCoverage).toMatchObject({ percent: 100, unreadFiles: [] });
+    });
+
+    it("omits the field when the run tracked no diff", async () => {
+      const createReview = vi.fn().mockResolvedValue(reviewResponse(82));
+      const ctx = makeCtx({
+        toolState: snapshotState(),
+        octokit: { rest: { pulls: { createReview } } },
+      });
+      const result = await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        comments: [{ path: "src/foo.ts", line: 11, body: "x" }],
+      });
+      expect(result.diffCoverage).toBeUndefined();
+    });
+
+    // the contributor is owed findings, not our telemetry
+    it("keeps the coverage number out of the posted review body", async () => {
+      const createReview = vi.fn().mockResolvedValue({ data: { id: 83 } });
+      const submitReview = vi.fn().mockResolvedValue(reviewResponse(83));
+      const ctx = makeCtx({
+        toolState: snapshotState({ diffCoverage: coverageState([{ startLine: 1, endLine: 5 }]) }),
+        octokit: { rest: { pulls: { createReview, submitReview } } },
+      });
+      await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        body: "> ℹ️ One note on the new helper; the rest looks fine to me.",
+        comments: [{ path: "src/foo.ts", line: 11, body: "x" }],
+      });
+      const posted = submitReview.mock.calls[0]?.[0] as { body: string };
+      expect(posted.body).not.toMatch(/coverage/i);
+      expect(posted.body).not.toContain("50%");
+    });
+  });
+
+  // the recovery path for the most common anchor failure: the agent reports the
+  // line it read in the file, not the line the diff numbers. without this the
+  // finding is correct, well-described, and thrown away over arithmetic.
+  it("re-anchors a comment whose line misses the diff using existing_code", async () => {
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(61));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview } } },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      comments: [{ path: "src/foo.ts", line: 99, body: "x", existing_code: "new2" }],
+    });
+
+    expect(result.droppedComments).toBeUndefined();
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+    expect(sent.comments).toHaveLength(1);
+    // "new2" is the added line at new-side 12
+    expect(sent.comments[0]?.line).toBe(12);
+  });
+
+  it("still drops a missed anchor whose existing_code is not in the diff", async () => {
+    const createReview = vi.fn().mockResolvedValue({ data: { id: 62 } });
+    const submitReview = vi.fn().mockResolvedValue(reviewResponse(62));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview, submitReview } } },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      comments: [{ path: "src/foo.ts", line: 99, body: "x", existing_code: "nowhere" }],
+    });
+
+    expect(result.droppedComments).toHaveLength(1);
+    expect(createReview.mock.calls[0]?.[0]).toMatchObject({ comments: [] });
+  });
+
+  it("withholds an inline comment that duplicates an open review thread", async () => {
+    // one unresolved Infraweaver thread already anchored at src/foo.ts:11 RIGHT
+    const graphql = vi.fn(async () => ({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                isResolved: false,
+                isOutdated: false,
+                path: "src/foo.ts",
+                line: 11,
+                startLine: null,
+                diffSide: "RIGHT",
+                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+              },
+            ],
+          },
+        },
+      },
+    }));
+    const createReview = vi.fn().mockResolvedValue({ data: { id: 63 } });
+    const submitReview = vi.fn().mockResolvedValue(reviewResponse(63));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: {
+        graphql,
+        rest: {
+          pulls: {
+            createReview,
+            submitReview,
+            // the PR has not moved since checkout, so the open threads' line
+            // numbers and these anchors are numbered against the same tree
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+          },
+        },
+      },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      // the caller names the head it reviewed — the commit_id path must dedup too
+      commit_id: "sha1",
+      body: "> ℹ️ One new issue on the latest commit; the rest was already raised.",
+      comments: [
+        { path: "src/foo.ts", line: 11, body: "restates the open thread" },
+        { path: "src/foo.ts", line: 12, body: "genuinely new" },
+      ],
+    });
+
+    expect(result).toMatchObject({ success: true, reviewId: 63 });
+    expect(result.duplicateComments).toHaveLength(1);
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+    expect(sent.comments.map((c) => c.line)).toEqual([12]);
+    // withheld, never silently deleted
+    const submitted = submitReview.mock.calls[0]?.[0] as { body: string };
+    expect(submitted.body).toContain("1 inline comment(s) withheld as duplicates");
+  });
+
+  it("still posts the review when the open-threads query fails", async () => {
+    // The approval gate treats this same failure as fatal and must; losing a
+    // whole review to a transient 502 on the dedup read is the opposite trade.
+    const graphql = vi.fn(async () => {
+      throw Object.assign(new Error("Bad gateway"), { status: 502 });
+    });
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(65));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: {
+        graphql,
+        rest: {
+          pulls: {
+            createReview,
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+          },
+        },
+      },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      comments: [{ path: "src/foo.ts", line: 11, body: "worth posting" }],
+    });
+
+    expect(result).toMatchObject({ success: true, reviewId: 65 });
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+    expect(sent.comments.map((c) => c.line)).toEqual([11]);
+    expect(result.duplicateComments).toBeUndefined();
+    // the dedup read really was attempted — without a readable head the gate
+    // stands down before querying, and this test would prove nothing
+    expect(graphql).toHaveBeenCalled();
+  });
+
+  it("submits a no-new-findings review rather than posting the withheld list alone", async () => {
+    const graphql = vi.fn(async () => ({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                isResolved: false,
+                isOutdated: false,
+                path: "src/foo.ts",
+                line: 11,
+                startLine: null,
+                diffSide: "RIGHT",
+                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+              },
+            ],
+          },
+        },
+      },
+    }));
+    const createReview = vi.fn().mockResolvedValue({ data: { id: 63 } });
+    const submitReview = vi.fn().mockResolvedValue(reviewResponse(63));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: {
+        graphql,
+        rest: {
+          pulls: {
+            createReview,
+            submitReview,
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+          },
+        },
+      },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      comments: [{ path: "src/foo.ts", line: 11, body: "restates the open thread" }],
+    });
+
+    // It SUBMITS. Skipping would leave toolState.review unset, and the
+    // unsubmitted-review gate would read that as "this Review produced
+    // nothing" — nudging until the retry budget runs out, failing the run and
+    // deleting the progress comment, so the PR ends up with nothing at all.
+    expect(result).toMatchObject({ success: true, reviewId: 63 });
+    expect(result.duplicateComments).toHaveLength(1);
+    const posted = submitReview.mock.calls[0]?.[0] as { body: string };
+    expect(posted.body).toContain("No new issues");
+    expect(posted.body).toContain("already open on this PR");
+    // and no inline comment is repeated
+    expect(createReview.mock.calls[0]?.[0]).toMatchObject({ comments: [] });
+  });
+
+  it("stands dedup down when new commits landed since checkout", async () => {
+    // an open thread's line is numbered against the PR's CURRENT head; these
+    // comments are anchored at checkoutSha, so after a push the same number is
+    // a different line and withholding would suppress a real finding
+    // returns a page with one matching open thread: dedup WOULD withhold the
+    // comment if it ran at all
+    const graphql = vi.fn(async () => ({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                isResolved: false,
+                isOutdated: false,
+                path: "src/foo.ts",
+                line: 11,
+                startLine: null,
+                diffSide: "RIGHT",
+                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+              },
+            ],
+          },
+        },
+      },
+    }));
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(66));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: {
+        graphql,
+        rest: {
+          pulls: {
+            createReview,
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha-moved" } } }),
+          },
+        },
+      },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      comments: [{ path: "src/foo.ts", line: 11, body: "worth posting" }],
+    });
+
+    // the finding posts rather than being withheld against line numbers that no
+    // longer mean the same thing
+    expect(result.duplicateComments).toBeUndefined();
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+    expect(sent.comments.map((c) => c.line)).toEqual([11]);
+  });
+
+  it("stands dedup down when the caller's commit_id is not the PR head", async () => {
+    // the checkout is current, but the review is SUBMITTED at an older commit
+    // (e.g. the event payload's head_sha from before a push), so its comments
+    // are numbered against a different tree than the open threads
+    const graphql = vi.fn(async () => ({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                isResolved: false,
+                isOutdated: false,
+                path: "src/foo.ts",
+                line: 11,
+                startLine: null,
+                diffSide: "RIGHT",
+                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+              },
+            ],
+          },
+        },
+      },
+    }));
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(67));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: {
+        graphql,
+        rest: {
+          pulls: {
+            createReview,
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+          },
+        },
+      },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      comments: [{ path: "src/foo.ts", line: 11, body: "worth posting" }],
+    });
+
+    expect(result.duplicateComments).toBeUndefined();
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+    expect(sent.comments.map((c) => c.line)).toEqual([11]);
+  });
+
+  it("does not treat an outdated open thread as a duplicate anchor", async () => {
+    // GitHub nulls `line` on an outdated thread — there is no span to compare,
+    // and guessing would suppress a live finding.
+    const graphql = vi.fn(async () => ({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                isResolved: false,
+                isOutdated: true,
+                path: "src/foo.ts",
+                line: null,
+                startLine: null,
+                diffSide: "RIGHT",
+                comments: { nodes: [{ author: { login: "infraweaver[bot]" } }] },
+              },
+            ],
+          },
+        },
+      },
+    }));
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(64));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: {
+        graphql,
+        rest: {
+          pulls: {
+            createReview,
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+          },
+        },
+      },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      comments: [{ path: "src/foo.ts", line: 11, body: "still worth posting" }],
+    });
+
+    expect(result.duplicateComments).toBeUndefined();
+    expect(graphql).toHaveBeenCalled();
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+    expect(sent.comments.map((c) => c.line)).toEqual([11]);
   });
 
   // Redaction on the PUBLIC artifact. `redact.test.ts` proves the matcher works;

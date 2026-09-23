@@ -27,7 +27,9 @@
 import { scanDialect } from "#app/mcp/terraform/dialect";
 import { scanGovernanceFile } from "#app/mcp/terraform/governance";
 import { scanInterfaceHygiene } from "#app/mcp/terraform/moduleInterfaceRules";
+import { scanUnpinnedModules } from "#app/mcp/terraform/moduleVersionConstraints";
 import {
+  COMMITTED_STATE_FILE,
   CROSS_DIALECT_SYNTAX,
   DEPRECATED_S3_BUCKET_ARGUMENT,
   DEPRECATED_STATE_LOCKING,
@@ -49,11 +51,11 @@ import {
   UNPINNED_REQUIRED_VERSION,
   UNTYPED_VARIABLE,
 } from "#app/mcp/terraform/nativeRules";
-import { scanUnpinnedModules } from "#app/mcp/terraform/moduleVersionConstraints";
 import { scanNormalizationRules } from "#app/mcp/terraform/normalization";
 import { scanRepeatedLiterals } from "#app/mcp/terraform/repeatedLiteral";
 import type { NativeRuleScanner } from "#app/mcp/terraform/ruleContext";
 import { scanS3SplitFiles } from "#app/mcp/terraform/s3Split";
+import { scanCommittedStateFiles } from "#app/mcp/terraform/stateFiles";
 import {
   deprecatedStateLockingToConcerns,
   findDeprecatedStateLocking,
@@ -110,6 +112,18 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
     // The only rule that needs the `.tofu` half: shadowing is a fact about a
     // PAIR of files, so it cannot be derived one dialect at a time.
     scan: (ctx) => ({ concerns: scanDialect([...ctx.files, ...ctx.tofuFiles]) }),
+  },
+  {
+    name: "committed-state",
+    rules: [COMMITTED_STATE_FILE],
+    // Uses `ctx.cwd` without touching the provider schema, which the RuleContext
+    // note warns about — the exception is deliberate and narrow. The question
+    // ("does the REPOSITORY track a state file") is not answerable from the `.tf`
+    // tree at all: a state file is not Terraform source, so it is not in
+    // `ctx.files`, and "is it on disk" is the wrong question (a local `apply`
+    // leaves one legitimately). One `git ls-files` call asks exactly the right
+    // one. See [[stateFiles]].
+    scan: (ctx) => scanCommittedStateFiles(ctx.cwd),
   },
   {
     name: "write-only",

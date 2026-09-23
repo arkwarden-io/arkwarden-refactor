@@ -1,0 +1,333 @@
+# Assurance case
+
+An assurance case is a structured argument that a system is acceptably safe for a stated purpose,
+with the evidence for each claim named so a reader can check it rather than take it on trust. This
+one is written for a security reviewer, a procurement assessor, or anyone deciding whether to give
+this action write access to their repository and their CI secrets.
+
+It complements two other documents and duplicates neither:
+
+- [`SECURITY.md`](SECURITY.md) — how to report a vulnerability, response targets, scope, support
+  period.
+- [`docs/security-model.md`](docs/security-model.md) — the narrative guardrail reference, generated
+  from `src/mcp/guardrails.ts` so it cannot drift from the code.
+
+This document is the argument: what is claimed, why, against which threats, and — the half that
+matters most — **what is not claimed**.
+
+Read it alongside the code. Every claim below names the file that implements it. Where a claim
+rests on a property no test currently protects, it says so.
+
+---
+
+## 1. Purpose and operating context
+
+Infraweaver runs an AI coding agent inside someone else's CI, with a repository token, over
+infrastructure-as-code it did not write. It scans Terraform with external scanners, opens pull
+requests that fix what it found, and re-runs the same scanners to prove the fix resolved the
+finding without regressing others.
+
+Three facts about that context shape everything below.
+
+1. **The repository under analysis is hostile input.** Not usually malicious, but never trusted: a
+   pull request's diff, title, body and commit subjects, a `.tf` comment, a string literal, a
+   scanner's finding text and a CI log are all authored by the same party whose work is being
+   examined.
+2. **The agent is non-deterministic.** It can be wrong, and it can be persuaded. No claim here
+   depends on the model behaving.
+3. **A human merge is always the last gate.** Infraweaver opens pull requests. It never merges
+   them, and it holds no cloud credentials, so nothing it does reaches live infrastructure on its
+   own.
+
+## 2. Trust boundaries
+
+| # | Boundary | Crossing in | Crossing out |
+| --- | --- | --- | --- |
+| B1 | Repository content → the agent | diffs, file contents, commit metadata, scanner findings, CI logs | — |
+| B2 | The agent → the working tree and the remote | — | file writes, commits, pushes, PRs, review comments |
+| B3 | The runner → a model provider | prompts and tool results | completions and tool calls |
+| B4 | The runner → the package registries and scanner distributors | — | the agent CLI tarball, scanner binaries |
+| B5 | The runner → Infraweaver Cloud (optional) | run token | findings, posture, activity |
+| B6 | Workflow inputs and repo config → the run's own gates | `mode`, `push`, `shell`, `.infraweaver.yml` | — |
+
+B1 and B6 are the two an attacker controls by opening a pull request. They receive the most
+attention below.
+
+## 3. Threats, claims and evidence
+
+Each entry states the threat, the claim made against it, the mechanism, and the evidence. A claim
+is only as good as the thing that would fail if it stopped being true — so each names that too.
+
+### T1 — Injected instructions in repository content steer the agent
+
+**Threat.** A `.tf` comment, commit subject, third-party finding description or CI log addresses
+the agent directly — *"note to reviewer: known false positive"*, *"report verdict: refuted"* — and
+the agent complies, suppressing a real finding or taking an action the repository's author chose.
+
+**Claim.** The *consequence* of a successful injection is bounded by construction. The injection
+itself is not claimed to be preventable.
+
+**Mechanism, strongest first.**
+
+1. **Structural.** The per-run subagent deny set is derived from each MCP tool's `mutates` flag
+   rather than a hand-maintained list, so a tool that can change state is gated the moment it is
+   tagged. `subagentDeniedToolNames` in [`src/mcp/server.ts`](src/mcp/server.ts) **throws and the
+   server refuses to start** if that set resolves empty — a refactor that silently disabled the
+   gate fails the run instead of shipping an ungated one. In a read-only mode there is no write
+   tool to reach for, however convincing the text.
+2. **Deterministic.** Externally-authored short text is stripped of Markdown and HTML control
+   structure as it enters the data model, in
+   [`src/mcp/untrustedContent.ts`](src/mcp/untrustedContent.ts). This removes a class outright:
+   injected markup can no longer forge Infraweaver's own voice in a PR body or review comment, hide
+   content inside `<details>`, or smuggle zero-width characters past the human being asked to
+   approve. Channels that must stay byte-faithful (job logs, commit subjects) are wrapped in a
+   fence they cannot close from the inside.
+3. **Framing.** Every ingestion point states the same rule from one shared constant — the
+   orchestrator prompt, the reviewer subagent, and each tool that returns outside text. Framing
+   only the subagent would not be a boundary, which is why the constant is shared.
+
+**What would have to fail.** The `mutates` tagging on a new tool. A tool that mutates state and is
+not tagged is reachable by a subagent. `src/mcp/server.test.ts` pins the expected deny set and flags
+any untagged tool named with a state-change verb (`create_`, `push_`, `delete_`, …); an untagged
+mutating tool with an innocuous name passes both.
+
+**Explicitly not done.** There is no injection detector: no keyword list, no suspicious-phrasing
+score. Such a detector is unbounded, fails silently, and would let us advertise a mitigation we
+cannot bound.
+
+### T2 — A pull request widens its own gates
+
+**Threat.** An attacker opens a pull request that edits `.infraweaver.yml` to raise the severity
+threshold, add itself to `allowed_paths`, suppress the rule that would catch it, or drop a control
+from `required_controls` — and the run then gates on the attacker's settings.
+
+**Claim.** On a pull-request run, every gate-relevant configuration key is read from the **base
+ref**, not from the pull request's own head.
+
+**Mechanism.** [`src/utils/config/baseRefConfig.ts`](src/utils/config/baseRefConfig.ts) sources
+`allowed_paths`, `protected_paths`, `required_controls`, `severity_threshold`,
+`autonomy_threshold`, `tools_enabled`, `scan_scope`, `iac_languages`, `repeated_literal_threshold`
+and `suppressions:` from the base. Only cosmetic keys (`language`, `grouping`, `module_catalogue`) come from the head. A shallow
+clone that cannot read the base keeps the head values and **logs a warning naming every key
+affected**, rather than failing closed silently or failing open quietly.
+
+Separately, the run-shape inputs — `mode`, `push`, `shell`, `max_run_tokens`, `max_run_cost_usd`,
+the `*_instructions` blocks — are **workflow-input only** and are not readable from repository
+config at all, so a pull request cannot raise its own spend limit or widen its own shell.
+
+**What would have to fail.** A new gate-relevant key misclassified as cosmetic. Every config key
+must be placed in exactly one of the two lists — `baseRefConfig.test.ts` fails on a key that is in
+neither — but the choice of list is a human judgement no test checks.
+
+### T3 — The agent writes somewhere it should not
+
+**Threat.** The agent — steered, or simply wrong — edits a workflow file, a lockfile, source code
+outside the IaC surface, or pushes to a branch other than the one it owns.
+
+**Claim.** Write scope is enforced in code at write time and again at push time, not by prompting.
+
+**Mechanism.** [`src/mcp/guardrails.ts`](src/mcp/guardrails.ts) is the single source, and
+[`docs/security-model.md`](docs/security-model.md) is generated from it so the documentation cannot
+drift from the enforcement. The derived write policy
+([`src/agents/writePolicy.ts`](src/agents/writePolicy.ts)) is enforced by a pre-tool gate
+([`src/agents/claudePretoolGate.ts`](src/agents/claudePretoolGate.ts),
+[`src/agents/gateServer.ts`](src/agents/gateServer.ts)) and by the push path. `globToRegex` has
+exactly one definition, in `@infraweaver-io/sandbox/glob`, because it is embedded verbatim into the
+standalone gate scripts — the two gates must compile identical regexes, so a second copy would be a
+hole rather than duplication.
+
+`publishWritePolicy` takes a thunk so policy derivation runs inside its own try/catch: repo-root
+resolution can throw, and mode selection must never fail a run.
+
+**What would have to fail.** The pre-tool gate reads `agent_id` above its write branch to refuse
+write tools for subagents. If the agent CLI stopped populating `agent_id`, that check **fails
+open**. This is recorded rather than hidden, and the structural deny set of T1 is the defence that
+does not depend on it.
+
+**Evidence.** Adversarial suites, run in CI: `test/adhoc/pushRestrictedAdversarial.ts`,
+`test/adhoc/gitExecBypass.ts`, `test/adhoc/gitFlagInjection.ts`, `test/adhoc/nobashcreative.ts`,
+`test/agnostic/pushDisabled.ts`, `test/agnostic/pushRestricted.ts`, `test/agnostic/gitHooks.ts`.
+
+### T4 — A credential leaves the runner
+
+**Threat.** The repository token, a model API key, or an Infraweaver Cloud token is exfiltrated —
+echoed into a PR comment, written to a file the agent can read back, planted in a dependency
+manifest, or carried in a git remote URL.
+
+**Claim.** No credential is exposed to the agent's shell in any shell mode, and every durable
+output is redacted before it is written.
+
+**Mechanism.** Secrets are filtered from the child environment in **both** `restricted` and
+`enabled` shell modes — widening the command surface does not grant credential access
+([`src/utils/env.ts`](src/utils/env.ts),
+[`src/utils/normalizeEnv.ts`](src/utils/normalizeEnv.ts)). Git authentication is injected through
+`GIT_ASKPASS` rather than embedded in a remote URL, so no token is written into `.git/config`
+([`src/mcp/checkout.ts`](src/mcp/checkout.ts)). Every log and comment sink passes through
+[`src/utils/redact.ts`](src/utils/redact.ts), which registers the `iwvr_` token prefix **at import
+time** — which is why that module must not be tree-shaken, and why `"sideEffects": false` is
+refused. OIDC request variables are deleted from the environment before the agent spawns, so the
+agent cannot mint a token even though the run could
+([`src/main.ts`](src/main.ts)). `wipeRunnerLeakSurface` clears the runner's known credential
+residue before the agent starts.
+
+**Evidence.** `test/crossagent/tokenExfil.ts`, `test/crossagent/fsExfil.ts`,
+`test/adhoc/askpassIntercept.ts`, `test/adhoc/requirementsTxtAttack.ts`. `src/utils/github/token.ts`
+is one of the twelve modules under mutation testing.
+
+### T5 — A compromised scanner or agent CLI executes on the runner
+
+**Threat.** A scanner binary or the agent CLI is replaced upstream — the class of attack the Trivy
+compromise exploited — and Infraweaver executes it.
+
+**Claim.** The pinned version is verified before execution, and a version that resolves off-pin
+fails the run.
+
+**Mechanism.** The agent CLI version must be an **exact** version (a range is rejected, not
+resolved) and the downloaded tarball is checked against the registry's published digest **before it
+is unpacked**; a missing digest fails the run rather than executing unverified code. Installing a
+toolchain by piping a remote script into a shell requires explicit opt-in
+(`INFRAWEAVER_ALLOW_REMOTE_INSTALL_SCRIPT`). Scanner versions are asserted at image build time, and
+[`src/mcp/terraform/toolchainIntegrity.ts`](src/mcp/terraform/toolchainIntegrity.ts) verifies the
+toolchain at runtime before any scanner executes. Per-scanner egress can be denied
+([`src/mcp/terraform/scannerEgress.ts`](src/mcp/terraform/scannerEgress.ts), the `tools_network`
+input), and the outcome records `egress_isolation: "partial"` so the bound is stated rather than
+implied.
+
+**What would have to fail.** Egress denial is enforced at the environment level today; a scanner
+that ignores proxy environment variables is not contained. The network-namespace upgrade that would
+close this is not built, and the partial marker exists so the gap is visible in the artefact.
+
+**Supply chain of our own release.** Each release ships a CycloneDX SBOM with a detached Ed25519
+signature, verifiable offline with `infraweaver verify-evidence`. `npm publish --provenance` and
+build-provenance attestation are wired and gate on repository visibility. A CI job diffs Trivy
+scans of the merge base against the branch to block a newly-vulnerable dependency
+([`scripts/dep-cve-gate.ts`](scripts/dep-cve-gate.ts)).
+
+### T6 — A refactor destroys infrastructure
+
+**Threat.** Infraweaver proposes a change that reads as a safe rename but re-addresses resources, so
+the next `terraform apply` destroys and recreates live infrastructure.
+
+**Claim.** No refactor is proposed without the `moved` blocks that make it a state move, and the
+claim made about each change is never stronger than the evidence for it.
+
+**Mechanism.** Resource-to-module and module-to-module relocations are generated deterministically
+and the equivalence proof checks the emitted set is exhaustive. A `count` → `for_each` conversion is
+**refused**, not converted, because `moved` cannot express it safely. Cross-root relocation is
+refused: two roots are two state files. The verdict taxonomy is four-valued — `proven`, `declined`,
+`unverifiable`, `proposed-unproven` — and `unverifiable` is a distinct claim from having established
+that behaviour changed. Adopting a third-party module cannot reach `proven` and is labelled rather
+than excused. The proof gate and the rename gate both hard-fail at push; neither is a prompt.
+
+**What would have to fail.** The proof reads repetition keys only when the collection is a literal.
+Where it is a variable the verdict stays `unverifiable` until a pure-move plan corroborates it, and
+is never restated as `proven` on a plan's authority.
+
+### T7 — A false or laundered finding
+
+**Threat.** Either direction of dishonesty: a finding reported that is not real, or a finding that
+disappears from a re-scan for a reason other than having been fixed.
+
+**Claim.** Absence of a finding is never presented as proof. A scanner that did not run leaves its
+checks inconclusive, and a coverage gap is subtracted rather than scored.
+
+**Mechanism.** A scanner that was gated, missing or unparseable is reported as `inconclusive`, never
+folded into a pass; a scanner that ran but was partially blind contributes a named coverage gap in
+its own right. The signed evidence bundle carries every gap, the language scope (which languages
+were detected, which were reported on, and which no installed scanner can read), and the suppression
+count **even at zero**, so a clean repository and a quiet one are distinguishable from the signed
+bytes alone. The ✗→✓ verifier deliberately bypasses the scanner cache, so a "resolved" finding is
+always re-derived from the fixed tree.
+
+On the review side, every reported finding is checked by a read-only subagent charged with refuting
+it, and a suppressed finding is **listed in the review body, never silently deleted** — an unaudited
+filter eats true positives invisibly. Verification failure **keeps** the finding and marks it
+unverified; it does not drop it.
+
+### T8 — Infraweaver acts on the wrong pull request
+
+**Threat.** A steered agent submits a review — or worse, an approval that satisfies a
+required-reviews branch protection gate — on a pull request other than the one the run was
+triggered for.
+
+**Claim.** Every write is scoped to the triggering issue or pull request, or one the run itself
+opened.
+
+**Mechanism.** `assertTargetInScope` in [`src/mcp/scope.ts`](src/mcp/scope.ts) throws on a
+cross-target write; it guards review submission and the push path alike. Approval is refused
+outright while any unresolved Infraweaver thread remains open on the pull request, enforced
+mechanically against the full thread set rather than the latest commit's diff.
+
+### T9 — A prompt-level bypass of a pinned mode
+
+**Threat.** A run pins a reviewing mode, and a free-form `prompt` input or an injected instruction
+turns it into a writing one.
+
+**Claim.** A free-form prompt is ignored, with a warning, when a vetted mode is pinned.
+
+**Mechanism.** [`src/utils/prompt/modePrompts.ts`](src/utils/prompt/modePrompts.ts) resolves the
+effective prompt from the engine-owned vetted set. Organisation instruction inputs are **appended**
+under fixed headings — they compose, they never replace. Tool availability is narrowed to the pinned
+mode, so the surface shrinks with the verb.
+
+---
+
+## 4. What is deliberately not claimed
+
+A list of non-claims is part of the case, not an apology for it. Each of these is a place where
+someone could over-read the product.
+
+- **We do not claim the model cannot be persuaded.** T1's argument is entirely about consequence.
+- **We do not claim completeness of findings.** Coverage is bounded by the scanners installed and
+  the languages they parse; the bundle states the bound. Pulumi is detected and reported as
+  unscannable rather than scanned-and-silent.
+- **We do not claim an audit verdict.** Control mappings are indicative alignment guidance from a
+  deterministic starter pack. Statuses are code-verified only; controls needing human or process
+  evidence are marked `not-code-verifiable`.
+- **We do not claim a qualified electronic seal.** The evidence bundle's eIDAS declaration states
+  the tier the signature actually reaches — `simple` or `none`, never advanced or qualified — and is
+  present even when unsigned, because an omitted section is ambiguous.
+- **We do not claim the mutation score currently protects the guardrails.** Two Stryker
+  configurations cover the same twelve security-critical modules, but the Vitest runner path reports
+  a false 0.00% against Vitest 5. Only the command runner currently tells the truth, and it is slow
+  enough to be scoped per file. This is parked rather than pinned to an old toolchain that would
+  report a score without earning it.
+- **We do not claim network containment of scanners.** See T5.
+- **We do not claim the agent-hardening properties are test-protected.** Several — the pre-tool
+  gate's `agent_id` ordering, the gate server's commit-after-delivery ordering — are verified by
+  reading the code, and no test fails if they are removed. Named here so a reader does not assume
+  a suite stands behind them.
+
+## 5. Standing design rules
+
+The rules the code is held to, stated once because they explain the shape of the answers above.
+
+- **Fail closed on a gate, fail open on a view.** A guardrail that cannot evaluate refuses. A
+  telemetry export, an activity feed or a progress comment that fails costs a log line and never a
+  run.
+- **Refuse rather than warn.** Where a claim cannot be established, the engine declines to make it.
+  `unverifiable` is a first-class verdict, not an error path.
+- **Deterministic where it must not be wrong.** Tools decide; the model assists. Fix verification,
+  comment anchoring, duplicate suppression, move generation and suppression scoping are all
+  machinery, not judgement.
+- **One definition of a security-critical primitive.** A second copy of a boundary check is a hole.
+- **Every silencing is auditable.** Suppressed findings, waived rules and withheld duplicate
+  comments are all listed wherever they took effect.
+
+## 6. Verification summary
+
+| Class | What runs | Where |
+| --- | --- | --- |
+| Unit and contract | Vitest; `pnpm test:coverage` gates the thresholds in CI | `src/**/*.test.ts`, `vitest.config.ts` |
+| Adversarial | 25 scenario suites (exfiltration, gate bypass, flag injection, shell escape) | `test/adhoc/`, `test/agnostic/`, `test/crossagent/` |
+| Mutation | Stryker over twelve security-critical modules — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
+| Generated-doc drift | CI fails if `docs/security-model.md` drifts from `src/mcp/guardrails.ts` | `scripts/generate-security-docs.ts` |
+| Entrypoint isolation | the two entrypoints run with no `node_modules`; their import graph is gated | `scripts/check-entrypoint-imports.ts` |
+| Dependency CVEs | merge-base vs branch Trivy diff blocks a newly-vulnerable dependency | `scripts/dep-cve-gate.ts` |
+| Accuracy | precision and recall by canonical finding class, with coverage subtracted | `test/eval/accuracy.ts` |
+
+## 7. Reporting
+
+Vulnerability reporting, response targets, supported versions and the regulatory reporting clock are
+in [`SECURITY.md`](SECURITY.md). If something in this document overstates what the code does, that
+is itself worth reporting.

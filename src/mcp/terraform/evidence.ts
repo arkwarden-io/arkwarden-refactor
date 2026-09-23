@@ -6,7 +6,7 @@ import {
   type EvidenceSuppressionSummary,
 } from "@infraweaver-io/attest/envelope";
 import { EVIDENCE_FILE, TOOL_NAME } from "#app/brand";
-import type { AssessmentScorecard } from "#app/mcp/assess";
+import type { AssessmentLanguages, AssessmentScorecard } from "#app/mcp/assess";
 import { CROSSWALK_DIGEST, type CrosswalkReport } from "#app/mcp/crosswalk";
 import { type EidasSeal, eidasSealFor } from "#app/mcp/terraform/eidas";
 import {
@@ -95,7 +95,21 @@ import packageJson from "#package.json" with { type: "json" };
 //     bundle produced before this version, so v0.4-era consumers are unaffected),
 //     absent in a multi-cloud estate rather than describing one cloud and
 //     silently omitting the other.
-export const EVIDENCE_SCHEMA = "infraweaver-evidence/v0.9" as const;
+// v0.10 is ADDITIVE over v0.9, one always-present block:
+//   - `languages` — which IaC languages the tree contains, which of them the run
+//     reported on, and which no installed scanner can read. `coverage` above
+//     answers which TOOLS ran; this answers over WHAT, and a reader cannot infer
+//     the second from the first. Without it a repo of Terraform plus Pulumi —
+//     whose Pulumi half is structurally unscannable — produced a signed `clean`
+//     posture with nothing in the bytes saying a language had gone unread.
+//     Always present, like `suppressions`, so a Terraform-only tree is
+//     distinguishable from one whose scope was narrowed.
+//
+// The id is bumped rather than reused because the block is REQUIRED: two
+// structurally different bundles carrying the same schema id is the failure a
+// version exists to prevent, and a consumer keying off `schema` to decide which
+// fields it may rely on would otherwise be wrong about half the bundles it sees.
+export const EVIDENCE_SCHEMA = "infraweaver-evidence/v0.10" as const;
 export const DEFAULT_EVIDENCE_PATH = `compliance/${EVIDENCE_FILE}`;
 
 interface EvidenceControlStatement {
@@ -406,6 +420,18 @@ export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA>
   control_statements: EvidenceControlStatement[];
   /** which scanners code-verified vs which were inconclusive (coverage gaps). */
   coverage: VerificationSummary["coverage"];
+  /**
+   * Which IaC languages the tree contains, which of them this run reported on,
+   * and which no installed scanner can read.
+   *
+   * In the bundle because `coverage` above answers "which TOOLS ran" and this
+   * answers "over WHAT", and a reader cannot infer the second from the first. A
+   * repo of Terraform plus Pulumi whose Pulumi half is structurally unscannable
+   * otherwise yields a signed `clean` posture with nothing in the bytes saying
+   * a language went unread — the same silent-partial-coverage failure the
+   * scanner gaps exist to prevent, one level up.
+   */
+  languages: AssessmentLanguages;
   /** what the posture above EXCLUDES because a human accepted it. Always
    * present (0 when nothing was silenced) so a clean repo and a quiet one are
    * distinguishable from the signed bytes alone. */
@@ -455,6 +481,19 @@ const DISCLAIMER =
   "Indicative alignment guidance from a deterministic starter rule-pack — NOT an " +
   "audit verdict. Statuses are code-verified only; an inconclusive check is a " +
   "coverage gap (not a pass) and absence of a finding is not proof of compliance.";
+
+/**
+ * A per-language count map with its keys in a fixed order. The language walk
+ * fills `file_counts` in directory-read order, which is filesystem-dependent, so
+ * the same tree on two runners would otherwise sign two different byte strings.
+ */
+function sortedCounts(
+  counts: AssessmentLanguages["file_counts"],
+): AssessmentLanguages["file_counts"] {
+  return Object.fromEntries(
+    Object.entries(counts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+}
 
 /**
  * Build the evidence bundle from an assessment's scorecard + crosswalk. Pure —
@@ -521,6 +560,11 @@ export function buildEvidenceBundle(args: {
     },
     control_statements,
     coverage: scorecard.verification.coverage,
+    languages: {
+      ...scorecard.languages,
+      file_counts: sortedCounts(scorecard.languages.file_counts),
+      by_language: sortedCounts(scorecard.languages.by_language),
+    },
     // Derived from the scorecard the report already renders, so the signed
     // bundle and the human-readable report can never disagree about what was
     // silenced.

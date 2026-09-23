@@ -79,6 +79,18 @@ describe("MODE_SCOPED_TOOLS", () => {
     expect(unknown).toEqual([]);
   });
 
+  it("advertises every tool the refactor push gate tells a refactoring mode to call", () => {
+    // The gate's error names these; the prompts need not (RemediateAndRefactor
+    // defers to the Refactor flow), so the prompt-derived check above misses them.
+    const all = Object.keys(MODE_SCOPED_TOOLS).map((name) => ({ name }));
+    for (const mode of ["Refactor", "RemediateAndRefactor"]) {
+      const advertised = toolsForMode(all, mode).map((t) => t.name);
+      expect(advertised, mode).toEqual(
+        expect.arrayContaining(["terraform_equivalence_check", "terraform_emit_evidence"]),
+      );
+    }
+  });
+
   it("withholds nothing when the run has no pinned mode", () => {
     const all = Object.keys(MODE_SCOPED_TOOLS).map((name) => ({ name }));
     expect(toolsForMode(all, undefined)).toHaveLength(all.length);

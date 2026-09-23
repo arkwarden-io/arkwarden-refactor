@@ -422,6 +422,21 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
   // re-prompting would burn the retry budget without adding signal.
   let summaryStaleNudged = false;
 
+  // NO GRACE TURN HERE, and that is a fact about opencode rather than an
+  // oversight. When its quota trips, `chargeTokenQuota` calls `abortRun()`,
+  // which aborts the RUN-scoped controller: that kills the SSE event loop and
+  // leaves every later `session.prompt` rejecting as already-aborted (the
+  // hazard opencode.ts documents where it splits the two controllers). A resume
+  // issued from here could not reach the model. The runner also copies the
+  // quotas onto its own context at construction, so swapping them on `ctx`
+  // afterwards would change nothing.
+  //
+  // The Claude harness spawns a fresh `--resume` process instead of continuing
+  // a live socket, which is why the grace turn works there and is implemented
+  // in claude.ts. Making it work here means changing what a quota trip aborts —
+  // a change to the runaway guard itself, not to this loop — and that is a
+  // deliberate decision, not a follow-up to slip in. See [[quotaReserve]].
+
   while (gateResumeCount < MAX_POST_RUN_RETRIES) {
     if (!result.success) break;
     const issues = await collectPostRunIssues(params.ctx, {

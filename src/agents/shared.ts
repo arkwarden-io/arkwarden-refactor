@@ -122,6 +122,18 @@ export interface AgentResult {
   error?: string | undefined;
   metadata?: Record<string, unknown>;
   usage?: AgentUsage | undefined;
+  /**
+   * Why the run stopped, when the harness knows something more specific than
+   * "it failed".
+   *
+   * A TYPED field rather than a substring of `error`, because the one consumer
+   * that has to branch on it — the grace resume in [[quotaReserve]] — would
+   * otherwise be matching provider prose that changes without notice. Only
+   * `quota` is distinguished today: it is the one failure that is a decision we
+   * made rather than a fault, and the only one whose remedy (resume once inside
+   * the reserve) differs from every other failure's.
+   */
+  stopReason?: "quota" | undefined;
 }
 
 /**
@@ -210,6 +222,13 @@ export interface AgentRunContext {
    * ~10× price spreads. Absent for call sites with nothing to bound.
    */
   costQuota?: RunCostQuota | undefined;
+  /**
+   * Fresh quotas sized at the RESERVE (the operator's ceiling minus the working
+   * one), for the one grace turn a harness may run after {@link tokenQuota} /
+   * {@link costQuota} trip — see [[quotaReserve]]. Present only when a reserve
+   * was actually carved out; a harness with no grace path ignores it.
+   */
+  graceQuotas?: { token: RunTokenQuota; cost: RunCostQuota } | undefined;
   /**
    * Infraweaver API JWT scoped to this run. agents only need this when they
    * have to write state back to Infraweaver mid-run (today: opencode.ts uses

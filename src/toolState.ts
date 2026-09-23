@@ -31,8 +31,19 @@ export type StoredPushDest = {
  * `Map<path, CommentableLines>` per checkout — does not pull the MCP server
  * graph into every consumer of run state (the action's main loop, agent
  * harnesses, cf-worker indexing).
+ *
+ * `patch` is the raw unified diff the two sets were derived from, carried on the
+ * same snapshot so snippet-based re-anchoring (mcp/reviewAnchor.ts) reads the
+ * text pinned to the SAME sha as the anchors. A second listFiles at re-anchor
+ * time would return the LATEST PR state, which is exactly the drift the
+ * anchors-by-sha cache exists to prevent. Absent for a file with no textual
+ * patch (binary, pure rename, mode-only change).
  */
-export type CommentableLines = { RIGHT: Set<number>; LEFT: Set<number> };
+export type CommentableLines = {
+  RIGHT: Set<number>;
+  LEFT: Set<number>;
+  patch?: string | undefined;
+};
 
 /**
  * mutable per-run record of facts that occurred during execution. shared

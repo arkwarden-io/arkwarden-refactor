@@ -3,7 +3,7 @@
 Almost everything Infraweaver reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Nineteen findings are the exception, because no upstream scanner can produce them. They carry
+Twenty findings are the exception, because no upstream scanner can produce them. They carry
 `source: infraweaver` and a `rule_id` of `infraweaver:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -89,6 +89,45 @@ is strictly worse than leaving a stale one visible.
 
 If a concrete offending rule id turns up in the wild, suppress **that id** — by evidence, the way the
 existing suppression policy already works — rather than by regex over prose.
+
+---
+
+## `committed-state-file` — band `verified`
+
+**Asserts:** git tracks a `.tfstate` / `.tfstate.backup` file at this path, so the plaintext record
+of every attribute Terraform read back from the provider is in the history of every clone and fork.
+
+**Does not assert:** that the state contains a live credential, or that anyone has read it. The file
+is never opened. The finding is that state is under version control; what it recorded is for the
+owner to say.
+
+### Why git, and not the filesystem
+
+The question is not *"is a state file on disk"*. A developer who has just run `terraform apply`
+locally has one, legitimately, and reporting it would make the CLI cry wolf on the machine where
+that costs the most. The question is *"is a state file in the repository"*, and `git ls-files`
+answers exactly that in one call. It also sidesteps the walk bounds the rest of the pack lives
+with — no depth limit, no walk cap, no truncation to report.
+
+The paths asked about are `*.tfstate`, `*.tfstate.backup`, and the `*.tfstate.<unix-time>.backup`
+copies the `terraform state` subcommands write, at any depth. Each committed file is one finding at
+severity `high`: what it recorded has to be rotated, which no edit does, so it is routed to a human.
+The set is capped at 25 files; any further ones are counted in a coverage gap rather than listed.
+
+Where the question cannot be asked at all — git absent, or the directory not inside a work tree —
+the rule reports a **coverage gap** rather than nothing. Finding no committed state and being unable
+to look are different facts, and only one of them is reassuring.
+
+### Why the file is never opened
+
+Its contents are not read, parsed, sized or quoted, and nothing from it reaches a finding, a log or
+the evidence bundle. The path alone is what a reader must act on. Opening a file whose whole problem
+is that it may hold credentials, in order to report that it may hold credentials, would repeat the
+mistake one layer down — and the evidence sentence would then be the leak.
+
+This is the companion to `secret-persisted-to-state`, which is about a value reaching state. This
+one is about state reaching git. Either alone is a finding; together they are the whole path from a
+provider argument to a public clone.
 
 ---
 
@@ -574,9 +613,10 @@ than the PR's own head. Raising it hides findings, and "can hide a finding" — 
 
 ## Compliance mapping
 
-Thirteen of the nineteen map through the crosswalk like any other finding; the six `style` rules
-deliberately map to nothing, for the reason their own section gives. `secret-persisted-to-state` lands on the
-existing `secrets-management` theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`); the two governance rules
+Fourteen of the twenty map through the crosswalk like any other finding; the six `style` rules
+deliberately map to nothing, for the reason their own section gives. `secret-persisted-to-state` and
+`committed-state-file` both land on the existing `secrets-management` theme (`IA-5`, `IA-5(7)`,
+`SC-12`, `SC-28`) — one says the value reaches state, the other that the state reaches git; the two governance rules
 land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`), as do the two dialect rules — a tree no
 binary can apply, and a file the runner never loads, are both cases where the declared baseline is
 not what gets deployed; `deprecated-state-locking`, `deprecated-s3-bucket-argument`, `superseded-resource-type` and the
