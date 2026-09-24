@@ -9,6 +9,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import {
   buildCostStatement,
+  buildEgressStatement,
   buildEvidenceBundle,
   buildRefactorStatement,
   DEFAULT_EVIDENCE_PATH,
@@ -69,7 +70,10 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
               "proposed_unproven: true instead.",
           );
         }
-        const { cwd, open, scorecard, crosswalk } = await runAssessmentPipeline(ctx, threshold);
+        const { cwd, open, scorecard, crosswalk, outcomes } = await runAssessmentPipeline(
+          ctx,
+          threshold,
+        );
 
         // refactor statement (omitted on a non-refactor run): the recorded keys-free
         // equivalence proof + adopted-module provenance + the proposed-unproven marker.
@@ -136,6 +140,8 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
             node: process.version,
             scanners: probedToolVersions(),
           },
+          // the egress bound those same scanners ran under, per outcome.
+          egress: buildEgressStatement(outcomes),
           signature: signingKey ? signatureMetadata(signingKey, basename(sigPath)) : null,
         });
         const bytes = `${JSON.stringify(bundle, null, 2)}\n`;

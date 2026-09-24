@@ -17,13 +17,21 @@
  * operator is better served by being told the repo was skipped than by getting
  * a candidate that quietly floats.
  *
- * **The interface is not read, and the entry says so.** These come back as
- * ordinary external catalogue entries, so `matchCluster` matches them by name
- * keyword and reports `unmapped_attributes: null` / `unmovable_addresses: null`
- * — "not checked". Reading each module's `.tf` shallowly would let them be
- * matched by real signature instead; that needs a wire that can carry a
- * signature, which the catalogue string cannot, so it is deliberately not
- * pretended at here.
+ * **The interface is read at the pinned tag, and travels beside the catalogue.**
+ * Each emitted module's root `.tf` files are fetched at exactly the `?ref=` its
+ * entry pins — the content `terraform init` would fetch for that source — so
+ * `matchCluster` can match it by its REAL resource signature, with the G5
+ * interface check and the module's own leaf names in `expected_moves`, the same
+ * reading an init-fetched git module gets. The catalogue string cannot carry a
+ * signature, so the text goes to the caller through a separate map keyed by the
+ * entry's verbatim source. A module whose files cannot be read (none at the
+ * root, too large, a failed request) is simply absent from that map and falls
+ * back to the name-keyword match, reported `null` — "not checked" — as before.
+ *
+ * This read never reaches the refactor-equivalence ATTRIBUTION walk: that walk
+ * reads only what `init` fetched into `.terraform/modules/`, so what a module
+ * looked like when it was offered can never stand in for what the pushed tree
+ * actually resolves.
  *
  * Runs once per job at the Action layer, where a token exists. The detectors
  * stay pure — `moduleExtraction.ts` sees a catalogue that has already been
@@ -52,14 +60,17 @@ export interface OrgRepo {
 /**
  * The GitHub reads this needs, as an injected seam.
  *
- * Two calls, both read-only, so the resolver is exercised with plain fakes and
+ * Three calls, all read-only, so the resolver is exercised with plain fakes and
  * never needs a recorded HTTP fixture. `latestReleaseTag` returns null for a
  * repo with no release — the skip condition above, and the reason it is a
- * nullable return rather than a throw.
+ * nullable return rather than a throw. `readModuleHcl` returns the repo's root
+ * `*.tf` files at `ref`, concatenated in name order, or null when there is
+ * nothing it would stand behind as the WHOLE interface.
  */
 export interface OrgModuleDeps {
   listRepos(org: string): Promise<OrgRepo[]>;
   latestReleaseTag(org: string, repo: string): Promise<string | null>;
+  readModuleHcl(org: string, repo: string, ref: string): Promise<string | null>;
 }
 
 /**
@@ -127,7 +138,23 @@ export interface OrgExpansion {
   truncated: string[];
   /** repos emitted WITHOUT a `name=` prefix, because their name is not one. */
   unnameable: string[];
+  /** emitted entry's verbatim source → its root `.tf` text at the pinned tag. */
+  interfaces: Map<string, string>;
+  /** emitted repos whose interface could not be read — matched by name only. */
+  unreadable: string[];
 }
+
+/**
+ * Bound on one module's root `.tf`, in bytes, and on how many files make it up.
+ *
+ * A module's interface is a few KB. Anything past these is generated or hostile,
+ * and the read is held in memory for up to {@link MAX_ORG_MODULES} modules per
+ * org. Past either bound the module is UNREADABLE, never read in part: a partial
+ * read would drop resources and required variables and still look like a
+ * signature.
+ */
+const MAX_MODULE_HCL_BYTES = 1024 * 1024;
+const MAX_MODULE_TF_FILES = 64;
 
 /**
  * How many repos one org is probed for a release.
@@ -212,7 +239,25 @@ export async function discoverOrgModules(
       kind: "git",
     };
   });
-  return { entries, unpinnable, truncated, unnameable };
+
+  // Each module's interface at the tag its entry pins. Per-module failures are
+  // isolated: a module that cannot be read is still a valid (keyword-matched)
+  // candidate, so one bad repo must not cost the org its expansion.
+  const read = await mapWithConcurrency(entries, REPO_CONCURRENCY, async (entry, i) => {
+    const { name, tag } = kept[i]!;
+    try {
+      return { entry, hcl: await deps.readModuleHcl(org, name, tag) };
+    } catch {
+      return { entry, hcl: null };
+    }
+  });
+  const interfaces = new Map<string, string>();
+  const unreadable: string[] = [];
+  for (const { entry, hcl } of read) {
+    if (hcl === null) unreadable.push(entry.name);
+    else interfaces.set(entry.source, hcl);
+  }
+  return { entries, unpinnable, truncated, unnameable, interfaces, unreadable };
 }
 
 /**
@@ -234,10 +279,15 @@ function serializeEntry(entry: ModuleCatalogueEntry): string {
  * run failure: the operator's hand-written entries are still valid, and failing
  * a whole refactor run because one org could not be listed would trade a
  * degraded catalogue for no run at all.
+ *
+ * `interfaces`, when given, receives every discovered module's root `.tf` text
+ * keyed by its verbatim catalogue source — the side channel the catalogue string
+ * cannot be (see the module note).
  */
 export async function expandOrgSources(
   raw: string | undefined,
   deps: OrgModuleDeps,
+  interfaces?: Map<string, string>,
 ): Promise<string | undefined> {
   const { orgs, malformed } = parseOrgSources(raw);
   for (const bad of malformed) {
@@ -285,9 +335,17 @@ export async function expandOrgSources(
     }
     const { found } = result;
     discovered.push(...found.entries.map(serializeEntry));
+    for (const [source, hcl] of found.interfaces) interfaces?.set(source, hcl);
     log.info(
       `» module_catalogue: ${ORG_SOURCE_PREFIX}${org} resolved to ${found.entries.length} pinned module(s)`,
     );
+    if (found.unreadable.length > 0) {
+      log.info(
+        `» module_catalogue: could not read the interface of ${found.unreadable.length} module(s) in ` +
+          `'${org}' at their pinned tag (${found.unreadable.join(", ")}) — they are matched by name ` +
+          `only, and their interface is reported as not checked.`,
+      );
+    }
     if (found.unpinnable.length > 0) {
       log.warning(
         `module_catalogue: skipped ${found.unpinnable.length} module repo(s) in '${org}' with ` +
@@ -360,6 +418,32 @@ export function githubOrgModuleDeps(octokit: OctokitWithPlugins): OrgModuleDeps 
         if ((error as { status?: number })?.status === 404) return null;
         throw error;
       }
+    },
+    async readModuleHcl(org, repo, ref) {
+      const listing = await octokit.rest.repos.getContent({ owner: org, repo, path: "", ref });
+      if (!Array.isArray(listing.data)) return null;
+      // Regular files only: a symlink's target is not read through the contents
+      // API, and a module is its ROOT directory — nested dirs are other modules.
+      const files = listing.data
+        .filter((e) => e.type === "file" && e.name.endsWith(".tf"))
+        .sort((a, b) => a.name.localeCompare(b.name, "en"));
+      if (files.length === 0 || files.length > MAX_MODULE_TF_FILES) return null;
+      if (files.reduce((sum, f) => sum + f.size, 0) > MAX_MODULE_HCL_BYTES) return null;
+      let text = "";
+      for (const f of files) {
+        const res = await octokit.rest.repos.getContent({
+          owner: org,
+          repo,
+          path: f.path,
+          ref,
+          mediaType: { format: "raw" },
+        });
+        // the raw media type returns the file body as a string, not the JSON
+        // envelope the response type describes.
+        if (typeof res.data !== "string") return null;
+        text += `${res.data}\n`;
+      }
+      return text;
     },
   };
 }

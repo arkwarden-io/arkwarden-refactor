@@ -13,14 +13,16 @@
  * which bypass the proxy and connect directly). Go and Python HTTP stacks both
  * honour these variables, which covers all three scanners.
  *
- * HONESTY. This is the *degrade path* of egress isolation — an env contract,
- * not a kernel boundary: a malicious binary can ignore proxy vars. So an
- * outcome produced under this control records `egress_isolation: "partial"`,
- * never a stronger claim. The netns default-deny (a real kernel boundary) is
- * the unbuilt upgrade; when it lands, this stays as the fallback for runners
- * that can't grant namespace privileges. Deny is OPT-IN (`tools_network`
- * input): turning it on by default would break DB pulls on runners whose
- * mirrors we can't know about.
+ * HONESTY. On its own this is the *degrade path* of egress isolation — an env
+ * contract, not a kernel boundary: a malicious binary can ignore proxy vars. So
+ * an outcome produced under this control alone records
+ * `egress_isolation: "partial"`, never a stronger claim. The kernel boundary is
+ * `scannerNetns.ts`: a denied invocation that needs no network also runs in a
+ * fresh network namespace where the runner allows one, and only then does the
+ * outcome say `"kernel"`. This overlay is still applied inside the namespace,
+ * and remains the whole control on runners that can't grant one. Deny is
+ * OPT-IN (`tools_network` input): turning it on by default would break DB
+ * pulls on runners whose mirrors we can't know about.
  */
 
 export type EgressPolicy = "open" | "deny";

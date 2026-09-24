@@ -4,6 +4,7 @@ import { buildCrosswalkReport } from "#app/mcp/crosswalk";
 import { indexTfResources } from "#app/mcp/terraform/cspm";
 import {
   buildCostStatement,
+  buildEgressStatement,
   buildEvidenceBundle,
   buildRefactorStatement,
   EVIDENCE_SCHEMA,
@@ -36,6 +37,9 @@ const PROVENANCE = {
   scanners: [{ tool: "trivy", version: "0.72.0" }],
 };
 
+// Likewise a fixed egress statement: one scanner, open — the default posture.
+const EGRESS = buildEgressStatement([{ source: "trivy", ran: true }]);
+
 function bundleFor(
   concerns: Concern[],
   extra: Partial<Parameters<typeof buildEvidenceBundle>[0]> = {},
@@ -51,6 +55,7 @@ function bundleFor(
     generatedAt: "2026-06-13T00:00:00.000Z",
     version: "0.2.0",
     provenance: PROVENANCE,
+    egress: EGRESS,
     ...extra,
   });
 }
@@ -97,6 +102,7 @@ describe("buildEvidenceBundle", () => {
       subject: { scanned_dir: "/repo" },
       generatedAt: "2026-06-13T00:00:00.000Z",
       provenance: PROVENANCE,
+      egress: EGRESS,
     });
     const s = b.control_statements.find((x) => x.concern_id === "enc");
     expect(s?.severity).toBe("critical");
@@ -132,7 +138,7 @@ describe("buildEvidenceBundle", () => {
 
   it("records an explicit signature: null when no signing key is configured — never fake", () => {
     const b = bundleFor([concern()]);
-    expect(b.schema).toBe("infraweaver-evidence/v0.10");
+    expect(b.schema).toBe("infraweaver-evidence/v0.11");
     expect(b.signature).toBeNull();
     // the field must be PRESENT (explicit null), not merely absent.
     expect(Object.hasOwn(b, "signature")).toBe(true);
@@ -175,6 +181,12 @@ describe("buildEvidenceBundle", () => {
     expect(b.provenance.scanners).toEqual([{ tool: "trivy", version: "0.72.0" }]);
   });
 
+  it("always states the egress bound its scanners ran under — open included", () => {
+    const b = bundleFor([concern()]);
+    expect(b.egress.scanners).toEqual({ trivy: "open" });
+    expect(b.egress.does_not_assert).toMatch(/outside its namespace/);
+  });
+
   it("carries the drift statement into the signed bundle when drift ran", () => {
     const crosswalk = buildCrosswalkReport([]);
     const scorecard = buildAssessment([], crosswalk, buildVerificationSummary([], []));
@@ -196,6 +208,7 @@ describe("buildEvidenceBundle", () => {
       subject: { scanned_dir: "/repo" },
       generatedAt: "2026-06-13T00:00:00.000Z",
       provenance: PROVENANCE,
+      egress: EGRESS,
       drift,
     });
     expect(b.drift).toEqual(drift);
@@ -229,6 +242,7 @@ describe("buildEvidenceBundle signature embedding", () => {
       subject: { scanned_dir: "/repo" },
       generatedAt: "2026-06-13T00:00:00.000Z",
       provenance: PROVENANCE,
+      egress: EGRESS,
       signature: {
         algorithm: "Ed25519",
         public_key: "-----BEGIN PUBLIC KEY-----\nMCow…\n-----END PUBLIC KEY-----\n",
@@ -398,6 +412,7 @@ describe("language coverage in the signed bundle", () => {
       generatedAt: "2026-06-13T00:00:00.000Z",
       version: "0.2.0",
       provenance: PROVENANCE,
+      egress: EGRESS,
     });
   }
 
@@ -485,5 +500,27 @@ describe("buildRefactorStatement — the unverifiable verdict (G3)", () => {
       proposedUnproven: false,
     });
     expect(st?.verdict).toBe("equivalence-proven");
+  });
+});
+
+describe("buildEgressStatement", () => {
+  it("records each governed scanner's bound from its outcome, never from the input", () => {
+    const st = buildEgressStatement([
+      { source: "trivy", ran: true, egress_isolation: "partial" },
+      { source: "checkov", ran: true, egress_isolation: "kernel" },
+      { source: "tflint", ran: true },
+    ]);
+    // keys sorted, so the signed bytes don't depend on scanner completion order.
+    expect(Object.keys(st.scanners)).toEqual(["checkov", "tflint", "trivy"]);
+    expect(st.scanners).toEqual({ checkov: "kernel", tflint: "open", trivy: "partial" });
+  });
+
+  it("lists only scanners that ran and that tools_network governs", () => {
+    const st = buildEgressStatement([
+      { source: "trivy", ran: false },
+      { source: "terraform-fmt", ran: true },
+      { source: "infraweaver", ran: true },
+    ]);
+    expect(st.scanners).toEqual({});
   });
 });

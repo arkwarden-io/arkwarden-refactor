@@ -18,11 +18,17 @@ const repo = (name: string, extra: Partial<OrgRepo> = {}): OrgRepo => ({
   ...extra,
 });
 
-/** deps over a fixed repo list, with a release tag for whatever `tags` names. */
-function fakeDeps(repos: OrgRepo[], tags: Record<string, string> = {}): OrgModuleDeps {
+/** deps over a fixed repo list, with a release tag for whatever `tags` names
+ *  and a root `.tf` text for whatever `hcl` names. */
+function fakeDeps(
+  repos: OrgRepo[],
+  tags: Record<string, string> = {},
+  hcl: Record<string, string> = {},
+): OrgModuleDeps {
   return {
     listRepos: vi.fn(async () => repos),
     latestReleaseTag: vi.fn(async (_org: string, name: string) => tags[name] ?? null),
+    readModuleHcl: vi.fn(async (_org: string, name: string) => hcl[name] ?? null),
   };
 }
 
@@ -156,6 +162,51 @@ describe("discoverOrgModules", () => {
     await discoverOrgModules(deps, "acme");
     expect(deps.latestReleaseTag).toHaveBeenCalledTimes(1);
   });
+
+  it("reads each emitted module's interface at EXACTLY the tag its entry pins", async () => {
+    // Read at any other ref — the default branch, say — the signature would
+    // describe a module the catalogue entry does not resolve to.
+    const deps = fakeDeps(
+      [repo("terraform-aws-s3")],
+      { "terraform-aws-s3": "v1.0.0" },
+      { "terraform-aws-s3": 'resource "aws_s3_bucket" "this" {}' },
+    );
+    const found = await discoverOrgModules(deps, "acme");
+    expect(deps.readModuleHcl).toHaveBeenCalledWith("acme", "terraform-aws-s3", "v1.0.0");
+    expect([...found.interfaces]).toEqual([
+      [
+        "git::https://github.com/acme/terraform-aws-s3.git?ref=v1.0.0",
+        'resource "aws_s3_bucket" "this" {}',
+      ],
+    ]);
+    expect(found.unreadable).toEqual([]);
+  });
+
+  it("never reads a module it did not emit", async () => {
+    const deps = fakeDeps([repo("terraform-aws-unreleased")]);
+    await discoverOrgModules(deps, "acme");
+    expect(deps.readModuleHcl).not.toHaveBeenCalled();
+  });
+
+  it("keeps a module whose interface cannot be read, as unreadable, not dropped", async () => {
+    // Unreadable means "matched by name only" — the module is still a valid
+    // candidate, and one failed read must not cost the org its expansion.
+    const deps = fakeDeps(
+      [repo("terraform-aws-s3"), repo("terraform-aws-vpc")],
+      { "terraform-aws-s3": "v1.0.0", "terraform-aws-vpc": "v2.0.0" },
+      { "terraform-aws-vpc": 'resource "aws_vpc" "this" {}' },
+    );
+    vi.mocked(deps.readModuleHcl).mockImplementation(async (_org, name) => {
+      if (name === "terraform-aws-s3") throw new Error("HTTP 502");
+      return 'resource "aws_vpc" "this" {}';
+    });
+    const found = await discoverOrgModules(deps, "acme");
+    expect(found.entries).toHaveLength(2);
+    expect(found.unreadable).toEqual(["terraform-aws-s3"]);
+    expect([...found.interfaces.keys()]).toEqual([
+      "git::https://github.com/acme/terraform-aws-vpc.git?ref=v2.0.0",
+    ]);
+  });
 });
 
 describe("expandOrgSources", () => {
@@ -248,6 +299,7 @@ describe("expandOrgSources", () => {
         throw new Error("403 Resource not accessible by integration");
       },
       latestReleaseTag: async () => null,
+      readModuleHcl: async () => null,
     });
     // The run continues on what the operator wrote by hand. Failing the whole
     // refactor because one org could not be listed trades a degraded catalogue
@@ -260,6 +312,24 @@ describe("expandOrgSources", () => {
     const out = await expandOrgSources("org:acme,org:acme", deps);
     expect(deps.listRepos).toHaveBeenCalledTimes(1);
     expect(parseModuleCatalogue(out)).toHaveLength(1);
+  });
+
+  it("hands each module's interface to the caller keyed by the source it emitted", async () => {
+    // The catalogue string cannot carry a signature; the key must be the
+    // VERBATIM source the catalogue re-parses to, or the lookup downstream misses.
+    const interfaces = new Map<string, string>();
+    const out = await expandOrgSources(
+      "vpc=./modules/vpc\norg:acme",
+      fakeDeps(
+        [repo("terraform-aws-s3")],
+        { "terraform-aws-s3": "v1.0.0" },
+        { "terraform-aws-s3": 'resource "aws_s3_bucket" "this" {}' },
+      ),
+      interfaces,
+    );
+    const emitted = parseModuleCatalogue(out).find((e) => e.kind === "git");
+    expect(emitted && interfaces.get(emitted.source)).toBe('resource "aws_s3_bucket" "this" {}');
+    expect(interfaces.size).toBe(1);
   });
 });
 
@@ -277,26 +347,47 @@ describe("githubOrgModuleDeps", () => {
     listForOrg?: () => Promise<unknown>;
     listForUser?: () => Promise<unknown>;
     getLatestRelease?: () => Promise<unknown>;
+    getContent?: (params: { path: string; ref: string }) => Promise<unknown>;
   }) => {
     const listForOrg = vi.fn(overrides.listForOrg ?? (async () => []));
     const listForUser = vi.fn(overrides.listForUser ?? (async () => []));
     const getLatestRelease = vi.fn(
       overrides.getLatestRelease ?? (async () => ({ data: { tag_name: "v1.0.0" } })),
     );
+    const getContent = vi.fn(overrides.getContent ?? (async () => ({ data: [] })));
     return {
       octokit: {
         // `paginate` is handed the endpoint and returns every page's items; the
         // fakes stand in for the whole paginated result.
         paginate: vi.fn(async (endpoint: () => Promise<unknown>) => await endpoint()),
         rest: {
-          repos: { listForOrg, listForUser, getLatestRelease },
+          repos: { listForOrg, listForUser, getLatestRelease, getContent },
         },
       } as unknown as Parameters<typeof githubOrgModuleDeps>[0],
       listForOrg,
       listForUser,
       getLatestRelease,
+      getContent,
     };
   };
+
+  /** a contents-API repo: the root listing, and each file's raw body. */
+  const contents =
+    (files: Record<string, string>, extra: { type: string; name: string; size?: number }[] = []) =>
+    async ({ path }: { path: string; ref: string }) =>
+      path === ""
+        ? {
+            data: [
+              ...Object.entries(files).map(([name, body]) => ({
+                type: "file",
+                name,
+                path: name,
+                size: body.length,
+              })),
+              ...extra.map((e) => ({ path: e.name, size: 0, ...e })),
+            ],
+          }
+        : { data: files[path] };
 
   it("falls back to the user namespace when the login is not an org", async () => {
     // `org:acme` is the operator's word for "acme's repos". Whether that account
@@ -359,5 +450,56 @@ describe("githubOrgModuleDeps", () => {
       getLatestRelease: async () => ({ data: { tag_name: "" } }),
     });
     expect(await githubOrgModuleDeps(octokit).latestReleaseTag("acme", "x")).toBeNull();
+  });
+
+  it("reads the ROOT .tf files at the pinned ref, raw, in name order", async () => {
+    const { octokit, getContent } = octokitWith({
+      getContent: contents({ "variables.tf": "V", "main.tf": "M", "README.md": "no" }, [
+        // a nested dir is another module; a symlink's target is not what the
+        // contents API returns for it.
+        { type: "dir", name: "examples" },
+        { type: "symlink", name: "linked.tf" },
+      ]),
+    });
+    const hcl = await githubOrgModuleDeps(octokit).readModuleHcl("acme", "terraform-aws-s3", "v1");
+    // sorted, so the concatenation — and anything derived from its order — is
+    // the same on every run.
+    expect(hcl).toBe("M\nV\n");
+    for (const [params] of getContent.mock.calls) {
+      expect(params).toMatchObject({ owner: "acme", repo: "terraform-aws-s3", ref: "v1" });
+    }
+    expect(getContent.mock.calls[1]?.[0]).toMatchObject({
+      path: "main.tf",
+      mediaType: { format: "raw" },
+    });
+  });
+
+  it("returns null, not an empty interface, for a repo with no root .tf", async () => {
+    // "" would parse as a module declaring nothing — a clean reading of a
+    // module nobody read.
+    const { octokit } = octokitWith({ getContent: contents({ "README.md": "x" }) });
+    expect(await githubOrgModuleDeps(octokit).readModuleHcl("acme", "x", "v1")).toBeNull();
+  });
+
+  it("returns null rather than a PARTIAL read past the size bound", async () => {
+    // A partial read would drop resources and required variables and still
+    // look like a signature. The module falls back to name-only instead.
+    const { octokit, getContent } = octokitWith({
+      getContent: contents({ "a.tf": "x".repeat(600 * 1024), "b.tf": "y".repeat(600 * 1024) }),
+    });
+    expect(await githubOrgModuleDeps(octokit).readModuleHcl("acme", "x", "v1")).toBeNull();
+    // decided from the listing, before any body is downloaded
+    expect(getContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates a failed read so the resolver can mark the module unreadable", async () => {
+    const { octokit } = octokitWith({
+      getContent: async () => {
+        throw status(404);
+      },
+    });
+    await expect(githubOrgModuleDeps(octokit).readModuleHcl("acme", "x", "v1")).rejects.toThrow(
+      "HTTP 404",
+    );
   });
 });

@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
+import { resetScannerNetns } from "#app/mcp/terraform/scannerNetns";
 import type { RunResult } from "#app/mcp/terraform/subprocess";
 import { resetToolVersionCache } from "#app/mcp/terraform/toolchainIntegrity";
 
@@ -73,6 +74,9 @@ beforeEach(() => {
   calls.length = 0;
   versions.clear();
   resetToolVersionCache();
+  // pinned: on a Linux CI runner the real probe would find a namespace and
+  // change what reaches the subprocess. The namespace suite below pins its own.
+  resetScannerNetns({ netns: { method: "none" } });
 });
 
 describe("compromised-scanner gate is consulted before a scanner runs", () => {
@@ -187,10 +191,9 @@ describe("egress denial reaches the subprocess", () => {
   });
 
   it("records egress_isolation only when the overlay was actually applied", async () => {
-    // terraform_scan surfaces this claim per scanner in its result, so it must
-    // track what the subprocess got — never what the input asked for. (It is
-    // deliberately NOT in the signed evidence bundle: adding it there is a
-    // schema change, tracked as part of the netns upgrade.)
+    // terraform_scan and the signed evidence bundle both surface this claim per
+    // scanner, so it must track what the subprocess got — never what the input
+    // asked for.
     versions.set("trivy", "Version: 0.69.3");
     const denied = (await runScanners(CWD, { toolsNetwork: deny() })).find(
       (o) => o.source === "trivy",
@@ -202,5 +205,86 @@ describe("egress denial reaches the subprocess", () => {
     versions.set("trivy", "Version: 0.69.3");
     const open = (await runScanners(CWD)).find((o) => o.source === "trivy");
     expect(open?.egress_isolation).toBeUndefined();
+  });
+});
+
+describe("the network namespace reaches the subprocess", () => {
+  const deny = () => parseToolsNetwork("deny");
+  // a host with an unprivileged user namespace, and every tool on a fake PATH.
+  const pinUserns = () =>
+    resetScannerNetns({ netns: { method: "userns" }, which: (cmd) => `/opt/bin/${cmd}` });
+  /** calls that ran `tool` inside the namespace, by the wrapped binary's path. */
+  const wrapped = (tool: string) =>
+    calls.filter((c) => c.cmd === "unshare" && c.args.includes(`/opt/bin/${tool}`));
+
+  beforeEach(() => {
+    versions.set("trivy", "Version: 0.69.3");
+    versions.set("tflint", "TFLint version 0.52.0");
+    versions.set("checkov", "3.2.451");
+  });
+
+  it("runs a denied checkov scan AND its version probe inside it, and records kernel", async () => {
+    pinUserns();
+    const outcomes = await runScanners(CWD, { toolsNetwork: deny() });
+
+    const scan = wrapped("checkov").find((c) => c.args.includes("--framework"));
+    expect(scan, "checkov was not spawned inside the namespace").toBeDefined();
+    // the overlay still rides along as the spawn env — defence in depth.
+    expect(scan?.env?.HTTPS_PROXY).toBe("http://127.0.0.1:9");
+    expect(wrapped("checkov").some((c) => c.args.includes("--version"))).toBe(true);
+    // nothing ran checkov bare.
+    expect(calls.some((c) => c.cmd === "checkov")).toBe(false);
+    expect(outcomes.find((o) => o.source === "checkov")?.egress_isolation).toBe("kernel");
+  });
+
+  it("keeps trivy's scan outside — its checks bundle needs a route — and says partial", async () => {
+    pinUserns();
+    const outcomes = await runScanners(CWD, { toolsNetwork: deny() });
+    expect(scanOf("trivy")?.args[0]).toBe("config");
+    expect(outcomes.find((o) => o.source === "trivy")?.egress_isolation).toBe("partial");
+  });
+
+  it("isolates a tflint scan with no .tflint.hcl (nothing to --init)", async () => {
+    pinUserns();
+    const outcomes = await runScanners(CWD, { toolsNetwork: deny() });
+    expect(wrapped("tflint").some((c) => c.args.includes("--recursive"))).toBe(true);
+    expect(outcomes.find((o) => o.source === "tflint")?.egress_isolation).toBe("kernel");
+  });
+
+  it("says partial for a tflint whose --init had to reach GitHub first", () => {
+    pinUserns();
+    const dir = mkdtempSync(`${tmpdir()}/iw-tflint-ns-`);
+    writeFileSync(join(dir, ".tflint.hcl"), 'plugin "aws" { enabled = true }\n');
+
+    const outcome = scanTflint(dir, deny());
+
+    expect(calls.find((c) => c.cmd === "tflint" && c.args[0] === "--init")).toBeDefined();
+    expect(outcome.egress_isolation).toBe("partial");
+  });
+
+  it("keeps every denied tool on the network while an operator allow= host is admitted", async () => {
+    pinUserns();
+    const outcomes = await runScanners(CWD, {
+      toolsNetwork: parseToolsNetwork("deny,allow=mirror.internal.example"),
+    });
+    expect(scanOf("checkov")).toBeDefined();
+    expect(outcomes.find((o) => o.source === "checkov")?.egress_isolation).toBe("partial");
+  });
+
+  it("keeps checkov on the network while it downloads external modules", async () => {
+    pinUserns();
+    const outcomes = await runScanners(CWD, {
+      toolsNetwork: deny(),
+      downloadExternalModules: true,
+    });
+    expect(scanOf("checkov")?.args).toContain("--download-external-modules");
+    expect(outcomes.find((o) => o.source === "checkov")?.egress_isolation).toBe("partial");
+  });
+
+  it("changes nothing for an open policy", async () => {
+    pinUserns();
+    const outcomes = await runScanners(CWD);
+    expect(calls.some((c) => c.cmd === "unshare")).toBe(false);
+    expect(outcomes.some((o) => o.egress_isolation)).toBe(false);
   });
 });

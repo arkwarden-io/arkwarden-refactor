@@ -190,12 +190,18 @@ toolchain by piping a remote script into a shell requires explicit opt-in
 [`src/mcp/terraform/toolchainIntegrity.ts`](src/mcp/terraform/toolchainIntegrity.ts) verifies the
 toolchain at runtime before any scanner executes. Per-scanner egress can be denied
 ([`src/mcp/terraform/scannerEgress.ts`](src/mcp/terraform/scannerEgress.ts), the `tools_network`
-input), and the outcome records `egress_isolation: "partial"` so the bound is stated rather than
-implied.
+input). A denied invocation that needs no network also runs in a fresh network namespace where the
+runner grants one ([`src/mcp/terraform/scannerNetns.ts`](src/mcp/terraform/scannerNetns.ts)), and
+each outcome records `egress_isolation: "kernel"` or `"partial"` — in the run summary and in the
+signed evidence bundle's `egress` block — so the bound is stated rather than implied.
 
-**What would have to fail.** Egress denial is enforced at the environment level today; a scanner
-that ignores proxy environment variables is not contained. The network-namespace upgrade that would
-close this is not built, and the partial marker exists so the gap is visible in the artefact.
+**What would have to fail.** Where no namespace is available (not Linux, running as root, user
+namespaces blocked and no passwordless sudo, or a container-runtime socket the scanner could reach),
+and for invocations that need a route (trivy's checks bundle, `tflint --init`, checkov's external
+modules, any operator `allow=` host), egress denial is enforced at the environment level only; a
+scanner that ignores proxy environment variables is not contained there, and the `partial` marker
+makes that visible in the artefact. Inside the namespace the scanner's own connections have no
+route, but it can still leave something behind for a process outside it to act on later.
 
 **Supply chain of our own release.** Each release ships a CycloneDX SBOM with a detached Ed25519
 signature, verifiable offline with `infraweaver verify-evidence`. `npm publish --provenance` and

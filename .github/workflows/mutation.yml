@@ -2,55 +2,44 @@ name: Mutation tests
 
 # Stryker mutation testing over the guardrail surface (see stryker.config.json
 # `mutate`): the signal that the tests would actually CATCH a broken guardrail,
-# not merely execute it. Too slow for per-PR, so it runs weekly by schedule when
-# healthy (see the parked note below). The run fails when the score drops below the
-# `thresholds.break` floor — seeded from the first green run (70.56% on
-# 2026-07-02, floor 68); ratchet it up as survivors are killed, never down.
+# not merely execute it. Too slow for per-PR, so it is meant to run weekly. The
+# run fails when the score drops below `thresholds.break`; ratchet that floor up
+# as survivors are killed, never down.
 #
-# ⚠️ CURRENTLY BLOCKED, AND DELIBERATELY PARKED — this job cannot produce a score
-# today, for two reasons that both PREDATE the 2026-07-27 audit remediation
-# (verified 2026-07-28 by running it locally). Decision 2026-07-28: park it until
-# Stryker supports TypeScript 7 rather than pin an old TS or patch the config —
-# either would make the job pass while still scoring zero mutants, turning a known
-# gap into a false guarantee. The weekly `schedule` is therefore REMOVED (a cron
-# that is red by construction trains everyone to ignore red); the workflow and its
-# stryker.config.json surface stay put, and `workflow_dispatch` is the one-click
-# re-test when upstream lands support. Do not read this as a guardrail regression:
+# PARKED: the weekly `schedule` is removed because this job cannot produce an
+# honest score yet, and a cron that is red by construction trains everyone to
+# ignore red. `workflow_dispatch` stays as the one-click re-test.
 #
-#   1. Stryker is incompatible with TypeScript 7. Its sandbox
-#      TSConfigPreprocessor calls `ts.parseConfigFileTextToJson`, one of the
-#      legacy JS compiler APIs that the Go-native TS 7 removed (`typescript@7.0.2`
-#      exports neither it nor `readConfigFile`), so the run dies before any
-#      mutant executes.
+# What still blocks it (re-checked 2026-09-23 on @stryker-mutator/core and
+# vitest-runner 10.0.0, vitest 5.0.0):
 #
-#      RE-TESTED 2026-08-24 and STILL BLOCKED — but the old note's reasoning had
-#      gone stale, which is the part worth keeping. It said "9.6.1 IS the latest
-#      release, there is no version to upgrade to"; a major HAS shipped since, and
-#      `@stryker-mutator/core@10.0.0` is what this repo installs today. The
-#      conclusion survived the upgrade only by luck of the check being redone.
+#   @stryker-mutator/vitest-runner builds each mutant's test filter by joining
+#   suite and test names with a SPACE, and Vitest 5 matches `testNamePattern`
+#   against `fullTestName`, which it joins with " > ". The pattern never matches,
+#   every test is skipped, the runner gets zero results back and scores every
+#   mutant `Survived`: a 0.00% score with "Ran 0.00 tests per mutant". Nothing
+#   warns, because the runner declares `vitest >=2.0.0`. Check for the fix with
 #
-#      So the unblock condition is written as a COMMAND rather than as a wait,
-#      because "wait for upstream" is a claim nothing on our side ever refutes:
+#     grep -n "join(' ')" node_modules/@stryker-mutator/vitest-runner/dist/src/*.js
 #
-#        grep -r parseConfigFileTextToJson node_modules/@stryker-mutator/core/dist/
+#   Output = still blocked. No output = re-run `pnpm test:mutation`, confirm the
+#   footer reports a non-zero tests-per-mutant average, re-set
+#   `thresholds.break` just under the score, and restore
+#   `schedule: - cron: "0 3 * * 1"` (Mondays 03:00 UTC).
 #
-#      Empty output = the API is gone from Stryker's sandbox path = re-enable the
-#      `schedule` below, clear blocker (2), and re-baseline `thresholds.break`.
-#      Non-empty (today: ts-config-preprocessor.js:46) = still blocked, and the
-#      version in package.json is irrelevant to that answer.
-#   2. Bypassing (1) locally, the DRY RUN still fails: `refactor.test.ts`'s
-#      "refuses a vacuous pass…" case shells out to real git and reports
-#      `Command failed: git add -A` inside Stryker's sandbox copy. Needs the
-#      git-backed fixtures made sandbox-safe before a score is trustworthy.
+# What no longer blocks it: the TypeScript 7 crash in Stryker's tsconfig rewrite
+# is bypassed in stryker.config.json (`tsconfigFile`, see vitest.stryker.config.ts),
+# and the dry run is green in Stryker's sandbox (1457 related tests; the earlier
+# `git add -A` failure there no longer reproduces). `dryRunTimeoutMinutes` is raised because the dry run of the full
+# surface runs on one worker and overran the 5-minute default on a loaded host.
 #
-# The guardrail modules added to `mutate` in the audit (secrets/shell/git/token)
-# are correct and stay — they take effect the moment the above is unblocked. The
-# `thresholds.break` floor of 68 is from the last green run and will need
-# re-baselining against the widened surface on the first successful run.
+# Measured with the separator patched locally (Windows, 2026-09-23): 73.46%
+# over 3161 mutants in the 13 `mutate` modules (58 of them with no covering
+# test). `thresholds.break` is 72 from that run; confirm it against the first
+# CI run once the runner is fixed.
 
 on:
-  # Weekly schedule intentionally disabled while blocker (1) above stands — restore
-  # `schedule: - cron: "0 3 * * 1"` (Mondays 03:00 UTC) once Stryker supports TS 7.
+  # Weekly schedule removed while the runner blocker above stands.
   workflow_dispatch:
 
 # Least-privilege default token: this job only reads the checkout (same

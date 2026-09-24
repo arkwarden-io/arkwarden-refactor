@@ -100,11 +100,15 @@ export async function buildToolContext(params: {
   // GitHub client. The detectors that read `moduleCatalogue` take a
   // `LocalToolContext`, which carries no octokit by construction, so an
   // expansion done any later would have to give one of those tools a network
-  // dependency it is specifically designed not to have.
+  // dependency it is specifically designed not to have. The modules' interfaces
+  // are read here for the same reason, and handed over on `toolState`.
+  const orgModuleHcl = new Map<string, string>();
   payload.moduleCatalogue = await expandOrgSources(
     payload.moduleCatalogue,
     githubOrgModuleDeps(octokit),
+    orgModuleHcl,
   );
+  if (orgModuleHcl.size > 0) toolState.orgModuleHcl = orgModuleHcl;
 
   // pin the project's package manager via corepack BEFORE the setup hook
   // runs. without this, a customer setup script like `npm i -g pnpm &&

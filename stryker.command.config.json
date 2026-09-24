@@ -13,6 +13,7 @@
     "src/mcp/terraform/oscal.ts",
     "src/mcp/terraform/signing.ts",
     "src/mcp/terraform/vex.ts",
+    "src/mcp/terraform/scannerNetns.ts",
     "src/mcp/shell.ts",
     "src/mcp/git.ts",
     "src/utils/github/token.ts"

@@ -33,6 +33,10 @@ import { fetchPrHead, parsePrRef } from "./prFetch.ts";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const { values } = parseArgs({
+  // pnpm 11 forwards the `--` in `pnpm eval:scan -- --target x` to node, and
+  // parseArgs reads it as end-of-options, rejecting every flag after it as a
+  // positional. Drop it so the documented form (and CI's) actually parses.
+  args: process.argv.slice(2).filter((arg, i) => !(i === 0 && arg === "--")),
   options: {
     target: { type: "string", default: "fixtures/terraform-bad" },
     pr: { type: "string" },

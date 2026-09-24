@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { toolSkip } from "#app/mcp/shared";
 import type { IacLanguage } from "#app/mcp/terraform/iacLanguages";
+import type { EgressIsolation } from "#app/mcp/terraform/scannerNetns";
 
 /**
  * A degrade-green skip result carrying the structured envelope
@@ -260,13 +261,15 @@ export type ScannerOutcome = {
    */
   partial?: readonly CoverageGap[];
   /**
-   * Set when this scanner executed under egress denial (supply-chain 0.2).
-   * Always the honest word "partial": the control is an env-level proxy
-   * contract, not a kernel boundary — a malicious binary can ignore it. The
-   * run summary records it so an assessor can see WHICH findings were produced
-   * under bounded egress; absence means the tool ran with open egress.
+   * Set when this scanner executed under egress denial (the `tools_network` input).
+   * `"kernel"` only when every execution of its binary this process ran inside
+   * a fresh network namespace (see scannerNetns.ts); otherwise `"partial"`: the
+   * env-level proxy contract, which a malicious binary can ignore. The run
+   * summary and the evidence bundle record it so an assessor can see WHICH
+   * findings were produced under bounded egress; absence means the tool ran
+   * with open egress.
    */
-  egress_isolation?: "partial";
+  egress_isolation?: EgressIsolation;
 };
 
 export function skipped(source: Concern["source"], reason: string): ScannerOutcome {

@@ -201,11 +201,11 @@ export async function runScan(
     // `scanners_ran` from implying full coverage; omitted entirely when empty so
     // the common result shape is unchanged.
     ...(partialScanners.length ? { scanners_partial: partialScanners } : {}),
-    // Which scanners ran behind the egress-denial env overlay. Reported
-    // per scanner from what the subprocess actually got, never from what the
-    // input asked for — "partial" states the env-contract bound (not a kernel
-    // boundary). Omitted when no overlay was applied, so the result can't
-    // imply a posture no scanner ran under.
+    // Which scanners ran under egress denial, and how. Reported per scanner
+    // from what the subprocess actually got, never from what the input asked
+    // for — "kernel" is a network namespace, "partial" the env-contract bound
+    // alone. Omitted when no scanner was denied, so the result can't imply a
+    // posture no scanner ran under.
     ...(outcomes.some((o) => o.egress_isolation)
       ? {
           egress_isolation: Object.fromEntries(

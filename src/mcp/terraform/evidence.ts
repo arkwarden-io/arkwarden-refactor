@@ -16,9 +16,11 @@ import {
 } from "#app/mcp/terraform/idleFloor";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
+import { SCANNER_EGRESS_ALLOWLIST } from "#app/mcp/terraform/scannerEgress";
+import type { EgressIsolation } from "#app/mcp/terraform/scannerNetns";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";
 import type { UpgradeEvidenceStatement } from "#app/mcp/terraform/transformPacks";
-import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
+import { type Concern, concernKeyOf, type ScannerOutcome } from "#app/mcp/terraform/types";
 import {
   VERIFICATION_STATUS_LABEL,
   type VerificationStatus,
@@ -104,12 +106,20 @@ import packageJson from "#package.json" with { type: "json" };
 //     posture with nothing in the bytes saying a language had gone unread.
 //     Always present, like `suppressions`, so a Terraform-only tree is
 //     distinguishable from one whose scope was narrowed.
+// v0.11 is ADDITIVE over v0.10, one always-present block:
+//   - `egress` — the network-egress bound each third-party scanner's subprocess
+//     actually ran under: `kernel` (a fresh network namespace), `partial` (the
+//     env-level proxy denial only) or `open`, with its asserts / does_not_assert
+//     pair. The run summary already carried this; the signed bytes did not, so
+//     a bundle produced by scanners that could have called home signed
+//     identically to one produced by scanners that could not. Always present,
+//     with `open` spelled out rather than implied by absence.
 //
 // The id is bumped rather than reused because the block is REQUIRED: two
 // structurally different bundles carrying the same schema id is the failure a
 // version exists to prevent, and a consumer keying off `schema` to decide which
 // fields it may rely on would otherwise be wrong about half the bundles it sees.
-export const EVIDENCE_SCHEMA = "infraweaver-evidence/v0.10" as const;
+export const EVIDENCE_SCHEMA = "infraweaver-evidence/v0.11" as const;
 export const DEFAULT_EVIDENCE_PATH = `compliance/${EVIDENCE_FILE}`;
 
 interface EvidenceControlStatement {
@@ -394,6 +404,42 @@ export function buildRefactorStatement(args: {
   };
 }
 
+/** The egress bound each third-party scanner that ran was held to. */
+export interface EvidenceEgressStatement {
+  /** scanner → `kernel` | `partial` | `open`, keys sorted; a scanner that did
+   * not run is absent. */
+  scanners: Record<string, "open" | EgressIsolation>;
+  asserts: string;
+  does_not_assert: string;
+}
+
+const EGRESS_ASSERTS =
+  "Each listed third-party scanner ran with the network-egress bound shown, as applied to its " +
+  "own subprocesses: `kernel` — every execution of its binary in this run was inside a fresh " +
+  "network namespace with no route out; `partial` — an environment-level proxy denial only, " +
+  "which a binary can ignore; `open` — no restriction.";
+const EGRESS_DOES_NOT_ASSERT =
+  "Covers only the listed scanners — not the engine, `terraform`, or any other process in the " +
+  "run. `kernel` bounds the scanner's own connections; it does not stop a scanner leaving a file " +
+  "or message for a process outside its namespace to act on later. A scanner that did not run " +
+  "is not listed.";
+
+/**
+ * The egress statement for the scanners governed by `tools_network`, read from
+ * what each outcome recorded (never from the input), so the signed claim is
+ * exactly the bound the subprocess got. Pure.
+ */
+export function buildEgressStatement(
+  outcomes: readonly Pick<ScannerOutcome, "source" | "ran" | "egress_isolation">[],
+): EvidenceEgressStatement {
+  const scanners: EvidenceEgressStatement["scanners"] = {};
+  for (const o of [...outcomes].sort((a, b) => (a.source < b.source ? -1 : 1))) {
+    if (!o.ran || !Object.hasOwn(SCANNER_EGRESS_ALLOWLIST, o.source)) continue;
+    scanners[o.source] = o.egress_isolation ?? "open";
+  }
+  return { scanners, asserts: EGRESS_ASSERTS, does_not_assert: EGRESS_DOES_NOT_ASSERT };
+}
+
 // EvidenceSuppressionRecord, EvidenceSuppressionSummary, EvidenceProvenance and
 // EvidenceSubject moved to `@infraweaver-io/attest/envelope` (imported above).
 // The WHY-IN-THE-SIGNED-BYTES rationale for suppressions — a repo with thirty
@@ -432,6 +478,9 @@ export interface EvidenceBundle extends EvidenceEnvelope<typeof EVIDENCE_SCHEMA>
    * scanner gaps exist to prevent, one level up.
    */
   languages: AssessmentLanguages;
+  /** the network-egress bound each third-party scanner ran under. Always
+   * present — `open` is stated, not implied by an omitted block. */
+  egress: EvidenceEgressStatement;
   /** what the posture above EXCLUDES because a human accepted it. Always
    * present (0 when nothing was silenced) so a clean repo and a quiet one are
    * distinguishable from the signed bytes alone. */
@@ -523,6 +572,9 @@ export function buildEvidenceBundle(args: {
    * doesn't name its actor is the gap this block exists to close. Callers pass
    * real values (the builder stays pure; no ambient reads here). */
   provenance: EvidenceProvenance;
+  /** the egress statement (see `buildEgressStatement`). REQUIRED for the same
+   * reason as `provenance`: a caller that forgot it must not sign "open". */
+  egress: EvidenceEgressStatement;
   /** signing metadata when a key is configured; omitted/null ⇒ explicit
    * `"signature": null` (the honest-unsigned marker). */
   signature?: SignatureMetadata | null;
@@ -565,6 +617,7 @@ export function buildEvidenceBundle(args: {
       file_counts: sortedCounts(scorecard.languages.file_counts),
       by_language: sortedCounts(scorecard.languages.by_language),
     },
+    egress: args.egress,
     // Derived from the scorecard the report already renders, so the signed
     // bundle and the human-readable report can never disagree about what was
     // silenced.

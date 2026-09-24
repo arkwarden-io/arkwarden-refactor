@@ -15,7 +15,7 @@ compliance/documentation tool family (until the site page catches up):
   `languages` block reports what was scanned and any detected-but-unscannable language (e.g. Pulumi)
   as an honest coverage gap. Remediate stays Terraform-only. See
   [`examples/assess-multi-language.yml`](../examples/assess-multi-language.yml).
-- `terraform_emit_evidence` — the backend-free evidence bundle (`infraweaver-evidence/v0.10`); each
+- `terraform_emit_evidence` — the backend-free evidence bundle (`infraweaver-evidence/v0.11`); each
   control statement carries a `concern_id` and a line-independent `concern_key` anchor, so a
   dashboard finding deep-links to its entry. Always carries a `provenance` block — WHO produced the
   evidence: the resolved model driving the agent, the runtime, and the exact scanner versions the
@@ -28,7 +28,10 @@ compliance/documentation tool family (until the site page catches up):
   ran, and this answers over what, so a Terraform-plus-Pulumi repo cannot present a signed `clean`
   posture without the unread half being named in the same bytes. Its `truncated: true` says the
   language walk stopped at its depth or file budget, so the detected set is a floor, not the whole
-  tree. When `detect_plan_drift` ran this
+  tree. An `egress` block records the network-egress bound each third-party scanner that ran was
+  held to — `kernel` (a fresh network namespace), `partial` (the `tools_network` proxy overlay
+  only) or `open` — read from what the subprocess got, never from the input. When
+  `detect_plan_drift` ran this
   session, the bundle also carries its
   `drift` statement (see below), and when `terraform_provider_upgrade` matched a pack, its `upgrade`
   statement. Signed with a detached Ed25519 `.sig` when `INFRAWEAVER_SIGNING_KEY`

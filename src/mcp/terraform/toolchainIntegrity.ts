@@ -49,13 +49,24 @@ export const COMPROMISED_RELEASES: readonly CompromisedRelease[] = [
   },
 ];
 
+/** How the current `assertToolchainIntegrity` call wants its probe spawned. */
+type ProbeSpawn = (args: string[]) => {
+  cmd: string;
+  args: string[];
+  env: Record<string, string> | undefined;
+};
+let probeSpawn: ProbeSpawn | undefined;
+
 /**
  * `probe` is a late-bound wrapper rather than a direct `run` reference so
  * `vi.mock("#app/mcp/terraform/subprocess")` still intercepts it regardless of
  * module evaluation order.
  */
 const integrity = createToolchainIntegrity({
-  probe: (tool, args, cwd) => run(tool, args, cwd),
+  probe: (tool, args, cwd) => {
+    const spawn = probeSpawn?.(args) ?? { cmd: tool, args, env: undefined };
+    return run(spawn.cmd, spawn.args, cwd, spawn.env);
+  },
   table: COMPROMISED_RELEASES,
   productName: PRODUCT_NAME,
 });
@@ -98,7 +109,17 @@ export function probedToolVersions(): { tool: string; version: string | null }[]
 /**
  * Fail-closed gate: throws when `tool` on PATH is a known-compromised release.
  * A no-op for an absent tool, an unknown version, or any tool with no advisory.
+ *
+ * `spawn` runs the `--version` probe under the tool's egress policy: the probe
+ * executes the very binary the policy is about, so it must not be the one
+ * execution left outside it. The probe is synchronous, so the hand-off through
+ * module state cannot interleave with another call.
  */
-export function assertToolchainIntegrity(tool: string, cwd: string): void {
-  integrity.assertToolchainIntegrity(tool, cwd);
+export function assertToolchainIntegrity(tool: string, cwd: string, spawn?: ProbeSpawn): void {
+  probeSpawn = spawn;
+  try {
+    integrity.assertToolchainIntegrity(tool, cwd);
+  } finally {
+    probeSpawn = undefined;
+  }
 }

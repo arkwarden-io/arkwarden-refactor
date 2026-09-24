@@ -26,7 +26,7 @@ Prices come from **bundled snapshots** captured in this repo, not from a call at
 
 | Cloud | Source | Region | Currency |
 |---|---|---|---|
-| AWS | [Price List **Bulk** API](https://pricing.us-east-1.amazonaws.com) — public, unauthenticated | `eu-west-2` | USD |
+| AWS | [Price List **Bulk** API](https://pricing.us-east-1.amazonaws.com) — public, unauthenticated; NAT Gateway from the pricing-page feed (below) | `eu-west-2` | USD |
 | Azure | [Retail Prices API](https://prices.azure.com) — public, unauthenticated | `westeurope` | EUR |
 
 A scan therefore makes **no network call**, needs no cloud credentials and no pricing API key, and
@@ -34,6 +34,13 @@ leaks nothing about which SKUs you deploy. The trade is staleness, which is why 
 its capture date into `cost.md` and into the signed evidence bundle — you can always see how old the
 number is. `.github/workflows/refresh-price-snapshots.yml` re-captures monthly and opens a PR when a
 rate actually moves.
+
+**NAT Gateway's rates come from a second AWS source.** The bulk API prices it only in the
+`AmazonEC2` offer, whose per-region file is **313 MB**. The rate tables on aws.amazon.com render the
+same rates from small public feeds (`b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/…`; NAT
+Gateway's is about 5 KB for every region). Each feed entry carries the bulk API's own rate code, so
+the generator pins the bulk **SKU** it was checked against, not a label: if AWS re-SKUs the meter
+the refresh fails, and nothing publishes until someone re-checks the new SKU against the bulk file.
 
 ## We under-claim on purpose
 
@@ -53,7 +60,8 @@ Three consequences, all visible in the output:
 - **Where the catalog knowingly under-claims, it says so on the line.** An interface VPC endpoint is
   priced for one availability zone (the real charge multiplies by the subnets it spans); an EKS
   cluster is priced at the standard-support rate (extended support costs roughly 5×, and which
-  applies is a calendar fact, not a configuration one).
+  applies is a calendar fact, not a configuration one). A NAT gateway's line states its per-GB
+  data-processing rate beside the hourly figure, and that rate is never added into the floor.
 
 ## Currencies are never summed
 
@@ -71,6 +79,7 @@ or in the signed bundle. The schema makes the mistake unrepresentable rather tha
 | AWS | `aws_eks_cluster` | the control-plane hour, standard support |
 | AWS | `aws_vpc_endpoint` | an **interface** (PrivateLink) endpoint's hourly ENI charge |
 | AWS | `aws_vpn_connection` | the site-to-site VPN hourly charge |
+| AWS | `aws_nat_gateway` | the NAT gateway hour, public or private (never the per-GB processing line) |
 | Azure | `azurerm_service_plan` | App Service Premium v3 reserved compute |
 | Azure | `azurerm_firewall` | the fixed deployment charge |
 | Azure | `azurerm_bastion_host` | the deployed gateway hour |
@@ -79,10 +88,9 @@ or in the signed bundle. The schema makes the mistake unrepresentable rather tha
 
 ## What is NOT in it, and why
 
-- **NAT Gateway** — the most famous AWS idle charge, and absent. Its meter lives in the `AmazonEC2`
-  bulk offer, whose per-region file is **313 MB**; parsing that for a handful of rates would need
-  gigabytes of heap in the refresh job. A floor that omits a line is honest; one that guesses a rate
-  is not. Reinstating it needs a smaller source, not a bolder estimate.
+- **A regional NAT gateway** (`availability_mode = "regional"`). It bills the hourly rate once per
+  availability zone it is active in, and that count follows the workload, not the configuration.
+  It is listed as unpriced with that reason rather than priced at a guessed number of zones.
 - **GCP** — there is no credential-free price source. The Cloud Billing Catalog API rejects
   unregistered callers (HTTP 403) and the old public `pricelist.json` is retired (HTTP 404).
   Snapshotting GCP means accepting an API key as a repository secret, which is an owner decision

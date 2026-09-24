@@ -105,8 +105,8 @@ develop against unreleased package changes, temporarily flip a specifier back to
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
 
-**Mutation testing.** Both configs cover the same twelve security-critical modules
-(≈3 000 mutants). `tsconfigFile` names a file that does not exist in both, because Stryker's
+**Mutation testing.** Both configs cover the same thirteen security-critical modules
+(≈3 150 mutants). `tsconfigFile` names a file that does not exist in both, because Stryker's
 tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (see
 `vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;
 the report is in `reports/mutation/`.
@@ -122,6 +122,10 @@ the report is in `reports/mutation/`.
   declares `vitest >=2.0.0`, so nothing warns; 10.0.0 is the newest published. Proven by
   running `signing.ts` both ways: 0/3 killed under the vitest runner, 3/3 under the command
   runner. Do not trust a score from this path until the pair is fixed upstream.
+  Cause: the runner builds each mutant's `testNamePattern` from names joined with a space,
+  and Vitest 5 matches it against `fullTestName`, joined with `" > "` — so every test is
+  skipped. Patching that separator locally gave 73.46% over the thirteen modules;
+  `.github/workflows/mutation.yml` carries the re-enable check.
 - Stryker's vitest runner uses worker threads, where `process.chdir()` throws — a suite that
   needs a working directory passes it in (`payload.cwd`) rather than chdir'ing. That still
   holds for whichever runner is used.

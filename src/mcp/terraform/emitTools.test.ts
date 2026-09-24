@@ -53,7 +53,7 @@ describe("terraform_emit_evidence (signing integration)", () => {
     const sigPath = `${bundlePath}.sig`;
     const bytes = readFileSync(bundlePath);
     const bundle = JSON.parse(bytes.toString("utf8"));
-    expect(bundle.schema).toBe("infraweaver-evidence/v0.10");
+    expect(bundle.schema).toBe("infraweaver-evidence/v0.11");
     expect(bundle.signature.algorithm).toBe("Ed25519");
     expect(bundle.signature.public_key).toBe(key.publicPem);
     expect(bundle.signature.detached_signature).toBe("infraweaver-evidence.json.sig");

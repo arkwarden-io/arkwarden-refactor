@@ -131,6 +131,13 @@ export interface ToolState {
   // ordering are visible and testable instead of being loose fields here. Reach
   // it through `scanSessionOf(toolState)`.
   scanSession?: ScanSession;
+  // the root `.tf` text of every module an `org:` catalogue entry expanded to,
+  // read at the tag each entry pins, keyed by the entry's verbatim source. set
+  // once at run start by the org expansion (utils/github/orgModules.ts); read
+  // by module_extraction_candidates to match those modules by real signature.
+  // The catalogue string cannot carry it. Absent on a local session, which has
+  // no GitHub client to expand `org:` with.
+  orgModuleHcl?: Map<string, string>;
   // number of prepush hook failures this run. push_branch runs the hook
   // while this is 0 and skips it once non-zero; never decremented within
   // a run.

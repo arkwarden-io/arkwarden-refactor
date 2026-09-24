@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AWS_HOURLY_PRICES } from "#app/mcp/terraform/awsPrices";
+import { AWS_HOURLY_PRICES, AWS_PER_GB_PRICES } from "#app/mcp/terraform/awsPrices";
 import { AZURE_HOURLY_PRICES } from "#app/mcp/terraform/azurePrices";
 import { indexTfResources } from "#app/mcp/terraform/cspm";
 import {
@@ -220,6 +220,16 @@ describe("AWS idle floor (COST-1)", () => {
       'resource "aws_vpn_connection" "a" { type = "ipsec.1" }',
       "vpn-connection",
     ],
+    [
+      "NAT gateway",
+      'resource "aws_nat_gateway" "a" { subnet_id = aws_subnet.public.id }',
+      "nat-gateway",
+    ],
+    [
+      "private NAT gateway",
+      'resource "aws_nat_gateway" "a" { connectivity_type = "private" }',
+      "nat-gateway",
+    ],
   ])("prices %s from the bundled snapshot", (_label, hcl, meter) => {
     const report = one(hcl);
     expect(report.unpriced).toEqual([]);
@@ -262,9 +272,38 @@ describe("AWS idle floor (COST-1)", () => {
       "eks-cluster-standard",
       "vpc-endpoint-interface",
       "vpn-connection",
+      "nat-gateway",
     ]) {
       expect(AWS_HOURLY_PRICES[meter], `${meter} missing from snapshot`).toBeGreaterThan(0);
     }
+    // quoted in the NAT gateway's stated bound, so a refresh that drops it would
+    // print "undefined" into cost.md rather than fail.
+    expect(AWS_PER_GB_PRICES["nat-gateway-data-processed"]).toBeGreaterThan(0);
+  });
+
+  it("prices a NAT gateway's hour and states its per-GB charge without adding it", () => {
+    const report = one('resource "aws_nat_gateway" "egress" { allocation_id = aws_eip.nat.id }');
+    const item = report.items[0];
+    expect(item?.monthly_cost).toBe(
+      Math.round((AWS_HOURLY_PRICES["nat-gateway"] as number) * HOURS_PER_MONTH * 100) / 100,
+    );
+    // Data processing is usage: quoted as a bound, never summed into the floor.
+    expect(item?.underclaims).toBe(
+      `excludes data processing, billed at USD ${AWS_PER_GB_PRICES["nat-gateway-data-processed"]} per GB on top of every byte the gateway handles`,
+    );
+    expect(report.providers[0]?.monthly_floor).toBe(item?.monthly_cost);
+    expect(renderCostMarkdown(report, "1.0.0")).toMatch(/per GB on top/);
+  });
+
+  it("leaves a REGIONAL NAT gateway unpriced, with its own reason", () => {
+    // A regional gateway bills the hourly rate once per AZ it is active in, and
+    // that count follows the workload. One AZ-hour would be a guess about it.
+    const report = one('resource "aws_nat_gateway" "a" { availability_mode = "regional" }');
+    expect(report.items).toEqual([]);
+    expect(report.unpriced).toHaveLength(1);
+    expect(report.unpriced[0]?.reason).toMatch(/per availability zone/);
+    // the generic cheap-tier reason would be false here — NAT has no free tier.
+    expect(report.unpriced[0]?.reason).not.toMatch(/cheap or free tiers/);
   });
 
   it("states the bound where it knowingly under-claims", () => {

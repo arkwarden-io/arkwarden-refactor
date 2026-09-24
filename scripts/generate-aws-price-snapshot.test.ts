@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
 import {
   type BulkRow,
   flattenOffer,
+  type PriceFeed,
   renderSnapshotModule,
+  resolveFeedSelectors,
   resolveSelectors,
 } from "../scripts/generate-aws-price-snapshot.ts";
 
@@ -150,20 +152,139 @@ describe("resolveSelectors", () => {
   });
 });
 
+describe("resolveFeedSelectors", () => {
+  // The pricing-page feed lists one rate under a readable label AND a hash id,
+  // both carrying the bulk API's `<sku>.<term>.<rate>` code.
+  const FEED: PriceFeed = {
+    regions: {
+      "EU (London)": {
+        "Hourly charge for NAT Gateways": {
+          rateCode: "HOURSKU.JRTCKXETXF.6YS6EN2CT7",
+          price: "0.0500000000",
+        },
+        iqjA: { rateCode: "HOURSKU.JRTCKXETXF.6YS6EN2CT7", price: "0.0500000000" },
+        "Charge for per GB data processed by NatGateways": {
+          rateCode: "GBSKU.JRTCKXETXF.6YS6EN2CT7",
+          price: "0.0480000000",
+        },
+      },
+      "EU (Ireland)": {
+        "Hourly charge for NAT Gateways": {
+          rateCode: "IRLSKU.JRTCKXETXF.6YS6EN2CT7",
+          price: "0.0480000000",
+        },
+      },
+    },
+  };
+  const feeds = new Map([["ec2/nat.json", FEED]]);
+  const sel = (sku: string, per: "hour" | "gb" = "hour") => ({
+    key: "nat-gateway",
+    feed: "ec2/nat.json",
+    sku,
+    per,
+  });
+
+  it("resolves by the pinned bulk SKU, treating the label and hash entries as one meter", () => {
+    const { prices, unresolved } = resolveFeedSelectors([sel("HOURSKU")], feeds, "EU (London)");
+    expect(unresolved).toEqual([]);
+    expect(prices["nat-gateway"]).toBe(0.05);
+  });
+
+  it("reads only the snapshot's own region", () => {
+    // IRLSKU exists, but in Ireland — a London snapshot must not borrow it.
+    const { prices, unresolved } = resolveFeedSelectors([sel("IRLSKU")], feeds, "EU (London)");
+    expect(prices).toEqual({});
+    expect(unresolved[0]).toContain("IRLSKU");
+  });
+
+  it("fails on a re-SKU instead of matching the meter by its label", () => {
+    // The label still says "Hourly charge for NAT Gateways"; the SKU behind it
+    // changed. Following the label would publish a rate nobody re-verified.
+    const { unresolved } = resolveFeedSelectors([sel("OLDSKU")], feeds, "EU (London)");
+    expect(unresolved).toHaveLength(1);
+  });
+
+  it("refuses to guess when one SKU carries DIFFERENT rates", () => {
+    const conflicting = new Map([
+      [
+        "ec2/nat.json",
+        {
+          regions: {
+            "EU (London)": {
+              a: { rateCode: "HOURSKU.JRTCKXETXF.6YS6EN2CT7", price: "0.05" },
+              b: { rateCode: "HOURSKU.JRTCKXETXF.6YS6EN2CT7", price: "0.07" },
+            },
+          },
+        },
+      ],
+    ]);
+    const { prices, unresolved } = resolveFeedSelectors(
+      [sel("HOURSKU")],
+      conflicting,
+      "EU (London)",
+    );
+    expect(prices).toEqual({});
+    expect(unresolved[0]).toContain("2 distinct rates");
+  });
+
+  it("ignores a non-on-demand term and a zero placeholder", () => {
+    const odd = new Map([
+      [
+        "ec2/nat.json",
+        {
+          regions: {
+            "EU (London)": {
+              reserved: { rateCode: "HOURSKU.4NA7Y494T4.6YS6EN2CT7", price: "0.03" },
+              zero: { rateCode: "HOURSKU.JRTCKXETXF.6YS6EN2CT7", price: "0.0000000000" },
+            },
+          },
+        },
+      ],
+    ]);
+    expect(resolveFeedSelectors([sel("HOURSKU")], odd, "EU (London)").unresolved).toHaveLength(1);
+  });
+
+  it("reports a missing feed as unresolved rather than throwing", () => {
+    expect(
+      resolveFeedSelectors([sel("HOURSKU")], new Map(), "EU (London)").unresolved,
+    ).toHaveLength(1);
+  });
+});
+
 describe("renderSnapshotModule", () => {
   it("emits key-sorted, deterministic output so a no-op refresh has no diff", () => {
-    const a = renderSnapshotModule({ b: 2, a: 1 }, "2026-08-02", {
-      region: "eu-west-2",
-      currency: "USD",
-    });
+    const a = renderSnapshotModule(
+      { b: 2, a: 1 },
+      "2026-08-02",
+      { region: "eu-west-2", currency: "USD" },
+      { d: 4, c: 3 },
+    );
     expect(a).toBe(
-      renderSnapshotModule({ a: 1, b: 2 }, "2026-08-02", {
-        region: "eu-west-2",
-        currency: "USD",
-      }),
+      renderSnapshotModule(
+        { a: 1, b: 2 },
+        "2026-08-02",
+        { region: "eu-west-2", currency: "USD" },
+        { c: 3, d: 4 },
+      ),
     );
     expect(a.indexOf('"a"')).toBeLessThan(a.indexOf('"b"'));
     expect(a).toContain('AWS_PRICE_FETCHED_AT = "2026-08-02"');
     expect(a).toContain("do not edit by hand");
+  });
+
+  it("keeps per-GB rates in their own table, out of the hourly one", () => {
+    // Everything in AWS_HOURLY_PRICES can reach a floor. A per-GB rate there
+    // would be priced as if it were an hour.
+    const src = renderSnapshotModule(
+      { "nat-gateway": 0.05 },
+      "2026-08-02",
+      { region: "eu-west-2", currency: "USD" },
+      { "nat-gateway-data-processed": 0.048 },
+    );
+    const hourly = src.slice(src.indexOf("AWS_HOURLY_PRICES"), src.indexOf("AWS_PER_GB_PRICES"));
+    const perGb = src.slice(src.indexOf("AWS_PER_GB_PRICES"));
+    expect(hourly).toContain('"nat-gateway": 0.05');
+    expect(hourly).not.toContain("data-processed");
+    expect(perGb).toContain('"nat-gateway-data-processed": 0.048');
   });
 });

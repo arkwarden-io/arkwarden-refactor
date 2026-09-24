@@ -14,6 +14,7 @@ import {
 } from "#app/mcp/terraform/paths";
 import { egressEnvFor, type ToolsNetworkDirective } from "#app/mcp/terraform/scannerEgress";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
+import { egressIsolationOf, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
 import {
   run,
   runAsync,
@@ -614,6 +615,24 @@ export function collectResourceArguments(cwd: string): LocatedResource[] {
   return out;
 }
 
+// --- egress ---------------------------------------------------------------
+
+/** The integrity probe's spawn under `tool`'s egress policy. `--version` needs
+ * no network, so under deny it runs in the namespace whenever the host has one. */
+function probeUnder(tool: string, egress: Record<string, string> | null) {
+  return (args: string[]) => ({
+    ...scannerSpawn(tool, args, egress, false),
+    env: egress ?? undefined,
+  });
+}
+
+/** An operator `allow=` host is admitted for EVERY denied tool (private mirrors,
+ * a ruleset's API endpoints), so while one is configured no denied tool can be
+ * cut off from the network without breaking that promise. */
+function operatorHostsAdmitted(network: ToolsNetworkDirective | undefined): boolean {
+  return (network?.extraAllowedHosts.length ?? 0) > 0;
+}
+
 // --- tflint ---------------------------------------------------------------
 
 function tflintSeverity(s: string | undefined): Severity {
@@ -647,8 +666,11 @@ function ensureTflintInit(cwd: string, extraEnv?: Record<string, string>): void 
   tflintInitedDirs.add(cwd);
   if (!existsSync(join(cwd, ".tflint.hcl"))) return;
   // under egress denial the overlay still admits GitHub's release hosts, so
-  // ruleset plugins install; everything else dies at the blackhole proxy.
-  const r = run("tflint", ["--init"], cwd, extraEnv);
+  // ruleset plugins install; everything else dies at the blackhole proxy. The
+  // fetch needs a route, so it never runs in the namespace — which is what makes
+  // a denied tflint `partial` whenever the repo ships a `.tflint.hcl`.
+  const init = scannerSpawn("tflint", ["--init"], extraEnv ?? null, true);
+  const r = run(init.cmd, init.args, cwd, extraEnv);
   if (r.status !== 0 && !r.missing) {
     log.info(
       "» tflint --init did not complete cleanly — provider ruleset plugins may be unavailable",
@@ -664,18 +686,21 @@ function tflintOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutco
       source: "tflint",
       ran: true,
       concerns: parseTflintOutput(r.stdout, cwd),
-      ...(egress ? { egress_isolation: "partial" as const } : {}),
+      ...(egress ? { egress_isolation: egressIsolationOf("tflint") } : {}),
     };
   } catch {
     return skipped("tflint", "could not parse tflint json output");
   }
 }
 
+const TFLINT_SCAN_ARGS = ["--format", "json", "--recursive"];
+
 export function scanTflint(cwd: string, network?: ToolsNetworkDirective): ScannerOutcome {
-  assertToolchainIntegrity("tflint", cwd);
   const egress = egressEnvFor("tflint", network);
+  assertToolchainIntegrity("tflint", cwd, probeUnder("tflint", egress));
   ensureTflintInit(cwd, egress ?? undefined);
-  const r = run("tflint", ["--format", "json", "--recursive"], cwd, egress ?? undefined);
+  const scan = scannerSpawn("tflint", TFLINT_SCAN_ARGS, egress, operatorHostsAdmitted(network));
+  const r = run(scan.cmd, scan.args, cwd, egress ?? undefined);
   return tflintOutcome(r, cwd, egress);
 }
 
@@ -686,13 +711,14 @@ async function scanTflintAsync(
   // The integrity gate THROWS on a known-compromised build, and must keep doing
   // so from inside the parallel phase — `runScanners` lets that rejection
   // propagate rather than folding it into an outcome.
-  assertToolchainIntegrity("tflint", cwd);
   const egress = egressEnvFor("tflint", network);
+  assertToolchainIntegrity("tflint", cwd, probeUnder("tflint", egress));
   // `tflint --init` installs ruleset plugins outside the scanned tree, and is
   // awaited before the scan proper, so it neither races the other scanners nor
   // reorders within this one.
   ensureTflintInit(cwd, egress ?? undefined);
-  const r = await runAsync("tflint", ["--format", "json", "--recursive"], cwd, egress ?? undefined);
+  const scan = scannerSpawn("tflint", TFLINT_SCAN_ARGS, egress, operatorHostsAdmitted(network));
+  const r = await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined);
   return tflintOutcome(r, cwd, egress);
 }
 
@@ -731,7 +757,7 @@ function trivyOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcom
       source: "trivy",
       ran: true,
       concerns: parseTrivyOutput(r.stdout, cwd),
-      ...(egress ? { egress_isolation: "partial" as const } : {}),
+      ...(egress ? { egress_isolation: egressIsolationOf("trivy") } : {}),
     };
   } catch {
     return skipped("trivy", "could not parse trivy json output");
@@ -747,14 +773,13 @@ async function scanTrivyAsync(
 ): Promise<ScannerOutcome> {
   // Supply-chain gate: refuse to execute a known-compromised trivy build
   // (GHSA-69fq-xp46-6x23). Throws — a backdoored scanner is not a 'skip'.
-  assertToolchainIntegrity("trivy", cwd);
   const egress = egressEnvFor("trivy", network);
-  const r = await runAsync(
-    "trivy",
-    ["config", "--format", "json", "--quiet", "."],
-    cwd,
-    egress ?? undefined,
-  );
+  assertToolchainIntegrity("trivy", cwd, probeUnder("trivy", egress));
+  // `trivy config` pulls its misconfiguration checks bundle from the registries
+  // the overlay admits, so the scan needs a route and a denied trivy stays
+  // `partial`.
+  const scan = scannerSpawn("trivy", ["config", "--format", "json", "--quiet", "."], egress, true);
+  const r = await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined);
   return trivyOutcome(r, cwd, egress);
 }
 
@@ -925,7 +950,7 @@ function checkovOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutc
       source: "checkov",
       ran: true,
       concerns: parseCheckovOutput(r.stdout, cwd),
-      ...(egress ? { egress_isolation: "partial" as const } : {}),
+      ...(egress ? { egress_isolation: egressIsolationOf("checkov") } : {}),
     };
   } catch {
     return skipped("checkov", "could not parse checkov json output");
@@ -942,14 +967,16 @@ async function scanCheckovAsync(
   // this is a no-op denylist check — but it also probes the version, which the
   // evidence bundle's provenance block records: the signed bundle names
   // the exact scanner builds that produced its findings.
-  assertToolchainIntegrity("checkov", cwd);
   const egress = egressEnvFor("checkov", network);
-  const r = await runAsync(
+  assertToolchainIntegrity("checkov", cwd, probeUnder("checkov", egress));
+  // checkov scans offline unless it is fetching external modules.
+  const scan = scannerSpawn(
     "checkov",
     checkovArgs(downloadExternalModules, frameworks),
-    cwd,
-    egress ?? undefined,
+    egress,
+    downloadExternalModules || operatorHostsAdmitted(network),
   );
+  const r = await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined);
   return checkovOutcome(r, cwd, egress);
 }
 
@@ -1072,10 +1099,12 @@ export interface RunScannersOptions {
    * Terraform-only pair — the fix loop never widens; the read-only Assess path
    * passes the language-scope-derived set for multi-language breadth. */
   checkovFrameworks?: string[] | undefined;
-  /** per-scanner egress policy (supply-chain 0.2, the `tools_network` input).
-   * A denied tool runs under the blackhole-proxy env overlay and its outcome
-   * records `egress_isolation: "partial"`. Absent ⇒ open egress (today's
-   * behaviour) — deny is opt-in. */
+  /** per-scanner egress policy (the `tools_network` input).
+   * A denied tool runs under the blackhole-proxy env overlay, inside a network
+   * namespace where the host has one and the invocation needs no network (see
+   * scannerNetns.ts); its outcome records `egress_isolation` as `"kernel"` or
+   * `"partial"` accordingly. Absent ⇒ open egress (today's behaviour) — deny is
+   * opt-in. */
   toolsNetwork?: ToolsNetworkDirective | undefined;
 }
 

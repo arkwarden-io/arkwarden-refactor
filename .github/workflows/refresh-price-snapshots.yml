@@ -14,8 +14,9 @@ name: Refresh price snapshots
 # in signed customer evidence, so it gets a human's eyes — and a diff of two
 # hourly rates is about the cheapest review in this repo.
 #
-# Both sources are public and UNAUTHENTICATED (AWS Price List Bulk API, Azure
-# Retail Prices API): no secrets, so this is safe on forks.
+# Every source is public and UNAUTHENTICATED (AWS Price List Bulk API plus the
+# AWS pricing-page feed for NAT Gateway, Azure Retail Prices API): no secrets,
+# so this is safe on forks.
 #
 # ⚠️ GCP is deliberately absent. Its Cloud Billing Catalog API rejects
 # unregistered callers (403) and the old public `pricelist.json` is retired

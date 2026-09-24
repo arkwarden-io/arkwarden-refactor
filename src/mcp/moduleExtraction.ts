@@ -23,6 +23,7 @@ import {
   type ModuleCatalogueEntry,
   type ModuleSourceKind,
   parseModuleCatalogue,
+  parseModuleInterface,
   walkTfFiles,
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
@@ -213,7 +214,8 @@ export interface CandidateModule {
    *
    * `null` means NOT CHECKED, and the distinction is the point. A module whose
    * resource bodies were never read — one `terraform init` has not fetched into
-   * `.terraform/modules/` — reports null, because `[]` would claim a clean
+   * `.terraform/modules/` and that is not an `org:` module read at its pinned
+   * tag — reports null, because `[]` would claim a clean
    * interface on the strength of never having looked. A module WITH fetched
    * content is checked, whether it came from git or a registry; the registry one
    * keeps its keyword match and templated moves regardless, because reading what
@@ -245,7 +247,8 @@ export interface CandidateModule {
    * would leave those resources behind.
    *
    * `null` means NOT CHECKED — the module's resource bodies were never read
-   * (a registry module, or a git module init has not fetched).
+   * (a registry module, or a git module neither init nor the `org:` expansion
+   * fetched).
    */
   unmovable_addresses: string[] | null;
 }
@@ -575,8 +578,9 @@ export function matchCluster(
   catalogue: ModuleCatalogueEntry[],
   clusterArgs?: Map<string, string[]>,
   /** verbatim git source → the signature of its `terraform init`-fetched
-   *  content (see [[readFetchedGitModules]]) — lets a catalogue git module be
-   *  matched by its REAL resources instead of its name. */
+   *  content (see [[readFetchedGitModules]]), or of an `org:` module's files
+   *  read at its pinned tag — lets a catalogue git module be matched by its
+   *  REAL resources instead of its name. */
   fetchedSignatures?: Map<string, HouseModuleSignature>,
   /** verbatim registry source → the resources of its `terraform init`-fetched
    *  content. Feeds the G5 interface check ONLY: a registry module keeps its
@@ -705,13 +709,23 @@ export interface ExtractionCandidate {
 
 /** non-recursive resource-type signature of a local module dir. */
 function houseModuleSignature(cwd: string, dir: string): HouseModuleSignature {
-  const text = readDirHcl(cwd, dir);
+  return moduleSignature(dir, readDirHcl(cwd, dir), collectModuleInterface(cwd, dir));
+}
+
+/**
+ * The signature of a module's concatenated root `.tf` text. One reading for
+ * every provenance — a dir on disk, or an `org:` module's files read at their
+ * pinned tag — so the two cannot answer the same question differently.
+ */
+function moduleSignature(
+  dir: string,
+  text: string,
+  iface = parseModuleInterface(text),
+): HouseModuleSignature {
   return {
     dir,
     resourceTypes: distinctTypes(parseResourceBlocks(text)),
-    requiredVariables: collectModuleInterface(cwd, dir)
-      .variables.filter((v) => v.required)
-      .map((v) => v.name),
+    requiredVariables: iface.variables.filter((v) => v.required).map((v) => v.name),
     resources: parseResourcesWithArgs(text).map((r) => ({
       type: r.type,
       name: r.name,
@@ -725,6 +739,9 @@ const MAX_CANDIDATES = 20;
 export function findExtractionCandidates(
   cwd: string,
   rawCatalogue: string | undefined,
+  /** catalogue source → root `.tf` text of an `org:`-discovered module, read at
+   *  its pinned tag by the Action layer (see `ToolState.orgModuleHcl`). */
+  orgModuleHcl?: ReadonlyMap<string, string>,
 ): ExtractionCandidate[] {
   const graph = collectModuleGraph(cwd);
   // A module with no resources has nothing for a cluster to move into, so it
@@ -739,6 +756,15 @@ export function findExtractionCandidates(
   const fetchedSignatures = new Map<string, HouseModuleSignature>();
   for (const [source, dir] of readFetchedGitModules(cwd).bySource) {
     const sig = houseModuleSignature(cwd, dir);
+    if (sig.resourceTypes.length > 0) fetchedSignatures.set(source, sig);
+  }
+  // `org:` modules, read at the tag their entry pins — the same content init
+  // would fetch for that source, so the same signature match. What init DID
+  // fetch wins: it is what this tree actually resolves. Never added to the
+  // attribution walk, which reads only `.terraform/modules/`.
+  for (const [source, text] of orgModuleHcl ?? []) {
+    if (fetchedSignatures.has(source)) continue;
+    const sig = moduleSignature(source, text);
     if (sig.resourceTypes.length > 0) fetchedSignatures.set(source, sig);
   }
   // registry modules the same fetch put on disk. Their resources feed the G5
@@ -842,7 +868,8 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "(falling back to a cohesive whole file), then matches every cluster against the repo's house " +
       "modules (by their REAL resource-type signature, with `required_variables` so you wire the actual " +
       "interface) and the operator's `module_catalogue` — a git catalogue module whose content terraform " +
-      "init already fetched is matched by its real signature too; otherwise by service keyword. Groups " +
+      "init already fetched, or an `org:` module read at its pinned release tag, is matched by its real " +
+      "signature too; otherwise by service keyword. Groups " +
       "BELOW the cluster threshold (1-2 resources) are also offered when they EXACTLY duplicate an " +
       "existing module (same type set, every address mappable) — the convergence case. Each candidate carries " +
       "`expected_moves` — the EXHAUSTIVE `moved {}` mapping for adopting it (every cluster resource → its " +
@@ -871,7 +898,11 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
     parameters: ModuleExtractionCandidatesParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      const candidates = findExtractionCandidates(cwd, ctx.payload.moduleCatalogue);
+      const candidates = findExtractionCandidates(
+        cwd,
+        ctx.payload.moduleCatalogue,
+        ctx.toolState.orgModuleHcl,
+      );
       const matched = candidates.filter((c) => c.candidates.length > 0);
       // Record every candidate's reason, keyed by source, for create_pull_request:
       // when a refactor PR's diff adopts one of these modules and the agent left

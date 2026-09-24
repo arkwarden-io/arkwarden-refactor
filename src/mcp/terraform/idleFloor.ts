@@ -1,5 +1,6 @@
 import {
   AWS_HOURLY_PRICES,
+  AWS_PER_GB_PRICES,
   AWS_PRICE_CURRENCY,
   AWS_PRICE_FETCHED_AT,
   AWS_PRICE_REGION,
@@ -105,6 +106,13 @@ interface IdleFloorRule {
    * reported as "we could not price this", implying a cost that does not exist.
    */
   freeSkus?: string[];
+  /**
+   * Literal → reason, for a variant whose charge the source cannot bound.
+   * Matching one leaves the resource UNPRICED (a stated gap, with this reason)
+   * even when `fixedMeter` is set — the one-rate meter describes the other
+   * variants, not this one.
+   */
+  unpricedSkus?: Record<string, string>;
   /** An extra bound on what the priced number covers, appended to the item's
    *  reason in `cost.md`. Used where the catalog knowingly under-claims. */
   underclaims?: string;
@@ -238,6 +246,22 @@ const RULES: IdleFloorRule[] = [
     why: "A site-to-site VPN connection bills per hour for as long as it is provisioned, with or without a tunnel up.",
     fixedMeter: "vpn-connection",
   },
+  {
+    id: "aws-nat-gateway-idle-floor",
+    provider: "aws",
+    resourceType: "aws_nat_gateway",
+    why: "A NAT gateway bills per hour for as long as it is provisioned, whether or not a single byte flows through it.",
+    // Public and private (`connectivity_type`) gateways bill the same hourly
+    // rate, so there is no tier to identify.
+    fixedMeter: "nat-gateway",
+    unpricedSkus: {
+      regional:
+        "a regional NAT gateway (`availability_mode`) bills once per availability zone it is " +
+        "active in — a count that follows the workload, not the configuration — so it is left " +
+        "unpriced rather than guessed",
+    },
+    underclaims: `excludes data processing, billed at ${AWS_PRICE_CURRENCY} ${AWS_PER_GB_PRICES["nat-gateway-data-processed"]} per GB on top of every byte the gateway handles`,
+  },
 ];
 
 /** One resource billing at zero traffic. */
@@ -315,6 +339,8 @@ export function detectIdleFloor(resources: ReadonlyArray<TfResourceEntry>): Idle
 
     // A genuinely free tier is not a coverage gap — drop it before pricing.
     if (rule.freeSkus?.some((sku) => literals.has(sku))) continue;
+    // A variant the source cannot bound is a stated gap, whatever else matches.
+    const unboundable = Object.entries(rule.unpricedSkus ?? {}).find(([sku]) => literals.has(sku));
 
     // Exact-token match against the block's string literals — the same discipline
     // the CSPM ARN matcher uses; a substring match would let an unrelated literal
@@ -330,7 +356,7 @@ export function detectIdleFloor(resources: ReadonlyArray<TfResourceEntry>): Idle
           .map(([, meter]) => ({ meter, hourly: snapshot.hourly[meter] }))
           .filter((m): m is { meter: string; hourly: number } => typeof m.hourly === "number")
           .sort((a, b) => a.hourly - b.hourly)[0];
-    if (!priced) {
+    if (!priced || unboundable) {
       unpriced.push({
         address: entry.address,
         resourceType: entry.type,
@@ -338,8 +364,9 @@ export function detectIdleFloor(resources: ReadonlyArray<TfResourceEntry>): Idle
         file: entry.file,
         line: entry.line,
         reason:
+          unboundable?.[1] ??
           "tier not identifiable from source, or not one this catalog prices — left unpriced " +
-          "because this resource type has cheap or free tiers and a guess could only overstate",
+            "because this resource type has cheap or free tiers and a guess could only overstate",
       });
       continue;
     }

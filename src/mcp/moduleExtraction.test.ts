@@ -670,6 +670,100 @@ describe("findExtractionCandidates", () => {
     });
   });
 
+  describe("an org: module read at its pinned tag", () => {
+    const ORG_SOURCE = "git::https://github.com/acme/terraform-aws-bucket.git?ref=v1.2.0";
+    const root = () =>
+      makeDir({
+        "main.tf": ROOT_TF.replace(`module "existing" { source = "./modules/bucket" }`, ""),
+      });
+
+    it("is matched by its REAL signature, not its name", () => {
+      const found = findExtractionCandidates(
+        root(),
+        `bucket=${ORG_SOURCE}`,
+        new Map([[ORG_SOURCE, HOUSE_MODULE_TF]]),
+      );
+      const candidate = found[0]?.candidates[0];
+      // the same reading an init-fetched git module gets: real overlap, the
+      // module's own required variables, its real leaf names, and the G5 check.
+      expect(candidate).toMatchObject({
+        match: "resource_signature",
+        kind: "git",
+        source: ORG_SOURCE,
+        version: "v1.2.0",
+        overlap: 1,
+        required_variables: ["bucket_name"],
+        unmovable_addresses: [],
+        unmapped_attributes: [],
+      });
+      expect(candidate?.expected_moves[0]).toEqual({
+        from: "aws_s3_bucket.logs_bucket",
+        to: "module.this.aws_s3_bucket.this",
+      });
+    });
+
+    it("reports what adopting it would DROP, now that its interface was read", () => {
+      // The module's bucket takes no `force_destroy`; the root's does. Matched by
+      // name this was `null` — not checked — and read as clean.
+      const cwd = makeDir({
+        "main.tf": ROOT_TF.replace(
+          `{ bucket = "x" }`,
+          `{\n  bucket        = "x"\n  force_destroy = true\n}`,
+        ).replace(`module "existing" { source = "./modules/bucket" }`, ""),
+      });
+      const found = findExtractionCandidates(
+        cwd,
+        ORG_SOURCE,
+        new Map([[ORG_SOURCE, HOUSE_MODULE_TF]]),
+      );
+      expect(found[0]?.candidates[0]?.unmapped_attributes).toEqual(["force_destroy"]);
+    });
+
+    it("stays a name-keyword match, NOT CHECKED, when its interface could not be read", () => {
+      const found = findExtractionCandidates(root(), ORG_SOURCE, new Map());
+      expect(found[0]?.candidates[0]).toMatchObject({
+        match: "name_keyword",
+        unmapped_attributes: null,
+        unmovable_addresses: null,
+      });
+    });
+
+    it("yields to what terraform init actually fetched for the same source", () => {
+      // init's copy is what this tree resolves; the org read is only what the
+      // module looked like when it was offered.
+      const cwd = makeDir({
+        "main.tf": ROOT_TF.replace(`module "existing" { source = "./modules/bucket" }`, ""),
+        ".terraform/modules/modules.json": JSON.stringify({
+          Modules: [
+            { Key: "", Source: "", Dir: "." },
+            { Key: "bucket", Source: ORG_SOURCE, Dir: ".terraform/modules/bucket" },
+          ],
+        }),
+        ".terraform/modules/bucket/main.tf": HOUSE_MODULE_TF,
+      });
+      const drifted = `variable "name" { type = string }\nresource "aws_s3_bucket" "main" {}`;
+      const found = findExtractionCandidates(cwd, ORG_SOURCE, new Map([[ORG_SOURCE, drifted]]));
+      expect(found[0]?.candidates[0]).toMatchObject({
+        match: "resource_signature",
+        required_variables: ["bucket_name"],
+        overlap: 1,
+      });
+    });
+
+    it("reaches the tool from toolState, where the Action layer leaves it", async () => {
+      const ctx = {
+        payload: { cwd: root(), moduleCatalogue: ORG_SOURCE },
+        toolState: { orgModuleHcl: new Map([[ORG_SOURCE, HOUSE_MODULE_TF]]) },
+        tmpdir: makeDir(),
+      } as unknown as LocalToolContext;
+      const fn = ModuleExtractionCandidatesTool(ctx).execute as (
+        p: Record<string, unknown>,
+      ) => Promise<{ candidates: { candidates: { match: string }[] }[] }>;
+      const result = await fn({});
+      expect(result.candidates[0]?.candidates[0]?.match).toBe("resource_signature");
+    });
+  });
+
   it("offers a BELOW-THRESHOLD group that exactly duplicates an existing module", () => {
     // one inline bucket, one single-resource house module: too small to cluster,
     // but exactly the "inline resource duplicating an existing local module"

@@ -6,7 +6,7 @@ node_modules
 
 # Replace as required with your build location
 /build
-
+.stryker-*/
 # Deal with environment files
 .env
 .env.*
