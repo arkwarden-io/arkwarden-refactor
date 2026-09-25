@@ -3,6 +3,7 @@ import type { IdleFloorReport } from "#app/mcp/terraform/idleFloor";
 import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { PairAnalysis } from "#app/mcp/terraform/planPairs";
+import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
 import type { NativeSkip } from "#app/mcp/terraform/suppressions";
 import {
   buildUpgradeStatement,
@@ -68,6 +69,21 @@ export interface ScanSession {
   // by cloudReport to build the dashboard report. undefined until a scan ran;
   // [] means the scan came back clean.
   lastScanConcerns?: Concern[];
+  // the findings gate's concern set: scanned by the engine itself before the
+  // agent starts, on the tree the run was invoked on, at the CONFIGURED
+  // threshold and scope. read at end-of-run by finalizeSuccessRun for the
+  // findings-* outputs, annotations and safety-net SARIF. Deliberately separate
+  // from lastScanConcerns, whose threshold/scope the agent chooses per call and
+  // whose tree the agent may have edited — a gate must not move with either.
+  // undefined when the checkout has no Terraform or the scan failed.
+  gateConcerns?: Concern[];
+  // the org's approved Cloud policy rules as delivered by run-context (raw,
+  // validated by the policy gate), and the gate's verdict over them plus the
+  // repo's own Rego — computed by the engine before the agent starts, read at
+  // end-of-run for the policy-* outputs. policyGate is undefined when neither
+  // source is configured.
+  policyRules?: unknown[];
+  policyGate?: PolicyGateResult;
   // SKIP-1 — native scanner-skip directives (#checkov:skip / #tfsec:ignore /
   // #trivy:ignore) that NO concern corresponds to. Set by terraform_scan from
   // auditNativeSkips; read at end-of-run by cloudReport so the org can see them

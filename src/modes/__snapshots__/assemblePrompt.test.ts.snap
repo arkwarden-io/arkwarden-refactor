@@ -168,7 +168,6 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
     "toolRefs": [
       "infraweaver_policy_check",
       "infraweaver_report_progress",
-      "infraweaver_set_output",
       "infraweaver_terraform_plan",
     ],
   },
@@ -526,7 +525,6 @@ exports[`assemblePrompt — outline snapshot per built-in mode > tool references
   "PolicyGate": [
     "mcp__infraweaver__policy_check",
     "mcp__infraweaver__report_progress",
-    "mcp__infraweaver__set_output",
     "mcp__infraweaver__terraform_plan",
   ],
   "Refactor": [

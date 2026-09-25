@@ -84,7 +84,61 @@ export function parseConftestOutput(stdout: string): PolicyResult {
 }
 
 /** the default dirs a repo keeps Rego policies in (checked in order). */
-const DEFAULT_POLICY_DIRS = ["policy", "policies", ".conftest"];
+export const DEFAULT_POLICY_DIRS = ["policy", "policies", ".conftest"];
+
+/** the plan JSON a workflow step conventionally leaves in the workspace. */
+export const PLAN_JSON_NAMES = ["plan.json", "tfplan.json"];
+
+/** the first conventional plan JSON present in the workspace, or null. */
+function findPlanJson(cwd: string): string | null {
+  for (const candidate of PLAN_JSON_NAMES) {
+    const abs = join(cwd, candidate);
+    if (existsSync(abs)) return abs;
+  }
+  return null;
+}
+
+type ConftestRun =
+  | { ok: true; result: PolicyResult }
+  | { ok: false; code: "conftest_not_installed" | "conftest_failed"; message: string };
+
+/** Run conftest over `targetFile` with the Rego in `policyDir`. Never throws. */
+export function runConftest(cwd: string, policyDir: string, targetFile: string): ConftestRun {
+  const r = spawnSync("conftest", ["test", "--output", "json", "-p", policyDir, targetFile], {
+    cwd,
+    encoding: "utf-8",
+    env: resolveEnv("restricted") as NodeJS.ProcessEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+    // bound a hung conftest (e.g. a policy that pulls a remote bundle).
+    timeout: SUBPROCESS_TIMEOUT_MS,
+  });
+  if (r.error && (r.error as NodeJS.ErrnoException).code === "ENOENT") {
+    return {
+      ok: false,
+      code: "conftest_not_installed",
+      message:
+        "conftest (OPA) is not installed — policy_check is opt-in and best-effort; install conftest to enable it",
+    };
+  }
+  // conftest exits non-zero when a policy DENY fires — that's a normal
+  // denial (JSON on stdout), not a tool error. But it ALSO exits non-zero
+  // when it couldn't evaluate at all (bad policy, parse error, no tests) —
+  // there it emits nothing parseable. Distinguish: a non-zero exit that
+  // yielded no evaluated tests AND no failures/warnings is a real error, so
+  // report it as a skip rather than a false PASS. A genuine denial has
+  // failures > 0 and flows through to `passed: false`.
+  const result = parseConftestOutput(r.stdout);
+  const evaluated = result.tested > 0 || result.failures.length > 0 || result.warnings.length > 0;
+  if (r.status !== 0 && !evaluated) {
+    return {
+      ok: false,
+      code: "conftest_failed",
+      message: `conftest could not evaluate the target: ${r.stderr.trim().slice(0, 300) || "unknown error"}`,
+    };
+  }
+  return { ok: true, result };
+}
 
 /** resolve the policy dir to use: the explicit arg, else the first default dir
  * that exists. Returns null when none is found. */
@@ -154,13 +208,7 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
           );
         }
       } else {
-        for (const candidate of ["plan.json", "tfplan.json"]) {
-          const abs = join(cwd, candidate);
-          if (existsSync(abs)) {
-            targetFile = abs;
-            break;
-          }
-        }
+        targetFile = findPlanJson(cwd);
         if (!targetFile) {
           return toolSkip(
             "no_target",
@@ -168,37 +216,9 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
           );
         }
       }
-      const r = spawnSync("conftest", ["test", "--output", "json", "-p", policyDir, targetFile], {
-        cwd,
-        encoding: "utf-8",
-        env: resolveEnv("restricted") as NodeJS.ProcessEnv,
-        stdio: ["ignore", "pipe", "pipe"],
-        maxBuffer: 64 * 1024 * 1024,
-        // bound a hung conftest (e.g. a policy that pulls a remote bundle).
-        timeout: SUBPROCESS_TIMEOUT_MS,
-      });
-      if (r.error && (r.error as NodeJS.ErrnoException).code === "ENOENT") {
-        return toolSkip(
-          "conftest_not_installed",
-          "conftest (OPA) is not installed — policy_check is opt-in and best-effort; install conftest to enable it",
-        );
-      }
-      // conftest exits non-zero when a policy DENY fires — that's a normal
-      // denial (JSON on stdout), not a tool error. But it ALSO exits non-zero
-      // when it couldn't evaluate at all (bad policy, parse error, no tests) —
-      // there it emits nothing parseable. Distinguish: a non-zero exit that
-      // yielded no evaluated tests AND no failures/warnings is a real error, so
-      // report it as a skip rather than a false PASS. A genuine denial has
-      // failures > 0 and flows through to `passed: false`.
-      const result = parseConftestOutput(r.stdout);
-      const evaluated =
-        result.tested > 0 || result.failures.length > 0 || result.warnings.length > 0;
-      if (r.status !== 0 && !evaluated) {
-        return toolSkip(
-          "conftest_failed",
-          `conftest could not evaluate the target: ${r.stderr.trim().slice(0, 300) || "unknown error"}`,
-        );
-      }
+      const run = runConftest(cwd, policyDir, targetFile);
+      if (!run.ok) return toolSkip(run.code, run.message);
+      const { result } = run;
       log.info(
         `» policy_check: ${result.passed ? "PASS" : "FAIL"} — ${result.failures.length} failure(s), ${result.warnings.length} warning(s) over ${result.tested} test(s)`,
       );

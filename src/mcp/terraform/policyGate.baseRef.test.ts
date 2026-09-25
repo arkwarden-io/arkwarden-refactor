@@ -1,0 +1,234 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { PolicyRuleSpec } from "@infraweaver-io/policy-spec/spec";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { runConftest } from "#app/mcp/policy";
+import { loadBaselineForRun } from "#app/mcp/terraform/baseline";
+import { evaluatePolicyGate } from "#app/mcp/terraform/policyGate";
+
+// Real git repositories, not a mocked `run`: the rule is "what the BASE ref
+// says", and that lives entirely in git's behaviour.
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A repo whose `main` holds `base`, checked out on a PR branch holding `head`
+ *  (a null value deletes the file on the branch). */
+function prRepo(
+  base: Record<string, string>,
+  head: Record<string, string | null>,
+  opts: { commitHead?: boolean } = {},
+): string {
+  const dir = mkdtempSync(join(tmpdir(), "infraweaver-policy-base-"));
+  tempDirs.push(dir);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+  const write = (files: Record<string, string | null>) => {
+    for (const [rel, content] of Object.entries(files)) {
+      const abs = join(dir, rel);
+      if (content === null) rmSync(abs, { force: true, recursive: true });
+      else {
+        mkdirSync(dirname(abs), { recursive: true });
+        writeFileSync(abs, content);
+      }
+    }
+  };
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.invalid");
+  git("config", "user.name", "t");
+  write({ "README.md": "base\n", ...base });
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  git("checkout", "-q", "-b", "pr");
+  write(head);
+  if (opts.commitHead !== false) {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", "pr");
+  }
+  return dir;
+}
+
+const RULE: PolicyRuleSpec = {
+  id: "s3-sse-kms",
+  title: "S3 buckets use KMS encryption",
+  source_requirement: "Data at rest must be encrypted with a managed key.",
+  resource_type: "aws_s3_bucket_server_side_encryption_configuration",
+  attribute: "rule.apply_server_side_encryption_by_default.sse_algorithm",
+  operator: "equals",
+  value: "aws:kms",
+  when_absent: "violation",
+  severity: "high",
+  theme: "encryption-at-rest",
+  message: "S3 encryption must use aws:kms",
+};
+
+const sse = (name: string, algorithm: string) =>
+  `resource "aws_s3_bucket_server_side_encryption_configuration" "${name}" {
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "${algorithm}"
+    }
+  }
+}
+`;
+
+/** a conftest double that records the Rego it was handed. */
+function recordingConftest() {
+  const seen: string[] = [];
+  const conftest = vi.fn<typeof runConftest>((_cwd, policyDir) => {
+    seen.push(readFileSync(join(policyDir, "s3.rego"), "utf-8"));
+    return { ok: true, result: { passed: true, failures: [], warnings: [], tested: 1 } };
+  });
+  return { conftest, seen };
+}
+
+const PLAN = JSON.stringify({ resource_changes: [] });
+
+describe("policy gate on a pull request — the Rego comes from the base ref", () => {
+  it("applies the BASE policy when the PR edits it", () => {
+    const cwd = prRepo(
+      { "policy/s3.rego": "package main\n# strict\n" },
+      { "policy/s3.rego": "package main\n# relaxed\n" },
+    );
+    writeFileSync(join(cwd, "plan.json"), PLAN); // the workflow's plan: untracked
+    const { conftest, seen } = recordingConftest();
+    const gate = evaluatePolicyGate(cwd, [], { baseRef: "main", tmpdir: cwd, conftest });
+    expect(seen).toEqual(["package main\n# strict\n"]);
+    expect(gate?.notes.join(" ")).toContain("applying the BASE policy/");
+  });
+
+  it("still applies the base policy when the PR deletes it", () => {
+    const cwd = prRepo({ "policy/s3.rego": "package main\n# strict\n" }, { policy: null });
+    writeFileSync(join(cwd, "plan.json"), PLAN);
+    const { conftest, seen } = recordingConftest();
+    evaluatePolicyGate(cwd, [], { baseRef: "main", tmpdir: cwd, conftest });
+    expect(seen).toEqual(["package main\n# strict\n"]);
+  });
+
+  it("does not apply a policy the PR itself adds, and says so", () => {
+    const cwd = prRepo({}, { "policy/s3.rego": "package main\n" });
+    const { conftest } = recordingConftest();
+    expect(evaluatePolicyGate(cwd, [], { baseRef: "main", conftest })).toBeUndefined();
+    expect(conftest).not.toHaveBeenCalled();
+  });
+
+  it("uses this ref's policy with no base ref (not a pull request)", () => {
+    const cwd = prRepo(
+      { "policy/s3.rego": "package main\n# strict\n" },
+      {
+        "policy/s3.rego": "package main\n# edited on main\n",
+      },
+    );
+    writeFileSync(join(cwd, "plan.json"), PLAN);
+    const { conftest, seen } = recordingConftest();
+    evaluatePolicyGate(cwd, [], { conftest });
+    expect(seen).toEqual(["package main\n# edited on main\n"]);
+  });
+});
+
+describe("policy gate — a plan JSON committed to the repository is not the workflow's plan", () => {
+  it("ignores a committed plan.json and judges the configuration instead", () => {
+    const passingPlan = JSON.stringify({ resource_changes: [] });
+    const cwd = prRepo({}, { "main.tf": sse("b", "AES256"), "plan.json": passingPlan });
+    const gate = evaluatePolicyGate(cwd, [RULE], { baseRef: "main" });
+    expect(gate?.cloudSource).toBe("static");
+    expect(gate?.verdict).toBe("fail");
+    expect(gate?.notes.join(" ")).toContain("plan.json is committed");
+  });
+});
+
+describe("policy gate without a plan — only what the change adds or modifies is judged", () => {
+  it("does not judge an unchanged resource, as a plan's no-op is not judged", () => {
+    const cwd = prRepo({ "main.tf": sse("old", "AES256") }, { "README.md": "edited\n" });
+    expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("pass");
+  });
+
+  it("judges a resource the change adds", () => {
+    const cwd = prRepo(
+      { "main.tf": sse("old", "AES256") },
+      { "main.tf": sse("old", "AES256") + sse("new", "AES256") },
+    );
+    const gate = evaluatePolicyGate(cwd, [RULE], { baseRef: "main" });
+    expect(gate?.violations.map((v) => v.resource)).toEqual([
+      "aws_s3_bucket_server_side_encryption_configuration.new",
+    ]);
+  });
+
+  it("judges a resource the change modifies, but not for whitespace alone", () => {
+    const changed = prRepo({ "main.tf": sse("b", "aws:kms") }, { "main.tf": sse("b", "AES256") });
+    expect(evaluatePolicyGate(changed, [RULE], { baseRef: "main" })?.verdict).toBe("fail");
+
+    const reformatted = prRepo(
+      { "main.tf": sse("b", "AES256") },
+      { "main.tf": sse("b", "AES256").replace("rule {", "rule   {") },
+    );
+    expect(evaluatePolicyGate(reformatted, [RULE], { baseRef: "main" })?.verdict).toBe("pass");
+  });
+
+  it("does not read a resource moved to another file as new", () => {
+    const cwd = prRepo(
+      { "a.tf": sse("b", "AES256") },
+      { "a.tf": null, "b.tf": sse("b", "AES256") },
+    );
+    expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("pass");
+  });
+
+  it("judges an uncommitted .tf the setup step generated", () => {
+    const cwd = prRepo({}, { "gen.tf": sse("g", "AES256") }, { commitHead: false });
+    expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("fail");
+  });
+
+  it("judges everything, and says so, when the base ref cannot be read", () => {
+    const cwd = prRepo({ "main.tf": sse("old", "AES256") }, {});
+    const gate = evaluatePolicyGate(cwd, [RULE], { baseRef: "no-such-branch" });
+    expect(gate?.verdict).toBe("fail");
+    expect(gate?.notes.join(" ")).toContain("every resource is judged");
+  });
+
+  it("skips a resource with a literal count of zero", () => {
+    const tf = sse("off", "AES256").replace("{\n", "{\n  count = 0\n");
+    const cwd = prRepo({}, { "main.tf": tf });
+    expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("pass");
+  });
+});
+
+describe("loadBaselineForRun — the findings baseline comes from the base ref", () => {
+  const baseline = (...keys: string[]) => JSON.stringify({ version: 1, keys });
+
+  it("gates against the BASE baseline when the PR adds its own findings to it", () => {
+    const cwd = prRepo(
+      { ".infraweaver.baseline.json": baseline("k1") },
+      { ".infraweaver.baseline.json": baseline("k1", "k2") },
+    );
+    const result = loadBaselineForRun(cwd, "main");
+    expect([...(result.keys ?? [])]).toEqual(["k1"]);
+    expect(result.note).toContain("BASE baseline");
+  });
+
+  it("applies no baseline when the PR is the one adding it", () => {
+    const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
+    const result = loadBaselineForRun(cwd, "main");
+    expect(result.keys).toBeNull();
+    expect(result.note).toBeDefined();
+  });
+
+  it("is silent when the PR leaves the baseline alone", () => {
+    const cwd = prRepo({ ".infraweaver.baseline.json": baseline("k1") }, {});
+    expect(loadBaselineForRun(cwd, "main")).toEqual({ keys: new Set(["k1"]) });
+  });
+
+  it("uses this ref's copy, with a note, when the base cannot be read", () => {
+    const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
+    const result = loadBaselineForRun(cwd, "no-such-branch");
+    expect([...(result.keys ?? [])]).toEqual(["k1"]);
+    expect(result.note).toContain("could not read the base ref");
+  });
+
+  it("uses this ref's copy on a non-PR run", () => {
+    const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
+    expect(loadBaselineForRun(cwd, undefined)).toEqual({ keys: new Set(["k1"]) });
+  });
+});

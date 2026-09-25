@@ -31,7 +31,7 @@ import { SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
-import { evaluateGate, loadBaseline } from "#app/mcp/terraform/baseline";
+import { evaluateGate, loadBaselineForRun } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { ToolState } from "#app/toolState";
@@ -180,6 +180,7 @@ export async function finalizeSuccessRun(input: {
   }
 
   await emitFindingsOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
+  emitPolicyOutputs(input.toolState);
 
   // best-effort report to Infraweaver Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
@@ -194,9 +195,9 @@ export async function finalizeSuccessRun(input: {
 }
 
 /**
- * when a deterministic scan ran this run (`terraform_scan` populated
- * `lastScanConcerns`), expose its reported concern set to downstream workflow
- * steps: the `findings-count` / `findings-sarif-path` action outputs, plus a
+ * when the engine's gate scan ran this run (`captureGateScan` populated
+ * `gateConcerns`), expose its concern set to downstream workflow steps: the
+ * `findings-count` / `findings-gate` / `findings-sarif-path` action outputs, plus a
  * safety-net SARIF write so modes that don't prompt the agent to call
  * `terraform_emit_sarif` (Review) — or a Remediate run where the agent skipped
  * that optional step — still surface a Code-Scanning artifact.
@@ -218,7 +219,9 @@ async function emitFindingsOutputs(
   requiredControls: string[],
 ): Promise<void> {
   const session = scanSessionOf(toolState);
-  const concerns = session.lastScanConcerns;
+  // never lastScanConcerns: the agent picks that set's threshold and scope, and
+  // may have scanned an edited tree — see ScanSession.gateConcerns.
+  const concerns = session.gateConcerns;
   if (!concerns) return;
   const active = concerns.filter((c) => !c.suppression);
   const suppressed = concerns.length - active.length;
@@ -230,7 +233,9 @@ async function emitFindingsOutputs(
     // 2c gate: fail the check only on NEW findings (vs a committed baseline) at or
     // above High. With no baseline file present, every active concern is "new", so
     // this is a plain High/Critical gate. Suppressed concerns are already excluded.
-    const gate = evaluateGate(active, loadBaseline(workspace));
+    const baseline = loadBaselineForRun(workspace);
+    if (baseline.note) log.warning(`» gate: ${baseline.note}`);
+    const gate = evaluateGate(active, baseline.keys);
 
     // Required-controls policy: any OPEN finding mapping to a control the operator
     // marked required fails the gate REGARDLESS of severity (binds the compliance
@@ -273,6 +278,33 @@ async function emitFindingsOutputs(
     log.info(`» findings output: ${active.length} concern(s)${tail}, SARIF at ${sarifPath}`);
   } catch (error) {
     log.debug(`findings output emit failed: ${error}`);
+  }
+}
+
+/**
+ * Expose the engine's policy verdict (`capturePolicyGate`): `policy-gate`
+ * (pass | fail | inconclusive) plus the violation and inconclusive counts, with
+ * an error annotation per violation that has a location. Unset when the run has
+ * neither approved Cloud rules nor a Rego policy directory. Best-effort, like
+ * every finalize step.
+ */
+function emitPolicyOutputs(toolState: ToolState): void {
+  const gate = scanSessionOf(toolState).policyGate;
+  if (!gate) return;
+  try {
+    core.setOutput("policy-gate", gate.verdict);
+    core.setOutput("policy-violations", String(gate.violations.length));
+    core.setOutput("policy-inconclusive", String(gate.inconclusive.length));
+    for (const v of gate.violations) {
+      if (!v.file) continue;
+      core.error(`${v.message} (${v.resource}: ${v.reason})`, {
+        title: `policy ${v.rule_id}`,
+        file: v.file,
+        ...(v.line ? { startLine: v.line } : {}),
+      });
+    }
+  } catch (error) {
+    log.debug(`policy output emit failed: ${error}`);
   }
 }
 

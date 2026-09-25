@@ -31,6 +31,26 @@ export interface ConcernResult {
 }
 
 /**
+ * The reported set: in-scope Terraform concerns ≥ threshold, sorted, with
+ * suppressions annotated (not removed). Pure apart from reading the run's
+ * suppression policy — no session state — so the findings gate can compute the
+ * same set without touching the agent's verify baseline.
+ */
+export function annotateConcerns(
+  rawConcerns: Concern[],
+  opts: { cwd: string; minRank: number; inScope?: (c: Concern) => boolean },
+): Concern[] {
+  const inScope = opts.inScope ?? (() => true);
+  return suppressConcerns(
+    sortConcerns(dedupe(rawConcerns))
+      .filter(isTerraformConcern)
+      .filter(inScope)
+      .filter((c) => SEVERITY_RANK[c.severity] >= opts.minRank),
+    opts.cwd,
+  );
+}
+
+/**
  * The shared concerns→result pipeline behind `terraform_scan` and `read_findings`:
  * capture the line-pinned + line-independent baseline (so verify's regression diff
  * is apples-to-apples), filter to in-scope Terraform concerns ≥ threshold, apply
@@ -80,14 +100,7 @@ export function buildConcernResult(
     fullBaseline.filter((c) => c.source === "terraform-fmt").map((c) => c.location.file),
   );
 
-  const inScope = opts.inScope ?? (() => true);
-  const annotated = suppressConcerns(
-    sortConcerns(dedupe(rawConcerns))
-      .filter(isTerraformConcern)
-      .filter(inScope)
-      .filter((c) => SEVERITY_RANK[c.severity] >= opts.minRank),
-    opts.cwd,
-  );
+  const annotated = annotateConcerns(rawConcerns, opts);
   // Cross-scanner canonical dedupe (2c) is applied ONLY to the ACTIVE set that
   // feeds grouping/PRs/coLocated/display — NOT to `annotated` or the baseline. The
   // ✗→✓ verifier re-scans raw and key-maps requested ids through `lastScanConcerns`

@@ -47,6 +47,13 @@ export interface ScanScanners {
 
 const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
 
+/** The diff-scope predicate: `changed` null (full scope, or no base branch to
+ *  diff against) keeps every concern. */
+export function inChangedFiles(changed: Set<string> | null): (c: Concern) => boolean {
+  return (c) =>
+    changed === null ? true : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
+}
+
 export async function runScan(
   ctx: LocalToolContext,
   {
@@ -107,8 +114,7 @@ export async function runScan(
         "diff scope requested but the base branch could not be determined — scanned full instead";
     }
   }
-  const inScope = (c: Concern): boolean =>
-    changed === null ? true : changed.has(c.location.file.replace(/\\/g, "/").replace(/^\.\//, ""));
+  const inScope = inChangedFiles(changed);
 
   // grouping mode: by-file (default, smaller per-PR blast radius) or
   // by-rule (one PR per rule across all files — for sweeping low-risk rules).

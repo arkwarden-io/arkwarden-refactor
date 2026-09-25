@@ -6,6 +6,8 @@ import { errorMessage } from "@infraweaver-io/core/errors";
 import { killTrackedChildren } from "@infraweaver-io/sandbox/subprocess";
 import { PRODUCT_SLUG } from "#app/brand";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
+import { captureGateScan } from "#app/mcp/terraform/gateScan";
+import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
 import { prepareRuntime } from "#app/phases/prepareRuntime";
 import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
@@ -193,6 +195,12 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       timer,
     });
     const { subagentDeniedTools, instructions } = plane;
+
+    // both gates are decided HERE — on the checkout the run was invoked on, from
+    // configuration alone — so no agent choice can move either verdict.
+    await captureGateScan(built.toolContext);
+    capturePolicyGate(built.toolContext);
+    timer.checkpoint("gateScan");
 
     const outcome = await runAgentWithWatchdogs({
       agent,

@@ -48,11 +48,8 @@
  */
 
 import { CONFIG_FILE } from "#app/brand";
-// the sync, restricted-env, timeout-bounded runner every other git shell-out
-// uses (`resolveBaseRef` in mcp/terraform/paths.ts does the same) — a config
-// read must not inherit the ambient env any more than a scanner does.
-import { run } from "#app/mcp/terraform/subprocess";
 import { log } from "#app/utils/cli";
+import { resolveBaseCommitRef, showAtRef } from "#app/utils/config/baseRefRead";
 import {
   INFRAWEAVER_CONFIG_FILENAMES,
   type InfraweaverConfigKey,
@@ -107,17 +104,6 @@ export type BaseConfigSource =
   | { kind: "absent"; ref: string }
   | { kind: "file"; ref: string; raw: string; format: "yaml" | "json" };
 
-/** `git show <ref>:<path>`, or null when the ref/path pair doesn't resolve. */
-function showAtRef(cwd: string, ref: string, path: string): string | null {
-  const r = run("git", ["show", `${ref}:${path}`], cwd);
-  return r.status === 0 ? r.stdout : null;
-}
-
-/** Candidate git refs for the PR's base, most-specific first. */
-function baseRefCandidates(baseRef: string): string[] {
-  return [`origin/${baseRef}`, `refs/remotes/origin/${baseRef}`, baseRef];
-}
-
 // One `git show` per (cwd, baseRef) per process. Both the scalar-key resolver
 // and the suppression-policy loader ask the same question, and the answer
 // cannot change mid-run.
@@ -142,11 +128,9 @@ export function readConfigAtBaseRef(
   if (hit) return hit;
 
   let result: BaseConfigSource = { kind: "unavailable" };
-  for (const ref of baseRefCandidates(baseRef)) {
-    // Prove the ref resolves before concluding anything from a missing file.
-    if (run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd).status !== 0) {
-      continue;
-    }
+  // Prove the ref resolves before concluding anything from a missing file.
+  const ref = resolveBaseCommitRef(cwd, baseRef);
+  if (ref) {
     result = { kind: "absent", ref };
     for (const name of INFRAWEAVER_CONFIG_FILENAMES) {
       const raw = showAtRef(cwd, ref, name);
@@ -159,7 +143,6 @@ export function readConfigAtBaseRef(
       };
       break;
     }
-    break;
   }
   cache.set(key, result);
   return result;

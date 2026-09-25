@@ -89,6 +89,22 @@ describe("fetchRunContext — Cloud auth hint", () => {
     expect(warnMock).not.toHaveBeenCalled();
   });
 
+  it("carries the org's approved policy rules, and [] when the field is absent or wrong-typed", async () => {
+    // The Cloud has served these since the draft→approve workflow shipped; an
+    // engine that drops them leaves every approved rule unenforced.
+    const rule = { id: "s3-sse-kms" };
+    const fetchWith = async (policyRules: unknown) => {
+      apiFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => ({ settings: null, apiToken: "iwvr_minted", policyRules }),
+      });
+      return fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
+    };
+    expect((await fetchWith([rule])).policyRules).toEqual([rule]);
+    expect((await fetchWith(undefined)).policyRules).toEqual([]);
+    expect((await fetchWith("nonsense")).policyRules).toEqual([]);
+  });
+
   it("surfaces Cloud-managed module credentials when present", async () => {
     apiFetchMock.mockResolvedValue({
       ok: true,

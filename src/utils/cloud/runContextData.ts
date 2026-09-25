@@ -37,6 +37,9 @@ export interface RunContextData {
    *  engine-side). Reorders surfacing only — never suppresses. `[]` for OSS /
    *  unentitled runs. */
   noiseProfile: unknown[];
+  /** the org's approved authored policy rules (untrusted blob; validated
+   *  engine-side). Enforced by `policy-gate`. `[]` for OSS / unconfigured runs. */
+  policyRules: unknown[];
   /** Cloud-managed module credentials for this repo (a read-only module-repo PAT /
    *  a private-registry token), entered in the dashboard's Refactor dialog. A
    *  fallback for the matching action inputs; an explicit input still wins.
@@ -116,6 +119,7 @@ export async function resolveRunContextData(
     provenFixes: runContext.provenFixes,
     provenTransforms: runContext.provenTransforms,
     noiseProfile: runContext.noiseProfile,
+    policyRules: runContext.policyRules,
     ...(runContext.moduleCredentials ? { moduleCredentials: runContext.moduleCredentials } : {}),
   };
 }

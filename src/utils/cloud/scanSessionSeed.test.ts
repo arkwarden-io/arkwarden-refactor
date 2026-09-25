@@ -84,6 +84,18 @@ describe("seedScanSessionLibraries", () => {
     expect(scanSessionOf(state).provenTransformLibrary).toHaveLength(1);
   });
 
+  it("seeds the approved policy rules WITHOUT an opt-in", () => {
+    // approval in the Cloud is the consent; the policy gate validates them.
+    const state = toolState();
+    const policyRules = [{ id: "s3-sse-kms" }];
+    seedScanSessionLibraries({
+      toolState: state,
+      payload: payload({ fixMemory: false }),
+      runContext: { provenFixes: [], noiseProfile: [], provenTransforms: [], policyRules } as never,
+    });
+    expect(scanSessionOf(state).policyRules).toEqual(policyRules);
+  });
+
   it("leaves an OSS run with empty (not missing) fleet libraries", () => {
     // An unentitled run gets nothing from Cloud. The two non-opt-in libraries must
     // still be SET to empty rather than left undefined, so the ranking code has one

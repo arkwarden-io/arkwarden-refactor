@@ -158,15 +158,21 @@ outputs:
   result:
     description: "It's set when the run explicitly requests output and is required when output_schema is provided; use it to capture actionable output for the next workflow step."
   findings-count:
-    description: "Number of concerns the deterministic Terraform scan reported (post scope/severity filtering). Unset when no scan ran this run; '0' when the scan came back clean — so a workflow gate can tell 'clean' from 'not scanned'."
+    description: "Number of concerns the deterministic Terraform gate scan reported (post scope/severity filtering). The engine runs this scan itself before the agent starts, on the checkout the run was invoked on, at the configured `severity_threshold` and `scan_scope` — so every findings-* output is the same for the same tree and configuration, whatever the agent does. Unset when the checkout has no Terraform or the scan could not run; '0' when the scan came back clean — so a workflow gate can tell 'clean' from 'not scanned'."
   findings-new-count:
-    description: "Number of concerns that are NEW relative to a committed `.infraweaver.baseline.json` (or all active concerns when no baseline file exists). Use it to gate a PR on new findings only — never on the pre-existing backlog. Unset when no scan ran."
+    description: "Number of concerns that are NEW relative to a committed `.infraweaver.baseline.json` (or all active concerns when no baseline file exists). Use it to gate a PR on new findings only — never on the pre-existing backlog. On a pull request the baseline is read from the BASE branch, so a PR cannot add its own findings to it; a baseline change takes effect once merged. Unset when no scan ran."
   findings-required-count:
     description: "Number of open findings mapping to a control named in `required_controls` (these fail the gate regardless of severity). '0' when none/disabled; unset when no scan ran."
   findings-gate:
     description: "'pass' or 'fail' for the gate: 'fail' when any NEW finding (vs the baseline) is high or critical, OR any open finding maps to a `required_controls` control (any severity); else 'pass'. A workflow can fail the job on this without flooding on a messy first scan. Unset when no scan ran."
   findings-sarif-path:
     description: "Absolute path to the SARIF 2.1.0 file with the scan's reported concerns (infraweaver.sarif in the workspace) — upload it with github/codeql-action/upload-sarif or actions/upload-artifact. Unset when no scan ran."
+  policy-gate:
+    description: "'pass', 'fail' or 'inconclusive' for the policy gate, computed by the engine before the agent starts (never reported by the model): the org's approved Infraweaver Cloud policy rules plus the repo's own Rego (a policy/, policies/ or .conftest directory holding .rego files). When a workflow step leaves a plan JSON in the workspace (plan.json / tfplan.json — one committed to the repository is ignored), both are judged against it, create/update changes only; otherwise Cloud rules are judged against the literal values of the resource blocks the change adds or modifies (every resource on a non-PR run), and anything set by a variable, expression or dynamic block is 'inconclusive' — never a pass. On a pull request the Rego is read from the BASE branch, so a PR cannot relax the policy reviewing it. The engine never runs a plan and needs no cloud credentials. 'fail' when any rule is violated. Unset when there are no approved rules and no Rego."
+  policy-violations:
+    description: "Number of policy violations behind `policy-gate` (Cloud rules and repo Rego). Unset when the policy gate did not run."
+  policy-inconclusive:
+    description: "Number of rule/resource pairs the policy gate could not judge without a plan (plus any approved rule it could not read). Unset when the policy gate did not run."
 
 runs:
   using: "node24"

@@ -23,7 +23,7 @@ import type { AgentResult } from "#app/agents/shared";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
-import { evaluateGate, loadBaseline } from "#app/mcp/terraform/baseline";
+import { evaluateGate, loadBaselineForRun } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import type { ToolState } from "#app/toolState";
 import { writeSummary } from "#app/utils/cli";
@@ -56,7 +56,7 @@ vi.mock("#app/utils/cli", () => ({
 }));
 vi.mock("#app/mcp/terraform/baseline", () => ({
   evaluateGate: vi.fn(() => ({ newConcerns: [], gating: [], pass: true, hasBaseline: false })),
-  loadBaseline: vi.fn(() => null),
+  loadBaselineForRun: vi.fn(() => ({ keys: null })),
 }));
 vi.mock("#app/mcp/crosswalk", () => ({ requiredControlViolations: vi.fn(() => []) }));
 vi.mock("#app/mcp/terraform/findings", () => ({
@@ -317,15 +317,36 @@ describe("finalizeSuccessRun — job summary and outputs", () => {
 });
 
 describe("finalizeSuccessRun — findings outputs", () => {
-  /** State with a completed scan of `concerns`. */
+  /** State with a completed gate scan of `concerns`. */
   function scanned(concerns: unknown[], session: Record<string, unknown> = {}) {
-    return { scanSession: { lastScanConcerns: concerns, ...session } } as Partial<ToolState>;
+    return { scanSession: { gateConcerns: concerns, ...session } } as Partial<ToolState>;
   }
 
   it("sets NO findings outputs when no scan ran this run", async () => {
     // "not scanned" and "scanned clean" must stay distinguishable to a gate.
     await finalizeSuccessRun(finalizeInput({}));
     expect(outputValue("findings-count")).toBeUndefined();
+    expect(outputValue("findings-gate")).toBeUndefined();
+  });
+
+  it("ignores the agent's own scan: its threshold and tree are the agent's choice", async () => {
+    // The agent scanned at `critical` and saw nothing; the gate scan saw a high.
+    // Gating on the agent's set would pass a PR another run of the same tree fails.
+    vi.mocked(evaluateGate).mockImplementationOnce((active) => ({
+      newConcerns: active,
+      gating: active,
+      pass: active.length === 0,
+      hasBaseline: false,
+    }));
+    const state = { scanSession: { lastScanConcerns: [], gateConcerns: [concern("high-1")] } };
+    await finalizeSuccessRun(finalizeInput(state as Partial<ToolState>));
+    expect(outputValue("findings-count")).toBe("1");
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+
+  it("sets no outputs from an agent scan alone", async () => {
+    const state = { scanSession: { lastScanConcerns: [concern("a")] } };
+    await finalizeSuccessRun(finalizeInput(state as Partial<ToolState>));
     expect(outputValue("findings-gate")).toBeUndefined();
   });
 
@@ -365,7 +386,7 @@ describe("finalizeSuccessRun — findings outputs", () => {
 
   it("evaluates the gate against the baseline, not the raw finding list", async () => {
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
-    expect(loadBaseline).toHaveBeenCalledTimes(1);
+    expect(loadBaselineForRun).toHaveBeenCalledTimes(1);
     expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), null);
   });
 
@@ -417,6 +438,50 @@ describe("finalizeSuccessRun — findings outputs", () => {
     const all = [concern("a"), concern("b", { suppression: { reason: "waived" } })];
     await finalizeSuccessRun(finalizeInput(scanned(all)));
     expect(buildSarifReport).toHaveBeenCalledWith(all);
+  });
+});
+
+describe("finalizeSuccessRun — policy outputs", () => {
+  const violation = {
+    rule_id: "policy/s3-sse-kms",
+    severity: "high",
+    message: "S3 encryption must use aws:kms",
+    resource: "aws_s3_bucket_server_side_encryption_configuration.b",
+    reason: "sse_algorithm is AES256",
+  };
+
+  it("sets NO policy outputs when the run has no policy configured", async () => {
+    await finalizeSuccessRun(finalizeInput({}));
+    expect(outputValue("policy-gate")).toBeUndefined();
+  });
+
+  it("emits the engine's verdict and counts, and annotates located violations", async () => {
+    const policyGate = {
+      verdict: "fail",
+      violations: [{ ...violation, file: "main.tf", line: 4 }, violation],
+      inconclusive: [violation],
+    };
+    await finalizeSuccessRun(finalizeInput({ scanSession: { policyGate } } as never));
+    expect(outputValue("policy-gate")).toBe("fail");
+    expect(outputValue("policy-violations")).toBe("2");
+    expect(outputValue("policy-inconclusive")).toBe("1");
+    // only the violation with a location becomes an annotation.
+    expect(core.error).toHaveBeenCalledTimes(1);
+    expect(core.error).toHaveBeenCalledWith(
+      expect.stringContaining("aws:kms"),
+      expect.objectContaining({ file: "main.tf", startLine: 4 }),
+    );
+  });
+
+  it("does not let the agent's own set_output stand in for the verdict", async () => {
+    // PolicyGate used to have the model report PASS/FAIL through set_output.
+    await finalizeSuccessRun(
+      finalizeInput({
+        output: JSON.stringify({ passed: true }),
+        scanSession: { policyGate: { verdict: "fail", violations: [violation], inconclusive: [] } },
+      } as never),
+    );
+    expect(outputValue("policy-gate")).toBe("fail");
   });
 });
 

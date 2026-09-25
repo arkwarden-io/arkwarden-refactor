@@ -100,6 +100,10 @@ export interface RunContext {
    *  it has been proven. An untrusted blob coerced engine-side, same posture as
    *  {@link RunContext.provenFixes}. `[]` for OSS / unentitled / unconfigured runs. */
   provenTransforms: unknown[];
+  /** the org's APPROVED authored policy rules (`PolicyRuleSpec`s), enforced by
+   *  the engine's `policy-gate`. An untrusted blob validated engine-side
+   *  (`coercePolicyRules`); `[]` for OSS / unconfigured runs. */
+  policyRules: unknown[];
   /** Cloud-managed module credentials (see {@link ModuleCredentials}); undefined
    *  when none are stored for this repo. */
   moduleCredentials?: ModuleCredentials;
@@ -130,6 +134,7 @@ const defaultRunContext: RunContext = {
   provenFixes: [],
   noiseProfile: [],
   provenTransforms: [],
+  policyRules: [],
 };
 
 function fellBackToDefaults(reason: string): RunContext {
@@ -230,6 +235,7 @@ export async function fetchRunContext(params: {
       provenFixes?: unknown[];
       provenTransforms?: unknown[];
       noiseProfile?: unknown[];
+      policyRules?: unknown[];
       moduleCredentials?: {
         moduleFetchToken?: unknown;
         registryToken?: unknown;
@@ -259,6 +265,7 @@ export async function fetchRunContext(params: {
       provenFixes: Array.isArray(data.provenFixes) ? data.provenFixes : [],
       provenTransforms: Array.isArray(data.provenTransforms) ? data.provenTransforms : [],
       noiseProfile: Array.isArray(data.noiseProfile) ? data.noiseProfile : [],
+      policyRules: Array.isArray(data.policyRules) ? data.policyRules : [],
       ...(moduleCredentials ? { moduleCredentials } : {}),
     };
   } catch (err) {

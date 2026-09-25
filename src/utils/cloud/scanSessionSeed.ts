@@ -20,7 +20,10 @@ import type { ResolvedPayload } from "#app/utils/config/payload";
 export function seedScanSessionLibraries(params: {
   toolState: ToolState;
   payload: ResolvedPayload;
-  runContext: Pick<RunContextData, "provenFixes" | "noiseProfile" | "provenTransforms">;
+  runContext: Pick<
+    RunContextData,
+    "provenFixes" | "noiseProfile" | "provenTransforms" | "policyRules"
+  >;
 }): void {
   const { toolState, payload, runContext } = params;
   const session = scanSessionOf(toolState);
@@ -54,4 +57,8 @@ export function seedScanSessionLibraries(params: {
   // NOT opt-in, for the same reason as the noise profile: it adds a count beside
   // a transform that is reported either way, and never decides anything.
   session.provenTransformLibrary = coerceProvenTransforms(runContext.provenTransforms);
+
+  // The org's approved policy rules, for the policy gate. NOT opt-in: an
+  // approver already consented when the rule was approved in the Cloud.
+  session.policyRules = runContext.policyRules;
 }

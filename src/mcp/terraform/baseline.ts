@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BASELINE_FILE } from "#app/brand";
 import { type Concern, concernKeyOf, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
+import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
 
 export const BASELINE_FILENAME = BASELINE_FILE;
 
@@ -62,6 +63,45 @@ export function loadBaseline(cwd: string | undefined): Set<string> | null {
     return null;
   }
   return parseBaseline(raw);
+}
+
+/**
+ * The baseline that APPLIES to this run's gate. On a pull-request run it is read
+ * from the BASE ref: the baseline decides which findings count as "new", so a PR
+ * that adds its own findings to it would pass the gate reviewing it. Same rule,
+ * same honest degrade, as the suppression policy — see `baseRefConfig.ts`.
+ */
+export function loadBaselineForRun(
+  cwd: string,
+  baseRef: string | undefined = process.env.GITHUB_BASE_REF?.trim() || undefined,
+): { keys: Set<string> | null; note?: string } {
+  const head = loadBaseline(cwd);
+  if (!baseRef) return { keys: head };
+  const source = readFileAtBaseRef(cwd, baseRef, BASELINE_FILENAME);
+  if (source.kind === "unavailable") {
+    return head
+      ? {
+          keys: head,
+          note:
+            `could not read the base ref (${baseRef}) to resolve ${BASELINE_FILENAME} — using this ` +
+            "ref's copy. A shallow clone causes this; `fetch-depth: 0` restores the check.",
+        }
+      : { keys: null };
+  }
+  const base = source.kind === "file" ? parseBaseline(source.raw) : null;
+  const differs =
+    (head === null) !== (base === null) ||
+    (head !== null &&
+      base !== null &&
+      (head.size !== base.size || [...head].some((k) => !base.has(k))));
+  return differs
+    ? {
+        keys: base,
+        note:
+          `${BASELINE_FILENAME} differs from the base ref (${source.ref}) — gating against the BASE ` +
+          "baseline so this change cannot accept its own findings. It takes effect once merged.",
+      }
+    : { keys: base };
 }
 
 export interface LoadedBaseline {
