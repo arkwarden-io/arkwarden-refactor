@@ -23,6 +23,8 @@ describe("buildLocalTools", () => {
       "list_modules",
       "module_extraction_candidates",
       "read_findings",
+      // pre-edit dossier: reads waivers, the baseline and fix memory; writes nothing.
+      "terraform_advise",
       "terraform_assess",
       // cross-directory duplicate-shape detection: pure reads, proposes nothing
       // and writes nothing — the agent acts on it through the Refactor mode.

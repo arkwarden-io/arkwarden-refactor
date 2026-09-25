@@ -4,6 +4,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { loadBaseline, loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import {
   classifyRefusal,
@@ -13,6 +14,7 @@ import {
   preventiveControlFor,
   ruleDocUrl,
 } from "#app/mcp/terraform/decisions";
+import { findReintroduced } from "#app/mcp/terraform/lineage";
 import { EMPTY_NOISE_PROFILE, explainNoiseAdjustment } from "#app/mcp/terraform/noiseProfile";
 import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
@@ -116,6 +118,16 @@ export async function runScan(
   }
   const inScope = inChangedFiles(changed);
 
+  // tie-break signals for group order, and the ledger behind `reintroduced`.
+  // The baseline here is this checkout's copy: it only orders work, it decides
+  // nothing — the gate reads the base-ref copy on its own.
+  const resolved = loadResolvedLedger(cwd);
+  const priority = {
+    reintroducedKeys: new Set(resolved.keys()),
+    baselineKeys: loadBaseline(cwd),
+    changedFiles: changed ?? scanners.changedTerraformFiles(cwd),
+  };
+
   // grouping mode: by-file (default, smaller per-PR blast radius) or
   // by-rule (one PR per rule across all files — for sweeping low-risk rules).
   const grouping = group_by ?? ctx.payload.grouping ?? "file";
@@ -131,9 +143,11 @@ export async function runScan(
       grouping,
       autonomyThreshold,
       inScope,
+      priority,
     },
   );
   const { active, suppressed, groups, batchPlan, bySeverity: by_severity } = result;
+  const reintroduced = findReintroduced(active, resolved);
   // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
   // to emit the SARIF artifact + findings outputs.
   scanSessionOf(ctx.toolState).lastScanConcerns = result.annotated;
@@ -241,6 +255,9 @@ export async function runScan(
     refusal_candidates: refusalCandidates,
     prevention,
     top_risks: topRisks(active, 5, noiseProfile),
+    // findings the baseline's resolved ledger says were already fixed. Still
+    // ordinary concerns in every other respect; omitted when there are none.
+    ...(reintroduced.length ? { reintroduced } : {}),
     concerns: active.map((c) => {
       const risk = scoreConcern(c, noiseProfile);
       return {

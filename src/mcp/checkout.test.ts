@@ -301,6 +301,7 @@ describe("checkoutPrBranch", () => {
     expect(mocks.executeLifecycleHook).toHaveBeenCalledWith({
       event: "post-checkout",
       script: null,
+      shell: "disabled",
       normalizeWorkingTreeAfter: true,
     });
   });

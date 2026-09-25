@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { describe, expect, it } from "vitest";
 import {
@@ -62,6 +63,29 @@ describe("subagent gate source generation", () => {
     // gate keys off the first-seen orchestrator session and throws on a denied call
     expect(src).toContain("orchestratorSessionID");
     expect(src).toContain("tool.execute.before");
+  });
+
+  // bash stays in opencode's tool list (Zen's free tier requires it), so the
+  // plugin is what keeps it from ever running — in every session, and even
+  // when no session id arrives.
+  it("throws on every native bash call from the opencode plugin", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-oc-gate-"));
+    const pluginPath = join(dir, "gate.ts");
+    writeFileSync(pluginPath, buildOpencodeSubagentGateSource(DENIED, join(dir, "none.json")));
+    const plugin = (await import(pathToFileURL(pluginPath).href)) as {
+      default: () => Promise<{
+        "tool.execute.before": (input: object, output: object) => Promise<void>;
+      }>;
+    };
+    const hooks = await plugin.default();
+    const onToolCall = hooks["tool.execute.before"];
+    await expect(onToolCall({ tool: "bash", sessionID: "orchestrator" }, {})).rejects.toThrow(
+      "native bash tool is disabled",
+    );
+    await expect(onToolCall({ tool: "bash" }, {})).rejects.toThrow("native bash tool is disabled");
+    await expect(
+      onToolCall({ tool: "read", sessionID: "orchestrator" }, {}),
+    ).resolves.toBeUndefined();
   });
 
   it("gates opencode's write tools against the same policy file", () => {

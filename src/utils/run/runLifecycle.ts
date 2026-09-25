@@ -23,7 +23,7 @@
  */
 
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import * as core from "@actions/core";
 import { describeDispatchTally, formatDispatchSummary } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
@@ -31,8 +31,9 @@ import { SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
-import { evaluateGate, loadBaselineForRun } from "#app/mcp/terraform/baseline";
+import { evaluateGate } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
+import { lineageKeyOf } from "#app/mcp/terraform/lineage";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { ToolState } from "#app/toolState";
 import { formatUsageSummary, log, writeSummary } from "#app/utils/cli";
@@ -202,12 +203,10 @@ export async function finalizeSuccessRun(input: {
  * `terraform_emit_sarif` (Review) — or a Remediate run where the agent skipped
  * that optional step — still surface a Code-Scanning artifact.
  *
- * When the agent already emitted a SARIF via `terraform_emit_sarif`
- * (`scanSession.emittedSarifPath` set), this defers to that file — points the
- * output at it, does not rewrite — so an agent report at a lower threshold or
- * custom path is never clobbered. Otherwise it writes the safety-net file using
- * the canonical `buildSarifReport` (the same builder the tool uses), so there is
- * only ever one SARIF format.
+ * The SARIF is always the gate's, built with the canonical `buildSarifReport`
+ * (the same builder `terraform_emit_sarif` uses, so there is one SARIF format).
+ * An agent-emitted SARIF at a custom path is left in place for whoever asked
+ * for it, but the output never points at it.
  *
  * Unset outputs when no scan ran; `0` + a results-free SARIF when the scan was
  * clean — so a workflow gate can distinguish "clean scan" from "not scanned".
@@ -233,7 +232,9 @@ async function emitFindingsOutputs(
     // 2c gate: fail the check only on NEW findings (vs a committed baseline) at or
     // above High. With no baseline file present, every active concern is "new", so
     // this is a plain High/Critical gate. Suppressed concerns are already excluded.
-    const baseline = loadBaselineForRun(workspace);
+    // resolved with the gate scan, before the agent ran; absent → no baseline,
+    // so every active concern is new (the strict reading).
+    const baseline = session.gateBaseline ?? { keys: null };
     if (baseline.note) log.warning(`» gate: ${baseline.note}`);
     const gate = evaluateGate(active, baseline.keys);
 
@@ -265,15 +266,19 @@ async function emitFindingsOutputs(
       if (a.level === "error") core.error(a.message, props);
       else core.warning(a.message, props);
     }
-    if (session.emittedSarifPath) {
-      core.setOutput("findings-sarif-path", session.emittedSarifPath);
-      log.info(
-        `» findings output: ${active.length} concern(s)${tail}, SARIF at ${session.emittedSarifPath} (agent-emitted)`,
-      );
-      return;
+    // ALWAYS the gate's own SARIF: an agent-emitted one reflects the agent's
+    // threshold and possibly-edited tree, and the output must not move with it.
+    // An agent file at another path is left alone; one at this path is replaced.
+    const sarifPath = join(workspace, SARIF_FILE);
+    if (session.emittedSarifPath && resolve(session.emittedSarifPath) === resolve(sarifPath)) {
+      log.info(`» findings output: replacing the agent-emitted ${SARIF_FILE} with the gate's`);
     }
-    const sarifPath = join(process.env.GITHUB_WORKSPACE ?? process.cwd(), SARIF_FILE);
-    await writeFile(sarifPath, `${JSON.stringify(buildSarifReport(concerns), null, 2)}\n`);
+    const lineage = session.gateLineage;
+    const report = buildSarifReport(concerns, {
+      ...(lineage ? { lineageOf: (c) => lineage.get(c.id) ?? lineageKeyOf(c, null) } : {}),
+      ...(session.gateResolved ? { resolved: session.gateResolved } : {}),
+    });
+    await writeFile(sarifPath, `${JSON.stringify(report, null, 2)}\n`);
     core.setOutput("findings-sarif-path", sarifPath);
     log.info(`» findings output: ${active.length} concern(s)${tail}, SARIF at ${sarifPath}`);
   } catch (error) {

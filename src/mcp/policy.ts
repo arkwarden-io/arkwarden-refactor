@@ -103,8 +103,14 @@ type ConftestRun =
   | { ok: false; code: "conftest_not_installed" | "conftest_failed"; message: string };
 
 /** Run conftest over `targetFile` with the Rego in `policyDir`. Never throws. */
-export function runConftest(cwd: string, policyDir: string, targetFile: string): ConftestRun {
-  const r = spawnSync("conftest", ["test", "--output", "json", "-p", policyDir, targetFile], {
+export function runConftest(
+  cwd: string,
+  policyDir: string,
+  targetFile: string,
+  extraArgs: string[] = [],
+): ConftestRun {
+  const args = ["test", "--output", "json", ...extraArgs, "-p", policyDir, targetFile];
+  const r = spawnSync("conftest", args, {
     cwd,
     encoding: "utf-8",
     env: resolveEnv("restricted") as NodeJS.ProcessEnv,

@@ -11,7 +11,7 @@
  * This is a thin wrapper: the same `runAssessmentPipeline` on the same
  * `buildLocalContext` the stdio MCP server uses, so a local gate reports the
  * IDENTICAL posture as CI from the identical toolchain. No model, no network,
- * no writes.
+ * and no writes unless `--write-baseline` asks for the one file it writes.
  *
  * **Exit codes are the product.** `posture` is a three-value word the pipeline
  * already computes, and the code says the assess module itself expects it to be
@@ -30,7 +30,7 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import arg from "arg";
-import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
+import { BASELINE_FILE, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import {
   type AssessSeverityBand,
   renderAssessmentMarkdown,
@@ -38,6 +38,7 @@ import {
 } from "#app/mcp/assess";
 import { buildLocalContext } from "#app/mcp/localServer";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
+import { writeBaseline } from "#app/mcp/terraform/baseline";
 import type { Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
 
@@ -104,6 +105,10 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream("  --module-catalogue <list>     approved modules to prefer (comma/newline-sep)");
   stream("  --tools-enabled <list>        scanner selection (same syntax as the action input)");
   stream("  --tools-network <policy>      per-scanner egress policy (same syntax as the input)");
+  stream(`  --write-baseline              write ${BASELINE_FILE} from this assessment and exit 0`);
+  stream(
+    "                                (keeps a ledger of findings resolved since the last write)",
+  );
   stream("  -q, --quiet                   print only the posture line");
   stream("  -h, --help                    show help");
   stream("");
@@ -111,6 +116,9 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream(`  ${prog} assess                       # gate the current directory`);
   stream(`  ${prog} assess ./infra --fail-on advisory`);
   stream(`  ${prog} assess --format json | jq .posture`);
+  stream(
+    `  ${prog} assess ./infra --write-baseline   # accept today's findings, gate only new ones`,
+  );
 }
 
 function parseAssessArgs(args: string[]) {
@@ -126,6 +134,7 @@ function parseAssessArgs(args: string[]) {
       "--tools-enabled": String,
       "--tools-network": String,
       "--quiet": Boolean,
+      "--write-baseline": Boolean,
       "-h": "--help",
       "-q": "--quiet",
     },
@@ -222,6 +231,27 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
   const threshold: Severity = severityRaw ?? "low";
   const result = await runAssessmentPipeline(ctx, threshold);
   const { scorecard } = result;
+
+  if (parsed["--write-baseline"]) {
+    // Accepting the current findings is the point of the command, so the gate
+    // does not apply to it. A failed write is a run that did not do what it was
+    // asked, and exits USAGE like any other invocation that could not complete.
+    try {
+      const written = writeBaseline(
+        result.cwd,
+        result.concerns,
+        new Date().toISOString().slice(0, 10),
+      );
+      console.log(
+        `${PRODUCT_SLUG}: wrote ${BASELINE_FILE} — ${written.keys.length} accepted, ` +
+          `${written.resolved?.length ?? 0} in the resolved ledger`,
+      );
+    } catch (error) {
+      console.error(`assess: could not write ${BASELINE_FILE}: ${errorMessage(error)}`);
+      process.exit(ASSESS_EXIT.USAGE);
+    }
+    return;
+  }
 
   if (formatRaw === "json") {
     // the scorecard verbatim — same shape `terraform_assess` returns, so a gate

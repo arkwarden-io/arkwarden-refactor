@@ -233,6 +233,9 @@ export interface ToolState {
   language?: UserFacingLanguage | undefined;
   todoTracker?: TodoTracker | undefined;
   diffCoverage?: DiffCoverageState | undefined;
+  // set once create_pull_request_review has asked for a finding audit on
+  // unaudited 🚨/⚠️ comments; the nudge never blocks a second time.
+  findingAuditNudged?: boolean | undefined;
   // mutable handle the agent harness writes to as a run progresses (recent
   // stderr ring buffer reference, last provider-error label, event count).
   // read by main.ts's outer catch so a watchdog-fired activity timeout still

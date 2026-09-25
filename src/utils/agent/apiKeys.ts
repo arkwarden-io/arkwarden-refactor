@@ -1,6 +1,5 @@
 import {
   BEDROCK_MODEL_ID_ENV,
-  getModelEnvVars,
   OPENAI_COMPATIBLE_MODEL_ID_ENV,
   resolveDisplayAlias,
   VERTEX_MODEL_ID_ENV,
@@ -11,7 +10,7 @@ import {
   OPENAI_COMPATIBLE_API_KEY_ENV,
   OPENAI_COMPATIBLE_BASE_URL_ENV,
 } from "#app/utils/agent/openaiCompatible";
-import { getModelsFailure } from "#app/utils/agent/openCodeModels";
+import { getModelsFailure, getOpenCodeEnvVars } from "#app/utils/agent/openCodeModels";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import {
   GOOGLE_CLOUD_PROJECT_ENV,
@@ -136,8 +135,10 @@ function hasEnvVar(name: string): boolean {
  * reading as "you have no key" (upstream #1109). `opencode models` sometimes
  * exits 0 having printed only an alphabetical PREFIX of its catalog, so a run
  * passed or failed purely on where its configured slug sorted against the cut.
- * `getModelEnvVars` resolves from the provider table, not from that catalog,
- * so it is immune to the truncation.
+ * `getOpenCodeEnvVars` resolves from the provider table, not from that
+ * catalog, so it is immune to the truncation. It asks the opencode question
+ * because this rescues an OPENCODE run: a Claude subscription token would
+ * otherwise wave through the very model opencode is about to reject.
  *
  * It THROWS on a slugless model, which every caller here has already excluded
  * (bedrock / vertex / openai-compatible return earlier), but the guard is kept
@@ -145,7 +146,7 @@ function hasEnvVar(name: string): boolean {
  */
 function hasOwnProviderEnvVar(model: string): boolean {
   try {
-    return getModelEnvVars(model).some(hasEnvVar);
+    return getOpenCodeEnvVars(model).some(hasEnvVar);
   } catch {
     return false;
   }

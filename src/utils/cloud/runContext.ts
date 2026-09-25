@@ -104,6 +104,9 @@ export interface RunContext {
    *  the engine's `policy-gate`. An untrusted blob validated engine-side
    *  (`coercePolicyRules`); `[]` for OSS / unconfigured runs. */
   policyRules: unknown[];
+  /** true when the Cloud is configured but did not answer, so `policyRules` is
+   *  unknown rather than empty. Engine-side only; never on the wire. */
+  policyRulesUnavailable?: boolean;
   /** Cloud-managed module credentials (see {@link ModuleCredentials}); undefined
    *  when none are stored for this repo. */
   moduleCredentials?: ModuleCredentials;
@@ -137,13 +140,21 @@ const defaultRunContext: RunContext = {
   policyRules: [],
 };
 
-function fellBackToDefaults(reason: string): RunContext {
+/**
+ * `transient`: the Cloud is configured and did not answer (5xx, network, empty
+ * body), so the org's approved policy rules are UNKNOWN rather than absent — the
+ * policy gate must not read "no rules" as a pass. An auth rejection is not
+ * transient: that run is unauthenticated and runs as pure OSS, with no org rules.
+ */
+function fellBackToDefaults(reason: string, transient = false): RunContext {
   if (isBackendConfigured()) {
     log.warning(
       `» repo settings unavailable (${reason}); using defaults — Cloud policy (required controls, modes, model) is NOT applied for this run`,
     );
   }
-  return defaultRunContext;
+  return transient && isBackendConfigured()
+    ? { ...defaultRunContext, policyRulesUnavailable: true }
+    : defaultRunContext;
 }
 
 /**
@@ -223,7 +234,7 @@ export async function fetchRunContext(params: {
       if ((response.status === 401 || response.status === 403) && isBackendConfigured()) {
         log.warning(cloudAuthHint(response.status, params.oidcToken));
       }
-      return fellBackToDefaults(`run-context HTTP ${response.status}`);
+      return fellBackToDefaults(`run-context HTTP ${response.status}`, response.status >= 500);
     }
 
     const data = (await response.json()) as {
@@ -243,7 +254,7 @@ export async function fetchRunContext(params: {
     } | null;
 
     if (data === null) {
-      return fellBackToDefaults("run-context returned no body");
+      return fellBackToDefaults("run-context returned no body", true);
     }
 
     const moduleCredentials = parseModuleCredentials(data.moduleCredentials);
@@ -270,6 +281,6 @@ export async function fetchRunContext(params: {
     };
   } catch (err) {
     clearTimeout(timeoutId);
-    return fellBackToDefaults(errorMessageOr(err, "request failed"));
+    return fellBackToDefaults(errorMessageOr(err, "request failed"), true);
   }
 }

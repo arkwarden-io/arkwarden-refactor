@@ -29,7 +29,34 @@
 // (`selectFallbackModelIfNeeded` + `autoSelectModel`) share one shell-out.
 
 import { spawnSync } from "node:child_process";
+import { getModelEnvVars } from "@infraweaver-io/models/catalog";
 import { log } from "#app/utils/cli";
+
+/**
+ * Anthropic credentials that ONLY claude-code can present. opencode's anthropic
+ * provider authenticates from `ANTHROPIC_API_KEY` and nothing else, so holding
+ * one of these is not evidence opencode can serve a Claude model.
+ *
+ * `ANTHROPIC_AUTH_TOKEN` (the gateway variable) is kept out of the catalog's
+ * `anthropic.envVars` entirely. `CLAUDE_CODE_OAUTH_TOKEN` is in it, because the
+ * Cloud's paste affordances and the subscription preflight read
+ * `getModelEnvVars` — so it is subtracted here instead, via `getOpenCodeEnvVars`
+ * at every opencode-facing gate. Left in, it let `autoSelectModel` pin a Claude
+ * model on a subscription-only account and hand it to opencode, which died with
+ * `Model not found` before the first turn.
+ */
+export const CLAUDE_CODE_ONLY_CREDENTIALS = ["ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+
+/**
+ * `getModelEnvVars` minus the credentials only claude-code can present — the
+ * right question for every opencode-facing gate (auto-select, key validation).
+ * `getModelEnvVars` answers "which credentials can serve this model"; this
+ * answers "which can serve it UNDER OPENCODE", the only one those gates may
+ * act on.
+ */
+export function getOpenCodeEnvVars(model: string): string[] {
+  return getModelEnvVars(model).filter((v) => !CLAUDE_CODE_ONLY_CREDENTIALS.includes(v));
+}
 
 let baseline: Set<string> | undefined;
 let authorized: Set<string> | undefined;

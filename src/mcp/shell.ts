@@ -7,11 +7,12 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@infraweaver-io/core/errors";
+import { packageManagerBinDir } from "@infraweaver-io/core/packageManager";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
-import { getTempDir } from "#app/utils/env";
+import { getTempDir, readTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 
 export const ShellParams = type({
@@ -194,7 +195,28 @@ function buildFsMounts(repoDir: string): string {
     `mount -t tmpfs tmpfs /var/lib/infraweaver 2>/dev/null;`,
     `[ -n "$RUNNER_TEMP" ] && [ -d "$RUNNER_TEMP/_runner_file_commands" ] && mount -t tmpfs tmpfs "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null;`,
     `[ -e '${escaped}/.git' ] && mount --bind '${escaped}/.git' '${escaped}/.git' 2>/dev/null && mount -o remount,bind,ro '${escaped}/.git' 2>/dev/null;`,
-  ].join(" ");
+    // the corepack shim dir sits FIRST on PATH (utils/setup/packageManager.ts)
+    // and PATH survives filterEnv, so a writable pm-bin lets sandboxed code
+    // plant a `git`/`pnpm` that a later UNSANDBOXED spawn resolves with the
+    // parent env. read-only closes that for every sandboxed command at once.
+    //
+    // the path is interpolated HERE rather than read as `$INFRAWEAVER_TEMP_DIR`
+    // inside the sandbox: that name is not on the filterEnv safe list, so in
+    // restricted mode it would expand to empty and the mount would silently
+    // no-op in the one tier it exists to protect. `$RUNNER_TEMP` above is safe
+    // only because `RUNNER_` is an allowed prefix.
+    shimMount(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** read-only bind for the corepack shim dir, or "" when this run has no tmpdir. */
+function shimMount(): string {
+  const tempDir = readTempDir();
+  if (!tempDir) return "";
+  const dir = packageManagerBinDir(tempDir).replace(/'/g, "'\\''");
+  return `[ -d '${dir}' ] && mount --bind '${dir}' '${dir}' 2>/dev/null && mount -o remount,bind,ro '${dir}' 2>/dev/null;`;
 }
 
 /** locate the repo root once at action startup. process.cwd() is unreliable
@@ -352,15 +374,16 @@ async function killProcessGroup(proc: ChildProcess): Promise<void> {
  * to a tempfile the agent can re-read selectively (cat/tail/grep). */
 export const MAX_OUTPUT_CHARS = 5000;
 
-/** if `output` exceeds `MAX_OUTPUT_CHARS`, persist the full body to a
- * tempfile and return the last `MAX_OUTPUT_CHARS` prefixed with a sentinel
- * pointing at the saved path. otherwise return as-is. */
-function capOutput(output: string): string {
+/** if `output` exceeds `MAX_OUTPUT_CHARS`, persist the captured output (itself
+ * bounded by `MAX_CAPTURE_CHARS`) to a tempfile and return the last
+ * `MAX_OUTPUT_CHARS` prefixed with a sentinel pointing at the saved path.
+ * otherwise return as-is. */
+export function capOutput(output: string): string {
   if (output.length <= MAX_OUTPUT_CHARS) return output;
   const fullPath = join(getTempDir(), `shell-${randomUUID().slice(0, 8)}.log`);
   writeFileSync(fullPath, output);
   const elided = output.length - MAX_OUTPUT_CHARS;
-  return `... [${elided} chars truncated; full output saved to ${fullPath}] ...\n${output.slice(-MAX_OUTPUT_CHARS)}`;
+  return `... [${elided} chars truncated; output saved to ${fullPath}] ...\n${output.slice(-MAX_OUTPUT_CHARS)}`;
 }
 
 /** hard ceiling on the stdout/stderr we hold in memory WHILE a command runs.
@@ -436,7 +459,7 @@ Use this tool to:
 - Execute build tools (npm, pnpm, cargo, make, etc.)
 - Run tests and linters
 
-Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is returned and the full body is saved to a tempfile (path included in the response). Re-read the tempfile with cat/tail/grep when you need more.
+Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is returned and the captured output is saved to a tempfile (path included in the response). Re-read the tempfile with cat/tail/grep when you need more.
 
 Do NOT use this tool for git commands — use the dedicated git tools instead.`,
     parameters: ShellParams,
@@ -492,75 +515,100 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         };
       }
 
-      const proc = spawnShell({
-        command: params.command,
-        env,
-        cwd,
-        stdio: ["ignore", "pipe", "pipe"],
-        timeoutMs: timeout,
-      });
-
-      // bound the in-memory accumulators so a child that streams more than
-      // MAX_CAPTURE_CHARS before exiting can't OOM the runner before capOutput runs.
-      const stdoutBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
-      const stderrBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
-      let timedOut = false,
-        exited = false;
-      proc.stdout?.on("data", (chunk: Buffer) => {
-        stdoutBuf.push(chunk.toString());
-      });
-      proc.stderr?.on("data", (chunk: Buffer) => {
-        stderrBuf.push(chunk.toString());
-      });
-
-      const timeoutId = setTimeout(() => {
-        if (exited) return;
-        timedOut = true;
-        // setTimeout can't await the callback, so observe the kill promise here —
-        // a kill failure is logged instead of becoming a silent unhandled rejection.
-        // The exit race still resolves the call either way.
-        void killProcessGroup(proc).catch((err) => {
-          log.warning(`shell timeout: failed to kill process group: ${errorMessage(err)}`);
-        });
-      }, timeout);
-
-      const exitCode = await new Promise<number | null>((resolve) => {
-        const done = (code: number | null) => {
-          exited = true;
-          clearTimeout(timeoutId);
-          resolve(code);
-        };
-        proc.on("exit", done);
-        proc.on("error", () => done(null));
-      });
-
-      const stdout = stdoutBuf.value();
-      const stderr = stderrBuf.value();
-      let output = stderr ? (stdout ? `${stdout}\n${stderr}` : stderr) : stdout;
-      // Note the head we discarded to bound memory. Appended at the END so it
-      // survives capOutput's tail-keep and is visible inline.
-      const droppedChars = stdoutBuf.droppedChars() + stderrBuf.droppedChars();
-      if (droppedChars > 0)
-        output = `${output}\n[${droppedChars} chars of earlier output dropped to bound runner memory]`;
-      if (timedOut)
-        output = output
-          ? `${output}\n[timed out after ${timeout}ms]`
-          : `[timed out after ${timeout}ms]`;
-
-      const finalExitCode = exitCode ?? (timedOut ? 124 : -1);
-      const trimmed = output.trim();
-      if (finalExitCode !== 0) {
-        log.info(`shell command failed with exit code ${finalExitCode}: ${params.command}`);
+      const result = await runSandboxed({ command: params.command, env, cwd, timeout });
+      const trimmed = result.output.trim();
+      if (result.exitCode !== 0) {
+        log.info(`shell command failed with exit code ${result.exitCode}: ${params.command}`);
         if (trimmed) log.info(`output: ${trimmed}`);
       }
 
       return {
         output: capOutput(trimmed),
-        exit_code: finalExitCode,
-        timed_out: timedOut,
+        exit_code: result.exitCode,
+        timed_out: result.timedOut,
       };
     }),
   });
+}
+
+/**
+ * run one foreground command in the shell tool's sandbox and collect its
+ * bounded output. shared by the `shell` tool and the lifecycle hooks, so both
+ * get the same namespace, mounts and timeout enforcement. `exitCode` is 124 on
+ * a timeout and -1 when the process never reported one (a spawn error). throws
+ * when CI offers no PID-namespace isolation (see `spawnShell`).
+ */
+export async function runSandboxed(params: {
+  command: string;
+  env: Record<string, string | undefined>;
+  cwd: string;
+  timeout: number;
+  /** live-stream chunks as they arrive, on top of the buffered `output`.
+   * lifecycle hooks use this to keep a long `pnpm test` visible in the
+   * workflow log instead of silent until it exits. */
+  onStdout?: (chunk: string) => void;
+  onStderr?: (chunk: string) => void;
+}): Promise<{ output: string; exitCode: number; timedOut: boolean }> {
+  const proc = spawnShell({
+    command: params.command,
+    env: params.env,
+    cwd: params.cwd,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeoutMs: params.timeout,
+  });
+
+  // bound the in-memory accumulators so a child that streams more than
+  // MAX_CAPTURE_CHARS before exiting can't OOM the runner before capOutput runs.
+  const stdoutBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
+  const stderrBuf = createCappedBuffer(MAX_CAPTURE_CHARS);
+  let timedOut = false,
+    exited = false;
+  proc.stdout?.on("data", (chunk: Buffer) => {
+    const text = chunk.toString();
+    stdoutBuf.push(text);
+    params.onStdout?.(text);
+  });
+  proc.stderr?.on("data", (chunk: Buffer) => {
+    const text = chunk.toString();
+    stderrBuf.push(text);
+    params.onStderr?.(text);
+  });
+
+  const timeoutId = setTimeout(() => {
+    if (exited) return;
+    timedOut = true;
+    // setTimeout can't await the callback, so observe the kill promise here —
+    // a kill failure is logged instead of becoming a silent unhandled rejection.
+    // The exit race still resolves the call either way.
+    void killProcessGroup(proc).catch((err) => {
+      log.warning(`shell timeout: failed to kill process group: ${errorMessage(err)}`);
+    });
+  }, params.timeout);
+
+  const exitCode = await new Promise<number | null>((resolve) => {
+    const done = (code: number | null) => {
+      exited = true;
+      clearTimeout(timeoutId);
+      resolve(code);
+    };
+    proc.on("exit", done);
+    proc.on("error", () => done(null));
+  });
+
+  const stdout = stdoutBuf.value();
+  const stderr = stderrBuf.value();
+  let output = stderr ? (stdout ? `${stdout}\n${stderr}` : stderr) : stdout;
+  // Note the head we discarded to bound memory. Appended at the END so it
+  // survives capOutput's tail-keep and is visible inline.
+  const droppedChars = stdoutBuf.droppedChars() + stderrBuf.droppedChars();
+  if (droppedChars > 0)
+    output = `${output}\n[${droppedChars} chars of earlier output dropped to bound runner memory]`;
+  if (timedOut)
+    output = output
+      ? `${output}\n[timed out after ${params.timeout}ms]`
+      : `[timed out after ${params.timeout}ms]`;
+
+  return { output, exitCode: exitCode ?? (timedOut ? 124 : -1), timedOut };
 }
 
 export const KillBackgroundParams = type({

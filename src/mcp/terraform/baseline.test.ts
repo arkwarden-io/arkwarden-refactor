@@ -1,9 +1,17 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  BASELINE_FILENAME,
   baselineDelta,
   evaluateGate,
+  loadResolvedLedger,
+  nextBaseline,
   parseBaseline,
+  parseBaselineFile,
   serializeBaseline,
+  writeBaseline,
 } from "#app/mcp/terraform/baseline";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 
@@ -20,6 +28,60 @@ function concern(overrides: Partial<Concern> = {}): Concern {
     ...overrides,
   };
 }
+
+describe("nextBaseline — the resolved ledger", () => {
+  const a = concern({ id: "a", rule_id: "trivy:A", location: { file: "a.tf", line: 1 } });
+  const b = concern({ id: "b", rule_id: "trivy:B", location: { file: "b.tf", line: 2 } });
+
+  it("records a previously accepted key that is gone, with what it stood for", () => {
+    const first = nextBaseline([a, b], null, "2026-08-01");
+    expect(first.resolved).toBeUndefined();
+    expect(first.index?.[concernKeyOf(a)]).toEqual({ rule_id: "trivy:A", file: "a.tf" });
+
+    const second = nextBaseline([b], first, "2026-09-01");
+    expect(second.keys).toEqual([concernKeyOf(b)]);
+    expect(second.resolved).toEqual([
+      { key: concernKeyOf(a), resolved_at: "2026-09-01", rule_id: "trivy:A", file: "a.tf" },
+    ]);
+  });
+
+  it("keeps a ledger entry's original date across later writes", () => {
+    const first = nextBaseline([a, b], null, "2026-08-01");
+    const second = nextBaseline([b], first, "2026-09-01");
+    const third = nextBaseline([b], second, "2026-10-01");
+    expect(third.resolved?.[0]?.resolved_at).toBe("2026-09-01");
+  });
+
+  it("drops a ledger entry whose finding is back and re-accepted", () => {
+    const first = nextBaseline([a, b], null, "2026-08-01");
+    const second = nextBaseline([b], first, "2026-09-01");
+    const third = nextBaseline([a, b], second, "2026-10-01");
+    expect(third.resolved).toBeUndefined();
+    expect(third.keys).toContain(concernKeyOf(a));
+  });
+
+  it("round-trips through parseBaselineFile and tolerates a malformed ledger", () => {
+    const written = nextBaseline([b], nextBaseline([a, b], null, "2026-08-01"), "2026-09-01");
+    expect(parseBaselineFile(JSON.stringify(written))).toEqual(written);
+    const garbage = JSON.stringify({ keys: ["k"], resolved: [{ key: 1 }, "x"], index: [] });
+    expect(parseBaselineFile(garbage)).toEqual({ version: 1, keys: ["k"] });
+  });
+
+  it("writeBaseline carries the ledger forward from the file on disk", () => {
+    const dir = mkdtempSync(join(tmpdir(), "baseline-ledger-"));
+    try {
+      writeBaseline(dir, [a, b], "2026-08-01");
+      writeBaseline(dir, [b], "2026-09-01");
+      const onDisk = JSON.parse(readFileSync(join(dir, BASELINE_FILENAME), "utf-8"));
+      expect(onDisk.resolved).toEqual([
+        { key: concernKeyOf(a), resolved_at: "2026-09-01", rule_id: "trivy:A", file: "a.tf" },
+      ]);
+      expect(loadResolvedLedger(dir)).toEqual(new Map([[concernKeyOf(a), "2026-09-01"]]));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("serializeBaseline / parseBaseline", () => {
   it("round-trips the line-independent keys, deduped + sorted", () => {

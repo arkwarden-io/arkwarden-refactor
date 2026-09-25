@@ -1,5 +1,12 @@
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
+  capSeededConcerns,
+  type PrioritySignals,
+  prioritizeGroups,
+  type SeedCapResult,
+  type SeedCaps,
+} from "#app/mcp/terraform/coverage";
+import {
   annotateGroups,
   groupConcerns,
   groupConcernsByRule,
@@ -28,6 +35,8 @@ export interface ConcernResult {
   groups: ReturnType<typeof annotateGroups>;
   batchPlan: ReturnType<typeof planBatches>;
   bySeverity: Record<string, number>;
+  /** set only when `seedCaps` applied: what the caps held back of `active`. */
+  capped?: Omit<SeedCapResult, "admitted">;
 }
 
 /**
@@ -76,6 +85,14 @@ export function buildConcernResult(
      *  re-scan against the narrow set and reports every pre-existing scanner
      *  concern as a false regression. */
     baselineMode?: "replace" | "merge";
+    /** Tie-break signals for group order (see `prioritizeGroups`). Omitted, the
+     *  groups keep the severity-then-id order they always had. */
+    priority?: PrioritySignals;
+    /** Admission caps for an EXTERNAL source (see `capSeededConcerns`). Applied
+     *  to the active set only, after the verify baseline above is captured from
+     *  the full raw set — so a capped concern the re-scan still sees can never
+     *  read as a regression. */
+    seedCaps?: SeedCaps;
   },
 ): ConcernResult {
   const fullBaseline = dedupe(rawConcerns);
@@ -107,18 +124,31 @@ export function buildConcernResult(
   // (= annotated) and `baselineConcernKeys`, both of which stay raw, so collapsing a
   // cross-tool duplicate here can never make the verifier read a merged-away concern
   // as resolved or as a regression. The user still gets ONE PR per cross-tool dup.
-  const active = dedupeCrossScanner(annotated.filter((c) => !c.suppression));
+  const unsuppressed = dedupeCrossScanner(annotated.filter((c) => !c.suppression));
+  const seeded = opts.seedCaps ? capSeededConcerns(unsuppressed, opts.seedCaps) : undefined;
+  const active = seeded ? seeded.admitted : unsuppressed;
   const suppressed = annotated.filter((c) => c.suppression);
 
-  const groups = annotateGroups(
+  const annotatedGroups = annotateGroups(
     opts.grouping === "rule" ? groupConcernsByRule(active) : groupConcerns(active),
     active,
     opts.autonomyThreshold,
   );
+  const groups = opts.priority
+    ? prioritizeGroups(annotatedGroups, active, opts.priority)
+    : annotatedGroups;
   const batchPlan = planBatches(groups);
 
   const bySeverity: Record<string, number> = {};
   for (const c of active) bySeverity[c.severity] = (bySeverity[c.severity] ?? 0) + 1;
 
-  return { active, suppressed, annotated, groups, batchPlan, bySeverity };
+  return {
+    active,
+    suppressed,
+    annotated,
+    groups,
+    batchPlan,
+    bySeverity,
+    ...(seeded ? { capped: { capped: seeded.capped, cappedByRule: seeded.cappedByRule } } : {}),
+  };
 }

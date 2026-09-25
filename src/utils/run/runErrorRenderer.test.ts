@@ -56,6 +56,28 @@ describe("renderRunError BYOK provider billing exhausted (#835)", () => {
   });
 });
 
+describe("renderRunError OpenCode Zen free-tier gate", () => {
+  const raw =
+    'AI_APICallError: 403 {"type":"error","error":{"type":"FreeTierError","message":"The free tier can only be used from within OpenCode"}}';
+
+  it("names the tool-list cause on both surfaces instead of a key rotation", () => {
+    const result = renderRunError({ errorMessage: raw, repo, agentDiagnostic: undefined });
+    expect(result.comment).toContain("free tier refused a request");
+    expect(result.comment).toContain("`opencode.json`");
+    expect(result.comment).toContain(raw);
+    expect(result.summary).toContain("### ❌ Infraweaver failed");
+  });
+
+  it("links Anthropic billing on the host it now lives on", () => {
+    const result = renderRunError({
+      errorMessage: "APIError: Your credit balance is too low to access the Anthropic API.",
+      repo,
+      agentDiagnostic: undefined,
+    });
+    expect(result.comment).toContain("https://platform.claude.com/settings/billing");
+  });
+});
+
 describe("renderRunError ProviderModelNotFoundError (#816)", () => {
   const staleFreeRaw =
     'ProviderModelNotFoundError: {"providerID":"opencode","modelID":"retired-free-model","suggestions":["deepseek-v4-flash-free"]}';

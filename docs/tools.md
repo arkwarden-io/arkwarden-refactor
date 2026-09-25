@@ -44,7 +44,30 @@ compliance/documentation tool family (until the site page catches up):
   — a check that stands down whenever the review is not anchored at the PR's current head, since
   the threads' line numbers would then mean different lines; and the submission records how much
   of the diff was actually read (`diffCoverage`), since the coverage pre-flight nudges once and
-  then stands down.
+  then stands down. A fourth guard is the **pre-post finding audit**: a 🚨/⚠️ inline comment
+  carries an `audit` — a verdict per coherence rule (the cited resource exists, the exposure path
+  is named, no sibling control already mitigates it, the config is actually instantiated) plus
+  impact, likelihood, exposure and a verdict per severity-cap rule. The tool computes the severity
+  from those inputs and puts its marker on the comment, so the model never grades its own finding;
+  a cap can only lower it, and an unknown cap never applies but is reported as incomplete. A
+  finding that fails a coherence rule, or cites a resource its file does not declare, is withheld
+  and listed in a collapsed block in the review body. An unaudited 🚨/⚠️ comment gets a one-time
+  nudge, then posts as written.
+- `terraform_advise` — read-only, before an edit: what the repo already knows about the files about
+  to change, labelled by how far it can be trusted. `human_reviewed`: waivers with the reason a
+  person gave, and the baseline's accepted findings. `machine_confirmed`: findings the baseline's
+  resolved ledger recorded as fixed there (don't reintroduce them), and proven fixes for the rules
+  involved. `scanner`: this session's open findings. `heuristic`: the repo's learnings. Also on the
+  local MCP server.
+- `terraform_scan` / SARIF — every SARIF result carries a line-independent
+  `partialFingerprints["infraweaver/lineage/v1"]` (rule + file + enclosing resource), so two
+  resources in one file stay distinct alerts across edits. When `.infraweaver.baseline.json` has a
+  resolved ledger, a finding it records as fixed comes back under `reintroduced` (and a SARIF
+  `reintroduced` property) — still an ordinary finding that gates as any new one. Create and
+  refresh the baseline with `infraweaver assess --write-baseline`; each write records the accepted
+  keys that are now gone. Among groups of equal severity, `groups` are ordered reintroduced →
+  new in a changed file → new → changed → already accepted, with the band on each group's
+  `priority`.
 - `terraform_provider_upgrade` — codified provider-major migrations (transform packs). Reads the
   pinned majors from `required_providers`, selects the built-in pack for that boundary (`azurerm`
   v3→v4, `cloudflare` v4→v5) and reports the documented breaking changes this configuration
@@ -94,7 +117,10 @@ compliance/documentation tool family (until the site page catches up):
   `feed` summary, and compliance references are kept for free frameworks only (ENS, NIS2, GDPR, C5,
   NIST 800-53, NIST CSF), never CIS/ISO/PCI. Mapped alerts are `reviewer`-source (not re-verifiable
   by our scanners); unmatched alerts come back under `unmapped`. Infraweaver never touches the cloud —
-  the CSPM already did, and Infraweaver never runs Prowler.
+  the CSPM already did, and Infraweaver never runs Prowler. Admission is capped (default 5 per rule,
+  50 in total, most severe kept; `max_per_rule` / `max_total`, 0 lifts a cap) so one misfiring check
+  cannot flood the fix loop — the rest are counted by rule under `capped`, never dropped silently.
+  `read_findings` applies the same caps to a third-party SARIF or findings.json.
 - `detect_plan_drift` — zero-credential drift detection. Reads a `terraform show -json` plan artifact
   the CI already produced (`$INFRAWEAVER_PLAN_JSON_PATH`) and reports each mutating `resource_changes[]`
   entry as drift at its `file:line`. Detection only (never applies); the sovereign companion to

@@ -538,6 +538,7 @@ export function PushBranchTool(ctx: GitToolContext) {
         const prepushHook = await executeLifecycleHook({
           event: "prepush",
           script: ctx.prepushScript,
+          shell: ctx.payload.shell,
         });
         if (prepushHook.failure) {
           ctx.toolState.prepushFailureCount += 1;

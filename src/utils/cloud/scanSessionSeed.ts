@@ -22,7 +22,7 @@ export function seedScanSessionLibraries(params: {
   payload: ResolvedPayload;
   runContext: Pick<
     RunContextData,
-    "provenFixes" | "noiseProfile" | "provenTransforms" | "policyRules"
+    "provenFixes" | "noiseProfile" | "provenTransforms" | "policyRules" | "policyRulesUnavailable"
   >;
 }): void {
   const { toolState, payload, runContext } = params;
@@ -60,5 +60,7 @@ export function seedScanSessionLibraries(params: {
 
   // The org's approved policy rules, for the policy gate. NOT opt-in: an
   // approver already consented when the rule was approved in the Cloud.
-  session.policyRules = runContext.policyRules;
+  // `null` when the Cloud did not answer: unknown, which the gate reports as
+  // inconclusive rather than reading as "no rules".
+  session.policyRules = runContext.policyRulesUnavailable ? null : runContext.policyRules;
 }

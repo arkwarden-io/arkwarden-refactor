@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
-import type { Concern } from "#app/mcp/terraform/types";
+import { lineageResolver } from "#app/mcp/terraform/lineage";
+import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 
 function concern(overrides: Partial<Concern> = {}): Concern {
   return {
@@ -36,5 +37,41 @@ describe("buildSarifReport redaction (LLM02)", () => {
       ]),
     );
     expect(json).not.toContain(secret);
+  });
+});
+
+describe("buildSarifReport lineage fingerprints", () => {
+  const hcl = [
+    'resource "aws_s3_bucket" "logs" {',
+    "}",
+    'resource "aws_s3_bucket" "data" {',
+    "}",
+  ].join("\n");
+  const keyOf = lineageResolver((file) => (file === "main.tf" ? hcl : null));
+
+  it("gives two resources in one file distinct, line-free fingerprints", () => {
+    const report = buildSarifReport(
+      [
+        concern({ id: "a", location: { file: "main.tf", line: 1 } }),
+        concern({ id: "b", location: { file: "main.tf", line: 3 } }),
+      ],
+      { lineageOf: keyOf },
+    );
+    const prints = report.runs?.[0]?.results?.map(
+      (r) => r.partialFingerprints?.["infraweaver/lineage/v1"],
+    );
+    expect(prints).toHaveLength(2);
+    expect(prints?.[0]).toBeTruthy();
+    expect(prints?.[0]).not.toBe(prints?.[1]);
+  });
+
+  it("marks a result the resolved ledger matches as reintroduced", () => {
+    const back = concern({ id: "back" });
+    const report = buildSarifReport([back, concern({ id: "new", rule_id: "trivy:OTHER" })], {
+      resolved: new Map([[concernKeyOf(back), "2026-08-01"]]),
+    });
+    const [first, second] = report.runs?.[0]?.results ?? [];
+    expect(first?.properties?.reintroduced).toEqual({ resolved_at: "2026-08-01" });
+    expect(second?.properties?.reintroduced).toBeUndefined();
   });
 });

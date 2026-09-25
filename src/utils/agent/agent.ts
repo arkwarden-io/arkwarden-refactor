@@ -21,6 +21,7 @@ import {
   isOpenAiCompatibleRoute,
   OPENAI_COMPATIBLE_BASE_URL_ENV,
 } from "#app/utils/agent/openaiCompatible";
+import { CLAUDE_CODE_ONLY_CREDENTIALS } from "#app/utils/agent/openCodeModels";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { VERTEX_SERVICE_ACCOUNT_JSON_ENV } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
@@ -177,7 +178,24 @@ export function resolveAgent(ctx: { model?: string | undefined }): Agent {
     }
   }
 
-  // 5. default: OpenCode (universal, supports all providers)
+  // 5. auto-select with no configured model. an account whose only Anthropic
+  //    credential is one claude-code alone can present (the
+  //    `ANTHROPIC_AUTH_TOKEN` gateway variable, or a `CLAUDE_CODE_OAUTH_TOKEN`
+  //    subscription) has to take claude-code: opencode cannot use either, so its
+  //    auto-select would rank a catalog it cannot authenticate and the run dies
+  //    on a missing key or `Model not found`. the model is still unknown here —
+  //    auto-select runs INSIDE the harness — so this is the last point at which
+  //    the credential can pick the harness that matches it. a plain API key
+  //    stays on opencode, whose ranking across providers beats guessing.
+  if (
+    !ctx.model &&
+    !hasEnvVar("ANTHROPIC_API_KEY") &&
+    CLAUDE_CODE_ONLY_CREDENTIALS.some(hasEnvVar)
+  ) {
+    return agents.claude;
+  }
+
+  // 6. default: OpenCode (universal, supports all providers)
   return agents.opencode;
 }
 

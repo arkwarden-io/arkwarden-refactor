@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({
   getAuthorizedModels: vi.fn<() => Set<string>>(),
 }));
 
-vi.mock("#app/utils/agent/openCodeModels", () => ({
+vi.mock("#app/utils/agent/openCodeModels", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/utils/agent/openCodeModels")>()),
   getAuthorizedModels: mocks.getAuthorizedModels,
 }));
 
@@ -54,6 +55,15 @@ describe("autoSelectModel", () => {
   // `opencode models` can exit 0 having printed only an alphabetical PREFIX of
   // its catalog, so an absent alias is not proof we cannot serve it.
   it("falls back to a credentialed alias when the truncated catalog lists none", () => {
+    process.env.OPENAI_API_KEY = "sk-openai";
+    mocks.getAuthorizedModels.mockReturnValue(new Set(["zzz/not-an-alias"]));
+    expect(autoSelectModel()).toBe("openai/gpt-5.6-sol");
+  });
+
+  // opencode's anthropic provider authenticates from ANTHROPIC_API_KEY only, so
+  // a subscription token must not make a Claude alias look servable here.
+  it("does not count a Claude subscription token as an opencode credential", () => {
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-token";
     process.env.OPENAI_API_KEY = "sk-openai";
     mocks.getAuthorizedModels.mockReturnValue(new Set(["zzz/not-an-alias"]));
     expect(autoSelectModel()).toBe("openai/gpt-5.6-sol");

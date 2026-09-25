@@ -81,9 +81,19 @@ export interface ScanSession {
   // validated by the policy gate), and the gate's verdict over them plus the
   // repo's own Rego — computed by the engine before the agent starts, read at
   // end-of-run for the policy-* outputs. policyGate is undefined when neither
-  // source is configured.
-  policyRules?: unknown[];
+  // source is configured. policyRules is null when the Cloud is configured but
+  // did not answer — the rules are unknown, not absent.
+  policyRules?: unknown[] | null;
   policyGate?: PolicyGateResult;
+  // the findings baseline, resolved with the gate scan (before the agent can
+  // touch the tree or git state) and read at end-of-run by emitFindingsOutputs.
+  gateBaseline?: { keys: Set<string> | null; note?: string };
+  // each gate concern's lineage key (see lineage.ts), resolved from the SAME
+  // tree as `gateConcerns`: the key names the enclosing resource, and by
+  // end-of-run the agent may have moved the lines it would be read at. Plus the
+  // baseline's resolved ledger, read alongside, for the reintroduced marker.
+  gateLineage?: Map<string, string>;
+  gateResolved?: Map<string, string>;
   // SKIP-1 — native scanner-skip directives (#checkov:skip / #tfsec:ignore /
   // #trivy:ignore) that NO concern corresponds to. Set by terraform_scan from
   // auditNativeSkips; read at end-of-run by cloudReport so the org can see them

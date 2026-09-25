@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { modelAliases } from "@infraweaver-io/models/catalog";
 import { createCostQuota } from "@infraweaver-io/models/costQuota";
 import { createTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
 import { runnerHomeWriteDenyClaude } from "@infraweaver-io/sandbox/nativeFsDenies";
@@ -1122,9 +1123,16 @@ describe("claude.run", () => {
     expect(finalizeMock).toHaveBeenCalledTimes(1);
   });
 
-  it("omits --model when no model resolved", async () => {
-    await claude.run(makeRunCtx({ resolvedModel: undefined }));
-    expect(lastSpawnOptions().args).not.toContain("--model");
+  it("falls back to the preferred Anthropic model and records it when no model resolved", async () => {
+    const ctx = makeRunCtx({ resolvedModel: undefined });
+    await claude.run(ctx);
+    const preferred = modelAliases.find(
+      (a) => a.provider === "anthropic" && a.preferred && !a.hidden && !a.fallback && !a.routing,
+    )?.resolve;
+    expect(preferred).toBeDefined();
+    const args = lastSpawnOptions().args;
+    expect(args[args.indexOf("--model") + 1]).toBe(preferred?.replace(/^anthropic\//, ""));
+    expect(ctx.toolState.model).toBe(preferred);
   });
 
   const transientStopEvent = {

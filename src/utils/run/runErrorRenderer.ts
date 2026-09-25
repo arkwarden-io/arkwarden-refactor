@@ -19,6 +19,10 @@
  *      because billing-exhausted responses often carry 401 status codes
  *      that `isApiKeyAuthError` would otherwise mis-classify.
  *
+ *   2b. OpenCode Zen free-tier gate — Zen 403s a free-tier request whose tool
+ *      list is missing a built-in it expects. The fix is a model or config
+ *      change, so it is checked ahead of the api-key branch.
+ *
  *   3. API-key auth error — `isApiKeyAuthError` sniffs the raw error string
  *      (or the activity-timeout hang body when present, since that's where
  *      the underlying provider error often lands); `formatApiKeyErrorSummary`
@@ -116,8 +120,8 @@ function formatMinimalFailureComment(repo: { owner: string; name: string }): str
  */
 const PROVIDER_BILLING_URLS: Record<string, string> = {
   deepseek: "https://platform.deepseek.com/top_up",
-  anthropic: "https://console.anthropic.com/settings/billing",
-  openai: "https://platform.openai.com/account/billing",
+  anthropic: "https://platform.claude.com/settings/billing",
+  openai: "https://platform.openai.com/settings/organization/billing/overview",
   google: "https://aistudio.google.com/usage",
   opencode: "https://opencode.ai/zen",
 };
@@ -207,6 +211,32 @@ function formatProviderModelNotFoundSummary(input: {
   );
 }
 
+/**
+ * OpenCode Zen's free-tier request-shape gate (`FreeTierError`): Zen refuses a
+ * free-tier request whose tool list is missing any of the built-in tools it
+ * expects — `bash`, `glob`, `grep` and `read` each trip it. The harness keeps
+ * `bash` listed (blocked by the gate plugin) so the main turn passes, but
+ * opencode's auto-compaction request carries no tools and trips the same gate
+ * mid-run, and a repo-root `opencode.json` denying one of the four strips it
+ * from the first call.
+ */
+function isZenFreeTierGateError(message: string): boolean {
+  return /free tier can only be used from within OpenCode/i.test(message);
+}
+
+function formatZenFreeTierGateSummary(input: { owner: string; name: string; raw: string }): string {
+  return [
+    "**OpenCode Zen's free tier refused a request this run made.** Zen rejects free-model requests whose tool list is missing one of the built-in tools it expects. " +
+      `${PRODUCT_NAME} sends all of them, but opencode's mid-run context-compaction request carries no tools at all, and a repo-level \`opencode.json\` that denies \`bash\`, \`glob\`, \`grep\` or \`read\` strips that tool from every request.`,
+    "",
+    `Pick a paid model for this repo, drop any \`"deny"\` on \`bash\`, \`glob\`, \`grep\` or \`read\` from the repo's \`opencode.json\` if it sets one, or split the PR so the run stays under the compaction threshold and re-trigger.`,
+    "",
+    `[Configure model →](${getApiUrl()}/console/${input.owner}/${input.name}) · [Setup docs →](${DOC_LINKS.providerKeys})`,
+    "",
+    `\`\`\`\n${input.raw}\n\`\`\``,
+  ].join("\n");
+}
+
 export function renderRunError(input: {
   errorMessage: string;
   repo: { owner: string; name: string };
@@ -283,6 +313,17 @@ export function renderRunError(input: {
   // customer looks (upstream #1306).
   if (isByokSetupError(input.errorMessage)) {
     const body = formatByokSetupSummary({
+      owner: input.repo.owner,
+      name: input.repo.name,
+      raw: input.errorMessage,
+    });
+    return { summary: `### ❌ ${PRODUCT_NAME} failed\n\n${body}`, comment: body };
+  }
+
+  // a 403 whose fix is a model or config change, not a key — checked ahead of
+  // the api-key branch so it can never read as "rotate your key".
+  if (isZenFreeTierGateError(input.errorMessage)) {
+    const body = formatZenFreeTierGateSummary({
       owner: input.repo.owner,
       name: input.repo.name,
       raw: input.errorMessage,

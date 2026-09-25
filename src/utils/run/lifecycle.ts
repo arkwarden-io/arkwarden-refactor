@@ -1,16 +1,27 @@
+import { spawnSync } from "node:child_process";
 import { errorMessage } from "@infraweaver-io/core/errors";
-import {
-  SPAWN_ACTIVITY_TIMEOUT_CODE,
-  SPAWN_TIMEOUT_CODE,
-  SpawnTimeoutError,
-  spawn,
-} from "@infraweaver-io/sandbox/subprocess";
+import { filterEnv, resolveEnv } from "@infraweaver-io/core/secrets";
+import { spawn } from "@infraweaver-io/sandbox/subprocess";
+import type { ShellPermission } from "#app/external";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
+import { capOutput, runSandboxed } from "#app/mcp/shell";
 import { log } from "#app/utils/cli";
 
 export interface ExecuteLifecycleHookParams {
   event: string;
   script: string | null;
+  /**
+   * the repo's shell permission, which decides the hook's environment on the
+   * same terms as the `shell` tool: `enabled` inherits the process env minus
+   * secret-bearing names, anything else gets the default-deny allowlist (safe
+   * set + the repo's env allowlist).
+   *
+   * hooks are maintainer-authored, but the code they invoke is not — after
+   * `checkout_pr` on a fork PR, a `prepushScript` of `pnpm test` runs the
+   * contributor's script and test files. so the hook is treated as untrusted
+   * execution and gets the same sandbox + env scrub as `shell`.
+   */
+  shell: ShellPermission;
   /**
    * when true, after the hook runs (success or failure), discard tracked-file
    * mods so the agent doesn't see hook-generated drift (e.g. `pnpm install`
@@ -25,8 +36,8 @@ export interface ExecuteLifecycleHookParams {
   normalizeWorkingTreeAfter?: boolean;
 }
 
-/** structured failure info — `output` on the `exit` variant is trimmed
- * stderr, falling back to stdout when stderr is empty. */
+/** structured failure info — `output` on the `exit` variant is the hook's
+ * trimmed stdout followed by its stderr, capped like the shell tool's. */
 export type LifecycleHookFailure =
   | { kind: "exit"; exitCode: number; output: string }
   | { kind: "timeout" }
@@ -83,6 +94,9 @@ export async function executeLifecycleHook(
 
   log.info(`» executing ${params.event} lifecycle hook...`);
 
+  // resolve git now, while no hook has run yet — see `resolveTrustedGit`.
+  resolveTrustedGit();
+
   // snapshot tracked-file mods BEFORE the hook runs so we can distinguish
   // hook-generated drift from pre-existing work. both hook windows should
   // start clean in normal operation (setup runs before any working-tree
@@ -102,53 +116,63 @@ export async function executeLifecycleHook(
   // delta is that we don't return tracked drift to the agent.
   let result: LifecycleHookResult;
   try {
+    // `spawnShell` throws outright when CI offers no PID-namespace isolation,
+    // so the soft-fail contract has to cover the spawn itself, not just a
+    // non-zero exit — otherwise an unsandboxable self-hosted runner turns a
+    // best-effort hook into a dead run.
+    let sandboxed: Awaited<ReturnType<typeof runSandboxed>>;
     try {
-      const spawnResult = await spawn({
-        cmd: "bash",
-        args: ["-c", params.script],
-        env: process.env,
+      sandboxed = await runSandboxed({
+        command: params.script,
+        env: resolveEnv(params.shell === "enabled" ? "inherit" : "restricted"),
+        cwd: process.cwd(),
         timeout: LIFECYCLE_HOOK_TIMEOUT_MS,
-        activityTimeout: 0,
         onStdout: (chunk) => process.stdout.write(chunk),
         onStderr: (chunk) => process.stderr.write(chunk),
       });
-
-      if (spawnResult.exitCode !== 0) {
-        const output = (spawnResult.stderr || spawnResult.stdout).trim();
-        result = {
-          failure: { kind: "exit", output, exitCode: spawnResult.exitCode },
-          warning:
-            `lifecycle hook '${params.event}' failed with exit code ${spawnResult.exitCode}. ` +
-            `output: ${output || "(empty)"}. ` +
-            `retry the operation if the failure looks flaky (network blips, transient rate limits). ` +
-            `do NOT retry if the script is broken (missing commands, syntax errors) or the error is persistent.`,
-        };
-      } else {
-        log.info(`» ${params.event} lifecycle hook completed successfully`);
-        result = {};
-      }
     } catch (err) {
-      const isTimeout =
-        err instanceof SpawnTimeoutError &&
-        (err.code === SPAWN_TIMEOUT_CODE || err.code === SPAWN_ACTIVITY_TIMEOUT_CODE);
-      if (isTimeout) {
-        const minutes = Math.round(LIFECYCLE_HOOK_TIMEOUT_MS / 60000);
-        result = {
-          failure: { kind: "timeout" },
-          warning:
-            `lifecycle hook '${params.event}' timed out after ${minutes}min. ` +
-            `do NOT retry — the script is likely hung or doing too much work. ` +
-            `ask the repo owner to simplify the hook (e.g. move long-running work out of the hook, add caching, or split it).`,
-        };
-      } else {
-        const msg = errorMessage(err);
-        result = {
-          failure: { kind: "spawn", spawnError: msg },
-          warning:
-            `lifecycle hook '${params.event}' failed to spawn: ${msg}. ` +
-            `this is likely a transient failure — retry the operation.`,
-        };
-      }
+      const msg = errorMessage(err);
+      return {
+        failure: { kind: "spawn", spawnError: msg },
+        warning: `lifecycle hook '${params.event}' could not be sandboxed, so it did not run: ${msg}`,
+      };
+    }
+
+    if (sandboxed.timedOut) {
+      const minutes = Math.round(LIFECYCLE_HOOK_TIMEOUT_MS / 60000);
+      result = {
+        failure: { kind: "timeout" },
+        warning:
+          `lifecycle hook '${params.event}' timed out after ${minutes}min. ` +
+          `do NOT retry — the script is likely hung or doing too much work. ` +
+          `ask the repo owner to simplify the hook (e.g. move long-running work out of the hook, add caching, or split it).`,
+      };
+    } else if (sandboxed.exitCode === -1) {
+      // runSandboxed reports -1 when the process never produced an exit code
+      // (a spawn error); no real process exits with that value.
+      const spawnError = sandboxed.output.trim() || "the process reported no exit code";
+      result = {
+        failure: { kind: "spawn", spawnError },
+        warning:
+          `lifecycle hook '${params.event}' failed to spawn: ${spawnError}. ` +
+          `this is likely a transient failure — retry the operation.`,
+      };
+    } else if (sandboxed.exitCode !== 0) {
+      // the capture buffer retains megabytes; `describeSetupFailure` inlines
+      // this into the agent prompt, so cap it the same way the shell tool does.
+      const output = capOutput(sandboxed.output.trim());
+      result = {
+        failure: { kind: "exit", output, exitCode: sandboxed.exitCode },
+        warning:
+          `lifecycle hook '${params.event}' failed with exit code ${sandboxed.exitCode}. ` +
+          `output: ${output || "(empty)"}. ` +
+          `retry the operation if the failure looks flaky (network blips, transient rate limits). ` +
+          `do NOT retry if the script is broken (missing commands, syntax errors) or the error is persistent. ` +
+          `if it failed on a missing environment variable, the repo's env allowlist has to name it — hooks run with the same filtered env as the shell tool.`,
+      };
+    } else {
+      log.info(`» ${params.event} lifecycle hook completed successfully`);
+      result = {};
     }
   } finally {
     if (params.normalizeWorkingTreeAfter) {
@@ -184,8 +208,35 @@ async function normalizeWorkingTreeAfterHook(params: {
   log.info(`» discarded ${trackedCount} tracked changes from ${params.event} hook`);
 }
 
+/**
+ * absolute `git`, resolved BEFORE any hook has run and memoized for the process.
+ *
+ * normalization spawns git immediately after untrusted hook code, outside the
+ * sandbox. resolving the bare name at that point runs whatever is first on
+ * `PATH` — and writable dirs sit there: the corepack shim dir
+ * (`utils/setup/packageManager.ts` prepends it), and on a GitHub-hosted runner
+ * the agent's own node bin dir. so the defense is timing, not path hygiene:
+ * resolve while nothing is planted yet.
+ */
+let trustedGit: string | undefined;
+function resolveTrustedGit(): string {
+  if (trustedGit) return trustedGit;
+  const resolved = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf-8" });
+  trustedGit = resolved.stdout?.trim() || "git";
+  return trustedGit;
+}
+
+/**
+ * the filtered env is the second lock: even if resolution were beaten, a
+ * substituted binary gets no secrets.
+ */
 async function runGit(args: string[]): Promise<string> {
-  const result = await spawn({ cmd: "git", args, env: process.env, activityTimeout: 0 });
+  const result = await spawn({
+    cmd: resolveTrustedGit(),
+    args,
+    env: filterEnv(),
+    activityTimeout: 0,
+  });
   if (result.exitCode !== 0) {
     throw new Error(
       `git ${args.join(" ")} failed (exit ${result.exitCode}): ${result.stderr.trim() || "(no stderr)"}`,

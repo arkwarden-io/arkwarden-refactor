@@ -132,6 +132,7 @@ export async function buildToolContext(params: {
   const setupHook = await executeLifecycleHook({
     event: "setup",
     script: runContext.repoSettings.setupScript,
+    shell: payload.shell,
     normalizeWorkingTreeAfter: true,
   });
   if (setupHook.warning) {

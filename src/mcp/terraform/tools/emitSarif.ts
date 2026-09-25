@@ -6,7 +6,9 @@ import { SARIF_FILE } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
+import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { type Severity, skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
@@ -43,7 +45,10 @@ export function TerraformEmitSarifTool(ctx: LocalToolContext) {
       // scanned. Sharing the pipeline also puts this call on the scanner cache.
       const { cwd, concerns, suppressed } = await runAssessmentPipeline(ctx, threshold);
       const suppressedCount = suppressed.length;
-      const report = buildSarifReport(concerns);
+      const report = buildSarifReport(concerns, {
+        lineageOf: lineageResolver(repoFileReader(cwd)),
+        resolved: loadResolvedLedger(cwd),
+      });
       // SECURITY: confine the agent-supplied output_path to the workspace so it
       // can't be used to clobber arbitrary files on the runner (the action
       // process runs outside the shell sandbox). Computed BEFORE the try so an

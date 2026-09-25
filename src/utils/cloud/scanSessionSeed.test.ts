@@ -96,6 +96,22 @@ describe("seedScanSessionLibraries", () => {
     expect(scanSessionOf(state).policyRules).toEqual(policyRules);
   });
 
+  it("seeds null — unknown, not empty — when the Cloud did not answer", () => {
+    const state = toolState();
+    seedScanSessionLibraries({
+      toolState: state,
+      payload: payload({ fixMemory: false }),
+      runContext: {
+        provenFixes: [],
+        noiseProfile: [],
+        provenTransforms: [],
+        policyRules: [],
+        policyRulesUnavailable: true,
+      } as never,
+    });
+    expect(scanSessionOf(state).policyRules).toBeNull();
+  });
+
   it("leaves an OSS run with empty (not missing) fleet libraries", () => {
     // An unentitled run gets nothing from Cloud. The two non-opt-in libraries must
     // still be SET to empty rather than left undefined, so the ranking code has one

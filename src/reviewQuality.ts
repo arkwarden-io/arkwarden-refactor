@@ -98,7 +98,7 @@ export const FINDING_VERIFICATION_PASS = `**Adversarial verification — require
    Gate on what comes back:
    - \`refuted\` at confidence ≥ 7 → suppress the finding and record it for the audit trail.
    - \`uncertain\`, or \`refuted\` at lower confidence → re-read the decisive code yourself; either downgrade to ℹ️ with the uncertainty stated, or suppress. Do not post it at 🚨/⚠️.
-   - \`confirmed\` → post it; fold the verifier's justification into the comment's technical-details block when it adds evidence.
+   - \`confirmed\` → post it with an \`audit\` on its inline comment (the \`create_pull_request_review\` parameter lists every field): the \`coherence\` verdicts and \`exposure_path\` come from the verifier's justification, and \`impact\` / \`likelihood\` / \`exposure\` / \`caps\` from what the code shows the attacker GAINS over what they could already do. The tool computes the severity from those; fold the verifier's justification into the comment's technical-details block when it adds evidence.
    - errored / timed out / nothing usable → retry once; if it still fails, KEEP the finding and add \`verification unavailable\` to its technical details. Fail open: a broken verifier must never silently swallow a true positive, and must never block the review.
 
    Suppressed findings are recorded, never silently deleted — list every one in the \`Suppressed findings\` block at the bottom of the review body (shape defined in the format below): severity, \`file:line\`, the claim in a few words, the refutation in a few words. An unaudited filter eats true positives invisibly; the audit trail is what lets a human catch the filter being wrong.`;

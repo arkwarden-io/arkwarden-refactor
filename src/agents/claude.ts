@@ -29,6 +29,7 @@ import {
   BEDROCK_MODEL_ID_ENV,
   isBedrockAnthropicId,
   isVertexAnthropicId,
+  modelAliases,
   VERTEX_MODEL_ID_ENV,
 } from "@infraweaver-io/models/catalog";
 import { CostQuotaExceededError, type RunCostQuota } from "@infraweaver-io/models/costQuota";
@@ -1392,13 +1393,30 @@ function installManagedSettings(params: ManagedSettingsParams): void {
 
 // ── agent ───────────────────────────────────────────────────────────────────────
 
+/**
+ * The Anthropic model a claude-code run falls back to when nothing resolved
+ * one — the mirror of `autoSelectModel` on the opencode side. `resolveAgent`
+ * routes here for an account whose only Anthropic credential is a subscription
+ * or gateway token and whose model was never pinned; without a pick the CLI
+ * would quietly choose its own and the run would report no model at all.
+ */
+function autoSelectClaudeModel(): string | undefined {
+  return modelAliases.find(
+    (a) => a.provider === "anthropic" && a.preferred && !a.hidden && !a.fallback && !a.routing,
+  )?.resolve;
+}
+
 export const claude = agent({
   name: "claude",
   install: installClaudeCli,
   run: async (ctx) => {
     const cliPath = await installClaudeCli();
 
-    const specifier = ctx.resolvedModel;
+    const specifier = ctx.resolvedModel ?? autoSelectClaudeModel();
+    // mirror opencode's writeback: the caller could not know the fallback
+    // pick, so `toolState.model` (footers + the persisted run model) would
+    // otherwise report nothing for these runs.
+    if (specifier) ctx.toolState.model = specifier;
     // claude-code on Bedrock takes the bare AWS model ID — no provider prefix
     // to strip, since the ID is already in `provider.model` form (e.g.
     // `eu.anthropic.claude-opus-4-7`). detect via the env-var sentinel: if

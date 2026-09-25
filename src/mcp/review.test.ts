@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 // Unwrap the ToolResult envelope so the CreatePullRequestReviewTool tests can
 // assert on the raw object the tool returns (and see thrown errors as
@@ -898,6 +901,117 @@ describe("CreatePullRequestReviewTool", () => {
     const submitted = submitReview.mock.calls[0]?.[0] as { body: string };
     expect(submitted.body).toContain("**Note:** 1 inline comment(s) dropped");
     expect(createReview.mock.calls[0]?.[0]).toMatchObject({ comments: [] });
+  });
+
+  describe("pre-post finding audit", () => {
+    // the audit checks citations against the checkout, which `resolveRepoRoot`
+    // finds through GITHUB_WORKSPACE — a 12-line src/foo.ts covers the patch.
+    let workspace: string;
+    beforeAll(() => {
+      workspace = mkdtempSync(join(tmpdir(), "review-audit-"));
+      mkdirSync(join(workspace, "src"));
+      writeFileSync(
+        join(workspace, "src/foo.ts"),
+        Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n"),
+      );
+      vi.stubEnv("GITHUB_WORKSPACE", workspace);
+    });
+    afterAll(() => {
+      vi.unstubAllEnvs();
+      rmSync(workspace, { recursive: true, force: true });
+    });
+
+    const coherent = {
+      cited_code_exists: "pass",
+      exposure_path: "pass",
+      not_mitigated_elsewhere: "pass",
+      config_reachable: "pass",
+    };
+    const audit = (over: Record<string, unknown> = {}) => ({
+      coherence: coherent,
+      exposure_path: "reachable from the VPC",
+      impact: 2,
+      likelihood: 2,
+      exposure: "internal",
+      ...over,
+    });
+
+    function setup() {
+      const createReview = vi.fn().mockResolvedValue({ data: { id: 90 } });
+      const submitReview = vi.fn().mockResolvedValue(reviewResponse(90));
+      const ctx = makeCtx({
+        toolState: snapshotState(),
+        octokit: { rest: { pulls: { createReview, submitReview } } },
+      });
+      return { ctx, createReview, submitReview };
+    }
+
+    it("nudges once for an unaudited 🚨 comment, then posts it as written", async () => {
+      const { ctx, createReview } = setup();
+      const params = {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        body: "> [!IMPORTANT] one finding",
+        comments: [{ path: "src/foo.ts", line: 11, body: "🚨 unverified claim" }],
+      };
+      await expect(runTool(CreatePullRequestReviewTool(ctx), params)).rejects.toThrow(
+        /finding audit pre-flight: 1 🚨\/⚠️ comment\(s\) carry no `audit`/,
+      );
+      expect(createReview).not.toHaveBeenCalled();
+
+      await runTool(CreatePullRequestReviewTool(ctx), params);
+      const posted = createReview.mock.calls[0]?.[0] as { comments: { body: string }[] };
+      expect(posted.comments[0]?.body).toBe("🚨 unverified claim");
+    });
+
+    it("recalibrates an audited finding and withholds an incoherent one into the body", async () => {
+      const { ctx, createReview, submitReview } = setup();
+      const result = await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        body: "> [!IMPORTANT] two findings",
+        comments: [
+          { path: "src/foo.ts", line: 11, body: "🚨 inflated", audit: audit() },
+          {
+            path: "src/foo.ts",
+            line: 12,
+            body: "🚨 already mitigated",
+            audit: audit({ coherence: { ...coherent, not_mitigated_elsewhere: "fail" } }),
+          },
+        ],
+      });
+
+      const posted = createReview.mock.calls[0]?.[0] as { comments: { body: string }[] };
+      // (2 + 2) × 0.8 = 3.2 → medium
+      expect(posted.comments.map((c) => c.body)).toEqual(["⚠️ inflated"]);
+      const submitted = submitReview.mock.calls[0]?.[0] as { body: string };
+      expect(submitted.body).toContain("Withheld by the pre-post audit (1)");
+      expect(submitted.body).toContain("`src/foo.ts:12`");
+      expect(result.findingAudit).toMatchObject({
+        withheld: [{ path: "src/foo.ts", line: 12 }],
+        calibrated: [{ path: "src/foo.ts", line: 11, severity: "medium", claimed: "🚨" }],
+      });
+    });
+
+    it("downgrades REQUEST_CHANGES when every finding backing it was withheld", async () => {
+      const { ctx, submitReview } = setup();
+      await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        request_changes: true,
+        body: "> [!CAUTION] blocking",
+        comments: [
+          {
+            path: "src/foo.ts",
+            line: 11,
+            body: "🚨 wrong",
+            audit: audit({ coherence: { ...coherent, config_reachable: "fail" } }),
+          },
+        ],
+      });
+      const submitted = submitReview.mock.calls[0]?.[0] as { event: string };
+      expect(submitted.event).toBe("COMMENT");
+    });
   });
 
   describe("diff coverage on the submission", () => {

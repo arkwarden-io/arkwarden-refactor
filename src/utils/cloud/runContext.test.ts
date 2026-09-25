@@ -105,6 +105,21 @@ describe("fetchRunContext — Cloud auth hint", () => {
     expect((await fetchWith("nonsense")).policyRules).toEqual([]);
   });
 
+  it("marks the org's rules UNKNOWN when a configured Cloud fails, but not on an auth rejection", async () => {
+    // a 5xx / network failure hides rules that exist; a 401 is an unauthenticated
+    // (pure OSS) run, which has none.
+    const fetchStatus = async (status: number) => {
+      apiFetchMock.mockResolvedValue({ ok: false, status, json: async () => null });
+      return fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
+    };
+    expect((await fetchStatus(503)).policyRulesUnavailable).toBe(true);
+    expect((await fetchStatus(401)).policyRulesUnavailable).toBeUndefined();
+
+    apiFetchMock.mockRejectedValue(new Error("ECONNRESET"));
+    const failed = await fetchRunContext({ token: "t", repoContext, oidcToken: "eyJ.jwt" });
+    expect(failed.policyRulesUnavailable).toBe(true);
+  });
+
   it("surfaces Cloud-managed module credentials when present", async () => {
     apiFetchMock.mockResolvedValue({
       ok: true,

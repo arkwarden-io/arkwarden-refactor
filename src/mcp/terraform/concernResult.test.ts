@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { type Concern, concernKeyOf, SEVERITY_RANK } from "#app/mcp/terraform/types";
 
 function concern(overrides: Partial<Concern> = {}): Concern {
@@ -149,6 +150,51 @@ describe("buildConcernResult", () => {
       expect(result.bySeverity).toEqual({ high: 2, low: 1 });
       // one group per file (a.tf, b.tf)
       expect(result.groups).toHaveLength(2);
+    });
+  });
+});
+
+describe("buildConcernResult — seed caps and priority", () => {
+  it("caps the active set but keeps the capped concerns in the verify baseline", () => {
+    withTmpCwd((cwd) => {
+      const ctx = fakeCtx();
+      const raw = Array.from({ length: 4 }, (_, i) =>
+        concern({ id: `n${i}`, rule_id: "trivy:NOISY", location: { file: `f${i}.tf`, line: 1 } }),
+      );
+      const result = buildConcernResult(ctx, raw, {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file",
+        autonomyThreshold: "high",
+        seedCaps: { maxPerRule: 2, maxTotal: 50 },
+      });
+      expect(result.active).toHaveLength(2);
+      expect(result.groups).toHaveLength(2);
+      expect(result.capped?.cappedByRule).toEqual({ "trivy:NOISY": 2 });
+      // a capped concern the re-scan still sees must not read as a regression
+      expect(scanSessionOf(ctx.toolState).baselineConcernIds).toHaveLength(4);
+    });
+  });
+
+  it("labels groups with a priority band only when signals are supplied", () => {
+    withTmpCwd((cwd) => {
+      const raw = [concern({ id: "a", location: { file: "a.tf", line: 1 } })];
+      const opts = {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file" as const,
+        autonomyThreshold: "high" as const,
+      };
+      expect(buildConcernResult(fakeCtx(), raw, opts).groups[0]?.priority).toBeUndefined();
+      const withSignals = buildConcernResult(fakeCtx(), raw, {
+        ...opts,
+        priority: {
+          reintroducedKeys: new Set(),
+          baselineKeys: null,
+          changedFiles: new Set(["a.tf"]),
+        },
+      });
+      expect(withSignals.groups[0]?.priority).toBe("changed-new");
     });
   });
 });

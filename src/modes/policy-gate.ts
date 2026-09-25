@@ -21,7 +21,8 @@ This mode is **read-only** — a policy-as-code gate, the conftest/OPA companion
 
 5. **report + gate**:
    - call \`${t("report_progress")}\` once with the verdict: **PASS** (no failures), **FAIL** (list each \`failures\` entry — the policy, the resource, the message), or **INCONCLUSIVE** (conftest / plan / policy dir absent — say which).
-   - the enforceable verdict is NOT yours to emit: the engine computed the \`policy-gate\` action output (pass / fail / inconclusive) from the same Rego and the org's approved Cloud rules before you started, and a workflow fails the check on that. Your report explains it; if your reading of \`policy_check\` disagrees with it, say so plainly rather than overriding it.
+   - the enforceable verdict is NOT yours to emit: the engine computed the \`policy-gate\` action output (pass / fail / inconclusive) from the base branch's Rego and the org's approved Cloud rules before you started, and a workflow fails the check on that. Your report explains it; if your reading of \`policy_check\` disagrees with it, say so plainly rather than overriding it.
+   - when \`${t("set_output")}\` is available (the workflow passed an \`output_schema\`), still emit the structured result it asks for (e.g. \`{ "passed": <bool>, "violations": <n>, "inconclusive": <bool> }\`) from your \`policy_check\` reading — older workflows require it, and the run fails without it. It is informational; \`policy-gate\` is the verdict.
 
 6. **guardrails**: never modify \`*.tf\`/\`*.tfvars\`, never push, never open a PR or issue. The verdict is the only deliverable.`,
   };

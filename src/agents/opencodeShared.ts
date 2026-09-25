@@ -3,11 +3,11 @@
 // Kept as a separate module so this config surface stays unit-testable in
 // isolation (see `./opencodeShared.test.ts`).
 
-import { getModelEnvVars, modelAliases } from "@infraweaver-io/models/catalog";
+import { modelAliases } from "@infraweaver-io/models/catalog";
 import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 import { deriveSubagentModels } from "#app/agents/subagentModels";
 import { PRIMARY_DOMAIN, PRODUCT_NAME } from "#app/brand";
-import { getAuthorizedModels } from "#app/utils/agent/openCodeModels";
+import { getAuthorizedModels, getOpenCodeEnvVars } from "#app/utils/agent/openCodeModels";
 import { log } from "#app/utils/cli";
 import { installFromNpmTarball } from "#app/utils/setup/install";
 import { getDevDependencyVersion } from "#app/utils/setup/version";
@@ -30,6 +30,55 @@ export type OpenCodeConfig = {
  * Gemini alias to `thinkingLevel: "high"`. Sourced from the model registry so
  * adding/renaming a Google alias in `action/models.ts` flows through automatically.
  */
+/**
+ * Providers whose endpoint a BYOK run can re-point at a customer gateway, and
+ * the env var that does it. Deliberately a short explicit map: `openai-compatible`
+ * already owns its endpoint, and Bedrock/Vertex authenticate against a cloud SDK
+ * rather than a URL. models.dev declares no base-URL env var for either of
+ * these, so nothing reads them on opencode's side on its own.
+ */
+const PROVIDER_GATEWAY_URL_ENV: Record<string, string> = {
+  anthropic: "ANTHROPIC_BASE_URL",
+  openai: "OPENAI_BASE_URL",
+};
+
+/**
+ * What each opencode SDK joins onto `options.baseURL`, reconciled against the
+ * env var's own convention. `@ai-sdk/anthropic` posts to `${baseURL}/messages`,
+ * but `ANTHROPIC_BASE_URL` is a bare host (claude-code and Anthropic's SDKs
+ * append `/v1/messages` themselves), so the `/v1` is restored here or the
+ * gateway answers 404. `@ai-sdk/openai` posts to `${baseURL}/responses`, which
+ * the `/v1`-inclusive `OPENAI_BASE_URL` convention already satisfies.
+ */
+const OPENCODE_GATEWAY_PATH: Record<string, string> = { anthropic: "/v1" };
+
+/**
+ * Customer-gateway block for OPENCODE_CONFIG_CONTENT. opencode resolves a
+ * provider's endpoint as `options.baseURL ?? model.api.url`, so a config
+ * override is the only lever that re-points one. Declares no `npm` and no
+ * models: the native provider and its catalog metadata stay as they are, and
+ * only the host changes. `{}` when unset so the caller can spread it
+ * unconditionally.
+ *
+ * `anthropic/*` normally never reaches opencode — `resolveAgent` routes it to
+ * claude-code, which reads ANTHROPIC_BASE_URL natively — but keying off the
+ * model rather than the harness keeps it right under `INFRAWEAVER_AGENT=opencode`.
+ */
+export function providerGatewayOverride(
+  model: string | undefined,
+): Record<string, { options: { baseURL: string } }> {
+  const slashIndex = model?.indexOf("/") ?? -1;
+  if (!model || slashIndex <= 0) return {};
+  const provider = model.slice(0, slashIndex);
+  const envVar = PROVIDER_GATEWAY_URL_ENV[provider];
+  // a trailing slash doubles up against the path opencode joins onto it
+  const gatewayUrl = envVar ? process.env[envVar]?.trim().replace(/\/$/, "") : undefined;
+  if (!gatewayUrl) return {};
+  return {
+    [provider]: { options: { baseURL: `${gatewayUrl}${OPENCODE_GATEWAY_PATH[provider] ?? ""}` } },
+  };
+}
+
 export function geminiHighThinkingOverrides(): Record<string, { options: object }> {
   return Object.fromEntries(
     modelAliases
@@ -112,7 +161,11 @@ export function autoSelectModel(): string | undefined {
   // already see we cannot serve.
   const selectable = modelAliases.filter((a) => !a.hidden && !a.fallback && !a.routing);
   const servable = selectable.filter((a) => {
-    const envVars = getModelEnvVars(a.resolve);
+    // `getOpenCodeEnvVars`, not `getModelEnvVars`: a Claude subscription token
+    // is an Anthropic credential but not one OPENCODE can present, so counting
+    // it here would pin a Claude model on a subscription-only account and hand
+    // it to a harness that dies on `Model not found`.
+    const envVars = getOpenCodeEnvVars(a.resolve);
     return envVars.length === 0 || envVars.some((name) => process.env[name]);
   });
   const pick = (list: typeof servable) => list.find((a) => a.preferred) ?? list[0];

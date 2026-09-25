@@ -11,10 +11,14 @@
  * check. Lower-severity findings are still reported (and counted) — just not
  * gated — matching the Checkov/tfsec "baseline + severity gate" convention.
  *
- * Pure module (the file read lives in `loadBaseline`); the gate evaluation is
- * fully unit-testable.
+ * `infraweaver assess --write-baseline` writes the file. Each write also keeps a
+ * resolved ledger: keys an earlier baseline accepted and a later scan no longer
+ * found, so a finding the team fixed is named as reintroduced if it returns.
+ *
+ * Pure apart from `loadBaseline*` / `loadResolvedLedger` / `writeBaseline`,
+ * which are the only file access; the gate evaluation is fully unit-testable.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BASELINE_FILE } from "#app/brand";
 import { type Concern, concernKeyOf, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
@@ -31,12 +35,148 @@ export interface BaselineFile {
   created?: string;
   /** line-independent concern keys (see `concernKeyOf`) present at baseline time. */
   keys: string[];
+  /**
+   * The resolved ledger: keys an EARLIER baseline accepted that a later one no
+   * longer saw, with the date that write first noticed. A finding whose key is
+   * here is reported as reintroduced (see `lineage.ts`). Optional and additive:
+   * a file without it is the same version, and older readers ignore it.
+   */
+  resolved?: ResolvedEntry[];
+  /**
+   * What each accepted key stands for. A key is a hash, so without this the
+   * ledger could say THAT something was fixed but never WHAT — and an advisory
+   * that cannot name the rule cannot warn anyone off reintroducing it.
+   */
+  index?: Record<string, FindingRef>;
 }
 
-/** The serialized baseline for the current concern set (what a `--write-baseline` emits). */
+interface FindingRef {
+  rule_id: string;
+  file: string;
+}
+
+interface ResolvedEntry extends Partial<FindingRef> {
+  key: string;
+  /** ISO date of the baseline write that first found the key gone. */
+  resolved_at: string;
+}
+
+/** The serialized baseline for the current concern set, with no ledger. */
 export function serializeBaseline(concerns: Concern[], created: string): BaselineFile {
   const keys = Array.from(new Set(concerns.map((c) => concernKeyOf(c)))).sort();
   return { version: 1, created, keys };
+}
+
+/**
+ * The next baseline, carrying the resolved ledger forward from `previous`.
+ *
+ * - a key the previous baseline accepted and this scan no longer has is
+ *   resolved as of `created`;
+ * - a ledger entry keeps its ORIGINAL date, so re-writing the baseline never
+ *   makes an old fix look recent;
+ * - a ledger key that is present again leaves the ledger: the author is
+ *   re-accepting it into `keys` with this write, and a finding cannot be both
+ *   accepted and reported as having returned.
+ */
+export function nextBaseline(
+  concerns: Concern[],
+  previous: BaselineFile | null,
+  created: string,
+): BaselineFile {
+  const next = serializeBaseline(concerns, created);
+  const current = new Set(next.keys);
+  const index: Record<string, FindingRef> = {};
+  for (const c of concerns) {
+    index[concernKeyOf(c)] ??= { rule_id: c.rule_id, file: c.location.file };
+  }
+  const resolved = new Map<string, ResolvedEntry>();
+  for (const entry of previous?.resolved ?? []) {
+    if (!current.has(entry.key) && !resolved.has(entry.key)) resolved.set(entry.key, entry);
+  }
+  for (const key of previous?.keys ?? []) {
+    if (!current.has(key) && !resolved.has(key)) {
+      resolved.set(key, { key, resolved_at: created, ...previous?.index?.[key] });
+    }
+  }
+  const sortedIndex = Object.fromEntries(
+    Object.entries(index).sort(([a], [b]) => a.localeCompare(b)),
+  );
+  return {
+    ...next,
+    ...(Object.keys(sortedIndex).length > 0 ? { index: sortedIndex } : {}),
+    ...(resolved.size > 0
+      ? { resolved: [...resolved.values()].sort((a, b) => a.key.localeCompare(b.key)) }
+      : {}),
+  };
+}
+
+/** Parse the whole baseline document; null when malformed. Tolerant of a
+ *  malformed `resolved` list, which degrades to empty rather than rejecting
+ *  the keys the gate depends on. */
+export function parseBaselineFile(raw: string): BaselineFile | null {
+  const keys = parseBaseline(raw);
+  if (!keys) return null;
+  const doc = JSON.parse(raw) as { created?: unknown; resolved?: unknown; index?: unknown };
+  const resolved = Array.isArray(doc.resolved)
+    ? doc.resolved.flatMap((e: unknown): ResolvedEntry[] => {
+        if (!e || typeof e !== "object") return [];
+        const { key, resolved_at, rule_id, file } = e as Record<string, unknown>;
+        if (typeof key !== "string" || typeof resolved_at !== "string") return [];
+        return [
+          {
+            key,
+            resolved_at,
+            ...(typeof rule_id === "string" ? { rule_id } : {}),
+            ...(typeof file === "string" ? { file } : {}),
+          },
+        ];
+      })
+    : [];
+  const index: Record<string, FindingRef> = {};
+  if (doc.index && typeof doc.index === "object" && !Array.isArray(doc.index)) {
+    for (const [key, ref] of Object.entries(doc.index)) {
+      const { rule_id, file } = (ref ?? {}) as Record<string, unknown>;
+      if (typeof rule_id === "string" && typeof file === "string") index[key] = { rule_id, file };
+    }
+  }
+  return {
+    version: 1,
+    ...(typeof doc.created === "string" ? { created: doc.created } : {}),
+    keys: [...keys],
+    ...(resolved.length > 0 ? { resolved } : {}),
+    ...(Object.keys(index).length > 0 ? { index } : {}),
+  };
+}
+
+/** The whole baseline document under `cwd`; null when absent or malformed. */
+export function loadBaselineFile(cwd: string | undefined): BaselineFile | null {
+  try {
+    return parseBaselineFile(readFileSync(join(cwd ?? process.cwd(), BASELINE_FILENAME), "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Write the baseline for `concerns` under `cwd`, carrying the resolved ledger
+ * forward from the file already there (see `nextBaseline`). An unreadable or
+ * malformed existing file is treated as absent: its ledger cannot be recovered,
+ * and refusing to write would leave the repo with no baseline at all.
+ */
+export function writeBaseline(cwd: string, concerns: Concern[], created: string): BaselineFile {
+  const next = nextBaseline(concerns, loadBaselineFile(cwd), created);
+  writeFileSync(join(cwd, BASELINE_FILENAME), `${JSON.stringify(next, null, 2)}\n`, "utf-8");
+  return next;
+}
+
+/**
+ * The resolved ledger as `key → resolved_at`, read from this checkout's
+ * baseline. Empty when there is no baseline or no ledger. Head copy on purpose:
+ * unlike the gate, nothing is decided on it — a PR that edits the ledger can
+ * only change what is LABELLED reintroduced, never what fails the build.
+ */
+export function loadResolvedLedger(cwd: string | undefined): Map<string, string> {
+  return new Map((loadBaselineFile(cwd)?.resolved ?? []).map((e) => [e.key, e.resolved_at]));
 }
 
 /** Parse baseline JSON into a key set; tolerant of a malformed/old file (→ null). */

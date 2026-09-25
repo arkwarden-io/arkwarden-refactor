@@ -85,7 +85,7 @@ function recordingConftest() {
   return { conftest, seen };
 }
 
-const PLAN = JSON.stringify({ resource_changes: [] });
+const PLAN = JSON.stringify({ format_version: "1.2", planned_values: {}, resource_changes: [] });
 
 describe("policy gate on a pull request — the Rego comes from the base ref", () => {
   it("applies the BASE policy when the PR edits it", () => {
@@ -131,7 +131,7 @@ describe("policy gate on a pull request — the Rego comes from the base ref", (
 
 describe("policy gate — a plan JSON committed to the repository is not the workflow's plan", () => {
   it("ignores a committed plan.json and judges the configuration instead", () => {
-    const passingPlan = JSON.stringify({ resource_changes: [] });
+    const passingPlan = PLAN;
     const cwd = prRepo({}, { "main.tf": sse("b", "AES256"), "plan.json": passingPlan });
     const gate = evaluatePolicyGate(cwd, [RULE], { baseRef: "main" });
     expect(gate?.cloudSource).toBe("static");
@@ -230,5 +230,49 @@ describe("loadBaselineForRun — the findings baseline comes from the base ref",
   it("uses this ref's copy on a non-PR run", () => {
     const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
     expect(loadBaselineForRun(cwd, undefined)).toEqual({ keys: new Set(["k1"]) });
+  });
+});
+
+describe("policy gate on a pull request — values that live outside the changed block", () => {
+  const byVar = sse("b", "X").replace('"X"', "var.algorithm");
+  const variable = (d: string) => `variable "algorithm" {\n  default = "${d}"\n}\n`;
+
+  it("is inconclusive when only the variable feeding an unchanged block changed", () => {
+    const cwd = prRepo(
+      { "main.tf": byVar, "vars.tf": variable("aws:kms") },
+      { "vars.tf": variable("AES256") },
+    );
+    expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("inconclusive");
+  });
+
+  it("skips that block when the change touched no Terraform at all", () => {
+    const cwd = prRepo(
+      { "main.tf": byVar, "vars.tf": variable("aws:kms") },
+      { "README.md": "x\n" },
+    );
+    expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("pass");
+  });
+
+  it("is inconclusive for a registry module the change adds", () => {
+    const mod = 'module "b" {\n  source = "terraform-aws-modules/s3-bucket/aws"\n}\n';
+    const cwd = prRepo({ "main.tf": sse("ok", "aws:kms") }, { "mod.tf": mod });
+    expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("inconclusive");
+  });
+});
+
+describe("policy gate on a pull request — conftest's own config comes from the base ref", () => {
+  it("runs conftest beside the BASE conftest.toml, not the PR's", () => {
+    const cwd = prRepo(
+      { "policy/s3.rego": "package main\n", "conftest.toml": 'namespace = ["main"]\n' },
+      { "conftest.toml": 'namespace = ["nothing"]\n' },
+    );
+    writeFileSync(join(cwd, "plan.json"), PLAN);
+    let toml = "";
+    const conftest = vi.fn<typeof runConftest>((conftestCwd) => {
+      toml = readFileSync(join(conftestCwd, "conftest.toml"), "utf-8");
+      return { ok: true, result: { passed: true, failures: [], warnings: [], tested: 1 } };
+    });
+    evaluatePolicyGate(cwd, [], { baseRef: "main", tmpdir: cwd, conftest });
+    expect(toml).toBe('namespace = ["main"]\n');
   });
 });

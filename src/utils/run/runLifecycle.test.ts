@@ -23,7 +23,7 @@ import type { AgentResult } from "#app/agents/shared";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
-import { evaluateGate, loadBaselineForRun } from "#app/mcp/terraform/baseline";
+import { evaluateGate } from "#app/mcp/terraform/baseline";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import type { ToolState } from "#app/toolState";
 import { writeSummary } from "#app/utils/cli";
@@ -56,7 +56,6 @@ vi.mock("#app/utils/cli", () => ({
 }));
 vi.mock("#app/mcp/terraform/baseline", () => ({
   evaluateGate: vi.fn(() => ({ newConcerns: [], gating: [], pass: true, hasBaseline: false })),
-  loadBaselineForRun: vi.fn(() => ({ keys: null })),
 }));
 vi.mock("#app/mcp/crosswalk", () => ({ requiredControlViolations: vi.fn(() => []) }));
 vi.mock("#app/mcp/terraform/findings", () => ({
@@ -384,20 +383,26 @@ describe("finalizeSuccessRun — findings outputs", () => {
     expect(outputValue("findings-gate")).toBe("pass");
   });
 
-  it("evaluates the gate against the baseline, not the raw finding list", async () => {
+  it("evaluates the gate against the baseline resolved with the gate scan", async () => {
+    // not re-read at end of run: by then the agent may have changed the tree.
+    const keys = new Set(["k1"]);
+    await finalizeSuccessRun(finalizeInput(scanned([concern("a")], { gateBaseline: { keys } })));
+    expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), keys);
+  });
+
+  it("gates with no baseline (every finding new) when none was resolved", async () => {
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
-    expect(loadBaselineForRun).toHaveBeenCalledTimes(1);
     expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), null);
   });
 
-  it("defers to an agent-emitted SARIF instead of overwriting it", async () => {
-    // The agent may have emitted at a lower threshold or a custom path;
-    // rewriting it would silently discard that.
+  it("points findings-sarif-path at the GATE's SARIF even when the agent emitted one", async () => {
+    // the agent's file reflects its own threshold and possibly-edited tree.
     await finalizeSuccessRun(
       finalizeInput(scanned([concern("a")], { emittedSarifPath: "/w/custom.sarif" })),
     );
-    expect(writeFile).not.toHaveBeenCalled();
-    expect(outputValue("findings-sarif-path")).toBe("/w/custom.sarif");
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(outputValue("findings-sarif-path")).not.toBe("/w/custom.sarif");
+    expect(outputValue("findings-sarif-path")).toMatch(/\.sarif$/);
   });
 
   it("annotates gating findings as errors and the rest as warnings", async () => {
@@ -437,7 +442,8 @@ describe("finalizeSuccessRun — findings outputs", () => {
     // The SARIF is the audit artifact; a waived finding still happened.
     const all = [concern("a"), concern("b", { suppression: { reason: "waived" } })];
     await finalizeSuccessRun(finalizeInput(scanned(all)));
-    expect(buildSarifReport).toHaveBeenCalledWith(all);
+    // no lineage or ledger captured with this gate scan, so no options either
+    expect(buildSarifReport).toHaveBeenCalledWith(all, {});
   });
 });
 

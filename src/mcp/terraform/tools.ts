@@ -2,6 +2,7 @@
 // schema, but nothing ever imported one through this barrel — a caller that
 // wants a schema imports the tool's own module. Keeping the barrel to the
 // factories keeps the unused-exports ratchet honest.
+export { TerraformAdviseTool } from "#app/mcp/terraform/tools/advise";
 export { PolicyAuthorTool } from "#app/mcp/terraform/tools/authorPolicy";
 export { ConsolidationCandidatesTool } from "#app/mcp/terraform/tools/consolidationCandidates";
 export { DetectPlanDriftTool } from "#app/mcp/terraform/tools/detectPlanDrift";

@@ -1,6 +1,8 @@
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
+import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { annotateConcerns } from "#app/mcp/terraform/concernResult";
+import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -59,11 +61,24 @@ export async function runGateScan(
  * Record the gate scan on the session. A failure leaves `gateConcerns` unset —
  * the outputs then read "not scanned", never a pass — and must not stop the run.
  */
-export async function captureGateScan(ctx: LocalToolContext): Promise<void> {
+export async function captureGateScan(
+  ctx: LocalToolContext,
+  scanners: ScanScanners = realScanners,
+): Promise<void> {
   try {
-    const concerns = await runGateScan(ctx);
+    const concerns = await runGateScan(ctx, scanners);
     if (!concerns) return;
-    scanSessionOf(ctx.toolState).gateConcerns = concerns;
+    const session = scanSessionOf(ctx.toolState);
+    // the baseline is part of the verdict, so it is resolved NOW too — from the
+    // tree and git state as invoked, before the agent can change either.
+    session.gateBaseline = loadBaselineForRun(
+      process.env.GITHUB_WORKSPACE ?? ctx.payload.cwd ?? process.cwd(),
+    );
+    const cwd = ctx.payload.cwd ?? process.cwd();
+    const lineageOf = lineageResolver(repoFileReader(cwd));
+    session.gateLineage = new Map(concerns.map((c) => [c.id, lineageOf(c)]));
+    session.gateResolved = loadResolvedLedger(cwd);
+    session.gateConcerns = concerns;
     const active = concerns.filter((c) => !c.suppression).length;
     log.info(`» findings gate: scanned ${active} concern(s) before the agent started`);
   } catch (error) {

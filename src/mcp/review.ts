@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   countLinesInRanges,
   getDiffCoverageBreakdown,
@@ -5,6 +6,7 @@ import {
 } from "@infraweaver-io/ci/diffCoverage";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { retry } from "@infraweaver-io/core/retry";
+import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
@@ -12,6 +14,13 @@ import { formatMcpToolRef } from "#app/external";
 import { chromeStrings } from "#app/i18n/scaffolding";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
+import {
+  auditComments,
+  auditReportOrUndefined,
+  claimsBlockingSeverity,
+  FindingAudit,
+  formatWithheldFindingsNote,
+} from "#app/mcp/findingAudit";
 import { formatReanchoredNote, patchLinesBySide, reanchorComments } from "#app/mcp/reviewAnchor";
 import { listOpenInfraweaverThreads, type OpenInfraweaverThread } from "#app/mcp/reviewComments";
 import {
@@ -22,6 +31,7 @@ import {
 } from "#app/mcp/reviewDedup";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
+import { resolveRepoRoot } from "#app/mcp/shell";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl } from "#app/utils/cloud/apiUrl";
@@ -435,6 +445,9 @@ const CreatePullRequestReview = type({
         "The exact text of the lines [start_line, line], copied verbatim from the diff. ALWAYS pass this: it is the recovery path for a wrong line number. If the anchor misses the diff, the comment is re-anchored to where this text occurs, so the finding posts instead of being dropped. Recovery needs the text to be unique in that file's diff; a snippet matching several places is ambiguous and drops as before.",
       )
       .optional(),
+    audit: FindingAudit.describe(
+      "REQUIRED for any 🚨/⚠️ finding: the pre-post audit, filled from your verification pass. The tool computes the severity from these inputs and puts its marker (🚨 critical/high, ⚠️ medium, ℹ️ low) at the front of the comment — do not rely on the one you wrote. A finding that FAILS a coherence rule, or cites a resource the file does not declare, is withheld and listed in a collapsed block instead of posted. Omit for nits and ℹ️ notes.",
+    ).optional(),
   })
     .array()
     .describe(
@@ -632,6 +645,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       runDiffCoveragePreflight({ ctx });
+      runFindingAuditPreflight({ ctx, comments });
 
       // the anchoring snapshot is needed twice — once to recover comments whose
       // line numbers miss the diff, once to validate what is left — so fetch it
@@ -647,6 +661,36 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           log.info(
             `re-anchored ${reanchored.moved.length}/${comments.length} inline comment(s) that missed the diff:\n${formatReanchoredNote(reanchored.moved)}`,
           );
+        }
+      }
+
+      // after re-anchoring, so a finding is audited at the line it will post at.
+      const audited = auditComments(inlineComments, readReviewedFile);
+      inlineComments = audited.comments;
+      const findingAudit = audited.report;
+      for (const c of findingAudit.calibrated) {
+        log.info(
+          `» finding audit: ${c.path}:${c.line} → ${c.severity} (hazard ${c.hazard})` +
+            (c.claimed ? `, claimed ${c.claimed}` : "") +
+            (c.caps_applied.length ? `, capped by ${c.caps_applied.join(", ")}` : "") +
+            (c.incomplete.length ? `, incomplete: ${c.incomplete.join(", ")}` : ""),
+        );
+      }
+      if (findingAudit.withheld.length > 0) {
+        log.info(
+          `withholding ${findingAudit.withheld.length} finding(s) that failed the pre-post audit`,
+        );
+        const note = formatWithheldFindingsNote(findingAudit.withheld);
+        body = body ? body + note : note.replace(/^\n\n/, "");
+        // a blocking verdict whose every inline finding was withheld is a merge
+        // gate held shut by findings nobody can see — the same shape the
+        // all-duplicates path below refuses.
+        if (inlineComments.length === 0 && event === "REQUEST_CHANGES") {
+          log.info(
+            "downgrading REQUEST_CHANGES to COMMENT — every finding backing it was withheld",
+          );
+          event = "COMMENT";
+          params.event = event;
         }
       }
 
@@ -952,6 +996,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           droppedComments: droppedComments.length > 0 ? droppedComments : undefined,
           duplicateComments: duplicateComments.length > 0 ? duplicateComments : undefined,
           diffCoverage,
+          findingAudit: auditReportOrUndefined(findingAudit),
           newCommits: {
             from: fromSha,
             to: toSha,
@@ -973,6 +1018,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         droppedComments: droppedComments.length > 0 ? droppedComments : undefined,
         duplicateComments: duplicateComments.length > 0 ? duplicateComments : undefined,
         diffCoverage,
+        findingAudit: auditReportOrUndefined(findingAudit),
       };
     }),
   });
@@ -1083,6 +1129,43 @@ function runDiffCoveragePreflight(params: { ctx: GitHubWriteToolContext }): void
       `this pre-flight will not block again in this review session.\n\n` +
       `unread TOC regions:\n${unreadText}\n\n` +
       `${coverageState.lastBreakdown}`,
+  );
+}
+
+/**
+ * A file at the reviewed commit, for the audit's citation check. Confined to
+ * the repo root: the path is agent-supplied, and one that escapes it cannot be
+ * a valid citation, so it reads as absent and the finding is withheld.
+ */
+function readReviewedFile(path: string): string | null {
+  try {
+    return readFileSync(resolveWithinCwd(resolveRepoRoot(), path), "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One-time nudge for 🚨/⚠️ comments submitted without an `audit`. Like the
+ * diff-coverage pre-flight it blocks once and then stands down: a review that
+ * still omits the audit posts as written, rather than being held hostage to a
+ * field a broken tool-call decoder may be dropping.
+ */
+function runFindingAuditPreflight(params: {
+  ctx: GitHubWriteToolContext;
+  comments: { path: string; line: number; body?: string; audit?: unknown }[];
+}): void {
+  if (params.ctx.toolState.findingAuditNudged) return;
+  const unaudited = params.comments.filter((c) => !c.audit && claimsBlockingSeverity(c.body));
+  if (unaudited.length === 0) return;
+  params.ctx.toolState.findingAuditNudged = true;
+  log.info(`finding audit pre-flight nudge: ${unaudited.length} unaudited 🚨/⚠️ comment(s)`);
+  throw new Error(
+    `finding audit pre-flight: ${unaudited.length} 🚨/⚠️ comment(s) carry no \`audit\`: ` +
+      unaudited.map((c) => `${c.path}:${c.line}`).join(", ") +
+      `. add \`audit\` to each, filled from your verification pass: \`resource_address\`, a verdict per \`coherence\` rule, \`exposure_path\`, \`impact\`, \`likelihood\`, \`exposure\`, and a verdict per \`caps\` rule — the parameter description lists every rule. ` +
+      `the tool computes the severity from those inputs; you do not. then call create_pull_request_review again with the same review. ` +
+      `this is a one-time nudge — it will not block again in this review session.`,
   );
 }
 

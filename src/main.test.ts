@@ -376,6 +376,7 @@ describe("main – happy path", () => {
     expect(executeLifecycleHook).toHaveBeenCalledWith({
       event: "setup",
       script: null,
+      shell: "restricted",
       normalizeWorkingTreeAfter: true,
     });
     expect(startInstallation).toHaveBeenCalledWith(getToolContext());

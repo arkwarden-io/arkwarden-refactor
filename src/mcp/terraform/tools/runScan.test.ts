@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { BASELINE_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import {
@@ -224,5 +225,40 @@ describe("runVerifyRemediation (injected scanners)", () => {
       regressions: [introduced.id],
       confidence: "low",
     });
+  });
+});
+
+describe("runScan — reintroduced findings", () => {
+  it("names a concern the baseline's resolved ledger recorded as fixed, and puts its group first among equals", async () => {
+    const back = concern("trivy", "AVD-AWS-0088", "main.tf", 2, "high");
+    const other = concern("trivy", "AVD-AWS-0001", "other.tf", 2, "high");
+    const cwd = makeDir({
+      "main.tf": TF,
+      "other.tf": TF,
+      [BASELINE_FILE]: JSON.stringify({
+        version: 1,
+        keys: [],
+        resolved: [{ key: concernKeyOf(back), resolved_at: "2026-08-01" }],
+      }),
+    });
+    const scanners: ScanScanners = {
+      runScannersCached: async () => [ranOutcome("trivy", [other, back])],
+      changedTerraformFiles: () => null,
+    };
+
+    const result = await runScan(makeCtx(cwd), {}, scanners);
+
+    expect(result.reintroduced).toEqual([
+      {
+        concern_id: back.id,
+        rule_id: back.rule_id,
+        location: back.location,
+        resolved_at: "2026-08-01",
+      },
+    ]);
+    expect(result.groups.map((g) => [g.file, g.priority])).toEqual([
+      ["main.tf", "reintroduced"],
+      ["other.tf", "new"],
+    ]);
   });
 });

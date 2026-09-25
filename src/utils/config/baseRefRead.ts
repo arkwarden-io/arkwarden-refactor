@@ -65,13 +65,12 @@ export function readTreeAtBaseRef(
   const ref = resolveBaseCommitRef(cwd, baseRef);
   if (!ref) return { kind: "unavailable" };
   // ls-tree reports paths relative to `cwd` unless --full-name is given.
-  const listing = run("git", ["ls-tree", "-r", "--name-only", ref, "--", `./${dir}/`], cwd);
+  // -z: NUL-separated and never quoted — a quoted non-ASCII name would not
+  // resolve in `git show`, silently dropping that file from the base policy.
+  const listing = run("git", ["ls-tree", "-r", "-z", "--name-only", ref, "--", `./${dir}/`], cwd);
   if (listing.status !== 0) return { kind: "unavailable" };
   const files: { path: string; raw: string }[] = [];
-  for (const path of listing.stdout
-    .split("\n")
-    .map((p) => p.trim())
-    .filter(Boolean)) {
+  for (const path of listing.stdout.split("\0").filter(Boolean)) {
     const raw = showAtRef(cwd, ref, `./${path}`);
     if (raw !== null) files.push({ path, raw });
   }

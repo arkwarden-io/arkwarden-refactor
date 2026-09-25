@@ -51,6 +51,11 @@ export const INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME = "infraweaver-subagent-g
  * session via `tool.execute.before`, complementing the runtime backstops in
  * src/mcp/checkout.ts and src/mcp/git.ts.
  *
+ * Also hard-blocks the native `bash` tool for EVERY session. bash stays in the
+ * tool list because OpenCode Zen's free tier rejects a request without it;
+ * `permission.bash: "ask"` in `buildSecurityConfig` is the fail-closed backstop
+ * should this plugin ever not load.
+ *
  * `deniedTools` is the per-run deny set derived from each MCP tool's `mutates`
  * flag (see `subagentDeniedToolNames`), embedded into the plugin's `Set` literal
  * so it fences exactly the mutating tools registered for this run.
@@ -136,6 +141,11 @@ export default async function infraweaverSubagentGatePlugin() {
       // pick a different action.
       const sessionID = typeof input?.sessionID === "string" ? input.sessionID : "";
       const tool = typeof input?.tool === "string" ? input.tool : "";
+      // above the sessionID check: the bash block must never depend on a
+      // session id being present.
+      if (tool === "bash") {
+        throw new Error("the native bash tool is disabled in ${PRODUCT_NAME} runs.");
+      }
       if (!sessionID || !tool) return;
       // capture the orchestrator session BEFORE any branch below can return,
       // so a write tool arriving first can't shift which session is treated as

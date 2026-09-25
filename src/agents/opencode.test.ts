@@ -160,10 +160,12 @@ function parseConfig(model: string | undefined): ParsedSecurityConfig {
 }
 
 describe("buildSecurityConfig", () => {
-  it("denies native bash and allows the file/web surfaces", () => {
+  // bash stays listed ("ask", blocked by the gate plugin): Zen's free tier
+  // rejects a request whose tool list lacks it.
+  it("keeps native bash listed but never allowed, and allows the file/web surfaces", () => {
     const config = parseConfig(undefined);
     expect(config.permission).toEqual({
-      bash: "deny",
+      bash: "ask",
       edit: "allow",
       read: "allow",
       webfetch: "allow",
@@ -278,6 +280,36 @@ describe("buildSecurityConfig", () => {
   it("always carries the gemini high-thinking overrides", () => {
     const config = parseConfig("anthropic/claude-opus-4-7");
     expect(config.provider.google).toBeDefined();
+  });
+
+  describe("customer gateway", () => {
+    type Gateway = { options?: { baseURL?: string } };
+
+    it("re-points the model's provider at OPENAI_BASE_URL, trailing slash trimmed", () => {
+      vi.stubEnv("OPENAI_BASE_URL", "https://gw.example.com/v1/");
+      const config = parseConfig("openai/gpt-5.6-sol");
+      expect((config.provider.openai as Gateway).options?.baseURL).toBe(
+        "https://gw.example.com/v1",
+      );
+      expect(config.provider.google).toBeDefined();
+    });
+
+    // ANTHROPIC_BASE_URL is a bare host by convention, but @ai-sdk/anthropic
+    // joins only `/messages` onto its baseURL.
+    it("restores /v1 for the anthropic SDK", () => {
+      vi.stubEnv("ANTHROPIC_BASE_URL", "https://gw.example.com");
+      const config = parseConfig("anthropic/claude-opus-4-7");
+      expect((config.provider.anthropic as Gateway).options?.baseURL).toBe(
+        "https://gw.example.com/v1",
+      );
+    });
+
+    it("leaves other providers alone", () => {
+      vi.stubEnv("OPENAI_BASE_URL", "https://gw.example.com/v1");
+      const config = parseConfig("anthropic/claude-opus-4-7");
+      expect(config.provider.openai).toBeUndefined();
+      expect(config.provider.anthropic).toBeUndefined();
+    });
   });
 
   it("injects the openai-compatible custom provider block for a byok endpoint", () => {
@@ -1769,7 +1801,7 @@ describe("opencode.run", () => {
       spawnOptions.env.OPENCODE_CONFIG_CONTENT ?? "{}",
     ) as ParsedSecurityConfig;
     expect(securityConfig.model).toBe("anthropic/claude-opus-4-7");
-    expect(securityConfig.permission.bash).toBe("deny");
+    expect(securityConfig.permission.bash).toBe("ask");
     // the config header is only the placeholder — the raw token is never in it.
     expect(JSON.stringify(securityConfig.mcp ?? {})).not.toContain(MCP_TOKEN);
     const permission = JSON.parse(spawnOptions.env.OPENCODE_PERMISSION ?? "{}") as {

@@ -33,7 +33,7 @@
  *     a stdout sentinel envelope.
  *
  * What stays identical:
- *   - bash: "deny" via OPENCODE_CONFIG_CONTENT
+ *   - native bash blocked (listed as "ask", thrown on by the gate plugin)
  *   - OPENCODE_PERMISSION filesystem sandbox — deny-all + allow /tmp
  *   - MCP Infraweaver server injected via `mcp.<name> = { type: "remote", url }`
  *   - ASKPASS for git auth
@@ -78,6 +78,7 @@ import {
   geminiHighThinkingOverrides,
   installOpencodeCli,
   type OpenCodeConfig,
+  providerGatewayOverride,
 } from "#app/agents/opencodeShared";
 import {
   buildLearningsReflectionPrompt,
@@ -138,7 +139,11 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
   const opentofuMcp = resolveOpenTofuMcp(ctx.payload);
   const config: OpenCodeConfig = {
     permission: {
-      bash: "deny",
+      // listed but never run: Zen's free tier 403s a request whose tool list is
+      // missing `bash`, `glob`, `grep` or `read`, so the gate plugin throws on
+      // every bash call and "ask" (no permission responder here) fails closed.
+      // never switch one of those four to "deny".
+      bash: "ask",
       edit: "allow",
       read: "allow",
       webfetch: "allow",
@@ -189,7 +194,12 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
     })(),
     // gemini-3 thinking pinned to high for review depth; gpt and anthropic
     // effort set elsewhere (gpt: upstream default, anthropic: --effort flag in claude.ts).
-    provider: { google: { models: geminiHighThinkingOverrides() } },
+    // a BYOK customer gateway (ANTHROPIC_BASE_URL / OPENAI_BASE_URL) re-points
+    // the model's provider; `{}` when unset.
+    provider: {
+      google: { models: geminiHighThinkingOverrides() },
+      ...providerGatewayOverride(model),
+    },
   };
 
   if (model) {

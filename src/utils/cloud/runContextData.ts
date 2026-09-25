@@ -40,6 +40,8 @@ export interface RunContextData {
   /** the org's approved authored policy rules (untrusted blob; validated
    *  engine-side). Enforced by `policy-gate`. `[]` for OSS / unconfigured runs. */
   policyRules: unknown[];
+  /** the Cloud is configured but did not answer — `policyRules` is unknown. */
+  policyRulesUnavailable?: boolean;
   /** Cloud-managed module credentials for this repo (a read-only module-repo PAT /
    *  a private-registry token), entered in the dashboard's Refactor dialog. A
    *  fallback for the matching action inputs; an explicit input still wins.
@@ -120,6 +122,7 @@ export async function resolveRunContextData(
     provenTransforms: runContext.provenTransforms,
     noiseProfile: runContext.noiseProfile,
     policyRules: runContext.policyRules,
+    ...(runContext.policyRulesUnavailable ? { policyRulesUnavailable: true } : {}),
     ...(runContext.moduleCredentials ? { moduleCredentials: runContext.moduleCredentials } : {}),
   };
 }

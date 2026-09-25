@@ -1205,6 +1205,7 @@ describe("push_branch tool", () => {
       expect(mocks.executeLifecycleHook).toHaveBeenCalledWith({
         event: "prepush",
         script: "make check",
+        shell: "disabled",
       });
     });
 

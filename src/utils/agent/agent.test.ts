@@ -11,6 +11,7 @@ const savedEnv = { ...process.env };
 const STRIPPED = [
   /_API_KEY$/,
   /^CLAUDE_CODE_OAUTH_TOKEN$/,
+  /^ANTHROPIC_AUTH_TOKEN$/,
   /^AWS_BEARER_TOKEN_BEDROCK$/,
   /^AWS_ACCESS_KEY_ID$/,
   /^AWS_SECRET_ACCESS_KEY$/,
@@ -241,6 +242,23 @@ describe("resolveAgent — INFRAWEAVER_AGENT override and fallthroughs", () => {
   it("routes anthropic/* to claude on CLAUDE_CODE_OAUTH_TOKEN alone", () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-token";
     expect(resolveAgent({ model: "anthropic/claude-opus-4-7" }).name).toBe("claude");
+  });
+
+  // with no model the harness is picked before auto-select runs, and opencode
+  // cannot present either of these credentials.
+  it.each(["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"])(
+    "routes an unpinned run to claude when %s is the only Anthropic credential",
+    (name) => {
+      process.env[name] = "token";
+      process.env.OPENAI_API_KEY = "sk-openai";
+      expect(resolveAgent({}).name).toBe("claude");
+    },
+  );
+
+  it("keeps an unpinned run on opencode when a plain Anthropic API key is present", () => {
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-token";
+    process.env.ANTHROPIC_API_KEY = "sk-test";
+    expect(resolveAgent({}).name).toBe("opencode");
   });
 
   it("falls through to opencode for an invalid model format even with claude creds", () => {

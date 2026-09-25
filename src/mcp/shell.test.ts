@@ -350,7 +350,7 @@ describe("shell tool foreground execution (no sandbox)", () => {
     proc.emit("exit", 0);
     const result = await resultP;
     const text = textOf(result);
-    expect(text).toContain("chars truncated; full output saved to");
+    expect(text).toContain("chars truncated; output saved to");
     expect(text).toContain("TAIL-MARKER");
     expect(text).not.toContain("HEAD-MARKER");
     const match = text.match(/saved to (\S*shell-[0-9a-f]{8}\.log)/);
@@ -418,6 +418,26 @@ describe("shell tool sandbox command construction", () => {
     // repo root comes from GITHUB_WORKSPACE, shell-escaped for the embedded quote
     expect(script).toContain("'/work/it'\\''s repo/.git'");
     expect(script.endsWith("ls")).toBe(true);
+  });
+
+  it("mounts the corepack shim dir read-only by its literal path, not a sandbox-side env var", async () => {
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("INFRAWEAVER_TEMP_DIR", "/tmp/iw-run");
+    cp.spawnSync.mockReturnValue({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    await resultP;
+
+    const args = (cp.spawn.mock.calls[0]?.[1] ?? []) as string[];
+    const script = args[5] ?? "";
+    const binDir = join("/tmp/iw-run", "pm-bin");
+    expect(script).toContain(`mount -o remount,bind,ro '${binDir}'`);
+    // restricted mode drops INFRAWEAVER_TEMP_DIR, so reading it inside would no-op
+    expect(script).not.toContain("$INFRAWEAVER_TEMP_DIR");
   });
 
   it("drops privileges back to the user under sudo-unshare with a scrubbed env", async () => {

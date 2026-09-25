@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import {
   IngestExternalFindingsTool,
   MAX_FEED_BYTES,
@@ -314,5 +315,16 @@ describe("ingest_external_findings — option precedence", () => {
     const cwd = makeWorkspace({ "external-findings.json": nativeFeed([S3_FINDING]) });
     const out = await ingest(makeCtx(cwd));
     expect(out.grouping).toBe("file");
+  });
+});
+
+describe("ingest_external_findings — admission caps", () => {
+  it("hands the default caps, or the caller's own, to the concern pipeline", async () => {
+    const cwd = makeWorkspace({ "external-findings.json": nativeFeed([S3_FINDING]) });
+    await ingest(makeCtx(cwd));
+    await ingest(makeCtx(cwd), { max_per_rule: 0, max_total: 10 });
+    const calls = vi.mocked(buildConcernResult).mock.calls;
+    expect(calls.at(-2)?.[2]).toMatchObject({ seedCaps: { maxPerRule: 5, maxTotal: 50 } });
+    expect(calls.at(-1)?.[2]).toMatchObject({ seedCaps: { maxPerRule: 0, maxTotal: 10 } });
   });
 });

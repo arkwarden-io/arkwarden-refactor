@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,9 +9,12 @@ import { evaluatePolicyGate, staticValues } from "#app/mcp/terraform/policyGate"
 
 const tempDirs: string[] = [];
 
-function makeDir(files: Record<string, string> = {}): string {
+/** A git work tree (nothing committed) holding `files` — the gate asks git
+ *  whether a plan JSON is committed, and refuses one it cannot vouch for. */
+function makeDir(files: Record<string, string> = {}, opts: { git?: boolean } = {}): string {
   const dir = mkdtempSync(join(tmpdir(), "infraweaver-policy-gate-"));
   tempDirs.push(dir);
+  if (opts.git !== false) execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "ignore" });
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(dir, rel);
     mkdirSync(dirname(abs), { recursive: true });
@@ -22,6 +26,8 @@ function makeDir(files: Record<string, string> = {}): string {
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+const EMPTY_PLAN = JSON.stringify({ format_version: "1.2", planned_values: {} });
 
 const SSE: PolicyRuleSpec = {
   id: "s3-sse-kms",
@@ -139,7 +145,7 @@ describe("evaluatePolicyGate — Cloud rules from configuration", () => {
 
 describe("evaluatePolicyGate — against a workflow-provided plan", () => {
   function plan(changes: unknown[]) {
-    return JSON.stringify({ format_version: "1.2", resource_changes: changes });
+    return JSON.stringify({ format_version: "1.2", planned_values: {}, resource_changes: changes });
   }
   const change = (actions: string[], algorithm: string) => ({
     address: "aws_s3_bucket_server_side_encryption_configuration.b",
@@ -190,7 +196,7 @@ describe("evaluatePolicyGate — the repo's own Rego", () => {
   });
 
   it("fails on a conftest denial", () => {
-    const cwd = makeDir({ "policy/s3.rego": "package main\n", "plan.json": "{}" });
+    const cwd = makeDir({ "policy/s3.rego": "package main\n", "plan.json": EMPTY_PLAN });
     const conftest = vi.fn<typeof runConftest>(() => ({
       ok: true,
       result: {
@@ -206,7 +212,7 @@ describe("evaluatePolicyGate — the repo's own Rego", () => {
   });
 
   it("is inconclusive when conftest cannot run", () => {
-    const cwd = makeDir({ "policy/s3.rego": "package main\n", "plan.json": "{}" });
+    const cwd = makeDir({ "policy/s3.rego": "package main\n", "plan.json": EMPTY_PLAN });
     const conftest = vi.fn<typeof runConftest>(() => ({
       ok: false,
       code: "conftest_not_installed",
@@ -226,5 +232,97 @@ describe("staticValues", () => {
 
   it("treats an explicit null as unset", () => {
     expect(staticValues("acl = null\n")).toEqual({});
+  });
+});
+
+describe("evaluatePolicyGate — what configuration alone cannot show is inconclusive, never a pass", () => {
+  it("a resource block with an unquoted label", () => {
+    const tf = sse('"AES256"').replace(
+      'resource "aws_s3_bucket_server_side_encryption_configuration" "b"',
+      "resource aws_s3_bucket_server_side_encryption_configuration b",
+    );
+    expect(evaluatePolicyGate(makeDir({ "main.tf": tf }), [SSE])?.verdict).toBe("inconclusive");
+  });
+
+  it("a registry module, whose resources the walker never sees", () => {
+    const tf = 'module "b" {\n  source = "terraform-aws-modules/s3-bucket/aws"\n}\n';
+    expect(evaluatePolicyGate(makeDir({ "main.tf": tf }), [SSE])?.verdict).toBe("inconclusive");
+  });
+
+  it("but not a local module, whose resources are judged where they live", () => {
+    const cwd = makeDir({
+      "main.tf": 'module "b" {\n  source = "./mod"\n}\n',
+      "mod/main.tf": sse('"aws:kms"'),
+    });
+    expect(evaluatePolicyGate(cwd, [SSE])?.verdict).toBe("pass");
+  });
+
+  it("JSON-syntax configuration", () => {
+    const cwd = makeDir({ "main.tf": sse('"aws:kms"'), "extra.tf.json": "{}" });
+    expect(evaluatePolicyGate(cwd, [SSE])?.verdict).toBe("inconclusive");
+  });
+
+  it("a file walk cut short by its depth limit", () => {
+    const deep = `${Array.from({ length: 10 }, (_, i) => `d${i}`).join("/")}/main.tf`;
+    const cwd = makeDir({ "main.tf": sse('"aws:kms"'), [deep]: sse('"AES256"') });
+    expect(evaluatePolicyGate(cwd, [SSE])?.verdict).toBe("inconclusive");
+  });
+
+  it("an attribute behind a block comment", () => {
+    const tf = sse('"AES256"').replace("sse_algorithm =", "/* legacy */ sse_algorithm =");
+    expect(evaluatePolicyGate(makeDir({ "main.tf": tf }), [SSE])?.verdict).toBe("inconclusive");
+  });
+
+  it("reads map keys that follow a comment line — a dropped key is a false pass", () => {
+    const exposure: PolicyRuleSpec = {
+      ...OWNER_TAG,
+      id: "bucket-not-public",
+      attribute: "tags.exposure",
+      operator: "not_in",
+      value: ["public"],
+      when_absent: "compliant",
+    };
+    const tf =
+      'resource "aws_s3_bucket" "b" {\n  tags = {\n    # who can reach it\n    exposure = "public" # yes, really\n  }\n}\n';
+    expect(evaluatePolicyGate(makeDir({ "main.tf": tf }), [exposure])?.verdict).toBe("fail");
+  });
+
+  it("the org's rules, when the Cloud did not answer", () => {
+    const gate = evaluatePolicyGate(makeDir({ "main.tf": sse('"aws:kms"') }), null);
+    expect(gate?.verdict).toBe("inconclusive");
+  });
+
+  it("an approved rule with no when_absent, which would otherwise read as compliant", () => {
+    const { when_absent: _omit, ...partial } = SSE;
+    const gate = evaluatePolicyGate(makeDir({ "main.tf": sse('"aws:kms"') }), [partial]);
+    expect(gate?.verdict).toBe("inconclusive");
+  });
+});
+
+describe("evaluatePolicyGate — only a real workflow plan is judged as one", () => {
+  it("ignores a JSON document that is not a plan (e.g. a state)", () => {
+    const cwd = makeDir({ "main.tf": sse('"AES256"'), "plan.json": '{"values":{}}' });
+    const gate = evaluatePolicyGate(cwd, [SSE]);
+    expect(gate?.cloudSource).toBe("static");
+    expect(gate?.verdict).toBe("fail");
+  });
+
+  it("refuses a plan git cannot vouch for, outside a work tree", () => {
+    const cwd = makeDir({ "main.tf": sse('"AES256"'), "plan.json": EMPTY_PLAN }, { git: false });
+    const gate = evaluatePolicyGate(cwd, [SSE]);
+    expect(gate?.cloudSource).toBe("static");
+    expect(gate?.notes.join(" ")).toContain("git could not say");
+  });
+});
+
+describe("evaluatePolicyGate — conftest", () => {
+  it("evaluates every namespace, and is inconclusive when nothing was evaluated", () => {
+    const cwd = makeDir({ "policy/s3.rego": "package other\n", "plan.json": EMPTY_PLAN });
+    const conftest = vi.fn<typeof runConftest>(() => ({
+      ok: true,
+      result: { passed: true, failures: [], warnings: [], tested: 0 },
+    }));
+    expect(evaluatePolicyGate(cwd, [], { conftest })?.verdict).toBe("inconclusive");
+    expect(conftest.mock.calls[0]?.[3]).toEqual(["--all-namespaces"]);
   });
 });

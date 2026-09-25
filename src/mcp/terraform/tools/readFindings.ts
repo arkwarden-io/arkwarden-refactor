@@ -5,6 +5,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
+import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/coverage";
 import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { parseFindingsFile } from "#app/mcp/terraform/findings";
 import { type Concern, SEVERITY_RANK, type Severity, skipResult } from "#app/mcp/terraform/types";
@@ -21,6 +22,7 @@ const ReadFindingsParams = type({
   "group_by?": type("'file' | 'rule'").describe(
     "'file' (default) makes one group per file; 'rule' groups a single rule across all files into one group.",
   ),
+  ...SeedCapParams,
 });
 
 export function ReadFindingsTool(ctx: LocalToolContext) {
@@ -35,7 +37,8 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
       "terraform_verify_remediation will report them unresolved — rely on terraform_validate + your explanation " +
       "for those. Returns `found: false` (never an error) when no findings.json is present.",
     parameters: ReadFindingsParams,
-    execute: execute(async ({ path, severity_threshold, group_by }) => {
+    execute: execute(async (input) => {
+      const { path, severity_threshold, group_by } = input;
       const cwd = ctx.payload.cwd ?? process.cwd();
       // SECURITY: confine the agent-supplied `path` AND the repo-relative default
       // so neither is an arbitrary file-read primitive. The default is confined
@@ -92,16 +95,20 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
         groups,
         batchPlan,
         bySeverity: by_severity,
+        capped,
       } = buildConcernResult(ctx, parsed, {
         cwd,
         minRank,
         grouping,
         autonomyThreshold,
+        seedCaps: seedCapsFrom(input),
       });
+      const cappedBlock = cappedSummary(capped);
 
       log.info(
         `» read_findings: ${active.length} concern(s) ≥ ${threshold} from ${findingsPath}` +
           (suppressed.length ? ` (${suppressed.length} suppressed)` : "") +
+          (cappedBlock ? ` (${cappedBlock.count} capped)` : "") +
           ` (${groups.length} ${grouping}-group(s))`,
       );
 
@@ -121,6 +128,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
         })),
         batch_plan: batchPlan,
         concerns: active.map((c) => ({ ...c, doc_url: ruleDocUrl(c) })),
+        ...(cappedBlock ? { capped: cappedBlock } : {}),
         // LLM01. These concerns were parsed out of a file in the workspace —
         // a SARIF or findings.json the repo supplied — so every `evidence`
         // string arrives from outside with no provenance at all. Same notice as

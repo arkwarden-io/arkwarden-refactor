@@ -130,10 +130,28 @@ describe("runGateScan", () => {
 
 describe("captureGateScan", () => {
   it("leaves gateConcerns unset when the scan throws, and does not throw", async () => {
-    // an unreadable cwd makes the real scan path throw inside walkTfFiles or the
-    // scanners; either way the run must continue with the outputs unset.
-    const ctx = makeCtx(join(makeDir(), "missing"));
-    await expect(captureGateScan(ctx)).resolves.toBeUndefined();
+    // the run must continue with the outputs unset ("not scanned", never a pass).
+    const ctx = makeCtx(makeDir({ "main.tf": TF }));
+    const throwing: ScanScanners = {
+      runScannersCached: async () => {
+        throw new Error("scanner crashed");
+      },
+      changedTerraformFiles: () => null,
+    };
+    await expect(captureGateScan(ctx, throwing)).resolves.toBeUndefined();
     expect(scanSessionOf(ctx.toolState as ToolState).gateConcerns).toBeUndefined();
+  });
+
+  it("resolves the baseline together with the scan, before the agent runs", async () => {
+    const cwd = makeDir({
+      "main.tf": TF,
+      ".infraweaver.baseline.json": JSON.stringify({ version: 1, keys: ["k1"] }),
+    });
+    vi.stubEnv("GITHUB_WORKSPACE", cwd);
+    vi.stubEnv("GITHUB_BASE_REF", "");
+    const ctx = makeCtx(cwd);
+    await captureGateScan(ctx, fakeScanners([]));
+    expect(scanSessionOf(ctx.toolState as ToolState).gateBaseline?.keys).toEqual(new Set(["k1"]));
+    vi.unstubAllEnvs();
   });
 });

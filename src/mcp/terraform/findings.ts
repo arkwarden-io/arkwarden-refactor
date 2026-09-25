@@ -1,6 +1,11 @@
 import { type } from "arktype";
 import { TOOL_NAME } from "#app/brand";
 import { ruleDocUrl } from "#app/mcp/terraform/decisions";
+import {
+  findReintroduced,
+  lineageResolver,
+  type ReintroducedFinding,
+} from "#app/mcp/terraform/lineage";
 import { NATIVE_SOURCE, nativeRuleOf } from "#app/mcp/terraform/nativeRules";
 import { toRepoRelative } from "#app/mcp/terraform/paths";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
@@ -144,8 +149,12 @@ const SarifResult = type({
   "level?": "string",
   "message?": { "text?": "string" },
   "locations?": SarifLocation.array(),
-  "properties?": { "security-severity?": "string" },
+  "properties?": {
+    "security-severity?": "string",
+    "reintroduced?": { resolved_at: "string" },
+  },
   "suppressions?": SarifSuppression.array(),
+  "partialFingerprints?": { "[string]": "string" },
 });
 const SarifRule = type({
   "id?": "string",
@@ -297,17 +306,41 @@ function securitySeverityScore(s: Severity): string {
   return cvssScoreForSeverity(s).toFixed(1);
 }
 
+function reintroducedProperty(hit: ReintroducedFinding | undefined): {
+  reintroduced?: { resolved_at: string };
+} {
+  return hit ? { reintroduced: { resolved_at: hit.resolved_at } } : {};
+}
+
 /**
  * Emit a set of concerns as a SARIF 2.1.0 report for GitHub code-scanning (the
  * inverse of `parseSarifFindings` — close the loop so a Infraweaver scan can
  * populate the repo's Security tab via `github/codeql-action/upload-sarif`). One
  * `run` with the `infraweaver` driver, a deduped `rules` array (each rule's
  * `helpUri` from `ruleDocUrl`), and one `result` per concern carrying its
- * `level`, `security-severity`, message, and `file:line`. Pure + deterministic
- * (rules sorted, stable partialFingerprints from the content id) so re-emitting
- * an unchanged scan yields a byte-identical report.
+ * `level`, `security-severity`, message, and `file:line`. Deterministic (rules
+ * sorted, fingerprints derived from content) so re-emitting an unchanged scan
+ * yields a byte-identical report.
+ *
+ * Each result carries a lineage fingerprint (see `lineage.ts`): the finding's
+ * rule, file and enclosing resource, with no line in it. GitHub computes its own
+ * line hash on upload; this one lets any consumer follow ONE finding across
+ * edits without mistaking two resources in one file for the same alert.
+ * `lineageOf` must read the tree the concerns were scanned from — without it the
+ * key degrades to per-file. `resolved` is the baseline's resolved ledger; a
+ * result it matches is marked `reintroduced`.
  */
-export function buildSarifReport(concerns: Concern[]): SarifReport {
+export function buildSarifReport(
+  concerns: Concern[],
+  opts: {
+    lineageOf?: (c: Concern) => string;
+    resolved?: ReadonlyMap<string, string>;
+  } = {},
+): SarifReport {
+  const lineageOf = opts.lineageOf ?? lineageResolver();
+  const reintroduced = new Map(
+    findReintroduced(concerns, opts.resolved ?? new Map()).map((r) => [r.concern_id, r]),
+  );
   // deduped rule metadata, keyed by the namespaced rule_id (the SARIF ruleId).
   const rulesById = new Map<string, SarifRule>();
   for (const c of concerns) {
@@ -326,7 +359,11 @@ export function buildSarifReport(concerns: Concern[]): SarifReport {
     ruleId: c.rule_id,
     level: severityToSarifLevel(c.severity),
     message: { text: redactSecrets(c.evidence) },
-    properties: { "security-severity": securitySeverityScore(c.severity) },
+    properties: {
+      "security-severity": securitySeverityScore(c.severity),
+      ...reintroducedProperty(reintroduced.get(c.id)),
+    },
+    partialFingerprints: { [`${TOOL_NAME}/lineage/v1`]: lineageOf(c) },
     ...(c.suppression
       ? {
           suppressions: [

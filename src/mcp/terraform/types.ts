@@ -388,7 +388,16 @@ export interface ConcernGroup {
   autonomy?: Autonomy;
   /** why the group was escalated (empty/absent for `auto`). */
   autonomy_reasons?: string[];
+  /** where the group sits among groups of the same severity (see coverage.ts).
+   * undefined when the producing tool supplied no ordering signals. */
+  priority?: PriorityBand;
 }
+
+/** Tie-break bands for groups of equal severity, earliest first: a finding the
+ *  team already fixed that came back, new in a changed file, new, in a changed
+ *  file, and already-accepted debt — which stays eligible, just last. */
+export const PRIORITY_BANDS = ["reintroduced", "changed-new", "new", "changed", "known"] as const;
+export type PriorityBand = (typeof PRIORITY_BANDS)[number];
 
 export type Autonomy = "auto" | "needs-human";
 
