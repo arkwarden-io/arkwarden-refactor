@@ -4,6 +4,7 @@ import { errorMessage } from "@infraweaver-io/core/errors";
 import type { RunCostQuota } from "@infraweaver-io/models/costQuota";
 import type { RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
 import { type AgentUsage, formatCostUsd } from "@infraweaver-io/models/usage";
+import type { RunQuotas } from "#app/agents/quotaReserve";
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -223,12 +224,14 @@ export interface AgentRunContext {
    */
   costQuota?: RunCostQuota | undefined;
   /**
-   * Fresh quotas sized at the RESERVE (the operator's ceiling minus the working
-   * one), for the one grace turn a harness may run after {@link tokenQuota} /
-   * {@link costQuota} trip — see [[quotaReserve]]. Present only when a reserve
-   * was actually carved out; a harness with no grace path ignores it.
+   * The run's quotas and the ceilings they were carved from, for the one grace
+   * turn a harness may run after {@link tokenQuota} / {@link costQuota} trip —
+   * see [[quotaReserve]]. The grace quotas are built from this when the turn is
+   * about to start (`buildGraceQuotas`), because they are sized at what
+   * the run has LEFT, which only the spent total can say. Present only when a
+   * reserve was actually carved out; a harness with no grace path ignores it.
    */
-  graceQuotas?: { token: RunTokenQuota; cost: RunCostQuota } | undefined;
+  graceReserve?: RunQuotas | undefined;
   /**
    * Infraweaver API JWT scoped to this run. agents only need this when they
    * have to write state back to Infraweaver mid-run (today: opencode.ts uses

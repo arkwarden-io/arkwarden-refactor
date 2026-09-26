@@ -142,6 +142,9 @@ export interface OrgExpansion {
   interfaces: Map<string, string>;
   /** emitted repos whose interface could not be read — matched by name only. */
   unreadable: string[];
+  /** the first read that FAILED (rather than returning null), for the log line —
+   *  one message is enough to tell a permissions problem from a flaky network. */
+  firstReadError: string | null;
 }
 
 /**
@@ -151,10 +154,11 @@ export interface OrgExpansion {
  * and the read is held in memory for up to {@link MAX_ORG_MODULES} modules per
  * org. Past either bound the module is UNREADABLE, never read in part: a partial
  * read would drop resources and required variables and still look like a
- * signature.
+ * signature. The file bound is also a request bound — one installation-token
+ * GET per file — and a real module's root is a handful of files.
  */
 const MAX_MODULE_HCL_BYTES = 1024 * 1024;
-const MAX_MODULE_TF_FILES = 64;
+const MAX_MODULE_TF_FILES = 16;
 
 /**
  * How many repos one org is probed for a release.
@@ -246,18 +250,20 @@ export async function discoverOrgModules(
   const read = await mapWithConcurrency(entries, REPO_CONCURRENCY, async (entry, i) => {
     const { name, tag } = kept[i]!;
     try {
-      return { entry, hcl: await deps.readModuleHcl(org, name, tag) };
-    } catch {
-      return { entry, hcl: null };
+      return { entry, hcl: await deps.readModuleHcl(org, name, tag), error: null };
+    } catch (error) {
+      return { entry, hcl: null, error: errorMessage(error) };
     }
   });
   const interfaces = new Map<string, string>();
   const unreadable: string[] = [];
-  for (const { entry, hcl } of read) {
+  let firstReadError: string | null = null;
+  for (const { entry, hcl, error } of read) {
+    firstReadError ??= error;
     if (hcl === null) unreadable.push(entry.name);
     else interfaces.set(entry.source, hcl);
   }
-  return { entries, unpinnable, truncated, unnameable, interfaces, unreadable };
+  return { entries, unpinnable, truncated, unnameable, interfaces, unreadable, firstReadError };
 }
 
 /**
@@ -340,10 +346,16 @@ export async function expandOrgSources(
       `» module_catalogue: ${ORG_SOURCE_PREFIX}${org} resolved to ${found.entries.length} pinned module(s)`,
     );
     if (found.unreadable.length > 0) {
-      log.info(
-        `» module_catalogue: could not read the interface of ${found.unreadable.length} module(s) in ` +
-          `'${org}' at their pinned tag (${found.unreadable.join(", ")}) — they are matched by name ` +
-          `only, and their interface is reported as not checked.`,
+      // every module unreadable is not a module-by-module accident — it is
+      // almost always the token (no contents: read on these repos), and it
+      // quietly turns the whole org into name-only matches.
+      const all = found.unreadable.length === found.entries.length;
+      (all ? log.warning : log.info)(
+        `${all ? "" : "» "}module_catalogue: could not read the interface of ` +
+          `${all ? "ANY" : found.unreadable.length} module(s) in '${org}' at their pinned tag ` +
+          `(${found.unreadable.join(", ")})` +
+          (found.firstReadError ? ` — first error: ${found.firstReadError}` : "") +
+          ` — they are matched by name only, and their interface is reported as not checked.`,
       );
     }
     if (found.unpinnable.length > 0) {
@@ -424,6 +436,9 @@ export function githubOrgModuleDeps(octokit: OctokitWithPlugins): OrgModuleDeps 
       if (!Array.isArray(listing.data)) return null;
       // Regular files only: a symlink's target is not read through the contents
       // API, and a module is its ROOT directory — nested dirs are other modules.
+      // `.tf.json` is half the interface in the other syntax, and this reads HCL
+      // only — reading the `.tf` beside it would be a partial read.
+      if (listing.data.some((e) => e.name.endsWith(".tf.json"))) return null;
       const files = listing.data
         .filter((e) => e.type === "file" && e.name.endsWith(".tf"))
         .sort((a, b) => a.name.localeCompare(b.name, "en"));

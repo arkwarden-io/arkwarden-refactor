@@ -27,6 +27,7 @@ import {
   walkTfFiles,
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/currency";
 import {
   findPartialInterfaces,
   MAX_PARTIAL_INTERFACE_FINDINGS,
@@ -39,7 +40,6 @@ import {
   readFetchedGitModules,
   readFetchedRegistryModuleDirs,
 } from "#app/mcp/terraform/refactor/workspace";
-import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/registry";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
@@ -879,7 +879,8 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
       "candidate's `expected_moves`) so state is preserved. A cluster carrying `repetitions` needs a " +
       "decision BEFORE the moves are written: if `count`/`for_each` moves onto the module call, the " +
       "instance key changes position in the address and `expected_moves` (one unindexed block) is WRONG — " +
-      "call `terraform_generate_moved` with `instance_keys` for one block per instance, or keep the " +
+      "call `terraform_generate_moved` with `instance_keys` and `repetition` (`count`/`for_each`) for " +
+      "one block per instance, or keep the " +
       "repetition on the resource and the unindexed block stands. Candidates come back STRONGEST FIRST under a " +
       "total order, each carrying `selection_reason` — generated, naming the runner-up it beat and the test " +
       "that separated them. Put the top candidate's `selection_reason` in the PR body VERBATIM; never " +

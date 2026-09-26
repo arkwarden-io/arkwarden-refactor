@@ -17,7 +17,7 @@ import {
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
 import { SCANNER_EGRESS_ALLOWLIST } from "#app/mcp/terraform/scannerEgress";
-import type { EgressIsolation } from "#app/mcp/terraform/scannerNetns";
+import { type EgressIsolation, egressIsolationOf } from "#app/mcp/terraform/scannerNetns";
 import type { SignatureMetadata } from "#app/mcp/terraform/signing";
 import type { UpgradeEvidenceStatement } from "#app/mcp/terraform/transformPacks";
 import { type Concern, concernKeyOf, type ScannerOutcome } from "#app/mcp/terraform/types";
@@ -427,7 +427,13 @@ const EGRESS_DOES_NOT_ASSERT =
 /**
  * The egress statement for the scanners governed by `tools_network`, read from
  * what each outcome recorded (never from the input), so the signed claim is
- * exactly the bound the subprocess got. Pure.
+ * exactly the bound the subprocess got.
+ *
+ * `kernel` promises EVERY execution in the run, and an outcome records only the
+ * executions before it was built — a cached one predates any later run of the
+ * same binary outside the namespace (an external-module fetch needs the
+ * network). So a recorded `kernel` is re-checked against the run's executions
+ * so far and downgraded to `partial` when any escaped.
  */
 export function buildEgressStatement(
   outcomes: readonly Pick<ScannerOutcome, "source" | "ran" | "egress_isolation">[],
@@ -435,7 +441,8 @@ export function buildEgressStatement(
   const scanners: EvidenceEgressStatement["scanners"] = {};
   for (const o of [...outcomes].sort((a, b) => (a.source < b.source ? -1 : 1))) {
     if (!o.ran || !Object.hasOwn(SCANNER_EGRESS_ALLOWLIST, o.source)) continue;
-    scanners[o.source] = o.egress_isolation ?? "open";
+    const recorded = o.egress_isolation ?? "open";
+    scanners[o.source] = recorded === "kernel" ? egressIsolationOf(o.source) : recorded;
   }
   return { scanners, asserts: EGRESS_ASSERTS, does_not_assert: EGRESS_DOES_NOT_ASSERT };
 }

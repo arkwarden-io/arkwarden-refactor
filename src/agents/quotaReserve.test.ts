@@ -99,6 +99,23 @@ describe("buildRunQuotas", () => {
     expect(hasGraceReserve(q)).toBe(true);
   });
 
+  // the package's sentence reports the ceiling the quota was built with, which
+  // here is the WORKING one — "$190 of $190" against an input set to 200
+  it("names the operator's ceiling when the working quota trips", () => {
+    const q = buildRunQuotas(10_000_000, 200);
+    q.cost.observe("main", 190);
+    q.token.observe("main", 8_500_000);
+    expect(q.cost.exhausted()).toBe(true);
+    expect(q.cost.gap()).toContain("working ceiling: `max_run_cost_usd` is $200.00");
+    expect(q.token.gap()).toContain("working ceiling: `max_run_tokens` is 10,000,000");
+  });
+
+  it("leaves the sentence alone when nothing was reserved", () => {
+    const q = buildRunQuotas(1_000, 0.5);
+    q.cost.observe("main", 1);
+    expect(q.cost.gap()).not.toContain("working ceiling");
+  });
+
   it("has no reserve when both ceilings are unlimited", () => {
     expect(hasGraceReserve(buildRunQuotas(0, 0))).toBe(false);
   });
@@ -126,7 +143,7 @@ describe("buildRunQuotas", () => {
     ] as const) {
       const q = buildRunQuotas(tokens, cost);
       expect(hasGraceReserve(q), `tokens ${tokens} cost ${cost}`).toBe(true);
-      const grace = buildGraceQuotas(q);
+      const grace = buildGraceQuotas(q)!;
       if (tokens > 0) expect(grace.token.limit, `tokens ${tokens}`).toBeGreaterThan(0);
       if (cost > 0) expect(grace.cost.limit, `cost ${cost}`).toBeGreaterThan(0);
     }
@@ -138,7 +155,7 @@ describe("buildGraceQuotas", () => {
   // full ceiling would let the grace turn spend the entire budget a second time.
   it("sizes the grace turn at the reserve, so the two bounds SUM to the ceiling", () => {
     const q = buildRunQuotas(10_000_000, 200);
-    const grace = buildGraceQuotas(q);
+    const grace = buildGraceQuotas(q)!;
     expect(grace.token.limit).toBe(1_500_000);
     expect(grace.cost.limit).toBe(10);
     expect(q.token.limit + grace.token.limit).toBe(10_000_000);
@@ -153,7 +170,7 @@ describe("buildGraceQuotas", () => {
       [5_000_000, 37.5],
     ] as const) {
       const q = buildRunQuotas(tokens, cost);
-      const grace = buildGraceQuotas(q);
+      const grace = buildGraceQuotas(q)!;
       expect(q.token.limit + grace.token.limit, `tokens ${tokens}`).toBeLessThanOrEqual(tokens);
       expect(q.cost.limit + grace.cost.limit, `cost ${cost}`).toBeLessThanOrEqual(cost);
     }
@@ -164,12 +181,41 @@ describe("buildGraceQuotas", () => {
   it("is a fresh quota, not the tripped one", () => {
     const q = buildRunQuotas(10_000_000, 200);
     q.token.observe("main", { input: 9_999_999, output: 0, cacheRead: 0, cacheWrite: 0 });
-    const grace = buildGraceQuotas(q);
+    const grace = buildGraceQuotas(q)!;
     expect(grace.token).not.toBe(q.token);
   });
 
+  // Claude Code charges cost only on a spawn's terminal event, so the working
+  // quota can land well past its ceiling. A reserve sized in advance would then
+  // spend on top of that — $240 + $10 against a $200 maximum.
+  it("shrinks the grace bound to what is left when the run overshot its working ceiling", () => {
+    const q = buildRunQuotas(10_000_000, 200);
+    q.cost.observe("main", 195.5);
+    q.token.observe("main", 9_000_000);
+    const grace = buildGraceQuotas(q)!;
+    expect(grace.cost.limit).toBe(4.5);
+    expect(grace.token.limit).toBe(1_000_000);
+  });
+
+  it("refuses the grace turn when the run already spent the operator's whole ceiling", () => {
+    const overCost = buildRunQuotas(10_000_000, 200);
+    overCost.cost.observe("main", 240);
+    expect(buildGraceQuotas(overCost)).toBeNull();
+
+    const overTokens = buildRunQuotas(10_000_000, 200);
+    overTokens.token.observe("main", 10_000_000);
+    expect(buildGraceQuotas(overTokens)).toBeNull();
+  });
+
+  // headroom under a cent would floor to 0, which the quota reads as UNLIMITED
+  it("refuses rather than build an unlimited quota from sub-cent headroom", () => {
+    const q = buildRunQuotas(10_000_000, 200);
+    q.cost.observe("main", 199.999);
+    expect(buildGraceQuotas(q)).toBeNull();
+  });
+
   it("is unlimited when there was no ceiling to exceed", () => {
-    const grace = buildGraceQuotas(buildRunQuotas(0, 0));
+    const grace = buildGraceQuotas(buildRunQuotas(0, 0))!;
     expect(grace.token.limit).toBe(0);
     expect(grace.cost.limit).toBe(0);
   });

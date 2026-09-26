@@ -179,7 +179,10 @@ describe("scanCommittedStateFiles", () => {
     for (let i = 0; i < MAX_STATE_FILE_FINDINGS + 3; i++) files[`d${i}/terraform.tfstate`] = "{}";
     const { concerns, gaps } = scanCommittedStateFiles(repo(files));
     expect(concerns).toHaveLength(MAX_STATE_FILE_FINDINGS);
-    expect(gaps?.[0]?.reason).toContain("3 further committed state file(s)");
+    // stated on the findings, NOT as a coverage gap: the rule ran over every
+    // file, and a gap would count it as inconclusive in the verification summary.
+    expect(gaps).toBeUndefined();
+    expect(concerns[0]?.evidence).toContain("3 further committed state file(s)");
   });
 
   it("gives each file its own content id, so a fix clears exactly one finding", () => {

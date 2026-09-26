@@ -33,8 +33,16 @@
  * and its unspent reserve costs it nothing it was going to use.
  */
 
-import { createCostQuota, type RunCostQuota } from "@infraweaver-io/models/costQuota";
-import { createTokenQuota, type RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
+import {
+  createCostQuota,
+  RUN_COST_QUOTA_INPUT,
+  type RunCostQuota,
+} from "@infraweaver-io/models/costQuota";
+import {
+  createTokenQuota,
+  RUN_TOKEN_QUOTA_INPUT,
+  type RunTokenQuota,
+} from "@infraweaver-io/models/tokenQuota";
 
 /**
  * Fraction of the ceiling held back for the grace turn. 5% of the $200 cost
@@ -116,38 +124,75 @@ export type RunQuotas = {
   costLimit: ReservedLimit;
 };
 
+/**
+ * A working quota whose exhaustion sentence also names the operator's number.
+ * The package's sentence reports the ceiling the quota was built with — here
+ * the WORKING one — and tells the operator to raise the input, which would
+ * otherwise read as "$190 of $190" against a `max_run_cost_usd` they set to 200.
+ */
+function withOperatorCeiling<Q extends { gap(): string }>(quota: Q, note: string): Q {
+  return { ...quota, gap: () => `${quota.gap()} ${note}` };
+}
+
 export function buildRunQuotas(tokenLimit: number, costLimit: number): RunQuotas {
   const tokens = reserveTokenLimit(tokenLimit);
   const cost = reserveCostLimit(costLimit);
+  const token = createTokenQuota(tokens.working);
+  const costQuota = createCostQuota(cost.working);
   return {
-    token: createTokenQuota(tokens.working),
-    cost: createCostQuota(cost.working),
+    token: tokens.reserved
+      ? withOperatorCeiling(
+          token,
+          `That is the run's working ceiling: \`${RUN_TOKEN_QUOTA_INPUT}\` is ${tokens.full.toLocaleString("en-GB")}, and the rest is held back so the run can still deliver its findings.`,
+        )
+      : token,
+    cost: cost.reserved
+      ? withOperatorCeiling(
+          costQuota,
+          `That is the run's working ceiling: \`${RUN_COST_QUOTA_INPUT}\` is $${cost.full.toFixed(2)}, and the rest is held back so the run can still deliver its findings.`,
+        )
+      : costQuota,
     tokenLimit: tokens,
     costLimit: cost,
   };
 }
 
 /**
- * Quotas for the grace turn, sized at the RESERVE — not at the full ceiling.
+ * Quotas for the grace turn, sized at what is LEFT of the operator's ceiling —
+ * never at the full ceiling, and never past the reserve.
  *
  * This is the line that makes the ceiling a ceiling. A fresh quota counts only
  * its own turn's spend, so one built at the full ceiling would let the grace
  * turn spend the whole budget a second time: $190 for the run plus $200 for the
- * turn, against a `max_run_cost_usd` of $200. Sizing it at `full - working`
- * means the two bounds compose — main ≤ working, grace ≤ reserve, total ≤ the
- * operator's number.
+ * turn, against a `max_run_cost_usd` of $200.
+ *
+ * Sizing at the reserve alone is not enough either, because the working quota
+ * can OVERSHOOT its ceiling: Claude Code reports cost only on a spawn's
+ * terminal `result` event, so a run bounded at $190 can land at $240. The grace
+ * turn is therefore bounded by `full - used` as well, read from the run's own
+ * quotas when the turn is about to start — main ≤ used, grace ≤ full - used,
+ * total ≤ the operator's number. Returns null when a reserved ceiling has no
+ * headroom left: the run has already spent the operator's whole budget, and a
+ * quota of 0 would read as UNLIMITED.
  *
  * An unreserved ceiling (0, or one below the minimum) yields 0 here, which the
  * quota reads as unlimited — correct, because there was no ceiling to exceed.
  */
-export function buildGraceQuotas(quotas: RunQuotas): { token: RunTokenQuota; cost: RunCostQuota } {
+export function buildGraceQuotas(
+  quotas: RunQuotas,
+): { token: RunTokenQuota; cost: RunCostQuota } | null {
+  const headroom = (limit: ReservedLimit, used: number) =>
+    Math.min(limit.full - limit.working, limit.full - used);
   const tokenReserve = quotas.tokenLimit.reserved
-    ? quotas.tokenLimit.full - quotas.tokenLimit.working
+    ? Math.floor(headroom(quotas.tokenLimit, quotas.token.used()))
     : 0;
   const costReserve = quotas.costLimit.reserved
-    ? // cents, so the subtraction cannot leave a float artefact in a dollar bound
-      Math.round((quotas.costLimit.full - quotas.costLimit.working) * 100) / 100
+    ? // whole cents, rounded DOWN, so neither a float artefact nor rounding can
+      // carry the grace bound past the operator's number
+      Math.floor(headroom(quotas.costLimit, quotas.cost.used()) * 100) / 100
     : 0;
+  if (quotas.tokenLimit.reserved && tokenReserve <= 0) return null;
+  if (quotas.costLimit.reserved && costReserve <= 0) return null;
   return {
     token: createTokenQuota(tokenReserve),
     cost: createCostQuota(costReserve),

@@ -285,7 +285,11 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       repo: runContext.repo,
       agentDiagnostic: toolState.agentDiagnostic,
     });
-    await writeRunErrorOutputs({ rendered, toolState });
+    await writeRunErrorOutputs({
+      rendered,
+      toolState,
+      requiredControls: payload.requiredControls,
+    });
 
     // ACT-1 — close the live trail on the failure path too. Without this the
     // dashboard would show a run stuck mid-progress forever, which reads as

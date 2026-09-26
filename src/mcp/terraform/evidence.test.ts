@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { buildAssessment } from "#app/mcp/assess";
 import { buildCrosswalkReport } from "#app/mcp/crosswalk";
 import { indexTfResources } from "#app/mcp/terraform/cspm";
@@ -11,6 +11,7 @@ import {
 } from "#app/mcp/terraform/evidence";
 import { detectIdleFloor } from "#app/mcp/terraform/idleFloor";
 import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
+import { resetScannerNetns, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 import { buildVerificationSummary } from "#app/mcp/terraform/verification";
 
@@ -513,6 +514,31 @@ describe("buildEgressStatement", () => {
     // keys sorted, so the signed bytes don't depend on scanner completion order.
     expect(Object.keys(st.scanners)).toEqual(["checkov", "tflint", "trivy"]);
     expect(st.scanners).toEqual({ checkov: "kernel", tflint: "open", trivy: "partial" });
+  });
+
+  describe("a recorded kernel bound, re-checked against the run", () => {
+    const DENY = { HTTPS_PROXY: "http://127.0.0.1:9" };
+    const which = (cmd: string) => `/opt/bin/${cmd}`;
+    afterEach(() => resetScannerNetns());
+
+    it("downgrades a cached kernel outcome once the binary later ran outside the namespace", () => {
+      resetScannerNetns({ netns: { method: "userns" }, which });
+      scannerSpawn("checkov", ["-d", "."], DENY, false);
+      // the outcome as built (and cached) right after that scan
+      const cached = { source: "checkov" as const, ran: true, egress_isolation: "kernel" as const };
+      // a later external-module scan needs the network, so it runs outside
+      scannerSpawn("checkov", ["-d", ".", "--download-external-modules", "true"], DENY, true);
+      expect(buildEgressStatement([cached]).scanners).toEqual({ checkov: "partial" });
+    });
+
+    it("keeps kernel while every execution stayed inside", () => {
+      resetScannerNetns({ netns: { method: "userns" }, which });
+      scannerSpawn("checkov", ["-d", "."], DENY, false);
+      const st = buildEgressStatement([
+        { source: "checkov", ran: true, egress_isolation: "kernel" },
+      ]);
+      expect(st.scanners).toEqual({ checkov: "kernel" });
+    });
   });
 
   it("lists only scanners that ran and that tools_network governs", () => {

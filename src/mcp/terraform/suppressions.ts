@@ -388,7 +388,7 @@ export function loadSuppressionPolicy(cwd: string | undefined): ParsedSuppressio
  * Everything degrades to the head value with a warning when the base ref can't
  * be read (shallow clone) or the run isn't a PR — stated, never silent.
  */
-function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSuppressions {
+export function loadSuppressionPolicyForRun(cwd: string | undefined): ParsedSuppressions {
   const root = cwd ?? process.cwd();
   const baseRef = process.env.GITHUB_BASE_REF?.trim() || undefined;
   if (!baseRef) return loadSuppressionPolicy(root);

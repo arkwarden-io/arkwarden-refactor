@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PolicyRuleSpec } from "@infraweaver-io/policy-spec/spec";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { runConftest } from "#app/mcp/policy";
+import { emitPolicyHcl, emitRego } from "#app/mcp/terraform/policyAuthor";
 import { evaluatePolicyGate, staticValues } from "#app/mcp/terraform/policyGate";
 
 const tempDirs: string[] = [];
@@ -372,5 +373,157 @@ describe("evaluatePolicyGate — conftest", () => {
     const gate = evaluatePolicyGate(cwd, [], { conftest });
     expect(conftest.mock.calls[0]?.[3]).toEqual(["--all-namespaces"]);
     expect(gate?.notes.join(" ")).not.toContain("packages outside them");
+  });
+});
+
+describe("evaluatePolicyGate — a local module the configuration walk never reads", () => {
+  it("is inconclusive when the module sits in a directory the walk skips", () => {
+    const cwd = makeDir({
+      "main.tf": 'module "b" {\n  source = "./.cache/b"\n}\n',
+      ".cache/b/main.tf": sse('"AES256"'),
+    });
+    const gate = evaluatePolicyGate(cwd, [SSE]);
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.inconclusive).toEqual([
+      expect.objectContaining({ resource: "module.b", reason: expect.stringContaining("skips") }),
+    ]);
+  });
+
+  it("is inconclusive when the module lies outside the working directory", () => {
+    const root = makeDir({
+      "infra/prod/main.tf": 'module "b" {\n  source = "../../modules/b"\n}\n',
+      "modules/b/main.tf": sse('"AES256"'),
+    });
+    const gate = evaluatePolicyGate(join(root, "infra/prod"), [SSE]);
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.inconclusive).toEqual([
+      expect.objectContaining({ resource: "module.b", reason: expect.stringContaining("outside") }),
+    ]);
+  });
+
+  it("resolves the source against the calling file, not the working directory", () => {
+    const cwd = makeDir({
+      "env/main.tf": 'module "b" {\n  source = "../mod"\n}\n',
+      "mod/main.tf": sse('"aws:kms"'),
+    });
+    expect(evaluatePolicyGate(cwd, [SSE])?.verdict).toBe("pass");
+  });
+});
+
+describe("evaluatePolicyGate — the Rego the Cloud's policy PR committed for an approved rule", () => {
+  const violatingPlan = JSON.stringify({
+    format_version: "1.2",
+    planned_values: {},
+    resource_changes: [
+      {
+        address: "aws_s3_bucket_server_side_encryption_configuration.b",
+        type: "aws_s3_bucket_server_side_encryption_configuration",
+        change: {
+          actions: ["create"],
+          after: {
+            rule: [{ apply_server_side_encryption_by_default: [{ sse_algorithm: "AES256" }] }],
+          },
+        },
+      },
+    ],
+  });
+
+  /** conftest over the files it is handed: each emitted rule it can see denies
+   *  once, as the real Rego would against the violating plan. */
+  function conftestSeeing() {
+    const seen: string[][] = [];
+    const conftest = vi.fn<typeof runConftest>((_cwd, policyDir) => {
+      const files = readdirSync(policyDir, { recursive: true, encoding: "utf-8" })
+        .map((f) => f.replace(/\\/g, "/"))
+        .filter((f) => f.endsWith(".rego"))
+        .sort();
+      seen.push(files);
+      const failures = files
+        .filter((f) => f.endsWith("s3-sse-kms.rego"))
+        .map(() => ({
+          msg: "[policy:s3-sse-kms] denied",
+          file: "plan.json",
+          level: "failure" as const,
+        }));
+      return {
+        ok: true,
+        result: { passed: failures.length === 0, failures, warnings: [], tested: files.length },
+      };
+    });
+    return { conftest, seen };
+  }
+
+  it("counts a violation once when a plan is present — the rule is judged from its Cloud spec", () => {
+    const cwd = makeDir({
+      "policy/s3-sse-kms.rego": emitRego(SSE),
+      "policy/s3-sse-kms.policy.hcl": emitPolicyHcl(SSE),
+      "plan.json": violatingPlan,
+    });
+    const { conftest } = conftestSeeing();
+    const gate = evaluatePolicyGate(cwd, [SSE], { conftest });
+    expect(gate?.verdict).toBe("fail");
+    expect(gate?.violations.map((v) => v.rule_id)).toEqual(["policy:s3-sse-kms"]);
+    // nothing of the repo's own is left to run
+    expect(conftest).not.toHaveBeenCalled();
+    expect(gate?.repo).toBeUndefined();
+  });
+
+  it("is not inconclusive without a plan merely because the emitted Rego is committed", () => {
+    const cwd = makeDir({ "main.tf": sse('"aws:kms"'), "policy/s3-sse-kms.rego": emitRego(SSE) });
+    const gate = evaluatePolicyGate(cwd, [SSE], { conftest: noConftest });
+    expect(gate?.verdict).toBe("pass");
+    expect(gate?.repo).toBeUndefined();
+  });
+
+  it("still evaluates the repo's own Rego beside it, without the emitted file", () => {
+    const cwd = makeDir({
+      "policy/s3-sse-kms.rego": emitRego(SSE),
+      "policy/own/tags.rego": "package main\n",
+      "plan.json": violatingPlan,
+    });
+    const { conftest, seen } = conftestSeeing();
+    const gate = evaluatePolicyGate(cwd, [SSE], { conftest, tmpdir: cwd });
+    expect(seen).toEqual([["own/tags.rego"]]);
+    expect(gate?.violations).toHaveLength(1);
+    expect(gate?.repo).toEqual({ passed: true, failures: 0 });
+    // the working tree itself is untouched
+    expect(readdirSync(join(cwd, "policy"))).toContain("s3-sse-kms.rego");
+  });
+
+  it("evaluates an emitted file whose rule this run does not judge — it is ordinary repo policy", () => {
+    const cwd = makeDir({
+      "policy/bucket-owner-tag.rego": emitRego(OWNER_TAG),
+      "policy/s3-sse-kms.rego": emitRego(SSE),
+      "plan.json": EMPTY_PLAN,
+    });
+    const { conftest, seen } = conftestSeeing();
+    evaluatePolicyGate(cwd, [SSE], { conftest, tmpdir: cwd });
+    expect(seen).toEqual([["bucket-owner-tag.rego"]]);
+    // and without a plan, that file alone still makes the repo Rego inconclusive
+    const noPlan = makeDir({ "policy/bucket-owner-tag.rego": emitRego(OWNER_TAG) });
+    const gate = evaluatePolicyGate(noPlan, [SSE], { conftest: noConftest });
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.repo).toEqual({ skipped: expect.stringContaining("no plan JSON") });
+  });
+
+  it("matches on the rule id in the header, not on the file name alone", () => {
+    const cwd = makeDir({
+      "policy/s3-sse-kms.rego": "package main\n# the repo's own file, which shares a rule's name\n",
+      "plan.json": EMPTY_PLAN,
+    });
+    const { conftest, seen } = conftestSeeing();
+    evaluatePolicyGate(cwd, [SSE], { conftest });
+    expect(seen).toEqual([["s3-sse-kms.rego"]]);
+  });
+
+  it.each([
+    ["did not answer", null],
+    ["delivered no rules", []],
+  ])("skips nothing when the Cloud %s", (_label, rules) => {
+    const cwd = makeDir({ "policy/s3-sse-kms.rego": emitRego(SSE), "plan.json": violatingPlan });
+    const { conftest, seen } = conftestSeeing();
+    const gate = evaluatePolicyGate(cwd, rules, { conftest });
+    expect(seen).toEqual([["s3-sse-kms.rego"]]);
+    expect(gate?.verdict).toBe("fail");
   });
 });

@@ -41,6 +41,7 @@ import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { writeBaseline } from "#app/mcp/terraform/baseline";
 import type { Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
+import { scannerToolId } from "#app/utils/prompt/toolSelection";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 type SeverityFlag = (typeof SEVERITIES)[number];
@@ -210,6 +211,32 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
     process.exit(ASSESS_EXIT.USAGE);
   }
 
+  // A baseline write is a full snapshot: every earlier key this scan does not
+  // see moves into the resolved ledger. So the scan behind it must be able to
+  // see everything the earlier one did — a narrowed one would record findings it
+  // never looked for as FIXED, and later name them "reintroduced". The keys are
+  // hashes that do not carry severity or language, so an unexamined key cannot
+  // be told apart and carried forward; the narrowing is refused instead.
+  const writingBaseline = parsed["--write-baseline"] === true;
+  if (writingBaseline && severityRaw !== undefined && severityRaw !== "info") {
+    console.error(
+      `assess: --write-baseline records every finding, so it cannot be combined with --severity-threshold ${severityRaw}`,
+    );
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+  // the same reading `resolveLanguageScope` gives the flag: empty or `auto` is
+  // every detected language, anything else is a narrower list
+  const languageTokens = (parsed["--iac-languages"] ?? "")
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  if (writingBaseline && languageTokens.length > 0 && !languageTokens.includes("auto")) {
+    console.error(
+      `assess: --write-baseline records every finding, so it cannot be combined with --iac-languages ${parsed["--iac-languages"]}`,
+    );
+    process.exit(ASSESS_EXIT.USAGE);
+  }
+
   // stdout carries the report (a caller may pipe it to jq or a job summary), so
   // scanner chatter goes to stderr — the same split the stdio MCP server makes.
   setLogSink("stderr");
@@ -228,11 +255,27 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
     toolsNetwork: parsed["--tools-network"],
   });
 
-  const threshold: Severity = severityRaw ?? "low";
+  // a baseline write takes the lowest threshold, for the reason given above
+  const threshold: Severity = severityRaw ?? (writingBaseline ? "info" : "low");
   const result = await runAssessmentPipeline(ctx, threshold);
   const { scorecard } = result;
 
-  if (parsed["--write-baseline"]) {
+  if (writingBaseline) {
+    // A scanner this run meant to use but could not (not installed, output it
+    // could not parse) found nothing only because it never looked. One the
+    // selection turned off is the operator's chosen toolchain, not a gap.
+    const missing = result.outcomes.filter((o) => {
+      if (o.ran) return false;
+      const id = scannerToolId(o.source);
+      return id === null || result.selection.enabled(id);
+    });
+    if (missing.length > 0) {
+      console.error(
+        `assess: not writing ${BASELINE_FILE} — ${missing.map((o) => `${o.source} (${o.skipped_reason ?? "did not run"})`).join(", ")} ` +
+          "did not run, and the baseline would record its findings as resolved",
+      );
+      process.exit(ASSESS_EXIT.USAGE);
+    }
     // Accepting the current findings is the point of the command, so the gate
     // does not apply to it. A failed write is a run that did not do what it was
     // asked, and exits USAGE like any other invocation that could not complete.

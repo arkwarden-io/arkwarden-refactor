@@ -517,6 +517,29 @@ describe("writeRunErrorOutputs — the catch path", () => {
     expect(reportErrorToComment).toHaveBeenCalledTimes(1);
   });
 
+  it("emits the gate verdicts computed before the agent threw", async () => {
+    const policyGate = { verdict: "fail", violations: [{ rule_id: "r" }], inconclusive: [] };
+    const toolState = makeToolState({
+      scanSession: { gateConcerns: [concern("a")], policyGate },
+    } as never);
+    vi.mocked(requiredControlViolations).mockReturnValueOnce([concern("a")]);
+    await writeRunErrorOutputs({ rendered, toolState, requiredControls: ["A.5.1"] });
+    expect(outputValue("policy-gate")).toBe("fail");
+    expect(outputValue("policy-violations")).toBe("1");
+    expect(outputValue("findings-gate")).toBe("fail");
+    expect(requiredControlViolations).toHaveBeenCalledWith([concern("a")], ["A.5.1"]);
+  });
+
+  it("does not emit the gate outputs a second time after the success path did", async () => {
+    const input = finalizeInput({
+      scanSession: { policyGate: { verdict: "fail", violations: [], inconclusive: [] } },
+    } as never);
+    await finalizeSuccessRun(input);
+    await writeRunErrorOutputs({ rendered, toolState: input.toolState });
+    const calls = vi.mocked(core.setOutput).mock.calls.filter(([key]) => key === "policy-gate");
+    expect(calls).toHaveLength(1);
+  });
+
   it("never masks the original error when the comment post fails", async () => {
     // This runs inside main()'s catch; throwing here replaces the real cause
     // with a reporting error.

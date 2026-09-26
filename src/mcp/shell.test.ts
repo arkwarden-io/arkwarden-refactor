@@ -231,6 +231,8 @@ describe("shell tool foreground execution (no sandbox)", () => {
     const { ctx } = makeCtx();
     const proc = new FakeProc();
     cp.spawn.mockReturnValue(proc);
+    // a spawn that failed never got a pid — that is what makes the error final.
+    proc.pid = undefined;
     const resultP = runTool(shell.ShellTool(ctx), {
       command: "nope",
       description: "d",
@@ -238,6 +240,70 @@ describe("shell tool foreground execution (no sandbox)", () => {
     proc.emit("error", new Error("spawn failed"));
     const result = await resultP;
     expect(textOf(result)).toContain("exit_code: -1");
+  });
+
+  it("reports a signal-killed process as 128+signo, not as a spawn failure", async () => {
+    const shell = await loadShell();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = shell.runSandboxed({ command: "x", env: {}, cwd: "/", timeout: 60_000 });
+    proc.emit("exit", null, "SIGKILL");
+    const result = await resultP;
+    expect(result.exitCode).toBe(137);
+    expect(result.output).toContain("[killed by SIGKILL]");
+    expect(result.spawnError).toBeUndefined();
+  });
+
+  it("carries the spawn error message out of a process that never started", async () => {
+    const shell = await loadShell();
+    const proc = new FakeProc();
+    proc.pid = undefined;
+    cp.spawn.mockReturnValue(proc);
+    const resultP = shell.runSandboxed({ command: "x", env: {}, cwd: "/", timeout: 60_000 });
+    proc.emit("error", new Error("spawn bash ENOENT"));
+    expect(await resultP).toMatchObject({ exitCode: -1, spawnError: "spawn bash ENOENT" });
+  });
+
+  it("does not resolve on an 'error' from a failed kill — the child is still running", async () => {
+    // under sudo-unshare the group is root-owned, so a kill attempt EPERMs and
+    // Node reports it as 'error' on a process that has a pid and keeps going.
+    const shell = await loadShell();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    let settled = false;
+    const resultP = shell
+      .runSandboxed({ command: "x", env: {}, cwd: "/", timeout: 60_000 })
+      .finally(() => {
+        settled = true;
+      });
+    proc.emit("error", Object.assign(new Error("kill EPERM"), { code: "EPERM" }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).toBe(false);
+    proc.stdout.emit("data", Buffer.from("still here\n"));
+    proc.emit("exit", 0, null);
+    expect(await resultP).toMatchObject({ exitCode: 0, output: "still here\n" });
+  });
+
+  it("streams stdout and stderr chunks to the callbacks as well as the buffer", async () => {
+    const shell = await loadShell();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const onStdout = vi.fn();
+    const onStderr = vi.fn();
+    const resultP = shell.runSandboxed({
+      command: "x",
+      env: {},
+      cwd: "/",
+      timeout: 60_000,
+      onStdout,
+      onStderr,
+    });
+    proc.stdout.emit("data", Buffer.from("out"));
+    proc.stderr.emit("data", Buffer.from("err"));
+    proc.emit("exit", 0, null);
+    expect((await resultP).output).toBe("out\nerr");
+    expect(onStdout).toHaveBeenCalledWith("out");
+    expect(onStderr).toHaveBeenCalledWith("err");
   });
 
   it("kills the process group and reports a timeout", async () => {

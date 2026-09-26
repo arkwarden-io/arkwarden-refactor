@@ -18,6 +18,7 @@ import {
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
 import { getJobToken } from "#app/utils/github/token";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
+import { pinTrustedGit } from "#app/utils/run/lifecycle";
 import { createTempDirectory } from "#app/utils/setup/setup";
 
 /**
@@ -79,6 +80,8 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
 
   // resolve and fingerprint git binary before any agent code runs
   resolveGit();
+  // ...and pin the one lifecycle hooks clean up with, at the same moment.
+  pinTrustedGit();
 
   // get job token for initial API calls
   const jobToken = getJobToken();

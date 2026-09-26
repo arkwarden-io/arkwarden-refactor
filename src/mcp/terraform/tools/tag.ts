@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { type } from "arktype";
 import { resolveAllowedPaths } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
 import { run as runSubprocess } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
@@ -59,6 +58,42 @@ function toPosix(p: string): string {
   return p.split(sep).join("/");
 }
 
+/**
+ * The files terratag will actually rewrite, as real paths — its own selection,
+ * not a recursive walk. terratag takes `<dir>/*.tf` plus `*.tf` in every module
+ * directory `terraform init` recorded in `.terraform/modules/modules.json`, and
+ * resolves symlinks before writing. A check over any other set validates files
+ * it will not touch and misses ones it will: a module call to `../shared` or a
+ * symlinked `.tf` writes outside the directory the caller named.
+ */
+function terratagFiles(dir: string): string[] {
+  const dirs = [dir];
+  const manifest = join(dir, ".terraform", "modules", "modules.json");
+  if (existsSync(manifest)) {
+    let modules: unknown;
+    try {
+      modules = (JSON.parse(readFileSync(manifest, "utf8")) as { Modules?: unknown }).Modules;
+    } catch {
+      throw new Error(`terraform_tag refused: cannot read ${manifest} (re-run terraform init)`);
+    }
+    for (const m of Array.isArray(modules) ? modules : []) {
+      const moduleDir = (m as { Dir?: unknown } | null)?.Dir;
+      if (typeof moduleDir !== "string") continue;
+      // terratag skips a recorded module whose directory is gone.
+      try {
+        dirs.push(realpathSync(join(dir, moduleDir)));
+      } catch {}
+    }
+  }
+  const files = new Set<string>();
+  for (const d of dirs) {
+    for (const name of readdirSync(d)) {
+      if (name.endsWith(".tf")) files.add(realpathSync(join(d, name)));
+    }
+  }
+  return [...files];
+}
+
 export function runTag(
   ctx: LocalToolContext,
   params: TerraformTagInput,
@@ -80,18 +115,41 @@ export function runTag(
   }
   const tags = Object.fromEntries(entries);
 
-  const cwd = resolve(ctx.payload.cwd ?? process.cwd());
-  const target = resolve(cwd, params.dir ?? ".");
-  if (target !== cwd && !target.startsWith(cwd + sep)) {
+  // real paths on both sides: a symlinked `dir` would otherwise pass a string
+  // containment check while terratag writes wherever it points.
+  const cwd = realpathSync(resolve(ctx.payload.cwd ?? process.cwd()));
+  const inside = (abs: string) => {
+    const rel = relative(cwd, abs);
+    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  };
+  const requested = resolve(cwd, params.dir ?? ".");
+  const target = existsSync(requested) ? realpathSync(requested) : requested;
+  if (!inside(target)) {
     throw new Error(`terraform_tag: \`dir\` must stay inside the workspace (got ${params.dir})`);
   }
   const relDir = toPosix(relative(cwd, target)) || ".";
+  if (!existsSync(target)) {
+    return toolSkip("no_terraform_files", `no .tf files under ${relDir}`);
+  }
 
   // terratag rewrites files itself, outside the agent's edit tools — so the
   // allowed-paths policy that push_branch enforces after the fact is checked
   // HERE, before a byte is written. Fail closed on the first file the run
-  // could not have touched by hand.
-  const files = walkTfFiles(target).map((f) => toPosix(relDir === "." ? f : join(relDir, f)));
+  // could not have touched by hand. A file outside the workspace, or inside
+  // `.terraform/` (a downloaded module, never part of the PR), is refused
+  // outright: no allowed_paths entry makes that write reviewable.
+  const absFiles = terratagFiles(target);
+  const escapes = absFiles.filter(
+    (f) => !inside(f) || toPosix(relative(cwd, f)).split("/").includes(".terraform"),
+  );
+  if (escapes.length > 0) {
+    throw new Error(
+      "terraform_tag refused: terratag would rewrite files outside the workspace or inside " +
+        ".terraform/ (a symlinked .tf, or a module directory recorded in modules.json):\n" +
+        escapes.map((v) => `  - ${v}`).join("\n"),
+    );
+  }
+  const files = absFiles.map((f) => toPosix(relative(cwd, f)));
   if (files.length === 0) {
     return toolSkip("no_terraform_files", `no .tf files under ${relDir}`);
   }
@@ -111,8 +169,9 @@ export function runTag(
   const args = [
     `-dir=${target}`,
     `-tags=${JSON.stringify(tags)}`,
-    // rewrite in place: no `<file>.terratag.tf` twins and no `.tf.bak` copies,
-    // so the PR diff is the tag change and nothing else.
+    // rewrite in place: no `<file>.terratag.tf` twins. terratag still renames
+    // every file it rewrites to `<file>.bak` first, whatever this flag says —
+    // those are removed after the run so the PR diff is the tag change alone.
     "-rename=false",
     `-keep-existing-tags=${keepExisting}`,
   ];
@@ -120,6 +179,7 @@ export function runTag(
   if (params.skip) args.push(`-skip=${params.skip}`);
 
   const before = snapshot(cwd, files);
+  const priorBackups = new Set(files.filter((f) => existsSync(join(cwd, `${f}.bak`))));
   const r = runners.run("terratag", args, cwd);
   if (r.missing) {
     return toolSkip(
@@ -132,12 +192,30 @@ export function runTag(
     throw new Error(`terratag exited ${r.status}${tail ? `:\n${tail}` : ""}`);
   }
 
-  const filesAfter = walkTfFiles(target).map((f) => toPosix(relDir === "." ? f : join(relDir, f)));
+  for (const f of files) {
+    if (!priorBackups.has(f)) rmSync(join(cwd, `${f}.bak`), { force: true });
+  }
+
+  // terratag logs a file it could not process and carries on, exiting 0 — so a
+  // zero status alone would report a partly-tagged tree as done.
+  const failed = [
+    ...`${r.stderr}\n${r.stdout}`.matchAll(
+      /\[ERROR\] failed to process (.+?) due to an? (?:error|exception)/g,
+    ),
+  ].map((m) => m[1]);
+  const filesAfter = terratagFiles(target).map((f) => toPosix(relative(cwd, f)));
   const after = snapshot(cwd, filesAfter);
   const changed_files = files.filter((f) => before.get(f) !== after.get(f));
   // anything terratag created that was not there before (a stray `.terratag.tf`
   // would mean the in-place flag was not honoured) — surfaced, never hidden.
   const new_files = filesAfter.filter((f) => !before.has(f));
+  if (failed.length > 0) {
+    throw new Error(
+      `terratag failed on ${failed.length} file(s) and exited 0 with the rest tagged — revert ` +
+        `or finish by hand:\n${failed.map((f) => `  - failed: ${f}`).join("\n")}` +
+        changed_files.map((f) => `\n  - changed: ${f}`).join(""),
+    );
+  }
 
   return toolOk({
     ran: true,
@@ -158,9 +236,11 @@ export function TerraformTagTool(ctx: LocalToolContext) {
       "Apply a tag set to every taggable resource under a directory with env0's terratag (MPL-2.0 — " +
       "runs only when `terratag` is named in tools_enabled). The mechanical fix for a 'missing required " +
       "tags' finding: merges the given tags into each resource's `tags` argument IN PLACE (no renamed " +
-      "files, no backups), keeping any value the resource already carries unless `keep_existing` is false. " +
-      "Bounded by the run's allowed_paths BEFORE it writes: refuses if any `.tf` under `dir` is outside " +
-      "them. Needs the directory `terraform init`-ed (call terraform_validate or terraform_plan first) " +
+      "files; terratag's `.bak` copies are removed), keeping any value the resource already carries " +
+      "unless `keep_existing` is false. Bounded by the run's allowed_paths BEFORE it writes: refuses if " +
+      "any `.tf` terratag would rewrite (`dir`'s own `.tf` files plus every module directory " +
+      "`terraform init` recorded) is outside them, outside the workspace, or under `.terraform/`. " +
+      "Needs the directory `terraform init`-ed (call terraform_validate or terraform_plan first) " +
       "because terratag reads the installed provider schema to know which types take tags. Returns the " +
       "files it changed — verify with terraform_validate before opening the PR.",
     parameters: TerraformTagParams,

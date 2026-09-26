@@ -49,7 +49,7 @@ import { PRODUCT_NAME } from "#app/brand";
  * `package.json` — that test fails on any bump, forcing the re-verification
  * before the pin and this constant are updated together.
  *
- * 2.1.266 verified 2026-08-11 against the schema embedded in the shipped
+ * 2.1.266 verified 2026-09-26 against the schema embedded in the installed
  * binary: the base hook input still declares `agent_id` as
  * `string().optional().describe("Subagent identifier. Present only when the
  * hook fires from within a subagent (e.g., a tool called by an AgentTool
@@ -60,8 +60,8 @@ import { PRODUCT_NAME } from "#app/brand";
  * unchanged from 2.1.198 (2026-07-10), 2.1.195 (2026-07-01) and 2.1.190
  * (2026-06-25), the last of which was more explicit than the 2.1.177 schema it
  * replaced. The 2.1.266 pass also re-confirmed the field is POPULATED and not
- * merely declared: `createBaseHookInput` (minified `mh`) returns
- * `{ …, agent_id: r?.agentId, agent_type: o, … }` — read off the caller's
+ * merely declared: `createBaseHookInput` (minified; the names change per build)
+ * returns `{ …, agent_id: o?.agentId, agent_type: d, … }` — read off the caller's
  * context object, not a hardcoded empty string. (The bundle does contain an
  * `agent_id:""` literal, but on a different path — the coercion
  * `Xu(e.agent_id) ? String(e.agent_id) : ""` that normalises an ABSENT id on

@@ -199,20 +199,6 @@ export async function listOpenInfraweaverThreads(input: {
   return open;
 }
 
-/**
- * Count of open Infraweaver findings on a PR. Basis for the
- * never-approve-with-outstanding-findings invariant (see the approval gate in
- * `create_pull_request_review`).
- */
-export async function countOutstandingInfraweaverThreads(input: {
-  octokit: Octokit;
-  owner: string;
-  name: string;
-  pullNumber: number;
-}): Promise<number> {
-  return (await listOpenInfraweaverThreads(input)).length;
-}
-
 export type ReviewThreadComment = {
   fullDatabaseId: string | null;
   body: string;

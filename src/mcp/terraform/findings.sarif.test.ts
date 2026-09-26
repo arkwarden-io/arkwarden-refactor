@@ -65,6 +65,28 @@ describe("buildSarifReport lineage fingerprints", () => {
     expect(prints?.[0]).not.toBe(prints?.[1]);
   });
 
+  it("keeps two hits of one rule inside one resource as two alerts, stable across a line shift", () => {
+    const sg = ['resource "aws_security_group" "web" {', "  ingress {}", "  ingress {}", "}"].join(
+      "\n",
+    );
+    const prints = (pad: number) => {
+      const read = lineageResolver(() => "\n".repeat(pad) + sg);
+      return buildSarifReport(
+        [
+          // emitted out of line order: the ordinal follows the source, not the input
+          concern({ id: "second", location: { file: "sg.tf", line: 3 + pad } }),
+          concern({ id: "first", location: { file: "sg.tf", line: 2 + pad } }),
+        ],
+        { lineageOf: read },
+      ).runs?.[0]?.results?.map((r) => r.partialFingerprints?.["infraweaver/lineage/v1"]);
+    };
+    const [second, first] = prints(0) ?? [];
+    expect(first).toMatch(/^[0-9a-f]{16}$/);
+    expect(second).toBe(`${first}:2`);
+    // lines inserted above the resource move both hits; neither fingerprint moves.
+    expect(prints(5)).toEqual([second, first]);
+  });
+
   it("marks a result the resolved ledger matches as reintroduced", () => {
     const back = concern({ id: "back" });
     const report = buildSarifReport([back, concern({ id: "new", rule_id: "trivy:OTHER" })], {

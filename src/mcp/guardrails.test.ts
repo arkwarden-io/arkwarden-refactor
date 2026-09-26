@@ -912,6 +912,27 @@ describe("third-party adoption opt-in guardrail (b.4 is the operator's call)", (
       ).not.toThrow();
     }
   });
+
+  it("fires in RemediateAndRefactor, where refactor_source also applies", () => {
+    expect(() =>
+      assertThirdPartyAdoptionOptIn(
+        ctx(REMEDIATE_AND_REFACTOR_MODE, { refactorProposedUnproven: true }, "same-repo"),
+      ),
+    ).toThrow(/refactor scope guardrail/);
+  });
+
+  it("no-ops in guarded modes refactor_source does not apply to", () => {
+    // a behaviour-affecting provider bump or deprecated-resource migration is
+    // proven with a reviewed plan or shipped proposed-unproven by its own
+    // playbook, which sets the same markers — no module adoption involved.
+    for (const mode of [UPDATE_DEPENDENCIES_MODE, "ModernizeDeprecated"]) {
+      for (const marker of ["refactorProposedUnproven", "refactorReviewedPlan"]) {
+        expect(() =>
+          assertThirdPartyAdoptionOptIn(ctx(mode, { [marker]: true }, undefined)),
+        ).not.toThrow();
+      }
+    }
+  });
 });
 
 describe("protected-paths guardrail — gating", () => {

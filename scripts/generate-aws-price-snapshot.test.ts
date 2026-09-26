@@ -249,6 +249,29 @@ describe("resolveFeedSelectors", () => {
       resolveFeedSelectors([sel("HOURSKU")], new Map(), "EU (London)").unresolved,
     ).toHaveLength(1);
   });
+
+  it("reports an unexpectedly shaped feed as unresolved rather than throwing", () => {
+    // the feed is a public page, not a contract: a missing `regions` block or an
+    // entry with no string rate code is a shape change to report, not a crash.
+    const odd = new Map([
+      ["ec2/nat.json", {} as PriceFeed],
+      [
+        "ec2/other.json",
+        {
+          regions: {
+            "EU (London)": {
+              a: { price: "0.05" },
+              b: { rateCode: 7, price: "0.05" },
+              c: { rateCode: "HOURSKU.JRTCKXETXF.6YS6EN2CT7", price: "0.05" },
+            },
+          },
+        } as unknown as PriceFeed,
+      ],
+    ]);
+    expect(resolveFeedSelectors([sel("HOURSKU")], odd, "EU (London)").unresolved).toHaveLength(1);
+    const other = { ...sel("HOURSKU"), feed: "ec2/other.json" };
+    expect(resolveFeedSelectors([other], odd, "EU (London)").prices["nat-gateway"]).toBe(0.05);
+  });
 });
 
 describe("renderSnapshotModule", () => {

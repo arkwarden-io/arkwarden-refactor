@@ -655,7 +655,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         comments.length > 0 ? await buildCommentableMap(ctx, pull_number) : undefined;
       let inlineComments = comments;
       if (commentableMap) {
-        const reanchored = reanchorComments(comments, commentableMap);
+        const reanchored = reanchorComments(comments, commentableMap, readReviewedFile);
         inlineComments = reanchored.comments;
         if (reanchored.moved.length > 0) {
           log.info(
@@ -665,6 +665,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       // after re-anchoring, so a finding is audited at the line it will post at.
+      const claimedBlocking = inlineComments.some((c) => claimsBlockingSeverity(c.body));
       const audited = auditComments(inlineComments, readReviewedFile);
       inlineComments = audited.comments;
       const findingAudit = audited.report;
@@ -682,16 +683,23 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         );
         const note = formatWithheldFindingsNote(findingAudit.withheld);
         body = body ? body + note : note.replace(/^\n\n/, "");
-        // a blocking verdict whose every inline finding was withheld is a merge
-        // gate held shut by findings nobody can see — the same shape the
-        // all-duplicates path below refuses.
-        if (inlineComments.length === 0 && event === "REQUEST_CHANGES") {
-          log.info(
-            "downgrading REQUEST_CHANGES to COMMENT — every finding backing it was withheld",
-          );
-          event = "COMMENT";
-          params.event = event;
-        }
+      }
+      // a blocking verdict whose every inline finding was withheld is a merge
+      // gate held shut by findings nobody can see — the same shape the
+      // all-duplicates path below refuses. So is one whose 🚨/⚠️ findings the
+      // audit withheld or recalibrated down to ℹ️, leaving only notes behind
+      // it. A verdict that never rested on a blocking inline finding (the body
+      // carries it) is the reviewer's own, and the audit has not touched it.
+      if (
+        event === "REQUEST_CHANGES" &&
+        ((findingAudit.withheld.length > 0 && inlineComments.length === 0) ||
+          (claimedBlocking && !inlineComments.some((c) => claimsBlockingSeverity(c.body))))
+      ) {
+        log.info(
+          "downgrading REQUEST_CHANGES to COMMENT — no blocking finding backing it survived the pre-post audit",
+        );
+        event = "COMMENT";
+        params.event = event;
       }
 
       type ReviewComment = NonNullable<typeof params.comments>[number];

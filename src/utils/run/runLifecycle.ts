@@ -13,7 +13,8 @@
  *
  *   - `writeRunErrorOutputs`: error-only — writes the rendered error
  *     summary to the Actions summary tab and mirrors it to the PR
- *     progress comment. The catch path calls this and then
+ *     progress comment, then emits the gate outputs the agent's failure
+ *     must not erase. The catch path calls this and then
  *     `persistRunArtifacts` separately so the rendered error lands before
  *     the persistence calls, in case the latter throw.
  *
@@ -180,8 +181,7 @@ export async function finalizeSuccessRun(input: {
     core.setOutput("result", input.toolState.output);
   }
 
-  await emitFindingsOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
-  emitPolicyOutputs(input.toolState);
+  await emitGateOutputs(input.toolState, input.toolContext.payload.requiredControls ?? []);
 
   // best-effort report to Infraweaver Cloud (no-ops without an org token /
   // configured backend / a scan). reportToCloud swallows its own errors; the
@@ -193,6 +193,22 @@ export async function finalizeSuccessRun(input: {
   }).catch((error) => {
     log.debug(`cloud report failed: ${error}`);
   });
+}
+
+/** runs whose gate outputs were already emitted — a throw after the success
+ *  path emitted them reaches the catch path, which must not annotate twice. */
+const gateOutputsEmitted = new WeakSet<ToolState>();
+
+/**
+ * The findings-* and policy-* outputs. Both verdicts are decided before the
+ * agent starts, so they are emitted on the success AND the catch path: an agent
+ * that throws must not turn a computed `fail` into an unset output. Once per run.
+ */
+async function emitGateOutputs(toolState: ToolState, requiredControls: string[]): Promise<void> {
+  if (gateOutputsEmitted.has(toolState)) return;
+  gateOutputsEmitted.add(toolState);
+  await emitFindingsOutputs(toolState, requiredControls);
+  emitPolicyOutputs(toolState);
 }
 
 /**
@@ -326,10 +342,15 @@ function emitPolicyOutputs(toolState: ToolState): void {
  * mid-billing-exhausted-retry) reach this catch path with no progress
  * comment to update, and without `createIfMissing` the terminal error
  * lands only in the GH job summary that most users never open. see #835.
+ *
+ * The findings-* and policy-* outputs are emitted here too (see
+ * `emitGateOutputs`); both steps swallow their own errors.
  */
 export async function writeRunErrorOutputs(input: {
   rendered: RenderedRunError;
   toolState: ToolState;
+  /** the run's `required_controls`, which the findings gate applies. */
+  requiredControls?: string[] | undefined;
 }): Promise<void> {
   try {
     const usageSummary = formatUsageSummary(input.toolState.usageEntries);
@@ -355,4 +376,6 @@ export async function writeRunErrorOutputs(input: {
   } catch {
     // error reporting failed, but don't let it mask the original error
   }
+
+  await emitGateOutputs(input.toolState, input.requiredControls ?? []);
 }

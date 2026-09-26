@@ -80,9 +80,15 @@ export function stripIndices(address: string): string {
 }
 
 /**
- * Every instance key written into an address, outermost first and unquoted:
- * `aws_s3_bucket.data["logs"]` → `["logs"]`, `module.data["logs"].aws_s3_bucket.this`
- * → `["logs"]`, `aws_instance.a[0]` → `["0"]`.
+ * Every instance key written into an address, outermost first and AS WRITTEN —
+ * quotes kept: `aws_s3_bucket.data["logs"]` → `['"logs"']`,
+ * `module.data["logs"].aws_s3_bucket.this` → `['"logs"']`, `aws_instance.a[0]` →
+ * `["0"]`.
+ *
+ * The quotes are the key's type, and they are kept because the type is part of
+ * the address: `[80]` is a `count` index and `["80"]` a `for_each` key, and a
+ * block naming one never moves an instance addressed by the other. Unquoting
+ * here would let a `for_each` over `toset(["80"])` read as covered by `[80]`.
  *
  * The counterpart to {@link stripIndices}, which throws these away so an
  * instance-level block pairs with the block it relocates. Both readings are
@@ -92,11 +98,8 @@ export function stripIndices(address: string): string {
  */
 export function instanceKeysOf(address: string): string[] {
   const out: string[] = [];
-  for (const m of normaliseAddress(address).matchAll(/\[([^\]]*)\]/g)) {
-    const raw = (m[1] ?? "").trim();
-    const quoted = raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"');
-    out.push(quoted ? raw.slice(1, -1) : raw);
-  }
+  for (const m of normaliseAddress(address).matchAll(/\[([^\]]*)\]/g))
+    out.push((m[1] ?? "").trim());
   return out;
 }
 

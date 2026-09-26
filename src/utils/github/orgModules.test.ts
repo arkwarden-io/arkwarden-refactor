@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { classifyRef, parseModuleCatalogue, refPins, splitModuleSource } from "#app/mcp/modules";
+import { log } from "#app/utils/cli";
 import {
   discoverOrgModules,
   expandOrgSources,
@@ -203,6 +204,7 @@ describe("discoverOrgModules", () => {
     const found = await discoverOrgModules(deps, "acme");
     expect(found.entries).toHaveLength(2);
     expect(found.unreadable).toEqual(["terraform-aws-s3"]);
+    expect(found.firstReadError).toBe("HTTP 502");
     expect([...found.interfaces.keys()]).toEqual([
       "git::https://github.com/acme/terraform-aws-vpc.git?ref=v2.0.0",
     ]);
@@ -305,6 +307,20 @@ describe("expandOrgSources", () => {
     // refactor because one org could not be listed trades a degraded catalogue
     // for no run at all.
     expect(out).toBe("vpc=./modules/vpc");
+  });
+
+  it("warns, naming the first error, when no module in an org could be read", async () => {
+    const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      const deps = fakeDeps([repo("terraform-aws-s3")], { "terraform-aws-s3": "v1.0.0" });
+      vi.mocked(deps.readModuleHcl).mockRejectedValue(new Error("HTTP 403 contents"));
+      await expandOrgSources("org:acme", deps);
+      expect(warning).toHaveBeenCalledWith(
+        expect.stringMatching(/could not read the interface of ANY[\s\S]*HTTP 403 contents/),
+      );
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it("resolves each org once when a catalogue names it twice", async () => {
@@ -489,6 +505,33 @@ describe("githubOrgModuleDeps", () => {
     });
     expect(await githubOrgModuleDeps(octokit).readModuleHcl("acme", "x", "v1")).toBeNull();
     // decided from the listing, before any body is downloaded
+    expect(getContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns null when the root holds more .tf files than the bound", async () => {
+    const many = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`f${i}.tf`, "x"]));
+    const { octokit, getContent } = octokitWith({ getContent: contents(many) });
+    expect(await githubOrgModuleDeps(octokit).readModuleHcl("acme", "x", "v1")).toBeNull();
+    // one request for the listing, none per file
+    expect(getContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns null when a raw body is not a string", async () => {
+    const { octokit } = octokitWith({
+      getContent: async ({ path }) =>
+        path === ""
+          ? { data: [{ type: "file", name: "main.tf", path: "main.tf", size: 1 }] }
+          : { data: { type: "file", encoding: "base64", content: "eA==" } },
+    });
+    expect(await githubOrgModuleDeps(octokit).readModuleHcl("acme", "x", "v1")).toBeNull();
+  });
+
+  it("returns null when the root carries a .tf.json beside the .tf", async () => {
+    // reading only the HCL half would drop what the JSON half declares.
+    const { octokit, getContent } = octokitWith({
+      getContent: contents({ "main.tf": "M", "variables.tf.json": "{}" }),
+    });
+    expect(await githubOrgModuleDeps(octokit).readModuleHcl("acme", "x", "v1")).toBeNull();
     expect(getContent).toHaveBeenCalledTimes(1);
   });
 

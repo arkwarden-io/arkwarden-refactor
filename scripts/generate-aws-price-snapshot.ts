@@ -273,9 +273,14 @@ export function resolveFeedSelectors(
   const prices: Record<string, number> = {};
   const unresolved: string[] = [];
   for (const s of selectors) {
-    const entries = Object.values(feeds.get(s.feed)?.regions[location] ?? {});
+    // the feed is an unversioned public page, so its shape is checked rather than
+    // trusted: a region-less feed or an entry with no rate code is unresolved.
+    const entries = Object.values(feeds.get(s.feed)?.regions?.[location] ?? {});
     const rates = entries
-      .filter((e) => e.rateCode.startsWith(`${s.sku}.${ON_DEMAND_TERM}.`))
+      .filter(
+        (e) =>
+          typeof e?.rateCode === "string" && e.rateCode.startsWith(`${s.sku}.${ON_DEMAND_TERM}.`),
+      )
       .map((e) => Number(e.price))
       .filter((p) => Number.isFinite(p) && p > 0);
     const distinct = [...new Set(rates)];

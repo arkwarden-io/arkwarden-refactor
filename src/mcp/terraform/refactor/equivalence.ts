@@ -391,6 +391,12 @@ function uncoveredInstanceKeys(p: Pairing): string[] | null {
   if (level.length !== 1 || level[0] === undefined) return null;
   const expected = enumerateInstanceKeys(level[0]);
   if (expected === null) return null;
+  // compared as written in an address, so a `for_each` key is only covered by
+  // its quoted form — `[80]` is a `count` index and moves nothing here. The
+  // enumerated keys are plain literals (no quote or backslash), so wrapping them
+  // is their exact spelling.
+  const kind = level[0].kind;
+  const written = (k: string) => (kind === "count" ? k : `"${k}"`);
   const declared = new Set<string>();
   for (const blk of p.blocks) {
     // read the key off whichever side carries it: the point of a relevelling is
@@ -400,7 +406,7 @@ function uncoveredInstanceKeys(p: Pairing): string[] | null {
     if (unique.size !== 1) return null;
     for (const k of unique) declared.add(k);
   }
-  return expected.filter((k) => !declared.has(k));
+  return expected.filter((k) => !declared.has(written(k)));
 }
 
 /**

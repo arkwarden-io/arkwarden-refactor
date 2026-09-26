@@ -72,6 +72,24 @@ export function patchLinesBySide(patch: string): Record<"LEFT" | "RIGHT", PatchL
   return { LEFT: left, RIGHT: right };
 }
 
+/** Start lines of up to two places `needle` matches in `haystack`, each over
+ *  numerically consecutive lines — two is enough to call it ambiguous. */
+function snippetMatches(haystack: PatchLine[], needle: string[]): number[] {
+  const starts: number[] = [];
+  for (let i = 0; i + needle.length <= haystack.length && starts.length < 2; i++) {
+    let ok = true;
+    for (let j = 0; j < needle.length; j++) {
+      const entry = haystack[i + j]!;
+      if (entry.text !== needle[j] || entry.line !== haystack[i]!.line + j) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) starts.push(haystack[i]!.line);
+  }
+  return starts;
+}
+
 /**
  * Locate `snippet` in one side of `patch`.
  *
@@ -80,13 +98,30 @@ export function patchLinesBySide(patch: string): Record<"LEFT" | "RIGHT", PatchL
  * interrupts the patch text but not the new-side numbering, so consecutive
  * numbering (not adjacency in the patch) is the invariant that keeps a matched
  * range commentable end to end.
+ *
+ * Unique in the diff is not unique in the FILE. The agent's line number may be
+ * about another copy of the same text outside every hunk — which is exactly why
+ * it missed the diff — and moving the comment onto the in-diff copy would pin
+ * the finding to code it is not about. So on RIGHT, when the file at the
+ * reviewed commit is given, the snippet must also occur once in the whole file;
+ * a file that could not be read (null) refuses the move. LEFT is the pre-change
+ * side, which is not on disk, and keeps the diff-only check.
  */
 export function findSnippetRange(params: {
   patch: string;
   side: "LEFT" | "RIGHT";
   snippet: string;
+  /** the RIGHT-side file at the reviewed commit; omitted, only the diff is checked */
+  file?: string | null | undefined;
 }): { startLine: number; line: number } | null {
   const haystack = patchLinesBySide(params.patch)[params.side];
+  let fileLines: PatchLine[] | undefined;
+  if (params.side === "RIGHT" && params.file !== undefined) {
+    if (params.file === null) return null;
+    fileLines = params.file
+      .split("\n")
+      .map((text, i) => ({ line: i + 1, text: normalizeAnchorLine(text, false) }));
+  }
 
   // The snippet is read TWO ways, because we cannot tell from the text alone
   // whether the agent copied it out of the diff (markers and all) or out of the
@@ -102,30 +137,19 @@ export function findSnippetRange(params: {
     while (needle.length > 0 && needle[needle.length - 1] === "") needle.pop();
     if (needle.length === 0) continue;
 
-    let found: { startLine: number; line: number } | null = null;
-    let ambiguous = false;
-    for (let i = 0; i + needle.length <= haystack.length; i++) {
-      let ok = true;
-      for (let j = 0; j < needle.length; j++) {
-        const entry = haystack[i + j]!;
-        if (entry.text !== needle[j] || entry.line !== haystack[i]!.line + j) {
-          ok = false;
-          break;
-        }
-      }
-      if (!ok) continue;
-      // a second match makes the snippet ambiguous — refuse rather than pick one
-      if (found) {
-        ambiguous = true;
-        break;
-      }
-      found = { startLine: haystack[i]!.line, line: haystack[i + needle.length - 1]!.line };
-    }
+    const starts = snippetMatches(haystack, needle);
     // Ambiguity is refused outright rather than retried under the other reading:
     // a snippet that matches two places does not become one finding because a
-    // different normalisation matches one.
-    if (ambiguous) return null;
-    if (found) return found;
+    // different normalisation matches one. A second match makes the snippet
+    // ambiguous — refuse rather than pick one.
+    if (starts.length > 1) return null;
+    const [startLine] = starts;
+    if (startLine === undefined) continue;
+    if (fileLines) {
+      const inFile = snippetMatches(fileLines, needle);
+      if (inFile.length !== 1 || inFile[0] !== startLine) return null;
+    }
+    return { startLine, line: startLine + needle.length - 1 };
   }
   return null;
 }
@@ -154,10 +178,14 @@ export type ReanchoredComment = {
  * inside a hunk is the agent's own answer and is left alone even if the snippet
  * matches elsewhere. Comments with no `existing_code` are returned untouched —
  * the field is optional, and its absence must not change behaviour.
+ *
+ * `readFile` reads a file at the reviewed commit, for the whole-file uniqueness
+ * check {@link findSnippetRange} makes on the RIGHT side.
  */
 export function reanchorComments<T extends AnchorCandidate>(
   comments: T[],
   anchorsByFile: Map<string, CommentableLines>,
+  readFile?: (path: string) => string | null,
 ): { comments: T[]; moved: ReanchoredComment[] } {
   const moved: ReanchoredComment[] = [];
   const out = comments.map((comment) => {
@@ -171,7 +199,12 @@ export function reanchorComments<T extends AnchorCandidate>(
     if (anchors.has(comment.line) && anchors.has(startLine) && startLine <= comment.line) {
       return comment;
     }
-    const range = findSnippetRange({ patch: snapshot.patch, side, snippet: comment.existing_code });
+    const range = findSnippetRange({
+      patch: snapshot.patch,
+      side,
+      snippet: comment.existing_code,
+      ...(readFile && side === "RIGHT" ? { file: readFile(comment.path) } : {}),
+    });
     if (!range) return comment;
     moved.push({
       path: comment.path,

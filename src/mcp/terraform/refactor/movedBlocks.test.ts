@@ -89,6 +89,7 @@ describe("generateMovedBlocks", () => {
     // call, which is the relocation being declared.
     const { expected_moves, hcl } = generateMovedBlocks(["aws_s3_bucket.data"], "data", {
       instanceKeys: ["logs", "artifacts"],
+      repetition: "for_each",
     });
     expect(expected_moves).toEqual([
       { from: 'aws_s3_bucket.data["logs"]', to: 'module.data["logs"].aws_s3_bucket.data' },
@@ -103,11 +104,53 @@ describe("generateMovedBlocks", () => {
   it("writes numeric keys unquoted, as `count` addresses them", () => {
     const { expected_moves } = generateMovedBlocks(["aws_instance.web"], "web", {
       instanceKeys: ["0", "1"],
+      repetition: "count",
     });
     expect(expected_moves).toEqual([
       { from: "aws_instance.web[0]", to: "module.web[0].aws_instance.web" },
       { from: "aws_instance.web[1]", to: "module.web[1].aws_instance.web" },
     ]);
+  });
+
+  it("quotes a numeric-looking for_each key — the kind decides the form, not the key", () => {
+    // `for_each = toset(["80", "443"])` addresses `["80"]`. `[80]` is a count
+    // index that names no instance of it: the block is a no-op and Terraform
+    // destroys and recreates both ports.
+    const { expected_moves } = generateMovedBlocks(["aws_security_group_rule.port"], "port", {
+      instanceKeys: ["80", "443"],
+      repetition: "for_each",
+    });
+    expect(expected_moves).toEqual([
+      {
+        from: 'aws_security_group_rule.port["80"]',
+        to: 'module.port["80"].aws_security_group_rule.port',
+      },
+      {
+        from: 'aws_security_group_rule.port["443"]',
+        to: 'module.port["443"].aws_security_group_rule.port',
+      },
+    ]);
+  });
+
+  it("escapes a for_each key into a valid HCL string literal", () => {
+    const { expected_moves } = generateMovedBlocks(["aws_s3_bucket.data"], "data", {
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a key that looks like HCL interpolation
+      instanceKeys: ['a"b\\c${x}'],
+      repetition: "for_each",
+    });
+    expect(expected_moves[0]?.from).toBe('aws_s3_bucket.data["a\\"b\\\\c$${x}"]');
+  });
+
+  it("refuses keys without a repetition kind, and a non-integer count index", () => {
+    expect(() => generateMovedBlocks(["aws_instance.web"], "web", { instanceKeys: ["0"] })).toThrow(
+      /repetition/,
+    );
+    expect(() =>
+      generateMovedBlocks(["aws_instance.web"], "web", {
+        instanceKeys: ["logs"],
+        repetition: "count",
+      }),
+    ).toThrow(/whole number/);
   });
 
   it("keeps the unindexed block when no keys are given", () => {

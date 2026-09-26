@@ -11,7 +11,7 @@ import {
   resolveRunTokenQuota,
 } from "@infraweaver-io/models/tokenQuota";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
-import { buildGraceQuotas, buildRunQuotas, hasGraceReserve } from "#app/agents/quotaReserve";
+import { buildRunQuotas, hasGraceReserve } from "#app/agents/quotaReserve";
 import type { Agent, AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
@@ -225,7 +225,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     onTurnRecovered,
     tokenQuota,
     costQuota,
-    graceQuotas: reserved ? buildGraceQuotas(quotas) : undefined,
+    graceReserve: reserved ? quotas : undefined,
     onToolUse: (event) => {
       const wasTracked = recordDiffReadFromToolUse({
         state: toolState.diffCoverage,

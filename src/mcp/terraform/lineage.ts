@@ -1,6 +1,7 @@
 /**
- * Finding lineage: one identity per finding INSTANCE that survives line shifts,
- * and the check that names a finding the team already resolved when it returns.
+ * Finding lineage: an identity per rule, file and enclosing resource that
+ * survives line shifts, and the check that names a finding the team already
+ * resolved when it returns.
  *
  * Two identities already exist and neither is this one. The content `id` keys on
  * the line, so any edit above a finding re-mints it. `concernKeyOf` drops the
@@ -14,6 +15,12 @@
  * stable across line shifts and distinct per resource. A line outside any
  * resource block (a provider block, a stray comment) has no address, and its key
  * degrades to the per-file identity rather than guessing one.
+ *
+ * It is not quite per INSTANCE: two hits of one rule inside one resource (two
+ * `ingress` blocks) share a key. Nothing in the source names them apart stably —
+ * a nested-block path shifts when a sibling block is added, a line on any edit —
+ * so the SARIF builder, where they must not collapse into one alert, tells them
+ * apart with an occurrence ordinal instead.
  *
  * The reintroduction check follows the rule the dedupe ladder in Google's Mantis
  * toolkit uses for resolved findings (Apache-2.0): a finding that matches one

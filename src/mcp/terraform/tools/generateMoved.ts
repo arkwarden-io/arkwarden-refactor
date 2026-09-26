@@ -16,11 +16,19 @@ const TerraformGenerateMovedParams = type({
     .array()
     .describe(
       "REQUIRED when the resource's `count`/`for_each` is moving onto the module call: every instance " +
-        'key of the collection (["logs", "artifacts"], or ["0", "1"] for count). One block is then ' +
-        "generated per key, with the key repositioned onto the module call — the only form that works, " +
+        'key of the collection (["logs", "artifacts"], or ["0", "1"] for count), with `repetition` ' +
+        "saying which. One block is then generated per key, with the key repositioned onto the module call — the only form that works, " +
         "because a single unindexed block would name a source address that no longer exists and " +
         "Terraform would DESTROY and RECREATE every instance. Omit it when the repetition stays on the " +
         "resource, or when there is none.",
+    )
+    .optional(),
+  repetition: type("'count' | 'for_each'")
+    .describe(
+      "REQUIRED with `instance_keys`: the meta-argument the resource repeats by. It decides the index " +
+        "form, not the key's shape — `count` is addressed `[0]`, and `for_each` is ALWAYS a quoted " +
+        'key, even when the key looks numeric: toset(["80", "443"]) is addressed ["80"], and [80] would ' +
+        "name no instance, so both would be destroyed and recreated.",
     )
     .optional(),
 });
@@ -37,12 +45,12 @@ export function TerraformGenerateMovedTool(ctx: LocalToolContext) {
       "writing so none is forgotten.",
     parameters: TerraformGenerateMovedParams,
     // pure string generation — no state change, safe for subagents.
-    execute: execute(async ({ resources, to_module, instance_keys }) => {
+    execute: execute(async ({ resources, to_module, instance_keys, repetition }) => {
       void ctx;
       const { hcl, expected_moves } = generateMovedBlocks(
         resources,
         to_module,
-        instance_keys ? { instanceKeys: instance_keys } : {},
+        instance_keys ? { instanceKeys: instance_keys, ...(repetition ? { repetition } : {}) } : {},
       );
       return toolOk({
         count: expected_moves.length,
@@ -52,7 +60,7 @@ export function TerraformGenerateMovedTool(ctx: LocalToolContext) {
           "paste `hcl` into a root .tf file, then prove the refactor with terraform_equivalence_check (and terraform_plan when cloud creds are available)." +
           (instance_keys?.length
             ? ""
-            : " If the resource's `count`/`for_each` is moving onto the module call, these blocks are NOT sufficient — re-run with `instance_keys` so each instance is covered."),
+            : " If the resource's `count`/`for_each` is moving onto the module call, these blocks are NOT sufficient — re-run with `instance_keys` and `repetition` so each instance is covered."),
       });
     }),
   });

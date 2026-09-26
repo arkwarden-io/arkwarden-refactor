@@ -41,7 +41,7 @@ import {
 } from "#app/utils/github/prSummary";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { createTodoTracker, type TodoTracker } from "#app/utils/prompt/todoTracking";
-import { executeLifecycleHook } from "#app/utils/run/lifecycle";
+import { executeLifecycleHook, pinTrustedGit } from "#app/utils/run/lifecycle";
 import { handleAgentResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
@@ -164,6 +164,7 @@ vi.mock("#app/utils/cloud/learnings", () => ({
 vi.mock("#app/utils/run/lifecycle", () => ({
   describeSetupFailure: vi.fn(() => ""),
   executeLifecycleHook: vi.fn(async () => ({})),
+  pinTrustedGit: vi.fn(),
 }));
 vi.mock("#app/utils/normalizeEnv", () => ({ normalizeEnv: vi.fn() }));
 vi.mock("#app/utils/agent/openCodeModels", () => ({
@@ -367,6 +368,12 @@ describe("main – happy path", () => {
     expect(result).toEqual({ success: true });
     expect(normalizeEnv).toHaveBeenCalledOnce();
     expect(resolveGit).toHaveBeenCalledOnce();
+    // the hooks' cleanup git is pinned beside resolveGit, before any hook runs.
+    const pinnedAt = vi.mocked(pinTrustedGit).mock.invocationCallOrder[0] ?? Infinity;
+    expect(pinnedAt).toBeGreaterThan(vi.mocked(resolveGit).mock.invocationCallOrder[0] ?? Infinity);
+    expect(pinnedAt).toBeLessThan(
+      vi.mocked(executeLifecycleHook).mock.invocationCallOrder[0] ?? -Infinity,
+    );
     expect(agents.opencode.install).toHaveBeenCalledOnce();
     // the baseline→Codex-auth→authorized ordering is owned (and asserted) by
     // modelResolver.test.ts; main only sequences install → capture.
@@ -976,6 +983,19 @@ describe("main – error path", () => {
     const tracker = vi.mocked(createTodoTracker).mock.results[0]?.value as TodoTracker;
     expect(tracker.cancel).toHaveBeenCalled();
     expect(killTrackedChildren).toHaveBeenCalled();
+  });
+
+  it("hands the error path the required controls, so the findings gate it emits applies them", async () => {
+    vi.mocked(resolvePayload).mockReturnValue(makePayload({ requiredControls: ["A.5.1"] }));
+    agent = makeAgent("opencode", async () => {
+      throw new Error("agent exploded");
+    });
+
+    await main();
+
+    expect(writeRunErrorOutputs).toHaveBeenCalledWith(
+      expect.objectContaining({ requiredControls: ["A.5.1"] }),
+    );
   });
 
   it("skips artifact persistence when the failure precedes toolContext", async () => {

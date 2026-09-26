@@ -240,6 +240,50 @@ describe("reanchorComments", () => {
     expect(moved).toEqual([]);
   });
 
+  // the new-side file behind PATCH: lines 10-15 are the hunk
+  const fileWith = (extra: string[]) =>
+    [
+      ...Array.from({ length: 9 }, (_, i) => `# line ${i + 1}`),
+      'resource "aws_s3_bucket" "logs" {',
+      '  acl = "private"',
+      "  versioning {",
+      "    enabled = true",
+      "  }",
+      "}",
+      ...extra,
+    ].join("\n");
+
+  // unique in the diff is not unique in the file: line 47 may be the OTHER
+  // copy, outside every hunk, which is why the comment missed the diff
+  it("refuses a snippet that also occurs outside the diff", () => {
+    const file = fileWith(['resource "aws_s3_bucket" "audit" {', '  acl = "private"', "}"]);
+    const { comments, moved } = reanchorComments(
+      [{ path: "main.tf", line: 47, existing_code: '  acl = "private"' }],
+      mapFor(PATCH),
+      () => file,
+    );
+    expect(comments[0]?.line).toBe(47);
+    expect(moved).toEqual([]);
+  });
+
+  it("moves a snippet that is unique in the whole file", () => {
+    const { comments } = reanchorComments(
+      [{ path: "main.tf", line: 47, existing_code: '  acl = "private"' }],
+      mapFor(PATCH),
+      () => fileWith([]),
+    );
+    expect(comments[0]?.line).toBe(11);
+  });
+
+  it("refuses the move when the reviewed file cannot be read", () => {
+    const { moved } = reanchorComments(
+      [{ path: "main.tf", line: 47, existing_code: '  acl = "private"' }],
+      mapFor(PATCH),
+      () => null,
+    );
+    expect(moved).toEqual([]);
+  });
+
   it("preserves unrelated fields on a moved comment", () => {
     const { comments } = reanchorComments(
       [

@@ -71,8 +71,9 @@ jobs:
           version: ${{ env.TRIVY_VERSION }}
       - name: Verify the pinned Trivy is the one installed
         # Captured, not piped. `cmd | head -1 | grep -q` races: both readers exit
-        # early, the writer gets SIGPIPE (exit 141), and `pipefail` — on by
-        # default in an Actions `run:` — fails the step for it.
+        # early and the writer gets SIGPIPE (exit 141). This step runs as plain
+        # `bash -e` (no `shell:`, so no `pipefail`), but a pipe would still turn
+        # flaky the moment `pipefail` is set here or via `shell: bash`.
         run: |
           trivy_version="$(trivy --version)"
           [[ "$trivy_version" == *"${TRIVY_VERSION#v}"* ]] || {

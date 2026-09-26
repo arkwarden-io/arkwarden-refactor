@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir as osTmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   authoredRuleId,
   evaluateSpec,
@@ -18,6 +18,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
   classifyModuleSource,
+  WALK_SKIP_DIRS,
   walkFilesBySuffix,
   walkFilesBySuffixDetailed,
 } from "#app/mcp/modules";
@@ -66,7 +67,7 @@ import {
  * the base ref, and a plan JSON committed to the repository is ignored.
  */
 
-export interface RuleOutcome {
+interface RuleOutcome {
   rule_id: string;
   severity: PolicyRuleSpec["severity"];
   message: string;
@@ -96,7 +97,7 @@ export interface PolicyGateResult {
 /** Validate the untrusted Cloud blob. A rule that fails validation cannot be
  *  enforced, which is reported as inconclusive rather than dropped silently —
  *  an approved rule vanishing would read as a pass. */
-export function coercePolicyRules(raw: unknown[]): {
+function coercePolicyRules(raw: unknown[]): {
   rules: PolicyRuleSpec[];
   rejected: { id: string; reason: string }[];
 } {
@@ -281,12 +282,18 @@ function outcome(spec: PolicyRuleSpec, resource: string, reason: string): RuleOu
  * which is in the block. So `terraformChanged` records whether the change touched
  * ANY Terraform input, and an unchanged block whose judged path is not a literal
  * is then inconclusive rather than skipped.
+ *
+ * Inputs can also live outside `cwd`: a `.tfvars` in a parent directory (the
+ * `-var-file=../common.tfvars` layout) counts toward `terraformChanged`, and
+ * `outsideChanged` records a change to any other Terraform file outside `cwd`,
+ * which matters once a local module source reaches out there.
  */
-export type ChangeScope =
+type ChangeScope =
   | { kind: "all"; reason: string }
   | {
       kind: "changed";
       terraformChanged: boolean;
+      outsideChanged: boolean;
       isChanged: (rel: string, key: string, body: string) => boolean;
     };
 
@@ -295,8 +302,9 @@ const posix = (p: string): string => p.replace(/\\/g, "/").replace(/^\.\//, "");
 const dirOf = (p: string): string => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ".");
 /** every file Terraform/OpenTofu reads configuration or variable values from. */
 const TERRAFORM_INPUT = /\.(tf|tofu|tfvars)(\.json)?$/;
+const TFVARS = /\.tfvars(\.json)?$/;
 
-export function resourceChangeScope(cwd: string, baseRef: string | undefined): ChangeScope {
+function resourceChangeScope(cwd: string, baseRef: string | undefined): ChangeScope {
   if (!baseRef) return { kind: "all", reason: "not a pull request — every resource is judged" };
   const ref = resolveBaseCommitRef(cwd, baseRef);
   if (!ref) {
@@ -307,34 +315,63 @@ export function resourceChangeScope(cwd: string, baseRef: string | undefined): C
   }
   const mergeBase = run("git", ["merge-base", ref, "HEAD"], cwd);
   const from = mergeBase.status === 0 && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : ref;
-  // -z: NUL-separated and never quoted, so an unusual path can't be misread.
-  const diff = run("git", ["diff", "--name-status", "-M", "-z", "--relative", from], cwd);
-  if (diff.status !== 0) {
+  // the whole repository, not `--relative`: configuration can read inputs from
+  // outside `cwd`. -z: NUL-separated and never quoted, so an unusual path can't
+  // be misread.
+  const diff = run("git", ["diff", "--name-status", "-M", "-z", from], cwd);
+  const showPrefix = run("git", ["rev-parse", "--show-prefix"], cwd);
+  if (diff.status !== 0 || showPrefix.status !== 0) {
     return { kind: "all", reason: "could not diff against the base — every resource is judged" };
   }
+  // `cwd` relative to the repository root, `""` or `infra/prod/`.
+  const prefix = posix(showPrefix.stdout.trim());
+  // cwd-relative paths inside `cwd`; outside it, only whether Terraform changed.
   const changedFiles = new Set<string>();
   const basePaths: string[] = [];
+  let ancestorVarsChanged = false;
+  let outsideChanged = false;
+  const inside = (repoPath: string): string | null => {
+    const p = posix(repoPath);
+    if (p.startsWith(prefix)) return p.slice(prefix.length);
+    if (TERRAFORM_INPUT.test(p)) {
+      outsideChanged = true;
+      const dir = dirOf(p);
+      if (TFVARS.test(p) && (dir === "." || prefix.startsWith(`${dir}/`))) {
+        ancestorVarsChanged = true;
+      }
+    }
+    return null;
+  };
   const fields = diff.stdout.split("\0");
   for (let i = 0; i < fields.length; ) {
     const status = fields[i++] ?? "";
     if (!status) continue;
     if (status.startsWith("R") || status.startsWith("C")) {
-      const oldPath = fields[i++] ?? "";
-      const newPath = fields[i++] ?? "";
-      if (status.startsWith("R")) basePaths.push(posix(oldPath));
-      changedFiles.add(posix(newPath));
+      const oldPath = inside(fields[i++] ?? "");
+      const newPath = inside(fields[i++] ?? "");
+      if (status.startsWith("R") && oldPath !== null) basePaths.push(oldPath);
+      if (newPath !== null) changedFiles.add(newPath);
     } else {
-      const path = posix(fields[i++] ?? "");
+      const path = inside(fields[i++] ?? "");
+      if (path === null) continue;
       if (status !== "A") basePaths.push(path);
       if (status !== "D") changedFiles.add(path);
     }
   }
   // a file the setup step generated is part of the tree the scanners read.
-  const untracked = run("git", ["ls-files", "--others", "--exclude-standard", "-z"], cwd);
+  const untracked = run(
+    "git",
+    ["ls-files", "--others", "--exclude-standard", "--full-name", "-z", ":/"],
+    cwd,
+  );
   if (untracked.status === 0) {
-    for (const p of untracked.stdout.split("\0").filter(Boolean)) changedFiles.add(posix(p));
+    for (const p of untracked.stdout.split("\0").filter(Boolean)) {
+      const path = inside(p);
+      if (path !== null) changedFiles.add(path);
+    }
   }
-  const terraformChanged = [...changedFiles, ...basePaths].some((p) => TERRAFORM_INPUT.test(p));
+  const terraformChanged =
+    ancestorVarsChanged || [...changedFiles, ...basePaths].some((p) => TERRAFORM_INPUT.test(p));
 
   // every block the base had in the files that changed, keyed by module
   // directory + address, so a block MOVED between files is not read as new.
@@ -349,6 +386,7 @@ export function resourceChangeScope(cwd: string, baseRef: string | undefined): C
   return {
     kind: "changed",
     terraformChanged,
+    outsideChanged,
     isChanged: (rel, key, body) => {
       const path = posix(rel);
       if (!changedFiles.has(path)) return false;
@@ -368,24 +406,49 @@ function blockKey(block: { keyword: string; labels: string[] }): string {
  *  — and an invisible violation is a pass. */
 const UNQUOTED_BLOCK = /(?:^|\n)[ \t]*(?:resource|module)[ \t]+[A-Za-z_][A-Za-z0-9_-]*[ \t{]/;
 
-/** A local module path; anything else (registry, git, http, s3) is code this
- *  walker never sees. */
-const isLocalSource = (source: unknown): boolean =>
-  typeof source === "string" && classifyModuleSource(source) === "local";
+/** Why the walk below never reads a module block's code, or null when it does.
+ *  A local source is walked where it lives — unless its path leaves `cwd` or
+ *  lands in a directory the walk skips; then it is as unseen as a registry
+ *  module (git, http and s3 sources included). */
+function unreadModule(
+  cwd: string,
+  rel: string,
+  body: string,
+): { reason: string; outside: boolean } | null {
+  const values = resourceValues(body);
+  const source = values !== UNKNOWN ? (values as Record<string, unknown>).source : UNKNOWN;
+  if (typeof source !== "string" || classifyModuleSource(source) !== "local") {
+    return {
+      reason: "a registry or remote module's resources cannot be read without a plan",
+      outside: false,
+    };
+  }
+  const target = posix(relative(cwd, resolve(cwd, dirname(rel), source)));
+  if (target === ".." || target.startsWith("../") || isAbsolute(target)) {
+    return {
+      reason: `the local module \`${source}\` lies outside the working directory — its resources cannot be read without a plan`,
+      outside: true,
+    };
+  }
+  if (target.split("/").some((seg) => WALK_SKIP_DIRS.has(seg))) {
+    return {
+      reason: `the local module \`${source}\` is in a directory the configuration walk skips — its resources cannot be read without a plan`,
+      outside: false,
+    };
+  }
+  return null;
+}
 
 /** Judge every rule against the matching resource blocks in the configuration
  *  that `scope` admits — and report, as inconclusive, everything the static
  *  path cannot see. A plan sees all of it; configuration alone does not. */
-export function evaluateRulesStatically(
+function evaluateRulesStatically(
   cwd: string,
   rules: PolicyRuleSpec[],
   scope: ChangeScope = { kind: "all", reason: "" },
 ): { violations: RuleOutcome[]; inconclusive: RuleOutcome[] } {
   const violations: RuleOutcome[] = [];
   const inconclusive: RuleOutcome[] = [];
-  /** something the static path cannot read — relevant only when it can have
-   *  changed: always on a full judgement, on a PR only if Terraform changed. */
-  const blindSpotMatters = scope.kind === "all" || scope.terraformChanged;
   const blind = (resource: string, reason: string, where: { file?: string; line?: number } = {}) =>
     inconclusive.push({
       rule_id: "(all rules)",
@@ -397,6 +460,30 @@ export function evaluateRulesStatically(
     });
 
   const walk = walkFilesBySuffixDetailed(cwd, ".tf");
+  const files: { rel: string; text: string }[] = [];
+  for (const rel of walk.files) {
+    try {
+      files.push({ rel, text: readFileSync(join(cwd, rel), "utf-8") });
+    } catch {}
+  }
+  const modules = new Map(
+    files.map(({ rel, text }) => [
+      rel,
+      parseBlocks(text, ["module"]).map((block) => ({
+        block,
+        unread: unreadModule(cwd, rel, block.body),
+      })),
+    ]),
+  );
+  // a module that reaches outside `cwd` can read anything around it, so any
+  // Terraform change out there is a change to this configuration's inputs.
+  const readsOutside = [...modules.values()].some((ms) => ms.some((m) => m.unread?.outside));
+  const terraformChanged =
+    scope.kind === "changed" && (scope.terraformChanged || (readsOutside && scope.outsideChanged));
+  /** something the static path cannot read — relevant only when it can have
+   *  changed: always on a full judgement, on a PR only if Terraform changed. */
+  const blindSpotMatters = scope.kind === "all" || terraformChanged;
+
   if (walk.truncated && blindSpotMatters) {
     blind(
       "(configuration)",
@@ -414,13 +501,7 @@ export function evaluateRulesStatically(
   }
 
   const types = new Set(rules.map((r) => r.resource_type));
-  for (const rel of walk.files) {
-    let text: string;
-    try {
-      text = readFileSync(join(cwd, rel), "utf-8");
-    } catch {
-      continue;
-    }
+  for (const { rel, text } of files) {
     const file = posix(rel);
     if (blindSpotMatters && UNQUOTED_BLOCK.test(text)) {
       blind(
@@ -432,20 +513,14 @@ export function evaluateRulesStatically(
       );
     }
 
-    for (const block of parseBlocks(text, ["module"])) {
-      const values = resourceValues(block.body);
-      const source = values !== UNKNOWN ? (values as Record<string, unknown>).source : UNKNOWN;
-      if (isLocalSource(source)) continue; // its resources are walked where they live
+    for (const { block, unread } of modules.get(rel) ?? []) {
+      if (!unread) continue; // its resources are walked where they live
       const changed = scope.kind === "all" || scope.isChanged(rel, blockKey(block), block.body);
-      if (changed || scope.terraformChanged) {
-        blind(
-          `module.${block.labels[0] ?? "?"}`,
-          "a registry or remote module's resources cannot be read without a plan",
-          {
-            file,
-            line: block.line,
-          },
-        );
+      if (changed || terraformChanged) {
+        blind(`module.${block.labels[0] ?? "?"}`, unread.reason, {
+          file,
+          line: block.line,
+        });
       }
     }
 
@@ -456,6 +531,12 @@ export function evaluateRulesStatically(
       // `count = 0` is a resource that will not exist; a plan never judges it.
       if (values !== UNKNOWN && (values as Record<string, unknown>).count === 0) continue;
       const changed = scope.kind === "all" || scope.isChanged(rel, blockKey(block), block.body);
+      // a `count`/`for_each` fed from outside the block: whether the resource
+      // exists can change without its text changing (a tfvars flipping `enabled`).
+      const existenceUnknown =
+        values !== UNKNOWN &&
+        ((values as Record<string, unknown>).count === UNKNOWN ||
+          (values as Record<string, unknown>).for_each === UNKNOWN);
       const where = { file, line: block.line };
       const resource = `${type}.${name}`;
       for (const spec of rules) {
@@ -463,7 +544,7 @@ export function evaluateRulesStatically(
         if (touchesUnknown(values, spec.attribute)) {
           // unchanged text, but the value comes from outside the block — it can
           // still have changed if any Terraform input did.
-          if (!changed && !scope.terraformChanged) continue;
+          if (!changed && !terraformChanged) continue;
           inconclusive.push({
             ...outcome(
               spec,
@@ -474,8 +555,24 @@ export function evaluateRulesStatically(
           });
           continue;
         }
-        if (!changed) continue;
         const verdict = evaluateSpec(spec, values);
+        if (!changed) {
+          // unchanged text with a literal value was judged when it landed —
+          // unless its existence is not literal and an input changed: the
+          // violation may then be one this change brings into being, or an old
+          // one, and only a plan can say which.
+          if (verdict.violates && existenceUnknown && terraformChanged) {
+            inconclusive.push({
+              ...outcome(
+                spec,
+                resource,
+                `violates the rule (${verdict.reason}), but the block is unchanged and its \`count\`/\`for_each\` is not a literal — whether this change creates it needs a plan to judge`,
+              ),
+              ...where,
+            });
+          }
+          continue;
+        }
         if (verdict.violates)
           violations.push({ ...outcome(spec, resource, verdict.reason), ...where });
       }
@@ -491,7 +588,7 @@ interface PlanResourceChange {
 }
 
 /** Judge every rule against a plan JSON the way the Cloud-emitted Rego does. */
-export function evaluateRulesAgainstPlan(
+function evaluateRulesAgainstPlan(
   plan: { resource_changes?: PlanResourceChange[] },
   rules: PolicyRuleSpec[],
 ): RuleOutcome[] {
@@ -512,15 +609,78 @@ export function evaluateRulesAgainstPlan(
 
 // ── the gate ────────────────────────────────────────────────────────────────
 
-/** The first conventional policy directory under `root` that holds Rego — a
- *  `policies/` of IAM JSON documents is common in Terraform repos and is not a
- *  policy set. Returned relative to `root`. */
-function regoDirIn(root: string): string | null {
+/** Is this policy file one the gate must not evaluate as the repo's own? */
+type SkipFile = (path: string, raw: string) => boolean;
+
+/**
+ * The Rego the Cloud's policy PR committed for an approved rule this run already
+ * judges from its Cloud spec. Evaluating it as repo policy too would count every
+ * violation twice with a plan, and without one would make every run
+ * inconclusive. Identified by rule id, not by directory: `<id>.rego` whose second
+ * line is the emitter's `# rule: policy:<id>` header. A file for a rule the Cloud
+ * no longer delivers, or any other Rego, is still the repo's policy.
+ *
+ * Skipping cannot relax a rule: the skipped file's rule is judged from the Cloud
+ * spec either way, and on a pull request the file read is the base ref's, so a
+ * PR editing it (header or body) changes nothing.
+ */
+function cloudEmittedRego(rules: PolicyRuleSpec[]): SkipFile {
+  const ids = new Set(rules.map((r) => r.id));
+  return (path, raw) => {
+    const name = posix(path).split("/").pop() ?? "";
+    if (!name.endsWith(".rego")) return false;
+    const id = name.slice(0, -".rego".length);
+    if (!ids.has(id)) return false;
+    return (raw.split(/\r?\n/, 2)[1] ?? "").startsWith(`# rule: ${authoredRuleId(id)} `);
+  };
+}
+
+function readOrEmpty(path: string): string {
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return "";
+  }
+}
+
+/** The first conventional policy directory under `root` that holds Rego of the
+ *  repo's own — a `policies/` of IAM JSON documents is common in Terraform repos
+ *  and is not a policy set. Returned relative to `root`. */
+function regoDirIn(root: string, skip: SkipFile): string | null {
   for (const dir of DEFAULT_POLICY_DIRS) {
     const abs = join(root, dir);
-    if (existsSync(abs) && walkFilesBySuffix(abs, ".rego").length > 0) return dir;
+    if (
+      existsSync(abs) &&
+      walkFilesBySuffix(abs, ".rego").some(
+        (rel) => !skip(join(dir, rel), readOrEmpty(join(abs, rel))),
+      )
+    ) {
+      return dir;
+    }
   }
   return null;
+}
+
+/** `root/dir` as conftest should see it: the directory itself, or — when it
+ *  holds files `skip` excludes — a copy without them under `tmpdir`. */
+function withoutSkipped(
+  root: string,
+  dir: string,
+  skip: SkipFile,
+  tmpdir: string | undefined,
+): string {
+  const abs = join(root, dir);
+  const files = readdirSync(abs, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => relative(abs, join(e.parentPath, e.name)));
+  const kept = files.filter((rel) => !skip(join(dir, rel), readOrEmpty(join(abs, rel))));
+  if (kept.length === files.length) return abs;
+  const copy = join(mkdtempSync(join(tmpdir ?? osTmpdir(), "policy-own-")), dir);
+  for (const rel of kept) {
+    mkdirSync(dirname(join(copy, rel)), { recursive: true });
+    writeFileSync(join(copy, rel), readFileSync(join(abs, rel)));
+  }
+  return copy;
 }
 
 /**
@@ -537,24 +697,31 @@ function resolveRepoPolicy(
   baseRef: string | undefined,
   tmpdir: string | undefined,
   notes: string[],
-): { policyDir: string; conftestCwd: string } | null {
-  const head = regoDirIn(cwd);
-  const headPolicy = head ? { policyDir: join(cwd, head), conftestCwd: cwd } : null;
-  if (!baseRef) return headPolicy;
+  skip: SkipFile,
+): { policyDir: string; conftestCwd: string; baseUnread?: true } | null {
+  const head = regoDirIn(cwd, skip);
+  const headPolicy = (dir: string) => ({
+    policyDir: withoutSkipped(cwd, dir, skip, tmpdir),
+    conftestCwd: cwd,
+  });
+  if (!baseRef) return head ? headPolicy(head) : null;
   for (const dir of DEFAULT_POLICY_DIRS) {
     const tree = readTreeAtBaseRef(cwd, baseRef, dir);
     if (tree.kind === "unavailable") {
-      if (head) {
-        notes.push(
-          `could not read the base ref (${baseRef}) to resolve the Rego policy — using this ref's ` +
-            `${head}/. A shallow clone causes this; \`fetch-depth: 0\` restores the check.`,
-        );
-      }
-      return headPolicy;
+      if (!head) return null;
+      // this ref's policy is one the change itself may have relaxed, so what it
+      // passes is not a pass — only what it denies still stands.
+      notes.push(
+        `could not read the base ref (${baseRef}) to resolve the Rego policy — ran this ref's ` +
+          `${head}/, which this change can edit, so it cannot pass the gate. A shallow clone ` +
+          "causes this; check out with `fetch-depth: 0` (or fetch the base branch) to restore the check.",
+      );
+      return { ...headPolicy(head), baseUnread: true };
     }
-    if (!tree.files.some((f) => f.path.endsWith(".rego"))) continue;
+    const own = tree.files.filter((f) => !skip(f.path, f.raw));
+    if (!own.some((f) => f.path.endsWith(".rego"))) continue;
     const root = mkdtempSync(join(tmpdir ?? osTmpdir(), "policy-base-"));
-    for (const f of tree.files) {
+    for (const f of own) {
       mkdirSync(dirname(join(root, f.path)), { recursive: true });
       writeFileSync(join(root, f.path), f.raw);
     }
@@ -677,7 +844,13 @@ export function evaluatePolicyGate(
 ): PolicyGateResult | undefined {
   const notes: string[] = [];
   const { rules, rejected } = coercePolicyRules(rawRules ?? []);
-  const repoPolicy = resolveRepoPolicy(cwd, opts.baseRef, opts.tmpdir, notes);
+  const repoPolicy = resolveRepoPolicy(
+    cwd,
+    opts.baseRef,
+    opts.tmpdir,
+    notes,
+    cloudEmittedRego(rules),
+  );
   if (rawRules !== null && rules.length === 0 && rejected.length === 0 && !repoPolicy) {
     for (const n of notes) log.warning(`» policy gate: ${n}`);
     return undefined;
@@ -761,6 +934,7 @@ export function evaluatePolicyGate(
         violations.push(...repoViolations(result.result));
       }
     }
+    if (repoPolicy.baseUnread) repoInconclusive = true;
   }
 
   const verdict =

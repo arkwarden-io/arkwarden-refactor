@@ -121,6 +121,16 @@ restrictions). The `security-tests` workflow spawns a real agent, instructs it t
 In CI the sandbox is **required, not best-effort**: if neither `unshare` nor `sudo unshare` is
 available the shell tool refuses to run rather than falling back to an unsandboxed shell.
 
+Repository **lifecycle hooks** (the setup, post-checkout and pre-push scripts in the repo's settings)
+run in that same sandbox, because after `checkout_pr` on a fork PR a hook like `pnpm test` runs the
+contributor's code. Inside it the environment is filtered exactly as for the shell tool (a variable
+the hook needs must be on the repo's env allowlist), `.git` is read-only, the container daemon
+sockets (Docker, Podman, containerd, CRI-O) are masked, and the runner's file-command directory is
+hidden, so `$GITHUB_ENV` / `$GITHUB_OUTPUT` writes do not reach later steps. A hook that commits,
+edits git config or starts containers fails there, and one that exports to later steps is silently
+lost — do that work in a workflow step before the action instead. A runner that cannot sandbox
+skips the hook with a warning.
+
 The MCP `git` tool spawns git *outside* that namespace sandbox, so it enforces its own gate: in
 every mode except `shell: enabled`, subcommands and flags that execute code (`rebase --exec`,
 `bisect run`, `config` hook/filter/alias drivers, `difftool`/`mergetool`, `submodule`,

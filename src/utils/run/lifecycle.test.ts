@@ -1,23 +1,48 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
-import { runSandboxed } from "#app/mcp/shell";
-import { describeSetupFailure, executeLifecycleHook } from "#app/utils/run/lifecycle";
+import { MAX_OUTPUT_CHARS, runSandboxed } from "#app/mcp/shell";
+import {
+  describeSetupFailure,
+  executeLifecycleHook,
+  pinTrustedGit,
+} from "#app/utils/run/lifecycle";
 
 // executeLifecycleHook runs the hook through the shell tool's sandbox and
 // spawns git for the normalize-after pass — mock both so the tests stay
 // subprocess-free and OS-independent.
+// hoisted so a module re-import (the pin-timing test) sees the same fakes.
+const fakes = vi.hoisted(() => ({ spawn: vi.fn(), runSandboxed: vi.fn(), spawnSync: vi.fn() }));
 vi.mock("@infraweaver-io/sandbox/subprocess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@infraweaver-io/sandbox/subprocess")>();
-  return { ...actual, spawn: vi.fn() };
+  return { ...actual, spawn: fakes.spawn };
 });
 vi.mock("#app/mcp/shell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/shell")>();
-  return { ...actual, runSandboxed: vi.fn() };
+  return { ...actual, runSandboxed: fakes.runSandboxed };
+});
+// the git lookup: `which`/`where` answers, realpath passes it through.
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return { ...actual, spawnSync: fakes.spawnSync };
+});
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return { ...actual, realpathSync: vi.fn((p: string) => p) };
 });
 
 const spawnMock = vi.mocked(spawn);
 const sandboxMock = vi.mocked(runSandboxed);
+const spawnSyncMock = vi.mocked(spawnSync);
+
+const PINNED_GIT = "/usr/bin/git";
+function whichAnswers(stdout: string) {
+  spawnSyncMock.mockReturnValue({ stdout } as unknown as ReturnType<typeof spawnSync>);
+}
 
 function ok(stdout = "", stderr = "", exitCode = 0) {
   return { stdout, stderr, exitCode, durationMs: 1 };
@@ -27,9 +52,10 @@ function hook(output = "", exitCode = 0, timedOut = false) {
   return { output, exitCode, timedOut };
 }
 
-/** git spawns only — resolved to an absolute path, so match on the basename. */
+/** git spawns only — and only by an ABSOLUTE path: a bare `git` is the PATH
+ * lookup the pin exists to avoid, so it must not count as a git call here. */
 function isGit(cmd: string | undefined): boolean {
-  return /(^|[\\/])git(\.exe)?$/.test(cmd ?? "");
+  return /^(?:[A-Za-z]:)?[\\/](?:.*[\\/])?git(\.exe)?$/.test(cmd ?? "");
 }
 
 beforeEach(() => {
@@ -37,6 +63,8 @@ beforeEach(() => {
   spawnMock.mockResolvedValue(ok());
   sandboxMock.mockReset();
   sandboxMock.mockResolvedValue(hook());
+  whichAnswers(`${PINNED_GIT}\n`);
+  pinTrustedGit();
 });
 
 afterEach(() => {
@@ -162,6 +190,56 @@ describe("executeLifecycleHook", () => {
     expect(result.warning).toContain("retry the operation");
   });
 
+  it("carries the sandbox's spawn error into the failure", async () => {
+    sandboxMock.mockResolvedValue({ ...hook("", -1), spawnError: "spawn bash ENOENT" });
+    const result = await executeLifecycleHook({
+      event: "setup",
+      script: "true",
+      shell: "restricted",
+    });
+    expect(result.failure).toEqual({ kind: "spawn", spawnError: "spawn bash ENOENT" });
+  });
+
+  it("reports a signal-killed hook as an exit failure, not a transient spawn one", async () => {
+    sandboxMock.mockResolvedValue(hook("[killed by SIGKILL]", 137));
+    const result = await executeLifecycleHook({ event: "setup", script: "x", shell: "restricted" });
+    expect(result.failure).toMatchObject({ kind: "exit", exitCode: 137 });
+    expect(result.warning).not.toContain("failed to spawn");
+  });
+
+  it("names the read-only .git and blocked container sockets in the exit warning", async () => {
+    sandboxMock.mockResolvedValue(hook("fatal: Unable to create '.git/index.lock'", 128));
+    const result = await executeLifecycleHook({ event: "setup", script: "x", shell: "restricted" });
+    expect(result.warning).toContain("read-only .git");
+    expect(result.warning).toContain("container sockets");
+    expect(result.warning).toContain("env allowlist");
+  });
+
+  it("streams the hook's output live to the job log", async () => {
+    const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await executeLifecycleHook({ event: "setup", script: "x", shell: "restricted" });
+      const opts = sandboxMock.mock.calls[0]?.[0];
+      opts?.onStdout?.("building\n");
+      opts?.onStderr?.("warn: slow\n");
+      expect(out).toHaveBeenCalledWith("building\n");
+      expect(err).toHaveBeenCalledWith("warn: slow\n");
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
+  });
+
+  it("caps a failed hook's output the way the shell tool does", async () => {
+    vi.stubEnv("INFRAWEAVER_TEMP_DIR", mkdtempSync(join(tmpdir(), "infraweaver-hook-")));
+    sandboxMock.mockResolvedValue(hook(`${"x".repeat(MAX_OUTPUT_CHARS)}TAIL`, 1));
+    const result = await executeLifecycleHook({ event: "setup", script: "x", shell: "restricted" });
+    const output = result.failure?.kind === "exit" ? result.failure.output : "";
+    expect(output).toMatch(/^\.\.\. \[4 chars truncated; output saved to /);
+    expect(output.endsWith("TAIL")).toBe(true);
+  });
+
   it("skips the hook with a warning when the runner cannot sandbox it", async () => {
     sandboxMock.mockRejectedValue(new Error("pid namespace isolation is required in CI"));
     const result = await executeLifecycleHook({
@@ -183,6 +261,42 @@ describe("executeLifecycleHook", () => {
         .filter((opts) => isGit(opts?.cmd))
         .map((opts) => opts?.args ?? []);
     }
+
+    it("uses the git pinned at startup, not whatever PATH holds when the hook runs", async () => {
+      // by the time a hook runs the agent's shell may have planted a `git`
+      // earlier on PATH. a fresh module instance, so nothing is memoized from
+      // an earlier test: pin, plant, then the FIRST hook of the run.
+      vi.resetModules();
+      const fresh = await import("#app/utils/run/lifecycle");
+      fresh.pinTrustedGit();
+      spawnSyncMock.mockClear();
+      whichAnswers("/tmp/planted/git\n");
+      await fresh.executeLifecycleHook({
+        event: "setup",
+        script: "true",
+        shell: "restricted",
+        normalizeWorkingTreeAfter: true,
+      });
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+      const cmds = spawnMock.mock.calls.map((c) => c[0]?.cmd);
+      expect(cmds.length).toBeGreaterThan(0);
+      for (const cmd of cmds) expect(cmd).toBe(PINNED_GIT);
+    });
+
+    it("skips the hook, rather than falling back to a bare git, when none was pinned", async () => {
+      whichAnswers("");
+      pinTrustedGit();
+      const result = await executeLifecycleHook({
+        event: "setup",
+        script: "true",
+        shell: "restricted",
+        normalizeWorkingTreeAfter: true,
+      });
+      expect(result.failure?.kind).toBe("spawn");
+      expect(result.warning).toMatch(/did not run: git was not resolved at startup/);
+      expect(sandboxMock).not.toHaveBeenCalled();
+      expect(spawnMock).not.toHaveBeenCalled();
+    });
 
     it("runs the post-hook git on a scrubbed env", async () => {
       vi.stubEnv("SOME_PROVIDER_API_KEY", "sk-secret");

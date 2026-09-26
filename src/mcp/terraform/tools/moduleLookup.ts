@@ -1,7 +1,8 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { fetchModuleDetail, splitModuleAddress } from "#app/mcp/terraform/registry";
+import { splitModuleAddress } from "#app/mcp/terraform/currency";
+import { fetchModuleDetail } from "#app/mcp/terraform/registry";
 import { skipResult } from "#app/mcp/terraform/types";
 import { registryHosts } from "#app/utils/setup/registryAuth";
 

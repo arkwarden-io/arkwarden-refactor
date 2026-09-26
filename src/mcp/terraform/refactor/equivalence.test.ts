@@ -566,6 +566,49 @@ describe("G15 — the repetition's LEVEL, not just its size", () => {
     expect(r.reasons.join(" ")).toMatch(/DESTROY and RECREATE those instances/);
   });
 
+  it('does not read a count-style [80] as covering a for_each key "80"', () => {
+    // `[80]` and `["80"]` are different instances: a `for_each` over strings is
+    // only ever addressed by the quoted form, so these blocks are no-ops and
+    // Terraform destroys and recreates both ports.
+    const ports = (at: "module" | "resource") => [
+      { kind: "for_each" as const, expression: 'toset(["80", "443"])', at },
+    ];
+    const blocks = (q: string) => [
+      {
+        from: `aws_security_group_rule.p[${q}80${q}]`,
+        to: `module.p[${q}80${q}].aws_security_group_rule.p`,
+      },
+      {
+        from: `aws_security_group_rule.p[${q}443${q}]`,
+        to: `module.p[${q}443${q}].aws_security_group_rule.p`,
+      },
+    ];
+    const before = [ref("aws_security_group_rule.p", ["from_port"], ports("resource"))];
+    const after = [ref("module.p.aws_security_group_rule.p", ["from_port"], ports("module"))];
+
+    const bare = computeEquivalence(before, after, blocks(""));
+    expect(bare.verdict).toBe("declined");
+    expect(bare.relevelled_repetitions[0]?.keys_verified).toBe(false);
+
+    const quoted = computeEquivalence(before, after, blocks('"'));
+    expect(quoted.verdict).toBe("proven");
+    expect(quoted.relevelled_repetitions[0]?.keys_verified).toBe(true);
+  });
+
+  it('does not read a quoted ["0"] as covering a count index 0', () => {
+    const twice = (at: "module" | "resource") => [{ kind: "count" as const, expression: "2", at }];
+    const blocks = (q: string) => [
+      { from: `aws_instance.w[${q}0${q}]`, to: `module.w[${q}0${q}].aws_instance.w` },
+      { from: `aws_instance.w[${q}1${q}]`, to: `module.w[${q}1${q}].aws_instance.w` },
+    ];
+    const before = [ref("aws_instance.w", ["ami"], twice("resource"))];
+    const after = [ref("module.w.aws_instance.w", ["ami"], twice("module"))];
+    expect(
+      computeEquivalence(before, after, blocks('"')).relevelled_repetitions[0]?.keys_verified,
+    ).toBe(false);
+    expect(computeEquivalence(before, after, blocks("")).verdict).toBe("proven");
+  });
+
   it("flags the keyed relevelling as the SOLE doubt when the keys cannot be read", () => {
     // What the push gate keys on: nothing is established against this change and
     // nothing else is unsettled, so a pure-move plan of the same tree is evidence

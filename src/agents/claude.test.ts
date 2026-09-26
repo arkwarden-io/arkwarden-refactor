@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modelAliases } from "@infraweaver-io/models/catalog";
-import { createCostQuota } from "@infraweaver-io/models/costQuota";
-import { createTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
+import { CostQuotaExceededError } from "@infraweaver-io/models/costQuota";
+import { TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
 import { runnerHomeWriteDenyClaude } from "@infraweaver-io/sandbox/nativeFsDenies";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
@@ -30,6 +30,7 @@ import {
 import { CLAUDE_WRITE_TOOL_NAMES } from "#app/agents/claudePretoolGate";
 import { startGateServer } from "#app/agents/gateServer";
 import { finalizeAgentResult, getUnsubmittedReview } from "#app/agents/postRun";
+import { buildRunQuotas } from "#app/agents/quotaReserve";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
@@ -1208,16 +1209,23 @@ describe("claude.run", () => {
       spawnMock.mockReset();
       scriptSpawnOnce(quotaStop("ses_quota"));
       scriptSpawnOnce({ stdout: [line(successResultEvent)] });
-      const graceQuotas = { token: createTokenQuota(500_000), cost: createCostQuota(10) };
+      const graceReserve = buildRunQuotas(10_000_000, 200);
 
-      const result = await claude.run(makeRunCtx({ graceQuotas }));
+      const result = await claude.run(
+        makeRunCtx({
+          tokenQuota: graceReserve.token,
+          costQuota: graceReserve.cost,
+          graceReserve,
+        }),
+      );
 
       expect(spawnMock).toHaveBeenCalledTimes(2);
       const graceArgs = (spawnMock.mock.calls[1]![0] as SpawnOptions).args;
       expect(graceArgs[graceArgs.indexOf("--resume") + 1]).toBe("ses_quota");
       expect(graceArgs.at(-1)).toContain("FINAL turn");
-      // the turn charged the RESERVE quotas, not the run's tripped ones
-      expect(graceQuotas.token.used()).toBeGreaterThan(0);
+      // the turn charged fresh grace quotas, not the run's tripped ones
+      expect(graceReserve.token.used()).toBe(0);
+      expect(graceReserve.cost.used()).toBe(0);
       expect(result.success).toBe(false);
       expect(result.stopReason).toBe("quota");
       expect(result.usage?.costUsd).toBe(0.42);
@@ -1236,13 +1244,56 @@ describe("claude.run", () => {
 
       await claude.run(
         makeRunCtx({
-          graceQuotas: { token: createTokenQuota(500_000), cost: createCostQuota(10) },
+          graceReserve: buildRunQuotas(10_000_000, 200),
           toolState: { finalSummaryWritten: true } as unknown as ToolState,
         }),
       );
 
       expect(info).toHaveBeenCalledWith("» grace turn delivered the review");
       info.mockRestore();
+    });
+
+    // Claude Code charges cost only on a spawn's terminal event, so the main
+    // run can land past the operator's ceiling, not just the working one — a
+    // grace turn then would spend on top of an already-exceeded maximum
+    it("skips the grace turn when the run already spent the operator's whole ceiling", async () => {
+      vi.mocked(getUnsubmittedReview).mockReturnValueOnce("Review");
+      spawnMock.mockReset();
+      scriptSpawnOnce({
+        stdout: [line({ type: "system", subtype: "init", session_id: "ses_quota" })],
+        reject: new CostQuotaExceededError("run cost quota exhausted"),
+      });
+      const graceReserve = buildRunQuotas(10_000_000, 200);
+      graceReserve.cost.observe("main", 240);
+
+      const result = await claude.run(
+        makeRunCtx({
+          tokenQuota: graceReserve.token,
+          costQuota: graceReserve.cost,
+          graceReserve,
+        }),
+      );
+
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      expect(result.stopReason).toBe("quota");
+    });
+
+    // the one-time nudges would spend the small reserve asking for more reads
+    // or an audit, contradicting the grace prompt's "do not read further"
+    it("stands down the one-time submission nudges before the grace turn", async () => {
+      vi.mocked(getUnsubmittedReview).mockReturnValueOnce("Review").mockReturnValueOnce(null);
+      spawnMock.mockReset();
+      scriptSpawnOnce(quotaStop("ses_quota"));
+      scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+      const toolState = {
+        diffCoverage: { coveragePreflightRan: false },
+      } as unknown as ToolState;
+
+      await claude.run(makeRunCtx({ graceReserve: buildRunQuotas(10_000_000, 200), toolState }));
+
+      expect(spawnMock).toHaveBeenCalledTimes(2);
+      expect(toolState.diffCoverage?.coveragePreflightRan).toBe(true);
+      expect(toolState.findingAuditNudged).toBe(true);
     });
 
     it("does not resume without a reserve", async () => {

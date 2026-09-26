@@ -13,6 +13,16 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
     execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
   };
 });
+// `resolveRepoRoot` caches its first answer for the process, so the suites that
+// stage a reviewed checkout under GITHUB_WORKSPACE would see whichever one ran
+// first (and was since deleted). Read the variable on every call instead.
+vi.mock("#app/mcp/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/shell")>();
+  return {
+    ...actual,
+    resolveRepoRoot: () => process.env.GITHUB_WORKSPACE || actual.resolveRepoRoot(),
+  };
+});
 
 import {
   buildCommentableMap,
@@ -1012,6 +1022,78 @@ describe("CreatePullRequestReviewTool", () => {
       const submitted = submitReview.mock.calls[0]?.[0] as { event: string };
       expect(submitted.event).toBe("COMMENT");
     });
+
+    // a surviving nit is not a blocking finding: the gate would stay shut on
+    // a 🚨 the audit withheld, with only an unrelated note left to show for it
+    it("downgrades REQUEST_CHANGES when only non-blocking comments survive the audit", async () => {
+      const { ctx, submitReview } = setup();
+      await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        request_changes: true,
+        body: "> [!CAUTION] blocking",
+        comments: [
+          {
+            path: "src/foo.ts",
+            line: 11,
+            body: "🚨 wrong",
+            audit: audit({ coherence: { ...coherent, config_reachable: "fail" } }),
+          },
+          { path: "src/foo.ts", line: 12, body: "nit: rename" },
+        ],
+      });
+      const submitted = submitReview.mock.calls[0]?.[0] as { event: string };
+      expect(submitted.event).toBe("COMMENT");
+    });
+
+    it("downgrades REQUEST_CHANGES when the audit recalibrates its only 🚨 to ℹ️", async () => {
+      const { ctx, submitReview } = setup();
+      await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        request_changes: true,
+        body: "> [!CAUTION] blocking",
+        comments: [
+          {
+            path: "src/foo.ts",
+            line: 11,
+            body: "🚨 inflated",
+            audit: audit({ impact: 1, likelihood: 1 }),
+          },
+        ],
+      });
+      const submitted = submitReview.mock.calls[0]?.[0] as { event: string };
+      expect(submitted.event).toBe("COMMENT");
+    });
+
+    it("keeps REQUEST_CHANGES when a blocking finding survives the audit", async () => {
+      const { ctx, submitReview } = setup();
+      await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        request_changes: true,
+        body: "> [!CAUTION] blocking",
+        comments: [
+          { path: "src/foo.ts", line: 11, body: "🚨 real", audit: audit() },
+          { path: "src/foo.ts", line: 12, body: "nit: rename" },
+        ],
+      });
+      const submitted = submitReview.mock.calls[0]?.[0] as { event: string };
+      expect(submitted.event).toBe("REQUEST_CHANGES");
+    });
+
+    it("leaves a REQUEST_CHANGES whose blocking finding is in the body alone", async () => {
+      const { ctx, submitReview } = setup();
+      await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        request_changes: true,
+        body: "> [!CAUTION] the state backend is deleted",
+        comments: [{ path: "src/foo.ts", line: 12, body: "nit: rename" }],
+      });
+      const submitted = submitReview.mock.calls[0]?.[0] as { event: string };
+      expect(submitted.event).toBe("REQUEST_CHANGES");
+    });
   });
 
   describe("diff coverage on the submission", () => {
@@ -1092,24 +1174,69 @@ describe("CreatePullRequestReviewTool", () => {
   // the recovery path for the most common anchor failure: the agent reports the
   // line it read in the file, not the line the diff numbers. without this the
   // finding is correct, well-described, and thrown away over arithmetic.
-  it("re-anchors a comment whose line misses the diff using existing_code", async () => {
-    const createReview = vi.fn().mockResolvedValue(reviewResponse(61));
-    const ctx = makeCtx({
-      toolState: snapshotState(),
-      octokit: { rest: { pulls: { createReview } } },
+  describe("re-anchoring against the reviewed file", () => {
+    // re-anchoring also requires the snippet to be unique in the whole file at
+    // the reviewed commit, which `resolveRepoRoot` finds through GITHUB_WORKSPACE
+    let workspace: string;
+    const writeFoo = (extra: string[]) =>
+      writeFileSync(
+        join(workspace, "src/foo.ts"),
+        [
+          ...Array.from({ length: 9 }, (_, i) => `line ${i + 1}`),
+          "ctx",
+          "new",
+          "new2",
+          ...extra,
+        ].join("\n"),
+      );
+    beforeAll(() => {
+      workspace = mkdtempSync(join(tmpdir(), "review-anchor-"));
+      mkdirSync(join(workspace, "src"));
+      vi.stubEnv("GITHUB_WORKSPACE", workspace);
+    });
+    afterAll(() => {
+      vi.unstubAllEnvs();
+      rmSync(workspace, { recursive: true, force: true });
     });
 
-    const result = await runTool(CreatePullRequestReviewTool(ctx), {
-      pull_number: 5,
-      commit_id: FULL_SHA,
-      comments: [{ path: "src/foo.ts", line: 99, body: "x", existing_code: "new2" }],
+    it("re-anchors a comment whose line misses the diff using existing_code", async () => {
+      writeFoo([]);
+      const createReview = vi.fn().mockResolvedValue(reviewResponse(61));
+      const ctx = makeCtx({
+        toolState: snapshotState(),
+        octokit: { rest: { pulls: { createReview } } },
+      });
+
+      const result = await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        comments: [{ path: "src/foo.ts", line: 99, body: "x", existing_code: "new2" }],
+      });
+
+      expect(result.droppedComments).toBeUndefined();
+      const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+      expect(sent.comments).toHaveLength(1);
+      // "new2" is the added line at new-side 12
+      expect(sent.comments[0]?.line).toBe(12);
     });
 
-    expect(result.droppedComments).toBeUndefined();
-    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
-    expect(sent.comments).toHaveLength(1);
-    // "new2" is the added line at new-side 12
-    expect(sent.comments[0]?.line).toBe(12);
+    it("drops rather than re-anchors a snippet the file repeats outside the diff", async () => {
+      writeFoo(["other", "new2"]);
+      const createReview = vi.fn().mockResolvedValue({ data: { id: 63 } });
+      const submitReview = vi.fn().mockResolvedValue(reviewResponse(63));
+      const ctx = makeCtx({
+        toolState: snapshotState(),
+        octokit: { rest: { pulls: { createReview, submitReview } } },
+      });
+
+      const result = await runTool(CreatePullRequestReviewTool(ctx), {
+        pull_number: 5,
+        commit_id: FULL_SHA,
+        comments: [{ path: "src/foo.ts", line: 14, body: "x", existing_code: "new2" }],
+      });
+
+      expect(result.droppedComments).toHaveLength(1);
+    });
   });
 
   it("still drops a missed anchor whose existing_code is not in the diff", async () => {

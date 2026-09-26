@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { filterEnv, resolveEnv } from "@infraweaver-io/core/secrets";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
@@ -94,9 +95,6 @@ export async function executeLifecycleHook(
 
   log.info(`» executing ${params.event} lifecycle hook...`);
 
-  // resolve git now, while no hook has run yet — see `resolveTrustedGit`.
-  resolveTrustedGit();
-
   // snapshot tracked-file mods BEFORE the hook runs so we can distinguish
   // hook-generated drift from pre-existing work. both hook windows should
   // start clean in normal operation (setup runs before any working-tree
@@ -104,9 +102,20 @@ export async function executeLifecycleHook(
   // invariant breaks we'd rather warn than discard whatever was there.
   // pre-existing untracked files don't matter here — `git restore --staged
   // --worktree .` never touches untracked files, so they're never at risk.
-  const preHookTrackedCount = params.normalizeWorkingTreeAfter
-    ? (await runGitLines(["diff", "--name-only", "HEAD"])).length
-    : 0;
+  // a failure here (no pinned git, or git itself failing) skips the hook: it
+  // cannot be cleaned up after, and the soft-fail contract still holds.
+  let preHookTrackedCount = 0;
+  if (params.normalizeWorkingTreeAfter) {
+    try {
+      preHookTrackedCount = (await runGitLines(["diff", "--name-only", "HEAD"])).length;
+    } catch (err) {
+      const msg = errorMessage(err);
+      return {
+        failure: { kind: "spawn", spawnError: msg },
+        warning: `lifecycle hook '${params.event}' did not run: ${msg}`,
+      };
+    }
+  }
 
   // single try/finally so normalization fires on success AND failure paths.
   // a hook that fails partway through (e.g. `pnpm install` updates the
@@ -148,9 +157,10 @@ export async function executeLifecycleHook(
           `ask the repo owner to simplify the hook (e.g. move long-running work out of the hook, add caching, or split it).`,
       };
     } else if (sandboxed.exitCode === -1) {
-      // runSandboxed reports -1 when the process never produced an exit code
-      // (a spawn error); no real process exits with that value.
-      const spawnError = sandboxed.output.trim() || "the process reported no exit code";
+      // runSandboxed reports -1 only when the process never started (a spawn
+      // error); a signal-killed hook carries 128+signo and is an exit failure.
+      const spawnError =
+        sandboxed.spawnError || sandboxed.output.trim() || "the process reported no exit code";
       result = {
         failure: { kind: "spawn", spawnError },
         warning:
@@ -168,7 +178,10 @@ export async function executeLifecycleHook(
           `output: ${output || "(empty)"}. ` +
           `retry the operation if the failure looks flaky (network blips, transient rate limits). ` +
           `do NOT retry if the script is broken (missing commands, syntax errors) or the error is persistent. ` +
-          `if it failed on a missing environment variable, the repo's env allowlist has to name it — hooks run with the same filtered env as the shell tool.`,
+          `hooks run in the same sandbox as the shell tool: a filtered env (a missing variable has to be ` +
+          `named in the repo's env allowlist), a read-only .git, and container sockets ` +
+          `(docker/podman/containerd) blocked — a hook that writes .git or talks to a container ` +
+          `daemon fails there.`,
       };
     } else {
       log.info(`» ${params.event} lifecycle hook completed successfully`);
@@ -209,20 +222,37 @@ async function normalizeWorkingTreeAfterHook(params: {
 }
 
 /**
- * absolute `git`, resolved BEFORE any hook has run and memoized for the process.
+ * absolute `git` for the post-hook normalization, pinned at startup.
  *
  * normalization spawns git immediately after untrusted hook code, outside the
  * sandbox. resolving the bare name at that point runs whatever is first on
  * `PATH` — and writable dirs sit there: the corepack shim dir
  * (`utils/setup/packageManager.ts` prepends it), and on a GitHub-hosted runner
  * the agent's own node bin dir. so the defense is timing, not path hygiene:
- * resolve while nothing is planted yet.
+ * `prepareRuntime` calls {@link pinTrustedGit} next to `resolveGit()`, before
+ * any agent code or hook has run — resolving lazily at the first hook is too
+ * late, because an agent's shell may already have run by then (`checkout_pr`,
+ * `push_branch`). the lookup mirrors `resolveGit()`'s (`which`/`where`, then
+ * realpath), so both pin the same binary at the same moment.
  */
 let trustedGit: string | undefined;
-function resolveTrustedGit(): string {
-  if (trustedGit) return trustedGit;
-  const resolved = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf-8" });
-  trustedGit = resolved.stdout?.trim() || "git";
+export function pinTrustedGit(): void {
+  const lookup = process.platform === "win32" ? "where" : "which";
+  const out = spawnSync(lookup, ["git"], { encoding: "utf-8" }).stdout;
+  const found = out?.split(/\r?\n/)[0]?.trim();
+  try {
+    trustedGit = found ? realpathSync(found) : undefined;
+  } catch {
+    trustedGit = undefined;
+  }
+}
+
+/** fails closed: a bare `git` fallback would be the PATH lookup this exists to
+ *  avoid. the throw lands in the hook's soft-fail path. */
+function trustedGitPath(): string {
+  if (!trustedGit) {
+    throw new Error("git was not resolved at startup, so the post-hook cleanup cannot run safely");
+  }
   return trustedGit;
 }
 
@@ -232,7 +262,7 @@ function resolveTrustedGit(): string {
  */
 async function runGit(args: string[]): Promise<string> {
   const result = await spawn({
-    cmd: resolveTrustedGit(),
+    cmd: trustedGitPath(),
     args,
     env: filterEnv(),
     activityTimeout: 0,

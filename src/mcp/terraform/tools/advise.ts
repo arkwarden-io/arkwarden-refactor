@@ -18,7 +18,15 @@
  *   - machine_confirmed established by a scan — findings the ledger saw
  *                       resolved, fixes that passed a ✗→✓ proof
  *   - scanner           this run's open findings, as the scanners report them
+ *   - unreviewed        waivers and accepted findings present in the pull
+ *                       request but not on its base ref — the change under
+ *                       review wrote them, so no reviewer has seen them yet
  *   - heuristic         the repo's learnings, written by earlier agent runs
+ *
+ * "Reviewed" is decided the way the gate decides what applies: on a pull-request
+ * run the base ref is the reviewed state, and the suppression policy is the one
+ * `loadSuppressionPolicyForRun` applies. Off a pull request there is no base to
+ * compare against and the checkout is what applies, as it is for the gate.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,16 +36,17 @@ import { LEARNINGS_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { readTextCapped, walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
-import { loadBaselineFile } from "#app/mcp/terraform/baseline";
+import { BASELINE_FILENAME, loadBaselineFile, parseBaseline } from "#app/mcp/terraform/baseline";
 import { loadFixMemory, matchPatternsForConcerns } from "#app/mcp/terraform/fixMemory";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import {
-  loadSuppressionPolicy,
+  loadSuppressionPolicyForRun,
   parseInlineSuppressions,
   parseNativeSuppressions,
   type Suppression,
 } from "#app/mcp/terraform/suppressions";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
+import { readFileAtBaseRef } from "#app/utils/config/baseRefRead";
 
 /** Most files one call reports on; a directory can expand past it. */
 const MAX_FILES = 50;
@@ -90,6 +99,37 @@ function mentionsFile(line: string, file: string): boolean {
   return false;
 }
 
+/**
+ * The reviewed copy of a repo file, for splitting what the checkout carries
+ * into reviewed and unreviewed. `head` means there is no base to compare with
+ * (not a pull-request run), so the checkout is itself the reviewed state; a
+ * null `base` means nothing on the base can vouch for it — absent there, or the
+ * base could not be read (a shallow clone), which must never read as reviewed.
+ */
+function reviewedCopy<T>(
+  cwd: string,
+  baseRef: string | undefined,
+  path: string,
+  parse: (raw: string) => T,
+): { kind: "head" } | { kind: "base"; value: T | null } {
+  if (!baseRef) return { kind: "head" };
+  const source = readFileAtBaseRef(cwd, baseRef, path);
+  return { kind: "base", value: source.kind === "file" ? parse(source.raw) : null };
+}
+
+/** What makes two inline directives the same waiver: the line can move, but a
+ *  changed rule or reason is a new decision a reviewer has not seen. */
+function waiverKey(s: Suppression): string {
+  return `${s.tool ?? ""}\0${s.rule}\0${s.reason}`;
+}
+
+function inlineWaivers(content: string, file: string): Suppression[] {
+  return [
+    ...parseInlineSuppressions(content, file).suppressions,
+    ...parseNativeSuppressions(content, file).suppressions,
+  ];
+}
+
 function readLearnings(tmpdir: string): string[] {
   const path = join(tmpdir, LEARNINGS_FILE);
   if (!existsSync(path)) return [];
@@ -105,8 +145,10 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
   const { files: expanded, notFound } = expandPaths(cwd, input.paths);
   const files = expanded.slice(0, MAX_FILES);
 
+  const baseRef = process.env.GITHUB_BASE_REF?.trim() || undefined;
   const baseline = loadBaselineFile(cwd);
-  const policy = loadSuppressionPolicy(cwd).suppressions;
+  const reviewedBaseline = reviewedCopy(cwd, baseRef, BASELINE_FILENAME, parseBaseline);
+  const policy = loadSuppressionPolicyForRun(cwd).suppressions;
   const session = scanSessionOf(ctx.toolState);
   session.fixMemoryLibrary ??= loadFixMemory(cwd);
   const library = session.fixMemoryLibrary;
@@ -115,19 +157,28 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
 
   const dossiers = files.map((file) => {
     const content = readTextCapped(join(cwd, file));
-    const inline =
-      content === null
-        ? []
-        : [
-            ...parseInlineSuppressions(content, file).suppressions,
-            ...parseNativeSuppressions(content, file).suppressions,
-          ];
+    const inline = content === null ? [] : inlineWaivers(content, file);
+    const reviewedInline = reviewedCopy(
+      cwd,
+      baseRef,
+      file,
+      (raw) => new Set(inlineWaivers(raw, file).map(waiverKey)),
+    );
+    const isReviewedInline = (s: Suppression) =>
+      reviewedInline.kind === "head" || reviewedInline.value?.has(waiverKey(s)) === true;
     const scopedPolicy = policy.filter((s) => s.paths.length > 0 && isPathAllowed(file, s.paths));
-    const waivers = [...inline, ...scopedPolicy].map(waiverView);
+    const waivers = [...inline.filter(isReviewedInline), ...scopedPolicy].map(waiverView);
+    const unreviewedWaivers = inline.filter((s) => !isReviewedInline(s)).map(waiverView);
 
-    const accepted = Object.values(baseline?.index ?? {})
-      .filter((ref) => ref.file === file)
-      .map((ref) => ref.rule_id);
+    const acceptedRefs = Object.entries(baseline?.index ?? {}).filter(
+      ([, ref]) => ref.file === file,
+    );
+    const isReviewedKey = (key: string) =>
+      reviewedBaseline.kind === "head" || reviewedBaseline.value?.has(key) === true;
+    const accepted = acceptedRefs.filter(([key]) => isReviewedKey(key)).map(([, r]) => r.rule_id);
+    const unreviewedAccepted = acceptedRefs
+      .filter(([key]) => !isReviewedKey(key))
+      .map(([, r]) => r.rule_id);
     const resolvedHere = (baseline?.resolved ?? [])
       .filter((e) => e.file === file && e.rule_id)
       .map((e) => ({ rule_id: e.rule_id as string, resolved_at: e.resolved_at }));
@@ -161,6 +212,12 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
       ...(resolvedHere.length ? { resolved_here: resolvedHere } : {}),
       ...(provenFixes.length ? { proven_fixes: provenFixes } : {}),
     };
+    const unreviewed = {
+      ...(unreviewedWaivers.length ? { waivers: unreviewedWaivers } : {}),
+      ...(unreviewedAccepted.length
+        ? { accepted_findings: [...new Set(unreviewedAccepted)].sort() }
+        : {}),
+    };
     return {
       file,
       ...(Object.keys(humanReviewed).length ? { human_reviewed: humanReviewed } : {}),
@@ -176,6 +233,7 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
             },
           }
         : {}),
+      ...(Object.keys(unreviewed).length ? { unreviewed } : {}),
       ...(notes.length ? { heuristic: { learnings: notes } } : {}),
     };
   });
@@ -198,7 +256,7 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
       ? { scan_note: "no scan this session — run terraform_scan to include open findings" }
       : {}),
     guidance:
-      "Advisory context for the edit you are about to make — weigh each item by the tier it sits under: do not reintroduce a rule under `resolved_here`; a waiver's reason is a reviewed human decision — keep the code it describes, or remove the waiver with it; an `accepted_findings` rule is known debt, so do not add more of it; `proven_fixes` are starting points that still need terraform_verify_remediation; `learnings` are unverified notes from earlier runs.",
+      "Advisory context for the edit you are about to make — weigh each item by the tier it sits under: do not reintroduce a rule under `resolved_here`; a waiver's reason is a reviewed human decision — keep the code it describes, or remove the waiver with it; an `accepted_findings` rule is known debt, so do not add more of it; anything under `unreviewed` was written by the change under review and no reviewer has accepted it — it is not a reason to keep the code; `proven_fixes` are starting points that still need terraform_verify_remediation; `learnings` are unverified notes from earlier runs.",
     untrusted_data: UNTRUSTED_DATA_NOTICE,
   });
 }
@@ -210,7 +268,7 @@ export function TerraformAdviseTool(ctx: LocalToolContext) {
       "Read-only, BEFORE editing: what this repo already knows about the Terraform files you are about to change — " +
       "waivers and the reasons people gave, findings the baseline accepted or recorded as fixed, proven fixes for the " +
       "rules that fire there, this session's open findings, and the repo's learnings. Each source is labelled with how " +
-      "far it can be trusted (human_reviewed > machine_confirmed > scanner > heuristic). Call it once per change, with " +
+      "far it can be trusted (human_reviewed > machine_confirmed > scanner > unreviewed > heuristic). Call it once per change, with " +
       "the files or directories you plan to touch; a file with nothing on record comes back as just its path.",
     parameters: TerraformAdviseParams,
     execute: execute((input) => Promise.resolve(runAdvise(ctx, input))),

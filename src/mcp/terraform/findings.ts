@@ -306,6 +306,41 @@ function securitySeverityScore(s: Severity): string {
   return cvssScoreForSeverity(s).toFixed(1);
 }
 
+/**
+ * Each concern's lineage fingerprint, made unique within the report. The lineage
+ * key names rule, file and enclosing resource, so two hits of one rule inside
+ * one resource (two `ingress` blocks) share it — and code scanning reads results
+ * with equal fingerprints as ONE alert. A repeat therefore gets an occurrence
+ * suffix in line order, `key:2`, `key:3`, as GitHub's own `primaryLocationLineHash`
+ * does. The first occurrence keeps the bare key, so an existing alert keeps its
+ * identity; an ordinal moves only when a hit is added or removed ahead of
+ * another in the same resource, never on a plain line shift.
+ */
+function occurrenceFingerprints(concerns: Concern[], lineageOf: (c: Concern) => string): string[] {
+  const keys = concerns.map(lineageOf);
+  const groups = new Map<string, number[]>();
+  keys.forEach((key, i) => {
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  });
+  const out = [...keys];
+  for (const [key, indices] of groups) {
+    if (indices.length < 2) continue;
+    const ordered = indices.sort((a, b) => {
+      const ca = concerns[a] as Concern;
+      const cb = concerns[b] as Concern;
+      return (
+        (ca.location.line ?? 0) - (cb.location.line ?? 0) ||
+        ca.id.localeCompare(cb.id, "en") ||
+        a - b
+      );
+    });
+    ordered.forEach((index, n) => {
+      if (n > 0) out[index] = `${key}:${n + 1}`;
+    });
+  }
+  return out;
+}
+
 function reintroducedProperty(hit: ReintroducedFinding | undefined): {
   reintroduced?: { resolved_at: string };
 } {
@@ -325,10 +360,11 @@ function reintroducedProperty(hit: ReintroducedFinding | undefined): {
  * Each result carries a lineage fingerprint (see `lineage.ts`): the finding's
  * rule, file and enclosing resource, with no line in it. GitHub computes its own
  * line hash on upload; this one lets any consumer follow ONE finding across
- * edits without mistaking two resources in one file for the same alert.
- * `lineageOf` must read the tree the concerns were scanned from — without it the
- * key degrades to per-file. `resolved` is the baseline's resolved ledger; a
- * result it matches is marked `reintroduced`.
+ * edits without mistaking two resources in one file for the same alert — and,
+ * via an occurrence ordinal (`occurrenceFingerprints`), two hits of one rule
+ * inside one resource. `lineageOf` must read the tree the concerns were scanned
+ * from — without it the key degrades to per-file. `resolved` is the baseline's
+ * resolved ledger; a result it matches is marked `reintroduced`.
  */
 export function buildSarifReport(
   concerns: Concern[],
@@ -355,7 +391,8 @@ export function buildSarifReport(
     });
   }
   const rules = [...rulesById.values()].sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
-  const results: SarifResult[] = concerns.map((c) => ({
+  const fingerprints = occurrenceFingerprints(concerns, lineageOf);
+  const results: SarifResult[] = concerns.map((c, i) => ({
     ruleId: c.rule_id,
     level: severityToSarifLevel(c.severity),
     message: { text: redactSecrets(c.evidence) },
@@ -363,7 +400,7 @@ export function buildSarifReport(
       "security-severity": securitySeverityScore(c.severity),
       ...reintroducedProperty(reintroduced.get(c.id)),
     },
-    partialFingerprints: { [`${TOOL_NAME}/lineage/v1`]: lineageOf(c) },
+    partialFingerprints: { [`${TOOL_NAME}/lineage/v1`]: fingerprints[i] as string },
     ...(c.suppression
       ? {
           suppressions: [

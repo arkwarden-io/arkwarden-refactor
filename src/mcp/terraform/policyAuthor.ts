@@ -173,7 +173,7 @@ export function emitRego(spec: PolicyRuleSpec, opts: { packageName?: string } = 
   const ident = regoIdent(spec.id);
   const ruleId = authoredRuleId(spec.id);
   const header = [
-    `# ${spec.title}`,
+    `# ${spec.title.replace(/\s+/g, " ").trim()}`,
     `# rule: ${ruleId}   severity: ${spec.severity}   theme: ${spec.theme}`,
     `# source requirement: ${spec.source_requirement.replace(/\s+/g, " ").trim()}`,
     "#",
@@ -245,10 +245,15 @@ export function policyHclFidelity(spec: PolicyRuleSpec): PolicyHclFidelity {
   return spec.attribute.includes(".") ? "approximate" : "exact";
 }
 
-/** An HCL literal for a scalar or list operand. */
+/** An HCL literal for a scalar or list operand. JSON's string escapes are
+ *  HCL's except `\b` and `\f`, which HCL rejects; and HCL reads `${` / `%{` in a
+ *  quoted string as a template sequence, which doubling the introducer makes
+ *  literal. */
 function hcl(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(hcl).join(", ")}]`;
-  return JSON.stringify(v);
+  return JSON.stringify(v)
+    .replace(/\\(.)/g, (m, c) => (c === "b" ? "\\u0008" : c === "f" ? "\\u000c" : m))
+    .replace(/([$%])\{/g, "$1$1{");
 }
 
 /** The tfpolicy accessor for the spec's path — `core::try` guarded, single line. */
@@ -323,7 +328,7 @@ export function emitPolicyHcl(spec: PolicyRuleSpec): string {
         ].join("\n")
       : "# FIDELITY: exact. Single-segment attribute path — no traversal ambiguity.";
 
-  return `# ${spec.title}
+  return `# ${spec.title.replace(/\s+/g, " ").trim()}
 # rule: ${authoredRuleId(spec.id)}   severity: ${spec.severity}   theme: ${spec.theme}
 # source requirement: ${spec.source_requirement.replace(/\s+/g, " ").trim()}
 #

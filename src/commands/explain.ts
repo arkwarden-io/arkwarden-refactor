@@ -215,19 +215,36 @@ function originText(origin: ValueOrigin): string {
   return "unset (engine default)";
 }
 
+/**
+ * A repo-controlled string made safe for one line of terminal output. The
+ * config, its preset names and every suppression field come from the tree
+ * being explained, and a C0/C1 control (an ANSI escape, a carriage return) can
+ * repaint or overwrite the lines around it — a waiver made to look expired, or
+ * a warning erased. Newlines collapse to spaces so a value cannot start a line
+ * of its own; a tab is harmless and kept.
+ */
+function printable(text: string): string {
+  return (
+    text
+      .replace(/\r?\n/g, " ")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
+      .replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g, "")
+  );
+}
+
 export function renderExplainReport(report: ExplainReport): string {
   const lines: string[] = [];
-  lines.push(`path: ${report.path.path}`);
+  lines.push(`path: ${printable(report.path.path)}`);
   lines.push(
     `config: ${report.configFile ?? "none found"}${
-      report.extends.length > 0 ? ` (extends ${report.extends.join(", ")})` : ""
+      report.extends.length > 0 ? ` (extends ${printable(report.extends.join(", "))})` : ""
     }`,
   );
   lines.push("");
   lines.push("resolved settings:");
   for (const k of report.keys) {
-    const value = k.value === undefined ? "—" : k.value.replace(/\n/g, ",");
-    lines.push(`  ${k.key.padEnd(26)} ${value.padEnd(28)} ${originText(k.origin)}`);
+    const value = k.value === undefined ? "—" : printable(k.value.replace(/\n/g, ","));
+    lines.push(`  ${k.key.padEnd(26)} ${value.padEnd(28)} ${printable(originText(k.origin))}`);
   }
   lines.push("");
   lines.push("this path:");
@@ -247,23 +264,26 @@ export function renderExplainReport(report: ExplainReport): string {
   } else {
     lines.push(`suppressions matching this path (${report.suppressions.length}):`);
     for (const { entry, expired } of report.suppressions) {
-      const scope = entry.line
+      const where = entry.line
         ? `${entry.file}:${entry.line}`
         : entry.paths.join(", ") || "repo-wide";
+      // a resource-scoped entry waives only the blocks it names, not the file
+      const scope =
+        entry.resources.length > 0 ? `${where}; resources: ${entry.resources.join(", ")}` : where;
       lines.push(
-        `  ${entry.rule.padEnd(30)} ${entry.source.padEnd(8)} ${scope}${
+        `  ${printable(entry.rule).padEnd(30)} ${entry.source.padEnd(8)} ${printable(scope)}${
           entry.expires
             ? `  expires ${entry.expires}${expired ? " (EXPIRED — no longer waives)" : ""}`
             : ""
         }`,
       );
-      if (entry.reason) lines.push(`      reason: ${entry.reason}`);
+      if (entry.reason) lines.push(`      reason: ${printable(entry.reason)}`);
     }
   }
   if (report.warnings.length > 0) {
     lines.push("");
     lines.push("warnings:");
-    for (const w of report.warnings) lines.push(`  ${w}`);
+    for (const w of report.warnings) lines.push(`  ${printable(w)}`);
   }
   lines.push("");
   lines.push(

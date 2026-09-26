@@ -3,7 +3,7 @@
 import { type ChildProcess, type StdioOptions, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, openSync, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
+import { constants as osConstants, userInfo } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@infraweaver-io/core/errors";
@@ -535,7 +535,8 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
  * run one foreground command in the shell tool's sandbox and collect its
  * bounded output. shared by the `shell` tool and the lifecycle hooks, so both
  * get the same namespace, mounts and timeout enforcement. `exitCode` is 124 on
- * a timeout and -1 when the process never reported one (a spawn error). throws
+ * a timeout, 128+signo when a signal ended it (the shell's own convention), and
+ * -1 only when the process never started — `spawnError` then says why. throws
  * when CI offers no PID-namespace isolation (see `spawnShell`).
  */
 export async function runSandboxed(params: {
@@ -548,7 +549,7 @@ export async function runSandboxed(params: {
    * workflow log instead of silent until it exits. */
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
-}): Promise<{ output: string; exitCode: number; timedOut: boolean }> {
+}): Promise<{ output: string; exitCode: number; timedOut: boolean; spawnError?: string }> {
   const proc = spawnShell({
     command: params.command,
     env: params.env,
@@ -585,14 +586,22 @@ export async function runSandboxed(params: {
     });
   }, params.timeout);
 
-  const exitCode = await new Promise<number | null>((resolve) => {
-    const done = (code: number | null) => {
+  type Ended = { code: number | null; signal: NodeJS.Signals | null; spawnError?: string };
+  const ended = await new Promise<Ended>((resolve) => {
+    const done = (r: Ended) => {
       exited = true;
       clearTimeout(timeoutId);
-      resolve(code);
+      resolve(r);
     };
-    proc.on("exit", done);
-    proc.on("error", () => done(null));
+    proc.on("exit", (code, signal) => done({ code, signal }));
+    // 'error' also fires when a KILL fails — EPERM against the root-owned group
+    // under sudo-unshare — and the child is still running then. only an error
+    // before a pid existed means it never started; anything later waits for
+    // 'exit', which the in-namespace `timeout` still guarantees.
+    proc.on("error", (err) => {
+      if (proc.pid === undefined) done({ code: null, signal: null, spawnError: errorMessage(err) });
+      else log.warning(`shell: ${errorMessage(err)}`);
+    });
   });
 
   const stdout = stdoutBuf.value();
@@ -608,7 +617,17 @@ export async function runSandboxed(params: {
       ? `${output}\n[timed out after ${params.timeout}ms]`
       : `[timed out after ${params.timeout}ms]`;
 
-  return { output, exitCode: exitCode ?? (timedOut ? 124 : -1), timedOut };
+  let exitCode = ended.code ?? (timedOut ? 124 : -1);
+  if (ended.code === null && !timedOut && ended.signal) {
+    exitCode = 128 + (osConstants.signals[ended.signal] ?? 0);
+    output = output ? `${output}\n[killed by ${ended.signal}]` : `[killed by ${ended.signal}]`;
+  }
+  return {
+    output,
+    exitCode,
+    timedOut,
+    ...(ended.spawnError === undefined ? {} : { spawnError: ended.spawnError }),
+  };
 }
 
 export const KillBackgroundParams = type({

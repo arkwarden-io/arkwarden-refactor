@@ -11,11 +11,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 });
 
 import type { LocalToolContext } from "#app/mcp/localContext";
-import {
-  _clearModuleDiscoveryCache,
-  fetchModuleDetail,
-  searchRegistryModules,
-} from "#app/mcp/terraform/registry";
+import { _clearModuleDiscoveryCache } from "#app/mcp/terraform/currency";
+import { fetchModuleDetail, searchRegistryModules } from "#app/mcp/terraform/registry";
 import { TerraformModuleLookupTool, TerraformModuleSearchTool } from "#app/mcp/terraform/tools";
 
 function makeCtx(payload: Record<string, unknown> = {}): LocalToolContext {

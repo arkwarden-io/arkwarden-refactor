@@ -80,14 +80,26 @@ export function moveId(mv: MovedBlock): string {
  * gets its own block, with the key repositioned onto the module call. Leave it
  * out when the repetition stays where it is (or there is none), where one
  * unindexed block correctly covers the whole collection.
+ *
+ * `repetition` is required alongside the keys, because the index form is decided
+ * by the meta-argument and NOT by what the key looks like: `count` addresses
+ * `[0]`, while `for_each = toset(["80", "443"])` addresses `["80"]`. Writing
+ * `[80]` for a `for_each` names an instance that does not exist, so the block is
+ * a no-op and every port is destroyed and recreated.
  */
 export function generateMovedBlocks(
   addresses: string[],
   toModule: string,
-  opts: { instanceKeys?: string[] } = {},
+  opts: { instanceKeys?: string[]; repetition?: "count" | "for_each" } = {},
 ): { hcl: string; expected_moves: MovedBlock[] } {
   const moves: MovedBlock[] = [];
   const keys = opts.instanceKeys?.filter((k) => k !== "") ?? [];
+  if (keys.length > 0 && opts.repetition === undefined)
+    throw new Error("instance keys need `repetition` (count or for_each) to pick the index form");
+  if (opts.repetition === "count") {
+    const bad = keys.find((k) => !/^\d+$/.test(k));
+    if (bad !== undefined) throw new Error(`a \`count\` index is a whole number (got "${bad}")`);
+  }
   for (const raw of addresses) {
     const from = normaliseAddress(raw);
     if (!from) continue;
@@ -104,10 +116,26 @@ export function generateMovedBlocks(
     const bare = leaf.replace(/\[[^\]]*\]$/, "");
     const source = from.replace(/\[[^\]]*\]$/, "");
     for (const key of keys) {
-      const index = /^\d+$/.test(key) ? `[${key}]` : `["${key}"]`;
+      const index = opts.repetition === "count" ? `[${key}]` : `[${hclString(key)}]`;
       moves.push({ from: `${source}${index}`, to: `module.${toModule}${index}.${bare}` });
     }
   }
   const hcl = moves.map((mv) => `moved {\n  from = ${mv.from}\n  to   = ${mv.to}\n}`).join("\n\n");
   return { hcl, expected_moves: moves };
+}
+
+/** a `for_each` key as an HCL string literal: the escapes HCL reads inside
+ *  quotes, plus the template introducers, which would otherwise make the index an
+ *  interpolation rather than the literal key. */
+function hclString(key: string): string {
+  const body = key
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\t/g, "\\t")
+    // a function, not a string: `$$` in a replacement string is itself an escape.
+    .replace(/\$\{/g, () => "$${")
+    .replace(/%\{/g, "%%{");
+  return `"${body}"`;
 }

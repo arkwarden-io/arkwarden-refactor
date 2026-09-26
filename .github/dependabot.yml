@@ -44,7 +44,7 @@ updates:
         exclude-patterns:
           - "@anthropic-ai/claude-code"
           - "opencode-ai"
-          - "@modelcontextprotocol/sdk"
+          - "@modelcontextprotocol/*"
           - typescript
           - arktype
         update-types: [minor, patch]

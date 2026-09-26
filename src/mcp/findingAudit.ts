@@ -23,7 +23,9 @@
  */
 import { type } from "arktype";
 import { parseBlocks } from "#app/mcp/terraform/hcl";
+import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
 import type { Severity } from "#app/mcp/terraform/types";
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 
 /** Rules a finding must not FAIL to be posted. */
 const COHERENCE_RULES = {
@@ -99,7 +101,7 @@ const capsShape = Object.fromEntries(
 
 export const FindingAudit = type({
   "resource_address?": type.string.describe(
-    "the resource the finding is about, as `type.name` (`aws_s3_bucket.logs`), `data.type.name` or `module.name`. The tool checks it is declared in the commented file; a finding citing one that is not is withheld.",
+    "the resource the finding is about, as `type.name` (`aws_s3_bucket.logs`), `data.type.name` or `module.name`. The tool checks it is declared in the commented file and, when the commented line sits inside a resource or data block, that it is that block; a finding failing either check is withheld.",
   ),
   "coherence?": type(coherenceShape).describe(
     `pass / fail / unknown / not_applicable per rule — a FAIL withholds the finding. ${Object.entries(
@@ -194,19 +196,45 @@ export interface CitedCode {
  */
 function citationFailure(audit: FindingAudit, cited: CitedCode): string | null {
   if (cited.side === "LEFT") return null;
-  if (cited.content === null) return `\`${cited.path}\` does not exist at the reviewed commit`;
+  const path = codeSpan(cited.path);
+  if (cited.content === null) return `${path} does not exist at the reviewed commit`;
   // a trailing newline is a line terminator, not an extra citable line.
   const lines = cited.content.split("\n").length - (cited.content.endsWith("\n") ? 1 : 0);
   if (cited.line > lines) {
-    return `\`${cited.path}\` has ${lines} lines; the finding cites line ${cited.line}`;
+    return `${path} has ${lines} lines; the finding cites line ${cited.line}`;
   }
   const address = audit.resource_address?.trim();
-  if (address && /\.tf(vars)?$|\.tofu$/i.test(cited.path)) {
-    if (!declaredAddresses(cited.content).has(address)) {
-      return `cites \`${address}\`, which is not declared in \`${cited.path}\``;
+  // `.tf` / `.tofu` only: a `.tfvars` file assigns values and declares no blocks,
+  // so every address would read as undeclared there.
+  if (address && /\.(tf|tofu)$/i.test(cited.path)) {
+    // an instance address (`aws_s3_bucket.logs[0]`, `module.x["a"]`) names a
+    // block the file declares without its index
+    const declared = address.replace(/(\[[^\]]*\])+$/, "");
+    if (!declaredAddresses(cited.content).has(declared)) {
+      return `cites ${codeSpan(address)}, which is not declared in ${path}`;
+    }
+    // a comment on a line inside ANOTHER resource is about that resource, not
+    // the one it names. A line in no resource/data block (a module call, a
+    // variable) cannot be checked this way and stands.
+    const enclosing = resourceAddressAt(cited.content, cited.line);
+    if (enclosing !== null && enclosing !== declared) {
+      return `cites ${codeSpan(address)}, but line ${cited.line} of ${path} is inside ${codeSpan(enclosing)}`;
     }
   }
   return null;
+}
+
+/** Longest agent-supplied path or address quoted into a withheld reason. */
+const MAX_QUOTED_CHARS = 200;
+
+/**
+ * An agent-supplied string as an inline code span in the review body. Neutralised
+ * and truncated: a backtick would close the span, and a newline or an HTML tag
+ * (`</details>`) would break out of the collapsed block the reasons are listed in.
+ */
+function codeSpan(text: string): string {
+  const safe = neutralizeMarkup(text);
+  return `\`${safe.length > MAX_QUOTED_CHARS ? `${safe.slice(0, MAX_QUOTED_CHARS)}…` : safe}\``;
 }
 
 /** Evaluate one audited finding. Pure. */
@@ -363,9 +391,17 @@ export function auditReportOrUndefined(report: FindingAuditReport): FindingAudit
   return report.withheld.length > 0 || report.calibrated.length > 0 ? report : undefined;
 }
 
+// same rationale as the duplicate-comments note: keep the body clear of
+// GitHub's ~65KB limit so a pathological run cannot fail the whole submission.
+const MAX_WITHHELD_FINDING_LINES = 50;
+
 /** The collapsed audit-trail block appended to the review body. */
 export function formatWithheldFindingsNote(withheld: WithheldFinding[]): string {
-  const lines = withheld.map((w) => `- \`${w.path}:${w.line}\` — ${w.reasons.join("; ")}`);
+  const lines = withheld
+    .slice(0, MAX_WITHHELD_FINDING_LINES)
+    .map((w) => `- ${codeSpan(`${w.path}:${w.line}`)} — ${w.reasons.join("; ")}`);
+  const remainder = withheld.length - lines.length;
+  if (remainder > 0) lines.push(`- …and ${remainder} more not shown`);
   return (
     `\n\n<details>\n<summary>Withheld by the pre-post audit (${withheld.length})</summary>\n\n` +
     `${lines.join("\n")}\n\n</details>`

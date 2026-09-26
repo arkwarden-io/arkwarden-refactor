@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASELINE_FILE, LEARNINGS_FILE } from "#app/brand";
 import { buildLocalContext } from "#app/mcp/localServer";
 import { nextBaseline } from "#app/mcp/terraform/baseline";
@@ -86,6 +87,101 @@ describe("terraform_advise", () => {
     ]);
     expect(main.heuristic.learnings).toEqual(["- main.tf buckets must stay private"]);
     expect(out.baseline_note).toMatch(/--write-baseline/);
+  });
+
+  // On a PR run the checkout is the change under review: a waiver or a baseline
+  // entry it adds has not been through review, so it must not be handed to the
+  // agent as "a reviewed human decision — keep the code".
+  describe("on a pull-request run", () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+
+    beforeEach(() => {
+      writeFileSync(join(dir, "net/sg.tf"), 'resource "aws_security_group" "bastion" {}\n');
+      git("init", "-q", "-b", "main");
+      git("config", "user.email", "t@example.invalid");
+      git("config", "user.name", "t");
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("checkout", "-q", "-b", "pr");
+      vi.stubEnv("GITHUB_BASE_REF", "main");
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("labels an inline ignore the change adds as unreviewed, not human_reviewed", () => {
+      writeFileSync(
+        join(dir, "net/sg.tf"),
+        [
+          "# infraweaver:ignore:checkov:CKV_AWS_24: trust me",
+          'resource "aws_security_group" "bastion" {}',
+        ].join("\n"),
+      );
+
+      const out = payloadOf(runAdvise(buildLocalContext({ cwd: dir }), { paths: ["net/"] }));
+      const [sg] = out.files;
+      expect(sg.human_reviewed).toBeUndefined();
+      expect(sg.unreviewed.waivers[0]).toMatchObject({ rule: "checkov:CKV_AWS_24" });
+      expect(out.guidance).toMatch(/`unreviewed`.*not a reason to keep the code/);
+    });
+
+    it("keeps an inline ignore the base already carries as human_reviewed", () => {
+      writeFileSync(
+        join(dir, "net/sg.tf"),
+        [
+          "# infraweaver:ignore:checkov:CKV_AWS_24: bastion is IP-allowlisted upstream",
+          'resource "aws_security_group" "bastion" {}',
+        ].join("\n"),
+      );
+      git("checkout", "-q", "main");
+      git("commit", "-qam", "waiver");
+      git("checkout", "-q", "pr");
+      git("merge", "-q", "--ff-only", "main");
+      // the line moves on the PR, which is not a new decision
+      writeFileSync(join(dir, "net/sg.tf"), `\n${readFileSync(join(dir, "net/sg.tf"), "utf-8")}`);
+
+      const out = payloadOf(runAdvise(buildLocalContext({ cwd: dir }), { paths: ["net/"] }));
+      const [sg] = out.files;
+      expect(sg.human_reviewed.waivers[0]).toMatchObject({ rule: "checkov:CKV_AWS_24" });
+      expect(sg.unreviewed).toBeUndefined();
+    });
+
+    it("labels baseline entries the change adds as unreviewed", () => {
+      writeFileSync(
+        join(dir, BASELINE_FILE),
+        JSON.stringify(
+          nextBaseline([concern("checkov:CKV_AWS_18", "main.tf")], null, "2026-09-01"),
+        ),
+      );
+
+      const out = payloadOf(runAdvise(buildLocalContext({ cwd: dir }), { paths: ["main.tf"] }));
+      const [main] = out.files;
+      expect(main.human_reviewed).toBeUndefined();
+      expect(main.unreviewed.accepted_findings).toEqual(["checkov:CKV_AWS_18"]);
+    });
+
+    it("reads the suppression policy from the base ref, not the change", () => {
+      writeFileSync(
+        join(dir, ".infraweaver.yml"),
+        [
+          "suppressions:",
+          "  - rule: checkov:CKV_AWS_18",
+          "    reason: self-approved",
+          "    paths: [main.tf]",
+        ].join("\n"),
+      );
+
+      const out = payloadOf(runAdvise(buildLocalContext({ cwd: dir }), { paths: ["main.tf"] }));
+      expect(out.files[0].human_reviewed).toBeUndefined();
+
+      // off a pull request the checkout is what applies, so the same entry shows
+      vi.stubEnv("GITHUB_BASE_REF", "");
+      const local = payloadOf(runAdvise(buildLocalContext({ cwd: dir }), { paths: ["main.tf"] }));
+      expect(local.files[0].human_reviewed.waivers[0]).toMatchObject({
+        rule: "checkov:CKV_AWS_18",
+      });
+    });
   });
 
   it("reports paths that match no Terraform file instead of reading them", () => {

@@ -28,18 +28,6 @@ import {
   splitModuleAddress,
 } from "#app/mcp/terraform/currency";
 
-// the module-address split, the allow-list gate and the service discovery that
-// feeds it live in `./currency.ts` — the module-version lookups there need the
-// SAME token boundary, and that module is the one this file already depends on.
-// Re-exported here because callers reach for them alongside `fetchModuleDetail`.
-export {
-  _clearModuleDiscoveryCache,
-  type ModuleLookupStatus,
-  type PrivateRegistryAuth,
-  PUBLIC_REGISTRY_HOST,
-  splitModuleAddress,
-} from "#app/mcp/terraform/currency";
-
 const SEARCH_LIMIT_DEFAULT = 10;
 const SEARCH_LIMIT_MAX = 25;
 

@@ -133,6 +133,14 @@ export function scanCommittedStateFiles(cwd: string): {
     };
   }
 
+  // the cap is a presentation limit, not a blind spot: every file WAS listed and
+  // the rule ran over all of them. A coverage gap would count the rule as
+  // inconclusive, so the unlisted remainder is stated on the findings instead.
+  const cappedNote =
+    scan.capped > 0
+      ? ` (${scan.capped} further committed state file(s) are not listed individually — ` +
+        `cap ${MAX_STATE_FILE_FINDINGS}.)`
+      : "";
   const concerns = scan.paths.map((file) =>
     buildConcern({
       source: NATIVE_SOURCE,
@@ -147,21 +155,11 @@ export function scanCommittedStateFiles(cwd: string): {
         `generated passwords and private keys among them — so committing it puts that credential ` +
         `material in the history of every clone and fork. Remove it from tracking (\`git rm --cached\`), ` +
         `add it to \`.gitignore\`, move the state to a remote backend, and treat anything it recorded ` +
-        `as disclosed: rotate it.`,
+        `as disclosed: rotate it.${cappedNote}`,
       remediation_hint:
         "move state to a remote backend, untrack the file, and rotate every credential it recorded",
     }),
   );
 
-  const gaps: CoverageGap[] =
-    scan.capped > 0
-      ? [
-          {
-            check: `${NATIVE_SOURCE}:${COMMITTED_STATE_FILE}`,
-            reason: `${scan.capped} further committed state file(s) are not listed individually (cap ${MAX_STATE_FILE_FINDINGS})`,
-          },
-        ]
-      : [];
-
-  return gaps.length > 0 ? { concerns, gaps } : { concerns };
+  return { concerns };
 }

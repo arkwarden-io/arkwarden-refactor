@@ -141,9 +141,10 @@ jobs:
           echo "${TF_SHA256}  /tmp/terraform.zip" | sha256sum -c -
           sudo unzip -o -q /tmp/terraform.zip -d /usr/local/bin
           # Captured, not piped. `cmd | head -1 | grep -q` races: both readers
-          # exit early, the writer gets SIGPIPE (exit 141), and `pipefail` — on
-          # by default in an Actions `run:` — fails the step for it. Intermittent
-          # by construction, and it says nothing about which version installed.
+          # exit early, the writer gets SIGPIPE (exit 141), and `pipefail` — set
+          # above; a `run:` with no `shell:` is plain `bash -e` — fails the step
+          # for it. Intermittent by construction, and it says nothing about which
+          # version installed.
           tf_version="$(terraform version)"
           [[ "$tf_version" == *"v${TF_VERSION}"* ]] || {
             echo "::error::expected terraform v${TF_VERSION}, got: ${tf_version%%$'\n'*}"
@@ -270,9 +271,10 @@ jobs:
           echo "${TF_SHA256}  /tmp/terraform.zip" | sha256sum -c -
           sudo unzip -o -q /tmp/terraform.zip -d /usr/local/bin
           # Captured, not piped. `cmd | head -1 | grep -q` races: both readers
-          # exit early, the writer gets SIGPIPE (exit 141), and `pipefail` — on
-          # by default in an Actions `run:` — fails the step for it. Intermittent
-          # by construction, and it says nothing about which version installed.
+          # exit early, the writer gets SIGPIPE (exit 141), and `pipefail` — set
+          # above; a `run:` with no `shell:` is plain `bash -e` — fails the step
+          # for it. Intermittent by construction, and it says nothing about which
+          # version installed.
           tf_version="$(terraform version)"
           [[ "$tf_version" == *"v${TF_VERSION}"* ]] || {
             echo "::error::expected terraform v${TF_VERSION}, got: ${tf_version%%$'\n'*}"

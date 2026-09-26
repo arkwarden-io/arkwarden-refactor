@@ -1127,10 +1127,15 @@ function planDescribesPushedTree(session: ReturnType<typeof scanSessionOf>): boo
  * set by `terraform_emit_evidence`, and neither is set by any other flow — so a
  * relocation or an in-place normalisation never reaches the throw.
  *
- * No-op outside a guarded mode, and no-op when the operator DID opt in.
+ * No-op outside the two modes `refactor_source` applies to (Refactor and
+ * RemediateAndRefactor), and no-op when the operator DID opt in. Update
+ * Dependencies and Modernize Deprecated set the same markers for a behaviour-
+ * affecting bump or migration they are told to make, and `refactor_source` does
+ * not reach them — refusing there would block the proof those playbooks ask for.
  */
 export function assertThirdPartyAdoptionOptIn(ctx: GuardrailContext): void {
-  if (!isGuardedMode(ctx)) return;
+  const mode = ctx.toolState.selectedMode;
+  if (mode !== REFACTOR_MODE && mode !== REMEDIATE_AND_REFACTOR_MODE) return;
   const selected = ctx.payload.refactorSource;
   if (selected === "third-party") return;
   const session = scanSessionOf(ctx.toolState);

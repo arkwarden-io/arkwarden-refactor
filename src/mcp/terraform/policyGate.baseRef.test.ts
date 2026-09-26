@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PolicyRuleSpec } from "@infraweaver-io/policy-spec/spec";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { runConftest } from "#app/mcp/policy";
 import { loadBaselineForRun } from "#app/mcp/terraform/baseline";
+import { emitRego } from "#app/mcp/terraform/policyAuthor";
 import { evaluatePolicyGate } from "#app/mcp/terraform/policyGate";
 
 // Real git repositories, not a mocked `run`: the rule is "what the BASE ref
@@ -288,5 +289,135 @@ describe("policy gate on a pull request — conftest's own config comes from the
     const gate = evaluatePolicyGate(cwd, [], { baseRef: "main", tmpdir: cwd, conftest });
     expect(conftest.mock.calls[0]?.[3]).toEqual(["--all-namespaces"]);
     expect(gate?.notes.join(" ")).not.toContain("packages outside them");
+  });
+});
+
+describe("policy gate on a pull request — inputs outside the working directory", () => {
+  const callsModule = 'module "b" {\n  source = "../../modules/b"\n}\n';
+
+  it("is inconclusive when only a local module outside the working directory changed", () => {
+    const repo = prRepo(
+      { "infra/prod/main.tf": callsModule, "modules/b/main.tf": sse("b", "aws:kms") },
+      { "modules/b/main.tf": sse("b", "AES256") },
+    );
+    const gate = evaluatePolicyGate(join(repo, "infra/prod"), [RULE], { baseRef: "main" });
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.inconclusive).toEqual([
+      expect.objectContaining({ resource: "module.b", file: "main.tf" }),
+    ]);
+  });
+
+  it("still passes when the change touched no Terraform anywhere", () => {
+    const repo = prRepo(
+      { "infra/prod/main.tf": callsModule, "modules/b/main.tf": sse("b", "aws:kms") },
+      { "README.md": "edited\n" },
+    );
+    const gate = evaluatePolicyGate(join(repo, "infra/prod"), [RULE], { baseRef: "main" });
+    expect(gate?.verdict).toBe("pass");
+  });
+
+  it("is inconclusive when a .tfvars in a parent directory feeds an unchanged block", () => {
+    const byVar = sse("b", "X").replace('"X"', "var.algorithm");
+    const repo = prRepo(
+      { "infra/prod/main.tf": byVar, "infra/common.tfvars": 'algorithm = "aws:kms"\n' },
+      { "infra/common.tfvars": 'algorithm = "AES256"\n' },
+    );
+    const gate = evaluatePolicyGate(join(repo, "infra/prod"), [RULE], { baseRef: "main" });
+    expect(gate?.verdict).toBe("inconclusive");
+  });
+});
+
+describe("policy gate on a pull request — a count or for_each fed from outside the block", () => {
+  const counted = (algorithm: string) =>
+    sse("b", algorithm).replace("{\n", "{\n  count = var.enabled ? 1 : 0\n");
+
+  it("is inconclusive when an input flips an unchanged, violating block into being", () => {
+    const cwd = prRepo(
+      { "main.tf": counted("AES256"), "prod.tfvars": "enabled = false\n" },
+      { "prod.tfvars": "enabled = true\n" },
+    );
+    const gate = evaluatePolicyGate(cwd, [RULE], { baseRef: "main" });
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.inconclusive[0]?.reason).toContain("count");
+  });
+
+  it("but passes when that block's literal value complies", () => {
+    const cwd = prRepo(
+      { "main.tf": counted("aws:kms"), "prod.tfvars": "enabled = false\n" },
+      { "prod.tfvars": "enabled = true\n" },
+    );
+    expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("pass");
+  });
+});
+
+describe("policy gate on a pull request — the base ref cannot be read", () => {
+  it("does not let the PR's own Rego pass the gate, and says how to fix it", () => {
+    const cwd = prRepo({ "policy/s3.rego": "package main\n# strict\n" }, {});
+    writeFileSync(join(cwd, "plan.json"), PLAN);
+    const { conftest } = recordingConftest();
+    const gate = evaluatePolicyGate(cwd, [], { baseRef: "no-such-branch", tmpdir: cwd, conftest });
+    expect(conftest).toHaveBeenCalledOnce();
+    expect(gate?.verdict).toBe("inconclusive");
+    expect(gate?.notes.join(" ")).toContain("fetch-depth: 0");
+  });
+
+  it("still fails on what that Rego denies", () => {
+    const cwd = prRepo({ "policy/s3.rego": "package main\n" }, {});
+    writeFileSync(join(cwd, "plan.json"), PLAN);
+    const conftest = vi.fn<typeof runConftest>(() => ({
+      ok: true,
+      result: {
+        passed: false,
+        failures: [{ msg: "bucket is public", file: "plan.json", level: "failure" }],
+        warnings: [],
+        tested: 1,
+      },
+    }));
+    const gate = evaluatePolicyGate(cwd, [], { baseRef: "no-such-branch", tmpdir: cwd, conftest });
+    expect(gate?.verdict).toBe("fail");
+  });
+});
+
+describe("policy gate on a pull request — the Rego the Cloud's policy PR committed", () => {
+  it("judges the rule from its Cloud spec even when the PR relaxes the emitted file's body", () => {
+    const emitted = emitRego(RULE);
+    const cwd = prRepo(
+      { "policy/s3-sse-kms.rego": emitted },
+      {
+        // header kept, deny rules gone
+        "policy/s3-sse-kms.rego": emitted.slice(0, emitted.indexOf("deny contains")),
+        "main.tf": sse("b", "AES256"),
+      },
+    );
+    const { conftest } = recordingConftest();
+    const gate = evaluatePolicyGate(cwd, [RULE], { baseRef: "main", tmpdir: cwd, conftest });
+    expect(gate?.verdict).toBe("fail");
+    expect(gate?.violations.map((v) => v.rule_id)).toEqual(["policy:s3-sse-kms"]);
+    // and not inconclusive for want of a plan: nothing of the repo's own is left
+    expect(conftest).not.toHaveBeenCalled();
+    expect(gate?.repo).toBeUndefined();
+  });
+
+  it("runs the BASE policy's own Rego without the emitted file, however the PR edits either", () => {
+    const cwd = prRepo(
+      { "policy/s3.rego": "package main\n# strict\n", "policy/s3-sse-kms.rego": emitRego(RULE) },
+      { "policy/s3.rego": "package main\n# relaxed\n", "policy/s3-sse-kms.rego": null },
+    );
+    writeFileSync(join(cwd, "plan.json"), PLAN);
+    const { conftest, seen } = recordingConftest();
+    evaluatePolicyGate(cwd, [RULE], { baseRef: "main", tmpdir: cwd, conftest });
+    expect(seen).toEqual(["package main\n# strict\n"]);
+    expect(readdirSync(conftest.mock.calls[0]?.[1] as string)).toEqual(["s3.rego"]);
+  });
+
+  it("does not skip the emitted file when the Cloud's rules are unknown this run", () => {
+    const cwd = prRepo({ "policy/s3-sse-kms.rego": emitRego(RULE) }, {});
+    writeFileSync(join(cwd, "plan.json"), PLAN);
+    const conftest = vi.fn<typeof runConftest>(() => ({
+      ok: true,
+      result: { passed: true, failures: [], warnings: [], tested: 1 },
+    }));
+    evaluatePolicyGate(cwd, null, { baseRef: "main", tmpdir: cwd, conftest });
+    expect(readdirSync(conftest.mock.calls[0]?.[1] as string)).toEqual(["s3-sse-kms.rego"]);
   });
 });

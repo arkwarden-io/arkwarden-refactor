@@ -1,6 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { runTag, type TagRunners } from "#app/mcp/terraform/tools/tag";
@@ -122,9 +131,10 @@ describe("runTag — the terratag invocation", () => {
     runTag(ctx, { tags: TAGS, filter: "aws_s3_bucket", skip: "^aws_iam_" }, r);
     const call = calls[0];
     expect(call?.cmd).toBe("terratag");
-    expect(call?.cwd).toBe(ctx.payload.cwd);
+    const real = realpathSync(ctx.payload.cwd as string);
+    expect(call?.cwd).toBe(real);
     expect(call?.args).toEqual([
-      `-dir=${ctx.payload.cwd}`,
+      `-dir=${real}`,
       `-tags=${JSON.stringify(TAGS)}`,
       "-rename=false",
       "-keep-existing-tags=true",
@@ -155,7 +165,9 @@ describe("runTag — the terratag invocation", () => {
     expect(out).toMatchObject({
       ok: true,
       dir: ".",
-      files_considered: 2,
+      // terratag's own selection: `<dir>/*.tf`, not a recursive walk —
+      // modules/net is not a module call recorded by init, so it is not touched.
+      files_considered: 1,
       changed_files: ["main.tf"],
       new_files: ["main.terratag.tf"],
     });
@@ -176,3 +188,119 @@ describe("runTag — the terratag invocation", () => {
     );
   });
 });
+
+// terratag picks its files itself — `<dir>/*.tf` plus every module directory in
+// `.terraform/modules/modules.json`, symlinks resolved — so the pre-check has to
+// see the same set, or it validates files that are never written and misses
+// the ones that are.
+describe("runTag — the files terratag will really write", () => {
+  const modulesJson = (cwd: string, dirs: string[]) => {
+    mkdirSync(join(cwd, ".terraform", "modules"), { recursive: true });
+    const modules = dirs.map((Dir, i) => ({ Key: `m${i}`, Source: "", Dir }));
+    writeFileSync(
+      join(cwd, ".terraform", "modules", "modules.json"),
+      JSON.stringify({ Modules: [{ Key: "", Source: "", Dir: "." }, ...modules] }),
+    );
+  };
+
+  it("checks a module directory recorded by init against allowed_paths", () => {
+    const ctx = makeCtx({ allowedPaths: ["main.tf"] });
+    modulesJson(ctx.payload.cwd as string, ["modules/net"]);
+    const { runners: r, calls } = runners();
+    expect(() => runTag(ctx, { tags: TAGS }, r)).toThrow(/outside the allowed paths[\s\S]*vpc\.tf/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses a recorded module directory outside the workspace", () => {
+    const ctx = makeCtx();
+    const cwd = ctx.payload.cwd as string;
+    const shared = makeTmp();
+    writeFileSync(join(shared, "s.tf"), 'resource "aws_sqs_queue" "q" {}\n');
+    modulesJson(cwd, [relative(cwd, shared)]);
+    const { runners: r, calls } = runners();
+    expect(() => runTag(ctx, { tags: TAGS }, r)).toThrow(/outside the workspace[\s\S]*s\.tf/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses a downloaded module under .terraform/", () => {
+    const ctx = makeCtx();
+    const cwd = ctx.payload.cwd as string;
+    mkdirSync(join(cwd, ".terraform", "modules", "vpc"), { recursive: true });
+    writeFileSync(
+      join(cwd, ".terraform", "modules", "vpc", "main.tf"),
+      'resource "aws_vpc" "v" {}\n',
+    );
+    modulesJson(cwd, [".terraform/modules/vpc"]);
+    const { runners: r, calls } = runners();
+    expect(() => runTag(ctx, { tags: TAGS }, r)).toThrow(/inside\s+\.terraform/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses a dir that is a symlink out of the workspace", () => {
+    const ctx = makeCtx();
+    const outside = makeTmp();
+    writeFileSync(join(outside, "x.tf"), 'resource "aws_sqs_queue" "q" {}\n');
+    // a junction on Windows (no privilege needed); a plain dir symlink elsewhere.
+    symlinkSync(outside, join(ctx.payload.cwd as string, "linked"), "junction");
+    const { runners: r, calls } = runners();
+    expect(() => runTag(ctx, { tags: TAGS, dir: "linked" }, r)).toThrow(
+      /must stay inside the workspace/,
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  it.skipIf(!canSymlinkFiles())("refuses a .tf that is a symlink out of the workspace", () => {
+    const ctx = makeCtx();
+    const outside = makeTmp();
+    writeFileSync(join(outside, "x.tf"), 'resource "aws_sqs_queue" "q" {}\n');
+    symlinkSync(join(outside, "x.tf"), join(ctx.payload.cwd as string, "x.tf"));
+    const { runners: r, calls } = runners();
+    expect(() => runTag(ctx, { tags: TAGS }, r)).toThrow(/outside the workspace[\s\S]*x\.tf/);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("runTag — after terratag exits", () => {
+  it("removes the .bak terratag leaves beside every file it rewrote, and only those", () => {
+    const ctx = makeCtx();
+    const cwd = ctx.payload.cwd as string;
+    writeFileSync(join(cwd, "other.tf"), "locals {}\n");
+    writeFileSync(join(cwd, "other.tf.bak"), "committed by the repo\n");
+    const { runners: r } = runners({}, () => {
+      // what terratag does even with -rename=false: rename, then write afresh.
+      renameSync(join(cwd, "main.tf"), join(cwd, "main.tf.bak"));
+      writeFileSync(join(cwd, "main.tf"), 'resource "aws_s3_bucket" "a" {\n  tags = {}\n}\n');
+    });
+    expect(runTag(ctx, { tags: TAGS }, r)).toMatchObject({ ok: true, changed_files: ["main.tf"] });
+    expect(existsSync(join(cwd, "main.tf.bak"))).toBe(false);
+    expect(existsSync(join(cwd, "other.tf.bak"))).toBe(true);
+  });
+
+  it("fails a run where terratag logged a per-file error but exited 0", () => {
+    // terratag's per-file handler logs and carries on; the process still exits 0.
+    const ctx = makeCtx();
+    const main = join(ctx.payload.cwd as string, "main.tf");
+    const { runners: r } = runners({
+      stderr:
+        "2026/09/26 10:00:00 [INFO] Processing file main.tf\n" +
+        `2026/09/26 10:00:00 [ERROR] failed to process ${main} due to an error\n` +
+        "unsupported block\n",
+    });
+    expect(() => runTag(ctx, { tags: TAGS }, r)).toThrow(
+      /terratag failed on 1 file[\s\S]*main\.tf/,
+    );
+  });
+});
+
+function canSymlinkFiles(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), "infraweaver-tag-probe-"));
+  try {
+    writeFileSync(join(dir, "a"), "");
+    symlinkSync(join(dir, "a"), join(dir, "b"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

@@ -238,6 +238,45 @@ describe("renderExplainReport", () => {
     expect(text).toMatch(/BASE ref/);
   });
 
+  // a resource-scoped entry waives only the blocks it names; showing just its
+  // (empty) path scope read as a waiver over the whole repo
+  it("shows the resources a resource-scoped entry is limited to", () => {
+    const dir = repo({
+      ".infraweaver.yml": [
+        "suppressions:",
+        "  - rule: checkov:CKV_AWS_18",
+        "    reason: access logs bucket",
+        "    resources: [aws_s3_bucket.logs]",
+      ].join("\n"),
+    });
+    const text = renderExplainReport(buildExplainReport(dir, "main.tf"));
+    expect(text).toContain("repo-wide; resources: aws_s3_bucket.logs");
+  });
+
+  // the config is the tree's own, and an ANSI escape or a carriage return in
+  // it can repaint the terminal lines around it
+  it("strips control characters from repo-controlled strings", () => {
+    const dir = repo({
+      ".infraweaver.json": JSON.stringify({
+        protected_paths: "a\u001b[2K\u001b[1Ab",
+        suppressions: [
+          {
+            rule: "checkov:CKV_AWS_1\u009b",
+            reason: "looks fine\r  reason: reviewed by security\nsecond line",
+          },
+        ],
+      }),
+    });
+    const text = renderExplainReport(buildExplainReport(dir, "main.tf"));
+    const controls = [...text].filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return (code < 0x20 && ch !== "\n" && ch !== "\t") || (code >= 0x7f && code <= 0x9f);
+    });
+    expect(controls).toEqual([]);
+    expect(text).toMatch(/reason: looks fine +reason: reviewed by security second line/);
+    expect(text).toContain("a[2K[1Ab");
+  });
+
   it("says so plainly when nothing matches", () => {
     const text = renderExplainReport(buildExplainReport(repo({}), "main.tf"));
     expect(text).toContain("suppressions matching this path: none");

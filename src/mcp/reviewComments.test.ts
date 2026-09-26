@@ -16,7 +16,6 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 import type { Octokit } from "@octokit/rest";
 import {
   buildThreadBlocks,
-  countOutstandingInfraweaverThreads,
   countRenderedLines,
   type FormatReviewDataInput,
   formatReactionCounts,
@@ -24,6 +23,7 @@ import {
   formatReviewThreads,
   GetReviewCommentsTool,
   isTransientGraphqlError,
+  listOpenInfraweaverThreads,
   ListPullRequestReviewsTool,
   type OutstandingThreadsResponse,
   type ParsedHunk,
@@ -615,7 +615,7 @@ describe("formatReactionCounts", () => {
   });
 });
 
-describe("countOutstandingInfraweaverThreads", () => {
+describe("listOpenInfraweaverThreads", () => {
   type ThreadNode = {
     isResolved: boolean;
     comments: {
@@ -654,23 +654,27 @@ describe("countOutstandingInfraweaverThreads", () => {
     pullNumber: 1,
   });
 
+  // the approval gate reads the list's length: every open Infraweaver finding
+  const openCount = async (octokit: Octokit) =>
+    (await listOpenInfraweaverThreads(args(octokit))).length;
+
   it("counts unresolved threads whose ROOT comment is infraweaver-authored", async () => {
     const { octokit } = octokitWith([
       page([outThread("infraweaver[bot]"), outThread("infraweaver[bot]")]),
     ]);
-    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(2);
+    expect(await openCount(octokit)).toBe(2);
   });
 
   it("excludes resolved infraweaver threads", async () => {
     const { octokit } = octokitWith([
       page([outThread("infraweaver[bot]", true), outThread("infraweaver[bot]", false)]),
     ]);
-    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(1);
+    expect(await openCount(octokit)).toBe(1);
   });
 
   it("excludes human-reviewer threads — they belong to those reviewers to resolve", async () => {
     const { octokit } = octokitWith([page([outThread("alice"), outThread("infraweaver[bot]")])]);
-    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(1);
+    expect(await openCount(octokit)).toBe(1);
   });
 
   it("walks every page so a finding beyond thread #100 still counts", async () => {
@@ -678,7 +682,7 @@ describe("countOutstandingInfraweaverThreads", () => {
       page([outThread("infraweaver[bot]")], true, "cursor-1"),
       page([outThread("infraweaver[bot]")], false, null),
     ]);
-    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(2);
+    expect(await openCount(octokit)).toBe(2);
     expect(graphql).toHaveBeenCalledTimes(2);
     // the second page request carries page 1's endCursor
     expect(graphql.mock.calls[1]?.[1]?.cursor).toBe("cursor-1");
@@ -686,12 +690,12 @@ describe("countOutstandingInfraweaverThreads", () => {
 
   it("returns 0 for a PR with no threads", async () => {
     const { octokit } = octokitWith([page([])]);
-    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(0);
+    expect(await openCount(octokit)).toBe(0);
   });
 
   it("tolerates a null/empty root comment", async () => {
     const { octokit } = octokitWith([page([outThread(null)])]);
-    expect(await countOutstandingInfraweaverThreads(args(octokit))).toBe(0);
+    expect(await openCount(octokit)).toBe(0);
   });
 });
 

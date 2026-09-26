@@ -484,6 +484,41 @@ describe("emitPolicyTestHcl", () => {
   });
 });
 
+describe("free text in the emitted files", () => {
+  it("escapes HCL template sequences, so a message cannot interpolate", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal HCL template sequences — the very thing under test
+    const s = spec({ value: "${var.x}", message: "use ${var.kms} or %{ if x }y%{ endif }" });
+    const hcl = emitPolicyHcl(s);
+    expect(hcl).toContain('error_message = "use $${var.kms} or %%{ if x }y%%{ endif }"');
+    expect(hcl).toContain('== "$${var.x}"');
+    // no template introducer survives undoubled
+    expect(hcl.replace(/\$\$\{|%%\{/g, "")).not.toMatch(/[$%]\{/);
+    expect(emitPolicyTestHcl(s)).toContain('sse_algorithm = "$${var.x}"');
+    // an already-doubled sequence stays literal: `$${` must read back as `$${`
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal HCL template sequences — the very thing under test
+    expect(emitPolicyHcl(spec({ message: "keep $${x}" }))).toContain('"keep $$${x}"');
+    // the Rego is a plain string there — no template syntax, so it is left alone
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal HCL template sequences — the very thing under test
+    expect(emitRego(s)).toContain('"use ${var.kms} or %{ if x }y%{ endif }"');
+  });
+
+  it("writes \\b and \\f as \\u escapes, which HCL accepts and JSON's short forms are not", () => {
+    const hcl = emitPolicyHcl(spec({ message: "a\bb\fc \\b" }));
+    expect(hcl).toContain('error_message = "a\\u0008b\\u000cc \\\\b"');
+  });
+
+  it("keeps a multi-line title on its comment line in the Rego and the HCL", () => {
+    const s = spec({ title: "Line one\r\n# rule: policy:other\npackage evil\rdeny := true" });
+    for (const out of [emitRego(s), emitPolicyHcl(s)]) {
+      const lines = out.split("\n");
+      expect(lines[0]).toBe("# Line one # rule: policy:other package evil deny := true");
+      expect(lines[1]).toMatch(/^# rule: policy:s3-encryption-aes256 {3}severity:/);
+      expect(out).not.toContain("\r");
+      expect(lines.slice(1).join("\n")).not.toContain("evil");
+    }
+  });
+});
+
 // ── plan fixture ─────────────────────────────────────────────────────────────
 
 describe("emitPlanFixture", () => {

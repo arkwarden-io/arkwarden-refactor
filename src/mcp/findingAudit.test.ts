@@ -129,6 +129,41 @@ describe("evaluateFindingAudit — coherence", () => {
     });
   });
 
+  it("matches an instance address against the block it indexes", () => {
+    expect(
+      evaluateFindingAudit(audit({ resource_address: "aws_s3_bucket.logs[0]" }), cited).verdict,
+    ).toBe("post");
+    const inModule = { ...cited, line: 6 };
+    expect(
+      evaluateFindingAudit(audit({ resource_address: 'module.vpc["a"]' }), inModule).verdict,
+    ).toBe("post");
+  });
+
+  // a .tfvars file assigns values and declares no blocks, so the declaration
+  // check would withhold every finding cited there
+  it("does not apply the declaration check to .tfvars", () => {
+    const tfvars = {
+      ...cited,
+      path: "prod.tfvars",
+      content: 'bucket_acl = "public-read"\n',
+      line: 1,
+    };
+    expect(evaluateFindingAudit(audit(), tfvars).verdict).toBe("post");
+  });
+
+  it("withholds a finding whose cited line sits inside a different resource", () => {
+    const out = evaluateFindingAudit(
+      audit({ resource_address: "data.aws_iam_policy_document.read" }),
+      cited,
+    );
+    expect(out).toEqual({
+      verdict: "withhold",
+      reasons: [
+        "cites `data.aws_iam_policy_document.read`, but line 2 of `main.tf` is inside `aws_s3_bucket.logs`",
+      ],
+    });
+  });
+
   it("withholds a citation past the end of the file or into a missing file", () => {
     expect(evaluateFindingAudit(audit(), { ...cited, line: 99 }).verdict).toBe("withhold");
     expect(evaluateFindingAudit(audit(), { ...cited, content: null }).verdict).toBe("withhold");
@@ -197,5 +232,35 @@ describe("markers and batch audit", () => {
     expect(formatWithheldFindingsNote(report.withheld)).toContain(
       "Withheld by the pre-post audit (1)",
     );
+  });
+
+  // the address is agent-supplied and quoted into a <details> block in the
+  // review body: a backtick closes the code span, `</details>` the block
+  it("neutralises an agent-supplied address in the withheld note", () => {
+    const out = evaluateFindingAudit(audit({ resource_address: "x.y`</details>\n# pwned" }), cited);
+    expect(out.verdict).toBe("withhold");
+    const note = formatWithheldFindingsNote([
+      { path: "main.tf", line: 2, reasons: out.verdict === "withhold" ? out.reasons : [] },
+    ]);
+    expect(note.match(/<\/details>/g)).toHaveLength(1);
+    expect(note).not.toContain("\n# pwned");
+    expect(note).toContain("cites `x.y'&lt;/details> # pwned`");
+  });
+
+  it("truncates a long address", () => {
+    const out = evaluateFindingAudit(audit({ resource_address: `a.${"b".repeat(500)}` }), cited);
+    expect(out.verdict === "withhold" && out.reasons[0]!.length).toBeLessThan(300);
+  });
+
+  it("caps the withheld note", () => {
+    const withheld = Array.from({ length: 60 }, (_, i) => ({
+      path: "main.tf",
+      line: i + 1,
+      reasons: ["fails `config_reachable`"],
+    }));
+    const note = formatWithheldFindingsNote(withheld);
+    expect(note).toContain("Withheld by the pre-post audit (60)");
+    expect(note).toContain("…and 10 more not shown");
+    expect(note).not.toContain("`main.tf:51`");
   });
 });

@@ -59,7 +59,7 @@ import {
   finalizeAgentResult,
   getUnsubmittedReview,
 } from "#app/agents/postRun";
-import { buildGracePrompt, shouldRunGraceTurn } from "#app/agents/quotaReserve";
+import { buildGracePrompt, buildGraceQuotas, shouldRunGraceTurn } from "#app/agents/quotaReserve";
 import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
@@ -1664,26 +1664,42 @@ export const claude = agent({
     // session is the one the loop last saw.
     const graceSessionId = resumeSessionId ?? result.sessionId;
     const unsubmitted = getUnsubmittedReview(ctx.toolState, ctx.payload?.mode);
+    // Built only now, from what the run actually spent: cost lands on a spawn's
+    // terminal event, so the main run can have overshot its working ceiling —
+    // even the operator's — and a reserve sized in advance would spend past it.
+    const graceQuotas =
+      result.stopReason === "quota" && ctx.graceReserve ? buildGraceQuotas(ctx.graceReserve) : null;
+    if (result.stopReason === "quota" && ctx.graceReserve && !graceQuotas && unsubmitted) {
+      log.info(
+        "» budget exhausted past the operator's ceiling — nothing left in the reserve for a grace turn",
+      );
+    }
     if (
       shouldRunGraceTurn({
         stopReason: result.stopReason,
-        hasReserve: ctx.graceQuotas != null,
+        hasReserve: graceQuotas != null,
         canResume: Boolean(graceSessionId),
         unsubmitted,
       }) &&
-      ctx.graceQuotas &&
+      graceQuotas &&
       unsubmitted &&
       graceSessionId
     ) {
       log.info(
         `» budget exhausted with no review submitted — resuming session ${graceSessionId} once, inside the reserve, to deliver what was found`,
       );
+      // The one-time submission nudges would otherwise fire on the grace
+      // turn's first submit: each asks the agent to read more or add an audit,
+      // which the prompt forbids and the reserve cannot pay for. Standing them
+      // down lets the first submit post.
+      if (ctx.toolState.diffCoverage) ctx.toolState.diffCoverage.coveragePreflightRan = true;
+      ctx.toolState.findingAuditNudged = true;
       const graceResult = await runClaude({
         ...runParams,
-        // Quotas sized at the RESERVE, so this turn's bound and the main run's
-        // sum to the operator's ceiling rather than doubling it.
-        tokenQuota: ctx.graceQuotas.token,
-        costQuota: ctx.graceQuotas.cost,
+        // Quotas sized at what is LEFT of the operator's ceiling, so this
+        // turn's bound and the main run's spend sum to it rather than past it.
+        tokenQuota: graceQuotas.token,
+        costQuota: graceQuotas.cost,
         args: [
           ...baseArgs,
           "--resume",
