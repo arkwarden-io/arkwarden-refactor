@@ -195,7 +195,8 @@ export interface CitedCode {
 function citationFailure(audit: FindingAudit, cited: CitedCode): string | null {
   if (cited.side === "LEFT") return null;
   if (cited.content === null) return `\`${cited.path}\` does not exist at the reviewed commit`;
-  const lines = cited.content.split("\n").length;
+  // a trailing newline is a line terminator, not an extra citable line.
+  const lines = cited.content.split("\n").length - (cited.content.endsWith("\n") ? 1 : 0);
   if (cited.line > lines) {
     return `\`${cited.path}\` has ${lines} lines; the finding cites line ${cited.line}`;
   }
@@ -319,6 +320,12 @@ export function auditComments<T extends AuditableComment>(
 ): { comments: T[]; report: FindingAuditReport } {
   const report: FindingAuditReport = { withheld: [], calibrated: [] };
   const kept: T[] = [];
+  // several findings usually cite the same file — read each one once.
+  const files = new Map<string, string | null>();
+  const readOnce = (path: string): string | null => {
+    if (!files.has(path)) files.set(path, read(path));
+    return files.get(path) ?? null;
+  };
   for (const comment of comments) {
     if (!comment.audit) {
       kept.push(comment);
@@ -329,7 +336,7 @@ export function auditComments<T extends AuditableComment>(
       path: comment.path,
       line: comment.line,
       side,
-      content: side === "RIGHT" ? read(comment.path) : null,
+      content: side === "RIGHT" ? readOnce(comment.path) : null,
     });
     if (outcome.verdict === "withhold") {
       report.withheld.push({ path: comment.path, line: comment.line, reasons: outcome.reasons });

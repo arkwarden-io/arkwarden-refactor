@@ -30,6 +30,7 @@ import {
 import {
   isStringLiteral,
   parseBlocks,
+  skipNonCode,
   stripTrailingComment,
   topLevelEntries,
 } from "#app/mcp/terraform/hcl";
@@ -189,11 +190,26 @@ function objectLiteral(v: string): unknown {
   return out;
 }
 
+/** True when `body` carries a `/* … *\/` comment as CODE — a `/*` inside a
+ *  string, heredoc or line comment (an ARN glob like `"arn:aws:s3:::b/*"` is
+ *  everyday Terraform) is not one. */
+function hasBlockComment(body: string): boolean {
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === "/" && body[i + 1] === "*") return true;
+    if (ch === '"' || ch === "#" || ch === "<" || ch === "/") {
+      const span = skipNonCode(body, i);
+      if (span) i = span.end;
+    }
+  }
+  return false;
+}
+
 /** A resource body's values, or UNKNOWN for the whole block when it carries a
  *  `/* … *\/` comment: the entry walker does not resume a statement after one,
  *  so an attribute behind it would read as absent rather than unknown. */
 function resourceValues(body: string): unknown {
-  return body.includes("/*") ? UNKNOWN : staticValues(body);
+  return hasBlockComment(body) ? UNKNOWN : staticValues(body);
 }
 
 /** A block body as the values object a plan would carry for it, with UNKNOWN
@@ -576,6 +592,27 @@ function resolveRepoPolicy(
 const CONFTEST_CONFIG = "conftest.toml";
 
 /**
+ * Whether the policy's `conftest.toml` chooses the Rego namespaces itself
+ * (a top-level `namespace` or `all-namespaces` key). conftest ranks a flag above
+ * its config file, so passing `--all-namespaces` would silently override that
+ * choice. A key under a `[table]` header is not conftest's, so it does not count.
+ */
+function conftestSelectsNamespaces(conftestCwd: string): boolean {
+  let raw: string;
+  try {
+    raw = readFileSync(join(conftestCwd, CONFTEST_CONFIG), "utf-8");
+  } catch {
+    return false;
+  }
+  for (const line of raw.split(/\r?\n/)) {
+    const t = line.trim();
+    if (t.startsWith("[")) return false;
+    if (/^(["']?)(namespace|all-namespaces)\1\s*=/.test(t)) return true;
+  }
+  return false;
+}
+
+/**
  * A plan JSON a workflow step left in the workspace. One COMMITTED to the
  * repository is refused: a PR could otherwise supply its own "plan" that passes
  * every rule, and the gate would judge that instead of the configuration.
@@ -698,12 +735,20 @@ export function evaluatePolicyGate(
       repoInconclusive = true;
     } else {
       // every namespace, not conftest's default `main`: a policy in another
-      // package must not pass by never being evaluated.
+      // package must not pass by never being evaluated. Unless the policy's own
+      // conftest.toml (the base ref's, on a PR) picks them — then that choice is
+      // the policy, and a pick that matches nothing still tests 0 rules below.
+      const ownNamespaces = conftestSelectsNamespaces(repoPolicy.conftestCwd);
+      if (ownNamespaces) {
+        notes.push(
+          `${CONFTEST_CONFIG} selects which Rego namespaces conftest evaluates — packages outside them are not judged`,
+        );
+      }
       const result = (opts.conftest ?? runConftest)(
         repoPolicy.conftestCwd,
         repoPolicy.policyDir,
         planPath,
-        ["--all-namespaces"],
+        ownNamespaces ? [] : ["--all-namespaces"],
       );
       if (!result.ok) {
         repo = { skipped: result.message };

@@ -274,5 +274,19 @@ describe("policy gate on a pull request — conftest's own config comes from the
     });
     evaluatePolicyGate(cwd, [], { baseRef: "main", tmpdir: cwd, conftest });
     expect(toml).toBe('namespace = ["main"]\n');
+    // the base config picks its namespaces, so the gate does not override it
+    expect(conftest.mock.calls[0]?.[3]).toEqual([]);
+  });
+
+  it("a PR cannot narrow the namespaces by adding a conftest.toml of its own", () => {
+    const cwd = prRepo(
+      { "policy/s3.rego": "package main\n" },
+      { "conftest.toml": 'namespace = ["nothing"]\n' },
+    );
+    writeFileSync(join(cwd, "plan.json"), PLAN);
+    const { conftest } = recordingConftest();
+    const gate = evaluatePolicyGate(cwd, [], { baseRef: "main", tmpdir: cwd, conftest });
+    expect(conftest.mock.calls[0]?.[3]).toEqual(["--all-namespaces"]);
+    expect(gate?.notes.join(" ")).not.toContain("packages outside them");
   });
 });

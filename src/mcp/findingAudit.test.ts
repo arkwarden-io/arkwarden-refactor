@@ -132,6 +132,10 @@ describe("evaluateFindingAudit — coherence", () => {
   it("withholds a citation past the end of the file or into a missing file", () => {
     expect(evaluateFindingAudit(audit(), { ...cited, line: 99 }).verdict).toBe("withhold");
     expect(evaluateFindingAudit(audit(), { ...cited, content: null }).verdict).toBe("withhold");
+    // a trailing newline must not mint a citable phantom line
+    expect(
+      evaluateFindingAudit(audit(), { ...cited, content: `${HCL}\n`, line: 8 }).verdict,
+    ).toBe("withhold");
   });
 
   it("does not check LEFT-side citations, which are not on disk", () => {

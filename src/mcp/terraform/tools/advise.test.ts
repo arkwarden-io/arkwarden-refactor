@@ -76,7 +76,7 @@ describe("terraform_advise", () => {
     scanSessionOf(ctx.toolState).lastScanConcerns = [concern("checkov:CKV_AWS_18", "main.tf")];
     writeFileSync(
       join(ctx.tmpdir, LEARNINGS_FILE),
-      "- main.tf buckets must stay private\n- other\n",
+      "- main.tf buckets must stay private\n- domain.tf is not this file\n- other\n",
     );
 
     const out = payloadOf(runAdvise(ctx, { paths: ["main.tf"] }));

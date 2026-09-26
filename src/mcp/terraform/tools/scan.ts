@@ -125,7 +125,9 @@ export async function runScan(
   const priority = {
     reintroducedKeys: new Set(resolved.keys()),
     baselineKeys: loadBaseline(cwd),
-    changedFiles: changed ?? scanners.changedTerraformFiles(cwd),
+    // diff scope already asked git; re-asking after a null answer just repeats
+    // the same failed lookup.
+    changedFiles: scope === "diff" ? changed : scanners.changedTerraformFiles(cwd),
   };
 
   // grouping mode: by-file (default, smaller per-PR blast radius) or

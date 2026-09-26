@@ -79,6 +79,17 @@ function waiverView(s: Suppression) {
   };
 }
 
+/** `line` mentions `file` as a whole path — not as the tail of a longer name
+ *  (`domain.tf` contains `main.tf`) or the head of one (`main.tfvars`). */
+function mentionsFile(line: string, file: string): boolean {
+  for (let i = line.indexOf(file); i !== -1; i = line.indexOf(file, i + 1)) {
+    const before = i === 0 ? "" : (line[i - 1] as string);
+    const after = line[i + file.length] ?? "";
+    if (!/[\w./-]/.test(before) && !/[\w-]/.test(after)) return true;
+  }
+  return false;
+}
+
 function readLearnings(tmpdir: string): string[] {
   const path = join(tmpdir, LEARNINGS_FILE);
   if (!existsSync(path)) return [];
@@ -138,7 +149,7 @@ export function runAdvise(ctx: LocalToolContext, input: typeof TerraformAdvisePa
     }));
 
     const notes = learnings
-      .filter((line) => line.includes(file))
+      .filter((line) => mentionsFile(line, file))
       .slice(0, MAX_LEARNINGS_LINES)
       .map((line) => line.trim());
 

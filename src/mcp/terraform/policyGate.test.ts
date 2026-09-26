@@ -273,6 +273,14 @@ describe("evaluatePolicyGate — what configuration alone cannot show is inconcl
     expect(evaluatePolicyGate(makeDir({ "main.tf": tf }), [SSE])?.verdict).toBe("inconclusive");
   });
 
+  it("but a `/*` inside a string is an ARN glob, not a comment — still judged", () => {
+    const tf = sse('"AES256"').replace(
+      "bucket = aws_s3_bucket.b.id",
+      'bucket = "arn:aws:s3:::logs/*" # glob, not a comment',
+    );
+    expect(evaluatePolicyGate(makeDir({ "main.tf": tf }), [SSE])?.verdict).toBe("fail");
+  });
+
   it("reads map keys that follow a comment line — a dropped key is a false pass", () => {
     const exposure: PolicyRuleSpec = {
       ...OWNER_TAG,
@@ -324,5 +332,45 @@ describe("evaluatePolicyGate — conftest", () => {
     }));
     expect(evaluatePolicyGate(cwd, [], { conftest })?.verdict).toBe("inconclusive");
     expect(conftest.mock.calls[0]?.[3]).toEqual(["--all-namespaces"]);
+  });
+
+  const passing = () =>
+    vi.fn<typeof runConftest>(() => ({
+      ok: true,
+      result: { passed: true, failures: [], warnings: [], tested: 1 },
+    }));
+
+  it.each([
+    ['namespace = ["main"]\n'],
+    ['namespace = "main.*"\n'],
+    ["﻿# scope\r\nall-namespaces = false\r\n"],
+    ['"namespace" = ["main"]\n'],
+  ])("lets a conftest.toml that picks its namespaces decide: %j", (toml) => {
+    const cwd = makeDir({
+      "policy/s3.rego": "package main\n",
+      "conftest.toml": toml,
+      "plan.json": EMPTY_PLAN,
+    });
+    const conftest = passing();
+    const gate = evaluatePolicyGate(cwd, [], { conftest });
+    expect(conftest.mock.calls[0]?.[3]).toEqual([]);
+    expect(gate?.notes.join(" ")).toContain("packages outside them are not judged");
+  });
+
+  it.each([
+    ['policy = "policy"\n'],
+    ['# namespace = ["main"]\n'],
+    ['policy = "policy"\n[extra]\nnamespace = ["main"]\n'],
+    ['namespaces = ["main"]\n'],
+  ])("still evaluates every namespace when conftest.toml does not pick them: %j", (toml) => {
+    const cwd = makeDir({
+      "policy/s3.rego": "package main\n",
+      "conftest.toml": toml,
+      "plan.json": EMPTY_PLAN,
+    });
+    const conftest = passing();
+    const gate = evaluatePolicyGate(cwd, [], { conftest });
+    expect(conftest.mock.calls[0]?.[3]).toEqual(["--all-namespaces"]);
+    expect(gate?.notes.join(" ")).not.toContain("packages outside them");
   });
 });

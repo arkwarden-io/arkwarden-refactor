@@ -304,6 +304,14 @@ describe("buildSecurityConfig", () => {
       );
     });
 
+    it("does not double a /v1 the anthropic gateway URL already carries", () => {
+      vi.stubEnv("ANTHROPIC_BASE_URL", "https://gw.example.com/v1/");
+      const config = parseConfig("anthropic/claude-opus-4-7");
+      expect((config.provider.anthropic as Gateway).options?.baseURL).toBe(
+        "https://gw.example.com/v1",
+      );
+    });
+
     it("leaves other providers alone", () => {
       vi.stubEnv("OPENAI_BASE_URL", "https://gw.example.com/v1");
       const config = parseConfig("anthropic/claude-opus-4-7");

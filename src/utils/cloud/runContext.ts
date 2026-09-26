@@ -234,7 +234,12 @@ export async function fetchRunContext(params: {
       if ((response.status === 401 || response.status === 403) && isBackendConfigured()) {
         log.warning(cloudAuthHint(response.status, params.oidcToken));
       }
-      return fellBackToDefaults(`run-context HTTP ${response.status}`, response.status >= 500);
+      // 429/408 hide rules that exist just as a 5xx does; only an auth-shaped
+      // rejection means the run is genuinely unauthenticated.
+      return fellBackToDefaults(
+        `run-context HTTP ${response.status}`,
+        response.status >= 500 || response.status === 429 || response.status === 408,
+      );
     }
 
     const data = (await response.json()) as {

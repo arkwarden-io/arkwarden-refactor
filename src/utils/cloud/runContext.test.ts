@@ -113,6 +113,7 @@ describe("fetchRunContext — Cloud auth hint", () => {
       return fetchRunContext({ token: "ghs_jobtoken", repoContext, oidcToken: "eyJ.jwt" });
     };
     expect((await fetchStatus(503)).policyRulesUnavailable).toBe(true);
+    expect((await fetchStatus(429)).policyRulesUnavailable).toBe(true);
     expect((await fetchStatus(401)).policyRulesUnavailable).toBeUndefined();
 
     apiFetchMock.mockRejectedValue(new Error("ECONNRESET"));

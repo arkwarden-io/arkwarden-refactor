@@ -74,9 +74,10 @@ export function providerGatewayOverride(
   // a trailing slash doubles up against the path opencode joins onto it
   const gatewayUrl = envVar ? process.env[envVar]?.trim().replace(/\/$/, "") : undefined;
   if (!gatewayUrl) return {};
-  return {
-    [provider]: { options: { baseURL: `${gatewayUrl}${OPENCODE_GATEWAY_PATH[provider] ?? ""}` } },
-  };
+  // a URL that already carries the path (the OPENAI_BASE_URL habit) keeps it once
+  const path = OPENCODE_GATEWAY_PATH[provider] ?? "";
+  const baseURL = path && gatewayUrl.endsWith(path) ? gatewayUrl : `${gatewayUrl}${path}`;
+  return { [provider]: { options: { baseURL } } };
 }
 
 export function geminiHighThinkingOverrides(): Record<string, { options: object }> {
