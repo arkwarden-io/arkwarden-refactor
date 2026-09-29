@@ -64,3 +64,6 @@ overrides:
 # and its platform binaries, @infraweaver-io/models@0.1.2, and the four
 # @infraweaver-io versions that change replaced.
 minimumReleaseAgeExclude: [ '@infraweaver-io/models@0.1.4', '@anthropic-ai/claude-code-darwin-arm64@2.1.266', '@anthropic-ai/claude-code-darwin-x64@2.1.266', '@anthropic-ai/claude-code-linux-arm64-musl@2.1.266', '@anthropic-ai/claude-code-linux-arm64@2.1.266', '@anthropic-ai/claude-code-linux-x64-musl@2.1.266', '@anthropic-ai/claude-code-linux-x64@2.1.266', '@anthropic-ai/claude-code-win32-arm64@2.1.266', '@anthropic-ai/claude-code-win32-x64@2.1.266', '@anthropic-ai/claude-code@2.1.266', knip@6.35.0, opencode-ai@1.18.30, opencode-darwin-arm64@1.18.30, opencode-darwin-x64-baseline@1.18.30, opencode-darwin-x64@1.18.30, opencode-linux-arm64-musl@1.18.30, opencode-linux-arm64@1.18.30, opencode-linux-x64-baseline-musl@1.18.30, opencode-linux-x64-baseline@1.18.30, opencode-linux-x64-musl@1.18.30, opencode-linux-x64@1.18.30, opencode-windows-arm64@1.18.30, opencode-windows-x64-baseline@1.18.30, opencode-windows-x64@1.18.30, '@opencode-ai/sdk@1.18.30' ]
+
+patchedDependencies:
+  '@stryker-mutator/vitest-runner@10.0.0': patches/@stryker-mutator__vitest-runner@10.0.0.patch

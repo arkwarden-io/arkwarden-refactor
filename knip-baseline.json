@@ -1,6 +1,6 @@
 {
   "note": "Unused-export backlog, measured by scripts/check-unused-exports.ts (the knip categories knip.json excludes). Only an INCREASE fails CI. Lower it with `pnpm check:unused-exports --update` whenever a cleanup shrinks it; raise a number only by hand, and say here why the export has to exist unused.",
-  "exports": 24,
+  "exports": 22,
   "types": 5,
   "nsExports": 0,
   "nsTypes": 0

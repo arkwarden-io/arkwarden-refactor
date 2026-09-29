@@ -2,6 +2,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { renderStandardsReportMarkdown, standardsReport } from "#app/mcp/terraform/standardsReport";
 import { log } from "#app/utils/cli";
 
@@ -55,6 +56,7 @@ export function TerraformStandardsReportTool(ctx: LocalToolContext) {
         });
       }
       const report = standardsReport(cwd);
+      scanSessionOf(ctx.toolState).standardsReport = report;
       log.info(
         `» terraform_standards_report: ${report.summary.violations} violation(s), ` +
           `${report.summary.convention_departures} convention departure(s), ` +

@@ -6,40 +6,29 @@ name: Mutation tests
 # run fails when the score drops below `thresholds.break`; ratchet that floor up
 # as survivors are killed, never down.
 #
-# PARKED: the weekly `schedule` is removed because this job cannot produce an
-# honest score yet, and a cron that is red by construction trains everyone to
-# ignore red. `workflow_dispatch` stays as the one-click re-test.
+# The runner is PATCHED (patches/@stryker-mutator__vitest-runner@10.0.0.patch):
+# @stryker-mutator/vitest-runner 10.0.0 builds each mutant's test filter by
+# joining suite and test names with a SPACE, and Vitest 5 matches
+# `testNamePattern` against `fullTestName`, which it joins with " > ". Unpatched,
+# the pattern never matches, every test is skipped and every mutant scores
+# `Survived`: a 0.00% score with "Ran 0.00 tests per mutant", and nothing warns
+# because the runner declares `vitest >=2.0.0`. The patch changes the two joins
+# to " > ". When a runner release fixes it upstream, bump and drop the patch —
+# pnpm refuses to install a patch that no longer applies, which is the reminder.
 #
-# What still blocks it (re-checked 2026-09-23 on @stryker-mutator/core and
-# vitest-runner 10.0.0, vitest 5.0.0):
-#
-#   @stryker-mutator/vitest-runner builds each mutant's test filter by joining
-#   suite and test names with a SPACE, and Vitest 5 matches `testNamePattern`
-#   against `fullTestName`, which it joins with " > ". The pattern never matches,
-#   every test is skipped, the runner gets zero results back and scores every
-#   mutant `Survived`: a 0.00% score with "Ran 0.00 tests per mutant". Nothing
-#   warns, because the runner declares `vitest >=2.0.0`. Check for the fix with
-#
-#     grep -n "join(' ')" node_modules/@stryker-mutator/vitest-runner/dist/src/*.js
-#
-#   Output = still blocked. No output = re-run `pnpm test:mutation`, confirm the
-#   footer reports a non-zero tests-per-mutant average, re-set
-#   `thresholds.break` just under the score, and restore
-#   `schedule: - cron: "0 3 * * 1"` (Mondays 03:00 UTC).
-#
-# What no longer blocks it: the TypeScript 7 crash in Stryker's tsconfig rewrite
+# Also worked around: the TypeScript 7 crash in Stryker's tsconfig rewrite
 # is bypassed in stryker.config.json (`tsconfigFile`, see vitest.stryker.config.ts),
 # and the dry run is green in Stryker's sandbox (1457 related tests; the earlier
 # `git add -A` failure there no longer reproduces). `dryRunTimeoutMinutes` is raised because the dry run of the full
 # surface runs on one worker and overran the 5-minute default on a loaded host.
 #
-# Measured with the separator patched locally (Windows, 2026-09-23): 73.46%
-# over 3161 mutants in the 13 `mutate` modules (58 of them with no covering
-# test). `thresholds.break` is 72 from that run; confirm it against the first
-# CI run once the runner is fixed.
+# Measured with the same separator fix (Windows, 2026-09-23): 73.46% over 3161
+# mutants in the 13 `mutate` modules (58 of them with no covering test).
+# `thresholds.break` is 72 from that run; confirm it against the first CI run.
 
 on:
-  # Weekly schedule removed while the runner blocker above stands.
+  schedule:
+    - cron: "0 3 * * 1" # Mondays 03:00 UTC
   workflow_dispatch:
 
 # Least-privilege default token: this job only reads the checkout (same

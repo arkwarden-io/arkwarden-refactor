@@ -2,6 +2,7 @@ import { reportWireContract } from "@infraweaver-io/report-contract/contract";
 import { describe, expect, it, vi } from "vitest";
 import { emittableControlIds } from "#app/mcp/crosswalk";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
+import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import { buildReportBody, derivePosture } from "#app/utils/cloud/cloudReport";
@@ -256,5 +257,88 @@ describe("report wire contract — emitted body", () => {
     const many = Array.from({ length: 2500 }, (_, i) => concern({ id: `concern-${i}` }));
     const body = buildReportBody(toolState({ lastScanConcerns: many }));
     expect(body.findings.length).toBe(contract.limits.findings);
+  });
+});
+
+describe("report wire contract — standards report", () => {
+  const long = "x".repeat(5000);
+  const ruleRow = {
+    rule: "missing-required-version",
+    title: long,
+    band: "verified" as const,
+    count: 3,
+    first: { file: "main.tf", line: 1 },
+  };
+  const report: StandardsReport = {
+    conventions: Array.from({ length: 150 }, (_, i) => ({
+      id: `convention-${i}`,
+      title: "t",
+      verdict: "not-applicable" as const,
+      adopted: 0,
+      total: 0,
+      evidence: long,
+    })),
+    violations: [ruleRow],
+    convention_departures: [{ ...ruleRow, band: "advisory" as const }],
+    conforming: [{ rule: "deprecated-arguments", title: "t" }],
+    inconclusive: [{ rule: "schema-backed", title: "t", reason: long }],
+    coverage_gap: long,
+    summary: {
+      violations: 1,
+      convention_departures: 1,
+      conforming: 1,
+      inconclusive: 1,
+      applicable_rules: 4,
+      files_scanned: 2,
+      complete: false,
+      clean: false,
+    },
+  };
+  const body = () =>
+    buildReportBody({
+      scanSession: { lastScanConcerns: [], standardsReport: report },
+    } as unknown as ToolState).standards_report;
+
+  it("is sent only when the standards report ran", () => {
+    expect(buildReportBody(toolState({ lastScanConcerns: [] }))).not.toHaveProperty(
+      "standards_report",
+    );
+    expect(body()).toBeDefined();
+  });
+
+  it("emits exactly the contract's keys in every standards group", () => {
+    const sent = body();
+    if (!sent) throw new Error("standards_report missing");
+    const groups: [string, object][] = [
+      ["standards_report", sent],
+      ["standards_summary", sent.summary],
+      ["standards_convention", sent.conventions[0] ?? {}],
+      ["standards_rule", sent.violations[0] ?? {}],
+      ["standards_location", sent.violations[0]?.first ?? {}],
+      ["standards_conforming", sent.conforming[0] ?? {}],
+      ["standards_inconclusive", sent.inconclusive[0] ?? {}],
+    ];
+    for (const [group, value] of groups) {
+      expect(Object.keys(value).sort(), group).toEqual([...(contract.fields[group] ?? [])].sort());
+    }
+  });
+
+  it("sends only verdicts and bands the contract's enums carry", () => {
+    const sent = body();
+    expect(contract.enums.convention_verdict).toContain(sent?.conventions[0]?.verdict);
+    for (const row of [...(sent?.violations ?? []), ...(sent?.convention_departures ?? [])]) {
+      expect(contract.enums.standards_band).toContain(row.band);
+    }
+  });
+
+  it("caps rows and text at the contract limits", () => {
+    const sent = body();
+    const rows = Number(contract.limits.standards_rows);
+    const text = Number(contract.limits.standards_text);
+    expect(sent?.conventions).toHaveLength(rows);
+    expect(sent?.conventions[0]?.evidence.length).toBeLessThanOrEqual(text);
+    expect(sent?.violations[0]?.title.length).toBeLessThanOrEqual(text);
+    expect(sent?.inconclusive[0]?.reason.length).toBeLessThanOrEqual(text);
+    expect(sent?.coverage_gap?.length).toBeLessThanOrEqual(text);
   });
 });

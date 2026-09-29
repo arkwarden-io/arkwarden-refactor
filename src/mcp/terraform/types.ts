@@ -277,6 +277,17 @@ export function skipped(source: Concern["source"], reason: string): ScannerOutco
 }
 
 /**
+ * A bare trivy check id in one comparable, lowercased form. Trivy ≥0.7x reports
+ * `AWS-0088` where earlier releases — and every waiver, doc link and taxonomy
+ * row written against them — say `AVD-AWS-0088`; both name the same check. Any
+ * other id (`ckv_aws_19`, `aws-s3-enable-bucket-encryption`) is only lowercased.
+ */
+export function canonicalTrivyRule(bare: string): string {
+  const lower = bare.trim().toLowerCase();
+  return /^[a-z]+-\d+$/.test(lower) ? `avd-${lower}` : lower;
+}
+
+/**
  * Re-base a concern produced by a per-root command (its file is relative to the
  * root dir) onto the scan `cwd` by prefixing the root's `relDir`, and recompute
  * the content id so it stays consistent with the cwd-relative scanners (✗→✓).

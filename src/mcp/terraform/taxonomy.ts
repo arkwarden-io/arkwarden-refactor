@@ -8,14 +8,14 @@
  * rule IDs onto a canonical resource+misconfig class so the same issue at the same
  * resource collapses into ONE finding tagged with every tool that caught it.
  *
- * Scope: a curated table of high-value AWS + Azure misconfigs (the long tail and
+ * Scope: a curated table of high-value AWS, Azure and GCP misconfigs (the long tail and
  * further providers expand the table over time). The merge is conservative — it
  * only collapses concerns that share a canonical class AND a file AND were
  * reported by DIFFERENT tools, and it stands down entirely when the bucket
  * provably spans more than one resource ([[spansMultipleResources]]), so two
  * distinct resources in one file are never silently merged.
  */
-import { type Concern, SEVERITY_RANK } from "#app/mcp/terraform/types";
+import { type Concern, canonicalTrivyRule, SEVERITY_RANK } from "#app/mcp/terraform/types";
 
 interface CanonicalClass {
   /** stable id, e.g. "aws-s3-encryption". */
@@ -164,12 +164,177 @@ export const CANONICAL_CLASSES: readonly CanonicalClass[] = [
     title: "Database firewall rule open to the internet",
     rules: ["avd-azu-0029", "ckv_azure_11", "azure-database-no-public-firewall-access"],
   },
+
+  // ── GCP ──────────────────────────────────────────────────────────────────
+  // Transcribed the same way (trivy-checks rego METADATA `custom.id` / `long_id`,
+  // trivy's Terraform adapters for the resource types and defaults, checkov
+  // check sources), never inferred. Only the long tfsec id is carried: trivy's
+  // short aliases (`no-public-access`, `no-public-ingress`) collide across
+  // checks. Deliberately EXCLUDED:
+  //   - Kubernetes, entirely. trivy's Terraform adapter reads only
+  //     `kubernetes_network_policy` (KUBE-0001/0002) and no CKV_K8S_* check
+  //     targets it, so the two scanners never see the same resource.
+  //   - avd-gcp-0072 (all ports, any source, egress included) and avd-gcp-0074
+  //     (large port range) — not internet-exposure checks; trivy-only.
+  //   - ckv_gcp_75 / 77 / 88 / 106 — ftp, mysql and http ports; a port-80 rule
+  //     is not a port-22 finding, and trivy has no per-port equivalent.
+  //   - ckv_gcp_114 — bucket public_access_prevention is a preventive setting,
+  //     not a public grant.
+  //   - avd-gcp-0048 (legacy metadata endpoints), ckv_gcp_68 / 72 (secure boot,
+  //     integrity monitoring), ckv_gcp_100 (BigQuery table IAM), ckv_gcp_112 /
+  //     ckv2_gcp_6 / ckv2_gcp_8 (KMS public access) — single-scanner.
+  //   - ckv_gcp_31 — "default service account with FULL access", stricter than
+  //     the default-service-account class.
+  //   - avd-gcp-0064 + ckv_gcp_13 (legacy client auth) — they agree only on an
+  //     explicit `issue_client_certificate = true`; checkov fails every cluster
+  //     without the block and trivy also fires on basic auth.
+  // Several trivy GCP checks emit one result per sub-item (per IAM member, NIC,
+  // CIDR, source range, node pool), so one resource can fire the same rule
+  // twice; spansMultipleResources then declines the merge, which is fail-safe.
+  {
+    id: "gcp-storage-uniform-access",
+    title: "Cloud Storage bucket uniform bucket-level access disabled",
+    rules: ["avd-gcp-0002", "ckv_gcp_29", "google-storage-enable-ubla"],
+  },
+  {
+    // trivy also covers `_iam_policy` and skips IAM resources whose bucket is
+    // not declared in the module; checkov fires on those regardless.
+    id: "gcp-storage-public-access",
+    title: "Cloud Storage bucket granted to allUsers/allAuthenticatedUsers",
+    rules: ["avd-gcp-0001", "ckv_gcp_28", "google-storage-no-public-access"],
+  },
+  {
+    // trivy reads a missing `ports` as all ports and a missing `source_ranges`
+    // as 0.0.0.0/0; checkov needs both explicit. The common explicit rule fires
+    // both. trivy's any-port check (avd-gcp-0027) on the same rule lands in its
+    // own class below and is never absorbed here.
+    id: "gcp-firewall-ssh-from-internet",
+    title: "Firewall rule allows SSH (22) from the internet",
+    rules: ["avd-gcp-0071", "ckv_gcp_2", "google-compute-restrict-ssh-access"],
+  },
+  {
+    id: "gcp-firewall-rdp-from-internet",
+    title: "Firewall rule allows RDP (3389) from the internet",
+    rules: ["avd-gcp-0070", "ckv_gcp_3", "google-compute-no-open-rdp-access"],
+  },
+  {
+    // ckv2_gcp_12 (protocol "all" from any IP) is a strict subset of
+    // avd-gcp-0027 (any enforced ingress allow from any IP) — the same shape
+    // as ckv_azure_11 inside avd-azu-0029 above.
+    id: "gcp-firewall-unrestricted-ingress",
+    title: "Firewall rule allows unrestricted ingress from any IP",
+    rules: ["avd-gcp-0027", "ckv2_gcp_12", "google-compute-no-public-ingress"],
+  },
+  {
+    // trivy's one check has two branches (public IPv4 enabled — the default —
+    // and a public authorized network); checkov splits them into ckv_gcp_60 and
+    // ckv_gcp_11, so both belong. Both branches hitting makes trivy fire twice.
+    id: "gcp-sql-public-access",
+    title: "Cloud SQL instance publicly reachable",
+    rules: ["avd-gcp-0017", "ckv_gcp_11", "ckv_gcp_60", "google-sql-no-public-access"],
+  },
+  {
+    id: "gcp-sql-require-ssl",
+    title: "Cloud SQL instance does not require SSL/TLS",
+    rules: ["avd-gcp-0015", "ckv_gcp_6", "google-sql-encrypt-in-transit-data"],
+  },
+  {
+    // both checkov checks only test that `private_cluster_config` exists, so
+    // they always fire together; trivy tests `enable_private_nodes` itself.
+    id: "gke-private-nodes",
+    title: "GKE cluster nodes are not private",
+    rules: ["avd-gcp-0059", "ckv_gcp_25", "ckv_gcp_64", "google-gke-enable-private-cluster"],
+  },
+  {
+    id: "gke-legacy-abac",
+    title: "GKE legacy ABAC authorization enabled",
+    rules: ["avd-gcp-0062", "ckv_gcp_7", "google-gke-use-rbac-permissions"],
+  },
+  {
+    id: "gke-master-authorized-networks",
+    title: "GKE master authorized networks not configured",
+    rules: ["avd-gcp-0061", "ckv_gcp_20", "google-gke-enable-master-networks"],
+  },
+  {
+    // a different defect from master authorized networks: an authorized
+    // network that is itself public. checkov matches only a literal 0.0.0.0/0.
+    id: "gke-public-control-plane",
+    title: "GKE control plane reachable from a public network",
+    rules: ["avd-gcp-0053", "ckv_gcp_18", "google-gke-no-public-control-plane"],
+  },
+  {
+    // they overlap on the common case — `node_config` without workload
+    // identity; checkov additionally fails a missing `node_config`.
+    id: "gke-node-metadata-exposed",
+    title: "GKE nodes expose instance metadata (GKE metadata server not enabled)",
+    rules: ["avd-gcp-0057", "ckv_gcp_69", "google-gke-node-metadata-security"],
+  },
+  {
+    id: "gke-shielded-nodes",
+    title: "GKE shielded nodes disabled",
+    rules: ["avd-gcp-0055", "ckv_gcp_71", "google-gke-node-shielding-enabled"],
+  },
+  {
+    // trivy exempts autopilot and ADVANCED_DATAPATH clusters; checkov does not.
+    id: "gke-network-policy",
+    title: "GKE network policy not enabled",
+    rules: ["avd-gcp-0056", "ckv_gcp_12", "google-gke-enable-network-policy"],
+  },
+  {
+    id: "gcp-compute-serial-port",
+    title: "VM instance serial port access enabled",
+    rules: ["avd-gcp-0032", "ckv_gcp_35", "google-compute-no-serial-port"],
+  },
+  {
+    id: "gcp-compute-oslogin-override",
+    title: "VM instance overrides or disables OS Login",
+    rules: ["avd-gcp-0036", "ckv_gcp_34", "google-compute-no-oslogin-override"],
+  },
+  {
+    id: "gcp-compute-project-oslogin",
+    title: "OS Login not enabled in project metadata",
+    rules: ["avd-gcp-0042", "ckv_gcp_33", "google-compute-project-level-oslogin"],
+  },
+  {
+    id: "gcp-compute-project-ssh-keys",
+    title: "VM instance allows project-wide SSH keys",
+    rules: ["avd-gcp-0030", "ckv_gcp_32", "google-compute-no-project-wide-ssh-keys"],
+  },
+  {
+    // trivy fires once per network interface, checkov reads only the first.
+    id: "gcp-compute-public-ip",
+    title: "VM instance has a public (external) IP",
+    rules: ["avd-gcp-0031", "ckv_gcp_40", "google-compute-no-public-ip"],
+  },
+  {
+    id: "gcp-compute-ip-forwarding",
+    title: "VM instance has IP forwarding enabled",
+    rules: ["avd-gcp-0043", "ckv_gcp_36", "google-compute-no-ip-forwarding"],
+  },
+  {
+    id: "gcp-compute-default-service-account",
+    title: "VM instance uses the default service account",
+    rules: ["avd-gcp-0044", "ckv_gcp_30", "google-compute-no-default-service-account"],
+  },
+  {
+    // trivy fires only on an explicit period over 90 days; checkov also fails
+    // a missing one. They overlap on the explicit case.
+    id: "gcp-kms-key-rotation",
+    title: "KMS crypto key not rotated within 90 days",
+    rules: ["avd-gcp-0065", "ckv_gcp_43", "google-kms-rotate-kms-keys"],
+  },
+  {
+    // trivy fires on allAuthenticatedUsers only; checkov also on allUsers.
+    id: "gcp-bigquery-dataset-public",
+    title: "BigQuery dataset granted to allAuthenticatedUsers/allUsers",
+    rules: ["avd-gcp-0046", "ckv_gcp_15", "google-bigquery-no-public-access"],
+  },
 ];
 
 /** rule id (bare, lowercased) → canonical class id, built once from the table. */
 const RULE_TO_CLASS: ReadonlyMap<string, string> = (() => {
   const m = new Map<string, string>();
-  for (const c of CANONICAL_CLASSES) for (const r of c.rules) m.set(r, c.id);
+  for (const c of CANONICAL_CLASSES) for (const r of c.rules) m.set(canonicalTrivyRule(r), c.id);
   return m;
 })();
 
@@ -177,11 +342,11 @@ const CLASS_BY_ID: ReadonlyMap<string, CanonicalClass> = new Map(
   CANONICAL_CLASSES.map((c) => [c.id, c]),
 );
 
-/** Strip a scanner namespace ("trivy:AVD-AWS-0088" → "avd-aws-0088") and lowercase. */
+/** Strip a scanner namespace and lowercase, folding both trivy id forms together
+ *  ("trivy:AVD-AWS-0088" and "trivy:AWS-0088" → "avd-aws-0088"). */
 function bareRule(ruleId: string): string {
   const idx = ruleId.indexOf(":");
-  const bare = idx === -1 ? ruleId : ruleId.slice(idx + 1);
-  return bare.trim().toLowerCase();
+  return canonicalTrivyRule(idx === -1 ? ruleId : ruleId.slice(idx + 1));
 }
 
 /** The canonical class id this concern maps to, or null when it isn't in the table. */

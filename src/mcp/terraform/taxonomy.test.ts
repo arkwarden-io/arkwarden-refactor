@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { canonicalClassOf, dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
+import {
+  CANONICAL_CLASSES,
+  canonicalClassOf,
+  dedupeCrossScanner,
+} from "#app/mcp/terraform/taxonomy";
 import type { Concern } from "#app/mcp/terraform/types";
 
 function concern(overrides: Partial<Concern> = {}): Concern {
@@ -25,6 +29,19 @@ describe("canonicalClassOf", () => {
     );
   });
 
+  it("maps trivy ≥0.7x's unprefixed ids (AWS-0088, AZU-0047) to the same classes", () => {
+    expect(canonicalClassOf(concern({ rule_id: "trivy:AWS-0088" }))).toBe("aws-s3-encryption");
+    expect(canonicalClassOf(concern({ rule_id: "trivy:AZU-0047" }))).toBe(
+      "azure-nsg-unrestricted-ingress",
+    );
+    const merged = dedupeCrossScanner([
+      concern({ id: "t", rule_id: "trivy:AWS-0088" }),
+      concern({ id: "c", source: "checkov", rule_id: "checkov:CKV_AWS_19" }),
+    ]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.flagged_by).toEqual(["checkov", "trivy"]);
+  });
+
   it("returns null for an unknown rule", () => {
     expect(canonicalClassOf(concern({ rule_id: "tflint:terraform_naming" }))).toBeNull();
   });
@@ -39,6 +56,42 @@ describe("canonicalClassOf", () => {
     expect(
       canonicalClassOf(concern({ rule_id: "tfsec:azure-network-ssh-blocked-from-internet" })),
     ).toBe("azure-nsg-ssh-from-internet");
+  });
+
+  it("maps the GCP classes across all three naming schemes", () => {
+    for (const rule_id of [
+      "trivy:AVD-GCP-0071",
+      "trivy:GCP-0071",
+      "checkov:CKV_GCP_2",
+      "tfsec:google-compute-restrict-ssh-access",
+    ]) {
+      expect(canonicalClassOf(concern({ rule_id }))).toBe("gcp-firewall-ssh-from-internet");
+    }
+    expect(canonicalClassOf(concern({ rule_id: "checkov:CKV_GCP_60" }))).toBe(
+      "gcp-sql-public-access",
+    );
+  });
+
+  it("keeps the excluded GCP and Kubernetes checks OUT of the table", () => {
+    for (const rule_id of [
+      "checkov:CKV_GCP_114",
+      "trivy:GCP-0072",
+      "checkov:CKV_GCP_13",
+      "trivy:KUBE-0001",
+      "checkov:CKV_K8S_21",
+    ]) {
+      expect(canonicalClassOf(concern({ rule_id }))).toBeNull();
+    }
+  });
+
+  it("gives every rule id exactly one class", () => {
+    const seen = new Map<string, string>();
+    for (const c of CANONICAL_CLASSES) {
+      for (const r of c.rules) {
+        expect(seen.get(r), `${r} is in ${seen.get(r)} and ${c.id}`).toBeUndefined();
+        seen.set(r, c.id);
+      }
+    }
   });
 
   it("keeps the deliberately-excluded near-duplicates OUT of the table", () => {

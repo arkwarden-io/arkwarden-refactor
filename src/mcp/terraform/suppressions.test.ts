@@ -246,6 +246,31 @@ describe("applySuppressions", () => {
     });
   });
 
+  it.each([
+    ["trivy:AWS-0088", "# infraweaver:ignore:AVD-AWS-0088: ALB TLS"],
+    ["trivy:AWS-0088", "# infraweaver:ignore:trivy:AVD-AWS-0088: ALB TLS"],
+    ["trivy:AVD-AWS-0088", "# infraweaver:ignore:AWS-0088: ALB TLS"],
+  ])("matches trivy's id with or without the AVD- prefix (%s ← %s)", (rule_id, directive) => {
+    const out = applySuppressions([concern({ rule_id })], {
+      policy: [],
+      cwd: "/repo",
+      now: NOW,
+      readFile: (f) => (f === "main.tf" ? directiveAbove(directive) : null),
+    });
+    expect(out[0]?.suppression?.reason).toBe("ALB TLS");
+  });
+
+  it("folds the AVD- prefix for trivy only", () => {
+    const out = applySuppressions([concern({ source: "checkov", rule_id: "checkov:AWS-0088" })], {
+      policy: [],
+      cwd: "/repo",
+      now: NOW,
+      readFile: (f) =>
+        f === "main.tf" ? directiveAbove("# infraweaver:ignore:AVD-AWS-0088: ALB TLS") : null,
+    });
+    expect(out[0]?.suppression).toBeUndefined();
+  });
+
   it("an inline directive is LINE-scoped — elsewhere in the file it does not reach", () => {
     // until 2026-08-28 one directive anywhere in a file waived every matching
     // concern in it — a strictly wider reach than the same directive has under

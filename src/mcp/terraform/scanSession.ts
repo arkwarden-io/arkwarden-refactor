@@ -4,6 +4,7 @@ import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { PairAnalysis } from "#app/mcp/terraform/planPairs";
 import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
+import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import type { NativeSkip } from "#app/mcp/terraform/suppressions";
 import {
   buildUpgradeStatement,
@@ -104,6 +105,9 @@ export interface ScanSession {
   // an orphan skip is a hole in the audit trail that is invisible everywhere
   // else. undefined until a scan ran; [] means every skip had a live concern.
   orphanNativeSkips?: NativeSkip[];
+  // the standards report terraform_standards_report built this run, sent to the
+  // Cloud's repository standards page. undefined when the tool did not run.
+  standardsReport?: StandardsReport;
   // destructive resources the most recent terraform_plan reported, partitioned
   // into stateful (data-bearing, high-risk) and ephemeral. set by
   // terraform_plan; read by the destroy-block guardrail (mcp/guardrails.ts) at

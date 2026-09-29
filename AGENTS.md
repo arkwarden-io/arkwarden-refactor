@@ -111,21 +111,18 @@ tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (se
 `vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;
 the report is in `reports/mutation/`.
 
-- **`pnpm test:mutation:slow`** (`stryker.command.config.json`) is the one that currently
-  tells the truth. The command runner re-runs the whole suite per mutant — roughly 70s each,
-  so scope it with `--mutate <file>` rather than running all 3 000. `coverageAnalysis` must be
-  `off` for this runner, which forbids `ignoreStatic`, so it also reports static mutants.
-- **`pnpm test:mutation`** (`stryker.config.json`, the vitest runner) **does not work against
-  Vitest 5** and reports a false 0.00%: coverage collection succeeds (mutants carry correct
-  `coveredBy` lists) but the runner returns no test results, so everything scores `Survived`
-  and the footer prints `Ran 0.00 tests per mutant on average`. `@stryker-mutator/vitest-runner@10`
-  declares `vitest >=2.0.0`, so nothing warns; 10.0.0 is the newest published. Proven by
-  running `signing.ts` both ways: 0/3 killed under the vitest runner, 3/3 under the command
-  runner. Do not trust a score from this path until the pair is fixed upstream.
-  Cause: the runner builds each mutant's `testNamePattern` from names joined with a space,
-  and Vitest 5 matches it against `fullTestName`, joined with `" > "` — so every test is
-  skipped. Patching that separator locally gave 73.46% over the thirteen modules;
-  `.github/workflows/mutation.yml` carries the re-enable check.
+- **`pnpm test:mutation`** (`stryker.config.json`, the vitest runner) is the fast path, and
+  it only works because of `patches/@stryker-mutator__vitest-runner@10.0.0.patch`. Unpatched,
+  the runner builds each mutant's `testNamePattern` from names joined with a space while
+  Vitest 5 matches `fullTestName`, joined with `" > "` — every test is skipped, every mutant
+  scores `Survived`, and the footer prints `Ran 0.00 tests per mutant on average` with nothing
+  warning (the runner declares `vitest >=2.0.0`). The patch changes the two joins. With it,
+  the thirteen modules score 73.46%. If a score ever reads 0.00% again, suspect the patch
+  first; when an upstream release fixes the separator, bump and delete the patch.
+- **`pnpm test:mutation:slow`** (`stryker.command.config.json`) is the cross-check that does
+  not depend on the patch. The command runner re-runs the whole suite per mutant — roughly 70s
+  each, so scope it with `--mutate <file>`. `coverageAnalysis` must be `off` for this runner,
+  which forbids `ignoreStatic`, so it also reports static mutants.
 - Stryker's vitest runner uses worker threads, where `process.chdir()` throws — a suite that
   needs a working directory passes it in (`payload.cwd`) rather than chdir'ing. That still
   holds for whichever runner is used.

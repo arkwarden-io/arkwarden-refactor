@@ -211,6 +211,12 @@ describe("ruleDocUrl", () => {
     );
   });
 
+  it("derives the same page from trivy ≥0.7x's unprefixed id", () => {
+    expect(ruleDocUrl(c("trivy:AZU-0047", null))).toBe(
+      "https://avd.aquasec.com/misconfig/avd-azu-0047",
+    );
+  });
+
   it("returns null when there is no URL hint and no known pattern", () => {
     expect(ruleDocUrl(c("checkov:CKV_AWS_18", "enable encryption"))).toBeNull();
     expect(ruleDocUrl(c("terraform-fmt:unformatted", null))).toBeNull();

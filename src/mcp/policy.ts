@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
@@ -88,6 +88,39 @@ export const DEFAULT_POLICY_DIRS = ["policy", "policies", ".conftest"];
 
 /** the plan JSON a workflow step conventionally leaves in the workspace. */
 export const PLAN_JSON_NAMES = ["plan.json", "tfplan.json"];
+
+/** conftest reads its config from the directory it runs in. */
+export const CONFTEST_CONFIG = "conftest.toml";
+
+/**
+ * Whether the policy's `conftest.toml` chooses the Rego namespaces itself
+ * (a top-level `namespace` or `all-namespaces` key). conftest ranks a flag above
+ * its config file, so passing `--all-namespaces` would silently override that
+ * choice. A key under a `[table]` header is not conftest's, so it does not count.
+ */
+export function conftestSelectsNamespaces(conftestCwd: string): boolean {
+  let raw: string;
+  try {
+    raw = readFileSync(join(conftestCwd, CONFTEST_CONFIG), "utf-8");
+  } catch {
+    return false;
+  }
+  for (const line of raw.split(/\r?\n/)) {
+    const t = line.trim();
+    if (t.startsWith("[")) return false;
+    if (/^(["']?)(namespace|all-namespaces)\1\s*=/.test(t)) return true;
+  }
+  return false;
+}
+
+/**
+ * Every Rego namespace, not conftest's default `main` — a policy in another
+ * package must not pass by never being evaluated — unless the repo's own
+ * `conftest.toml` picks them, in which case that choice is the policy.
+ */
+export function namespaceArgs(conftestCwd: string): string[] {
+  return conftestSelectsNamespaces(conftestCwd) ? [] : ["--all-namespaces"];
+}
 
 /** the first conventional plan JSON present in the workspace, or null. */
 function findPlanJson(cwd: string): string | null {
@@ -222,7 +255,9 @@ export function PolicyCheckTool(ctx: LocalToolContext) {
           );
         }
       }
-      const run = runConftest(cwd, policyDir, targetFile);
+      // the same namespaces the engine's policy gate evaluates, so this reading
+      // and the `policy-gate` verdict cannot disagree on which rules exist.
+      const run = runConftest(cwd, policyDir, targetFile, namespaceArgs(cwd));
       if (!run.ok) return toolSkip(run.code, run.message);
       const { result } = run;
       log.info(

@@ -16,6 +16,7 @@ import { ruleDocUrl } from "#app/mcp/terraform/decisions";
 import { dedupeCaptures } from "#app/mcp/terraform/fixMemory";
 import { riskScore } from "#app/mcp/terraform/risk";
 import { scanSessionOf, upgradeStatementOf } from "#app/mcp/terraform/scanSession";
+import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import { captureProvenTransforms } from "#app/mcp/terraform/transformPacks";
 import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
 import { concernVerificationStatus } from "#app/mcp/terraform/verification";
@@ -215,6 +216,53 @@ function capWireOpt(text: string | undefined, max: number): string | undefined {
   return text === undefined ? undefined : capWire(text, max);
 }
 
+/**
+ * The standards report, field by field and capped. `conforming` and
+ * `inconclusive` stay separate lists: a rule that did not run must never reach
+ * the dashboard as one that ran clean.
+ */
+function standardsReportWire(r: StandardsReport) {
+  const rows = <T>(list: T[]) => list.slice(0, WIRE_CAPS.standards_rows);
+  const text = (s: string) => capWire(s, WIRE_CAPS.standards_text);
+  const rule = (s: string) => capWire(s, WIRE_CAPS.rule_id);
+  const ruleRow = (row: StandardsReport["violations"][number]) => ({
+    rule: rule(row.rule),
+    title: text(row.title),
+    band: row.band,
+    count: row.count,
+    first: { file: capWire(row.first.file, WIRE_CAPS.file), line: row.first.line },
+  });
+  return {
+    conventions: rows(r.conventions).map((c) => ({
+      id: capWire(c.id, 128),
+      title: text(c.title),
+      verdict: c.verdict,
+      adopted: c.adopted,
+      total: c.total,
+      evidence: text(c.evidence),
+    })),
+    violations: rows(r.violations).map(ruleRow),
+    convention_departures: rows(r.convention_departures).map(ruleRow),
+    conforming: rows(r.conforming).map((c) => ({ rule: rule(c.rule), title: text(c.title) })),
+    inconclusive: rows(r.inconclusive).map((c) => ({
+      rule: rule(c.rule),
+      title: text(c.title),
+      reason: text(c.reason),
+    })),
+    ...(r.coverage_gap !== undefined ? { coverage_gap: text(r.coverage_gap) } : {}),
+    summary: {
+      violations: r.summary.violations,
+      convention_departures: r.summary.convention_departures,
+      conforming: r.summary.conforming,
+      inconclusive: r.summary.inconclusive,
+      applicable_rules: r.summary.applicable_rules,
+      files_scanned: r.summary.files_scanned,
+      complete: r.summary.complete,
+      clean: r.summary.clean,
+    },
+  };
+}
+
 /** Build the `/report` request body from the finished run's tool state. Exported
  *  for tests; pure (reads only `toolState` + GitHub env). */
 export function buildReportBody(toolState: ToolState) {
@@ -337,6 +385,9 @@ export function buildReportBody(toolState: ToolState) {
     // the run that has to clear the dashboard. Only omitted when no scan ran at
     // all (undefined), which must not be read as "all clear".
     ...(session.orphanNativeSkips ? { orphan_native_skips: orphanNativeSkips } : {}),
+    ...(session.standardsReport
+      ? { standards_report: standardsReportWire(session.standardsReport) }
+      : {}),
     run: {
       run_number: Number.isInteger(runNumber) ? runNumber : undefined,
       // The CI run's native id — the same value patchWorkflowRunFields PATCHes

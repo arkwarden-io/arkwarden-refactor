@@ -41,31 +41,31 @@ describe("deriveSubagentModels", () => {
   describe("openai family", () => {
     it("gpt-astra → gpt-sol (direct)", () => {
       expect(deriveSubagentModels("openai/gpt-6-astra")).toEqual({
-        reviewer: "openai/gpt-5.6-sol",
+        reviewer: "openai/gpt-6-sol",
       });
     });
     it("gpt-pro → gpt-sol (direct)", () => {
       expect(deriveSubagentModels("openai/gpt-5.5-pro")).toEqual({
-        reviewer: "openai/gpt-5.6-sol",
+        reviewer: "openai/gpt-6-sol",
       });
     });
     it("gpt-sol → gpt-terra (direct)", () => {
-      expect(deriveSubagentModels("openai/gpt-5.6-sol")).toEqual({
+      expect(deriveSubagentModels("openai/gpt-6-sol")).toEqual({
         reviewer: "openai/gpt-5.6-terra",
       });
     });
     it("gpt-sol → gpt-terra (opencode-vendored)", () => {
-      expect(deriveSubagentModels("opencode/gpt-5.6-sol")).toEqual({
+      expect(deriveSubagentModels("opencode/gpt-6-sol")).toEqual({
         reviewer: "opencode/gpt-5.6-terra",
       });
     });
     it("gpt-pro → gpt-sol (openrouter)", () => {
       expect(deriveSubagentModels("openrouter/openai/gpt-5.5-pro")).toEqual({
-        reviewer: "openrouter/openai/gpt-5.6-sol",
+        reviewer: "openrouter/openai/gpt-6-sol",
       });
     });
     it("gpt-sol → gpt-terra (openrouter)", () => {
-      expect(deriveSubagentModels("openrouter/openai/gpt-5.6-sol")).toEqual({
+      expect(deriveSubagentModels("openrouter/openai/gpt-6-sol")).toEqual({
         reviewer: "openrouter/openai/gpt-5.6-terra",
       });
     });

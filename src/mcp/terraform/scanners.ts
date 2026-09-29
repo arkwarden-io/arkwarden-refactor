@@ -679,8 +679,21 @@ function ensureTflintInit(cwd: string, extraEnv?: Record<string, string>): void 
 }
 
 /** shape a tflint result into an outcome; shared by both call styles. */
+/**
+ * A scanner that exited non-zero with nothing on stdout produced no report — it
+ * crashed, timed out or was killed. The JSON parsers read empty stdout as `{}`,
+ * so without this check the run would record a clean scan it never did.
+ */
+function noReport(tool: "tflint" | "trivy" | "checkov", r: RunResult): ScannerOutcome | null {
+  if (r.status === 0 || r.stdout.trim() !== "") return null;
+  const why = r.stderr.trim().split(/\r?\n/).at(-1)?.trim().slice(0, 200) || "no output";
+  return skipped(tool, `${tool} exited ${r.status} without a report: ${why}`);
+}
+
 function tflintOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcome {
   if (r.missing) return skipped("tflint", "tflint not installed");
+  const crashed = noReport("tflint", r);
+  if (crashed) return crashed;
   try {
     return {
       source: "tflint",
@@ -752,6 +765,8 @@ const TflintOutput = type({ "issues?": TflintIssue.array().or("null") });
 /** shape a trivy result into an outcome. */
 function trivyOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcome {
   if (r.missing) return skipped("trivy", "trivy not installed");
+  const crashed = noReport("trivy", r);
+  if (crashed) return crashed;
   try {
     return {
       source: "trivy",
@@ -945,6 +960,8 @@ function checkovArgs(downloadExternalModules: boolean, frameworks: string[]): st
 /** shape a checkov result into an outcome. */
 function checkovOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcome {
   if (r.missing) return skipped("checkov", "checkov not installed");
+  const crashed = noReport("checkov", r);
+  if (crashed) return crashed;
   try {
     return {
       source: "checkov",
@@ -976,7 +993,9 @@ async function scanCheckovAsync(
     egress,
     downloadExternalModules || operatorHostsAdmitted(network),
   );
-  const r = await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined);
+  // Python's UTF-8 mode: on a Windows host checkov otherwise decodes source
+  // files as cp1252 and dies on the first non-ASCII byte.
+  const r = await runAsync(scan.cmd, scan.args, cwd, { ...egress, PYTHONUTF8: "1" });
   return checkovOutcome(r, cwd, egress);
 }
 

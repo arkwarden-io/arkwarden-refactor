@@ -3,11 +3,11 @@
   "target": "fixtures/terraform-dedup",
   "defects": [
     {
-      "class": "aws-s3-encryption",
+      "class": "aws-ebs-encryption",
       "file": "main.tf",
-      "resource": "aws_s3_bucket.single_defect",
+      "resource": "aws_ebs_volume.single_defect",
       "min_severity": "high",
-      "why": "no server-side encryption configuration on the bucket",
+      "why": "encrypted = false",
       "max_findings_per_defect": 1
     }
   ]

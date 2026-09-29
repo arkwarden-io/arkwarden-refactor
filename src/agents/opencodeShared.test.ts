@@ -57,7 +57,7 @@ describe("autoSelectModel", () => {
   it("falls back to a credentialed alias when the truncated catalog lists none", () => {
     process.env.OPENAI_API_KEY = "sk-openai";
     mocks.getAuthorizedModels.mockReturnValue(new Set(["zzz/not-an-alias"]));
-    expect(autoSelectModel()).toBe("openai/gpt-5.6-sol");
+    expect(autoSelectModel()).toBe("openai/gpt-6-sol");
   });
 
   // opencode's anthropic provider authenticates from ANTHROPIC_API_KEY only, so
@@ -66,7 +66,7 @@ describe("autoSelectModel", () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-token";
     process.env.OPENAI_API_KEY = "sk-openai";
     mocks.getAuthorizedModels.mockReturnValue(new Set(["zzz/not-an-alias"]));
-    expect(autoSelectModel()).toBe("openai/gpt-5.6-sol");
+    expect(autoSelectModel()).toBe("openai/gpt-6-sol");
   });
 
   it("never picks a routing sentinel or a deprecated alias", () => {

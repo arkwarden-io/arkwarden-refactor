@@ -2,8 +2,10 @@
 # GROUND TRUTH — every defect below is declared in `expected.json` beside this
 # file, by canonical taxonomy class.
 #
-# Each block carries exactly ONE headline defect of the class it is named for,
-# so a detection either maps to that class or is a false positive. Resources are
+# Each block is named for ONE headline defect. Some resources cannot be written
+# without a second real defect as well — a bare bucket has no public-access
+# block and no access logging — and those are declared too, as incidental, so a
+# correct detection is never scored as a false positive. Resources are
 # otherwise kept minimal and valid: `terraform validate` must pass, or the
 # scanners never reach the security rules at all.
 #
@@ -34,7 +36,8 @@ provider "azurerm" {
 }
 
 # --- aws-s3-encryption -------------------------------------------------------
-# No server-side encryption configuration at all.
+# No server-side encryption configuration. AWS applies SSE-S3 by default since
+# January 2023, so what this now lacks is KMS encryption — a medium finding.
 resource "aws_s3_bucket" "unencrypted" {
   bucket = "iw-eval-unencrypted-bucket"
 }
@@ -74,7 +77,10 @@ resource "aws_ebs_volume" "unencrypted" {
 }
 
 # --- azure-storage-min-tls + azure-storage-container-public-access -----------
-# A deprecated TLS floor AND anonymous blob access on one account.
+# A deprecated TLS floor on the account, and a container that serves its blobs
+# anonymously. The account-level `allow_nested_items_to_be_public` only permits
+# that; the container is where the class's checks (trivy AZU-0007, checkov
+# CKV_AZURE_34) look.
 resource "azurerm_resource_group" "eval" {
   name     = "iw-eval-rg"
   location = "uksouth"
@@ -88,6 +94,12 @@ resource "azurerm_storage_account" "insecure" {
   account_replication_type        = "LRS"
   min_tls_version                 = "TLS1_0"
   allow_nested_items_to_be_public = true
+}
+
+resource "azurerm_storage_container" "public" {
+  name                  = "public"
+  storage_account_name  = azurerm_storage_account.insecure.name
+  container_access_type = "blob"
 }
 
 # --- azure-nsg-ssh-from-internet --------------------------------------------

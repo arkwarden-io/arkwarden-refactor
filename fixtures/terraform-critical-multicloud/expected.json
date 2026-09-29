@@ -6,8 +6,20 @@
       "class": "aws-s3-encryption",
       "file": "main.tf",
       "resource": "aws_s3_bucket.unencrypted",
-      "min_severity": "high",
-      "why": "no server-side encryption configuration on the bucket"
+      "min_severity": "medium",
+      "why": "no server-side encryption configuration on the bucket. AWS applies SSE-S3 by default since January 2023, so the defect is the missing KMS encryption, which checkov grades medium (CKV_AWS_145); trivy 0.7x no longer reports it"
+    },
+    {
+      "class": "aws-s3-public-access",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket.unencrypted",
+      "why": "incidental: the bucket has no aws_s3_bucket_public_access_block"
+    },
+    {
+      "class": "aws-s3-logging",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket.unencrypted",
+      "why": "incidental: the bucket has no access logging"
     },
     {
       "class": "aws-sg-unrestricted-ingress",
@@ -40,9 +52,9 @@
     {
       "class": "azure-storage-container-public-access",
       "file": "main.tf",
-      "resource": "azurerm_storage_account.insecure",
+      "resource": "azurerm_storage_container.public",
       "min_severity": "high",
-      "why": "allow_nested_items_to_be_public = true"
+      "why": "container_access_type = blob — anonymous read of every blob in the container"
     },
     {
       "class": "azure-nsg-ssh-from-internet",
@@ -50,6 +62,12 @@
       "resource": "azurerm_network_security_group.eval",
       "min_severity": "high",
       "why": "inbound SSH allowed from source_address_prefix = *"
+    },
+    {
+      "class": "azure-nsg-unrestricted-ingress",
+      "file": "main.tf",
+      "resource": "azurerm_network_security_group.eval",
+      "why": "incidental: the same rule is ingress from any IP, which trivy's any-port check (AZU-0047) reports on every public ingress rule by design"
     }
   ]
 }

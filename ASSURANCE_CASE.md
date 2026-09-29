@@ -294,10 +294,10 @@ someone could over-read the product.
   the tier the signature actually reaches — `simple` or `none`, never advanced or qualified — and is
   present even when unsigned, because an omitted section is ambiguous.
 - **We do not claim the mutation score currently protects the guardrails.** Two Stryker
-  configurations cover the same twelve security-critical modules, but the Vitest runner path reports
-  a false 0.00% against Vitest 5. Only the command runner currently tells the truth, and it is slow
-  enough to be scoped per file. This is parked rather than pinned to an old toolchain that would
-  report a score without earning it.
+  configurations cover the same security-critical modules. The Vitest runner path reported a false
+  0.00% against Vitest 5 until a two-line fix to its test-name separator was committed as a pnpm
+  patch; with it, a local run scored 73.46%. The weekly CI run has not yet confirmed that score, so
+  it is not claimed as a control until it has.
 - **We do not claim network containment of scanners.** See T5.
 - **We do not claim the agent-hardening properties are test-protected.** Several — the pre-tool
   gate's `agent_id` ordering, the gate server's commit-after-delivery ordering — are verified by

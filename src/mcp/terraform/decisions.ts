@@ -7,6 +7,7 @@ import {
   type BlastTier,
   type Concern,
   type ConcernGroup,
+  canonicalTrivyRule,
   SEVERITY_RANK,
   type Severity,
 } from "#app/mcp/terraform/types";
@@ -204,9 +205,9 @@ export function planBatches(groups: ConcernGroup[]): BatchPlan {
 export function ruleDocUrl(concern: Pick<Concern, "rule_id" | "remediation_hint">): string | null {
   const hint = concern.remediation_hint?.trim();
   if (hint && /^https?:\/\//i.test(hint)) return hint;
-  // trivy:AVD-AWS-0088 → https://avd.aquasec.com/misconfig/avd-aws-0088
-  const trivyMatch = concern.rule_id.match(/^trivy:(AVD-[A-Z0-9-]+)$/i);
-  if (trivyMatch) return `https://avd.aquasec.com/misconfig/${trivyMatch[1]!.toLowerCase()}`;
+  // trivy:AVD-AWS-0088 (or trivy ≥0.7x's AWS-0088) → https://avd.aquasec.com/misconfig/avd-aws-0088
+  const trivyMatch = concern.rule_id.match(/^trivy:((?:AVD-)?[A-Z]+-\d+)$/i);
+  if (trivyMatch) return `https://avd.aquasec.com/misconfig/${canonicalTrivyRule(trivyMatch[1]!)}`;
   return null;
 }
 

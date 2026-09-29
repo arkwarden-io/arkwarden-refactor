@@ -23,7 +23,10 @@ import {
   walkFilesBySuffixDetailed,
 } from "#app/mcp/modules";
 import {
+  CONFTEST_CONFIG,
+  conftestSelectsNamespaces,
   DEFAULT_POLICY_DIRS,
+  namespaceArgs,
   PLAN_JSON_NAMES,
   type PolicyResult,
   runConftest,
@@ -756,29 +759,6 @@ function resolveRepoPolicy(
   return null;
 }
 
-const CONFTEST_CONFIG = "conftest.toml";
-
-/**
- * Whether the policy's `conftest.toml` chooses the Rego namespaces itself
- * (a top-level `namespace` or `all-namespaces` key). conftest ranks a flag above
- * its config file, so passing `--all-namespaces` would silently override that
- * choice. A key under a `[table]` header is not conftest's, so it does not count.
- */
-function conftestSelectsNamespaces(conftestCwd: string): boolean {
-  let raw: string;
-  try {
-    raw = readFileSync(join(conftestCwd, CONFTEST_CONFIG), "utf-8");
-  } catch {
-    return false;
-  }
-  for (const line of raw.split(/\r?\n/)) {
-    const t = line.trim();
-    if (t.startsWith("[")) return false;
-    if (/^(["']?)(namespace|all-namespaces)\1\s*=/.test(t)) return true;
-  }
-  return false;
-}
-
 /**
  * A plan JSON a workflow step left in the workspace. One COMMITTED to the
  * repository is refused: a PR could otherwise supply its own "plan" that passes
@@ -907,12 +887,9 @@ export function evaluatePolicyGate(
       };
       repoInconclusive = true;
     } else {
-      // every namespace, not conftest's default `main`: a policy in another
-      // package must not pass by never being evaluated. Unless the policy's own
-      // conftest.toml (the base ref's, on a PR) picks them — then that choice is
-      // the policy, and a pick that matches nothing still tests 0 rules below.
-      const ownNamespaces = conftestSelectsNamespaces(repoPolicy.conftestCwd);
-      if (ownNamespaces) {
+      // the conftest.toml consulted is the base ref's on a PR, and a namespace
+      // pick that matches nothing still tests 0 rules below.
+      if (conftestSelectsNamespaces(repoPolicy.conftestCwd)) {
         notes.push(
           `${CONFTEST_CONFIG} selects which Rego namespaces conftest evaluates — packages outside them are not judged`,
         );
@@ -921,7 +898,7 @@ export function evaluatePolicyGate(
         repoPolicy.conftestCwd,
         repoPolicy.policyDir,
         planPath,
-        ownNamespaces ? [] : ["--all-namespaces"],
+        namespaceArgs(repoPolicy.conftestCwd),
       );
       if (!result.ok) {
         repo = { skipped: result.message };

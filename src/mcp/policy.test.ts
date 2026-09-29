@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PolicyCheckTool, parseConftestOutput } from "#app/mcp/policy";
@@ -234,7 +235,15 @@ describe("PolicyCheckTool", () => {
     expect(text).toContain("tested: 4");
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "conftest",
-      ["test", "--output", "json", "-p", join(CWD, "policy"), join(CWD, "plan.json")],
+      [
+        "test",
+        "--output",
+        "json",
+        "--all-namespaces",
+        "-p",
+        join(CWD, "policy"),
+        join(CWD, "plan.json"),
+      ],
       expect.objectContaining({ cwd: CWD }),
     );
   });
@@ -290,8 +299,21 @@ describe("PolicyCheckTool", () => {
     expect(result.content[0].text).toContain("ok: true");
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "conftest",
-      ["test", "--output", "json", "-p", absPolicy, absTarget],
+      ["test", "--output", "json", "--all-namespaces", "-p", absPolicy, absTarget],
       expect.objectContaining({ cwd: process.cwd() }),
     );
+  });
+
+  it("leaves namespaces to a conftest.toml that picks them, as the policy gate does", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "policy-check-"));
+    try {
+      writeFileSync(join(cwd, "conftest.toml"), 'namespace = ["main"]\n');
+      filesExist(join(cwd, "policy"), join(cwd, "plan.json"));
+      spawnSyncMock.mockReturnValue(spawnResult({ stdout: "[]" }));
+      await runTool(PolicyCheckTool(makeCtx(cwd)), {});
+      expect(spawnSyncMock.mock.calls[0]?.[1]).not.toContain("--all-namespaces");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

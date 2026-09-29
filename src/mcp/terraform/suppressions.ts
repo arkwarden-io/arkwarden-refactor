@@ -5,7 +5,11 @@ import { parse as parseYaml } from "yaml";
 import { CONFIG_FILE, CONFIG_FILE_JSON } from "#app/brand";
 import { parseBlocks } from "#app/mcp/terraform/hcl";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
-import type { Concern, ConcernSuppression } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  type ConcernSuppression,
+  canonicalTrivyRule,
+} from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { readConfigAtBaseRef } from "#app/utils/config/baseRefConfig";
@@ -437,7 +441,11 @@ function ruleMatches(rule: string, concern: Concern): boolean {
   const prefix = `${concern.source.toLowerCase()}:`;
   const bare = ruleId.startsWith(prefix) ? ruleId.slice(prefix.length) : ruleId;
   if (bare === wanted) return true;
-  return ruleId.endsWith(`:${wanted}`);
+  if (ruleId.endsWith(`:${wanted}`)) return true;
+  // a waiver written as AVD-AWS-0088 still names trivy ≥0.7x's AWS-0088, and back
+  if (concern.source !== "trivy") return false;
+  const wantedBare = wanted.startsWith("trivy:") ? wanted.slice("trivy:".length) : wanted;
+  return canonicalTrivyRule(wantedBare) === canonicalTrivyRule(bare);
 }
 
 /**

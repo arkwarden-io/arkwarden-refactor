@@ -20,6 +20,7 @@
  */
 
 import { runScanners } from "#app/mcp/terraform/scanners";
+import { dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
 import { type Concern, dedupe, sortConcerns } from "#app/mcp/terraform/types";
 
 /** One captured finding — a Concern minus remediation_hint, which is doc-link
@@ -79,17 +80,16 @@ export interface EvalReport {
 export async function captureFindings(cwd: string): Promise<EvalCapture> {
   const startedAt = Date.now();
   const outcomes = await runScanners(cwd);
-  const findings = sortConcerns(dedupe(outcomes.flatMap((o) => o.concerns))).map<EvalFinding>(
-    (c) => ({
-      source: c.source,
-      rule_id: c.rule_id,
-      file: c.location.file,
-      line: c.location.line,
-      severity: c.severity,
-      evidence: c.evidence,
-      id: c.id,
-    }),
-  );
+  const concerns = dedupeCrossScanner(dedupe(outcomes.flatMap((o) => o.concerns)));
+  const findings = sortConcerns(concerns).map<EvalFinding>((c) => ({
+    source: c.source,
+    rule_id: c.rule_id,
+    file: c.location.file,
+    line: c.location.line,
+    severity: c.severity,
+    evidence: c.evidence,
+    id: c.id,
+  }));
   return {
     findings,
     ran: outcomes.filter((o) => o.ran).map((o) => o.source),
