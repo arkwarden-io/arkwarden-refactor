@@ -45,6 +45,23 @@ describe("findingTypeOf", () => {
       "checkov|CKV_AWS_18",
     );
   });
+
+  it("keys trivy ≥0.7x's unprefixed id the same as the AVD- form", () => {
+    expect(findingTypeOf(concern({ rule_id: "trivy:AWS-0088" }))).toBe("trivy|AVD-AWS-0088");
+  });
+});
+
+describe("stored patterns under the pre-canonical trivy key", () => {
+  it("migrate on load, so a fix proven under one trivy version matches the other", () => {
+    const stored = coerceLibrary([
+      { finding_type: "trivy|AWS-0088", category: "security", title: "trivy:AWS-0088" },
+    ]);
+    expect(stored[0]?.finding_type).toBe("trivy|AVD-AWS-0088");
+    expect(matchPatternsForConcerns(stored, [concern()])).toHaveLength(1);
+    expect(matchPatternsForConcerns(stored, [concern({ rule_id: "trivy:AWS-0088" })])).toHaveLength(
+      1,
+    );
+  });
 });
 
 describe("captureProvenFix", () => {

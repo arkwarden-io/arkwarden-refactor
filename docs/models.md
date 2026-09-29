@@ -57,7 +57,7 @@ Env vars: `OPENAI_API_KEY`. CLI-managed: `CODEX_AUTH_JSON`.
 | Slug | Display name | Resolves to | OpenRouter route | Notes |
 | ---- | ------------ | ----------- | ---------------- | ----- |
 | `openai/gpt-astra` | GPT Astra | `openai/gpt-6-astra` | `openrouter/openai/gpt-6-astra` | review subagents run on `openai/gpt-sol` |
-| `openai/gpt-sol` | GPT Sol | `openai/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | **preferred** (auto-select pick); review subagents run on `openai/gpt-terra` |
+| `openai/gpt-sol` | GPT Sol | `openai/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | **preferred** (auto-select pick) |
 | `openai/gpt-terra` | GPT Terra | `openai/gpt-5.6-terra` | `openrouter/openai/gpt-5.6-terra` | — |
 | `openai/gpt-luna` | GPT Luna | `openai/gpt-6-luna` | `openrouter/openai/gpt-6-luna` | — |
 | `openai/gpt-pro` | GPT Pro | `openai/gpt-5.5-pro` | `openrouter/openai/gpt-5.5-pro` | review subagents run on `openai/gpt-sol` |
@@ -119,7 +119,7 @@ Env vars: `OPENCODE_API_KEY`.
 | `opencode/claude-sonnet` | Claude Sonnet | `opencode/claude-sonnet-5` | `openrouter/anthropic/claude-sonnet-5` | — |
 | `opencode/claude-haiku` | Claude Haiku | `opencode/claude-haiku-4-5` | `openrouter/anthropic/claude-haiku-4.5` | — |
 | `opencode/gpt-astra` | GPT Astra | `opencode/gpt-6-astra` | `openrouter/openai/gpt-6-astra` | review subagents run on `opencode/gpt-sol` |
-| `opencode/gpt-sol` | GPT Sol | `opencode/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | review subagents run on `opencode/gpt-terra` |
+| `opencode/gpt-sol` | GPT Sol | `opencode/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | — |
 | `opencode/gpt-terra` | GPT Terra | `opencode/gpt-5.6-terra` | `openrouter/openai/gpt-5.6-terra` | — |
 | `opencode/gpt-luna` | GPT Luna | `opencode/gpt-6-luna` | `openrouter/openai/gpt-6-luna` | — |
 | `opencode/gpt-pro` | GPT Pro | `opencode/gpt-5.5-pro` | `openrouter/openai/gpt-5.5-pro` | review subagents run on `opencode/gpt-sol` |
@@ -173,7 +173,7 @@ Env vars: `OPENROUTER_API_KEY`.
 | `openrouter/claude-sonnet` | Claude Sonnet | `openrouter/anthropic/claude-sonnet-5` | `openrouter/anthropic/claude-sonnet-5` | — |
 | `openrouter/claude-haiku` | Claude Haiku | `openrouter/anthropic/claude-haiku-4.5` | `openrouter/anthropic/claude-haiku-4.5` | — |
 | `openrouter/gpt-astra` | GPT Astra | `openrouter/openai/gpt-6-astra` | `openrouter/openai/gpt-6-astra` | review subagents run on `openrouter/gpt-sol` |
-| `openrouter/gpt-sol` | GPT Sol | `openrouter/openai/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | review subagents run on `openrouter/gpt-terra` |
+| `openrouter/gpt-sol` | GPT Sol | `openrouter/openai/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | — |
 | `openrouter/gpt-terra` | GPT Terra | `openrouter/openai/gpt-5.6-terra` | `openrouter/openai/gpt-5.6-terra` | — |
 | `openrouter/gpt-luna` | GPT Luna | `openrouter/openai/gpt-6-luna` | `openrouter/openai/gpt-6-luna` | — |
 | `openrouter/gpt-pro` | GPT Pro | `openrouter/openai/gpt-5.5-pro` | `openrouter/openai/gpt-5.5-pro` | review subagents run on `openrouter/gpt-sol` |
@@ -204,7 +204,7 @@ Env vars: `AI_GATEWAY_API_KEY`.
 | `vercel/claude-sonnet` | Claude Sonnet | `vercel/anthropic/claude-sonnet-5` | — | — |
 | `vercel/claude-haiku` | Claude Haiku | `vercel/anthropic/claude-haiku-4.5` | — | — |
 | `vercel/gpt-astra` | GPT Astra | `vercel/openai/gpt-6-astra` | — | review subagents run on `vercel/gpt-sol` |
-| `vercel/gpt-sol` | GPT Sol | `vercel/openai/gpt-6-sol` | — | review subagents run on `vercel/gpt-terra` |
+| `vercel/gpt-sol` | GPT Sol | `vercel/openai/gpt-6-sol` | — | — |
 | `vercel/gpt-terra` | GPT Terra | `vercel/openai/gpt-5.6-terra` | — | — |
 | `vercel/gpt-luna` | GPT Luna | `vercel/openai/gpt-6-luna` | — | — |
 | `vercel/gemini-pro` | Gemini Pro | `vercel/google/gemini-3.1-pro-preview` | — | — |

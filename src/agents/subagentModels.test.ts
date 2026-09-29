@@ -49,27 +49,19 @@ describe("deriveSubagentModels", () => {
         reviewer: "openai/gpt-6-sol",
       });
     });
-    it("gpt-sol → gpt-terra (direct)", () => {
-      expect(deriveSubagentModels("openai/gpt-6-sol")).toEqual({
-        reviewer: "openai/gpt-5.6-terra",
-      });
-    });
-    it("gpt-sol → gpt-terra (opencode-vendored)", () => {
-      expect(deriveSubagentModels("opencode/gpt-6-sol")).toEqual({
-        reviewer: "opencode/gpt-5.6-terra",
-      });
-    });
     it("gpt-pro → gpt-sol (openrouter)", () => {
       expect(deriveSubagentModels("openrouter/openai/gpt-5.5-pro")).toEqual({
         reviewer: "openrouter/openai/gpt-6-sol",
       });
     });
-    it("gpt-sol → gpt-terra (openrouter)", () => {
-      expect(deriveSubagentModels("openrouter/openai/gpt-6-sol")).toEqual({
-        reviewer: "openrouter/openai/gpt-5.6-terra",
-      });
-    });
-    it("gpt-terra (the subagent target) has no further downshift", () => {
+    // GPT-6 Sol costs less per output token than 5.6 Terra, so it reviews with itself.
+    it.each(["openai/gpt-6-sol", "opencode/gpt-6-sol", "openrouter/openai/gpt-6-sol"])(
+      "gpt-sol has no downshift (%s)",
+      (model) => {
+        expect(deriveSubagentModels(model)).toEqual({ reviewer: undefined });
+      },
+    );
+    it("gpt-terra has no further downshift", () => {
       expect(deriveSubagentModels("openai/gpt-5.6-terra")).toEqual({ reviewer: undefined });
     });
     it("the folded-forward pre-5.6 tiers carry no subagent of their own", () => {

@@ -64,7 +64,19 @@ export interface ProvenFixPattern {
  *  `concernKeyOf`, which folds in the file). Two instances of the same rule in
  *  different files/repos share this key — the reuse unit. */
 export function findingTypeOf(c: Pick<Concern, "source" | "rule_id">): string {
-  return `${c.source}|${bareRuleOf(c.source, c.rule_id)}`;
+  return canonicalFindingType(`${c.source}|${bareRuleOf(c.source, c.rule_id)}`);
+}
+
+/**
+ * One key per trivy check. Trivy ≥0.7x reports `AWS-0088` where earlier releases
+ * said `AVD-AWS-0088`; both become the documented `trivy|AVD-AWS-0088`, so a fix
+ * proven under one trivy version is offered under the other. Applied to stored
+ * patterns as they load, which migrates old keys on read. The Cloud folds keys
+ * the same way at ingest (`canonicalFindingType` in its report-ingest).
+ */
+function canonicalFindingType(findingType: string): string {
+  const match = /^trivy\|(?:avd-)?([a-z]+-\d+)$/i.exec(findingType);
+  return match ? `trivy|AVD-${match[1]!.toUpperCase()}` : findingType;
 }
 
 // `unknown` on purpose: the guard (`isProvenFixPattern`) only type-checks the
@@ -86,6 +98,7 @@ function capPattern(p: ProvenFixPattern): ProvenFixPattern {
   const { last_proven, ...rest } = p;
   return {
     ...rest,
+    finding_type: canonicalFindingType(p.finding_type),
     description: cap(p.description, MAX_DESCRIPTION),
     remediation_hint: cap(p.remediation_hint, MAX_DESCRIPTION),
     before_example: cap(p.before_example, MAX_BEFORE_EXAMPLE),
