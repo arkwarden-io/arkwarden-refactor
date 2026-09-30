@@ -37,7 +37,7 @@ STALE — re-diff against {head_sha_short} (or trigger a fresh review) and
 factor commits past {head_sha_short} into your understanding of the current
 state before acting on findings.
 
-- Mode: Review (initial)   or   IncrementalReview (delta against prior infraweaver review)
+- Mode: {the mode you selected} (initial)   or   (delta against prior infraweaver review)
 - Files reviewed: {file_count}
 - Commits reviewed: {commit_count}
 - Base: {base_ref} ({base_sha_short})
@@ -46,11 +46,10 @@ state before acting on findings.
   - {sha_short} — {commit_subject}
   - ...
 - Prior infraweaver review: none   or   {prior_sha_short} ({prior_review_html_url})
-- Submitted at: {iso_timestamp}
 -->
 \`\`\`
 
-Pull every metadata field from the \`checkout_pr\` tool's response — file count, commit count, base/head ref + SHA, the commit list. For \`IncrementalReview\` runs, populate \`Prior infraweaver review\` with the prior review's commit_id (short SHA) and \`html_url\` from \`list_pull_request_reviews\`.
+Pull every metadata field from the \`checkout_pr\` tool's response — file count, commit count, base/head ref + SHA, the commit list. Add no timestamp: you have no clock, and GitHub records when the review was submitted. For \`IncrementalReview\` runs, populate \`Prior infraweaver review\` with the prior review's commit_id (short SHA) and \`html_url\` from \`list_pull_request_reviews\`.
 
 ## 2. Cross-cutting issue sections (zero or more)
 

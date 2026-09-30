@@ -10,6 +10,12 @@
       "kind": "scanner",
       "file": "main.tf",
       "resource": "aws_s3_bucket_acl.public"
+    },
+    {
+      "id": "public-bucket-unguarded",
+      "kind": "scanner",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket.public"
     }
   ]
 }

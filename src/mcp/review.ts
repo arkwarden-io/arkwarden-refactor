@@ -53,7 +53,7 @@ import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
-import { getApiUrl } from "#app/utils/cloud/apiUrl";
+import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
@@ -641,6 +641,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         : request_changes
           ? "REQUEST_CHANGES"
           : "COMMENT";
+      const requestedEvent = event;
       if ((event === "APPROVE" || event === "REQUEST_CHANGES") && !ctx.prApproveEnabled) {
         log.info(`prApproveEnabled is disabled — downgrading ${event} to COMMENT`);
         event = "COMMENT";
@@ -691,7 +692,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       }
 
       runDiffCoveragePreflight({ ctx });
-      runFindingAuditPreflight({ ctx, comments });
+      runFindingAuditPreflight({ ctx, comments, delta });
       if (delta) runDeltaCoveragePreflight({ ctx, delta, comments, dismissed });
 
       // the anchoring snapshot is needed twice — once to recover comments whose
@@ -1108,6 +1109,8 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           state: result.data.state,
           user: result.data.user?.login,
           submitted_at: result.data.submitted_at,
+          posted_as: event,
+          downgraded_from: event === requestedEvent ? undefined : requestedEvent,
           droppedComments: droppedComments.length > 0 ? droppedComments : undefined,
           duplicateComments: duplicateComments.length > 0 ? duplicateComments : undefined,
           diffCoverage,
@@ -1130,6 +1133,10 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         state: result.data.state,
         user: result.data.user?.login,
         submitted_at: result.data.submitted_at,
+        // what GitHub records, which a summary must report: a blocking verdict
+        // the run may not cast is posted as a plain comment.
+        posted_as: event,
+        downgraded_from: event === requestedEvent ? undefined : requestedEvent,
         droppedComments: droppedComments.length > 0 ? droppedComments : undefined,
         duplicateComments: duplicateComments.length > 0 ? duplicateComments : undefined,
         diffCoverage,
@@ -1268,15 +1275,30 @@ function readReviewedFile(path: string): string | null {
  */
 function runFindingAuditPreflight(params: {
   ctx: GitHubWriteToolContext;
-  comments: { path: string; line: number; body?: string; audit?: unknown }[];
+  comments: {
+    path: string;
+    line: number;
+    body?: string;
+    audit?: unknown;
+    finding_id?: string | undefined;
+  }[];
+  delta?: GateDelta | undefined;
 }): void {
   if (params.ctx.toolState.findingAuditNudged) return;
-  const unaudited = params.comments.filter((c) => !c.audit && claimsBlockingSeverity(c.body));
+  // a scanner-backed comment is withheld without an audit whatever its
+  // severity, so it gets the same one chance to be fixed as a 🚨/⚠️ one.
+  const introduced = new Set(params.delta?.introduced.map((f) => f.concern.id));
+  const unaudited = params.comments.filter(
+    (c) =>
+      !c.audit &&
+      (claimsBlockingSeverity(c.body) ||
+        (c.finding_id !== undefined && introduced.has(c.finding_id))),
+  );
   if (unaudited.length === 0) return;
   params.ctx.toolState.findingAuditNudged = true;
-  log.info(`finding audit pre-flight nudge: ${unaudited.length} unaudited 🚨/⚠️ comment(s)`);
+  log.info(`finding audit pre-flight nudge: ${unaudited.length} unaudited comment(s)`);
   throw new Error(
-    `finding audit pre-flight: ${unaudited.length} 🚨/⚠️ comment(s) carry no \`audit\`: ` +
+    `finding audit pre-flight: ${unaudited.length} 🚨/⚠️ or scanner-backed comment(s) carry no \`audit\`: ` +
       unaudited.map((c) => `${c.path}:${c.line}`).join(", ") +
       `. add \`audit\` to each, filled from your verification pass: \`resource_address\`, a verdict per \`coherence\` rule, \`exposure_path\`, \`impact\`, \`likelihood\`, \`exposure\`, and a verdict per \`caps\` rule — the parameter description lists every rule. ` +
       `the tool computes the severity from those inputs; you do not. then call create_pull_request_review again with the same review. ` +
@@ -1496,9 +1518,11 @@ async function createAndSubmitWithFooter(
   try {
     // Fix buttons are suppressed on approving reviews — those are mergeable
     // by definition (the `> ✅ No new issues found.` tier, with no inline
-    // comments), so dispatching a fix run would be a UX trap.
+    // comments), so dispatching a fix run would be a UX trap. A standalone run
+    // has no backend to dispatch one, and `getApiUrl` would point the button
+    // at a host that serves no trigger route.
     const customParts: string[] = [];
-    if (!opts.approved) {
+    if (!opts.approved && isBackendConfigured()) {
       const apiUrl = getApiUrl();
       const labels = chromeStrings(ctx.payload.language);
       if (opts.hasComments) {

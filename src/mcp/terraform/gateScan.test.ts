@@ -246,6 +246,26 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(session.gateConcerns).toHaveLength(2);
   });
 
+  it("removes the init artefacts it left in the checkout, and only those", async () => {
+    // a dirty tree blocks checkout_pr, so the agent's first step would fail.
+    const { cwd, baseSha, headSha } = prRepo();
+    mkdirSync(join(cwd, "keep"));
+    writeFileSync(join(cwd, "keep/.terraform.lock.hcl"), "# the author's own\n");
+    const head = bucketScanner();
+    const initing: ScanScanners = {
+      ...head,
+      runScannersCached: async (dir, opts) => {
+        mkdirSync(join(dir, "infra/.terraform/providers"), { recursive: true });
+        writeFileSync(join(dir, "infra/.terraform.lock.hcl"), "# init\n");
+        return head.runScannersCached(dir, opts);
+      },
+    };
+    await captureGateScan(makeCtx(cwd), initing, { baseSha, headSha });
+    expect(git(cwd, "status", "--porcelain", "--untracked-files=all")).toBe(
+      "?? keep/.terraform.lock.hcl",
+    );
+  });
+
   it("scans the base only for a review", async () => {
     const { cwd } = prRepo();
     const ctx = makeCtx(cwd);

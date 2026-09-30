@@ -49,6 +49,11 @@ const initedDirs = new Set<string>();
  * `-input=false` keeps it non-interactive. Network-dependent and best-effort: if
  * it fails (offline, private module, etc.) validate still runs, just shallow.
  */
+/** Forget every init, so the next validate re-runs it — after its artefacts were removed. */
+export function resetTerraformInitCache(): void {
+  initedDirs.clear();
+}
+
 function ensureTerraformInit(cwd: string, extraEnv?: Record<string, string>): void {
   if (initedDirs.has(cwd)) return;
   // `extraEnv` carries the optional module-fetch credential so init can

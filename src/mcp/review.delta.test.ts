@@ -185,6 +185,54 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     });
   });
 
+  it("nudges an unaudited scanner-backed comment of any severity before withholding it", async () => {
+    // an ℹ️ scanner comment is withheld without an audit too, so it must get the
+    // same chance to be fixed as a 🚨/⚠️ one — otherwise it vanishes silently.
+    const { run, posted } = setup();
+    const params = {
+      comments: [{ path: "main.tf", line: 2, body: "ℹ️ not encrypted", finding_id: LOGS.id }],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    };
+    await expect(run(params)).rejects.toThrow(/finding audit pre-flight: 1 .*main\.tf:2/);
+    await run({ ...params, comments: [{ ...params.comments[0], audit }] });
+    expect(posted()?.map((c) => c.line)).toEqual([2]);
+  });
+
+  it("says what it posted when a blocking verdict was downgraded", async () => {
+    // the agent's summary otherwise reports the verdict it asked for.
+    const { run } = setup();
+    const result = await run({
+      request_changes: true,
+      comments: [
+        { path: "main.tf", line: 2, body: "🚨 not encrypted", finding_id: LOGS.id, audit },
+      ],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    });
+    expect(result).toMatchObject({ posted_as: "COMMENT", downgraded_from: "REQUEST_CHANGES" });
+  });
+
+  it("offers fix links only when a backend is configured to serve them", async () => {
+    const params = {
+      comments: [
+        { path: "main.tf", line: 2, body: "🚨 not encrypted", finding_id: LOGS.id, audit },
+      ],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    };
+    try {
+      vi.stubEnv("API_URL", "");
+      const standalone = setup();
+      await standalone.run(params);
+      expect(standalone.body()).not.toContain("/trigger/");
+
+      vi.stubEnv("API_URL", "https://api.infraweaver.io");
+      const hosted = setup();
+      await hosted.run(params);
+      expect(hosted.body()).toContain("https://api.infraweaver.io/trigger/octo/repo/5?action=fix");
+    } finally {
+      vi.stubEnv("API_URL", "");
+    }
+  });
+
   it("offers only a proven suggestion as committable", async () => {
     vi.mocked(proveSuggestions).mockResolvedValueOnce([
       {

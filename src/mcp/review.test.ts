@@ -842,12 +842,14 @@ describe("CreatePullRequestReviewTool", () => {
       octokit: { rest: { pulls: { createReview, submitReview } } },
     });
 
+    // the Fix footer needs a backend to dispatch the run
+    vi.stubEnv("API_URL", "https://api.infraweaver.io");
     const result = await runTool(CreatePullRequestReviewTool(ctx), {
       pull_number: 5,
       commit_id: FULL_SHA,
       request_changes: true,
       body: "this must be fixed before merge",
-    });
+    }).finally(() => vi.stubEnv("API_URL", ""));
     expect(result).toMatchObject({ success: true, reviewId: 71 });
     const submitted = submitReview.mock.calls[0]?.[0] as {
       event: string;
@@ -965,7 +967,7 @@ describe("CreatePullRequestReviewTool", () => {
         comments: [{ path: "src/foo.ts", line: 11, body: "🚨 unverified claim" }],
       };
       await expect(runTool(CreatePullRequestReviewTool(ctx), params)).rejects.toThrow(
-        /finding audit pre-flight: 1 🚨\/⚠️ comment\(s\) carry no `audit`/,
+        /finding audit pre-flight: 1 🚨\/⚠️ or scanner-backed comment\(s\) carry no `audit`/,
       );
       expect(createReview).not.toHaveBeenCalled();
 
@@ -1674,10 +1676,12 @@ describe("CreatePullRequestReviewTool", () => {
       octokit: { rest: { pulls } },
     });
 
+    // the Fix footer needs a backend to dispatch the run
+    vi.stubEnv("API_URL", "https://api.infraweaver.io");
     const result = await runTool(CreatePullRequestReviewTool(ctx), {
       pull_number: 5,
       body: "> ℹ️ Found two issues.",
-    });
+    }).finally(() => vi.stubEnv("API_URL", ""));
 
     expect(result).toMatchObject({ success: true, reviewId: 7 });
     // pending draft created WITHOUT the event…

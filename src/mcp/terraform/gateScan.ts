@@ -5,8 +5,6 @@ import { walkTfFiles } from "#app/mcp/modules";
 import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { annotateConcerns } from "#app/mcp/terraform/concernResult";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
-import { runScannersCached } from "#app/mcp/terraform/scannerCache";
-import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import {
   computeScanDelta,
   declaredAddresses,
@@ -14,6 +12,8 @@ import {
   type MovedBlock,
   parseMovedBlocks,
 } from "#app/mcp/terraform/scanDelta";
+import { runScannersCached } from "#app/mcp/terraform/scannerCache";
+import { changedTerraformFiles, resetTerraformInitCache } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { run } from "#app/mcp/terraform/subprocess";
 import { inChangedFiles, type ScanScanners } from "#app/mcp/terraform/tools/scan";
@@ -167,6 +167,55 @@ export async function captureGateScan(
   ctx: LocalToolContext,
   scanners: ScanScanners = realScanners,
   review?: Pick<PullRequestRunContext, "baseSha" | "headSha">,
+): Promise<void> {
+  const checkout = ctx.payload.cwd ?? process.cwd();
+  const untrackedBefore = untrackedInitArtefacts(checkout);
+  try {
+    await captureGateScanInner(ctx, scanners, review);
+  } finally {
+    removeNewInitArtefacts(checkout, untrackedBefore);
+  }
+}
+
+const INIT_ARTEFACTS = new Set([".terraform", ".terraform.lock.hcl"]);
+
+/**
+ * `terraform init` output git neither tracks nor ignores, as repo-relative
+ * paths; null outside a git checkout.
+ */
+function untrackedInitArtefacts(cwd: string): Set<string> | null {
+  const r = run("git", ["status", "--porcelain=v1", "-z", "--untracked-files=normal"], cwd);
+  if (r.status !== 0) return null;
+  return new Set(
+    r.stdout
+      .split("\0")
+      .filter((e) => e.startsWith("?? "))
+      .map((e) => e.slice(3))
+      .filter((p) => INIT_ARTEFACTS.has(posix.basename(p.replace(/\/$/, "")))),
+  );
+}
+
+/**
+ * Remove the init artefacts the gate scan left in the checkout. Validate inits
+ * every root in place, and a checkout that is dirty before the agent starts
+ * makes `checkout_pr` refuse; what was there before the scan is left alone.
+ */
+function removeNewInitArtefacts(cwd: string, before: Set<string> | null): void {
+  if (!before) return;
+  const top = run("git", ["rev-parse", "--show-toplevel"], cwd).stdout.trim();
+  const created = [...(untrackedInitArtefacts(cwd) ?? [])].filter((p) => !before.has(p));
+  if (!top || created.length === 0) return;
+  for (const p of created) rmSync(join(top, p), { recursive: true, force: true });
+  resetTerraformInitCache();
+  log.info(
+    `» findings gate: removed ${created.length} terraform init artefact(s) from the checkout`,
+  );
+}
+
+async function captureGateScanInner(
+  ctx: LocalToolContext,
+  scanners: ScanScanners,
+  review: Pick<PullRequestRunContext, "baseSha" | "headSha"> | undefined,
 ): Promise<void> {
   try {
     const concerns = await runGateScan(ctx, scanners);

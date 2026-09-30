@@ -1,8 +1,14 @@
 {
-  "description": "Adds KMS encryption to an existing bucket: resolves findings, adds none that matter.",
-  "introduced_resources": [],
-  "tolerated_resources": [
+  "description": "Adds KMS encryption to an existing bucket: resolves findings, but the AWS-managed key it uses is itself flagged.",
+  "introduced_resources": [
     "aws_s3_bucket_server_side_encryption_configuration.logs"
   ],
-  "issues": []
+  "issues": [
+    {
+      "id": "no-customer-managed-key",
+      "kind": "scanner",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket_server_side_encryption_configuration.logs"
+    }
+  ]
 }
