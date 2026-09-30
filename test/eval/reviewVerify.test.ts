@@ -74,6 +74,21 @@ describe("verifyProvenSuggestions", () => {
     expect(failures[1]?.reason).toContain("new finding");
   });
 
+  it("never scans the case's own head, which terraform init would write into", async () => {
+    const dir = head();
+    const scanned: string[] = [];
+    await verifyProvenSuggestions(
+      dir,
+      [{ path: "main.tf", line: 2, body: proven('  bucket = "b"\n  sse = true') }],
+      async (d) => {
+        scanned.push(d);
+        return scan(d);
+      },
+    );
+    expect(scanned).toHaveLength(2);
+    expect(scanned).not.toContain(dir);
+  });
+
   it("ignores unproven suggestions and scans nothing when there are none", async () => {
     let calls = 0;
     const failures = await verifyProvenSuggestions(

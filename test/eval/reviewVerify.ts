@@ -37,7 +37,16 @@ export async function verifyProvenSuggestions(
     c.body.includes("Proven by re-scan") ? [{ c, i }] : [],
   );
   if (proven.length === 0) return failures;
-  const before = await scan(headDir);
+  // scanned from a copy: `terraform init` writes providers into the tree it
+  // runs in, and the head is a committed case.
+  const pristine = mkdtempSync(join(tmpdir(), "iw-review-verify-"));
+  let before: Concern[];
+  try {
+    cpSync(headDir, pristine, { recursive: true });
+    before = await scan(pristine);
+  } finally {
+    rmSync(pristine, { recursive: true, force: true });
+  }
   for (const { c, i } of proven) {
     const text = SUGGESTION.exec(c.body)?.[1];
     const rule = RULE.exec(c.body)?.[1];
