@@ -92,6 +92,18 @@ const dirOf = (file: string): string => {
 
 const ruleKey = (c: Concern): string => `${c.source}|${bareRuleOf(c.source, c.rule_id)}`;
 
+const keyOf = (c: Concern, address: string | null): string =>
+  `${ruleKey(c)}|${dirOf(c.location.file)}|${address ?? `file:${c.location.file}`}`;
+
+/**
+ * The identity the delta matches a finding on, as it stands in the head. Stable
+ * across pushes that leave the finding in place, so a review comment can carry
+ * it and a later review can tell whether that finding is still introduced.
+ */
+export function findingKey(f: DeltaFinding): string {
+  return keyOf(f.concern, f.address);
+}
+
 export function computeScanDelta(input: ScanDeltaInput): ScanDelta {
   const locate = (read: ReadRepoFile) => {
     const files = new Map<string, string | null>();
@@ -119,9 +131,6 @@ export function computeScanDelta(input: ScanDeltaInput): ScanDelta {
     }
     return current;
   };
-
-  const keyOf = (c: Concern, address: string | null) =>
-    `${ruleKey(c)}|${dirOf(c.location.file)}|${address ?? `file:${c.location.file}`}`;
 
   const group = (concerns: Concern[], address: (c: Concern) => string | null) => {
     const byKey = new Map<string, DeltaFinding[]>();

@@ -1,0 +1,68 @@
+/**
+ * The hidden marker every inline comment of a customer-PR review carries.
+ *
+ * A later run reads it back: the re-review resolves the thread of a finding the
+ * PR no longer introduces, and `@infraweaver apply` commits only suggestions a
+ * re-scan proved. The marker is what makes the engine's own comments
+ * recognisable at all when it posts with the workflow token, as
+ * `github-actions[bot]` — a login every workflow in the repo shares.
+ *
+ * Trust: a marker is honoured only on a comment a Bot account wrote. A person
+ * who pastes one into their own comment gains nothing; another bot able to post
+ * review comments already holds write access to the repository.
+ */
+import { PRODUCT_SLUG } from "#app/brand";
+import { isInfraweaver } from "#app/utils/config/payload";
+
+export type CommentMarker =
+  | { kind: "finding"; key: string; proven: boolean }
+  | { kind: "judgement" };
+
+const PREFIX = `${PRODUCT_SLUG}:`;
+const MARKER = new RegExp(`<!-- ${PREFIX}(finding|judgement)((?: [a-z]+=[^\\s]*)*) -->`);
+
+// `-` is encoded too: `--` inside an HTML comment is not allowed to appear.
+const enc = (s: string): string => encodeURIComponent(s).replace(/-/g, "%2D");
+
+export function renderCommentMarker(marker: CommentMarker): string {
+  if (marker.kind === "judgement") return `<!-- ${PREFIX}judgement -->`;
+  return `<!-- ${PREFIX}finding key=${enc(marker.key)}${marker.proven ? " proven=1" : ""} -->`;
+}
+
+export function parseCommentMarker(body: string | null | undefined): CommentMarker | null {
+  const m = body ? MARKER.exec(body) : null;
+  if (!m) return null;
+  if (m[1] === "judgement") return { kind: "judgement" };
+  const fields = new Map(
+    (m[2] ?? "")
+      .trim()
+      .split(" ")
+      .filter(Boolean)
+      .map((pair) => {
+        const eq = pair.indexOf("=");
+        return [pair.slice(0, eq), pair.slice(eq + 1)] as const;
+      }),
+  );
+  const raw = fields.get("key");
+  if (!raw) return null;
+  try {
+    return { kind: "finding", key: decodeURIComponent(raw), proven: fields.get("proven") === "1" };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A review comment the engine wrote: by the Infraweaver app, or by any Bot
+ * account when it carries the marker (the workflow-token path).
+ */
+export function isOwnReviewComment(
+  author:
+    | { login?: string | null | undefined; type?: string | null | undefined }
+    | null
+    | undefined,
+  body: string | null | undefined,
+): boolean {
+  if (isInfraweaver(author?.login)) return true;
+  return author?.type === "Bot" && parseCommentMarker(body) !== null;
+}

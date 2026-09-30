@@ -1,11 +1,18 @@
 # Example: TerraformCodeReview — an automated, *.tf-only review on every human PR.
 #
 # A lighter counterpart to the generic Review mode, scoped to the Terraform in a
-# pull request: it flags security misconfig, state-destroying edits, version-pin
-# drift, and module-hygiene issues, then submits ONE PR review. It is READ-ONLY —
-# it never edits files, commits, pushes, or opens a PR; the review is the only
-# output. Pin `mode: terraformcodereview` so the run uses Infraweaver's engine-owned
-# review standard (a free-form `prompt` is ignored for this vetted mode).
+# pull request. The engine scans the PR's base and head, and the review comments
+# only on what the PR INTRODUCED: security misconfig, state-destroying edits,
+# version-pin drift, module hygiene. Each review opens with a verdict — whether
+# the PR blocks merge, and what to do next — and a suggestion the engine proved
+# by re-scan can be committed with `@infraweaver apply` (see
+# terraform-code-review-apply.yml). The review itself never edits files, commits,
+# pushes, or opens a PR.
+#
+# To make it a merge gate, mark the job's check ("Infraweaver review") as
+# required in branch protection. The workflow deliberately has no `paths:`
+# filter: a required check that never runs holds the PR forever. A PR that
+# changes no Terraform is skipped in seconds and passes.
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
@@ -14,15 +21,12 @@ name: infraweaver-terraform-code-review
 
 on:
   pull_request:
-    # Only review when Terraform actually changes (*.tf does NOT match *.tf.json).
-    paths:
-      - "**/*.tf"
-      - "**/*.tfvars"
-      - "**/*.tf.json"
-      - "**/*.tfvars.json"
+    types: [opened, reopened, synchronize, ready_for_review]
 
-# Least privilege: read the code, write the PR review. No contents:write — the
-# review mode never commits, pushes, or opens a PR.
+# Least privilege: read the code, write the PR review. The review never commits.
+# Grant `contents: write` only if you want the review to resolve the threads of
+# findings a later push fixed — GitHub requires it for that one call; without it
+# the review says which threads are fixed and leaves them to you.
 permissions:
   contents: read
   pull-requests: write # submit the review + inline comments
@@ -33,6 +37,7 @@ concurrency:
 
 jobs:
   review:
+    name: Infraweaver review # the check to mark as required
     runs-on: ubuntu-latest
     # Read-only review: opens no PR, so it never needs the 90-min ceiling the
     # PR-opening modes get. 30 min caps a wedged run well above a normal review.
@@ -41,17 +46,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          fetch-depth: 0 # full history so the PR diff resolves against the base
+          fetch-depth: 0 # the base is scanned too, so the full history is needed
           persist-credentials: false # the action does its own scoped git auth
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
+      # Without the scanners there is no scan delta to review — only the model's
+      # own reading.
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
+          version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+      - run: pipx install checkov
 
       - name: Infraweaver Terraform code review
+        id: review
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
         env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The gate: fail the check when the PR introduces a finding at or above
+      # `severity_threshold`, or one on a `required_controls` control. A crashed
+      # run fails the check on its own, so the gate fails closed.
+      - name: Enforce the findings gate
+        if: steps.review.outputs.findings-gate == 'fail'
+        run: |
+          echo "::error title=Infraweaver gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} finding(s) the gate fails on — see the review."
+          exit 1

@@ -216,6 +216,12 @@ export async function finalizeWithoutAgent(input: {
   toolState: ToolState;
   requiredControls: string[];
   summary: string;
+  /**
+   * The PR changes no Terraform, so it introduces nothing the gate could fail
+   * on. Said out loud as a `pass`, not left unset: a required check that waits
+   * for this output would otherwise hold every docs-only PR forever.
+   */
+  noTerraformChanged?: boolean;
 }): Promise<void> {
   try {
     await writeSummary(input.summary);
@@ -223,6 +229,10 @@ export async function finalizeWithoutAgent(input: {
     log.debug(`job summary write failed: ${error}`);
   }
   await emitGateOutputs(input.toolState, input.requiredControls);
+  if (input.noTerraformChanged && !scanSessionOf(input.toolState).gateConcerns) {
+    core.setOutput("findings-new-count", "0");
+    core.setOutput("findings-gate", "pass");
+  }
 }
 
 /** runs whose gate outputs were already emitted — a throw after the success

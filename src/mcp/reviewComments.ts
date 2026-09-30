@@ -6,9 +6,9 @@ import type { Octokit } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import type { ThreadSpan } from "#app/mcp/reviewDedup";
+import { type CommentMarker, isOwnReviewComment, parseCommentMarker } from "#app/mcp/reviewMarkers";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
-import { isInfraweaver } from "#app/utils/config/payload";
 import { getTempDir } from "#app/utils/env";
 import { resolveBodyAssets } from "#app/utils/github/body";
 import { stripExistingFooter } from "#app/utils/github/buildInfraweaverFooter";
@@ -93,13 +93,14 @@ query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
       reviewThreads(first: 100, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {
+          id
           isResolved
           isOutdated
           path
           line
           startLine
           diffSide
-          comments(first: 1) { nodes { author { login } } }
+          comments(first: 1) { nodes { databaseId body author { login __typename } } }
         }
       }
     }
@@ -114,6 +115,7 @@ export type OutstandingThreadsResponse = {
         pageInfo: { hasNextPage: boolean; endCursor: string | null };
         nodes:
           | ({
+              id?: string;
               isResolved: boolean;
               isOutdated?: boolean;
               path?: string;
@@ -121,7 +123,13 @@ export type OutstandingThreadsResponse = {
               startLine?: number | null;
               diffSide?: "LEFT" | "RIGHT";
               comments: {
-                nodes: ({ author: { login: string } | null } | null)[] | null;
+                nodes:
+                  | ({
+                      databaseId?: number | null;
+                      body?: string | null;
+                      author: { login: string; __typename?: string } | null;
+                    } | null)[]
+                  | null;
               } | null;
             } | null)[]
           | null;
@@ -134,6 +142,12 @@ export type OpenInfraweaverThread = {
   isOutdated: boolean;
   /** anchor span on the current diff — absent for an outdated thread */
   span?: ThreadSpan;
+  /** the thread's GraphQL node id, for resolving it */
+  id?: string;
+  /** the root comment's REST id, for replying in the thread */
+  rootCommentId?: number;
+  /** the marker the root comment carries, when the engine wrote one */
+  marker?: CommentMarker;
 };
 
 /**
@@ -179,8 +193,15 @@ export async function listOpenInfraweaverThreads(input: {
     for (const thread of conn?.nodes ?? []) {
       if (!thread || thread.isResolved) continue;
       const root = thread.comments?.nodes?.find((c) => c != null);
-      if (!root || !isInfraweaver(root.author?.login)) continue;
+      const author = root?.author
+        ? { login: root.author.login, type: root.author.__typename }
+        : null;
+      if (!root || !isOwnReviewComment(author, root.body)) continue;
       const entry: OpenInfraweaverThread = { isOutdated: thread.isOutdated === true };
+      if (thread.id) entry.id = thread.id;
+      if (typeof root.databaseId === "number") entry.rootCommentId = root.databaseId;
+      const marker = parseCommentMarker(root.body);
+      if (marker) entry.marker = marker;
       // a thread with no current `line` has no comparable span — outdated, or a
       // file-level comment. counted, never matched against.
       if (!entry.isOutdated && thread.path && thread.line != null) {
@@ -985,7 +1006,7 @@ export function ListPullRequestReviewsTool(ctx: GitHubToolContext) {
   });
 }
 
-const RESOLVE_REVIEW_THREAD_MUTATION = `
+export const RESOLVE_REVIEW_THREAD_MUTATION = `
 mutation($threadId: ID!) {
   resolveReviewThread(input: {threadId: $threadId}) {
     thread {

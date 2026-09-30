@@ -5,11 +5,13 @@ import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { buildConcern } from "#app/mcp/terraform/types";
 import {
   classifyReviewEntry,
+  findReviewOfHead,
   isReviewedTerraformFile,
   runReviewWithoutAgent,
 } from "#app/phases/reviewEntry";
 import type { ToolState } from "#app/toolState";
 import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { finalizeWithoutAgent } from "#app/utils/run/runLifecycle";
 
@@ -27,11 +29,23 @@ const PR: PullRequestRunContext = {
   baseRef: "main",
 };
 
-const payload = (pr: Partial<PullRequestRunContext> | undefined, mode = "TerraformCodeReview") =>
-  ({ mode, cwd: "/repo", pullRequest: pr && { ...PR, ...pr } }) as Pick<
+const payload = (
+  pr: Partial<PullRequestRunContext> | undefined,
+  mode = "TerraformCodeReview",
+  prComment?: PrCommentRunContext,
+) =>
+  ({ mode, cwd: "/repo", pullRequest: pr && { ...PR, ...pr }, prComment }) as Pick<
     ResolvedPayload,
-    "mode" | "pullRequest" | "cwd"
+    "mode" | "pullRequest" | "prComment" | "cwd"
   >;
+
+const COMMENT: PrCommentRunContext = {
+  number: 42,
+  commentId: 7,
+  body: "@infraweaver apply",
+  author: "dev",
+  association: "MEMBER",
+};
 
 describe("classifyReviewEntry", () => {
   const tf = () => ["infra/main.tf", "README.md"];
@@ -61,6 +75,16 @@ describe("classifyReviewEntry", () => {
 
   it("scans a fork without a model", () => {
     expect(classifyReviewEntry(payload({ fork: true }), tf).kind).toBe("scan-only");
+  });
+
+  it("routes an apply comment to the apply, and any other comment nowhere", () => {
+    expect(classifyReviewEntry(payload(undefined, undefined, COMMENT), tf)).toEqual({
+      kind: "apply",
+      comment: COMMENT,
+    });
+    const chat = { ...COMMENT, body: "thanks for the review" };
+    expect(classifyReviewEntry(payload(undefined, undefined, chat), tf).kind).toBe("none");
+    expect(classifyReviewEntry(payload(undefined, "Remediate", COMMENT), tf).kind).toBe("none");
   });
 
   it("leaves every other run alone", () => {
@@ -106,7 +130,18 @@ describe("runReviewWithoutAgent", () => {
     expect(finalizeWithoutAgent).toHaveBeenCalledWith(
       expect.objectContaining({
         summary: expect.stringContaining("Not reviewed: the pull request is a draft"),
+        noTerraformChanged: false,
       }),
+    );
+  });
+
+  it("a PR with no Terraform tells the gate it passes; a draft does not", async () => {
+    const docs = classifyReviewEntry(payload({}), () => ["README.md"]);
+    expect(docs).toMatchObject({ kind: "skip", noTerraform: true });
+    if (docs.kind !== "skip") throw new Error("expected a skip");
+    await runReviewWithoutAgent(docs, input());
+    expect(finalizeWithoutAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ noTerraformChanged: true }),
     );
   });
 
@@ -154,5 +189,33 @@ describe("runReviewWithoutAgent", () => {
     await runReviewWithoutAgent({ kind: "scan-only", pr: { ...PR, fork: true } }, input());
     const summary = vi.mocked(finalizeWithoutAgent).mock.calls[0]?.[0].summary ?? "";
     expect(summary).toContain("The base could not be scanned");
+  });
+});
+
+describe("findReviewOfHead", () => {
+  const octokit = (reviews: unknown[]) =>
+    ({ paginate: vi.fn(async () => reviews), rest: { pulls: { listReviews: vi.fn() } } }) as never;
+  const review = (over: Record<string, unknown>) => ({
+    commit_id: PR.headSha,
+    user: { login: "github-actions[bot]", type: "Bot" },
+    body: "**✅ Passes the gate**\n\n<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->",
+    html_url: "https://github.test/r/1",
+    ...over,
+  });
+  const find = (reviews: unknown[]) =>
+    findReviewOfHead({ octokit: octokit(reviews), owner: "o", name: "r", pr: PR });
+
+  it("finds the engine's review of this exact head", async () => {
+    expect(await find([review({})])).toBe("https://github.test/r/1");
+  });
+
+  it("ignores a thread reply's empty review, an older commit, and a person's review", async () => {
+    expect(
+      await find([
+        review({ body: "" }),
+        review({ commit_id: "9".repeat(40) }),
+        review({ user: { login: "dev", type: "User" } }),
+      ]),
+    ).toBeUndefined();
   });
 });

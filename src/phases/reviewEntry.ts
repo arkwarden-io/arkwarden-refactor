@@ -1,3 +1,4 @@
+import type { Octokit } from "@octokit/rest";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
@@ -8,13 +9,16 @@ import { isTerraformFile } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { ResolvedPayload } from "#app/utils/config/payload";
+import { isApplyCommand } from "#app/utils/github/applyCommand";
+import { INFRAWEAVER_DIVIDER } from "#app/utils/github/buildInfraweaverFooter";
+import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import type { MainResult } from "#app/utils/run/run";
 import { finalizeWithoutAgent } from "#app/utils/run/runLifecycle";
 import { createTempDirectory } from "#app/utils/setup/setup";
 
 /** The mode that reviews a human's Terraform pull request. */
-export const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
+const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
 
 /**
  * How a pinned Terraform review of a native `pull_request` run proceeds, decided
@@ -24,15 +28,20 @@ export const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
  *   with no Terraform in it: nothing to review, nothing to spend.
  * - `scan-only` — a fork. Its token is read-only and its secrets are withheld,
  *   and its content is the least trusted the engine sees, so it gets the scan
- *   delta as annotations and a job summary and no model runs at all.
+ *   delta as annotations and a job summary and no model runs at all. Also a head
+ *   commit the engine already reviewed (`reviewedIn`, a reopen): the gate is
+ *   re-evaluated for the check, and the review is not written twice.
  * - `review` — scan the base and head, then run the review agent.
+ * - `apply` — a comment asked for `@infraweaver apply`: commit the review's proven
+ *   suggestions, with no model (see `applySuggestions.ts`).
  * - `none` — not a pinned review of a native PR run; the run proceeds as ever.
  */
 export type ReviewEntry =
   | { kind: "none" }
-  | { kind: "skip"; pr: PullRequestRunContext; reason: string }
-  | { kind: "scan-only"; pr: PullRequestRunContext }
-  | { kind: "review"; pr: PullRequestRunContext };
+  | { kind: "skip"; pr: PullRequestRunContext; reason: string; noTerraform?: true }
+  | { kind: "scan-only"; pr: PullRequestRunContext; reviewedIn?: string }
+  | { kind: "review"; pr: PullRequestRunContext }
+  | { kind: "apply"; comment: PrCommentRunContext };
 
 /** Terraform the review covers: configuration, variables and the lock file. */
 export function isReviewedTerraformFile(path: string): boolean {
@@ -50,7 +59,7 @@ export function isReviewedTerraformFile(path: string): boolean {
  * Files the PR changed, relative to the repo root; null when the base commit is
  * not in the clone, which is never read as "no Terraform".
  */
-export function changedPullRequestFiles(cwd: string, baseSha: string): string[] | null {
+function changedPullRequestFiles(cwd: string, baseSha: string): string[] | null {
   const mergeBase = run("git", ["merge-base", baseSha, "HEAD"], cwd);
   if (mergeBase.status !== 0 || !mergeBase.stdout.trim()) return null;
   const diff = run("git", ["diff", "--name-only", mergeBase.stdout.trim(), "HEAD"], cwd);
@@ -62,11 +71,15 @@ export function changedPullRequestFiles(cwd: string, baseSha: string): string[] 
 }
 
 export function classifyReviewEntry(
-  payload: Pick<ResolvedPayload, "mode" | "pullRequest" | "cwd">,
+  payload: Pick<ResolvedPayload, "mode" | "pullRequest" | "prComment" | "cwd">,
   changedFiles: (cwd: string, baseSha: string) => string[] | null = changedPullRequestFiles,
 ): ReviewEntry {
+  if (payload.mode !== TERRAFORM_REVIEW_MODE) return { kind: "none" };
+  if (payload.prComment && isApplyCommand(payload.prComment.body)) {
+    return { kind: "apply", comment: payload.prComment };
+  }
   const pr = payload.pullRequest;
-  if (payload.mode !== TERRAFORM_REVIEW_MODE || !pr) return { kind: "none" };
+  if (!pr) return { kind: "none" };
   if (pr.draft) {
     return {
       kind: "skip",
@@ -76,7 +89,7 @@ export function classifyReviewEntry(
   }
   const changed = changedFiles(payload.cwd ?? process.cwd(), pr.baseSha);
   if (changed && !changed.some(isReviewedTerraformFile)) {
-    return { kind: "skip", pr, reason: "the pull request changes no Terraform" };
+    return { kind: "skip", pr, reason: "the pull request changes no Terraform", noTerraform: true };
   }
   if (pr.fork) return { kind: "scan-only", pr };
   return { kind: "review", pr };
@@ -99,11 +112,16 @@ export async function runReviewWithoutAgent(
       toolState: input.toolState,
       requiredControls,
       summary: `## ${PRODUCT_NAME} Terraform review\n\nNot reviewed: ${entry.reason}.`,
+      noTerraformChanged: entry.noTerraform === true,
     });
     return { success: true };
   }
 
-  log.info(`» ${TERRAFORM_REVIEW_MODE}: fork pull request — scanning only, no model runs`);
+  log.info(
+    entry.reviewedIn
+      ? `» ${TERRAFORM_REVIEW_MODE}: head already reviewed in ${entry.reviewedIn} — re-evaluating the gate only`
+      : `» ${TERRAFORM_REVIEW_MODE}: fork pull request — scanning only, no model runs`,
+  );
   const ctx = {
     payload: input.payload,
     toolState: input.toolState,
@@ -111,8 +129,9 @@ export async function runReviewWithoutAgent(
   } as LocalToolContext;
   await captureGateScan(ctx, undefined, entry.pr);
   const session = scanSessionOf(input.toolState);
-  const note =
-    "This pull request comes from a fork, so no model ran: the scanners' findings are all it gets.";
+  const note = entry.reviewedIn
+    ? `This commit was already reviewed (${entry.reviewedIn}), so the review is not repeated: the gate is re-evaluated below.`
+    : "This pull request comes from a fork, so no model ran: the scanners' findings are all it gets.";
   const summary = session.gateDelta
     ? renderDeltaSummary({
         delta: session.gateDelta,
@@ -132,4 +151,32 @@ export async function runReviewWithoutAgent(
       ].join("\n");
   await finalizeWithoutAgent({ toolState: input.toolState, requiredControls, summary });
   return { success: true };
+}
+
+/**
+ * The URL of a review the engine already wrote on this exact head commit, if
+ * any — a reopened PR, or a re-run. Decided here rather than by the model: a
+ * reply the engine posts in a thread is recorded by GitHub as an empty review
+ * on the head too, and it must not pass for one, or a push that fixed a
+ * finding would never be reviewed.
+ */
+export async function findReviewOfHead(input: {
+  octokit: Octokit;
+  owner: string;
+  name: string;
+  pr: Pick<PullRequestRunContext, "number" | "headSha">;
+}): Promise<string | undefined> {
+  const reviews = await input.octokit.paginate(input.octokit.rest.pulls.listReviews, {
+    owner: input.owner,
+    repo: input.name,
+    pull_number: input.pr.number,
+    per_page: 100,
+  });
+  const own = reviews.find(
+    (r) =>
+      r.commit_id === input.pr.headSha &&
+      r.user?.type === "Bot" &&
+      (r.body ?? "").includes(INFRAWEAVER_DIVIDER),
+  );
+  return own?.html_url;
 }

@@ -36,6 +36,7 @@ import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
   finalizeSuccessRun,
+  finalizeWithoutAgent,
   persistRunArtifacts,
   writeRunErrorOutputs,
 } from "#app/utils/run/runLifecycle";
@@ -570,5 +571,29 @@ describe("writeRunErrorOutputs — the catch path", () => {
     await expect(
       writeRunErrorOutputs({ rendered, toolState: makeToolState() }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("finalizeWithoutAgent", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("reports a pass for a PR that changes no Terraform, so a required check can settle", async () => {
+    await finalizeWithoutAgent({
+      toolState: {} as ToolState,
+      requiredControls: [],
+      summary: "Not reviewed: no Terraform.",
+      noTerraformChanged: true,
+    });
+    expect(outputValue("findings-gate")).toBe("pass");
+    expect(outputValue("findings-new-count")).toBe("0");
+  });
+
+  it("leaves the gate unset for a skip that reviewed nothing, like a draft", async () => {
+    await finalizeWithoutAgent({
+      toolState: {} as ToolState,
+      requiredControls: [],
+      summary: "Not reviewed: draft.",
+    });
+    expect(outputValue("findings-gate")).toBeUndefined();
   });
 });

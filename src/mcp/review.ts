@@ -30,12 +30,14 @@ import {
   partitionDuplicateComments,
   type ThreadSpan,
 } from "#app/mcp/reviewDedup";
+import { renderCommentMarker } from "#app/mcp/reviewMarkers";
 import {
   type CommentKind,
   classifyComments,
   Dismissal,
   provenanceLine,
   renderReviewSummarySection,
+  renderReviewVerdict,
   renderSuggestion,
   unaddressedFindings,
 } from "#app/mcp/reviewProvenance";
@@ -49,12 +51,13 @@ import {
 } from "#app/mcp/suggestionProver";
 import { deltaVerdict } from "#app/mcp/terraform/deltaSummary";
 import { scanForProof } from "#app/mcp/terraform/gateScan";
-import type { GateDelta } from "#app/mcp/terraform/scanDelta";
+import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
+import { APPLY_COMMAND } from "#app/utils/github/applyCommand";
 import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
 import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
 import { redactSecrets } from "#app/utils/redact";
@@ -785,7 +788,16 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
           commentBody = commentBody ? `${commentBody}\n\n${suggestionBlock}` : suggestionBlock;
         }
         if (comment.provenance) {
-          commentBody = `${commentBody}\n\n${provenanceLine(comment.provenance)}`;
+          const marker = renderCommentMarker(
+            comment.provenance.kind === "scanner"
+              ? {
+                  kind: "finding",
+                  key: findingKey(comment.provenance.finding),
+                  proven: proofs.get(index)?.proven === true,
+                }
+              : { kind: "judgement" },
+          );
+          commentBody = `${commentBody}\n\n${provenanceLine(comment.provenance)}\n${marker}`;
         }
         const side = comment.side || "RIGHT";
         const reviewComment: ReviewComment = {
@@ -933,9 +945,21 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         const cited = auditedComments.flatMap((c) =>
           c.provenance?.kind === "scanner" ? [c.provenance.finding.concern.id] : [],
         );
+        const verdict = deltaVerdict(delta, ctx.payload.requiredControls ?? []);
+        body =
+          renderReviewVerdict({
+            delta,
+            verdict,
+            concerns: auditedComments.filter(
+              (c) => c.provenance?.kind === "judgement" && claimsBlockingSeverity(c.body),
+            ).length,
+            proven: suggestionCounts.proven,
+            applyCommand: APPLY_COMMAND,
+            fixedThreads: ctx.toolState.fixedThreads,
+          }) + body;
         body += renderReviewSummarySection({
           delta,
-          verdict: deltaVerdict(delta, ctx.payload.requiredControls ?? []),
+          verdict,
           dismissed,
           unaddressed: unaddressedFindings(delta, cited, dismissed),
           suggestions: suggestionCounts,

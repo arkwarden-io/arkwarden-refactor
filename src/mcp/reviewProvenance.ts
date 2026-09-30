@@ -129,6 +129,61 @@ function where(f: DeltaFinding): string {
   return code(c.location.line ? `${c.location.file}:${c.location.line}` : c.location.file);
 }
 
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The verdict opening a customer-PR review: whether the PR can merge as far as
+ * the gate goes, why, and what the author can do next — in plain words, from
+ * the delta and the posted comments, so it cannot disagree with the gate.
+ */
+export function renderReviewVerdict(input: {
+  delta: GateDelta;
+  verdict: DeltaVerdict;
+  /** 🚨/⚠️ review judgements posted — concerns the gate does not count */
+  concerns: number;
+  /** suggestions a re-scan proved, committable with the apply command */
+  proven: number;
+  applyCommand: string;
+  fixedThreads?: { resolved: number; unresolved: number } | undefined;
+}): string {
+  const { delta, verdict } = input;
+  const introduced = delta.introduced.length;
+  const blocking = verdict.gating + verdict.required;
+  let lead: string;
+  if (!verdict.pass) {
+    lead =
+      `**❌ Blocks merge** — this pull request introduces ${plural(blocking, "finding")} ` +
+      `the gate fails on${introduced > blocking ? `, and ${introduced - blocking} lesser` : ""}.`;
+  } else if (introduced > 0) {
+    lead = `**✅ Passes the gate** — ${plural(introduced, "new finding")}, none the gate fails on.`;
+  } else {
+    lead = "**✅ Passes the gate** — this pull request introduces no scanner findings.";
+  }
+  const lines = [lead];
+  if (input.concerns > 0) {
+    lines.push(
+      `The review also raises ${plural(input.concerns, "concern")} the scanners cannot see — the gate does not count ${input.concerns === 1 ? "it" : "them"}, so read before merging.`,
+    );
+  }
+  if (input.proven > 0) {
+    lines.push(
+      `${input.proven === 1 ? "1 fix is" : `${input.proven} fixes are`} proven by re-scan: comment \`${input.applyCommand}\` to commit ${input.proven === 1 ? "it" : "them"} to this branch.`,
+    );
+  }
+  const fixed = input.fixedThreads;
+  if (fixed?.resolved) {
+    lines.push(
+      `Resolved ${plural(fixed.resolved, "earlier thread")} whose finding this push fixed.`,
+    );
+  }
+  if (fixed?.unresolved) {
+    lines.push(
+      `${plural(fixed.unresolved, "earlier thread")} ${fixed.unresolved === 1 ? "is" : "are"} fixed but still open — this workflow's token may not resolve threads (\`contents: write\`).`,
+    );
+  }
+  return `${lines.join("\n\n")}\n\n`;
+}
+
 /** The engine-written section closing a customer-PR review body. */
 export function renderReviewSummarySection(input: {
   delta: GateDelta;
@@ -151,7 +206,16 @@ export function renderReviewSummarySection(input: {
     `<sub>Scanned \`${delta.headSha.slice(0, 7)}\` against its base \`${delta.baseSha.slice(0, 7)}\`; only findings this pull request introduced are commented on.</sub>`,
   ];
   const controls = controlsTouched(delta.introduced);
-  if (controls.length) lines.push("", `**Controls touched:** ${controls.map(code).join(", ")}`);
+  if (controls.length) {
+    lines.push(
+      "",
+      `<details><summary>Controls touched (${controls.length})</summary>`,
+      "",
+      controls.map(code).join(", "),
+      "",
+      "</details>",
+    );
+  }
   const { proven, unproven } = input.suggestions;
   if (proven + unproven > 0) {
     lines.push(

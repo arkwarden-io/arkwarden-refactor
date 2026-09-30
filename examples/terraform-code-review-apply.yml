@@ -1,0 +1,54 @@
+# Example: `@infraweaver apply` — commit a Terraform review's proven fixes.
+#
+# Pairs with terraform-code-review.yml. When a review marks a suggestion
+# "Proven by re-scan", anyone who can push to the repository can comment
+#
+#     @infraweaver apply
+#
+# on the pull request, and the proven suggestions are committed to its branch
+# as ONE commit. No model runs and the PR's code is never checked out or
+# executed: each file is read and written through the GitHub API, and the
+# branch moves only if it still points at the commit the proofs were made on.
+# The threads of the applied suggestions are replied to and resolved.
+#
+# Refused, with a reply saying why: a commenter without push access (checked
+# with the API, not just the `if:` below), a fork PR (its branch is not this
+# repository's to write — use "Commit suggestion" there), a closed PR.
+#
+# Note: GitHub treats a commit made with the default GITHUB_TOKEN as the bot's:
+# the review of the fix commit may wait for approval in the Actions tab, or not
+# start — approve it, or push any change. With the Infraweaver GitHub App the
+# review re-runs as usual.
+#
+# Copy into .github/workflows/.
+
+name: infraweaver-apply
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write # the fix commit
+  pull-requests: write # reply to and resolve the applied threads
+
+concurrency:
+  group: infraweaver-apply-${{ github.event.issue.number }}
+  cancel-in-progress: false # serialise repeated commands on one PR
+
+jobs:
+  apply:
+    # Only a PR comment carrying the command, from someone with write access.
+    if: >-
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '@infraweaver apply') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Apply the proven fixes
+        uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
+        with:
+          mode: terraformcodereview # the review's own mode: it reads the command from the comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

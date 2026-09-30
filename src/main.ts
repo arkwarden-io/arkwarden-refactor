@@ -8,9 +8,16 @@ import { PRODUCT_SLUG } from "#app/brand";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { runApplyCommand } from "#app/phases/applySuggestions";
 import { prepareRuntime } from "#app/phases/prepareRuntime";
-import { classifyReviewEntry, runReviewWithoutAgent } from "#app/phases/reviewEntry";
+import { resolveFixedFindingThreads } from "#app/phases/resolveFixedThreads";
 import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
+import {
+  classifyReviewEntry,
+  findReviewOfHead,
+  runReviewWithoutAgent,
+} from "#app/phases/reviewEntry";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
 import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";
@@ -118,6 +125,33 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // re-acquire a fresh token on a 401 (post-mint replication window). see #891.
   const octokit = createOctokit(tokenRef.mcpToken, getMcpTokenRefresh());
 
+  // `@infraweaver apply` commits a review's proven suggestions and needs nothing
+  // else: no model, no checkout of the PR's code.
+  if (reviewEntry.kind === "apply") {
+    const outcome = await runApplyCommand(
+      { octokit, owner: runContext.repo.owner, name: runContext.repo.name },
+      reviewEntry.comment,
+    );
+    return { success: outcome.kind !== "failed" };
+  }
+
+  // a head the engine already reviewed (a reopen, a re-run) gets its gate
+  // re-evaluated for the check and no second review — no model runs.
+  if (reviewEntry.kind === "review") {
+    const reviewedIn = await findReviewOfHead({
+      octokit,
+      owner: runContext.repo.owner,
+      name: runContext.repo.name,
+      pr: reviewEntry.pr,
+    }).catch(() => undefined);
+    if (reviewedIn) {
+      return await runReviewWithoutAgent(
+        { kind: "scan-only", pr: reviewEntry.pr, reviewedIn },
+        { payload, toolState },
+      );
+    }
+  }
+
   const runInfo = await resolveRun({ octokit });
   let toolContext: ToolContext | undefined;
   let progressCallbackDisabled = false;
@@ -217,6 +251,22 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
     );
     capturePolicyGate(built.toolContext);
     timer.checkpoint("gateScan");
+
+    // a finding the PR no longer introduces closes its thread here, from the
+    // delta alone — before the agent reads the threads, never by its judgement.
+    const delta = scanSessionOf(toolState).gateDelta;
+    if (reviewEntry.kind === "review" && delta) {
+      toolState.fixedThreads = await resolveFixedFindingThreads({
+        octokit,
+        owner: runContext.repo.owner,
+        name: runContext.repo.name,
+        pullNumber: reviewEntry.pr.number,
+        delta,
+      }).catch((error) => {
+        log.warning(`» review: could not check earlier finding threads — ${errorMessage(error)}`);
+        return undefined;
+      });
+    }
 
     const outcome = await runAgentWithWatchdogs({
       agent,

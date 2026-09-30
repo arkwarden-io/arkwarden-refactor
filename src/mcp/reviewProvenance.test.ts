@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifyComments,
   provenanceLine,
+  renderReviewVerdict,
   renderSuggestion,
   unaddressedFindings,
 } from "#app/mcp/reviewProvenance";
@@ -80,5 +81,42 @@ describe("rendering", () => {
       }),
     ).toContain("`trivy:AVD-AWS-0088` (high)");
     expect(provenanceLine({ kind: "judgement" })).toContain("Review judgement");
+  });
+});
+
+describe("renderReviewVerdict", () => {
+  const base = { delta, concerns: 0, proven: 0, applyCommand: "@infraweaver apply" };
+
+  it("says the PR blocks merge, and why, when the gate fails", () => {
+    const text = renderReviewVerdict({ ...base, verdict: { pass: false, gating: 1, required: 0 } });
+    expect(
+      text.startsWith(
+        "**❌ Blocks merge** — this pull request introduces 1 finding the gate fails on.",
+      ),
+    ).toBe(true);
+  });
+
+  it("separates a passing PR with lesser findings from one that introduces none", () => {
+    const pass = { pass: true, gating: 0, required: 0 };
+    expect(renderReviewVerdict({ ...base, verdict: pass })).toContain(
+      "1 new finding, none the gate fails on",
+    );
+    expect(
+      renderReviewVerdict({ ...base, delta: { ...delta, introduced: [] }, verdict: pass }),
+    ).toContain("introduces no scanner findings");
+  });
+
+  it("names the next steps: concerns to read, fixes to apply, threads left open", () => {
+    const text = renderReviewVerdict({
+      ...base,
+      verdict: { pass: true, gating: 0, required: 0 },
+      concerns: 2,
+      proven: 1,
+      fixedThreads: { resolved: 1, unresolved: 2 },
+    });
+    expect(text).toContain("raises 2 concerns the scanners cannot see");
+    expect(text).toContain("1 fix is proven by re-scan: comment `@infraweaver apply` to commit it");
+    expect(text).toContain("Resolved 1 earlier thread whose finding this push fixed");
+    expect(text).toContain("2 earlier threads are fixed but still open");
   });
 });

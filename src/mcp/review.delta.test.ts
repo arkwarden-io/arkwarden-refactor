@@ -22,9 +22,10 @@ vi.mock("#app/mcp/suggestionProver", () => ({ proveSuggestions: vi.fn() }));
 vi.mock("#app/mcp/terraform/gateScan", () => ({ scanForProof: vi.fn(async () => []) }));
 
 import { CreatePullRequestReviewTool, commentableLinesForFile } from "#app/mcp/review";
+import { parseCommentMarker } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
 import { proveSuggestions } from "#app/mcp/suggestionProver";
-import type { GateDelta } from "#app/mcp/terraform/scanDelta";
+import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern } from "#app/mcp/terraform/types";
 
 const TF = [
@@ -196,6 +197,27 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     await expect(run(params)).rejects.toThrow(/finding audit pre-flight: 1 .*main\.tf:2/);
     await run({ ...params, comments: [{ ...params.comments[0], audit }] });
     expect(posted()?.map((c) => c.line)).toEqual([2]);
+  });
+
+  it("opens with the verdict and marks every comment so a later run can find it", async () => {
+    const { run, posted, body } = setup();
+    await run({
+      comments: [
+        { path: "main.tf", line: 2, body: "🚨 not encrypted", finding_id: LOGS.id, audit },
+        { path: "main.tf", line: 6, body: "ℹ️ consider a lifecycle rule" },
+      ],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    });
+    expect(body().startsWith("**❌ Blocks merge** — this pull request introduces 2 findings")).toBe(
+      true,
+    );
+    const [scanner, judgement] = (posted() ?? []).map((c) => parseCommentMarker(c.body));
+    expect(scanner).toEqual({
+      kind: "finding",
+      key: findingKey({ concern: LOGS, address: "aws_s3_bucket.logs" }),
+      proven: false,
+    });
+    expect(judgement).toEqual({ kind: "judgement" });
   });
 
   it("says what it posted when a blocking verdict was downgraded", async () => {

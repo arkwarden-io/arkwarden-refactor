@@ -113,7 +113,7 @@ to let Infraweaver pick from the trigger. Full reference: **<https://infraweaver
 | Mode | Commits? | What it does |
 | --- | :---: | --- |
 | **Assess** | ❌ | Read-only security/best-practice posture scan — the PR gate. |
-| **TerraformCodeReview** | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). |
+| **TerraformCodeReview** | ❌ | Read-only `*.tf`-only review of a human PR (security, state-safety, version pins, module hygiene). The gate comes from a base-vs-head scan; proven fixes land via `@infraweaver apply`. [How it works](docs/terraform-code-review.md). |
 | **PolicyGate** | ❌ | Read-only OPA/conftest policy gate (PASS / FAIL / INCONCLUSIVE). |
 | **DriftDetect** | ❌ | Read-only scheduled drift check — `terraform plan` vs live state. |
 | **ComplianceAudit** | ❌ | Read-only controls audit mapped to `required_controls`, emits OSCAL. |
@@ -207,6 +207,7 @@ machine-generated references next to the code.
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | [Action inputs & outputs](docs/action-inputs.md) | The complete `action.yml` reference (generated — never drifts)                                                              | —                                          |
 | Modes                                            | Every run mode — what it does, whether it commits, and how it proves its change                                             | <https://infraweaver.io/docs/modes>          |
+| [Terraform PR review](docs/terraform-code-review.md) | What the scanners decide, what the model writes, the gate, proven suggestions and `@infraweaver apply`                  | <https://infraweaver.io/docs/modes#terraform-code-review> |
 | [Configuration](docs/configuration.md)           | Modes, comment-scoped runs, scoping out findings, the plan gate & OIDC roles, BYOK, SARIF, repo config, scheduling, modules | <https://infraweaver.io/docs/configuration>  |
 | [Security model](docs/security-model.md)         | The code-level guardrails and the trust/data-privacy story (generated from `src/mcp/guardrails.ts`)                         | <https://infraweaver.io/docs/security-model> |
 | [Native rules](docs/native-rules.md)             | The `source: infraweaver` findings no upstream scanner can produce, and the bands that decide each verdict                    | —                                          |

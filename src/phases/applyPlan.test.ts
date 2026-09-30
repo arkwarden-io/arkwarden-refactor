@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { renderCommentMarker } from "#app/mcp/reviewMarkers";
+import {
+  type ApplyEdit,
+  applyEdits,
+  planApply,
+  type ReviewCommentLike,
+  suggestionText,
+} from "#app/phases/applyPlan";
+
+const HEAD = "a".repeat(40);
+const proven = renderCommentMarker({ kind: "finding", key: "k", proven: true });
+const unproven = renderCommentMarker({ kind: "finding", key: "k", proven: false });
+
+const comment = (over: Partial<ReviewCommentLike> = {}): ReviewCommentLike => ({
+  id: 1,
+  path: "versions.tf",
+  body: `⚠️ pin it\n\n\`\`\`suggestion\n      version = "~> 5.40"\n\`\`\`\n\n${proven}`,
+  user: { login: "github-actions[bot]", type: "Bot" },
+  original_commit_id: HEAD,
+  side: "RIGHT",
+  original_line: 6,
+  original_start_line: null,
+  ...over,
+});
+
+const plan = (comments: ReviewCommentLike[], open = comments.map((c) => c.id)) =>
+  planApply({ comments, openRoots: new Set(open), headSha: HEAD });
+
+describe("planApply", () => {
+  it("takes a proven suggestion on the current head from an open engine thread", () => {
+    expect(plan([comment()])).toEqual({
+      edits: [
+        {
+          commentId: 1,
+          path: "versions.tf",
+          startLine: 6,
+          line: 6,
+          replacement: '      version = "~> 5.40"',
+        },
+      ],
+      skipped: [],
+    });
+  });
+
+  it("never takes an unproven suggestion, a person's comment, a reply or a resolved thread", () => {
+    const out = plan(
+      [
+        comment({ id: 2, body: `x\n\n\`\`\`suggestion\ny\n\`\`\`\n\n${unproven}` }),
+        comment({ id: 3, user: { login: "mallory", type: "User" } }),
+        comment({ id: 4, in_reply_to_id: 1 }),
+        comment({ id: 5 }),
+      ],
+      [2, 3, 4],
+    );
+    expect(out).toEqual({ edits: [], skipped: [] });
+  });
+
+  it("names a stale proof, a missing block and an overlap as skipped, with the reason", () => {
+    const out = plan([
+      comment({ id: 6, original_commit_id: "b".repeat(40) }),
+      comment({ id: 7, body: `x\n\n${proven}` }),
+      comment({ id: 8, original_start_line: 5, original_line: 7 }),
+      comment({ id: 9, original_line: 6 }),
+    ]);
+    expect(out.edits.map((e) => e.commentId)).toEqual([8]);
+    expect(out.skipped.map((s) => [s.commentId, s.reason])).toEqual([
+      [6, expect.stringContaining("earlier commit")],
+      [7, expect.stringContaining("no suggestion block")],
+      [9, expect.stringContaining("overlaps")],
+    ]);
+  });
+});
+
+describe("suggestionText", () => {
+  it("reads a multi-line block and a deletion", () => {
+    expect(suggestionText("```suggestion\na\nb\n```")).toBe("a\nb");
+    expect(suggestionText("```suggestion\n```")).toBe("");
+    expect(suggestionText("no block")).toBeUndefined();
+  });
+});
+
+describe("applyEdits", () => {
+  const edit = (startLine: number, line: number, replacement: string): ApplyEdit => ({
+    commentId: startLine,
+    path: "f.tf",
+    startLine,
+    line,
+    replacement,
+  });
+
+  it("applies bottom-up so earlier ranges keep their numbers, and can delete", () => {
+    const text = "a\nb\nc\nd\n";
+    expect(applyEdits(text, [edit(1, 1, "A1\nA2"), edit(3, 4, "")])).toBe("A1\nA2\nb\n");
+  });
+
+  it("keeps CRLF and a missing final newline", () => {
+    expect(applyEdits("a\r\nb\r\n", [edit(2, 2, "B")])).toBe("a\r\nB\r\n");
+    expect(applyEdits("a\nb", [edit(1, 1, "A")])).toBe("A\nb");
+  });
+
+  it("refuses a range past the end of the file", () => {
+    expect(() => applyEdits("a\n", [edit(2, 2, "x")])).toThrow(/past the end/);
+  });
+});

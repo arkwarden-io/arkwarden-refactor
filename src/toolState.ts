@@ -68,12 +68,19 @@ export type CommentableLines = {
  * MCP tool already records.
  */
 /** What a customer-PR review posted: the counts the Cloud records per run. */
-export interface ReviewOutcome {
+interface ReviewOutcome {
   commentsPosted: number;
   commentsWithheld: number;
   suggestionsProven: number;
   suggestionsUnproven: number;
   reviewUrl?: string | undefined;
+}
+
+/** What the re-review did with the threads of findings the PR no longer introduces. */
+export interface FixedThreads {
+  resolved: number;
+  /** fixed, but the token may not resolve threads (`contents: write`) */
+  unresolved: number;
 }
 
 export interface ToolState {
@@ -251,6 +258,7 @@ export interface ToolState {
   // what a customer-PR review posted, for the Cloud report. Set when the review
   // is submitted; undefined on every other run.
   reviewOutcome?: ReviewOutcome | undefined;
+  fixedThreads?: FixedThreads | undefined;
   // mutable handle the agent harness writes to as a run progresses (recent
   // stderr ring buffer reference, last provider-error label, event count).
   // read by main.ts's outer catch so a watchdog-fired activity timeout still

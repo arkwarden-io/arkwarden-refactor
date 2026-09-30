@@ -92,6 +92,13 @@ develop against unreleased package changes, temporarily flip a specifier back to
   no findings; the Cloud skips the repo's findings snapshot and posture ONLY for a mode in
   that set. Sending a review-shaped report under any other mode replaces the repo's
   findings with an empty snapshot, so a new PR-review mode goes into that set first.
+- `examples/terraform-code-review.yml` + `examples/terraform-code-review-apply.yml` ⇄ UI
+  `reviewWorkflowYaml` / `applyWorkflowYaml` in `src/components/app/workflow-snippet.tsx`
+  and the TerraformCodeReview section of the docs modes page. The Cloud copies are the
+  tokenless (App) form of the same two workflows: keep the triggers, the gate step, the
+  apply command's `if:` and the absence of a `paths:` filter (the check is meant to be
+  required) in step. `docs/terraform-code-review.md` and that docs section describe the same
+  behaviour (what the scanners decide vs what the model writes): a behaviour change updates both.
 - `contracts/cloud-suppressions.infraweaver.yml` — committed in BOTH repos; see
   `contracts/README.md`.
 - ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/domain/policy/policy-rule-spec.ts`~~ —

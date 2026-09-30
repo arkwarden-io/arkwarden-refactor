@@ -1,0 +1,300 @@
+/**
+ * `@infraweaver apply` — commit a review's proven suggestions to the PR branch.
+ *
+ * Deterministic: no model runs, and the PR's code is never checked out or
+ * executed. Each file is read at the PR head through the API, the suggestions
+ * the review proved are applied, and one commit is written with the Git Data
+ * API, moving the branch only if it still points at the head the proofs saw.
+ *
+ * Refused, with a reply saying why, when:
+ *   - the commenter cannot push to the repository (checked with the API, not
+ *     read from the comment),
+ *   - the PR comes from a fork: its branch is not this repository's to write,
+ *   - the PR is closed.
+ */
+import { errorMessage } from "@infraweaver-io/core/errors";
+import type { Octokit } from "@octokit/rest";
+import { PRODUCT_NAME } from "#app/brand";
+import {
+  listOpenInfraweaverThreads,
+  RESOLVE_REVIEW_THREAD_MUTATION,
+} from "#app/mcp/reviewComments";
+import {
+  type ApplyEdit,
+  applyEdits,
+  planApply,
+  type SkippedSuggestion,
+} from "#app/phases/applyPlan";
+import { log } from "#app/utils/cli";
+import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
+
+const WRITE_ROLES = new Set(["admin", "maintain", "write"]);
+const MAX_EDITS = 50;
+
+export type ApplyOutcome =
+  | { kind: "refused"; reason: string }
+  /** an API call failed: the job fails, so the author sees it on the check */
+  | { kind: "failed"; reason: string }
+  | { kind: "nothing"; skipped: SkippedSuggestion[] }
+  | { kind: "moved" }
+  | {
+      kind: "applied";
+      sha: string;
+      edits: ApplyEdit[];
+      /** threads of applied suggestions actually resolved */
+      resolved: number;
+      skipped: SkippedSuggestion[];
+    };
+
+interface Repo {
+  octokit: Octokit;
+  owner: string;
+  name: string;
+}
+
+export async function runApplyCommand(
+  repo: Repo,
+  comment: PrCommentRunContext,
+): Promise<ApplyOutcome> {
+  const outcome = await apply(repo, comment).catch((error): ApplyOutcome => {
+    log.warning(`» apply: failed — ${errorMessage(error)}`);
+    return { kind: "failed", reason: errorMessage(error) };
+  });
+  await report(repo, comment, outcome);
+  return outcome;
+}
+
+async function canPush(repo: Repo, username: string): Promise<boolean> {
+  try {
+    const { data } = await repo.octokit.rest.repos.getCollaboratorPermissionLevel({
+      owner: repo.owner,
+      repo: repo.name,
+      username,
+    });
+    const role = (data as { role_name?: string }).role_name ?? data.permission;
+    return WRITE_ROLES.has(role);
+  } catch {
+    return false;
+  }
+}
+
+async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOutcome> {
+  const { octokit, owner, name } = repo;
+  if (!(await canPush(repo, comment.author))) {
+    return { kind: "refused", reason: `@${comment.author} cannot push to this repository` };
+  }
+  const { data: pr } = await octokit.rest.pulls.get({
+    owner,
+    repo: name,
+    pull_number: comment.number,
+  });
+  if (pr.state !== "open") return { kind: "refused", reason: "the pull request is not open" };
+  if (pr.head.repo?.full_name !== pr.base.repo.full_name) {
+    return {
+      kind: "refused",
+      reason:
+        "the pull request comes from a fork, whose branch this repository cannot write — use **Commit suggestion** on each proven suggestion instead",
+    };
+  }
+  const headSha = pr.head.sha;
+
+  const [comments, threads] = await Promise.all([
+    octokit.paginate(octokit.rest.pulls.listReviewComments, {
+      owner,
+      repo: name,
+      pull_number: comment.number,
+      per_page: 100,
+    }),
+    listOpenInfraweaverThreads({ octokit, owner, name, pullNumber: comment.number }),
+  ]);
+  const threadOf = new Map(
+    threads.flatMap((t) => (t.rootCommentId && t.id ? [[t.rootCommentId, t.id] as const] : [])),
+  );
+  const { edits, skipped } = planApply({
+    comments: comments.map((c) => ({
+      id: c.id,
+      path: c.path,
+      body: c.body,
+      user: c.user ? { login: c.user.login, type: c.user.type } : null,
+      in_reply_to_id: c.in_reply_to_id,
+      original_commit_id: c.original_commit_id,
+      side: c.side,
+      original_line: c.original_line,
+      original_start_line: c.original_start_line,
+    })),
+    openRoots: new Set(threadOf.keys()),
+    headSha,
+  });
+  if (edits.length === 0) return { kind: "nothing", skipped };
+  const batch = edits.slice(0, MAX_EDITS);
+
+  // one commit, built on the head's own tree: only the edited files change
+  const { data: head } = await octokit.rest.git.getCommit({
+    owner,
+    repo: name,
+    commit_sha: headSha,
+  });
+  const modes = await fileModes(repo, head.tree.sha);
+  const byPath = Map.groupBy(batch, (e) => e.path);
+  const tree = [];
+  for (const [path, fileEdits] of byPath) {
+    const { data } = await octokit.rest.repos.getContent({ owner, repo: name, path, ref: headSha });
+    if (Array.isArray(data) || data.type !== "file" || !("content" in data)) {
+      throw new Error(`${path} is not a file at ${headSha.slice(0, 7)}`);
+    }
+    const text = Buffer.from(data.content, "base64").toString("utf-8");
+    tree.push({
+      path,
+      mode: modes.get(path) ?? ("100644" as const),
+      type: "blob" as const,
+      content: applyEdits(text, fileEdits),
+    });
+  }
+  const { data: newTree } = await octokit.rest.git.createTree({
+    owner,
+    repo: name,
+    base_tree: head.tree.sha,
+    tree,
+  });
+  const count = batch.length;
+  const { data: commit } = await octokit.rest.git.createCommit({
+    owner,
+    repo: name,
+    tree: newTree.sha,
+    parents: [headSha],
+    message:
+      `Apply ${count} proven review suggestion${count === 1 ? "" : "s"}\n\n` +
+      `Each was proved by ${PRODUCT_NAME}'s re-scan of ${headSha.slice(0, 7)}; ` +
+      `requested by @${comment.author} in #${comment.number}.`,
+  });
+  try {
+    // no force: if the branch moved since the review, the proofs are stale
+    await octokit.rest.git.updateRef({
+      owner,
+      repo: name,
+      ref: `heads/${pr.head.ref}`,
+      sha: commit.sha,
+      force: false,
+    });
+  } catch (error) {
+    if ((error as { status?: number }).status === 422) return { kind: "moved" };
+    throw error;
+  }
+  const resolved = await closeAppliedThreads(repo, comment.number, batch, threadOf, commit.sha);
+  const deferred = edits.slice(MAX_EDITS).map((e) => ({
+    commentId: e.commentId,
+    path: e.path,
+    reason: `more than ${MAX_EDITS} suggestions — apply again for the rest`,
+  }));
+  return {
+    kind: "applied",
+    sha: commit.sha,
+    edits: batch,
+    resolved,
+    skipped: [...skipped, ...deferred],
+  };
+}
+
+/** The mode of each blob in a tree, so an edited file keeps it. */
+async function fileModes(repo: Repo, treeSha: string): Promise<Map<string, "100644" | "100755">> {
+  const { data } = await repo.octokit.rest.git.getTree({
+    owner: repo.owner,
+    repo: repo.name,
+    tree_sha: treeSha,
+    recursive: "true",
+  });
+  const modes = new Map<string, "100644" | "100755">();
+  for (const entry of data.tree) {
+    if (
+      entry.type === "blob" &&
+      entry.path &&
+      (entry.mode === "100644" || entry.mode === "100755")
+    ) {
+      modes.set(entry.path, entry.mode);
+    }
+  }
+  return modes;
+}
+
+async function closeAppliedThreads(
+  repo: Repo,
+  pullNumber: number,
+  edits: readonly ApplyEdit[],
+  threadOf: ReadonlyMap<number, string>,
+  sha: string,
+): Promise<number> {
+  let resolved = 0;
+  for (const e of edits) {
+    await repo.octokit.rest.pulls
+      .createReplyForReviewComment({
+        owner: repo.owner,
+        repo: repo.name,
+        pull_number: pullNumber,
+        comment_id: e.commentId,
+        body: `✅ Applied in \`${sha.slice(0, 7)}\`.`,
+      })
+      .catch((error) => log.warning(`» apply: could not reply — ${errorMessage(error)}`));
+    const threadId = threadOf.get(e.commentId);
+    if (!threadId) continue;
+    try {
+      await repo.octokit.graphql(RESOLVE_REVIEW_THREAD_MUTATION, { threadId });
+      resolved += 1;
+    } catch (error) {
+      log.warning(`» apply: could not resolve a thread — ${errorMessage(error)}`);
+    }
+  }
+  return resolved;
+}
+
+function skippedList(skipped: readonly SkippedSuggestion[]): string {
+  if (skipped.length === 0) return "";
+  return (
+    `\n\n<details><summary>Not applied (${skipped.length})</summary>\n\n` +
+    skipped.map((s) => `- \`${s.path}\` — ${s.reason}`).join("\n") +
+    "\n\n</details>"
+  );
+}
+
+function message(outcome: ApplyOutcome): string {
+  switch (outcome.kind) {
+    case "refused":
+      return `Not applied: ${outcome.reason}.`;
+    case "failed":
+      return `Not applied: the commit could not be written (${outcome.reason}). Nothing on the branch changed.`;
+    case "moved":
+      return "Not applied: the branch moved while the fixes were being committed. The next review re-proves the suggestions; apply again after it.";
+    case "nothing":
+      return `No proven suggestion is waiting to be applied on this pull request's current commit.${skippedList(outcome.skipped)}`;
+    case "applied": {
+      const n = outcome.edits.length;
+      return (
+        `Committed ${n} proven fix${n === 1 ? "" : "es"} in ${outcome.sha.slice(0, 7)}` +
+        (outcome.resolved === n
+          ? ` and resolved ${n === 1 ? "its thread" : "their threads"}. `
+          : `; ${outcome.resolved} of ${n} threads could be resolved. `) +
+        "The review runs again on the new commit. With the default `GITHUB_TOKEN`, GitHub may hold that run for approval (Actions tab) or not start it at all — then approve it, or push any change." +
+        skippedList(outcome.skipped)
+      );
+    }
+  }
+}
+
+async function report(
+  repo: Repo,
+  comment: PrCommentRunContext,
+  outcome: ApplyOutcome,
+): Promise<void> {
+  const { octokit, owner, name } = repo;
+  await octokit.rest.issues
+    .createComment({ owner, repo: name, issue_number: comment.number, body: message(outcome) })
+    .catch((error) => log.warning(`» apply: could not reply — ${errorMessage(error)}`));
+  await octokit.rest.reactions
+    .createForIssueComment({
+      owner,
+      repo: name,
+      comment_id: comment.commentId,
+      content: outcome.kind === "applied" ? "rocket" : "confused",
+    })
+    .catch(() => {});
+  log.info(`» apply: ${outcome.kind}`);
+}

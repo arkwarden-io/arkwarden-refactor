@@ -11,6 +11,7 @@ import type { RepoSettings } from "#app/utils/cloud/runContext";
 import { applyBaseRefConfigPolicy } from "#app/utils/config/baseRefConfig";
 import { loadInfraweaverConfig } from "#app/utils/config/infraweaverConfig";
 import { validateCompatibility } from "#app/utils/config/versioning";
+import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
 import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
 import { parseRemediationCommand } from "#app/utils/github/remediationCommand";
 import { parseMode, resolveEffectivePrompt } from "#app/utils/prompt/modePrompts";
@@ -431,6 +432,8 @@ export function resolvePayload(
   // anything else is an unknown trigger.
   const rawEvent = jsonPayload?.event;
   const pullRequestEvent = isPayloadEvent(rawEvent) ? undefined : readPullRequestEvent();
+  const prCommentEvent =
+    isPayloadEvent(rawEvent) || pullRequestEvent ? undefined : readPrCommentEvent();
   const event: PayloadEvent = isPayloadEvent(rawEvent)
     ? rawEvent
     : (pullRequestEvent?.event ?? { trigger: "unknown" });
@@ -505,6 +508,10 @@ export function resolvePayload(
     // the PR facts a native `pull_request` run decides its early exits and scan
     // delta on. undefined on a dispatched or non-PR run.
     pullRequest: pullRequestEvent?.pr,
+    // the PR comment a native `issue_comment` run was started by — read for the
+    // engine's own commands (`@infraweaver apply`), which run no agent. The event
+    // stays as it was, so a comment-driven agent run behaves exactly as before.
+    prComment: prCommentEvent,
     timeout: inputs.timeout ?? jsonPayload?.timeout,
     cwd,
     progressComment: jsonPayload?.progressComment,
