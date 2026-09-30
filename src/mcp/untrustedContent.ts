@@ -29,10 +29,15 @@
  * injection — no keyword list, no "suspicious phrasing" score. Such a detector
  * is unbounded, fails silently, and would create exactly the false confidence
  * this codebase avoids elsewhere. The invariant that actually matters — a
- * read-only mode cannot perform a write — is enforced by construction: the
- * per-run tool deny set is derived from each tool's `mutates` flag and the MCP
- * server throws if it resolves empty, so an injected instruction has no write
- * tool to reach for even if the model were fully persuaded.
+ * read-only run cannot perform a write — is enforced structurally, in three
+ * places. Subagents never see a mutating tool: their deny set is derived from
+ * each tool's `mutates` flag, and the MCP server refuses to start if it resolves
+ * empty. A PINNED review mode is never offered the branch, PR and issue write
+ * tools (`REVIEW_WITHHELD_TOOLS` in `mcp/shared.ts`). And the git write tools and
+ * `create_pull_request` refuse at call time once the run has selected any
+ * read-only mode, which covers the unpinned run whose mode is only chosen
+ * after its tools were registered. The orchestrator of an unpinned run can
+ * still SEE those tools; it just cannot use them to write.
  */
 
 /**

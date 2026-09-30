@@ -67,6 +67,7 @@
     "docs:ui-inputs": "node scripts/generate-ui-inputs.ts",
     "eval:propose": "node test/eval/propose.ts",
     "eval:review": "node test/eval/review.ts",
+    "eval:review-delta": "node test/eval/reviewDelta.ts",
     "eval:scan": "node test/eval/run.ts",
     "format": "biome format --write .",
     "fixtures:state": "node scripts/synthesise-state.ts",

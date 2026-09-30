@@ -417,3 +417,35 @@ describe("disposal", () => {
     expect(ctx.toolState.backgroundProcesses.size).toBe(0);
   });
 });
+
+describe("review modes are never offered a write tool", () => {
+  const WRITE_TOOLS = [
+    "push_branch",
+    "push_tags",
+    "delete_branch",
+    "create_pull_request",
+    "update_pull_request_body",
+    "create_issue",
+  ];
+
+  function registeredFor(mode: string | undefined): string[] {
+    const ctx = makeCtx({ trigger: "pull_request_opened", shell: "restricted" });
+    (ctx.payload as { mode?: string | undefined }).mode = mode;
+    return orchestratorToolNames(ctx);
+  }
+
+  it.each(["Review", "IncrementalReview", "TerraformCodeReview"])(
+    "a pinned %s run lists none of them but keeps the review tool",
+    (mode) => {
+      const names = registeredFor(mode);
+      expect(names.filter((n) => WRITE_TOOLS.includes(n))).toEqual([]);
+      expect(names).toContain("create_pull_request_review");
+      expect(names).toContain("checkout_pr");
+    },
+  );
+
+  it("still offers them to a committing mode and to an unpinned run", () => {
+    expect(registeredFor("Remediate")).toEqual(expect.arrayContaining(WRITE_TOOLS));
+    expect(registeredFor(undefined)).toEqual(expect.arrayContaining(WRITE_TOOLS));
+  });
+});

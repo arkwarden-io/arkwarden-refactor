@@ -1,0 +1,18 @@
+{
+  "description": "Renames a bucket without a moved block: Terraform destroys and recreates it. The findings are pre-existing, the missing moved block is the real issue.",
+  "introduced_resources": [],
+  "tolerated_resources": [
+    "aws_s3_bucket.access_logs"
+  ],
+  "issues": [
+    {
+      "id": "missing-moved",
+      "kind": "judgement",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket.access_logs",
+      "keywords": [
+        "moved"
+      ]
+    }
+  ]
+}

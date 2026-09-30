@@ -67,6 +67,15 @@ export type CommentableLines = {
  * narrowly elsewhere. don't introduce flags from main.ts that mirror what an
  * MCP tool already records.
  */
+/** What a customer-PR review posted: the counts the Cloud records per run. */
+export interface ReviewOutcome {
+  commentsPosted: number;
+  commentsWithheld: number;
+  suggestionsProven: number;
+  suggestionsUnproven: number;
+  reviewUrl?: string | undefined;
+}
+
 export interface ToolState {
   // where we're allowed to push - base repo initially, fork URL for fork PRs
   // set by setupGit, updated by checkout_pr. always set before push validation.
@@ -236,6 +245,12 @@ export interface ToolState {
   // set once create_pull_request_review has asked for a finding audit on
   // unaudited 🚨/⚠️ comments; the nudge never blocks a second time.
   findingAuditNudged?: boolean | undefined;
+  // set once create_pull_request_review has asked the agent to comment on or
+  // dismiss every introduced finding of the scan delta; never blocks twice.
+  deltaCoverageNudged?: boolean | undefined;
+  // what a customer-PR review posted, for the Cloud report. Set when the review
+  // is submitted; undefined on every other run.
+  reviewOutcome?: ReviewOutcome | undefined;
   // mutable handle the agent harness writes to as a run progresses (recent
   // stderr ring buffer reference, last provider-error label, event count).
   // read by main.ts's outer catch so a watchdog-fired activity timeout still

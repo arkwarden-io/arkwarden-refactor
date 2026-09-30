@@ -1,3 +1,5 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { join, posix } from "node:path";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
@@ -5,10 +7,19 @@ import { annotateConcerns } from "#app/mcp/terraform/concernResult";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
+import {
+  computeScanDelta,
+  declaredAddresses,
+  type GateDelta,
+  type MovedBlock,
+  parseMovedBlocks,
+} from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { run } from "#app/mcp/terraform/subprocess";
 import { inChangedFiles, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import { type Concern, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
@@ -39,7 +50,21 @@ export async function runGateScan(
 ): Promise<Concern[] | undefined> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (walkTfFiles(cwd).length === 0) return undefined;
+  return scanTree(ctx, cwd, diffScope(ctx, cwd, scanners), scanners);
+}
 
+/** the changed-file set a `scan_scope: diff` run keeps; null = everything. */
+function diffScope(ctx: LocalToolContext, cwd: string, scanners: ScanScanners): Set<string> | null {
+  return (ctx.payload.scanScope ?? "full") === "diff" ? scanners.changedTerraformFiles(cwd) : null;
+}
+
+/** One gate-configured scan of the tree at `cwd`, kept to `changed` when set. */
+async function scanTree(
+  ctx: LocalToolContext,
+  cwd: string,
+  changed: Set<string> | null,
+  scanners: ScanScanners,
+): Promise<Concern[]> {
   const outcomes = await scanners.runScannersCached(cwd, {
     selection: resolveToolSelection(ctx.payload),
     terraformEnv: resolveModuleCredentialEnv(ctx.payload, { sshKeyDir: ctx.tmpdir }),
@@ -49,8 +74,6 @@ export async function runGateScan(
   });
 
   const threshold = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
-  const changed =
-    (ctx.payload.scanScope ?? "full") === "diff" ? scanners.changedTerraformFiles(cwd) : null;
   return annotateConcerns(
     outcomes.flatMap((o) => o.concerns),
     { cwd, minRank: SEVERITY_RANK[threshold], inScope: inChangedFiles(changed) },
@@ -58,16 +81,106 @@ export async function runGateScan(
 }
 
 /**
+ * The scan delta of a pull request: the base scanned with the same scanners and
+ * configuration as the head, in a detached worktree so the checkout the agent
+ * works in is never touched, and the two concern sets matched (`scanDelta.ts`).
+ *
+ * The base is the merge base of the PR's base commit and HEAD, which is the base
+ * commit itself on GitHub's `refs/pull/N/merge` checkout and the fork point on a
+ * head checkout — "what this PR changed" either way.
+ *
+ * Undefined when the base commit is not in the clone (a shallow checkout) or the
+ * worktree cannot be made. The run then gates as it always has, and says why.
+ */
+export async function runScanDelta(
+  ctx: LocalToolContext,
+  pr: Pick<PullRequestRunContext, "baseSha" | "headSha">,
+  headConcerns: Concern[],
+  scanners: ScanScanners = realScanners,
+): Promise<GateDelta | undefined> {
+  const cwd = ctx.payload.cwd ?? process.cwd();
+  if (run("git", ["cat-file", "-e", `${pr.baseSha}^{commit}`], cwd).status !== 0) {
+    log.warning(
+      `» scan delta: base commit ${pr.baseSha.slice(0, 7)} is not in this clone — ` +
+        "every finding is treated as new. `fetch-depth: 0` on actions/checkout restores the delta.",
+    );
+    return undefined;
+  }
+  const mergeBase = run("git", ["merge-base", pr.baseSha, "HEAD"], cwd).stdout.trim() || pr.baseSha;
+  const prefix = run("git", ["rev-parse", "--show-prefix"], cwd).stdout.trim();
+
+  // a fresh parent from mkdtemp, the worktree in a not-yet-existing child: git
+  // refuses to add a worktree at a path that exists, and a predictable name is
+  // one a local actor could pre-create.
+  const parent = mkdtempSync(join(ctx.tmpdir, "scan-delta-base-"));
+  const worktree = join(parent, "wt");
+  if (run("git", ["worktree", "add", "--detach", worktree, mergeBase], cwd).status !== 0) {
+    rmSync(parent, { recursive: true, force: true });
+    log.warning("» scan delta: could not check out the base — every finding is treated as new.");
+    return undefined;
+  }
+  const started = Date.now();
+  try {
+    const baseCwd = prefix ? join(worktree, prefix) : worktree;
+    const changed = diffScope(ctx, cwd, scanners);
+    const baseConcerns = existsSync(baseCwd) ? await scanTree(ctx, baseCwd, changed, scanners) : [];
+    const moved = new Map<string, MovedBlock[]>();
+    const addresses = new Map<string, Set<string>>();
+    const readHead = repoFileReader(cwd);
+    for (const rel of walkTfFiles(cwd)) {
+      const src = readHead(rel);
+      if (src === null) continue;
+      const dir = posix.dirname(rel.replace(/\\/g, "/"));
+      const key = dir === "." ? "" : dir;
+      moved.set(key, [...(moved.get(key) ?? []), ...parseMovedBlocks(src)]);
+      const set = addresses.get(key) ?? new Set<string>();
+      for (const a of declaredAddresses(src)) set.add(a);
+      addresses.set(key, set);
+    }
+    const delta = computeScanDelta({
+      base: baseConcerns.filter((c) => !c.suppression),
+      head: headConcerns.filter((c) => !c.suppression),
+      readBase: repoFileReader(baseCwd),
+      readHead,
+      moved,
+      headAddresses: (dir) => addresses.get(dir) ?? new Set(),
+    });
+    log.info(
+      `» scan delta: ${delta.introduced.length} introduced, ${delta.resolved.length} resolved, ` +
+        `${delta.unchanged.length} unchanged vs ${mergeBase.slice(0, 7)} (base scan ${Date.now() - started}ms)`,
+    );
+    return { ...delta, baseSha: mergeBase, headSha: pr.headSha };
+  } finally {
+    run("git", ["worktree", "remove", "--force", worktree], cwd);
+    rmSync(parent, { recursive: true, force: true });
+  }
+}
+
+/**
  * Record the gate scan on the session. A failure leaves `gateConcerns` unset —
  * the outputs then read "not scanned", never a pass — and must not stop the run.
+ *
+ * With `review`, the run reviews that pull request: the base is scanned too and
+ * the gate then judges only the findings the PR introduced.
  */
 export async function captureGateScan(
   ctx: LocalToolContext,
   scanners: ScanScanners = realScanners,
+  review?: Pick<PullRequestRunContext, "baseSha" | "headSha">,
 ): Promise<void> {
   try {
     const concerns = await runGateScan(ctx, scanners);
     if (!concerns) return;
+    if (review) {
+      // a failed base scan must not cost the run its gate: it falls back to
+      // judging every finding, as a run without a delta always has.
+      try {
+        const delta = await runScanDelta(ctx, review, concerns, scanners);
+        if (delta) scanSessionOf(ctx.toolState).gateDelta = delta;
+      } catch (error) {
+        log.warning(`» scan delta: base scan failed, every finding is treated as new — ${error}`);
+      }
+    }
     const session = scanSessionOf(ctx.toolState);
     // the baseline is part of the verdict, so it is resolved NOW too — from the
     // tree and git state as invoked, before the agent can change either.
@@ -84,4 +197,18 @@ export async function captureGateScan(
   } catch (error) {
     log.warning(`» findings gate: scan failed, findings-* outputs will be unset — ${error}`);
   }
+}
+
+/**
+ * A gate-configured scan of `cwd` for the suggestion prover: the same scanners,
+ * threshold and suppressions as the gate, over the whole tree (the prover
+ * compares two trees, so scoping would only hide what a suggestion broke).
+ * Active concerns only.
+ */
+export async function scanForProof(
+  ctx: LocalToolContext,
+  cwd: string,
+  scanners: ScanScanners = realScanners,
+): Promise<Concern[]> {
+  return (await scanTree(ctx, cwd, null, scanners)).filter((c) => !c.suppression);
 }

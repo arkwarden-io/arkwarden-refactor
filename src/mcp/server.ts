@@ -66,6 +66,7 @@ import {
   NormalizationCandidatesTool,
   PolicyAuthorTool,
   ReadFindingsTool,
+  ReviewScanDeltaTool,
   TerraformAdviseTool,
   TerraformEmitCostTool,
   TerraformEmitEvidenceTool,
@@ -93,7 +94,7 @@ import type { Mode } from "#app/modes";
 import type { ToolState } from "#app/toolState";
 import type { AccountPlan } from "#app/utils/cloud/runContext";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
-import type { ResolvedPayload } from "#app/utils/config/payload";
+import { isStandaloneRun, type ResolvedPayload } from "#app/utils/config/payload";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 import packageJson from "#package.json" with { type: "json" };
 
@@ -212,6 +213,8 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Infrawea
     TerraformAdviseTool(ctx),
     InfracostDiffTool(ctx),
     ReadFindingsTool(ctx),
+    // the customer-PR review's scan delta, computed before the agent started.
+    ReviewScanDeltaTool(ctx),
     IngestExternalFindingsTool(ctx),
     DetectPlanDriftTool(ctx),
     TerraformPlanTool(ctx),
@@ -245,7 +248,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Infrawea
     ComplianceCrosswalkTool(ctx),
   ];
 
-  const isStandalone = ctx.payload.event.trigger === "unknown";
+  const isStandalone = isStandaloneRun(ctx.payload);
   if (isStandalone || outputSchema) {
     tools.push(SetOutputTool(ctx, outputSchema));
   }

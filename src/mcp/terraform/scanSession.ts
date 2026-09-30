@@ -4,6 +4,7 @@ import type { NoiseProfile } from "#app/mcp/terraform/noiseProfile";
 import type { DriftEvidenceStatement } from "#app/mcp/terraform/planDrift";
 import type { PairAnalysis } from "#app/mcp/terraform/planPairs";
 import type { PolicyGateResult } from "#app/mcp/terraform/policyGate";
+import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import type { NativeSkip } from "#app/mcp/terraform/suppressions";
 import {
@@ -89,6 +90,13 @@ export interface ScanSession {
   // the findings baseline, resolved with the gate scan (before the agent can
   // touch the tree or git state) and read at end-of-run by emitFindingsOutputs.
   gateBaseline?: { keys: Set<string> | null; note?: string };
+  // a reviewed pull request's scan delta against its base, computed with the
+  // gate scan. When set, the gate judges only the findings the PR introduced.
+  // undefined on every other run, and when the base could not be scanned.
+  gateDelta?: GateDelta;
+  // the findings-gate verdict as emitted at end of run, for the Cloud report.
+  // undefined until the outputs are emitted, and when no gate scan ran.
+  gateVerdict?: "pass" | "fail";
   // each gate concern's lineage key (see lineage.ts), resolved from the SAME
   // tree as `gateConcerns`: the key names the enclosing resource, and by
   // end-of-run the agent may have moved the lines it would be read at. Plus the

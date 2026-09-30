@@ -1,0 +1,183 @@
+/**
+ * Where each comment of a customer-PR review comes from, and what the review
+ * owes the scan delta.
+ *
+ * A comment that cites an introduced finding's `finding_id` is SCANNER-BACKED:
+ * it carries the scanner, the rule and the mapped controls, read from the delta
+ * rather than from the comment. Any other comment is a REVIEW JUDGEMENT, which
+ * the scanners cannot confirm, and says so. Both kinds are audited: a finding
+ * with a blocking marker, and every scanner-backed comment, must carry the
+ * pre-post audit or it is withheld.
+ *
+ * Every introduced finding must end up commented on or dismissed with a reason;
+ * one that is neither is named in the summary as not addressed, so a silently
+ * skipped finding is visible to the author rather than absent.
+ */
+import { type } from "arktype";
+import { packControlsForConcern } from "#app/mcp/crosswalk";
+import { claimsBlockingSeverity, type WithheldFinding } from "#app/mcp/findingAudit";
+import { controlsTouched, type DeltaVerdict } from "#app/mcp/terraform/deltaSummary";
+import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
+import { neutralizeMarkup } from "#app/mcp/untrustedContent";
+
+export const Dismissal = type({
+  finding_id: type.string.describe("the `finding_id` from review_scan_delta"),
+  reason: type.string.describe(
+    "why this introduced finding needs no comment — e.g. mitigated by a named sibling resource, or a false positive for a stated reason. Shown to the author in the review summary.",
+  ),
+});
+export type Dismissal = typeof Dismissal.infer;
+
+interface ProvenanceComment {
+  path: string;
+  line: number;
+  body?: string | undefined;
+  finding_id?: string | undefined;
+  audit?: unknown;
+}
+
+export type CommentKind =
+  | { kind: "scanner"; finding: DeltaFinding }
+  | { kind: "judgement"; unknownFindingId?: string };
+
+export interface ClassifiedComments<T> {
+  /** comments kept, each with its kind, in input order */
+  comments: { comment: T; kind: CommentKind }[];
+  /** comments withheld for lacking the audit their kind requires */
+  withheld: WithheldFinding[];
+}
+
+/** Split review comments into scanner-backed and judgement, withholding the unaudited. */
+export function classifyComments<T extends ProvenanceComment>(
+  comments: T[],
+  delta: GateDelta,
+): ClassifiedComments<T> {
+  const byId = new Map(delta.introduced.map((f) => [f.concern.id, f]));
+  const kept: ClassifiedComments<T>["comments"] = [];
+  const withheld: WithheldFinding[] = [];
+  for (const comment of comments) {
+    const finding = comment.finding_id ? byId.get(comment.finding_id) : undefined;
+    const kind: CommentKind = finding
+      ? { kind: "scanner", finding }
+      : {
+          kind: "judgement",
+          ...(comment.finding_id ? { unknownFindingId: comment.finding_id } : {}),
+        };
+    if (!comment.audit && (kind.kind === "scanner" || claimsBlockingSeverity(comment.body))) {
+      withheld.push({
+        path: comment.path,
+        line: comment.line,
+        reasons: [
+          kind.kind === "scanner"
+            ? "a scanner-backed comment was submitted without the pre-post audit"
+            : "a 🚨/⚠️ review judgement was submitted without the pre-post audit",
+        ],
+      });
+      continue;
+    }
+    kept.push({ comment, kind });
+  }
+  return { comments: kept, withheld };
+}
+
+/** The introduced findings neither cited by a comment nor dismissed. */
+export function unaddressedFindings(
+  delta: GateDelta,
+  citedIds: Iterable<string>,
+  dismissed: readonly Dismissal[],
+): DeltaFinding[] {
+  const covered = new Set([...citedIds, ...dismissed.map((d) => d.finding_id)]);
+  return delta.introduced.filter((f) => !covered.has(f.concern.id));
+}
+
+const code = (text: string): string =>
+  `\`${
+    neutralizeMarkup(text)
+      .replace(/[`\r\n]+/g, " ")
+      .trim() || "—"
+  }\``;
+
+/** The provenance line closing an inline comment. */
+export function provenanceLine(kind: CommentKind): string {
+  if (kind.kind === "judgement") {
+    return "<sub>**Review judgement** — the scanners do not flag this; it is the reviewer's own reading.</sub>";
+  }
+  const c = kind.finding.concern;
+  const controls = packControlsForConcern(c);
+  return (
+    `<sub>**Scanner:** ${code(c.rule_id)} (${c.severity})` +
+    (controls.length ? ` · **Controls:** ${controls.map(code).join(", ")}` : "") +
+    "</sub>"
+  );
+}
+
+/** How a suggestion is rendered once the prover has judged it. */
+export function renderSuggestion(
+  suggestion: string,
+  proof: { proven: boolean; reason: string },
+): string {
+  if (proof.proven) {
+    return `\`\`\`suggestion\n${suggestion}\n\`\`\`\n\n✅ **Proven by re-scan** — ${proof.reason}`;
+  }
+  // a plain block, not `suggestion`: GitHub offers one-click commit only for
+  // the latter, and an unproven change must not be one click from merging.
+  return `\`\`\`hcl\n${suggestion}\n\`\`\`\n\n**Unproven** — ${proof.reason} Review it before applying; it is shown as code, not as a committable suggestion.`;
+}
+
+function where(f: DeltaFinding): string {
+  const c = f.concern;
+  return code(c.location.line ? `${c.location.file}:${c.location.line}` : c.location.file);
+}
+
+/** The engine-written section closing a customer-PR review body. */
+export function renderReviewSummarySection(input: {
+  delta: GateDelta;
+  verdict: DeltaVerdict;
+  dismissed: readonly Dismissal[];
+  unaddressed: readonly DeltaFinding[];
+  suggestions: { proven: number; unproven: number };
+}): string {
+  const { delta, verdict } = input;
+  const byId = new Map(delta.introduced.map((f) => [f.concern.id, f]));
+  const lines = [
+    "",
+    "",
+    "---",
+    "",
+    "| Introduced | Resolved | Unchanged | Gate |",
+    "| ---: | ---: | ---: | --- |",
+    `| ${delta.introduced.length} | ${delta.resolved.length} | ${delta.unchanged.length} | ${verdict.pass ? "✅ pass" : "❌ fail"} |`,
+    "",
+    `<sub>Scanned \`${delta.headSha.slice(0, 7)}\` against its base \`${delta.baseSha.slice(0, 7)}\`; only findings this pull request introduced are commented on.</sub>`,
+  ];
+  const controls = controlsTouched(delta.introduced);
+  if (controls.length) lines.push("", `**Controls touched:** ${controls.map(code).join(", ")}`);
+  const { proven, unproven } = input.suggestions;
+  if (proven + unproven > 0) {
+    lines.push(
+      "",
+      `**Suggestions:** ${proven} proven by re-scan (committable), ${unproven} unproven (shown as code).`,
+    );
+  }
+  const known = input.dismissed.filter((d) => byId.has(d.finding_id));
+  if (known.length) {
+    lines.push("", `<details><summary>Dismissed by the reviewer (${known.length})</summary>`, "");
+    for (const d of known) {
+      const f = byId.get(d.finding_id) as DeltaFinding;
+      lines.push(`- ${code(f.concern.rule_id)} at ${where(f)} — ${neutralizeMarkup(d.reason)}`);
+    }
+    lines.push("", "</details>");
+  }
+  if (input.unaddressed.length) {
+    lines.push(
+      "",
+      `<details><summary>Introduced but not addressed by the reviewer (${input.unaddressed.length})</summary>`,
+      "",
+    );
+    for (const f of input.unaddressed) {
+      lines.push(`- ${f.concern.severity} ${code(f.concern.rule_id)} at ${where(f)}`);
+    }
+    lines.push("", "</details>");
+  }
+  return lines.join("\n");
+}

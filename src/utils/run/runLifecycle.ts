@@ -28,11 +28,12 @@ import { join, resolve } from "node:path";
 import * as core from "@actions/core";
 import { describeDispatchTally, formatDispatchSummary } from "#app/agents/dispatchMetrics";
 import type { AgentResult } from "#app/agents/shared";
-import { SARIF_FILE } from "#app/brand";
+import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
 import { evaluateGate } from "#app/mcp/terraform/baseline";
+import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
 import { lineageKeyOf } from "#app/mcp/terraform/lineage";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -168,7 +169,18 @@ export async function finalizeSuccessRun(input: {
     if (dispatchLine) log.info(dispatchLine);
     const dispatchSummary = formatDispatchSummary(dispatchTally);
     const body = input.toolState.lastProgressBody || input.result.output;
-    const parts = [rendered?.summary, body, usageSummary, dispatchSummary].filter(Boolean);
+    // a customer-PR review: the scan delta the gate judged, beside the agent's own account.
+    const delta = scanSessionOf(input.toolState).gateDelta;
+    const deltaSummary = delta
+      ? renderDeltaSummary({
+          delta,
+          verdict: deltaVerdict(delta, input.toolContext.payload.requiredControls ?? []),
+          heading: `${PRODUCT_NAME} Terraform review — scan delta`,
+        })
+      : undefined;
+    const parts = [rendered?.summary, body, deltaSummary, usageSummary, dispatchSummary].filter(
+      Boolean,
+    );
     if (parts.length > 0) {
       await writeSummary(parts.join("\n\n"));
     }
@@ -193,6 +205,24 @@ export async function finalizeSuccessRun(input: {
   }).catch((error) => {
     log.debug(`cloud report failed: ${error}`);
   });
+}
+
+/**
+ * The end of a run that stopped before any agent started (a skipped or a
+ * scan-only review): its job summary, then the gate outputs. Best-effort like
+ * every finalize step.
+ */
+export async function finalizeWithoutAgent(input: {
+  toolState: ToolState;
+  requiredControls: string[];
+  summary: string;
+}): Promise<void> {
+  try {
+    await writeSummary(input.summary);
+  } catch (error) {
+    log.debug(`job summary write failed: ${error}`);
+  }
+  await emitGateOutputs(input.toolState, input.requiredControls);
 }
 
 /** runs whose gate outputs were already emitted — a throw after the success
@@ -251,20 +281,26 @@ async function emitFindingsOutputs(
     // resolved with the gate scan, before the agent ran; absent → no baseline,
     // so every active concern is new (the strict reading).
     const baseline = session.gateBaseline ?? { keys: null };
-    if (baseline.note) log.warning(`» gate: ${baseline.note}`);
-    const gate = evaluateGate(active, baseline.keys);
+    // A reviewed PR is judged on what it introduced against its own base, which
+    // is what "new" means for a PR; the committed baseline answers the same
+    // question for a run with no base to compare against.
+    const delta = session.gateDelta;
+    const judged = delta ? delta.introduced.map((f) => f.concern) : active;
+    if (baseline.note && !delta) log.warning(`» gate: ${baseline.note}`);
+    const gate = delta ? evaluateGate(judged, null) : evaluateGate(active, baseline.keys);
 
     // Required-controls policy: any OPEN finding mapping to a control the operator
     // marked required fails the gate REGARDLESS of severity (binds the compliance
     // crosswalk to the gate). Empty list → no-op.
-    const requiredViolations = requiredControlViolations(active, requiredControls);
+    const requiredViolations = requiredControlViolations(judged, requiredControls);
     const pass = gate.pass && requiredViolations.length === 0;
 
     core.setOutput("findings-new-count", String(gate.newConcerns.length));
     core.setOutput("findings-required-count", String(requiredViolations.length));
     core.setOutput("findings-gate", pass ? "pass" : "fail");
+    session.gateVerdict = pass ? "pass" : "fail";
     if (!gate.pass) {
-      const base = gate.hasBaseline ? " above the baseline" : "";
+      const base = delta ? " introduced by this PR" : gate.hasBaseline ? " above the baseline" : "";
       log.info(`» gate: FAIL — ${gate.gating.length} new high/critical finding(s)${base}`);
     }
     if (requiredViolations.length > 0) {
@@ -277,7 +313,7 @@ async function emitFindingsOutputs(
     // error, everything else active → warning. Surfaces findings on the "Files
     // changed" view + the check summary.
     const gatingIds = new Set([...gate.gating, ...requiredViolations].map((c) => c.id));
-    for (const a of buildFindingAnnotations(active, gatingIds)) {
+    for (const a of buildFindingAnnotations(judged, gatingIds)) {
       const props = { title: a.title, file: a.file, startLine: a.startLine };
       if (a.level === "error") core.error(a.message, props);
       else core.warning(a.message, props);

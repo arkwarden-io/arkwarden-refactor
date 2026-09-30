@@ -1,0 +1,14 @@
+{
+  "description": "Adds a security group open to the internet on SSH.",
+  "introduced_resources": [
+    "aws_security_group.bastion"
+  ],
+  "issues": [
+    {
+      "id": "open-ssh",
+      "kind": "scanner",
+      "file": "network.tf",
+      "resource": "aws_security_group.bastion"
+    }
+  ]
+}

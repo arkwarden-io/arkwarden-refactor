@@ -382,6 +382,19 @@ describe("CreatePullRequestTool", () => {
     expect(text).toContain("base: main");
   });
 
+  it("refuses once the run has selected a read-only mode", async () => {
+    const { ctx, octokit } = makeToolCtx({
+      toolState: { selectedMode: "TerraformCodeReview" },
+    });
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain(
+      "create_pull_request is blocked in TerraformCodeReview mode",
+    );
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+  });
+
   it("honors an explicit base and the draft flag", async () => {
     const { ctx, octokit } = makeToolCtx();
     await runTool(CreatePullRequestTool(ctx), {

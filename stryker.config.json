@@ -19,7 +19,9 @@
     "src/mcp/terraform/scannerNetns.ts",
     "src/mcp/shell.ts",
     "src/mcp/git.ts",
-    "src/utils/github/token.ts"
+    "src/utils/github/token.ts",
+    "src/mcp/terraform/scanDelta.ts",
+    "src/mcp/suggestionProver.ts"
   ],
   "thresholds": {
     "high": 80,

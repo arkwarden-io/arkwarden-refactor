@@ -75,7 +75,33 @@ export const MODE_SCOPED_TOOLS: Readonly<Record<string, readonly string[]>> = {
   // single-mode specialists
   detect_plan_drift: ["DriftDetect"],
   terraform_change_summary: ["SummarizePr"],
+  review_scan_delta: ["TerraformCodeReview"],
 };
+
+/**
+ * The review modes: they read someone else's pull request and answer with a
+ * review, and must never write to that branch, the PR or the repo.
+ */
+export const REVIEW_MODES: ReadonlySet<string> = new Set([
+  "Review",
+  "IncrementalReview",
+  "TerraformCodeReview",
+]);
+
+/**
+ * The write tools a pinned review mode is never offered. The git tools also
+ * refuse at call time in any read-only mode (an agent-selected mode is only
+ * known once `select_mode` runs), but a refusal still hands prompt-injected PR
+ * content a tool to reach for; a tool that is not advertised cannot be called.
+ */
+export const REVIEW_WITHHELD_TOOLS: ReadonlySet<string> = new Set([
+  "push_branch",
+  "push_tags",
+  "delete_branch",
+  "create_pull_request",
+  "update_pull_request_body",
+  "create_issue",
+]);
 
 /**
  * Filter an advertised tool set down to one pinned mode.
@@ -90,7 +116,9 @@ export function toolsForMode<T extends { name: string }>(
   mode: string | undefined,
 ): T[] {
   if (!mode) return [...tools];
+  const review = REVIEW_MODES.has(mode);
   return tools.filter((t) => {
+    if (review && REVIEW_WITHHELD_TOOLS.has(t.name)) return false;
     const needed = MODE_SCOPED_TOOLS[t.name];
     return !needed || needed.includes(mode);
   });

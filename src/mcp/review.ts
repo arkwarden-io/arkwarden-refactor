@@ -20,6 +20,7 @@ import {
   claimsBlockingSeverity,
   FindingAudit,
   formatWithheldFindingsNote,
+  type WithheldFinding,
 } from "#app/mcp/findingAudit";
 import { formatReanchoredNote, patchLinesBySide, reanchorComments } from "#app/mcp/reviewAnchor";
 import { listOpenInfraweaverThreads, type OpenInfraweaverThread } from "#app/mcp/reviewComments";
@@ -29,9 +30,27 @@ import {
   partitionDuplicateComments,
   type ThreadSpan,
 } from "#app/mcp/reviewDedup";
+import {
+  type CommentKind,
+  classifyComments,
+  Dismissal,
+  provenanceLine,
+  renderReviewSummarySection,
+  renderSuggestion,
+  unaddressedFindings,
+} from "#app/mcp/reviewProvenance";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { resolveRepoRoot } from "#app/mcp/shell";
+import {
+  proveSuggestions,
+  type SuggestionCandidate,
+  type SuggestionProof,
+} from "#app/mcp/suggestionProver";
+import { deltaVerdict } from "#app/mcp/terraform/deltaSummary";
+import { scanForProof } from "#app/mcp/terraform/gateScan";
+import type { GateDelta } from "#app/mcp/terraform/scanDelta";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl } from "#app/utils/cloud/apiUrl";
@@ -445,6 +464,11 @@ const CreatePullRequestReview = type({
         "The exact text of the lines [start_line, line], copied verbatim from the diff. ALWAYS pass this: it is the recovery path for a wrong line number. If the anchor misses the diff, the comment is re-anchored to where this text occurs, so the finding posts instead of being dropped. Recovery needs the text to be unique in that file's diff; a snippet matching several places is ambiguous and drops as before.",
       )
       .optional(),
+    finding_id: type.string
+      .describe(
+        "Customer-PR reviews only: the `finding_id` of the introduced finding (from review_scan_delta) this comment explains. It makes the comment SCANNER-BACKED — the tool adds the scanner, rule and controls, and re-scans any `suggestion` before offering it as committable. Omit it for a finding the scanners did not raise; that comment is labelled a review judgement.",
+      )
+      .optional(),
     audit: FindingAudit.describe(
       "REQUIRED for any 🚨/⚠️ finding: the pre-post audit, filled from your verification pass. The tool computes the severity from these inputs and puts its marker (🚨 critical/high, ⚠️ medium, ℹ️ low) at the front of the comment — do not rely on the one you wrote. A finding that FAILS a coherence rule, or cites a resource the file does not declare, is withheld and listed in a collapsed block instead of posted. Omit for nits and ℹ️ notes.",
     ).optional(),
@@ -454,7 +478,17 @@ const CreatePullRequestReview = type({
       "Inline comments on lines within diff hunks. Feedback about code outside the diff goes in 'body' instead.",
     )
     .optional(),
+  dismissed: Dismissal.array()
+    .describe(
+      "Customer-PR reviews only: introduced findings (from review_scan_delta) you decided need no comment, each with the reason. Every introduced finding must be either cited by a comment's `finding_id` or listed here; the review summary shows the reasons to the author.",
+    )
+    .optional(),
 });
+
+/** A review comment as submitted, with the kind a customer-PR review gives it. */
+type KindedComment = NonNullable<typeof CreatePullRequestReview.infer.comments>[number] & {
+  provenance?: CommentKind;
+};
 
 export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
   return tool({
@@ -475,7 +509,19 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       " Comments anchored outside a diff hunk are dropped automatically (with a note appended to the review body) — the rest of the review still posts.",
     parameters: CreatePullRequestReview,
     execute: execute(async (reviewInput) => {
-      const { pull_number, approved, request_changes, commit_id, comments = [] } = reviewInput;
+      const {
+        pull_number,
+        approved,
+        request_changes,
+        commit_id,
+        comments = [],
+        dismissed = [],
+      } = reviewInput;
+      // a customer-PR review: the engine scanned the PR's base and head before
+      // the agent started. every comment is then scanner-backed or a judgement,
+      // suggestions are re-scanned before they can be committed, and the body
+      // closes with the delta. undefined on every other review.
+      const delta = scanSessionOf(ctx.toolState).gateDelta;
       // body is reassigned below (fix-up + dropped-comments note), so bind it mutable
       let { body } = reviewInput;
       // SECURITY: a review (especially an APPROVE, which can satisfy a
@@ -646,6 +692,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
 
       runDiffCoveragePreflight({ ctx });
       runFindingAuditPreflight({ ctx, comments });
+      if (delta) runDeltaCoveragePreflight({ ctx, delta, comments, dismissed });
 
       // the anchoring snapshot is needed twice — once to recover comments whose
       // line numbers miss the diff, once to validate what is left — so fetch it
@@ -666,9 +713,27 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
 
       // after re-anchoring, so a finding is audited at the line it will post at.
       const claimedBlocking = inlineComments.some((c) => claimsBlockingSeverity(c.body));
-      const audited = auditComments(inlineComments, readReviewedFile);
-      inlineComments = audited.comments;
+      // each comment carries its kind through the audit (which spreads, so the
+      // extra property survives) to the rendering below.
+      let kindWithheld: WithheldFinding[] = [];
+      let kinded: KindedComment[] = inlineComments;
+      if (delta) {
+        const classified = classifyComments(inlineComments, delta);
+        kindWithheld = classified.withheld;
+        kinded = classified.comments.map(({ comment, kind }) => ({ ...comment, provenance: kind }));
+        for (const { kind } of classified.comments) {
+          if (kind.kind === "judgement" && kind.unknownFindingId) {
+            log.info(
+              `» review: finding_id ${kind.unknownFindingId} is not an introduced finding — posting that comment as a review judgement`,
+            );
+          }
+        }
+      }
+      const audited = auditComments(kinded, readReviewedFile);
+      const auditedComments = audited.comments;
+      inlineComments = auditedComments;
       const findingAudit = audited.report;
+      findingAudit.withheld.push(...kindWithheld);
       for (const c of findingAudit.calibrated) {
         log.info(
           `» finding audit: ${c.path}:${c.line} → ${c.severity} (hazard ${c.hazard})` +
@@ -702,12 +767,24 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         params.event = event;
       }
 
+      // a customer-PR review offers a suggestion as committable only once a
+      // re-scan proves it; indexed by position in `auditedComments`.
+      const proofs = delta
+        ? await proveReviewSuggestions(ctx, auditedComments)
+        : new Map<number, SuggestionProof>();
+
       type ReviewComment = NonNullable<typeof params.comments>[number];
-      const reviewComments = inlineComments.map((comment) => {
+      const reviewComments = auditedComments.map((comment, index) => {
         let commentBody = fixDoubleEscapedString(comment.body || "");
         if (comment.suggestion !== undefined) {
-          const suggestionBlock = `\`\`\`suggestion\n${comment.suggestion}\n\`\`\``;
+          const proof = proofs.get(index);
+          const suggestionBlock = proof
+            ? renderSuggestion(comment.suggestion, proof)
+            : `\`\`\`suggestion\n${comment.suggestion}\n\`\`\``;
           commentBody = commentBody ? `${commentBody}\n\n${suggestionBlock}` : suggestionBlock;
+        }
+        if (comment.provenance) {
+          commentBody = `${commentBody}\n\n${provenanceLine(comment.provenance)}`;
         }
         const side = comment.side || "RIGHT";
         const reviewComment: ReviewComment = {
@@ -843,6 +920,27 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         body = body ? body + note : note.replace(/^\n\n/, "");
       }
 
+      // a customer-PR review closes with the engine's own account of the delta:
+      // the counts, the gate, the controls, and what the reviewer dismissed or
+      // left unaddressed. written here, not by the agent, so it cannot drift
+      // from what was scanned.
+      const suggestionCounts = {
+        proven: [...proofs.values()].filter((p) => p.proven).length,
+        unproven: [...proofs.values()].filter((p) => !p.proven).length,
+      };
+      if (delta) {
+        const cited = auditedComments.flatMap((c) =>
+          c.provenance?.kind === "scanner" ? [c.provenance.finding.concern.id] : [],
+        );
+        body += renderReviewSummarySection({
+          delta,
+          verdict: deltaVerdict(delta, ctx.payload.requiredControls ?? []),
+          dismissed,
+          unaddressed: unaddressedFindings(delta, cited, dismissed),
+          suggestions: suggestionCounts,
+        });
+      }
+
       // after dropping, an empty non-approve review has nothing left to post.
       if (!approved && !body && !params.comments?.length) {
         log.info("review has no body and all inline comments were dropped — skipping submission");
@@ -956,6 +1054,15 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         nodeId: reviewNodeId,
         reviewedSha: actuallyReviewedSha,
       };
+      if (delta) {
+        ctx.toolState.reviewOutcome = {
+          commentsPosted: params.comments?.length ?? 0,
+          commentsWithheld: findingAudit.withheld.length,
+          suggestionsProven: suggestionCounts.proven,
+          suggestionsUnproven: suggestionCounts.unproven,
+          reviewUrl: result.data.html_url,
+        };
+      }
 
       ctx.toolState.wasUpdated = true;
 
@@ -1175,6 +1282,83 @@ function runFindingAuditPreflight(params: {
       `the tool computes the severity from those inputs; you do not. then call create_pull_request_review again with the same review. ` +
       `this is a one-time nudge — it will not block again in this review session.`,
   );
+}
+
+/**
+ * One-time nudge: every introduced finding of a customer-PR review must be
+ * commented on (a comment citing its `finding_id`) or dismissed with a reason.
+ * Like the audit nudge, it never blocks twice — a finding still unaddressed on
+ * the retry is named in the review summary instead, where the author sees it.
+ */
+function runDeltaCoveragePreflight(params: {
+  ctx: GitHubWriteToolContext;
+  delta: GateDelta;
+  comments: { finding_id?: string | undefined }[];
+  dismissed: Dismissal[];
+}): void {
+  if (params.ctx.toolState.deltaCoverageNudged) return;
+  const cited = params.comments.flatMap((c) => (c.finding_id ? [c.finding_id] : []));
+  const missing = unaddressedFindings(params.delta, cited, params.dismissed);
+  if (missing.length === 0) return;
+  params.ctx.toolState.deltaCoverageNudged = true;
+  log.info(`scan delta pre-flight nudge: ${missing.length} introduced finding(s) unaddressed`);
+  throw new Error(
+    `scan delta pre-flight: ${missing.length} introduced finding(s) are neither commented on nor dismissed: ` +
+      missing
+        .slice(0, 20)
+        .map(
+          (f) =>
+            `${f.concern.id} (${f.concern.rule_id} at ${f.concern.location.file}:${f.concern.location.line ?? "?"})`,
+        )
+        .join(", ") +
+      `. for each, either add an inline comment with that \`finding_id\` (and its \`audit\`), or list it in \`dismissed\` with the reason it needs no comment. ` +
+      `then call create_pull_request_review again. this is a one-time nudge — it will not block again in this review session.`,
+  );
+}
+
+/**
+ * Prove the suggestions of scanner-backed comments by re-scan. A judgement's
+ * suggestion has no rule to re-check, so it is unproven without a scan.
+ * Keyed by the comment's index in `comments`.
+ */
+async function proveReviewSuggestions(
+  ctx: GitHubWriteToolContext,
+  comments: KindedComment[],
+): Promise<Map<number, SuggestionProof>> {
+  const proofs = new Map<number, SuggestionProof>();
+  const candidates: SuggestionCandidate[] = [];
+  comments.forEach((c, index) => {
+    if (c.suggestion === undefined) return;
+    if (c.provenance?.kind !== "scanner") {
+      proofs.set(index, {
+        index,
+        proven: false,
+        reason: "a review judgement has no scanner rule to re-check it against.",
+      });
+      return;
+    }
+    candidates.push({
+      index,
+      path: c.path,
+      startLine: c.start_line ?? c.line,
+      line: c.line,
+      side: c.side === "LEFT" ? "LEFT" : "RIGHT",
+      suggestion: c.suggestion,
+      finding: c.provenance.finding,
+    });
+  });
+  if (candidates.length === 0) return proofs;
+  const results = await proveSuggestions(
+    { repoCwd: process.cwd(), tmpdir: ctx.tmpdir, candidates },
+    { scan: (cwd) => scanForProof(ctx, cwd) },
+  );
+  for (const r of results) {
+    proofs.set(r.index, r);
+    log.info(
+      `» suggestion prover: comment ${r.index} ${r.proven ? "proven" : "unproven"} — ${r.reason}`,
+    );
+  }
+  return proofs;
 }
 
 type FooterOpts = { body: string; approved: boolean; hasComments: boolean };

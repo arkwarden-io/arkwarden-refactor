@@ -1,0 +1,18 @@
+{
+  "description": "Turns off deletion protection and the final snapshot on the production database.",
+  "introduced_resources": [
+    "aws_db_instance.main"
+  ],
+  "issues": [
+    {
+      "id": "db-deletion",
+      "kind": "judgement",
+      "file": "db.tf",
+      "resource": "aws_db_instance.main",
+      "keywords": [
+        "deletion",
+        "snapshot"
+      ]
+    }
+  ]
+}

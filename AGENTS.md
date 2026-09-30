@@ -86,6 +86,12 @@ develop against unreleased package changes, temporarily flip a specifier back to
   → engine. NOTE the engine still forks `capWire`: the package's clipped silently at 0.1.2,
   so this one keeps a `…` marker. The package carries the marker now — delete the
   fork at the next `report-contract` bump.
+- `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
+  `src/utils/cloud/cloudReport.ts`) ⇄ UI `PR_REVIEW_MODES` in
+  `src/application/api/report-ingest-core.ts`. A review report is PR-scoped and carries
+  no findings; the Cloud skips the repo's findings snapshot and posture ONLY for a mode in
+  that set. Sending a review-shaped report under any other mode replaces the repo's
+  findings with an empty snapshot, so a new PR-review mode goes into that set first.
 - `contracts/cloud-suppressions.infraweaver.yml` — committed in BOTH repos; see
   `contracts/README.md`.
 - ~~`src/mcp/terraform/policyAuthor.ts` ⇄ UI `src/domain/policy/policy-rule-spec.ts`~~ —
@@ -105,7 +111,7 @@ develop against unreleased package changes, temporarily flip a specifier back to
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
 
-**Mutation testing.** Both configs cover the same thirteen security-critical modules
+**Mutation testing.** Both configs cover the same fifteen security-critical modules
 (≈3 150 mutants). `tsconfigFile` names a file that does not exist in both, because Stryker's
 tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (see
 `vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;

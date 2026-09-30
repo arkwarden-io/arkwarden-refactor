@@ -1,0 +1,52 @@
+{
+  "action": "opened",
+  "number": 42,
+  "pull_request": {
+    "number": 42,
+    "state": "open",
+    "draft": true,
+    "title": "Add S3 access-log bucket",
+    "body": "Adds the log bucket for the ALB.",
+    "user": {
+      "login": "alice"
+    },
+    "head": {
+      "ref": "feature/s3-logs",
+      "sha": "1111111111111111111111111111111111111111",
+      "repo": {
+        "id": 700100200,
+        "full_name": "acme/infra",
+        "name": "infra",
+        "owner": {
+          "login": "acme"
+        },
+        "private": true
+      }
+    },
+    "base": {
+      "ref": "main",
+      "sha": "2222222222222222222222222222222222222222",
+      "repo": {
+        "id": 700100200,
+        "full_name": "acme/infra",
+        "name": "infra",
+        "owner": {
+          "login": "acme"
+        },
+        "private": true
+      }
+    }
+  },
+  "repository": {
+    "id": 700100200,
+    "full_name": "acme/infra",
+    "name": "infra",
+    "owner": {
+      "login": "acme"
+    },
+    "private": true
+  },
+  "sender": {
+    "login": "alice"
+  }
+}

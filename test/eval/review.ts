@@ -8,6 +8,15 @@
  *   pnpm eval:review -- --pr 7                       # review test-repo PR #7
  *   pnpm eval:review -- --pr 7 --repo owner/repo     # another sandbox repo
  *   pnpm eval:review -- --pr 7 --model anthropic/claude-sonnet-4-6
+ *   pnpm eval:review -- --pr 9 --mode TerraformCodeReview --case open-ssh-ingress
+ *
+ * With `--case`, the PR must have been opened from that case in
+ * `test/eval/review-cases/` (its base on the default branch, its head on the
+ * PR branch, both at the repo root). The review is then SCORED against the
+ * case's labels — precision and recall of the inline comments, the proven-
+ * suggestion rate — and every suggestion badged "Proven by re-scan" is applied
+ * to the case's head and re-scanned here, independently of the prover, so a
+ * proof that does not hold is counted rather than trusted.
  *
  * Metrics captured per run (JSON in test/eval/results/): inline comment
  * count, severity-emoji counts (🚨/⚠️/ℹ️) across body + comments, suppressed
@@ -28,11 +37,13 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { log } from "#app/utils/cli";
+import { type PostedComment, type ReviewLabels, scoreReview } from "./reviewScoring.ts";
+import { verifyProvenSuggestions } from "./reviewVerify.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -42,6 +53,8 @@ const { values } = parseArgs({
     repo: { type: "string", default: "infraweaver-io/test-repo" },
     model: { type: "string" },
     timeout: { type: "string", default: "20m" },
+    mode: { type: "string", default: "Review" },
+    case: { type: "string" },
   },
 });
 
@@ -95,7 +108,7 @@ const isInfraweaverLogin = (login: string | undefined): boolean =>
 function runReviewAgent(): Promise<{ success: boolean; runtimeMs: number }> {
   const fixture = {
     prompt: `Review pull request #${prNumber}.`,
-    mode: "Review",
+    mode: values.mode,
     timeout: values.timeout,
     ...(values.model ? { model: values.model } : {}),
   };
@@ -146,7 +159,7 @@ if (!review) {
   process.exit(1);
 }
 
-const comments = await gh<Array<{ body: string }>>(
+const comments = await gh<Array<PostedComment>>(
   `/repos/${values.repo}/pulls/${prNumber}/reviews/${review.id}/comments?per_page=100`,
 );
 
@@ -170,6 +183,7 @@ const metrics = {
   },
   suppressedFindings: suppressedMatch ? Number.parseInt(suppressedMatch[1] as string, 10) : 0,
   hasSuppressedBlock: suppressedMatch !== null,
+  ...(values.case ? { score: await scoreAgainstCase(values.case, comments) } : {}),
 };
 
 const outDir = join(repoRoot, "test", "eval", "results");
@@ -184,5 +198,28 @@ log.info(`» review ${review.id} (${review.state}): ${comments.length} inline co
 log.info(
   `» severity marks: 🚨${metrics.severityCounts.critical} ⚠️${metrics.severityCounts.important} ℹ️${metrics.severityCounts.informational} · suppressed: ${metrics.suppressedFindings}`,
 );
+if (metrics.score) {
+  const s = metrics.score;
+  log.info(
+    `» score vs ${values.case}: precision ${s.review.precision ?? "n/a"}, recall ${s.review.recall ?? "n/a"}, ` +
+      `proven ${s.review.suggestions.proven}/${s.review.suggestions.proven + s.review.suggestions.unproven}, ` +
+      `proofs that failed an independent re-scan: ${s.provenFailures.length}`,
+  );
+}
 log.success(`metrics written: ${outPath}`);
 process.exit(0);
+
+async function scoreAgainstCase(slug: string, posted: PostedComment[]) {
+  const caseDir = join(repoRoot, "test", "eval", "review-cases", slug);
+  const labels = JSON.parse(readFileSync(join(caseDir, "labels.json"), "utf-8")) as ReviewLabels;
+  const readHead = (file: string): string | null => {
+    try {
+      return readFileSync(join(caseDir, "head", file), "utf-8");
+    } catch {
+      return null;
+    }
+  };
+  const review = scoreReview(labels, posted, readHead);
+  const provenFailures = await verifyProvenSuggestions(join(caseDir, "head"), posted);
+  return { case: slug, review, provenFailures };
+}

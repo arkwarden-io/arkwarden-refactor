@@ -354,7 +354,9 @@ async function pushWithRetry(
  * set has already been registered, so the git-write tools enforce this at call
  * time rather than being withheld at build time. An undefined mode
  * (`select_mode` not yet called) is allowed: the block only fires once a
- * review/plan mode is actually committed to.
+ * review/plan mode is actually committed to. A PINNED review mode is not
+ * offered these tools at all (`REVIEW_WITHHELD_TOOLS`); this is the backstop
+ * for the run whose mode was chosen late.
  *
  * This is the only reachable authenticated write path — git credentials are
  * ASKPASS-ephemeral per `$git()` call, so a raw shell `git push` has no
@@ -366,7 +368,7 @@ async function pushWithRetry(
  * finished — too late to stop the push it is describing. Upstream #1061, where
  * an IncrementalReview run pushed an unprompted fix to a contributor's branch.
  */
-function assertWritableMode(ctx: GitToolContext, toolName: string): void {
+export function assertWritableMode(ctx: Pick<GitToolContext, "toolState">, toolName: string): void {
   // optional-chained: a few call paths (and tests) build a ToolContext
   // without a toolState, and a missing mode is the permissive case anyway.
   const mode = ctx.toolState?.selectedMode;

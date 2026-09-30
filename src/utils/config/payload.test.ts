@@ -8,6 +8,7 @@ import { log } from "#app/utils/cli";
 import type { RepoSettings } from "#app/utils/cloud/runContext";
 import {
   Inputs,
+  isStandaloneRun,
   JsonPayload,
   parseAllowReplace,
   parseBaseBranch,
@@ -24,6 +25,7 @@ import {
   withLanguageDirective,
   withRefactorSource,
 } from "#app/utils/config/payload";
+import { assertTargetInScope, isTargetInScope, type ScopeContext } from "#app/mcp/scope";
 import packageJson from "#package.json" with { type: "json" };
 
 vi.mock("@actions/core");
@@ -989,5 +991,79 @@ describe("resolveOutputSchema", () => {
       type: "object",
       required: ["result"],
     });
+  });
+});
+
+describe("resolvePayload — native pull_request event", () => {
+  const fixture = (name: string) =>
+    join(import.meta.dirname, "..", "github", "__fixtures__", `pull_request.${name}.json`);
+
+  it("binds a pull_request run to its PR and records the PR facts", () => {
+    setInputs({ mode: "terraformcodereview" });
+    vi.stubEnv("GITHUB_EVENT_NAME", "pull_request");
+    vi.stubEnv("GITHUB_EVENT_PATH", fixture("synchronize"));
+
+    const payload = resolvePayload("", makeRepoSettings());
+
+    expect(payload.event).toMatchObject({
+      trigger: "pull_request_synchronize",
+      issue_number: 42,
+      before_sha: "3333333333333333333333333333333333333333",
+    });
+    expect(payload.pullRequest).toMatchObject({ number: 42, fork: false, draft: false });
+    // no authorPermission on a native event → never escalated past restricted
+    expect(payload.shell).toBe("restricted");
+    expect(isStandaloneRun(payload)).toBe(true);
+    // the scope guard now binds to #42 instead of letting any PR through
+    const scope = { payload, toolState: {} } as unknown as ScopeContext;
+    expect(isTargetInScope(scope, 42)).toBe(true);
+    expect(() => assertTargetInScope(scope, 7, "submit a review on")).toThrow(/scoped to #42/);
+  });
+
+  it("lets a dispatch payload's event win over the event file", () => {
+    setInputs({});
+    vi.stubEnv("GITHUB_EVENT_NAME", "pull_request");
+    vi.stubEnv("GITHUB_EVENT_PATH", fixture("opened"));
+    const dispatched = JsonPayload.assert({
+      "~infraweaver": true,
+      version: "9.9.9",
+      prompt: "p",
+      event: { trigger: "unknown" },
+    });
+
+    const payload = resolvePayload(dispatched, makeRepoSettings());
+
+    expect(payload.event).toEqual({ trigger: "unknown" });
+    expect(payload.pullRequest).toBeUndefined();
+    expect(isStandaloneRun(payload)).toBe(true);
+  });
+
+  it("leaves a non-PR run unbound", () => {
+    setInputs({});
+    vi.stubEnv("GITHUB_EVENT_NAME", "push");
+    vi.stubEnv("GITHUB_EVENT_PATH", fixture("opened"));
+
+    const payload = resolvePayload("hello", makeRepoSettings());
+
+    expect(payload.event).toEqual({ trigger: "unknown" });
+    expect(payload.pullRequest).toBeUndefined();
+  });
+
+  it("does not treat a Cloud-dispatched PR event as standalone", () => {
+    const dispatched = JsonPayload.assert({
+      "~infraweaver": true,
+      version: "9.9.9",
+      prompt: "p",
+      event: {
+        trigger: "pull_request_opened",
+        issue_number: 5,
+        is_pr: true,
+        title: "t",
+        body: null,
+        branch: "b",
+      },
+    });
+    setInputs({});
+    expect(isStandaloneRun(resolvePayload(dispatched, makeRepoSettings()))).toBe(false);
   });
 });

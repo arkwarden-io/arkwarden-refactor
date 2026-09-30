@@ -405,6 +405,10 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
     "toolRefs": [
       "infraweaver_checkout_pr",
       "infraweaver_create_pull_request_review",
+      "infraweaver_get_review_comments",
+      "infraweaver_reply_to_review_comment",
+      "infraweaver_resolve_review_thread",
+      "infraweaver_review_scan_delta",
     ],
   },
   "UpdateDependencies": {
@@ -646,6 +650,10 @@ exports[`assemblePrompt — outline snapshot per built-in mode > tool references
   "TerraformCodeReview": [
     "mcp__infraweaver__checkout_pr",
     "mcp__infraweaver__create_pull_request_review",
+    "mcp__infraweaver__get_review_comments",
+    "mcp__infraweaver__reply_to_review_comment",
+    "mcp__infraweaver__resolve_review_thread",
+    "mcp__infraweaver__review_scan_delta",
   ],
   "UpdateDependencies": [
     "mcp__infraweaver__add_labels",

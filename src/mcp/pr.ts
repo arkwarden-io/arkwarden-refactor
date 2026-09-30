@@ -10,6 +10,7 @@ import {
   recordRemediationPrOpened,
   runStartSha,
 } from "#app/mcp/guardrails";
+import { assertWritableMode } from "#app/mcp/git";
 import { parseModuleBlocks } from "#app/mcp/modules";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -222,6 +223,7 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
           "Creating a pull request is disabled. This repository is configured for read-only access (push: disabled).",
         );
       }
+      assertWritableMode(ctx, "create_pull_request");
 
       // Remediate-mode guardrail: stop at the configured max_prs. No-op otherwise.
       assertUnderPrCap(ctx);

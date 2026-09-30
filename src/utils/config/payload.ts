@@ -11,6 +11,7 @@ import type { RepoSettings } from "#app/utils/cloud/runContext";
 import { applyBaseRefConfigPolicy } from "#app/utils/config/baseRefConfig";
 import { loadInfraweaverConfig } from "#app/utils/config/infraweaverConfig";
 import { validateCompatibility } from "#app/utils/config/versioning";
+import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
 import { parseRemediationCommand } from "#app/utils/github/remediationCommand";
 import { parseMode, resolveEffectivePrompt } from "#app/utils/prompt/modePrompts";
 import {
@@ -425,9 +426,14 @@ export function resolvePayload(
     if (secret) core.setSecret(secret);
   }
 
-  // resolve event - use type guard for jsonPayload.event, fallback to unknown trigger
+  // resolve event: a dispatch payload's event wins; a workflow triggered directly
+  // by `pull_request` reads its own event file, so the run is bound to that PR;
+  // anything else is an unknown trigger.
   const rawEvent = jsonPayload?.event;
-  const event: PayloadEvent = isPayloadEvent(rawEvent) ? rawEvent : { trigger: "unknown" };
+  const pullRequestEvent = isPayloadEvent(rawEvent) ? undefined : readPullRequestEvent();
+  const event: PayloadEvent = isPayloadEvent(rawEvent)
+    ? rawEvent
+    : (pullRequestEvent?.event ?? { trigger: "unknown" });
 
   const model = jsonPayload?.model ?? inputs.model ?? repoSettings.model ?? undefined;
 
@@ -496,6 +502,9 @@ export function resolvePayload(
     eventInstructions: jsonPayload?.eventInstructions,
     previousRunsNote: jsonPayload?.previousRunsNote,
     event,
+    // the PR facts a native `pull_request` run decides its early exits and scan
+    // delta on. undefined on a dispatched or non-PR run.
+    pullRequest: pullRequestEvent?.pr,
     timeout: inputs.timeout ?? jsonPayload?.timeout,
     cwd,
     progressComment: jsonPayload?.progressComment,
@@ -667,6 +676,15 @@ export function resolvePayload(
 }
 
 export type ResolvedPayload = ReturnType<typeof resolvePayload>;
+
+/**
+ * A run started by the customer's own workflow step rather than dispatched by the
+ * Cloud with an event. A native `pull_request` run is both: bound to its PR, and
+ * still a step whose outputs the next step reads.
+ */
+export function isStandaloneRun(payload: Pick<ResolvedPayload, "event" | "pullRequest">): boolean {
+  return payload.event.trigger === "unknown" || payload.pullRequest !== undefined;
+}
 
 /**
  * Parse and validate the optional `output_schema` action input. Returns the

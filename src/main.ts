@@ -9,6 +9,7 @@ import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { capturePolicyGate } from "#app/mcp/terraform/policyGate";
 import { prepareRuntime } from "#app/phases/prepareRuntime";
+import { classifyReviewEntry, runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
@@ -78,6 +79,15 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // below must not be acquired inside a phase, which would dispose them on return.
   const { timer, toolState, payload, runContext, authorizedModels, usageSummaryPath } =
     await prepareRuntime();
+
+  // A pinned Terraform review of a native pull_request run may need no agent at
+  // all: a draft or a diff with no Terraform is skipped, and a fork is scanned
+  // without a model. Decided HERE, before a credential is minted — a fork's
+  // token is read-only and its secrets are withheld, and nothing should try.
+  const reviewEntry = classifyReviewEntry(payload);
+  if (reviewEntry.kind === "skip" || reviewEntry.kind === "scan-only") {
+    return await runReviewWithoutAgent(reviewEntry, { payload, toolState });
+  }
 
   // Written by phase 4 as each handle exists, so the catch/finally below reaches
   // them even when that phase is what threw.
@@ -198,7 +208,13 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
 
     // both gates are decided HERE — on the checkout the run was invoked on, from
     // configuration alone — so no agent choice can move either verdict.
-    await captureGateScan(built.toolContext);
+    // a reviewed PR also scans its base, so the gate and the review see only
+    // the findings the PR introduced.
+    await captureGateScan(
+      built.toolContext,
+      undefined,
+      reviewEntry.kind === "review" ? reviewEntry.pr : undefined,
+    );
     capturePolicyGate(built.toolContext);
     timer.checkpoint("gateScan");
 

@@ -8,6 +8,7 @@ import type {
 } from "@infraweaver-io/report-contract/enums";
 import { RUN_MODES as WIRE_RUN_MODES } from "@infraweaver-io/report-contract/enums";
 import { capWire, WIRE_LIMITS } from "@infraweaver-io/report-contract/limits";
+import type { ReviewBlock } from "@infraweaver-io/report-contract/contract";
 import { derivePosture as scorePosture } from "@infraweaver-io/report-contract/posture";
 import { PRODUCT_NAME } from "#app/brand";
 import { ENGINE_CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";
@@ -88,6 +89,7 @@ const RUN_MODE_SET: ReadonlySet<string> = new Set<string>(WIRE_RUN_MODES);
 // still rides in run.refactor below, driven by toolState — independent of mode).
 const RUN_MODE_ALIASES: Readonly<Record<string, string>> = {
   remediateandrefactor: "remediate-refactor",
+  tfreview: "terraformcodereview",
 };
 
 /**
@@ -187,6 +189,43 @@ function buildRefactorReport(toolState: ToolState):
     proposed_unproven: verdict === "proposed-unproven",
     moved_block_count: eq?.moves_detected ?? 0,
     uncovered_moves: eq?.uncovered_moves.length ?? 0,
+  };
+}
+
+/**
+ * The `run.review` block of a customer-PR review, or undefined on every other
+ * run. A review is PR-scoped: the Cloud records the run and this block and
+ * leaves the repository's findings and posture as they were, which is why a
+ * review report carries no findings of its own. The gate is the verdict the
+ * findings outputs emitted; null when it was never evaluated, never a pass.
+ */
+export function buildReviewBlock(toolState: ToolState): ReviewBlock | undefined {
+  const session = scanSessionOf(toolState);
+  const delta = session.gateDelta;
+  if (!delta) return undefined;
+  const outcome = toolState.reviewOutcome;
+  const reviewUrl = outcome?.reviewUrl;
+  return {
+    base_sha: capWire(delta.baseSha, WIRE_CAPS.review_sha),
+    head_sha: capWire(delta.headSha, WIRE_CAPS.review_sha),
+    introduced: delta.introduced.length,
+    resolved: delta.resolved.length,
+    unchanged: delta.unchanged.length,
+    gate: session.gateVerdict ?? null,
+    comments_posted: outcome?.commentsPosted ?? 0,
+    comments_withheld: outcome?.commentsWithheld ?? 0,
+    suggestions_proven: outcome?.suggestionsProven ?? 0,
+    suggestions_unproven: outcome?.suggestionsUnproven ?? 0,
+    // a clipped URL is a broken link; the Cloud drops the whole block over one
+    ...(reviewUrl?.startsWith("https://") && reviewUrl.length <= WIRE_CAPS.review_url
+      ? { review_url: reviewUrl }
+      : {}),
+    introduced_findings: delta.introduced.slice(0, WIRE_CAPS.review_findings).map((f) => ({
+      rule_id: capWire(f.concern.rule_id, WIRE_CAPS.rule_id),
+      severity: f.concern.severity,
+      file: capWire(f.concern.location.file, WIRE_CAPS.file),
+      ...(f.address ? { resource: capWire(f.address, WIRE_CAPS.review_resource) } : {}),
+    })),
   };
 }
 
@@ -410,6 +449,30 @@ export function buildReportBody(toolState: ToolState) {
 }
 
 /**
+ * The `/report` body of a customer-PR review: the run, its PR and its review
+ * block, and no findings — the Cloud records a review against the pull request
+ * and must not replace the repository's snapshot or posture with it. The mode
+ * is named explicitly: any other mode takes the Cloud's full repository path.
+ */
+export function buildReviewReportBody(review: ReviewBlock) {
+  const runNumber = Number(process.env.GITHUB_RUN_NUMBER);
+  return {
+    commit_sha: process.env.GITHUB_SHA || undefined,
+    findings: [],
+    run: {
+      run_number: Number.isInteger(runNumber) ? runNumber : undefined,
+      external_run_id: process.env.GITHUB_RUN_ID || undefined,
+      mode: "terraformcodereview",
+      pr_number: pullRequestNumber(process.env.GITHUB_REF),
+      trigger: process.env.GITHUB_EVENT_NAME || undefined,
+      status: "success" as const,
+      engine_crosswalk_version: ENGINE_CROSSWALK_VERSION,
+      review,
+    },
+  };
+}
+
+/**
  * Best-effort report of this run to Infraweaver Cloud. No-ops (silently) when:
  *   - `API_URL` unset — standalone BYOK; don't POST into the marketing host.
  *   - no scan ran (`lastScanConcerns` undefined) — nothing to report.
@@ -424,7 +487,10 @@ export async function reportToCloud(input: {
   apiToken: string | undefined;
 }): Promise<void> {
   if (!isBackendConfigured()) return;
-  if (!scanSessionOf(input.toolState).lastScanConcerns) {
+  // a customer-PR review reports its scan delta whether or not the agent ran a
+  // scan of its own; every other run reports only after one.
+  const review = buildReviewBlock(input.toolState);
+  if (!review && !scanSessionOf(input.toolState).lastScanConcerns) {
     log.debug("cloud report skipped: no scan concerns recorded this run");
     return;
   }
@@ -439,7 +505,7 @@ export async function reportToCloud(input: {
   try {
     // Inside the try: a throw here (e.g. malformed concern) must surface as a
     // visible warning, not unwind into finalizeSuccessRun's catch and vanish.
-    const body = buildReportBody(input.toolState);
+    const body = review ? buildReviewReportBody(review) : buildReportBody(input.toolState);
 
     // One key for this report, generated ONCE and resent on every attempt — that
     // is the whole mechanism. The Cloud recognises the resend and answers from the

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -153,5 +154,105 @@ describe("captureGateScan", () => {
     await captureGateScan(ctx, fakeScanners([]));
     expect(scanSessionOf(ctx.toolState as ToolState).gateBaseline?.keys).toEqual(new Set(["k1"]));
     vi.unstubAllEnvs();
+  });
+});
+
+describe("runScanDelta — the PR's base scanned beside its head", () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
+
+  /** a repo whose base commit has one bucket; HEAD adds a second and moves the first down. */
+  function prRepo(): { cwd: string; baseSha: string; headSha: string } {
+    const cwd = makeDir({ "infra/main.tf": BUCKET("logs") });
+    git(cwd, "init", "-q", "-b", "main");
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "add", ".");
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    const baseSha = git(cwd, "rev-parse", "HEAD");
+    writeFileSync(join(cwd, "infra/main.tf"), `# header\n\n${BUCKET("audit")}${BUCKET("logs")}`);
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "head");
+    return { cwd, baseSha, headSha: git(cwd, "rev-parse", "HEAD") };
+  }
+
+  const BUCKET = (name: string) =>
+    `resource "aws_s3_bucket" "${name}" {\n  bucket = "${name}"\n}\n`;
+
+  /** scanners that flag every bucket they find, at the line it is declared on. */
+  function bucketScanner(): ScanScanners {
+    return {
+      runScannersCached: async (cwd: string) => {
+        const concerns: Concern[] = [];
+        const src = readFileSync(join(cwd, "infra/main.tf"), "utf-8").split("\n");
+        src.forEach((text, i) => {
+          if (text.startsWith('resource "aws_s3_bucket"')) {
+            concerns.push(
+              buildConcern({
+                source: "trivy",
+                rule: "AVD-AWS-0088",
+                file: "infra/main.tf",
+                line: i + 1,
+                severity: "high",
+                category: "security",
+                evidence: "no encryption",
+                remediation_hint: null,
+              }),
+            );
+          }
+        });
+        return [{ source: "trivy" as const, ran: true, concerns }];
+      },
+      changedTerraformFiles: () => null,
+    };
+  }
+
+  it("introduces only the new bucket; the shifted one is unchanged", async () => {
+    const { cwd, baseSha, headSha } = prRepo();
+    const ctx = makeCtx(cwd);
+    await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
+
+    const delta = scanSessionOf(ctx.toolState as ToolState).gateDelta;
+    expect(delta?.baseSha).toBe(baseSha);
+    expect(delta?.headSha).toBe(headSha);
+    expect(delta?.introduced.map((f) => f.address)).toEqual(["aws_s3_bucket.audit"]);
+    expect(delta?.unchanged.map((f) => f.address)).toEqual(["aws_s3_bucket.logs"]);
+    expect(delta?.resolved).toEqual([]);
+    // the worktree is gone again
+    expect(git(cwd, "worktree", "list").split("\n")).toHaveLength(1);
+    expect(scanSessionOf(ctx.toolState as ToolState).gateConcerns).toHaveLength(2);
+  });
+
+  it("falls back to no delta when the base commit is not in the clone", async () => {
+    const { cwd, headSha } = prRepo();
+    const ctx = makeCtx(cwd);
+    await captureGateScan(ctx, bucketScanner(), { baseSha: "f".repeat(40), headSha });
+    const session = scanSessionOf(ctx.toolState as ToolState);
+    expect(session.gateDelta).toBeUndefined();
+    expect(session.gateConcerns).toHaveLength(2);
+  });
+
+  it("keeps the gate when the base scan throws", async () => {
+    const { cwd, baseSha, headSha } = prRepo();
+    const ctx = makeCtx(cwd);
+    const head = bucketScanner();
+    const flaky: ScanScanners = {
+      ...head,
+      runScannersCached: async (dir, opts) => {
+        if (dir.includes("scan-delta-base-")) throw new Error("trivy crashed");
+        return head.runScannersCached(dir, opts);
+      },
+    };
+    await captureGateScan(ctx, flaky, { baseSha, headSha });
+    const session = scanSessionOf(ctx.toolState as ToolState);
+    expect(session.gateDelta).toBeUndefined();
+    expect(session.gateConcerns).toHaveLength(2);
+  });
+
+  it("scans the base only for a review", async () => {
+    const { cwd } = prRepo();
+    const ctx = makeCtx(cwd);
+    const scanners = bucketScanner();
+    const spy = vi.spyOn(scanners, "runScannersCached");
+    await captureGateScan(ctx, scanners);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(scanSessionOf(ctx.toolState as ToolState).gateDelta).toBeUndefined();
   });
 });

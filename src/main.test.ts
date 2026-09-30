@@ -10,6 +10,8 @@ import { agents } from "#app/agents/index";
 import type { Agent, AgentResult, AgentRunContext } from "#app/agents/shared";
 import { main } from "#app/main";
 import { reportProgress } from "#app/mcp/comment";
+import { captureGateScan } from "#app/mcp/terraform/gateScan";
+import { runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
 import type { ToolState } from "#app/toolState";
@@ -42,6 +44,7 @@ import {
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { createTodoTracker, type TodoTracker } from "#app/utils/prompt/todoTracking";
 import { executeLifecycleHook, pinTrustedGit } from "#app/utils/run/lifecycle";
+import { resolveTokens } from "#app/utils/github/token";
 import { handleAgentResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {
@@ -213,6 +216,11 @@ vi.mock("#app/utils/run/runLifecycle", () => ({
   writeRunErrorOutputs: vi.fn(async () => {}),
 }));
 vi.mock("#app/utils/run/runStartupLog", () => ({ logRunStartup: vi.fn() }));
+vi.mock("#app/phases/reviewEntry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/phases/reviewEntry")>()),
+  runReviewWithoutAgent: vi.fn(async () => ({ success: true })),
+}));
+vi.mock("#app/mcp/terraform/gateScan", () => ({ captureGateScan: vi.fn(async () => {}) }));
 // Spread the real module: other package modules (e.g. sandbox's `$`/`spawn`)
 // import from this same specifier, so a factory that returns ONLY the stubbed
 // symbol would blank `resolveEnv` for the rest of the graph.
@@ -1014,5 +1022,66 @@ describe("main – error path", () => {
     const result = await main();
 
     expect(result).toEqual({ success: false, error: "unknown error occurred" });
+  });
+});
+
+describe("main – customer PR review entry", () => {
+  const pr = {
+    number: 42,
+    action: "opened",
+    draft: false,
+    fork: false,
+    baseSha: "2".repeat(40),
+    headSha: "1".repeat(40),
+    baseRef: "main",
+  };
+  // no base commit exists in this repo, so the changed-files check reads
+  // "unknown" and never skips — the kind is decided by draft/fork alone.
+  const reviewPayload = (overrides: Partial<typeof pr>) =>
+    makePayload({ mode: "TerraformCodeReview", pullRequest: { ...pr, ...overrides } });
+
+  it("a fork PR makes no model call and mints no credential", async () => {
+    vi.mocked(resolvePayload).mockReturnValue(reviewPayload({ fork: true }));
+
+    expect(await main()).toEqual({ success: true });
+
+    expect(runReviewWithoutAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "scan-only" }),
+      expect.anything(),
+    );
+    expect(resolveTokens).not.toHaveBeenCalled();
+    expect(resolveRunModel).not.toHaveBeenCalled();
+    expect(agent.run).not.toHaveBeenCalled();
+  });
+
+  it("a draft PR is skipped before anything runs", async () => {
+    vi.mocked(resolvePayload).mockReturnValue(reviewPayload({ draft: true }));
+
+    await main();
+
+    expect(runReviewWithoutAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "skip" }),
+      expect.anything(),
+    );
+    expect(agent.run).not.toHaveBeenCalled();
+  });
+
+  it("a same-repo PR is reviewed, with its base scanned for the delta", async () => {
+    vi.mocked(resolvePayload).mockReturnValue(reviewPayload({}));
+
+    await main();
+
+    expect(runReviewWithoutAgent).not.toHaveBeenCalled();
+    expect(captureGateScan).toHaveBeenCalledWith(
+      expect.anything(),
+      undefined,
+      expect.objectContaining({ number: 42 }),
+    );
+    expect(agent.run).toHaveBeenCalledOnce();
+  });
+
+  it("any other run scans its head only", async () => {
+    await main();
+    expect(captureGateScan).toHaveBeenCalledWith(expect.anything(), undefined, undefined);
   });
 });

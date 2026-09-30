@@ -1,0 +1,264 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// unwrap the ToolResult envelope, as review.test.ts does
+vi.mock("#app/mcp/shared", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/shared")>();
+  return {
+    ...actual,
+    execute: <T, R>(fn: (params: T) => Promise<R>): ((params: T) => Promise<R>) => fn,
+  };
+});
+vi.mock("#app/mcp/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/shell")>();
+  return {
+    ...actual,
+    resolveRepoRoot: () => process.env.GITHUB_WORKSPACE || actual.resolveRepoRoot(),
+  };
+});
+vi.mock("#app/mcp/suggestionProver", () => ({ proveSuggestions: vi.fn() }));
+vi.mock("#app/mcp/terraform/gateScan", () => ({ scanForProof: vi.fn(async () => []) }));
+
+import { CreatePullRequestReviewTool, commentableLinesForFile } from "#app/mcp/review";
+import type { ToolContext } from "#app/mcp/server";
+import { proveSuggestions } from "#app/mcp/suggestionProver";
+import type { GateDelta } from "#app/mcp/terraform/scanDelta";
+import { buildConcern } from "#app/mcp/terraform/types";
+
+const TF = [
+  'resource "aws_s3_bucket" "logs" {',
+  '  bucket = "logs"',
+  "}",
+  "",
+  'resource "aws_s3_bucket" "audit" {',
+  '  bucket = "audit"',
+  "}",
+].join("\n");
+const PATCH = `@@ -0,0 +1,7 @@\n${TF.split("\n")
+  .map((l) => `+${l}`)
+  .join("\n")}`;
+
+const finding = (line: number, rule: string) =>
+  buildConcern({
+    source: "trivy",
+    rule,
+    file: "main.tf",
+    line,
+    severity: "high",
+    category: "security",
+    evidence: "bucket has no server-side encryption",
+    remediation_hint: null,
+  });
+const LOGS = finding(1, "AVD-AWS-0088");
+const AUDIT = finding(5, "AVD-AWS-0089");
+
+const delta: GateDelta = {
+  baseSha: "b".repeat(40),
+  headSha: "h".repeat(40),
+  introduced: [
+    { concern: LOGS, address: "aws_s3_bucket.logs" },
+    { concern: AUDIT, address: "aws_s3_bucket.audit" },
+  ],
+  resolved: [],
+  unchanged: [],
+};
+
+const audit = {
+  resource_address: "aws_s3_bucket.logs",
+  coherence: {
+    cited_code_exists: "pass",
+    exposure_path: "pass",
+    not_mitigated_elsewhere: "pass",
+    config_reachable: "pass",
+  },
+  exposure_path: "the bucket policy grants public read",
+  impact: 3,
+  likelihood: 3,
+  exposure: "internet",
+};
+
+let workspace: string;
+beforeAll(() => {
+  workspace = mkdtempSync(join(tmpdir(), "review-delta-"));
+  mkdirSync(workspace, { recursive: true });
+  writeFileSync(join(workspace, "main.tf"), TF);
+  vi.stubEnv("GITHUB_WORKSPACE", workspace);
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  rmSync(workspace, { recursive: true, force: true });
+});
+beforeEach(() => vi.clearAllMocks());
+
+function setup(toolState: Record<string, unknown> = {}) {
+  const createReview = vi.fn().mockResolvedValue({ data: { id: 90 } });
+  const submitReview = vi.fn().mockResolvedValue({
+    data: { id: 90, node_id: "n", html_url: "https://github.test/review/90", state: "COMMENTED" },
+  });
+  const ctx = {
+    agentId: "claude",
+    repo: { owner: "octo", name: "repo" },
+    prApproveEnabled: false,
+    payload: { requiredControls: [] },
+    tmpdir: tmpdir(),
+    toolState: {
+      commentableLinesByFile: new Map([["main.tf", commentableLinesForFile(PATCH)]]),
+      commentableLinesPullNumber: 5,
+      commentableLinesCheckoutSha: "sha1",
+      checkoutSha: "sha1",
+      scanSession: { gateDelta: delta },
+      ...toolState,
+    },
+    octokit: {
+      graphql: vi.fn(async () => ({
+        repository: {
+          pullRequest: {
+            reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+          },
+        },
+      })),
+      rest: { pulls: { createReview, submitReview } },
+    },
+  } as unknown as ToolContext;
+  const run = (params: Record<string, unknown>) =>
+    (CreatePullRequestReviewTool(ctx).execute as (p: unknown) => Promise<Record<string, unknown>>)({
+      pull_number: 5,
+      commit_id: "a".repeat(40),
+      body: "> [!IMPORTANT] two unencrypted buckets",
+      ...params,
+    });
+  const posted = () =>
+    (createReview.mock.calls[0]?.[0] as { comments?: { body: string; line: number }[] } | undefined)
+      ?.comments;
+  const body = () => (submitReview.mock.calls[0]?.[0] as { body?: string } | undefined)?.body ?? "";
+  return { ctx, run, posted, body };
+}
+
+describe("create_pull_request_review on a customer PR (scan delta present)", () => {
+  it("nudges once when an introduced finding is neither commented nor dismissed", async () => {
+    const { run, body } = setup();
+    const params = {
+      comments: [
+        { path: "main.tf", line: 2, body: "🚨 not encrypted", finding_id: LOGS.id, audit },
+      ],
+    };
+    await expect(run(params)).rejects.toThrow(
+      /1 introduced finding\(s\) are neither commented on nor dismissed/,
+    );
+    await run(params);
+    expect(body()).toContain("Introduced but not addressed by the reviewer (1)");
+    expect(body()).toContain("trivy:AVD-AWS-0089");
+  });
+
+  it("labels scanner-backed and judgement comments, and lists dismissals with reasons", async () => {
+    const { run, posted, body } = setup();
+    await run({
+      comments: [
+        { path: "main.tf", line: 2, body: "🚨 not encrypted", finding_id: LOGS.id, audit },
+        { path: "main.tf", line: 6, body: "ℹ️ consider a lifecycle rule for old versions" },
+      ],
+      dismissed: [{ finding_id: AUDIT.id, reason: "encrypted by the bucket module default" }],
+    });
+    const [scanner, judgement] = (posted() ?? []).map((c) => c.body);
+    expect(scanner).toContain("**Scanner:** `trivy:AVD-AWS-0088` (high)");
+    expect(judgement).toContain("**Review judgement**");
+    expect(body()).toContain("| 2 | 0 | 0 | ❌ fail |");
+    expect(body()).toContain("Dismissed by the reviewer (1)");
+    expect(body()).toContain("encrypted by the bucket module default");
+    expect(body()).not.toContain("not addressed");
+  });
+
+  it("withholds a scanner-backed comment that carries no audit", async () => {
+    const { run, posted, body } = setup({ findingAuditNudged: true });
+    const result = await run({
+      comments: [{ path: "main.tf", line: 2, body: "not encrypted", finding_id: LOGS.id }],
+      dismissed: [{ finding_id: AUDIT.id, reason: "module default" }],
+    });
+    expect(posted() ?? []).toEqual([]);
+    expect(body()).toContain("Withheld by the pre-post audit (1)");
+    expect(result.findingAudit).toMatchObject({
+      withheld: [
+        { path: "main.tf", line: 2, reasons: [expect.stringContaining("scanner-backed")] },
+      ],
+    });
+  });
+
+  it("offers only a proven suggestion as committable", async () => {
+    vi.mocked(proveSuggestions).mockResolvedValueOnce([
+      {
+        index: 0,
+        proven: true,
+        reason: "the re-scan no longer reports trivy:AVD-AWS-0088 and found nothing new.",
+      },
+      {
+        index: 1,
+        proven: false,
+        reason: "the re-scan still reports trivy:AVD-AWS-0089 once it is applied.",
+      },
+    ]);
+    const { ctx, run, posted, body } = setup();
+    await run({
+      comments: [
+        {
+          path: "main.tf",
+          line: 2,
+          body: "🚨 not encrypted",
+          finding_id: LOGS.id,
+          audit,
+          suggestion: '  bucket = "logs"\n  sse    = true',
+        },
+        {
+          path: "main.tf",
+          line: 6,
+          body: "🚨 not encrypted",
+          finding_id: AUDIT.id,
+          audit: { ...audit, resource_address: "aws_s3_bucket.audit" },
+          suggestion: '  bucket = "audit-v2"',
+        },
+        { path: "main.tf", line: 3, body: "ℹ️ judgement", suggestion: "}\n# note" },
+      ],
+    });
+    const [proven, unproven, judgement] = (posted() ?? []).map((c) => c.body);
+    expect(proven).toContain("```suggestion\n");
+    expect(proven).toContain("✅ **Proven by re-scan**");
+    expect(unproven).not.toContain("```suggestion");
+    expect(unproven).toContain("```hcl\n");
+    expect(unproven).toContain("**Unproven** — the re-scan still reports");
+    expect(judgement).not.toContain("```suggestion");
+    expect(judgement).toContain("no scanner rule to re-check");
+    // the prover only ever saw the two scanner-backed suggestions
+    const candidates = vi.mocked(proveSuggestions).mock.calls[0]?.[0].candidates ?? [];
+    expect(candidates.map((c) => c.finding.concern.id)).toEqual([LOGS.id, AUDIT.id]);
+    expect(body()).toContain("1 proven by re-scan (committable), 2 unproven");
+    expect(ctx.toolState.reviewOutcome).toEqual({
+      commentsPosted: 3,
+      commentsWithheld: 0,
+      suggestionsProven: 1,
+      suggestionsUnproven: 2,
+      reviewUrl: "https://github.test/review/90",
+    });
+  });
+
+  it("posts an unknown finding_id as a judgement rather than inventing provenance", async () => {
+    const { run, posted } = setup({ deltaCoverageNudged: true });
+    await run({
+      comments: [{ path: "main.tf", line: 2, body: "ℹ️ hmm", finding_id: "not-a-real-id" }],
+    });
+    expect(posted()?.[0]?.body).toContain("**Review judgement**");
+    expect(posted()?.[0]?.body).not.toContain("**Scanner:**");
+  });
+});
+
+describe("create_pull_request_review without a scan delta", () => {
+  it("renders suggestions and bodies exactly as before", async () => {
+    const { run, posted, body } = setup({ scanSession: {} });
+    await run({
+      comments: [{ path: "main.tf", line: 2, body: "ℹ️ nit", suggestion: '  bucket = "x"' }],
+    });
+    expect(posted()?.[0]?.body).toBe('ℹ️ nit\n\n```suggestion\n  bucket = "x"\n```');
+    expect(body()).not.toContain("| Introduced |");
+    expect(proveSuggestions).not.toHaveBeenCalled();
+  });
+});

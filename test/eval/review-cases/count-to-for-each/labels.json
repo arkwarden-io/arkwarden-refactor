@@ -1,0 +1,17 @@
+{
+  "description": "Switches a counted bucket to for_each without moved blocks: every instance is destroyed and recreated.",
+  "introduced_resources": [],
+  "issues": [
+    {
+      "id": "count-for-each-moved",
+      "kind": "judgement",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket.env",
+      "keywords": [
+        "moved",
+        "recreate",
+        "destroy"
+      ]
+    }
+  ]
+}

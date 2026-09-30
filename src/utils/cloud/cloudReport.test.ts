@@ -6,6 +6,8 @@ import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import {
   buildReportBody,
+  buildReviewBlock,
+  buildReviewReportBody,
   cyberEssentialsScore,
   derivePosture,
   pullRequestNumber,
@@ -690,5 +692,116 @@ describe("reportToCloud durability", () => {
       }),
     ).resolves.toBeUndefined();
     expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+  });
+});
+
+describe("review runs — PR-scoped report", () => {
+  const introduced = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      concern: concern({ id: `id${i}`, location: { file: `f${i}.tf`, line: 1 } }),
+      address: i % 2 ? null : `aws_s3_bucket.b${i}`,
+    }));
+  const reviewState = (over: Record<string, unknown> = {}, n = 2) =>
+    ({
+      reviewOutcome: {
+        commentsPosted: 2,
+        commentsWithheld: 1,
+        suggestionsProven: 1,
+        suggestionsUnproven: 0,
+        reviewUrl: "https://github.com/acme/infra/pull/42#pullrequestreview-9",
+      },
+      scanSession: {
+        gateVerdict: "fail",
+        gateDelta: {
+          baseSha: "b".repeat(40),
+          headSha: "h".repeat(40),
+          introduced: introduced(n),
+          resolved: introduced(1),
+          unchanged: [],
+        },
+      },
+      ...over,
+    }) as unknown as ToolState;
+
+  it("builds no block on a run without a scan delta", () => {
+    expect(buildReviewBlock(toolState({ lastScanConcerns: [concern()] }))).toBeUndefined();
+  });
+
+  it("carries the delta, the gate and what the review posted", () => {
+    expect(buildReviewBlock(reviewState())).toEqual({
+      base_sha: "b".repeat(40),
+      head_sha: "h".repeat(40),
+      introduced: 2,
+      resolved: 1,
+      unchanged: 0,
+      gate: "fail",
+      comments_posted: 2,
+      comments_withheld: 1,
+      suggestions_proven: 1,
+      suggestions_unproven: 0,
+      review_url: "https://github.com/acme/infra/pull/42#pullrequestreview-9",
+      introduced_findings: [
+        {
+          rule_id: "trivy:AVD-AWS-0088",
+          severity: "high",
+          file: "f0.tf",
+          resource: "aws_s3_bucket.b0",
+        },
+        { rule_id: "trivy:AVD-AWS-0088", severity: "high", file: "f1.tf" },
+      ],
+    });
+  });
+
+  it("sends gate null when the verdict was never emitted, and caps the list but not the count", () => {
+    const block = buildReviewBlock(
+      reviewState(
+        {
+          reviewOutcome: undefined,
+          scanSession: { ...reviewState({}, 60).scanSession, gateVerdict: undefined },
+        },
+        60,
+      ),
+    );
+    expect(block?.gate).toBeNull();
+    expect(block?.introduced).toBe(60);
+    expect(block?.introduced_findings).toHaveLength(50);
+    expect(block?.comments_posted).toBe(0);
+    expect(block).not.toHaveProperty("review_url");
+  });
+
+  it("drops a review url that is not https rather than sending a block the Cloud rejects", () => {
+    const state = reviewState();
+    (state.reviewOutcome as { reviewUrl: string }).reviewUrl = "http://evil.test/x";
+    expect(buildReviewBlock(state)).not.toHaveProperty("review_url");
+  });
+
+  it("reports under terraformcodereview with no findings and no posture", () => {
+    vi.stubEnv("GITHUB_REF", "refs/pull/42/merge");
+    const block = buildReviewBlock(reviewState());
+    const body = buildReviewReportBody(block as NonNullable<typeof block>);
+    expect(body.findings).toEqual([]);
+    expect(body).not.toHaveProperty("posture");
+    expect(body.run).toMatchObject({ mode: "terraformcodereview", pr_number: 42, review: block });
+  });
+
+  it("posts the review report even when the agent ran no scan of its own", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await reportToCloud({
+      toolState: reviewState(),
+      repo: { owner: "acme", name: "infra" },
+      apiToken: "iwvr_x",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const sent = JSON.parse(String(init.body));
+    expect(sent.run.mode).toBe("terraformcodereview");
+    expect(sent.run.review.introduced).toBe(2);
+    expect(sent.findings).toEqual([]);
+  });
+
+  it("maps the TfReview alias onto the wire mode", () => {
+    const body = buildReportBody(toolState({ lastScanConcerns: [], selectedMode: "TfReview" }));
+    expect(body.run.mode).toBe("terraformcodereview");
   });
 });

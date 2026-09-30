@@ -390,6 +390,29 @@ describe("finalizeSuccessRun — findings outputs", () => {
     expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), keys);
   });
 
+  it("judges a reviewed PR on the findings it introduced, not the baseline", async () => {
+    const old = concern("pre-existing");
+    const added = concern("introduced");
+    const gateDelta = {
+      baseSha: "b".repeat(40),
+      headSha: "h".repeat(40),
+      introduced: [{ concern: added, address: "aws_s3_bucket.new" }],
+      resolved: [],
+      unchanged: [{ concern: old, address: "aws_s3_bucket.old" }],
+    };
+    await finalizeSuccessRun(
+      finalizeInput(
+        scanned([old, added], { gateDelta, gateBaseline: { keys: new Set(["k1"]) } }),
+        {},
+        ["A.5.1"],
+      ),
+    );
+    expect(evaluateGate).toHaveBeenCalledWith([added], null);
+    expect(requiredControlViolations).toHaveBeenCalledWith([added], ["A.5.1"]);
+    // the count still describes the whole tree; only the verdict narrows
+    expect(outputValue("findings-count")).toBe("2");
+  });
+
   it("gates with no baseline (every finding new) when none was resolved", async () => {
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
     expect(evaluateGate).toHaveBeenCalledWith(expect.any(Array), null);

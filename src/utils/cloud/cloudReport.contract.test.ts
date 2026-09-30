@@ -5,7 +5,12 @@ import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import type { StandardsReport } from "#app/mcp/terraform/standardsReport";
 import type { Concern } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
-import { buildReportBody, derivePosture } from "#app/utils/cloud/cloudReport";
+import {
+  buildReportBody,
+  buildReviewBlock,
+  buildReviewReportBody,
+  derivePosture,
+} from "#app/utils/cloud/cloudReport";
 
 /**
  * Report wire contract — the ENGINE side.
@@ -340,5 +345,41 @@ describe("report wire contract — standards report", () => {
     expect(sent?.violations[0]?.title.length).toBeLessThanOrEqual(text);
     expect(sent?.inconclusive[0]?.reason.length).toBeLessThanOrEqual(text);
     expect(sent?.coverage_gap?.length).toBeLessThanOrEqual(text);
+  });
+});
+
+describe("report wire contract — review block", () => {
+  it("emits only keys the contract declares for a review report", () => {
+    const state = {
+      reviewOutcome: {
+        commentsPosted: 1,
+        commentsWithheld: 0,
+        suggestionsProven: 0,
+        suggestionsUnproven: 1,
+        reviewUrl: "https://github.com/a/b/pull/1#r",
+      },
+      scanSession: {
+        gateVerdict: "pass",
+        gateDelta: {
+          baseSha: "b".repeat(40),
+          headSha: "h".repeat(40),
+          introduced: [{ concern: concern(), address: "aws_s3_bucket.b" }],
+          resolved: [],
+          unchanged: [],
+        },
+      },
+    } as unknown as ToolState;
+    const block = buildReviewBlock(state);
+    if (!block) throw new Error("no review block");
+    const body = buildReviewReportBody(block);
+    expect(contract.enums.run_mode).toContain(body.run.mode);
+    expect(Object.keys(body.run).filter((k) => !contract.fields.run?.includes(k))).toEqual([]);
+    expect(Object.keys(block).filter((k) => !contract.fields.review?.includes(k))).toEqual([]);
+    for (const f of block.introduced_findings) {
+      expect(Object.keys(f).filter((k) => !contract.fields.review_finding?.includes(k))).toEqual(
+        [],
+      );
+    }
+    expect(contract.enums.review_gate).toContain(block.gate);
   });
 });

@@ -14,7 +14,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { formatMcpToolRef } from "#app/external";
-import { MODE_SCOPED_TOOLS, toolsForMode } from "#app/mcp/shared";
+import {
+  MODE_SCOPED_TOOLS,
+  REVIEW_MODES,
+  REVIEW_WITHHELD_TOOLS,
+  toolsForMode,
+} from "#app/mcp/shared";
 import { computeModes } from "#app/modes";
 
 /**
@@ -94,5 +99,45 @@ describe("MODE_SCOPED_TOOLS", () => {
   it("withholds nothing when the run has no pinned mode", () => {
     const all = Object.keys(MODE_SCOPED_TOOLS).map((name) => ({ name }));
     expect(toolsForMode(all, undefined)).toHaveLength(all.length);
+  });
+});
+
+describe("REVIEW_WITHHELD_TOOLS", () => {
+  const modes = computeModes("claude");
+
+  it("names only real, read-only modes", () => {
+    for (const name of REVIEW_MODES) {
+      const mode = modes.find((m) => m.name === name);
+      expect(mode, name).toBeDefined();
+      expect(mode?.nonCommitting, name).toBe(true);
+    }
+  });
+
+  it("never withholds a tool a review mode's own prompt tells the agent to call", () => {
+    const offenders: string[] = [];
+    for (const agentId of ["claude", "opencode"] as const) {
+      for (const mode of computeModes(agentId)) {
+        if (!REVIEW_MODES.has(mode.name)) continue;
+        for (const tool of REVIEW_WITHHELD_TOOLS) {
+          // a ref followed by a name character is a longer tool (create_pull_request_review)
+          const ref = formatMcpToolRef(agentId, tool);
+          const prompt = mode.prompt ?? "";
+          let named = false;
+          for (let i = prompt.indexOf(ref); i !== -1; i = prompt.indexOf(ref, i + 1)) {
+            if (!/\w/.test(prompt[i + ref.length] ?? "")) named = true;
+          }
+          if (named) {
+            offenders.push(`${mode.name} names ${tool}`);
+          }
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("withholds them from a pinned review mode only", () => {
+    const all = [...REVIEW_WITHHELD_TOOLS].map((name) => ({ name }));
+    expect(toolsForMode(all, "TerraformCodeReview")).toEqual([]);
+    expect(toolsForMode(all, "Remediate")).toHaveLength(all.length);
   });
 });

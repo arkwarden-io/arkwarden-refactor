@@ -11,7 +11,7 @@ import type { Mode } from "#app/modes";
 import { log } from "#app/utils/cli";
 import type { LearningsHeading } from "#app/utils/cloud/runContext";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
-import type { ResolvedPayload } from "#app/utils/config/payload";
+import { isStandaloneRun, type ResolvedPayload } from "#app/utils/config/payload";
 import { toonEncode } from "#app/utils/toon";
 
 interface InstructionsContext {
@@ -167,11 +167,11 @@ Use your native file read/write/edit tools for all file operations.`;
 }
 
 function getStandaloneModeInstructions(
-  trigger: string,
+  standalone: boolean,
   t: (name: string) => string,
   outputSchema?: Record<string, unknown> | undefined,
 ): string {
-  if (trigger !== "unknown") {
+  if (!standalone) {
     return "";
   }
 
@@ -382,7 +382,7 @@ ${getShellInstructions(ctx.payload.shell, t)}
 
 ${getFileInstructions()}
 
-${getStandaloneModeInstructions(ctx.payload.event.trigger, t, ctx.outputSchema)}
+${getStandaloneModeInstructions(isStandaloneRun(ctx.payload), t, ctx.outputSchema)}
 
 ## Workflow
 

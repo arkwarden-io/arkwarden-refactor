@@ -1,0 +1,5 @@
+{
+  "description": "Renames a bucket with a moved block: the same findings under a new name are not new.",
+  "introduced_resources": [],
+  "issues": []
+}

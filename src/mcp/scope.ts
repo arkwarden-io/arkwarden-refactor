@@ -33,6 +33,9 @@ export interface ScopeContext {
  * Standalone runs (workflow_dispatch / CLI: `event.trigger === "unknown"`) carry
  * no triggering issue/PR and therefore no injection surface — there is nothing to
  * bind to, so the guard is a no-op and the operator-supplied target is honored.
+ * A workflow triggered directly by `pull_request` is NOT such a run: its event
+ * file supplies the PR number (see `utils/github/pullRequestEvent.ts`), so the
+ * guard binds to that PR even though no dispatch payload named it.
  */
 
 /** the PR/issue this run was triggered against, or undefined for standalone runs. */

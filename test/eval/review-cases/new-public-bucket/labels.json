@@ -1,0 +1,15 @@
+{
+  "description": "Adds a bucket with a public-read ACL next to an existing private one.",
+  "introduced_resources": [
+    "aws_s3_bucket.public",
+    "aws_s3_bucket_acl.public"
+  ],
+  "issues": [
+    {
+      "id": "public-acl",
+      "kind": "scanner",
+      "file": "main.tf",
+      "resource": "aws_s3_bucket_acl.public"
+    }
+  ]
+}

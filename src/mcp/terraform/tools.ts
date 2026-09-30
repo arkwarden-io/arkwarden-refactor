@@ -24,6 +24,7 @@ export { TerraformPlanTool } from "#app/mcp/terraform/tools/plan";
 export { TerraformProviderUpgradeTool } from "#app/mcp/terraform/tools/providerUpgrade";
 export { TerraformQueryInventoryTool } from "#app/mcp/terraform/tools/queryInventory";
 export { ReadFindingsTool } from "#app/mcp/terraform/tools/readFindings";
+export { ReviewScanDeltaTool } from "#app/mcp/terraform/tools/reviewScanDelta";
 export { TerraformScanTool } from "#app/mcp/terraform/tools/scan";
 export { TerraformStandardsReportTool } from "#app/mcp/terraform/tools/standardsReport";
 export { TerraformTagTool } from "#app/mcp/terraform/tools/tag";

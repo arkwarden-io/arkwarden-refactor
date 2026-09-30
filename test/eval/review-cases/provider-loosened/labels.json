@@ -1,0 +1,18 @@
+{
+  "description": "Loosens the AWS provider constraint from ~> 5.40 to >= 4.0. The native unpinned-provider rule flags it in the terraform block, outside any resource.",
+  "introduced_resources": [],
+  "introduced_files": [
+    "versions.tf"
+  ],
+  "issues": [
+    {
+      "id": "provider-constraint",
+      "kind": "scanner",
+      "file": "versions.tf",
+      "lines": [
+        1,
+        9
+      ]
+    }
+  ]
+}
