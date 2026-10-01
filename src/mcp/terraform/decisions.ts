@@ -546,7 +546,7 @@ export function preventiveControlFor(
         snippet: [
           "# .github/workflows/infraweaver-pr-gate.yml",
           "- id: assess",
-          "  uses: infraweaver-io/infraweaver-action@main",
+          "  uses: infraweaver-io/infraweaver-action@v0.3",
           "  with:",
           "    mode: assess",
           "- if: steps.assess.outputs.findings-gate == 'fail'",
