@@ -14,6 +14,7 @@ import { evaluatePolicyGate } from "#app/mcp/terraform/policyGate";
 
 const tempDirs: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -229,6 +230,9 @@ describe("loadBaselineForRun — the findings baseline comes from the base ref",
   });
 
   it("uses this ref's copy on a non-PR run", () => {
+    // An explicit `undefined` falls through to the GITHUB_BASE_REF default, which
+    // CI's own pull_request run sets — clear it so this is really a non-PR run.
+    vi.stubEnv("GITHUB_BASE_REF", "");
     const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
     expect(loadBaselineForRun(cwd, undefined)).toEqual({ keys: new Set(["k1"]) });
   });

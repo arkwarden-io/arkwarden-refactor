@@ -625,6 +625,10 @@ describe("resolvePayload — string prompt defaults", () => {
     setInputs({});
     vi.stubEnv("GITHUB_ACTOR", "alice");
     vi.stubEnv("GITHUB_WORKSPACE", undefined);
+    // CI runs this suite on a pull_request, whose event file would bind the run
+    // to that PR; "no trigger configured" means no event at all.
+    vi.stubEnv("GITHUB_EVENT_NAME", undefined);
+    vi.stubEnv("GITHUB_EVENT_PATH", undefined);
 
     const payload = resolvePayload("hello world", makeRepoSettings());
 

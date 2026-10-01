@@ -32,6 +32,9 @@ describe("terraform_advise", () => {
   let dir: string;
 
   beforeEach(() => {
+    // Not a PR run unless a test says so: CI's own pull_request run sets
+    // GITHUB_BASE_REF, which would send the baseline read to the base ref.
+    vi.stubEnv("GITHUB_BASE_REF", "");
     dir = mkdtempSync(join(tmpdir(), "advise-"));
     mkdirSync(join(dir, "net"));
     writeFileSync(
@@ -45,6 +48,7 @@ describe("terraform_advise", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
   });
 
