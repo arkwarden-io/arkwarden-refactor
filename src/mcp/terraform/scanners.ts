@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { type } from "arktype";
@@ -24,6 +24,14 @@ import {
   runTfAsync,
 } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
+import {
+  isWithin,
+  type RootLayout,
+  skipDirsFor,
+  type TreeLayout,
+  treeLayout,
+  type VarFileMapping,
+} from "#app/mcp/terraform/treeLayout";
 import {
   buildConcern,
   type Concern,
@@ -62,14 +70,21 @@ let pluginCacheDir: string | undefined;
  * cache for the whole process. A repository with many roots otherwise downloads
  * the same provider once per root, and a PR review inits every root twice (base
  * and head). The cache is private to the process (a fresh `mkdtemp`) and removed
- * on exit. Using it without a lock file checksum is admitted: the lock file
+ * on exit, unless the workflow names one in `TF_PLUGIN_CACHE_DIR` to keep it
+ * between runs. Using it without a lock file checksum is admitted: the lock file
  * init writes here is an artefact the scan removes, not a dependency decision.
  */
 function initEnv(extraEnv?: Record<string, string>): Record<string, string> {
   if (!pluginCacheDir) {
-    const dir = mkdtempSync(join(tmpdir(), "iw-tf-plugins-"));
-    pluginCacheDir = dir;
-    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+    const kept = process.env.TF_PLUGIN_CACHE_DIR;
+    if (kept) {
+      mkdirSync(kept, { recursive: true });
+      pluginCacheDir = kept;
+    } else {
+      const dir = mkdtempSync(join(tmpdir(), "iw-tf-plugins-"));
+      pluginCacheDir = dir;
+      process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+    }
   }
   return {
     TF_PLUGIN_CACHE_DIR: pluginCacheDir,
@@ -107,6 +122,17 @@ async function primeTerraformInit(
   roots: ResolvedRoot[],
   extraEnv?: Record<string, string>,
 ): Promise<void> {
+  // one init at a time across concurrent scans (a review scans its base and
+  // head together): they share the provider plugin cache, which Terraform does
+  // not make safe for concurrent writers.
+  const mine = initQueue.then(() => initRoots(roots, extraEnv));
+  initQueue = mine.catch(() => {});
+  return mine;
+}
+
+let initQueue: Promise<void> = Promise.resolve();
+
+async function initRoots(roots: ResolvedRoot[], extraEnv?: Record<string, string>): Promise<void> {
   for (const root of roots) {
     if (initedDirs.has(root.absDir)) continue;
     const r = await runTfAsync(
@@ -820,6 +846,8 @@ function trivyOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcom
 // keeps Trivy's progress chatter off stdout so the JSON parses cleanly.
 async function scanTrivyAsync(
   cwd: string,
+  layout: TreeLayout,
+  scope: readonly string[] | undefined,
   network?: ToolsNetworkDirective,
 ): Promise<ScannerOutcome> {
   // Supply-chain gate: refuse to execute a known-compromised trivy build
@@ -829,41 +857,98 @@ async function scanTrivyAsync(
   // `trivy config` pulls its misconfiguration checks bundle from the registries
   // the overlay admits, so the scan needs a route and a denied trivy stays
   // `partial`.
-  const scan = scannerSpawn("trivy", trivyArgs(cwd), egress, true);
-  const r = await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined);
-  return trivyOutcome(r, cwd, egress);
+  const runTrivy = async (args: string[]) => {
+    const scan = scannerSpawn("trivy", args, egress, true);
+    return trivyOutcome(await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined), cwd, egress);
+  };
+  const plan = trivyRuns(layout, scope);
+  const [whole, ...perRoot] = plan;
+  const outcome = await runTrivy(trivyArgs(whole as TrivyRun));
+  if (!outcome.ran) return outcome;
+  // one at a time: each run is a few seconds, and the runs of the base and the
+  // head of a review already overlap
+  const merged = mergeVariableRuns(outcome.concerns, perRoot, async (run) => {
+    const r = await runTrivy(trivyArgs(run));
+    if (!r.ran) {
+      log.warning(`» trivy with ${run.tfVars.join(", ")} did not run — ${r.skipped_reason}`);
+    }
+    return r.ran ? r.concerns : [];
+  });
+  return { ...outcome, concerns: await merged };
 }
 
-/** The variable files Terraform loads by itself in a root module, in its order. */
-const AUTO_TFVARS = /^(?:terraform\.tfvars|.+\.auto\.tfvars)(?:\.json)?$/;
+/** One `trivy config` run: the variable files it loads, the directories it skips. */
+interface TrivyRun {
+  tfVars: string[];
+  skipDirs: string[];
+  /** a root's run keeps only findings in that root's closure */
+  keep?: string[];
+}
 
 /**
- * `trivy config` arguments for `cwd`. trivy evaluates variables from their
- * defaults unless told otherwise, so a value set in `terraform.tfvars` — an open
- * CIDR, a public flag — is invisible to it. With ONE root module its auto-loaded
- * variable files are passed, exactly as `terraform plan` would load them. With
- * several, trivy would apply one root's values to every root, so none are.
+ * The trivy runs that cover `layout`. trivy evaluates variables from their
+ * defaults unless told otherwise, so a value set in a `.tfvars` file is
+ * invisible to a plain run, and a file passed to a whole-tree run applies to
+ * every root in it. So the whole tree is scanned once without variable files,
+ * then each root that has some once per file set, with every other root
+ * skipped (a root's own directory alone would lose its `../modules`): its
+ * auto-loaded files, then those plus each `-var-file` file in turn, as each
+ * `terraform plan` would load them. A tree with a single root loads its
+ * auto-loaded files in the whole-tree run.
  */
-export function trivyArgs(cwd: string): string[] {
-  const args = ["config", "--format", "json", "--quiet"];
-  const roots = resolveRoots(cwd);
-  const root = roots.length === 1 ? roots[0] : undefined;
-  if (root) {
-    let names: string[] = [];
-    try {
-      names = readdirSync(root.absDir).filter((n) => AUTO_TFVARS.test(n));
-    } catch {
-      // an unreadable root just has no variable files
-    }
-    // terraform.tfvars(.json) first, then *.auto.tfvars in lexical order
-    const ordered = [
-      ...names.filter((n) => n.startsWith("terraform.tfvars")).sort(),
-      ...names.filter((n) => !n.startsWith("terraform.tfvars")).sort(),
+export function trivyRuns(layout: TreeLayout, scope: readonly string[] | undefined): TrivyRun[] {
+  const inScope = (root: RootLayout) => !scope || scope.includes(root.dir);
+  const single = layout.roots.length === 1 ? layout.roots[0] : undefined;
+  const runs: TrivyRun[] = [
+    {
+      tfVars: single && inScope(single) ? single.autoVarFiles : [],
+      skipDirs: scope ? skipDirsFor(layout.tfDirs, scope) : [],
+    },
+  ];
+  for (const root of layout.roots.filter(inScope)) {
+    const sets = [
+      ...(root === single || root.autoVarFiles.length === 0 ? [] : [root.autoVarFiles]),
+      ...root.varFiles.map((f) => [...root.autoVarFiles, f]),
     ];
-    for (const n of ordered) args.push("--tf-vars", posix.join(root.relDir || ".", n));
+    for (const tfVars of sets) {
+      runs.push({ tfVars, skipDirs: skipDirsFor(layout.tfDirs, root.closure), keep: root.closure });
+    }
   }
+  return runs;
+}
+
+/** `trivy config` arguments for one run over the scan directory. */
+export function trivyArgs(run: TrivyRun): string[] {
+  // the memory cache: concurrent runs over two trees would otherwise contend
+  // for the lock on trivy's on-disk scan cache, which a config scan never reuses
+  const args = ["config", "--format", "json", "--quiet", "--cache-backend", "memory"];
+  for (const f of run.tfVars) args.push("--tf-vars", f);
+  for (const d of run.skipDirs) args.push("--skip-dirs", d);
   args.push(".");
   return args;
+}
+
+/**
+ * Add each variable-file run's findings to the plain run's: only those in the
+ * run's root closure, and only those the plain run lacks, each noting the
+ * variable files that produce it.
+ */
+async function mergeVariableRuns<R extends { tfVars: string[]; keep?: string[] }>(
+  plain: Concern[],
+  runs: readonly R[],
+  scan: (run: R) => Promise<Concern[]>,
+): Promise<Concern[]> {
+  const out = [...plain];
+  const seen = new Set(plain.map((c) => c.id));
+  for (const run of runs) {
+    for (const c of await scan(run)) {
+      const dir = posix.dirname(c.location.file);
+      if (seen.has(c.id) || !run.keep?.some((k) => (k || ".") === dir)) continue;
+      seen.add(c.id);
+      out.push({ ...c, evidence: `${c.evidence} (with the values in ${run.tfVars.join(", ")})` });
+    }
+  }
+  return out;
 }
 
 /**
@@ -1025,6 +1110,24 @@ function checkovArgs(downloadExternalModules: boolean, frameworks: string[]): st
   return args;
 }
 
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * checkov `--skip-path` values for the directories a scoped scan leaves out.
+ * checkov matches each as a regular expression against a path whose form
+ * depends on how it walked there, so a pattern is anchored at a path
+ * separator and the end; one that would also match a directory the scan
+ * keeps (`envs/prod` and `nested/envs/prod`) is not passed — the scope filter
+ * still drops its findings, the scan just reads it.
+ */
+export function checkovSkipPaths(tfDirs: readonly string[], skip: readonly string[]): string[] {
+  const read = tfDirs.filter((d) => !skip.some((s) => isWithin(d, s)));
+  return skip
+    .map((d) => ({ d, re: new RegExp(`(^|/)${escapeRegExp(d)}$`) }))
+    .filter(({ re }) => !read.some((k) => re.test(k)))
+    .flatMap(({ d }) => ["--skip-path", `(^|/)${escapeRegExp(d)}$`]);
+}
+
 /** shape a checkov result into an outcome. */
 function checkovOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcome {
   if (r.missing) return skipped("checkov", "checkov not installed");
@@ -1044,6 +1147,8 @@ function checkovOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutc
 
 async function scanCheckovAsync(
   cwd: string,
+  layout: TreeLayout,
+  scope: readonly string[] | undefined,
   downloadExternalModules = false,
   frameworks: string[] = ["terraform", "terraform_json"],
   network?: ToolsNetworkDirective,
@@ -1054,17 +1159,43 @@ async function scanCheckovAsync(
   // the exact scanner builds that produced its findings.
   const egress = egressEnvFor("checkov", network);
   assertToolchainIntegrity("checkov", cwd, probeUnder("checkov", egress));
-  // checkov scans offline unless it is fetching external modules.
-  const scan = scannerSpawn(
-    "checkov",
-    checkovArgs(downloadExternalModules, frameworks),
-    egress,
-    downloadExternalModules || operatorHostsAdmitted(network),
+  const runCheckov = async (args: string[], dir: string) => {
+    // checkov scans offline unless it is fetching external modules.
+    const scan = scannerSpawn(
+      "checkov",
+      args,
+      egress,
+      downloadExternalModules || operatorHostsAdmitted(network),
+    );
+    // Python's UTF-8 mode: on a Windows host checkov otherwise decodes source
+    // files as cp1252 and dies on the first non-ASCII byte.
+    const r = await runAsync(scan.cmd, scan.args, cwd, { ...egress, PYTHONUTF8: "1" });
+    return checkovOutcome(r, join(cwd, dir), egress);
+  };
+  const skip = scope ? checkovSkipPaths(layout.tfDirs, skipDirsFor(layout.tfDirs, scope)) : [];
+  const outcome = await runCheckov(
+    [...checkovArgs(downloadExternalModules, frameworks), ...skip],
+    "",
   );
-  // Python's UTF-8 mode: on a Windows host checkov otherwise decodes source
-  // files as cp1252 and dies on the first non-ASCII byte.
-  const r = await runAsync(scan.cmd, scan.args, cwd, { ...egress, PYTHONUTF8: "1" });
-  return checkovOutcome(r, cwd, egress);
+  if (!outcome.ran) return outcome;
+  // checkov loads each directory's terraform.tfvars and *.auto.tfvars itself.
+  // A `-var-file` file applies to every directory it scans, so each runs over
+  // its own root — checkov follows `../modules` from there, and reports their
+  // files relative to it.
+  const runs = layout.roots
+    .filter((root) => !scope || scope.includes(root.dir))
+    .flatMap((root) => root.varFiles.map((f) => ({ root, tfVars: [f], keep: root.closure })));
+  const merged = await mergeVariableRuns(outcome.concerns, runs, async ({ root, ...run }) => {
+    const args = checkovArgs(downloadExternalModules, frameworks);
+    args[1] = root.dir || ".";
+    const r = await runCheckov([...args, "--var-file", join(cwd, run.tfVars[0] ?? "")], root.dir);
+    if (!r.ran) {
+      log.warning(`» checkov with ${run.tfVars.join(", ")} did not run — ${r.skipped_reason}`);
+      return [];
+    }
+    return r.concerns.map((c) => rebaseConcern(c, root.dir));
+  });
+  return { ...outcome, concerns: merged };
 }
 
 /** parse `checkov -o json` output (object for one framework, array for several).
@@ -1196,6 +1327,12 @@ export interface RunScannersOptions {
    * `"partial"` accordingly. Absent ⇒ open egress (today's behaviour) — deny is
    * opt-in. */
   toolsNetwork?: ToolsNetworkDirective | undefined;
+  /** the directories a scoped scan covers (`scopeFor`), relative to the scan
+   * directory; a finding elsewhere is dropped and roots outside are not
+   * initialised. Undefined scans the whole tree. */
+  scope?: string[] | undefined;
+  /** `-var-file` files whose root the `var_files` setting names. */
+  varFiles?: VarFileMapping[] | undefined;
 }
 
 /** run every scanner once over `cwd`. shared by `terraform_scan` and the
@@ -1206,8 +1343,16 @@ export async function runScanners(
   cwd: string,
   opts: RunScannersOptions = {},
 ): Promise<ScannerOutcome[]> {
-  const { selection, terraformEnv, downloadExternalModules, checkovFrameworks, toolsNetwork } =
-    opts;
+  const {
+    selection,
+    terraformEnv,
+    downloadExternalModules,
+    checkovFrameworks,
+    toolsNetwork,
+    scope,
+  } = opts;
+  const layout = treeLayout(cwd, opts.varFiles);
+  reportUnmatchedVarFiles(layout);
   const gate = async (
     source: Concern["source"],
     runner: () => Promise<ScannerOutcome>,
@@ -1228,7 +1373,9 @@ export async function runScanners(
   const validateOn = !selection || !validateToolId || selection.enabled(validateToolId);
   // one root walk, shared by init and validate — the sequential version resolved
   // them once inside scanValidate, and this must not become two walks.
-  const roots = validateOn ? resolveRoots(cwd) : [];
+  const roots = validateOn
+    ? resolveRoots(cwd).filter((r) => !scope || scope.includes(r.relDir))
+    : [];
   if (validateOn) await primeTerraformInit(roots, terraformEnv);
 
   // PHASE 2 — read-only scanners, concurrently. This is the win: the wall clock
@@ -1243,12 +1390,19 @@ export async function runScanners(
     gate("terraform-fmt", () => scanFmtAsync(cwd)),
     gate("terraform-validate", () => scanValidateAsync(roots)),
     gate("tflint", () => scanTflintAsync(cwd, toolsNetwork)),
-    gate("trivy", () => scanTrivyAsync(cwd, toolsNetwork)),
+    gate("trivy", () => scanTrivyAsync(cwd, layout, scope, toolsNetwork)),
     ...(checkovIsWriter
       ? []
       : [
           gate("checkov", () =>
-            scanCheckovAsync(cwd, downloadExternalModules, checkovFrameworks, toolsNetwork),
+            scanCheckovAsync(
+              cwd,
+              layout,
+              scope,
+              downloadExternalModules,
+              checkovFrameworks,
+              toolsNetwork,
+            ),
           ),
         ]),
   ];
@@ -1265,7 +1419,14 @@ export async function runScanners(
   if (checkovIsWriter) {
     upstream.push(
       await gate("checkov", () =>
-        scanCheckovAsync(cwd, downloadExternalModules, checkovFrameworks, toolsNetwork),
+        scanCheckovAsync(
+          cwd,
+          layout,
+          scope,
+          downloadExternalModules,
+          checkovFrameworks,
+          toolsNetwork,
+        ),
       ),
     );
   }
@@ -1273,10 +1434,29 @@ export async function runScanners(
   // The native pack is never gated: it is our own code, carries no third-party
   // licence, and shells out to nothing (`scannerToolId` returns null for it).
   // It reads the provider schema that PHASE 1's init produced.
-  return [
+  const outcomes = [
     ...upstream,
     scanNative(cwd, { repeatedLiteralThreshold: opts.repeatedLiteralThreshold }),
   ];
+  if (!scope) return outcomes;
+  const kept = new Set(scope);
+  const inScope = (c: Concern) => {
+    const dir = posix.dirname(c.location.file);
+    return kept.has(dir === "." ? "" : dir);
+  };
+  return outcomes.map((o) => ({ ...o, concerns: o.concerns.filter(inScope) }));
+}
+
+const reportedVarFiles = new Set<string>();
+
+/** Say once per run which variable files no scan loads, and why. */
+function reportUnmatchedVarFiles(layout: TreeLayout): void {
+  for (const { file, reason } of layout.unmatched) {
+    const line = `» ${file} is not loaded by the scan: ${reason}`;
+    if (reportedVarFiles.has(line)) continue;
+    reportedVarFiles.add(line);
+    log.info(line);
+  }
 }
 
 export interface RemediationVerdict {

@@ -50,8 +50,9 @@ export interface SuggestionProof {
 const MAX_SINGLE_PROOFS = 4;
 
 export interface ProverDeps {
-  /** a gate-configured scan of the tree at `cwd`, ACTIVE concerns only */
-  scan: (cwd: string) => Promise<Concern[]>;
+  /** a gate-configured scan of the tree at `cwd`, ACTIVE concerns only, covering
+   *  at least the root modules that `files` (relative to `cwd`) reach */
+  scan: (cwd: string, files: string[]) => Promise<Concern[]>;
 }
 
 /**
@@ -87,14 +88,17 @@ export async function proveSuggestions(
     return input.candidates.map((c) => out.get(c.index) as SuggestionProof);
   }
   const scanCwd = prefix ? join(worktree, prefix) : worktree;
+  // a suggestion can change findings only in the roots its file reaches, so
+  // both sides of each comparison scan those
+  const files = [...new Set(ready.map((c) => c.path.slice(prefix.length)))];
   try {
-    const before = await deps.scan(scanCwd);
+    const before = await deps.scan(scanCwd, files);
     // review paths are repo-relative; concern paths are relative to the scan dir
     const pristine = snapshot(worktree, prefix, ready);
     const judge = async (subset: SuggestionCandidate[]) => {
       restore(worktree, prefix, pristine);
       for (const [path, group] of groupByPath(subset)) apply(worktree, path, group);
-      const after = await deps.scan(scanCwd);
+      const after = await deps.scan(scanCwd, files);
       return {
         after,
         delta: computeScanDelta({

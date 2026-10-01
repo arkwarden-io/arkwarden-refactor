@@ -13,24 +13,22 @@
  * one that is neither is named in the summary as not addressed, so a silently
  * skipped finding is visible to the author rather than absent.
  */
-import { type } from "arktype";
 import { packControlsForConcern } from "#app/mcp/crosswalk";
 import { claimsBlockingSeverity, type WithheldFinding } from "#app/mcp/findingAudit";
 import {
   controlsTouched,
   type DeltaVerdict,
+  failsGate,
   reviewedFindings,
 } from "#app/mcp/terraform/deltaSummary";
 import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 
-export const Dismissal = type({
-  finding_id: type.string.describe("the `finding_id` from review_scan_delta"),
-  reason: type.string.describe(
-    "why this introduced finding needs no comment — e.g. mitigated by a named sibling resource, or a false positive for a stated reason. Shown to the author in the review summary.",
-  ),
-});
-export type Dismissal = typeof Dismissal.infer;
+/** An introduced finding the reviewer decided needs no comment, and why. */
+export interface Dismissal {
+  finding_id: string;
+  reason: string;
+}
 
 interface ProvenanceComment {
   path: string;
@@ -103,15 +101,35 @@ const code = (text: string): string =>
       .trim() || "—"
   }\``;
 
-/** The provenance line closing an inline comment. */
-export function provenanceLine(kind: CommentKind): string {
+/**
+ * The provenance line closing an inline comment.
+ *
+ * A scanner-backed comment carries two severities, and the line says which one
+ * decides what. The marker it opens with (🚨 ⚠️ ℹ️) is the reviewer's reading of
+ * the risk in this configuration; the gate counts the scanner's severity and
+ * the required controls. When the two disagree, the line says so, so an ℹ️ that
+ * still blocks the merge — or a 🚨 that does not — reads as intended.
+ */
+export function provenanceLine(
+  kind: CommentKind,
+  opts: { requiredControls?: string[]; reviewerMarker?: string | null } = {},
+): string {
   if (kind.kind === "judgement") {
     return "<sub>**Review judgement** — the scanners do not flag this; it is the reviewer's own reading.</sub>";
   }
   const c = kind.finding.concern;
   const controls = packControlsForConcern(c);
+  const blocks = failsGate(kind.finding, opts.requiredControls ?? []);
+  const reviewerBlocks = opts.reviewerMarker === "🚨";
+  const disagreement = !opts.reviewerMarker
+    ? ""
+    : blocks && !reviewerBlocks
+      ? " — the reviewer rates the risk here lower, but the gate counts the scanner's severity"
+      : !blocks && reviewerBlocks
+        ? " — the reviewer rates the risk here higher; the gate does not count it"
+        : "";
   return (
-    `<sub>**Scanner:** ${code(c.rule_id)} (${c.severity})` +
+    `<sub>**Scanner:** ${code(c.rule_id)} (${c.severity} · ${blocks ? "fails the gate" : "below the gate"}${disagreement})` +
     (controls.length ? ` · **Controls:** ${controls.map(code).join(", ")}` : "") +
     "</sub>"
   );

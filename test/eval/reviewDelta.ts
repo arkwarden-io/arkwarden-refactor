@@ -36,7 +36,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { runGateScan, runScanDelta } from "#app/mcp/terraform/gateScan";
+import { captureGateScan } from "#app/mcp/terraform/gateScan";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 import { type ReviewLabels, scoreDelta } from "./reviewScoring.ts";
@@ -101,9 +102,9 @@ for (const slug of cases) {
   } as unknown as LocalToolContext;
   try {
     const started = Date.now();
-    const head = (await runGateScan(ctx)) ?? [];
-    const headMs = Date.now() - started;
-    const delta = await runScanDelta(ctx, { baseSha, headSha }, head);
+    // the base and head are scanned together
+    await captureGateScan(ctx, undefined, { baseSha, headSha });
+    const delta = scanSessionOf(ctx.toolState).gateDelta;
     const totalMs = Date.now() - started;
     if (!delta) throw new Error("no delta computed");
     const introduced = delta.introduced.map((f) => ({
@@ -127,12 +128,11 @@ for (const slug of cases) {
       recall: score.recall,
       falsePositives: score.falsePositives,
       missed: score.missed,
-      headScanMs: headMs,
-      baseScanMs: totalMs - headMs,
+      scanMs: totalMs,
     });
     log.info(
       `» ${slug}: introduced ${introduced.length}, resolved ${delta.resolved.length}, unchanged ${delta.unchanged.length} · ` +
-        `P=${fmt(score.precision)} R=${fmt(score.recall)} · base scan ${totalMs - headMs}ms` +
+        `P=${fmt(score.precision)} R=${fmt(score.recall)} · scans ${totalMs}ms` +
         (score.falsePositives.length
           ? `\n    false positives: ${score.falsePositives.join("; ")}`
           : "") +

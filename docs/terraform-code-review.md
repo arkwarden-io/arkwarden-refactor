@@ -29,6 +29,38 @@ A scanner that is not installed on the runner is **skipped and reported as not r
 clean. The engine does not install scanners itself: the [example workflow](../examples/terraform-code-review.yml)
 installs Terraform, trivy and checkov, and with none of them there is no delta to review.
 
+### Variable files
+
+trivy and checkov evaluate variables, so a value set in a `.tfvars` file — an open CIDR, a public
+flag — is a finding only when the scan loads that file, for the root module that uses it. Each root
+is scanned with the files Terraform loads by itself (`terraform.tfvars`, `*.auto.tfvars`), then once
+more with each other variable file that belongs to it, so a misconfiguration in any environment's
+values is found. A finding that only one file's values produce names that file.
+
+A variable file Terraform does not load by itself — `prod.tfvars` beside the root,
+`envs/prod/vars/prod.tfvars`, `config/staging.tfvars` — is passed with `-var-file` in CI, so the
+engine matches it to the root that declares its variables: the root it lives under first, then the
+root whose path shares its name (`config/staging.tfvars` → `envs/staging`). A file that fits several
+roots, such as one shared by every environment, is not guessed at: the log names it, and `var_files`
+names its root.
+
+```yaml
+# .infraweaver.yml — read from the base branch on a pull request
+var_files:
+  - envs/prod=config/shared.tfvars
+  - envs/staging=config/shared.tfvars
+```
+
+### What is scanned
+
+Both scans cover only the root modules the PR can reach. A root is reached when a changed file is in
+its directory or one of its local modules (or beneath them), is one of its variable files, or is a
+file its configuration reads by name, such as a policy loaded with `file()`. A root the PR cannot
+reach has the same findings on both sides, so leaving it out changes no count the review reports and
+not the gate — only the time. A change to a scanner's settings (`.checkov.yaml`, `.trivyignore`,
+`.tflint.hcl`, `.infraweaver.yml`) scans every root. The base and the head are scanned at the same
+time.
+
 The two scans are matched by **rule, module directory and resource address, never by line
 number**, so moving code around does not create or hide a finding. A finding outside a resource is
 matched on its block (`provider "aws"`, `variable "region"`, `terraform`), so moving those blocks to
@@ -40,7 +72,7 @@ Every finding lands in one bucket:
 | --- | --- | --- |
 | **introduced** | on the head, not on the base: the PR added it | must be commented on or dismissed |
 | **resolved** | on the base, not on the head: the PR fixed it | counted in the summary |
-| **unchanged** | on both | counted, never commented on |
+| **unchanged** | on both | counted (in the roots the PR reaches), never commented on |
 
 A resource renamed, or moved into a module, without a `moved {}` block has a new address, so its
 findings look introduced. The engine marks those *possibly pre-existing*, and the review says so
@@ -84,9 +116,10 @@ counts and the gate cannot.
 
 | What | How |
 | --- | --- |
-| **Where a comment came from** | The engine adds a scanner-backed comment's source line itself — scanner, rule and mapped controls. The model cannot mislabel a judgement as a scanner finding, or the reverse. |
+| **Where a comment came from** | The engine adds a scanner-backed comment's source line itself — scanner, rule, its severity, whether it fails the gate, and the mapped controls. The model cannot mislabel a judgement as a scanner finding, or the reverse. |
+| **Two severities, one gate** | The marker a comment opens with (🚨 ⚠️ ℹ️) is the reviewer's reading of the risk *in this configuration* — an unencrypted volume with no data on it can be ℹ️. The gate counts the **scanner's** severity (and `required_controls`), so the source line says `fails the gate` or `below the gate`, and says so explicitly when the two disagree. |
 | **The verdict** | The engine writes the top of the review from the scan: **❌ Blocks merge** or **✅ Passes the gate**, why, and what to do next. It cannot disagree with the check. |
-| **Proven suggestions** | Each suggested fix is applied to a scratch copy of the head, then run through `terraform fmt`, `validate` and every scanner. It becomes a committable `suggestion` block, badged **Proven by re-scan**, only when the finding is gone and nothing new appeared. Otherwise it is shown as plain code marked **Unproven**. A judgement's suggestion is always unproven. |
+| **Proven suggestions** | Each suggested fix is applied to a scratch copy of the head, then run through `terraform fmt`, `validate` and every scanner. It becomes a committable `suggestion` block, badged **Proven by re-scan**, only when the finding is gone and nothing new appeared. Otherwise it is shown as plain code marked **Unproven**. A judgement's suggestion is always unproven. A proof holds for the commit it was made on: after a push, the next review re-proves every open proven suggestion at its thread's current lines and replies **Still proven by re-scan on `<commit>`**; one that no longer holds gets no reply. |
 | **Withheld comments** | A comment that fails its audit, cites a resource the file does not declare, or restates a thread already open on the PR is withheld instead of posted. |
 | **Fixed findings** | On a later push the engine re-scans. It replies to and resolves the thread of every scanner finding the PR no longer introduces, before the model runs. The model resolves judgement threads the new code plainly addresses. A thread a human opened is never resolved. |
 | **One review per commit** | A push reviews only the new commits. When the head commit already has a review — a PR closed and reopened, a re-run — no model runs: the engine re-checks the gate and says where the review is. |
@@ -101,7 +134,8 @@ When the review has proven suggestions, a comment on the PR whose own line reads
 
 commits all of them to the PR's branch as **one commit**. No model runs and the PR's code is never
 checked out or executed: each file is read and written through the GitHub API. Then the threads of
-the applied suggestions are replied to and resolved.
+the applied suggestions are replied to and resolved. A suggestion proved on an earlier commit is
+applied only once a review has re-proved it on the current one, at the lines that re-proof names.
 
 It is refused, with a reply saying why:
 
@@ -109,13 +143,23 @@ It is refused, with a reply saying why:
   workflow's `if:`);
 - the PR comes from a fork, whose branch is not the repository's to write — use GitHub's *Commit
   suggestion* there;
-- new commits have landed since the review, so the proofs are stale. The branch only moves if it
-  still points at the commit the proofs were made on.
+- a suggestion's proof is from an earlier commit and no review has re-proved it on this one;
+- new commits land while the command runs: the branch only moves if it still points at the commit
+  the command read.
 
 The fix commit starts a new review like any push. With the default `GITHUB_TOKEN`, GitHub may hold
 that run for approval in the Actions tab, or not start it at all. With the Infraweaver GitHub App the
 review re-runs as usual. Set up the command with
 [`terraform-code-review-apply.yml`](../examples/terraform-code-review-apply.yml).
+
+## Run time
+
+Most of a review's time goes to the scans and to the model. The scans cover only the roots the PR
+reaches, base and head together, and a suggestion is re-scanned only in the roots its file reaches.
+The example workflow caches checkov's install and the providers `terraform init` downloads (named by
+`TF_PLUGIN_CACHE_DIR`), so neither is fetched again on every push. On a large PR the model stages its
+comments and dismissals in batches before it submits the review, so one oversized call cannot cost
+the whole review.
 
 ## Drafts, forks and non-Terraform PRs
 
@@ -138,6 +182,6 @@ review re-runs as usual. Set up the command with
 | --- | --- |
 | `findings-new-count` | the number of introduced findings |
 | `findings-gate` | `pass` / `fail`, judged on introduced findings only |
-| `findings-sarif-path` | SARIF for the head scan |
+| `findings-sarif-path` | SARIF for the head scan, over the roots the PR reaches |
 
 The full list is in [action inputs & outputs](action-inputs.md).

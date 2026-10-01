@@ -123,8 +123,30 @@ describe("rendering", () => {
         kind: "scanner",
         finding: delta.introduced[0] as GateDelta["introduced"][number],
       }),
-    ).toContain("`trivy:AVD-AWS-0088` (high)");
+    ).toContain("`trivy:AVD-AWS-0088` (high · fails the gate)");
     expect(provenanceLine({ kind: "judgement" })).toContain("Review judgement");
+  });
+
+  it("says which severity decides the gate when the reviewer's marker disagrees", () => {
+    const high = {
+      kind: "scanner" as const,
+      finding: delta.introduced[0] as GateDelta["introduced"][number],
+    };
+    expect(provenanceLine(high, { reviewerMarker: "ℹ️" })).toContain(
+      "high · fails the gate — the reviewer rates the risk here lower, but the gate counts the scanner's severity",
+    );
+    expect(provenanceLine(high, { reviewerMarker: "🚨" })).not.toContain("the reviewer rates");
+    const medium = {
+      kind: "scanner" as const,
+      finding: {
+        ...high.finding,
+        concern: { ...high.finding.concern, severity: "medium" as const },
+      },
+    };
+    expect(provenanceLine(medium, { reviewerMarker: "🚨" })).toContain(
+      "medium · below the gate — the reviewer rates the risk here higher; the gate does not count it",
+    );
+    expect(provenanceLine(medium, { reviewerMarker: "⚠️" })).toContain("(medium · below the gate)");
   });
 });
 

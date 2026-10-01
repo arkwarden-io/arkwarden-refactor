@@ -204,6 +204,7 @@ describe("proveSuggestions", () => {
       concern: (await scan(sub)).find((c) => c.location.line === 1) as Concern,
       address: "aws_s3_bucket.logs",
     };
+    const scanned: string[][] = [];
     const [proof] = await proveSuggestions(
       {
         repoCwd: sub,
@@ -220,9 +221,16 @@ describe("proveSuggestions", () => {
           },
         ],
       },
-      { scan },
+      {
+        scan: (dir, files) => {
+          scanned.push(files);
+          return scan(dir);
+        },
+      },
     );
     expect(proof?.proven).toBe(true);
+    // both scans cover the roots the suggestion's file reaches, named relative to the scan
+    expect(scanned).toEqual([["main.tf"], ["main.tf"]]);
   });
 });
 

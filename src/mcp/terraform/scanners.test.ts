@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   attachSourceSnippets,
+  checkovSkipPaths,
   computeRegressions,
   computeRemediationVerdict,
   parseCheckovOutput,
@@ -16,7 +17,9 @@ import {
   partitionByKey,
   regressionIdsByKey,
   trivyArgs,
+  trivyRuns,
 } from "#app/mcp/terraform/scanners";
+import { treeLayout } from "#app/mcp/terraform/treeLayout";
 import { type Concern, concernId } from "#app/mcp/terraform/types";
 
 describe("parseTrivyOutput code_snippet", () => {
@@ -141,20 +144,33 @@ describe("scanner language tagging", () => {
   });
 });
 
-describe("trivyArgs", () => {
-  const provider = 'provider "aws" {\n  region = "eu-west-1"\n}\n';
-
-  it("passes a single root's auto-loaded variable files, in Terraform's order", () => {
-    const d = mkdtempSync(join(tmpdir(), "trivy-args-"));
-    writeFileSync(join(d, "main.tf"), provider);
-    for (const f of ["b.auto.tfvars", "terraform.tfvars", "a.auto.tfvars.json", "prod.tfvars"]) {
-      writeFileSync(join(d, f), "x = 1\n");
+describe("trivy runs", () => {
+  const provider = 'provider "aws" {\n  region = "eu-west-1"\n}\nvariable "x" {}\n';
+  const tree = (files: Record<string, string>) => {
+    const d = mkdtempSync(join(tmpdir(), "trivy-runs-"));
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(d, rel)), { recursive: true });
+      writeFileSync(join(d, rel), text);
     }
-    expect(trivyArgs(d)).toEqual([
+    return d;
+  };
+
+  it("loads a single root's auto-loaded files in the one whole-tree run, in Terraform's order", () => {
+    const d = tree({
+      "main.tf": provider,
+      "b.auto.tfvars": "x = 1\n",
+      "terraform.tfvars": "x = 1\n",
+      "a.auto.tfvars.json": '{"x": 1}',
+    });
+    const runs = trivyRuns(treeLayout(d), undefined);
+    expect(runs).toHaveLength(1);
+    expect(trivyArgs(runs[0] as (typeof runs)[number])).toEqual([
       "config",
       "--format",
       "json",
       "--quiet",
+      "--cache-backend",
+      "memory",
       "--tf-vars",
       "terraform.tfvars",
       "--tf-vars",
@@ -165,14 +181,50 @@ describe("trivyArgs", () => {
     ]);
   });
 
-  it("passes none when there are several roots, whose variables trivy would mix", () => {
-    const d = mkdtempSync(join(tmpdir(), "trivy-args-"));
-    for (const env of ["dev", "prod"]) {
-      mkdirSync(join(d, env));
-      writeFileSync(join(d, env, "main.tf"), provider);
-      writeFileSync(join(d, env, "terraform.tfvars"), "x = 1\n");
-    }
-    expect(trivyArgs(d)).toEqual(["config", "--format", "json", "--quiet", "."]);
+  it("gives each root its own runs, with the other roots skipped", () => {
+    const call = 'module "sg" {\n  source = "../../modules/sg"\n}\n';
+    const d = tree({
+      "modules/sg/main.tf": 'variable "x" {}\n',
+      "envs/dev/main.tf": provider + call,
+      "envs/dev/terraform.tfvars": "x = 1\n",
+      "envs/prod/main.tf": provider + call,
+      "envs/prod/vars/prod.tfvars": "x = 2\n",
+      "envs/qa/main.tf": provider,
+    });
+    const runs = trivyRuns(treeLayout(d), undefined);
+    expect(runs).toEqual([
+      { tfVars: [], skipDirs: [] },
+      {
+        tfVars: ["envs/dev/terraform.tfvars"],
+        skipDirs: ["envs/prod", "envs/qa"],
+        keep: ["envs/dev", "modules/sg"],
+      },
+      {
+        tfVars: ["envs/prod/vars/prod.tfvars"],
+        skipDirs: ["envs/dev", "envs/qa"],
+        keep: ["envs/prod", "modules/sg"],
+      },
+    ]);
+    // a scoped scan runs only the roots it covers, and skips the rest in the whole-tree run
+    expect(trivyRuns(treeLayout(d), ["envs/prod", "modules/sg"])).toEqual([
+      { tfVars: [], skipDirs: ["envs/dev", "envs/qa"] },
+      {
+        tfVars: ["envs/prod/vars/prod.tfvars"],
+        skipDirs: ["envs/dev", "envs/qa"],
+        keep: ["envs/prod", "modules/sg"],
+      },
+    ]);
+  });
+});
+
+describe("checkovSkipPaths", () => {
+  it("anchors each pattern, and drops one that would also match a directory the scan reads", () => {
+    expect(checkovSkipPaths(["envs/dev", "envs/prod"], ["envs/prod"])).toEqual([
+      "--skip-path",
+      "(^|/)envs/prod$",
+    ]);
+    expect(checkovSkipPaths(["envs/prod", "nested/envs/prod"], ["envs/prod"])).toEqual([]);
+    expect(checkovSkipPaths(["a.b", "aXb"], ["a.b"])).toEqual(["--skip-path", "(^|/)a\\.b$"]);
   });
 });
 

@@ -6,6 +6,7 @@ import { type } from "arktype";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent } from "#app/external";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
+import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
 import { log } from "#app/utils/cli";
 import type { RepoSettings } from "#app/utils/cloud/runContext";
 import { applyBaseRefConfigPolicy } from "#app/utils/config/baseRefConfig";
@@ -115,6 +116,7 @@ export const Inputs = type({
   "protected_paths?": type.string.or("undefined"),
   "autonomy_threshold?": type.string.or("undefined"),
   "repeated_literal_threshold?": type.string.or("undefined"),
+  "var_files?": type.string.or("undefined"),
   "required_controls?": type.string.or("undefined"),
   "gitleaks?": type.string.or("undefined"),
   "cost_increase_block_usd?": type.string.or("undefined"),
@@ -216,6 +218,7 @@ function resolveNonPromptInputs() {
     protected_paths: core.getInput("protected_paths") || undefined,
     autonomy_threshold: core.getInput("autonomy_threshold") || undefined,
     repeated_literal_threshold: core.getInput("repeated_literal_threshold") || undefined,
+    var_files: core.getInput("var_files") || undefined,
     required_controls: core.getInput("required_controls") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
@@ -273,6 +276,15 @@ function parseRepeatThreshold(raw: string | undefined): number | undefined {
   const n = Number(text);
   if (!Number.isInteger(n) || n < 2) return undefined;
   return n;
+}
+
+/** The `var_files` setting as mappings; a malformed entry is reported and left out. */
+function parseVarFiles(raw: string | undefined): VarFileMapping[] | undefined {
+  const { mappings, invalid } = parseVarFileMappings(raw);
+  for (const entry of invalid) {
+    log.warning(`» var_files: "${entry}" is not root=file — ignored`);
+  }
+  return mappings.length > 0 ? mappings : undefined;
 }
 
 function parseSeverityThreshold(raw: string | undefined): string | undefined {
@@ -569,6 +581,9 @@ export function resolvePayload(
     repeatedLiteralThreshold: parseRepeatThreshold(
       inputs.repeated_literal_threshold ?? fileConfig.repeated_literal_threshold,
     ),
+    // `-var-file` files and the root each belongs to, for the files no
+    // matching can place (`treeLayout.ts`).
+    varFiles: parseVarFiles(inputs.var_files ?? fileConfig.var_files),
     // compliance controls that must have NO open finding — a finding mapping to
     // one fails the gate regardless of severity (the "required controls" policy:
     // binds the crosswalk to the gate). Matched by framework / control /

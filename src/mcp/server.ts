@@ -47,7 +47,7 @@ import { PolicyCheckTool } from "#app/mcp/policy";
 import { CreatePullRequestTool, UpdatePullRequestBodyTool } from "#app/mcp/pr";
 import { PullRequestInfoTool } from "#app/mcp/prInfo";
 import { TerraformProviderSchemaTool } from "#app/mcp/providerSchema";
-import { CreatePullRequestReviewTool } from "#app/mcp/review";
+import { CreatePullRequestReviewTool, StageReviewTool } from "#app/mcp/review";
 import {
   GetReviewCommentsTool,
   ListPullRequestReviewsTool,
@@ -186,6 +186,7 @@ function buildCommonTools(ctx: ToolContext, outputSchema?: JsonSchema): Infrawea
     GetIssueCommentsTool(ctx),
     GetIssueEventsTool(ctx),
     CreatePullRequestReviewTool(ctx),
+    StageReviewTool(ctx),
     PullRequestInfoTool(ctx),
     CommitInfoTool(ctx),
     CheckoutPrTool(ctx),

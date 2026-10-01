@@ -294,7 +294,7 @@ function severityMarker(severity: Severity): "🚨" | "⚠️" | "ℹ️" {
 const LEADING_MARKER = /^(\s*)(🚨|⚠️|⚠|ℹ️|ℹ)️?\s*/u;
 
 /** The severity marker a comment body opens with, if any. */
-function leadingMarker(body: string): string | null {
+export function leadingMarker(body: string): string | null {
   return LEADING_MARKER.exec(body)?.[2] ?? null;
 }
 

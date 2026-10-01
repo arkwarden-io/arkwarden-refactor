@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { posix } from "node:path";
 import { toolSkip } from "#app/mcp/shared";
 import type { IacLanguage } from "#app/mcp/terraform/iacLanguages";
 import type { EgressIsolation } from "#app/mcp/terraform/scannerNetns";
@@ -295,7 +296,8 @@ export function canonicalTrivyRule(bare: string): string {
  */
 export function rebaseConcern(c: Concern, relDir: string): Concern {
   if (!relDir) return c;
-  const file = `${relDir}/${c.location.file}`.replace(/\/+/g, "/");
+  // normalized: checkov run over one root reports its modules as `../../modules/x`
+  const file = posix.normalize(`${relDir}/${c.location.file}`);
   const prefix = `${c.source}:`;
   const bareRule = c.rule_id.startsWith(prefix) ? c.rule_id.slice(prefix.length) : c.rule_id;
   return {

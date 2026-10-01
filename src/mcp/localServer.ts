@@ -104,6 +104,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       autonomyThreshold: undefined,
       // the local server has no action inputs; the rule uses its own default.
       repeatedLiteralThreshold: undefined,
+      varFiles: undefined,
       costIncreaseBlockUsd: undefined,
       // a local `infraweaver mcp` run has no PR/push surface, so the
       // allow_replace gate never engages — terraform_plan reports

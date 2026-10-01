@@ -55,6 +55,8 @@ export async function runVerifyRemediation(
     // the SAME threshold everywhere a scan happens. A verifier running on a
     // different one would report a finding resolved because the knob moved.
     repeatedLiteralThreshold: ctx.payload.repeatedLiteralThreshold,
+    // and the same variable files, which decide what trivy and checkov see
+    varFiles: ctx.payload.varFiles,
   });
   const currentConcerns = dedupe(outcomes.flatMap((o) => o.concerns));
   const currentIds = currentConcerns.map((c) => c.id);

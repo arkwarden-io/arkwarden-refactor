@@ -410,6 +410,7 @@ exports[`assemblePrompt — outline snapshot per built-in mode > every built-in 
       "infraweaver_reply_to_review_comment",
       "infraweaver_resolve_review_thread",
       "infraweaver_review_scan_delta",
+      "infraweaver_stage_review",
     ],
   },
   "UpdateDependencies": {
@@ -656,6 +657,7 @@ exports[`assemblePrompt — outline snapshot per built-in mode > tool references
     "mcp__infraweaver__reply_to_review_comment",
     "mcp__infraweaver__resolve_review_thread",
     "mcp__infraweaver__review_scan_delta",
+    "mcp__infraweaver__stage_review",
   ],
   "UpdateDependencies": [
     "mcp__infraweaver__add_labels",

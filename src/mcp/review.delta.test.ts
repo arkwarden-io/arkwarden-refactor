@@ -21,7 +21,11 @@ vi.mock("#app/mcp/shell", async (importOriginal) => {
 vi.mock("#app/mcp/suggestionProver", () => ({ proveSuggestions: vi.fn() }));
 vi.mock("#app/mcp/terraform/gateScan", () => ({ scanForProof: vi.fn(async () => []) }));
 
-import { CreatePullRequestReviewTool, commentableLinesForFile } from "#app/mcp/review";
+import {
+  CreatePullRequestReviewTool,
+  commentableLinesForFile,
+  StageReviewTool,
+} from "#app/mcp/review";
 import { parseCommentMarker } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
 import { proveSuggestions } from "#app/mcp/suggestionProver";
@@ -153,6 +157,46 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     expect(body()).toContain("trivy:AVD-AWS-0089");
   });
 
+  it("submits what stage_review staged, once, and leaves nothing staged after", async () => {
+    const { ctx, run, posted, body } = setup();
+    const stage = (params: Record<string, unknown>) =>
+      (StageReviewTool(ctx).execute as (p: unknown) => Promise<Record<string, unknown>>)({
+        pull_number: 5,
+        ...params,
+      });
+    const comment = {
+      path: "main.tf",
+      line: 2,
+      body: "🚨 not encrypted",
+      finding_id: LOGS.id,
+      audit,
+    };
+    expect(await stage({ comments: [comment] })).toMatchObject({
+      staged: { comments: 1, dismissed: 0 },
+      unaddressed_finding_ids: [AUDIT.id],
+    });
+    // a batch sent twice, and a bulk dismissal
+    expect(
+      await stage({
+        comments: [comment],
+        dismissed: [{ finding_ids: [AUDIT.id], reason: "encrypted by the module default" }],
+      }),
+    ).toMatchObject({ staged: { comments: 1, dismissed: 1 }, unaddressed_finding_ids: [] });
+
+    // the body alone: no scan-delta nudge, since the staged items address both
+    await run({ comments: [comment] });
+    expect(posted()?.map((c) => c.line)).toEqual([2]);
+    expect(body()).toContain("Dismissed by the reviewer (1)");
+    expect((ctx.toolState as { stagedReview?: unknown }).stagedReview).toBeUndefined();
+  });
+
+  it("takes a dismissal of several findings at once", async () => {
+    const { run, body } = setup({ findingAuditNudged: true });
+    await run({ dismissed: [{ finding_ids: [LOGS.id, AUDIT.id], reason: "test fixtures" }] });
+    expect(body()).toContain("Dismissed by the reviewer (2)");
+    expect(body()).not.toContain("not addressed");
+  });
+
   it("labels scanner-backed and judgement comments, and lists dismissals with reasons", async () => {
     const { run, posted, body } = setup();
     await run({
@@ -163,7 +207,7 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
       dismissed: [{ finding_id: AUDIT.id, reason: "encrypted by the bucket module default" }],
     });
     const [scanner, judgement] = (posted() ?? []).map((c) => c.body);
-    expect(scanner).toContain("**Scanner:** `trivy:AVD-AWS-0088` (high)");
+    expect(scanner).toContain("**Scanner:** `trivy:AVD-AWS-0088` (high · fails the gate)");
     expect(judgement).toContain("**Review judgement**");
     expect(body()).toContain("| 2 | 0 | 0 | ❌ fail |");
     expect(body()).toContain("Dismissed by the reviewer (1)");
@@ -309,6 +353,65 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
       suggestionsUnproven: 2,
       reviewUrl: "https://github.test/review/90",
     });
+  });
+
+  it("counts a proof only for a comment that is posted", async () => {
+    // a proven suggestion withheld as a duplicate of an open thread is not on
+    // this head: the verdict must not offer the apply command for it
+    vi.mocked(proveSuggestions).mockResolvedValueOnce([
+      { index: 0, proven: true, reason: "the re-scan no longer reports it." },
+    ]);
+    const { ctx, run, body } = setup({ deltaCoverageNudged: true });
+    const octokit = ctx.octokit as unknown as {
+      graphql: ReturnType<typeof vi.fn>;
+      rest: { pulls: Record<string, unknown> };
+    };
+    octokit.rest.pulls.get = vi.fn(async () => ({ data: { head: { sha: "sha1" } } }));
+    octokit.graphql.mockResolvedValue({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                id: "T1",
+                isResolved: false,
+                isOutdated: false,
+                path: "main.tf",
+                line: 2,
+                startLine: null,
+                diffSide: "RIGHT",
+                comments: {
+                  nodes: [
+                    {
+                      databaseId: 1,
+                      body: "🚨 not encrypted\n<!-- infraweaver:finding key=k proven=1 -->",
+                      author: { login: "github-actions", __typename: "Bot" },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    await run({
+      commit_id: "sha1",
+      comments: [
+        {
+          path: "main.tf",
+          line: 2,
+          body: "🚨 not encrypted",
+          finding_id: LOGS.id,
+          audit,
+          suggestion: '  bucket = "logs"\n  sse    = true',
+        },
+      ],
+    });
+    expect(body()).not.toContain("proven by re-scan");
+    expect(body()).not.toContain("@infraweaver apply");
+    expect(ctx.toolState.reviewOutcome).toMatchObject({ suggestionsProven: 0 });
   });
 
   it("posts an unknown finding_id as a judgement rather than inventing provenance", async () => {

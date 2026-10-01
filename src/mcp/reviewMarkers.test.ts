@@ -31,6 +31,24 @@ describe("comment markers", () => {
     expect(parseCommentMarker("<!-- infraweaver:finding key=%E0%A4%A -->")).toBeNull();
     expect(parseCommentMarker(null)).toBeNull();
   });
+
+  it("round-trips a re-proof, and rejects one with a bad head or range", () => {
+    const head = "0123abc".padEnd(40, "f");
+    const marker = renderCommentMarker({ kind: "reproof", head, startLine: 3, line: 5 });
+    expect(parseCommentMarker(`✅ still proven\n\n${marker}`)).toEqual({
+      kind: "reproof",
+      head,
+      startLine: 3,
+      line: 5,
+    });
+    expect(parseCommentMarker("<!-- infraweaver:reproof head=xyz start=1 line=1 -->")).toBeNull();
+    expect(
+      parseCommentMarker(`<!-- infraweaver:reproof head=${head} start=5 line=3 -->`),
+    ).toBeNull();
+    expect(
+      parseCommentMarker(`<!-- infraweaver:reproof head=${head} start=0 line=3 -->`),
+    ).toBeNull();
+  });
 });
 
 describe("isOwnReviewComment", () => {

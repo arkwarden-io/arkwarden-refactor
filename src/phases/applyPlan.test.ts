@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { renderCommentMarker } from "#app/mcp/reviewMarkers";
+import { renderCommentMarker, suggestionText } from "#app/mcp/reviewMarkers";
 import {
   type ApplyEdit,
   applyEdits,
   planApply,
   type ReviewCommentLike,
-  suggestionText,
 } from "#app/phases/applyPlan";
 
 const HEAD = "a".repeat(40);
@@ -68,6 +67,41 @@ describe("planApply", () => {
       [6, expect.stringContaining("earlier commit")],
       [7, expect.stringContaining("no suggestion block")],
       [9, expect.stringContaining("overlaps")],
+    ]);
+  });
+});
+
+describe("planApply — a suggestion proved on an earlier commit", () => {
+  const OLD = "b".repeat(40);
+  const reproof = (head: string, startLine: number, line: number) =>
+    renderCommentMarker({ kind: "reproof", head, startLine, line });
+  const reply = (over: Partial<ReviewCommentLike>): ReviewCommentLike =>
+    comment({
+      id: 20,
+      in_reply_to_id: 1,
+      body: `✅ Still proven\n\n${reproof(HEAD, 9, 9)}`,
+      ...over,
+    });
+
+  it("takes it once the engine re-proved it on this head, at the lines the re-proof names", () => {
+    const out = plan([comment({ original_commit_id: OLD }), reply({})], [1]);
+    expect(out.edits).toEqual([expect.objectContaining({ commentId: 1, startLine: 9, line: 9 })]);
+    expect(out.skipped).toEqual([]);
+  });
+
+  it("refuses a re-proof for another head, by a person, or in another thread", () => {
+    const out = plan(
+      [
+        comment({ original_commit_id: OLD }),
+        reply({ id: 21, body: `ok\n\n${reproof("c".repeat(40), 9, 9)}` }),
+        reply({ id: 22, user: { login: "mallory", type: "User" } }),
+        reply({ id: 23, in_reply_to_id: 99 }),
+      ],
+      [1],
+    );
+    expect(out.edits).toEqual([]);
+    expect(out.skipped).toEqual([
+      expect.objectContaining({ commentId: 1, reason: expect.stringContaining("earlier commit") }),
     ]);
   });
 });

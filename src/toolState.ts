@@ -6,6 +6,7 @@ import {
 } from "@infraweaver-io/ci/progressComment";
 import type { AgentUsage } from "@infraweaver-io/models/usage";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
+import type { StagedReview } from "#app/mcp/review";
 import { createScanSession, type ScanSession } from "#app/mcp/terraform/scanSession";
 import type { PrepResult } from "#app/prep/types";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
@@ -170,6 +171,8 @@ export interface ToolState {
     nodeId: string;
     reviewedSha: string | undefined;
   };
+  // comments and dismissals stage_review holds for the next review submission
+  stagedReview?: StagedReview | undefined;
   // dedupe key: parent review comment_id → most-recent reply written this
   // session by reply_to_review_comment. used by duplicateReplyDecision to
   // skip identical-body re-emissions of the same call (PR #610 root cause).

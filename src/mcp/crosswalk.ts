@@ -960,6 +960,11 @@ export function mapConcernToControls(concern: {
   category?: string;
 }): { themes: string[]; controls: ControlRef[] } {
   assertCrosswalkIntegrity();
+  // A style finding is about the form of the code, and no control framework has
+  // anything to say about it. Its evidence can still quote the code — a
+  // repeated literal that happens to be `0.0.0.0/0` — so it must not reach the
+  // signal match at all.
+  if (concern.category === "style") return { themes: [], controls: [] };
   const haystack = `${concern.rule_id} ${concern.evidence}`.toLowerCase();
   const locked = THEME_LOCKED.get(bareRuleId(concern.rule_id));
   const themes: string[] = [];

@@ -16,16 +16,22 @@ import { isInfraweaver } from "#app/utils/config/payload";
 
 export type CommentMarker =
   | { kind: "finding"; key: string; proven: boolean }
-  | { kind: "judgement" };
+  | { kind: "judgement" }
+  /** a reply re-proving its thread's suggestion on a later head, at the
+   *  thread's current lines — what lets the apply command take it there */
+  | { kind: "reproof"; head: string; startLine: number; line: number };
 
 const PREFIX = `${PRODUCT_SLUG}:`;
-const MARKER = new RegExp(`<!-- ${PREFIX}(finding|judgement)((?: [a-z]+=[^\\s]*)*) -->`);
+const MARKER = new RegExp(`<!-- ${PREFIX}(finding|judgement|reproof)((?: [a-z]+=[^\\s]*)*) -->`);
 
 // `-` is encoded too: `--` inside an HTML comment is not allowed to appear.
 const enc = (s: string): string => encodeURIComponent(s).replace(/-/g, "%2D");
 
 export function renderCommentMarker(marker: CommentMarker): string {
   if (marker.kind === "judgement") return `<!-- ${PREFIX}judgement -->`;
+  if (marker.kind === "reproof") {
+    return `<!-- ${PREFIX}reproof head=${enc(marker.head)} start=${marker.startLine} line=${marker.line} -->`;
+  }
   return `<!-- ${PREFIX}finding key=${enc(marker.key)}${marker.proven ? " proven=1" : ""} -->`;
 }
 
@@ -43,6 +49,15 @@ export function parseCommentMarker(body: string | null | undefined): CommentMark
         return [pair.slice(0, eq), pair.slice(eq + 1)] as const;
       }),
   );
+  if (m[1] === "reproof") {
+    const head = fields.get("head");
+    const startLine = Number(fields.get("start"));
+    const line = Number(fields.get("line"));
+    const valid = (n: number) => Number.isInteger(n) && n > 0;
+    if (!head || !/^[0-9a-f]{7,64}$/.test(head) || !valid(startLine) || !valid(line)) return null;
+    if (startLine > line) return null;
+    return { kind: "reproof", head, startLine, line };
+  }
   const raw = fields.get("key");
   if (!raw) return null;
   try {
@@ -50,6 +65,14 @@ export function parseCommentMarker(body: string | null | undefined): CommentMark
   } catch {
     return null;
   }
+}
+
+const SUGGESTION = /```suggestion\r?\n([\s\S]*?)```/;
+
+/** The text of a comment's `suggestion` block, without its closing newline. */
+export function suggestionText(body: string): string | undefined {
+  const m = SUGGESTION.exec(body);
+  return m ? (m[1] ?? "").replace(/\r?\n$/, "") : undefined;
 }
 
 /**

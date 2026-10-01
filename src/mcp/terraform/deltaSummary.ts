@@ -50,6 +50,15 @@ export function deltaVerdict(delta: GateDelta, requiredControls: string[]): Delt
   };
 }
 
+/** Whether one introduced finding fails the gate on its own — the same two
+ *  halves `deltaVerdict` applies to the whole delta. */
+export function failsGate(finding: DeltaFinding, requiredControls: string[]): boolean {
+  return (
+    !evaluateGate([finding.concern], null).pass ||
+    requiredControlViolations([finding.concern], requiredControls).length > 0
+  );
+}
+
 /** The compliance controls the introduced findings touch, sorted and unique. */
 export function controlsTouched(findings: readonly DeltaFinding[]): string[] {
   return [...new Set(findings.flatMap((f) => packControlsForConcern(f.concern)))].sort();

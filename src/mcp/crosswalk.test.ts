@@ -104,6 +104,19 @@ describe("mapConcernToControls", () => {
     expect(themes).toEqual([]);
     expect(controls).toEqual([]);
   });
+
+  it("maps a style finding to nothing, even when its evidence quotes exposure", () => {
+    const literal = {
+      rule_id: "infraweaver:repeated-literal",
+      evidence: 'the literal `"0.0.0.0/0"` is written 21 times in the repository root',
+    };
+    expect(mapConcernToControls({ ...literal, category: "style" })).toEqual({
+      themes: [],
+      controls: [],
+    });
+    // the same words on a security finding still match
+    expect(mapConcernToControls({ ...literal, category: "security" }).themes).not.toEqual([]);
+  });
 });
 
 describe("buildCrosswalkReport", () => {

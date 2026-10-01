@@ -338,6 +338,45 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(git(cwd, "status", "--porcelain")).toBe("M other/.terraform.lock.hcl");
   });
 
+  it("scans the base and the head together, over only the roots the change reaches", async () => {
+    const ROOT = 'provider "aws" {\n  region = "eu-west-1"\n}\n';
+    const cwd = makeDir({
+      "envs/a/main.tf": `${ROOT}module "m" {\n  source = "../../modules/m"\n}\n`,
+      "envs/b/main.tf": ROOT,
+      "modules/m/main.tf": "locals {}\n",
+    });
+    git(cwd, "init", "-q", "-b", "main");
+    git(cwd, "add", ".");
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    const baseSha = git(cwd, "rev-parse", "HEAD");
+    writeFileSync(join(cwd, "modules/m/main.tf"), "locals {\n  x = 1\n}\n");
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "head");
+
+    const scopes: unknown[] = [];
+    let release: () => void = () => {};
+    const bothStarted = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const scanners: ScanScanners = {
+      runScannersCached: async (_dir, opts) => {
+        scopes.push(opts?.scope);
+        // the first scan returns only once the second has started
+        if (scopes.length === 2) release();
+        await bothStarted;
+        return [{ source: "trivy" as const, ran: true, concerns: [] }];
+      },
+      changedTerraformFiles: () => null,
+    };
+    const ctx = makeCtx(cwd);
+    await captureGateScan(ctx, scanners, { baseSha, headSha: git(cwd, "rev-parse", "HEAD") });
+
+    expect(scopes).toEqual([
+      ["envs/a", "modules/m"],
+      ["envs/a", "modules/m"],
+    ]);
+    expect(scanSessionOf(ctx.toolState as ToolState).gateDelta?.introduced).toEqual([]);
+  });
+
   it("scans the base only for a review", async () => {
     const { cwd } = prRepo();
     const ctx = makeCtx(cwd);

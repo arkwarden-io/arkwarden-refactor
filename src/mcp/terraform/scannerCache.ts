@@ -131,6 +131,10 @@ function toolchainSignature(opts: RunScannersOptions): string {
     // the native repeated-literal rule keys its findings on this threshold, so
     // two scans differing only here produce different finding sets.
     repeatedLiteralThreshold: opts.repeatedLiteralThreshold ?? null,
+    // a scoped scan holds only some directories' findings, and the variable
+    // files decide which values trivy and checkov evaluate
+    scope: opts.scope ?? null,
+    varFiles: opts.varFiles ?? null,
     // egress policy changes both the subprocess env AND the outcome's
     // `egress_isolation` marker — a denied scan must not serve an open-scan
     // cache entry (or vice versa), else the run summary lies about isolation.

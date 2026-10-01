@@ -83,6 +83,9 @@ inputs:
   repeated_literal_threshold:
     description: "Terraform standards: how many times a string literal must appear as a VALUE inside ONE directory before the native 'repeated-literal' rule suggests hoisting it into a locals block. Block labels, map keys, anything inside a terraform{} block (which forbids expressions), and strings containing an interpolation are never counted. Two is deliberately not the default — a matching pair is as often a coincidence as a constant. Also settable in .infraweaver.yml (input wins). Default: 3."
     required: false
+  var_files:
+    description: "Terraform scans: variable files passed with -var-file, and the root module each belongs to, as root=file lines (paths relative to cwd; '.' for a root at cwd). trivy and checkov load each root's terraform.tfvars and *.auto.tfvars, and match any other .tfvars file to a root by the variables it sets and where it lives; this names the root of a file that matching cannot place, such as config/shared.tfvars used by every environment. Also settable in .infraweaver.yml (input wins; read from the base branch on a pull request). Default: none."
+    required: false
   required_controls:
     description: "Compliance gate: comma- or newline-separated list of crosswalk controls that MUST stay clean — any open finding mapping to one fails `findings-gate` regardless of severity (binds the compliance crosswalk to the gate; a CISO's 'these controls are mandatory' policy). Each entry matches a framework ('Cyber Essentials'), a control ('Secure Configuration' or 'Cyber Essentials|Secure Configuration'), or a defect theme ('encryption-at-rest'), case-insensitively. Also settable in .infraweaver.yml (input wins). Default: none (disabled)."
     required: false

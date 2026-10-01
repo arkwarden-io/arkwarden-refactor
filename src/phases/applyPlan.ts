@@ -7,10 +7,11 @@
  *   - its marker says a re-scan PROVED the fix — never an unproven or a
  *     judgement suggestion, which the review showed as plain code on purpose,
  *   - it was proved against the PR's current head, so the lines it replaces are
- *     exactly the lines the proof saw — a push since then makes it stale,
+ *     exactly the lines the proof saw — a push since then makes it stale, until
+ *     the next review re-proves it there and replies with the lines it used,
  *   - its thread is still open: a resolved thread's finding is already handled.
  */
-import { isOwnReviewComment, parseCommentMarker } from "#app/mcp/reviewMarkers";
+import { isOwnReviewComment, parseCommentMarker, suggestionText } from "#app/mcp/reviewMarkers";
 
 export interface ReviewCommentLike {
   id: number;
@@ -39,14 +40,6 @@ export interface SkippedSuggestion {
   reason: string;
 }
 
-const SUGGESTION = /```suggestion\r?\n([\s\S]*?)```/;
-
-/** The text of a comment's `suggestion` block, without its closing newline. */
-export function suggestionText(body: string): string | undefined {
-  const m = SUGGESTION.exec(body);
-  return m ? (m[1] ?? "").replace(/\r?\n$/, "") : undefined;
-}
-
 export function planApply(input: {
   comments: readonly ReviewCommentLike[];
   /** root comment id → whether its thread is still open */
@@ -66,12 +59,21 @@ export function planApply(input: {
       skip("the comment carries no suggestion block");
       continue;
     }
+    // proved on this head, at the comment's own lines — or proved on an earlier
+    // one and re-proved here by the engine, at the lines the re-proof names
+    let line = c.original_line;
+    let startLine = c.original_start_line ?? line;
     if (c.original_commit_id !== input.headSha) {
-      skip("it was proved against an earlier commit; the next review re-proves it");
-      continue;
+      const reproof = reproofAt(input.comments, c.id, input.headSha);
+      if (!reproof) {
+        skip(
+          "it was proved against an earlier commit and does not hold on this one — the review re-proves it on each push while it still fits",
+        );
+        continue;
+      }
+      line = reproof.line;
+      startLine = reproof.startLine;
     }
-    const line = c.original_line;
-    const startLine = c.original_start_line ?? line;
     if (c.side === "LEFT" || line === undefined || startLine === undefined || startLine > line) {
       skip("it does not anchor to a line range of the new code");
       continue;
@@ -86,6 +88,23 @@ export function planApply(input: {
     edits.push({ commentId: c.id, path: c.path, startLine, line, replacement });
   }
   return { edits, skipped };
+}
+
+/** The engine's latest re-proof of root `rootId`'s suggestion on `head`, if any. */
+function reproofAt(
+  comments: readonly ReviewCommentLike[],
+  rootId: number,
+  head: string,
+): { startLine: number; line: number } | null {
+  let found: { startLine: number; line: number } | null = null;
+  for (const r of comments) {
+    if (r.in_reply_to_id !== rootId || !isOwnReviewComment(r.user, r.body)) continue;
+    const marker = parseCommentMarker(r.body);
+    if (marker?.kind === "reproof" && marker.head === head) {
+      found = { startLine: marker.startLine, line: marker.line };
+    }
+  }
+  return found;
 }
 
 /**

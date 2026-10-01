@@ -100,7 +100,7 @@ query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
           line
           startLine
           diffSide
-          comments(first: 1) { nodes { databaseId body author { login __typename } } }
+          comments(first: 1) { nodes { databaseId body originalCommit { oid } author { login __typename } } }
         }
       }
     }
@@ -127,6 +127,7 @@ export type OutstandingThreadsResponse = {
                   | ({
                       databaseId?: number | null;
                       body?: string | null;
+                      originalCommit?: { oid: string } | null;
                       author: { login: string; __typename?: string } | null;
                     } | null)[]
                   | null;
@@ -148,6 +149,10 @@ export type OpenInfraweaverThread = {
   rootCommentId?: number;
   /** the marker the root comment carries, when the engine wrote one */
   marker?: CommentMarker;
+  /** the root comment's body */
+  rootBody?: string;
+  /** the commit the root comment was made on */
+  rootCommit?: string;
 };
 
 /**
@@ -202,6 +207,8 @@ export async function listOpenInfraweaverThreads(input: {
       if (typeof root.databaseId === "number") entry.rootCommentId = root.databaseId;
       const marker = parseCommentMarker(root.body);
       if (marker) entry.marker = marker;
+      if (root.body) entry.rootBody = root.body;
+      if (root.originalCommit?.oid) entry.rootCommit = root.originalCommit.oid;
       // a thread with no current `line` has no comparable span — outdated, or a
       // file-level comment. counted, never matched against.
       if (!entry.isOutdated && thread.path && thread.line != null) {

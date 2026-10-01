@@ -29,6 +29,8 @@ export interface LocalToolContext {
     // (the native `repeated-literal` rule). Honoured on the local stdio MCP
     // server too, so a CLI session scans on the same threshold as CI.
     | "repeatedLiteralThreshold"
+    // `-var-file` files the repo assigns to a root, loaded by trivy and checkov
+    | "varFiles"
     | "costIncreaseBlockUsd"
     | "moduleCatalogue"
     // resource addresses the operator allows to be destroyed/replaced. Read by
