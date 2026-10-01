@@ -20,7 +20,7 @@ scanners over both:
 | --- | --- |
 | `terraform fmt` | formatting drift |
 | `terraform validate` | configuration that would not validate |
-| `tflint` | provider-aware lint rules |
+| `tflint` | provider-aware lint rules — off by default (MPL-2.0); add `+tflint` to `tools_enabled` to run it |
 | `trivy` | cloud misconfiguration |
 | `checkov` | cloud misconfiguration, mapped to compliance controls |
 | native rules (`source: infraweaver`) | checks no upstream scanner makes — see [native rules](native-rules.md) |
@@ -29,8 +29,12 @@ A scanner that is not installed on the runner is **skipped and reported as not r
 clean. The engine does not install scanners itself: the [example workflow](../examples/terraform-code-review.yml)
 installs Terraform, trivy and checkov, and with none of them there is no delta to review.
 
-The two scans are matched by **rule and resource address, never by line number**, so moving code
-around does not create or hide a finding. Every finding lands in one bucket:
+The two scans are matched by **rule, module directory and resource address, never by line
+number**, so moving code around does not create or hide a finding. A finding outside a resource is
+matched on its block (`provider "aws"`, `variable "region"`, `terraform`), so moving those blocks to
+`providers.tf` or `variables.tf` is not new either. `moved {}` blocks are followed, including moves
+into and out of a local module. Terraform in JSON syntax (`*.tf.json`) is judged like any other.
+Every finding lands in one bucket:
 
 | Bucket | Meaning | In the review |
 | --- | --- | --- |
@@ -38,9 +42,9 @@ around does not create or hide a finding. Every finding lands in one bucket:
 | **resolved** | on the base, not on the head: the PR fixed it | counted in the summary |
 | **unchanged** | on both | counted, never commented on |
 
-A resource renamed without a `moved {}` block has a new address, so its findings look introduced.
-The engine marks those *possibly pre-existing*, and the review says so rather than calling the
-misconfiguration new.
+A resource renamed, or moved into a module, without a `moved {}` block has a new address, so its
+findings look introduced. The engine marks those *possibly pre-existing*, and the review says so
+rather than calling the misconfiguration new.
 
 ### The gate
 

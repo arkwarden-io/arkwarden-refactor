@@ -5,7 +5,7 @@ import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummar
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { run } from "#app/mcp/terraform/subprocess";
-import { isTerraformFile } from "#app/mcp/terraform/types";
+import { isReviewedTerraformFile } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { ResolvedPayload } from "#app/utils/config/payload";
@@ -42,18 +42,6 @@ export type ReviewEntry =
   | { kind: "scan-only"; pr: PullRequestRunContext; reviewedIn?: string }
   | { kind: "review"; pr: PullRequestRunContext }
   | { kind: "apply"; comment: PrCommentRunContext };
-
-/** Terraform the review covers: configuration, variables and the lock file. */
-export function isReviewedTerraformFile(path: string): boolean {
-  const f = path.toLowerCase();
-  return (
-    isTerraformFile(f) ||
-    f.endsWith(".tf.json") ||
-    f.endsWith(".tfvars.json") ||
-    f === ".terraform.lock.hcl" ||
-    f.endsWith("/.terraform.lock.hcl")
-  );
-}
 
 /**
  * Files the PR changed, relative to the repo root; null when the base commit is

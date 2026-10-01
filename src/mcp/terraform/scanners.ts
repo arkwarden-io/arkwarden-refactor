@@ -1,5 +1,6 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix } from "node:path";
 import { type } from "arktype";
 import { MAX_TF_TOTAL_BYTES, readTextCapped, walkTfFiles } from "#app/mcp/modules";
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
@@ -54,12 +55,35 @@ export function resetTerraformInitCache(): void {
   initedDirs.clear();
 }
 
+let pluginCacheDir: string | undefined;
+
+/**
+ * The environment for `terraform init`: `extraEnv` plus one provider plugin
+ * cache for the whole process. A repository with many roots otherwise downloads
+ * the same provider once per root, and a PR review inits every root twice (base
+ * and head). The cache is private to the process (a fresh `mkdtemp`) and removed
+ * on exit. Using it without a lock file checksum is admitted: the lock file
+ * init writes here is an artefact the scan removes, not a dependency decision.
+ */
+function initEnv(extraEnv?: Record<string, string>): Record<string, string> {
+  if (!pluginCacheDir) {
+    const dir = mkdtempSync(join(tmpdir(), "iw-tf-plugins-"));
+    pluginCacheDir = dir;
+    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+  }
+  return {
+    TF_PLUGIN_CACHE_DIR: pluginCacheDir,
+    TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE: "true",
+    ...extraEnv,
+  };
+}
+
 function ensureTerraformInit(cwd: string, extraEnv?: Record<string, string>): void {
   if (initedDirs.has(cwd)) return;
   // `extraEnv` carries the optional module-fetch credential so init can
   // resolve a private cross-repo `git::` module; absent for the common case.
   // runTf falls back to `tofu` when `terraform` isn't installed.
-  const r = runTf(["init", "-backend=false", "-input=false", "-no-color"], cwd, extraEnv);
+  const r = runTf(["init", "-backend=false", "-input=false", "-no-color"], cwd, initEnv(extraEnv));
   // mark done even on non-zero: a failed init won't succeed on retry within the
   // same run, and we don't want to re-run it for every scanner call.
   initedDirs.add(cwd);
@@ -88,7 +112,7 @@ async function primeTerraformInit(
     const r = await runTfAsync(
       ["init", "-backend=false", "-input=false", "-no-color"],
       root.absDir,
-      extraEnv,
+      initEnv(extraEnv),
     );
     initedDirs.add(root.absDir);
     if (r.status !== 0 && !r.missing) {
@@ -689,6 +713,13 @@ function ensureTflintInit(cwd: string, extraEnv?: Record<string, string>): void 
  * crashed, timed out or was killed. The JSON parsers read empty stdout as `{}`,
  * so without this check the run would record a clean scan it never did.
  */
+/** Why a scanner's report could not be read. The scanner then counts as not
+ *  run, so the reason must say more than "could not parse". */
+function unparsedReason(tool: "tflint" | "trivy" | "checkov", error: unknown): string {
+  const why = (error instanceof Error ? error.message : String(error)).slice(0, 200);
+  return `could not parse ${tool} json output: ${why}`;
+}
+
 function noReport(tool: "tflint" | "trivy" | "checkov", r: RunResult): ScannerOutcome | null {
   if (r.status === 0 || r.stdout.trim() !== "") return null;
   const why = r.stderr.trim().split(/\r?\n/).at(-1)?.trim().slice(0, 200) || "no output";
@@ -706,8 +737,8 @@ function tflintOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutco
       concerns: parseTflintOutput(r.stdout, cwd),
       ...(egress ? { egress_isolation: egressIsolationOf("tflint") } : {}),
     };
-  } catch {
-    return skipped("tflint", "could not parse tflint json output");
+  } catch (error) {
+    return skipped("tflint", unparsedReason("tflint", error));
   }
 }
 
@@ -779,8 +810,8 @@ function trivyOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutcom
       concerns: parseTrivyOutput(r.stdout, cwd),
       ...(egress ? { egress_isolation: egressIsolationOf("trivy") } : {}),
     };
-  } catch {
-    return skipped("trivy", "could not parse trivy json output");
+  } catch (error) {
+    return skipped("trivy", unparsedReason("trivy", error));
   }
 }
 
@@ -798,9 +829,41 @@ async function scanTrivyAsync(
   // `trivy config` pulls its misconfiguration checks bundle from the registries
   // the overlay admits, so the scan needs a route and a denied trivy stays
   // `partial`.
-  const scan = scannerSpawn("trivy", ["config", "--format", "json", "--quiet", "."], egress, true);
+  const scan = scannerSpawn("trivy", trivyArgs(cwd), egress, true);
   const r = await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined);
   return trivyOutcome(r, cwd, egress);
+}
+
+/** The variable files Terraform loads by itself in a root module, in its order. */
+const AUTO_TFVARS = /^(?:terraform\.tfvars|.+\.auto\.tfvars)(?:\.json)?$/;
+
+/**
+ * `trivy config` arguments for `cwd`. trivy evaluates variables from their
+ * defaults unless told otherwise, so a value set in `terraform.tfvars` — an open
+ * CIDR, a public flag — is invisible to it. With ONE root module its auto-loaded
+ * variable files are passed, exactly as `terraform plan` would load them. With
+ * several, trivy would apply one root's values to every root, so none are.
+ */
+export function trivyArgs(cwd: string): string[] {
+  const args = ["config", "--format", "json", "--quiet"];
+  const roots = resolveRoots(cwd);
+  const root = roots.length === 1 ? roots[0] : undefined;
+  if (root) {
+    let names: string[] = [];
+    try {
+      names = readdirSync(root.absDir).filter((n) => AUTO_TFVARS.test(n));
+    } catch {
+      // an unreadable root just has no variable files
+    }
+    // terraform.tfvars(.json) first, then *.auto.tfvars in lexical order
+    const ordered = [
+      ...names.filter((n) => n.startsWith("terraform.tfvars")).sort(),
+      ...names.filter((n) => !n.startsWith("terraform.tfvars")).sort(),
+    ];
+    for (const n of ordered) args.push("--tf-vars", posix.join(root.relDir || ".", n));
+  }
+  args.push(".");
+  return args;
 }
 
 /**
@@ -974,8 +1037,8 @@ function checkovOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutc
       concerns: parseCheckovOutput(r.stdout, cwd),
       ...(egress ? { egress_isolation: egressIsolationOf("checkov") } : {}),
     };
-  } catch {
-    return skipped("checkov", "could not parse checkov json output");
+  } catch (error) {
+    return skipped("checkov", unparsedReason("checkov", error));
   }
 }
 
@@ -1023,7 +1086,7 @@ export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
         buildConcern({
           source: "checkov",
           rule,
-          file: toRepoRelative(check.file_path, cwd),
+          file: toRepoRelative(check.file_path ?? undefined, cwd),
           line: typeof startLine === "number" && startLine > 0 ? startLine : null,
           severity: lowerSeverity(check.severity ?? undefined),
           category: "security",
@@ -1045,14 +1108,17 @@ function checkovCodeSnippet(block: [number, string][] | null | undefined): strin
   return tidySnippet(block.slice(0, SNIPPET_MAX_LINES).map(([, content]) => content ?? ""));
 }
 
+// checkov writes `null`, not an absent key, for a value a check lacks (a check
+// with no guideline URL is common), and one rejected check fails the whole
+// parse — so every optional field here also admits null.
 const CheckovFailedCheck = type({
-  "check_id?": "string",
-  "check_name?": "string",
+  "check_id?": "string | null",
+  "check_name?": "string | null",
   "severity?": "string | null",
-  "file_path?": "string",
-  "file_line_range?": "number[]",
-  "code_block?": type(["number", "string"]).array(),
-  "guideline?": "string",
+  "file_path?": "string | null",
+  "file_line_range?": "number[] | null",
+  "code_block?": type(["number", "string"]).array().or("null"),
+  "guideline?": "string | null",
 });
 const CheckovOutput = type({
   "check_type?": "string",

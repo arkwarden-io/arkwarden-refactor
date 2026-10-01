@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -220,6 +220,50 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(scanSessionOf(ctx.toolState as ToolState).gateConcerns).toHaveLength(2);
   });
 
+  it("judges a JSON-syntax finding on a review, and keeps the fix loop's .tf scope otherwise", async () => {
+    const { cwd, baseSha } = prRepo();
+    writeFileSync(join(cwd, "infra/s3.tf.json"), '{"resource":{}}\n');
+    git(cwd, "add", ".");
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "json");
+    const jsonHead = git(cwd, "rev-parse", "HEAD");
+    const scanners = bucketScanner();
+    const withJson: ScanScanners = {
+      ...scanners,
+      runScannersCached: async (dir: string, opts) => {
+        const [trivy] = await scanners.runScannersCached(dir, opts);
+        const json = existsSync(join(dir, "infra/s3.tf.json"))
+          ? [
+              buildConcern({
+                source: "trivy",
+                rule: "AVD-AWS-0092",
+                file: "infra/s3.tf.json",
+                line: 1,
+                severity: "high",
+                category: "security",
+                evidence: "public acl",
+                remediation_hint: null,
+              }),
+            ]
+          : [];
+        return [
+          { source: "trivy" as const, ran: true, concerns: [...(trivy?.concerns ?? []), ...json] },
+        ];
+      },
+    };
+
+    const review = makeCtx(cwd);
+    await captureGateScan(review, withJson, { baseSha, headSha: jsonHead });
+    const delta = scanSessionOf(review.toolState as ToolState).gateDelta;
+    expect(delta?.introduced.map((f) => f.concern.location.file)).toContain("infra/s3.tf.json");
+
+    const plain = makeCtx(cwd);
+    await captureGateScan(plain, withJson);
+    const files = scanSessionOf(plain.toolState as ToolState).gateConcerns?.map(
+      (c) => c.location.file,
+    );
+    expect(files).not.toContain("infra/s3.tf.json");
+  });
+
   it("falls back to no delta when the base commit is not in the clone", async () => {
     const { cwd, headSha } = prRepo();
     const ctx = makeCtx(cwd);
@@ -264,6 +308,34 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(git(cwd, "status", "--porcelain", "--untracked-files=all")).toBe(
       "?? keep/.terraform.lock.hcl",
     );
+  });
+
+  it("restores a committed lock file init changed, and leaves one the author changed", async () => {
+    // init adds the runner's platform hash to a lock file made on a Mac
+    const { cwd, baseSha } = prRepo();
+    writeFileSync(join(cwd, "infra/.terraform.lock.hcl"), "# darwin_arm64\n");
+    mkdirSync(join(cwd, "other"));
+    writeFileSync(join(cwd, "other/.terraform.lock.hcl"), "# committed\n");
+    git(cwd, "add", ".");
+    git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "locks");
+    writeFileSync(join(cwd, "other/.terraform.lock.hcl"), "# the author's edit\n");
+    const head = bucketScanner();
+    const initing: ScanScanners = {
+      ...head,
+      runScannersCached: async (dir, opts) => {
+        writeFileSync(join(dir, "infra/.terraform.lock.hcl"), "# darwin_arm64\n# linux_amd64\n");
+        return head.runScannersCached(dir, opts);
+      },
+    };
+    await captureGateScan(makeCtx(cwd), initing, {
+      baseSha,
+      headSha: git(cwd, "rev-parse", "HEAD"),
+    });
+    // git's checkout may write CRLF on Windows
+    expect(readFileSync(join(cwd, "infra/.terraform.lock.hcl"), "utf-8").trimEnd()).toBe(
+      "# darwin_arm64",
+    );
+    expect(git(cwd, "status", "--porcelain")).toBe("M other/.terraform.lock.hcl");
   });
 
   it("scans the base only for a review", async () => {

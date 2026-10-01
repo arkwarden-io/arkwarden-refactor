@@ -9,6 +9,7 @@ import {
   computeScanDelta,
   declaredAddresses,
   type GateDelta,
+  localModuleSources,
   type MovedBlock,
   parseMovedBlocks,
 } from "#app/mcp/terraform/scanDelta";
@@ -17,7 +18,12 @@ import { changedTerraformFiles, resetTerraformInitCache } from "#app/mcp/terrafo
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { run } from "#app/mcp/terraform/subprocess";
 import { inChangedFiles, type ScanScanners } from "#app/mcp/terraform/tools/scan";
-import { type Concern, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
+import {
+  type Concern,
+  isReviewedTerraformFile,
+  SEVERITY_RANK,
+  type Severity,
+} from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
@@ -47,11 +53,15 @@ const realScanners: ScanScanners = { runScannersCached, changedTerraformFiles };
 export async function runGateScan(
   ctx: LocalToolContext,
   scanners: ScanScanners = realScanners,
+  isTerraform?: (c: Concern) => boolean,
 ): Promise<Concern[] | undefined> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (walkTfFiles(cwd).length === 0) return undefined;
-  return scanTree(ctx, cwd, diffScope(ctx, cwd, scanners), scanners);
+  return scanTree(ctx, cwd, diffScope(ctx, cwd, scanners), scanners, isTerraform);
 }
+
+/** What a pull-request review judges: its own file scope, JSON syntax included. */
+const reviewedConcern = (c: Concern): boolean => isReviewedTerraformFile(c.location.file);
 
 /** the changed-file set a `scan_scope: diff` run keeps; null = everything. */
 function diffScope(ctx: LocalToolContext, cwd: string, scanners: ScanScanners): Set<string> | null {
@@ -64,6 +74,7 @@ async function scanTree(
   cwd: string,
   changed: Set<string> | null,
   scanners: ScanScanners,
+  isTerraform?: (c: Concern) => boolean,
 ): Promise<Concern[]> {
   const outcomes = await scanners.runScannersCached(cwd, {
     selection: resolveToolSelection(ctx.payload),
@@ -76,7 +87,7 @@ async function scanTree(
   const threshold = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
   return annotateConcerns(
     outcomes.flatMap((o) => o.concerns),
-    { cwd, minRank: SEVERITY_RANK[threshold], inScope: inChangedFiles(changed) },
+    { cwd, minRank: SEVERITY_RANK[threshold], inScope: inChangedFiles(changed), isTerraform },
   );
 }
 
@@ -123,8 +134,11 @@ export async function runScanDelta(
   try {
     const baseCwd = prefix ? join(worktree, prefix) : worktree;
     const changed = diffScope(ctx, cwd, scanners);
-    const baseConcerns = existsSync(baseCwd) ? await scanTree(ctx, baseCwd, changed, scanners) : [];
+    const baseConcerns = existsSync(baseCwd)
+      ? await scanTree(ctx, baseCwd, changed, scanners, reviewedConcern)
+      : [];
     const moved = new Map<string, MovedBlock[]>();
+    const modules = new Map<string, Map<string, string>>();
     const addresses = new Map<string, Set<string>>();
     const readHead = repoFileReader(cwd);
     for (const rel of walkTfFiles(cwd)) {
@@ -133,6 +147,7 @@ export async function runScanDelta(
       const dir = posix.dirname(rel.replace(/\\/g, "/"));
       const key = dir === "." ? "" : dir;
       moved.set(key, [...(moved.get(key) ?? []), ...parseMovedBlocks(src)]);
+      modules.set(key, new Map([...(modules.get(key) ?? []), ...localModuleSources(src)]));
       const set = addresses.get(key) ?? new Set<string>();
       for (const a of declaredAddresses(src)) set.add(a);
       addresses.set(key, set);
@@ -143,6 +158,7 @@ export async function runScanDelta(
       readBase: repoFileReader(baseCwd),
       readHead,
       moved,
+      moduleSources: (dir) => modules.get(dir) ?? new Map(),
       headAddresses: (dir) => addresses.get(dir) ?? new Set(),
     });
     log.info(
@@ -169,46 +185,70 @@ export async function captureGateScan(
   review?: Pick<PullRequestRunContext, "baseSha" | "headSha">,
 ): Promise<void> {
   const checkout = ctx.payload.cwd ?? process.cwd();
-  const untrackedBefore = untrackedInitArtefacts(checkout);
+  const before = initArtefacts(checkout);
   try {
     await captureGateScanInner(ctx, scanners, review);
   } finally {
-    removeNewInitArtefacts(checkout, untrackedBefore);
+    removeNewInitArtefacts(checkout, before);
   }
 }
 
 const INIT_ARTEFACTS = new Set([".terraform", ".terraform.lock.hcl"]);
 
-/**
- * `terraform init` output git neither tracks nor ignores, as repo-relative
- * paths; null outside a git checkout.
- */
-function untrackedInitArtefacts(cwd: string): Set<string> | null {
-  const r = run("git", ["status", "--porcelain=v1", "-z", "--untracked-files=normal"], cwd);
-  if (r.status !== 0) return null;
-  return new Set(
-    r.stdout
-      .split("\0")
-      .filter((e) => e.startsWith("?? "))
-      .map((e) => e.slice(3))
-      .filter((p) => INIT_ARTEFACTS.has(posix.basename(p.replace(/\/$/, "")))),
-  );
+interface InitArtefacts {
+  /** init output git neither tracks nor ignores. */
+  untracked: Set<string>;
+  /** committed lock files with uncommitted changes. */
+  modifiedLocks: Set<string>;
 }
 
 /**
- * Remove the init artefacts the gate scan left in the checkout. Validate inits
- * every root in place, and a checkout that is dirty before the agent starts
- * makes `checkout_pr` refuse; what was there before the scan is left alone.
+ * The `terraform init` output in the checkout, as repo-relative paths; null
+ * outside a git checkout. A committed lock file counts once it is modified:
+ * init adds the runner's platform hash to one made on another platform (a
+ * lock file from a Mac lacks the linux hash).
  */
-function removeNewInitArtefacts(cwd: string, before: Set<string> | null): void {
+function initArtefacts(cwd: string): InitArtefacts | null {
+  const r = run("git", ["status", "--porcelain=v1", "-z", "--untracked-files=normal"], cwd);
+  if (r.status !== 0) return null;
+  const entries = r.stdout.split("\0");
+  const isArtefact = (p: string) => INIT_ARTEFACTS.has(posix.basename(p.replace(/\/$/, "")));
+  return {
+    untracked: new Set(
+      entries
+        .filter((e) => e.startsWith("?? "))
+        .map((e) => e.slice(3))
+        .filter(isArtefact),
+    ),
+    modifiedLocks: new Set(
+      entries
+        .filter((e) => e[1] === "M" && e[2] === " ")
+        .map((e) => e.slice(3))
+        .filter((p) => posix.basename(p) === ".terraform.lock.hcl"),
+    ),
+  };
+}
+
+/**
+ * Undo what the gate scan's init did to the checkout: remove the artefacts it
+ * created and restore the committed lock files it changed. Validate inits every
+ * root in place, and a checkout that is dirty before the agent starts makes
+ * `checkout_pr` refuse — or, on a committing run, ships the change in the fix.
+ * What was there before the scan is left alone.
+ */
+function removeNewInitArtefacts(cwd: string, before: InitArtefacts | null): void {
   if (!before) return;
   const top = run("git", ["rev-parse", "--show-toplevel"], cwd).stdout.trim();
-  const created = [...(untrackedInitArtefacts(cwd) ?? [])].filter((p) => !before.has(p));
-  if (!top || created.length === 0) return;
+  const after = initArtefacts(cwd);
+  const created = [...(after?.untracked ?? [])].filter((p) => !before.untracked.has(p));
+  const changed = [...(after?.modifiedLocks ?? [])].filter((p) => !before.modifiedLocks.has(p));
+  if (!top || created.length + changed.length === 0) return;
   for (const p of created) rmSync(join(top, p), { recursive: true, force: true });
+  if (changed.length > 0) run("git", ["checkout", "--", ...changed], top);
   resetTerraformInitCache();
   log.info(
-    `» findings gate: removed ${created.length} terraform init artefact(s) from the checkout`,
+    `» findings gate: removed ${created.length} terraform init artefact(s) from the checkout` +
+      (changed.length ? `, restored ${changed.length} committed lock file(s)` : ""),
   );
 }
 
@@ -218,7 +258,7 @@ async function captureGateScanInner(
   review: Pick<PullRequestRunContext, "baseSha" | "headSha"> | undefined,
 ): Promise<void> {
   try {
-    const concerns = await runGateScan(ctx, scanners);
+    const concerns = await runGateScan(ctx, scanners, review ? reviewedConcern : undefined);
     if (!concerns) return;
     if (review) {
       // a failed base scan must not cost the run its gate: it falls back to
@@ -259,5 +299,5 @@ export async function scanForProof(
   cwd: string,
   scanners: ScanScanners = realScanners,
 ): Promise<Concern[]> {
-  return (await scanTree(ctx, cwd, null, scanners)).filter((c) => !c.suppression);
+  return (await scanTree(ctx, cwd, null, scanners, reviewedConcern)).filter((c) => !c.suppression);
 }

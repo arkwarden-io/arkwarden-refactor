@@ -29,7 +29,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
-import { walkTfFiles } from "#app/mcp/modules";
+import { walkFilesBySuffix } from "#app/mcp/modules";
 import { type RunScannersOptions, runScanners } from "#app/mcp/terraform/scanners";
 import { findCommittedStateFiles } from "#app/mcp/terraform/stateFiles";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
@@ -68,13 +68,21 @@ const cache = new Map<string, ScannerOutcome[]>();
  */
 const HASH_CHUNK = Buffer.allocUnsafe(64 * 1024);
 
-/** Content hash of every Terraform file under `cwd` (sorted for determinism),
+/** Every file the scanners read that can change their result: configuration in
+ *  both syntaxes and both dialects, and variable values. A `.tf`-only key served
+ *  a PR that changed nothing but `terraform.tfvars` the scan of the tree before
+ *  it. Not the lock file: the scan's own `terraform init` writes one, and keying
+ *  on it would make every scan miss the entry the one before it stored. */
+const KEYED_SUFFIXES = [".tf", ".tf.json", ".tofu", ".tfvars", ".tfvars.json"] as const;
+
+/** Content hash of every scanner-read file under `cwd` (sorted for determinism),
  *  mixed with an `extra` signature (the toolchain). Reading the files is cheap
  *  next to running Trivy/Checkov, and hashing CONTENT (not mtime) means an edit
  *  that rewrites a file in place still busts the key. */
 export function treeHash(cwd: string, extra: string): string {
   const h = createHash("sha256");
-  for (const rel of walkTfFiles(cwd).sort()) {
+  const files = new Set(KEYED_SUFFIXES.flatMap((suffix) => walkFilesBySuffix(cwd, suffix)));
+  for (const rel of [...files].sort()) {
     h.update(rel);
     h.update("\0");
     let fd: number | undefined;

@@ -2,11 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { captureGateScan } from "#app/mcp/terraform/gateScan";
 import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { buildConcern } from "#app/mcp/terraform/types";
+import { buildConcern, isReviewedTerraformFile } from "#app/mcp/terraform/types";
 import {
   classifyReviewEntry,
   findReviewOfHead,
-  isReviewedTerraformFile,
   runReviewWithoutAgent,
 } from "#app/phases/reviewEntry";
 import type { ToolState } from "#app/toolState";

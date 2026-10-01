@@ -3,6 +3,7 @@ import type { ReadRepoFile } from "#app/mcp/terraform/lineage";
 import {
   computeScanDelta,
   declaredAddresses,
+  localModuleSources,
   type MovedBlock,
   parseMovedBlocks,
   type ScanDeltaInput,
@@ -43,18 +44,18 @@ function delta(input: {
   moved?: Record<string, MovedBlock[]>;
 }) {
   const head = input.head;
+  const inDir = (dir: string) =>
+    Object.entries(head).filter(
+      ([f]) => (f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "") === dir,
+    );
   const args: ScanDeltaInput = {
     base: input.baseConcerns,
     head: input.headConcerns,
     readBase: reader(input.base),
     readHead: reader(head),
     moved: new Map(Object.entries(input.moved ?? {})),
-    headAddresses: (dir) =>
-      new Set(
-        Object.entries(head)
-          .filter(([f]) => (f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "") === dir)
-          .flatMap(([, src]) => declaredAddresses(src)),
-      ),
+    moduleSources: (dir) => new Map(inDir(dir).flatMap(([, src]) => [...localModuleSources(src)])),
+    headAddresses: (dir) => new Set(inDir(dir).flatMap(([, src]) => declaredAddresses(src))),
   };
   const d = computeScanDelta(args);
   const view = (list: typeof d.introduced) =>
@@ -300,12 +301,12 @@ describe("parseMovedBlocks", () => {
 describe("computeScanDelta — identity edges", () => {
   it("keys on the module directory: a fix in one module and a new hit in another are not the same finding", () => {
     const d = delta({
-      base: { "a/main.tf": bucket("logs"), "b/main.tf": "" },
-      head: { "a/main.tf": "", "b/main.tf": bucket("logs") },
+      base: { "a/main.tf": `${bucket("logs")}${bucket("keep")}`, "b/main.tf": "" },
+      head: { "a/main.tf": bucket("logs"), "b/main.tf": bucket("audit") },
       baseConcerns: [concern("a/main.tf", 1)],
       headConcerns: [concern("b/main.tf", 1)],
     });
-    expect(d.introduced).toEqual(["b/main.tf:1 aws_s3_bucket.logs"]);
+    expect(d.introduced).toEqual(["b/main.tf:1 aws_s3_bucket.audit"]);
     expect(d.resolved).toEqual(["a/main.tf:1 aws_s3_bucket.logs"]);
   });
 
@@ -415,6 +416,123 @@ describe("computeScanDelta — identity edges", () => {
   });
 });
 
+describe("computeScanDelta — moves across a module boundary", () => {
+  const call = 'module "data" {\n  source = "./modules/data"\n}\n';
+
+  it("a resource moved into a local module with a moved block is not new", () => {
+    const d = delta({
+      base: { "main.tf": bucket("raw") },
+      head: { "main.tf": call, "modules/data/main.tf": bucket("raw") },
+      baseConcerns: [concern("main.tf", 1)],
+      headConcerns: [concern("modules/data/main.tf", 1)],
+      moved: { "": [{ from: "aws_s3_bucket.raw", to: "aws_s3_bucket.raw", toModule: "data" }] },
+    });
+    expect(d).toEqual({
+      introduced: [],
+      resolved: [],
+      unchanged: ["modules/data/main.tf:1 aws_s3_bucket.raw"],
+    });
+  });
+
+  it("a resource moved out of a local module with a moved block is not new", () => {
+    const d = delta({
+      base: { "main.tf": call, "modules/data/main.tf": bucket("raw") },
+      head: { "main.tf": `${call}${bucket("raw")}`, "modules/data/main.tf": "" },
+      baseConcerns: [concern("modules/data/main.tf", 1)],
+      headConcerns: [concern("main.tf", 4)],
+      moved: { "": [{ from: "aws_s3_bucket.raw", fromModule: "data", to: "aws_s3_bucket.raw" }] },
+    });
+    expect(d.introduced).toEqual([]);
+    expect(d.unchanged).toEqual(["main.tf:4 aws_s3_bucket.raw"]);
+  });
+
+  it("does not follow a move into a module call that is not local", () => {
+    const d = delta({
+      base: { "main.tf": bucket("raw") },
+      head: {
+        "main.tf": 'module "data" {\n  source = "acme/data/aws"\n}\n',
+        "vendor/main.tf": bucket("raw"),
+      },
+      baseConcerns: [concern("main.tf", 1)],
+      headConcerns: [concern("vendor/main.tf", 1)],
+      moved: { "": [{ from: "aws_s3_bucket.raw", to: "aws_s3_bucket.raw", toModule: "data" }] },
+    });
+    expect(d.unchanged).toEqual([]);
+  });
+
+  it("the same move without a moved block is labelled possibly pre-existing", () => {
+    const d = delta({
+      base: { "main.tf": bucket("raw") },
+      head: { "main.tf": call, "modules/data/main.tf": bucket("raw") },
+      baseConcerns: [concern("main.tf", 1)],
+      headConcerns: [concern("modules/data/main.tf", 1)],
+    });
+    expect(d.introduced).toEqual([
+      "modules/data/main.tf:1 aws_s3_bucket.raw (possibly pre-existing)",
+    ]);
+  });
+});
+
+describe("computeScanDelta — findings in other named blocks", () => {
+  const provider = 'provider "aws" {\n  region = "eu-west-1"\n}\n';
+  const variable = (name: string) => `variable "${name}" {\n  type = string\n}\n`;
+
+  it("a provider block moved to providers.tf is the same finding", () => {
+    const d = delta({
+      base: { "main.tf": `${provider}${bucket("logs")}` },
+      head: { "main.tf": bucket("logs"), "providers.tf": provider },
+      baseConcerns: [concern("main.tf", 2, "unpinned", "infraweaver")],
+      headConcerns: [concern("providers.tf", 2, "unpinned", "infraweaver")],
+    });
+    expect(d.introduced).toEqual([]);
+    expect(d.resolved).toEqual([]);
+  });
+
+  it("a variable moved to variables.tf is the same finding; another variable is not", () => {
+    const d = delta({
+      base: { "main.tf": variable("region") },
+      head: { "main.tf": "", "variables.tf": `${variable("region")}${variable("zone")}` },
+      baseConcerns: [concern("main.tf", 1, "untyped", "infraweaver")],
+      headConcerns: [
+        concern("variables.tf", 1, "untyped", "infraweaver"),
+        concern("variables.tf", 4, "untyped", "infraweaver"),
+      ],
+    });
+    expect(d.introduced).toEqual(["variables.tf:4 null"]);
+    expect(d.unchanged).toEqual(["variables.tf:1 null"]);
+  });
+});
+
+describe("computeScanDelta — tflint's missing provider constraint", () => {
+  const missing = (file: string, line: number, provider: string): Concern => ({
+    ...concern(file, line, "terraform_required_providers", "tflint"),
+    evidence: `Missing version constraint for provider "${provider}" in \`required_providers\``,
+  });
+
+  it("is keyed on the provider, wherever tflint placed it this run", () => {
+    const files = { "main.tf": `${bucket("a")}\n${bucket("b")}` };
+    const d = delta({
+      base: files,
+      head: files,
+      baseConcerns: [missing("main.tf", 1, "aws")],
+      headConcerns: [missing("main.tf", 5, "aws")],
+    });
+    expect(d.introduced).toEqual([]);
+    expect(d.resolved).toEqual([]);
+  });
+
+  it("a second unconstrained provider is new", () => {
+    const files = { "main.tf": bucket("a") };
+    const d = delta({
+      base: files,
+      head: files,
+      baseConcerns: [missing("main.tf", 1, "aws")],
+      headConcerns: [missing("main.tf", 1, "aws"), missing("main.tf", 1, "random")],
+    });
+    expect(d.introduced).toHaveLength(1);
+  });
+});
+
 describe("computeScanDelta — possible renames", () => {
   it("does not pair across rules", () => {
     const d = delta({
@@ -468,15 +586,32 @@ describe("computeScanDelta — possible renames", () => {
 });
 
 describe("parseMovedBlocks and declaredAddresses — edges", () => {
-  it("ignores a move whose other side is a module or not a resource address", () => {
+  it("keeps the module call of a side inside one, and ignores what is not a resource address", () => {
     const hcl = [
       "moved {\n  from = aws_s3_bucket.a\n  to = module.bucket.aws_s3_bucket.a\n}",
       "moved {\n  from = module.bucket.aws_s3_bucket.a\n  to = aws_s3_bucket.a\n}",
       "moved {\n  from = aws_s3_bucket.a.id\n  to = aws_s3_bucket.b\n}",
       "moved {\n  from = x.aws_s3_bucket.a\n  to = aws_s3_bucket.b\n}",
+      "moved {\n  from = module.a.module.b.aws_s3_bucket.a\n  to = aws_s3_bucket.b\n}",
       "moved {\n  to = aws_s3_bucket.b\n}",
     ].join("\n");
-    expect(parseMovedBlocks(hcl)).toEqual([]);
+    expect(parseMovedBlocks(hcl)).toEqual([
+      { from: "aws_s3_bucket.a", to: "aws_s3_bucket.a", toModule: "bucket" },
+      { from: "aws_s3_bucket.a", fromModule: "bucket", to: "aws_s3_bucket.a" },
+    ]);
+  });
+
+  it("lists local module sources only", () => {
+    const hcl = [
+      'module "data" {\n  source = "./modules/data"\n}',
+      'module "up" {\n  source = "../shared"\n}',
+      'module "vpc" {\n  source  = "terraform-aws-modules/vpc/aws"\n  version = "6.0.0"\n}',
+      'module "git" {\n  source = "git::https://example.com/m.git"\n}',
+    ].join("\n");
+    expect([...localModuleSources(hcl)]).toEqual([
+      ["data", "./modules/data"],
+      ["up", "../shared"],
+    ]);
   });
 
   it("lists resource and data addresses, skipping a block without both labels", () => {

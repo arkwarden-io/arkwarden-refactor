@@ -343,6 +343,23 @@ export function isTerraformConcern(c: Concern): boolean {
   return isTerraformFile(c.location.file);
 }
 
+/**
+ * The Terraform a pull-request review covers: configuration in either syntax,
+ * variables and the lock file. Wider than `isTerraformFile` because a review
+ * writes nothing — a JSON-syntax misconfiguration is still the PR's to answer
+ * for, and its gate must see it.
+ */
+export function isReviewedTerraformFile(path: string): boolean {
+  const f = path.toLowerCase();
+  return (
+    isTerraformFile(f) ||
+    f.endsWith(".tf.json") ||
+    f.endsWith(".tfvars.json") ||
+    f === ".terraform.lock.hcl" ||
+    f.endsWith("/.terraform.lock.hcl")
+  );
+}
+
 export function dedupe(concerns: Concern[]): Concern[] {
   const seen = new Set<string>();
   const out: Concern[] = [];

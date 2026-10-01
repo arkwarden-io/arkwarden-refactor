@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   classifyComments,
   provenanceLine,
+  renderReviewSummarySection,
   renderReviewVerdict,
   renderSuggestion,
   unaddressedFindings,
 } from "#app/mcp/reviewProvenance";
+import { MAX_REVIEWED_FINDINGS, reviewedFindings } from "#app/mcp/terraform/deltaSummary";
 import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern } from "#app/mcp/terraform/types";
 
@@ -62,6 +64,48 @@ describe("unaddressedFindings", () => {
     expect(unaddressedFindings(delta, [], [{ finding_id: concern.id, reason: "r" }])).toHaveLength(
       0,
     );
+  });
+});
+
+describe("a pull request with more introduced findings than one review answers", () => {
+  const finding = (i: number, severity: "low" | "critical") => ({
+    concern: buildConcern({
+      source: "checkov",
+      rule: `CKV_${i}`,
+      file: `f${String(i).padStart(3, "0")}.tf`,
+      line: 1,
+      severity,
+      category: "security",
+      evidence: "x",
+      remediation_hint: null,
+    }),
+    address: `aws_s3_bucket.b${i}`,
+  });
+  // 60 low findings sorted first by file, one critical in the last file
+  const big: GateDelta = {
+    ...delta,
+    introduced: [
+      ...Array.from({ length: 60 }, (_, i) => finding(i, "low")),
+      finding(99, "critical"),
+    ],
+  };
+
+  it("hands the reviewer the most severe first, up to the limit", () => {
+    const listed = reviewedFindings(big);
+    expect(listed).toHaveLength(MAX_REVIEWED_FINDINGS);
+    expect(listed[0]?.concern.severity).toBe("critical");
+  });
+
+  it("holds the reviewer to the findings it was given, and says how many were past the limit", () => {
+    expect(unaddressedFindings(big, [], [])).toHaveLength(MAX_REVIEWED_FINDINGS);
+    const section = renderReviewSummarySection({
+      delta: big,
+      verdict: { pass: false, gating: 1, required: 0 },
+      dismissed: [],
+      unaddressed: [],
+      suggestions: { proven: 0, unproven: 0 },
+    });
+    expect(section).toContain(`${61 - MAX_REVIEWED_FINDINGS} more introduced finding(s)`);
   });
 });
 

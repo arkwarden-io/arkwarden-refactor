@@ -2,12 +2,10 @@ import { type } from "arktype";
 import { packControlsForConcern } from "#app/mcp/crosswalk";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
+import { reviewedFindings } from "#app/mcp/terraform/deltaSummary";
 import type { DeltaFinding } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { fenceUntrusted, UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
-
-/** Introduced findings handed to the agent before the rest is only counted. */
-const MAX_INTRODUCED = 40;
 
 /**
  * The scan delta the engine computed before the agent started: the findings
@@ -36,7 +34,7 @@ export function ReviewScanDeltaTool(ctx: LocalToolContext) {
             "Review the diff yourself; every comment is then a review judgement.",
         );
       }
-      const listed = delta.introduced.slice(0, MAX_INTRODUCED).map(describe);
+      const listed = reviewedFindings(delta).map(describe);
       return toolOk({
         base_sha: delta.baseSha,
         head_sha: delta.headSha,
@@ -45,9 +43,9 @@ export function ReviewScanDeltaTool(ctx: LocalToolContext) {
           resolved: delta.resolved.length,
           unchanged: delta.unchanged.length,
         },
-        ...(delta.introduced.length > MAX_INTRODUCED
+        ...(delta.introduced.length > listed.length
           ? {
-              truncated: `${delta.introduced.length - MAX_INTRODUCED} more introduced finding(s) are not listed; the review summary counts them.`,
+              truncated: `${delta.introduced.length - listed.length} more introduced finding(s), none more severe than those listed, are not listed and need no comment: the review summary counts them and the gate judges them.`,
             }
           : {}),
         notice: UNTRUSTED_DATA_NOTICE,

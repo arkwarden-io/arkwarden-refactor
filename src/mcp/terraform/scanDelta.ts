@@ -8,15 +8,19 @@
  * producing tool, the rule, the module directory and the enclosing resource
  * address — so a resource moved to another file of the same module is the same
  * finding, and two buckets in one file that both break a rule are two findings.
- * A concern outside any resource block (a provider block, a file-level fmt
- * finding) keys on its file instead, as the lineage key does.
+ * A concern in another named block (`terraform`, `provider "aws"`, `variable
+ * "x"` …) keys on that block, so moving it to `versions.tf` or `variables.tf`
+ * is not new either. A concern outside any block (a file-level fmt finding)
+ * keys on its file, as the lineage key does.
  *
  * `moved {}` blocks in the head map a base address onto its new name before
- * matching, so a declared rename is not read as a new finding. An undeclared
- * rename cannot be told apart from a new resource with certainty; when a
- * finding's resource appeared while one with the same rule vanished from the
- * same module, the new one is labelled possibly pre-existing rather than
- * guessed either way.
+ * matching, so a declared rename is not read as a new finding — including a
+ * move into or out of a local module, which changes the directory the finding
+ * is reported in. An undeclared rename cannot be told apart from a new resource
+ * with certainty; when a finding's resource appeared while one with the same
+ * rule vanished — renamed within the module, or moved under the same name to
+ * another directory — the new one is labelled possibly pre-existing rather
+ * than guessed either way.
  *
  * Instances are counted, not collapsed: when one resource carries the same rule
  * twice (two open `ingress` blocks) and the PR adds a third, one is introduced.
@@ -33,6 +37,8 @@ export interface DeltaFinding {
   concern: Concern;
   /** the enclosing resource address, after `moved {}` mapping on the base side. */
   address: string | null;
+  /** outside a resource: the enclosing named block (`provider.aws`, `terraform`). */
+  block?: string;
   /** an introduced finding whose resource may be an undeclared rename. */
   possiblyPreexisting?: true;
 }
@@ -46,13 +52,19 @@ export interface ScanDelta {
 export interface MovedBlock {
   from: string;
   to: string;
+  /** `from` lives in this module call of the declaring module (`module.<name>.…`). */
+  fromModule?: string;
+  /** `to` lives in this module call of the declaring module. */
+  toModule?: string;
 }
 
 /**
  * The resource-level `moved {}` blocks in one file, with instance keys dropped:
  * a `count` → `for_each` migration moves `a[0]` to `a["x"]`, which is the same
- * resource to a finding. Module moves are left out — a finding is located in
- * the module's own source, which a `module.a` → `module.b` rename does not touch.
+ * resource to a finding. A side inside one module call (`module.data.aws_s3_bucket.raw`)
+ * keeps the call's name, so a move into or out of a local module can be followed.
+ * Whole-module moves are left out — a finding is located in the module's own
+ * source, which a `module.a` → `module.b` rename does not touch.
  */
 export function parseMovedBlocks(hcl: string): MovedBlock[] {
   const out: MovedBlock[] = [];
@@ -60,15 +72,66 @@ export function parseMovedBlocks(hcl: string): MovedBlock[] {
     const attrs = new Map(topLevelAssignments(block.body).map((a) => [a.name, a.value]));
     const from = resourceOf(attrs.get("from"));
     const to = resourceOf(attrs.get("to"));
-    if (from && to && from !== to) out.push({ from, to });
+    if (!from || !to || (from.address === to.address && from.module === to.module)) continue;
+    out.push({
+      from: from.address,
+      to: to.address,
+      ...(from.module ? { fromModule: from.module } : {}),
+      ...(to.module ? { toModule: to.module } : {}),
+    });
   }
   return out;
 }
 
-function resourceOf(ref: string | undefined): string | null {
-  if (!ref || ref.startsWith("module.")) return null;
+function resourceOf(ref: string | undefined): { address: string; module?: string } | null {
+  if (!ref) return null;
   const bare = ref.replace(/\[[^\]]*\]/g, "");
-  return /^(?:data\.)?[A-Za-z_][\w-]*\.[A-Za-z_][\w-]*$/.test(bare) ? bare : null;
+  const m = /^(?:module\.([A-Za-z_][\w-]*)\.)?((?:data\.)?[A-Za-z_][\w-]*\.[A-Za-z_][\w-]*)$/.exec(
+    bare,
+  );
+  // `module.a` alone is a whole-module move, not a resource named "a"
+  if (!m?.[2] || m[2].startsWith("module.")) return null;
+  return m[1] ? { address: m[2], module: m[1] } : { address: m[2] };
+}
+
+/**
+ * The local module calls in one file, by name: `module "data" { source = "./modules/data" }`
+ * → `data` → `./modules/data`. Registry and git sources are left out — their code
+ * is not in the repository, so no finding is reported inside them.
+ */
+export function localModuleSources(hcl: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const block of parseBlocks(hcl, ["module"])) {
+    const name = block.labels[0];
+    const source = topLevelAssignments(block.body).find((a) => a.name === "source")?.value;
+    const path = source && /^"(\.\.?\/[^"]*)"$/.exec(source.trim())?.[1];
+    if (name && path) out.set(name, path);
+  }
+  return out;
+}
+
+/**
+ * The provider a tflint `terraform_required_providers` finding is about. tflint
+ * places it on one of the resources that use the provider, and not the same one
+ * from run to run, so the provider — not the location — is its identity.
+ */
+function unconstrainedProvider(c: Concern): string | null {
+  if (c.source !== "tflint" || bareRuleOf(c.source, c.rule_id) !== "terraform_required_providers")
+    return null;
+  return /provider "([^"]+)"/.exec(c.evidence)?.[1] ?? null;
+}
+
+/** Named blocks a finding outside a resource is keyed on. */
+const IDENTIFIED_BLOCKS = ["terraform", "provider", "variable", "output", "module", "locals"];
+
+/** The enclosing named block at `line`: `provider.aws`, `variable.region`, `terraform`. */
+function blockAt(content: string, line: number | null): string | null {
+  if (line === null) return null;
+  for (const block of parseBlocks(content, IDENTIFIED_BLOCKS)) {
+    if (line < block.line || line > block.endLine) continue;
+    return block.labels[0] ? `${block.keyword}.${block.labels[0]}` : block.keyword;
+  }
+  return null;
 }
 
 export interface ScanDeltaInput {
@@ -80,6 +143,9 @@ export interface ScanDeltaInput {
   readHead: ReadRepoFile;
   /** the head's `moved {}` blocks by module directory (`""` for the root). */
   moved?: ReadonlyMap<string, readonly MovedBlock[]>;
+  /** the head's local module calls in a module directory, name → relative
+   *  source (`localModuleSources`); lets a move into a module be followed. */
+  moduleSources?: (dir: string) => ReadonlyMap<string, string>;
   /** every resource address declared in a head module directory; used to tell a
    *  vanished resource from a fixed one. Absent = the rename check is skipped. */
   headAddresses?: (dir: string) => ReadonlySet<string>;
@@ -92,8 +158,8 @@ const dirOf = (file: string): string => {
 
 const ruleKey = (c: Concern): string => `${c.source}|${bareRuleOf(c.source, c.rule_id)}`;
 
-const keyOf = (c: Concern, address: string | null): string =>
-  `${ruleKey(c)}|${dirOf(c.location.file)}|${address ?? `file:${c.location.file}`}`;
+const keyOf = (c: Concern, dir: string, address: string | null, block?: string): string =>
+  `${ruleKey(c)}|${dir}|${address ?? block ?? `file:${c.location.file}`}`;
 
 /**
  * The identity the delta matches a finding on, as it stands in the head. Stable
@@ -101,43 +167,79 @@ const keyOf = (c: Concern, address: string | null): string =>
  * it and a later review can tell whether that finding is still introduced.
  */
 export function findingKey(f: DeltaFinding): string {
-  return keyOf(f.concern, f.address);
+  return keyOf(f.concern, dirOf(f.concern.location.file), f.address, f.block);
+}
+
+/** Where a finding sits for matching: its module directory and enclosing block. */
+interface Place {
+  dir: string;
+  address: string | null;
+  block?: string;
 }
 
 export function computeScanDelta(input: ScanDeltaInput): ScanDelta {
   const locate = (read: ReadRepoFile) => {
     const files = new Map<string, string | null>();
-    return (c: Concern): string | null => {
+    return (c: Concern): Place => {
       let content = files.get(c.location.file);
       if (content === undefined) {
         content = read(c.location.file);
         files.set(c.location.file, content);
       }
-      return content === null ? null : resourceAddressAt(content, c.location.line);
+      const dir = dirOf(c.location.file);
+      const provider = unconstrainedProvider(c);
+      if (provider) return { dir, address: null, block: `required_providers.${provider}` };
+      if (content === null) return { dir, address: null };
+      const address = resourceAddressAt(content, c.location.line);
+      if (address !== null) return { dir, address };
+      const block = blockAt(content, c.location.line);
+      return block === null ? { dir, address } : { dir, address, block };
     };
   };
-  const baseAddress = locate(input.readBase);
-  const headAddress = locate(input.readHead);
+  const baseAt = locate(input.readBase);
+  const headAt = locate(input.readHead);
 
-  const renamed = (dir: string, address: string): string => {
-    const moves = input.moved?.get(dir);
-    if (!moves?.length) return address;
-    // follow a chain (a → b, b → c); the bound stops a cycle
-    let current = address;
-    for (let hops = 0; hops < moves.length; hops++) {
-      const next = moves.find((m) => m.from === current)?.to;
-      if (!next) break;
-      current = next;
+  // every move with both sides resolved to a module directory
+  const moduleDir = (dir: string, name: string): string | null => {
+    const source = input.moduleSources?.(dir).get(name);
+    if (!source) return null;
+    const joined = posix.normalize(posix.join(dir || ".", source));
+    return joined === "." ? "" : joined.replace(/\/$/, "");
+  };
+  const moves: { fromDir: string; from: string; toDir: string; to: string }[] = [];
+  for (const [dir, list] of input.moved ?? []) {
+    for (const m of list) {
+      const fromDir = m.fromModule ? moduleDir(dir, m.fromModule) : dir;
+      const toDir = m.toModule ? moduleDir(dir, m.toModule) : dir;
+      if (fromDir !== null && toDir !== null)
+        moves.push({ fromDir, from: m.from, toDir, to: m.to });
     }
-    return current;
+  }
+
+  const renamed = (place: Place): Place => {
+    if (place.address === null) return place;
+    // follow a chain (a → b, b → c); the bound stops a cycle
+    let dir = place.dir;
+    let address = place.address;
+    for (let hops = 0; hops < moves.length; hops++) {
+      const next = moves.find((m) => m.fromDir === dir && m.from === address);
+      if (!next) break;
+      dir = next.toDir;
+      address = next.to;
+    }
+    return { dir, address };
   };
 
-  const group = (concerns: Concern[], address: (c: Concern) => string | null) => {
+  const group = (concerns: Concern[], placeOf: (c: Concern) => Place) => {
     const byKey = new Map<string, DeltaFinding[]>();
     for (const concern of [...concerns].sort(byLocation)) {
-      const found = address(concern);
-      const entry: DeltaFinding = { concern, address: found };
-      const key = keyOf(concern, found);
+      const place = placeOf(concern);
+      const entry: DeltaFinding = {
+        concern,
+        address: place.address,
+        ...(place.block ? { block: place.block } : {}),
+      };
+      const key = keyOf(concern, place.dir, place.address, place.block);
       const list = byKey.get(key);
       if (list) list.push(entry);
       else byKey.set(key, [entry]);
@@ -145,11 +247,8 @@ export function computeScanDelta(input: ScanDeltaInput): ScanDelta {
     return byKey;
   };
 
-  const base = group(input.base, (c) => {
-    const found = baseAddress(c);
-    return found === null ? null : renamed(dirOf(c.location.file), found);
-  });
-  const head = group(input.head, headAddress);
+  const base = group(input.base, (c) => renamed(baseAt(c)));
+  const head = group(input.head, headAt);
 
   const introduced: DeltaFinding[] = [];
   const unchanged: DeltaFinding[] = [];
@@ -174,9 +273,11 @@ export function computeScanDelta(input: ScanDeltaInput): ScanDelta {
 }
 
 /**
- * Pair an introduced finding on a NEW resource with a resolved one whose
- * resource no longer exists in the same module and that broke the same rule.
- * Each resolved finding pairs at most once.
+ * Pair an introduced finding on a NEW resource with a resolved one that broke
+ * the same rule and whose resource no longer exists where it was: renamed within
+ * its module, or moved under the same name to another directory (a resource
+ * extracted into a module without a `moved` block). Each resolved finding pairs
+ * at most once.
  */
 function markPossibleRenames(
   introduced: DeltaFinding[],
@@ -195,8 +296,8 @@ function markPossibleRenames(
       (r) =>
         !used.has(r) &&
         ruleKey(r.concern) === ruleKey(finding.concern) &&
-        dirOf(r.concern.location.file) === dir &&
-        r.address !== finding.address,
+        // renamed in place, or moved elsewhere under its own name
+        (dirOf(r.concern.location.file) === dir) !== (r.address === finding.address),
     );
     if (!match) continue;
     used.add(match);

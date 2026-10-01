@@ -16,7 +16,11 @@
 import { type } from "arktype";
 import { packControlsForConcern } from "#app/mcp/crosswalk";
 import { claimsBlockingSeverity, type WithheldFinding } from "#app/mcp/findingAudit";
-import { controlsTouched, type DeltaVerdict } from "#app/mcp/terraform/deltaSummary";
+import {
+  controlsTouched,
+  type DeltaVerdict,
+  reviewedFindings,
+} from "#app/mcp/terraform/deltaSummary";
 import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 
@@ -80,14 +84,16 @@ export function classifyComments<T extends ProvenanceComment>(
   return { comments: kept, withheld };
 }
 
-/** The introduced findings neither cited by a comment nor dismissed. */
+/** The findings handed to the reviewer (`reviewedFindings`) neither cited by a
+ *  comment nor dismissed. One past the per-review limit was never the reviewer's
+ *  to answer, so it is not counted against them. */
 export function unaddressedFindings(
   delta: GateDelta,
   citedIds: Iterable<string>,
   dismissed: readonly Dismissal[],
 ): DeltaFinding[] {
   const covered = new Set([...citedIds, ...dismissed.map((d) => d.finding_id)]);
-  return delta.introduced.filter((f) => !covered.has(f.concern.id));
+  return reviewedFindings(delta).filter((f) => !covered.has(f.concern.id));
 }
 
 const code = (text: string): string =>
@@ -242,6 +248,13 @@ export function renderReviewSummarySection(input: {
       lines.push(`- ${f.concern.severity} ${code(f.concern.rule_id)} at ${where(f)}`);
     }
     lines.push("", "</details>");
+  }
+  const beyond = delta.introduced.length - reviewedFindings(delta).length;
+  if (beyond > 0) {
+    lines.push(
+      "",
+      `<sub>${beyond} more introduced finding(s) were past this review's limit of the most severe and are not commented on; the gate counts all of them.</sub>`,
+    );
   }
   return lines.join("\n");
 }

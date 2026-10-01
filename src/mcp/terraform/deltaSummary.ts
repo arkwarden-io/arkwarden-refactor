@@ -9,7 +9,23 @@
 import { packControlsForConcern, requiredControlViolations } from "#app/mcp/crosswalk";
 import { evaluateGate } from "#app/mcp/terraform/baseline";
 import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
+import { SEVERITY_RANK } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
+
+/**
+ * How many introduced findings one review answers individually. Past this the
+ * rest are only counted: a review of hundreds of comments is read by no one,
+ * and the reviewer's context runs out long before GitHub's limits do. The gate
+ * still judges every introduced finding.
+ */
+export const MAX_REVIEWED_FINDINGS = 40;
+
+/** The introduced findings a review answers one by one: the most severe first. */
+export function reviewedFindings(delta: GateDelta): DeltaFinding[] {
+  return [...delta.introduced]
+    .sort((a, b) => SEVERITY_RANK[b.concern.severity] - SEVERITY_RANK[a.concern.severity])
+    .slice(0, MAX_REVIEWED_FINDINGS);
+}
 
 /** Rows shown before the rest is summarised as a count; a job summary is capped at 1 MiB. */
 const MAX_ROWS = 50;

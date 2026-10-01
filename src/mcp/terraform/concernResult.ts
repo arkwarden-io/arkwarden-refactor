@@ -47,12 +47,18 @@ export interface ConcernResult {
  */
 export function annotateConcerns(
   rawConcerns: Concern[],
-  opts: { cwd: string; minRank: number; inScope?: (c: Concern) => boolean },
+  opts: {
+    cwd: string;
+    minRank: number;
+    inScope?: (c: Concern) => boolean;
+    /** which files count as Terraform; the fix loop's `isTerraformConcern` by default. */
+    isTerraform?: ((c: Concern) => boolean) | undefined;
+  },
 ): Concern[] {
   const inScope = opts.inScope ?? (() => true);
   return suppressConcerns(
     sortConcerns(dedupe(rawConcerns))
-      .filter(isTerraformConcern)
+      .filter(opts.isTerraform ?? isTerraformConcern)
       .filter(inScope)
       .filter((c) => SEVERITY_RANK[c.severity] >= opts.minRank),
     opts.cwd,

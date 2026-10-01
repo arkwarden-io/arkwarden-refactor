@@ -45,6 +45,23 @@ describe("treeHash — the cache's self-invalidation property", () => {
     expect(treeHash(d, "sig")).not.toBe(before);
   });
 
+  // the scanners read variable values and JSON-syntax configuration too: a PR
+  // that only flips a value in terraform.tfvars must not be served the cached
+  // scan of the tree before it.
+  it.each([
+    ["terraform.tfvars", "public = false\n", "public = true\n"],
+    ["prod.auto.tfvars.json", '{"public": false}\n', '{"public": true}\n'],
+    ["s3.tf.json", '{"resource": {}}\n', '{"resource": {"aws_s3_bucket": {}}}\n'],
+    ["main.tofu", "x = 1\n", "x = 2\n"],
+  ])("changes when %s changes, with the .tf files untouched", (name, before, after) => {
+    const d = tmp();
+    writeFileSync(join(d, "main.tf"), "x = 1\n");
+    writeFileSync(join(d, name), before);
+    const key = treeHash(d, "sig");
+    writeFileSync(join(d, name), after);
+    expect(treeHash(d, "sig")).not.toBe(key);
+  });
+
   it("changes when the toolchain signature changes (different selected tools)", () => {
     const d = tmp();
     writeFileSync(join(d, "main.tf"), "x = 1\n");

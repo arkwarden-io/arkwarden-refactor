@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ import {
   parseValidateOutput,
   partitionByKey,
   regressionIdsByKey,
+  trivyArgs,
 } from "#app/mcp/terraform/scanners";
 import { type Concern, concernId } from "#app/mcp/terraform/types";
 
@@ -137,6 +138,76 @@ describe("scanner language tagging", () => {
     const concerns = parseCheckovOutput(stdout);
     expect(concerns.find((c) => c.location.file === "t.yaml")?.language).toBe("cloudformation");
     expect(concerns.find((c) => c.location.file === "d.yaml")?.language).toBe("kubernetes");
+  });
+});
+
+describe("trivyArgs", () => {
+  const provider = 'provider "aws" {\n  region = "eu-west-1"\n}\n';
+
+  it("passes a single root's auto-loaded variable files, in Terraform's order", () => {
+    const d = mkdtempSync(join(tmpdir(), "trivy-args-"));
+    writeFileSync(join(d, "main.tf"), provider);
+    for (const f of ["b.auto.tfvars", "terraform.tfvars", "a.auto.tfvars.json", "prod.tfvars"]) {
+      writeFileSync(join(d, f), "x = 1\n");
+    }
+    expect(trivyArgs(d)).toEqual([
+      "config",
+      "--format",
+      "json",
+      "--quiet",
+      "--tf-vars",
+      "terraform.tfvars",
+      "--tf-vars",
+      "a.auto.tfvars.json",
+      "--tf-vars",
+      "b.auto.tfvars",
+      ".",
+    ]);
+  });
+
+  it("passes none when there are several roots, whose variables trivy would mix", () => {
+    const d = mkdtempSync(join(tmpdir(), "trivy-args-"));
+    for (const env of ["dev", "prod"]) {
+      mkdirSync(join(d, env));
+      writeFileSync(join(d, env, "main.tf"), provider);
+      writeFileSync(join(d, env, "terraform.tfvars"), "x = 1\n");
+    }
+    expect(trivyArgs(d)).toEqual(["config", "--format", "json", "--quiet", "."]);
+  });
+});
+
+describe("parseCheckovOutput null fields", () => {
+  // checkov 3 writes `null` for a check without a guideline (and for bc_check_id,
+  // details …). One such check in a large scan used to fail the whole parse, and
+  // checkov was reported as not run.
+  it("keeps every finding when a check carries null fields", () => {
+    const stdout = JSON.stringify({
+      check_type: "terraform",
+      results: {
+        failed_checks: [
+          {
+            check_id: "CKV_AWS_394",
+            bc_check_id: null,
+            check_name: "Ensure the bucket is encrypted",
+            file_path: "/main.tf",
+            file_line_range: [1, 3],
+            guideline: null,
+            severity: null,
+            details: [],
+          },
+          {
+            check_id: "CKV_AWS_18",
+            check_name: "Ensure the bucket has access logging enabled",
+            file_path: "/main.tf",
+            file_line_range: [1, 3],
+            guideline: "https://docs.example/s3-logging",
+          },
+        ],
+      },
+    });
+    const concerns = parseCheckovOutput(stdout);
+    expect(concerns.map((c) => c.rule_id)).toEqual(["checkov:CKV_AWS_394", "checkov:CKV_AWS_18"]);
+    expect(concerns[0]?.remediation_hint).toBeNull();
   });
 });
 
