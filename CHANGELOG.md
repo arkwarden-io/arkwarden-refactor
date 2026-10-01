@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.7](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.6...v0.3.7) (2026-10-01)
+
+
+### Bug Fixes
+
+* **build:** add the @stryker-mutator/vitest-runner patch the lockfile pins ([bd57a5d](https://github.com/infraweaver-io/infraweaver-action/commit/bd57a5d47ffc1d67c4b92a49ef5e4566729be6dd))
+
 ## [0.3.6](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.5...v0.3.6) (2026-10-01)
 
 
