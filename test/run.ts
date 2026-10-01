@@ -1,7 +1,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { killTrackedChildren, setSignalHandler } from "@infraweaver-io/sandbox/subprocess";
+import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
+import { killTrackedChildren } from "@infraweaver-io/sandbox/subprocess";
 import { config } from "dotenv";
 import {
   type AgentResult,
@@ -490,7 +491,7 @@ async function main(): Promise<void> {
     printAndExit(validations);
   }
 
-  setSignalHandler(handleCancel);
+  onExitSignal(handleCancel);
 
   // run tests with limited concurrency to avoid overwhelming agent APIs
   const maxConcurrency = 5;

@@ -225,22 +225,22 @@ describe("runnerHomeWriteDenyClaude", () => {
   it("denies Edit+Write on credential/exec targets under the runner home", () => {
     const deny = runnerHomeWriteDenyClaude("/home/runner");
     for (const tool of ["Edit", "Write"]) {
-      expect(deny).toContain(`${tool}(/home/runner/.gitconfig)`);
-      expect(deny).toContain(`${tool}(/home/runner/.ssh/**)`);
-      expect(deny).toContain(`${tool}(/home/runner/.aws/**)`);
-      expect(deny).toContain(`${tool}(/home/runner/.terraformrc)`);
-      expect(deny).toContain(`${tool}(/home/runner/.bashrc)`);
+      expect(deny).toContain(`${tool}(//home/runner/.gitconfig)`);
+      expect(deny).toContain(`${tool}(//home/runner/.ssh/**)`);
+      expect(deny).toContain(`${tool}(//home/runner/.aws/**)`);
+      expect(deny).toContain(`${tool}(//home/runner/.terraformrc)`);
+      expect(deny).toContain(`${tool}(//home/runner/.bashrc)`);
     }
   });
 
   it("never shadows the workspace under the runner home", () => {
     const deny = runnerHomeWriteDenyClaude("/home/runner");
     expect(deny.some((rule) => rule.includes("/home/runner/work"))).toBe(false);
-    expect(deny).not.toContain("Edit(/home/runner/**)");
+    expect(deny).not.toContain("Edit(//home/runner/**)");
   });
 
   it("strips a trailing slash and is a no-op when the home is unknown", () => {
-    expect(runnerHomeWriteDenyClaude("/home/runner/")).toContain("Edit(/home/runner/.gitconfig)");
+    expect(runnerHomeWriteDenyClaude("/home/runner/")).toContain("Edit(//home/runner/.gitconfig)");
     expect(runnerHomeWriteDenyClaude(undefined)).toEqual([]);
   });
 });
