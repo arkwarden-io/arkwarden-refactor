@@ -84,18 +84,18 @@ RUN mkdir -p /etc/apt/keyrings \
 # breaks the build instead of silently installing floating-latest.
 # TRIVY_VERSION must stay in step with the `version:` pin the templates ship
 # (README.md, docs/i18n/README.<lang>.md, examples/**); update both together.
-ARG TF_VERSION=1.9.8
-ARG TFLINT_VERSION=v0.52.0
-ARG TRIVY_VERSION=v0.72.0
-ARG CHECKOV_VERSION=3.3.8
+ARG TF_VERSION=1.16.4
+ARG TFLINT_VERSION=v0.64.0
+ARG TRIVY_VERSION=v0.74.0
+ARG CHECKOV_VERSION=3.3.22
 
 RUN ARCH="$(dpkg --print-architecture)" \
     && export TFLINT_VERSION \
-    && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${ARCH}.zip" -o /tmp/terraform.zip \
+    && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${ARCH}.zip" -o "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" \
     && curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_SHA256SUMS" -o /tmp/terraform.sums \
     && (cd /tmp && grep "terraform_${TF_VERSION}_linux_${ARCH}.zip" terraform.sums | sha256sum -c -) \
-    && unzip -q /tmp/terraform.zip -d /usr/local/bin \
-    && rm /tmp/terraform.zip /tmp/terraform.sums \
+    && unzip -q "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" -d /usr/local/bin \
+    && rm "/tmp/terraform_${TF_VERSION}_linux_${ARCH}.zip" /tmp/terraform.sums \
     && curl -fsSL "https://raw.githubusercontent.com/terraform-linters/tflint/${TFLINT_VERSION}/install_linux.sh" | bash \
     && curl -fsSL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_VERSION}/contrib/install.sh" | sh -s -- -b /usr/local/bin "${TRIVY_VERSION}" \
     && apt-get update -qq \

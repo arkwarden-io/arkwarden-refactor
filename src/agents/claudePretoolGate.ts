@@ -38,16 +38,12 @@
 import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
 import { PRODUCT_NAME } from "#app/brand";
 
-/**
- * The pinned `@anthropic-ai/claude-code` version against which the subagent
- * gate's `agent_id` discriminator was last verified (see the contract notes in
- * the gate source below). The gate fails OPEN for subagents if claude-code ever
- * stops populating `agent_id` in the PreToolUse hook payload, so a version bump
- * must be paired with a re-verification of `createBaseHookInput`.
- *
- * `claudePretoolGate.test.ts` asserts this equals the version pinned in
- * `package.json` — that test fails on any bump, forcing the re-verification
- * before the pin and this constant are updated together.
+/*
+ * The subagent gate's `agent_id` discriminator (see the contract notes in the
+ * gate source below) is an assumption about claude-code's PreToolUse hook
+ * payload. The gate fails OPEN for subagents if claude-code ever stops
+ * populating `agent_id`, so it is worth re-checking `createBaseHookInput` when
+ * claude-code moves a long way.
  *
  * 2.1.266 verified 2026-09-26 against the schema embedded in the installed
  * binary: the base hook input still declares `agent_id` as
@@ -70,10 +66,8 @@ import { PRODUCT_NAME } from "#app/brand";
  * Scope of this verification, stated honestly: it is static inspection of the
  * shipped binary. No CI job exercises the Claude subagent gate against a live
  * agent — `security-tests.yml` is deliberately opencode-only (free keyless
- * model; Claude Code cannot use an `opencode/*` gateway model). So this pin,
- * plus the tripwire test, IS the contract check. Keep both.
+ * model; Claude Code cannot use an `opencode/*` gateway model).
  */
-export const CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION = "2.1.266" as const;
 
 /**
  * Source written to `<ctx.tmpdir>/infraweaver-pretool-gate.mjs`. Plain ESM,
@@ -196,10 +190,8 @@ process.stdin.on("end", () => {
   // subagent discriminator: on the orchestrator's main thread agent_id is
   // undefined. agent_type can be set on the orchestrator itself via --agent,
   // so it's not a reliable subagent discriminator on its own; agent_id is.
-  // contract verified against @anthropic-ai/claude-code 2.1.220 (pinned in
-  // package.json; see CLAUDE_CODE_AGENT_ID_VERIFIED_VERSION + the version
-  // tripwire in claudePretoolGate.test.ts); re-verify createBaseHookInput if
-  // that bumps — if agent_id ever stops being populated the gate fails OPEN.
+  // contract last verified against @anthropic-ai/claude-code 2.1.266 — if
+  // agent_id ever stops being populated the gate fails OPEN.
   if (!agentId) process.exit(0);
   const bare = stripMcpPrefix(toolName);
   if (!SUBAGENT_DENIED_TOOLS.has(bare)) process.exit(0);

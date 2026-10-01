@@ -45,6 +45,7 @@
 
 import { classifyRootDirs, detectEnvironmentTwins, groupFilesByDir } from "#app/mcp/roots";
 import { parseBlocks, topLevelEntries } from "#app/mcp/terraform/hcl";
+import { localSourceFrom } from "#app/mcp/terraform/localModules";
 import { generateMovedBlocks, type MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
 import { type Multiplicity, parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 import type { SourceFile } from "#app/mcp/terraform/tree";
@@ -257,7 +258,14 @@ interface ConsolidationGroup {
    *  path, else null. A LABEL on a group established from content — never the
    *  thing that formed it. */
   pattern: string | null;
-  members: { dir: string; environment: string | null; name_prefix: string | null }[];
+  members: {
+    dir: string;
+    environment: string | null;
+    name_prefix: string | null;
+    /** the `source` this member's call writes: `proposed_module.path` is
+     *  repo-relative, and a local source is relative to the caller. */
+    call_source: string;
+  }[];
   resources: { type: string; name: string; arg_names: string[]; multiplicity: string | null }[];
   proposed_module: { name: string; path: string; call_name: string };
   /** arguments identical across every member: these go in the module body
@@ -562,6 +570,7 @@ export function findConsolidationGroups(
         dir: c.dir,
         environment: twin?.members.find((m) => m.dir === c.dir)?.environment ?? null,
         name_prefix: c.prefix,
+        call_source: localSourceFrom(c.dir, `modules/${moduleName}`),
       })),
       resources: first.resources.map((r) => ({
         type: r.type,

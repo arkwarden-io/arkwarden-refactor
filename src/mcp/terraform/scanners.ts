@@ -1,11 +1,18 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
+import { join, posix, relative } from "node:path";
 import { type } from "arktype";
-import { MAX_TF_TOTAL_BYTES, readTextCapped, walkTfFiles } from "#app/mcp/modules";
+import {
+  MAX_TF_TOTAL_BYTES,
+  parseModuleBlocks,
+  readTextCapped,
+  walkTfFiles,
+} from "#app/mcp/modules";
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
+import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
 import { matchBraceBody, skipNonCode } from "#app/mcp/terraform/hcl";
 import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
+import { configFilesIn, localModuleClosure } from "#app/mcp/terraform/localModules";
 import { scanNative } from "#app/mcp/terraform/nativeScan";
 import {
   type ResolvedRoot,
@@ -47,8 +54,36 @@ import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
-// dirs already `terraform init`-ed this process, so repeated scans don't re-init.
-const initedDirs = new Set<string>();
+// dirs already `terraform init`-ed this process, each with the module calls and
+// provider requirements it was initialised for, so repeated scans don't re-init
+// an unchanged root but one an edit gave a new module call is.
+const initedDirs = new Map<string, string>();
+
+/**
+ * What `terraform init` installs for a root: every module call and provider
+ * requirement across the root and the local modules it reaches. A refactor adds
+ * a module call between two validates; the init the first one ran never
+ * installed it, and validate's "Module not installed" is dropped as noise.
+ */
+function initFingerprint(absDir: string): string {
+  const parts: string[] = [];
+  for (const dir of localModuleClosure(absDir).dirs) {
+    for (const file of configFilesIn(dir)) {
+      const text = readTextCapped(file) ?? "";
+      if (file.endsWith(".json")) {
+        parts.push(`${file}\n${text}`);
+        continue;
+      }
+      for (const m of parseModuleBlocks(text)) {
+        parts.push(`${file}|module|${m.name}|${m.source}|${m.version ?? ""}`);
+      }
+      for (const p of parseRequiredProviders(text)) {
+        parts.push(`${file}|provider|${p.name}|${p.source ?? ""}|${p.version ?? ""}`);
+      }
+    }
+  }
+  return parts.sort().join("\n");
+}
 
 /**
  * Run `terraform init -backend=false` once per dir so `terraform validate` has
@@ -94,14 +129,16 @@ function initEnv(extraEnv?: Record<string, string>): Record<string, string> {
 }
 
 function ensureTerraformInit(cwd: string, extraEnv?: Record<string, string>): void {
-  if (initedDirs.has(cwd)) return;
+  const fingerprint = initFingerprint(cwd);
+  if (initedDirs.get(cwd) === fingerprint) return;
   // `extraEnv` carries the optional module-fetch credential so init can
   // resolve a private cross-repo `git::` module; absent for the common case.
   // runTf falls back to `tofu` when `terraform` isn't installed.
   const r = runTf(["init", "-backend=false", "-input=false", "-no-color"], cwd, initEnv(extraEnv));
-  // mark done even on non-zero: a failed init won't succeed on retry within the
-  // same run, and we don't want to re-run it for every scanner call.
-  initedDirs.add(cwd);
+  // mark done even on non-zero: a failed init won't succeed on retry until the
+  // module calls or provider requirements change, and we don't want to re-run
+  // it for every scanner call.
+  initedDirs.set(cwd, fingerprint);
   if (r.status !== 0 && !r.missing) {
     log.info(`» terraform init (for validate) did not complete cleanly — validate may be shallow`);
   }
@@ -134,13 +171,14 @@ let initQueue: Promise<void> = Promise.resolve();
 
 async function initRoots(roots: ResolvedRoot[], extraEnv?: Record<string, string>): Promise<void> {
   for (const root of roots) {
-    if (initedDirs.has(root.absDir)) continue;
+    const fingerprint = initFingerprint(root.absDir);
+    if (initedDirs.get(root.absDir) === fingerprint) continue;
     const r = await runTfAsync(
       ["init", "-backend=false", "-input=false", "-no-color"],
       root.absDir,
       initEnv(extraEnv),
     );
-    initedDirs.add(root.absDir);
+    initedDirs.set(root.absDir, fingerprint);
     if (r.status !== 0 && !r.missing) {
       log.info(
         `» terraform init (for validate) did not complete cleanly — validate may be shallow`,
@@ -219,15 +257,50 @@ const VALIDATE_NOISE = [
   "could not load plugin",
 ];
 
+/**
+ * A local module source that resolves to no Terraform configuration, for every
+ * call the root reaches. Validate would report it only as "Module not
+ * installed", which is dropped as noise because an init that failed for an
+ * environmental reason says the same; a local source involves no environment.
+ */
+function missingLocalModules(root: ResolvedRoot): Concern[] {
+  return localModuleClosure(root.absDir)
+    .calls.filter((call) => !call.exists)
+    .map((call) => {
+      const file = posix.normalize(relative(root.absDir, call.file).replace(/\\/g, "/"));
+      const target = posix.normalize(
+        `${root.relDir || "."}/${relative(root.absDir, call.dir).replace(/\\/g, "/")}`,
+      );
+      return rebaseConcern(
+        buildConcern({
+          source: "terraform-validate",
+          rule: "Unreadable module directory",
+          file,
+          line: call.line,
+          severity: "high",
+          category: "correctness",
+          evidence:
+            `module "${call.name}" has source "${call.source}", which resolves to ${target} — ` +
+            "no Terraform configuration there.",
+          remediation_hint:
+            "A local module source is relative to the directory of the file that declares the " +
+            "call: from env/dev, a module at modules/s3 is `../../modules/s3`.",
+        }),
+        root.relDir,
+      );
+    });
+}
+
 /** run `terraform validate` in one root and return concerns re-based onto cwd. */
 function scanValidateRoot(root: ResolvedRoot, extraEnv?: Record<string, string>): ScannerOutcome {
   ensureTerraformInit(root.absDir, extraEnv);
   const r = runTf(["validate", "-json"], root.absDir);
   if (r.missing) return skipped("terraform-validate", "terraform (or tofu) not installed");
   try {
-    const concerns = parseValidateOutput(r.stdout, root.absDir).map((c) =>
-      rebaseConcern(c, root.relDir),
-    );
+    const concerns = [
+      ...missingLocalModules(root),
+      ...parseValidateOutput(r.stdout, root.absDir).map((c) => rebaseConcern(c, root.relDir)),
+    ];
     return { source: "terraform-validate", ran: true, concerns };
   } catch {
     // terraform ran but emitted output we couldn't parse — a real CLI-level
@@ -288,9 +361,10 @@ async function scanValidateAsync(roots: ResolvedRoot[]): Promise<ScannerOutcome>
     const r = await runTfAsync(["validate", "-json"], root.absDir);
     if (r.missing) return skipped("terraform-validate", "terraform (or tofu) not installed");
     try {
-      const concerns = parseValidateOutput(r.stdout, root.absDir).map((c) =>
-        rebaseConcern(c, root.relDir),
-      );
+      const concerns = [
+        ...missingLocalModules(root),
+        ...parseValidateOutput(r.stdout, root.absDir).map((c) => rebaseConcern(c, root.relDir)),
+      ];
       return { source: "terraform-validate" as const, ran: true, concerns };
     } catch {
       return {
@@ -1219,7 +1293,11 @@ export function parseCheckovOutput(stdout: string, cwd = ""): Concern[] {
           rule,
           file: toRepoRelative(check.file_path ?? undefined, cwd),
           line: typeof startLine === "number" && startLine > 0 ? startLine : null,
-          severity: lowerSeverity(check.severity ?? undefined),
+          // open-source checkov reports a severity only with a Prisma Cloud key;
+          // without one, the engine's own rating of the check (checkovSeverities.ts)
+          severity: check.severity
+            ? lowerSeverity(check.severity)
+            : (CHECKOV_SEVERITIES[rule] ?? "medium"),
           category: "security",
           evidence: check.check_name ?? rule,
           code_snippet: checkovCodeSnippet(check.code_block),

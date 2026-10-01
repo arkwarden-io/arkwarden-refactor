@@ -26,7 +26,7 @@ import {
   getMajor,
   getMinor,
   getPrerelease,
-  isLess,
+  isLessThan,
   normalize,
   sortReversed,
 } from "verkit";
@@ -146,7 +146,7 @@ export function classifyCurrency(params: {
     return { latest, newestSatisfying: null, outdated: false, majorsBehind: 0 };
   }
   const newestSatisfying = findMaxSatisfying(versions, range);
-  const outdated = newestSatisfying === null || isLess(newestSatisfying, latest);
+  const outdated = newestSatisfying === null || isLessThan(newestSatisfying, latest);
   const majorsBehind = newestSatisfying
     ? Math.max(0, getMajor(latest) - getMajor(newestSatisfying))
     : Math.max(0, getMajor(latest));

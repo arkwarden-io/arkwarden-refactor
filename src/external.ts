@@ -4,7 +4,9 @@
  * Other files in action/ re-export from this file for backward compatibility.
  */
 
-import type { PullRequest } from "@octokit/webhooks-types";
+import type { components } from "@octokit/openapi-webhooks-types";
+
+type PullRequest = components["schemas"]["pull-request"];
 
 // mcp name constant
 export const infraweaverMcpName = "infraweaver";

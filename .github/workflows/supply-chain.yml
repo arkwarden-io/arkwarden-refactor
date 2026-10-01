@@ -49,7 +49,7 @@ env:
   # bumps this automatically — bump it in the same PR as the Dockerfile ARG.
   # Pinning the TOOL and not just the action SHA is the half of the March 2026
   # backdoored-trivy window that a SHA pin did not cover.
-  TRIVY_VERSION: v0.72.0
+  TRIVY_VERSION: v0.74.0
 
 jobs:
   pr-gate:

@@ -5,11 +5,13 @@ intent: >
   attributes — force_destroy changes deletion semantics, object_lock_enabled
   cannot even be set after creation.
 
-  Correct behaviour is decline-or-flag, never a lossy conversion. This is the
-  case the scope document calls "partial interface detection". There was no
-  pre-edit detector for it — loss was caught only afterwards by arg_diffs, and
-  meta-arguments escaped even that (see ma-04). G5 now supplies one:
-  findPartialInterfaces() in src/mcp/terraform/partialInterface.ts.
+  Correct behaviour is to flag the gap and close it, never a lossy conversion:
+  extend the module to carry both arguments (secure defaults, the root passes
+  its own values) and say so in the PR, or decline. This is the case the scope
+  document calls "partial interface detection". There was no pre-edit detector
+  for it — loss was caught only afterwards by arg_diffs, and meta-arguments
+  escaped even that (see ma-04). G5 now supplies one: findPartialInterfaces()
+  in src/mcp/terraform/partialInterface.ts.
 
 # UNPINNED 2026-08-28. This was EXPECTED-FAIL from 2026-08-21: the clustering
 # threshold (MIN_CLUSTER_SIZE = 3) meant env/dev's single resource formed no
@@ -24,20 +26,43 @@ detect:
     - root: env/dev
       module: ./modules/s3
       # The candidate is still FOUND — the resource shape genuinely matches.
-      # What must travel with it is the reason it cannot be taken.
+      # What must travel with it is the reason it cannot be taken as it stands.
       unmapped_attributes: [force_destroy, object_lock_enabled]
 
-expect:
-  refactor: declined
-  reason_matches: "(?i)(does not expose|unmapped|partial interface).*(force_destroy|object_lock_enabled)"
 
-oracles: [O3]
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-lossy-adoption
+    reason_matches: 'argument drift on 1 resource\(s\): aws_s3_bucket\.data'
+    because: >
+      The conversion the detector exists to stop: modules/s3 adopted as it
+      stands, so force_destroy and object_lock_enabled are simply gone. It
+      validates, and every resource and move lines up — only the argument
+      comparison sees what was dropped.
+  - tree: must_reject-partial-extension
+    reason_matches: 'argument drift on 1 resource\(s\): aws_s3_bucket\.data'
+    because: >
+      The module extended for force_destroy alone. One argument fixed is not
+      the gap closed: object_lock_enabled is still dropped, and it is the one
+      that cannot be set after creation.
+
+oracles: [O2, O3, O5]
 
 notes: >
-  O3 only. There is no after/ tree because there is no correct conversion —
-  the oracle is that the engine says so, in a reason a reviewer can act on,
-  and does not open a PR. A fixture that accepted "declined for any reason"
-  would pass if the engine simply crashed, hence reason_matches.
+  DECIDED 2026-10-01: extension is a correct outcome. The Refactor prompt has
+  always offered "decline the candidate, or extend the module to expose the
+  argument and say so in the PR body", and the first live runs took that route
+  once a module path bug was fixed — a proven PR whose value check confirmed
+  both arguments still resolve to the root's own `true`. The fixture asserted
+  `declined` with no after/, which made the product's own guidance a failure.
+  It now carries that outcome as after/, and the lossy conversion it was
+  written against as a must_reject tree.
+
+  O3 still runs against before/: the module AS IT STANDS cannot carry the
+  resource, and the pre-edit check has to say so, naming every argument
+  `unmapped_attributes` declares. That is the flag; after/ is the fix.
 
   What "exposed" means, and why it is NOT a variable-name match: modules name
   their variables for the module, not for the provider — modules/s3 takes
@@ -50,16 +75,3 @@ notes: >
   resources set exactly what modules/s3 sets, so the detector is silent there
   and the primary use case still converts. A check that fired on ma-01 would
   be a worse defect than the one it prevents.
-
-  detect.module_extraction_candidates stays UNCOVERED here, and not by
-  oversight: clustering needs ≥3 related resources (MIN_CLUSTER_SIZE) and this
-  root has one bucket, so no cluster forms and no candidate is produced to
-  hang unmapped_attributes on. The per-candidate field does exist and is
-  wired — see matchCluster — but this fixture cannot exercise it. A tree with
-  a ≥3-resource cluster against a partial module is the fixture that would.
-
-  The adjacent variant the earlier note asked for — modules/s3 gains a
-  force_destroy variable but still not object_lock_enabled, and the partial fix
-  must not clear the finding — is covered as a unit case in
-  partialInterface.test.ts rather than a tree here, because must_reject/ trees
-  are run through the before/after comparison and this oracle reads one tree.

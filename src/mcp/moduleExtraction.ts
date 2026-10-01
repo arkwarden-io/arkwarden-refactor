@@ -13,7 +13,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
@@ -28,6 +28,7 @@ import {
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/currency";
+import { localSourceFrom } from "#app/mcp/terraform/localModules";
 import {
   findPartialInterfaces,
   MAX_PARTIAL_INTERFACE_FINDINGS,
@@ -172,7 +173,12 @@ export function clusterResources(file: string, resources: ParsedResource[]): Ext
 
 export interface CandidateModule {
   name: string;
+  /** the module's identity: repo-relative (`./modules/s3`) for a house module. */
   source: string;
+  /** a house module only: the `source` the cluster's root writes to call it —
+   *  relative to that root, so `../../modules/s3` from `env/dev`. `source` is
+   *  not a valid module source anywhere but the repo root. */
+  call_source?: string;
   version: string | null;
   kind: ModuleSourceKind;
   /** how the match was made: a house module's actual resource types, or a
@@ -501,7 +507,7 @@ function selectionReason(
   return (
     `${basis}. INDISTINGUISHABLE from ${runnerUp.source} on every signal available — same ` +
     `overlap, same kind of match — so the pick is source order, which is stable but not ` +
-    `meaningful. Say so in the PR and let the reviewer choose.`
+    `meaningful: which of the two to adopt is the reviewer's call.`
   );
 }
 
@@ -631,7 +637,12 @@ export function matchCluster(
       { name, source: `./${house.dir}`, version: null, kind: "local", publicRegistry: false },
       clusterArgs,
     );
-    if (candidate && exactEnough(house, candidate)) out.push(candidate);
+    if (candidate && exactEnough(house, candidate)) {
+      out.push({
+        ...candidate,
+        call_source: localSourceFrom(posix.dirname(cluster.file), house.dir),
+      });
+    }
   }
   for (const entry of catalogue) {
     // local catalogue entries are house modules — already covered by signature.

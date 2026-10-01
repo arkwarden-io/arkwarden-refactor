@@ -18,17 +18,20 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 // Stub the terraform fmt/validate subprocesses so the git-backed tool tests stay
 // fast and deterministic (no `terraform init` network/provider dependency). The
 // structural equivalence logic under test is independent of these — they only
-// affect the `validate_passed`/`fmt_clean` fields, which these tests don't assert.
+// affect the `validate_passed`/`fmt_clean` fields, which these tests don't
+// assert — except the one that sets `validateStub.outcome`.
+const validateStub = vi.hoisted(() => ({ outcome: null as unknown }));
 vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/scanners")>();
   return {
     ...actual,
     scanFmt: () => ({ source: "terraform-fmt", ran: false, concerns: [] }),
-    scanValidate: () => ({
-      source: "terraform-validate",
-      ran: false,
-      concerns: [],
-    }),
+    scanValidate: () =>
+      validateStub.outcome ?? {
+        source: "terraform-validate",
+        ran: false,
+        concerns: [],
+      },
   };
 });
 
@@ -36,12 +39,14 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { TerraformEquivalenceCheckTool } from "#app/mcp/terraform/tools/equivalenceCheck";
 import { TerraformGenerateMovedTool } from "#app/mcp/terraform/tools/generateMoved";
+import { buildConcern } from "#app/mcp/terraform/types";
 import { initToolState } from "#app/toolState";
 
 const tempDirs: string[] = [];
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  validateStub.outcome = null;
 });
 
 // --- tool integration (git-backed before-tree) -------------------------------
@@ -146,6 +151,38 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
     // the verdict is recorded for the push-time guardrail.
     expect(ctx.toolState.scanSession?.refactorEquivalence?.equivalent).toBe(false);
     expect(ctx.toolState.scanSession?.refactorEquivalence?.uncovered_moves).toHaveLength(1);
+  });
+
+  it("names the validate errors when validate fails, not only that it did", async () => {
+    // the live failure: a module call written `./modules/s3` from env/dev. The
+    // proof said "did not pass" and nothing else, and the editor spent four
+    // attempts blaming the equivalence check instead of its own source path.
+    validateStub.outcome = {
+      source: "terraform-validate",
+      ran: true,
+      concerns: [
+        buildConcern({
+          source: "terraform-validate",
+          rule: "Unreadable module directory",
+          file: "env/dev/main.tf",
+          line: 9,
+          severity: "high",
+          category: "correctness",
+          evidence: 'module "data" has source "./modules/s3", which resolves to env/dev/modules/s3',
+          remediation_hint: null,
+        }),
+      ],
+    };
+    const { dir, baseSha } = makeRepo({ "main.tf": 'resource "aws_s3_bucket" "logs" {}\n' });
+    const ctx = localCtx(dir, baseSha);
+    const out = await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+
+    expect(out.validate_passed).toBe(false);
+    expect(out.equivalent).toBe(false);
+    expect(out.reasons).toContainEqual(
+      "`terraform validate` did not pass\n- env/dev/main.tf:9: " +
+        'module "data" has source "./modules/s3", which resolves to env/dev/modules/s3',
+    );
   });
 
   it("detects a complete relocation as structurally equivalent (resource set + moves)", async () => {

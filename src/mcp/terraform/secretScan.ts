@@ -1,0 +1,131 @@
+/**
+ * The secrets a pull request adds, found by betterleaks — opt-in, by naming
+ * `betterleaks` in `tools_enabled`.
+ *
+ * WHAT IS SCANNED. Only the lines the PR's commits add (`git` mode over
+ * `<merge base>..HEAD`), so every hit is introduced by the PR by construction.
+ * A secret added and then deleted in a later commit is still reported: it
+ * stays in the branch history, readable by anyone who can read the repository.
+ *
+ * NOTHING LEAVES THE RUNNER. betterleaks v2 can check a found credential
+ * against its provider; that sends the secret over the network, so it is
+ * switched off explicitly (flags and environment both), and the report is
+ * written redacted, so the secret is never in a file, a log or a comment.
+ *
+ * v2 ONLY. v2 changed the command line and the report format. A v1 binary is
+ * reported as not run rather than parsed wrongly.
+ */
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { run, runAsync } from "#app/mcp/terraform/subprocess";
+import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+
+export interface SecretScan {
+  ran: boolean;
+  /** why it did not run */
+  reason?: string;
+  concerns: Concern[];
+}
+
+interface BetterleaksFinding {
+  rule_id?: string;
+  description?: string;
+  confidence?: string;
+  location?: { path?: string; start_line?: number };
+  attributes?: Record<string, string>;
+}
+
+/**
+ * Parse a betterleaks v2 JSON report into concerns, paths made relative to the
+ * scan directory (`prefix` is its path in the repository), and whether the
+ * scan completed: an incomplete one keeps the findings it made before it
+ * stopped. Throws on a report that is not v2's.
+ */
+export function parseBetterleaksReport(
+  json: string,
+  prefix = "",
+): { concerns: Concern[]; complete: boolean } {
+  const doc = JSON.parse(json) as unknown;
+  if (Array.isArray(doc) || !doc || typeof doc !== "object" || !("findings" in doc)) {
+    throw new Error("not a betterleaks v2 report — betterleaks v2 is required");
+  }
+  const { findings = [], scan } = doc as {
+    findings?: BetterleaksFinding[];
+    scan?: { state?: string };
+  };
+  const concerns: Concern[] = [];
+  for (const f of findings) {
+    const path = (f.location?.path ?? "").replace(/\\/g, "/").replace(/^\.\//, "");
+    if (!path.startsWith(prefix)) continue;
+    const rule = f.rule_id ?? "secret";
+    const commit = f.attributes?.["git.sha"]?.slice(0, 7);
+    concerns.push(
+      buildConcern({
+        source: "betterleaks",
+        rule,
+        file: path.slice(prefix.length),
+        line: f.location?.start_line ?? null,
+        // a secret in the repository is exposed to everyone who can read it; a
+        // match betterleaks itself rates low-confidence is reported, not gated
+        severity: f.confidence === "low" ? "medium" : "critical",
+        category: "security",
+        evidence:
+          `${f.description ?? rule}: a secret is added` +
+          `${commit ? ` in commit ${commit}` : ""} (value redacted)`,
+        remediation_hint:
+          "Remove the secret from the change and from the branch history, and rotate it — " +
+          "it is readable by everyone who can read the repository. Read it at run time from a " +
+          "secret store or a sensitive variable instead.",
+      }),
+    );
+  }
+  return { concerns, complete: scan?.state === "complete" };
+}
+
+/** Scan the lines the commits after `mergeBase` add, from the scan directory `cwd`. */
+export async function scanAddedSecrets(
+  cwd: string,
+  mergeBase: string,
+  tmp: string,
+): Promise<SecretScan> {
+  const top = run("git", ["rev-parse", "--show-toplevel"], cwd).stdout.trim();
+  const prefix = run("git", ["rev-parse", "--show-prefix"], cwd).stdout.trim();
+  if (!top) return { ran: false, reason: "not a git checkout", concerns: [] };
+  const report = join(tmp, `betterleaks-${process.pid}.json`);
+  try {
+    const r = await runAsync(
+      "betterleaks",
+      [
+        "git",
+        top,
+        `--log-opts=${mergeBase}..HEAD`,
+        "--validate=false",
+        "--analyze=false",
+        "--redact",
+        "--silent",
+        "--exit-code=0",
+        "-o",
+        report,
+      ],
+      top,
+      { BETTERLEAKS_VALIDATE: "false", BETTERLEAKS_ANALYZE: "false" },
+    );
+    if (r.missing) return { ran: false, reason: "betterleaks not installed", concerns: [] };
+    // an incomplete scan exits 1 even with --exit-code=0, and still writes the
+    // findings it made: keep those, and say the scan did not finish
+    const why = (r.stderr || r.stdout).trim().split("\n").pop() ?? "";
+    let parsed: ReturnType<typeof parseBetterleaksReport>;
+    try {
+      parsed = parseBetterleaksReport(readFileSync(report, "utf-8"), prefix);
+    } catch (error) {
+      const reason = r.status !== 0 ? `betterleaks exited ${r.status}: ${why}` : `${error}`;
+      return { ran: false, reason, concerns: [] };
+    }
+    if (!parsed.complete || r.status !== 0) {
+      return { ran: false, reason: `the scan did not complete: ${why}`, concerns: parsed.concerns };
+    }
+    return { ran: true, concerns: parsed.concerns };
+  } finally {
+    rmSync(report, { force: true });
+  }
+}

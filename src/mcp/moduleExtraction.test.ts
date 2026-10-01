@@ -358,6 +358,10 @@ describe("matchCluster selection_reason", () => {
 
     expect(top?.selection_reason).toContain("INDISTINGUISHABLE from ./modules/network/vpc");
     expect(top?.selection_reason).toContain("stable but not meaningful");
+    // the reason is pasted into the PR verbatim, so it speaks to the reviewer:
+    // an instruction to the agent ("Say so in the PR") reached a live PR body.
+    expect(top?.selection_reason).toContain("the reviewer's call");
+    expect(top?.selection_reason).not.toMatch(/say so in the PR/i);
 
     // The point of the `source` tiebreak: the winner must not depend on the
     // order the filesystem walk handed the modules over in. Reversing the input
@@ -554,8 +558,23 @@ describe("findExtractionCandidates", () => {
     expect(found[0]?.candidates[0]).toMatchObject({
       match: "resource_signature",
       source: "./modules/bucket",
+      call_source: "./modules/bucket",
       overlap: 1,
       required_variables: ["bucket_name"],
+    });
+  });
+
+  it("gives a house module's call_source relative to the cluster's root, not the repo", () => {
+    // live: the editor wrote the repo-relative `source` into env/dev's module
+    // block, which resolves to env/dev/modules/bucket — nowhere.
+    const cwd = makeDir({
+      "env/dev/main.tf": ROOT_TF,
+      "modules/bucket/main.tf": HOUSE_MODULE_TF,
+    });
+    const found = findExtractionCandidates(cwd, undefined);
+    expect(found[0]?.candidates[0]).toMatchObject({
+      source: "./modules/bucket",
+      call_source: "../../modules/bucket",
     });
   });
 

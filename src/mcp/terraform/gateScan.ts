@@ -16,6 +16,7 @@ import {
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles, resetTerraformInitCache } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
 import { run } from "#app/mcp/terraform/subprocess";
 import { inChangedFiles, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import { scopeFor, treeLayout } from "#app/mcp/terraform/treeLayout";
@@ -204,12 +205,14 @@ async function reviewScans(
       existsSync(b.cwd) ? scanTree(ctx, b.cwd, changed, scanners, reviewedConcern, scope) : [];
     // settled, not `all`: a failed head scan must not leave the base scanning
     // a worktree the `finally` below removes
-    const [head, baseScan] = await Promise.allSettled([
+    const [head, baseScan, secrets] = await Promise.allSettled([
       scanTree(ctx, cwd, changed, scanners, reviewedConcern, scope),
       base ? scanBase(base) : Promise.resolve([]),
+      secretsOf(ctx, cwd, base),
     ]);
     if (head.status === "rejected") throw head.reason;
     if (!base) return { head: head.value };
+    const added = secrets.status === "fulfilled" ? secrets.value : [];
     if (baseScan.status === "rejected") {
       log.warning(
         `» scan delta: base scan failed, every finding is treated as new — ${baseScan.reason}`,
@@ -217,15 +220,47 @@ async function reviewScans(
       return { head: head.value };
     }
     const delta = deltaOf(cwd, base, head.value, baseScan.value);
+    // every secret the PR's commits add is introduced by the PR
+    delta.introduced.push(...added.map((concern) => ({ concern, address: null })));
     log.info(
       `» scan delta: ${delta.introduced.length} introduced, ${delta.resolved.length} resolved, ` +
         `${delta.unchanged.length} unchanged vs ${base.mergeBase.slice(0, 7)} ` +
         `(base and head scanned in ${Date.now() - started}ms)`,
     );
-    return { head: head.value, delta: { ...delta, baseSha: base.mergeBase, headSha: pr.headSha } };
+    return {
+      head: [...head.value, ...added],
+      delta: { ...delta, baseSha: base.mergeBase, headSha: pr.headSha },
+    };
   } finally {
     base?.close();
   }
+}
+
+/**
+ * The secrets the PR's commits add, when `tools_enabled` names betterleaks
+ * (`secretScan.ts`): in every file the PR changes, not only Terraform, with the
+ * gate's threshold and the repository's suppressions applied.
+ */
+async function secretsOf(
+  ctx: LocalToolContext,
+  cwd: string,
+  base: BaseCheckout | undefined,
+): Promise<Concern[]> {
+  if (!resolveToolSelection(ctx.payload).enabled("betterleaks")) return [];
+  if (!base) {
+    log.info("» betterleaks: no base commit to scan from — secrets were not scanned");
+    return [];
+  }
+  const scan = await scanAddedSecrets(cwd, base.mergeBase, ctx.tmpdir);
+  // a scan that did not finish still reports what it found
+  if (!scan.ran) log.warning(`» betterleaks did not run fully — ${scan.reason}`);
+  log.info(`» betterleaks: ${scan.concerns.length} secret(s) added by this pull request`);
+  const threshold = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
+  return annotateConcerns(scan.concerns, {
+    cwd,
+    minRank: SEVERITY_RANK[threshold],
+    isTerraform: () => true,
+  });
 }
 
 /** Match the two scans (`scanDelta.ts`), with what the head's configuration says moved. */

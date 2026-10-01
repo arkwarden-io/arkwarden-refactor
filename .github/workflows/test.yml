@@ -130,12 +130,12 @@ jobs:
       # Pinned by VERSION *and* by checksum. A setup action pinned only by SHA
       # still resolves whatever terraform its inputs ask for; verifying the
       # archive is what actually pins the tool. Same discipline as the
-      # Dockerfile's scanner pins, and the same version (1.9.8) so CI and the
+      # Dockerfile's scanner pins, and the same version (1.16.4) so CI and the
       # shipped image agree about what "terraform" means.
       - name: Install terraform (pinned + checksum-verified)
         env:
-          TF_VERSION: "1.9.8"
-          TF_SHA256: "186e0145f5e5f2eb97cbd785bc78f21bae4ef15119349f6ad4fa535b83b10df8"
+          TF_VERSION: "1.16.4"
+          TF_SHA256: "dc94af0eef1147718ad7c8daea792ed199e3e0492eec180d0adafa2a65a879df"
         run: |
           set -euo pipefail
           url="https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
@@ -261,11 +261,11 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Same version + checksum discipline as the plan-oracle job, and the same
-      # 1.9.8 the Dockerfile ships, so "terraform" means one thing everywhere.
+      # 1.16.4 the Dockerfile ships, so "terraform" means one thing everywhere.
       - name: Install terraform (pinned + checksum-verified)
         env:
-          TF_VERSION: "1.9.8"
-          TF_SHA256: "186e0145f5e5f2eb97cbd785bc78f21bae4ef15119349f6ad4fa535b83b10df8"
+          TF_VERSION: "1.16.4"
+          TF_SHA256: "dc94af0eef1147718ad7c8daea792ed199e3e0492eec180d0adafa2a65a879df"
         run: |
           set -euo pipefail
           url="https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
@@ -287,12 +287,12 @@ jobs:
       # shipped image runs. The action verifies the release checksum itself.
       - uses: terraform-linters/setup-tflint@6e1e0642c0289bd619021bf6b34e3c08ed1e005a # v6.3.0
         with:
-          tflint_version: v0.52.0
+          tflint_version: v0.64.0
       # captured, not piped — see the terraform step above for why.
       - run: |
           tflint_version="$(tflint --version)"
-          [[ "$tflint_version" == *"0.52.0"* ]] || {
-            echo "::error::expected tflint 0.52.0, got: ${tflint_version%%$'\n'*}"
+          [[ "$tflint_version" == *"0.64.0"* ]] || {
+            echo "::error::expected tflint 0.64.0, got: ${tflint_version%%$'\n'*}"
             exit 1
           }
 
@@ -304,18 +304,18 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
-          version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+          version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: |
           trivy_version="$(trivy --version)"
-          [[ "$trivy_version" == *"0.72.0"* ]] || {
-            echo "::error::expected trivy 0.72.0, got: ${trivy_version%%$'\n'*}"
+          [[ "$trivy_version" == *"0.74.0"* ]] || {
+            echo "::error::expected trivy 0.74.0, got: ${trivy_version%%$'\n'*}"
             exit 1
           }
-      - run: pipx install "checkov==3.3.8"
+      - run: pipx install "checkov==3.3.22"
       - run: |
           checkov_version="$(checkov --version)"
-          [[ "$checkov_version" == *"3.3.8"* ]] || {
-            echo "::error::expected checkov 3.3.8, got: ${checkov_version##*$'\n'}"
+          [[ "$checkov_version" == *"3.3.22"* ]] || {
+            echo "::error::expected checkov 3.3.22, got: ${checkov_version##*$'\n'}"
             exit 1
           }
 

@@ -159,7 +159,17 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       if (!validatePassed)
         reasons.push(
           validateRan
-            ? "`terraform validate` did not pass"
+            ? // the errors themselves: "did not pass" alone sends the editor
+              // hunting for a fault in the proof rather than in its tree
+              [
+                "`terraform validate` did not pass",
+                ...validateOutcome.concerns
+                  .slice(0, 5)
+                  .map(
+                    (c) =>
+                      `${c.location.file}${c.location.line ? `:${c.location.line}` : ""}: ${c.evidence}`,
+                  ),
+              ].join("\n- ")
             : "`terraform validate` did not run (terraform not installed) — the equivalence proof is incomplete",
         );
       if (!fmtClean && fmtOutcome.ran && fmtDriftFiles.length > 0)

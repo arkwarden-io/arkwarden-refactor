@@ -400,20 +400,7 @@ describe.each(fixtures.map((f) => [f.name, f] as const))("%s", (_name, fixture) 
         expect(result.reasons.join(" | ")).toMatch(reasonPattern(pattern));
       });
     }
-  } else if ((contract.oracles ?? []).includes("O3")) {
-    // O3 — the pre-edit partial-interface check. A decline case has no correct
-    // `after/` to author, so this is the only oracle that reaches a verdict from
-    // one tree, and it is the one that makes such a fixture assert anything at
-    // all: before it existed, ma-03 checked that its files parsed.
-    it(`O3: declines before/, because the module cannot carry it`, () => {
-      const result = runPartialInterface(join(fixture.dir, "before"));
-      expect(result.verdict, result.reasons.join(" | ")).toBe(expected);
-      const pattern = contract.expect.reason_matches;
-      // "declined" alone would also be satisfied by the engine crashing, so
-      // where the contract states WHY, the reason has to carry it.
-      if (pattern) expect(result.reasons.join(" | ")).toMatch(reasonPattern(pattern));
-    });
-  } else {
+  } else if (!(contract.oracles ?? []).includes("O3")) {
     it(`declares ${expected} with no after/ tree, so the input alone must justify it`, () => {
       // What this suite can check is that the tree is real and attributes without
       // throwing. Note it does NOT require resources: mb-02 is a module-source
@@ -424,6 +411,22 @@ describe.each(fixtures.map((f) => [f.name, f] as const))("%s", (_name, fixture) 
       expect(Array.isArray(addresses)).toBe(true);
       expect(Array.isArray(ambiguous)).toBe(true);
       expect(["declined", "not-applicable", "unverifiable"]).toContain(expected);
+    });
+  }
+
+  // O3 — the pre-edit partial-interface check, on before/: the module AS IT
+  // STANDS cannot carry the resource. Independent of the outcome — ma-03's
+  // after/ closes the gap by extending the module, which is only correct
+  // because this check flagged it first.
+  if ((contract.oracles ?? []).includes("O3")) {
+    it(`O3: flags before/, because the module as it stands cannot carry it`, () => {
+      const result = runPartialInterface(join(fixture.dir, "before"));
+      expect(result.verdict, result.reasons.join(" | ")).toBe("declined");
+      // "declined" alone would also be satisfied by the engine crashing, so
+      // the reason has to name every argument the contract says is unmapped.
+      const unmapped = (extractionExpected ?? []).flatMap((e) => e.unmapped_attributes ?? []);
+      expect(unmapped.length).toBeGreaterThan(0);
+      for (const argument of unmapped) expect(result.reasons.join(" | ")).toContain(argument);
     });
   }
 

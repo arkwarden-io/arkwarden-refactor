@@ -43,6 +43,13 @@ describe("findConsolidationGroups — the canonical three-environment stack", ()
     expect(groups).toHaveLength(1);
     const g = groups[0]!;
     expect(g.members.map((m) => m.dir)).toEqual(["env/dev", "env/prod", "env/staging"]);
+    // the module path is repo-relative; each call writes it from its own root
+    expect(g.proposed_module.path).toBe("./modules/logs");
+    expect(g.members.map((m) => m.call_source)).toEqual([
+      "../../modules/logs",
+      "../../modules/logs",
+      "../../modules/logs",
+    ]);
     expect(g.resources.map((r) => `${r.type}.${r.name}`)).toEqual([
       "aws_s3_bucket.logs",
       "aws_s3_bucket_public_access_block.logs",

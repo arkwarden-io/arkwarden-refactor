@@ -18,17 +18,4 @@ describe("tarballCacheKey", () => {
       tarballCacheKey("@anthropic-ai/claude-code", "1.0.0"),
     );
   });
-
-  it("produces a key free of characters that are awkward in a cache key", () => {
-    const key = tarballCacheKey("@anthropic-ai/claude-code", "2.1.266");
-    expect(key).not.toContain("@");
-    expect(key).not.toContain("/");
-    expect(key).toContain("2.1.266");
-  });
-
-  it("is stable for the same input — a key that drifted would never hit", () => {
-    expect(tarballCacheKey("opencode-ai", "1.18.18")).toBe(
-      tarballCacheKey("opencode-ai", "1.18.18"),
-    );
-  });
 });

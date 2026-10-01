@@ -58,6 +58,7 @@ export interface Concern {
     | "trivy"
     | "checkov"
     | "infraweaver"
+    | "betterleaks"
     | "reviewer";
   /** original namespaced rule, e.g. "trivy:AVD-AWS-0088" */
   rule_id: string;

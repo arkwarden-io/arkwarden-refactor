@@ -116,7 +116,7 @@ const REFACTOR_SOURCE_DIRECTIVES: Readonly<Record<RefactorSource, string>> = {
   ].join("\n"),
   "same-repo": [
     "Use ONLY a module that already exists in THIS repository (variant b.2 — a local",
-    "`./modules/x` path, candidate `kind: local`). Do not author a new module, reach into",
+    "module called by its `call_source`, candidate `kind: local`). Do not author a new module, reach into",
     "another repo, or adopt a registry module. If no suitable in-repo module matches the",
     "cluster, report that and stop — do not fall back to another variant.",
   ].join("\n"),

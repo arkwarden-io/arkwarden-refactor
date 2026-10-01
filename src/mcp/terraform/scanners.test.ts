@@ -263,6 +263,31 @@ describe("parseCheckovOutput null fields", () => {
   });
 });
 
+describe("parseCheckovOutput severity", () => {
+  const failed = (check_id: string, severity?: string) =>
+    JSON.stringify({
+      check_type: "terraform",
+      results: {
+        failed_checks: [
+          { check_id, check_name: "x", file_path: "/main.tf", file_line_range: [1, 3], severity },
+        ],
+      },
+    });
+
+  it("rates a check checkov leaves unrated from the engine's table", () => {
+    // SSH open to the internet: rated as trivy rates the same misconfiguration
+    expect(parseCheckovOutput(failed("CKV_AWS_24"))[0]?.severity).toBe("high");
+    // a hard-coded provider key
+    expect(parseCheckovOutput(failed("CKV_AWS_41"))[0]?.severity).toBe("critical");
+    // a check newer than the table
+    expect(parseCheckovOutput(failed("CKV_AWS_99999"))[0]?.severity).toBe("medium");
+  });
+
+  it("keeps the severity checkov reports when it has one", () => {
+    expect(parseCheckovOutput(failed("CKV_AWS_24", "LOW"))[0]?.severity).toBe("low");
+  });
+});
+
 describe("parseCheckovOutput code_snippet", () => {
   it("captures the flagged block from code_block, indent-stripped", () => {
     const stdout = JSON.stringify({

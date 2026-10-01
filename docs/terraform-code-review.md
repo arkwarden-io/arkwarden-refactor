@@ -22,8 +22,9 @@ scanners over both:
 | `terraform validate` | configuration that would not validate |
 | `tflint` | provider-aware lint rules — off by default (MPL-2.0); add `+tflint` to `tools_enabled` to run it |
 | `trivy` | cloud misconfiguration |
-| `checkov` | cloud misconfiguration, mapped to compliance controls |
+| `checkov` | cloud misconfiguration, mapped to compliance controls. Open-source checkov reports no severity, so each check carries the engine's own rating: trivy's for the same misconfiguration where one exists, otherwise by what the check guards (public exposure and broad access high, a missing log medium, tags low). A severity checkov does report, with a Prisma Cloud key, is kept |
 | native rules (`source: infraweaver`) | checks no upstream scanner makes — see [native rules](native-rules.md) |
+| `betterleaks` (opt-in) | secrets the PR's commits add, in any file — see [Secrets](#secrets) |
 
 A scanner that is not installed on the runner is **skipped and reported as not run**, never treated as
 clean. The engine does not install scanners itself: the [example workflow](../examples/terraform-code-review.yml)
@@ -50,6 +51,20 @@ var_files:
   - envs/prod=config/shared.tfvars
   - envs/staging=config/shared.tfvars
 ```
+
+### Secrets
+
+With `tools_enabled: +betterleaks` and [betterleaks](https://github.com/betterleaks/betterleaks) v2 on
+the runner, the review also scans the lines the PR's commits add for credentials, in every file the PR
+changes, Terraform or not. Each one is an introduced finding, rated critical, so it fails the gate (one
+betterleaks itself rates low-confidence is medium). A secret added and then deleted in a later commit is
+still reported: it stays in the branch history.
+
+Nothing leaves the runner: betterleaks can check a found credential against its provider, and the engine
+switches that off explicitly. The report is redacted, so the value never reaches a log, a file or a
+comment, and the reviewer is told never to quote it. The [example workflow](../examples/terraform-code-review.yml)
+has the install step, checksum-verified, commented out. betterleaks v1 is not supported: v2 changed the
+report format.
 
 ### What is scanned
 

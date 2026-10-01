@@ -20,6 +20,7 @@ export type ToolId =
   | "checkov"
   | "infracost"
   | "gitleaks"
+  | "betterleaks"
   | "conftest"
   | "terratest"
   | "terratag"
@@ -93,6 +94,12 @@ export const TOOL_LICENSES: Readonly<Record<ToolId, ToolLicense>> = {
   gitleaks: {
     id: "gitleaks",
     name: "gitleaks",
+    license: "MIT",
+    class: "permissive",
+  },
+  betterleaks: {
+    id: "betterleaks",
+    name: "Betterleaks",
     license: "MIT",
     class: "permissive",
   },

@@ -55,7 +55,7 @@ export interface ToolSelectionFlags {
  * via its dedicated input. Listing keeps their long-standing behaviour intact
  * while the unified list can also enable/disable them.
  */
-const FLAG_OPT_IN: ReadonlySet<ToolId> = new Set<ToolId>(["gitleaks", "terratest"]);
+const FLAG_OPT_IN: ReadonlySet<ToolId> = new Set<ToolId>(["gitleaks", "betterleaks", "terratest"]);
 
 /** map a token to a canonical tool id (case-insensitive; common spellings). */
 const TOKEN_ALIASES: Readonly<Record<string, ToolId>> = {
@@ -69,6 +69,7 @@ const TOKEN_ALIASES: Readonly<Record<string, ToolId>> = {
   infracost: "infracost",
   cost: "infracost",
   gitleaks: "gitleaks",
+  betterleaks: "betterleaks",
   conftest: "conftest",
   opa: "conftest",
   policy: "conftest",
@@ -177,7 +178,13 @@ function decide(id: ToolId, flags: ToolSelectionFlags): Verdict {
   if (FLAG_OPT_IN.has(id)) {
     return flagFor(id, flags)
       ? { on: true }
-      : { on: false, reason: `opt-in — set the ${id} input or name "${id}" in tools_enabled` };
+      : {
+          on: false,
+          reason:
+            id === "betterleaks"
+              ? `opt-in — name "${id}" in tools_enabled`
+              : `opt-in — set the ${id} input or name "${id}" in tools_enabled`,
+        };
   }
   // permissive default-on (subject to the tool's own runtime presence checks).
   return { on: true };
@@ -235,6 +242,8 @@ export function scannerToolId(source: string): ToolId | null {
       return "trivy";
     case "checkov":
       return "checkov";
+    case "betterleaks":
+      return "betterleaks";
     default:
       return null;
   }

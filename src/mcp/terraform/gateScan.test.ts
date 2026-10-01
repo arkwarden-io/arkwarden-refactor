@@ -4,6 +4,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolContext } from "#app/mcp/localContext";
+
+const secretScan = vi.hoisted(() => ({
+  scanAddedSecrets: vi.fn(async () => ({ ran: false, reason: "not under test", concerns: [] })),
+}));
+vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
+
 import { captureGateScan, runGateScan } from "#app/mcp/terraform/gateScan";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
@@ -375,6 +381,37 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
       ["envs/a", "modules/m"],
     ]);
     expect(scanSessionOf(ctx.toolState as ToolState).gateDelta?.introduced).toEqual([]);
+  });
+
+  it("adds the secrets the PR's commits add, in any file, when betterleaks is enabled", async () => {
+    const { cwd, baseSha, headSha } = prRepo();
+    const secret = buildConcern({
+      source: "betterleaks",
+      rule: "aws-access-token",
+      file: "app/config.env",
+      line: 2,
+      severity: "critical",
+      category: "security",
+      evidence: "AWS access key: a secret is added (value redacted)",
+      remediation_hint: null,
+    });
+    secretScan.scanAddedSecrets.mockResolvedValueOnce({ ran: true, concerns: [secret] } as never);
+    const ctx = makeCtx(cwd, { toolsEnabled: parseToolSelection("+betterleaks") });
+    await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
+
+    const session = scanSessionOf(ctx.toolState as ToolState);
+    expect(secretScan.scanAddedSecrets).toHaveBeenCalledWith(cwd, baseSha, ctx.tmpdir);
+    expect(session.gateDelta?.introduced.map((f) => f.concern.rule_id)).toContain(
+      "betterleaks:aws-access-token",
+    );
+    expect(session.gateConcerns?.map((c) => c.location.file)).toContain("app/config.env");
+  });
+
+  it("does not run betterleaks unless tools_enabled names it", async () => {
+    const { cwd, baseSha, headSha } = prRepo();
+    const ctx = makeCtx(cwd, { toolsEnabled: undefined });
+    await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
+    expect(secretScan.scanAddedSecrets).not.toHaveBeenCalled();
   });
 
   it("scans the base only for a review", async () => {

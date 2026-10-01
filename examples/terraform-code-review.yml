@@ -58,7 +58,7 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
-          version: v0.72.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+          version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
           cache: true
       # checkov takes most of a minute to install; its environment is cached per
       # version and Python, so the install runs only when either changes.
@@ -81,11 +81,26 @@ jobs:
           key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
           restore-keys: terraform-plugins-${{ runner.os }}-
 
+      # Optional: scan the lines a PR adds for secrets with betterleaks v2 (MIT).
+      # Uncomment this step and `tools_enabled` below. Found credentials are never
+      # checked against their provider, and the report is redacted.
+      # - name: Install betterleaks
+      #   working-directory: ${{ runner.temp }}
+      #   run: |
+      #     v=2.0.0-rc.1
+      #     base="https://github.com/betterleaks/betterleaks/releases/download/v$v"
+      #     curl -fsSLO "$base/betterleaks_${v}_linux_x64.tar.gz"
+      #     curl -fsSLO "$base/checksums.txt"
+      #     grep " betterleaks_${v}_linux_x64.tar.gz$" checksums.txt | sha256sum -c -
+      #     mkdir -p bin && tar -xzf "betterleaks_${v}_linux_x64.tar.gz" -C bin betterleaks
+      #     echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
       - name: Infraweaver Terraform code review
         id: review
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
+          # tools_enabled: +betterleaks
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
