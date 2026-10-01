@@ -277,7 +277,7 @@ jobs:
           gh release upload "$TAG_NAME" \
             infraweaver.cdx.json infraweaver.cdx.json.sig infraweaver.cdx.json.sig.json \
             --clobber
-      # Consumers pin `infraweaver-io/infraweaver-action@v0` (or @v0.2), so those
+      # Consumers pin `infraweaver-io/infraweaver-action@v0` (or @v0.3), so those
       # float tags must follow the exact version tag. Last step on purpose: only
       # move them once npm and the Release are both good.
       #
