@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.6](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.5...v0.3.6) (2026-10-01)
+
+
+### Features
+
+* add AWS IAM Policy module with complete implementation ([78ab2eb](https://github.com/infraweaver-io/infraweaver-action/commit/78ab2ebee2e497da6bd0094977cad3abd482eb36))
+* close the Terraform review loop — verdict, apply command, self-resolving threads and a required-check gate ([d29da92](https://github.com/infraweaver-io/infraweaver-action/commit/d29da925faf3beaecdd825c0deacfff3fd6011f2))
+* enhance egress isolation handling in scanner tools ([58fccf8](https://github.com/infraweaver-io/infraweaver-action/commit/58fccf83aa60b89c85416a3c62910c43299889d7))
+* enhance policy gate handling and improve test coverage ([d6d5efb](https://github.com/infraweaver-io/infraweaver-action/commit/d6d5efb9e713af2a7dbbfe32f00b521daba7a64f))
+* enhance review and scanning functionality with new tests and improved handling ([d2aed50](https://github.com/infraweaver-io/infraweaver-action/commit/d2aed502001ff9db08b54a61d9c3a75dcea0bb8f))
+* enhance run context with policy rules availability and improve error handling ([567d12b](https://github.com/infraweaver-io/infraweaver-action/commit/567d12bd3962d921bdb164bc2f637843b6011c75))
+* enhance standards reporting and scanner handling ([92dc560](https://github.com/infraweaver-io/infraweaver-action/commit/92dc560a07be2d590497a343d4e7192722c7a633))
+* enhance telemetry functionality and add tests ([a24d630](https://github.com/infraweaver-io/infraweaver-action/commit/a24d630887d28dedd184eb6b3c871a5a7622e67e))
+* enhance terratag functionality and error handling ([be1bb8d](https://github.com/infraweaver-io/infraweaver-action/commit/be1bb8d0e0e5840d361b6cfbdf35635e5d3dd9c1))
+* implement subagent limits and mode scoping for improved resource management ([09e0393](https://github.com/infraweaver-io/infraweaver-action/commit/09e0393614682641b9ba15b71fa97215f2d88f69))
+* implement terraform_tag tool for in-place tagging of resources with allowed paths enforcement ([02766d1](https://github.com/infraweaver-io/infraweaver-action/commit/02766d1adadf42e34c5405ec480765c3ca2e98b3))
+* **policy-gate:** implement policy gate evaluation and reporting ([0e061f6](https://github.com/infraweaver-io/infraweaver-action/commit/0e061f638ec92ee96f82dfeed31d7a797ce3b357))
+* review customer Terraform pull requests against their base ([83a3d65](https://github.com/infraweaver-io/infraweaver-action/commit/83a3d654ca4f00936060fc0c34bf343ebf5d9ab5))
+* **tests:** add comprehensive unit tests for Codex OAuth, OpenCode models, Vertex credentials, learnings persistence, GitHub workflow patching, and tarball caching ([8fe2c65](https://github.com/infraweaver-io/infraweaver-action/commit/8fe2c652acbee044610d6930aa9536c280fffca1))
+* update model documentation and improve test coverage for subagent models ([20488bd](https://github.com/infraweaver-io/infraweaver-action/commit/20488bd1473ab95d867fb117f4fd181a229fa2b0))
+
+
+### Bug Fixes
+
+* enhance proxy model handling and update environment configuration ([a65e247](https://github.com/infraweaver-io/infraweaver-action/commit/a65e24745c3baa13e54c0629e02ca2ffb5513c81))
+* refine mutation testing documentation and add slow test command ([1c697f5](https://github.com/infraweaver-io/infraweaver-action/commit/1c697f50f9e78b63c449d91fd0e74d0af2297766))
+* repair HTML-escaped markdown from the model and keep eval scans out of the cases ([a005d46](https://github.com/infraweaver-io/infraweaver-action/commit/a005d4673cb6210837def61460e8122f9740bb10))
+* update model references to latest versions in tests and documentation ([11dbe36](https://github.com/infraweaver-io/infraweaver-action/commit/11dbe3648c39b7389c4cca1f6df2e23fa08748e7))
+
 ## [0.3.5](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.4...v0.3.5) (2026-09-05)
 
 
