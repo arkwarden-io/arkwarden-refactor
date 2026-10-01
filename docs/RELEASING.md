@@ -13,7 +13,9 @@ Three gated stages on every push to `main`:
    `release-please--branches--main--components--infraweaver`). Merging that PR
    cuts the tag and the GitHub Release. The commit TYPE derives the version;
    never hand-edit `version`, `CHANGELOG.md` or `.release-please-manifest.json`.
-2. **verify** — re-runs the full test.yml gate set at the released SHA.
+2. **verify** — asserts the tag matches `package.json`. The tests are not
+   re-run here: merging the release PR is a push to `main`, so test.yml already
+   runs its full gate set on the released SHA.
 3. **publish** — build, SBOM (signed), npm publish via **OIDC trusted
    publishing** (no npm token exists anywhere), attach SBOM to the Release,
    move the `vN` / `vN.M` float tags consumers pin.

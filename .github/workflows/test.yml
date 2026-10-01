@@ -1,8 +1,10 @@
 name: Test
 
+# Pull requests only — never on push. A change reaches main through a reviewed PR
+# that already ran this suite, so re-running it on the merge spends Actions
+# minutes for no new signal. Release PRs are opened with a PAT, so they trigger
+# this too.
 on:
-  push:
-    branches: [main] # so the CI badge reflects main's health
   pull_request:
 
 # Least-privilege default token: this job only reads the checkout and the

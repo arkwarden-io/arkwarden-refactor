@@ -8,8 +8,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // The agent integration matrices are secret- and LLM-budget-dependent, so the
 // full set runs via `pnpm runtest`, not on every PR. A security-focused subset
-// is restored to CI in .github/workflows/security-tests.yml (manual dispatch +
-// push to main).
+// is restored to CI in .github/workflows/security-tests.yml (pull requests +
+// manual dispatch).
 //
 // Two invariants this file guards (both network-free, so they gate every PR):
 //   1. Test names are unique across the crossagent/, agnostic/, and adhoc/ dirs,

@@ -20,22 +20,22 @@ name: Security tests
 # (e.g. anthropic/claude-haiku-4-5 + ANTHROPIC_API_KEY) for reliability.
 #
 # They run only:
-#   • on demand (workflow_dispatch) — e.g. to verify a branch before you merge, and
-#   • automatically on push to main — a regression gate on the protected branch.
-# The hermetic, secret-free unit suite still gates every PR (test.yml).
+#   • on every pull request — except Dependabot's, which get no repository
+#     secrets (TEST_REPO_TOKEN), so the jobs could only fail there, and
+#   • on demand (workflow_dispatch) — e.g. to verify a branch end-to-end.
+# Never on push: a change reaches main through a PR that already ran them.
 
 on:
   workflow_dispatch: # manual run — use this to verify a branch end-to-end
-  push:
-    branches: [main] # regression gate on the protected branch
+  pull_request:
 
 permissions:
   contents: read # only for this repo's checkout step; fixture auth uses GH_TOKEN below
   packages: read # install @infraweaver-io/* from GitHub Packages
 
-# A newer push to main (or re-dispatch) supersedes an in-flight security run;
-# cancel the stale one. The newest run always completes, so the regression gate
-# still covers the latest commit on the protected branch.
+# A newer push to the same PR (or re-dispatch) supersedes an in-flight security
+# run; cancel the stale one. The newest run always completes, so the gate still
+# covers the PR's latest commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -50,6 +50,7 @@ env:
 jobs:
   sandbox-isolation:
     # Cross-agent sandbox-isolation core, run on the opencode runner.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -114,6 +115,7 @@ jobs:
   push-protection:
     # Push / branch-protection enforcement. Tagged "agnostic" in the harness, so
     # `pnpm runtest <test>` (no agent arg) runs them on the opencode runner.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
