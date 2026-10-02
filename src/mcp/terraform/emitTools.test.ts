@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildLocalContext } from "#app/mcp/localServer";
+import { gitBlobId } from "#app/mcp/terraform/emittedArtefacts";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { verifyBytes } from "#app/mcp/terraform/signing";
 import { TerraformEmitEvidenceTool } from "#app/mcp/terraform/tools/emitEvidence";
@@ -62,6 +63,19 @@ describe("terraform_emit_evidence (signing integration)", () => {
     expect(verifyBytes(bytes, sig, key.publicPem)).toBe(true);
     // tamper → fails (what verify-evidence would report as FAILED).
     expect(verifyBytes(Buffer.concat([bytes, Buffer.from(" ")]), sig, key.publicPem)).toBe(false);
+  });
+
+  it("records the bundle and its signature as written, for the push guardrail", async () => {
+    vi.stubEnv("INFRAWEAVER_SIGNING_KEY", freshKey().b64);
+    const cwd = workspace();
+    const ctx = buildLocalContext({ cwd });
+    await (TerraformEmitEvidenceTool(ctx) as unknown as ExecutableTool).execute({});
+
+    const bundlePath = join(cwd, "compliance", "infraweaver-evidence.json");
+    const recorded = scanSessionOf(ctx.toolState).emittedArtefacts ?? {};
+    for (const path of [bundlePath, `${bundlePath}.sig`]) {
+      expect(recorded[resolve(path)]).toEqual([gitBlobId(readFileSync(path, "utf8"))]);
+    }
   });
 
   it("without a key: explicit signature null and no .sig beside the bundle", async () => {

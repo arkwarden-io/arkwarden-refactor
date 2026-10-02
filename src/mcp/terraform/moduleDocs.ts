@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "#app/brand";
 import type { ModuleInterface } from "#app/mcp/modules";
+import { tableCell } from "#app/utils/markdownTable";
 import packageJson from "#package.json" with { type: "json" };
 
 export type ModuleDocsVerdict =
@@ -41,11 +42,7 @@ const VERDICT_CLAIM: Record<ModuleDocsVerdict, string> = {
 };
 
 function escapeCell(text: string | null): string {
-  if (!text) return "";
-  return text
-    .replaceAll("|", "\\|")
-    .replaceAll(/\s*\n\s*/g, " ")
-    .trim();
+  return text ? tableCell(text) : "";
 }
 
 function moduleName(moduleDir: string): string {

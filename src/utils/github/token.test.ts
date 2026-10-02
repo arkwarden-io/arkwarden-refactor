@@ -189,9 +189,9 @@ describe("resolveTokens with acquired installation tokens", () => {
     const tokensRevoked = fetchMock.mock.calls.map(
       (call) => (call[1] as RequestInit).headers as Record<string, string>,
     );
-    expect(tokensRevoked.map((h) => h.Authorization).sort()).toEqual([
-      "Bearer git-token",
-      "Bearer mcp-token",
+    expect(tokensRevoked.map((h) => h.authorization).sort()).toEqual([
+      "token git-token",
+      "token mcp-token",
     ]);
     expect(removeSignalHandlerMock).toHaveBeenCalledTimes(1);
     expect(() => token.getGitHubInstallationToken()).toThrow(/tokens not set/);
@@ -264,7 +264,7 @@ describe("resolveTokens — mid-run re-minting (#891/#972)", () => {
     const revoked = fetchMock.mock.calls.map(
       (c) => (c[1] as RequestInit).headers as Record<string, string>,
     );
-    expect(revoked.some((h) => h.Authorization === "Bearer git-token")).toBe(true);
+    expect(revoked.some((h) => h.authorization === "token git-token")).toBe(true);
 
     await ref[Symbol.asyncDispose]();
   });
@@ -365,15 +365,30 @@ describe("revokeGitHubInstallationToken", () => {
     const { revokeGitHubInstallationToken } = await loadToken();
     await revokeGitHubInstallationToken("revoke-me");
 
-    expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/installation/token", {
-      method: "DELETE",
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: "Bearer revoke-me",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      signal: expect.any(AbortSignal),
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.github.com/installation/token",
+      expect.objectContaining({
+        method: "DELETE",
+        headers: expect.objectContaining({ authorization: "token revoke-me" }),
+        signal: expect.any(AbortSignal),
+      }),
+    );
+  });
+
+  it("reports a non-2xx revocation as a failure, not a success", async () => {
+    const { revokeGitHubInstallationToken } = await loadToken();
+    const { log } = await import("#app/utils/cli");
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: "Bad credentials" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    await expect(revokeGitHubInstallationToken("revoke-me")).resolves.toBeUndefined();
+    expect(info).toHaveBeenCalledWith(
+      expect.stringContaining("Failed to revoke installation token"),
+    );
   });
 
   it("honors GITHUB_API_URL for GitHub Enterprise Server", async () => {

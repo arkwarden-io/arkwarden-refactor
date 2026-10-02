@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,19 +19,29 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 // fast and deterministic (no `terraform init` network/provider dependency). The
 // structural equivalence logic under test is independent of these — they only
 // affect the `validate_passed`/`fmt_clean` fields, which these tests don't
-// assert — except the one that sets `validateStub.outcome`.
-const validateStub = vi.hoisted(() => ({ outcome: null as unknown }));
+// assert — except the ones that set `validateStub`.
+const validateStub = vi.hoisted(() => ({
+  outcome: null as unknown,
+  shallow: [] as string[],
+  // what a real validate leaves in the checkout: its init output
+  writes: null as ((cwd: string) => void) | null,
+}));
 vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/scanners")>();
   return {
     ...actual,
-    scanFmt: () => ({ source: "terraform-fmt", ran: false, concerns: [] }),
-    scanValidate: () =>
-      validateStub.outcome ?? {
-        source: "terraform-validate",
-        ran: false,
-        concerns: [],
-      },
+    scanFmt: async () => ({ source: "terraform-fmt", ran: false, concerns: [] }),
+    initFailedRoots: () => validateStub.shallow,
+    scanValidate: async (cwd: string) => {
+      validateStub.writes?.(cwd);
+      return (
+        validateStub.outcome ?? {
+          source: "terraform-validate",
+          ran: false,
+          concerns: [],
+        }
+      );
+    },
   };
 });
 
@@ -47,6 +57,8 @@ const tempDirs: string[] = [];
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   validateStub.outcome = null;
+  validateStub.shallow = [];
+  validateStub.writes = null;
 });
 
 // --- tool integration (git-backed before-tree) -------------------------------
@@ -183,6 +195,79 @@ moved { from = aws_s3_bucket_policy.logs  to = module.storage.aws_s3_bucket_poli
       "`terraform validate` did not pass\n- env/dev/main.tf:9: " +
         'module "data" has source "./modules/s3", which resolves to env/dev/modules/s3',
     );
+  });
+
+  it("removes the init output its validate left, and only that", async () => {
+    // left behind, init output makes push_branch refuse the tree — live runs
+    // spent turns deleting it by hand
+    const { dir, baseSha } = makeRepo({
+      "main.tf": 'resource "aws_s3_bucket" "logs" {}\n',
+      "env/.terraform.lock.hcl": "# committed\n",
+    });
+    writeFiles(dir, { "stray/.terraform/keep": "already here" });
+    validateStub.writes = (cwd) =>
+      writeFiles(cwd, {
+        ".terraform/modules/modules.json": "{}",
+        ".terraform.lock.hcl": "# written by init\n",
+        "env/.terraform.lock.hcl": "# committed\n# plus the runner platform hash\n",
+      });
+    await (TerraformEquivalenceCheckTool(localCtx(dir, baseSha)).execute as unknown as ToolFn)({});
+
+    expect(existsSync(join(dir, ".terraform"))).toBe(false);
+    expect(existsSync(join(dir, ".terraform.lock.hcl"))).toBe(false);
+    // restored from git, so in the checkout's line endings
+    expect(readFileSync(join(dir, "env/.terraform.lock.hcl"), "utf8").trimEnd()).toBe(
+      "# committed",
+    );
+    expect(existsSync(join(dir, "stray/.terraform/keep"))).toBe(true);
+  });
+
+  it("does not count validate as passed in a root whose init failed", async () => {
+    // init failed → validate says only "Module not installed", dropped as noise,
+    // so a clean result checked nothing: the proof is incomplete, not proven
+    validateStub.outcome = { source: "terraform-validate", ran: true, concerns: [] };
+    validateStub.shallow = ["."];
+    const beforeMain = 'resource "aws_s3_bucket" "logs" {}\n';
+    const { dir, baseSha } = makeRepo({ "main.tf": beforeMain });
+    writeFiles(dir, {
+      "main.tf": `module "storage" { source = "./modules/storage" }
+moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
+`,
+      "modules/storage/main.tf": beforeMain,
+    });
+    const ctx = localCtx(dir, baseSha);
+    const out = await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+
+    expect(out.validate_passed).toBe(false);
+    expect(out.equivalent).toBe(false);
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.verdict).toBe("unverifiable");
+    expect(out.reasons).toContainEqual(
+      expect.stringContaining("`terraform init` did not complete in ."),
+    );
+  });
+
+  it("refuses a relocation whose old address is still referenced", async () => {
+    validateStub.outcome = { source: "terraform-validate", ran: true, concerns: [] };
+    const bucket = 'resource "aws_s3_bucket" "logs" {}\n';
+    const { dir, baseSha } = makeRepo({
+      "main.tf": `${bucket}output "arn" { value = aws_s3_bucket.logs.arn }\n`,
+    });
+    writeFiles(dir, {
+      "main.tf": `module "storage" { source = "./modules/storage" }
+moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
+output "arn" { value = aws_s3_bucket.logs.arn }
+`,
+      "modules/storage/main.tf": bucket,
+    });
+    const ctx = localCtx(dir, baseSha);
+    const out = await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+
+    expect(out.resource_set_equivalent).toBe(true);
+    expect(out.equivalent).toBe(false);
+    expect(out.stale_references).toEqual([
+      { file: "main.tf", line: 3, address: "aws_s3_bucket.logs" },
+    ]);
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.verdict).toBe("declined");
   });
 
   it("detects a complete relocation as structurally equivalent (resource set + moves)", async () => {

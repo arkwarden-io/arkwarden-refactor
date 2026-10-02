@@ -1,10 +1,11 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import {
   buildOscalAssessmentResults,
   DEFAULT_OSCAL_PATH,
@@ -58,7 +59,7 @@ export function TerraformEmitOscalTool(ctx: LocalToolContext) {
       });
       // the default compliance/ dir may not exist yet on a first run.
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, `${JSON.stringify(doc, null, 2)}\n`);
+      writeEmittedArtefact(ctx.toolState, target, `${JSON.stringify(doc, null, 2)}\n`);
       const result = doc["assessment-results"].results[0];
       const findings = result?.findings.length ?? 0;
       log.info(

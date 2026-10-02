@@ -19,6 +19,8 @@
  * the read-only contract — only for log readability.
  */
 
+import pc from "picocolors";
+
 export interface TaskDispatchInput {
   description?: string | undefined;
   subagent_type?: string | undefined;
@@ -168,9 +170,7 @@ export class SessionLabeler {
  * as the dormant withLogPrefix-based ones.
  */
 export function formatWithLabel(label: string, message: string): string {
-  const MAGENTA = "\x1b[35m";
-  const RESET = "\x1b[0m";
-  const colored = `${MAGENTA}[${label}]${RESET} `;
+  const colored = `${pc.magenta(`[${label}]`)} `;
   return message
     .split("\n")
     .map((line) => `${colored}${line}`)

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import { killTrackedChildren } from "@infraweaver-io/sandbox/subprocess";
@@ -383,7 +384,7 @@ async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
         console.log(
           `\n${prefix} ${decision.reason} — retrying in ${decision.backoffMs / 1000}s (retry ${attempt + 1}/${MAX_RETRIES})...\n`,
         );
-        await new Promise((r) => setTimeout(r, decision.backoffMs));
+        await sleep(decision.backoffMs);
         continue;
       }
     }

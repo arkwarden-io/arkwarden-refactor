@@ -81,9 +81,7 @@ function callsIn(file: string): Omit<LocalModuleCall, "dir" | "exists">[] {
   return parseModuleBlocks(text)
     .filter((b) => b.kind === "local")
     .map((b) => {
-      const at = text.search(
-        new RegExp(`module\\s+"${b.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`),
-      );
+      const at = text.search(new RegExp(`module\\s+"${RegExp.escape(b.name)}"`));
       return {
         file,
         line: at < 0 ? null : text.slice(0, at).split("\n").length,

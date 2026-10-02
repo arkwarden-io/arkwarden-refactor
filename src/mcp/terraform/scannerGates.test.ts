@@ -33,11 +33,7 @@ const { calls, versions } = vi.hoisted(() => ({
 
 vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
-  const record = (
-    cmd: string,
-    args: string[],
-    extraEnv?: Record<string, string>,
-  ): RunResult => {
+  const record = (cmd: string, args: string[], extraEnv?: Record<string, string>): RunResult => {
     calls.push({ cmd, args, env: extraEnv });
     if (args[0] === "--version") {
       const v = versions.get(cmd);
@@ -154,11 +150,13 @@ describe("egress denial reaches the subprocess", () => {
 
   it("passes an operator's private mirror through to the running scanner", async () => {
     versions.set("trivy", "Version: 0.69.3");
-    await runScanners(CWD, { toolsNetwork: parseToolsNetwork("deny,allow=mirror.internal.example") });
+    await runScanners(CWD, {
+      toolsNetwork: parseToolsNetwork("deny,allow=mirror.internal.example"),
+    });
     expect(scanOf("trivy")?.env?.NO_PROXY).toContain("mirror.internal.example");
   });
 
-  it("applies the overlay to tflint's --init fetch, not only its scan", () => {
+  it("applies the overlay to tflint's --init fetch, not only its scan", async () => {
     // --init is the call that actually reaches the network (ruleset plugins), so
     // denying only the scan would leave the fetch unbounded. It runs once per
     // directory and only where the repo ships a .tflint.hcl, hence the fresh dir.
@@ -166,7 +164,7 @@ describe("egress denial reaches the subprocess", () => {
     writeFileSync(join(dir, ".tflint.hcl"), 'plugin "aws" { enabled = true }\n');
     versions.set("tflint", "TFLint version 0.52.0");
 
-    scanTflint(dir, deny());
+    await scanTflint(dir, deny());
 
     const init = calls.find((c) => c.cmd === "tflint" && c.args[0] === "--init");
     expect(init, "tflint --init never ran, so this asserts nothing").toBeDefined();
@@ -251,12 +249,12 @@ describe("the network namespace reaches the subprocess", () => {
     expect(outcomes.find((o) => o.source === "tflint")?.egress_isolation).toBe("kernel");
   });
 
-  it("says partial for a tflint whose --init had to reach GitHub first", () => {
+  it("says partial for a tflint whose --init had to reach GitHub first", async () => {
     pinUserns();
     const dir = mkdtempSync(`${tmpdir()}/iw-tflint-ns-`);
     writeFileSync(join(dir, ".tflint.hcl"), 'plugin "aws" { enabled = true }\n');
 
-    const outcome = scanTflint(dir, deny());
+    const outcome = await scanTflint(dir, deny());
 
     expect(calls.find((c) => c.cmd === "tflint" && c.args[0] === "--init")).toBeDefined();
     expect(outcome.egress_isolation).toBe("partial");

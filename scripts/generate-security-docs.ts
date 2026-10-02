@@ -89,6 +89,11 @@ export function renderSecurityModelDoc(): string {
   lines.push("  - With the `docs` input enabled, the allow-list also permits documentation:");
   lines.push(`    ${globs(DOCS_ALLOWED_PATHS)}.`);
   lines.push(
+    "  - A compliance artefact `terraform_emit_evidence`, `terraform_emit_oscal` or `terraform_emit_vex`",
+    "    wrote this run (bundle, signature, attestation) is admitted only with the exact bytes the tool",
+    "    wrote; an edited artefact, or any other file beside it, is refused.",
+  );
+  lines.push(
     "- **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected.",
   );
   lines.push(

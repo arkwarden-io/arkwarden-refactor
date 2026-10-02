@@ -97,6 +97,9 @@ export interface EquivalenceResult {
   multiplicity_preserved: boolean;
   /** per-resource multiplicity drift, human-readable on both sides. */
   multiplicity_diffs: { resource: string; before: string; after: string }[];
+  /** relocations that changed the provider configuration managing the resource
+   *  (G16) — another region or account, with every argument unchanged. */
+  provider_diffs: { resource: string; before: string; after: string }[];
   /** relocations where the repetition changed LEVEL — it sat on the resource and
    * now sits on a module call, or the reverse (G15). The instance key moves to a
    * different position in the address, so the same instances live at entirely
@@ -492,6 +495,23 @@ export function computeEquivalence(
   }
   const multiplicityPreserved = multiplicityDiffs.length === 0;
 
+  // 2d. the provider configuration per pair (G16). A resource on
+  // `provider = aws.replica` moved into a module called without a `providers`
+  // map is managed by the module's default `aws` afterwards: every argument,
+  // move and planned value unchanged, and the resource in another region.
+  // Compared only where both sides were attributed (a hand-built ref has none).
+  const providerDiffs: EquivalenceResult["provider_diffs"] = [];
+  const seenProviderDiff = new Set<string>();
+  for (const p of corr.pairs) {
+    const before = p.before.provider;
+    const after = p.after.provider;
+    if (before === undefined || after === undefined || before === after) continue;
+    const id = `${p.before.key}|${before}|${after}`;
+    if (seenProviderDiff.has(id)) continue;
+    seenProviderDiff.add(id);
+    providerDiffs.push({ resource: p.before.address, before, after });
+  }
+
   // 2c. WHERE the repetition sits, not just how much of it there is (G15).
   //
   // Moving a `for_each` from the resource onto the module call that now wraps it
@@ -555,6 +575,12 @@ export function computeEquivalence(
     reasons.push(
       `instance multiplicity CHANGED for ${d.resource}: ${d.before} → ${d.after} — this adds or ` +
         `destroys instances, whatever the argument names say`,
+    );
+  for (const d of providerDiffs)
+    reasons.push(
+      `provider configuration CHANGED for ${d.resource}: ${d.before} → ${d.after} — the resource ` +
+        `would be managed through another configuration (region or account) with every argument ` +
+        `unchanged. Pass it to the module call: \`providers = { ${d.after.split(" ")[0]?.split(".")[0]} = ${d.before} }\`.`,
     );
 
   // 3. moved-block exhaustiveness. A pair whose address changed is a relocation;
@@ -639,6 +665,7 @@ export function computeEquivalence(
     !resourceSetEquivalent ||
     !argNamesEquivalent ||
     !multiplicityPreserved ||
+    providerDiffs.length > 0 ||
     !movesExhaustive ||
     illegalMoves.length > 0 ||
     relevelledUnkeyed.length > 0 ||
@@ -671,6 +698,7 @@ export function computeEquivalence(
     arg_diffs: argDiffs,
     multiplicity_preserved: multiplicityPreserved,
     multiplicity_diffs: multiplicityDiffs,
+    provider_diffs: providerDiffs,
     relevelled_repetitions: relevelled,
     unsettled_only_keyed_relevel:
       verdict === "unverifiable" && relevelledKeyedUnread.length > 0 && !otherDoubt,

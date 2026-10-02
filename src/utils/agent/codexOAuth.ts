@@ -1,5 +1,5 @@
 /**
- * Pure-stdlib (fetch + Buffer) Codex OAuth refresh + JWT exp decoding.
+ * Codex OAuth refresh (fetch) + JWT exp decoding (jose, decode-only).
  *
  * Deliberately free of node:child_process / spawn / mkdtemp: the Cloud's
  * Next.js server imports `refreshCodexAuthBody` through the
@@ -7,6 +7,8 @@
  * process-spawning half of the Codex auth plumbing has no business in a server
  * bundle. `src/utils/agent/codexHome.ts` is the in-runner consumer.
  */
+
+import { decodeJwt } from "jose";
 
 export interface CodexAuthBody {
   auth_mode: "chatgpt";
@@ -98,16 +100,14 @@ export async function refreshCodexAuthBody(body: CodexAuthBody): Promise<CodexAu
  * would just delay the inevitable 401 from OpenAI. No security boundary
  * at this decode step. */
 export function decodeJwtExpMs(token: string): number | null {
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  let payload: { exp?: unknown };
+  let exp: unknown;
   try {
-    payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8"));
+    exp = decodeJwt(token).exp;
   } catch {
     return null;
   }
-  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return null;
-  return payload.exp * 1000;
+  if (typeof exp !== "number" || !Number.isFinite(exp)) return null;
+  return exp * 1000;
 }
 
 /** parse + validate a Codex auth.json body from its JSON-string form.

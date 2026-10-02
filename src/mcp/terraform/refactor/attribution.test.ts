@@ -139,10 +139,66 @@ describe("attributeAddresses", () => {
       bySource: new Map([["git::https://h/m.git?ref=abc", ".terraform/modules/s3"]]),
       dirs: new Set([".terraform/modules/s3"]),
     };
-    const files = [{ path: "main.tf", hcl: `module "s3" { source = "git::https://h/m.git?ref=OTHER" }` }];
+    const files = [
+      { path: "main.tf", hcl: `module "s3" { source = "git::https://h/m.git?ref=OTHER" }` },
+    ];
     const { after } = attributePair([], files, fetched);
     expect(after.resources).toEqual([]);
   });
 });
 
 // --- computeEquivalence (the heart of the proof) ------------------------------
+
+describe("attributeAddresses — effective provider configuration", () => {
+  const providerOf = (files: SourceFile[]) =>
+    Object.fromEntries(attributeAddresses(files).resources.map((r) => [r.address, r.provider]));
+
+  it("resolves each resource's configuration through the calls above it", () => {
+    const files: SourceFile[] = [
+      {
+        path: "main.tf",
+        hcl: [
+          'resource "aws_s3_bucket" "home" {}',
+          'resource "aws_s3_bucket" "away" {',
+          "  provider = aws.replica",
+          "}",
+          'module "inherits" { source = "./modules/bucket" }',
+          'module "passed" {',
+          '  source = "./modules/bucket"',
+          "  providers = {",
+          "    aws = aws.replica # the module's default is the root's replica",
+          "  }",
+          "}",
+        ].join("\n"),
+      },
+      {
+        path: "modules/bucket/main.tf",
+        hcl: 'resource "aws_s3_bucket" "this" {}\nresource "aws_s3_bucket" "east" {\n  provider = aws.east\n}',
+      },
+    ];
+    expect(providerOf(files)).toEqual({
+      "aws_s3_bucket.home": "aws",
+      "aws_s3_bucket.away": "aws.replica",
+      "module.inherits.aws_s3_bucket.this": "aws",
+      // an aliased configuration is never inherited — it must be passed
+      "module.inherits.aws_s3_bucket.east": "aws.east (not passed to this module)",
+      "module.passed.aws_s3_bucket.this": "aws.replica",
+      // a call that passes a `providers` map passes ONLY what it names
+      "module.passed.aws_s3_bucket.east": "aws.east (not passed to this module)",
+    });
+  });
+
+  it("follows a configuration through a nested call", () => {
+    const files: SourceFile[] = [
+      {
+        path: "main.tf",
+        hcl: 'module "outer" {\n  source = "./modules/outer"\n  providers = { aws = aws.replica }\n}',
+      },
+      { path: "modules/outer/main.tf", hcl: 'module "inner" { source = "./inner" }' },
+      { path: "modules/outer/inner/main.tf", hcl: 'resource "aws_s3_bucket" "this" {}' },
+    ];
+    expect(providerOf(files)).toEqual({
+      "module.outer.module.inner.aws_s3_bucket.this": "aws.replica",
+    });
+  });
+});

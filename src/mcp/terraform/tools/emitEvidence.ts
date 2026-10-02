@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
@@ -7,6 +7,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import {
   buildCostStatement,
   buildEgressStatement,
@@ -147,10 +148,11 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
         const bytes = `${JSON.stringify(bundle, null, 2)}\n`;
         // the default compliance/ dir may not exist yet on a first run.
         mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, bytes);
+        writeEmittedArtefact(ctx.toolState, target, bytes);
         // detached signature over the EXACT bytes written (builder is deterministic,
         // so no canonicaliser) — verify with `infraweaver verify-evidence`.
-        if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
+        if (signingKey)
+          writeEmittedArtefact(ctx.toolState, sigPath, `${signBytes(bytes, signingKey)}\n`);
 
         // Second tier: keyless Sigstore attestation (opt-in via INFRAWEAVER_KEYLESS_SIGNING,
         // CI-only). Best-effort — a Fulcio/Rekor failure logs and leaves the evidence
@@ -174,7 +176,11 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
             });
             const sigstoreBundle = await keylessSignStatement(statement);
             keylessBundleFile = keylessBundlePath(target);
-            writeFileSync(keylessBundleFile, `${JSON.stringify(sigstoreBundle, null, 2)}\n`);
+            writeEmittedArtefact(
+              ctx.toolState,
+              keylessBundleFile,
+              `${JSON.stringify(sigstoreBundle, null, 2)}\n`,
+            );
             log.info(
               `» terraform_emit_evidence: keyless Sigstore attestation → ${keylessBundleFile}`,
             );

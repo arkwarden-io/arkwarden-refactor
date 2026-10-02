@@ -8,11 +8,14 @@
 #   @anthropic-ai/claude-code  — installs the Claude Code agent backend
 #   opencode-ai                — installs the opencode agent backend
 #   tldjs                      — refreshes its bundled public-suffix list
+#   lefthook                   — runs `lefthook install` to wire the git hooks in
+#                                lefthook.yml; a no-op under CI, never fails the install
 allowBuilds:
   esbuild: true
   "@anthropic-ai/claude-code": true
   opencode-ai: true
   tldjs: true
+  lefthook: true
 
 # Security overrides for TRANSITIVE dev-tooling deps whose parents either pin an
 # exact vulnerable version (typed-rest-client → qs@6.15.1) or whose in-range fix
@@ -47,7 +50,8 @@ overrides:
 # version: they come from our own release pipeline and restricted scope, and a
 # release exists to be consumed as soon as it is published.
 #
-# Live third-party entries: none.
+# Live third-party entries: lefthook@2.1.16 and its platform binaries (published
+# 2026-10-01, landed the same day as the git-hook tooling).
 #
 # Pruned 2026-10-01 (aged past 24h): @infraweaver-io/models@0.1.4,
 # @anthropic-ai/claude-code@2.1.266 and its platform binaries, knip@6.35.0, and
@@ -63,7 +67,19 @@ overrides:
 # Pruned 2026-08-24 (aged past 24h): fastmcp@4.16.5, @anthropic-ai/claude-code@2.1.235
 # and its platform binaries, @infraweaver-io/models@0.1.2, and the four
 # @infraweaver-io versions that change replaced.
-minimumReleaseAgeExclude: [ '@infraweaver-io/*' ]
+minimumReleaseAgeExclude:
+  - '@infraweaver-io/*'
+  - lefthook@2.1.16
+  - lefthook-darwin-arm64@2.1.16
+  - lefthook-darwin-x64@2.1.16
+  - lefthook-freebsd-arm64@2.1.16
+  - lefthook-freebsd-x64@2.1.16
+  - lefthook-linux-arm64@2.1.16
+  - lefthook-linux-x64@2.1.16
+  - lefthook-openbsd-arm64@2.1.16
+  - lefthook-openbsd-x64@2.1.16
+  - lefthook-windows-arm64@2.1.16
+  - lefthook-windows-x64@2.1.16
 
 patchedDependencies:
   '@stryker-mutator/vitest-runner@10.0.0': patches/@stryker-mutator__vitest-runner@10.0.0.patch

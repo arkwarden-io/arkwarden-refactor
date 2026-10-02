@@ -1,0 +1,42 @@
+suite: M-A
+intent: >
+  ma-04 with the collection written out: the inline bucket's for_each is the
+  literal toset(["logs", "artifacts"]) rather than a local. The repetition
+  still moves LEVEL — off the resource, onto the module call — so each
+  instance needs its own `moved {}` block, but here the keys are in the
+  configuration, so the proof can read them and confirm the blocks are
+  exhaustive. That is the difference between ma-04's `unverifiable` and this
+  fixture's `proven`, and the one case a keyed relevel lands without a plan.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/bucket
+      # a TEMPLATE: one unindexed move, which the agent must expand per key —
+      # the candidate cannot know where the repetition will end up.
+      expected_moves:
+        - { from: aws_s3_bucket.data, to: module.data.aws_s3_bucket.this }
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-missing-key
+    reason_matches: 'NO `moved \{\}` block: "artifacts"'
+    because: >
+      One per-key block written, one forgotten. The proof reads the literal
+      key set and names the instance Terraform would destroy and recreate.
+  - tree: must_reject-unkeyed-move
+    reason_matches: "(?i)repetition moved between levels.*DESTROY and RECREATE every instance"
+    because: >
+      One unindexed block for a repetition that changed level. It names a
+      source address with no instances, so every bucket would be destroyed and
+      recreated — the same refusal as ma-04's, with the keys known.
+
+oracles: [O1, O2, O5]
+
+notes: >
+  The live run against ma-04 escalated correctly (no plan without
+  credentials), and its report said it had tried inlining the for_each
+  literal to make the proof work. This fixture is that tree written down, so
+  the literal route is known to reach `proven` rather than assumed to.

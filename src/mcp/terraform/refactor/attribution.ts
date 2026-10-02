@@ -23,14 +23,15 @@
 
 import { posix } from "node:path";
 import { parseModuleBlocks } from "#app/mcp/modules";
-import type { FetchedModules } from "#app/mcp/terraform/refactor/workspace";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import {
   type Multiplicity,
   moduleCallMultiplicity,
+  moduleCallProviders,
   parseResourcesWithArgs,
   type ResourceRef,
 } from "#app/mcp/terraform/refactor/resources";
+import type { FetchedModules } from "#app/mcp/terraform/refactor/workspace";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { pushInto } from "#app/utils/collect";
 
@@ -52,6 +53,35 @@ interface ModuleCall {
   /** the CALL's own `count`/`for_each` — the outer half of the effective
    *  multiplicity chain. See [[Multiplicity]]. */
   multiplicity: Multiplicity | null;
+  /** the CALL's `providers` map, or null when it passes none — the module then
+   *  inherits the caller's default configurations. See [[parseProvider]]. */
+  providers: Map<string, string> | null;
+}
+
+/** a module's name for a provider configuration → the root's, or null when the
+ *  module cannot reach that configuration at all. */
+type ProviderScope = (local: string) => string | null;
+
+/** the scope inside a module called with `providers` (or without it). Without
+ *  the map a module inherits only the caller's DEFAULT configurations; an
+ *  aliased one must be passed explicitly. */
+function childScope(parent: ProviderScope, providers: Map<string, string> | null): ProviderScope {
+  if (providers === null) return (local) => (local.includes(".") ? null : parent(local));
+  return (local) => {
+    const passed = providers.get(local);
+    return passed === undefined ? null : parent(passed);
+  };
+}
+
+/** the configuration a resource is managed through, as the root names it. */
+function effectiveProvider(
+  r: { type: string; provider: string | null },
+  scope: ProviderScope,
+): string {
+  // a resource with no `provider` uses the default configuration of the
+  // provider its type names: `aws_s3_bucket` → `aws`
+  const local = r.provider ?? r.type.split("_")[0] ?? r.type;
+  return scope(local) ?? `${local} (not passed to this module)`;
 }
 
 /** one `.tf` file, parsed once — everything the attribution walk needs. */
@@ -73,6 +103,7 @@ function parseTree(
   for (const f of files) {
     const dir = posix.dirname(f.path);
     const callMultiplicity = moduleCallMultiplicity(f.hcl);
+    const callProviders = moduleCallProviders(f.hcl);
     const calls: ModuleCall[] = [];
     for (const block of parseModuleBlocks(f.hcl)) {
       const targetDir =
@@ -86,6 +117,7 @@ function parseTree(
         dir: targetDir,
         callName: block.name,
         multiplicity: callMultiplicity.get(block.name) ?? null,
+        providers: callProviders.get(block.name) ?? null,
       });
     }
     const parsed: ParsedFile = {
@@ -189,6 +221,7 @@ export function attributeAddresses(
     prefix: string,
     chain: Multiplicity[],
     path: string[],
+    scope: ProviderScope,
   ): void => {
     if (path.includes(dir)) {
       ambiguous.add(`${root}: module call cycle ${[...path, dir].join(" -> ")}`);
@@ -216,6 +249,7 @@ export function attributeAddresses(
           multiplicity: r.multiplicity
             ? [...chain, { ...r.multiplicity, at: "resource" as const }]
             : chain,
+          provider: effectiveProvider(r, scope),
         });
       }
       for (const mv of p.moved) {
@@ -232,12 +266,14 @@ export function attributeAddresses(
           `${prefix}module.${c.callName}.`,
           c.multiplicity ? [...chain, { ...c.multiplicity, at: "module" as const }] : chain,
           [...path, dir],
+          childScope(scope, c.providers),
         );
       }
     }
   };
 
-  for (const root of roots) visit(root, root, "", [], []);
+  // at a root every configuration is its own name
+  for (const root of roots) visit(root, root, "", [], [], (local) => local);
 
   const uninstantiated = [...byDir.keys()].filter((d) => !reached.has(d)).sort();
   return { resources, ambiguous: [...ambiguous].sort(), roots, moved, uninstantiated };
@@ -279,9 +315,7 @@ export function attributePair(
     const present = new Set(files.map((f) => f.path));
     return [...files, ...fetched.files.filter((f) => !present.has(f.path))];
   };
-  const opts = fetched
-    ? { moduleDirs, fetchedBySource: fetched.bySource }
-    : { moduleDirs };
+  const opts = fetched ? { moduleDirs, fetchedBySource: fetched.bySource } : { moduleDirs };
   return {
     before: attributeAddresses(withFetched(beforeFiles), opts),
     after: attributeAddresses(withFetched(afterFiles), opts),

@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { $ } from "@infraweaver-io/sandbox/shell";
 import { log } from "#app/utils/cli";
+import { parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
  * Deterministic change-impact leads for Terraform review.
@@ -143,34 +144,25 @@ export function extractTerraformAtoms(files: ChangedFile[]): {
     if (!file.patch) continue;
     // only Terraform declarations matter here.
     if (!/\.(tf|tfvars)$/.test(file.filename)) continue;
-    let oldLine = 0;
-    let newLine = 0;
-    for (const patchLine of file.patch.split("\n")) {
-      const hunk = patchLine.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-      if (hunk) {
-        oldLine = Number.parseInt(hunk[1] ?? "0", 10);
-        newLine = Number.parseInt(hunk[2] ?? "0", 10);
-        continue;
-      }
-      if (patchLine.startsWith("+")) {
-        const decl = declarationOf(patchLine.slice(1));
-        const where: ChangeLocation = { path: file.filename, line: newLine, kind: "added" };
-        addedLines.add(locationKey(file.filename, newLine));
+    for (const patchLine of parseDiffLines(file.patch)) {
+      if (patchLine.kind === "add") {
+        const decl = declarationOf(patchLine.text);
+        const where: ChangeLocation = {
+          path: file.filename,
+          line: patchLine.newLine,
+          kind: "added",
+        };
+        addedLines.add(locationKey(file.filename, patchLine.newLine));
         if (decl && !byRef.has(decl.ref)) byRef.set(decl.ref, { ...decl, where });
-        newLine++;
-      } else if (patchLine.startsWith("-")) {
-        const decl = declarationOf(patchLine.slice(1));
+      } else if (patchLine.kind === "remove") {
+        const decl = declarationOf(patchLine.text);
         const oldPath = file.previous_filename ?? file.filename;
         if (decl && !byRef.has(decl.ref)) {
           byRef.set(decl.ref, {
             ...decl,
-            where: { path: oldPath, line: oldLine, kind: "removed" },
+            where: { path: oldPath, line: patchLine.oldLine, kind: "removed" },
           });
         }
-        oldLine++;
-      } else if (!patchLine.startsWith("\\")) {
-        oldLine++;
-        newLine++;
       }
     }
   }

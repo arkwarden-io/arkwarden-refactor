@@ -1,14 +1,15 @@
-import { createSign } from "node:crypto";
 import { rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as core from "@actions/core";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { retry } from "@infraweaver-io/core/retry";
+import { createAppAuth } from "@octokit/auth-app";
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
 import { DOC_LINKS, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
 import { apiFetch } from "#app/utils/cloud/apiFetch";
 import { cloudOidcAudience } from "#app/utils/cloud/apiUrl";
+import { DEFAULT_CLOUD_TIMEOUT_MS } from "#app/utils/cloud/cloudFetchCore";
 
 function isObject(value: unknown) {
   return typeof value === "object" && value !== null;
@@ -30,37 +31,6 @@ interface InstallationToken {
   ref: string;
   runner_environment: string;
   owner?: string;
-}
-
-interface GitHubAppConfig {
-  appId: string;
-  privateKey: string;
-  repoOwner: string;
-  repoName: string;
-}
-
-interface Installation {
-  id: number;
-  account: {
-    login: string;
-    type: string;
-  };
-}
-
-interface Repository {
-  owner: {
-    login: string;
-  };
-  name: string;
-}
-
-interface InstallationTokenResponse {
-  token: string;
-  expires_at: string;
-}
-
-interface RepositoriesResponse {
-  repositories: Repository[];
 }
 
 function isOIDCAvailable(): boolean {
@@ -176,11 +146,8 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
   }
   const reposParam = repos.length ? `?repos=${repos.join(",")}` : "";
 
-  const timeoutMs = 30000;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
   try {
+    // no `signal`: apiFetch applies the cloud transport's default timeout
     const tokenResponse = await apiFetch({
       path: `/api/github/installation-token${reposParam}`,
       method: "POST",
@@ -189,10 +156,7 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
         "Content-Type": "application/json",
       },
       body: opts?.permissions ? JSON.stringify({ permissions: opts.permissions }) : undefined,
-      signal: controller.signal,
     });
-
-    clearTimeout(timeoutId);
 
     if (!tokenResponse.ok) {
       // prefer the server-side `error` field — it's the single source of
@@ -216,82 +180,23 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
     const tokenData = (await tokenResponse.json()) as InstallationToken;
     return tokenData.token;
   } catch (error) {
-    clearTimeout(timeoutId);
-
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new Error(`Token exchange timed out after ${timeoutMs}ms`);
+    // the default timeout's AbortSignal.timeout() rejects with a TimeoutError;
+    // the message carries "timed out" so acquireNewToken's retry policy matches it
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new Error(`Token exchange timed out after ${DEFAULT_CLOUD_TIMEOUT_MS}ms`);
     }
     throw error;
   }
 }
 
-const base64UrlEncode = (str: string): string => {
-  return Buffer.from(str)
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=/g, "");
-};
-
-const generateJWT = (appId: string, privateKey: string): string => {
-  const now = Math.floor(Date.now() / 1000);
-  const payload = {
-    iat: now - 60,
-    exp: now + 5 * 60,
-    iss: appId,
-  };
-
-  const header = {
-    alg: "RS256",
-    typ: "JWT",
-  };
-
-  const encodedHeader = base64UrlEncode(JSON.stringify(header));
-  const encodedPayload = base64UrlEncode(JSON.stringify(payload));
-  const signaturePart = `${encodedHeader}.${encodedPayload}`;
-
-  const signature = createSign("RSA-SHA256")
-    .update(signaturePart)
-    .sign(privateKey, "base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=/g, "");
-
-  return `${signaturePart}.${signature}`;
-};
-
-const githubRequest = async <T>(
-  path: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: string;
-  } = {},
-): Promise<T> => {
-  const { method = "GET", headers = {}, body } = options;
-
-  const url = `https://api.github.com${path}`;
-  const requestHeaders = {
-    Accept: "application/vnd.github.v3+json",
-    "User-Agent": `${PRODUCT_NAME}-Installation-Token-Generator/1.0`,
-    ...headers,
-  };
-
-  const response = await fetch(url, {
-    method,
-    headers: requestHeaders,
-    ...(body && { body }),
-    signal: AbortSignal.timeout(30_000),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `GitHub API request failed: ${response.status} ${response.statusText}\n${errorText}`,
-    );
-  }
-
-  return response.json() as T;
+// the local-dev App path talks to api.github.com directly; bound every request
+// the way the cloud transport bounds its own.
+const appRequestDefaults = {
+  userAgent: `${PRODUCT_NAME}-Installation-Token-Generator/1.0`,
+  request: {
+    fetch: (url: string, init: RequestInit) =>
+      fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }),
+  },
 };
 
 const checkRepositoryAccess = async (
@@ -300,13 +205,13 @@ const checkRepositoryAccess = async (
   repoName: string,
 ): Promise<boolean> => {
   try {
-    const response = await githubRequest<RepositoriesResponse>("/installation/repositories", {
-      headers: { Authorization: `token ${token}` },
-    });
+    const { data } = await new Octokit({ ...appRequestDefaults, auth: token }).request(
+      "GET /installation/repositories",
+    );
 
     const ownerLower = repoOwner.toLowerCase();
     const nameLower = repoName.toLowerCase();
-    return response.repositories.some(
+    return data.repositories.some(
       (repo) =>
         repo.owner.login.toLowerCase() === ownerLower && repo.name.toLowerCase() === nameLower,
     );
@@ -316,31 +221,18 @@ const checkRepositoryAccess = async (
 };
 
 const createInstallationToken = async (
-  jwt: string,
+  app: Octokit,
   installationId: number,
   permissions?: GitHubAppPermissions,
 ): Promise<string> => {
-  const requestOpts: {
-    method: string;
-    headers: Record<string, string>;
-    body?: string;
-  } = {
-    method: "POST",
-    headers: { Authorization: `Bearer ${jwt}` },
+  const { token } = (await app.auth({ type: "installation", installationId, permissions })) as {
+    token: string;
   };
-  if (permissions) {
-    requestOpts.body = JSON.stringify({ permissions });
-  }
-  const response = await githubRequest<InstallationTokenResponse>(
-    `/app/installations/${installationId}/access_tokens`,
-    requestOpts,
-  );
-
-  return response.token;
+  return token;
 };
 
 const findInstallationId = async (
-  jwt: string,
+  app: Octokit,
   repoOwner: string,
   repoName: string,
 ): Promise<number> => {
@@ -352,10 +244,10 @@ const findInstallationId = async (
   // repo, and the loop's per-installation errors are what produce the useful
   // diagnosis in that case.
   try {
-    const direct = await githubRequest<{ id: number }>(
-      `/repos/${repoOwner}/${repoName}/installation`,
-      { headers: { Authorization: `Bearer ${jwt}` } },
-    );
+    const { data: direct } = await app.request("GET /repos/{owner}/{repo}/installation", {
+      owner: repoOwner,
+      repo: repoName,
+    });
     if (Number.isInteger(direct?.id)) return direct.id;
   } catch {
     // Not installed on this repo, or the endpoint is unavailable — fall through
@@ -363,9 +255,7 @@ const findInstallationId = async (
     // selection includes it and which produces the better error message.
   }
 
-  const installations = await githubRequest<Installation[]>("/app/installations", {
-    headers: { Authorization: `Bearer ${jwt}` },
-  });
+  const { data: installations } = await app.request("GET /app/installations");
 
   // Probing each installation is best-effort — one that legitimately can't mint a
   // token (suspended, revoked) must not abort the search. But swallowing the error
@@ -376,7 +266,7 @@ const findInstallationId = async (
   let lastError: unknown;
   for (const installation of installations) {
     try {
-      const tempToken = await createInstallationToken(jwt, installation.id);
+      const tempToken = await createInstallationToken(app, installation.id);
       const hasAccess = await checkRepositoryAccess(tempToken, repoOwner, repoName);
 
       if (hasAccess) {
@@ -407,16 +297,18 @@ async function acquireTokenViaGitHubApp(opts?: AcquireTokenOptions): Promise<str
 
   const repoContext = parseRepoContext();
 
-  const config: GitHubAppConfig = {
-    appId: process.env.GITHUB_APP_ID,
-    privateKey: process.env.GITHUB_PRIVATE_KEY.replace(/\\n/g, "\n"),
-    repoOwner: repoContext.owner,
-    repoName: repoContext.name,
-  };
-
-  const jwt = generateJWT(config.appId, config.privateKey);
-  const installationId = await findInstallationId(jwt, config.repoOwner, config.repoName);
-  return await createInstallationToken(jwt, installationId, opts?.permissions);
+  // createAppAuth signs the App JWT for the /app/* and /repos/{owner}/{repo}/installation
+  // routes and mints installation tokens through `app.auth()`.
+  const app = new Octokit({
+    ...appRequestDefaults,
+    authStrategy: createAppAuth,
+    auth: {
+      appId: process.env.GITHUB_APP_ID,
+      privateKey: process.env.GITHUB_PRIVATE_KEY.replace(/\\n/g, "\n"),
+    },
+  });
+  const installationId = await findInstallationId(app, repoContext.owner, repoContext.name);
+  return await createInstallationToken(app, installationId, opts?.permissions);
 }
 
 /**

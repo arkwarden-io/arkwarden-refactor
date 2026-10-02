@@ -13,6 +13,7 @@ import { getTempDir } from "#app/utils/env";
 import { resolveBodyAssets } from "#app/utils/github/body";
 import { stripExistingFooter } from "#app/utils/github/buildInfraweaverFooter";
 import { log } from "#app/utils/log";
+import { type HunkHeader, parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
  * A GraphQL review-thread fetch worth retrying: an HTTP 5xx / network blip
@@ -24,7 +25,7 @@ import { log } from "#app/utils/log";
  */
 export function isTransientGraphqlError(error: unknown): boolean {
   if (isTransientServerError(error)) return true;
-  const msg = error instanceof Error ? error.message : String(error);
+  const msg = errorMessage(error);
   return /something went wrong while executing your query/i.test(msg);
 }
 
@@ -296,62 +297,26 @@ function extractCommentedLines(
   endLine: number | null,
   side: "LEFT" | "RIGHT",
 ): string {
-  const lines = diffHunk.split("\n");
-  if (lines.length <= 1) return diffHunk;
-
-  const header = lines[0] ?? "";
-  const contentLines = lines.slice(1);
-
-  // parse header: @@ -old_start,old_count +new_start,new_count @@
-  const headerMatch = header.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-  if (!headerMatch) return diffHunk;
-
-  // destructure with defaults instead of `!` — the two `(\d+)` groups are required,
-  // so the defaults never apply; this carries the non-null in the binding, not an assertion.
-  const [, oldStr = "", newStr = ""] = headerMatch;
-  const hunkOldStart = parseInt(oldStr, 10);
-  const hunkNewStart = parseInt(newStr, 10);
+  const [first, ...rest] = parseDiffLines(diffHunk);
+  if (rest.length === 0 || first?.kind !== "hunk") return diffHunk;
+  const header = first.raw;
 
   // LEFT = old file (deletions), RIGHT = new file (additions)
-  const hunkStart = side === "LEFT" ? hunkOldStart : hunkNewStart;
+  const hunkStart = side === "LEFT" ? first.header.oldStart : first.header.newStart;
   const commentStart = startLine ?? endLine ?? hunkStart;
   const commentEnd = endLine ?? commentStart;
 
-  // walk through diff lines, tracking line numbers for both old and new files
+  // number each diff line on the commented side only
   // - lines: old file only (LEFT)
   // + lines: new file only (RIGHT)
   // context lines: both files
-  type DiffLine = { text: string; lineNum: number | null };
-  const diffLines: DiffLine[] = [];
-  let oldLineNum = hunkOldStart;
-  let newLineNum = hunkNewStart;
-
-  for (const line of contentLines) {
-    const prefix = line[0];
-    if (prefix === "-") {
-      // deletion - only has old line number
-      diffLines.push({
-        text: line,
-        lineNum: side === "LEFT" ? oldLineNum : null,
-      });
-      oldLineNum++;
-    } else if (prefix === "+") {
-      // addition - only has new line number
-      diffLines.push({
-        text: line,
-        lineNum: side === "RIGHT" ? newLineNum : null,
-      });
-      newLineNum++;
-    } else {
-      // context - has both line numbers
-      diffLines.push({
-        text: line,
-        lineNum: side === "LEFT" ? oldLineNum : newLineNum,
-      });
-      oldLineNum++;
-      newLineNum++;
-    }
-  }
+  const diffLines = rest.map((line) => {
+    let lineNum: number | null = null;
+    if (line.kind === "remove") lineNum = side === "LEFT" ? line.oldLine : null;
+    else if (line.kind === "add") lineNum = side === "RIGHT" ? line.newLine : null;
+    else if (line.kind === "context") lineNum = side === "LEFT" ? line.oldLine : line.newLine;
+    return { text: line.raw, lineNum };
+  });
 
   // find lines for comment range with context
   const targetStart = commentStart - CONTEXT_PADDING;
@@ -380,44 +345,26 @@ function extractCommentedLines(
 }
 
 // parsed hunk from a unified diff
-export type ParsedHunk = {
+export type ParsedHunk = HunkHeader & {
   header: string;
-  oldStart: number;
-  oldCount: number;
-  newStart: number;
-  newCount: number;
   content: string[];
 };
 
 // parse a full file patch into individual hunks
 export function parseFilePatches(patch: string): ParsedHunk[] {
   const hunks: ParsedHunk[] = [];
-  const lines = patch.split("\n");
-
   let currentHunk: ParsedHunk | null = null;
 
-  for (const line of lines) {
-    // anchor to line start (mirrors commentableLinesForFile's `^@@`): an added,
-    // removed, or context line whose TEXT contains a hunk-header-shaped substring
-    // (e.g. `+  log.info("@@ -1,2 +3,4 @@")`) must not be mistaken for a real hunk
-    // boundary — that would mis-key downstream overlap math and show wrong context.
-    const hunkMatch = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
-    if (hunkMatch) {
+  // the hunk-header match is anchored to line start: an added, removed, or context
+  // line whose TEXT contains a hunk-header-shaped substring must not be mistaken for
+  // a real hunk boundary — that would mis-key downstream overlap math and show wrong
+  // context.
+  for (const line of parseDiffLines(patch)) {
+    if (line.kind === "hunk") {
       if (currentHunk) hunks.push(currentHunk);
-      // destructure with defaults — `oldS`/`newS` are required `(\d+)` groups (the
-      // "" default never applies); `oldC`/`newC` are the optional counts, defaulting to
-      // "1" exactly as the prior `?? "1"` did.
-      const [, oldS = "", oldC = "1", newS = "", newC = "1"] = hunkMatch;
-      currentHunk = {
-        header: line,
-        oldStart: parseInt(oldS, 10),
-        oldCount: parseInt(oldC, 10),
-        newStart: parseInt(newS, 10),
-        newCount: parseInt(newC, 10),
-        content: [],
-      };
+      currentHunk = { ...line.header, header: line.raw, content: [] };
     } else if (currentHunk) {
-      currentHunk.content.push(line);
+      currentHunk.content.push(line.raw);
     }
   }
   if (currentHunk) hunks.push(currentHunk);
@@ -1099,13 +1046,12 @@ export function ResolveReviewThreadTool(ctx: GitHubToolContext) {
         };
       } catch (error) {
         // handle common error cases gracefully
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        const isResolved =
-          errorMessage.includes("already resolved") || errorMessage.includes("isResolved");
+        const msg = errorMessage(error);
+        const isResolved = msg.includes("already resolved") || msg.includes("isResolved");
 
         const message = isResolved
           ? `thread ${params.thread_id} was already resolved`
-          : `failed to resolve thread ${params.thread_id}: ${errorMessage}`;
+          : `failed to resolve thread ${params.thread_id}: ${msg}`;
         log.info(message);
 
         return {

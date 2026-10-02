@@ -47,6 +47,68 @@ export interface ResourceRef {
    * single instance. See [[Multiplicity]] — this is deliberately NOT folded into
    * `argNames`, because a correct extraction MOVES it onto the module call. */
   multiplicity: Multiplicity[];
+  /** the provider configuration that manages the resource, as the ROOT names it
+   *  (`aws`, `aws.replica`): the resource's own `provider` meta-argument, or the
+   *  default for its type, resolved through every module call's `providers`
+   *  map. Absent on a hand-built ref, which is not compared. See
+   *  [[moduleCallProviders]]. */
+  provider?: string;
+}
+
+// --- provider configuration (G16) -------------------------------------------
+
+/**
+ * Which provider configuration a resource is managed through is not an
+ * argument, and a refactor can change it without touching one. A resource
+ * pinned to `provider = aws.replica` (another region) moved into a module whose
+ * call passes no `providers` map is managed by the module's DEFAULT `aws` after
+ * the move: same arguments, same moves, same configuration — and a different
+ * region. Validate accepts it, and a plan without refresh shows a no-op.
+ *
+ * So, like multiplicity, the invariant is the EFFECTIVE value: the root's name
+ * for the configuration, resolved through each module call on the way down.
+ */
+function parseProvider(body: string): string | null {
+  const found = topLevelAssignments(body).find((a) => a.name === "provider");
+  return found ? stripTrailingComment(found.value).trim() : null;
+}
+
+/** `module "<name>" { … }` call name → its `providers` map (the module's name
+ *  for a configuration → the caller's), or null when the call passes none and
+ *  the module inherits the caller's default configurations. */
+export function moduleCallProviders(hcl: string): Map<string, Map<string, string> | null> {
+  const out = new Map<string, Map<string, string> | null>();
+  const re = /(?:^|\n)\s*module\s+"([^"]+)"\s*\{/g;
+  let m: RegExpExecArray | null;
+  // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
+  while ((m = re.exec(hcl)) !== null) {
+    const name = m[1];
+    if (name === undefined) continue;
+    const braceStart = hcl.indexOf("{", m.index);
+    if (braceStart === -1) break;
+    const body = matchBraceBody(hcl, braceStart);
+    if (!body) break;
+    re.lastIndex = body.end + 1;
+    // the whole value: a `providers` map usually spans lines, and
+    // `topLevelAssignments` keeps only the first
+    const providers = topLevelEntries(body.text).find(
+      (e) => e.kind === "attr" && e.name === "providers",
+    );
+    if (!providers?.value) {
+      out.set(name, null);
+      continue;
+    }
+    const map = new Map<string, string>();
+    for (const e of providers.value
+      .replace(/(?:#|\/\/)[^\n]*/g, "")
+      .matchAll(
+        /([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?)\s*=\s*([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?)/g,
+      )) {
+      if (e[1] && e[2]) map.set(e[1], e[2]);
+    }
+    out.set(name, map);
+  }
+  return out;
 }
 
 // --- instance multiplicity (G4) ----------------------------------------------
@@ -389,14 +451,19 @@ function topLevelArgNames(body: string): string[] {
  * brace matching here is string/comment/heredoc-aware, which is the whole
  * difference between reading a `}` in a comment as a block end and not.
  */
-export function parseResourcesWithArgs(
-  hcl: string,
-): { type: string; name: string; argNames: string[]; multiplicity: Multiplicity | null }[] {
+export function parseResourcesWithArgs(hcl: string): {
+  type: string;
+  name: string;
+  argNames: string[];
+  multiplicity: Multiplicity | null;
+  provider: string | null;
+}[] {
   const out: {
     type: string;
     name: string;
     argNames: string[];
     multiplicity: Multiplicity | null;
+    provider: string | null;
   }[] = [];
   const re = /(?:^|\n)\s*resource\s+"([^"]+)"\s+"([^"]+)"\s*\{/g;
   let m: RegExpExecArray | null;
@@ -413,6 +480,7 @@ export function parseResourcesWithArgs(
       name,
       argNames: topLevelArgNames(body.text),
       multiplicity: parseMultiplicity(body.text),
+      provider: parseProvider(body.text),
     });
   }
   return out;

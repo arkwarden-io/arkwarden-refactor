@@ -19,7 +19,7 @@ import {
 import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPairs";
 import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { runTf } from "#app/mcp/terraform/subprocess";
+import { runTfAsync } from "#app/mcp/terraform/subprocess";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -66,13 +66,13 @@ interface RootPlanOutcome {
  * throws on that deliberately) yields no pairs, and the proof degrades to the
  * keys-free floor it always had.
  */
-function capturePlanPairs(
+async function capturePlanPairs(
   absDir: string,
   planFile: string,
   creds: Record<string, string>,
-): PairAnalysis | undefined {
+): Promise<PairAnalysis | undefined> {
   try {
-    const shown = runTf(["show", "-json", planFile], absDir, creds);
+    const shown = await runTfAsync(["show", "-json", planFile], absDir, creds);
     if (shown.status !== 0 || !shown.stdout.trim()) return undefined;
     return analysePlanPairs(parseTerraformPlanFile(shown.stdout).resourceChanges);
   } catch {
@@ -85,14 +85,14 @@ function capturePlanPairs(
 
 /** init + plan (+ a stability re-plan + a human-readable plan) in a SINGLE root.
  * Used by terraform_plan once per discovered root. */
-function planOneRoot(
+async function planOneRoot(
   absDir: string,
   creds: Record<string, string>,
   tmpdir?: string,
-): RootPlanOutcome {
+): Promise<RootPlanOutcome> {
   // `terraform` when installed, else `tofu` (identical plan CLI, resolved by
-  // runTf) — an OpenTofu-only runner keeps the plan gate instead of skipping it.
-  const init = runTf(["init", "-input=false", "-no-color"], absDir, creds);
+  // runTfAsync) — an OpenTofu-only runner keeps the plan gate instead of skipping it.
+  const init = await runTfAsync(["init", "-input=false", "-no-color"], absDir, creds);
   if (init.missing) return { ran: false, skipReason: "terraform (or tofu) not installed" };
   if (init.status !== 0) {
     return {
@@ -106,7 +106,7 @@ function planOneRoot(
   // and a stray one left by a crash would land in the customer's diff. Absent a
   // tmpdir (a caller that did not supply one) the pairing is simply skipped.
   const planFile = tmpdir ? join(tmpdir, `plan-${process.pid}-${planFileSeq++}.tfplan`) : undefined;
-  const plan = runTf(
+  const plan = await runTfAsync(
     planFile ? [...PLAN_JSON_ARGS, `-out=${planFile}`] : PLAN_JSON_ARGS,
     absDir,
     creds,
@@ -118,7 +118,7 @@ function planOneRoot(
       skipReason: `terraform plan failed: ${plan.stderr.trim().slice(0, 200) || "unknown error"}`,
     };
   }
-  const pairs = planFile ? capturePlanPairs(absDir, planFile, creds) : undefined;
+  const pairs = planFile ? await capturePlanPairs(absDir, planFile, creds) : undefined;
   const summary = parseTerraformPlanJson(plan.stdout);
   const hasChanges =
     summary.add + summary.change + summary.destroy > 0 || summary.changed.length > 0;
@@ -127,7 +127,7 @@ function planOneRoot(
   let stable = true;
   let stabilityReason: string | undefined;
   if (hasChanges) {
-    const plan2 = runTf(PLAN_JSON_ARGS, absDir, creds);
+    const plan2 = await runTfAsync(PLAN_JSON_ARGS, absDir, creds);
     if (plan2.status === 0) {
       const s = comparePlanStability(summary, parseTerraformPlanJson(plan2.stdout));
       stable = s.stable;
@@ -137,7 +137,11 @@ function planOneRoot(
   // human-readable plan for the PR <details> block (separate non-json run).
   let planText: string | undefined;
   if (hasChanges) {
-    const readable = runTf(["plan", "-input=false", "-no-color", "-lock=false"], absDir, creds);
+    const readable = await runTfAsync(
+      ["plan", "-input=false", "-no-color", "-lock=false"],
+      absDir,
+      creds,
+    );
     if (readable.status === 0 && readable.stdout.trim())
       planText = readable.stdout.trim().slice(0, 12_000);
   }
@@ -220,7 +224,11 @@ const TerraformPlanParams = type({});
 export interface PlanRunners {
   /** `tmpdir` is where the saved plan file goes — outside the repository,
    *  because it holds attribute values. */
-  planOneRoot: (absDir: string, creds: Record<string, string>, tmpdir?: string) => RootPlanOutcome;
+  planOneRoot: (
+    absDir: string,
+    creds: Record<string, string>,
+    tmpdir?: string,
+  ) => Promise<RootPlanOutcome>;
   hasCloudCredentials: () => boolean;
 }
 
@@ -250,10 +258,15 @@ export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = real
   // aggregate. resolveRoots falls back to [cwd] for a single-root repo, so
   // behaviour there is identical to before.
   const roots = resolveRoots(cwd);
-  const perRoot = roots.map((r) => ({
-    dir: r.relDir || ".",
-    outcome: runners.planOneRoot(r.absDir, creds, ctx.tmpdir),
-  }));
+  // one root at a time: each init writes its root's `.terraform`, and the
+  // providers they download share the same plugin directories.
+  const perRoot: { dir: string; outcome: RootPlanOutcome }[] = [];
+  for (const r of roots) {
+    perRoot.push({
+      dir: r.relDir || ".",
+      outcome: await runners.planOneRoot(r.absDir, creds, ctx.tmpdir),
+    });
+  }
   const ran = perRoot.filter((p) => p.outcome.ran);
   if (ran.length === 0) {
     // every root skipped — surface the first reason (e.g. not installed / init failed).

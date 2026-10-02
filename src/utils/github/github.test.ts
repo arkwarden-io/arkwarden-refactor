@@ -57,6 +57,15 @@ function jsonResponse(body: unknown, init?: { status?: number; statusText?: stri
   } as unknown as Response;
 }
 
+/** a real Response: Octokit reads headers and content-type, which `jsonResponse` lacks */
+function ghResponse(body: unknown, init?: { status?: number; statusText?: string }): Response {
+  return new Response(JSON.stringify(body), {
+    status: init?.status ?? 200,
+    statusText: init?.statusText ?? "OK",
+    headers: { "content-type": "application/json" },
+  });
+}
+
 function stubNoOidcEnv(): void {
   vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_URL", "");
   vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "");
@@ -198,40 +207,26 @@ describe("acquireNewToken — OIDC path", () => {
     await expect(acquireNewToken()).rejects.toThrow("Token exchange failed: 502 Bad Gateway");
   });
 
-  it("aborts the exchange via the 30s timeout controller", async () => {
-    vi.useFakeTimers();
-    try {
-      stubOidcEnv();
-      vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
-      apiFetchMock.mockImplementation(
-        (options) =>
-          new Promise<Response>((_resolve, reject) => {
-            options.signal?.addEventListener("abort", () => {
-              const abortError = new Error("aborted");
-              abortError.name = "AbortError";
-              reject(abortError);
-            });
-          }),
-      );
-
-      const pending = expect(acquireNewToken()).rejects.toThrow(
-        "Token exchange timed out after 30000ms",
-      );
-      await vi.advanceTimersByTimeAsync(30_000);
-      await pending;
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("maps AbortError to a timeout message", async () => {
+  it("leaves the timeout to apiFetch's default rather than passing its own signal", async () => {
     stubOidcEnv();
     vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
-    const abortError = new Error("aborted");
-    abortError.name = "AbortError";
-    apiFetchMock.mockRejectedValue(abortError);
+    apiFetchMock.mockResolvedValue(jsonResponse({ token: "t" }));
 
-    await expect(acquireNewToken()).rejects.toThrow("Token exchange timed out after 30000ms");
+    await acquireNewToken();
+
+    expect(apiFetchMock.mock.calls[0]?.[0]).not.toHaveProperty("signal");
+  });
+
+  it("maps the default timeout's TimeoutError to a retryable timeout message", async () => {
+    stubOidcEnv();
+    vi.stubEnv("GITHUB_REPOSITORY", "acme/widgets");
+    // what fetch rejects with when AbortSignal.timeout() fires
+    apiFetchMock.mockRejectedValue(new DOMException("The operation timed out.", "TimeoutError"));
+
+    const error = await acquireNewToken().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe("Token exchange timed out after 30000ms");
+    expect(retryState.lastOptions?.shouldRetry?.(error)).toBe(true);
   });
 
   it("retries 5xx and 429 token-exchange failures but not 4xx", async () => {
@@ -323,8 +318,8 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
       if (path === "/app/installations") {
         const headers = init?.headers as Record<string, string>;
         // a real three-segment JWT must be presented
-        expect(headers.Authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
-        return jsonResponse([
+        expect(headers.authorization).toMatch(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/i);
+        return ghResponse([
           { id: 11, account: { login: "someone-else", type: "User" } },
           { id: 22, account: { login: "acme", type: "Organization" } },
         ]);
@@ -333,16 +328,16 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
       if (tokenMatch) {
         const queue = tokensByInstallation[tokenMatch[1] ?? ""] ?? [];
         const token = queue.shift();
-        return jsonResponse({ token, expires_at: "soon" });
+        return ghResponse({ token, expires_at: "soon" });
       }
       if (path === "/installation/repositories") {
         const headers = init?.headers as Record<string, string>;
-        if (headers.Authorization === "token tmp-22") {
-          return jsonResponse({
+        if (headers.authorization === "token tmp-22") {
+          return ghResponse({
             repositories: [{ owner: { login: "ACME" }, name: "Widgets" }],
           });
         }
-        return jsonResponse({
+        return ghResponse({
           repositories: [{ owner: { login: "someone-else" }, name: "x" }],
         });
       }
@@ -366,10 +361,10 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url).pathname;
       if (path === "/repos/acme/widgets/installation") {
-        return jsonResponse({ id: 77 });
+        return ghResponse({ id: 77 });
       }
       if (path === "/app/installations/77/access_tokens") {
-        return jsonResponse({ token: "final-77", expires_at: "later" });
+        return ghResponse({ token: "final-77", expires_at: "later" });
       }
       throw new Error(`unexpected fetch: ${url}`);
     });
@@ -391,18 +386,18 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
       const path = new URL(url).pathname;
       if (path === "/repos/acme/widgets/installation") {
-        return jsonResponse({ message: "Not Found" }, { status: 404, statusText: "Not Found" });
+        return ghResponse({ message: "Not Found" }, { status: 404, statusText: "Not Found" });
       }
       if (path === "/app/installations") {
-        return jsonResponse([{ id: 22, account: { login: "acme", type: "Organization" } }]);
+        return ghResponse([{ id: 22, account: { login: "acme", type: "Organization" } }]);
       }
       if (path === "/app/installations/22/access_tokens") {
-        return jsonResponse({ token: "tmp-22", expires_at: "soon" });
+        return ghResponse({ token: "tmp-22", expires_at: "soon" });
       }
       if (path === "/installation/repositories") {
         const headers = (init?.headers ?? {}) as Record<string, string>;
-        expect(headers.Authorization).toBe("token tmp-22");
-        return jsonResponse({ repositories: [{ owner: { login: "acme" }, name: "widgets" }] });
+        expect(headers.authorization).toBe("token tmp-22");
+        return ghResponse({ repositories: [{ owner: { login: "acme" }, name: "widgets" }] });
       }
       throw new Error(`unexpected fetch: ${url}`);
     });
@@ -418,14 +413,14 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url).pathname;
       if (path === "/app/installations") {
-        return jsonResponse([{ id: 11, account: { login: "someone-else", type: "User" } }]);
+        return ghResponse([{ id: 11, account: { login: "someone-else", type: "User" } }]);
       }
       if (path.endsWith("/access_tokens")) {
-        return jsonResponse({ token: "tmp", expires_at: "soon" });
+        return ghResponse({ token: "tmp", expires_at: "soon" });
       }
       if (path === "/installation/repositories") {
         // checkRepositoryAccess swallows this failure and reports no access
-        return jsonResponse({ message: "boom" }, { status: 500, statusText: "Server Error" });
+        return ghResponse({ message: "boom" }, { status: 500, statusText: "Server Error" });
       }
       throw new Error(`unexpected fetch: ${url}`);
     });
@@ -444,10 +439,10 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url).pathname;
       if (path === "/app/installations") {
-        return jsonResponse([{ id: 11, account: { login: "acme", type: "Organization" } }]);
+        return ghResponse([{ id: 11, account: { login: "acme", type: "Organization" } }]);
       }
       if (path.endsWith("/access_tokens")) {
-        return jsonResponse(
+        return ghResponse(
           { message: "A JSON web token could not be decoded" },
           { status: 401, statusText: "Unauthorized" },
         );
@@ -466,21 +461,21 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const path = new URL(url).pathname;
       if (path === "/app/installations") {
-        return jsonResponse([
+        return ghResponse([
           { id: 11, account: { login: "a", type: "User" } },
           { id: 22, account: { login: "acme", type: "Organization" } },
         ]);
       }
       if (path === "/app/installations/11/access_tokens") {
-        return jsonResponse({ message: "nope" }, { status: 403, statusText: "Forbidden" });
+        return ghResponse({ message: "nope" }, { status: 403, statusText: "Forbidden" });
       }
       if (path === "/app/installations/22/access_tokens") {
-        return jsonResponse({ token: "t22", expires_at: "soon" });
+        return ghResponse({ token: "t22", expires_at: "soon" });
       }
       if (path === "/installation/repositories") {
         const headers = init?.headers as Record<string, string>;
-        expect(headers.Authorization).toBe("token t22");
-        return jsonResponse({
+        expect(headers.authorization).toBe("token t22");
+        return ghResponse({
           repositories: [{ owner: { login: "acme" }, name: "widgets" }],
         });
       }
@@ -499,13 +494,13 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url).pathname;
       if (path === "/app/installations") {
-        return jsonResponse([{ id: 22, account: { login: "acme", type: "Organization" } }]);
+        return ghResponse([{ id: 22, account: { login: "acme", type: "Organization" } }]);
       }
       if (path === "/app/installations/22/access_tokens") {
-        return jsonResponse({ token: tokens.shift(), expires_at: "soon" });
+        return ghResponse({ token: tokens.shift(), expires_at: "soon" });
       }
       if (path === "/installation/repositories") {
-        return jsonResponse({
+        return ghResponse({
           repositories: [{ owner: { login: "acme" }, name: "widgets" }],
         });
       }
@@ -515,7 +510,10 @@ describe("acquireNewToken — GitHub App path (local dev)", () => {
 
     await ensureGitHubToken();
 
-    expect(process.env.GITHUB_TOKEN).toBe("final-22");
+    // with no permissions requested, the final mint has the same scope as the
+    // probe's, so createAppAuth's token cache hands back the probe token
+    expect(process.env.GITHUB_TOKEN).toBe("tmp-22");
+    expect(tokens).toEqual(["final-22"]);
   });
 });
 

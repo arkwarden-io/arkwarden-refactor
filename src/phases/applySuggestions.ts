@@ -19,6 +19,7 @@ import {
   listOpenInfraweaverThreads,
   RESOLVE_REVIEW_THREAD_MUTATION,
 } from "#app/mcp/reviewComments";
+import { count } from "#app/mcp/terraform/prose";
 import {
   type ApplyEdit,
   applyEdits,
@@ -156,14 +157,13 @@ async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOut
     base_tree: head.tree.sha,
     tree,
   });
-  const count = batch.length;
   const { data: commit } = await octokit.rest.git.createCommit({
     owner,
     repo: name,
     tree: newTree.sha,
     parents: [headSha],
     message:
-      `Apply ${count} proven review suggestion${count === 1 ? "" : "s"}\n\n` +
+      `Apply ${count(batch.length, "proven review suggestion")}\n\n` +
       `Each was proved by ${PRODUCT_NAME}'s re-scan of ${headSha.slice(0, 7)}; ` +
       `requested by @${comment.author} in #${comment.number}.`,
   });

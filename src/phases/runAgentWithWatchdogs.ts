@@ -15,6 +15,7 @@ import { buildRunQuotas, hasGraceReserve } from "#app/agents/quotaReserve";
 import type { Agent, AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
 import type { ToolContext } from "#app/mcp/server";
+import { count } from "#app/mcp/terraform/prose";
 import type { ToolState } from "#app/toolState";
 import { raceAgentRun } from "#app/utils/agent/agentRace";
 import { INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
@@ -236,7 +237,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
       if (!wasTracked) return;
       const trackedRanges = toolState.diffCoverage?.coveredRanges ?? [];
       log.debug(
-        `» diff coverage tracked from tool ${event.toolName} (${trackedRanges.length} merged range${trackedRanges.length === 1 ? "" : "s"})`,
+        `» diff coverage tracked from tool ${event.toolName} (${count(trackedRanges.length, "merged range")})`,
       );
     },
   });

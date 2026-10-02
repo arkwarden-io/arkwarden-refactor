@@ -4,6 +4,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { annotateConcerns } from "#app/mcp/terraform/concernResult";
+import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import {
   computeScanDelta,
@@ -14,7 +15,7 @@ import {
   parseMovedBlocks,
 } from "#app/mcp/terraform/scanDelta";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
-import { changedTerraformFiles, resetTerraformInitCache } from "#app/mcp/terraform/scanners";
+import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
 import { run } from "#app/mcp/terraform/subprocess";
@@ -308,67 +309,8 @@ export async function captureGateScan(
   try {
     await captureGateScanInner(ctx, scanners, review);
   } finally {
-    removeNewInitArtefacts(checkout, before);
+    removeNewInitArtefacts(checkout, before, "findings gate");
   }
-}
-
-const INIT_ARTEFACTS = new Set([".terraform", ".terraform.lock.hcl"]);
-
-interface InitArtefacts {
-  /** init output git neither tracks nor ignores. */
-  untracked: Set<string>;
-  /** committed lock files with uncommitted changes. */
-  modifiedLocks: Set<string>;
-}
-
-/**
- * The `terraform init` output in the checkout, as repo-relative paths; null
- * outside a git checkout. A committed lock file counts once it is modified:
- * init adds the runner's platform hash to one made on another platform (a
- * lock file from a Mac lacks the linux hash).
- */
-function initArtefacts(cwd: string): InitArtefacts | null {
-  const r = run("git", ["status", "--porcelain=v1", "-z", "--untracked-files=normal"], cwd);
-  if (r.status !== 0) return null;
-  const entries = r.stdout.split("\0");
-  const isArtefact = (p: string) => INIT_ARTEFACTS.has(posix.basename(p.replace(/\/$/, "")));
-  return {
-    untracked: new Set(
-      entries
-        .filter((e) => e.startsWith("?? "))
-        .map((e) => e.slice(3))
-        .filter(isArtefact),
-    ),
-    modifiedLocks: new Set(
-      entries
-        .filter((e) => e[1] === "M" && e[2] === " ")
-        .map((e) => e.slice(3))
-        .filter((p) => posix.basename(p) === ".terraform.lock.hcl"),
-    ),
-  };
-}
-
-/**
- * Undo what the gate scan's init did to the checkout: remove the artefacts it
- * created and restore the committed lock files it changed. Validate inits every
- * root in place, and a checkout that is dirty before the agent starts makes
- * `checkout_pr` refuse — or, on a committing run, ships the change in the fix.
- * What was there before the scan is left alone.
- */
-function removeNewInitArtefacts(cwd: string, before: InitArtefacts | null): void {
-  if (!before) return;
-  const top = run("git", ["rev-parse", "--show-toplevel"], cwd).stdout.trim();
-  const after = initArtefacts(cwd);
-  const created = [...(after?.untracked ?? [])].filter((p) => !before.untracked.has(p));
-  const changed = [...(after?.modifiedLocks ?? [])].filter((p) => !before.modifiedLocks.has(p));
-  if (!top || created.length + changed.length === 0) return;
-  for (const p of created) rmSync(join(top, p), { recursive: true, force: true });
-  if (changed.length > 0) run("git", ["checkout", "--", ...changed], top);
-  resetTerraformInitCache();
-  log.info(
-    `» findings gate: removed ${created.length} terraform init artefact(s) from the checkout` +
-      (changed.length ? `, restored ${changed.length} committed lock file(s)` : ""),
-  );
 }
 
 async function captureGateScanInner(

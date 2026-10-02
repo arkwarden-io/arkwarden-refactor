@@ -142,6 +142,10 @@ export interface ScanSession {
   // `forgotten` blind-spot list and every coverage gap — enters the SIGNED
   // bundle instead of dying as a run verdict. undefined until drift ran.
   lastDrift?: DriftEvidenceStatement | undefined;
+  // the compliance artefacts an emit tool wrote this run: absolute path → the
+  // git blob id of every version written. Read by the Terraform-only push
+  // guardrail, which lets exactly those bytes through (see emittedArtefacts.ts).
+  emittedArtefacts?: Record<string, string[]>;
   // absolute path of a SARIF file the agent wrote via terraform_emit_sarif.
   // set by that tool on a successful write. read by finalizeSuccessRun's
   // findings-output step so the end-of-run safety-net emit does NOT clobber an

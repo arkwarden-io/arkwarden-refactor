@@ -83,11 +83,6 @@ export async function downloadAssetsInMarkdown(
  *  {@link MAX_ASSET_BYTES}). */
 const ASSET_DOWNLOAD_CONCURRENCY = 5;
 
-/** Escape a literal for embedding in a RegExp. */
-function escapeRegExp(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /**
  * Substitute every key of `replacements` in `text` in ONE pass, via a single
  * alternation.
@@ -103,7 +98,7 @@ function replaceAll(text: string, replacements: Map<string, string>): string {
   if (replacements.size === 0) return text;
   const pattern = [...replacements.keys()]
     .sort((a, b) => b.length - a.length)
-    .map(escapeRegExp)
+    .map((key) => RegExp.escape(key))
     .join("|");
   return text.replace(new RegExp(pattern, "g"), (match) => replacements.get(match) ?? match);
 }

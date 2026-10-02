@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "yaml";
+import { tableCell } from "#app/utils/markdownTable";
 
 interface ActionInput {
   description?: string;
@@ -33,16 +34,12 @@ const actionYmlPath = join(scriptDir, "..", "action.yml");
 
 /** flatten a description into one markdown table cell (escape pipes, fold newlines). */
 function cell(text: string | undefined): string {
-  if (!text) return "—";
-  return text
-    .replaceAll("|", "\\|")
-    .replaceAll(/\s*\n\s*/g, " ")
-    .trim();
+  return text ? tableCell(text) : "—";
 }
 
 function defaultCell(input: ActionInput): string {
   if (input.default === undefined) return "—";
-  return `\`${String(input.default).replaceAll("|", "\\|")}\``;
+  return `\`${tableCell(String(input.default))}\``;
 }
 
 export function renderActionInputDocs(): string {

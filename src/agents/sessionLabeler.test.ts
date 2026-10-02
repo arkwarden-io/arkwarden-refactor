@@ -1,3 +1,4 @@
+import pc from "picocolors";
 import { describe, expect, test } from "vitest";
 import {
   deriveLabelFromTaskInput,
@@ -223,10 +224,8 @@ describe("formatWithLabel", () => {
     const out = formatWithLabel("orchestrator", "hello world");
     expect(out).toContain("[orchestrator]");
     expect(out).toContain("hello world");
-    // ANSI magenta + reset markers around the bracketed label (escapes
-    // built via fromCharCode to satisfy biome's no-control-character-in-regex)
-    const ESC = String.fromCharCode(27);
-    expect(out).toMatch(new RegExp(`${ESC}\\[35m\\[orchestrator\\]${ESC}\\[0m hello world$`));
+    // magenta around the bracketed label — or none at all under NO_COLOR / no TTY
+    expect(out).toBe(`${pc.magenta("[orchestrator]")} hello world`);
   });
 
   test("prefixes every line of a multi-line message", () => {

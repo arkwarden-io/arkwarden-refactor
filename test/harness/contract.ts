@@ -18,7 +18,7 @@
  * UNCOVERED declarations, and the suite prints the second.
  */
 
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type } from "arktype";
 import { parse as parseYaml } from "yaml";
@@ -382,21 +382,14 @@ export function isPinnedFailure(fixture: Fixture, assertion: PinnedFailure): boo
 /** read every `.tf` under `dir` as a repo-relative SourceFile list. */
 export function readTree(dir: string): SourceFile[] {
   const out: SourceFile[] = [];
-  const walk = (current: string): void => {
-    for (const entry of readdirSync(current)) {
-      const full = join(current, entry);
-      if (statSync(full).isDirectory()) {
-        walk(full);
-        continue;
-      }
-      if (!entry.endsWith(".tf")) continue;
-      out.push({
-        path: relative(dir, full).replace(/\\/g, "/"),
-        hcl: readFileSync(full, "utf8"),
-      });
-    }
-  };
-  walk(dir);
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory() || !entry.name.endsWith(".tf")) continue;
+    const full = join(entry.parentPath, entry.name);
+    out.push({
+      path: relative(dir, full).replace(/\\/g, "/"),
+      hcl: readFileSync(full, "utf8"),
+    });
+  }
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 

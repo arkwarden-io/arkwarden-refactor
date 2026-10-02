@@ -15,6 +15,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type ModelAlias, modelAliases, providers } from "@infraweaver-io/models/catalog";
+import { tableCell } from "#app/utils/markdownTable";
 
 function aliasNotes(alias: ModelAlias): string {
   const notes: string[] = [];
@@ -34,10 +35,10 @@ function aliasRows(providerKey: string): string[] {
       [
         "",
         `\`${a.slug}\``,
-        a.displayName,
+        tableCell(a.displayName),
         a.routing ? "_(from env)_" : `\`${a.resolve}\``,
         a.openRouterResolve ? `\`${a.openRouterResolve}\`` : "—",
-        aliasNotes(a) || "—",
+        tableCell(aliasNotes(a)) || "—",
         "",
       ]
         .join(" | ")

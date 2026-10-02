@@ -616,9 +616,11 @@ const SKIP_DIRS = new Set([
   ".git",
   ".svn",
   ".hg",
-  // terraform's own working state and vendored copies
+  // terraform's own working state and vendored copies, and checkov's default
+  // download directory for the modules a scan fetches
   ".terraform",
   ".terragrunt-cache",
+  ".external_modules",
   // language dependency trees / virtualenvs
   ".venv",
   "venv",

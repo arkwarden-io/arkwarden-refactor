@@ -75,6 +75,11 @@ import {
   MCP_SERVER_TOKEN_ENV,
   mergeAgentUsage,
 } from "#app/agents/shared";
+import {
+  createToolPlaneWatch,
+  ToolPlaneLostError,
+  type ToolPlaneWatch,
+} from "#app/agents/toolPlaneWatch";
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
@@ -558,8 +563,13 @@ interface ClaudeRunState {
   // LLM10. The activity watchdog bounds silence; a remediation loop that keeps
   // emitting tokens is never silent, so it needs its own bound. Aborting the
   // spawn is what actually stops consumption — returning a flag would let the
-  // CLI keep burning tokens until it happened to finish.
-  quotaAbort: AbortController;
+  // CLI keep burning tokens until it happened to finish. Aborted with the
+  // reason: a quota error, or the tool server being lost (see toolPlane).
+  stopRun: AbortController;
+  // tool_use id → tool name, so a tool result can be told apart by the tool
+  // that produced it.
+  toolNames: Map<string, string>;
+  toolPlane: ToolPlaneWatch;
   // The source key must be unique PER INVOCATION, not per label: a `--resume`
   // retry reuses the label but starts a fresh accumulator from zero, and the
   // quota charges only increases — so a shared key would make every retry's
@@ -595,7 +605,9 @@ function newClaudeRunState(params: RunParams): ClaudeRunState {
     accumulatedTokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     accumulatedCostUsd: 0,
     tokensLogged: false,
-    quotaAbort: new AbortController(),
+    stopRun: new AbortController(),
+    toolNames: new Map(),
+    toolPlane: createToolPlaneWatch(),
     quotaSource: `${params.label}#${nextQuotaSourceId()}`,
     recentStderr: [],
     recentNonJsonStdout: [],
@@ -624,10 +636,10 @@ function timerFor(state: ClaudeRunState, label: string): ThinkingTimer {
 
 function chargeTokenQuota(state: ClaudeRunState): void {
   const quota = state.params.tokenQuota;
-  if (!quota || state.quotaAbort.signal.aborted) return;
+  if (!quota || state.stopRun.signal.aborted) return;
   if (!quota.observe(state.quotaSource, state.accumulatedTokens)) return;
   log.info(`» ${state.params.label}: ${quota.gap()}`);
-  state.quotaAbort.abort(new TokenQuotaExceededError(quota.gap()));
+  state.stopRun.abort(new TokenQuotaExceededError(quota.gap()));
 }
 
 // The money half of the same bound. Claude Code reports cost only on the
@@ -637,10 +649,10 @@ function chargeTokenQuota(state: ClaudeRunState): void {
 // stops before spending anything.
 function chargeCostQuota(state: ClaudeRunState): void {
   const quota = state.params.costQuota;
-  if (!quota || state.quotaAbort.signal.aborted) return;
+  if (!quota || state.stopRun.signal.aborted) return;
   if (!quota.observe(state.quotaSource, state.accumulatedCostUsd)) return;
   log.info(`» ${state.params.label}: ${quota.gap()}`);
-  state.quotaAbort.abort(new CostQuotaExceededError(quota.gap()));
+  state.stopRun.abort(new CostQuotaExceededError(quota.gap()));
 }
 
 function buildUsage(state: ClaudeRunState): AgentUsage | undefined {
@@ -674,6 +686,7 @@ function onSystemEvent(state: ClaudeRunState, event: ClaudeSystemEvent): void {
 function onAssistantToolUse(state: ClaudeRunState, label: string, block: ContentBlock): void {
   const { params } = state;
   const toolName = block.name || "unknown";
+  if (block.id) state.toolNames.set(block.id, toolName);
   // only the orchestrator's tool calls feed the diff-coverage tracker —
   // a specialist subagent reading the diff cannot satisfy the primary
   // reviewer's coverage obligation. Matches the opencode path's
@@ -813,6 +826,16 @@ function onUserEvent(state: ClaudeRunState, event: ClaudeUserEvent): void {
         log.info(withLabel(label, `» tool error: ${outputContent}`));
       } else {
         log.debug(withLabel(label, `» tool output: ${outputContent}`));
+      }
+
+      const lost = state.toolPlane.observe({
+        toolName: block.tool_use_id ? state.toolNames.get(block.tool_use_id) : undefined,
+        isError: block.is_error === true,
+        text: outputContent,
+      });
+      if (lost && !state.stopRun.signal.aborted) {
+        log.info(`» ${state.params.label}: ${lost.message}`);
+        state.stopRun.abort(lost);
       }
     }
   }
@@ -1133,6 +1156,18 @@ function failRun(state: ClaudeRunState, error: unknown): ClaudeRunResult {
     };
   }
 
+  // The same: the run was stopped on purpose, and why is already the message.
+  if (error instanceof ToolPlaneLostError) {
+    log.info(`» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${message}`);
+    return {
+      success: false,
+      output: state.finalOutput || state.output.toString(),
+      error: message,
+      usage: buildUsage(state),
+      sessionId: state.sessionId,
+    };
+  }
+
   const stderrContext = state.recentStderr.slice(-10).join("\n");
   const diagnosis = state.lastProviderError
     ? `likely cause: ${state.lastProviderError}`
@@ -1171,9 +1206,9 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       // sit well under it, so no per-toolcall suspend bracketing is needed.
       activityTimeout: AGENT_ACTIVITY_TIMEOUT_MS,
       onActivityTimeout: params.onActivityTimeout,
-      // LLM10: kills the CLI (and its group) the moment the run's token
-      // ceiling is reached. See chargeTokenQuota above.
-      abortSignal: state.quotaAbort.signal,
+      // kills the CLI (and its group) the moment the run's token ceiling is
+      // reached (chargeTokenQuota) or its tool server is lost (onUserEvent).
+      abortSignal: state.stopRun.signal,
       stdio: ["ignore", "pipe", "pipe"],
       // run claude in its own process group so SIGKILL on activity timeout /
       // outer cancellation reaches any subprocesses it spawns (rg, file

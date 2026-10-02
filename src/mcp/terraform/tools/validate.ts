@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { resolveRoots } from "#app/mcp/terraform/paths";
 import {
   checkArgumentsAgainstSchema,
@@ -53,14 +54,15 @@ export async function runValidate(
   });
   // `terraform validate` runs per-root (multi-root aware); fmt + tflint are
   // recursive over the whole tree.
-  const fmtOutcome = scanners.scanFmt(cwd);
-  const validateOutcome = scanners.scanValidate(cwd, terraformEnv);
+  const artefactsBefore = initArtefacts(cwd);
+  const fmtOutcome = await scanners.scanFmt(cwd);
+  const validateOutcome = await scanners.scanValidate(cwd, terraformEnv);
   // the SAME egress directive as terraform_scan: without it, a validate call
   // would spawn tflint (and its network-fetching `--init`, memoised per dir)
   // with open egress under `tools_network: deny` — and whichever call inits
   // first wins for the rest of the process.
   const tflintOutcome = selection.enabled("tflint")
-    ? scanners.scanTflint(cwd, ctx.payload.toolsNetwork)
+    ? await scanners.scanTflint(cwd, ctx.payload.toolsNetwork)
     : skipped("tflint", selection.offReason("tflint") ?? "disabled by tools_enabled");
 
   // PRE-EXISTING `terraform fmt` drift (captured by the pre-fix scan, before
@@ -100,6 +102,8 @@ export async function runValidate(
   // Deterministic and degrades green (omitted) when the schema isn't
   // available (terraform not installed / dir not init-ed).
   const schemaCheck = scanners.checkArgumentsAgainstSchema(cwd);
+  // the schema was read from what init installed; left behind, it blocks the push
+  removeNewInitArtefacts(cwd, artefactsBefore, "terraform_validate");
   return toolOk({
     // `passed` stays gated on fmt + validate + tflint only — those are
     // authoritative (fmt counts only NEW drift; see preexisting_fmt_drift).

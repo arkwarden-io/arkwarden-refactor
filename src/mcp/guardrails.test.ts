@@ -63,6 +63,7 @@ import {
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
 import type { ToolContext } from "#app/mcp/server";
+import { gitBlobId, writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 
@@ -1133,6 +1134,64 @@ describe("docs carve-out at push time (fail-closed)", () => {
     expect(() => enforceRemediationPaths(gitCtx({ payload: { docs: true } }))).toThrow(
       /push blocked.*docs\/foo\.md/s,
     );
+  });
+});
+
+describe("emitted compliance artefacts at push time", () => {
+  let top: string;
+  const BUNDLE = "compliance/infraweaver-evidence.json";
+  beforeEach(() => {
+    top = mkdtempSync(join(tmpdir(), "iw-emitted-"));
+    mkdirSync(join(top, "compliance"));
+  });
+  afterEach(() => rmSync(top, { recursive: true, force: true }));
+
+  /** git as the push sees it: `committed` maps a path to its blob at HEAD. */
+  function pushed(diffNames: string, committed: Record<string, string>) {
+    shellMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd !== "git") throw new Error(`unexpected command: ${cmd}`);
+      if (args[0] === "rev-parse" && args[1] === "--show-toplevel") return top;
+      if (args[0] === "rev-parse" && args[1]?.startsWith("HEAD:")) {
+        const blob = committed[args[1].slice("HEAD:".length)];
+        if (!blob) throw new Error("fatal: path does not exist in HEAD");
+        return blob;
+      }
+      if (args[0] === "rev-parse") return "base-sha";
+      if (args.includes("--name-only")) return diffNames;
+      throw new Error(`unexpected git args: ${args.join(" ")}`);
+    });
+  }
+
+  it("lets through the evidence bundle committed exactly as the tool wrote it", () => {
+    const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
+    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), '{"posture":"pass"}\n');
+    pushed(`main.tf\n${BUNDLE}\n`, { [BUNDLE]: gitBlobId('{"posture":"pass"}\n') });
+    expect(() => enforceRemediationPaths(ctx)).not.toThrow();
+  });
+
+  it("refuses the bundle once it was edited after the tool wrote it", () => {
+    const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
+    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), '{"posture":"fail"}\n');
+    pushed(`main.tf\n${BUNDLE}\n`, { [BUNDLE]: gitBlobId('{"posture":"pass"}\n') });
+    expect(() => enforceRemediationPaths(ctx)).toThrow(/push blocked.*infraweaver-evidence\.json/s);
+  });
+
+  it("refuses a file beside it that no emit tool wrote", () => {
+    const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
+    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), "{}\n");
+    pushed(`${BUNDLE}\ncompliance/notes.md\n`, {
+      [BUNDLE]: gitBlobId("{}\n"),
+      "compliance/notes.md": gitBlobId("{}\n"),
+    });
+    expect(() => enforceRemediationPaths(ctx)).toThrow(/push blocked.*compliance\/notes\.md/s);
+  });
+
+  it("accepts an earlier version the tool wrote, after a re-emit", () => {
+    const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
+    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), "first\n");
+    writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), "second\n");
+    pushed(`${BUNDLE}\n`, { [BUNDLE]: gitBlobId("first\n") });
+    expect(() => enforceRemediationPaths(ctx)).not.toThrow();
   });
 });
 

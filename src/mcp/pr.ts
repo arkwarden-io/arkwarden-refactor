@@ -1,6 +1,7 @@
 import { $ } from "@infraweaver-io/sandbox/shell";
 import { type } from "arktype";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
+import { assertWritableMode } from "#app/mcp/git";
 import {
   assertUnderOpenPrCaps,
   assertUnderPrCap,
@@ -10,11 +11,11 @@ import {
   recordRemediationPrOpened,
   runStartSha,
 } from "#app/mcp/guardrails";
-import { assertWritableMode } from "#app/mcp/git";
 import { parseModuleBlocks } from "#app/mcp/modules";
 import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import type { ResolvedPayload } from "#app/utils/config/payload";
@@ -27,20 +28,22 @@ import { patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields
 import { redactSecrets } from "#app/utils/redact";
 
 /**
- * The slice `resolveBaseBranch` reads: the declared base-branch input and the
- * repository's default branch. Shared with `terraform_change_summary`, which
- * resolves the same base without needing the rest of the GitHub surface.
+ * The slice `resolveBaseBranch` reads: the declared base-branch input, the
+ * branch the run started on and the repository's default branch. Shared with
+ * `terraform_change_summary`, which resolves the same base without needing the
+ * rest of the GitHub surface.
  */
 export interface BaseBranchContext {
   payload: ResolvedPayload;
   repo: RunContextData["repo"];
+  toolState: Pick<ToolState, "initialHead">;
 }
 
 export const PullRequest = type({
   title: type.string.describe("the title of the pull request"),
   body: type.string.describe("the body content of the pull request"),
   "base?": type.string.describe(
-    "the base branch to merge into (e.g. 'main'). Omit to use the run's resolved base branch: the `base_branch` input, else the repository's default branch (main, or master).",
+    "the base branch to merge into (e.g. 'main'). Omit to use the run's resolved base branch: the `base_branch` input, else the branch the run started on, else the repository's default branch (main, or master).",
   ),
   "draft?": type.boolean.describe(
     "if true, create the pull request as a draft. use when the user explicitly asks for a draft PR.",
@@ -49,17 +52,21 @@ export const PullRequest = type({
 
 /**
  * Pure base-branch picker. Precedence: an explicit `base_branch` declaration
- * always wins; otherwise the repository's default branch (GitHub reports it —
- * normally `main`, sometimes `master`); otherwise prefer `main`, then `master`;
- * final fallback `main`. Split out from git/ctx so it's exhaustively testable.
+ * always wins; then the branch the run started on, so a run dispatched on
+ * `develop` proposes into `develop`; then the repository's default branch
+ * (GitHub reports it — normally `main`, sometimes `master`); otherwise prefer
+ * `main`, then `master`; final fallback `main`. Split out from git/ctx so it's
+ * exhaustively testable.
  */
 export function pickBaseBranch(opts: {
   declared?: string | undefined;
+  startBranch?: string | undefined;
   defaultBranch?: string | undefined;
   mainExists: boolean;
   masterExists: boolean;
 }): string {
   if (opts.declared) return opts.declared;
+  if (opts.startBranch) return opts.startBranch;
   if (opts.defaultBranch) return opts.defaultBranch;
   if (opts.mainExists) return "main";
   if (opts.masterExists) return "master";
@@ -80,18 +87,38 @@ function branchExists(branch: string): boolean {
 }
 
 /**
+ * The branch the run started on, while HEAD is somewhere else. A run that is
+ * still on its starting branch is proposing or summarising that branch itself,
+ * so it cannot be the base; the run started detached (a pull request's merge
+ * ref) has no branch to offer.
+ */
+function startBranchOf(ctx: BaseBranchContext): string | undefined {
+  const head = ctx.toolState.initialHead;
+  if (head?.kind !== "branch") return undefined;
+  let current: string;
+  try {
+    current = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
+  } catch {
+    return undefined;
+  }
+  return current === head.name ? undefined : head.name;
+}
+
+/**
  * Deterministically resolve the branch a PR targets, so the base is never left
- * to the agent's guess. Resolves to the repository's default branch (`main`, or
- * `master`), overridable by the `base_branch` input. Git is only probed for
- * main/master in the last-resort case where neither an explicit declaration nor
- * a GitHub default branch is available (essentially never).
+ * to the agent's guess: the `base_branch` input, else the branch the run
+ * started on, else the repository's default branch (`main`, or `master`). Git
+ * is only probed for main/master in the last-resort case where none of those is
+ * available (essentially never).
  */
 export function resolveBaseBranch(ctx: BaseBranchContext): string {
   const declared = ctx.payload.baseBranch?.trim() || undefined;
+  const startBranch = declared ? undefined : startBranchOf(ctx);
   const defaultBranch = ctx.repo.data.default_branch?.trim() || undefined;
-  const needsProbe = !declared && !defaultBranch;
+  const needsProbe = !declared && !startBranch && !defaultBranch;
   return pickBaseBranch({
     declared,
+    startBranch,
     defaultBranch,
     mainExists: needsProbe && branchExists("main"),
     masterExists: needsProbe && branchExists("master"),

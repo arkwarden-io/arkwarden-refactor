@@ -6,8 +6,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import * as core from "@actions/core";
 import { setLogger } from "@infraweaver-io/core/logger";
 import { type AgentUsage, formatCostUsd } from "@infraweaver-io/models/usage";
+import pc from "picocolors";
 import { table } from "table";
 import { isGitHubActions, isInsideDocker } from "#app/utils/globals";
+import { tableCell } from "#app/utils/markdownTable";
 import { redactSecrets } from "#app/utils/redact";
 
 // --- log prefix via AsyncLocalStorage ---
@@ -15,9 +17,6 @@ import { redactSecrets } from "#app/utils/redact";
 type LogContext = { prefix: string };
 
 const logContext = new AsyncLocalStorage<LogContext>();
-
-const MAGENTA = "\x1b[35m";
-const RESET = "\x1b[0m";
 
 /** run `fn` with every log line prefixed by `prefix` (e.g. "[task-label]") in magenta */
 export function withLogPrefix<T>(prefix: string, fn: () => Promise<T>): Promise<T> {
@@ -27,7 +26,7 @@ export function withLogPrefix<T>(prefix: string, fn: () => Promise<T>): Promise<
 function prefixLines(message: string): string {
   const ctx = logContext.getStore();
   if (!ctx) return message;
-  const colored = `${MAGENTA}${ctx.prefix}${RESET} `;
+  const colored = `${pc.magenta(ctx.prefix)} `;
   return message
     .split("\n")
     .map((line) => `${colored}${line}`)
@@ -439,7 +438,7 @@ export function formatUsageSummary(entries: AgentUsage[]): string {
 
   const rows = entries.map(
     (e) =>
-      `| ${e.agent} | ${fmt(nonCachedInput(e))} | ${fmt(e.cacheReadTokens ?? 0)} | ${fmt(e.cacheWriteTokens ?? 0)} | ${fmt(e.outputTokens)} | ${fmt(totalFor(e))} | ${costCell(e)} |`,
+      `| ${tableCell(e.agent)} | ${fmt(nonCachedInput(e))} | ${fmt(e.cacheReadTokens ?? 0)} | ${fmt(e.cacheWriteTokens ?? 0)} | ${fmt(e.outputTokens)} | ${fmt(totalFor(e))} | ${costCell(e)} |`,
   );
 
   const totalsRows: string[] = [];

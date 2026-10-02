@@ -12,6 +12,7 @@ import {
   findDialectMarkers,
   foreignDialectIntroductions,
 } from "#app/mcp/terraform/dialect";
+import { isUnchangedEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import { addressKey, stripIndices } from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
 import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
@@ -25,6 +26,7 @@ import type { RunContextData } from "#app/utils/cloud/runContextData";
 import type { ResolvedPayload } from "#app/utils/config/payload";
 import type { OctokitWithPlugins } from "#app/utils/github/github";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+import { parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
  * The narrow context the push-time guardrails read: the payload (allow-lists,
@@ -266,6 +268,29 @@ export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
 }
 
 /**
+ * A compliance artefact an emit tool wrote this run, committed with the bytes it
+ * wrote — the one non-Terraform file a guarded push carries (see
+ * emittedArtefacts.ts). Asks git only when some artefact was emitted.
+ */
+function isCommittedAsEmitted(ctx: GuardrailContext, file: string): boolean {
+  if (!scanSessionOf(ctx.toolState).emittedArtefacts) return false;
+  let top: string;
+  let blob: string | null;
+  try {
+    top = $("git", ["rev-parse", "--show-toplevel"], { log: false });
+  } catch {
+    return false;
+  }
+  try {
+    blob = $("git", ["rev-parse", `HEAD:${file}`], { log: false });
+  } catch {
+    // deleted at HEAD: nothing an emit tool wrote
+    blob = null;
+  }
+  return isUnchangedEmittedArtefact(ctx.toolState, top, file, blob);
+}
+
+/**
  * Enforce the path allow-list before a Remediate-mode push. Throws if the
  * branch changed any file outside the allowed globs — the choke point is
  * push_branch, the only way changes reach a PR. Fails closed: if the baseline
@@ -285,7 +310,14 @@ export function enforceRemediationPaths(ctx: GuardrailContext): void {
 
   const allowed = resolveAllowedPaths(ctx);
   const changed = changedFilesSinceRunStart(ctx);
-  const violations = changed.filter((f) => !isPathAllowed(f, allowed));
+  const outside = changed.filter((f) => !isPathAllowed(f, allowed));
+  const emitted = outside.filter((f) => isCommittedAsEmitted(ctx, f));
+  const violations = outside.filter((f) => !emitted.includes(f));
+  if (emitted.length > 0) {
+    log.info(
+      `» Terraform-only path guardrail: ${emitted.join(", ")} committed as emitted this run`,
+    );
+  }
   if (violations.length > 0) {
     throw new Error(
       `push blocked (Terraform-only guardrail): this run changed files outside the allowed paths [${allowed.join(", ")}]. ` +
@@ -294,7 +326,8 @@ export function enforceRemediationPaths(ctx: GuardrailContext): void {
     );
   }
   log.info(
-    `» Terraform-only path guardrail ok (${changed.length} file(s), all within [${allowed.join(", ")}])`,
+    `» Terraform-only path guardrail ok (${changed.length - emitted.length} file(s) within [${allowed.join(", ")}]` +
+      (emitted.length > 0 ? `, ${emitted.length} emitted artefact(s))` : ")"),
   );
 }
 
@@ -425,39 +458,23 @@ const SENSITIVE_ASSIGNMENT =
 export function scanDiffForSecrets(diff: string): SecretHit[] {
   const hits: SecretHit[] = [];
   let file = "(unknown)";
-  let newLine = 0;
-  for (const raw of diff.split("\n")) {
-    if (raw.startsWith("+++ ")) {
-      const path = raw.slice(4).trim().replace(/^b\//, "");
-      file = path === "/dev/null" ? "(deleted)" : path;
+  for (const line of parseDiffLines(diff)) {
+    if (line.kind === "file") {
+      file = line.path === "/dev/null" ? "(deleted)" : line.path;
       continue;
     }
-    if (raw.startsWith("--- ") || raw.startsWith("diff --git") || raw.startsWith("index "))
-      continue;
-    const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) {
-      newLine = Number(hunk[1]);
-      continue;
+    if (line.kind !== "add") continue;
+    const content = line.text;
+    for (const [rule, re] of SECRET_VALUE_PATTERNS) {
+      if (re.test(content)) hits.push({ file, line: line.newLine, rule });
     }
-    if (raw.startsWith("+")) {
-      const content = raw.slice(1);
-      for (const [rule, re] of SECRET_VALUE_PATTERNS) {
-        if (re.test(content)) hits.push({ file, line: newLine, rule });
-      }
-      // only a real inlined literal trips it: skip empty strings and any value
-      // carrying a `${...}` interpolation — including one with literal text before
-      // the interpolation (e.g. `connection_string = "postgres://u:${var.pw}@h"`),
-      // which the prior first-char-only exclusion wrongly flagged and dead-ended.
-      const secretValue = content.match(SENSITIVE_ASSIGNMENT)?.[1];
-      if (secretValue && !secretValue.includes("${")) {
-        hits.push({ file, line: newLine, rule: "hardcoded-secret-assignment" });
-      }
-      newLine++;
-    } else if (raw.startsWith("-")) {
-      // removed line — does not advance the new-side counter
-    } else {
-      // context line (leading space) or blank — advances the new-side counter
-      newLine++;
+    // only a real inlined literal trips it: skip empty strings and any value
+    // carrying a `${...}` interpolation — including one with literal text before
+    // the interpolation (e.g. `connection_string = "postgres://u:${var.pw}@h"`),
+    // which the prior first-char-only exclusion wrongly flagged and dead-ended.
+    const secretValue = content.match(SENSITIVE_ASSIGNMENT)?.[1];
+    if (secretValue && !secretValue.includes("${")) {
+      hits.push({ file, line: line.newLine, rule: "hardcoded-secret-assignment" });
     }
   }
   return hits;

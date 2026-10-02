@@ -12,9 +12,9 @@
  * of every invocation, so "did A finish before B started" is answerable without
  * timers or sleeps.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RunResult } from "#app/mcp/terraform/subprocess";
@@ -103,20 +103,21 @@ describe("runScanners ordering contract", () => {
     expect(maxInFlight.n).toBeGreaterThan(1);
   });
 
-  it("holds a module-downloading checkov back until every reader has finished", async () => {
-    // `--download-external-modules true` makes checkov WRITE `.external_modules/`
-    // into the tree tflint and trivy are reading. Today it runs last; a race here
-    // would let them scan files checkov had not finished writing.
+  it("keeps a module-downloading checkov's downloads out of the tree the readers scan", async () => {
+    // Left to itself, `--download-external-modules true` writes `.external_modules/`
+    // into the tree tflint and trivy are reading — and leaves it there for every
+    // later scan to read as the repository's own code. Pointed elsewhere, checkov
+    // is a reader like the others and runs alongside them.
     await runScanners(CWD, { downloadExternalModules: true });
 
-    const checkovStart = startIndexOf(isCheckov);
-    expect(checkovStart, "checkov never ran").toBeGreaterThanOrEqual(0);
-    const lastReaderEnd = events.reduce(
-      (acc, e, i) => (e.phase === "end" && isReader(e) ? i : acc),
-      -1,
-    );
-    expect(lastReaderEnd, "no tree-reading scanner ran").toBeGreaterThanOrEqual(0);
-    expect(lastReaderEnd).toBeLessThan(checkovStart);
+    const checkov = events.find((e) => e.phase === "start" && isCheckov(e));
+    expect(checkov, "checkov never ran").toBeDefined();
+    const at = checkov?.args.indexOf("--external-modules-download-path") ?? -1;
+    const downloadDir = checkov?.args[at + 1] ?? "";
+    expect(at).toBeGreaterThan(0);
+    expect(relative(CWD, downloadDir).startsWith("..")).toBe(true);
+    expect(existsSync(downloadDir), "the download outlived the scan").toBe(false);
+    expect(maxInFlight.n).toBeGreaterThan(1);
   });
 
   it("lets a read-only checkov join the parallel phase", async () => {

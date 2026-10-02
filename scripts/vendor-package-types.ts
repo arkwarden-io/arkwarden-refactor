@@ -47,13 +47,9 @@ const APP_SPECIFIER = /"#app\/([\w./-]+)"/g;
 const APP_DIR_BARRELS: Record<string, string> = { modes: "modes/index" };
 
 function walkDts(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walkDts(full));
-    else if (entry.name.endsWith(".d.ts")) out.push(full);
-  }
-  return out;
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory() && entry.name.endsWith(".d.ts"))
+    .map((entry) => join(entry.parentPath, entry.name));
 }
 
 function vendorPackage(pkg: string, vendored: Set<string>): void {

@@ -46,15 +46,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import {
@@ -79,22 +71,15 @@ export function terraformAvailable(): boolean {
  * directly would fail on unset variables.
  */
 export function findRoots(dir: string): string[] {
-  const roots: string[] = [];
-  const walk = (current: string): void => {
-    let hasProvider = false;
-    for (const entry of readdirSync(current)) {
-      const full = join(current, entry);
-      if (statSync(full).isDirectory()) {
-        walk(full);
-        continue;
-      }
-      if (!entry.endsWith(".tf")) continue;
-      if (/(?:^|\n)\s*provider\s+"/.test(readFileSync(full, "utf8"))) hasProvider = true;
+  const roots = new Set<string>();
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory() || !entry.name.endsWith(".tf")) continue;
+    const full = join(entry.parentPath, entry.name);
+    if (/(?:^|\n)\s*provider\s+"/.test(readFileSync(full, "utf8"))) {
+      roots.add(relative(dir, entry.parentPath).replace(/\\/g, "/") || ".");
     }
-    if (hasProvider) roots.push(relative(dir, current).replace(/\\/g, "/") || ".");
-  };
-  walk(dir);
-  return roots.sort();
+  }
+  return [...roots].sort();
 }
 
 export interface RootPlanResult {

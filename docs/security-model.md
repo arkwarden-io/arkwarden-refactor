@@ -38,6 +38,9 @@ embed the same glob matcher the push-time gates use, so the two layers cannot di
     `**/*_test.go`, `**/*.tftest.hcl`, `test/**`, `tests/**`, `go.mod`, `go.sum`.
   - With the `docs` input enabled, the allow-list also permits documentation:
     `modules/**/README.md`, `docs/infraweaver/**/*.md`.
+  - A compliance artefact `terraform_emit_evidence`, `terraform_emit_oscal` or `terraform_emit_vex`
+    wrote this run (bundle, signature, attestation) is admitted only with the exact bytes the tool
+    wrote; an edited artefact, or any other file beside it, is refused.
 - **No inlined secrets.** A fix that would write a secret literal into Terraform is rejected.
 - **No stateful destroy.** A change that would destroy/replace stateful data is blocked (the plan
   gate, when creds are present, backs this with a real plan).

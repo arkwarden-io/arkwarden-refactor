@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { type } from "arktype";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { execute, tool } from "#app/mcp/shared";
@@ -29,8 +30,7 @@ type LogAnalysis = {
 };
 
 export function analyzeLog(logs: string, excerptLines = 80): LogAnalysis {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape codes use control chars
-  const clean = logs.replace(/\x1b\[[0-9;]*m/g, "");
+  const clean = stripVTControlCharacters(logs);
   const lines = clean.split("\n");
   const totalLines = lines.length;
 
@@ -192,19 +192,16 @@ export function GetCheckSuiteLogsTool(ctx: GitHubToolContext) {
         failedJobs,
         LOG_FETCH_CONCURRENCY,
         async (job): Promise<JobLogResult> => {
-          const logsResponse = await ctx.octokit.rest.actions.downloadJobLogsForWorkflowRun({
+          // the endpoint 302s to the log blob; Octokit follows it and returns the
+          // body — a string for a text/* content type, an ArrayBuffer otherwise.
+          const { data } = await ctx.octokit.rest.actions.downloadJobLogsForWorkflowRun({
             owner: ctx.repo.owner,
             repo: ctx.repo.name,
             job_id: job.id,
             request: { signal: AbortSignal.timeout(10_000) },
           });
-
-          const logsUrl = logsResponse.url;
-          const logsResult = await fetch(logsUrl, { signal: AbortSignal.timeout(10_000) });
-          if (!logsResult.ok) {
-            throw new Error(`failed to fetch logs: ${logsResult.status} ${logsResult.statusText}`);
-          }
-          const logsText = await logsResult.text();
+          const logsText =
+            typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8");
 
           // write full log to disk
           const logPath = join(logsDir, `job-${job.id}.log`);

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
@@ -7,6 +7,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import { runAssessmentPipeline } from "#app/mcp/assess";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { writeEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
 import {
   buildInTotoStatement,
   keylessBundlePath,
@@ -77,10 +78,11 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
       const bytes = `${JSON.stringify(doc, null, 2)}\n`;
       // the default compliance/ dir may not exist yet on a first run.
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, bytes);
+      writeEmittedArtefact(ctx.toolState, target, bytes);
       // same signing contract as the evidence bundle: detached signature over
       // the exact bytes the artefact holds on disk.
-      if (signingKey) writeFileSync(sigPath, `${signBytes(bytes, signingKey)}\n`);
+      if (signingKey)
+        writeEmittedArtefact(ctx.toolState, sigPath, `${signBytes(bytes, signingKey)}\n`);
 
       // Second tier: keyless Sigstore attestation of the VEX (opt-in, CI-only,
       // best-effort — same contract as terraform_emit_evidence). Binds the exact
@@ -100,7 +102,11 @@ export function TerraformEmitVexTool(ctx: LocalToolContext) {
           });
           const sigstoreBundle = await keylessSignStatement(statement);
           keylessBundleFile = keylessBundlePath(target);
-          writeFileSync(keylessBundleFile, `${JSON.stringify(sigstoreBundle, null, 2)}\n`);
+          writeEmittedArtefact(
+            ctx.toolState,
+            keylessBundleFile,
+            `${JSON.stringify(sigstoreBundle, null, 2)}\n`,
+          );
           log.info(`» terraform_emit_vex: keyless Sigstore attestation → ${keylessBundleFile}`);
         } catch (e) {
           log.warning(

@@ -21,6 +21,7 @@ import {
   failsGate,
   reviewedFindings,
 } from "#app/mcp/terraform/deltaSummary";
+import { count } from "#app/mcp/terraform/prose";
 import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 
@@ -153,8 +154,6 @@ function where(f: DeltaFinding): string {
   return code(c.location.line ? `${c.location.file}:${c.location.line}` : c.location.file);
 }
 
-const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
-
 /**
  * The verdict opening a customer-PR review: whether the PR can merge as far as
  * the gate goes, why, and what the author can do next — in plain words, from
@@ -176,17 +175,17 @@ export function renderReviewVerdict(input: {
   let lead: string;
   if (!verdict.pass) {
     lead =
-      `**❌ Blocks merge** — this pull request introduces ${plural(blocking, "finding")} ` +
+      `**❌ Blocks merge** — this pull request introduces ${count(blocking, "finding")} ` +
       `the gate fails on${introduced > blocking ? `, and ${introduced - blocking} lesser` : ""}.`;
   } else if (introduced > 0) {
-    lead = `**✅ Passes the gate** — ${plural(introduced, "new finding")}, none the gate fails on.`;
+    lead = `**✅ Passes the gate** — ${count(introduced, "new finding")}, none the gate fails on.`;
   } else {
     lead = "**✅ Passes the gate** — this pull request introduces no scanner findings.";
   }
   const lines = [lead];
   if (input.concerns > 0) {
     lines.push(
-      `The review also raises ${plural(input.concerns, "concern")} the scanners cannot see — the gate does not count ${input.concerns === 1 ? "it" : "them"}, so read before merging.`,
+      `The review also raises ${count(input.concerns, "concern")} the scanners cannot see — the gate does not count ${input.concerns === 1 ? "it" : "them"}, so read before merging.`,
     );
   }
   if (input.proven > 0) {
@@ -197,12 +196,12 @@ export function renderReviewVerdict(input: {
   const fixed = input.fixedThreads;
   if (fixed?.resolved) {
     lines.push(
-      `Resolved ${plural(fixed.resolved, "earlier thread")} whose finding this push fixed.`,
+      `Resolved ${count(fixed.resolved, "earlier thread")} whose finding this push fixed.`,
     );
   }
   if (fixed?.unresolved) {
     lines.push(
-      `${plural(fixed.unresolved, "earlier thread")} ${fixed.unresolved === 1 ? "is" : "are"} fixed but still open — this workflow's token may not resolve threads (\`contents: write\`).`,
+      `${count(fixed.unresolved, "earlier thread")} ${fixed.unresolved === 1 ? "is" : "are"} fixed but still open — this workflow's token may not resolve threads (\`contents: write\`).`,
     );
   }
   return `${lines.join("\n\n")}\n\n`;

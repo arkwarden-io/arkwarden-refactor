@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { trackChild, untrackChild } from "@infraweaver-io/sandbox/subprocess";
+import pc from "picocolors";
 import { agents as agentMap } from "#app/agents/index";
 import type { Inputs } from "#app/main";
 
@@ -88,11 +89,12 @@ export function generateAgentUuids<T extends string>(envVarNames: T[]): AgentUui
   };
 }
 
-// assign consistent colors to agents (using ANSI codes)
-const AGENT_COLORS: Record<string, string> = {
-  opencode: "\x1b[32m", // green
+// assign consistent colors to agents
+const AGENT_COLORS: Record<string, (text: string) => string> = {
+  opencode: pc.green,
 };
-const RESET = "\x1b[0m";
+const agentColor = (agent: string, fallback: (text: string) => string = pc.reset) =>
+  AGENT_COLORS[agent] ?? fallback;
 
 export type PrefixContext = {
   test: string;
@@ -100,8 +102,7 @@ export type PrefixContext = {
 };
 
 export function getPrefix(ctx: PrefixContext): string {
-  const color = AGENT_COLORS[ctx.agent] ?? "\x1b[37m";
-  return `${color}[${ctx.test}][${ctx.agent}]${RESET}`;
+  return agentColor(ctx.agent, pc.white)(`[${ctx.test}][${ctx.agent}]`);
 }
 
 export interface AgentResult {
@@ -346,11 +347,11 @@ export type TestTag = "adhoc" | "agnostic" | "security";
 
 export function printSingleValidation(validation: ValidationResult): void {
   const checksStr = validation.checks.map((c) => `${c.name}=${c.passed ? "✓" : "✗"}`).join(" ");
-  const color = AGENT_COLORS[validation.agent] ?? "";
+  const color = agentColor(validation.agent);
   const canceledNote = validation.canceled ? " (canceled)" : "";
   const skippedNote = validation.skipped ? ` (skipped: ${validation.skipReason ?? ""})` : "";
   console.log(
-    `\n${color}[${validation.test}][${validation.agent}]${RESET} ${checksStr}${canceledNote}${skippedNote}`,
+    `\n${color(`[${validation.test}][${validation.agent}]`)} ${checksStr}${canceledNote}${skippedNote}`,
   );
 }
 
@@ -361,7 +362,7 @@ export function printResults(validations: ValidationResult[]): void {
   console.log("-".repeat(70));
 
   for (const v of validations) {
-    const color = AGENT_COLORS[v.agent] ?? "";
+    const color = agentColor(v.agent);
     const status = v.canceled
       ? "❌ canceled"
       : v.skipped
@@ -372,9 +373,7 @@ export function printResults(validations: ValidationResult[]): void {
     const checkCols = v.skipped
       ? `(skipped: ${v.skipReason ?? ""})`
       : v.checks.map((c) => `${c.name}=${c.passed ? "✓" : "✗"}`).join(" ");
-    console.log(
-      `${status}  ${v.test.padEnd(12)}  ${color}${v.agent.padEnd(10)}${RESET}  ${checkCols}`,
-    );
+    console.log(`${status}  ${v.test.padEnd(12)}  ${color(v.agent.padEnd(10))}  ${checkCols}`);
   }
   console.log("-".repeat(70));
 

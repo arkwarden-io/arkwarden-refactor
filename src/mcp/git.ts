@@ -302,7 +302,7 @@ async function pushWithRetry(
       return;
     } catch (err) {
       lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = errorMessage(err);
       const kind = classifyPushError(msg);
 
       // last attempt, or a non-retryable error (concurrent-push / unknown /
@@ -580,7 +580,7 @@ export function PushBranchTool(ctx: GitToolContext) {
           ctx.refreshGitToken,
         );
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = errorMessage(err);
         if (classifyPushError(msg) === "concurrent-push") {
           // git rebase is blocked through the MCP tool when shell is disabled
           // (rebase --exec can execute arbitrary code). merge always works and

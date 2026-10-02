@@ -20,6 +20,7 @@ import {
   languageOfConcern,
   resolveLanguageScope,
 } from "#app/mcp/terraform/iacLanguages";
+import { count } from "#app/mcp/terraform/prose";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { attachSourceSnippets } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
@@ -290,21 +291,20 @@ const BANNER_RECONCILE =
  */
 function renderSeverityBanner(s: AssessmentScorecard): string {
   const highBand = s.by_severity.critical + s.by_severity.high;
-  const plural = (n: number) => (n === 1 ? "" : "s");
   switch (s.posture) {
     case "clean":
       return "> [!NOTE]\n> ✅ **0 concerns found** at the configured threshold.";
     case "advisory":
       return (
         "> [!WARNING]\n" +
-        `> ⚠️ **${s.total} concern${plural(s.total)} found** — none critical/high. ` +
+        `> ⚠️ **${count(s.total, "concern")} found** — none critical/high. ` +
         "Plan to address them.\n>\n" +
         `> ${BANNER_RECONCILE}`
       );
     default:
       return (
         "> [!CAUTION]\n" +
-        `> 🚨 **${highBand} critical/high concern${plural(highBand)} found** ` +
+        `> 🚨 **${count(highBand, "critical/high concern")} found** ` +
         `(${s.total} open in total). Review before relying on this Terraform.\n>\n` +
         `> ${BANNER_RECONCILE}`
       );
@@ -449,9 +449,7 @@ export function renderAssessmentMarkdown(
     .filter((sev) => s.by_severity[sev] > 0)
     .map((sev) => `\`${sev}: ${s.by_severity[sev]}\``);
   lines.push(
-    `**${s.total} concern${s.total === 1 ? "" : "s"}** — ${
-      sevCells.length ? sevCells.join(" · ") : "none"
-    }`,
+    `**${count(s.total, "concern")}** — ${sevCells.length ? sevCells.join(" · ") : "none"}`,
   );
   if (ctx.delta) {
     lines.push("");

@@ -210,10 +210,7 @@ export async function fetchRunContext(params: {
   repoContext: RepoContext;
   oidcToken?: string | undefined;
 }): Promise<RunContext> {
-  const timeoutMs = 30000;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
+  // no `signal`: apiFetch applies the cloud transport's default timeout
   try {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${params.token}`,
@@ -225,10 +222,7 @@ export async function fetchRunContext(params: {
     const response = await apiFetch({
       path: `/api/repo/${params.repoContext.owner}/${params.repoContext.name}/run-context`,
       headers,
-      signal: controller.signal,
     });
-
-    clearTimeout(timeoutId);
 
     if (!response.ok) {
       if ((response.status === 401 || response.status === 403) && isBackendConfigured()) {
@@ -285,7 +279,6 @@ export async function fetchRunContext(params: {
       ...(moduleCredentials ? { moduleCredentials } : {}),
     };
   } catch (err) {
-    clearTimeout(timeoutId);
     return fellBackToDefaults(errorMessageOr(err, "request failed"), true);
   }
 }

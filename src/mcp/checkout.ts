@@ -18,6 +18,7 @@ import { getTempDir } from "#app/utils/env";
 import { computeIncrementalDiff } from "#app/utils/github/rangeDiff";
 import { createChangeImpactArtifact } from "#app/utils/prompt/changeImpact";
 import { executeLifecycleHook } from "#app/utils/run/lifecycle";
+import { parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
  * checkout_pr genuinely spans two capabilities: it reads the PR + its files over
@@ -78,46 +79,19 @@ export function formatFilesWithLineNumbers(files: PullFile[]): FormatFilesResult
       continue;
     }
 
-    // parse and format the patch with line numbers
-    const lines = file.patch.split("\n");
-    let oldLine = 0;
-    let newLine = 0;
-
-    for (const line of lines) {
-      // hunk header: @@ -OLD,COUNT +NEW,COUNT @@ optional context
-      const hunkMatch = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-      if (hunkMatch) {
-        oldLine = parseInt(hunkMatch[1]!, 10);
-        newLine = parseInt(hunkMatch[2]!, 10);
-        output.push(line); // pass through unchanged
-        currentLine++;
-        continue;
-      }
-
-      // code lines within hunks
-      const changeType = line[0] || " ";
-      const code = line.slice(1);
-
-      if (changeType === "-") {
+    // format the patch with line numbers
+    for (const line of parseDiffLines(file.patch)) {
+      if (line.kind === "remove") {
         // removed line: show old line number, no new line number
-        output.push(`| ${padNum(oldLine)} |      | - | ${code}`);
-        oldLine++;
-      } else if (changeType === "+") {
+        output.push(`| ${padNum(line.oldLine)} |      | - | ${line.text}`);
+      } else if (line.kind === "add") {
         // added line: no old line number, show new line number
-        output.push(`|      | ${padNum(newLine)} | + | ${code}`);
-        newLine++;
-      } else if (changeType === " " || changeType === "\\") {
-        // context line or "\ No newline at end of file"
-        if (changeType === "\\") {
-          output.push(line); // pass through as-is
-        } else {
-          output.push(`| ${padNum(oldLine)} | ${padNum(newLine)} |   | ${code}`);
-          oldLine++;
-          newLine++;
-        }
+        output.push(`|      | ${padNum(line.newLine)} | + | ${line.text}`);
+      } else if (line.kind === "context") {
+        output.push(`| ${padNum(line.oldLine)} | ${padNum(line.newLine)} |   | ${line.text}`);
       } else {
-        // unknown line type, pass through
-        output.push(line);
+        // hunk header, "\ No newline at end of file" or unknown: pass through unchanged
+        output.push(line.raw);
       }
       currentLine++;
     }
@@ -481,7 +455,7 @@ export async function checkoutPrBranch(
           // dispatched on. if it's been closed/merged or the head SHA moved,
           // no amount of retrying will populate the expected ref — surface a
           // clean abort error instead of burning the full retry budget.
-          const msg = e instanceof Error ? e.message : String(e);
+          const msg = errorMessage(e);
           if (PULL_REF_MISSING_PATTERN.test(msg)) {
             await abortIfPullRequestMoved({ octokit, owner, repo: name, pr });
           }
@@ -491,8 +465,7 @@ export async function checkoutPrBranch(
       {
         delaysMs: PULL_REF_RETRY_DELAYS_MS,
         label: `pull/${pr.number}/head fetch`,
-        shouldRetry: (e) =>
-          PULL_REF_MISSING_PATTERN.test(e instanceof Error ? e.message : String(e)),
+        shouldRetry: (e) => PULL_REF_MISSING_PATTERN.test(errorMessage(e)),
       },
     );
 

@@ -66,6 +66,7 @@ import {
 import type { Concern, ScannerOutcome } from "#app/mcp/terraform/types";
 import { spansMajors } from "#app/mcp/terraform/versionGuard";
 import { pushInto } from "#app/utils/collect";
+import { tableCell } from "#app/utils/markdownTable";
 
 /**
  * How consistently the repository follows one convention.
@@ -568,7 +569,7 @@ export function buildStandardsReport(
  * offered — `buildStandardsReport` is the pure seam for a caller that already
  * holds both.
  */
-export function standardsReport(cwd: string): StandardsReport {
+export async function standardsReport(cwd: string): Promise<StandardsReport> {
   const tree = readTfTree(cwd);
   // The scan re-derives its findings from the SAME tree this report counts its
   // conventions off, so it is handed the one already in memory. Reading it
@@ -590,7 +591,7 @@ export function standardsReport(cwd: string): StandardsReport {
     // the only convention here the CLI adjudicates rather than the native pack.
     // It degrades to `ran: false` (→ `inconclusive`) with no terraform or tofu
     // installed, which is the ordinary case on a plain CI runner.
-    formatting: scanFmt(cwd),
+    formatting: await scanFmt(cwd),
     // The tree the conventions were counted off is the same one the scan saw,
     // so if it was cut short BOTH halves of this report describe a fraction of
     // the estate. Saying so is the whole point of the file's discipline.
@@ -641,7 +642,7 @@ export function renderStandardsReportMarkdown(report: StandardsReport): string {
   lines.push("### Conventions detected", "");
   lines.push("| Convention | State | Observed |", "| --- | --- | --- |");
   for (const c of report.conventions) {
-    lines.push(`| ${c.title} | ${VERDICT_MARK[c.verdict]} | ${c.evidence} |`);
+    lines.push(`| ${c.title} | ${VERDICT_MARK[c.verdict]} | ${tableCell(c.evidence)} |`);
   }
   lines.push("");
   lines.push(
@@ -655,7 +656,7 @@ export function renderStandardsReportMarkdown(report: StandardsReport): string {
     lines.push("| Rule | Count | First | Claim |", "| --- | --- | --- | --- |");
     for (const v of report.violations) {
       lines.push(
-        `| \`${v.rule}\` | ${v.count} | ${v.first.file}${v.first.line ? `:${v.first.line}` : ""} | ${BAND_NOTE[v.band]} |`,
+        `| \`${v.rule}\` | ${v.count} | ${tableCell(`${v.first.file}${v.first.line ? `:${v.first.line}` : ""}`)} | ${BAND_NOTE[v.band]} |`,
       );
     }
     lines.push("");
@@ -666,7 +667,7 @@ export function renderStandardsReportMarkdown(report: StandardsReport): string {
     lines.push("| Rule | Count | First |", "| --- | --- | --- |");
     for (const d of report.convention_departures) {
       lines.push(
-        `| \`${d.rule}\` | ${d.count} | ${d.first.file}${d.first.line ? `:${d.first.line}` : ""} |`,
+        `| \`${d.rule}\` | ${d.count} | ${tableCell(`${d.first.file}${d.first.line ? `:${d.first.line}` : ""}`)} |`,
       );
     }
     lines.push("");

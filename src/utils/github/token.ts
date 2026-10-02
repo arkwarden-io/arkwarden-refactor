@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import * as core from "@actions/core";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
+import { Octokit } from "@octokit/rest";
 import type { PushPermission } from "#app/external";
 import { log } from "#app/utils/cli";
 import { stashKeylessOidcCreds } from "#app/utils/cloud/keylessOidc";
@@ -260,18 +261,12 @@ export function getGitHubInstallationToken(): string {
 }
 
 export async function revokeGitHubInstallationToken(token: string): Promise<void> {
-  const apiUrl = process.env.GITHUB_API_URL || "https://api.github.com";
-
   try {
-    await fetch(`${apiUrl}/installation/token`, {
-      method: "DELETE",
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token}`,
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
+    await new Octokit({
+      auth: token,
+      baseUrl: process.env.GITHUB_API_URL || "https://api.github.com",
+      request: { signal: AbortSignal.timeout(10_000) },
+    }).rest.apps.revokeInstallationAccessToken();
     log.debug("» installation token revoked");
   } catch (error) {
     log.info(`Failed to revoke installation token: ${errorMessage(error)}`);

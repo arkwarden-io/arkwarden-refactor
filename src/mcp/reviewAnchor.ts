@@ -1,4 +1,5 @@
 import type { CommentableLines } from "#app/toolState";
+import { parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
  * Deterministic re-anchoring for inline review comments.
@@ -44,30 +45,17 @@ export function normalizeAnchorLine(line: string, stripMarker = true): string {
 export function patchLinesBySide(patch: string): Record<"LEFT" | "RIGHT", PatchLine[]> {
   const right: PatchLine[] = [];
   const left: PatchLine[] = [];
-  let oldLine = 0;
-  let newLine = 0;
-  for (const line of patch.split("\n")) {
-    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) {
-      oldLine = parseInt(hunk[1]!, 10);
-      newLine = parseInt(hunk[2]!, 10);
-      continue;
+  for (const line of parseDiffLines(patch)) {
+    if (line.kind === "add") {
+      right.push({ line: line.newLine, text: normalizeAnchorLine(line.raw) });
+    } else if (line.kind === "remove") {
+      left.push({ line: line.oldLine, text: normalizeAnchorLine(line.raw) });
+    } else if (line.kind === "context") {
+      const text = normalizeAnchorLine(line.raw);
+      right.push({ line: line.newLine, text });
+      left.push({ line: line.oldLine, text });
     }
-    const changeType = line[0];
-    const text = normalizeAnchorLine(line);
-    if (changeType === "+") {
-      right.push({ line: newLine, text });
-      newLine++;
-    } else if (changeType === "-") {
-      left.push({ line: oldLine, text });
-      oldLine++;
-    } else if (changeType === " ") {
-      right.push({ line: newLine, text });
-      left.push({ line: oldLine, text });
-      newLine++;
-      oldLine++;
-    }
-    // "\" (no newline marker) and anything else: not a content line
+    // hunk headers, "\" (no newline marker) and anything else: not a content line
   }
   return { LEFT: left, RIGHT: right };
 }

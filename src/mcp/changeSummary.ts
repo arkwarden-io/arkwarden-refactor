@@ -5,6 +5,7 @@ import { resolveBaseBranch } from "#app/mcp/pr";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
+import { parseDiffLines } from "#app/utils/unifiedDiff";
 
 /**
  * AI PR summaries — the deterministic Terraform-change anchor. A PR summary
@@ -71,19 +72,17 @@ export function summarizeTerraformResourceDiff(diff: string): TerraformChangeSum
   const files = new Set<string>();
   let file = "";
   let inTf = false;
-  for (const raw of diff.split("\n")) {
-    if (raw.startsWith("+++ ")) {
-      const path = raw.slice(4).trim().replace(/^b\//, "");
-      file = path === "/dev/null" ? "" : path;
+  for (const line of parseDiffLines(diff)) {
+    if (line.kind === "file") {
+      file = line.path === "/dev/null" ? "" : line.path;
       inTf = !!file && isTfFile(file);
       continue;
     }
-    if (raw.startsWith("--- ") || raw.startsWith("diff --git") || raw.startsWith("@@")) continue;
     if (!inTf) continue;
-    if (raw.startsWith("+") || raw.startsWith("-")) {
+    if (line.kind === "add" || line.kind === "remove") {
       files.add(file);
-      const addr = parseBlockAddress(raw.slice(1));
-      if (addr) (raw.startsWith("+") ? added : removed).add(addr);
+      const addr = parseBlockAddress(line.text);
+      if (addr) (line.kind === "add" ? added : removed).add(addr);
     }
   }
   const sort = (s: Set<string>): string[] => [...s].sort();
@@ -97,7 +96,7 @@ export function summarizeTerraformResourceDiff(diff: string): TerraformChangeSum
 
 const TerraformChangeSummaryParams = type({
   "base?": type.string.describe(
-    "base branch to diff against (default: the run's resolved base branch — main/master or the base_branch input).",
+    "base branch to diff against (default: the run's resolved base branch — the base_branch input, else the branch the run started on, else main/master).",
   ),
 });
 

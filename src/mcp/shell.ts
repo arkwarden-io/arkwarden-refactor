@@ -185,16 +185,15 @@ const SOCKET_CLEANUP = [
 // let the agent bypass the .git/* binds. resolveRepoRoot pins the actual
 // repo root once at startup via $GITHUB_WORKSPACE or `git rev-parse`.
 function buildFsMounts(repoDir: string): string {
-  // shell-escape via single-quote wrap; bash interprets \' as the escape
-  // for a single quote inside a single-quoted string by closing-and-reopening.
-  // repoDir paths in practice are GHA workspace paths (no quotes), but the
-  // escape keeps us correct against arbitrary user-configured workspaces.
-  const escaped = repoDir.replace(/'/g, "'\\''");
+  // shell-escape via single-quote wrap. repoDir paths in practice are GHA
+  // workspace paths (no quotes), but the escape keeps us correct against
+  // arbitrary user-configured workspaces.
+  const gitDir = shSingleQuote(`${repoDir}/.git`);
   return [
     `mkdir -p /var/lib/infraweaver 2>/dev/null;`,
     `mount -t tmpfs tmpfs /var/lib/infraweaver 2>/dev/null;`,
     `[ -n "$RUNNER_TEMP" ] && [ -d "$RUNNER_TEMP/_runner_file_commands" ] && mount -t tmpfs tmpfs "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null;`,
-    `[ -e '${escaped}/.git' ] && mount --bind '${escaped}/.git' '${escaped}/.git' 2>/dev/null && mount -o remount,bind,ro '${escaped}/.git' 2>/dev/null;`,
+    `[ -e ${gitDir} ] && mount --bind ${gitDir} ${gitDir} 2>/dev/null && mount -o remount,bind,ro ${gitDir} 2>/dev/null;`,
     // the corepack shim dir sits FIRST on PATH (utils/setup/packageManager.ts)
     // and PATH survives filterEnv, so a writable pm-bin lets sandboxed code
     // plant a `git`/`pnpm` that a later UNSANDBOXED spawn resolves with the
@@ -215,8 +214,8 @@ function buildFsMounts(repoDir: string): string {
 function shimMount(): string {
   const tempDir = readTempDir();
   if (!tempDir) return "";
-  const dir = packageManagerBinDir(tempDir).replace(/'/g, "'\\''");
-  return `[ -d '${dir}' ] && mount --bind '${dir}' '${dir}' 2>/dev/null && mount -o remount,bind,ro '${dir}' 2>/dev/null;`;
+  const dir = shSingleQuote(packageManagerBinDir(tempDir));
+  return `[ -d ${dir} ] && mount --bind ${dir} ${dir} 2>/dev/null && mount -o remount,bind,ro ${dir} 2>/dev/null;`;
 }
 
 /** locate the repo root once at action startup. process.cwd() is unreliable
@@ -313,7 +312,6 @@ function spawnShell(params: SpawnParams): ChildProcess {
       params.timeoutMs && params.timeoutMs > 0
         ? `timeout --kill-after=5 --signal=TERM ${Math.ceil(params.timeoutMs / 1000)}s bash -c ${shSingleQuote(params.command)}`
         : params.command;
-    const escaped = (pathRestore + userCommand).replace(/'/g, "'\\''");
     envArgs.push(`SANDBOX_PATH=${params.env.PATH ?? ""}`);
     return spawn(
       "sudo",
@@ -326,7 +324,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
         "--mount-proc",
         "bash",
         "-c",
-        `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${fsMounts} exec su -p -s /bin/bash ${username} -c '${escaped}'`,
+        `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${fsMounts} exec su -p -s /bin/bash ${username} -c ${shSingleQuote(pathRestore + userCommand)}`,
       ],
       { ...spawnOpts, env: {} },
     );
@@ -352,13 +350,20 @@ function sudoKillGroup(pid: number, signal: "SIGTERM" | "SIGKILL"): void {
   }
 }
 
+/** SIGTERM a process group, give it 200ms to exit cleanly, then SIGKILL it.
+ * `signal` delivers one signal to the group; a throw from it propagates. */
+async function termThenKill(signal: (sig: "SIGTERM" | "SIGKILL") => void): Promise<void> {
+  signal("SIGTERM");
+  await sleep(200);
+  signal("SIGKILL");
+}
+
 /** kill process and its entire process group */
 async function killProcessGroup(proc: ChildProcess): Promise<void> {
-  if (!proc.pid) return;
+  const pid = proc.pid;
+  if (!pid) return;
   try {
-    process.kill(-proc.pid, "SIGTERM");
-    await new Promise((r) => setTimeout(r, 200));
-    process.kill(-proc.pid, "SIGKILL");
+    await termThenKill((sig) => process.kill(-pid, sig));
   } catch {
     try {
       proc.kill("SIGKILL");
@@ -652,21 +657,15 @@ export function KillBackgroundTool(ctx: ToolContext) {
       // under sudo-unshare the group is root-owned — process.kill(-pid) EPERMs,
       // so escalate straight through sudo. otherwise the unprivileged kill works.
       if (getSandboxMethod() === "sudo-unshare") {
-        sudoKillGroup(proc.pid, "SIGTERM");
-        await sleep(200);
-        sudoKillGroup(proc.pid, "SIGKILL");
+        await termThenKill((sig) => sudoKillGroup(proc.pid, sig));
       } else {
-        try {
-          process.kill(-proc.pid, "SIGTERM");
-        } catch {
-          // already dead
-        }
-        await sleep(200);
-        try {
-          process.kill(-proc.pid, "SIGKILL");
-        } catch {
-          // already dead
-        }
+        await termThenKill((sig) => {
+          try {
+            process.kill(-proc.pid, sig);
+          } catch {
+            // already dead
+          }
+        });
       }
 
       ctx.toolState.backgroundProcesses.delete(params.handle);

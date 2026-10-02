@@ -29,6 +29,7 @@
 // (`selectFallbackModelIfNeeded` + `autoSelectModel`) share one shell-out.
 
 import { spawnSync } from "node:child_process";
+import { stripVTControlCharacters } from "node:util";
 import { getModelEnvVars } from "@infraweaver-io/models/catalog";
 import { log } from "#app/utils/cli";
 
@@ -62,11 +63,6 @@ let baseline: Set<string> | undefined;
 let authorized: Set<string> | undefined;
 let failure: string | undefined;
 
-// the CLI paints its errors; these get re-rendered into a PR comment, where raw
-// SGR escapes read as literal `[91m` noise.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: matching SGR escapes is the point
-const ANSI_PATTERN = /\u001b\[[0-9;]*m/g;
-
 function readModels(cliPath: string): Set<string> {
   // spawnSync, not execFileSync: we want opencode's stderr as a VALUE rather
   // than a throw, so `getModelsFailure` can hand the real reason to
@@ -84,7 +80,9 @@ function readModels(cliPath: string): Set<string> {
     // `result.error` carries the only reason there is. without folding it in,
     // `failure` stays undefined and the empty set reaches `validateAgentApiKey`
     // as a bare "you have no key" verdict for what is really a runner problem.
-    const stderr = (result.stderr ?? "").replace(ANSI_PATTERN, "").trim();
+    // the CLI paints its errors; this gets re-rendered into a PR comment, where
+    // raw escapes read as literal `[91m` noise.
+    const stderr = stripVTControlCharacters(result.stderr ?? "").trim();
     failure = stderr || result.error?.message;
     log.debug(`» \`opencode models\` failed (${result.status}): ${failure}`);
     return new Set();

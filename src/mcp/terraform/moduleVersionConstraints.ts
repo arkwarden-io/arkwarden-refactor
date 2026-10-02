@@ -46,7 +46,7 @@ export interface UnpinnedModule {
 
 /** the 1-based line of a `module "<name>"` header in a file. */
 function moduleLine(hcl: string, name: string): number {
-  const re = new RegExp(`module\\s+"${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\s*\\{`);
+  const re = new RegExp(`module\\s+"${RegExp.escape(name)}"\\s*\\{`);
   const at = re.exec(hcl)?.index;
   return at === undefined ? 1 : hcl.slice(0, at).split("\n").length;
 }

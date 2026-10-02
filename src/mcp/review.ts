@@ -85,7 +85,7 @@ function getHttpStatus(err: unknown): number | undefined {
  */
 export function isTransientReviewError(err: unknown): boolean {
   if (getHttpStatus(err) !== 422) return false;
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = errorMessage(err);
   return /internal error occurred, please try again/i.test(msg);
 }
 

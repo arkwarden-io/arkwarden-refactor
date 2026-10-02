@@ -23,6 +23,7 @@ import { attributeAddresses, attributePair } from "#app/mcp/terraform/refactor/a
 import type { EquivalenceResult } from "#app/mcp/terraform/refactor/equivalence";
 import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
 import type { MovedBlock } from "#app/mcp/terraform/refactor/movedBlocks";
+import { staleReferenceReason, staleReferences } from "#app/mcp/terraform/refactor/references";
 import type { SubstitutionResult } from "#app/mcp/terraform/refactor/substitution";
 import { verifyParameterSubstitution } from "#app/mcp/terraform/refactor/substitution";
 import type { SourceFile } from "#app/mcp/terraform/tree";
@@ -92,9 +93,14 @@ export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResu
   // speak about exactly the same relocations. See [[verifyParameterSubstitution]].
   const substitution = verifyParameterSubstitution(before, after, equivalence.expected_moves);
   const valuesPreserved = substitution.value_mismatches.length === 0;
+  // references still naming a relocated address — the product's tool refuses
+  // these too, so a fixture's after/ must have rewired them
+  const stale = staleReferences(after, equivalence.expected_moves);
+  const staleReason = staleReferenceReason(stale);
   const reasons = [
     ...equivalence.reasons,
     ...substitution.reasons,
+    ...(staleReason ? [staleReason] : []),
     ...adoptions.map(
       (x) =>
         `adopted third-party module ${x.source}${x.version ? ` ${x.version}` : ""}: ` +
@@ -111,7 +117,7 @@ export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResu
       ? "not-applicable"
       : // a mismatch is `declined`, never `unverifiable`: both values were read
         // as text and they differ.
-        !valuesPreserved
+        !valuesPreserved || stale.length > 0
         ? "declined"
         : // an adoption caps a clean remainder at `proposed-unproven`; a remainder
           // that is itself declined or unverifiable keeps that stronger verdict.
@@ -121,7 +127,8 @@ export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResu
 
   return {
     verdict,
-    equivalent: equivalence.equivalent && valuesPreserved && adoptions.length === 0,
+    equivalent:
+      equivalence.equivalent && valuesPreserved && stale.length === 0 && adoptions.length === 0,
     equivalence,
     substitution,
     movedBlocks,

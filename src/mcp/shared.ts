@@ -246,10 +246,49 @@ function instrument(tool: InfraweaverTool): InfraweaverTool {
   } as InfraweaverTool;
 }
 
+/**
+ * How often a running tool tells the client it is still working. Claude Code
+ * aborts a call that sends neither a response nor a progress notification for
+ * five minutes, and a scan that downloads external modules, or a plan, can run
+ * longer than that while working normally.
+ */
+export const PROGRESS_HEARTBEAT_MS = 30_000;
+
+/**
+ * Send a progress notification every {@link PROGRESS_HEARTBEAT_MS} while the
+ * tool runs, carrying the seconds elapsed (the spec requires `progress` to
+ * increase). It only reaches the client while the event loop is free, so a tool
+ * that blocks on a synchronous subprocess still looks idle — which is why the
+ * Terraform and scanner paths spawn asynchronously.
+ */
+export function withProgressHeartbeat(tool: InfraweaverTool): InfraweaverTool {
+  if (typeof tool.execute !== "function") return tool;
+  const inner = tool.execute.bind(tool);
+  return {
+    ...tool,
+    execute: async (...args: Parameters<typeof inner>) => {
+      const [, context] = args;
+      const started = Date.now();
+      const timer = setInterval(() => {
+        const seconds = Math.round((Date.now() - started) / 1000);
+        void context.reportProgress({ progress: seconds, message: `${tool.name}: ${seconds}s` });
+      }, PROGRESS_HEARTBEAT_MS);
+      timer.unref?.();
+      try {
+        return await inner(...args);
+      } finally {
+        clearInterval(timer);
+      }
+    },
+  } as InfraweaverTool;
+}
+
 export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: InfraweaverTool[]) => {
   const shouldSanitize = isGeminiRouted(ctx);
   for (const tool of tools) {
-    server.addTool(instrument(shouldSanitize ? sanitizeToolForGemini(tool) : tool));
+    server.addTool(
+      withProgressHeartbeat(instrument(shouldSanitize ? sanitizeToolForGemini(tool) : tool)),
+    );
   }
   return server;
 };

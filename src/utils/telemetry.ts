@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { PRODUCT_SLUG } from "#app/brand";
 import { log } from "#app/utils/cli";
 import { redactSecrets } from "#app/utils/redact";
@@ -356,6 +357,6 @@ export async function flushTelemetry(): Promise<void> {
     }
     log.debug(`telemetry exported ${armed.spans.length} span(s)`);
   } catch (err) {
-    log.debug(`telemetry export failed: ${err instanceof Error ? err.message : String(err)}`);
+    log.debug(`telemetry export failed: ${errorMessage(err)}`);
   }
 }

@@ -12,6 +12,7 @@ import {
   AZURE_PRICE_REGION,
 } from "#app/mcp/terraform/azurePrices";
 import type { TfResourceEntry } from "#app/mcp/terraform/cspm";
+import { tableCell } from "#app/utils/markdownTable";
 
 /**
  * Idle-floor detection — the resources that
@@ -464,7 +465,7 @@ export function renderCostMarkdown(report: IdleFloorReport, toolVersion: string)
       "| --- | --- | --- | --- |",
       ...provider.items.map(
         (i) =>
-          `| \`${i.address}\` | ${i.resourceType} | ${i.file}:${i.line} | ${money(i.currency, i.monthly_cost)} |`,
+          `| \`${i.address}\` | ${i.resourceType} | ${tableCell(`${i.file}:${i.line}`)} | ${money(i.currency, i.monthly_cost)} |`,
       ),
       "",
     );

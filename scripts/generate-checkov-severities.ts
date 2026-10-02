@@ -292,15 +292,11 @@ ${lines.join("\n")}
 }
 
 function walkRego(dir: string): string[] {
-  const out: string[] = [];
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) out.push(...walkRego(p));
-    else if (e.name.endsWith(".rego") && !e.name.endsWith("_test.rego")) {
-      out.push(readFileSync(p, "utf-8"));
-    }
-  }
-  return out;
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => !e.isDirectory() && e.name.endsWith(".rego") && !e.name.endsWith("_test.rego"))
+    .map((e) => join(e.parentPath, e.name))
+    .sort()
+    .map((p) => readFileSync(p, "utf-8"));
 }
 
 async function main(): Promise<void> {

@@ -33,6 +33,7 @@
  * network. The plan file is supplied by the caller.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import type { PlanResourceChange } from "#app/mcp/terraform/plan";
 
 // --- ignore rules ------------------------------------------------------------
@@ -172,25 +173,6 @@ export function isUnknownPath(unknown: Set<string>, path: string): boolean {
   return false;
 }
 
-/** structural equality over JSON values (the only shapes a plan contains). */
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== typeof b) return false;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((v, i) => deepEqual(v, b[i]));
-  }
-  if (typeof a === "object" && a !== null && typeof b === "object" && b !== null) {
-    if (Array.isArray(a) !== Array.isArray(b)) return false;
-    const ka = Object.keys(a);
-    const kb = Object.keys(b);
-    if (ka.length !== kb.length) return false;
-    return ka.every((k) =>
-      deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
-    );
-  }
-  return false;
-}
-
 // --- pair comparison ---------------------------------------------------------
 
 export interface PairComparison {
@@ -239,7 +221,7 @@ export function comparePair(
     }
     const a = before.get(path);
     const b = after.get(path);
-    if (deepEqual(a, b)) {
+    if (isDeepStrictEqual(a, b)) {
       equal++;
       continue;
     }

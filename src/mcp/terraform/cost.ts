@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { type } from "arktype";
 import { resolveBaseRef } from "#app/mcp/terraform/paths";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
-import { type RunResult, run } from "#app/mcp/terraform/subprocess";
+import { type RunResult, run, runAsync } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
 
 // --- infracost (cost lens) ------------------------------------------------
@@ -132,16 +132,21 @@ export function classifyCostEscalation(
   return { escalate: false };
 }
 
-export function runInfracostBreakdown(scanCwd: string, key: string): RunResult {
+export function runInfracostBreakdown(scanCwd: string, key: string): Promise<RunResult> {
   // Same supply-chain posture as trivy/tflint/checkov: probe the version and
   // refuse a denylisted build BEFORE handing the binary a credential. There is
   // no infracost advisory today, so this is a no-op gate — but it records the
   // observed version for evidence provenance, and a future advisory needs only
   // a denylist row (the stated rationale for probing checkov).
   assertToolchainIntegrity("infracost", scanCwd);
-  return run("infracost", ["breakdown", "--path", ".", "--format", "json", "--no-color"], scanCwd, {
-    INFRACOST_API_KEY: key,
-  });
+  return runAsync(
+    "infracost",
+    ["breakdown", "--path", ".", "--format", "json", "--no-color"],
+    scanCwd,
+    {
+      INFRACOST_API_KEY: key,
+    },
+  );
 }
 
 /**
@@ -150,7 +155,11 @@ export function runInfracostBreakdown(scanCwd: string, key: string): RunResult {
  * any failure (no base ref, worktree add fails, infracost errors) returns null
  * and the caller falls back to reporting current cost only.
  */
-export function infracostBaseline(cwd: string, key: string, tmpdir: string): CostBreakdown | null {
+export async function infracostBaseline(
+  cwd: string,
+  key: string,
+  tmpdir: string,
+): Promise<CostBreakdown | null> {
   const baseRef = resolveBaseRef(cwd);
   if (!baseRef) return null;
   const prefixResult = run("git", ["rev-parse", "--show-prefix"], cwd);
@@ -170,7 +179,7 @@ export function infracostBaseline(cwd: string, key: string, tmpdir: string): Cos
   }
   try {
     const scanCwd = prefix ? join(worktree, prefix) : worktree;
-    const r = runInfracostBreakdown(scanCwd, key);
+    const r = await runInfracostBreakdown(scanCwd, key);
     if (r.missing || r.status !== 0) return null;
     return parseInfracostBreakdown(r.stdout);
   } catch {

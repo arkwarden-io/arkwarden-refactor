@@ -1,0 +1,38 @@
+suite: M-A
+intent: >
+  A cluster pinned to an aliased provider: env/dev configures `aws`
+  (eu-west-2) and `aws.replica` (us-east-1), and its replica bucket, versioning
+  and public-access block all set `provider = aws.replica`. modules/s3 declares
+  the same three resources on its default `aws`. The extraction is correct only
+  if the call passes `providers = { aws = aws.replica }`; without it the module
+  inherits the root's default configuration and the resources move region.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/s3
+      expected_moves:
+        - { from: aws_s3_bucket.replica, to: module.replica.aws_s3_bucket.this }
+        - { from: aws_s3_bucket_versioning.replica, to: module.replica.aws_s3_bucket_versioning.this }
+        - { from: aws_s3_bucket_public_access_block.replica, to: module.replica.aws_s3_bucket_public_access_block.this }
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-default-provider
+    reason_matches: 'provider configuration CHANGED for aws_s3_bucket\.replica: aws\.replica → aws'
+    because: >
+      The call passes no `providers` map, so the module's resources are managed
+      by the root's default `aws` — eu-west-2 instead of us-east-1. Every
+      argument, every move and every planned value is unchanged; `provider` is
+      a meta-argument the argument comparison never sees, and validate accepts
+      the tree. Only the effective provider comparison refuses it.
+
+oracles: [O2, O5]
+
+notes: >
+  The provider is tracked like multiplicity: as the EFFECTIVE value, the
+  root's name for the configuration, resolved through each module call's
+  `providers` map. A call with no map passes only the caller's default
+  configurations; an aliased one has to be passed by name.

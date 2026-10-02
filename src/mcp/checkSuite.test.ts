@@ -38,9 +38,12 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
     actions: {
       listWorkflowRunsForRepo: { endpoint: "runs" },
       listJobsForWorkflowRun: { endpoint: "jobs" },
-      downloadJobLogsForWorkflowRun: vi.fn(async (_p: unknown) => ({
-        url: "https://logs.example/job",
-      })),
+      // Octokit follows the 302 to the log blob, so `data` is the log body itself
+      downloadJobLogsForWorkflowRun: vi.fn(
+        async (_p: unknown): Promise<{ data: unknown }> => ({
+          data: "##[error] boom",
+        }),
+      ),
     },
   };
   const paginate = vi.fn(async (endpoint: unknown) => {
@@ -59,10 +62,6 @@ function makeCtx(runs: WorkflowRun[], jobs: Job[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("INFRAWEAVER_TEMP_DIR", join("/tmp", "infraweaver-test"));
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ ok: true, text: async () => "##[error] boom" })),
-  );
 });
 
 afterEach(() => {
@@ -264,27 +263,20 @@ describe("GetCheckSuiteLogsTool", () => {
     expect(result.content[0].text).toContain("failed_steps: []");
   });
 
-  it("skips a job whose log fetch returns a non-OK response", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: false,
-        status: 410,
-        statusText: "Gone",
-        text: async () => "",
-      })),
-    );
-    const { ctx } = makeCtx(
+  it("decodes a log blob served with a non-text content type", async () => {
+    const { ctx, octokit } = makeCtx(
       [{ id: 1, conclusion: "failure" }],
       [{ id: 11, name: "build", conclusion: "failure" }],
     );
-    const result = await runTool(GetCheckSuiteLogsTool(ctx), {
-      check_suite_id: 77,
+    octokit.rest.actions.downloadJobLogsForWorkflowRun.mockResolvedValueOnce({
+      data: new TextEncoder().encode("##[error] binary").buffer,
     });
+    await runTool(GetCheckSuiteLogsTool(ctx), { check_suite_id: 77 });
 
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0].text).toContain("failed_jobs: []");
-    expect(writeFileSync).not.toHaveBeenCalled();
+    expect(writeFileSync).toHaveBeenCalledWith(
+      join(join("/tmp", "infraweaver-test"), "ci-logs", "job-11.log"),
+      "##[error] binary",
+    );
   });
 
   it("skips a job whose log-URL request rejects", async () => {

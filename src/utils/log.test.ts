@@ -1,4 +1,5 @@
 import * as core from "@actions/core";
+import pc from "picocolors";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentUsage } from "#app/agents/shared";
 import {
@@ -109,7 +110,7 @@ describe("withLogPrefix", () => {
     const lines = message.split("\n");
     expect(lines).toHaveLength(2);
     for (const line of lines) {
-      expect(line).toContain("\x1b[35m[task]\x1b[0m ");
+      expect(line).toContain(`${pc.magenta("[task]")} `);
     }
   });
 

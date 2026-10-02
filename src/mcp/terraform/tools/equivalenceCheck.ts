@@ -2,8 +2,10 @@ import { type } from "arktype";
 import { REMEDIATE_AND_REFACTOR_MODE } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
+import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { attributePair } from "#app/mcp/terraform/refactor/attribution";
 import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
+import { staleReferenceReason, staleReferences } from "#app/mcp/terraform/refactor/references";
 import { verifyParameterSubstitution } from "#app/mcp/terraform/refactor/substitution";
 import {
   changedFilesSinceBase,
@@ -13,7 +15,7 @@ import {
   resolveBaseSha,
   workingTreeFingerprint,
 } from "#app/mcp/terraform/refactor/workspace";
-import { scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
+import { initFailedRoots, scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { EquivalenceVerdict } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
@@ -87,8 +89,9 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       const terraformEnv = resolveModuleCredentialEnv(ctx.payload, {
         sshKeyDir: ctx.tmpdir,
       });
-      const fmtOutcome = scanFmt(cwd);
-      const validateOutcome = scanValidate(cwd, terraformEnv);
+      const artefactsBefore = initArtefacts(cwd);
+      const fmtOutcome = await scanFmt(cwd);
+      const validateOutcome = await scanValidate(cwd, terraformEnv);
 
       // Attributed as a PAIR: whether a directory is a module or a root is a
       // property of the change, not of one snapshot. See [[attributePair]].
@@ -139,10 +142,16 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         substitution.value_substitutions?.filter((s) => s.match === true).length ?? 0;
 
       const validateRan = validateOutcome.ran;
-      const validatePassed =
+      const validateFailed =
         validateRan &&
-        validateOutcome.concerns.length === 0 &&
-        (validateOutcome.unvalidated ?? 0) === 0;
+        (validateOutcome.concerns.length > 0 || (validateOutcome.unvalidated ?? 0) > 0);
+      // a root whose init failed validated without its modules or providers, so
+      // its clean result checked almost nothing — it is not a pass
+      const shallowRoots = validateRan ? initFailedRoots(cwd) : [];
+      // the fetched module code is read and the init outcome known, so what
+      // validate's init wrote can go: left behind, it blocks the push
+      removeNewInitArtefacts(cwd, artefactsBefore, "terraform_equivalence_check");
+      const validatePassed = validateRan && !validateFailed && shallowRoots.length === 0;
       // fmt-clean is scoped to the files this run changed — pre-existing drift in
       // untouched files is not the refactor's to fix and must not fail its proof.
       const changed = new Set(changedFilesSinceBase(cwd, base));
@@ -155,22 +164,33 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       ];
       const fmtClean = fmtOutcome.ran && fmtDriftFiles.length === 0;
 
-      const reasons = [...result.reasons, ...substitution.reasons];
+      // references the change left naming an address it relocated — validate
+      // reports them only after an init that installed every module
+      const stale = staleReferences(afterFiles, result.expected_moves);
+      const staleReason = staleReferenceReason(stale);
+      const reasons = [
+        ...result.reasons,
+        ...substitution.reasons,
+        ...(staleReason ? [staleReason] : []),
+      ];
       if (!validatePassed)
         reasons.push(
-          validateRan
-            ? // the errors themselves: "did not pass" alone sends the editor
-              // hunting for a fault in the proof rather than in its tree
-              [
-                "`terraform validate` did not pass",
-                ...validateOutcome.concerns
-                  .slice(0, 5)
-                  .map(
-                    (c) =>
-                      `${c.location.file}${c.location.line ? `:${c.location.line}` : ""}: ${c.evidence}`,
-                  ),
-              ].join("\n- ")
-            : "`terraform validate` did not run (terraform not installed) — the equivalence proof is incomplete",
+          !validateFailed && shallowRoots.length > 0
+            ? `\`terraform init\` did not complete in ${shallowRoots.join(", ")}, so \`terraform validate\` ` +
+                "could not check the configuration there — the equivalence proof is incomplete"
+            : validateRan
+              ? // the errors themselves: "did not pass" alone sends the editor
+                // hunting for a fault in the proof rather than in its tree
+                [
+                  "`terraform validate` did not pass",
+                  ...validateOutcome.concerns
+                    .slice(0, 5)
+                    .map(
+                      (c) =>
+                        `${c.location.file}${c.location.line ? `:${c.location.line}` : ""}: ${c.evidence}`,
+                    ),
+                ].join("\n- ")
+              : "`terraform validate` did not run (terraform not installed) — the equivalence proof is incomplete",
         );
       if (!fmtClean && fmtOutcome.ran && fmtDriftFiles.length > 0)
         reasons.push(
@@ -178,7 +198,8 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         );
 
       const valuesPreserved = substitution.value_mismatches.length === 0;
-      const equivalent = result.equivalent && validatePassed && fmtClean && valuesPreserved;
+      const equivalent =
+        result.equivalent && validatePassed && fmtClean && valuesPreserved && stale.length === 0;
 
       // The wrapper's own verdict, which the static core cannot reach: a
       // validate that RAN and failed is an established defect (`declined`), but a
@@ -192,10 +213,14 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       const toolVerdict: EquivalenceVerdict =
         result.verdict === "declined" ||
         !valuesPreserved ||
-        (validateRan && !validatePassed) ||
+        stale.length > 0 ||
+        validateFailed ||
         (fmtOutcome.ran && !fmtClean)
           ? "declined"
-          : result.verdict === "unverifiable" || !validateRan || !fmtOutcome.ran
+          : result.verdict === "unverifiable" ||
+              !validateRan ||
+              shallowRoots.length > 0 ||
+              !fmtOutcome.ran
             ? "unverifiable"
             : "proven";
 
@@ -226,6 +251,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
           result.unsettled_only_keyed_relevel &&
           toolVerdict === "unverifiable" &&
           validateRan &&
+          shallowRoots.length === 0 &&
           fmtOutcome.ran,
       };
 
@@ -242,6 +268,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         values_preserved: valuesPreserved,
         value_substitutions: substitution.value_substitutions,
         value_mismatches: substitution.value_mismatches,
+        stale_references: stale,
         validate_passed: validatePassed,
         validate_ran: validateRan,
         fmt_clean: fmtClean,

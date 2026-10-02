@@ -60,7 +60,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -129,22 +128,15 @@ function must(label: string, cwd: string, args: string[]): string {
  *  Mirrors `findRoots` in test/harness/plan.ts; kept separate so a script and a
  *  test suite do not import each other. */
 function findRoots(dir: string): string[] {
-  const roots: string[] = [];
-  const walk = (current: string): void => {
-    let hasProvider = false;
-    for (const entry of readdirSync(current)) {
-      const full = join(current, entry);
-      if (statSync(full).isDirectory()) {
-        walk(full);
-        continue;
-      }
-      if (!entry.endsWith(".tf")) continue;
-      if (/(?:^|\n)\s*provider\s+"/.test(readFileSync(full, "utf8"))) hasProvider = true;
+  const roots = new Set<string>();
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory() || !entry.name.endsWith(".tf")) continue;
+    const full = join(entry.parentPath, entry.name);
+    if (/(?:^|\n)\s*provider\s+"/.test(readFileSync(full, "utf8"))) {
+      roots.add(relative(dir, entry.parentPath).replace(/\\/g, "/") || ".");
     }
-    if (hasProvider) roots.push(relative(dir, current).replace(/\\/g, "/") || ".");
-  };
-  walk(dir);
-  return roots.sort();
+  }
+  return [...roots].sort();
 }
 
 /** resource schema versions, so a state entry declares the version the installed

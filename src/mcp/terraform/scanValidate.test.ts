@@ -21,7 +21,14 @@ vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
       missing: false,
     };
   };
-  return { ...actual, runTf: stub, runTfAsync: async (a: string[], c: string) => stub(a, c) };
+  return {
+    ...actual,
+    runTfAsync: async (a: string[], c: string) => stub(a, c),
+    // a synchronous terraform call blocks the tool server for its whole run
+    runTf: () => {
+      throw new Error("validate spawned terraform synchronously");
+    },
+  };
 });
 
 const { resetTerraformInitCache, scanValidate } = await import("#app/mcp/terraform/scanners");
@@ -54,12 +61,12 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("scanValidate — local module sources", () => {
-  it("fails a local source that resolves to no configuration", () => {
+  it("fails a local source that resolves to no configuration", async () => {
     write(
       "env/dev/main.tf",
       `${PROVIDER}\nmodule "data" {\n  source = "./modules/s3"\n  name   = "dev-data"\n}\n`,
     );
-    const out = scanValidate(dir);
+    const out = await scanValidate(dir);
     const missing = out.concerns.filter(
       (c) => c.rule_id === "terraform-validate:Unreadable module directory",
     );
@@ -69,18 +76,18 @@ describe("scanValidate — local module sources", () => {
     expect(missing[0]?.severity).toBe("high");
   });
 
-  it("passes the same call with the source written relative to its root", () => {
+  it("passes the same call with the source written relative to its root", async () => {
     write(
       "env/dev/main.tf",
       `${PROVIDER}\nmodule "data" {\n  source = "../../modules/s3"\n  name   = "dev-data"\n}\n`,
     );
-    expect(scanValidate(dir).concerns).toEqual([]);
+    expect((await scanValidate(dir)).concerns).toEqual([]);
   });
 
-  it("follows local modules into the modules they call", () => {
+  it("follows local modules into the modules they call", async () => {
     write("env/dev/main.tf", `${PROVIDER}\nmodule "app" {\n  source = "../../modules/app"\n}\n`);
     write("modules/app/main.tf", 'module "logs" {\n  source = "./logging"\n}\n');
-    const out = scanValidate(dir);
+    const out = await scanValidate(dir);
     expect(
       out.concerns.map((c) => [c.location.file, c.evidence.includes("modules/app/logging")]),
     ).toEqual([["modules/app/main.tf", true]]);
@@ -88,17 +95,17 @@ describe("scanValidate — local module sources", () => {
 });
 
 describe("scanValidate — terraform init", () => {
-  it("re-inits a root whose module calls changed since its last init, and only then", () => {
+  it("re-inits a root whose module calls changed since its last init, and only then", async () => {
     write("env/dev/main.tf", `${PROVIDER}\nresource "aws_s3_bucket" "data" {\n  bucket = "d"\n}\n`);
-    scanValidate(dir);
-    scanValidate(dir);
+    await scanValidate(dir);
+    await scanValidate(dir);
     expect(initsIn("env/dev")).toBe(1);
 
     write(
       "env/dev/main.tf",
       `${PROVIDER}\nmodule "data" {\n  source = "../../modules/s3"\n  name   = "d"\n}\n`,
     );
-    scanValidate(dir);
+    await scanValidate(dir);
     expect(initsIn("env/dev")).toBe(2);
 
     // an edit that touches no module call or provider requirement reuses the init
@@ -106,7 +113,7 @@ describe("scanValidate — terraform init", () => {
       "env/dev/main.tf",
       `${PROVIDER}\nmodule "data" {\n  source = "../../modules/s3"\n  name   = "renamed"\n}\n`,
     );
-    scanValidate(dir);
+    await scanValidate(dir);
     expect(initsIn("env/dev")).toBe(2);
   });
 });

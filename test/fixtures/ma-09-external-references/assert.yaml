@@ -1,0 +1,41 @@
+suite: M-A
+intent: >
+  ma-01 with the relocated bucket still referenced from outside the cluster:
+  an IAM policy builds its resource ARN from aws_s3_bucket.data.arn, and a root
+  output exposes the same ARN. Lifting the bucket into module.data moves the
+  address those references name, so the conversion is only correct if each one
+  is rewired to the module's bucket_arn output.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/s3
+      expected_moves:
+        - { from: aws_s3_bucket.data, to: module.data.aws_s3_bucket.this }
+        - { from: aws_s3_bucket_versioning.data, to: module.data.aws_s3_bucket_versioning.this }
+        - { from: aws_s3_bucket_public_access_block.data, to: module.data.aws_s3_bucket_public_access_block.this }
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-dangling-reference
+    reason_matches: 'reference\(s\) still name a relocated address: env/dev/main\.tf:42 \(aws_s3_bucket\.data\), env/dev/main\.tf:49'
+    because: >
+      The extraction done, the references left alone. Resource set, arguments
+      and moves are all correct, so nothing that compares the relocated
+      resources can see it; `terraform validate` reports "Reference to
+      undeclared resource" only after an init that installed the module. The
+      static proof reads the references itself.
+
+oracles: [O2, O5]
+
+notes: >
+  The proof compares what moved, not who points at it. Before this fixture a
+  dangling reference rode on validate alone, and validate without a completed
+  init says only "Module not installed", which the scanner drops as noise —
+  so a failed init let the tree through as proven.
+
+  No O1: synthesised state carries no ARN (an id nothing can derive), and the
+  policy's "${…arn}/*" template refuses a null, so the state cannot be built.
+  O2 plans from empty state, where the ARN is unknown rather than null.

@@ -685,6 +685,53 @@ describe("runClaude", () => {
     });
   });
 
+  it("stops the CLI once its infraweaver tool server stays lost", async () => {
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const call = (id: string) =>
+      line({
+        type: "assistant",
+        session_id: "ses_1",
+        parent_tool_use_id: null,
+        message: {
+          content: [{ type: "tool_use", id, name: "mcp__infraweaver__git", input: {} }],
+        },
+      });
+    const lostResult = (id: string) =>
+      line({
+        type: "user",
+        session_id: "ses_1",
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: id,
+              content: 'MCP server "infraweaver" is not connected',
+              is_error: true,
+            },
+          ],
+        },
+      });
+    spawnMock.mockImplementationOnce(async (options: SpawnOptions) => {
+      for (const id of ["tu_1", "tu_2", "tu_3", "tu_4"]) {
+        await options.onStdout?.(call(id));
+        await options.onStdout?.(lostResult(id));
+        now += 20_000;
+        // what the real spawn does on abort: kill the group, reject with the reason
+        if (options.abortSignal?.aborted) throw options.abortSignal.reason;
+      }
+      return { stdout: "", stderr: "", exitCode: 0, durationMs: 5 };
+    });
+
+    const result = await runClaude(runParams());
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/lost the infraweaver tool server: 3 calls in a row over 40s/);
+    expect(result.stopReason).toBeUndefined();
+    clock.mockRestore();
+  });
+
   it("tracks orchestrator TodoWrite, ignores subagent todos, and flushes on success", async () => {
     const todoTracker = makeTodoTracker();
     const todos = { todos: [{ content: "step", status: "pending" }] };

@@ -41,16 +41,28 @@ vi.mock("#app/utils/github/patchWorkflowRunFields", () => ({
 
 const shellMock = vi.mocked($);
 
-describe("pickBaseBranch (deterministic base: declared → default → main → master → main)", () => {
+describe("pickBaseBranch (deterministic base: declared → start → default → main → master → main)", () => {
   it("an explicit declaration always wins", () => {
     expect(
       pickBaseBranch({
         declared: "release",
+        startBranch: "develop",
         defaultBranch: "main",
         mainExists: true,
         masterExists: true,
       }),
     ).toBe("release");
+  });
+
+  it("uses the branch the run started on before the repository default", () => {
+    expect(
+      pickBaseBranch({
+        startBranch: "develop",
+        defaultBranch: "main",
+        mainExists: true,
+        masterExists: true,
+      }),
+    ).toBe("develop");
   });
 
   it("uses the repository default branch when nothing is declared", () => {
@@ -77,10 +89,15 @@ describe("pickBaseBranch (deterministic base: declared → default → main → 
 });
 
 describe("resolveBaseBranch (ctx wiring; git not probed when a declaration or default exists)", () => {
-  const ctx = (over: { baseBranch?: string; defaultBranch?: string }): ToolContext =>
+  const ctx = (over: {
+    baseBranch?: string;
+    defaultBranch?: string;
+    initialHead?: ToolState["initialHead"];
+  }): ToolContext =>
     ({
       payload: { baseBranch: over.baseBranch },
       repo: { data: { default_branch: over.defaultBranch } },
+      toolState: { initialHead: over.initialHead },
     }) as unknown as ToolContext;
 
   beforeEach(() => {
@@ -102,6 +119,30 @@ describe("resolveBaseBranch (ctx wiring; git not probed when a declaration or de
 
   it("uses the repository default branch when no override is set", () => {
     expect(resolveBaseBranch(ctx({ defaultBranch: "master" }))).toBe("master");
+    expect(shellMock).not.toHaveBeenCalled();
+  });
+
+  it("targets the branch the run was dispatched on once HEAD has left it", () => {
+    shellMock.mockReturnValueOnce("infraweaver/refactor-1");
+    const run = ctx({ defaultBranch: "main", initialHead: { kind: "branch", name: "develop" } });
+    expect(resolveBaseBranch(run)).toBe("develop");
+  });
+
+  it("never targets the branch HEAD is still on", () => {
+    shellMock.mockReturnValueOnce("develop");
+    const run = ctx({ defaultBranch: "main", initialHead: { kind: "branch", name: "develop" } });
+    expect(resolveBaseBranch(run)).toBe("main");
+  });
+
+  it("falls back to the default branch for a run that started detached", () => {
+    const run = ctx({ defaultBranch: "main", initialHead: { kind: "detached", sha: "abc123" } });
+    expect(resolveBaseBranch(run)).toBe("main");
+    expect(shellMock).not.toHaveBeenCalled();
+  });
+
+  it("does not consult the start branch when base_branch is set", () => {
+    const run = ctx({ baseBranch: "release", initialHead: { kind: "branch", name: "develop" } });
+    expect(resolveBaseBranch(run)).toBe("release");
     expect(shellMock).not.toHaveBeenCalled();
   });
 

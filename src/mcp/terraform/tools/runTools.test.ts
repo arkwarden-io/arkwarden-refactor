@@ -56,13 +56,13 @@ function ran(source: Concern["source"], concerns: Concern[]): ScannerOutcome {
 describe("runValidate (injected scanners)", () => {
   it("passes a clean workspace and reports the checks that ran", async () => {
     const scanners: ValidateScanners = {
-      scanFmt: () => ran("terraform-fmt", []),
-      scanValidate: () => ({
+      scanFmt: async () => ran("terraform-fmt", []),
+      scanValidate: async () => ({
         source: "terraform-validate",
         ran: true,
         concerns: [],
       }),
-      scanTflint: () => ran("tflint", []),
+      scanTflint: async () => ran("tflint", []),
       collectProviderRequirements: () => [],
       checkArgumentsAgainstSchema: () => ({
         checked: true,
@@ -86,13 +86,13 @@ describe("runValidate (injected scanners)", () => {
   it("carves pre-existing fmt drift out of the gate but gates on new drift", async () => {
     const scanners: ValidateScanners = {
       // one file drifted before this run (old.tf), one the fix left dirty (new.tf).
-      scanFmt: () => ran("terraform-fmt", [fmtConcern("old.tf"), fmtConcern("new.tf")]),
-      scanValidate: () => ({
+      scanFmt: async () => ran("terraform-fmt", [fmtConcern("old.tf"), fmtConcern("new.tf")]),
+      scanValidate: async () => ({
         source: "terraform-validate",
         ran: true,
         concerns: [],
       }),
-      scanTflint: () => ran("tflint", []),
+      scanTflint: async () => ran("tflint", []),
       collectProviderRequirements: () => [],
       checkArgumentsAgainstSchema: () => ({
         checked: false,
@@ -112,14 +112,14 @@ describe("runValidate (injected scanners)", () => {
 
   it("fails closed when a root ran but could not be validated", async () => {
     const scanners: ValidateScanners = {
-      scanFmt: () => ran("terraform-fmt", []),
-      scanValidate: () => ({
+      scanFmt: async () => ran("terraform-fmt", []),
+      scanValidate: async () => ({
         source: "terraform-validate",
         ran: true,
         concerns: [],
         unvalidated: 1,
       }),
-      scanTflint: () => ran("tflint", []),
+      scanTflint: async () => ran("tflint", []),
       collectProviderRequirements: () => [],
       checkArgumentsAgainstSchema: () => ({
         checked: true,
@@ -138,13 +138,13 @@ describe("runValidate (injected scanners)", () => {
     // tflint (and its network-fetching --init) with OPEN egress under
     // `tools_network: deny` — and the per-dir init memo made whichever call
     // ran first win for the whole process.
-    const scanTflint = vi.fn((_cwd: string, network?: unknown) => {
+    const scanTflint = vi.fn(async (_cwd: string, network?: unknown) => {
       expect(network).toBeDefined();
       return ran("tflint", []);
     });
     const scanners: ValidateScanners = {
-      scanFmt: () => ran("terraform-fmt", []),
-      scanValidate: () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+      scanFmt: async () => ran("terraform-fmt", []),
+      scanValidate: async () => ({ source: "terraform-validate", ran: true, concerns: [] }),
       scanTflint: scanTflint as unknown as ValidateScanners["scanTflint"],
       collectProviderRequirements: () => [],
       checkArgumentsAgainstSchema: () => ({ checked: true, unknown_arguments: [] }),
@@ -168,13 +168,13 @@ describe("runInfracostDiff (injected runners)", () => {
 
   function runners(over: Partial<InfracostRunners> = {}): InfracostRunners {
     return {
-      runInfracostBreakdown: () => ({
+      runInfracostBreakdown: async () => ({
         status: 0,
         stdout: breakdownJson,
         stderr: "",
         missing: false,
       }),
-      infracostBaseline: () => null,
+      infracostBaseline: async () => null,
       ...over,
     };
   }
@@ -194,7 +194,7 @@ describe("runInfracostDiff (injected runners)", () => {
     const result = await runInfracostDiff(
       makeCtx(),
       runners({
-        runInfracostBreakdown: () => ({
+        runInfracostBreakdown: async () => ({
           status: 0,
           stdout: "",
           stderr: "",
@@ -213,7 +213,7 @@ describe("runInfracostDiff (injected runners)", () => {
     const result = await runInfracostDiff(
       makeCtx(),
       runners({
-        runInfracostBreakdown: () => ({
+        runInfracostBreakdown: async () => ({
           status: 0,
           stdout: "not json",
           stderr: "",
@@ -259,7 +259,7 @@ describe("runPlan (injected runners)", () => {
   function runners(over: Partial<PlanRunners> = {}): PlanRunners {
     return {
       hasCloudCredentials: () => true,
-      planOneRoot: () => ({ ran: true, summary: summary(), stable: true }),
+      planOneRoot: async () => ({ ran: true, summary: summary(), stable: true }),
       ...over,
     };
   }
@@ -313,7 +313,7 @@ describe("runPlan (injected runners)", () => {
     await runPlan(
       moved,
       runners({
-        planOneRoot: () => ({
+        planOneRoot: async () => ({
           ran: true,
           summary: summary({
             moved: [{ address: "module.s.aws_s3_bucket.b", previousAddress: "aws_s3_bucket.b" }],
@@ -340,7 +340,7 @@ describe("runPlan (injected runners)", () => {
     await runPlan(
       ctx,
       runners({
-        planOneRoot: () => ({
+        planOneRoot: async () => ({
           ran: true,
           summary: summary(),
           stable: true,
@@ -386,7 +386,7 @@ describe("runPlan (injected runners)", () => {
     await runPlan(
       ctx,
       runners({
-        planOneRoot: () => ({
+        planOneRoot: async () => ({
           ran: true,
           summary: summary(),
           stable: true,
@@ -409,7 +409,7 @@ describe("runPlan (injected runners)", () => {
   it("escalates to human review when a stateful resource would be destroyed", async () => {
     const ctx = makeCtx();
     const runner: PlanRunners = runners({
-      planOneRoot: () => ({
+      planOneRoot: async () => ({
         ran: true,
         stable: true,
         summary: summary({
@@ -435,7 +435,7 @@ describe("runPlan (injected runners)", () => {
     const result = await runPlan(
       makeCtx(),
       runners({
-        planOneRoot: () => ({
+        planOneRoot: async () => ({
           ran: false,
           skipReason: "terraform not installed",
         }),
