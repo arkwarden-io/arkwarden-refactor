@@ -172,6 +172,57 @@ describe("renderReviewVerdict", () => {
     ).toContain("introduces no scanner findings");
   });
 
+  describe("a resource renamed without `moved`", () => {
+    const onRename = (rule: string, severity: "high" | "low") => ({
+      concern: { ...concern, rule_id: rule, severity },
+      address: "aws_s3_bucket.access_logs",
+      possiblyPreexisting: true as const,
+      renamedFrom: { address: "aws_s3_bucket.logs", file: "main.tf" },
+    });
+
+    it("reads as one thing to do when every blocker rides on the rename", () => {
+      const renamed: GateDelta = {
+        ...delta,
+        introduced: [onRename("trivy:a", "high"), onRename("trivy:b", "high")],
+      };
+      const text = renderReviewVerdict({
+        ...base,
+        delta: renamed,
+        verdict: { pass: false, gating: 2, required: 0 },
+      });
+      expect(text).toMatch(
+        /^\*\*❌ Blocks merge\*\* — the gate fails on 2 findings, all on resources that look renamed without a `moved` block\./,
+      );
+      expect(text).toContain("`aws_s3_bucket.logs` → `aws_s3_bucket.access_logs` (2 findings)");
+    });
+
+    it("says how many blockers sit on a rename when others do not", () => {
+      const mixed: GateDelta = {
+        ...delta,
+        introduced: [...delta.introduced, onRename("trivy:a", "high")],
+      };
+      const text = renderReviewVerdict({
+        ...base,
+        delta: mixed,
+        verdict: { pass: false, gating: 2, required: 0 },
+      });
+      expect(text).toContain(
+        "introduces 2 findings the gate fails on; 1 of the blocking ones sits on resources that look renamed",
+      );
+    });
+
+    it("still names the rename on a passing PR — it is a destroy and re-create at apply", () => {
+      const renamed: GateDelta = { ...delta, introduced: [onRename("trivy:a", "low")] };
+      const text = renderReviewVerdict({
+        ...base,
+        delta: renamed,
+        verdict: { pass: true, gating: 0, required: 0 },
+      });
+      expect(text).toContain("**✅ Passes the gate**");
+      expect(text).toContain("**1 resource looks renamed without a `moved` block:**");
+    });
+  });
+
   it("names the next steps: concerns to read, fixes to apply, threads left open", () => {
     const text = renderReviewVerdict({
       ...base,

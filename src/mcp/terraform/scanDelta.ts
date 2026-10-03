@@ -41,6 +41,8 @@ export interface DeltaFinding {
   block?: string;
   /** an introduced finding whose resource may be an undeclared rename. */
   possiblyPreexisting?: true;
+  /** with `possiblyPreexisting`: the vanished resource it pairs with on the base. */
+  renamedFrom?: { address: string; file: string };
 }
 
 export interface ScanDelta {
@@ -302,7 +304,39 @@ function markPossibleRenames(
     if (!match) continue;
     used.add(match);
     finding.possiblyPreexisting = true;
+    finding.renamedFrom = { address: match.address as string, file: match.concern.location.file };
   }
+}
+
+/** One resource that looks renamed (or moved to another directory) without a
+ *  `moved` block, and how many introduced findings ride on it. */
+export interface UndeclaredRename {
+  from: { address: string; dir: string };
+  to: { address: string; dir: string };
+  findings: number;
+}
+
+/**
+ * The possibly-pre-existing findings grouped by the rename behind them.
+ *
+ * Fifteen findings on one renamed bucket are one thing for the author to do —
+ * add a `moved` block — not fifteen, and without that block `terraform apply`
+ * destroys the old resource and creates the new one. So a verdict reads better
+ * naming the resource once than listing every rule it carries. Order follows
+ * the findings (which are sorted by location), so the output is stable.
+ */
+export function undeclaredRenames(introduced: readonly DeltaFinding[]): UndeclaredRename[] {
+  const byPair = new Map<string, UndeclaredRename>();
+  for (const f of introduced) {
+    if (!f.possiblyPreexisting || !f.renamedFrom || f.address === null) continue;
+    const from = { address: f.renamedFrom.address, dir: dirOf(f.renamedFrom.file) };
+    const to = { address: f.address, dir: dirOf(f.concern.location.file) };
+    const key = `${from.dir}|${from.address}|${to.dir}|${to.address}`;
+    const seen = byPair.get(key);
+    if (seen) seen.findings++;
+    else byPair.set(key, { from, to, findings: 1 });
+  }
+  return [...byPair.values()];
 }
 
 function byLocation(a: Concern, b: Concern): number {

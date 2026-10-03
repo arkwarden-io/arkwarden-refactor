@@ -69,6 +69,9 @@ function describe(f: DeltaFinding) {
       ? {
           possibly_preexisting:
             "this resource appeared as another with the same finding vanished — likely a rename without a `moved` block",
+          ...(f.renamedFrom
+            ? { renamed_from: { resource: f.renamedFrom.address, file: f.renamedFrom.file } }
+            : {}),
         }
       : {}),
     evidence: c.evidence,

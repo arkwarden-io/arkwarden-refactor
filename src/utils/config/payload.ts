@@ -117,6 +117,7 @@ export const Inputs = type({
   "autonomy_threshold?": type.string.or("undefined"),
   "repeated_literal_threshold?": type.string.or("undefined"),
   "var_files?": type.string.or("undefined"),
+  "review_comment_limit?": type.string.or("undefined"),
   "required_controls?": type.string.or("undefined"),
   "gitleaks?": type.string.or("undefined"),
   "cost_increase_block_usd?": type.string.or("undefined"),
@@ -219,6 +220,7 @@ function resolveNonPromptInputs() {
     autonomy_threshold: core.getInput("autonomy_threshold") || undefined,
     repeated_literal_threshold: core.getInput("repeated_literal_threshold") || undefined,
     var_files: core.getInput("var_files") || undefined,
+    review_comment_limit: core.getInput("review_comment_limit") || undefined,
     required_controls: core.getInput("required_controls") || undefined,
     gitleaks: core.getInput("gitleaks") || undefined,
     cost_increase_block_usd: core.getInput("cost_increase_block_usd") || undefined,
@@ -276,6 +278,26 @@ function parseRepeatThreshold(raw: string | undefined): number | undefined {
   const n = Number(text);
   if (!Number.isInteger(n) || n < 2) return undefined;
   return n;
+}
+
+/** Inline comments one review posts when `review_comment_limit` is unset. */
+const DEFAULT_REVIEW_COMMENT_LIMIT = 25;
+
+/**
+ * The `review_comment_limit` setting: a whole number of inline comments, 0 for
+ * no limit. Unset or unusable falls back to the default rather than failing the
+ * run — a presentation knob set wrong is not worth losing a review over — and an
+ * unusable value says so, since silently ignoring it would look like a bug.
+ */
+function parseReviewCommentLimit(raw: string | undefined): number {
+  const text = raw?.trim();
+  if (!text) return DEFAULT_REVIEW_COMMENT_LIMIT;
+  const n = Number(text);
+  if (Number.isInteger(n) && n >= 0) return n;
+  log.warning(
+    `» review_comment_limit: "${text}" is not a whole number — using ${DEFAULT_REVIEW_COMMENT_LIMIT}`,
+  );
+  return DEFAULT_REVIEW_COMMENT_LIMIT;
 }
 
 /** The `var_files` setting as mappings; a malformed entry is reported and left out. */
@@ -584,6 +606,10 @@ export function resolvePayload(
     // `-var-file` files and the root each belongs to, for the files no
     // matching can place (`treeLayout.ts`).
     varFiles: parseVarFiles(inputs.var_files ?? fileConfig.var_files),
+    // inline comments one review posts; the rest are listed in its body.
+    reviewCommentLimit: parseReviewCommentLimit(
+      inputs.review_comment_limit ?? fileConfig.review_comment_limit,
+    ),
     // compliance controls that must have NO open finding — a finding mapping to
     // one fails the gate regardless of severity (the "required controls" policy:
     // binds the crosswalk to the gate). Matched by framework / control /

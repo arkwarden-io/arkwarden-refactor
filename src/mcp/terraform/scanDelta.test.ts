@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { ReadRepoFile } from "#app/mcp/terraform/lineage";
 import {
   computeScanDelta,
+  type DeltaFinding,
   declaredAddresses,
   localModuleSources,
   type MovedBlock,
   parseMovedBlocks,
   type ScanDeltaInput,
+  undeclaredRenames,
 } from "#app/mcp/terraform/scanDelta";
 import type { Concern } from "#app/mcp/terraform/types";
 
@@ -177,6 +179,21 @@ describe("computeScanDelta — base/head pairs", () => {
       introduced: ["main.tf:1 aws_s3_bucket.access_logs (possibly pre-existing)"],
       resolved: ["main.tf:1 aws_s3_bucket.logs"],
       unchanged: [],
+    });
+  });
+
+  it("records which vanished resource a possibly pre-existing finding pairs with", () => {
+    const d = computeScanDelta({
+      base: [concern("main.tf", 1)],
+      head: [concern("main.tf", 1)],
+      readBase: reader({ "main.tf": bucket("logs") }),
+      readHead: reader({ "main.tf": bucket("access_logs") }),
+      moved: new Map(),
+      headAddresses: () => new Set(["aws_s3_bucket.access_logs"]),
+    });
+    expect(d.introduced[0]?.renamedFrom).toEqual({
+      address: "aws_s3_bucket.logs",
+      file: "main.tf",
     });
   });
 
@@ -470,6 +487,56 @@ describe("computeScanDelta — moves across a module boundary", () => {
     expect(d.introduced).toEqual([
       "modules/data/main.tf:1 aws_s3_bucket.raw (possibly pre-existing)",
     ]);
+  });
+});
+
+describe("undeclaredRenames", () => {
+  const renamed = (
+    from: string,
+    fromFile: string,
+    to: string,
+    toFile: string,
+    rule = "AVD-AWS-0088",
+  ): DeltaFinding => ({
+    concern: concern(toFile, 1, rule),
+    address: to,
+    possiblyPreexisting: true,
+    renamedFrom: { address: from, file: fromFile },
+  });
+
+  it("groups every finding on one renamed resource into a single rename", () => {
+    expect(
+      undeclaredRenames([
+        renamed("aws_s3_bucket.logs", "main.tf", "aws_s3_bucket.access_logs", "main.tf"),
+        renamed("aws_s3_bucket.logs", "main.tf", "aws_s3_bucket.access_logs", "main.tf", "x"),
+        renamed("aws_s3_bucket.logs", "main.tf", "aws_s3_bucket.access_logs", "main.tf", "y"),
+      ]),
+    ).toEqual([
+      {
+        from: { address: "aws_s3_bucket.logs", dir: "" },
+        to: { address: "aws_s3_bucket.access_logs", dir: "" },
+        findings: 3,
+      },
+    ]);
+  });
+
+  it("keeps two renames apart, and a move to another directory under the same name", () => {
+    const out = undeclaredRenames([
+      renamed("aws_s3_bucket.a", "main.tf", "aws_s3_bucket.b", "main.tf"),
+      renamed("aws_s3_bucket.raw", "main.tf", "aws_s3_bucket.raw", "modules/data/main.tf"),
+    ]);
+    expect(
+      out.map((r) => `${r.from.dir}:${r.from.address} -> ${r.to.dir}:${r.to.address}`),
+    ).toEqual([
+      ":aws_s3_bucket.a -> :aws_s3_bucket.b",
+      ":aws_s3_bucket.raw -> modules/data:aws_s3_bucket.raw",
+    ]);
+  });
+
+  it("ignores findings that are not possibly pre-existing, or carry no pairing", () => {
+    const plain: DeltaFinding = { concern: concern("main.tf", 1), address: "aws_s3_bucket.x" };
+    const unpaired: DeltaFinding = { ...plain, possiblyPreexisting: true };
+    expect(undeclaredRenames([plain, unpaired])).toEqual([]);
   });
 });
 

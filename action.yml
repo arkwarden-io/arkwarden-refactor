@@ -137,6 +137,9 @@ inputs:
   review_instructions:
     description: "Review modes: org-specific review policy appended to the Review/IncrementalReview guidance (IncrementalReview inherits Review's). Inline text — use a YAML block scalar (|) for multi-line policy. Composes with (does not replace) repo-level mode instructions from Infraweaver settings. Default: none."
     required: false
+  review_comment_limit:
+    description: "Review modes: the most inline comments one review posts. Past it the most important stay inline (🚨 before ⚠️ before the rest, a re-scan-proven fix ahead of one without) and the rest are listed in the review body, so nothing found is lost; the gate judges the scan delta and is unaffected. 0 means no limit. Also settable in .infraweaver.yml (input wins; read from the base branch on a pull request, so a PR cannot change it for itself). Default: 25."
+    required: false
   remediation_instructions:
     description: "Remediate modes: org-specific remediation policy appended to the Remediate / RemediateAndRefactor guidance (e.g. 'prefer KMS CMKs over AWS-managed keys when fixing encryption findings'). Inline text — use a YAML block scalar (|) for multi-line. Composes with (does not replace) the built-in standard and repo-level mode instructions; the engine-owned core and all guardrails still apply. Default: none."
     required: false

@@ -27,7 +27,7 @@
 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isPinnedFailure, loadFixtures } from "./contract.ts";
+import { isPinnedFailure, loadFixtures, reasonPattern } from "./contract.ts";
 import { configSignatures, moveSafety, planTree, terraformAvailable } from "./plan.ts";
 import { runStatic } from "./runner.ts";
 
@@ -67,6 +67,16 @@ describe.skipIf(!HAVE_TF)("O2 — configuration fidelity (real terraform, no sta
     });
 
     for (const reject of fixture.mustReject) {
+      if (reject.planErrorMatches) {
+        const pattern = reasonPattern(reject.planErrorMatches);
+        it(`${reject.tree} is refused by terraform plan`, { timeout: 600_000 }, () => {
+          // Terraform refusing the tree is the strongest rejection there is —
+          // but only the error the contract names counts, so an unrelated plan
+          // failure (a provider download, say) still fails this test.
+          expect(() => planTree(join(fixture.dir, reject.tree))).toThrow(pattern);
+        });
+        continue;
+      }
       it(`${reject.tree} plans to DIFFERENT configurations`, { timeout: 600_000 }, () => {
         const before = configSignatures(planTree(join(fixture.dir, "before")));
         const rejected = configSignatures(planTree(join(fixture.dir, reject.tree)));
@@ -138,6 +148,14 @@ describe.skipIf(!HAVE_TF)("O1 — state-move safety (real terraform, prior state
     });
 
     for (const reject of fixture.mustReject) {
+      if (reject.planErrorMatches) {
+        const pattern = reasonPattern(reject.planErrorMatches);
+        it(`${reject.tree} is refused by terraform plan`, { timeout: 600_000 }, () => {
+          // see the O2 twin: a plan that cannot run cannot apply either.
+          expect(() => planTree(join(fixture.dir, reject.tree), { stateDir })).toThrow(pattern);
+        });
+        continue;
+      }
       it(`${reject.tree} would DESTROY infrastructure`, { timeout: 600_000 }, () => {
         const safety = moveSafety(planTree(join(fixture.dir, reject.tree), { stateDir }));
         // The assertion that makes this an oracle rather than a smoke test: a

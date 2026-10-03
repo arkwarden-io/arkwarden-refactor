@@ -46,7 +46,15 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import {
@@ -82,6 +90,101 @@ export function findRoots(dir: string): string[] {
   return [...roots].sort();
 }
 
+/**
+ * The environment every oracle `terraform` runs under.
+ *
+ * TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE is the expensive line. Since
+ * Terraform 1.4 the plugin cache is ignored for any provider the lock file does
+ * not already record, and no fixture commits a lock file — so every `init`
+ * re-downloaded the provider from the registry, cache or no cache. Measured on
+ * the AWS provider: ~18 s per init from the registry, ~3–5 s from the cache, and
+ * an oracle run does dozens of inits. The lock file it "may break" is the scratch
+ * copy's, written once and deleted with the scratch directory. Version selection
+ * still goes to the registry, so the flag changes where the binary comes from
+ * and nothing about which one is chosen.
+ *
+ * O4: every cloud credential is stripped before terraform sees the environment.
+ * The fixtures carry fake ones in their own provider blocks, so nothing is
+ * missing — what would otherwise happen is a developer with real AWS keys
+ * exported running a materially different oracle from CI's. See
+ * [[withoutCloudCredentials]].
+ */
+export function terraformEnv(): NodeJS.ProcessEnv {
+  return {
+    ...withoutCloudCredentials(process.env),
+    // keep provider downloads out of the per-test temp dir so repeated runs
+    // (and CI) reuse one cache instead of re-fetching the provider each time.
+    TF_PLUGIN_CACHE_DIR: process.env.TF_PLUGIN_CACHE_DIR ?? join(tmpdir(), "tf-plugin-cache"),
+    TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE: "1",
+    TF_IN_AUTOMATION: "1",
+  };
+}
+
+/** the `tmpdir()` prefixes of every scratch tree the oracles make — including
+ *  `scripts/synthesise-state.ts`'s, which cannot import this module. */
+export const SCRATCH_PREFIXES = [
+  "infraweaver-plan-",
+  "infraweaver-tfautomv-",
+  "infraweaver-state-",
+];
+/**
+ * No live tree is this old. A scratch lives for one `planTree`/`crossCheck`
+ * call, and each terraform step in it is capped at 300 s (`spawnSync`'s timeout;
+ * vitest's own cannot interrupt a synchronous spawn), so even a three-root
+ * fixture's worst case — init, plan, show, three times over — is under 45 min.
+ */
+export const STALE_MS = 60 * 60 * 1000;
+
+/**
+ * Remove the scratch trees a dead run left in `dir`; returns what was removed.
+ *
+ * Each tree's scratch is deleted in a `finally`, but a worker that is killed — a
+ * timeout, a crashed vitest fork, a closed terminal — never reaches it, and every
+ * abandoned tree keeps a full copy of each provider it initialised. On Windows
+ * Terraform copies out of the plugin cache rather than linking, and the AWS
+ * provider alone is 700–850 MB, so a handful of dead runs is enough to fill a
+ * system drive.
+ *
+ * Only a real directory with one of our prefixes, untouched for [[STALE_MS]], is
+ * removed. A symlink or junction wearing the name is skipped rather than
+ * followed — the temp dir is shared, and nothing it points at is ours to delete.
+ * Nothing here is allowed to fail an oracle: the sweep is hygiene, not a result.
+ */
+export function sweepStaleScratch(dir: string, now = Date.now()): string[] {
+  const removed: string[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return removed;
+  }
+  for (const name of names) {
+    if (!SCRATCH_PREFIXES.some((p) => name.startsWith(p))) continue;
+    const path = join(dir, name);
+    try {
+      const st = lstatSync(path);
+      if (!st.isDirectory() || now - st.mtimeMs <= STALE_MS) continue;
+      rmSync(path, { recursive: true, force: true });
+      removed.push(path);
+    } catch {
+      // gone already, or still held open by a live process — leave it.
+    }
+  }
+  return removed;
+}
+
+let swept = false;
+
+/** A fresh scratch directory under `dir`; the first one a process makes also
+ *  runs [[sweepStaleScratch]] there. */
+export function oracleScratch(prefix: string, dir = tmpdir()): string {
+  if (!swept) {
+    swept = true;
+    sweepStaleScratch(dir);
+  }
+  return mkdtempSync(join(dir, prefix));
+}
+
 export interface RootPlanResult {
   root: string;
   plan: PlanFile;
@@ -98,7 +201,7 @@ export function planTree(
   dir: string,
   opts: { timeoutMs?: number; stateDir?: string } = {},
 ): RootPlanResult[] {
-  const scratch = mkdtempSync(join(tmpdir(), "infraweaver-plan-"));
+  const scratch = oracleScratch("infraweaver-plan-");
   try {
     cpSync(dir, scratch, { recursive: true });
     const results: RootPlanResult[] = [];
@@ -116,19 +219,12 @@ export function planTree(
         }
         cpSync(state, join(cwd, "terraform.tfstate"));
       }
-      // O4: strip every cloud credential before terraform sees the environment.
-      // The fixtures carry fake ones in their own provider blocks, so nothing is
-      // missing — what would otherwise happen is a developer with real AWS keys
-      // exported running a materially different oracle from CI's. See
-      // [[withoutCloudCredentials]].
-      const env = {
-        ...withoutCloudCredentials(process.env),
-        // keep provider downloads out of the per-test temp dir so repeated runs
-        // (and CI) reuse one cache instead of re-fetching the provider each time.
-        TF_PLUGIN_CACHE_DIR: process.env.TF_PLUGIN_CACHE_DIR ?? join(tmpdir(), "tf-plugin-cache"),
-        TF_IN_AUTOMATION: "1",
+      const opt = {
+        cwd,
+        encoding: "utf-8" as const,
+        env: terraformEnv(),
+        timeout: opts.timeoutMs ?? 300_000,
       };
-      const opt = { cwd, encoding: "utf-8" as const, env, timeout: opts.timeoutMs ?? 300_000 };
 
       const init = spawnSync("terraform", ["init", "-no-color", "-input=false"], opt);
       if (init.status !== 0) {

@@ -21,6 +21,10 @@ expect:
 must_reject:
   - tree: must_reject-dangling-reference
     reason_matches: 'reference\(s\) still name a relocated address: env/dev/main\.tf:42 \(aws_s3_bucket\.data\), env/dev/main\.tf:49'
+    # O2's plan is where terraform sees it: with the module installed, the
+    # dangling references fail the plan outright, before any configuration exists
+    # to compare.
+    plan_error_matches: 'Reference to undeclared resource'
     because: >
       The extraction done, the references left alone. Resource set, arguments
       and moves are all correct, so nothing that compares the relocated

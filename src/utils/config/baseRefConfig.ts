@@ -83,6 +83,9 @@ export const GATE_RELEVANT_CONFIG_KEYS = [
   // which variable files the scanners load: a PR that unmaps its own var file
   // would hide what that file sets.
   "var_files",
+  // how many review comments post inline: lowering it moves findings out of
+  // the diff view and into the body, which a PR should not do for itself.
+  "review_comment_limit",
 ] as const satisfies readonly InfraweaverConfigKey[];
 
 /**

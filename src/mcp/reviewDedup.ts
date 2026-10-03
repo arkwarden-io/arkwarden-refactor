@@ -75,7 +75,7 @@ export type DuplicateComment = {
 /** how much of a withheld comment the note quotes back */
 const GIST_MAX_CHARS = 120;
 
-function gistOf(body: unknown): string | undefined {
+export function gistOf(body: unknown): string | undefined {
   if (typeof body !== "string") return undefined;
   // The claim is prose. Skip fenced blocks WHOLE — a suggestion's contents are
   // code, and `x = 1` as the summary of a withheld finding tells a reader

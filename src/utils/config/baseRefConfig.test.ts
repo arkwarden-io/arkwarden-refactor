@@ -66,6 +66,12 @@ describe("resolveConfigAcrossRefs", () => {
     expect(r.notes[0]).toMatch(/cannot relax the gates reviewing it/);
   });
 
+  it("takes the BASE review_comment_limit — a PR cannot fold its own findings out of the diff", () => {
+    const r = resolve({ review_comment_limit: "1" }, base("review_comment_limit: 25"));
+    expect(r.values.review_comment_limit).toBe("25");
+    expect(r.notes[0]).toMatch(/review_comment_limit/);
+  });
+
   it("DROPS a gate key the PR introduces when the base sets none", () => {
     // The dangerous shape: no policy on main, a permissive one added by the PR.
     const r = resolve({ allowed_paths: "**/*" }, noFile);

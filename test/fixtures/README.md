@@ -31,6 +31,8 @@ Fixtures whose whole point is that the engine should **decline** (partial interf
 
 `must_reject-*/` trees are the inverse, and they are what actually tests a gate. A gate is only demonstrated by something it refuses: feed it a plausible-looking but wrong outcome and require a fail. Without these, an equivalence check that returned `proven` unconditionally would pass every other fixture in this corpus.
 
+Each `must_reject` entry in `assert.yaml` names its `tree`, says `because`, and should carry `reason_matches` — the regex the static gate's refusal must match, so a tree refused for an unrelated reason does not count. A tree so wrong that Terraform itself will not plan it (a dangling reference, `ma-09`) also carries `plan_error_matches`: the plan oracles then require `terraform plan` to fail with that error instead of comparing configurations. It is explicit on purpose — a provider download failure also fails a plan, and must not read as a rejection.
+
 ## The oracle contract (`assert.yaml`)
 
 ```yaml
@@ -168,6 +170,8 @@ Never from `hashicorp/terraform@main` — BUSL-1.1 since v1.6.0. OpenTofu's fixt
    ```
 
    `--no-file-parallelism` is required, not cosmetic: Terraform's plugin cache is not concurrency-safe, and two `terraform init` processes sharing `TF_PLUGIN_CACHE_DIR` race on the provider binary. The loser reads a half-written file and the plan fails on a random fixture.
+
+   The harness sets `TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=1` itself: no fixture commits a lock file, and without it Terraform ≥ 1.4 ignores the cache and re-downloads the provider on every `init` (about 18 s against 3–5 s from the cache, dozens of times a run). Each tree is planned in a throwaway copy under the OS temp dir and deleted afterwards; a run that is killed leaves its copy behind, with a 700–850 MB provider inside on Windows, so the first scratch a run makes sweeps any `infraweaver-plan-*` / `-tfautomv-*` / `-state-*` directory there untouched for an hour. On a small system drive, point `TMP`/`TEMP` at a roomier disk first.
 
 A fixture that passes before the feature it tests is built is not a fixture. Pin a known defect with `expected_fail: [static | O1 | O2]` in `assert.yaml` — the harness honours it and fails **loudly** if the pinned assertion starts passing, so a fix can never land unnoticed. No fixture is pinned today.
 

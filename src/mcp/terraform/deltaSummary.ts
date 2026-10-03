@@ -8,7 +8,13 @@
  */
 import { packControlsForConcern, requiredControlViolations } from "#app/mcp/crosswalk";
 import { evaluateGate } from "#app/mcp/terraform/baseline";
-import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
+import { count } from "#app/mcp/terraform/prose";
+import {
+  type DeltaFinding,
+  type GateDelta,
+  type UndeclaredRename,
+  undeclaredRenames,
+} from "#app/mcp/terraform/scanDelta";
 import { SEVERITY_RANK } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 
@@ -59,6 +65,38 @@ export function failsGate(finding: DeltaFinding, requiredControls: string[]): bo
   );
 }
 
+/** Renames a paragraph names before summarising the rest as a count. */
+const MAX_RENAMES_NAMED = 5;
+
+/**
+ * The undeclared renames in a delta as one paragraph — what happened, what it
+ * costs at apply, and the one thing to do about it — or "" when there are none.
+ * `fmt` code-spans a value the way the caller's surface does: every address and
+ * directory came out of the PR's own files.
+ */
+export function renderUndeclaredRenames(
+  renames: readonly UndeclaredRename[],
+  fmt: (text: string) => string,
+): string {
+  if (renames.length === 0) return "";
+  const one = renames.length === 1;
+  const named = renames.slice(0, MAX_RENAMES_NAMED).map((r) => {
+    const what =
+      r.from.address === r.to.address
+        ? `${fmt(r.to.address)} moved from ${fmt(r.from.dir || ".")} to ${fmt(r.to.dir || ".")}`
+        : `${fmt(r.from.address)} → ${fmt(r.to.address)}`;
+    return `${what} (${count(r.findings, "finding")})`;
+  });
+  const rest = renames.length - named.length;
+  return (
+    `**${count(renames.length, "resource")} ${one ? "looks" : "look"} renamed without a \`moved\` block:** ` +
+    `${named.join(", ")}${rest > 0 ? `, and ${rest} more` : ""}. ` +
+    `Without ${one ? "one" : "them"}, \`terraform apply\` destroys the old resource and creates the new one, ` +
+    `and every finding on it counts as new. Add a \`moved { from = … to = … }\` block for ${one ? "it" : "each"} ` +
+    "and those findings match their base instead."
+  );
+}
+
 /** The compliance controls the introduced findings touch, sorted and unique. */
 export function controlsTouched(findings: readonly DeltaFinding[]): string[] {
   return [...new Set(findings.flatMap((f) => packControlsForConcern(f.concern)))].sort();
@@ -97,6 +135,8 @@ export function renderDeltaSummary(input: {
     ].filter(Boolean);
     lines.push("", `The gate fails on ${why.join(" and ")}.`);
   }
+  const renames = renderUndeclaredRenames(undeclaredRenames(delta.introduced), cell);
+  if (renames) lines.push("", renames);
   const controls = controlsTouched(delta.introduced);
   if (controls.length > 0) lines.push("", `Controls touched: ${controls.map(cell).join(", ")}`);
   if (delta.introduced.length > 0) {

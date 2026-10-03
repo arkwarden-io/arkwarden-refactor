@@ -90,8 +90,11 @@ Every finding lands in one bucket:
 | **unchanged** | on both | counted (in the roots the PR reaches), never commented on |
 
 A resource renamed, or moved into a module, without a `moved {}` block has a new address, so its
-findings look introduced. The engine marks those *possibly pre-existing*, and the review says so
-rather than calling the misconfiguration new.
+findings look introduced. The engine marks those *possibly pre-existing* and pairs each with the
+resource that vanished. The verdict names every such rename once — old address, new address, how
+many findings ride on it — and says that without a `moved` block `terraform apply` destroys the old
+resource and creates the new one, whether or not the gate fails. Those findings still count toward
+the gate until the `moved` block lands, at which point they match their base.
 
 ### The gate
 
@@ -136,6 +139,7 @@ counts and the gate cannot.
 | **The verdict** | The engine writes the top of the review from the scan: **❌ Blocks merge** or **✅ Passes the gate**, why, and what to do next. It cannot disagree with the check. |
 | **Proven suggestions** | Each suggested fix is applied to a scratch copy of the head, then run through `terraform fmt`, `validate` and every scanner. It becomes a committable `suggestion` block, badged **Proven by re-scan**, only when the finding is gone and nothing new appeared. Otherwise it is shown as plain code marked **Unproven**. A judgement's suggestion is always unproven. A proof holds for the commit it was made on: after a push, the next review re-proves every open proven suggestion at its thread's current lines and replies **Still proven by re-scan on `<commit>`**; one that no longer holds gets no reply. |
 | **Withheld comments** | A comment that fails its audit, cites a resource the file does not declare, or restates a thread already open on the PR is withheld instead of posted. |
+| **Comment limit** | One review posts at most `review_comment_limit` inline comments (default 25; `0` for no limit). Past it, 🚨 comments stay inline before ⚠️ before the rest, a proven fix ahead of one without, and the others are listed in the review body. Nothing is dropped, and the gate is unaffected. The setting is read from the base branch, so a PR cannot lower it for itself. |
 | **Fixed findings** | On a later push the engine re-scans. It replies to and resolves the thread of every scanner finding the PR no longer introduces, before the model runs. The model resolves judgement threads the new code plainly addresses. A thread a human opened is never resolved. |
 | **One review per commit** | A push reviews only the new commits. When the head commit already has a review — a PR closed and reopened, a re-run — no model runs: the engine re-checks the gate and says where the review is. |
 

@@ -19,10 +19,11 @@ import {
   controlsTouched,
   type DeltaVerdict,
   failsGate,
+  renderUndeclaredRenames,
   reviewedFindings,
 } from "#app/mcp/terraform/deltaSummary";
 import { count } from "#app/mcp/terraform/prose";
-import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
+import { type DeltaFinding, type GateDelta, undeclaredRenames } from "#app/mcp/terraform/scanDelta";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
 
 /** An introduced finding the reviewer decided needs no comment, and why. */
@@ -168,21 +169,38 @@ export function renderReviewVerdict(input: {
   proven: number;
   applyCommand: string;
   fixedThreads?: { resolved: number; unresolved: number } | undefined;
+  /** the run's `required_controls`, so findings on renamed resources can be told
+   *  apart among the ones the gate fails on. */
+  requiredControls?: readonly string[];
 }): string {
   const { delta, verdict } = input;
   const introduced = delta.introduced.length;
   const blocking = verdict.gating + verdict.required;
+  const renamedBlocking = delta.introduced.filter(
+    (f) => f.possiblyPreexisting && failsGate(f, [...(input.requiredControls ?? [])]),
+  ).length;
   let lead: string;
-  if (!verdict.pass) {
+  if (!verdict.pass && renamedBlocking > 0 && renamedBlocking === blocking) {
+    // every blocker rides on a rename: one thing to do, not N findings to read
+    lead =
+      `**❌ Blocks merge** — the gate fails on ${count(blocking, "finding")}, all on resources ` +
+      "that look renamed without a `moved` block. Adding the blocks named below should clear " +
+      `${blocking === 1 ? "it" : "them"}.`;
+  } else if (!verdict.pass) {
     lead =
       `**❌ Blocks merge** — this pull request introduces ${count(blocking, "finding")} ` +
-      `the gate fails on${introduced > blocking ? `, and ${introduced - blocking} lesser` : ""}.`;
+      `the gate fails on${introduced > blocking ? `, and ${introduced - blocking} lesser` : ""}` +
+      `${renamedBlocking > 0 ? `; ${renamedBlocking} of the blocking ones ${renamedBlocking === 1 ? "sits" : "sit"} on resources that look renamed without a \`moved\` block` : ""}.`;
   } else if (introduced > 0) {
     lead = `**✅ Passes the gate** — ${count(introduced, "new finding")}, none the gate fails on.`;
   } else {
     lead = "**✅ Passes the gate** — this pull request introduces no scanner findings.";
   }
   const lines = [lead];
+  // named whether or not the gate fails: a rename without `moved` is a destroy
+  // and re-create at apply, which no severity threshold speaks to.
+  const renames = renderUndeclaredRenames(undeclaredRenames(delta.introduced), code);
+  if (renames) lines.push(renames);
   if (input.concerns > 0) {
     lines.push(
       `The review also raises ${count(input.concerns, "concern")} the scanners cannot see — the gate does not count ${input.concerns === 1 ? "it" : "them"}, so read before merging.`,

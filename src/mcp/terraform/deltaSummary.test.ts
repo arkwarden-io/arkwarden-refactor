@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
+import {
+  deltaVerdict,
+  renderDeltaSummary,
+  renderUndeclaredRenames,
+} from "#app/mcp/terraform/deltaSummary";
 import type { DeltaFinding, GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern, type Severity } from "#app/mcp/terraform/types";
 
@@ -76,6 +80,21 @@ describe("renderDeltaSummary", () => {
     expect(row?.split(" | ")).toHaveLength(4);
   });
 
+  it("names a rename without `moved` once, however many findings it carries", () => {
+    const onRename = (rule: string): DeltaFinding => ({
+      ...finding("main.tf", "high", "aws_s3_bucket.access_logs"),
+      concern: { ...finding("main.tf", "high").concern, rule_id: rule },
+      possiblyPreexisting: true,
+      renamedFrom: { address: "aws_s3_bucket.logs", file: "main.tf" },
+    });
+    const d = delta([onRename("trivy:a"), onRename("trivy:b"), onRename("trivy:c")]);
+    const md = renderDeltaSummary({ delta: d, verdict: deltaVerdict(d, []), heading: "R" });
+    expect(md).toContain(
+      "**1 resource looks renamed without a `moved` block:** `aws_s3_bucket.logs` → `aws_s3_bucket.access_logs` (3 findings).",
+    );
+    expect(md).toContain("`terraform apply` destroys the old resource and creates the new one");
+  });
+
   it("caps the table and says how many were left out", () => {
     const many = Array.from({ length: 55 }, (_, i) => finding(`f${i}.tf`, "low"));
     const md = renderDeltaSummary({
@@ -85,5 +104,35 @@ describe("renderDeltaSummary", () => {
     });
     expect(md.split("\n").filter((l) => l.startsWith("| low"))).toHaveLength(50);
     expect(md).toContain("…and 5 more.");
+  });
+});
+
+describe("renderUndeclaredRenames", () => {
+  const fmt = (s: string) => `\`${s}\``;
+  const rename = (from: string, to: string, fromDir = "", toDir = "", findings = 1) => ({
+    from: { address: from, dir: fromDir },
+    to: { address: to, dir: toDir },
+    findings,
+  });
+
+  it("says nothing when there are no renames", () => {
+    expect(renderUndeclaredRenames([], fmt)).toBe("");
+  });
+
+  it("names a move to another directory by its directories, with the root as `.`", () => {
+    const text = renderUndeclaredRenames(
+      [rename("aws_s3_bucket.raw", "aws_s3_bucket.raw", "", "modules/data", 2)],
+      fmt,
+    );
+    expect(text).toContain("`aws_s3_bucket.raw` moved from `.` to `modules/data` (2 findings)");
+  });
+
+  it("agrees in number, and counts the renames past the first five", () => {
+    const seven = Array.from({ length: 7 }, (_, i) => rename(`a.r${i}`, `a.n${i}`));
+    const text = renderUndeclaredRenames(seven, fmt);
+    expect(text).toMatch(/^\*\*7 resources look renamed/);
+    expect(text).toContain("`a.r4` → `a.n4` (1 finding), and 2 more.");
+    expect(text).not.toContain("a.r5");
+    expect(text).toContain("for each and those findings match their base");
   });
 });

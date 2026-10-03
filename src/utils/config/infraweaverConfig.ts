@@ -59,6 +59,7 @@ export const INFRAWEAVER_CONFIG_KEYS = [
   "repeated_literal_threshold",
   "required_controls",
   "var_files",
+  "review_comment_limit",
 ] as const;
 
 export type InfraweaverConfigKey = (typeof INFRAWEAVER_CONFIG_KEYS)[number];

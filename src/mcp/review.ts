@@ -25,6 +25,7 @@ import {
 } from "#app/mcp/findingAudit";
 import { reproveStaleSuggestions } from "#app/mcp/reproveSuggestions";
 import { formatReanchoredNote, patchLinesBySide, reanchorComments } from "#app/mcp/reviewAnchor";
+import { formatOverflowNote, limitInlineComments } from "#app/mcp/reviewCommentLimit";
 import { listOpenInfraweaverThreads, type OpenInfraweaverThread } from "#app/mcp/reviewComments";
 import {
   type DuplicateComment,
@@ -617,7 +618,8 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       "Example replacing lines 42-44 (3 lines) with 5 lines: " +
       `{ path: 'src/api.ts', start_line: 42, line: 44, suggestion: '    const result = await fetch(url);\\n    if (!result.ok) {\\n      log.error(result.status);\\n      throw new Error("request failed");\\n    }' }` +
       " CONSTRAINT: Inline comments can ONLY target files and lines that appear in the PR diff." +
-      " Comments anchored outside a diff hunk are dropped automatically (with a note appended to the review body) — the rest of the review still posts.",
+      " Comments anchored outside a diff hunk are dropped automatically (with a note appended to the review body) — the rest of the review still posts." +
+      " Never trim or merge comments to fit a comment limit: the tool applies the repo's `review_comment_limit` itself after you submit, keeping the most severe comments inline and listing the rest in the review body, so write every comment the review needs.",
     parameters: CreatePullRequestReview,
     execute: execute(async (reviewInput) => {
       const { pull_number, approved, request_changes, commit_id } = reviewInput;
@@ -937,6 +939,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       // letting GitHub 422 and sink the whole review.
       let droppedComments: DroppedComment[] = [];
       let duplicateComments: DuplicateComment[] = [];
+      let overflowComments: ReviewComment[] = [];
       // Fails SAFE: an open thread's lines are trusted only on a POSITIVE match.
       // An unknown head, or no `checkoutSha` to compare it against (a run that
       // never called `checkout_pr` and supplied its own `commit_id`), both mean
@@ -997,9 +1000,19 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             `withholding ${duplicateComments.length}/${reviewComments.length} inline comment(s) that duplicate open review threads`,
           );
         }
+        // then the per-review limit: the most important comments stay inline,
+        // the rest are listed in the body (see reviewCommentLimit.ts). After
+        // dedup, so a withheld duplicate never takes a slot.
+        const limited = limitInlineComments(deduped.kept, ctx.payload.reviewCommentLimit);
+        overflowComments = limited.overflow;
+        if (overflowComments.length > 0) {
+          log.info(
+            `listing ${overflowComments.length} inline comment(s) in the review body — past review_comment_limit (${ctx.payload.reviewCommentLimit})`,
+          );
+        }
         // always reassign so all-dropped reviews leave params.comments empty
         // instead of carrying the original invalid set (which would 422).
-        params.comments = deduped.kept;
+        params.comments = limited.kept;
       }
 
       // if we dropped comments, surface them in the review body so the
@@ -1047,6 +1060,10 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             "> ✅ No new issues — every finding this run identified is already open on this PR.";
         }
         const note = formatDuplicateCommentsNote(duplicateComments);
+        body = body ? body + note : note.replace(/^\n\n/, "");
+      }
+      if (overflowComments.length > 0) {
+        const note = formatOverflowNote(overflowComments, ctx.payload.reviewCommentLimit);
         body = body ? body + note : note.replace(/^\n\n/, "");
       }
 
@@ -1111,6 +1128,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             proven: suggestionCounts.proven + reproved,
             applyCommand: APPLY_COMMAND,
             fixedThreads: ctx.toolState.fixedThreads,
+            requiredControls: ctx.payload.requiredControls ?? [],
           }) + body;
         body += renderReviewSummarySection({
           delta,

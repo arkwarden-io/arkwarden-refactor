@@ -79,6 +79,12 @@ export const Contract = type({
     // the gate refuses it for ANY reason — including one that has nothing to do
     // with the defect the tree was authored to demonstrate.
     "reason_matches?": "string",
+    // The tree is wrong in a way Terraform itself refuses to plan (a dangling
+    // reference, say): the plan oracles then require that refusal, with an error
+    // matching this. Explicit rather than "any plan failure counts", because a
+    // provider download or a registry outage also fails a plan, and an oracle
+    // that read those as a rejection would pass for no reason at all.
+    "plan_error_matches?": "string",
   }).array(),
   "notes?": "string",
 });
@@ -350,6 +356,8 @@ export interface Fixture {
     tree: string;
     because: string;
     reasonMatches: string | null;
+    /** the error `terraform plan` must refuse this tree with, when it cannot plan at all. */
+    planErrorMatches: string | null;
     files: SourceFile[];
   }[];
   /** declared assertions this harness does not execute. Reported, not hidden. */
@@ -469,6 +477,7 @@ export function loadFixtures(root: string, opts: { planOracle: boolean }): Fixtu
         tree: m.tree,
         because: m.because ?? "",
         reasonMatches: m.reason_matches ?? null,
+        planErrorMatches: m.plan_error_matches ?? null,
         files: readTree(treeDir),
       };
     });

@@ -41,18 +41,15 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type MovedBlock, parseMovedBlocks } from "#app/mcp/terraform/refactor/movedBlocks";
-import { withoutCloudCredentials } from "./credentials.ts";
-import { findRoots } from "./plan.ts";
+import { findRoots, oracleScratch, terraformEnv } from "./plan.ts";
 
 /** the file tfautomv writes its `moved {}` blocks into with `-o blocks`. */
 const MOVES_FILE = "moves.tf";
@@ -139,7 +136,7 @@ export function crossCheck(
   stateDir: string,
   opts: { timeoutMs?: number } = {},
 ): CrossCheck[] {
-  const scratch = mkdtempSync(join(tmpdir(), "infraweaver-tfautomv-"));
+  const scratch = oracleScratch("infraweaver-tfautomv-");
   try {
     cpSync(treeDir, scratch, { recursive: true });
     const out: CrossCheck[] = [];
@@ -150,13 +147,13 @@ export function crossCheck(
       cpSync(state, join(cwd, "terraform.tfstate"));
       removeMovedBlocks(cwd);
 
-      // O4 — same credential strip as the plan oracle. See [[withoutCloudCredentials]].
-      const env = {
-        ...withoutCloudCredentials(process.env),
-        TF_PLUGIN_CACHE_DIR: process.env.TF_PLUGIN_CACHE_DIR ?? join(tmpdir(), "tf-plugin-cache"),
-        TF_IN_AUTOMATION: "1",
+      // O4 — same credential strip and plugin cache as the plan oracle. See [[terraformEnv]].
+      const opt = {
+        cwd,
+        encoding: "utf-8" as const,
+        env: terraformEnv(),
+        timeout: opts.timeoutMs ?? 300_000,
       };
-      const opt = { cwd, encoding: "utf-8" as const, env, timeout: opts.timeoutMs ?? 300_000 };
       const step = (bin: string, args: string[]) => {
         const r = spawnSync(bin, args, { ...opt, maxBuffer: 64e6 });
         if (r.status !== 0)

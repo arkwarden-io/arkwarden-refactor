@@ -106,6 +106,10 @@ const tfEnv = {
   ...process.env,
   TF_IN_AUTOMATION: "1",
   TF_PLUGIN_CACHE_DIR: process.env.TF_PLUGIN_CACHE_DIR ?? join(tmpdir(), "tf-plugin-cache"),
+  // no fixture commits a lock file, and without this Terraform ≥ 1.4 ignores the
+  // cache and re-downloads the provider on every init. Same reasoning as
+  // `terraformEnv` in test/harness/plan.ts.
+  TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE: "1",
 };
 
 function tf(cwd: string, args: string[]): { status: number; stdout: string; stderr: string } {

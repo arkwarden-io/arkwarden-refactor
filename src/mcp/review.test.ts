@@ -1460,6 +1460,75 @@ describe("CreatePullRequestReviewTool", () => {
     expect(sent.comments.map((c) => c.line)).toEqual([11]);
   });
 
+  it("posts the most severe comments inline up to review_comment_limit and lists the rest in the body", async () => {
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(67));
+    const submitReview = vi.fn().mockResolvedValue(reviewResponse(67));
+    const ctx = makeCtx({
+      payload: { reviewCommentLimit: 2 },
+      // the audit pre-flight has already nudged once, so the 🚨/⚠️ markers
+      // reach the limit exactly as written
+      toolState: snapshotState({ findingAuditNudged: true }),
+      octokit: {
+        rest: {
+          pulls: {
+            createReview,
+            submitReview,
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+          },
+        },
+      },
+    });
+
+    await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      body: "> ℹ️ three findings",
+      comments: [
+        { path: "src/foo.ts", line: 10, body: "ℹ️ a note on the context line" },
+        { path: "src/foo.ts", line: 11, body: "🚨 the blocking one" },
+        { path: "src/foo.ts", line: 12, body: "⚠️ the warning" },
+      ],
+    });
+
+    // 🚨 and ⚠️ stay inline, in the order the reviewer wrote them
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+    expect(sent.comments.map((c) => c.line)).toEqual([11, 12]);
+    // the folded one is listed, not lost
+    const bodies = JSON.stringify([createReview.mock.calls, submitReview.mock.calls]);
+    expect(bodies).toContain("posts at most 2 inline comments");
+    expect(bodies).toContain("src/foo.ts:10");
+    expect(bodies).toContain("a note on the context line");
+  });
+
+  it("posts every comment when review_comment_limit is 0", async () => {
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(68));
+    const ctx = makeCtx({
+      payload: { reviewCommentLimit: 0 },
+      toolState: snapshotState(),
+      octokit: {
+        rest: {
+          pulls: {
+            createReview,
+            submitReview: vi.fn().mockResolvedValue(reviewResponse(68)),
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+          },
+        },
+      },
+    });
+
+    await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      body: "> ℹ️ three findings",
+      comments: [
+        { path: "src/foo.ts", line: 10, body: "ℹ️ one" },
+        { path: "src/foo.ts", line: 11, body: "ℹ️ two" },
+        { path: "src/foo.ts", line: 12, body: "ℹ️ three" },
+      ],
+    });
+
+    const sent = createReview.mock.calls[0]?.[0] as { comments: Array<{ line: number }> };
+    expect(sent.comments.map((c) => c.line)).toEqual([10, 11, 12]);
+  });
+
   it("stands dedup down when the caller's commit_id is not the PR head", async () => {
     // the checkout is current, but the review is SUBMITTED at an older commit
     // (e.g. the event payload's head_sha from before a push), so its comments

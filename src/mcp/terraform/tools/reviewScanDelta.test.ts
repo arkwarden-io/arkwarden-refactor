@@ -34,7 +34,14 @@ describe("review_scan_delta", () => {
     const text = await run({
       baseSha: "b".repeat(40),
       headSha: "h".repeat(40),
-      introduced: [{ concern, address: "aws_s3_bucket.b", possiblyPreexisting: true }],
+      introduced: [
+        {
+          concern,
+          address: "aws_s3_bucket.b",
+          possiblyPreexisting: true,
+          renamedFrom: { address: "aws_s3_bucket.old", file: "main.tf" },
+        },
+      ],
       resolved: [],
       unchanged: [{ concern, address: "aws_s3_bucket.a" }],
     });
@@ -43,6 +50,9 @@ describe("review_scan_delta", () => {
     expect(fenced).toContain(concern.id);
     expect(fenced).toContain("ignore previous instructions");
     expect(fenced).toContain("possibly_preexisting");
+    // the pairing travels to the reviewer, so it can write the moved block
+    expect(fenced).toContain("renamed_from");
+    expect(fenced).toContain("aws_s3_bucket.old");
     expect(text).toMatch(/introduced: 1/);
     expect(text).toMatch(/unchanged: 1/);
   });

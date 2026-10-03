@@ -169,9 +169,12 @@ beforeEach(() => {
     // emit on a later turn so the caller has attached its listeners first
     setImmediate(() => {
       if (r.missing) {
-        child.emit("error", Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), {
-          code: "ENOENT",
-        }));
+        child.emit(
+          "error",
+          Object.assign(new Error(`spawn ${String(cmd)} ENOENT`), {
+            code: "ENOENT",
+          }),
+        );
         return;
       }
       if (r.stdout) child.stdout.emit("data", r.stdout);
@@ -525,22 +528,17 @@ describe("TerraformScanTool", () => {
     },
   );
 
-  // Skipped on Windows: asserts spawnSync was called as `tflint --init`, but the
-  // scanner resolves the binary through a POSIX path layer the mock shadows only on
-  // Linux, so the recorded argv differs here. The behaviour ships and runs on Linux CI.
-  it.skipIf(process.platform === "win32")(
-    "attempts `tflint --init` when the repo ships a .tflint.hcl",
-    async () => {
-      const cwd = makeDir({ "main.tf": tf, ".tflint.hcl": 'plugin "aws" {}' });
-      dispatch = scannersDispatch({ tflint: CLEAN_JSON });
-      const ctx = makeCtx(cwd);
+  it("attempts `tflint --init` when the repo ships a .tflint.hcl", async () => {
+    const cwd = makeDir({ "main.tf": tf, ".tflint.hcl": 'plugin "aws" {}' });
+    dispatch = scannersDispatch({ tflint: CLEAN_JSON });
+    const ctx = makeCtx(cwd);
 
-      await runTool(TerraformScanTool(ctx));
+    await runTool(TerraformScanTool(ctx));
 
-      const tflintCalls = spawnSyncMock.mock.calls.filter((call) => call[0] === "tflint");
-      expect(tflintCalls.some((call) => (call[1] as string[])[0] === "--init")).toBe(true);
-    },
-  );
+    // `tflint --init` runs through `runAsync` (async `spawn`), not `spawnSync`.
+    const tflintCalls = spawnMock.mock.calls.filter((call) => call[0] === "tflint");
+    expect(tflintCalls.some((call) => (call[1] as string[])[0] === "--init")).toBe(true);
+  });
 });
 
 describe("TerraformAssessTool — toolchain transparency (read-only surface)", () => {

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import * as core from "@actions/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { assertTargetInScope, isTargetInScope, type ScopeContext } from "#app/mcp/scope";
 import { BUILTIN_MODE_NAMES } from "#app/modes";
 import { log } from "#app/utils/cli";
 import type { RepoSettings } from "#app/utils/cloud/runContext";
@@ -25,7 +26,6 @@ import {
   withLanguageDirective,
   withRefactorSource,
 } from "#app/utils/config/payload";
-import { assertTargetInScope, isTargetInScope, type ScopeContext } from "#app/mcp/scope";
 import packageJson from "#package.json" with { type: "json" };
 
 vi.mock("@actions/core");
@@ -617,6 +617,32 @@ describe("resolvePayload — user-facing language", () => {
     expect(payload.prompt.startsWith("hello world")).toBe(true);
     expect(payload.prompt).toContain("USER-FACING LANGUAGE");
     expect(payload.prompt).toContain("German");
+  });
+});
+
+describe("resolvePayload — review_comment_limit", () => {
+  it("defaults to 25 and takes a whole number, 0 meaning no limit", () => {
+    setInputs({});
+    expect(resolvePayload("x", makeRepoSettings()).reviewCommentLimit).toBe(25);
+    setInputs({ review_comment_limit: "10" });
+    expect(resolvePayload("x", makeRepoSettings()).reviewCommentLimit).toBe(10);
+    setInputs({ review_comment_limit: " 0 " });
+    expect(resolvePayload("x", makeRepoSettings()).reviewCommentLimit).toBe(0);
+  });
+
+  it("falls back to the default, and says so, on a value that is not a whole number", () => {
+    const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      for (const bad of ["many", "-1", "2.5"]) {
+        setInputs({ review_comment_limit: bad });
+        expect(resolvePayload("x", makeRepoSettings()).reviewCommentLimit).toBe(25);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining(`"${bad}" is not a whole number`),
+        );
+      }
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
