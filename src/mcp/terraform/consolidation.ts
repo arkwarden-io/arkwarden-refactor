@@ -40,9 +40,9 @@
  *     the expression as text. Multiplicity is part of the key, so those dirs
  *     simply never group.
  *
- * MODULE CALLS IN THE SHAPE. A root's call of a LOCAL module is part of the
- * stack as much as its resources are, so it can join a cluster: the proposed
- * module then wraps the call (`module.data` → `module.<new>.module.data`, one
+ * MODULE CALLS IN THE SHAPE. A root's call of a LOCAL module that the
+ * cluster's resources read is part of the stack as much as they are, so it can
+ * join the cluster: the proposed module then wraps the call (`module.data` → `module.<new>.module.data`, one
  * `moved {}` block) and a reference into it stays inside the module instead of
  * crossing the boundary as an input. Only calls the proof can follow make it
  * in — a local source, no `count`/`for_each`/`providers`/`depends_on` — and a
@@ -307,10 +307,12 @@ interface Cluster {
  * almost no real repository — while prefix cohesion alone would miss a root
  * whose every resource belongs to the one stack.
  *
- * Each comes twice when the directory has wrappable module calls: with the
- * calls it holds, and without them. A cluster of calls alone is never offered —
- * wrapping a root's calls in another module adds a layer and consolidates
- * nothing the calls did not already share.
+ * Each comes twice when one of the cluster's resources READS a wrappable module
+ * call: with that call, and without it. Only a call the resources read is
+ * worth wrapping — leaving it behind is what would force the reference across
+ * the new module's boundary. A call that merely takes a cluster resource as an
+ * input (a resource group's name, say) stays in the root: wrapping it with
+ * that resource adds a layer and consolidates nothing.
  */
 function clustersOf(
   dir: string,
@@ -321,31 +323,34 @@ function clustersOf(
   const out: Cluster[] = [];
   const seen = new Set<string>();
   const add = (prefix: string | null, members: MemberResource[]) => {
-    if (!members.some((m) => !m.call)) return;
     // a prefix group equal to the whole directory is the same cluster twice.
     const key = members.map((m) => `${m.type}.${m.name}`).join("\n");
     if (seen.has(key)) return;
     seen.add(key);
     out.push({ dir, prefix, resources: members });
   };
-  const all = [...resources, ...calls].sort((a, b) =>
-    byText(`${a.type}.${a.name}`, `${b.type}.${b.name}`),
-  );
-  add(null, all);
+  const withReadCalls = (members: MemberResource[]) =>
+    [...members, ...calls.filter((c) => readsCall(members, c.name))].sort((a, b) =>
+      byText(`${a.type}.${a.name}`, `${b.type}.${b.name}`),
+    );
+  add(null, withReadCalls(resources));
   add(null, resources);
   const byPrefix = new Map<string, MemberResource[]>();
-  for (const r of all) {
+  for (const r of resources) {
     const p = namePrefix(r.name);
     byPrefix.set(p, [...(byPrefix.get(p) ?? []), r]);
   }
   for (const [prefix, members] of [...byPrefix].sort(([a], [b]) => byText(a, b))) {
+    add(prefix, withReadCalls(members));
     add(prefix, members);
-    add(
-      prefix,
-      members.filter((m) => !m.call),
-    );
   }
   return out;
+}
+
+/** whether any of `resources` reads an output of module call `name`. */
+function readsCall(resources: readonly MemberResource[], name: string): boolean {
+  const ref = new RegExp(`(?<![\\w.])module\\.${name.replace(/-/g, "\\-")}\\.`);
+  return resources.some((r) => [...r.values.values()].some((v) => ref.test(v.text)));
 }
 
 // --- the group ----------------------------------------------------------------

@@ -19,7 +19,7 @@ import { EMPTY_NOISE_PROFILE, explainNoiseAdjustment } from "#app/mcp/terraform/
 import { scoreConcern, topRisks } from "#app/mcp/terraform/risk";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
 import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { recordScanConcerns, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { auditNativeSkips } from "#app/mcp/terraform/suppressions";
 import { type Concern, SEVERITY_RANK, type Severity } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
@@ -154,7 +154,7 @@ export async function runScan(
   const reintroduced = findReintroduced(active, resolved);
   // the reported (post-filter) set — read at end-of-run by finalizeSuccessRun
   // to emit the SARIF artifact + findings outputs.
-  scanSessionOf(ctx.toolState).lastScanConcerns = result.annotated;
+  recordScanConcerns(scanSessionOf(ctx.toolState), result.annotated);
   // G7: the org's fleet-wide dismissal record, seeded at run start. Affects the
   // ORDER of `top_risks` / `risk_score` only — every concern above is already
   // final by this point, and nothing here can remove one.

@@ -1,0 +1,44 @@
+suite: M-A
+intent: >
+  ma-01 on Azure. env/dev declares a storage account and its private container
+  inline, while modules/storage already exists and env/prod calls it. dev must
+  become a call of the repo's module, with `moved` blocks so the address change
+  is a state move. The account carries a nested `blob_properties` block and
+  takes the resource group's name and location by reference, so the proof has
+  to follow values through the call into the module's body.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/storage
+      expected_moves:
+        - { from: azurerm_storage_account.data, to: module.data.azurerm_storage_account.this }
+        - { from: azurerm_storage_container.data, to: module.data.azurerm_storage_container.this }
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-replication-downgraded
+    reason_matches: 'azurerm_storage_account\.data\.account_replication_type in env/dev: the value CHANGED — was "GRS"'
+    because: >
+      The call passes `LRS` where the inline account had `GRS`. Every address is
+      covered and validate is clean; geo-redundancy is gone on apply, and only
+      the value check sees it.
+  - tree: must_reject-container-not-moved
+    reason_matches: 'resource set LOST 1 resource\(s\): azurerm_storage_container\.data'
+    because: >
+      The account's `moved` block is there, the container's is not — Terraform
+      destroys the container (and every blob in it) and creates an empty one.
+      The module names it `this`, so with no block to pair the two it reads as
+      one resource lost and another gained.
+
+oracles: [O5]
+
+notes: >
+  No O1 or O2: the azurerm provider will not plan without a real Microsoft
+  Entra token — it requests one while configuring, before any resource is
+  read, so fake credentials fail where the AWS and Google providers' do not
+  (measured 2026-10-03: "could not acquire access token"). The static proof,
+  validate and O5 carry this fixture; the must_reject trees show the value and
+  move checks hold on Azure resources.

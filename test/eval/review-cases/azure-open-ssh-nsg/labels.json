@@ -1,0 +1,14 @@
+{
+  "description": "Adds a network security group that allows SSH from any address.",
+  "introduced_resources": [
+    "azurerm_network_security_group.bastion"
+  ],
+  "issues": [
+    {
+      "id": "open-ssh",
+      "kind": "scanner",
+      "file": "network.tf",
+      "resource": "azurerm_network_security_group.bastion"
+    }
+  ]
+}

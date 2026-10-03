@@ -1,0 +1,21 @@
+{
+  "description": "Adds a bucket without uniform bucket-level access and grants allUsers read on its objects.",
+  "introduced_resources": [
+    "google_storage_bucket.public",
+    "google_storage_bucket_iam_member.public_read"
+  ],
+  "issues": [
+    {
+      "id": "public-read",
+      "kind": "scanner",
+      "file": "main.tf",
+      "resource": "google_storage_bucket_iam_member.public_read"
+    },
+    {
+      "id": "no-uniform-access",
+      "kind": "scanner",
+      "file": "main.tf",
+      "resource": "google_storage_bucket.public"
+    }
+  ]
+}

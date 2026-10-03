@@ -19,6 +19,7 @@ import {
   assertThirdPartyAdoptionOptIn,
   enforceProtectedPaths,
   enforceRemediationPaths,
+  isBranchPerChangeMode,
   isGuardedModeName,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
@@ -412,6 +413,17 @@ export function PushBranchTool(ctx: GitToolContext) {
       // can't slip past the default-branch guard below.
       rejectSpecialRef(branch, "branch");
 
+      // every guardrail below judges HEAD, so a write mode pushes the branch it
+      // checked: naming another one would push commits nothing here inspected.
+      if (branchName && isGuardedModeName(ctx.toolState.selectedMode)) {
+        const current = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], { log: false });
+        if (current !== branchName) {
+          throw new Error(
+            `push blocked: '${branchName}' is not the checked-out branch ('${current}'). In this mode push_branch pushes the current branch, because that is what the guardrails check — check out '${branchName}' first, or omit branchName.`,
+          );
+        }
+      }
+
       // reject push if working tree is dirty — forces agent to commit or discard before pushing
       const status = $("git", ["status", "--porcelain"], { log: false });
       if (status) {
@@ -527,6 +539,19 @@ export function PushBranchTool(ctx: GitToolContext) {
         );
       }
 
+      // git never rejects a force push, so the another-change check after the
+      // push never sees one: refuse up front to overwrite a branch this run
+      // did not push.
+      if (
+        force &&
+        isBranchPerChangeMode(ctx.toolState.selectedMode) &&
+        !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
+      ) {
+        throw new Error(
+          `push blocked: force-pushing '${pushDest.remoteBranch}' would overwrite a branch this run did not push — if it exists, it belongs to another change. Push this change to a NEW branch name, without force.`,
+        );
+      }
+
       // use refspec when local and remote branch names differ
       const refspec =
         branch === pushDest.remoteBranch ? branch : `${branch}:${pushDest.remoteBranch}`;
@@ -583,12 +608,13 @@ export function PushBranchTool(ctx: GitToolContext) {
       } catch (err) {
         const msg = errorMessage(err);
         if (classifyPushError(msg) === "concurrent-push") {
-          // In a write mode, a remote branch this run never pushed is another
-          // change's branch, not a concurrent push of this one: integrating it
-          // would fold two changes into one PR, and adopting it would propose
-          // work this run never checked.
+          // In a mode that names a fresh branch per change, a remote branch this
+          // run never pushed is another change's branch, not a concurrent push
+          // of this one: integrating it would fold two changes into one PR, and
+          // adopting it would propose work this run never checked. Remediate
+          // names its branch after the concern group, and a re-run updates it.
           if (
-            isGuardedModeName(ctx.toolState.selectedMode) &&
+            isBranchPerChangeMode(ctx.toolState.selectedMode) &&
             !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
           ) {
             throw new Error(

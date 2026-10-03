@@ -198,6 +198,42 @@ describe("runVerifyRemediation (injected scanners)", () => {
     expect(result.regressions_note).toBeUndefined();
   });
 
+  it("keys the FIRST scan's ids after a re-scan replaced lastScanConcerns — no line-shifted finding reads as fixed", async () => {
+    // a live run: scan, fix one finding (adding lines), re-scan, then verify
+    // the ids from the first scan. The unfixed finding moved from line 5 to
+    // 11, so its id changed; matched by id it looked resolved (29/33 claimed
+    // where the re-scan still showed 18).
+    const cwd = makeDir({ "main.tf": TF });
+    const fixed = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
+    const unfixed = concern("checkov", "CKV_AWS_18", "main.tf", 5, "high");
+    const unfixedShifted = concern("checkov", "CKV_AWS_18", "main.tf", 11, "high");
+    let pass = 0;
+    const scanners: ScanScanners = {
+      runScannersCached: async () =>
+        pass++ === 0
+          ? [ranOutcome("trivy", [fixed]), ranOutcome("checkov", [unfixed])]
+          : [ranOutcome("checkov", [unfixedShifted])],
+      changedTerraformFiles: () => null,
+    };
+    const ctx = makeCtx(cwd);
+    await runScan(ctx, {}, scanners);
+    await runScan(ctx, {}, scanners);
+
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: [fixed.id, unfixed.id] },
+      { runScanners: async () => [ranOutcome("checkov", [unfixedShifted])] },
+    );
+
+    expect(unfixedShifted.id).not.toBe(unfixed.id);
+    expect(result).toMatchObject({
+      verified: false,
+      resolved: [fixed.id],
+      remaining: [unfixed.id],
+      has_regressions: false,
+    });
+  });
+
   it("verifies a clean re-scan and reports a new concern as a regression", async () => {
     const cwd = makeDir({ "main.tf": TF });
     const introduced = concern("trivy", "AVD-AWS-0099", "main.tf", 7, "high");

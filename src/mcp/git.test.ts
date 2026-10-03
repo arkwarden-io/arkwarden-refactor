@@ -58,6 +58,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
   isGuardedModeName: (mode: string | undefined) => mode === "Refactor" || mode === "Remediate",
+  isBranchPerChangeMode: (mode: string | undefined) => mode === "Refactor",
   // Runs the body — the memo scope is transparent to what the gates DO, and
   // these tests are about the gates. Its own behaviour is proved in
   // guardrails.test.ts, at the shell boundary where the saving is visible.
@@ -1184,7 +1185,7 @@ describe("push_branch tool", () => {
   });
 
   it("records the commit it pushed, per remote branch", async () => {
-    happyDispatch();
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
     const ctx = featureCtx({ selectedMode: "Refactor" });
     const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
@@ -1192,7 +1193,7 @@ describe("push_branch tool", () => {
   });
 
   it("in a write mode, calls a rejected push to a branch it never pushed ANOTHER change's — never integrate it", async () => {
-    happyDispatch();
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
     mocks.$git.mockRejectedValue(new Error("! [rejected] feature -> feature (non-fast-forward)"));
     const t = PushBranchTool(featureCtx({ selectedMode: "Refactor" }));
     const text = textOf(await runTool(t, { branchName: "feature", force: false }));
@@ -1202,7 +1203,7 @@ describe("push_branch tool", () => {
   });
 
   it("keeps the integrate-and-retry recovery for a branch this run already pushed", async () => {
-    happyDispatch();
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
     mocks.$git.mockRejectedValue(new Error("! [rejected] feature -> feature (non-fast-forward)"));
     const ctx = featureCtx({ selectedMode: "Refactor" });
     ctx.toolState.pushedHeads = new Map([["feature", "0ld5ha"]]);
@@ -1211,6 +1212,44 @@ describe("push_branch tool", () => {
     );
     expect(text).toContain("has new commits");
     expect(text).toContain("retry push_branch");
+  });
+
+  it("keeps Remediate's update-the-group-branch recovery for a branch it never pushed", async () => {
+    // Remediate names its branch after the concern group; a re-run updates the
+    // earlier run's PR rather than opening a second one beside it.
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+    mocks.$git.mockRejectedValue(new Error("! [rejected] feature -> feature (non-fast-forward)"));
+    const t = PushBranchTool(featureCtx({ selectedMode: "Remediate" }));
+    const text = textOf(await runTool(t, { branchName: "feature", force: false }));
+    expect(text).toContain("has new commits");
+    expect(text).not.toContain("belongs to another change");
+  });
+
+  it("refuses to force-push over a branch this run did not push, in a branch-per-change mode", async () => {
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+    const t = PushBranchTool(featureCtx({ selectedMode: "Refactor" }));
+    const result = await runTool(t, { branchName: "feature", force: true });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("would overwrite a branch this run did not push");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("allows a force push over a branch this run pushed itself", async () => {
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+    const ctx = featureCtx({ selectedMode: "Refactor" });
+    ctx.toolState.pushedHeads = new Map([["feature", "0ld5ha"]]);
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: true });
+    expect(result.isError).toBeUndefined();
+    expect(ctx.toolState.pushedHeads.get("feature")).toBe("abc1234");
+  });
+
+  it("in a write mode, pushes only the checked-out branch — the one the guardrails judged", async () => {
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature" });
+    const t = PushBranchTool(featureCtx({ selectedMode: "Remediate" }));
+    const result = await runTool(t, { branchName: "other", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("'other' is not the checked-out branch ('feature')");
+    expect(mocks.$git).not.toHaveBeenCalled();
   });
 
   it("rethrows non-concurrent push errors verbatim", async () => {

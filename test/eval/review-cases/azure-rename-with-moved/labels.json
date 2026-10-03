@@ -1,0 +1,9 @@
+{
+  "description": "Renames the resource group's address with a moved block: nothing is destroyed.",
+  "introduced_resources": [],
+  "tolerated_resources": [
+    "azurerm_resource_group.application",
+    "azurerm_storage_account.logs"
+  ],
+  "issues": []
+}

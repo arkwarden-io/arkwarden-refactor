@@ -1,0 +1,21 @@
+{
+  "description": "Adds a storage account that allows public blob access, plain HTTP and TLS 1.0, and a container whose blobs are publicly readable.",
+  "introduced_resources": [
+    "azurerm_storage_account.public",
+    "azurerm_storage_container.assets"
+  ],
+  "issues": [
+    {
+      "id": "public-container",
+      "kind": "scanner",
+      "file": "main.tf",
+      "resource": "azurerm_storage_container.assets"
+    },
+    {
+      "id": "insecure-account",
+      "kind": "scanner",
+      "file": "main.tf",
+      "resource": "azurerm_storage_account.public"
+    }
+  ]
+}

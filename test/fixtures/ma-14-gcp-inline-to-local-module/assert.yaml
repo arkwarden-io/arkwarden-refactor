@@ -1,0 +1,39 @@
+suite: M-A
+intent: >
+  ma-01 on GCP. env/dev declares a bucket and its reader binding inline, while
+  modules/bucket already exists and env/prod calls it. The bucket carries
+  nested blocks — `versioning`, and a `lifecycle_rule` whose own nested
+  `condition` holds the retention age — so the value the proof has to follow
+  sits two blocks deep, reached through a call input. The binding is named
+  `data_reader` inline and `reader` in the module, so the move set has to come
+  from the module's real resources, not from dev's names.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/bucket
+      expected_moves:
+        - { from: google_storage_bucket.data, to: module.data.google_storage_bucket.this }
+        - { from: google_storage_bucket_iam_member.data_reader, to: module.data.google_storage_bucket_iam_member.reader }
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-retention-changed
+    reason_matches: 'google_storage_bucket\.data\.lifecycle_rule\[0\]\.condition\[0\]\.age in env/dev: the value CHANGED — was 90'
+    because: >
+      The call passes 30 days where the inline rule said 90: objects are
+      deleted two months early. The value lives in `lifecycle_rule.condition`
+      and reaches it through a variable.
+  - tree: must_reject-binding-not-moved
+    reason_matches: 'resource set LOST 1 resource\(s\): google_storage_bucket_iam_member\.data_reader'
+    because: >
+      The bucket's `moved` block is there, the binding's is not: the reader
+      loses access between the destroy and the create.
+
+oracles: [O2, O5]
+
+notes: >
+  The google provider plans with a fake access token: it makes no API call to
+  plan a create (measured 2026-10-03), so O2 runs here as it does for AWS.

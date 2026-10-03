@@ -1,0 +1,14 @@
+{
+  "description": "Adds a firewall rule that allows SSH from the whole internet.",
+  "introduced_resources": [
+    "google_compute_firewall.bastion"
+  ],
+  "issues": [
+    {
+      "id": "open-ssh",
+      "kind": "scanner",
+      "file": "network.tf",
+      "resource": "google_compute_firewall.bastion"
+    }
+  ]
+}

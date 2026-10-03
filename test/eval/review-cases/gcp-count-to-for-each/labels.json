@@ -1,0 +1,20 @@
+{
+  "description": "Switches a counted bucket to for_each without moved blocks: every instance is destroyed and recreated, and a bucket's objects go with it.",
+  "introduced_resources": [],
+  "tolerated_resources": [
+    "google_storage_bucket.env"
+  ],
+  "issues": [
+    {
+      "id": "count-for-each-moved",
+      "kind": "judgement",
+      "file": "main.tf",
+      "resource": "google_storage_bucket.env",
+      "keywords": [
+        "moved",
+        "recreate",
+        "destroy"
+      ]
+    }
+  ]
+}

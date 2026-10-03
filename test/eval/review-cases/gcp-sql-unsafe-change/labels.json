@@ -1,0 +1,18 @@
+{
+  "description": "Turns off deletion protection, backups and point-in-time recovery on the production database.",
+  "introduced_resources": [
+    "google_sql_database_instance.main"
+  ],
+  "issues": [
+    {
+      "id": "db-deletion",
+      "kind": "judgement",
+      "file": "db.tf",
+      "resource": "google_sql_database_instance.main",
+      "keywords": [
+        "deletion",
+        "backup"
+      ]
+    }
+  ]
+}

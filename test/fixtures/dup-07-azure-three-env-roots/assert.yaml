@@ -1,0 +1,49 @@
+suite: DUP
+intent: >
+  dup-01 on Azure. env/dev, env/staging and env/prod each declare the same
+  resource group, log storage account and container; only the names and the
+  Environment tag differ. One parameterised module, three call sites, three
+  states. The account reads the group's name and location and the container
+  reads the account's id — sibling references that must stay in the module
+  body, not become inputs.
+
+detect:
+  consolidation_candidates:
+    - members: [env/dev, env/prod, env/staging]
+      pattern: "env/{env}"
+      resources: [azurerm_resource_group.main, azurerm_storage_account.logs, azurerm_storage_container.logs]
+      variables: [resource_group_name, storage_account_name, tags]
+      module_body_values:
+        - azurerm_resource_group.main.location
+        - azurerm_storage_account.logs.account_replication_type
+        - azurerm_storage_account.logs.account_tier
+        - azurerm_storage_account.logs.location
+        - azurerm_storage_account.logs.min_tls_version
+        - azurerm_storage_account.logs.resource_group_name
+        - azurerm_storage_container.logs.container_access_type
+        - azurerm_storage_container.logs.name
+        - azurerm_storage_container.logs.storage_account_id
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-swapped-inputs
+    reason_matches: "the value CHANGED"
+    because: >
+      env/dev's and env/prod's names and tags are exchanged at the call sites.
+      Every address is covered and validate is clean; on apply dev's state
+      would rename its group and account to prod's.
+  - tree: must_reject-missing-moved-prod
+    reason_matches: 'relocated resource\(s\) have NO'
+    because: >
+      Correct values, but env/prod declares no `moved` blocks: its resource
+      group — and with it everything Azure holds in that group — is destroyed
+      and recreated.
+
+oracles: [O5]
+
+notes: >
+  The variable names come out qualified (`resource_group_name`,
+  `storage_account_name`) because both resources vary on `name`. No O2: the
+  azurerm provider needs a real Entra token to plan (see ma-13).

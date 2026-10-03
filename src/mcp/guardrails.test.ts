@@ -47,6 +47,7 @@ import {
   assertThirdPartyAdoptionOptIn,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
+  COST_OPTIMIZATION_MODE,
   changedFilesSinceRunStart,
   DEFAULT_ALLOWED_PATHS,
   DOCS_ALLOWED_PATHS,
@@ -329,6 +330,16 @@ describe("assertNotAlreadyProposed (one change, one open PR)", () => {
       open: [{ number: 4, ref: "remediate/s3-encryption", files: ["env/dev/main.tf"] }],
     });
     await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(/#4/);
+  });
+
+  it("engages for CostOptimization, which names a fresh branch per opportunity too", async () => {
+    const { ctx } = makeCtx({
+      mode: COST_OPTIMIZATION_MODE,
+      open: [{ number: 5, ref: "infraweaver/cost-dev-rds", files: ["env/dev/main.tf"] }],
+    });
+    await expect(
+      assertNotAlreadyProposed(ctx, { ...NEW, branch: "infraweaver/cost-dev-nat" }),
+    ).rejects.toThrow(/#5/);
   });
 
   it("does not engage for Remediate, whose branch is its concern group's", async () => {

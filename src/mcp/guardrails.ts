@@ -1482,7 +1482,14 @@ const BRANCH_PER_CHANGE_MODES: ReadonlySet<string> = new Set([
   REMEDIATE_AND_REFACTOR_MODE,
   UPDATE_DEPENDENCIES_MODE,
   MODERNIZE_DEPRECATED_MODE,
+  COST_OPTIMIZATION_MODE,
 ]);
+
+/** whether a mode names a fresh branch for every change, so that a remote
+ *  branch of the same name which this run did not push is another change. */
+export function isBranchPerChangeMode(mode: string | undefined): boolean {
+  return mode !== undefined && BRANCH_PER_CHANGE_MODES.has(mode);
+}
 
 /** how many open PRs a new one is compared with — bounds the API calls. */
 const MAX_OPEN_PRS_COMPARED = 30;
@@ -1510,7 +1517,7 @@ export async function assertNotAlreadyProposed(
   ctx: OpenPrCapContext,
   opts: { branch: string; base: string; changed: readonly string[] },
 ): Promise<void> {
-  if (!BRANCH_PER_CHANGE_MODES.has(ctx.toolState.selectedMode ?? "")) return;
+  if (!isBranchPerChangeMode(ctx.toolState.selectedMode)) return;
   const changed = new Set(opts.changed);
   if (changed.size === 0) return;
   const owner = ctx.repo.owner;

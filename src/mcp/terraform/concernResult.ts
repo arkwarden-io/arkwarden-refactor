@@ -12,7 +12,7 @@ import {
   groupConcernsByRule,
   planBatches,
 } from "#app/mcp/terraform/decisions";
-import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { recordConcernKeys, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { suppressConcerns } from "#app/mcp/terraform/suppressions";
 import { dedupeCrossScanner } from "#app/mcp/terraform/taxonomy";
 import {
@@ -114,6 +114,7 @@ export function buildConcernResult(
     session.baselineConcernKeys,
     fullBaseline.map((c) => concernKeyOf(c)),
   );
+  recordConcernKeys(session, fullBaseline);
   // the files already unformatted at this (pre-fix) scan. terraform_validate
   // subtracts these so PRE-EXISTING `terraform fmt` drift can't force a
   // whole-file reformat into a scoped fix. Captured from the raw set (fmt

@@ -112,5 +112,5 @@ jobs:
       - name: Enforce the findings gate
         if: steps.review.outputs.findings-gate == 'fail'
         run: |
-          echo "::error title=Infraweaver gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} new finding(s), and the gate fails on at least one — see the review."
+          echo "::error title=Infraweaver gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} new finding(s), and the gate fails on at least one — see the review (a fork pull request gets no review: see the job summary and annotations)."
           exit 1

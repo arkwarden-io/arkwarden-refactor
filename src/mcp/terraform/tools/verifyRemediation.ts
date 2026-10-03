@@ -65,12 +65,15 @@ export async function runVerifyRemediation(
   // concern look resolved nor a pre-existing one look like a regression.
   const currentKeys = new Set(currentConcerns.map((c) => concernKeyOf(c)));
 
-  // Map each requested id → its key via the original scan's concerns
-  // (lastScanConcerns). Ids we can't key-map (verify called without a prior
-  // scan this run — e.g. a bare findings.json) fall back to exact-id matching.
-  const keyById = new Map(
-    (session.lastScanConcerns ?? []).map((c) => [c.id, concernKeyOf(c)] as const),
-  );
+  // Map each requested id → its key via EVERY scan this run, not only the
+  // latest: an agent that re-scans after its edit still verifies the ids it
+  // took from the first scan, and those are line-pinned. Ids no scan this run
+  // reported (verify called without one — e.g. a bare findings.json) fall back
+  // to exact-id matching.
+  const keyById = new Map([
+    ...(session.concernKeysById ?? []),
+    ...(session.lastScanConcerns ?? []).map((c) => [c.id, concernKeyOf(c)] as const),
+  ]);
   const keyed: { id: string; key: string }[] = [];
   const unkeyed: string[] = [];
   for (const id of concern_ids) {

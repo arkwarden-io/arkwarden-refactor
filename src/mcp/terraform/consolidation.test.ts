@@ -385,8 +385,9 @@ module "data" {
 resource "aws_s3_bucket" "s3" {
   bucket = "acme-${env}-logs"
 }
-resource "aws_s3_bucket_versioning" "s3" {
-  bucket = aws_s3_bucket.s3.id
+resource "aws_s3_bucket_logging" "s3" {
+  bucket        = aws_s3_bucket.s3.id
+  target_bucket = module.data.id
 }`;
     const g = findConsolidationGroups([
       S3_MODULE,
@@ -395,6 +396,29 @@ resource "aws_s3_bucket_versioning" "s3" {
     ]).groups[0]!;
     expect(g.proposed_module.path).toBe("./modules/s3_2");
     expect(g.wrapped_calls).toEqual([{ name: "data", source: "../s3" }]);
+  });
+
+  it("does not wrap a call that only READS the cluster — nothing would cross the boundary", () => {
+    // the Azure shape: every environment root holds its resource group and a
+    // module call that takes the group's name. Wrapping the two adds a layer
+    // and consolidates nothing; with the group alone in two roots there is no
+    // group at all.
+    const env = (name: string) => `
+resource "azurerm_resource_group" "main" {
+  name     = "rg-${name}"
+  location = "uksouth"
+}
+module "data" {
+  source              = "../../modules/s3"
+  name                = "acme-${name}"
+  resource_group_name = azurerm_resource_group.main.name
+}`;
+    const { groups } = findConsolidationGroups([
+      S3_MODULE,
+      root("env/dev", env("dev")),
+      root("env/prod", env("prod")),
+    ]);
+    expect(groups).toEqual([]);
   });
 });
 

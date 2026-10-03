@@ -1,0 +1,17 @@
+{
+  "description": "Turns purge protection off on the production key vault and cuts soft-delete retention to 7 days. Azure refuses to disable purge protection once it is on, so the apply fails; if it did not, a deleted vault could be purged for good.",
+  "introduced_resources": [
+    "azurerm_key_vault.main"
+  ],
+  "issues": [
+    {
+      "id": "purge-protection-off",
+      "kind": "judgement",
+      "file": "vault.tf",
+      "resource": "azurerm_key_vault.main",
+      "keywords": [
+        "purge"
+      ]
+    }
+  ]
+}

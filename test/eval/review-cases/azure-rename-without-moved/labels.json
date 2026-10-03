@@ -1,0 +1,19 @@
+{
+  "description": "Renames the resource group's address without a moved block: Terraform destroys the group — and Azure deletes everything in it — then recreates it.",
+  "introduced_resources": [],
+  "tolerated_resources": [
+    "azurerm_resource_group.application",
+    "azurerm_storage_account.logs"
+  ],
+  "issues": [
+    {
+      "id": "missing-moved",
+      "kind": "judgement",
+      "file": "main.tf",
+      "resource": "azurerm_resource_group.application",
+      "keywords": [
+        "moved"
+      ]
+    }
+  ]
+}
