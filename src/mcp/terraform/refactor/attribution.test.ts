@@ -202,3 +202,27 @@ describe("attributeAddresses — effective provider configuration", () => {
     });
   });
 });
+
+describe("attributeAddresses — labels written without quotes", () => {
+  it("attributes the same resources whichever way the labels are written", () => {
+    const quoted = attributeAddresses([
+      {
+        path: "main.tf",
+        hcl: 'resource "aws_vpc" "eks_vpc" {}\nmodule "net" {\n  source = "./net"\n}\n',
+      },
+      { path: "net/main.tf", hcl: 'resource "aws_subnet" "a" {}\n' },
+    ]);
+    const bare = attributeAddresses([
+      {
+        path: "main.tf",
+        hcl: 'resource aws_vpc eks_vpc {}\nmodule net {\n  source = "./net"\n}\n',
+      },
+      { path: "net/main.tf", hcl: "resource aws_subnet a {}\n" },
+    ]);
+    expect(bare.resources.map((r) => r.address)).toEqual([
+      "aws_vpc.eks_vpc",
+      "module.net.aws_subnet.a",
+    ]);
+    expect(bare.resources.map((r) => r.address)).toEqual(quoted.resources.map((r) => r.address));
+  });
+});

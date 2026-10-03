@@ -76,27 +76,27 @@ const TF_DECL_PATTERNS: Array<{
 }> = [
   {
     declaration: "resource",
-    re: /^resource\s+"([A-Za-z0-9_]+)"\s+"([A-Za-z0-9_-]+)"/,
+    re: /^resource\s+"?([A-Za-z0-9_]+)"?\s+"?([A-Za-z0-9_-]+)"?/,
     build: (m) => ({ label: `${m[1]}.${m[2]}`, ref: `${m[1]}.${m[2]}` }),
   },
   {
     declaration: "data",
-    re: /^data\s+"([A-Za-z0-9_]+)"\s+"([A-Za-z0-9_-]+)"/,
+    re: /^data\s+"?([A-Za-z0-9_]+)"?\s+"?([A-Za-z0-9_-]+)"?/,
     build: (m) => ({ label: `data.${m[1]}.${m[2]}`, ref: `data.${m[1]}.${m[2]}` }),
   },
   {
     declaration: "variable",
-    re: /^variable\s+"([A-Za-z0-9_-]+)"/,
+    re: /^variable\s+"?([A-Za-z0-9_-]+)"?/,
     build: (m) => ({ label: `var.${m[1]}`, ref: `var.${m[1]}` }),
   },
   {
     declaration: "module",
-    re: /^module\s+"([A-Za-z0-9_-]+)"/,
+    re: /^module\s+"?([A-Za-z0-9_-]+)"?/,
     build: (m) => ({ label: `module.${m[1]}`, ref: `module.${m[1]}` }),
   },
   {
     declaration: "output",
-    re: /^output\s+"([A-Za-z0-9_-]+)"/,
+    re: /^output\s+"?([A-Za-z0-9_-]+)"?/,
     // an output is consumed as `module.<caller>.<name>`; grep that access form as
     // a regex rather than the bare `.<name>`, which would match every attribute
     // access named `<name>` in the tree (for common names like `id`/`arn` that is

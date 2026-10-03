@@ -144,11 +144,13 @@ resource "aws_s3_bucket" "logs" {
       callSite("env/prod", '"acme-prod-logs"'),
     ];
     const result = verifyParameterSubstitution(BEFORE, after, MOVES);
-    // `true` and `false` are not string literals, so this is NOT CHECKED rather
-    // than a claimed mismatch — the conservative direction.
-    const forced = result.value_substitutions?.find((s) => s.argument === "force_destroy");
-    expect(forced?.match).toBeNull();
-    expect(forced?.not_checked).toContain("bare `var.<name>`");
+    // two literals that differ, `true` and `false` as much as two strings
+    expect(
+      result.value_mismatches.map((m) => [m.root, m.argument, m.before, m.after_resolved]),
+    ).toEqual([
+      ["env/dev", "force_destroy", "true", "false"],
+      ["env/prod", "force_destroy", "true", "false"],
+    ]);
   });
 
   it("catches a differing string literal moved into the module body", () => {
@@ -257,9 +259,9 @@ resource "aws_s3_bucket" "logs" { acl = var.acl }
     expect(result.value_substitutions?.[0]?.not_checked).toContain("declares no default");
   });
 
-  it("declines an interpolated template rather than guessing what it renders", () => {
-    // The Refactor mode forbids folding per-environment values into a template;
-    // this is the check refusing to bless one either way.
+  it("joins a template whose parts all resolve to literals", () => {
+    // `"acme-${var.env}-logs"` with `env = "dev"` at the call site renders the
+    // dev root's own bucket name — the same value, written another way.
     const after: SourceFile[] = [
       {
         path: "modules/logging/main.tf",
@@ -278,8 +280,7 @@ resource "aws_s3_bucket" "logs" {
     ];
     const result = verifyParameterSubstitution(BEFORE, after, [MOVES[0] as MovedBlock]);
     const bucket = result.value_substitutions?.find((s) => s.argument === "bucket");
-    expect(bucket?.match).toBeNull();
-    expect(bucket?.not_checked).toContain("without evaluating it");
+    expect(bucket).toMatchObject({ match: true, after_resolved: '"acme-dev-logs"' });
     expect(result.value_mismatches).toEqual([]);
   });
 
@@ -321,11 +322,10 @@ resource "aws_s3_bucket" "logs" { bucket = var.bucket }
     });
   });
 
-  it("stops NOT CHECKED at a mid-chain value that is not a bare var", () => {
+  it("resolves a mid-chain value in the scope it is written in", () => {
     // `"${var.name}"` at the INTERMEDIATE call is written in the outer module's
-    // scope, not the root's. Returning it would compare expressions from two
-    // different scopes — here textually identical to the root's own value, which
-    // would have read as a verified match while nothing was actually verified.
+    // scope, so `var.name` is followed to the root's call of the outer module —
+    // never compared as text against the root's own `var.name`.
     const before: SourceFile[] = [
       { path: "main.tf", hcl: `resource "aws_s3_bucket" "logs" { bucket = "acme-logs" }` },
     ];
@@ -357,8 +357,17 @@ resource "aws_s3_bucket" "logs" { bucket = var.bucket }
     ]);
     expect(result.value_mismatches).toEqual([]);
     const row = result.value_substitutions?.find((s) => s.argument === "bucket");
-    expect(row).toMatchObject({ match: null, after_resolved: null });
-    expect(row?.not_checked).toMatch(/intermediate module call/);
+    expect(row).toMatchObject({ match: true, after_resolved: '"acme-logs"' });
+
+    const suffixed = after.map((f) =>
+      f.path === "modules/outer/main.tf"
+        ? { ...f, hcl: f.hcl.replace("var.name}", "var.name}-x") }
+        : f,
+    );
+    const changed = verifyParameterSubstitution(before, suffixed, [
+      { from: "aws_s3_bucket.logs", to: "module.outer.module.inner.aws_s3_bucket.logs" },
+    ]);
+    expect(changed.value_mismatches.map((m) => m.after_resolved)).toEqual(['"acme-logs-x"']);
   });
 
   it("reports NOT CHECKED when the module directory does not resolve", () => {
@@ -454,5 +463,328 @@ describe("moduleHops", () => {
       "data",
     ]);
     expect(moduleHops("aws_s3_bucket.logs")).toEqual([]);
+  });
+});
+
+describe("verifyParameterSubstitution — every value the change can reach", () => {
+  const S3_MODULE: SourceFile = {
+    path: "modules/s3/main.tf",
+    hcl: `
+variable "bucket_name" { type = string }
+variable "versioning_enabled" {
+  type    = bool
+  default = true
+}
+
+resource "aws_s3_bucket" "this" {
+  bucket = var.bucket_name
+}
+
+resource "aws_s3_bucket_versioning" "this" {
+  bucket = aws_s3_bucket.this.id
+
+  versioning_configuration {
+    status = var.versioning_enabled ? "Enabled" : "Suspended"
+  }
+}
+`,
+  };
+  const call = (env: string, extra = "") => `
+module "data" {
+  source             = "../../modules/s3"
+  bucket_name        = "acme-${env}-data"
+  ${extra}
+}
+`;
+  const INLINE_DEV: SourceFile = {
+    path: "env/dev/main.tf",
+    hcl: `
+resource "aws_s3_bucket" "data" {
+  bucket = "acme-dev-data"
+}
+
+resource "aws_s3_bucket_versioning" "data" {
+  bucket = aws_s3_bucket.data.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+`,
+  };
+  const PROD: SourceFile = { path: "env/prod/main.tf", hcl: call("prod") };
+  const BEFORE_TREE = [S3_MODULE, PROD, INLINE_DEV];
+  const DEV_MOVES: MovedBlock[] = [
+    { root: "env/dev", from: "aws_s3_bucket.data", to: "module.data.aws_s3_bucket.this" },
+    {
+      root: "env/dev",
+      from: "aws_s3_bucket_versioning.data",
+      to: "module.data.aws_s3_bucket_versioning.this",
+    },
+  ];
+  const afterTree = (devCall = call("dev"), module = S3_MODULE, prod = PROD) => [
+    module,
+    prod,
+    { path: "env/dev/main.tf", hcl: devCall },
+  ];
+  const changed = (r: ReturnType<typeof verifyParameterSubstitution>) =>
+    r.value_mismatches.map(
+      (m) => `${m.root} ${m.resource}.${m.argument}: ${m.before} -> ${m.after_resolved}`,
+    );
+
+  it("proves a nested block's value through a conditional on a call input", () => {
+    const result = verifyParameterSubstitution(BEFORE_TREE, afterTree(), DEV_MOVES);
+    expect(result.value_mismatches).toEqual([]);
+    expect(
+      result.value_substitutions?.find((s) => s.argument === "versioning_configuration[0].status"),
+    ).toMatchObject({ root: "env/dev", match: true, after_resolved: '"Enabled"' });
+    // a reference to the moved sibling is the same identity on both sides
+    expect(
+      result.value_substitutions?.find(
+        (s) => s.resource === "aws_s3_bucket_versioning.data" && s.argument === "bucket",
+      ),
+    ).toMatchObject({ match: true });
+  });
+
+  it("CATCHES a nested block value turned off through the call", () => {
+    const result = verifyParameterSubstitution(
+      BEFORE_TREE,
+      afterTree(call("dev", "versioning_enabled = false")),
+      DEV_MOVES,
+    );
+    expect(changed(result)).toEqual([
+      'env/dev aws_s3_bucket_versioning.data.versioning_configuration[0].status: "Enabled" -> "Suspended"',
+    ]);
+  });
+
+  it("CATCHES a value changed at an UNMOVED call site", () => {
+    const result = verifyParameterSubstitution(
+      BEFORE_TREE,
+      afterTree(call("dev"), S3_MODULE, { path: "env/prod/main.tf", hcl: call("other") }),
+      DEV_MOVES,
+    );
+    expect(changed(result)).toEqual([
+      'env/prod module.data.aws_s3_bucket.this.bucket: var.bucket_name -> "acme-other-data"',
+    ]);
+  });
+
+  it("CATCHES a shared module's body edited on the way, for every caller", () => {
+    const edited = { ...S3_MODULE, hcl: S3_MODULE.hcl.replace('? "Enabled"', '? "On"') };
+    const result = verifyParameterSubstitution(
+      BEFORE_TREE,
+      afterTree(call("dev"), edited),
+      DEV_MOVES,
+    );
+    expect(changed(result)).toEqual([
+      'env/dev aws_s3_bucket_versioning.data.versioning_configuration[0].status: "Enabled" -> "On"',
+      'env/prod module.data.aws_s3_bucket_versioning.this.versioning_configuration[0].status: var.versioning_enabled ? "Enabled" : "Suspended" -> "On"',
+    ]);
+  });
+
+  it("leaves an unmoved, unchanged tree with nothing to say", () => {
+    const result = verifyParameterSubstitution(BEFORE_TREE, BEFORE_TREE, []);
+    expect(result.value_substitutions).toBeNull();
+    expect(result.value_mismatches).toEqual([]);
+  });
+
+  const SG_MODULE: SourceFile = {
+    path: "modules/sg/main.tf",
+    hcl: `
+variable "rules" {
+  type    = list(object({ port = number, cidr = string }))
+  default = []
+}
+
+resource "aws_security_group" "this" {
+  name = "web"
+
+  dynamic "ingress" {
+    for_each = var.rules
+    content {
+      from_port   = ingress.value.port
+      to_port     = ingress.value.port
+      cidr_blocks = [ingress.value.cidr]
+    }
+  }
+}
+`,
+  };
+  const INLINE_SG: SourceFile = {
+    path: "main.tf",
+    hcl: `
+resource "aws_security_group" "web" {
+  name = "web"
+
+  ingress {
+    from_port   = 443
+    to_port     = 443
+    cidr_blocks = ["10.0.0.0/16"]
+  }
+
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    cidr_blocks = ["10.0.0.0/16"]
+  }
+}
+`,
+  };
+  const SG_MOVE: MovedBlock[] = [
+    { from: "aws_security_group.web", to: "module.web.aws_security_group.this" },
+  ];
+  const sgCall = (rules: string): SourceFile => ({
+    path: "main.tf",
+    hcl: `module "web" {\n  source = "./modules/sg"\n  rules  = ${rules}\n}`,
+  });
+  const BOTH_RULES = `[
+    { port = 443, cidr = "10.0.0.0/16" },
+    { port = 80, cidr = "10.0.0.0/16" },
+  ]`;
+
+  it("expands a dynamic block fed a literal list and proves each block", () => {
+    const result = verifyParameterSubstitution(
+      [INLINE_SG],
+      [SG_MODULE, sgCall(BOTH_RULES)],
+      SG_MOVE,
+    );
+    expect(result.value_mismatches).toEqual([]);
+    const blocks = result.value_substitutions?.filter((s) => s.argument.startsWith("ingress["));
+    expect(blocks).toHaveLength(6);
+    expect(blocks?.every((s) => s.match === true)).toBe(true);
+  });
+
+  it("CATCHES a dynamic block fed one rule fewer", () => {
+    const result = verifyParameterSubstitution(
+      [INLINE_SG],
+      [SG_MODULE, sgCall('[{ port = 443, cidr = "10.0.0.0/16" }]')],
+      SG_MOVE,
+    );
+    expect(changed(result)).toEqual([". aws_security_group.web.ingress: 2 block(s) -> 1 block(s)"]);
+  });
+
+  it("CATCHES a rule whose port changed", () => {
+    const result = verifyParameterSubstitution(
+      [INLINE_SG],
+      [SG_MODULE, sgCall(BOTH_RULES.replace("port = 80,", "port = 8080,"))],
+      SG_MOVE,
+    );
+    expect(changed(result)).toEqual([
+      ". aws_security_group.web.ingress[1].from_port: 80 -> 8080",
+      ". aws_security_group.web.ingress[1].to_port: 80 -> 8080",
+    ]);
+  });
+
+  it("does not claim a change for the same blocks in another order", () => {
+    const swapped = `[
+    { port = 80, cidr = "10.0.0.0/16" },
+    { port = 443, cidr = "10.0.0.0/16" },
+  ]`;
+    const result = verifyParameterSubstitution([INLINE_SG], [SG_MODULE, sgCall(swapped)], SG_MOVE);
+    expect(result.value_mismatches).toEqual([]);
+    expect(result.value_substitutions?.find((s) => s.argument === "ingress")?.not_checked).toMatch(
+      /different order/,
+    );
+  });
+
+  it("reports NOT CHECKED for a dynamic block over a computed collection", () => {
+    const result = verifyParameterSubstitution(
+      [INLINE_SG],
+      [SG_MODULE, sgCall("concat(local.a, local.b)")],
+      SG_MOVE,
+    );
+    expect(result.value_mismatches).toEqual([]);
+    expect(result.value_substitutions?.find((s) => s.argument === "ingress")).toMatchObject({
+      match: null,
+    });
+  });
+
+  const policy = (actions: string, bucket: string) => `
+data "aws_iam_policy_document" "tls" {
+  statement {
+    effect    = "Deny"
+    actions   = [${actions}]
+    resources = ["\${${bucket}.arn}/*"]
+  }
+}
+`;
+  const INLINE_POLICY: SourceFile = {
+    path: "main.tf",
+    hcl: `
+resource "aws_s3_bucket" "data" { bucket = "acme" }
+${policy('"s3:*"', "aws_s3_bucket.data")}
+resource "aws_s3_bucket_policy" "data" {
+  bucket = aws_s3_bucket.data.id
+  policy = data.aws_iam_policy_document.tls.json
+}
+`,
+  };
+  const policyModule = (actions: string): SourceFile => ({
+    path: "modules/s3/main.tf",
+    hcl: `
+variable "name" { type = string }
+resource "aws_s3_bucket" "this" { bucket = var.name }
+${policy(actions, "aws_s3_bucket.this")}
+resource "aws_s3_bucket_policy" "this" {
+  bucket = aws_s3_bucket.this.id
+  policy = data.aws_iam_policy_document.tls.json
+}
+`,
+  });
+  const POLICY_CALL: SourceFile = {
+    path: "main.tf",
+    hcl: `module "data" {\n  source = "./modules/s3"\n  name   = "acme"\n}`,
+  };
+  const POLICY_MOVES: MovedBlock[] = [
+    { from: "aws_s3_bucket.data", to: "module.data.aws_s3_bucket.this" },
+    { from: "aws_s3_bucket_policy.data", to: "module.data.aws_s3_bucket_policy.this" },
+  ];
+
+  it("reads the data source a moved resource renders its value from", () => {
+    const result = verifyParameterSubstitution(
+      [INLINE_POLICY],
+      [policyModule('"s3:*"'), POLICY_CALL],
+      POLICY_MOVES,
+    );
+    expect(result.value_mismatches).toEqual([]);
+    expect(result.value_substitutions?.find((s) => s.argument === "policy")).toMatchObject({
+      match: true,
+    });
+  });
+
+  it("CATCHES a data source whose document changed on the way", () => {
+    const result = verifyParameterSubstitution(
+      [INLINE_POLICY],
+      [policyModule('"s3:GetObject"'), POLICY_CALL],
+      POLICY_MOVES,
+    );
+    expect(changed(result)).toEqual([
+      ". aws_s3_bucket_policy.data.policy: data.aws_iam_policy_document.tls.json -> data.aws_iam_policy_document.tls.json",
+    ]);
+  });
+
+  it("compares a registry module call's inputs, and leaves its version to the version guard", () => {
+    const registry = (version: string, name: string): SourceFile => ({
+      path: "main.tf",
+      hcl: `module "b" {\n  source  = "terraform-aws-modules/s3-bucket/aws"\n  version = "${version}"\n  bucket  = "${name}"\n}`,
+    });
+    expect(
+      verifyParameterSubstitution([registry("4.1.2", "a")], [registry("4.2.0", "a")], [])
+        .value_mismatches,
+    ).toEqual([]);
+    expect(
+      changed(verifyParameterSubstitution([registry("4.1.2", "a")], [registry("4.1.2", "b")], [])),
+    ).toEqual(['. module.b.bucket: "a" -> "b"']);
+  });
+
+  it("claims no change it cannot establish: a function over different values is NOT CHECKED", () => {
+    const tree = (expr: string): SourceFile[] => [
+      { path: "main.tf", hcl: `resource "aws_s3_bucket" "b" {\n  tags = ${expr}\n}` },
+    ];
+    const same = 'merge(var.tags, { Name = "b" })';
+    expect(verifyParameterSubstitution(tree(same), tree(same), []).value_substitutions).toBeNull();
+    expect(
+      verifyParameterSubstitution(tree(same), tree('merge(var.tags, { Name = "c" })'), [])
+        .value_mismatches,
+    ).toEqual([]);
   });
 });

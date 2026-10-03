@@ -19,10 +19,13 @@
  */
 
 import {
+  MODULE_HEADER,
   matchBraceBody,
+  RESOURCE_HEADER,
   stripTrailingComment,
   topLevelAssignments,
   topLevelEntries,
+  unquoteLabel,
 } from "#app/mcp/terraform/hcl";
 
 export interface ResourceRef {
@@ -78,11 +81,11 @@ function parseProvider(body: string): string | null {
  *  the module inherits the caller's default configurations. */
 export function moduleCallProviders(hcl: string): Map<string, Map<string, string> | null> {
   const out = new Map<string, Map<string, string> | null>();
-  const re = /(?:^|\n)\s*module\s+"([^"]+)"\s*\{/g;
+  const re = new RegExp(MODULE_HEADER, "g");
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
-    const name = m[1];
+    const name = m[1] === undefined ? undefined : unquoteLabel(m[1]);
     if (name === undefined) continue;
     const braceStart = hcl.indexOf("{", m.index);
     if (braceStart === -1) break;
@@ -177,11 +180,11 @@ export function parseMultiplicity(body: string): Multiplicity | null {
  *  `for_each`, so this is half of the effective-multiplicity calculation. */
 export function moduleCallMultiplicity(hcl: string): Map<string, Multiplicity | null> {
   const out = new Map<string, Multiplicity | null>();
-  const re = /(?:^|\n)\s*module\s+"([^"]+)"\s*\{/g;
+  const re = new RegExp(MODULE_HEADER, "g");
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
-    const name = m[1];
+    const name = m[1] === undefined ? undefined : unquoteLabel(m[1]);
     if (name === undefined) continue;
     const braceStart = hcl.indexOf("{", m.index);
     if (braceStart === -1) break;
@@ -465,11 +468,12 @@ export function parseResourcesWithArgs(hcl: string): {
     multiplicity: Multiplicity | null;
     provider: string | null;
   }[] = [];
-  const re = /(?:^|\n)\s*resource\s+"([^"]+)"\s+"([^"]+)"\s*\{/g;
+  const re = new RegExp(RESOURCE_HEADER, "g");
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
-    const [, resourceType = "", name = ""] = m;
+    const resourceType = unquoteLabel(m[1] ?? "");
+    const name = unquoteLabel(m[2] ?? "");
     const braceStart = hcl.indexOf("{", m.index);
     if (braceStart === -1) break;
     const body = matchBraceBody(hcl, braceStart);

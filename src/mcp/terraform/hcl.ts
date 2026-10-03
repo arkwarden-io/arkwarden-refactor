@@ -482,9 +482,34 @@ export function parseBlocks(hcl: string, keywords: readonly string[]): HclBlock[
   return out;
 }
 
+/**
+ * One block label: a quoted string or, as the HCL grammar also allows, a bare
+ * identifier — `resource aws_vpc main {` is the same block as
+ * `resource "aws_vpc" "main" {`, and pre-0.12 code is full of it. A reader that
+ * knew only the quoted form saw none of those resources, so a proof read a
+ * `terraform fmt` that quoted them as resources being ADDED.
+ */
+export const BLOCK_LABEL = String.raw`(?:"[^"\n]*"|[A-Za-z_][A-Za-z0-9_-]*)`;
+
+/** a label as written, without its quotes. */
+export function unquoteLabel(label: string): string {
+  return label.startsWith('"') ? label.slice(1, -1) : label;
+}
+
+/** a `resource <type> <name> {` header in either label style; groups 1 and 2
+ *  are the labels as written ({@link unquoteLabel}). */
+export const RESOURCE_HEADER = String.raw`(?:^|\n)\s*resource\s+(${BLOCK_LABEL})\s+(${BLOCK_LABEL})\s*\{`;
+
+/** a `module <name> {` header in either label style; group 1 is the label as written. */
+export const MODULE_HEADER = String.raw`(?:^|\n)\s*module\s+(${BLOCK_LABEL})\s*\{`;
+
 function parseBlocksUncached(hcl: string, alternation: string): HclBlock[] {
   const out: HclBlock[] = [];
-  const re = new RegExp(`(?:^|\\n)[ \\t]*(${alternation})((?:[ \\t]+"[^"\\n]*")*)[ \\t]*\\{`, "g");
+  const re = new RegExp(
+    `(?:^|\\n)[ \\t]*(${alternation})((?:[ \\t]+${BLOCK_LABEL})*)[ \\t]*\\{`,
+    "g",
+  );
+  const labelRe = new RegExp(BLOCK_LABEL, "g");
 
   // The shared index rather than a forward counter of this pass's own: five
   // passes over one file used to walk its newlines five times over, and the
@@ -495,7 +520,7 @@ function parseBlocksUncached(hcl: string, alternation: string): HclBlock[] {
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
     const keyword = m[1] ?? "";
-    const labels = [...(m[2] ?? "").matchAll(/"([^"\n]*)"/g)].map((l) => l[1] ?? "");
+    const labels = [...(m[2] ?? "").matchAll(labelRe)].map((l) => unquoteLabel(l[0]));
     const bodyStart = m.index + m[0].length - 1; // the `{` the header ends on
     const body = matchBraceBody(hcl, bodyStart);
     if (!body) break;

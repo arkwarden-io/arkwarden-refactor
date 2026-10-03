@@ -4,6 +4,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { parseModuleBlocks, walkTfFiles } from "#app/mcp/modules";
 import { execute, tool } from "#app/mcp/shared";
+import { BLOCK_LABEL } from "#app/mcp/terraform/hcl";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
@@ -33,7 +34,7 @@ export interface TerraformRoot {
 // a provider CONFIGURATION block — `provider "aws" {`. Distinct from a
 // `required_providers` block (which child modules also have). The negative
 // lookbehind avoids matching `required_providers`.
-const PROVIDER_CONFIG = /(?:^|\n)\s*provider\s+"[^"]+"\s*\{/;
+const PROVIDER_CONFIG = new RegExp(String.raw`(?:^|\n)\s*provider\s+${BLOCK_LABEL}\s*\{`);
 const BACKEND_BLOCK = /(?:^|\n)\s*backend\s+"[^"]+"\s*\{/;
 
 /** detect whether some concatenated HCL marks a root module. */
@@ -112,7 +113,7 @@ export interface RootClassification {
 /** a dir that declares infrastructure — resources or module calls. Used only by
  *  the fallback, where the question is "is this a place someone runs terraform",
  *  not "what kind of module is it". */
-const DECLARES_INFRA = /(?:^|\n)\s*(?:resource|module)\s+"/;
+const DECLARES_INFRA = /(?:^|\n)\s*(?:resource|module)\s+(?:"|[A-Za-z_])/;
 
 /** normalize a POSIX path, resolving `.`/`..` segments. */
 function normalizeRel(path: string): string {

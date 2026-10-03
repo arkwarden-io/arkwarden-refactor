@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { errorMessage } from "@infraweaver-io/core/errors";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { globToRegex, isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { $ } from "@infraweaver-io/sandbox/shell";
@@ -19,7 +20,11 @@ import { parseResourcesWithArgs } from "#app/mcp/terraform/refactor/resources";
 import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import type { SourceFile } from "#app/mcp/terraform/tree";
-import { describeAfter, guardVersionConstraints } from "#app/mcp/terraform/versionGuard";
+import {
+  type ConstraintChange,
+  describeAfter,
+  guardVersionConstraints,
+} from "#app/mcp/terraform/versionGuard";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
@@ -813,7 +818,11 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
   }
 
   const allow = ctx.payload.allowMajorUpgrade ?? [];
-  const blocked = verdict.crossing.filter((c) => !isReplaceAllowed(c.name, allow));
+  // an operator names a dependency by what it IS — `terraform-aws-modules/s3-bucket/aws`,
+  // `hashicorp/aws` — as readily as by the call or local name this repo gives it
+  const allowed = (c: ConstraintChange) =>
+    isReplaceAllowed(c.name, allow) || (c.source !== null && isReplaceAllowed(c.source, allow));
+  const blocked = verdict.crossing.filter((c) => !allowed(c));
   if (blocked.length === 0) {
     if (verdict.crossing.length > 0) {
       log.info(
@@ -827,8 +836,13 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
       `ACROSS A MAJOR. A provider/module major renames arguments and removes blocks, so the upgrade needs a ` +
       `human to review the interface change — it is real work, but it is not autonomous work. Either revert ` +
       `the constraint to its original major, or, if the upgrade is genuinely intended, set the ` +
-      `\`allow_major_upgrade\` input to include the name(s):\n` +
-      blocked.map((c) => `  - ${c.kind} ${c.name}: '${c.before}' → '${c.after}'`).join("\n"),
+      `\`allow_major_upgrade\` input to include the name or source:\n` +
+      blocked
+        .map(
+          (c) =>
+            `  - ${c.kind} ${c.name}${c.source ? ` (${c.source})` : ""}: '${c.before}' → '${c.after}'`,
+        )
+        .join("\n"),
   );
 }
 
@@ -1429,3 +1443,83 @@ export async function assertUnderOpenPrCaps(ctx: OpenPrCapContext): Promise<void
     }
   }
 }
+
+/** the head branches this engine opens its own PRs from. */
+const ENGINE_PR_BRANCH = /^(?:remediate\/|remediate-refactor\/|infraweaver\/)/;
+
+/** the modes that cut a fresh branch, and so a fresh PR, for each change.
+ *  Remediate is not one: its branch is named by the concern group, so a re-run
+ *  for the same group updates the same PR. */
+const BRANCH_PER_CHANGE_MODES: ReadonlySet<string> = new Set([
+  REFACTOR_MODE,
+  REMEDIATE_AND_REFACTOR_MODE,
+  UPDATE_DEPENDENCIES_MODE,
+  MODERNIZE_DEPRECATED_MODE,
+]);
+
+/** how many open PRs a new one is compared with — bounds the API calls. */
+const MAX_OPEN_PRS_COMPARED = 30;
+
+/**
+ * Refuse to open a PR for a change to files an open PR of this engine already
+ * changes against the same base.
+ *
+ * Checked when the PR is opened, because that is where a duplicate comes into
+ * being and where the GitHub API is reachable — the push tools deliberately
+ * shell out without it. The pushed branch is left for the agent to delete.
+ *
+ * Every run of a branch-per-change mode names its own branch, so nothing else
+ * notices that a scheduled run is re-proposing what last week's run proposed
+ * and nobody has reviewed yet: each run opened another PR over the same code,
+ * duplicating the review and conflicting with the first on merge. Overlapping
+ * FILES is the test rather than an identical diff: two open PRs editing one
+ * file from one base conflict whatever they say, and a run that finds its
+ * files taken can still pick work elsewhere.
+ *
+ * Fails open on an API error — this guards review noise, not infrastructure,
+ * and a GitHub hiccup must not throw away a proven change.
+ */
+export async function assertNotAlreadyProposed(
+  ctx: OpenPrCapContext,
+  opts: { branch: string; base: string; changed: readonly string[] },
+): Promise<void> {
+  if (!BRANCH_PER_CHANGE_MODES.has(ctx.toolState.selectedMode ?? "")) return;
+  const changed = new Set(opts.changed);
+  if (changed.size === 0) return;
+  const owner = ctx.repo.owner;
+  const repo = ctx.repo.name;
+  try {
+    const open = await ctx.octokit.paginate(ctx.octokit.rest.pulls.list, {
+      owner,
+      repo,
+      state: "open",
+      base: opts.base,
+      per_page: 100,
+    });
+    const ours = open
+      .filter((pr) => ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch)
+      .slice(0, MAX_OPEN_PRS_COMPARED);
+    for (const pr of ours) {
+      const files = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listFiles, {
+        owner,
+        repo,
+        pull_number: pr.number,
+        per_page: 100,
+      });
+      const shared = files.map((f) => f.filename).filter((f) => changed.has(f));
+      if (shared.length === 0) continue;
+      throw new OpenPrOverlapError(
+        `PR blocked (open PR guardrail): #${pr.number} (\`${pr.head.ref}\`) is already open against ` +
+          `\`${opts.base}\` and changes ${shared.join(", ")}. A second PR over the same code duplicates ` +
+          `that review and conflicts with it on merge. Do not retry under another branch name: delete the ` +
+          `branch you pushed (\`delete_branch\`), stop, and report that #${pr.number} is waiting for ` +
+          "review — a run after it is merged or closed picks the work up again.",
+      );
+    }
+  } catch (err) {
+    if (err instanceof OpenPrOverlapError) throw err;
+    log.warning(`» open PR guardrail skipped — could not list open PRs: ${errorMessage(err)}`);
+  }
+}
+
+class OpenPrOverlapError extends Error {}

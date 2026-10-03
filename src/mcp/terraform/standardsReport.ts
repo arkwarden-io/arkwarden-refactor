@@ -352,8 +352,8 @@ export function conformingRules(
 const ANY_BLOCK = /(?:^|\n)\s*(?:resource|module|data|variable|output|locals|provider)\s*[">{]/;
 
 const SUBJECT: Record<string, RegExp> = {
-  "secret-persisted-to-state": /(?:^|\n)\s*resource\s+"/,
-  "imperative-action-trigger": /(?:^|\n)\s*resource\s+"/,
+  "secret-persisted-to-state": /(?:^|\n)\s*resource\s+(?:"|[A-Za-z_])/,
+  "imperative-action-trigger": /(?:^|\n)\s*resource\s+(?:"|[A-Za-z_])/,
   "dynamic-destroy-protection": /(?:^|\n)\s*lifecycle\s*\{/,
   "deprecated-state-locking": /(?:^|\n)\s*backend\s+"s3"/,
   "cross-dialect-syntax": ANY_BLOCK,
@@ -364,22 +364,22 @@ const SUBJECT: Record<string, RegExp> = {
   // rule's silence a real statement. Whether git could answer is handled one
   // level up by the blind set: a run that could not ask is never conforming.
   "committed-state-file": ANY_BLOCK,
-  "deprecated-s3-bucket-argument": /(?:^|\n)\s*resource\s+"aws_s3_bucket"/,
+  "deprecated-s3-bucket-argument": /(?:^|\n)\s*resource\s+"?aws_s3_bucket(?:"|\s)/,
   "superseded-resource-type":
-    /(?:^|\n)\s*(?:resource\s+"(?:aws_launch_configuration|aws_elb)"|data\s+"template_file")/,
+    /(?:^|\n)\s*(?:resource\s+"?(?:aws_launch_configuration|aws_elb)(?:"|\s)|data\s+"?template_file(?:"|\s))/,
   "missing-required-version": /(?:^|\n)\s*(?:resource|module|provider)\s+"/,
   "missing-required-providers": /(?:^|\n)\s*(?:resource|module|provider)\s+"/,
   "unpinned-provider-version": /required_providers/,
   "unpinned-required-version": /required_version/,
   // a tree with no `module` call has no module constraint to pin, so the rule
   // is not applicable rather than passing.
-  "unpinned-module-version": /(?:^|\n)\s*module\s+"/,
+  "unpinned-module-version": /(?:^|\n)\s*module\s+(?:"|[A-Za-z_])/,
   // both read every string in the tree, so any block is subject enough.
   "legacy-interpolation": ANY_BLOCK,
   "legacy-block-assignment": ANY_BLOCK,
-  "untyped-variable": /(?:^|\n)\s*variable\s+"/,
-  "undocumented-variable": /(?:^|\n)\s*variable\s+"/,
-  "undocumented-output": /(?:^|\n)\s*output\s+"/,
+  "untyped-variable": /(?:^|\n)\s*variable\s+(?:"|[A-Za-z_])/,
+  "undocumented-variable": /(?:^|\n)\s*variable\s+(?:"|[A-Za-z_])/,
+  "undocumented-output": /(?:^|\n)\s*output\s+(?:"|[A-Za-z_])/,
   "repeated-literal": ANY_BLOCK,
 };
 

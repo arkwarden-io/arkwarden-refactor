@@ -64,6 +64,7 @@ describe("runValidate (injected scanners)", () => {
       }),
       scanTflint: async () => ran("tflint", []),
       collectProviderRequirements: () => [],
+      initFailures: () => [],
       checkArgumentsAgainstSchema: () => ({
         checked: true,
         unknown_arguments: [],
@@ -94,6 +95,7 @@ describe("runValidate (injected scanners)", () => {
       }),
       scanTflint: async () => ran("tflint", []),
       collectProviderRequirements: () => [],
+      initFailures: () => [],
       checkArgumentsAgainstSchema: () => ({
         checked: false,
         unknown_arguments: [],
@@ -121,6 +123,7 @@ describe("runValidate (injected scanners)", () => {
       }),
       scanTflint: async () => ran("tflint", []),
       collectProviderRequirements: () => [],
+      initFailures: () => [],
       checkArgumentsAgainstSchema: () => ({
         checked: true,
         unknown_arguments: [],
@@ -133,6 +136,29 @@ describe("runValidate (injected scanners)", () => {
     expect(result.validate_incomplete).toBe(true);
   });
 
+  it("does not pass a root whose init failed, and says what init said", async () => {
+    // a module bumped to a major that needs a newer provider than the root
+    // pins: init fails, validate reads nothing, and the clean list used to be
+    // reported as a pass
+    const error =
+      "Error: Failed to query available provider packages — Could not retrieve the list of " +
+      "available versions for provider hashicorp/aws: no available releases match the given " +
+      "constraints >= 6.42.0, ~> 5.0";
+    const scanners: ValidateScanners = {
+      scanFmt: async () => ran("terraform-fmt", []),
+      scanValidate: async () => ({ source: "terraform-validate", ran: true, concerns: [] }),
+      scanTflint: async () => ran("tflint", []),
+      collectProviderRequirements: () => [],
+      initFailures: () => [{ root: "env/dev", error }],
+      checkArgumentsAgainstSchema: () => ({ checked: false, unknown_arguments: [] }),
+    };
+
+    const result = await runValidate(makeCtx(), scanners);
+
+    expect(result.passed).toBe(false);
+    expect(result.validate_incomplete).toBe(true);
+    expect(result.init_failed).toEqual([{ root: "env/dev", error }]);
+  });
   it("threads the tools_network egress directive into tflint (same posture as terraform_scan)", async () => {
     // regression guard: validate used to call scanTflint(cwd) bare, spawning
     // tflint (and its network-fetching --init) with OPEN egress under
@@ -147,6 +173,7 @@ describe("runValidate (injected scanners)", () => {
       scanValidate: async () => ({ source: "terraform-validate", ran: true, concerns: [] }),
       scanTflint: scanTflint as unknown as ValidateScanners["scanTflint"],
       collectProviderRequirements: () => [],
+      initFailures: () => [],
       checkArgumentsAgainstSchema: () => ({ checked: true, unknown_arguments: [] }),
     };
     const ctx = makeCtx();

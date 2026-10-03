@@ -1,6 +1,8 @@
 import { $ } from "@infraweaver-io/sandbox/shell";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pickBaseBranch, resolveBaseBranch } from "#app/mcp/baseBranch";
 import {
+  assertNotAlreadyProposed,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
   changedFilesSinceRunStart,
@@ -10,8 +12,6 @@ import {
 import {
   appendSelectionReasons,
   CreatePullRequestTool,
-  pickBaseBranch,
-  resolveBaseBranch,
   UpdatePullRequestBodyTool,
 } from "#app/mcp/pr";
 import type { ToolContext } from "#app/mcp/server";
@@ -26,6 +26,7 @@ vi.mock("@infraweaver-io/sandbox/shell", () => ({
 vi.mock("#app/mcp/guardrails", () => ({
   assertUnderPrCap: vi.fn(),
   assertUnderOpenPrCaps: vi.fn(async () => undefined),
+  assertNotAlreadyProposed: vi.fn(async () => undefined),
   recordRemediationPrOpened: vi.fn(),
   // the selection-reason append reads these; the mode constants must be the
   // real strings so a toolState.selectedMode comparison behaves as in prod.
@@ -421,6 +422,24 @@ describe("CreatePullRequestTool", () => {
     expect(text).toContain("number: 12");
     expect(text).toContain("head: feature-branch");
     expect(text).toContain("base: main");
+  });
+
+  it("opens nothing when an open PR already proposes the change", async () => {
+    vi.mocked(changedFilesSinceRunStart).mockReturnValue(["env/dev/main.tf"]);
+    vi.mocked(assertNotAlreadyProposed).mockRejectedValueOnce(
+      new Error("PR blocked (open PR guardrail): #96 is already open"),
+    );
+    const { ctx, octokit } = makeToolCtx();
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+
+    expect(assertNotAlreadyProposed).toHaveBeenCalledWith(ctx, {
+      branch: "feature-branch",
+      base: "main",
+      changed: ["env/dev/main.tf"],
+    });
+    expect(result.isError).toBe(true);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
+    expect(recordRemediationPrOpened).not.toHaveBeenCalled();
   });
 
   it("refuses once the run has selected a read-only mode", async () => {

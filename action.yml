@@ -72,7 +72,7 @@ inputs:
     description: "Terraform remediation: comma-separated resource addresses (or globs, or '*'/'all') allowed to be destroyed/replaced. By default a fix that terraform_plan shows would delete/replace a stateful resource (RDS, S3, EBS, a SQL database, …) is blocked at push to prevent data loss. Requires cloud credentials for the plan to run."
     required: false
   allow_major_upgrade:
-    description: "Terraform remediation: comma-separated provider/module names (or globs, or '*'/'all') whose version constraint may be moved ACROSS A MAJOR. By default a push whose diff crosses a provider or registry-module major is blocked, because a major renames arguments and removes blocks — the upgrade is real work, but it is not autonomous work. Widening a constraint so it FLOATS across majors (e.g. '>= 4.0') is always blocked and this input does not permit it."
+    description: "Terraform remediation: comma-separated providers/modules — by the name this repo uses (`aws`, a module call's name) or by source (`hashicorp/aws`, `terraform-aws-modules/s3-bucket/aws`), or globs, or '*'/'all' — whose version constraint may be moved ACROSS A MAJOR. By default a push whose diff crosses a provider or registry-module major is blocked, because a major renames arguments and removes blocks — the upgrade is real work, but it is not autonomous work. Widening a constraint so it FLOATS across majors (e.g. '>= 4.0') is always blocked and this input does not permit it."
     required: false
   protected_paths:
     description: "Terraform remediation: comma-separated globs the fixer must NEVER auto-modify (e.g. prod state, data-store modules). A push that touched any matching file is blocked — the inverse of allowed_paths. Default: none."

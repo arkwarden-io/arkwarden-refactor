@@ -265,6 +265,11 @@ export interface ScanSession {
   // between the two tools, and a stale pairing corroborates nothing. Addresses
   // and attribute NAMES only; the plan's values are never stored.
   lastPlanPairs?: { fingerprint: string; pairs: PairAnalysis };
+  // the `terraform validate` errors the run-start commit already has, as
+  // `file: message` keys. Computed once per base by terraform_equivalence_check,
+  // and only when the working tree fails validate — so it can tell an error the
+  // change introduced from one it inherited.
+  baselineValidateErrors?: { base: string; errors: string[] };
   // was the upgrade ALREADY detected when this plan ran? Set by
   // terraform_plan from whether `upgradeIntent` existed at that moment.
   //

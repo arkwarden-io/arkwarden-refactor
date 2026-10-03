@@ -1,0 +1,59 @@
+suite: DUP
+intent: >
+  Two environment roots that each declare the same pair of resources — an
+  application log group and an SSM parameter publishing the data bucket's id —
+  beside a call of the repo's own modules/s3. The parameter reads that call's
+  output, so the duplicated shape reaches into a module call it does not
+  contain.
+
+  The detector consolidates the two resources and leaves the module call where
+  it is, passing `module.data.bucket_id` in as an input. The reference outcome
+  goes one step further, as a reviewer might: a new modules/app that wraps the
+  existing module call together with both resources, so `module.data` itself
+  moves to `module.app.module.data` — a module authored around a module, with a
+  relocation two calls deep.
+
+detect:
+  consolidation_candidates:
+    - members: [env/dev, env/prod]
+      pattern: "env/{env}"
+      resources: [aws_cloudwatch_log_group.app, aws_ssm_parameter.data_bucket]
+      # `value` is a reference into a module call that stays in the root, so it
+      # crosses the new module boundary as an input rather than moving with it
+      variables: [cloudwatch_log_group_name, tags, ssm_parameter_name, value]
+      module_body_values:
+        - aws_cloudwatch_log_group.app.retention_in_days
+        - aws_ssm_parameter.data_bucket.type
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-swapped-inner-input
+    reason_matches: 'module\.data\.aws_s3_bucket\.this\.bucket in env/(dev|prod): the value CHANGED'
+    because: >
+      The wrapping is right and every `moved` block is there, but env/dev's
+      call of modules/app passes prod's bucket name and env/prod passes dev's.
+      The bucket's name reaches it through TWO calls — the root's call of
+      modules/app, then modules/app's call of modules/s3 — so the value check
+      has to follow the variable through both to see the swap.
+  - tree: must_reject-call-not-moved
+    reason_matches: 'relocated resource\(s\) have NO'
+    because: >
+      env/dev wraps the module call but declares no `moved` block for it. Every
+      resource inside modules/s3 relocates from `module.data.*` to
+      `module.app.module.data.*` — three destroys and three creates of the
+      environment's data bucket, from a refactor that only reshaped the code.
+
+oracles: [O2, O5]
+
+notes: >
+  The detector never proposes the wrapping version: consolidation is built from
+  `resource` blocks, so a module call in the shared shape stays in each root
+  and what it exports becomes an input. That is a narrower refactor, not a
+  wrong one. after/ is the wider one because it is the shape that exercises the
+  proof — a module-call relocation nested under a call that did not exist
+  before — and a model asked to "tidy this up" is as likely to write it.
+
+  No O1: generating state needs `terraform init` against the provider registry,
+  and O2 plans both trees from empty without it.

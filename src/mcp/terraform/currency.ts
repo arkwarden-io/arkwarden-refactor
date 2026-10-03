@@ -103,6 +103,12 @@ export interface CurrencyVerdict {
   /** how many MAJORs the constraint's best version trails the latest by —
    * >0 signals an interface-risk upgrade that must be `needs-human`. */
   majorsBehind: number;
+  /** the newest stable version in the major the constraint already admits,
+   * when the constraint does not admit it — the upgrade that crosses no major.
+   * An exact pin `3.15.1` with `3.15.2` published is outdated even when the
+   * latest release is two majors on; reporting only `latest` hides the one
+   * bump that needs nobody's sign-off. Null when there is none. */
+  latestInMajor: string | null;
 }
 
 /** drop non-semver tokens and prereleases; registries publish plain versions
@@ -135,22 +141,22 @@ export function classifyCurrency(params: {
 }): CurrencyVerdict {
   const versions = stableVersions(params.available);
   const latest = versions.length > 0 ? (sortReversed(versions)[0] ?? null) : null;
-  if (latest === null) {
-    return { latest: null, newestSatisfying: null, outdated: false, majorsBehind: 0 };
-  }
-  if (params.constraint === null) {
-    return { latest, newestSatisfying: null, outdated: false, majorsBehind: 0 };
-  }
+  const unknown = { newestSatisfying: null, outdated: false, majorsBehind: 0, latestInMajor: null };
+  if (latest === null) return { latest: null, ...unknown };
+  if (params.constraint === null) return { latest, ...unknown };
   const range = terraformConstraintToRange(params.constraint);
-  if (range === null) {
-    return { latest, newestSatisfying: null, outdated: false, majorsBehind: 0 };
-  }
+  if (range === null) return { latest, ...unknown };
   const newestSatisfying = findMaxSatisfying(versions, range);
   const outdated = newestSatisfying === null || isLessThan(newestSatisfying, latest);
   const majorsBehind = newestSatisfying
     ? Math.max(0, getMajor(latest) - getMajor(newestSatisfying))
     : Math.max(0, getMajor(latest));
-  return { latest, newestSatisfying, outdated, majorsBehind };
+  const sameMajor = newestSatisfying
+    ? sortReversed(versions.filter((v) => getMajor(v) === getMajor(newestSatisfying)))[0]
+    : undefined;
+  const latestInMajor =
+    newestSatisfying && sameMajor && isLessThan(newestSatisfying, sameMajor) ? sameMajor : null;
+  return { latest, newestSatisfying, outdated, majorsBehind, latestInMajor };
 }
 
 // --- registry lookups (I/O) --------------------------------------------------
@@ -386,6 +392,8 @@ interface ProviderCurrencyRow {
   constraint: string | null;
   latest: string | null;
   newest_satisfying: string | null;
+  /** see {@link CurrencyVerdict.latestInMajor}. */
+  latest_in_major: string | null;
   outdated: boolean;
   majors_behind: number;
   lookup: LookupStatus;
@@ -397,7 +405,10 @@ interface ModuleCurrencyRow {
   version: string | null;
   latest: string | null;
   newest_satisfying: string | null;
+  /** see {@link CurrencyVerdict.latestInMajor}. */
+  latest_in_major: string | null;
   outdated: boolean;
+  majors_behind: number;
   /** registry module with no `version` attribute — pin it (to `latest`). */
   unpinned: boolean;
   lookup: ModuleLookupStatus;
@@ -474,6 +485,7 @@ export async function checkVersionCurrency(
       constraint: req.version,
       latest: verdict.latest,
       newest_satisfying: verdict.newestSatisfying,
+      latest_in_major: verdict.latestInMajor,
       outdated: result.status === "ok" && verdict.outdated,
       majors_behind: result.status === "ok" ? verdict.majorsBehind : 0,
       lookup: result.status,
@@ -491,7 +503,9 @@ export async function checkVersionCurrency(
       version: mod.version,
       latest: verdict.latest,
       newest_satisfying: verdict.newestSatisfying,
+      latest_in_major: verdict.latestInMajor,
       outdated: result.status === "ok" && verdict.outdated,
+      majors_behind: result.status === "ok" ? verdict.majorsBehind : 0,
       unpinned: mod.version === null,
       lookup: result.status,
       declared_in: mod.declaredIn,
@@ -513,7 +527,9 @@ export async function checkVersionCurrency(
       version: mod.version,
       latest: null,
       newest_satisfying: null,
+      latest_in_major: null,
       outdated: false,
+      majors_behind: 0,
       // `unpinned` means "pin it to latest" — advice that cannot apply to a
       // source that resolves to nothing; the row's lookup status carries why.
       unpinned: false,

@@ -11,7 +11,7 @@ import {
 } from "#app/mcp/modules";
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
 import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
-import { matchBraceBody, skipNonCode } from "#app/mcp/terraform/hcl";
+import { matchBraceBody, RESOURCE_HEADER, skipNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
 import { configFilesIn, localModuleClosure } from "#app/mcp/terraform/localModules";
 import {
@@ -124,9 +124,25 @@ function initEnv(extraEnv?: Record<string, string>): Record<string, string> {
   };
 }
 
-// roots whose last init did not complete: validate there reads only what it can
-// without the modules and providers init would have installed.
-const initFailedDirs = new Set<string>();
+// roots whose last init did not complete, with what init said: validate there
+// reads only what it can without the modules and providers init would have
+// installed.
+const initFailedDirs = new Map<string, string>();
+
+/** init's own `Error:` headline and the line that explains it — "no available
+ *  releases match the given constraints >= 6.42.0, ~> 5.0" is the whole story
+ *  of a module bump the provider pin cannot satisfy. */
+function initErrorOf(r: RunResult): string {
+  const lines = r.stderr.split("\n").map((l) => l.replace(/^[│╷╵\s]+/, "").trim());
+  const at = lines.findIndex((l) => l.startsWith("Error:"));
+  if (at === -1) return `terraform init exited ${r.status}`;
+  // the explanation is the first paragraph after it, which terraform wraps
+  const rest = lines.slice(at + 1);
+  const start = rest.findIndex((l) => l !== "");
+  const end = start === -1 ? -1 : rest.indexOf("", start);
+  const detail = start === -1 ? "" : rest.slice(start, end === -1 ? undefined : end).join(" ");
+  return [lines[at], detail].filter(Boolean).join(" — ").slice(0, 400);
+}
 
 function recordInit(dir: string, fingerprint: string, r: RunResult): void {
   // mark done even on non-zero: a failed init won't succeed on retry until the
@@ -134,7 +150,7 @@ function recordInit(dir: string, fingerprint: string, r: RunResult): void {
   // it for every scanner call.
   initedDirs.set(dir, fingerprint);
   if (r.status !== 0 && !r.missing) {
-    initFailedDirs.add(dir);
+    initFailedDirs.set(dir, initErrorOf(r));
     log.info(`» terraform init (for validate) did not complete cleanly — validate may be shallow`);
   } else {
     initFailedDirs.delete(dir);
@@ -142,14 +158,21 @@ function recordInit(dir: string, fingerprint: string, r: RunResult): void {
 }
 
 /**
- * The roots under `cwd` whose last `terraform init` failed. Their validate is
- * shallow — "Module not installed" is all it can say, and that is dropped as
- * noise — so a proof that leans on validate must not count them as checked.
+ * The roots under `cwd` whose last `terraform init` failed, with init's error.
+ * Their validate is shallow — "Module not installed" is all it can say, and that
+ * is dropped as noise — so nothing that leans on validate may count them as
+ * checked.
  */
+export function initFailures(cwd: string): { root: string; error: string }[] {
+  return resolveRoots(cwd).flatMap((r) => {
+    const error = initFailedDirs.get(r.absDir);
+    return error === undefined ? [] : [{ root: r.relDir || ".", error }];
+  });
+}
+
+/** {@link initFailures}, the roots only. */
 export function initFailedRoots(cwd: string): string[] {
-  return resolveRoots(cwd)
-    .filter((r) => initFailedDirs.has(r.absDir))
-    .map((r) => r.relDir || ".");
+  return initFailures(cwd).map((f) => f.root);
 }
 
 /**
@@ -569,11 +592,12 @@ const RESOURCE_META_ARGUMENTS: ReadonlySet<string> = new Set([
  */
 export function parseResourceArguments(hcl: string): ResourceArguments[] {
   const out: ResourceArguments[] = [];
-  const re = /(?:^|\n)\s*resource\s+"([^"]+)"\s+"([^"]+)"\s*\{/g;
+  const re = new RegExp(RESOURCE_HEADER, "g");
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
-    const [, resourceType = "", name = ""] = m;
+    const resourceType = unquoteLabel(m[1] ?? "");
+    const name = unquoteLabel(m[2] ?? "");
     const braceStart = hcl.indexOf("{", m.index);
     if (braceStart === -1) break;
     const body = matchBraceBody(hcl, braceStart);

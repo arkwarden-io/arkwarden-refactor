@@ -45,6 +45,20 @@ describe("parseBlocks", () => {
     expect(block?.body).toContain(`bucket = "x"`);
   });
 
+  it("reads labels written as bare identifiers, as the HCL grammar allows", () => {
+    // pre-0.12 style, still valid: terragoat's eks.tf is written this way, and
+    // a reader that missed it saw a `terraform fmt` that quoted the labels as
+    // seven resources being added
+    const hcl = `resource aws_vpc "eks_vpc" {\n  cidr_block = "10.0.0.0/16"\n}\ndata aws_iam_policy_document doc {}\nmodule net {\n  source = "./net"\n}\n`;
+    expect(
+      parseBlocks(hcl, ["resource", "data", "module"]).map((b) => [b.keyword, ...b.labels]),
+    ).toEqual([
+      ["resource", "aws_vpc", "eks_vpc"],
+      ["data", "aws_iam_policy_document", "doc"],
+      ["module", "net"],
+    ]);
+  });
+
   it("does not treat a NESTED same-keyword block as a second top-level one", () => {
     // Resuming past the closing brace is what prevents the same block being
     // reported twice — and a duplicate finding is indistinguishable from a real

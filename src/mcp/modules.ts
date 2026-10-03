@@ -4,6 +4,7 @@ import { resolveWithinCwd } from "@infraweaver-io/sandbox/pathSafety";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { MODULE_HEADER, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { log } from "#app/utils/cli";
 
 /**
@@ -466,11 +467,11 @@ export function isExactVersion(version: string | null | undefined): boolean {
  */
 export function parseModuleBlocks(hcl: string): ModuleBlock[] {
   const out: ModuleBlock[] = [];
-  const re = /module\s+"([^"]+)"\s*\{/g;
+  const re = new RegExp(MODULE_HEADER, "g");
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
-    const name = m[1]!;
+    const name = unquoteLabel(m[1]!);
     const braceStart = re.lastIndex - 1;
     let depth = 0;
     let end = -1;
@@ -564,9 +565,9 @@ export interface ModuleGraph {
  * whole tree; in the second it proposes extracting a module out of a module.
  */
 export function isModuleDir(hcl: string): boolean {
-  if (/(?:^|\n)\s*provider\s+"/.test(hcl)) return false;
-  if (!/(?:^|\n)\s*variable\s+"/.test(hcl)) return false;
-  return /(?:^|\n)\s*resource\s+"/.test(hcl);
+  if (/(?:^|\n)\s*provider\s+(?:"|[A-Za-z_])/.test(hcl)) return false;
+  if (!/(?:^|\n)\s*variable\s+(?:"|[A-Za-z_])/.test(hcl)) return false;
+  return /(?:^|\n)\s*resource\s+(?:"|[A-Za-z_])/.test(hcl);
 }
 
 // per-file byte cap for HCL reads. real .tf files are a few KB; anything this
@@ -1004,7 +1005,7 @@ function blockBody(
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
-    const name = m[1]!;
+    const name = unquoteLabel(m[1]!);
     const braceStart = re.lastIndex - 1;
     let depth = 0;
     let end = -1;

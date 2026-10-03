@@ -5,6 +5,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { collectModuleInterface } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { BLOCK_LABEL } from "#app/mcp/terraform/hcl";
 import { log } from "#app/utils/cli";
 
 /**
@@ -139,7 +140,10 @@ export function parseExampleModuleVariables(
   sourceMatches: (source: string) => boolean,
 ): string[] {
   const set = new Set<string>();
-  for (const body of eachBlockBody(hcl, /module\s+"[^"]+"\s*\{/g)) {
+  for (const body of eachBlockBody(
+    hcl,
+    new RegExp(String.raw`module\s+${BLOCK_LABEL}\s*\{`, "g"),
+  )) {
     const source = moduleBlockSource(body);
     if (!source || !sourceMatches(source)) continue;
     for (const name of topLevelAttributeNames(body)) {
@@ -298,7 +302,10 @@ export function discoverModuleTestAssets(cwd: string, moduleDir: string): Module
       const vars = parseExampleModuleVariables(hcl, (s) => matchesModule(s, exDir));
       // only count it as THIS module's example when a module block actually
       // targets it (an `examples/` tree can hold fixtures for sibling modules).
-      const targets = eachBlockBody(hcl, /module\s+"[^"]+"\s*\{/g).some((b) => {
+      const targets = eachBlockBody(
+        hcl,
+        new RegExp(String.raw`module\s+${BLOCK_LABEL}\s*\{`, "g"),
+      ).some((b) => {
         const src = moduleBlockSource(b);
         return src !== null && matchesModule(src, exDir);
       });

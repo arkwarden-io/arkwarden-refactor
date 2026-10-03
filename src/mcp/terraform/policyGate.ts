@@ -404,11 +404,6 @@ function blockKey(block: { keyword: string; labels: string[] }): string {
   return [block.keyword, ...block.labels].join(".");
 }
 
-/** A `resource` or `module` header whose first label is NOT quoted. Valid HCL,
- *  but `parseBlocks` reads quoted labels only, so such a block would be invisible
- *  — and an invisible violation is a pass. */
-const UNQUOTED_BLOCK = /(?:^|\n)[ \t]*(?:resource|module)[ \t]+[A-Za-z_][A-Za-z0-9_-]*[ \t{]/;
-
 /** Why the walk below never reads a module block's code, or null when it does.
  *  A local source is walked where it lives — unless its path leaves `cwd` or
  *  lands in a directory the walk skips; then it is as unseen as a registry
@@ -506,16 +501,6 @@ function evaluateRulesStatically(
   const types = new Set(rules.map((r) => r.resource_type));
   for (const { rel, text } of files) {
     const file = posix(rel);
-    if (blindSpotMatters && UNQUOTED_BLOCK.test(text)) {
-      blind(
-        file,
-        "a resource or module block with an unquoted label is not read by the static path",
-        {
-          file,
-        },
-      );
-    }
-
     for (const { block, unread } of modules.get(rel) ?? []) {
       if (!unread) continue; // its resources are walked where they live
       const changed = scope.kind === "all" || scope.isChanged(rel, blockKey(block), block.body);

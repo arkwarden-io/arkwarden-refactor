@@ -6,6 +6,7 @@ import { resolveRoots } from "#app/mcp/terraform/paths";
 import {
   checkArgumentsAgainstSchema,
   collectProviderRequirements,
+  initFailures,
   scanFmt,
   scanTflint,
   scanValidate,
@@ -30,6 +31,7 @@ export interface ValidateScanners {
   scanTflint: typeof scanTflint;
   collectProviderRequirements: typeof collectProviderRequirements;
   checkArgumentsAgainstSchema: typeof checkArgumentsAgainstSchema;
+  initFailures: typeof initFailures;
 }
 
 const realScanners: ValidateScanners = {
@@ -38,6 +40,7 @@ const realScanners: ValidateScanners = {
   scanTflint,
   collectProviderRequirements,
   checkArgumentsAgainstSchema,
+  initFailures,
 };
 
 export async function runValidate(
@@ -91,6 +94,10 @@ export async function runValidate(
   // those roots are valid, so `passed` must fail closed below rather than
   // silently treating an un-validated root as passing.
   const unvalidatedRoots = validateOutcome.unvalidated ?? 0;
+  // roots whose init failed validated without their modules and providers, so
+  // a clean list there checked almost nothing — a module bump the provider pin
+  // cannot satisfy reads exactly like a pass unless this is said
+  const initFailed = scanners.initFailures(cwd);
   // surface the pinned provider majors so the fix targets the right
   // argument schema (deterministic, read straight from required_providers).
   const providers = scanners.collectProviderRequirements(cwd);
@@ -111,13 +118,17 @@ export async function runValidate(
     // parse), surfaced separately so a parser edge case can never wrongly
     // block a valid fix. Fails closed when a root ran but couldn't be
     // validated: an un-validated root is "unknown", not "clean".
-    passed: remaining.length === 0 && unvalidatedRoots === 0,
+    passed: remaining.length === 0 && unvalidatedRoots === 0 && initFailed.length === 0,
     checks_ran: ran,
     // true when ≥1 Terraform root could not be validated (terraform ran but
     // its `-json` output was unparseable). When set, `passed` is false even
     // with no remaining_issues — re-run after fixing the root's init/state,
     // or inspect it by hand; do NOT treat the clean issue list as a pass.
-    validate_incomplete: unvalidatedRoots > 0,
+    validate_incomplete: unvalidatedRoots > 0 || initFailed.length > 0,
+    // the roots whose `terraform init` failed, with init's error — fix what it
+    // names (often a version constraint the change made unsatisfiable) before
+    // anything else; their validate result means nothing until then.
+    init_failed: initFailed,
     remaining_issues: remaining,
     // ADVISORY (does not gate `passed`): files that already failed
     // `terraform fmt` at the pre-fix baseline. Reformatting them would pull

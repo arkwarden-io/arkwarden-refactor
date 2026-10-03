@@ -7,10 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // the tree, and about when it asks terraform to init. Validate answers the way
 // it does for a module init could not install.
 const calls = vi.hoisted(() => [] as { args: string[]; cwd: string }[]);
+// what `terraform init` answers, when a test makes it fail
+const initFailure = vi.hoisted(() => ({ stderr: null as string | null }));
 vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
   const stub = (args: string[], cwd: string) => {
     calls.push({ args, cwd });
+    if (args[0] === "init" && initFailure.stderr !== null) {
+      return { status: 1, stdout: "", stderr: initFailure.stderr, missing: false };
+    }
     if (args[0] !== "validate") return { status: 0, stdout: "", stderr: "", missing: false };
     return {
       status: 1,
@@ -31,7 +36,9 @@ vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
   };
 });
 
-const { resetTerraformInitCache, scanValidate } = await import("#app/mcp/terraform/scanners");
+const { initFailures, resetTerraformInitCache, scanValidate } = await import(
+  "#app/mcp/terraform/scanners"
+);
 
 const PROVIDER = `terraform {
   required_providers {
@@ -58,7 +65,34 @@ beforeEach(() => {
   write("modules/s3/variables.tf", 'variable "name" {\n  type = string\n}\n');
 });
 
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+  initFailure.stderr = null;
+});
+
+describe("scanValidate — a root whose init failed", () => {
+  it("keeps init's own explanation, so the reason is not lost to a shallow pass", async () => {
+    initFailure.stderr = [
+      "╷",
+      "│ Error: Failed to query available provider packages",
+      "│ ",
+      "│ Could not retrieve the list of available versions for provider hashicorp/aws: no available",
+      "│ releases match the given constraints >= 6.42.0, ~> 5.0",
+      "╵",
+    ].join("\n");
+    write("env/dev/main.tf", PROVIDER);
+    await scanValidate(dir);
+    expect(initFailures(dir)).toEqual([
+      {
+        root: "env/dev",
+        error:
+          "Error: Failed to query available provider packages — Could not retrieve the list of " +
+          "available versions for provider hashicorp/aws: no available releases match the given " +
+          "constraints >= 6.42.0, ~> 5.0",
+      },
+    ]);
+  });
+});
 
 describe("scanValidate — local module sources", () => {
   it("fails a local source that resolves to no configuration", async () => {

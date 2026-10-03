@@ -1,0 +1,49 @@
+suite: M-A
+intent: >
+  A cluster with a data source in it: env/dev's bucket policy is rendered by a
+  `data "aws_iam_policy_document"` that denies non-TLS access, and modules/s3
+  (already called by env/prod) carries the same document. Data sources have no
+  state and no `moved` block; the conversion moves the bucket and its policy,
+  and the module's own document takes the place of the root's.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/s3
+      expected_moves:
+        - { from: aws_s3_bucket.data, to: module.data.aws_s3_bucket.this }
+        - { from: aws_s3_bucket_policy.data, to: module.data.aws_s3_bucket_policy.this }
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-narrowed-policy
+    reason_matches: 'module\.data\.aws_s3_bucket_policy\.this\.policy in env/prod: the value CHANGED — was data\.aws_iam_policy_document\.tls_only\.json'
+    because: >
+      The extraction is right, but the module's policy document now denies only
+      `s3:GetObject` over plain HTTP instead of `s3:*` — for dev's moved bucket
+      and prod's untouched one alike. The bucket policy's own argument still
+      reads `data.aws_iam_policy_document.tls_only.json` on both sides, so a
+      proof that compares only managed resources cannot see the document change.
+
+oracles: [O2, O5]
+
+notes: >
+  HISTORY. When this fixture was added (2026-10-02) the static proof called
+  must_reject-narrowed-policy `proven`. Data sources were invisible to every
+  part of it, and the bucket policy's argument reads
+  `data.aws_iam_policy_document.<name>.json` on both sides. The value check now
+  follows a `data` reference to the block's body and compares it like a
+  resource's — the document's name is not part of its value, so the root's
+  `data_tls_only` and the module's `tls_only` are one value when their
+  statements are.
+
+  It also showed the second half of the hole: the edit is in modules/s3, so it
+  changes env/prod's bucket policy too, a resource the refactor never moved.
+  Values are compared on every resource present on both sides, and an unmoved
+  one reports only what changed.
+
+  O2 cannot corroborate the refusal here: the document renders the bucket's
+  ARN, unknown until apply, so the planned policy JSON is unknown on both sides
+  and dropped from the comparison.

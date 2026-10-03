@@ -198,6 +198,15 @@ const ROOT_BECAUSE: Record<RootRequirements["via"], string> = {
     "configures a provider or a backend",
 };
 
+/** the pessimistic pin for the lowest major a constraint admits — `>= 6.42`
+ *  becomes `~> 6.42`, staying on the major the repo already uses rather than
+ *  steering it back to one it has left. */
+function pessimisticFor(constraint: string | null): string {
+  const floor = constraint === null ? null : /(\d+)(?:\.(\d+))?/.exec(constraint);
+  if (!floor) return "`~> <major>.0`, on the major you have tested";
+  return `\`~> ${floor[1]}.${floor[2] ?? "0"}\``;
+}
+
 /** Turn the per-root findings into native concerns. */
 function versionRequirementsToConcerns(roots: RootRequirements[]): Concern[] {
   const concerns: Concern[] = [];
@@ -284,8 +293,8 @@ function versionRequirementsToConcerns(roots: RootRequirements[]): Concern[] {
               : `provider \`${p.name}\` is constrained to \`${p.version}\`, which admits more than one ` +
                 "major — a future `init` can install a new major with no commit in this repo",
           remediation_hint:
-            "Constrain the provider to a single major with the pessimistic operator — `~> 5.0` — or to " +
-            "an exact version. A major renames arguments and removes blocks, which is why the push " +
+            `Constrain the provider to a single major with the pessimistic operator — ${pessimisticFor(p.version)} — ` +
+            "or to an exact version. A major renames arguments and removes blocks, which is why the push " +
             "guardrail refuses a constraint that crosses or floats across one.",
         }),
       );

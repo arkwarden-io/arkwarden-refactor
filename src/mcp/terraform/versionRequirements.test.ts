@@ -201,6 +201,20 @@ provider "aws" {}`,
     expect(floating?.evidence).toMatch(/`>= 4\.0`.*more than one major/);
   });
 
+  it("suggests the pin on the major the constraint already uses, never another", () => {
+    // a module repo's example written `>= 6.42` was told to pin `~> 5.0` — a
+    // downgrade across the very boundary the rule exists to protect
+    expect(scanVersionRequirements(withConstraint(">= 6.42"))[0]?.remediation_hint).toMatch(
+      /pessimistic operator — `~> 6\.42` —/,
+    );
+    expect(scanVersionRequirements(withConstraint("> 3"))[0]?.remediation_hint).toMatch(
+      /`~> 3\.0`/,
+    );
+    expect(scanVersionRequirements(withConstraint(null))[0]?.remediation_hint).toMatch(
+      /`~> <major>\.0`, on the major you have tested/,
+    );
+  });
+
   it("anchors on the provider's own line, not the file head", () => {
     const [concern] = scanVersionRequirements(withConstraint(">= 4.0"));
     expect(concern?.location.file).toBe("main.tf");

@@ -28,6 +28,7 @@ import {
 } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { PUBLIC_REGISTRY_HOST, splitModuleAddress } from "#app/mcp/terraform/currency";
+import { RESOURCE_HEADER, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { localSourceFrom } from "#app/mcp/terraform/localModules";
 import {
   findPartialInterfaces,
@@ -56,14 +57,14 @@ export interface ParsedResource {
  * enough here — clustering and signature matching only need type + name. */
 export function parseResourceBlocks(hcl: string): ParsedResource[] {
   const out: ParsedResource[] = [];
-  const re = /(?:^|\n)\s*resource\s+"([^"]+)"\s+"([^"]+)"\s*\{/g;
+  const re = new RegExp(RESOURCE_HEADER, "g");
   let m: RegExpExecArray | null;
   // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
   while ((m = re.exec(hcl)) !== null) {
     const resourceType = m[1];
     const name = m[2];
     if (resourceType !== undefined && name !== undefined) {
-      out.push({ type: resourceType, name });
+      out.push({ type: unquoteLabel(resourceType), name: unquoteLabel(name) });
     }
   }
   return out;

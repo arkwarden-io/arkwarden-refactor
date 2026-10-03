@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { BLOCK_LABEL, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { buildConcern, type Concern, type Severity } from "#app/mcp/terraform/types";
 import { neutralizeOptional } from "#app/mcp/untrustedContent";
 
@@ -89,7 +90,10 @@ export interface TfResourceEntry {
   identifiers: string[];
 }
 
-const RESOURCE_HEADER = /(^|\n)([ \t]*)resource\s+"([^"]+)"\s+"([^"]+)"\s*\{/g;
+const RESOURCE_HEADER = new RegExp(
+  String.raw`(^|\n)([ \t]*)resource\s+(${BLOCK_LABEL})\s+(${BLOCK_LABEL})\s*\{`,
+  "g",
+);
 
 /** Collect the string literals inside the block that opens at `openBraceIdx`, scanning
  *  to the matching close brace (approximate — good enough to correlate an id/ARN). */
@@ -127,9 +131,9 @@ export function indexTfResources(
     let m: RegExpExecArray | null;
     // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex-exec iteration
     while ((m = RESOURCE_HEADER.exec(hcl)) !== null) {
-      const type = m[3];
-      const name = m[4];
-      if (type === undefined || name === undefined) continue;
+      if (m[3] === undefined || m[4] === undefined) continue;
+      const type = unquoteLabel(m[3]);
+      const name = unquoteLabel(m[4]);
       const headerStart = m.index + (m[1] ? m[1].length : 0);
       const line = hcl.slice(0, headerStart).split("\n").length;
       const openBraceIdx = hcl.indexOf("{", m.index);

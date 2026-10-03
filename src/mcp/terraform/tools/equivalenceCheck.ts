@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type } from "arktype";
 import { REMEDIATE_AND_REFACTOR_MODE } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
@@ -15,9 +18,10 @@ import {
   resolveBaseSha,
   workingTreeFingerprint,
 } from "#app/mcp/terraform/refactor/workspace";
-import { initFailedRoots, scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
+import { initFailedRoots, initFailures, scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import type { EquivalenceVerdict } from "#app/mcp/terraform/types";
+import { run } from "#app/mcp/terraform/subprocess";
+import type { Concern, EquivalenceVerdict } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
@@ -131,10 +135,16 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       // compares argument NAMES, so a consolidation that hands prod's bucket
       // name to dev passes every check above — and the plan too, since each root
       // still declares exactly one bucket. Driven by `expected_moves` so it
-      // speaks about exactly the relocations the proof established.
+      // speaks about exactly the relocations the proof established. The fetched
+      // module code goes into BOTH trees, as [[attributePair]] does, so a git
+      // module called before and after is compared rather than skipped.
+      const withFetched = (files: typeof afterFiles) => [
+        ...files,
+        ...fetched.files.filter((f) => !files.some((a) => a.path === f.path)),
+      ];
       const substitution = verifyParameterSubstitution(
-        beforeFiles,
-        [...afterFiles, ...fetched.files.filter((f) => !afterFiles.some((a) => a.path === f.path))],
+        withFetched(beforeFiles),
+        withFetched(afterFiles),
         result.expected_moves,
         { fetchedBySource: fetched.bySource },
       );
@@ -152,6 +162,18 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       // validate's init wrote can go: left behind, it blocks the push
       removeNewInitArtefacts(cwd, artefactsBefore, "terraform_equivalence_check");
       const validatePassed = validateRan && !validateFailed && shallowRoots.length === 0;
+      // A repository that does not validate at the run-start commit cannot be
+      // proven equivalent by any change made to it — but saying "declined" for
+      // errors the change did not introduce sends the editor re-proving forever
+      // (a real repository ran its whole token budget that way). Every error
+      // inherited is `unverifiable` and a stop; one the change added is its own.
+      const inherited =
+        validateFailed && !validateOutcome.unvalidated && validateOutcome.concerns.length > 0
+          ? await baselineValidateErrors(cwd, base, terraformEnv, scanSessionOf(ctx.toolState))
+          : null;
+      const onlyInherited =
+        inherited !== null &&
+        validateOutcome.concerns.every((c) => inherited.has(validateErrorKey(c)));
       // fmt-clean is scoped to the files this run changed — pre-existing drift in
       // untouched files is not the refactor's to fix and must not fail its proof.
       const changed = new Set(changedFilesSinceBase(cwd, base));
@@ -173,11 +195,22 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         ...substitution.reasons,
         ...(staleReason ? [staleReason] : []),
       ];
-      if (!validatePassed)
+      if (onlyInherited)
+        reasons.push(
+          `\`terraform validate\` fails at the run-start commit too, with the same ` +
+            `${validateOutcome.concerns.length} error(s) — they predate this change, but a tree that does not ` +
+            "validate cannot be proven equivalent. STOP: report them as the blocker; re-running this check " +
+            "cannot change its answer until they are fixed.\n- " +
+            validateOutcome.concerns.slice(0, 5).map(validateErrorKey).join("\n- "),
+        );
+      else if (!validatePassed)
         reasons.push(
           !validateFailed && shallowRoots.length > 0
             ? `\`terraform init\` did not complete in ${shallowRoots.join(", ")}, so \`terraform validate\` ` +
-                "could not check the configuration there — the equivalence proof is incomplete"
+                "could not check the configuration there — the equivalence proof is incomplete" +
+                initFailures(cwd)
+                  .map((f) => `\n- ${f.root}: ${f.error}`)
+                  .join("")
             : validateRan
               ? // the errors themselves: "did not pass" alone sends the editor
                 // hunting for a fault in the proof rather than in its tree
@@ -199,7 +232,12 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
 
       const valuesPreserved = substitution.value_mismatches.length === 0;
       const equivalent =
-        result.equivalent && validatePassed && fmtClean && valuesPreserved && stale.length === 0;
+        result.equivalent &&
+        validatePassed &&
+        fmtClean &&
+        valuesPreserved &&
+        stale.length === 0 &&
+        substitution.opaque_module_changes.length === 0;
 
       // The wrapper's own verdict, which the static core cannot reach: a
       // validate that RAN and failed is an established defect (`declined`), but a
@@ -214,10 +252,12 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         result.verdict === "declined" ||
         !valuesPreserved ||
         stale.length > 0 ||
-        validateFailed ||
+        (validateFailed && !onlyInherited) ||
         (fmtOutcome.ran && !fmtClean)
           ? "declined"
           : result.verdict === "unverifiable" ||
+              onlyInherited ||
+              substitution.opaque_module_changes.length > 0 ||
               !validateRan ||
               shallowRoots.length > 0 ||
               !fmtOutcome.ran
@@ -286,10 +326,51 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
         reasons,
         note: equivalent
           ? "behaviour-preserving refactor PROVEN (keys-free). For the stronger proof, run terraform_plan — refactor_safe:true corroborates it."
-          : valuesPreserved
-            ? "NOT equivalent — the push will be blocked. Fix the issues in `reasons` (an uncovered move is the dangerous one — add the missing `moved {}` block)."
-            : "NOT equivalent — a relocated argument's VALUE changed. See `value_mismatches`: each root must receive its OWN value at its OWN call site. Copy the values from the before tree verbatim; do not retype them.",
+          : onlyInherited
+            ? "NOT provable here — the repository already fails `terraform validate` at the run-start commit. Do not re-run this check or edit around it: stop, and report the inherited errors in `reasons` as what blocks any refactor of this tree."
+            : substitution.opaque_module_changes.length > 0 && valuesPreserved
+              ? "NOT a proof — a module whose code is outside this tree changed source or version, so what it now creates is unknown here. Prove it with terraform_plan, or ship it proposed-unproven; never as an equivalence claim."
+              : valuesPreserved
+                ? "NOT equivalent — the push will be blocked. Fix the issues in `reasons` (an uncovered move is the dangerous one — add the missing `moved {}` block)."
+                : "NOT equivalent — a VALUE changed. See `value_mismatches`: each root must receive its OWN value at its OWN call site, and a shared module's body must keep what every caller had. Copy the values from the before tree verbatim; do not retype them.",
       });
     }),
   });
+}
+
+/** `file: message` — what an error is, not where: an edit above it moves its line. */
+function validateErrorKey(c: Concern): string {
+  return `${c.location.file}: ${c.evidence}`;
+}
+
+/**
+ * The validate errors the run-start commit already has, from a throwaway
+ * worktree at `base`. Null when that could not be done — every error then reads
+ * as the change's own, the safe direction.
+ */
+async function baselineValidateErrors(
+  cwd: string,
+  base: string,
+  env: Record<string, string> | undefined,
+  session: ReturnType<typeof scanSessionOf>,
+): Promise<Set<string> | null> {
+  if (session.baselineValidateErrors?.base === base) {
+    return new Set(session.baselineValidateErrors.errors);
+  }
+  const prefix = run("git", ["rev-parse", "--show-prefix"], cwd);
+  if (prefix.status !== 0) return null;
+  const tree = mkdtempSync(join(tmpdir(), "iw-baseline-"));
+  try {
+    if (run("git", ["worktree", "add", "--detach", "--quiet", tree, base], cwd).status !== 0) {
+      return null;
+    }
+    const outcome = await scanValidate(join(tree, prefix.stdout.trim()), env);
+    if (!outcome.ran || outcome.unvalidated) return null;
+    const errors = outcome.concerns.map(validateErrorKey);
+    session.baselineValidateErrors = { base, errors };
+    return new Set(errors);
+  } finally {
+    run("git", ["worktree", "remove", "--force", tree], cwd);
+    rmSync(tree, { recursive: true, force: true });
+  }
 }

@@ -106,7 +106,7 @@ function dirFacts(cwd: string, files: string[]): { modules: string[]; variables:
     for (const block of parseModuleBlocks(text)) {
       if (block.kind === "local") modules.push(block.source);
     }
-    for (const m of text.matchAll(/(?:^|\n)\s*variable\s+"([^"]+)"/g)) {
+    for (const m of text.matchAll(/(?:^|\n)\s*variable\s+"?([A-Za-z0-9_-]+)"?/g)) {
       if (m[1]) variables.add(m[1]);
     }
   }

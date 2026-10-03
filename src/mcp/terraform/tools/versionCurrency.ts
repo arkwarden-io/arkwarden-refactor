@@ -15,7 +15,9 @@ export function TerraformVersionCurrencyTool(ctx: LocalToolContext) {
       "Check the workspace's pinned providers and registry modules against the Terraform Registry's " +
       "published versions — the upgrade intelligence no scanner provides (tflint checks pins EXIST, not " +
       "that they're current). Reports per provider/module the written constraint, the `latest` stable " +
-      "version, the newest version the constraint admits, and `outdated`/`majors_behind`; registry " +
+      "version, the newest version the constraint admits, `latest_in_major` (the newest release in the " +
+      "major the constraint already sits on — the bump that crosses no major, offered even when `latest` " +
+      "is majors ahead), and `outdated`/`majors_behind`; registry " +
       "modules with no version pin are flagged `unpinned` (pin them to `latest`). Remediation contract: " +
       "one `chore(deps)` PR per upgrade group; minor/patch bumps may proceed autonomously; a MAJOR " +
       "bump means the module/provider interface may have changed — apply it only with a `needs-human` " +

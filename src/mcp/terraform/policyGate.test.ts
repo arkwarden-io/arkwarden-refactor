@@ -236,15 +236,26 @@ describe("staticValues", () => {
   });
 });
 
-describe("evaluatePolicyGate — what configuration alone cannot show is inconclusive, never a pass", () => {
-  it("a resource block with an unquoted label", () => {
-    const tf = sse('"AES256"').replace(
+describe("evaluatePolicyGate — a block written with unquoted labels", () => {
+  // valid HCL, and judged like any other: it used to be invisible to the block
+  // reader, so the gate could only call it inconclusive
+  const unquoted = (algorithm: string) =>
+    sse(algorithm).replace(
       'resource "aws_s3_bucket_server_side_encryption_configuration" "b"',
       "resource aws_s3_bucket_server_side_encryption_configuration b",
     );
-    expect(evaluatePolicyGate(makeDir({ "main.tf": tf }), [SSE])?.verdict).toBe("inconclusive");
-  });
 
+  it("is read, and judged on what it says", () => {
+    expect(evaluatePolicyGate(makeDir({ "main.tf": unquoted('"aws:kms"') }), [SSE])?.verdict).toBe(
+      "pass",
+    );
+    expect(
+      evaluatePolicyGate(makeDir({ "main.tf": unquoted('"AES256"') }), [SSE])?.verdict,
+    ).not.toBe("pass");
+  });
+});
+
+describe("evaluatePolicyGate — what configuration alone cannot show is inconclusive, never a pass", () => {
   it("a registry module, whose resources the walker never sees", () => {
     const tf = 'module "b" {\n  source = "terraform-aws-modules/s3-bucket/aws"\n}\n';
     expect(evaluatePolicyGate(makeDir({ "main.tf": tf }), [SSE])?.verdict).toBe("inconclusive");

@@ -25,6 +25,10 @@ const validateStub = vi.hoisted(() => ({
   shallow: [] as string[],
   // what a real validate leaves in the checkout: its init output
   writes: null as ((cwd: string) => void) | null,
+  // what validate says at the run-start commit, in the throwaway worktree the
+  // tool validates it in; clean unless a test says otherwise
+  baseline: null as unknown,
+  baselineCalls: 0,
 }));
 vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/scanners")>();
@@ -32,7 +36,12 @@ vi.mock("#app/mcp/terraform/scanners", async (importOriginal) => {
     ...actual,
     scanFmt: async () => ({ source: "terraform-fmt", ran: false, concerns: [] }),
     initFailedRoots: () => validateStub.shallow,
+    initFailures: () => validateStub.shallow.map((root) => ({ root, error: "Error: init failed" })),
     scanValidate: async (cwd: string) => {
+      if (cwd.includes("iw-baseline-")) {
+        validateStub.baselineCalls++;
+        return validateStub.baseline ?? { source: "terraform-validate", ran: true, concerns: [] };
+      }
       validateStub.writes?.(cwd);
       return (
         validateStub.outcome ?? {
@@ -59,6 +68,8 @@ afterEach(() => {
   validateStub.outcome = null;
   validateStub.shallow = [];
   validateStub.writes = null;
+  validateStub.baseline = null;
+  validateStub.baselineCalls = 0;
 });
 
 // --- tool integration (git-backed before-tree) -------------------------------
@@ -488,6 +499,90 @@ moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
     });
   });
 
+  const quotedType = (line: number) =>
+    buildConcern({
+      source: "terraform-validate",
+      rule: "Invalid quoted type constraints",
+      file: "consts.tf",
+      line,
+      severity: "high",
+      category: "correctness",
+      evidence: 'Remove the quotes around "string".',
+      remediation_hint: null,
+    });
+
+  it("calls errors the run-start commit already had a stop, not a defect of the change", async () => {
+    // terragoat: Terraform 0.11 quoted types in a file the refactor never
+    // touched. Declining for them sent the editor re-proving until the run's
+    // token budget was gone.
+    validateStub.outcome = { source: "terraform-validate", ran: true, concerns: [quotedType(12)] };
+    validateStub.baseline = { source: "terraform-validate", ran: true, concerns: [quotedType(11)] };
+    const { dir, baseSha } = makeRepo({
+      "consts.tf": 'variable "x" { type = "string" }\n',
+      "main.tf": `resource "aws_s3_bucket" "logs" {\n  bucket = "\${var.x}"\n}\n`,
+    });
+    writeFiles(dir, { "main.tf": 'resource "aws_s3_bucket" "logs" {\n  bucket = var.x\n}\n' });
+    const ctx = localCtx(dir, baseSha);
+    const tool = TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn;
+    const out = await tool({});
+
+    expect(out.equivalent).toBe(false);
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.verdict).toBe("unverifiable");
+    expect((out.reasons as string[]).join("\n")).toMatch(
+      /fails at the run-start commit too, with the same 1 error\(s\)[\s\S]*consts\.tf: Remove the quotes/,
+    );
+    expect(out.note).toMatch(/^NOT provable here.*Do not re-run this check/);
+
+    // asked again, the starting commit is not validated a second time
+    await tool({});
+    expect(validateStub.baselineCalls).toBe(1);
+  });
+
+  it("still declines an error the change added on top of inherited ones", async () => {
+    const added = buildConcern({
+      source: "terraform-validate",
+      rule: "Reference to undeclared input variable",
+      file: "main.tf",
+      line: 2,
+      severity: "high",
+      category: "correctness",
+      evidence: 'An input variable with the name "y" has not been declared.',
+      remediation_hint: null,
+    });
+    validateStub.outcome = {
+      source: "terraform-validate",
+      ran: true,
+      concerns: [quotedType(1), added],
+    };
+    validateStub.baseline = { source: "terraform-validate", ran: true, concerns: [quotedType(1)] };
+    const { dir, baseSha } = makeRepo({
+      "consts.tf": 'variable "x" { type = "string" }\n',
+      "main.tf": 'resource "aws_s3_bucket" "logs" {}\n',
+    });
+    writeFiles(dir, { "main.tf": 'resource "aws_s3_bucket" "logs" {\n  bucket = var.y\n}\n' });
+    const ctx = localCtx(dir, baseSha);
+    const out = await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.verdict).toBe("declined");
+    expect((out.reasons as string[]).join("\n")).toMatch(/`terraform validate` did not pass/);
+  });
+
+  it("never proves a registry module version bump — its code is outside the tree", async () => {
+    validateStub.outcome = { source: "terraform-validate", ran: true, concerns: [] };
+    const call = (version: string) =>
+      `module "uploads" {\n  source  = "terraform-aws-modules/s3-bucket/aws"\n  version = "${version}"\n  bucket  = "acme"\n}\n`;
+    const { dir, baseSha } = makeRepo({ "main.tf": call("3.15.1") });
+    writeFiles(dir, { "main.tf": call("4.11.0") });
+    const ctx = localCtx(dir, baseSha);
+    const out = await (TerraformEquivalenceCheckTool(ctx).execute as unknown as ToolFn)({});
+
+    expect(out.equivalent).toBe(false);
+    expect(ctx.toolState.scanSession?.refactorEquivalence?.verdict).toBe("unverifiable");
+    expect((out.reasons as string[]).join("\n")).toMatch(
+      /module\.uploads: the module changed from "terraform-aws-modules\/s3-bucket\/aws" @ "3\.15\.1" to "terraform-aws-modules\/s3-bucket\/aws" @ "4\.11\.0"/,
+    );
+    expect(out.note).toMatch(/^NOT a proof/);
+  });
   it("degrades to a no_baseline skip when the run-start commit is unknown", async () => {
     const { dir } = makeRepo({
       "main.tf": `resource "aws_s3_bucket" "logs" {}`,

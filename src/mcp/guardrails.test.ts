@@ -37,6 +37,7 @@ import {
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
   assertNoSecretsInDiff,
+  assertNotAlreadyProposed,
   assertNoUncoveredRename,
   assertNoUnreviewedMajorBump,
   assertNoVendoredModuleEdits,
@@ -225,6 +226,96 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
     expect(paginate).not.toHaveBeenCalled();
     expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe("assertNotAlreadyProposed (one change, one open PR)", () => {
+  // Faked octokit: `paginate` serves both the open-PR list (filtered by base, as
+  // GitHub does) and each PR's file list.
+  const makeCtx = (opts: {
+    mode?: string;
+    open?: { number: number; ref: string; base?: string; files: string[] }[];
+    fail?: boolean;
+  }) => {
+    const open = opts.open ?? [];
+    const list = vi.fn();
+    const listFiles = vi.fn();
+    const paginate = vi.fn(async (endpoint: unknown, params: Record<string, unknown>) => {
+      if (opts.fail) throw new Error("HttpError: Bad credentials");
+      if (endpoint === list) {
+        return open
+          .filter((pr) => (pr.base ?? "main") === params.base)
+          .map((pr) => ({ number: pr.number, head: { ref: pr.ref } }));
+      }
+      const pr = open.find((p) => p.number === params.pull_number);
+      return (pr?.files ?? []).map((filename) => ({ filename }));
+    });
+    const ctx = {
+      toolState: { selectedMode: opts.mode ?? REFACTOR_MODE },
+      payload: {},
+      repo: { owner: "octo", name: "repo" },
+      octokit: { paginate, rest: { pulls: { list, listFiles } } },
+    } as unknown as ToolContext;
+    return { ctx, paginate };
+  };
+  const NEW = { branch: "infraweaver/refactor-dev-s3", base: "main", changed: ["env/dev/main.tf"] };
+
+  it("refuses a second PR over a file an open one of this engine already changes", async () => {
+    const { ctx } = makeCtx({
+      open: [
+        {
+          number: 96,
+          ref: "infraweaver/refactor-dev-data",
+          files: ["env/dev/main.tf", "env/dev/moved.tf"],
+        },
+      ],
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(
+      /#96 \(`infraweaver\/refactor-dev-data`\) is already open against `main` and changes env\/dev\/main\.tf/,
+    );
+  });
+
+  it("allows a change to other files, a PR against another base, and an update of its own PR", async () => {
+    const { ctx } = makeCtx({
+      open: [
+        { number: 1, ref: "infraweaver/refactor-prod", files: ["env/prod/main.tf"] },
+        { number: 2, ref: "infraweaver/refactor-x", base: "release", files: ["env/dev/main.tf"] },
+        { number: 3, ref: NEW.branch, files: ["env/dev/main.tf"] },
+      ],
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
+  });
+
+  it("ignores PRs people opened from their own branches", async () => {
+    const { ctx } = makeCtx({
+      open: [{ number: 7, ref: "feature/dev-bucket", files: ["env/dev/main.tf"] }],
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
+  });
+
+  it("counts a remediation PR on the same file — the two would conflict", async () => {
+    const { ctx } = makeCtx({
+      mode: UPDATE_DEPENDENCIES_MODE,
+      open: [{ number: 4, ref: "remediate/s3-encryption", files: ["env/dev/main.tf"] }],
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).rejects.toThrow(/#4/);
+  });
+
+  it("does not engage for Remediate, whose branch is its concern group's", async () => {
+    const { ctx, paginate } = makeCtx({
+      mode: REMEDIATE_MODE,
+      open: [{ number: 5, ref: "remediate/other", files: ["env/dev/main.tf"] }],
+    });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
+    expect(paginate).not.toHaveBeenCalled();
+  });
+
+  it("fails open, with a warning, when GitHub cannot be asked", async () => {
+    const warning = vi.spyOn(log, "warning").mockImplementation(() => undefined);
+    const { ctx } = makeCtx({ fail: true });
+    await expect(assertNotAlreadyProposed(ctx, NEW)).resolves.toBeUndefined();
+    expect(warning).toHaveBeenCalledWith(expect.stringMatching(/open PR guardrail skipped/));
+    warning.mockRestore();
   });
 });
 
@@ -1819,6 +1910,41 @@ ${constraint === null ? "" : `      version = "${constraint}"\n`}    }
       expect(() =>
         assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", "~> 6.0", allow)),
       ).not.toThrow();
+    }
+  });
+
+  it("also matches what a dependency IS — its source — not only this repo's name for it", () => {
+    expect(() =>
+      assertNoUnreviewedMajorBump(ctx(REMEDIATE_MODE, "~> 5.0", "~> 6.0", ["hashicorp/aws"])),
+    ).not.toThrow();
+
+    const moduleTf = (version: string) =>
+      `module "uploads" {\n  source  = "terraform-aws-modules/s3-bucket/aws"\n  version = "${version}"\n}\n`;
+    const moduleCtx = (allow: string[] | undefined) => {
+      shellMock.mockImplementation((_bin: string, args: string[]) => {
+        if (args[0] === "rev-parse") return "basesha";
+        if (args[0] === "diff") return "main.tf";
+        if (args[0] === "show")
+          return moduleTf(args[1]?.startsWith("basesha:") ? "3.15.1" : "4.11.0");
+        return "";
+      });
+      return {
+        toolState: {
+          selectedMode: UPDATE_DEPENDENCIES_MODE,
+          initialHead: { kind: "branch", name: "main" },
+        },
+        payload: { allowMajorUpgrade: allow },
+      } as unknown as ToolContext;
+    };
+    expect(() => assertNoUnreviewedMajorBump(moduleCtx(undefined))).toThrow(
+      /module uploads \(terraform-aws-modules\/s3-bucket\/aws\): '3\.15\.1' → '4\.11\.0'/,
+    );
+    for (const allow of [
+      ["uploads"],
+      ["terraform-aws-modules/s3-bucket/aws"],
+      ["terraform-aws-modules/**"],
+    ]) {
+      expect(() => assertNoUnreviewedMajorBump(moduleCtx(allow))).not.toThrow();
     }
   });
 

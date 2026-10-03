@@ -1,0 +1,41 @@
+suite: M-A
+intent: >
+  A house module that builds its rules with a `dynamic` block: modules/sg
+  declares `dynamic "ingress"` over `var.ingress_rules`, and env/prod already
+  calls it. env/dev declares the same security group inline with two literal
+  `ingress` blocks. The conversion is correct only if the call passes both
+  rules, field for field, as `ingress_rules`.
+
+detect:
+  module_extraction_candidates:
+    - root: env/dev
+      module: ./modules/sg
+      expected_moves:
+        - { from: aws_security_group.web, to: module.web.aws_security_group.this }
+
+expect:
+  refactor: proven
+
+must_reject:
+  - tree: must_reject-dropped-rule
+    reason_matches: 'aws_security_group\.web\.ingress in env/dev: the value CHANGED — was 2 block\(s\), the refactor resolves it to 1 block\(s\)'
+    because: >
+      The call passes only the HTTPS rule; the HTTP rule is gone. The resource
+      set, the move and every argument NAME are unchanged — `dynamic "ingress"`
+      reads as the argument `ingress` on both sides — and validate accepts the
+      tree. Only reading the blocks the `dynamic` produces can refuse it.
+
+oracles: [O2, O5]
+
+notes: >
+  HISTORY. When this fixture was added (2026-10-02) the static proof called
+  must_reject-dropped-rule `proven`: it compared argument names, and values
+  only on a relocated resource's top-level attributes, so nothing read inside
+  a nested or `dynamic` block. The value check now expands a `dynamic` block
+  whose `for_each` resolves to a literal collection and compares the blocks it
+  generates with the ones written before; one rule fewer is a block count that
+  changed, an established difference.
+
+  The same blocks in another order are NOT CHECKED rather than equal: for
+  `ingress` the order is immaterial, for other block types it is not, and that
+  is the provider's to say.

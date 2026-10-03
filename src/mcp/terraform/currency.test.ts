@@ -119,6 +119,7 @@ describe("classifyCurrency", () => {
       newestSatisfying: "5.31.0",
       outdated: true,
       majorsBehind: 1,
+      latestInMajor: null,
     });
   });
 
@@ -129,6 +130,7 @@ describe("classifyCurrency", () => {
       newestSatisfying: "6.2.1",
       outdated: false,
       majorsBehind: 0,
+      latestInMajor: null,
     });
   });
 
@@ -139,6 +141,7 @@ describe("classifyCurrency", () => {
       newestSatisfying: null,
       outdated: false,
       majorsBehind: 0,
+      latestInMajor: null,
     });
   });
 
@@ -152,7 +155,22 @@ describe("classifyCurrency", () => {
       newestSatisfying: null,
       outdated: false,
       majorsBehind: 0,
+      latestInMajor: null,
     });
+  });
+
+  it("names the bump within the current major when a later major exists too", () => {
+    // the shape that hid a patch release: an exact pin two majors behind
+    const verdict = classifyCurrency({
+      constraint: "3.15.1",
+      available: ["3.15.1", "3.15.2", "4.11.0", "5.16.1"],
+    });
+    expect(verdict).toMatchObject({ latest: "5.16.1", majorsBehind: 2, latestInMajor: "3.15.2" });
+    // and none when the pin is already the newest of its major
+    expect(
+      classifyCurrency({ constraint: "3.15.2", available: ["3.15.2", "4.11.0"] }).latestInMajor,
+    ).toBeNull();
+    expect(classifyCurrency({ constraint: "~> 5.0", available }).latestInMajor).toBeNull();
   });
 
   it("treats an exact old pin as outdated", () => {
@@ -344,6 +362,7 @@ describe("checkVersionCurrency", () => {
         constraint: "~> 4.0",
         latest: "5.31.0",
         newest_satisfying: "4.67.0",
+        latest_in_major: null,
         outdated: true,
         majors_behind: 1,
         lookup: "ok",
