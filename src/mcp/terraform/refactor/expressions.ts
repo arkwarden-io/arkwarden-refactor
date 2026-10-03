@@ -155,8 +155,14 @@ function parseObject(inner: string): Expr {
     if (!m) return { kind: "raw", parts: [`{${inner}}`] };
     const rawKey = m[1] as string;
     const key = rawKey.startsWith('"') ? rawKey.slice(1, -1) : rawKey;
-    // a computed key `(var.x)` names a value, not a field: keep the object raw
-    if (rawKey.startsWith("(")) return rawExpression(`{${inner}}`);
+    // a computed key `(var.x)` names a value, not a field: keep the object raw.
+    // So does a quoted key that is a template (`"${local.env}-owner"`): the same
+    // text resolves to a different key on each side of a module boundary, and
+    // comparing it as a literal called a changed key unchanged. `$${` is an
+    // escaped, literal `${`.
+    if (rawKey.startsWith("(") || /(?:^|[^$])\$\{|(?:^|[^%])%\{/.test(key)) {
+      return rawExpression(`{${inner}}`);
+    }
     entries.push({ key, value: parseExpression(m[2] as string) });
   }
   return { kind: "object", entries };

@@ -1,11 +1,19 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { BaseFileSource } from "#app/utils/config/baseRefRead";
+
+const baseRef = vi.hoisted(() => ({
+  readFileAtBaseRef: vi.fn((): BaseFileSource => ({ kind: "unavailable" })),
+}));
+vi.mock("#app/utils/config/baseRefRead", () => baseRef);
+
 import {
   BASELINE_FILENAME,
   baselineDelta,
   evaluateGate,
+  loadBaselineForRun,
   loadResolvedLedger,
   nextBaseline,
   parseBaseline,
@@ -67,6 +75,81 @@ describe("nextBaseline — the resolved ledger", () => {
     expect(parseBaselineFile(garbage)).toEqual({ version: 1, keys: ["k"] });
   });
 
+  it("writes the index and the ledger in key order, whatever order the scan found them in", () => {
+    const rules = ["trivy:C", "trivy:D", "trivy:E", "trivy:F"];
+    // reverse key order, so only an explicit sort puts them right
+    const found = rules
+      .map((rule_id) => concern({ rule_id, location: { file: `${rule_id}.tf`, line: 1 } }))
+      .sort((x, y) => concernKeyOf(y).localeCompare(concernKeyOf(x)));
+    const sorted = found.map((c) => concernKeyOf(c)).reverse();
+
+    const first = nextBaseline(found, null, "2026-08-01");
+    expect(first.keys).toEqual(sorted);
+    expect(Object.keys(first.index ?? {})).toEqual(sorted);
+
+    const reversedPrevious = { ...first, keys: [...first.keys].reverse() };
+    const second = nextBaseline([], reversedPrevious, "2026-09-01");
+    expect(second.resolved?.map((e) => e.key)).toEqual(sorted);
+  });
+
+  it("writes no empty index, and resolves a key an index-less baseline accepted", () => {
+    expect(nextBaseline([], null, "2026-08-01")).toStrictEqual({
+      version: 1,
+      created: "2026-08-01",
+      keys: [],
+    });
+    // an older baseline file carries keys but no index
+    expect(nextBaseline([], { version: 1, keys: ["k"] }, "2026-09-01")).toStrictEqual({
+      version: 1,
+      created: "2026-09-01",
+      keys: [],
+      resolved: [{ key: "k", resolved_at: "2026-09-01" }],
+    });
+  });
+
+  it("parseBaselineFile keeps only well-typed ledger and index entries", () => {
+    const raw = JSON.stringify({
+      created: 7,
+      keys: ["k", 1],
+      resolved: [
+        null,
+        { key: "only-key" },
+        { resolved_at: "2026-09-01" },
+        { key: "r", resolved_at: "2026-09-01", rule_id: 5, file: false },
+      ],
+      index: {
+        a: { rule_id: "trivy:A" },
+        b: { file: "b.tf" },
+        c: null,
+        d: { rule_id: "x", file: "d.tf" },
+      },
+    });
+    expect(parseBaselineFile(raw)).toStrictEqual({
+      version: 1,
+      keys: ["k"],
+      resolved: [{ key: "r", resolved_at: "2026-09-01" }],
+      index: { d: { rule_id: "x", file: "d.tf" } },
+    });
+  });
+
+  it("parseBaselineFile rejects what parseBaseline rejects, and survives a null index", () => {
+    expect(parseBaselineFile("not json")).toBeNull();
+    expect(parseBaselineFile(JSON.stringify({ keys: "nope" }))).toBeNull();
+    expect(parseBaselineFile(JSON.stringify({ keys: ["k"], index: null }))).toStrictEqual({
+      version: 1,
+      keys: ["k"],
+    });
+  });
+
+  it("loadResolvedLedger is empty when there is no baseline", () => {
+    const dir = mkdtempSync(join(tmpdir(), "baseline-ledger-"));
+    try {
+      expect(loadResolvedLedger(dir)).toEqual(new Map());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("writeBaseline carries the ledger forward from the file on disk", () => {
     const dir = mkdtempSync(join(tmpdir(), "baseline-ledger-"));
     try {
@@ -98,6 +181,13 @@ describe("serializeBaseline / parseBaseline", () => {
     expect(parseBaseline("not json")).toBeNull();
     expect(parseBaseline("{}")).toBeNull();
     expect(parseBaseline(JSON.stringify({ keys: "nope" }))).toBeNull();
+    expect(parseBaseline("null")).toBeNull();
+  });
+
+  it("drops non-string keys rather than letting them match nothing silently", () => {
+    expect(parseBaseline(JSON.stringify({ keys: ["a", 1, null, "b"] }))).toEqual(
+      new Set(["a", "b"]),
+    );
   });
 });
 
@@ -142,6 +232,109 @@ describe("evaluateGate", () => {
     const gate = evaluateGate([known], new Set([concernKeyOf(known)]));
     expect(gate.newConcerns).toHaveLength(0);
     expect(gate.pass).toBe(true);
+    expect(gate.hasBaseline).toBe(true);
+  });
+
+  it("defaults to a High threshold: high and critical fail it, medium does not", () => {
+    for (const severity of ["critical", "high"] as const) {
+      expect(evaluateGate([concern({ severity })], null).pass).toBe(false);
+    }
+    for (const severity of ["medium", "low", "info"] as const) {
+      expect(evaluateGate([concern({ severity })], null).pass).toBe(true);
+    }
+  });
+});
+
+describe("loadBaselineForRun — the baseline the gate applies", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    baseRef.readFileAtBaseRef.mockReset();
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  const doc = (...keys: string[]) => JSON.stringify({ version: 1, keys });
+  const checkout = (head?: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "baseline-run-"));
+    dirs.push(dir);
+    if (head !== undefined) writeFileSync(join(dir, BASELINE_FILENAME), head, "utf-8");
+    return dir;
+  };
+  const onBase = (raw?: string) =>
+    baseRef.readFileAtBaseRef.mockReturnValue(
+      raw === undefined
+        ? { kind: "absent", ref: "origin/main" }
+        : { kind: "file", ref: "origin/main", raw },
+    );
+  const DIFFERS =
+    `${BASELINE_FILENAME} differs from the base ref (origin/main) — gating against the BASE ` +
+    "baseline so this change cannot accept its own findings. It takes effect once merged.";
+
+  it("uses this ref's copy, with the full note, when the base cannot be read", () => {
+    baseRef.readFileAtBaseRef.mockReturnValue({ kind: "unavailable" });
+    expect(loadBaselineForRun(checkout(doc("k1")), "main")).toStrictEqual({
+      keys: new Set(["k1"]),
+      note:
+        `could not read the base ref (main) to resolve ${BASELINE_FILENAME} — using this ` +
+        "ref's copy. A shallow clone causes this; `fetch-depth: 0` restores the check.",
+    });
+  });
+
+  it("applies no baseline when neither side can supply one", () => {
+    baseRef.readFileAtBaseRef.mockReturnValue({ kind: "unavailable" });
+    expect(loadBaselineForRun(checkout(), "main")).toStrictEqual({ keys: null });
+    onBase();
+    expect(loadBaselineForRun(checkout(), "main")).toStrictEqual({ keys: null });
+  });
+
+  it("gates against the base copy when the PR deletes the baseline", () => {
+    onBase(doc("k1"));
+    expect(loadBaselineForRun(checkout(), "main")).toStrictEqual({
+      keys: new Set(["k1"]),
+      note: DIFFERS,
+    });
+  });
+
+  it("notices a PR that swaps one accepted key for another of the same count", () => {
+    onBase(doc("k1", "k2"));
+    expect(loadBaselineForRun(checkout(doc("k1", "k3")), "main")).toStrictEqual({
+      keys: new Set(["k1", "k2"]),
+      note: DIFFERS,
+    });
+  });
+
+  it("notices a PR that drops an accepted key", () => {
+    onBase(doc("k1", "k2"));
+    expect(loadBaselineForRun(checkout(doc("k1")), "main")).toStrictEqual({
+      keys: new Set(["k1", "k2"]),
+      note: DIFFERS,
+    });
+  });
+
+  it("is silent when both sides hold the same keys in any order", () => {
+    onBase(doc("k2", "k1"));
+    expect(loadBaselineForRun(checkout(doc("k1", "k2")), "main")).toStrictEqual({
+      keys: new Set(["k1", "k2"]),
+    });
+  });
+
+  it("reads the base ref from GITHUB_BASE_REF by default, trimmed", () => {
+    vi.stubEnv("GITHUB_BASE_REF", " main ");
+    onBase(doc("k1"));
+    expect(loadBaselineForRun(checkout(doc("k1", "k2")))).toStrictEqual({
+      keys: new Set(["k1"]),
+      note: DIFFERS,
+    });
+    expect(baseRef.readFileAtBaseRef).toHaveBeenCalledWith(
+      expect.any(String),
+      "main",
+      BASELINE_FILENAME,
+    );
+  });
+
+  it("treats a blank GITHUB_BASE_REF as a non-PR run", () => {
+    vi.stubEnv("GITHUB_BASE_REF", "  ");
+    expect(loadBaselineForRun(checkout(doc("k1")))).toStrictEqual({ keys: new Set(["k1"]) });
+    expect(baseRef.readFileAtBaseRef).not.toHaveBeenCalled();
   });
 });
 

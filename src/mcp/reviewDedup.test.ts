@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DUPLICATE_SPAN_IOU_THRESHOLD,
   formatDuplicateCommentsNote,
+  gistOf,
   MAX_DUPLICATE_COMMENT_LINES,
   partitionDuplicateComments,
   spanIou,
@@ -27,6 +28,10 @@ describe("spanIou", () => {
 
   it("treats adjacent single lines as disjoint", () => {
     expect(spanIou({ startLine: 10, line: 10 }, { startLine: 11, line: 11 })).toBe(0);
+  });
+
+  it("is 0, never negative, for spans far apart", () => {
+    expect(spanIou({ startLine: 1, line: 2 }, { startLine: 20, line: 30 })).toBe(0);
   });
 
   it("is the overlap over the union for partial overlap", () => {
@@ -114,6 +119,30 @@ describe("partitionDuplicateComments", () => {
     expect(duplicates).toEqual([]);
   });
 
+  // JSON tool input carries an absent line as null, and a null in the span
+  // arithmetic reads as line 0 — a range from 0 that would cover the thread
+  it("keeps a comment whose line is null even when its start_line sits on a thread", () => {
+    const comment = { path: "main.tf", start_line: 10, line: null as unknown as number };
+    const { kept, duplicates } = partitionDuplicateComments(
+      [comment],
+      [thread({ startLine: 1, line: 10 })],
+    );
+    expect(kept).toEqual([comment]);
+    expect(duplicates).toEqual([]);
+  });
+
+  it("withholds a LEFT-side comment that restates a LEFT-side thread", () => {
+    const left = thread({ side: "LEFT" });
+    const { kept, duplicates } = partitionDuplicateComments(
+      [{ path: "main.tf", line: 10, side: "LEFT" }],
+      [left],
+    );
+    expect(kept).toEqual([]);
+    expect(duplicates).toEqual([
+      { path: "main.tf", side: "LEFT", startLine: 10, line: 10, existing: left },
+    ]);
+  });
+
   it("partitions a mixed batch and preserves order within each side", () => {
     const { kept, duplicates } = partitionDuplicateComments(
       [
@@ -141,6 +170,16 @@ describe("formatDuplicateCommentsNote", () => {
     const note = formatDuplicateCommentsNote([dup()]);
     expect(note).toContain("1 inline comment(s) withheld as duplicates");
     expect(note).toContain("`main.tf` line 10 (RIGHT) — already open at line 10");
+  });
+
+  it("renders the whole note under a rule, with no count line when every entry is shown", () => {
+    expect(formatDuplicateCommentsNote([dup(), { ...dup(), gist: "open ingress" }])).toBe(
+      "\n\n---\n\n" +
+        "**Note:** 2 inline comment(s) withheld as duplicates of review threads already open on this PR:\n" +
+        "- `main.tf` line 10 (RIGHT) — already open at line 10\n" +
+        "- `main.tf` line 10 (RIGHT) — already open at line 10\n" +
+        "      withheld: open ingress",
+    );
   });
 
   // matching is by span, not by text, so a genuinely different finding on the
@@ -179,6 +218,21 @@ describe("formatDuplicateCommentsNote", () => {
     );
     expect(duplicates[0]?.gist).toBe("&lt;details>&lt;summary>Public bucket&lt;/summary>");
     expect(formatDuplicateCommentsNote(duplicates)).not.toContain("<details>");
+  });
+
+  it("keeps a gist of exactly the limit whole, and cuts one past it to the limit", () => {
+    expect(gistOf("x".repeat(120))).toBe("x".repeat(120));
+    expect(gistOf("x".repeat(121))).toBe(`${"x".repeat(119)}…`);
+  });
+
+  it("quotes the first non-blank line, trimmed", () => {
+    expect(gistOf("\n   \n   Open ingress on port 22.  \nmore")).toBe("Open ingress on port 22.");
+  });
+
+  it("has no gist for a body that is blank or only code", () => {
+    expect(gistOf("")).toBeUndefined();
+    expect(gistOf("\n  \n")).toBeUndefined();
+    expect(gistOf("```suggestion\nx = 1\n```")).toBeUndefined();
   });
 
   it("omits the gist when the comment carried no body", () => {

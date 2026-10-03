@@ -21,7 +21,18 @@
     "src/mcp/git.ts",
     "src/utils/github/token.ts",
     "src/mcp/terraform/scanDelta.ts",
-    "src/mcp/suggestionProver.ts"
+    "src/mcp/suggestionProver.ts",
+    "src/mcp/terraform/refactor/equivalence.ts",
+    "src/mcp/terraform/refactor/substitution.ts",
+    "src/mcp/terraform/refactor/expressions.ts",
+    "src/mcp/terraform/refactor/references.ts",
+    "src/phases/applySuggestions.ts",
+    "src/mcp/reproveSuggestions.ts",
+    "src/mcp/terraform/baseline.ts",
+    "src/mcp/terraform/deltaSummary.ts",
+    "src/mcp/reviewDedup.ts",
+    "src/mcp/reviewCommentLimit.ts",
+    "src/mcp/reviewMarkers.ts"
   ],
   "thresholds": {
     "high": 80,

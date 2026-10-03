@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reproveStaleSuggestions } from "#app/mcp/reproveSuggestions";
 import type { OpenInfraweaverThread } from "#app/mcp/reviewComments";
 import { parseCommentMarker, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import type { SuggestionCandidate } from "#app/mcp/suggestionProver";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern } from "#app/mcp/terraform/types";
+import { log } from "#app/utils/cli";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -43,17 +44,30 @@ const thread = (over: Partial<OpenInfraweaverThread> = {}): OpenInfraweaverThrea
   ...over,
 });
 
-const without = (key: "span" | "rootCommit"): OpenInfraweaverThread => {
+const without = (
+  key: "span" | "rootCommit" | "rootCommentId" | "marker",
+): OpenInfraweaverThread => {
   const t = thread();
   delete t[key];
   return t;
 };
 
-function run(threads: OpenInfraweaverThread[], proven = true) {
+const info = vi.spyOn(log, "info").mockImplementation(() => {});
+const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+
+function run(
+  threads: OpenInfraweaverThread[],
+  proven = true,
+  over: { index?: number; reply?: (rootCommentId: number) => Promise<void> } = {},
+) {
   const prove = vi.fn(async (candidates: SuggestionCandidate[]) =>
-    candidates.map((c) => ({ index: c.index, proven, reason: "the re-scan agrees." })),
+    candidates.map((c) => ({
+      index: over.index ?? c.index,
+      proven,
+      reason: "the re-scan agrees.",
+    })),
   );
-  const reply = vi.fn(async () => {});
+  const reply = vi.fn(over.reply ?? (async (_rootCommentId: number, _body: string) => {}));
   return {
     prove,
     reply,
@@ -62,12 +76,16 @@ function run(threads: OpenInfraweaverThread[], proven = true) {
 }
 
 describe("reproveStaleSuggestions", () => {
+  beforeEach(() => vi.clearAllMocks());
+
   it("re-proves a stale proven suggestion at the thread's current lines and replies with them", async () => {
     const { prove, reply, result } = run([thread()]);
     expect(await result).toBe(1);
     expect(prove.mock.calls[0]?.[0]).toEqual([
       expect.objectContaining({
+        index: 0,
         path: "main.tf",
+        side: "RIGHT",
         startLine: 11,
         line: 11,
         suggestion: "  block_public_acls = true",
@@ -76,13 +94,19 @@ describe("reproveStaleSuggestions", () => {
     ]);
     const [commentId, body] = reply.mock.calls[0] as unknown as [number, string];
     expect(commentId).toBe(7);
-    expect(body).toContain("@infraweaver apply");
+    expect(body).toBe(
+      "✅ Still proven by re-scan on `aaaaaaa` — comment `@infraweaver apply` to commit it.\n\n" +
+        renderCommentMarker({ kind: "reproof", head: HEAD, startLine: 11, line: 11 }),
+    );
     expect(parseCommentMarker(body)).toEqual({
       kind: "reproof",
       head: HEAD,
       startLine: 11,
       line: 11,
     });
+    expect(info).toHaveBeenCalledWith(
+      "» suggestion re-proof: thread 7 still proven — the re-scan agrees.",
+    );
   });
 
   it("leaves alone what is current, unproven, outdated, without a suggestion, or no longer introduced", async () => {
@@ -97,6 +121,9 @@ describe("reproveStaleSuggestions", () => {
       }),
       thread({ marker: { kind: "finding", key: "gone", proven: true } }),
       without("rootCommit"),
+      without("marker"),
+      without("rootCommentId"),
+      thread({ span: { path: "main.tf", side: "LEFT", startLine: 11, line: 11 } }),
     ]);
     expect(await result).toBe(0);
     expect(prove).not.toHaveBeenCalled();
@@ -106,5 +133,30 @@ describe("reproveStaleSuggestions", () => {
     const { reply, result } = run([thread()], false);
     expect(await result).toBe(0);
     expect(reply).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith(
+      "» suggestion re-proof: thread 7 not proven — the re-scan agrees.",
+    );
+  });
+
+  it("ignores a proof for a candidate it did not send", async () => {
+    const { reply, result } = run([thread()], true, { index: 5 });
+    expect(await result).toBe(0);
+    expect(reply).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith(
+      "» suggestion re-proof: thread ? still proven — the re-scan agrees.",
+    );
+  });
+
+  it("counts only the replies that were posted, and carries on past a failed one", async () => {
+    const { reply, result } = run([thread(), thread({ rootCommentId: 8 })], true, {
+      reply: async (rootCommentId) => {
+        if (rootCommentId === 7) throw new Error("denied");
+      },
+    });
+    expect(await result).toBe(1);
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(warning).toHaveBeenCalledWith(
+      "» suggestion re-proof: could not reply on thread 7 — Error: denied",
+    );
   });
 });

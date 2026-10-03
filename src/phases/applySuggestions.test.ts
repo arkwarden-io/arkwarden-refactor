@@ -2,6 +2,7 @@ import type { Octokit } from "@octokit/rest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderCommentMarker } from "#app/mcp/reviewMarkers";
 import { runApplyCommand } from "#app/phases/applySuggestions";
+import { log } from "#app/utils/cli";
 import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 
 const HEAD = "a".repeat(40);
@@ -15,87 +16,132 @@ const COMMENT: PrCommentRunContext = {
 const FILE =
   'terraform {\r\n  required_providers {\r\n    aws = {\r\n      source  = "hashicorp/aws"\r\n      version = ">= 4.0"\r\n    }\r\n  }\r\n}\r\n';
 const proven = renderCommentMarker({ kind: "finding", key: "k", proven: true });
+const BOT = { login: "github-actions[bot]", type: "Bot" };
+const TAIL =
+  "The review runs again on the new commit. With the default `GITHUB_TOKEN`, GitHub may hold that run for approval (Actions tab) or not start it at all — then approve it, or push any change.";
+const NOTHING =
+  "No proven suggestion is waiting to be applied on this pull request's current commit.";
 
-function github(over: { role?: string; fork?: boolean; updateRef?: () => Promise<unknown> } = {}) {
+const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+const info = vi.spyOn(log, "info").mockImplementation(() => {});
+
+/** A proven root suggestion on the PR head; `text` undefined means no suggestion block. */
+const suggestion = (id: number, line: number, text: string | undefined, path = "versions.tf") => ({
+  id,
+  path,
+  body:
+    text === undefined
+      ? `⚠️ pin\n\n${proven}`
+      : `⚠️ pin\n\n\`\`\`suggestion\n${text}\n\`\`\`\n\n${proven}`,
+  user: BOT,
+  original_commit_id: HEAD,
+  side: "RIGHT",
+  original_line: line,
+  original_start_line: null,
+});
+
+/** An open engine thread rooted at comment `id`; no `threadId` mimics a node without one. */
+const thread = (id: number, threadId?: string) => ({
+  ...(threadId ? { id: threadId } : {}),
+  isResolved: false,
+  comments: {
+    nodes: [
+      {
+        databaseId: id,
+        body: `x ${proven}`,
+        author: { login: "github-actions[bot]", __typename: "Bot" },
+      },
+    ],
+  },
+});
+
+const fileData = (text: string) => ({
+  type: "file",
+  content: Buffer.from(text).toString("base64"),
+});
+
+function github(
+  over: {
+    role?: string;
+    fork?: boolean;
+    updateRef?: () => Promise<unknown>;
+    permission?: () => Promise<unknown>;
+    pr?: Record<string, unknown>;
+    comments?: unknown[];
+    threads?: unknown[];
+    content?: unknown;
+    tree?: unknown[];
+    reply?: () => Promise<unknown>;
+    resolve?: () => Promise<unknown>;
+    comment?: () => Promise<unknown>;
+  } = {},
+) {
   const calls = {
+    getPermission: vi.fn(
+      over.permission ??
+        (async (_: unknown) => ({
+          data: { permission: "write", role_name: over.role ?? "write" },
+        })),
+    ),
+    getPr: vi.fn(async (_: unknown) => ({
+      data: {
+        state: "open",
+        head: {
+          sha: HEAD,
+          ref: "pr/provider",
+          repo: { full_name: over.fork ? "fork/r" : "o/r" },
+        },
+        base: { repo: { full_name: "o/r" } },
+        ...over.pr,
+      },
+    })),
+    paginate: vi.fn(
+      async (_route: unknown, _params: unknown) =>
+        over.comments ?? [suggestion(11, 5, '      version = "~> 5.40"')],
+    ),
+    getContent: vi.fn(async (_: unknown) => ({ data: over.content ?? fileData(FILE) })),
+    getCommit: vi.fn(async (_: unknown) => ({ data: { tree: { sha: "tree1" } } })),
+    getTree: vi.fn(async (_: unknown) => ({
+      data: { tree: over.tree ?? [{ path: "versions.tf", type: "blob", mode: "100644" }] },
+    })),
     createTree: vi.fn(async (_: unknown) => ({ data: { sha: "tree2" } })),
     createCommit: vi.fn(async (_: unknown) => ({ data: { sha: "c0ffee".padEnd(40, "0") } })),
     updateRef: vi.fn(over.updateRef ?? (async (_: unknown) => ({}))),
-    reply: vi.fn(async (_: unknown) => ({})),
-    comment: vi.fn(async (_: unknown) => ({})),
+    reply: vi.fn(over.reply ?? (async (_: unknown) => ({}))),
+    comment: vi.fn(over.comment ?? (async (_: unknown) => ({}))),
     react: vi.fn(async (_: unknown) => ({})),
     graphql: vi.fn(async (query: string, _vars?: unknown) =>
       query.includes("resolveReviewThread")
-        ? {}
+        ? (over.resolve ?? (async () => ({})))()
         : {
             repository: {
               pullRequest: {
                 reviewThreads: {
                   pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [
-                    {
-                      id: "T1",
-                      isResolved: false,
-                      comments: {
-                        nodes: [
-                          {
-                            databaseId: 11,
-                            body: `x ${proven}`,
-                            author: { login: "github-actions[bot]", __typename: "Bot" },
-                          },
-                        ],
-                      },
-                    },
-                  ],
+                  nodes: over.threads ?? [thread(11, "T1")],
                 },
               },
             },
           },
     ),
   };
+  const listReviewComments = vi.fn();
   const octokit = {
     graphql: calls.graphql,
-    paginate: vi.fn(async () => [
-      {
-        id: 11,
-        path: "versions.tf",
-        body: `⚠️ pin\n\n\`\`\`suggestion\n      version = "~> 5.40"\n\`\`\`\n\n${proven}`,
-        user: { login: "github-actions[bot]", type: "Bot" },
-        original_commit_id: HEAD,
-        side: "RIGHT",
-        original_line: 5,
-        original_start_line: null,
-      },
-    ]),
+    paginate: calls.paginate,
     rest: {
       repos: {
-        getCollaboratorPermissionLevel: vi.fn(async () => ({
-          data: { permission: "write", role_name: over.role ?? "write" },
-        })),
-        getContent: vi.fn(async () => ({
-          data: { type: "file", content: Buffer.from(FILE).toString("base64") },
-        })),
+        getCollaboratorPermissionLevel: calls.getPermission,
+        getContent: calls.getContent,
       },
       pulls: {
-        get: vi.fn(async () => ({
-          data: {
-            state: "open",
-            head: {
-              sha: HEAD,
-              ref: "pr/provider",
-              repo: { full_name: over.fork ? "fork/r" : "o/r" },
-            },
-            base: { repo: { full_name: "o/r" } },
-          },
-        })),
-        listReviewComments: vi.fn(),
+        get: calls.getPr,
+        listReviewComments,
         createReplyForReviewComment: calls.reply,
       },
       git: {
-        getCommit: vi.fn(async () => ({ data: { tree: { sha: "tree1" } } })),
-        getTree: vi.fn(async () => ({
-          data: { tree: [{ path: "versions.tf", type: "blob", mode: "100644" }] },
-        })),
+        getCommit: calls.getCommit,
+        getTree: calls.getTree,
         createTree: calls.createTree,
         createCommit: calls.createCommit,
         updateRef: calls.updateRef,
@@ -104,51 +150,246 @@ function github(over: { role?: string; fork?: boolean; updateRef?: () => Promise
       reactions: { createForIssueComment: calls.react },
     },
   } as unknown as Octokit;
-  return { octokit, calls };
+  return { octokit, calls, listReviewComments };
 }
 
+type Calls = ReturnType<typeof github>["calls"];
+type TreeArg = { base_tree: string; tree: { path: string; mode: string; content: string }[] };
+
 const run = (octokit: Octokit) => runApplyCommand({ octokit, owner: "o", name: "r" }, COMMENT);
-const said = (calls: ReturnType<typeof github>["calls"]) =>
+const said = (calls: Calls) =>
   (calls.comment.mock.calls[0]?.[0] as { body: string } | undefined)?.body ?? "";
+const treeOf = (calls: Calls) => calls.createTree.mock.calls[0]?.[0] as TreeArg;
+const wroteNothing = (calls: Calls) => {
+  expect(calls.createTree).not.toHaveBeenCalled();
+  expect(calls.createCommit).not.toHaveBeenCalled();
+  expect(calls.updateRef).not.toHaveBeenCalled();
+};
 
 describe("runApplyCommand", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("commits the proven fix in one commit on the head, closes its thread and reports", async () => {
-    const { octokit, calls } = github();
+    const { octokit, calls, listReviewComments } = github();
     const outcome = await run(octokit);
-    expect(outcome).toMatchObject({ kind: "applied", resolved: 1 });
-    const tree = calls.createTree.mock.calls[0]?.[0] as {
-      base_tree: string;
-      tree: { path: string; mode: string; content: string }[];
-    };
+    expect(outcome).toMatchObject({ kind: "applied", resolved: 1, skipped: [] });
+    expect(calls.getPermission).toHaveBeenCalledWith({ owner: "o", repo: "r", username: "dev" });
+    expect(calls.getPr).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 39 });
+    expect(calls.paginate).toHaveBeenCalledWith(listReviewComments, {
+      owner: "o",
+      repo: "r",
+      pull_number: 39,
+      per_page: 100,
+    });
+    expect(calls.getCommit).toHaveBeenCalledWith({ owner: "o", repo: "r", commit_sha: HEAD });
+    expect(calls.getTree).toHaveBeenCalledWith({
+      owner: "o",
+      repo: "r",
+      tree_sha: "tree1",
+      recursive: "true",
+    });
+    expect(calls.getContent).toHaveBeenCalledWith({
+      owner: "o",
+      repo: "r",
+      path: "versions.tf",
+      ref: HEAD,
+    });
+    const tree = treeOf(calls);
     expect(tree.base_tree).toBe("tree1");
-    expect(tree.tree[0]?.content).toBe(FILE.replace('">= 4.0"', '"~> 5.40"'));
-    expect(calls.createCommit.mock.calls[0]?.[0]).toMatchObject({ parents: [HEAD] });
+    expect(tree.tree).toEqual([
+      {
+        path: "versions.tf",
+        mode: "100644",
+        type: "blob",
+        content: FILE.replace('">= 4.0"', '"~> 5.40"'),
+      },
+    ]);
+    expect(calls.createCommit.mock.calls[0]?.[0]).toMatchObject({
+      tree: "tree2",
+      parents: [HEAD],
+      message:
+        "Apply 1 proven review suggestion\n\n" +
+        "Each was proved by Infraweaver's re-scan of aaaaaaa; requested by @dev in #39.",
+    });
     expect(calls.updateRef.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ ref: "heads/pr/provider", force: false }),
     );
-    expect(calls.reply.mock.calls[0]?.[0]).toMatchObject({ comment_id: 11 });
+    expect(calls.reply).toHaveBeenCalledWith({
+      owner: "o",
+      repo: "r",
+      pull_number: 39,
+      comment_id: 11,
+      body: "✅ Applied in `c0ffee0`.",
+    });
     expect(calls.graphql).toHaveBeenCalledWith(expect.stringContaining("resolveReviewThread"), {
       threadId: "T1",
     });
-    expect(said(calls)).toContain("Committed 1 proven fix in c0ffee0 and resolved its thread");
+    expect(said(calls)).toBe(`Committed 1 proven fix in c0ffee0 and resolved its thread. ${TAIL}`);
     expect(calls.react.mock.calls[0]?.[0]).toMatchObject({ comment_id: 555, content: "rocket" });
+    expect(info).toHaveBeenCalledWith("» apply: applied");
+  });
+
+  it("pluralises a multi-fix commit and its reply", async () => {
+    const { octokit, calls } = github({
+      comments: [
+        suggestion(11, 5, '      version = "~> 5.40"'),
+        suggestion(12, 2, "  required_providers { # pinned"),
+      ],
+      threads: [thread(11, "T1"), thread(12, "T2")],
+    });
+    expect(await run(octokit)).toMatchObject({ kind: "applied", resolved: 2 });
+    expect(calls.getContent).toHaveBeenCalledTimes(1);
+    expect(treeOf(calls).tree[0]?.content).toBe(
+      FILE.replace('">= 4.0"', '"~> 5.40"').replace(
+        "required_providers {",
+        "required_providers { # pinned",
+      ),
+    );
+    expect(calls.createCommit.mock.calls[0]?.[0]).toMatchObject({
+      message: expect.stringMatching(/^Apply 2 proven review suggestions\n\n/),
+    });
+    expect(said(calls)).toBe(
+      `Committed 2 proven fixes in c0ffee0 and resolved their threads. ${TAIL}`,
+    );
+  });
+
+  it("keeps an executable file's mode, and never writes a non-file mode", async () => {
+    const modeOf = async (tree: unknown[]) => {
+      const { octokit, calls } = github({ tree });
+      expect(await run(octokit)).toMatchObject({ kind: "applied" });
+      return treeOf(calls).tree[0]?.mode;
+    };
+    expect(await modeOf([{ path: "versions.tf", type: "blob", mode: "100755" }])).toBe("100755");
+    // a symlink whose target the contents API resolved: the edit lands as a plain file
+    expect(await modeOf([{ path: "versions.tf", type: "blob", mode: "120000" }])).toBe("100644");
+    // only a blob's mode is carried over
+    expect(await modeOf([{ path: "versions.tf", type: "tree", mode: "100755" }])).toBe("100644");
+    expect(await modeOf([{ path: "other.tf", type: "blob", mode: "100755" }])).toBe("100644");
+  });
+
+  it("commits at most fifty fixes and lists the rest as not applied", async () => {
+    const lines = Array.from({ length: 60 }, (_, i) => i + 1);
+    const big = `${lines.map((i) => `line ${i}`).join("\n")}\n`;
+    const ids = lines.slice(0, 51);
+    const { octokit, calls } = github({
+      comments: ids.map((i) => suggestion(i, i, `fixed ${i}`, "main.tf")),
+      threads: ids.map((i) => thread(i, `T${i}`)),
+      content: fileData(big),
+    });
+    const outcome = await run(octokit);
+    expect(outcome).toMatchObject({
+      kind: "applied",
+      resolved: 50,
+      skipped: [
+        {
+          commentId: 51,
+          path: "main.tf",
+          reason: "more than 50 suggestions — apply again for the rest",
+        },
+      ],
+    });
+    expect(outcome.kind === "applied" && outcome.edits.length).toBe(50);
+    expect(treeOf(calls).tree[0]?.content).toBe(
+      `${lines.map((i) => (i <= 50 ? `fixed ${i}` : `line ${i}`)).join("\n")}\n`,
+    );
+    expect(calls.createCommit.mock.calls[0]?.[0]).toMatchObject({
+      message: expect.stringMatching(/^Apply 50 proven review suggestions\n\n/),
+    });
+    expect(calls.reply).toHaveBeenCalledTimes(50);
+    expect(said(calls)).toBe(
+      `Committed 50 proven fixes in c0ffee0 and resolved their threads. ${TAIL}` +
+        "\n\n<details><summary>Not applied (1)</summary>\n\n" +
+        "- `main.tf` — more than 50 suggestions — apply again for the rest\n\n</details>",
+    );
   });
 
   it("refuses a commenter who cannot push, and writes nothing", async () => {
     const { octokit, calls } = github({ role: "triage" });
-    expect(await run(octokit)).toMatchObject({ kind: "refused" });
-    expect(calls.createCommit).not.toHaveBeenCalled();
-    expect(said(calls)).toContain("@dev cannot push to this repository");
+    expect(await run(octokit)).toEqual({
+      kind: "refused",
+      reason: "@dev cannot push to this repository",
+    });
+    wroteNothing(calls);
+    expect(said(calls)).toBe("Not applied: @dev cannot push to this repository.");
     expect(calls.react.mock.calls[0]?.[0]).toMatchObject({ content: "confused" });
+  });
+
+  it("refuses when the permission lookup fails, before reading the pull request", async () => {
+    const { octokit, calls } = github({
+      permission: async () => {
+        throw Object.assign(new Error("Not Found"), { status: 404 });
+      },
+    });
+    expect(await run(octokit)).toEqual({
+      kind: "refused",
+      reason: "@dev cannot push to this repository",
+    });
+    expect(calls.getPr).not.toHaveBeenCalled();
+    wroteNothing(calls);
+  });
+
+  it("refuses a closed pull request without reading its comments", async () => {
+    const { octokit, calls } = github({ pr: { state: "closed" } });
+    expect(await run(octokit)).toEqual({ kind: "refused", reason: "the pull request is not open" });
+    expect(calls.paginate).not.toHaveBeenCalled();
+    wroteNothing(calls);
+    expect(said(calls)).toBe("Not applied: the pull request is not open.");
+    expect(info).toHaveBeenCalledWith("» apply: refused");
   });
 
   it("refuses a fork, whose branch is not this repository's to write", async () => {
     const { octokit, calls } = github({ fork: true });
     expect(await run(octokit)).toMatchObject({ kind: "refused" });
-    expect(calls.createCommit).not.toHaveBeenCalled();
+    wroteNothing(calls);
     expect(said(calls)).toContain("fork");
+  });
+
+  it("refuses a pull request whose head repository was deleted", async () => {
+    const { octokit, calls } = github({
+      pr: { head: { sha: HEAD, ref: "pr/provider", repo: null } },
+    });
+    expect(await run(octokit)).toMatchObject({
+      kind: "refused",
+      reason: expect.stringContaining("comes from a fork"),
+    });
+    wroteNothing(calls);
+  });
+
+  it("writes nothing when no open thread carries the proven suggestion", async () => {
+    // a thread node without an id cannot be resolved, so it is not counted as open
+    const { octokit, calls } = github({ threads: [thread(11)] });
+    expect(await run(octokit)).toEqual({ kind: "nothing", skipped: [] });
+    expect(calls.getCommit).not.toHaveBeenCalled();
+    wroteNothing(calls);
+    expect(said(calls)).toBe(NOTHING);
+    expect(calls.react.mock.calls[0]?.[0]).toMatchObject({ content: "confused" });
+  });
+
+  it("lists each suggestion it could not apply", async () => {
+    const { octokit, calls } = github({
+      comments: [suggestion(11, 5, undefined), suggestion(12, 2, undefined, "main.tf")],
+      threads: [thread(11, "T1"), thread(12, "T2")],
+    });
+    expect(await run(octokit)).toMatchObject({ kind: "nothing" });
+    wroteNothing(calls);
+    expect(said(calls)).toBe(
+      `${NOTHING}\n\n<details><summary>Not applied (2)</summary>\n\n` +
+        "- `versions.tf` — the comment carries no suggestion block\n" +
+        "- `main.tf` — the comment carries no suggestion block\n\n</details>",
+    );
+  });
+
+  it.each([
+    ["a directory", [{ type: "file", content: "" }]],
+    ["a symlink", { type: "symlink", content: Buffer.from(FILE).toString("base64") }],
+    ["a file without content", { type: "file" }],
+  ])("fails, writing nothing, when the path is %s at the head", async (_, content) => {
+    const { octokit, calls } = github({ content });
+    expect(await run(octokit)).toEqual({
+      kind: "failed",
+      reason: "versions.tf is not a file at aaaaaaa",
+    });
+    wroteNothing(calls);
   });
 
   it("leaves the branch alone when it moved since the review", async () => {
@@ -170,5 +411,35 @@ describe("runApplyCommand", () => {
     });
     expect(await run(octokit)).toEqual({ kind: "failed", reason: "boom" });
     expect(said(calls)).toContain("Nothing on the branch changed");
+    expect(warning).toHaveBeenCalledWith("» apply: failed — boom");
+  });
+
+  it("still commits when a reply or a thread resolution fails, and counts what resolved", async () => {
+    const { octokit, calls } = github({
+      reply: async () => {
+        throw new Error("reply denied");
+      },
+      resolve: async () => {
+        throw new Error("resolve denied");
+      },
+    });
+    expect(await run(octokit)).toMatchObject({ kind: "applied", resolved: 0 });
+    expect(calls.updateRef).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledWith("» apply: could not reply — reply denied");
+    expect(warning).toHaveBeenCalledWith("» apply: could not resolve a thread — resolve denied");
+    expect(said(calls)).toBe(
+      `Committed 1 proven fix in c0ffee0; 0 of 1 threads could be resolved. ${TAIL}`,
+    );
+  });
+
+  it("still reacts when the reply comment cannot be posted", async () => {
+    const { octokit, calls } = github({
+      comment: async () => {
+        throw new Error("locked");
+      },
+    });
+    expect(await run(octokit)).toMatchObject({ kind: "applied" });
+    expect(warning).toHaveBeenCalledWith("» apply: could not reply — locked");
+    expect(calls.react).toHaveBeenCalledTimes(1);
   });
 });

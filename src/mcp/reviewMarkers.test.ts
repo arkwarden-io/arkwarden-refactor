@@ -49,6 +49,15 @@ describe("comment markers", () => {
       parseCommentMarker(`<!-- infraweaver:reproof head=${head} start=0 line=3 -->`),
     ).toBeNull();
   });
+
+  it("takes a re-proof head only when the WHOLE value is a hex sha", () => {
+    const reproof = (h: string) =>
+      parseCommentMarker(`<!-- infraweaver:reproof head=${h} start=1 line=1 -->`);
+    expect(reproof("0123abc")).toEqual({ kind: "reproof", head: "0123abc", startLine: 1, line: 1 });
+    expect(reproof("zz0123abcd")).toBeNull();
+    expect(reproof("0123abcdzz")).toBeNull();
+    expect(reproof("a".repeat(65))).toBeNull();
+  });
 });
 
 describe("isOwnReviewComment", () => {

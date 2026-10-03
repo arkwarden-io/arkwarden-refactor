@@ -75,4 +75,14 @@ describe("formatOverflowNote", () => {
   it("lists a comment with no line by its path alone", () => {
     expect(formatOverflowNote([{ path: "main.tf", body: "x" }], 1)).toContain("- `main.tf` — x");
   });
+
+  it("renders the whole note, under a rule, with no count line when nothing is left over", () => {
+    expect(formatOverflowNote([at(4, "ℹ️ tags missing"), { path: "main.tf", line: 9 }], 3)).toBe(
+      "\n\n---\n\n" +
+        "**Note:** this review posts at most 3 inline comments (`review_comment_limit`), " +
+        "so 2 more are listed here instead:\n" +
+        "- `main.tf:4` — ℹ️ tags missing\n" +
+        "- `main.tf:9`",
+    );
+  });
 });

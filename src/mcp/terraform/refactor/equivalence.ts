@@ -402,12 +402,19 @@ function uncoveredInstanceKeys(p: Pairing): string[] | null {
   const written = (k: string) => (kind === "count" ? k : `"${k}"`);
   const declared = new Set<string>();
   for (const blk of p.blocks) {
-    // read the key off whichever side carries it: the point of a relevelling is
-    // that only one of them does, and which one depends on the direction.
-    const keys = instanceKeysOf(blk.from).concat(instanceKeysOf(blk.to));
-    const unique = new Set(keys);
-    if (unique.size !== 1) return null;
-    for (const k of unique) declared.add(k);
+    // A relevelling repeats BOTH sides, at different levels: the instance is
+    // `aws_s3_bucket.data["logs"]` before and `module.data["logs"].…` after, so a
+    // block covers it only when each side names that same key. A key on one side
+    // alone (`aws_s3_bucket.data["logs"]` → `module.data.aws_s3_bucket.this`)
+    // points at an address the repetition no longer has, and Terraform plans it
+    // as a destroy and a create.
+    const from = instanceKeysOf(blk.from);
+    const to = instanceKeysOf(blk.to);
+    // more than one key per side is a chain this proof does not read; no key on
+    // either side names no single instance
+    if (from.length > 1 || to.length > 1) return null;
+    if (from.length === 0 && to.length === 0) return null;
+    if (from.length === 1 && to.length === 1 && from[0] === to[0]) declared.add(from[0] as string);
   }
   return expected.filter((k) => !declared.has(written(k)));
 }
@@ -534,7 +541,9 @@ export function computeEquivalence(
     if (seenRelevel.has(id)) continue;
     seenRelevel.add(id);
     const missing = p.keyed ? uncoveredInstanceKeys(p) : null;
-    if (missing !== null && missing.length > 0) missingKeys.set(p.before.key, missing);
+    // per relocation, not per logical key: `aws_s3_bucket.data` at the root and
+    // inside a module share one key and are missing different instances
+    if (missing !== null && missing.length > 0) missingKeys.set(id, missing);
     relevelled.push({
       resource: p.before.key,
       from: p.before.address,
@@ -556,14 +565,16 @@ export function computeEquivalence(
         `instance key. Terraform would DESTROY and RECREATE every instance. Write one per-key ` +
         `\`moved {}\` block instead.`,
     );
-  for (const r of relevelledKeyedIncomplete)
+  for (const r of relevelledKeyedIncomplete) {
+    const missing = missingKeys.get(`${r.from}=>${r.to}`) ?? [];
     reasons.push(
       `${r.resource}: the repetition moved between levels (${r.from} → ${r.to}) and the collection ` +
         `is written out in the configuration, so the instance keys are known — and ` +
-        `${(missingKeys.get(r.resource) ?? []).length} of them have NO \`moved {}\` block: ` +
-        `${(missingKeys.get(r.resource) ?? []).map((k) => `"${k}"`).join(", ")}. Terraform would ` +
+        `${missing.length} of them have NO \`moved {}\` block: ` +
+        `${missing.map((k) => `"${k}"`).join(", ")}. Terraform would ` +
         `DESTROY and RECREATE those instances. Write one per-key block for each.`,
     );
+  }
   for (const r of relevelledKeyedUnread)
     reasons.push(
       `${r.resource}: the repetition moved between levels (${r.from} → ${r.to}) and the per-key ` +

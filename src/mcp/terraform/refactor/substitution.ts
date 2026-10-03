@@ -435,7 +435,18 @@ function evaluate(expr: Expr, scope: Scope): Value {
       if (parts.every((p) => p.k === "const" && p.v !== null)) {
         return { k: "const", v: parts.map((p) => String((p as { v: unknown }).v)).join("") };
       }
-      return { k: "code", shape: `"${parts.map(() => HOLE).join("")}"`, parts };
+      // literal text goes into the shape as written and each interpolation is a
+      // `${…}` hole, so a template still compares part by part and renders as
+      // the template it is — `"${var.env}-boot"`, not `"var.env"-boot""`
+      const holes: Value[] = [];
+      const shape = expr.parts
+        .map((p, i) => {
+          if (typeof p === "string") return p;
+          holes.push(parts[i] as Value);
+          return `\${${HOLE}}`;
+        })
+        .join("");
+      return { k: "code", shape: `"${shape}"`, parts: holes };
     }
     case "tuple":
       return { k: "tuple", items: expr.items.map((x) => evaluate(x, scope)) };
