@@ -264,6 +264,186 @@ resource "aws_s3_bucket_versioning" "logs" {
   });
 });
 
+describe("findConsolidationGroups — module calls in the shape", () => {
+  const S3_MODULE: SourceFile = {
+    path: "modules/s3/main.tf",
+    hcl: `variable "name" {}\nresource "aws_s3_bucket" "this" {\n  bucket = var.name\n}\noutput "id" {\n  value = aws_s3_bucket.this.id\n}\n`,
+  };
+  /** a root with a log group, a parameter reading a module call, and the call. */
+  const APP = (env: string, call: string) => `
+module "data" {
+${call.replace("@@", env)}
+}
+resource "aws_cloudwatch_log_group" "app" {
+  name              = "/acme/${env}/app"
+  retention_in_days = 30
+}
+resource "aws_ssm_parameter" "data_bucket" {
+  name  = "/acme/${env}/data-bucket"
+  type  = "String"
+  value = module.data.id
+}`;
+  const LOCAL_CALL = `  source = "../../modules/s3"\n  name   = "acme-@@-data"`;
+  const twoEnvs = (call: string | ((env: string) => string), extra: SourceFile[] = []) => [
+    S3_MODULE,
+    ...extra,
+    ...["dev", "prod"].map((env) =>
+      root(`env/${env}`, APP(env, typeof call === "string" ? call : call(env))),
+    ),
+  ];
+
+  it("wraps a local module call, rewriting its source for the new module's directory", () => {
+    const { groups, declined_groups } = findConsolidationGroups(twoEnvs(LOCAL_CALL));
+    expect(declined_groups).toEqual([]);
+    const g = groups[0]!;
+    expect(g.resources.map((r) => `${r.type}.${r.name}`)).toEqual([
+      "aws_cloudwatch_log_group.app",
+      "aws_ssm_parameter.data_bucket",
+      "module.data",
+    ]);
+    expect(g.proposed_module.path).toBe("./modules/cloudwatch_log_group");
+    expect(g.wrapped_calls).toEqual([{ name: "data", source: "../s3" }]);
+    // the call's input differs per environment, so it is a variable...
+    expect(g.variables.find((v) => v.resource === "module.data")).toMatchObject({
+      argument: "name",
+      per_member: [
+        { dir: "env/dev", value: '"acme-dev-data"' },
+        { dir: "env/prod", value: '"acme-prod-data"' },
+      ],
+    });
+    // ...while the read of the wrapped call now happens inside the module.
+    expect(g.module_body_values).toContainEqual({
+      resource: "aws_ssm_parameter.data_bucket",
+      argument: "value",
+      kind: "attribute",
+      value: "module.data.id",
+    });
+    const dev = g.expected_moves_by_member.find((m) => m.dir === "env/dev")!;
+    expect(dev.moves).toContainEqual({
+      from: "module.data",
+      to: "module.cloudwatch_log_group.module.data",
+    });
+  });
+
+  it("leaves a registry module call in the root: its read crosses the boundary as an input", () => {
+    const registry = `  source  = "terraform-aws-modules/s3-bucket/aws"\n  version = "4.1.2"\n  bucket  = "acme-@@-data"`;
+    const g = findConsolidationGroups(twoEnvs(registry)).groups[0]!;
+    expect(g.resources.map((r) => r.type)).not.toContain("module");
+    expect(g.wrapped_calls).toEqual([]);
+    expect(g.variables.find((v) => v.argument === "value")).toMatchObject({
+      classification: "reference",
+    });
+  });
+
+  it.each([
+    ["providers", `  providers = { aws = aws.replica }`],
+    ["depends_on", `  depends_on = [aws_cloudwatch_log_group.app]`],
+    ["count", `  count = 1`],
+  ])("never wraps a call carrying `%s`", (_, meta) => {
+    const g = findConsolidationGroups(twoEnvs(`${LOCAL_CALL}\n${meta}`)).groups[0]!;
+    expect(g.wrapped_calls).toEqual([]);
+    expect(g.resources.map((r) => r.type)).not.toContain("module");
+  });
+
+  it("falls back to the roots WITHOUT their calls when the wrapping cannot be proposed", () => {
+    // `path.module` changes meaning inside a new module: the wrapping is
+    // refused, and the narrower proposal stands, with nothing declined.
+    const call = (env: string) =>
+      `  source = "../../modules/s3"\n  name   = "\${path.module}/${env}"`;
+    const { groups, declined_groups } = findConsolidationGroups(twoEnvs(call));
+    expect(declined_groups).toEqual([]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.wrapped_calls).toEqual([]);
+    expect(groups[0]?.resources.map((r) => r.type)).not.toContain("module");
+  });
+
+  it("falls back the same way when the calls differ in shape", () => {
+    const call = (env: string) =>
+      env === "dev" ? LOCAL_CALL : `${LOCAL_CALL}\n  versioning = true`;
+    const g = findConsolidationGroups(twoEnvs(call)).groups[0]!;
+    expect(g.wrapped_calls).toEqual([]);
+  });
+
+  it("never offers a cluster of module calls alone", () => {
+    const thin = `module "net" {\n  source = "../../modules/s3"\n  name   = "@@"\n}`;
+    const unrelated = (n: number) => `resource "aws_sns_topic" "t${n}" {\n  name = "t"\n}`;
+    const { groups } = findConsolidationGroups([
+      S3_MODULE,
+      root("env/dev", `${thin.replace("@@", "dev")}\n${unrelated(1)}`),
+      root("env/prod", `${thin.replace("@@", "prod")}\n${unrelated(2)}`),
+    ]);
+    expect(groups).toEqual([]);
+  });
+
+  it("never proposes a module directory the tree already has", () => {
+    // the derived name would be `s3`, which is the module being wrapped.
+    const bucket = (env: string) => `
+module "data" {
+  source = "../../modules/s3"
+  name   = "acme-${env}-data"
+}
+resource "aws_s3_bucket" "s3" {
+  bucket = "acme-${env}-logs"
+}
+resource "aws_s3_bucket_versioning" "s3" {
+  bucket = aws_s3_bucket.s3.id
+}`;
+    const g = findConsolidationGroups([
+      S3_MODULE,
+      root("env/dev", bucket("dev")),
+      root("env/prod", bucket("prod")),
+    ]).groups[0]!;
+    expect(g.proposed_module.path).toBe("./modules/s3_2");
+    expect(g.wrapped_calls).toEqual([{ name: "data", source: "../s3" }]);
+  });
+});
+
+describe("findConsolidationGroups — references to what stays behind", () => {
+  it("makes a reference to a root resource OUTSIDE the cluster an input", () => {
+    // the `logs` prefix cluster leaves `aws_kms_key.main` in the root, so the
+    // identical text names a different key in every root — never module content.
+    // prod's key sets an extra argument, so the whole directories differ and
+    // only the `logs` prefix clusters match.
+    const stack = (env: string, keyArgs: string) => `
+resource "aws_kms_key" "main" {
+  description = "${env}"${keyArgs}
+}
+resource "aws_s3_bucket" "logs" {
+  bucket = "acme-${env}-logs"
+}
+resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
+  bucket     = aws_s3_bucket.logs.id
+  kms_key_id = aws_kms_key.main.arn
+}`;
+    const g = findConsolidationGroups([
+      root("env/dev", stack("dev", "")),
+      root("env/prod", stack("prod", "\n  enable_key_rotation = true")),
+    ]).groups[0]!;
+    expect(g.members.map((m) => m.name_prefix)).toEqual(["logs", "logs"]);
+    expect(g.variables.find((v) => v.argument === "kms_key_id")).toMatchObject({
+      classification: "reference",
+    });
+    expect(g.module_body_values.map((v) => v.argument)).not.toContain("kms_key_id");
+  });
+
+  it("does not read `aws_s3_bucket.data.id` as a data source", () => {
+    const stack = (env: string) => `
+resource "aws_s3_bucket" "data" {
+  bucket = "acme-${env}"
+}
+resource "aws_s3_bucket_versioning" "data" {
+  bucket = aws_s3_bucket.data.id
+}`;
+    const g = findConsolidationGroups([
+      root("env/dev", stack("dev")),
+      root("env/prod", stack("prod")),
+    ]).groups[0]!;
+    expect(g.module_body_values.map((v) => `${v.resource}.${v.argument}`)).toContain(
+      "aws_s3_bucket_versioning.data.bucket",
+    );
+  });
+});
+
 describe("findConsolidationGroups — near groups are reported, never proposed", () => {
   it("names the extra resource that stops prod matching", () => {
     const files = [

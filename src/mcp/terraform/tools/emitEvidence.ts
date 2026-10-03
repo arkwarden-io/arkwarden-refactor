@@ -14,6 +14,7 @@ import {
   buildEvidenceBundle,
   buildRefactorStatement,
   DEFAULT_EVIDENCE_PATH,
+  proposedChangeOf,
 } from "#app/mcp/terraform/evidence";
 import {
   buildInTotoStatement,
@@ -37,7 +38,7 @@ const TerraformEmitEvidenceParams = type({
     "minimum severity to include (default: the run's configured threshold, else low).",
   ),
   "proposed_unproven?": type("boolean").describe(
-    "refactor b.4 only: set true when emitting evidence for a third-party-module adoption shipped WITHOUT a plan, so the bundle records the unmissable `proposed — unproven` marker (it asserts nothing about runtime behaviour). Ignored when a keys-free equivalence proof was already recorded this run.",
+    "set true when emitting evidence for a behaviour-altering change shipped WITHOUT a plan (a refactor b.4 third-party-module adoption, a module or provider-major bump, a deprecated-pattern migration), so the bundle records the unmissable `proposed — unproven` marker (it asserts nothing about runtime behaviour). Ignored when a keys-free equivalence proof was already recorded this run.",
   ),
   "reviewed_plan?": type("boolean").describe(
     "refactor b.4 with credentials only: set true when the adoption ships with a REVIEWED PLAN DELTA — terraform_plan must have run this session (refused otherwise), and the bundle records that the claim rests on a human reviewing that plan. This is the marker the push gate accepts in place of an equivalence proof for a behaviour-altering adoption.",
@@ -84,6 +85,7 @@ export function TerraformEmitEvidenceTool(ctx: LocalToolContext) {
           proposedUnproven: proposed_unproven ?? false,
           planTotals: session.lastPlanTotals,
           reviewedPlan: reviewed_plan ?? false,
+          change: proposedChangeOf(ctx.toolState.selectedMode),
         });
         // surface the proposed-unproven verdict to the Cloud report (cloudReport.ts):
         // an equivalence proof, when present, takes precedence, so only record the

@@ -19,6 +19,7 @@ import {
   assertThirdPartyAdoptionOptIn,
   enforceProtectedPaths,
   enforceRemediationPaths,
+  isGuardedModeName,
   withChangedFilesMemo,
 } from "#app/mcp/guardrails";
 import { execute, tool } from "#app/mcp/shared";
@@ -582,6 +583,19 @@ export function PushBranchTool(ctx: GitToolContext) {
       } catch (err) {
         const msg = errorMessage(err);
         if (classifyPushError(msg) === "concurrent-push") {
+          // In a write mode, a remote branch this run never pushed is another
+          // change's branch, not a concurrent push of this one: integrating it
+          // would fold two changes into one PR, and adopting it would propose
+          // work this run never checked.
+          if (
+            isGuardedModeName(ctx.toolState.selectedMode) &&
+            !ctx.toolState.pushedHeads?.has(pushDest.remoteBranch)
+          ) {
+            throw new Error(
+              `push rejected: a branch named '${pushDest.remoteBranch}' already exists on the remote, and this run did not push it — it belongs to another change (an earlier run's, or a person's).\n\n` +
+                `do not fetch, merge, rebase onto or check out that branch. create a NEW branch name for this change from your current commit (git({ command: "checkout", args: ["-b", "${pushDest.remoteBranch}-2"] })) and push_branch again.`,
+            );
+          }
           // git rebase is blocked through the MCP tool when shell is disabled
           // (rebase --exec can execute arbitrary code). merge always works and
           // integrates remote changes cleanly, so suggest it as the default.
@@ -602,6 +616,8 @@ export function PushBranchTool(ctx: GitToolContext) {
       }
 
       const pushedSha = $("git", ["rev-parse", "HEAD"], { log: false }).trim();
+      ctx.toolState.pushedHeads ??= new Map();
+      ctx.toolState.pushedHeads.set(pushDest.remoteBranch, pushedSha);
       log.info(
         `» pushed branch ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch} (sha ${pushedSha})`,
       );

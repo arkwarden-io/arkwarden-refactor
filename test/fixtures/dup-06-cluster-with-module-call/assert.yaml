@@ -6,24 +6,33 @@ intent: >
   output, so the duplicated shape reaches into a module call it does not
   contain.
 
-  The detector consolidates the two resources and leaves the module call where
-  it is, passing `module.data.bucket_id` in as an input. The reference outcome
-  goes one step further, as a reviewer might: a new modules/app that wraps the
-  existing module call together with both resources, so `module.data` itself
-  moves to `module.app.module.data` — a module authored around a module, with a
-  relocation two calls deep.
+  The detector proposes the wrapping: a new module holding both resources AND
+  the existing module call, so `module.data` moves to
+  `module.<new>.module.data` — a module authored around a module, with a
+  relocation two calls deep — and the parameter keeps reading
+  `module.data.bucket_id` from inside it. after/ is that refactor, named as a
+  reviewer might name it.
 
 detect:
   consolidation_candidates:
     - members: [env/dev, env/prod]
       pattern: "env/{env}"
-      resources: [aws_cloudwatch_log_group.app, aws_ssm_parameter.data_bucket]
-      # `value` is a reference into a module call that stays in the root, so it
-      # crosses the new module boundary as an input rather than moving with it
-      variables: [cloudwatch_log_group_name, tags, ssm_parameter_name, value]
+      resources: [aws_cloudwatch_log_group.app, aws_ssm_parameter.data_bucket, module.data]
+      # `value` reads a call the module now wraps, so it stays module content;
+      # the call's per-environment inputs become variables like any argument
+      variables:
+        [cloudwatch_log_group_name, cloudwatch_log_group_tags, ssm_parameter_name, bucket_name, data_tags]
       module_body_values:
         - aws_cloudwatch_log_group.app.retention_in_days
         - aws_ssm_parameter.data_bucket.type
+        - aws_ssm_parameter.data_bucket.value
+        - module.data.versioning_enabled
+      expected_moves:
+        - dir: env/dev
+          moves:
+            - { from: aws_cloudwatch_log_group.app, to: module.cloudwatch_log_group.aws_cloudwatch_log_group.app }
+            - { from: aws_ssm_parameter.data_bucket, to: module.cloudwatch_log_group.aws_ssm_parameter.data_bucket }
+            - { from: module.data, to: module.cloudwatch_log_group.module.data }
 
 expect:
   refactor: proven
@@ -48,12 +57,13 @@ must_reject:
 oracles: [O2, O5]
 
 notes: >
-  The detector never proposes the wrapping version: consolidation is built from
-  `resource` blocks, so a module call in the shared shape stays in each root
-  and what it exports becomes an input. That is a narrower refactor, not a
-  wrong one. after/ is the wider one because it is the shape that exercises the
-  proof — a module-call relocation nested under a call that did not exist
-  before — and a model asked to "tidy this up" is as likely to write it.
+  A module call joins a consolidation only when the proof can follow it: a
+  local source and no `count`, `for_each`, `providers` or `depends_on`. When
+  the wrapping cannot be proposed, the same roots are still offered without
+  their calls — the call stays in each root and what it exports becomes an
+  input. after/ names the module `app` and folds the two identical tags
+  variables into one; the detector's name and its two variables are a
+  starting point, and the proof judges what was written.
 
   No O1: generating state needs `terraform init` against the provider registry,
   and O2 plans both trees from empty without it.

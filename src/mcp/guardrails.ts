@@ -1362,6 +1362,33 @@ export function assertUnderPrCap(ctx: GuardrailContext): void {
   }
 }
 
+/**
+ * Refuse a guarded-mode PR whose head is not a commit this run pushed.
+ *
+ * Every content guardrail — the path allow-list, the secret scan, the rename
+ * and equivalence gates — runs in `push_branch`, so a PR is only as safe as the
+ * push behind it. A head this run never pushed went through none of them: a
+ * branch another run (or a person) left on the remote, adopted after this
+ * run's own push was rejected, opens a PR whose content nothing here checked,
+ * under a body describing work it does not contain.
+ */
+export function assertHeadPushedThisRun(
+  ctx: GuardrailContext,
+  branch: string,
+  headSha: string,
+): void {
+  if (!isGuardedMode(ctx)) return;
+  const pushed = ctx.toolState.pushedHeads?.get(branch);
+  if (pushed === headSha) return;
+  throw new Error(
+    `PR blocked (pushed-head guardrail): '${branch}' at ${headSha.slice(0, 12)} is not a commit this run pushed ` +
+      (pushed
+        ? `(it pushed ${pushed.slice(0, 12)} there) — commit and push_branch what you want proposed first.`
+        : "— a PR may only present a commit that went through push_branch, where every guardrail runs. " +
+          "If that branch belongs to another change, do not reuse it: put this run's change on a NEW branch name and push that."),
+  );
+}
+
 /** record that a guarded-mode PR was opened (after create_pull_request succeeds). */
 export function recordRemediationPrOpened(ctx: GuardrailContext): void {
   if (!isGuardedMode(ctx)) return;

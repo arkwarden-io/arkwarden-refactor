@@ -34,6 +34,7 @@ vi.mock("#app/mcp/terraform/refactor/workspace", async (importOriginal) => {
 });
 
 import {
+  assertHeadPushedThisRun,
   assertNoBlockedDestroy,
   assertNoForeignDialectIntroduced,
   assertNoSecretsInDiff,
@@ -226,6 +227,35 @@ describe("assertUnderOpenPrCaps (cross-run remediation-PR flood guard)", () => {
     await expect(assertUnderOpenPrCaps(ctx)).resolves.toBeUndefined();
     expect(paginate).not.toHaveBeenCalled();
     expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe("assertHeadPushedThisRun (a PR presents only what this run pushed)", () => {
+  const ctxOf = (mode: string | undefined, pushed?: [string, string][]) =>
+    ({
+      toolState: { selectedMode: mode, pushedHeads: pushed ? new Map(pushed) : undefined },
+    }) as unknown as Parameters<typeof assertHeadPushedThisRun>[0];
+
+  it("passes the commit this run pushed to that branch", () => {
+    expect(() =>
+      assertHeadPushedThisRun(ctxOf(REFACTOR_MODE, [["feat", "abc"]]), "feat", "abc"),
+    ).not.toThrow();
+  });
+
+  it("refuses another change's branch, adopted after this run's own push was rejected", () => {
+    expect(() => assertHeadPushedThisRun(ctxOf(REFACTOR_MODE), "feat", "bee1f94")).toThrow(
+      /pushed-head guardrail.*NEW branch name/s,
+    );
+  });
+
+  it("refuses a head that moved after the push", () => {
+    expect(() =>
+      assertHeadPushedThisRun(ctxOf(REFACTOR_MODE, [["feat", "abc"]]), "feat", "def"),
+    ).toThrow(/it pushed abc there/);
+  });
+
+  it("is a no-op outside the write modes", () => {
+    expect(() => assertHeadPushedThisRun(ctxOf("Fix"), "feat", "def")).not.toThrow();
   });
 });
 

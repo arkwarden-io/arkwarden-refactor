@@ -2,6 +2,7 @@ import { $ } from "@infraweaver-io/sandbox/shell";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pickBaseBranch, resolveBaseBranch } from "#app/mcp/baseBranch";
 import {
+  assertHeadPushedThisRun,
   assertNotAlreadyProposed,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
@@ -27,6 +28,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertUnderPrCap: vi.fn(),
   assertUnderOpenPrCaps: vi.fn(async () => undefined),
   assertNotAlreadyProposed: vi.fn(async () => undefined),
+  assertHeadPushedThisRun: vi.fn(),
   recordRemediationPrOpened: vi.fn(),
   // the selection-reason append reads these; the mode constants must be the
   // real strings so a toolState.selectedMode comparison behaves as in prod.
@@ -440,6 +442,18 @@ describe("CreatePullRequestTool", () => {
     expect(result.isError).toBe(true);
     expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
     expect(recordRemediationPrOpened).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing for a head this run did not push", async () => {
+    vi.mocked(assertHeadPushedThisRun).mockImplementationOnce(() => {
+      throw new Error("PR blocked (pushed-head guardrail): 'feature-branch' at bee1f94");
+    });
+    const { ctx, octokit } = makeToolCtx();
+    const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
+
+    expect(assertHeadPushedThisRun).toHaveBeenCalledWith(ctx, "feature-branch", "feature-branch");
+    expect(result.isError).toBe(true);
+    expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });
 
   it("refuses once the run has selected a read-only mode", async () => {

@@ -40,9 +40,19 @@
  *     the expression as text. Multiplicity is part of the key, so those dirs
  *     simply never group.
  *
+ * MODULE CALLS IN THE SHAPE. A root's call of a LOCAL module is part of the
+ * stack as much as its resources are, so it can join a cluster: the proposed
+ * module then wraps the call (`module.data` → `module.<new>.module.data`, one
+ * `moved {}` block) and a reference into it stays inside the module instead of
+ * crossing the boundary as an input. Only calls the proof can follow make it
+ * in — a local source, no `count`/`for_each`/`providers`/`depends_on` — and a
+ * cluster that wraps calls is only the WIDER offer: when it cannot be
+ * proposed, the same roots are still considered without their calls.
+ *
  * Pure: an already-read tree in, structure out. No filesystem, no subprocess.
  */
 
+import { posix } from "node:path";
 import { classifyRootDirs, detectEnvironmentTwins, groupFilesByDir } from "#app/mcp/roots";
 import { parseBlocks, topLevelEntries } from "#app/mcp/terraform/hcl";
 import { localSourceFrom } from "#app/mcp/terraform/localModules";
@@ -76,8 +86,16 @@ const MODELLED_META: ReadonlySet<string> = new Set(["count", "for_each"]);
 
 /** expressions whose meaning is scoped to the ROOT that writes them. Identical
  *  text in two roots does NOT mean an identical value — `var.bucket_name`
- *  resolves per root — so these become module variables even when they match. */
-const ROOT_SCOPED = /\b(?:var|local|data|module|terraform)\./;
+ *  resolves per root — so these become module variables even when they match.
+ *  The lookbehind keeps `aws_s3_bucket.data.id` and `module.data.x` from reading
+ *  as a data source. `module.` is judged per cluster — see [[isRootScoped]]. */
+const ROOT_SCOPED = /(?<![\w.])(?:var|local|data|terraform)\./;
+const MODULE_REF = /(?<![\w.])module\.([A-Za-z_][\w-]*)/g;
+
+/** a module call that cannot join a cluster: the proof does not follow a
+ *  relocated call's repetition or provider mapping, and `depends_on` is as
+ *  invisible on a call as on a resource. */
+const CALL_META: ReadonlySet<string> = new Set(["count", "for_each", "providers", "depends_on"]);
 
 /** expressions that cannot survive relocation into a module at all. `path.module`
  *  resolves to the directory the code LIVES in, so moving the code changes its
@@ -121,6 +139,10 @@ export interface MemberResource {
   invisibleMeta: string[];
   /** attributes whose value did not parse to a close — a truncated file. */
   unreadable: string[];
+  /** set on a module CALL (`type` is `module`): the repo-relative directory its
+   *  local source resolves to. Part of the shape key — two calls of different
+   *  modules are not the same shape, whatever their inputs. */
+  call?: { dir: string };
 }
 
 /** Read one directory's resources, values included. */
@@ -171,6 +193,72 @@ function readResources(files: readonly SourceFile[]): MemberResource[] {
   return out.sort((a, b) => byText(`${a.type}.${a.name}`, `${b.type}.${b.name}`));
 }
 
+/**
+ * Read one root directory's module calls that may join a cluster: a local
+ * source inside the repository and none of [[CALL_META]]. Any other call stays
+ * where it is, exactly as before calls could join — a reference into it crosses
+ * the new module's boundary as an input.
+ */
+function readModuleCalls(dir: string, files: readonly SourceFile[]): MemberResource[] {
+  const out: MemberResource[] = [];
+  for (const file of files) {
+    for (const block of parseBlocks(file.hcl, ["module"])) {
+      const [name] = block.labels;
+      if (!name) continue;
+      const entries = topLevelEntries(block.body);
+      if (entries.some((e) => CALL_META.has(e.name))) continue;
+      const source = entries.find((e) => e.name === "source")?.value?.trim() ?? "";
+      const local = /^"(\.\.?\/[^"$]*)"$/.exec(source)?.[1];
+      if (!local) continue;
+      const target = posix.normalize(posix.join(dir || ".", local)).replace(/\/$/, "");
+      if (target === ".." || target.startsWith("../")) continue;
+      const values = new Map<string, { kind: "attribute" | "block"; text: string }>();
+      const unreadable: string[] = [];
+      for (const entry of entries) {
+        if (entry.name === "source" || entry.value === null) continue;
+        if (!entry.complete) {
+          unreadable.push(entry.name);
+          continue;
+        }
+        values.set(entry.name, {
+          kind: entry.kind === "block" ? "block" : "attribute",
+          text: normaliseValue(entry.value),
+        });
+      }
+      out.push({
+        type: "module",
+        name,
+        argNames: [...values.keys()].sort(),
+        multiplicity: null,
+        values,
+        invisibleMeta: [],
+        unreadable: unreadable.sort(),
+        call: { dir: target },
+      });
+    }
+  }
+  return out;
+}
+
+/** whether a value reaches something that stays in the ROOT when `cluster`
+ *  moves into a module: a variable, local, data source or terraform setting; a
+ *  module call the cluster does not wrap; or a resource the cluster leaves
+ *  behind. Its text may match in every member while its value differs. */
+function isRootScoped(
+  text: string,
+  cluster: readonly MemberResource[],
+  rootAddresses: readonly string[],
+): boolean {
+  if (ROOT_SCOPED.test(text)) return true;
+  const inside = new Set(cluster.map((r) => `${r.type}.${r.name}`));
+  for (const m of text.matchAll(MODULE_REF)) if (!inside.has(`module.${m[1]}`)) return true;
+  return rootAddresses.some(
+    (address) =>
+      !inside.has(address) &&
+      new RegExp(`(?<![\\w.])${address.replace(/[.]/g, "\\.")}(?![\\w-])`).test(text),
+  );
+}
+
 // --- the shape key ------------------------------------------------------------
 
 /** the multiplicity half of the key — `count`/`for_each` with the expression as
@@ -189,7 +277,8 @@ export function shapeKey(resources: readonly MemberResource[]): string {
   return resources
     .map(
       (r) =>
-        `${r.type}.${r.name}|${[...r.argNames].sort().join(",")}|${multiplicitySignature(r.multiplicity)}`,
+        `${r.type}.${r.name}|${[...r.argNames].sort().join(",")}|${multiplicitySignature(r.multiplicity)}` +
+        (r.call ? `|source=${r.call.dir}` : ""),
     )
     .join("\n");
 }
@@ -217,19 +306,44 @@ interface Cluster {
  * unrelated resources, so requiring whole-directory equality would fire on
  * almost no real repository — while prefix cohesion alone would miss a root
  * whose every resource belongs to the one stack.
+ *
+ * Each comes twice when the directory has wrappable module calls: with the
+ * calls it holds, and without them. A cluster of calls alone is never offered —
+ * wrapping a root's calls in another module adds a layer and consolidates
+ * nothing the calls did not already share.
  */
-function clustersOf(dir: string, resources: MemberResource[]): Cluster[] {
+function clustersOf(
+  dir: string,
+  resources: MemberResource[],
+  calls: MemberResource[] = [],
+): Cluster[] {
   if (resources.length === 0) return [];
-  const out: Cluster[] = [{ dir, prefix: null, resources }];
+  const out: Cluster[] = [];
+  const seen = new Set<string>();
+  const add = (prefix: string | null, members: MemberResource[]) => {
+    if (!members.some((m) => !m.call)) return;
+    // a prefix group equal to the whole directory is the same cluster twice.
+    const key = members.map((m) => `${m.type}.${m.name}`).join("\n");
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ dir, prefix, resources: members });
+  };
+  const all = [...resources, ...calls].sort((a, b) =>
+    byText(`${a.type}.${a.name}`, `${b.type}.${b.name}`),
+  );
+  add(null, all);
+  add(null, resources);
   const byPrefix = new Map<string, MemberResource[]>();
-  for (const r of resources) {
+  for (const r of all) {
     const p = namePrefix(r.name);
     byPrefix.set(p, [...(byPrefix.get(p) ?? []), r]);
   }
   for (const [prefix, members] of [...byPrefix].sort(([a], [b]) => byText(a, b))) {
-    // a prefix group equal to the whole directory is the same cluster twice.
-    if (members.length === resources.length) continue;
-    out.push({ dir, prefix, resources: members });
+    add(prefix, members);
+    add(
+      prefix,
+      members.filter((m) => !m.call),
+    );
   }
   return out;
 }
@@ -266,7 +380,12 @@ interface ConsolidationGroup {
      *  repo-relative, and a local source is relative to the caller. */
     call_source: string;
   }[];
+  /** a module CALL the shape includes is here too, as type `module`. */
   resources: { type: string; name: string; arg_names: string[]; multiplicity: string | null }[];
+  /** the module calls the new module wraps: each moves into it keeping its
+   *  name, and `source` is what it writes THERE — relative to the new module's
+   *  directory, not to the roots it came from. */
+  wrapped_calls: { name: string; source: string }[];
   proposed_module: { name: string; path: string; call_name: string };
   /** arguments identical across every member: these go in the module body
    *  verbatim, and are NOT variables. `kind` says whether the text is an
@@ -329,13 +448,24 @@ const MIN_MEMBERS_FOR_SINGLE_RESOURCE = 3;
  *  stack, drifted"; below it they are simply different stacks. */
 const NEAR_OVERLAP = 0.5;
 
-function suggestModuleName(resources: readonly MemberResource[], prefix: string | null): string {
-  if (prefix) return prefix;
+function suggestModuleName(
+  members: readonly MemberResource[],
+  prefix: string | null,
+  taken: ReadonlySet<string>,
+): string {
+  const resources = members.filter((r) => !r.call);
   const names = new Set(resources.map((r) => r.name));
-  if (names.size === 1) return [...names][0] as string;
   // the commonest type's service words, e.g. `aws_s3_bucket` → `s3_bucket`.
-  const type = resources[0]?.type ?? "shared";
-  return type.replace(/^[a-z]+_/, "");
+  const base =
+    prefix ??
+    (names.size === 1
+      ? ([...names][0] as string)
+      : (resources[0]?.type ?? "shared").replace(/^[a-z]+_/, ""));
+  // never a directory the tree already has: the proposal would author into an
+  // existing module — the very one it wraps, when the names coincide.
+  let name = base;
+  for (let i = 2; taken.has(`modules/${name}`); i++) name = `${base}_${i}`;
+  return name;
 }
 
 /**
@@ -350,6 +480,7 @@ function suggestModuleName(resources: readonly MemberResource[], prefix: string 
 function classifyEntry(
   kind: "attribute" | "block",
   values: ({ kind: "attribute" | "block"; text: string } | undefined)[],
+  rootScopedIn: (text: string, member: number) => boolean,
 ): { kind: "identical" | "differing" | "reference" } | { kind: "refused"; reason: string } {
   if (values.some((v) => v === undefined)) {
     return { kind: "refused", reason: "not declared by every member" };
@@ -370,7 +501,7 @@ function classifyEntry(
     };
   }
   const identical = new Set(texts).size === 1;
-  const rootScoped = texts.some((t) => ROOT_SCOPED.test(t));
+  const rootScoped = texts.some((t, i) => rootScopedIn(t, i));
   // A NESTED BLOCK can only be carried into the module body VERBATIM. There is
   // no variable that stands in for a block: `versioning_configuration = var.x`
   // is not the block, and parameterising the one attribute inside it that
@@ -382,7 +513,7 @@ function classifyEntry(
       kind: "refused",
       reason: !identical
         ? "it is a nested block whose contents differ between members, and a block cannot be replaced by a variable — parameterise the attribute inside it by hand"
-        : "it is a nested block containing a root-scoped reference (`var.`/`local.`/`data.`/`module.`), which resolves per root and so cannot move into a shared module verbatim",
+        : "it is a nested block containing a root-scoped reference (`var.`/`local.`/`data.`/`module.`, or a resource the module would leave behind), which resolves per root and so cannot move into a shared module verbatim",
     };
   }
   if (rootScoped) return { kind: "reference" };
@@ -406,17 +537,20 @@ export function findConsolidationGroups(
 
   // resources per ROOT directory. A non-root dir has no state of its own, so a
   // `moved {}` block there would name an address in nobody's state.
+  const existingDirs = new Set(byDir.map(([dir]) => dir));
   const resourcesByDir = new Map<string, MemberResource[]>();
+  const callsByDir = new Map<string, MemberResource[]>();
   for (const [dir, dirFiles] of byDir) {
     if (!roots.has(dir)) continue;
     const resources = readResources(dirFiles);
     if (resources.length > 0) resourcesByDir.set(dir, resources);
+    callsByDir.set(dir, readModuleCalls(dir, dirFiles));
   }
 
   // every candidate cluster, keyed by exact shape.
   const byShape = new Map<string, Cluster[]>();
   for (const [dir, resources] of resourcesByDir) {
-    for (const cluster of clustersOf(dir, resources)) {
+    for (const cluster of clustersOf(dir, resources, callsByDir.get(dir))) {
       const key = shapeKey(cluster.resources);
       byShape.set(key, [...(byShape.get(key) ?? []), cluster]);
     }
@@ -449,11 +583,16 @@ export function findConsolidationGroups(
       break;
     }
     const dirs = clusters.map((c) => c.dir).sort(byText);
+    // a cluster wrapping module calls is the wider of two offers for the same
+    // roots. When it cannot be proposed it neither declines nor claims them:
+    // the cluster without the calls comes next and speaks for those roots.
+    const wraps = first.resources.some((r) => r.call);
 
     const meta = [
       ...new Set(clusters.flatMap((c) => c.resources.flatMap((r) => r.invisibleMeta))),
     ].sort();
     if (meta.length > 0) {
+      if (wraps) continue;
       declined.push({
         dirs,
         reason:
@@ -469,6 +608,7 @@ export function findConsolidationGroups(
       ...new Set(clusters.flatMap((c) => c.resources.flatMap((r) => r.unreadable))),
     ].sort();
     if (unreadable.length > 0) {
+      if (wraps) continue;
       declined.push({
         dirs,
         reason: `the value of \`${unreadable.join("`, `")}\` could not be read to a close (a truncated or malformed file), and a value nobody read cannot be compared`,
@@ -498,6 +638,12 @@ export function findConsolidationGroups(
         const verdict = classifyEntry(
           entry.kind,
           perMember.map((p) => p.value),
+          (text, i) =>
+            isRootScoped(
+              text,
+              ordered[i]?.resources ?? [],
+              (resourcesByDir.get(ordered[i]?.dir ?? "") ?? []).map((r) => `${r.type}.${r.name}`),
+            ),
         );
         if (verdict.kind === "refused") {
           refusals.push(`${address}.${argument}: ${verdict.reason}`);
@@ -525,6 +671,7 @@ export function findConsolidationGroups(
     }
 
     if (refusals.length > 0) {
+      if (wraps) continue;
       declined.push({ dirs, reason: refusals.join("; ") });
       for (const c of clusters) claimed.add(c.dir);
       continue;
@@ -540,8 +687,10 @@ export function findConsolidationGroups(
     // name, so the type qualifier alone still collides and the agent would author
     // two `variable` blocks with one name — invalid HCL. Escalate those to the
     // resource's own name, which is unique within a directory by definition.
+    // A module call has no type worth naming, so its own name stands in.
     const qualify = (v: ConsolidationVariable, by: "type" | "address") => {
       const [type = "", name = ""] = v.resource.split(".");
+      if (type === "module") return `${name}_${v.argument}`;
       const short = type.replace(/^[a-z]+_/, "");
       const prefix = by === "type" ? short : `${short}_${name}`;
       return `${prefix}_${v.argument}`;
@@ -562,7 +711,7 @@ export function findConsolidationGroups(
       v.name = qualify(v, "address");
     }
 
-    const moduleName = suggestModuleName(first.resources, first.prefix);
+    const moduleName = suggestModuleName(first.resources, first.prefix, existingDirs);
     const callName = moduleName;
     groups.push({
       pattern: twin?.pattern ?? null,
@@ -578,6 +727,11 @@ export function findConsolidationGroups(
         arg_names: r.argNames,
         multiplicity: r.multiplicity ? multiplicitySignature(r.multiplicity) : null,
       })),
+      wrapped_calls: first.resources.flatMap((r) =>
+        r.call
+          ? [{ name: r.name, source: localSourceFrom(`modules/${moduleName}`, r.call.dir) }]
+          : [],
+      ),
       proposed_module: {
         name: moduleName,
         path: `./modules/${moduleName}`,

@@ -4,6 +4,7 @@ import { resolveBaseBranch } from "#app/mcp/baseBranch";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { assertWritableMode } from "#app/mcp/git";
 import {
+  assertHeadPushedThisRun,
   assertNotAlreadyProposed,
   assertUnderOpenPrCaps,
   assertUnderPrCap,
@@ -174,6 +175,12 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
       const currentBranch = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
         log: false,
       });
+      // the PR presents what this run pushed, or nothing
+      assertHeadPushedThisRun(
+        ctx,
+        currentBranch,
+        $("git", ["rev-parse", "HEAD"], { log: false }).trim(),
+      );
       const base = params.base ?? resolveBaseBranch(ctx);
       log.debug(`Current branch: ${currentBranch}; PR base: ${base}`);
       // one change, one PR: not another over files an open one already changes

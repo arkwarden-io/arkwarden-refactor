@@ -8,6 +8,7 @@ import {
   buildEvidenceBundle,
   buildRefactorStatement,
   EVIDENCE_SCHEMA,
+  proposedChangeOf,
 } from "#app/mcp/terraform/evidence";
 import { detectIdleFloor } from "#app/mcp/terraform/idleFloor";
 import type { ModuleProvenance } from "#app/mcp/terraform/refactor/provenance";
@@ -329,6 +330,27 @@ describe("buildRefactorStatement", () => {
     expect(s?.module_provenance).toEqual(provenance);
     expect(s?.asserts).toMatch(/nothing about runtime behaviour/);
     expect(s?.does_not_assert).toMatch(/no terraform plan was run/);
+  });
+
+  it("names an unproven change by the mode that made it, not as a module adoption", () => {
+    const bump = buildRefactorStatement({
+      equivalence: undefined,
+      provenance: [],
+      proposedUnproven: true,
+      change: proposedChangeOf("UpdateDependencies"),
+    });
+    expect(bump?.asserts).toContain("this dependency version change is PROPOSED only");
+    expect(bump?.asserts).not.toMatch(/adoption/);
+    const migration = buildRefactorStatement({
+      equivalence: undefined,
+      provenance: [],
+      proposedUnproven: true,
+      planTotals: { to_add: 1, to_change: 0, to_destroy: 1, destructive: 0 },
+      change: proposedChangeOf("ModernizeDeprecated"),
+    });
+    expect(migration?.asserts).toContain("this deprecated-pattern migration is behaviour-ALTERING");
+    expect(proposedChangeOf("Refactor")).toBe("third-party-module adoption");
+    expect(proposedChangeOf(undefined)).toBe("third-party-module adoption");
   });
 
   it("an equivalence proof takes precedence over the proposed_unproven flag", () => {

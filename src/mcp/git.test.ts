@@ -57,6 +57,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   assertThirdPartyAdoptionOptIn: vi.fn(),
   enforceProtectedPaths: vi.fn(),
   enforceRemediationPaths: vi.fn(),
+  isGuardedModeName: (mode: string | undefined) => mode === "Refactor" || mode === "Remediate",
   // Runs the body — the memo scope is transparent to what the gates DO, and
   // these tests are about the gates. Its own behaviour is proved in
   // guardrails.test.ts, at the shell boundary where the saving is visible.
@@ -1180,6 +1181,36 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(featureCtx({ shell: "enabled" }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(textOf(result)).toContain("(or 'rebase')");
+  });
+
+  it("records the commit it pushed, per remote branch", async () => {
+    happyDispatch();
+    const ctx = featureCtx({ selectedMode: "Refactor" });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBeUndefined();
+    expect(ctx.toolState.pushedHeads?.get("feature")).toBe("abc1234");
+  });
+
+  it("in a write mode, calls a rejected push to a branch it never pushed ANOTHER change's — never integrate it", async () => {
+    happyDispatch();
+    mocks.$git.mockRejectedValue(new Error("! [rejected] feature -> feature (non-fast-forward)"));
+    const t = PushBranchTool(featureCtx({ selectedMode: "Refactor" }));
+    const text = textOf(await runTool(t, { branchName: "feature", force: false }));
+    expect(text).toContain("this run did not push it — it belongs to another change");
+    expect(text).toContain('"-b", "feature-2"');
+    expect(text).not.toContain("git_fetch");
+  });
+
+  it("keeps the integrate-and-retry recovery for a branch this run already pushed", async () => {
+    happyDispatch();
+    mocks.$git.mockRejectedValue(new Error("! [rejected] feature -> feature (non-fast-forward)"));
+    const ctx = featureCtx({ selectedMode: "Refactor" });
+    ctx.toolState.pushedHeads = new Map([["feature", "0ld5ha"]]);
+    const text = textOf(
+      await runTool(PushBranchTool(ctx), { branchName: "feature", force: false }),
+    );
+    expect(text).toContain("has new commits");
+    expect(text).toContain("retry push_branch");
   });
 
   it("rethrows non-concurrent push errors verbatim", async () => {

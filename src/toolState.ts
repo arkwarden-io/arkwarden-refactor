@@ -141,6 +141,10 @@ export interface ToolState {
   // number of remediation PRs opened this run. set only in Remediate mode by
   // create_pull_request; read by the max_prs guardrail (mcp/guardrails.ts).
   remediationPrsOpened?: number;
+  // remote branch → the commit push_branch pushed there this run. read by the
+  // pushed-head guardrail: a write mode's PR may only present a commit this
+  // run pushed, because the push is where every content guardrail runs.
+  pushedHeads?: Map<string, string>;
   // the terraform tool-to-tool session: the baseline/scan/plan/cost/refactor
   // signals the terraform MCP tools hand to one another and to end-of-run
   // reporting. Extracted from this god-bag into its own typed, documented

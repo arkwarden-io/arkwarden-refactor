@@ -18,6 +18,9 @@ export function ConsolidationCandidatesTool(ctx: LocalToolContext) {
       "member dirs, the shared resource set, `module_body_values` (attributes IDENTICAL in every " +
       "member — these go in the module verbatim), `variables` (attributes that DIFFER, each with " +
       "`per_member` values), and `expected_moves_by_member` (the `moved {}` blocks each root needs). " +
+      "A root's call of a LOCAL module can be part of the shape: it is listed in `resources` as " +
+      "`module.<name>`, moves into the new module keeping its name (one `moved {}` block for the " +
+      "call), and writes the `source` given in `wrapped_calls` — relative to the new module. " +
       "ONE module, N call sites — never merge the roots themselves: two roots are two state files. " +
       "COPY EACH `per_member.value` INTO THAT MEMBER'S CALL VERBATIM — swapping two environments' " +
       "values produces a tree that still proves `equivalent: true` and destroys the wrong " +

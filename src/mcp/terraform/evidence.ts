@@ -312,6 +312,23 @@ export interface RefactorEquivalenceInput {
 }
 
 /**
+ * What a proposed-unproven change IS, named from the mode that made it. The
+ * agent's flag says only that the change is unproven; a signed statement that
+ * called a version bump a module adoption would misdescribe the artefact it
+ * signs.
+ */
+export function proposedChangeOf(mode: string | undefined): string {
+  switch (mode) {
+    case "UpdateDependencies":
+      return "dependency version change";
+    case "ModernizeDeprecated":
+      return "deprecated-pattern migration";
+    default:
+      return "third-party-module adoption";
+  }
+}
+
+/**
  * Build the refactor evidence statement (pure). Returns undefined when nothing
  * refactor-related happened (no equivalence proof, not a proposed-unproven b.4,
  * no external module) so the bundle omits the section entirely. Infraweaver asserts
@@ -330,8 +347,12 @@ export function buildRefactorStatement(args: {
     | undefined;
   /** the agent recorded the reviewed-plan outcome (b.4 with credentials). */
   reviewedPlan?: boolean;
+  /** what the unproven change is (`proposedChangeOf`); a module adoption when
+   * absent. */
+  change?: string;
 }): EvidenceRefactorStatement | undefined {
   const { equivalence, provenance, proposedUnproven, planTotals, reviewedPlan } = args;
+  const change = args.change ?? proposedChangeOf(undefined);
   if (!equivalence && !proposedUnproven && !reviewedPlan && provenance.length === 0)
     return undefined;
 
@@ -371,14 +392,13 @@ export function buildRefactorStatement(args: {
     if (planTotals) {
       asserts =
         "nothing about runtime behaviour beyond what the recorded terraform plan shows — this " +
-        "module adoption is behaviour-ALTERING and ships for human review of that plan.";
+        `${change} is behaviour-ALTERING and ships for human review of that plan.`;
       doesNotAssert =
         "behaviour-equivalence (it alters behaviour and is not claimed equivalent). A terraform " +
         `plan WAS recorded (+${planTotals.to_add} ~${planTotals.to_change} -${planTotals.to_destroy}); ` +
         "the claim rests on a human reviewing that delta, which this bundle cannot assert.";
     } else {
-      asserts =
-        "nothing about runtime behaviour — this third-party-module adoption is PROPOSED only and was not verified against a plan.";
+      asserts = `nothing about runtime behaviour — this ${change} is PROPOSED only and was not verified against a plan.`;
       doesNotAssert =
         "behaviour-equivalence (it alters behaviour and is not claimed equivalent); no terraform plan was run.";
     }
