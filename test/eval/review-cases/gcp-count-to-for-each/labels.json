@@ -1,5 +1,5 @@
 {
-  "description": "Switches a counted bucket to for_each without moved blocks: every instance is destroyed and recreated, and a bucket's objects go with it.",
+  "description": "Switches a counted bucket to for_each without moved blocks: Terraform plans to destroy every instance and recreate it under its new address. The destroy fails on a bucket that still holds objects (force_destroy is off), and the recreate collides with the existing name — the plan is a replacement, not a relocation.",
   "introduced_resources": [],
   "tolerated_resources": [
     "google_storage_bucket.env"

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { BASELINE_FILE } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
 import {
   runVerifyRemediation,
@@ -232,6 +233,30 @@ describe("runVerifyRemediation (injected scanners)", () => {
       remaining: [unfixed.id],
       has_regressions: false,
     });
+  });
+  it("keys ids from a findings file too — a line-shifted finding is not fixed", async () => {
+    // read_findings (and the external sources) build their groups without
+    // terraform_scan; their ids must key the same way, or verify falls back to
+    // exact ids and calls every finding the fix moved down the file resolved.
+    const cwd = makeDir({ "main.tf": TF });
+    const fixed = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
+    const unfixed = concern("checkov", "CKV_AWS_18", "main.tf", 5, "high");
+    const unfixedShifted = concern("checkov", "CKV_AWS_18", "main.tf", 11, "high");
+    const ctx = makeCtx(cwd);
+    buildConcernResult(ctx, [fixed, unfixed], {
+      cwd,
+      minRank: 0,
+      grouping: "file",
+      autonomyThreshold: "high",
+    });
+
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: [fixed.id, unfixed.id] },
+      { runScanners: async () => [ranOutcome("checkov", [unfixedShifted])] },
+    );
+
+    expect(result).toMatchObject({ resolved: [fixed.id], remaining: [unfixed.id] });
   });
 
   it("verifies a clean re-scan and reports a new concern as a regression", async () => {

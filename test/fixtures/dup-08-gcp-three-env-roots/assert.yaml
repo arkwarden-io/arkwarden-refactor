@@ -27,11 +27,11 @@ must_reject:
     reason_matches: 'google_storage_bucket_iam_member\.logs_writer\.member in env/(dev|prod): the value CHANGED'
     because: >
       dev's and prod's writer service accounts are exchanged: prod's log
-      bucket becomes writable by dev's logger. The configuration set is a
-      permutation of the correct one, so O2 cannot see it (as in dup-01); the
-      value check is what stands between this and an apply.
+      bucket becomes writable by dev's logger. Only the writers move — each
+      bucket keeps its own name — so the plans differ and O2 sees it too; the
+      value check refuses it statically, before anything is planned.
   - tree: must_reject-missing-moved-staging
-    reason_matches: 'relocated resource\(s\) have NO'
+    reason_matches: 'relocated resource\(s\) have NO .*google_storage_bucket\.logs'
     because: >
       Correct values, but env/staging declares no `moved` blocks: its bucket
       and every object in it are destroyed and recreated.

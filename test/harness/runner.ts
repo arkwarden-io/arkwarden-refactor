@@ -123,12 +123,20 @@ export function runStatic(before: SourceFile[], after: SourceFile[]): StaticResu
           // that is itself declined or unverifiable keeps that stronger verdict.
           adoptions.length > 0 && equivalence.verdict === "proven"
           ? "proposed-unproven"
-          : equivalence.verdict;
+          : // a module whose code is outside the tree changed: what it now
+            // creates is unknown here, as the product's tool says
+            substitution.opaque_module_changes.length > 0 && equivalence.verdict === "proven"
+            ? "unverifiable"
+            : equivalence.verdict;
 
   return {
     verdict,
     equivalent:
-      equivalence.equivalent && valuesPreserved && stale.length === 0 && adoptions.length === 0,
+      equivalence.equivalent &&
+      valuesPreserved &&
+      stale.length === 0 &&
+      adoptions.length === 0 &&
+      substitution.opaque_module_changes.length === 0,
     equivalence,
     substitution,
     movedBlocks,

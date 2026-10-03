@@ -14,7 +14,7 @@ import {
   type UpgradeEvidenceStatement,
   type UpgradeIntent,
 } from "#app/mcp/terraform/transformPacks";
-import { type Concern, concernKeyOf } from "#app/mcp/terraform/types";
+import type { Concern } from "#app/mcp/terraform/types";
 
 /**
  * The terraform tool-to-tool session: the explicit, typed channel the terraform
@@ -71,12 +71,12 @@ export interface ScanSession {
   // by cloudReport to build the dashboard report. undefined until a scan ran;
   // [] means the scan came back clean.
   lastScanConcerns?: Concern[];
-  // every concern id ANY scan this run reported → its line-independent key
-  // (`concernKeyOf`). An id is line-pinned, so a re-scan after an edit reports
-  // the same finding under a new id and replaces lastScanConcerns; verify must
-  // still key the ids the agent took from the FIRST scan, or it falls back to
+  // every concern ANY concern source this run reported, by id. An id is
+  // line-pinned, so a re-scan after an edit reports the same finding under a
+  // new id and replaces lastScanConcerns; verify must still key the ids the
+  // agent took from the FIRST scan (`concernKeyOf`), or it falls back to
   // matching ids exactly and calls every line-shifted finding resolved.
-  concernKeysById?: Map<string, string>;
+  concernsById?: Map<string, Concern>;
   // the findings gate's concern set: scanned by the engine itself before the
   // agent starts, on the tree the run was invoked on, at the CONFIGURED
   // threshold and scope. read at end-of-run by finalizeSuccessRun for the
@@ -333,19 +333,19 @@ export function scanSessionOf(toolState: { scanSession?: ScanSession }): ScanSes
   return toolState.scanSession;
 }
 
-/** Publish a scan's reported concern set, and remember each id's
- *  line-independent key for the rest of the run (see `concernKeysById`). */
+/** Publish a scan's reported concern set, and remember each concern for the
+ *  rest of the run (see `concernsById`). */
 export function recordScanConcerns(session: ScanSession, concerns: Concern[]): void {
   session.lastScanConcerns = concerns;
   recordConcernKeys(session, concerns);
 }
 
-/** Remember each concern id's line-independent key for the rest of the run, so
+/** Remember each concern for the rest of the run, so
  *  terraform_verify_remediation can key an id from ANY concern source — a
  *  findings file or an external report as much as a scan. */
 export function recordConcernKeys(session: ScanSession, concerns: Concern[]): void {
-  session.concernKeysById ??= new Map();
-  for (const c of concerns) session.concernKeysById.set(c.id, concernKeyOf(c));
+  session.concernsById ??= new Map();
+  for (const c of concerns) session.concernsById.set(c.id, c);
 }
 
 /**

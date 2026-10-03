@@ -29,13 +29,13 @@ expect:
 
 must_reject:
   - tree: must_reject-swapped-inputs
-    reason_matches: "the value CHANGED"
+    reason_matches: 'azurerm_resource_group\.main\.name in env/(dev|prod): the value CHANGED'
     because: >
       env/dev's and env/prod's names and tags are exchanged at the call sites.
       Every address is covered and validate is clean; on apply dev's state
       would rename its group and account to prod's.
   - tree: must_reject-missing-moved-prod
-    reason_matches: 'relocated resource\(s\) have NO'
+    reason_matches: 'relocated resource\(s\) have NO .*azurerm_resource_group\.main'
     because: >
       Correct values, but env/prod declares no `moved` blocks: its resource
       group — and with it everything Azure holds in that group — is destroyed

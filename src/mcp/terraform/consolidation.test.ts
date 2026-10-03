@@ -420,6 +420,112 @@ module "data" {
     ]);
     expect(groups).toEqual([]);
   });
+
+  it("proposes no cluster that something left in the root still reads — with three roots too", () => {
+    // three roots clear the single-resource minimum, so the resource group
+    // alone would be a group — and the call left behind would read a resource
+    // the module hides, with no output to reach it through
+    const env = (name: string) => `
+resource "azurerm_resource_group" "main" {
+  name     = "rg-${name}"
+  location = "uksouth"
+}
+module "data" {
+  source              = "../../modules/s3"
+  name                = "acme-${name}"
+  resource_group_name = azurerm_resource_group.main.name
+}`;
+    const { groups } = findConsolidationGroups([
+      S3_MODULE,
+      root("env/dev", env("dev")),
+      root("env/staging", env("staging")),
+      root("env/prod", env("prod")),
+    ]);
+    expect(groups).toEqual([]);
+  });
+
+  it("reads a hyphenated call's output as the call's, not as a data source", () => {
+    const env = (name: string) => `
+module "my-data" {
+  source      = "../../modules/s3"
+  bucket_name = "acme-${name}"
+}
+resource "aws_ssm_parameter" "data" {
+  name  = "/acme/${name}/data"
+  type  = "String"
+  value = module.my-data.bucket_id
+}`;
+    const [group] = findConsolidationGroups([
+      S3_MODULE,
+      root("env/dev", env("dev")),
+      root("env/prod", env("prod")),
+    ]).groups;
+    expect(group?.resources.map((r) => `${r.type}.${r.name}`)).toEqual([
+      "aws_ssm_parameter.data",
+      "module.my-data",
+    ]);
+    // the call moves with it, so the read stays module content — not an input
+    // asking the root for a call it no longer has
+    expect(group?.variables.map((v) => v.argument)).not.toContain("value");
+  });
+
+  it("does not wrap a call a resource only MENTIONS in a string", () => {
+    const env = (name: string) => `
+module "data" {
+  source      = "../../modules/s3"
+  bucket_name = "acme-${name}"
+}
+resource "aws_ssm_parameter" "data" {
+  name        = "/acme/${name}/data"
+  type        = "String"
+  value       = "acme-${name}"
+  description = "mirrors module.data.bucket_id by hand"
+}`;
+    const wrapped = findConsolidationGroups([
+      S3_MODULE,
+      root("env/dev", env("dev")),
+      root("env/prod", env("prod")),
+    ]).groups.flatMap((g) => g.wrapped_calls.map((c) => c.name));
+    expect(wrapped).toEqual([]);
+  });
+});
+
+describe("findConsolidationGroups — dynamic blocks", () => {
+  const sg = (protocol: string, forEach: string) => `
+resource "aws_security_group" "web" {
+  name = "web"
+  dynamic "ingress" {
+    for_each = ${forEach}
+    content {
+      from_port = ingress.value
+      to_port   = ingress.value
+      protocol  = "${protocol}"
+    }
+  }
+}`;
+  // three roots: a single-resource shape needs them to be worth a module
+  const groupsOf = (dev: string, prod: string) =>
+    findConsolidationGroups([
+      root("env/dev", dev),
+      root("env/staging", dev),
+      root("env/prod", prod),
+    ]).groups;
+
+  it("refuses to share a dynamic block whose body differs between roots", () => {
+    // tcp in dev and udp in prod: one shared body would change prod's protocol
+    expect(groupsOf(sg("tcp", "[22, 443]"), sg("udp", "[22, 443]"))).toEqual([]);
+  });
+
+  it("refuses a dynamic block that iterates something the root keeps", () => {
+    expect(groupsOf(sg("tcp", "var.ports"), sg("tcp", "var.ports"))).toEqual([]);
+  });
+
+  it("carries an identical, self-contained dynamic block into the module body", () => {
+    const [group] = groupsOf(sg("tcp", "[22, 443]"), sg("tcp", "[22, 443]"));
+    expect(group?.module_body_values).toContainEqual(
+      expect.objectContaining({ argument: 'dynamic "ingress"', kind: "block" }),
+    );
+  });
 });
 
 describe("findConsolidationGroups — references to what stays behind", () => {

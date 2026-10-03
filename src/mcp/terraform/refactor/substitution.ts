@@ -243,6 +243,10 @@ const HOLE = "￼";
 const unread = (why: string): Value => ({ k: "unread", why });
 const EVALUATING = "the value cannot be established without evaluating it";
 
+/** a scope-dependent reference, or a splat, still sitting in code text after
+ *  the traversals were lifted out of it. */
+const UNLIFTED_REFERENCE = /(?<![\w.])(?:var|local|module|data|each|count)\.|\[\s*\*\s*\]|\.\*/;
+
 interface Scope {
   tree: Tree;
   root: string;
@@ -454,6 +458,14 @@ function evaluate(expr: Expr, scope: Scope): Value {
     case "traversal":
       return resolveTraversal(expr, scope);
     case "raw": {
+      // a reference left in the code text — under a splat or a unary minus,
+      // which the lifting does not follow — names something different in a
+      // different module, so identical text proves nothing about its value
+      if (expr.parts.some((p) => typeof p === "string" && UNLIFTED_REFERENCE.test(p))) {
+        return unread(
+          "the expression reads a value through a splat or an operator this check does not follow",
+        );
+      }
       const parts: Value[] = [];
       const shape = expr.parts
         .map((p) => {
@@ -820,6 +832,27 @@ export function verifyParameterSubstitution(
   const rows: ValueSubstitution[] = [];
   const opaque: SubstitutionResult["opaque_module_changes"] = [];
   const compared = new Set<string>();
+  const origin = (i: Instance) => {
+    const inputs = attributes(i.body);
+    const at = inputs.get("version");
+    return `${(inputs.get("source") ?? "").trim()}${at ? ` @ ${at.trim()}` : ""}`;
+  };
+  // a call whose code this tree cannot read that goes away, appears, or is
+  // renamed without a `moved` block destroys or creates everything inside it,
+  // and nothing here can see what that is
+  const reached = new Set<string>();
+  for (const b of beforeInstances.values()) {
+    const target = `${b.root}|${rename(b.root, b.address)}`;
+    reached.add(target);
+    if (b.call && afterInstances.get(target)?.call !== true) {
+      opaque.push({ root: b.root, call: b.address, before: origin(b), after: "(removed)" });
+    }
+  }
+  for (const [key, a] of afterInstances) {
+    if (a.call && !reached.has(key)) {
+      opaque.push({ root: a.root, call: a.address, before: "(absent)", after: origin(a) });
+    }
+  }
   let relocated = 0;
   const keys = [...beforeInstances.keys()].sort();
   for (const key of keys) {
@@ -829,11 +862,6 @@ export function verifyParameterSubstitution(
     if (!a || a.call !== b.call) continue;
     compared.add(`${b.root}|${b.address}`);
     if (b.call) {
-      const origin = (i: Instance) => {
-        const inputs = attributes(i.body);
-        const at = inputs.get("version");
-        return `${(inputs.get("source") ?? "").trim()}${at ? ` @ ${at.trim()}` : ""}`;
-      };
       if (origin(b) !== origin(a)) {
         opaque.push({ root: b.root, call: b.address, before: origin(b), after: origin(a) });
       }
@@ -848,13 +876,30 @@ export function verifyParameterSubstitution(
       ...(tree === before ? { rename } : {}),
     });
     const findings: Finding[] = [];
-    compareBlocks(
-      evaluateBlock(b.body, scopeOf(b, before)),
-      evaluateBlock(a.body, scopeOf(a, after)),
-      "",
-      findings,
-      b.call ? CALL_META : META,
+    const beforeBlock = evaluateBlock(b.body, scopeOf(b, before));
+    const afterBlock = evaluateBlock(a.body, scopeOf(a, after));
+    compareBlocks(beforeBlock, afterBlock, "", findings, b.call ? CALL_META : META);
+    // `each.value` and `count.index` read the resource's own repetition, and
+    // the same text means the same value only if that repetition is the same
+    // collection on both sides — `for_each = var.names` names a different one
+    // inside a module than in the root
+    const repetition = combine(
+      ["for_each", "count"].map((name) => {
+        const x = beforeBlock.attrs.get(name);
+        const y = afterBlock.attrs.get(name);
+        if (!x && !y) return "equal";
+        return x && y ? compareValues(x, y) : "unknown";
+      }),
     );
+    if (repetition !== "equal") {
+      for (const f of findings) {
+        if (f.verdict === "equal" && /(?<![\w.])(?:each|count)\./.test(`${f.before} ${f.after}`)) {
+          f.verdict = "unknown";
+          f.why =
+            "it reads the resource's repetition, which could not be shown to be the same collection on both sides";
+        }
+      }
+    }
     const moved = target !== b.address;
     if (moved) relocated++;
     for (const f of findings) {

@@ -448,10 +448,14 @@ describe("CreatePullRequestTool", () => {
     vi.mocked(assertHeadPushedThisRun).mockImplementationOnce(() => {
       throw new Error("PR blocked (pushed-head guardrail): 'feature-branch' at bee1f94");
     });
+    // the guard must see HEAD's commit, not the branch name
+    shellMock.mockImplementation((_cmd: string, args: string[]) =>
+      args.includes("--abbrev-ref") ? "feature-branch" : "bee1f94\n",
+    );
     const { ctx, octokit } = makeToolCtx();
     const result = await runTool(CreatePullRequestTool(ctx), { title: "t", body: "b" });
 
-    expect(assertHeadPushedThisRun).toHaveBeenCalledWith(ctx, "feature-branch", "feature-branch");
+    expect(assertHeadPushedThisRun).toHaveBeenCalledWith(ctx, "feature-branch", "bee1f94");
     expect(result.isError).toBe(true);
     expect(octokit.rest.pulls.create).not.toHaveBeenCalled();
   });

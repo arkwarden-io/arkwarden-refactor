@@ -776,6 +776,82 @@ resource "aws_s3_bucket_policy" "this" {
     ).toEqual(['. module.b.bucket: "a" -> "b"']);
   });
 
+  it("never calls scope-dependent text equal across a module boundary", () => {
+    // each case: the root's text and the module's text are identical, but the
+    // call feeds the module something other than what the root read
+    const relocate = (rootArgs: string, rootVars: string, callInput: string, body: string) =>
+      verifyParameterSubstitution(
+        [
+          {
+            path: "main.tf",
+            hcl: `${rootVars}\nresource "aws_thing" "x" {\n${rootArgs}${body}\n}`,
+          },
+        ],
+        [
+          { path: "main.tf", hcl: `${rootVars}\nmodule "m" {\n  source = "./m"\n${callInput}\n}` },
+          {
+            path: "m/main.tf",
+            hcl: `${rootVars}\nresource "aws_thing" "x" {\n${rootArgs}${body}\n}`,
+          },
+        ],
+        [{ from: "aws_thing.x", to: "module.m.aws_thing.x" }],
+      ).value_substitutions ?? [];
+    const matchOf = (rows: ReturnType<typeof relocate>, argument: string) => {
+      const row = rows.find((r) => r.argument === argument);
+      expect(row, argument).toBeDefined();
+      return row?.match;
+    };
+
+    // the module iterates the one-element set the call passes, not the root's names
+    const each = relocate(
+      "  for_each = var.names\n",
+      'variable "names" {\n  default = ["a", "b"]\n}',
+      '  names = ["only-this-one"]',
+      "  label = each.value",
+    );
+    expect(matchOf(each, "label")).not.toBe(true);
+
+    const splat = relocate(
+      "",
+      'variable "subnets" {\n  default = [{ id = "s-1" }]\n}',
+      '  subnets = [{ id = "s-2" }]',
+      "  subnet_ids = var.subnets[*].id",
+    );
+    expect(matchOf(splat, "subnet_ids")).not.toBe(true);
+
+    const negated = relocate(
+      "",
+      'variable "n" {\n  default = 1\n}',
+      "  n = 2",
+      "  offset = -var.n",
+    );
+    expect(matchOf(negated, "offset")).not.toBe(true);
+  });
+
+  it("never proves a registry call that is removed, added, or renamed without a moved block", () => {
+    const call = (name: string): SourceFile => ({
+      path: "main.tf",
+      hcl: `module "${name}" {\n  source  = "terraform-aws-modules/vpc/aws"\n  version = "5.1.0"\n}`,
+    });
+    const empty: SourceFile = { path: "main.tf", hcl: "" };
+    const opaque = (before: SourceFile[], after: SourceFile[], moves: MovedBlock[] = []) =>
+      verifyParameterSubstitution(before, after, moves).opaque_module_changes.map(
+        (o) => `${o.call}: ${o.before} -> ${o.after}`,
+      );
+    const vpc = `"terraform-aws-modules/vpc/aws" @ "5.1.0"`;
+
+    expect(opaque([call("vpc")], [empty])).toEqual([`module.vpc: ${vpc} -> (removed)`]);
+    expect(opaque([empty], [call("vpc")])).toEqual([`module.vpc: (absent) -> ${vpc}`]);
+    expect(opaque([call("vpc")], [call("network")])).toEqual([
+      `module.vpc: ${vpc} -> (removed)`,
+      `module.network: (absent) -> ${vpc}`,
+    ]);
+    // the same rename WITH its moved block keeps every resource: nothing opaque
+    expect(
+      opaque([call("vpc")], [call("network")], [{ from: "module.vpc", to: "module.network" }]),
+    ).toEqual([]);
+  });
+
   it("claims no change it cannot establish: a function over different values is NOT CHECKED", () => {
     const tree = (expr: string): SourceFile[] => [
       { path: "main.tf", hcl: `resource "aws_s3_bucket" "b" {\n  tags = ${expr}\n}` },

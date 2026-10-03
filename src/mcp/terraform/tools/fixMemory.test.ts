@@ -82,7 +82,9 @@ describe("runFixMemory", () => {
 });
 
 describe("verifyRemediation → proven-fix capture", () => {
-  const cleanScan = { runScanners: async () => [{ source: "trivy" as const, ran: true, concerns: [] }] };
+  const cleanScan = {
+    runScanners: async () => [{ source: "trivy" as const, ran: true, concerns: [] }],
+  };
 
   it("captures the resolved finding-type on a clean ✗→✓ proof when fix_memory is on", async () => {
     const c = ctx({
@@ -93,6 +95,23 @@ describe("verifyRemediation → proven-fix capture", () => {
     const captures = c.toolState.scanSession?.provenFixCaptures ?? [];
     expect(captures).toHaveLength(1);
     expect(captures[0]?.finding_type).toBe("trivy|AVD-AWS-0088");
+  });
+
+  it("captures a fix whose id came from an EARLIER scan than the latest", async () => {
+    // a re-scan replaced lastScanConcerns; the resolved id is the first scan's
+    const first = concern();
+    const c = ctx({
+      payload: { fixMemory: true },
+      session: {
+        baselineConcernKeys: [],
+        concernsById: new Map([[first.id, first]]),
+        lastScanConcerns: [],
+      },
+    });
+    await runVerifyRemediation(c, { concern_ids: [first.id] }, cleanScan);
+    expect(c.toolState.scanSession?.provenFixCaptures?.map((p) => p.finding_type)).toEqual([
+      "trivy|AVD-AWS-0088",
+    ]);
   });
 
   it("does NOT capture when fix_memory is off", async () => {

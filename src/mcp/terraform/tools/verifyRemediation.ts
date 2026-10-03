@@ -70,10 +70,11 @@ export async function runVerifyRemediation(
   // took from the first scan, and those are line-pinned. Ids no scan this run
   // reported (verify called without one — e.g. a bare findings.json) fall back
   // to exact-id matching.
-  const keyById = new Map([
-    ...(session.concernKeysById ?? []),
-    ...(session.lastScanConcerns ?? []).map((c) => [c.id, concernKeyOf(c)] as const),
+  const reported = new Map([
+    ...(session.concernsById ?? []),
+    ...(session.lastScanConcerns ?? []).map((c) => [c.id, c] as const),
   ]);
+  const keyById = new Map([...reported].map(([id, c]) => [id, concernKeyOf(c)] as const));
   const keyed: { id: string; key: string }[] = [];
   const unkeyed: string[] = [];
   for (const id of concern_ids) {
@@ -121,7 +122,8 @@ export async function runVerifyRemediation(
     resolved.length > 0
   ) {
     const resolvedSet = new Set(resolved);
-    const captures = (session.lastScanConcerns ?? [])
+    // from every scan: after a re-scan the resolved ids are the FIRST scan's
+    const captures = [...reported.values()]
       .filter((c) => resolvedSet.has(c.id))
       .map(captureProvenFix);
     if (captures.length > 0) {

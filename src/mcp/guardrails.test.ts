@@ -1318,6 +1318,16 @@ describe("emitted compliance artefacts at push time", () => {
     expect(() => enforceRemediationPaths(ctx)).toThrow(/push blocked.*compliance\/notes\.md/s);
   });
 
+  it("refuses an artefact an emit tool wrote over a file outside compliance/", () => {
+    // output_path is the agent's choice: aimed at CODEOWNERS, the bytes match
+    // what the tool wrote and must still not pass as an artefact
+    const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
+    mkdirSync(join(top, ".github"));
+    writeEmittedArtefact(ctx.toolState, join(top, ".github/CODEOWNERS"), "{}\n");
+    pushed(".github/CODEOWNERS\n", { ".github/CODEOWNERS": gitBlobId("{}\n") });
+    expect(() => enforceRemediationPaths(ctx)).toThrow(/push blocked.*\.github\/CODEOWNERS/s);
+  });
+
   it("accepts an earlier version the tool wrote, after a re-emit", () => {
     const ctx = gitCtx({ selectedMode: REFACTOR_MODE });
     writeEmittedArtefact(ctx.toolState, join(top, BUNDLE), "first\n");

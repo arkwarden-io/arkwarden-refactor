@@ -1530,9 +1530,16 @@ export async function assertNotAlreadyProposed(
       base: opts.base,
       per_page: 100,
     });
-    const ours = open
-      .filter((pr) => ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch)
-      .slice(0, MAX_OPEN_PRS_COMPARED);
+    const engine = open.filter(
+      (pr) => ENGINE_PR_BRANCH.test(pr.head.ref) && pr.head.ref !== opts.branch,
+    );
+    if (engine.length > MAX_OPEN_PRS_COMPARED) {
+      log.warning(
+        `open PR guardrail: ${engine.length} open ${PRODUCT_NAME} PRs against \`${opts.base}\`; ` +
+          `only the newest ${MAX_OPEN_PRS_COMPARED} are compared for overlapping files`,
+      );
+    }
+    const ours = engine.slice(0, MAX_OPEN_PRS_COMPARED);
     for (const pr of ours) {
       const files = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listFiles, {
         owner,

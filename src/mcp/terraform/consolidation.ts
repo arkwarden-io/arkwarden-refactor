@@ -89,8 +89,8 @@ const MODELLED_META: ReadonlySet<string> = new Set(["count", "for_each"]);
  *  resolves per root — so these become module variables even when they match.
  *  The lookbehind keeps `aws_s3_bucket.data.id` and `module.data.x` from reading
  *  as a data source. `module.` is judged per cluster — see [[isRootScoped]]. */
-const ROOT_SCOPED = /(?<![\w.])(?:var|local|data|terraform)\./;
-const MODULE_REF = /(?<![\w.])module\.([A-Za-z_][\w-]*)/g;
+const ROOT_SCOPED = /(?<![\w.-])(?:var|local|data|terraform)\./;
+const MODULE_REF = /(?<![\w.-])module\.([A-Za-z_][\w-]*)/g;
 
 /** a module call that cannot join a cluster: the proof does not follow a
  *  relocated call's repetition or provider mapping, and `depends_on` is as
@@ -169,7 +169,18 @@ function readResources(files: readonly SourceFile[]): MemberResource[] {
           continue;
         }
         if (MODELLED_META.has(entry.name)) continue;
-        if (entry.kind === "dynamic" || entry.value === null) continue;
+        // a `dynamic` block generates nested blocks, so it is judged like one:
+        // carried verbatim when every member writes it alike and it reads
+        // nothing the root keeps, refused otherwise. Skipping it let two roots
+        // whose blocks differed — tcp in one, udp in the other — share one body.
+        if (entry.kind === "dynamic") {
+          const bodies = parseBlocks(block.body, ["dynamic"])
+            .filter((d) => d.labels[0] === entry.name)
+            .map((d) => normaliseValue(d.body));
+          values.set(`dynamic "${entry.name}"`, { kind: "block", text: bodies.join("\n") });
+          continue;
+        }
+        if (entry.value === null) continue;
         if (!entry.complete) {
           unreadable.push(entry.name);
           continue;
@@ -255,7 +266,7 @@ function isRootScoped(
   return rootAddresses.some(
     (address) =>
       !inside.has(address) &&
-      new RegExp(`(?<![\\w.])${address.replace(/[.]/g, "\\.")}(?![\\w-])`).test(text),
+      new RegExp(`(?<![\\w.-])${address.replace(/[.]/g, "\\.")}(?![\\w-])`).test(text),
   );
 }
 
@@ -327,6 +338,7 @@ function clustersOf(
     const key = members.map((m) => `${m.type}.${m.name}`).join("\n");
     if (seen.has(key)) return;
     seen.add(key);
+    if (readByLeftBehind(members, [...resources, ...calls])) return;
     out.push({ dir, prefix, resources: members });
   };
   const withReadCalls = (members: MemberResource[]) =>
@@ -347,10 +359,43 @@ function clustersOf(
   return out;
 }
 
+/** a reference to `address` (`type.name` or `module.name`) in HCL text. Only
+ *  the `${…}` interpolations of a string literal count: a description that
+ *  mentions an address reads nothing. Hyphens bound a name, as they do in HCL
+ *  identifiers. */
+function readsAddress(text: string, address: string): boolean {
+  const ref = new RegExp(`(?<![\\w.-])${address.replace(/[.-]/g, "\\$&")}\\.`);
+  const code = text.replace(
+    /"((?:[^"\\]|\\.)*)"/g,
+    (_, inner: string) => ` ${[...inner.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]).join(" ")} `,
+  );
+  return ref.test(code);
+}
+
 /** whether any of `resources` reads an output of module call `name`. */
 function readsCall(resources: readonly MemberResource[], name: string): boolean {
-  const ref = new RegExp(`(?<![\\w.])module\\.${name.replace(/-/g, "\\-")}\\.`);
-  return resources.some((r) => [...r.values.values()].some((v) => ref.test(v.text)));
+  return resources.some((r) =>
+    [...r.values.values()].some((v) => readsAddress(v.text, `module.${name}`)),
+  );
+}
+
+/** whether something the cluster leaves in the root reads one of its members.
+ *  Moved into a module, that member is reachable only through an output, and
+ *  the proposal carries none — so the reference would go stale. */
+function readByLeftBehind(
+  members: readonly MemberResource[],
+  all: readonly MemberResource[],
+): boolean {
+  const addressOf = (m: MemberResource) =>
+    m.type === "module" ? `module.${m.name}` : `${m.type}.${m.name}`;
+  const inside = new Set(members.map(addressOf));
+  return all.some(
+    (other) =>
+      !inside.has(addressOf(other)) &&
+      [...other.values.values()].some((v) =>
+        [...inside].some((address) => readsAddress(v.text, address)),
+      ),
+  );
 }
 
 // --- the group ----------------------------------------------------------------

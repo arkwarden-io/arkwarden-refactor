@@ -18,6 +18,9 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 
+/** the directory every emit tool writes to by default, repo-relative. */
+const ARTEFACT_DIR = "compliance/";
+
 /** The id git gives a blob with these contents — what `git rev-parse HEAD:<path>` prints. */
 export function gitBlobId(bytes: string): string {
   const content = Buffer.from(bytes, "utf8");
@@ -51,6 +54,10 @@ export function isUnchangedEmittedArtefact(
   file: string,
   committedBlob: string | null,
 ): boolean {
+  // only where the emit tools write by default: an `output_path` aimed at
+  // `.github/CODEOWNERS` or `package.json` would otherwise replace that file
+  // with an artefact and pass as "committed as emitted"
+  if (!file.startsWith(ARTEFACT_DIR)) return false;
   const written = scanSessionOf(toolState).emittedArtefacts?.[resolve(repoTop, file)];
   return committedBlob !== null && (written?.includes(committedBlob) ?? false);
 }

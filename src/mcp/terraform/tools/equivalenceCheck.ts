@@ -329,7 +329,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
           : onlyInherited
             ? "NOT provable here — the repository already fails `terraform validate` at the run-start commit. Do not re-run this check or edit around it: stop, and report the inherited errors in `reasons` as what blocks any refactor of this tree."
             : substitution.opaque_module_changes.length > 0 && valuesPreserved
-              ? "NOT a proof — a module whose code is outside this tree changed source or version, so what it now creates is unknown here. Prove it with terraform_plan, or ship it proposed-unproven; never as an equivalence claim."
+              ? "NOT a proof — a module whose code is outside this tree was added, removed, renamed without a `moved` block, or changed source or version, so what it now creates or destroys is unknown here. Prove it with terraform_plan, or ship it proposed-unproven; never as an equivalence claim."
               : valuesPreserved
                 ? "NOT equivalent — the push will be blocked. Fix the issues in `reasons` (an uncovered move is the dangerous one — add the missing `moved {}` block)."
                 : "NOT equivalent — a VALUE changed. See `value_mismatches`: each root must receive its OWN value at its OWN call site, and a shared module's body must keep what every caller had. Copy the values from the before tree verbatim; do not retype them.",

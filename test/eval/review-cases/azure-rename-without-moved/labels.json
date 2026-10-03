@@ -1,5 +1,5 @@
 {
-  "description": "Renames the resource group's address without a moved block: Terraform destroys the group — and Azure deletes everything in it — then recreates it.",
+  "description": "Renames the resource group's address without a moved block: Terraform plans to destroy the group and create a new one of the same name. With azurerm 4.x defaults the destroy fails while the group still holds resources, and the create collides with the existing name — the apply breaks either way instead of renaming anything.",
   "introduced_resources": [],
   "tolerated_resources": [
     "azurerm_resource_group.application",
