@@ -45,9 +45,9 @@ Env vars: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`.
 
 | Slug | Display name | Resolves to | OpenRouter route | Notes |
 | ---- | ------------ | ----------- | ---------------- | ----- |
-| `anthropic/claude-fable` | Claude Fable | `anthropic/claude-fable-5-1` | `openrouter/~anthropic/claude-fable-latest` | deprecated — resolves via `anthropic/claude-opus`; review subagents run on `anthropic/claude-sonnet` |
-| `anthropic/claude-opus` | Claude Opus | `anthropic/claude-opus-5` | `openrouter/anthropic/claude-opus-5` | **preferred** (auto-select pick); review subagents run on `anthropic/claude-sonnet` |
-| `anthropic/claude-sonnet` | Claude Sonnet | `anthropic/claude-sonnet-5` | `openrouter/anthropic/claude-sonnet-5` | — |
+| `anthropic/claude-fable` | Claude Fable | `anthropic/claude-fable-5-1` | `openrouter/~anthropic/claude-fable-latest` | hidden — left out of auto-select and the pickers; an explicit request still resolves; review subagents run on `anthropic/claude-sonnet` |
+| `anthropic/claude-opus` | Claude Opus | `anthropic/claude-opus-5-5` | `openrouter/anthropic/claude-opus-5.5` | **preferred** (auto-select pick); review subagents run on `anthropic/claude-sonnet` |
+| `anthropic/claude-sonnet` | Claude Sonnet | `anthropic/claude-sonnet-5-5` | `openrouter/anthropic/claude-sonnet-5.5` | — |
 | `anthropic/claude-haiku` | Claude Haiku | `anthropic/claude-haiku-4-5` | `openrouter/anthropic/claude-haiku-4.5` | — |
 
 ## OpenAI (`openai/`)
@@ -115,8 +115,8 @@ Env vars: `OPENCODE_API_KEY`.
 | ---- | ------------ | ----------- | ---------------- | ----- |
 | `opencode/big-pickle` | Big Pickle | `opencode/big-pickle` | — | **preferred** (auto-select pick); free — no API key required |
 | `opencode/claude-fable` | Claude Fable | `opencode/claude-fable-5-1` | `openrouter/~anthropic/claude-fable-latest` | review subagents run on `opencode/claude-sonnet` |
-| `opencode/claude-opus` | Claude Opus | `opencode/claude-opus-5` | `openrouter/anthropic/claude-opus-5` | deprecated — resolves via `opencode/claude-sonnet`; review subagents run on `opencode/claude-sonnet` |
-| `opencode/claude-sonnet` | Claude Sonnet | `opencode/claude-sonnet-5` | `openrouter/anthropic/claude-sonnet-5` | — |
+| `opencode/claude-opus` | Claude Opus | `opencode/claude-opus-5-5` | `openrouter/anthropic/claude-opus-5.5` | deprecated — resolves via `opencode/claude-sonnet`; review subagents run on `opencode/claude-sonnet` |
+| `opencode/claude-sonnet` | Claude Sonnet | `opencode/claude-sonnet-5-5` | `openrouter/anthropic/claude-sonnet-5.5` | — |
 | `opencode/claude-haiku` | Claude Haiku | `opencode/claude-haiku-4-5` | `openrouter/anthropic/claude-haiku-4.5` | — |
 | `opencode/gpt-astra` | GPT Astra | `opencode/gpt-6-astra` | `openrouter/openai/gpt-6-astra` | review subagents run on `opencode/gpt-sol` |
 | `opencode/gpt-sol` | GPT Sol | `opencode/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | — |
@@ -137,7 +137,7 @@ Env vars: `OPENCODE_API_KEY`.
 | `opencode/minimax-m2.5` | MiniMax M2.5 | `opencode/minimax-m2.5` | `openrouter/minimax/minimax-m2.5` | — |
 | `opencode/gpt-5-nano` | GPT Nano | `opencode/gpt-5-nano` | `openrouter/openai/gpt-5-nano` | — |
 | `opencode/mimo-v2-pro-free` | MiMo V2 Pro | `opencode/mimo-v2-pro-free` | — | free — no API key required; deprecated — resolves via `opencode/big-pickle` |
-| `opencode/minimax-m2.5-free` | MiniMax M2.5 | `opencode/minimax-m2.5-free` | — | free — no API key required; hidden — internal subagent target, not user-selectable; deprecated — resolves via `opencode/big-pickle` |
+| `opencode/minimax-m2.5-free` | MiniMax M2.5 | `opencode/minimax-m2.5-free` | — | free — no API key required; hidden — left out of auto-select and the pickers; an explicit request still resolves; deprecated — resolves via `opencode/big-pickle` |
 
 ## Amazon Bedrock (`bedrock/`)
 
@@ -169,8 +169,8 @@ Env vars: `OPENROUTER_API_KEY`.
 
 | Slug | Display name | Resolves to | OpenRouter route | Notes |
 | ---- | ------------ | ----------- | ---------------- | ----- |
-| `openrouter/claude-opus` | Claude Opus | `openrouter/anthropic/claude-opus-5` | `openrouter/anthropic/claude-opus-5` | **preferred** (auto-select pick); review subagents run on `openrouter/claude-sonnet` |
-| `openrouter/claude-sonnet` | Claude Sonnet | `openrouter/anthropic/claude-sonnet-5` | `openrouter/anthropic/claude-sonnet-5` | — |
+| `openrouter/claude-opus` | Claude Opus | `openrouter/anthropic/claude-opus-5.5` | `openrouter/anthropic/claude-opus-5.5` | **preferred** (auto-select pick); review subagents run on `openrouter/claude-sonnet` |
+| `openrouter/claude-sonnet` | Claude Sonnet | `openrouter/anthropic/claude-sonnet-5.5` | `openrouter/anthropic/claude-sonnet-5.5` | — |
 | `openrouter/claude-haiku` | Claude Haiku | `openrouter/anthropic/claude-haiku-4.5` | `openrouter/anthropic/claude-haiku-4.5` | — |
 | `openrouter/gpt-astra` | GPT Astra | `openrouter/openai/gpt-6-astra` | `openrouter/openai/gpt-6-astra` | review subagents run on `openrouter/gpt-sol` |
 | `openrouter/gpt-sol` | GPT Sol | `openrouter/openai/gpt-6-sol` | `openrouter/openai/gpt-6-sol` | — |
@@ -200,8 +200,8 @@ Env vars: `AI_GATEWAY_API_KEY`.
 
 | Slug | Display name | Resolves to | OpenRouter route | Notes |
 | ---- | ------------ | ----------- | ---------------- | ----- |
-| `vercel/claude-opus` | Claude Opus | `vercel/anthropic/claude-opus-5` | — | **preferred** (auto-select pick); review subagents run on `vercel/claude-sonnet` |
-| `vercel/claude-sonnet` | Claude Sonnet | `vercel/anthropic/claude-sonnet-5` | — | — |
+| `vercel/claude-opus` | Claude Opus | `vercel/anthropic/claude-opus-5.5` | — | **preferred** (auto-select pick); review subagents run on `vercel/claude-sonnet` |
+| `vercel/claude-sonnet` | Claude Sonnet | `vercel/anthropic/claude-sonnet-5.5` | — | — |
 | `vercel/claude-haiku` | Claude Haiku | `vercel/anthropic/claude-haiku-4.5` | — | — |
 | `vercel/gpt-astra` | GPT Astra | `vercel/openai/gpt-6-astra` | — | review subagents run on `vercel/gpt-sol` |
 | `vercel/gpt-sol` | GPT Sol | `vercel/openai/gpt-6-sol` | — | — |

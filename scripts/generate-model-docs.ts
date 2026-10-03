@@ -21,7 +21,10 @@ function aliasNotes(alias: ModelAlias): string {
   const notes: string[] = [];
   if (alias.preferred) notes.push("**preferred** (auto-select pick)");
   if (alias.isFree) notes.push("free — no API key required");
-  if (alias.hidden) notes.push("hidden — internal subagent target, not user-selectable");
+  if (alias.hidden)
+    notes.push(
+      "hidden — left out of auto-select and the pickers; an explicit request still resolves",
+    );
   if (alias.fallback) notes.push(`deprecated — resolves via \`${alias.fallback}\``);
   if (alias.routing) notes.push(`routing entry — model id read from env (see below)`);
   if (alias.subagentModel) notes.push(`review subagents run on \`${alias.subagentModel}\``);

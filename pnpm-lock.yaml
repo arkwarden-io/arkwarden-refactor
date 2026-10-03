@@ -35,29 +35,29 @@ importers:
         specifier: ^0.5.0
         version: 0.5.0(vitest@5.0.3)
       '@infraweaver-io/attest':
-        specifier: ^0.1.6
-        version: 0.1.6(supports-color@7.2.0)
-      '@infraweaver-io/ci':
         specifier: ^0.1.7
-        version: 0.1.7
+        version: 0.1.7(supports-color@7.2.0)
+      '@infraweaver-io/ci':
+        specifier: ^0.1.8
+        version: 0.1.8
       '@infraweaver-io/core':
-        specifier: ^0.1.4
-        version: 0.1.4
-      '@infraweaver-io/crosswalk':
-        specifier: ^1.1.0
-        version: 1.1.0
-      '@infraweaver-io/models':
         specifier: ^0.1.5
         version: 0.1.5
+      '@infraweaver-io/crosswalk':
+        specifier: ^1.2.0
+        version: 1.2.0
+      '@infraweaver-io/models':
+        specifier: ^0.1.6
+        version: 0.1.6
       '@infraweaver-io/policy-spec':
-        specifier: ^1.1.0
-        version: 1.1.0
+        specifier: ^1.2.0
+        version: 1.2.0
       '@infraweaver-io/report-contract':
-        specifier: ^0.1.4
-        version: 0.1.4
+        specifier: ^0.1.5
+        version: 0.1.5
       '@infraweaver-io/sandbox':
-        specifier: ^0.1.7
-        version: 0.1.7
+        specifier: ^0.1.8
+        version: 0.1.8
       '@modelcontextprotocol/client':
         specifier: ^2.2.0
         version: 2.2.0
@@ -775,36 +775,36 @@ packages:
     peerDependencies:
       hono: ^4
 
-  '@infraweaver-io/attest@0.1.6':
-    resolution: {integrity: sha512-N/pP6sMv1XLcEEepet0XOoaY0J/a4JbhlhVlqvTTEnpQANVSUS5/tI46fJgfs3bPqvr2x4+I7oL59hrut6kzLg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/attest/0.1.6/93f68e9ec91c1cb78c1333d0d4bfca6e5b928d30}
+  '@infraweaver-io/attest@0.1.7':
+    resolution: {integrity: sha512-nRe8dm9XnerlbO3rV0kHkTht4OBeSbOTacPCz3TUg1fnkLKt1cBmfjL4Gbe5tVcIAbqrDoVila4cOc7mKOhrVQ==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/attest/0.1.7/82c04cc696d9479b24ef3f885a9ea4699b24ec8f}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/ci@0.1.7':
-    resolution: {integrity: sha512-8/SMev0ryO5t3jt33Oj6YX+ryDv7ELFYfuPZV2qRhirEA01LdnOIP1onlxNcadZ86Q5T2ri3lzqdNgbOd/QI0A==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.1.7/1ea3b8d3eb456b7bd39c6f8cda1ac342c0bfa4ad}
+  '@infraweaver-io/ci@0.1.8':
+    resolution: {integrity: sha512-m6kT5TGYGt/5FQBPjJYR6pXu1BdFqGMEhMNP4DDGWFjtenEakFfuT0KPoMkhlDQ0qkCS1xukZK9Q9lvdTVx+/A==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/ci/0.1.8/1a1b97d5276c8f7921769fda11e0ab4d1742e2d0}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/core@0.1.4':
-    resolution: {integrity: sha512-tB87lQmmJIdIpsuy6EQNgpqXpy1kF3tB2L4xWdtr7OkxLTz52mpXN6FmkzplOzGMBx62se15sgxHq7pbty1Z8w==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/core/0.1.4/95375ac28e54cdf67a8c0e73971d7225c6deaf7a}
+  '@infraweaver-io/core@0.1.5':
+    resolution: {integrity: sha512-KqutQCWxhoXxR1iqU4+X1ycNoaV902RbJFhJ3ZFM7oW2jHbR9VCOAQCR3bK1seifRewm35Esm8DZOVMpHfTKIA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/core/0.1.5/c98f5f6c6e02720d9e03d851a7a58bf35f0390ab}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/crosswalk@1.1.0':
-    resolution: {integrity: sha512-+r5KeZpbV3vedLfhzYSi4/Vh5G1SJEPLUH+QJQZdgxrtzn8D8e2kXSZqu9A2X6zMJA6YfxF+Gb4m+fDVVVRZPA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/crosswalk/1.1.0/9869f9683132eb3af4859298441663c56167ea2b}
+  '@infraweaver-io/crosswalk@1.2.0':
+    resolution: {integrity: sha512-6YRdtvecSkyQC6x/pVQ211zJ+LnzUDqlxJz7uxxuyTg6FUDOGfliHdI2t9r8MqCKcNeAdiR+93PMkr9hkldKnA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/crosswalk/1.2.0/c65d1f9c4faf46da93a5ef66774839b58322764c}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/models@0.1.5':
-    resolution: {integrity: sha512-3ticTx8kOAqP3W/yWLH3vDo2xKqqH8tya1zQpXVoshl2T4cmu9DCeYE7sNGD73PWkl1hOqdo2d1X0z5Ku7ygcg==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.1.5/277fbc53c22a4bccea1d3b0d01f562db38e3c187}
+  '@infraweaver-io/models@0.1.6':
+    resolution: {integrity: sha512-o4VOPze/C402n08dunHGmK8Gp2cb9VnZjyCbum7J4xkGTZ/WWvohXTi3mCUrJ5lHOMHU1o7bKPSY0WZuFOVf/w==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.1.6/6abef650361ea5ee8748a111e355750ddc4547c9}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/policy-spec@1.1.0':
-    resolution: {integrity: sha512-fM4UHgfWE8FE5ZGhqwb82yBvmdsdLQnPxnIyM4LDFT1/Qbq94vDuOroFPiU9gNo0P2sSBqCcg8PSWYubHy3Hcw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/policy-spec/1.1.0/bfc4cf77252a5d2623b827186c76a9d22d615a7b}
+  '@infraweaver-io/policy-spec@1.2.0':
+    resolution: {integrity: sha512-TyyVrS9coJ/keJhLSJ6bNaE46RDM/Wi0XyfQMkiCgQec67DpwVNIAZsWlt3dQtIxdCFHpSWxdmOp7xXSck5kOA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/policy-spec/1.2.0/cbcdffe17353e3e0a487f4dc1d5a57e33fdb4247}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/report-contract@0.1.4':
-    resolution: {integrity: sha512-fIsHloPpHwGE90C0gQ6w0EZODNOo+6gvrQOlRqJFNlkg231vo3Ve49pX8ExcdkAfcsCO+xbSVprTS/wrgx03zA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.1.4/2c1ef12034cfaa24163422b3ed7f0b0b9f622a1e}
+  '@infraweaver-io/report-contract@0.1.5':
+    resolution: {integrity: sha512-YKYvkPMVBfz9fxNhVbeaTf32lf2GwJqmsCtbxLREFk+VdRypaPws1TANYTM4PNLCwCjyP+PAGnPChNEST0fEBw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/report-contract/0.1.5/d49977e5e5369fe764269870b942cd3fc108c1d2}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/sandbox@0.1.7':
-    resolution: {integrity: sha512-533nf+Hk++ZeLOrJj3QAh/roxjsfObDAvekgXMiCWxHmIqS9klCKOJt6eWA0AWFV/gYvfg4E5XgfJOkvdzM37A==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.1.7/6e87a9ed932c19a6b7e9966255becdf9f210c5b5}
+  '@infraweaver-io/sandbox@0.1.8':
+    resolution: {integrity: sha512-n/hIGPz3GBTq882A66FVvN90rbbQjjdT1MkCY9zSDjO6bwkp4GiviXYhVBMNgvCxS/CgMMjMhd4Wgd5lx267lw==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/sandbox/0.1.8/93c0f7b962f22c2423fbff81b24f2763af37533b}
     engines: {node: '>=24'}
 
   '@inquirer/ansi@2.0.8':
@@ -2274,6 +2274,10 @@ packages:
 
   ip-address@10.7.2:
     resolution: {integrity: sha512-7H/2gFSIitxc0hG3nOI1glS8QLo/EHBFFLk8vEUjXY/xu0AdL8jZ9U1IzO2PUm0d2D/ofQcAifb0g6OBkt8U7w==}
+    engines: {node: '>= 12'}
+
+  ip-address@10.7.3:
+    resolution: {integrity: sha512-A1kdq/tSb5QjvKvAMgIoEvDBIgL7qaqVP/jkvSwYYRZ9iEzvPpopxp2wQfu3SuZRHtpHNxMn8Fs0bS+gf5Xmwg==}
     engines: {node: '>= 12'}
 
   ipaddr.js@1.9.1:
@@ -3916,38 +3920,38 @@ snapshots:
     dependencies:
       hono: 4.13.12
 
-  '@infraweaver-io/attest@0.1.6(supports-color@7.2.0)':
+  '@infraweaver-io/attest@0.1.7(supports-color@7.2.0)':
     dependencies:
-      '@infraweaver-io/core': 0.1.4
+      '@infraweaver-io/core': 0.1.5
       '@sigstore/bundle': 5.0.0
       '@sigstore/sign': 5.0.0(supports-color@7.2.0)
     transitivePeerDependencies:
       - kerberos
       - supports-color
 
-  '@infraweaver-io/ci@0.1.7':
+  '@infraweaver-io/ci@0.1.8':
     dependencies:
-      '@infraweaver-io/core': 0.1.4
-      '@infraweaver-io/sandbox': 0.1.7
+      '@infraweaver-io/core': 0.1.5
+      '@infraweaver-io/sandbox': 0.1.8
 
-  '@infraweaver-io/core@0.1.4':
+  '@infraweaver-io/core@0.1.5':
     dependencies:
       semver: 7.8.5
 
-  '@infraweaver-io/crosswalk@1.1.0': {}
+  '@infraweaver-io/crosswalk@1.2.0': {}
 
-  '@infraweaver-io/models@0.1.5': {}
+  '@infraweaver-io/models@0.1.6': {}
 
-  '@infraweaver-io/policy-spec@1.1.0':
+  '@infraweaver-io/policy-spec@1.2.0':
     dependencies:
-      '@infraweaver-io/crosswalk': 1.1.0
-      '@infraweaver-io/report-contract': 0.1.4
+      '@infraweaver-io/crosswalk': 1.2.0
+      '@infraweaver-io/report-contract': 0.1.5
 
-  '@infraweaver-io/report-contract@0.1.4': {}
+  '@infraweaver-io/report-contract@0.1.5': {}
 
-  '@infraweaver-io/sandbox@0.1.7':
+  '@infraweaver-io/sandbox@0.1.8':
     dependencies:
-      '@infraweaver-io/core': 0.1.4
+      '@infraweaver-io/core': 0.1.5
 
   '@inquirer/ansi@2.0.8': {}
 
@@ -5354,6 +5358,8 @@ snapshots:
 
   ip-address@10.7.2: {}
 
+  ip-address@10.7.3: {}
+
   ipaddr.js@1.9.1: {}
 
   is-fullwidth-code-point@3.0.0: {}
@@ -6002,7 +6008,7 @@ snapshots:
 
   socks@2.8.10:
     dependencies:
-      ip-address: 10.7.2
+      ip-address: 10.7.3
       smart-buffer: 4.2.0
 
   source-map-js@1.2.2: {}

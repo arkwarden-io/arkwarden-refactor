@@ -22,7 +22,7 @@ describe("subagent registration source asserts", () => {
       // …and the sonnet override is wired for the non-Bedrock/Vertex route (it's
       // conditionally spread so the bare id can't be sent to a provider that
       // would reject it — see buildAgentsJson).
-      expect(claudeSource).toMatch(/model:\s*"claude-sonnet-5"/);
+      expect(claudeSource).toMatch(/model:\s*"claude-sonnet-5-5"/);
     });
     it("imports the reviewer name constant", () => {
       expect(claudeSource).toMatch(/REVIEWER_AGENT_NAME/);

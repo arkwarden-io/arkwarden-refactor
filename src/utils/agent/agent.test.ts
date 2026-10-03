@@ -132,7 +132,7 @@ describe("resolveAgent", () => {
 describe("resolveModel", () => {
   it("INFRAWEAVER_MODEL override wins", () => {
     process.env.INFRAWEAVER_MODEL = "anthropic/claude-opus";
-    expect(resolveModel({ slug: "openai/gpt" })).toBe("anthropic/claude-opus-5");
+    expect(resolveModel({ slug: "openai/gpt" })).toBe("anthropic/claude-opus-5-5");
   });
 
   it("INFRAWEAVER_MODEL bypasses bedrock routing entirely", () => {
@@ -329,7 +329,7 @@ describe("resolveModelWithGating", () => {
       authorized: new Set(),
     });
     expect(gate.agent.name).toBe("claude");
-    expect(gate.model).toBe("anthropic/claude-opus-5");
+    expect(gate.model).toBe("anthropic/claude-opus-5-5");
     expect(gate.fallback).toBeUndefined();
     expect(gate.validate).toBe(true);
   });

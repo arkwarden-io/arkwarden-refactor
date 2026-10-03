@@ -342,7 +342,7 @@ describe("buildAgentsJson", () => {
     >;
     const reviewer = agents[REVIEWER_AGENT_NAME];
     expect(reviewer).toBeDefined();
-    expect(reviewer?.model).toBe("claude-sonnet-5");
+    expect(reviewer?.model).toBe("claude-sonnet-5-5");
     expect(reviewer?.description).toContain("Read-only");
     expect(reviewer?.prompt.length ?? 0).toBeGreaterThan(0);
   });
@@ -359,7 +359,7 @@ describe("buildAgentsJson", () => {
       string,
       { model?: string }
     >;
-    expect(direct[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5");
+    expect(direct[REVIEWER_AGENT_NAME]?.model).toBe("claude-sonnet-5-5");
   });
 });
 

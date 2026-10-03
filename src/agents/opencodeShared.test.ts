@@ -38,9 +38,9 @@ describe("autoSelectModel", () => {
   it("picks the preferred catalog hit whose credential is present", () => {
     process.env.ANTHROPIC_API_KEY = "sk-ant";
     mocks.getAuthorizedModels.mockReturnValue(
-      new Set(["anthropic/claude-opus-5", "anthropic/claude-sonnet-4-6"]),
+      new Set(["anthropic/claude-opus-5-5", "anthropic/claude-sonnet-4-6"]),
     );
-    expect(autoSelectModel()).toBe("anthropic/claude-opus-5");
+    expect(autoSelectModel()).toBe("anthropic/claude-opus-5-5");
   });
 
   // `opencode models` lists a provider's catalog whether or not the run holds
@@ -49,7 +49,7 @@ describe("autoSelectModel", () => {
   it("skips a catalog hit with no credential in favour of one we can serve", () => {
     process.env.ANTHROPIC_API_KEY = "sk-ant";
     mocks.getAuthorizedModels.mockReturnValue(new Set(["xai/grok-4.3"]));
-    expect(autoSelectModel()).toBe("anthropic/claude-opus-5");
+    expect(autoSelectModel()).toBe("anthropic/claude-opus-5-5");
   });
 
   // `opencode models` can exit 0 having printed only an alphabetical PREFIX of

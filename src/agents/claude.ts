@@ -265,7 +265,7 @@ function writePretoolGateAssets(
  * 'sonnet' | 'opus' | 'haiku') and takes precedence over what's set here —
  * we don't pass it; the per-subagent `model` field is the right default.
  *
- * The `model` is route-aware: the bare Anthropic-API id `claude-sonnet-5`
+ * The `model` is route-aware: the bare Anthropic-API id `claude-sonnet-5-5`
  * is only valid on the direct API. On Bedrock (`eu.anthropic.…`) and Vertex
  * (`@`-versioned) routes that id is rejected, and claude-code does not
  * translate per-agent model names — so on those routes we omit `model`
@@ -287,7 +287,7 @@ export function buildAgentsJson(routeAware?: { isBedrock: boolean; isVertex: boo
         "Reads only — no writes, no state-changing shell or MCP calls, no nested subagent dispatch.",
       prompt: REVIEWER_SYSTEM_PROMPT,
       // omit on non-direct-API routes so the id can't be rejected by the provider.
-      ...(inheritOrchestratorModel ? {} : { model: "claude-sonnet-5" }),
+      ...(inheritOrchestratorModel ? {} : { model: "claude-sonnet-5-5" }),
     },
   };
   return JSON.stringify(agents);
@@ -295,7 +295,7 @@ export function buildAgentsJson(routeAware?: { isBedrock: boolean; isVertex: boo
 
 // ── model helpers ─────────────────────────────────────────────────────────────
 
-// claude CLI expects bare model names (e.g. "claude-sonnet-5"), not provider-prefixed specifiers
+// claude CLI expects bare model names (e.g. "claude-sonnet-5-5"), not provider-prefixed specifiers
 export function stripProviderPrefix(specifier: string): string {
   const slashIndex = specifier.indexOf("/");
   return slashIndex > 0 ? specifier.slice(slashIndex + 1) : specifier;
