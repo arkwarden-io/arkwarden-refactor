@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.8](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.7...v0.3.8) (2026-10-03)
+
+
+### Features
+
+* added azure and gcp test cases + fixes ([4cc7a95](https://github.com/infraweaver-io/infraweaver-action/commit/4cc7a9592905437eb34c9069a852a74795f0ec3b))
+* async terraform tooling, module findings on the call, safer refactor runs ([f5b21bb](https://github.com/infraweaver-io/infraweaver-action/commit/f5b21bb9f77132fdbf412b4d86fbde62fae8e31c))
+* **consolidation:** enhance module call handling in consolidation groups ([4e38e93](https://github.com/infraweaver-io/infraweaver-action/commit/4e38e938a24b33cd15597a95e7d96437fffd687a))
+* opt-in betterleaks secret scan, checkov severity table, refactor proof fixes ([bb955d5](https://github.com/infraweaver-io/infraweaver-action/commit/bb955d55b4e13992a5846dc55cdd5cbebe123c05))
+* **review:** limit inline review comments and name renames without moved ([#47](https://github.com/infraweaver-io/infraweaver-action/issues/47)) ([cecf6aa](https://github.com/infraweaver-io/infraweaver-action/commit/cecf6aa8e67515df428503892ffdeeba4688d303))
+* **terraform:** implement tree layout for variable file mapping and root module resolution ([58b46b3](https://github.com/infraweaver-io/infraweaver-action/commit/58b46b32e8af8fd504e04bb320db95c329c6f2af))
+
+
+### Bug Fixes
+
+* recommend the [@v0](https://github.com/v0).3 release float in the PR-gate workflow snippet ([9e9443e](https://github.com/infraweaver-io/infraweaver-action/commit/9e9443e5b370df039013a5a0bfc3ff22a13079f5))
+* refactor substitution evaluation and enhance opaque module change handling ([4ac1dbb](https://github.com/infraweaver-io/infraweaver-action/commit/4ac1dbb46034d1ea15f4b63ad9007bb4685411ab))
+* **refactor:** prove values everywhere, one PR per change, stop on inherited errors ([91de1c7](https://github.com/infraweaver-io/infraweaver-action/commit/91de1c70a231cc397af98470c831205c25359f0f))
+* **terraform:** close three refactor-proof gaps found by mutation testing ([#48](https://github.com/infraweaver-io/infraweaver-action/issues/48)) ([c5f7f1c](https://github.com/infraweaver-io/infraweaver-action/commit/c5f7f1cb0693c2b56d5545859ebafd11fcc2de48))
+
 ## [0.3.7](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.6...v0.3.7) (2026-10-01)
 
 
