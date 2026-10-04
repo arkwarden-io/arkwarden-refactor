@@ -21,14 +21,21 @@ name: Supply chain
 #               Report-only, on a schedule, with the findings in the job summary.
 #
 # WHY TRIVY. It is already the repo's scanner: pinned in the Dockerfile ARG, in
-# test.yml's eval-scan job, and in the Cloud's security-scan.yml. Adding OSV as
+# eval-scan.yml, and in the Cloud's security-scan.yml. Adding OSV as
 # a second tool would mean a second pin to hand-maintain (Dependabot updates
 # `uses:` refs, never `with:` inputs) for a strictly overlapping database.
 #
 # LICENSING: Trivy is Apache-2.0, internal CI only, never bundled into what we ship.
 
 on:
+  # the PR gate can only change when the lockfile does (it fails on a package
+  # the branch ADDS); the backlog is the daily inventory's job
   pull_request:
+    paths:
+      - "pnpm-lock.yaml"
+      - "package.json"
+      - "scripts/dep-cve-gate.ts"
+      - ".github/workflows/supply-chain.yml"
   schedule:
     # 07:15 UTC daily. Offset from the top of the hour on purpose: Actions
     # schedules queue hardest at :00, and this job has no deadline.
@@ -54,7 +61,7 @@ env:
 jobs:
   pr-gate:
     name: No new vulnerable dependencies
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -1,0 +1,71 @@
+name: Workflow lint
+
+# Pull requests that change a workflow or the action definition only, and on demand.
+on:
+  pull_request:
+    paths:
+      - ".github/**"
+      - "action.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Mechanically enforce the SHA-pinning discipline the workflows follow by
+  # hand: pinact validates every third-party `uses:` is pinned to a full commit
+  # SHA (skip_push+fix:false = check-only; it never commits).
+  pinact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: suzuki-shunsuke/pinact-action@896d595f299e71d65b9d28349d6956abe144390a # v3.0.0
+        with:
+          skip_push: "true"
+          fix: "false"
+          # the SHA is the pin; the `# vX.Y.Z` comment is what a reviewer reads.
+          # verify makes the comment match the SHA, so a bumped hash under a
+          # stale label (or a label under a hash it never tagged) fails here.
+          verify: "true"
+
+  # Static analysis of the workflows themselves. pinact proves every `uses:` is
+  # SHA-pinned; zizmor covers the rest of the Actions threat model that pinning
+  # does not — overbroad `permissions:`, template injection via untrusted
+  # `github.*` interpolation, credential persistence, `pull_request_target`
+  # misuse (this repo has one, in cla.yml).
+  #
+  # GATING, and it always was — this comment used to claim "report-only on first
+  # landing". It never was: `advanced-security: false` SKIPS the SARIF upload
+  # (its `if:` requires 'true'), and the action ends in `exit "${exitcode}"`,
+  # propagating zizmor's exit 13 on findings. The job failed on every finding
+  # while reading as advisory, and `security-events: write` was granted for an
+  # upload that never happened.
+  #
+  # The baseline has now been read (2026-08-24): every finding in both repos was
+  # one rule — `unpinned-tools` on setup-trivy — and a false positive. See
+  # .github/zizmor.yml for the justification and the scoping.
+  #
+  # `annotations: true` puts findings on the PR diff, where the person who can
+  # fix them is looking. It is mutually exclusive with `advanced-security`, and
+  # needs no `security-events` permission — so that write scope is gone.
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@70fb788f84895a7701f5643d103d587e460b5c99 # v0.6.3
+        with:
+          advanced-security: false
+          annotations: true
+          persona: regular

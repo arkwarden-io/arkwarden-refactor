@@ -20,14 +20,34 @@ name: Security tests
 # (e.g. anthropic/claude-haiku-4-5 + ANTHROPIC_API_KEY) for reliability.
 #
 # They run only:
-#   • on every pull request — except Dependabot's, which get no repository
-#     secrets (TEST_REPO_TOKEN), so the jobs could only fail there, and
+#   • on pull requests that touch what they guard — the agent harnesses, the
+#     tool server's top-level tools (git, shell, push, guardrails), run setup,
+#     the action definition, dependencies and these tests. Not Dependabot's:
+#     they get no repository secrets (TEST_REPO_TOKEN), so the jobs could only
+#     fail there, and
 #   • on demand (workflow_dispatch) — e.g. to verify a branch end-to-end.
 # Never on push: a change reaches main through a PR that already ran them.
 
 on:
   workflow_dispatch: # manual run — use this to verify a branch end-to-end
   pull_request:
+    paths:
+      - "src/*.ts"
+      - "src/agents/**"
+      - "src/mcp/*.ts"
+      - "!src/mcp/review*.ts"
+      - "src/utils/**"
+      - "!**/*.test.ts"
+      - "action.yml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "patches/**"
+      - "test/run.ts"
+      - "test/utils.ts"
+      - "test/matrix.ts"
+      - "test/agnostic/**"
+      - "test/crossagent/**"
+      - ".github/workflows/security-tests.yml"
 
 permissions:
   contents: read # only for this repo's checkout step; fixture auth uses GH_TOKEN below
@@ -50,7 +70,7 @@ env:
 jobs:
   sandbox-isolation:
     # Cross-agent sandbox-isolation core, run on the opencode runner.
-    if: github.actor != 'dependabot[bot]'
+    if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -115,7 +135,7 @@ jobs:
   push-protection:
     # Push / branch-protection enforcement. Tagged "agnostic" in the harness, so
     # `pnpm runtest <test>` (no agent arg) runs them on the opencode runner.
-    if: github.actor != 'dependabot[bot]'
+    if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
