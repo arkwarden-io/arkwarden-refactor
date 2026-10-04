@@ -197,6 +197,24 @@ describe("computeScanDelta — base/head pairs", () => {
     });
   });
 
+  it("a resource replaced by one of another type is not a rename", () => {
+    // a `moved` block cannot change a resource's type, so no block could pair these
+    const base = { "main.tf": 'resource "aws_launch_configuration" "ecs" {\n}\n' };
+    const head = { "main.tf": 'resource "aws_launch_template" "ecs" {\n}\n' };
+    expect(
+      delta({
+        base,
+        head,
+        baseConcerns: [concern("main.tf", 1)],
+        headConcerns: [concern("main.tf", 1)],
+      }),
+    ).toEqual({
+      introduced: ["main.tf:1 aws_launch_template.ecs"],
+      resolved: ["main.tf:1 aws_launch_configuration.ecs"],
+      unchanged: [],
+    });
+  });
+
   it("a genuinely new resource beside a fixed one that still exists is not labelled", () => {
     const base = { "main.tf": bucket("logs") };
     const head = { "main.tf": bucket("logs") + bucket("audit") };

@@ -298,6 +298,8 @@ function markPossibleRenames(
       (r) =>
         !used.has(r) &&
         ruleKey(r.concern) === ruleKey(finding.concern) &&
+        // a `moved` block cannot change a resource's type
+        typeOf(r.address as string) === typeOf(finding.address as string) &&
         // renamed in place, or moved elsewhere under its own name
         (dirOf(r.concern.location.file) === dir) !== (r.address === finding.address),
     );
@@ -306,6 +308,11 @@ function markPossibleRenames(
     finding.possiblyPreexisting = true;
     finding.renamedFrom = { address: match.address as string, file: match.concern.location.file };
   }
+}
+
+/** `aws_s3_bucket.logs` → `aws_s3_bucket`, `data.aws_iam_policy_document.x` → `data.aws_iam_policy_document`. */
+function typeOf(address: string): string {
+  return address.slice(0, address.lastIndexOf("."));
 }
 
 /** One resource that looks renamed (or moved to another directory) without a
