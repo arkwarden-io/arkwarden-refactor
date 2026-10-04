@@ -398,6 +398,9 @@ export interface ConcernGroup {
   /** stable id — the remediation branch/PR key (`remediate/<id>`). Derived from
    * the file (by-file grouping) or the rule (by-rule grouping). */
   id: string;
+  /** the branch its fix is pushed to: `remediate/<id>`, plus `--<base>` when the
+   * PR targets a branch other than the repository default. */
+  branch?: string;
   /** the group's primary file (by-file) or a human label like "3 files"
    * (by-rule); `files` carries the full list for by-rule groups. */
   file: string;

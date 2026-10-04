@@ -10,6 +10,7 @@ import {
   isRemediationBranch,
   ListRemediationPrsTool,
   nextSelfHealLabel,
+  remediationBranchSuffix,
   selfHealAttempts,
 } from "#app/mcp/staleFix";
 
@@ -27,6 +28,25 @@ describe("isRemediationBranch / groupIdFromBranch", () => {
     expect(groupIdFromBranch("remediate/batch-deadbeef")).toBe("batch-deadbeef");
     expect(groupIdFromBranch("infraweaver/generate-s3")).toBeNull();
     expect(groupIdFromBranch("main")).toBeNull();
+  });
+
+  it("reads the group id through a base-branch suffix", () => {
+    expect(groupIdFromBranch("remediate/9f556fdf108a--release-2.x")).toBe("9f556fdf108a");
+    expect(groupIdFromBranch("remediate/batch-deadbeef--rf-case-59")).toBe("batch-deadbeef");
+  });
+});
+
+describe("remediationBranchSuffix", () => {
+  it("adds nothing for the default branch, so open PRs keep their names", () => {
+    expect(remediationBranchSuffix("main", "main")).toBe("");
+    expect(remediationBranchSuffix(undefined, "main")).toBe("");
+    // no default to compare against (a local session): plain names
+    expect(remediationBranchSuffix("release/2.x", undefined)).toBe("");
+  });
+
+  it("names another base, made safe for a ref", () => {
+    expect(remediationBranchSuffix("release/2.x", "main")).toBe("--release-2.x");
+    expect(remediationBranchSuffix("rf/case-59", "main")).toBe("--rf-case-59");
   });
 });
 

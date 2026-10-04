@@ -21,9 +21,9 @@ function concern(overrides: Partial<Concern> = {}): Concern {
   };
 }
 
-// A bare toolState bag is all the builder touches on ctx.
-function fakeCtx(): LocalToolContext {
-  return { toolState: {} } as unknown as LocalToolContext;
+// A bare toolState bag, plus what names the remediation branch.
+function fakeCtx(over: Partial<LocalToolContext> = {}): LocalToolContext {
+  return { toolState: {}, payload: {}, ...over } as unknown as LocalToolContext;
 }
 
 function withTmpCwd(fn: (cwd: string) => void): void {
@@ -150,6 +150,36 @@ describe("buildConcernResult", () => {
       expect(result.bySeverity).toEqual({ high: 2, low: 1 });
       // one group per file (a.tf, b.tf)
       expect(result.groups).toHaveLength(2);
+    });
+  });
+
+  it("names each group's branch for the base its PR targets", () => {
+    // the same single-file fix aimed at two bases named one branch, and the
+    // second run improvised `remediate/<id>-6` / `infraweaver/remediate-<id>`
+    withTmpCwd((cwd) => {
+      const raw = [
+        concern({ id: "1", severity: "low", location: { file: "a.tf", line: 1 } }),
+        concern({ id: "2", severity: "low", location: { file: "b.tf", line: 1 } }),
+      ];
+      const run = (over: Partial<LocalToolContext>) =>
+        buildConcernResult(fakeCtx(over), raw, {
+          cwd,
+          minRank: SEVERITY_RANK.low,
+          grouping: "file",
+          autonomyThreshold: "high",
+        });
+      const repo = { data: { default_branch: "main" } };
+      const onDefault = run({ repo });
+      const onRelease = run({
+        repo,
+        toolState: { initialHead: { kind: "branch", name: "release/2.x" } },
+      } as Partial<LocalToolContext>);
+      const id = onDefault.groups[0]?.id;
+      expect(onDefault.groups[0]?.branch).toBe(`remediate/${id}`);
+      expect(onRelease.groups[0]?.branch).toBe(`remediate/${id}--release-2.x`);
+      expect(onRelease.batchPlan.batch_branch).toMatch(
+        /^remediate\/batch-[0-9a-f]{12}--release-2\.x$/,
+      );
     });
   });
 });

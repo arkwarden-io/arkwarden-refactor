@@ -1,4 +1,5 @@
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { remediationBranchSuffix } from "#app/mcp/staleFix";
 import {
   capSeededConcerns,
   type PrioritySignals,
@@ -62,6 +63,18 @@ export function annotateConcerns(
       .filter(inScope)
       .filter((c) => SEVERITY_RANK[c.severity] >= opts.minRank),
     opts.cwd,
+  );
+}
+
+/** The branch this run's PRs target, as `create_pull_request` resolves it: the
+ *  `base_branch` input, else the branch the run started on, else the default. */
+function remediationBaseOf(ctx: LocalToolContext): string | undefined {
+  const head = ctx.toolState.initialHead;
+  return (
+    ctx.payload.baseBranch?.trim() ||
+    (head?.kind === "branch" ? head.name : undefined) ||
+    ctx.repo?.data.default_branch?.trim() ||
+    undefined
   );
 }
 
@@ -141,10 +154,17 @@ export function buildConcernResult(
     active,
     opts.autonomyThreshold,
   );
-  const groups = opts.priority
-    ? prioritizeGroups(annotatedGroups, active, opts.priority)
-    : annotatedGroups;
-  const batchPlan = planBatches(groups);
+  const suffix = remediationBranchSuffix(
+    remediationBaseOf(ctx),
+    ctx.repo?.data.default_branch?.trim() || undefined,
+  );
+  const groups = (
+    opts.priority ? prioritizeGroups(annotatedGroups, active, opts.priority) : annotatedGroups
+  ).map((g) => ({ ...g, branch: `remediate/${g.id}${suffix}` }));
+  const planned = planBatches(groups);
+  const batchPlan = planned.batch_branch
+    ? { ...planned, batch_branch: `${planned.batch_branch}${suffix}` }
+    : planned;
 
   const bySeverity: Record<string, number> = {};
   for (const c of active) bySeverity[c.severity] = (bySeverity[c.severity] ?? 0) + 1;

@@ -111,6 +111,8 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       // blocked_destructive informationally with push_will_block: false.
       allowReplace: undefined,
       allowMajorUpgrade: undefined,
+      // no PR surface, so remediation branches keep their plain names
+      baseBranch: undefined,
       moduleCatalogue: options.moduleCatalogue,
       toolsEnabled: parseToolSelection(options.toolsEnabled),
       // no allowed_paths input on the local server, so the one writing tool

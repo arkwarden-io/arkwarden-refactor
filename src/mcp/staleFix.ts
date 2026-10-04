@@ -38,9 +38,28 @@ export function isRemediationBranch(branch: string): boolean {
 }
 
 /** the `<group-id>` of a `remediate/<group-id>` branch (the scan group id that
- * keys the fix), or null for a generation branch / non-remediation branch. */
+ * keys the fix), or null for a generation branch / non-remediation branch. A
+ * `--<base>` suffix (see [[remediationBranchSuffix]]) is not part of the id. */
 export function groupIdFromBranch(branch: string): string | null {
-  return branch.match(/^remediate\/(.+)$/)?.[1] ?? null;
+  return branch.match(/^remediate\/(.+?)(?:--.+)?$/)?.[1] ?? null;
+}
+
+/**
+ * What a remediation branch name carries after its group id: nothing when the
+ * PR targets the repository default branch, `--<base>` otherwise.
+ *
+ * The group id is a hash of the file (or rule) alone, so the same fix aimed at
+ * two base branches — or at two repos whose roots are both `main.tf` — named
+ * the same branch, and a run that found it taken improvised another name the
+ * refresh and concurrency tools could not see. A default-branch fix keeps the
+ * plain name, so the PRs already open under it are still found and refreshed.
+ */
+export function remediationBranchSuffix(
+  base: string | undefined,
+  defaultBranch: string | undefined,
+): string {
+  if (!base || !defaultBranch || base === defaultBranch) return "";
+  return `--${base.replace(/[^A-Za-z0-9._-]+/g, "-")}`;
 }
 
 /** core matcher: a NON-EMPTY identity string (a GitHub login or a git author

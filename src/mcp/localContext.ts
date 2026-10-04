@@ -62,6 +62,8 @@ export interface LocalToolContext {
     // the local stdio MCP server too, so a CLI/IDE session benefits from a
     // committed `.infraweaver.fix-library.json`.
     | "fixMemory"
+    // the PR base a remediation branch is named for (see remediationBranchSuffix)
+    | "baseBranch"
   >;
   toolState: ToolState;
   tmpdir: string;
@@ -72,4 +74,8 @@ export interface LocalToolContext {
    * bundle's PROVENANCE block — recording WHO produced the evidence, not
    * just what was found. */
   resolvedModel?: string | undefined;
+  /** the repository, for its default branch. The Action's full `ToolContext`
+   * carries it; a local session has none, so its remediation branches keep the
+   * plain `remediate/<id>` name. */
+  repo?: { data: { default_branch?: string | null } } | undefined;
 }
