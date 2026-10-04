@@ -17,7 +17,7 @@ import { log } from "#app/utils/log";
 
 export const ShellParams = type({
   command: "string",
-  description: "string",
+  "description?": "string",
   "timeout?": type.number.describe(
     "Timeout in MILLISECONDS (not seconds). Default 30000 (30s), max 120000 (2m). e.g. timeout: 180000 for 3 minutes; timeout: 180 means 180ms and will kill the process almost immediately.",
   ),
@@ -455,7 +455,7 @@ export function ShellTool(ctx: ToolContext) {
   return tool({
     name: "shell",
     timeoutMs: 120_000,
-    description: `Execute shell commands securely. Environment is filtered to remove API keys and secrets.
+    description: `Execute shell commands securely. Environment is filtered to remove API keys and secrets. NOT for git: any command running \`git\` is refused here — use the git tool (and push_branch / git_fetch).
 
 Example: \`shell({ command: "pnpm test", description: "run the test suite" })\`.
 

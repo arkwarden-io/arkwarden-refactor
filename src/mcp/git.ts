@@ -936,10 +936,52 @@ const subcommandPattern = regex("^[a-z][a-z0-9-]*$");
 
 // exported so the security tests validate against the REAL schema rather than a
 // second copy of the pattern that could drift from it.
+// a whole command line in `command` (`git checkout -b fix`), the way the shell
+// tool takes one. Its subcommand is held to the same pattern once split.
+const commandLinePattern = regex("^git\\s+[a-z][a-z0-9-]*(?:\\s.*)?$");
+
 export const Git = type({
-  command: type(subcommandPattern).describe("Git command (e.g., 'status', 'log', 'diff')"),
+  command: type(subcommandPattern)
+    .or(type(commandLinePattern))
+    .describe("Git command (e.g., 'status', 'log', 'diff')")
+    .optional(),
   args: type.string.array().describe("Additional arguments for the git command").optional(),
 });
+
+/** a command line split into words, honouring single and double quotes. */
+function splitWords(line: string): string[] {
+  return [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
+}
+
+/**
+ * The subcommand and arguments of a call, however the model wrote it: the
+ * subcommand alone (the documented form), a whole `git …` command line, or the
+ * subcommand as the first of `args`. Models wrote the other two often enough
+ * to cost a turn per run, and each is unambiguous. The subcommand is checked
+ * against the same pattern the schema uses, so a flag (`-c`, `-C`,
+ * `--exec-path`) can no more arrive through `args[0]` or a command line than
+ * through `command`.
+ */
+export function normalizeGitCall(params: {
+  command?: string | undefined;
+  args?: string[] | undefined;
+}): {
+  command: string;
+  args: string[];
+} {
+  let words: string[];
+  if (params.command === undefined) words = [...(params.args ?? [])];
+  else if (/^git\s/.test(params.command))
+    words = [...splitWords(params.command).slice(1), ...(params.args ?? [])];
+  else return { command: params.command, args: params.args ?? [] };
+  const [command, ...args] = words[0] === "git" ? words.slice(1) : words;
+  if (command === undefined || !/^[a-z][a-z0-9-]*$/.test(command)) {
+    throw new Error(
+      `command must be a Git subcommand such as 'status' or 'checkout' (was "${command ?? ""}")`,
+    );
+  }
+  return { command, args };
+}
 
 export function GitTool(ctx: GitToolContext) {
   return tool({
@@ -958,8 +1000,7 @@ export function GitTool(ctx: GitToolContext) {
       "git pull is not available — use git_fetch then this tool with command 'merge'.",
     parameters: Git,
     execute: execute(async (params) => {
-      const command = params.command;
-      const args = params.args ?? [];
+      const { command, args } = normalizeGitCall(params);
 
       // guard: {command:"status",args:["status"]} → `git status status`, where
       // git silently treats args[0] as a pathspec. when nothing matches the

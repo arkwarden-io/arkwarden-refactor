@@ -9,6 +9,7 @@ import {
   GitTool,
   NOSHELL_BLOCKED_ARGS,
   NOSHELL_BLOCKED_SUBCOMMANDS,
+  normalizeGitCall,
   PushBranchTool,
   PushTagsTool,
   rejectIfLeadingDash,
@@ -1406,5 +1407,42 @@ describe("non-committing modes block the authenticated write tools (upstream #10
     const t = PushTagsTool(makeCtx({ push: "enabled" }));
     const result = await runTool(t, { tag: "v1.0.1", force: false });
     expect(result.isError).toBeUndefined();
+  });
+});
+
+describe("normalizeGitCall", () => {
+  it("passes the documented form through unchanged", () => {
+    expect(normalizeGitCall({ command: "status" })).toEqual({ command: "status", args: [] });
+    expect(normalizeGitCall({ command: "log", args: ["-n", "5"] })).toEqual({
+      command: "log",
+      args: ["-n", "5"],
+    });
+  });
+
+  it("splits a whole command line, quotes included", () => {
+    expect(normalizeGitCall({ command: "git checkout -b remediate/abc" })).toEqual({
+      command: "checkout",
+      args: ["-b", "remediate/abc"],
+    });
+    expect(normalizeGitCall({ command: 'git commit -m "fix: tls 1.2"' })).toEqual({
+      command: "commit",
+      args: ["-m", "fix: tls 1.2"],
+    });
+  });
+
+  it("takes the subcommand from args when command is missing", () => {
+    expect(normalizeGitCall({ args: ["checkout", "-b", "remediate/abc"] })).toEqual({
+      command: "checkout",
+      args: ["-b", "remediate/abc"],
+    });
+    expect(normalizeGitCall({ args: ["git", "status"] })).toEqual({ command: "status", args: [] });
+  });
+
+  it("refuses a flag or nothing where the subcommand belongs", () => {
+    expect(() => normalizeGitCall({ args: ["-c", "alias.x=!evil", "x"] })).toThrow(
+      /Git subcommand/,
+    );
+    expect(() => normalizeGitCall({ args: [] })).toThrow(/Git subcommand/);
+    expect(() => normalizeGitCall({})).toThrow(/Git subcommand/);
   });
 });

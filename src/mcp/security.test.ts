@@ -57,7 +57,8 @@ vi.mock("@infraweaver-io/sandbox/shell", async (importOriginal) => {
 type ShellPermission = "disabled" | "restricted" | "enabled";
 
 type ValidateGitParams = {
-  command: string;
+  /** absent: the call names its subcommand as the first of `args` */
+  command?: string;
   args: string[];
   shellPermission: ShellPermission;
 };
@@ -86,14 +87,18 @@ async function validateGitCommand(params: ValidateGitParams): Promise<string | n
   // `execute` is ever reached, so run the ACTUAL exported schema. Only the
   // human-readable label is composed here; the accept/reject decision is the
   // schema's.
-  const parsed = Git({ command: params.command, args: params.args });
+  const call =
+    params.command === undefined
+      ? { args: params.args }
+      : { command: params.command, args: params.args };
+  const parsed = Git(call);
   if (parsed instanceof type.errors) {
     return `command must be Git subcommand (was "${params.command}"): ${parsed.summary}`;
   }
 
   const tool = GitTool(makeGitCtx(params.shellPermission));
   const result = (await (tool.execute as (p: unknown, c: unknown) => Promise<unknown>)(
-    { command: params.command, args: params.args },
+    call,
     {} as Parameters<NonNullable<typeof tool.execute>>[1],
   )) as { content: [{ text: string }]; isError?: boolean };
   /* cast: FastMCP execute returns a union of content shapes; this tool always
@@ -159,6 +164,32 @@ describe("git tool security - subcommand regex validation", () => {
         shellPermission: "disabled",
       });
       expect(error).toContain("Git subcommand");
+    }
+  });
+
+  it("blocks a flag given as the first of args, with no command", async () => {
+    for (const flag of ["-c", "-C", "--exec-path=/malicious", "--config-env"]) {
+      await expectRefused(
+        { args: [flag, "alias.x=!evil-command", "x"], shellPermission: "enabled" },
+        "Git subcommand",
+      );
+      await expectRefused(
+        { args: ["git", flag, "alias.x=!evil-command", "x"], shellPermission: "enabled" },
+        "Git subcommand",
+      );
+    }
+  });
+
+  it("blocks a flag behind a whole command line", async () => {
+    for (const line of [
+      "git -c alias.x=!evil-command x",
+      "git -C /tmp init",
+      "git --exec-path=/x status",
+    ]) {
+      await expectRefused(
+        { command: line, args: [], shellPermission: "enabled" },
+        "Git subcommand",
+      );
     }
   });
 
