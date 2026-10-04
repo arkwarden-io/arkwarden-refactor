@@ -137,6 +137,7 @@ export const Inputs = type({
   // org-repo | author | third-party). Structured scope, not prompt text — see
   // parseRefactorSource / withRefactorSource. Gates the behaviour-altering b.4.
   "refactor_source?": type.string.or("undefined"),
+  "refactor_examples?": type.string.or("undefined"),
   "review_instructions?": type.string.or("undefined"),
   "fp_filtering_instructions?": type.string.or("undefined"),
   "remediation_instructions?": type.string.or("undefined"),
@@ -237,6 +238,7 @@ function resolveNonPromptInputs() {
     registry_token: core.getInput("registry_token") || undefined,
     registry_host: core.getInput("registry_host") || undefined,
     refactor_source: core.getInput("refactor_source") || undefined,
+    refactor_examples: core.getInput("refactor_examples") || undefined,
     review_instructions: core.getInput("review_instructions") || undefined,
     fp_filtering_instructions: core.getInput("fp_filtering_instructions") || undefined,
     remediation_instructions: core.getInput("remediation_instructions") || undefined,
@@ -690,6 +692,8 @@ export function resolvePayload(
     // Refactor mode for the b.4 consent gate. undefined → auto. Action-input/
     // trusted-dispatch only (not the untrusted repo file).
     refactorSource,
+    // opt in to refactoring `examples/` roots, which Refactor leaves alone by default
+    refactorExamples: parseBooleanInput(inputs.refactor_examples),
     // a `@infraweaver fix …` command parsed from the triggering comment
     // body (the raw prompt), scoping the run to a specific concern/severity/file.
     // null when the prompt isn't a recognised command.

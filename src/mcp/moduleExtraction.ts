@@ -42,6 +42,7 @@ import {
   readFetchedGitModules,
   readFetchedRegistryModuleDirs,
 } from "#app/mcp/terraform/refactor/workspace";
+import { isExamplePath, libraryRepoReason, reportOnly } from "#app/mcp/terraform/refactorScope";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
@@ -915,7 +916,8 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
         cwd,
         ctx.payload.moduleCatalogue,
         ctx.toolState.orgModuleHcl,
-      );
+      ).filter((c) => ctx.payload.refactorExamples || !isExamplePath(c.cluster.file));
+      const library = libraryRepoReason(cwd);
       const matched = candidates.filter((c) => c.candidates.length > 0);
       // Record every candidate's reason, keyed by source, for create_pull_request:
       // when a refactor PR's diff adopts one of these modules and the agent left
@@ -943,6 +945,7 @@ export function ModuleExtractionCandidatesTool(ctx: LocalToolContext) {
             : ""),
       );
       return toolOk({
+        ...reportOnly(library),
         cluster_count: candidates.length,
         matched_count: matched.length,
         candidates,

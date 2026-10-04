@@ -2,6 +2,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { findNormalizationCandidates } from "#app/mcp/terraform/normalization";
+import { isExamplePath, libraryRepoReason, reportOnly } from "#app/mcp/terraform/refactorScope";
 import { log } from "#app/utils/cli";
 
 // --- the tool ----------------------------------------------------------------
@@ -28,12 +29,15 @@ export function NormalizationCandidatesTool(ctx: LocalToolContext) {
     parameters: NormalizationCandidatesParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      const files = findNormalizationCandidates(cwd);
+      const files = findNormalizationCandidates(cwd).filter(
+        (f) => ctx.payload.refactorExamples || !isExamplePath(f.file),
+      );
       const total = files.reduce((n, f) => n + f.count, 0);
       log.info(
         `» terraform_normalization_candidates: ${total} site(s) across ${files.length} file(s)`,
       );
       return toolOk({
+        ...reportOnly(libraryRepoReason(cwd)),
         file_count: files.length,
         total,
         files,

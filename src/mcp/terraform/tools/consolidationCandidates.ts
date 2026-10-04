@@ -3,6 +3,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { findConsolidationGroups } from "#app/mcp/terraform/consolidation";
 import { readWorkingTree } from "#app/mcp/terraform/refactor/workspace";
+import { isExamplePath } from "#app/mcp/terraform/refactorScope";
 import { log } from "#app/utils/cli";
 
 const ConsolidationCandidatesParams = type({});
@@ -37,7 +38,10 @@ export function ConsolidationCandidatesTool(ctx: LocalToolContext) {
     parameters: ConsolidationCandidatesParams,
     execute: execute(async () => {
       const cwd = ctx.payload.cwd ?? process.cwd();
-      const result = findConsolidationGroups(readWorkingTree(cwd));
+      const tree = readWorkingTree(cwd);
+      const result = findConsolidationGroups(
+        ctx.payload.refactorExamples ? tree : tree.filter((f) => !isExamplePath(f.path)),
+      );
       log.info(
         `» terraform_consolidation_candidates: ${result.groups.length} group(s), ` +
           `${result.near_groups.length} near-group(s), ${result.declined_groups.length} declined`,

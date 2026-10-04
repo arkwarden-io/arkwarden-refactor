@@ -113,6 +113,7 @@ export function buildLocalContext(options: LocalMcpOptions): LocalToolContext {
       allowMajorUpgrade: undefined,
       // no PR surface, so remediation branches keep their plain names
       baseBranch: undefined,
+      refactorExamples: false,
       moduleCatalogue: options.moduleCatalogue,
       toolsEnabled: parseToolSelection(options.toolsEnabled),
       // no allowed_paths input on the local server, so the one writing tool
