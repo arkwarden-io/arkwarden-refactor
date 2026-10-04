@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.11](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.10...v0.3.11) (2026-10-04)
+
+
+### Features
+
+* **terraform:** leave examples and reusable-module repos alone in Refactor ([#58](https://github.com/infraweaver-io/infraweaver-action/issues/58)) ([aed1839](https://github.com/infraweaver-io/infraweaver-action/commit/aed1839fa6cc28cc4f9ed11d173caa4d13891c90))
+* **terraform:** report a credential written into the configuration ([#54](https://github.com/infraweaver-io/infraweaver-action/issues/54)) ([3a0560f](https://github.com/infraweaver-io/infraweaver-action/commit/3a0560f018dfad806cff08ce79394bd702fc6afe))
+
+
+### Bug Fixes
+
+* **agents:** count cache reads at their price against the token quota ([#55](https://github.com/infraweaver-io/infraweaver-action/issues/55)) ([90fc789](https://github.com/infraweaver-io/infraweaver-action/commit/90fc789e1d9b31d67919c49f82fe08a12031e6d1))
+* **mcp:** accept the git call forms models write, still refusing flags ([#57](https://github.com/infraweaver-io/infraweaver-action/issues/57)) ([fc119f5](https://github.com/infraweaver-io/infraweaver-action/commit/fc119f5eb61852438ecd9349528a39c7fd0bcb22))
+* **terraform:** name a remediation branch for the base its PR targets ([#56](https://github.com/infraweaver-io/infraweaver-action/issues/56)) ([689adf5](https://github.com/infraweaver-io/infraweaver-action/commit/689adf5148650c9fbfc3709e941641ad2607d6c1))
+
 ## [0.3.10](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.9...v0.3.10) (2026-10-04)
 
 
