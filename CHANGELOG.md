@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.10](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.9...v0.3.10) (2026-10-04)
+
+
+### Bug Fixes
+
+* **review:** post no progress comment after the review is submitted ([#52](https://github.com/infraweaver-io/infraweaver-action/issues/52)) ([25e28e7](https://github.com/infraweaver-io/infraweaver-action/commit/25e28e725aff66777941c925f9f72112a2d5283a))
+
 ## [0.3.9](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.8...v0.3.9) (2026-10-04)
 
 
