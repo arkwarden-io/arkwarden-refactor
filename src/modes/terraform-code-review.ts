@@ -42,6 +42,7 @@ This mode reviews the **Terraform** in a human PR and submits ONE review. It is 
    - **module & interface hygiene** — a variable losing its validation or its secure default, a sensitive output not marked \`sensitive\`.
    - **correctness** — would this pass \`terraform validate\`? deprecated arguments, wrong types, \`count\`/\`for_each\` index churn.
    Do NOT re-raise as a judgement anything an introduced finding already covers, and do not comment on pre-existing code the PR did not touch.
+   When one judgement applies at several sites (the same constraint loosened in every root, the same block missing from each copy), post it ONCE, on the first site, and name the other \`file:line\` sites in that comment — never the same point once per file.
 
    If the Terraform change is **genuinely trivial** (a comment/whitespace-only edit, a tag value, a description string) AND there are no introduced findings, skip the lenses and submit a \`> ✅ No new issues found.\` review.
 
