@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.9](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.8...v0.3.9) (2026-10-04)
+
+
+### Bug Fixes
+
+* **review:** never pair a resource with one of another type as a rename ([#49](https://github.com/infraweaver-io/infraweaver-action/issues/49)) ([6bffd39](https://github.com/infraweaver-io/infraweaver-action/commit/6bffd39546f06871120f550267dc9878660979ca))
+* **review:** post a judgement that repeats across files once ([#51](https://github.com/infraweaver-io/infraweaver-action/issues/51)) ([b305c0d](https://github.com/infraweaver-io/infraweaver-action/commit/b305c0d6b5a4236edaedb6ef59370a0df554a7c3))
+
 ## [0.3.8](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.7...v0.3.8) (2026-10-03)
 
 
