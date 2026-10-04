@@ -1275,6 +1275,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
       await deleteProgressComment(ctx).catch((err) => {
         log.debug(`progress comment cleanup after review failed: ${err}`);
       });
+      // also when there was none to delete: a later report_progress would
+      // otherwise post a fresh comment beside the review
+      ctx.toolState.progressComment = null;
 
       // detect commits pushed since checkout and guide the agent to review them
       // inline instead of dispatching a separate workflow run

@@ -819,6 +819,23 @@ describe("CreatePullRequestReviewTool", () => {
     expect(createReview).toHaveBeenCalledWith(expect.objectContaining({ event: "APPROVE" }));
   });
 
+  it("stops report_progress from posting after the review when no progress comment existed", async () => {
+    // a run that never created a progress comment left it undefined, so a final
+    // report_progress posted a second, summary comment beside the review.
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(73));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview } } },
+    });
+
+    await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      commit_id: FULL_SHA,
+      approved: true,
+    });
+    expect(ctx.toolState.progressComment).toBeNull();
+  });
+
   it("rejects a review that is both approved and request_changes", async () => {
     const createReview = vi.fn();
     const ctx = makeCtx({ octokit: { rest: { pulls: { createReview } } } });
