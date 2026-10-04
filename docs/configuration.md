@@ -154,9 +154,9 @@ that a review agent gathers findings across many turns and posts them in ONE cal
 ceiling reached before that call meant the whole budget was spent and the user got nothing.
 
 A slice of each ceiling is now held back: 5% of `max_run_cost_usd`, and 5% of `max_run_tokens` but
-never less than 1.5M tokens. The token floor exists because the quota counts cache reads, so each
-call of a resumed session is billed roughly its whole context again; 1.5M covers three calls at the
-500k auto-compact window. When the working ceiling trips with a review
+never less than 1.5M tokens. The token floor exists because each call of a resumed session reads its whole context again; the
+quota counts a cache read at a tenth (its price), so 1.5M covers many calls at the 500k auto-compact
+window. When the working ceiling trips with a review
 still unsubmitted, the agent is resumed **once**, inside that reserve, on a narrowed prompt that
 tells it to post what it already has and stop. The turn is charged like any other.
 

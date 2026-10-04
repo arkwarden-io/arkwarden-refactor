@@ -85,6 +85,7 @@ import {
   runPostRunRetryLoop,
   shouldRunReflection,
 } from "#app/agents/postRun";
+import { quotaTokens } from "#app/agents/quotaTokens";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
@@ -458,7 +459,7 @@ export function newTurn(): TurnAccumulator {
 export function chargeTokenQuota(ctx: RunnerContext): void {
   const quota = ctx.tokenQuota;
   if (!quota || !ctx.currentTurn || ctx.tokenQuotaExceeded) return;
-  if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.tokens)) return;
+  if (!quota.observe(ctx.currentTurn.quotaSource, quotaTokens(ctx.currentTurn.tokens))) return;
   ctx.tokenQuotaExceeded = true;
   log.info(`» ${ctx.label}: ${quota.gap()}`);
   ctx.abortRun?.(new TokenQuotaExceededError(quota.gap()));
