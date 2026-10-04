@@ -939,6 +939,8 @@ const THEME_LOCKED: ReadonlyMap<string, string> = new Map([
   // does NOT also cite `encryption-at-rest`: whether the repository is encrypted is
   // not what the finding establishes.
   ["committed-state-file", "secrets-management"],
+  // a credential in the code is the same CIS 16.4 failure one step earlier than state in git
+  ["hardcoded-secret-argument", "secrets-management"],
 ]);
 
 /** the bare rule id, with any `<source>:` namespace stripped. */

@@ -3,7 +3,7 @@
 Almost everything Infraweaver reports is normalised out of somebody else's scanner — Trivy, Checkov,
 tflint. That is deliberate: re-implementing Checkov would produce worse Checkov.
 
-Twenty findings are the exception, because no upstream scanner can produce them. They carry
+Twenty-one findings are the exception, because no upstream scanner can produce them. They carry
 `source: infraweaver` and a `rule_id` of `infraweaver:<rule>`, and they behave like any other concern —
 grouped, severity-gated, suppressible, emitted to SARIF and the evidence bundle, re-derived on every
 scan so the ✗→✓ verification loop and `fix_memory` work unchanged.
@@ -128,6 +128,47 @@ mistake one layer down — and the evidence sentence would then be the leak.
 This is the companion to `secret-persisted-to-state`, which is about a value reaching state. This
 one is about state reaching git. Either alone is a finding; together they are the whole path from a
 provider argument to a public clone.
+
+---
+
+## `hardcoded-secret-argument` — band `verified`
+
+**Asserts:** an argument, map key or variable whose name says it holds a credential (`password`,
+`token`, `client_secret`, `api_key`, …) is assigned a string literal, so the value is in the
+repository and in its history.
+
+**Does not assert:** that the value is a live credential. It may be a test value; the finding is
+that a credential slot is filled from the code rather than at run time.
+
+### Why by name, when there are secret scanners
+
+A secret scanner reads the VALUE: a known key format, or enough entropy. A hand-made password
+(`"cg-flagshop-Pr0d!2026-q4-9f3a71"` in a Lambda environment variable called `auth`) matches
+neither, and in a live review no scanner reported it. Terraform says more than a text scanner sees:
+the value sits under a name, and the name says what it holds.
+
+The **last word** of the name decides, so `master_password`, `client_secret`, `auth_token` and
+`api_key` are read while `password_length`, `secret_name`, `token_validity_units` and
+`authorization` are not. A `<word>_key` counts only for `api`, `secret`, `private` and
+`signing` (`access_key` is an identifier, `kms_key` a reference), and identifier tokens
+(`creation_token`, `idempotency_token`, `client_token`) are skipped.
+
+### What is read, and what is not a finding
+
+Every `name = "…"` line inside a `resource`, `data`, `provider`, `module` or `locals` block, at
+any depth, including one-line objects (`environment = { "DB_PASSWORD" = "…" }`); and the `default` of
+a `variable` whose own name is a secret's. Comments, heredoc bodies and `output` blocks are not
+read, nor is a name/value pair split across two keys (`{ name = "PASSWORD", value = "…" }`).
+
+Not a finding: a reference, a function call, an interpolation, an empty string, a mask (`****`,
+`xxxx`, `<set me>`), or a value that starts with a dummy word (`test`, `mock`, `fake`, `dummy`,
+`fixture`, `example`, `placeholder`, `sample`) — the credentials offline plans and LocalStack
+are given; or a token lifetime unit (`token_validity_units { access_token = "hours" }`).
+
+Severity `high`, so it fails the gate: the remedy starts with rotation, which no edit does. The
+value is never quoted in the finding. On an argument the provider can take write-only
+(`aws_db_instance.password`), `secret-persisted-to-state` may report the same line; it says the
+value reaches state, this one that it is in git.
 
 ---
 
@@ -613,10 +654,11 @@ than the PR's own head. Raising it hides findings, and "can hide a finding" — 
 
 ## Compliance mapping
 
-Fourteen of the twenty map through the crosswalk like any other finding; the six `style` rules
-deliberately map to nothing, for the reason their own section gives. `secret-persisted-to-state` and
-`committed-state-file` both land on the existing `secrets-management` theme (`IA-5`, `IA-5(7)`,
-`SC-12`, `SC-28`) — one says the value reaches state, the other that the state reaches git; the two governance rules
+Fifteen of the twenty-one map through the crosswalk like any other finding; the six `style` rules
+deliberately map to nothing, for the reason their own section gives. `hardcoded-secret-argument`,
+`secret-persisted-to-state` and `committed-state-file` all land on the existing `secrets-management`
+theme (`IA-5`, `IA-5(7)`, `SC-12`, `SC-28`) — the credential is in git, the value reaches state, the
+state reaches git; the two governance rules
 land on `change-control` (`CM-2`, `CM-3`, `CM-4`, `CM-5`), as do the two dialect rules — a tree no
 binary can apply, and a file the runner never loads, are both cases where the declared baseline is
 not what gets deployed; `deprecated-state-locking`, `deprecated-s3-bucket-argument`, `superseded-resource-type` and the

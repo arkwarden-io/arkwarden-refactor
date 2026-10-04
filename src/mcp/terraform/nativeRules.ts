@@ -59,6 +59,7 @@ export interface NativeRule {
 
 export const SECRET_PERSISTED_TO_STATE = "secret-persisted-to-state";
 export const COMMITTED_STATE_FILE = "committed-state-file";
+export const HARDCODED_SECRET_ARGUMENT = "hardcoded-secret-argument";
 export const IMPERATIVE_ACTION_TRIGGER = "imperative-action-trigger";
 export const DYNAMIC_DESTROY_PROTECTION = "dynamic-destroy-protection";
 export const DEPRECATED_STATE_LOCKING = "deprecated-state-locking";
@@ -102,6 +103,19 @@ export const NATIVE_RULES: readonly NativeRule[] = [
     doesNotAssert:
       "that the state contains a live credential, or that anyone has read it — the file is never opened; " +
       "the finding is that state is under version control, and what it recorded is for the owner to say",
+  },
+  {
+    id: HARDCODED_SECRET_ARGUMENT,
+    title: "Credential written into the configuration as a literal",
+    band: "verified",
+    category: "security",
+    asserts:
+      "an argument, map key or variable whose name says it holds a credential (`password`, `token`, " +
+      "`client_secret`, `api_key`, …) is assigned a string literal, so the value is in the repository " +
+      "and in its history",
+    doesNotAssert:
+      "that the value is a live credential — it may be a test value; the finding is that a credential " +
+      "slot is filled from the code rather than at run time",
   },
   {
     id: IMPERATIVE_ACTION_TRIGGER,

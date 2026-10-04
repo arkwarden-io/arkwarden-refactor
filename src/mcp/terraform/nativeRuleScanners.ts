@@ -26,6 +26,7 @@
 
 import { scanDialect } from "#app/mcp/terraform/dialect";
 import { scanGovernanceFile } from "#app/mcp/terraform/governance";
+import { scanHardcodedSecrets } from "#app/mcp/terraform/hardcodedSecrets";
 import { scanInterfaceHygiene } from "#app/mcp/terraform/moduleInterfaceRules";
 import { scanUnpinnedModules } from "#app/mcp/terraform/moduleVersionConstraints";
 import {
@@ -34,6 +35,7 @@ import {
   DEPRECATED_S3_BUCKET_ARGUMENT,
   DEPRECATED_STATE_LOCKING,
   DYNAMIC_DESTROY_PROTECTION,
+  HARDCODED_SECRET_ARGUMENT,
   IMPERATIVE_ACTION_TRIGGER,
   LEGACY_BLOCK_ASSIGNMENT,
   LEGACY_INTERPOLATION,
@@ -124,6 +126,12 @@ export const NATIVE_RULE_SCANNERS: readonly NativeRuleScanner[] = [
     // leaves one legitimately). One `git ls-files` call asks exactly the right
     // one. See [[stateFiles]].
     scan: (ctx) => scanCommittedStateFiles(ctx.cwd),
+  },
+  {
+    name: "hardcoded-secrets",
+    rules: [HARDCODED_SECRET_ARGUMENT],
+    // Per file: the argument's name and its literal are both on the line itself.
+    scan: (ctx) => ({ concerns: scanHardcodedSecrets(ctx.files) }),
   },
   {
     name: "write-only",
