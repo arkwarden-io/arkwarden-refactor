@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   findHardcodedSecrets,
+  findTfvarsSecrets,
   isSecretName,
   scanHardcodedSecrets,
 } from "#app/mcp/terraform/hardcodedSecrets";
@@ -21,6 +22,19 @@ describe("isSecretName", () => {
       "secret_key",
       "private_key",
       "apikey",
+      "access_key",
+      "secret_access_key",
+      "AWS_SECRET_ACCESS_KEY",
+      "primary_access_key",
+      "account_key",
+      "client_key",
+      "shared_key",
+      "preshared_key",
+      "pre_shared_key",
+      "master_key",
+      "connection_string",
+      "DB_CONNECTION_STRING",
+      "db_secret",
     ]) {
       expect(isSecretName(n), n).toBe(true);
     }
@@ -34,7 +48,11 @@ describe("isSecretName", () => {
       "token_validity_units",
       "authorization",
       "auth_type",
-      "access_key",
+      // alone, `secret` names a Secret Manager secret, not its value
+      "secret",
+      "SECRET",
+      "connection",
+      "string",
       "kms_key",
       "key",
       "creation_token",
@@ -142,6 +160,163 @@ provider "aws" {
 }`;
     expect(at(hcl)).toEqual([]);
   });
+
+  it("is silent on Secret Manager references by a bare `secret` argument", () => {
+    const hcl = `resource "google_cloud_run_v2_service" "api" {
+  template {
+    containers {
+      env {
+        name = "DB_PASSWORD"
+        value_source {
+          secret_key_ref {
+            secret  = "db-password"
+            version = "latest"
+          }
+        }
+      }
+    }
+  }
+}
+resource "google_cloudfunctions2_function" "fn" {
+  service_config {
+    secret_environment_variables {
+      key     = "API_KEY"
+      secret  = "api-key"
+      version = "latest"
+    }
+  }
+}`;
+    expect(at(hcl)).toEqual([]);
+  });
+
+  it("is silent on a secret-named key whose value is a secret store reference", () => {
+    const hcl = `resource "aws_apprunner_service" "svc" {
+  source_configuration {
+    image_repository {
+      image_configuration {
+        runtime_environment_secrets = {
+          DB_PASSWORD = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:db-AbCdEf"
+          API_TOKEN   = "arn:aws:ssm:eu-west-1:123456789012:parameter/prod/api/token"
+        }
+      }
+    }
+  }
+}
+locals {
+  db_password     = "/prod/db/password"
+  gcp_api_key     = "projects/my-proj/secrets/api-key/versions/latest"
+  storage_secret  = "https://my-vault.vault.azure.net/secrets/storage-key/0123abcd"
+}`;
+    expect(at(hcl)).toEqual([]);
+  });
+
+  it("is silent on an enum under an `auth` name, and only there", () => {
+    const hcl = `resource "aws_db_proxy" "p" {
+  auth {
+    auth_scheme = "SECRETS"
+    iam_auth    = "DISABLED"
+  }
+}
+resource "aws_lambda_function_url" "u" {
+  auth = "NONE"
+}
+locals {
+  a = { auth = "IAM" }
+  b = { client_auth = "REQUIRED" }
+  password = "HUNTER_TWO"
+}`;
+    expect(at(hcl)).toEqual(["password:13"]);
+  });
+
+  it("is silent on booleans, null, numbers, template directives and block comments", () => {
+    const hcl = `locals {
+  token    = "true"
+  secret_key = "false"
+  password = "null"
+  api_key  = "8080"
+  auth     = "%{ if var.on }on%{ endif }"
+  port = 1 /* a comment opened mid-line
+  password = "inside-a-comment"
+  */
+  client_secret = "after-the-comment-9f3a"
+}`;
+    expect(at(hcl)).toEqual(["client_secret:10"]);
+  });
+
+  it("finds the credentials named by the wider `<word>_key` set and connection strings", () => {
+    const hcl = `provider "aws" {
+  access_key = "Ak1aN0tR3al0001"
+  secret_key = "wJalr-n0t-a-r3al-k3y"
+}
+resource "aws_vpn_connection" "v" {
+  tunnel1_preshared_key = "s0me-pre-shared-k3y"
+}
+locals {
+  account_key       = "Zm9vYmFyYmF6cXV4"
+  connection_string = "Server=db;User Id=sa;Password=Pr0d!"
+}`;
+    expect(at(hcl)).toEqual([
+      "access_key:2",
+      "secret_key:3",
+      "tunnel1_preshared_key:6",
+      "account_key:9",
+      "connection_string:10",
+    ]);
+  });
+
+  it("skips only values that are wholly a dummy word, not ones that start with one", () => {
+    const hcl = `locals {
+  a = { password = "Test-Pr0dDbPassw0rd!" }
+  b = { password = "test" }
+  c = { password = "fixture" }
+  d = { client_secret = "example-secret" }
+  e = { token = "mock_session_token" }
+  f = { api_key = "sample-Key" }
+}`;
+    expect(at(hcl)).toEqual(["password:2", "api_key:7"]);
+  });
+
+  it("reads a block written on one line, and keeps track of the blocks after it", () => {
+    const hcl = `resource "aws_db_instance" "x" { password = "S3cr3t!" }
+variable "db_password" { default = "hunter2-prod" }
+output "o" { value = "not-an-argument" }
+locals { creds = { api_key = "k-123456" } }
+resource "aws_db_instance" "y" { identifier = "y"
+  password = "An0ther-S3cret"
+}
+resource "aws_db_instance" "z" {}
+locals {
+  auth = "cg-flagshop-Pr0d!"
+}`;
+    expect(findHardcodedSecrets(hcl).map((h) => `${h.name}:${h.line}:${h.holder}`)).toEqual([
+      'password:1:resource "aws_db_instance" "x"',
+      'db_password:2:variable "db_password"',
+      "api_key:4:locals",
+      'password:6:resource "aws_db_instance" "y"',
+      "auth:10:locals",
+    ]);
+  });
+});
+
+describe("findTfvarsSecrets", () => {
+  it("finds secret-named assignments in a tfvars file, with the same skips", () => {
+    const tfvars = `region      = "eu-west-1"
+db_password = "hunter2-prod"
+api_token   = "test"
+secret      = "db-password"
+db_secret   = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:db"
+app_settings = {
+  STRIPE_API_KEY = "stripe-n0t-a-real-k3y"
+}
+# admin_password = "commented-out"
+`;
+    expect(
+      findTfvarsSecrets(tfvars, "envs/prod.tfvars").map((h) => `${h.name}:${h.line}:${h.holder}`),
+    ).toEqual([
+      "db_password:2:tfvars input envs/prod.tfvars",
+      "STRIPE_API_KEY:7:tfvars input envs/prod.tfvars",
+    ]);
+  });
 });
 
 describe("scanHardcodedSecrets (the native rule)", () => {
@@ -161,5 +336,16 @@ describe("scanHardcodedSecrets (the native rule)", () => {
     });
     expect(JSON.stringify(concerns[0])).not.toContain("T2kVB3zgeN3YbrKS");
     expect(concerns[0]?.remediation_hint).toMatch(/^Rotate/);
+  });
+
+  it("reports a tfvars input by its file, without quoting the value", () => {
+    const concerns = scanHardcodedSecrets(
+      [],
+      [{ path: "envs/prod.auto.tfvars", hcl: `db_password = "T2kVB3zgeN3YbrKS"\n` }],
+    );
+    expect(concerns).toHaveLength(1);
+    expect(concerns[0]).toMatchObject({ location: { file: "envs/prod.auto.tfvars", line: 1 } });
+    expect(concerns[0]?.evidence).toContain("tfvars input envs/prod.auto.tfvars");
+    expect(JSON.stringify(concerns[0])).not.toContain("T2kVB3zgeN3YbrKS");
   });
 });

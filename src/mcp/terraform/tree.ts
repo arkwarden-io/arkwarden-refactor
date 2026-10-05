@@ -176,6 +176,14 @@ export function readTofuTree(cwd: string, limits?: TreeReadLimits): SourceTree {
   return readTree(cwd, ".tofu", limits);
 }
 
+/**
+ * The `.tfvars` inputs (`.auto.tfvars` included). Not configuration, so no rule
+ * reads them as blocks; the hardcoded-secret rule reads their assignments.
+ */
+export function readTfvarsTree(cwd: string, limits?: TreeReadLimits): SourceTree {
+  return readTree(cwd, ".tfvars", limits);
+}
+
 /** How many oversize paths a gap names before it stops listing them. A gap is a
  *  sentence in a report, not a manifest; past a handful the count carries the
  *  fact and the list only buries it. */

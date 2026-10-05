@@ -174,6 +174,22 @@ describe("scanNative", () => {
     expect(outcome.concerns).toEqual([]);
   });
 
+  it("reads `.tfvars` inputs for hardcoded secrets, though no other rule sees them", () => {
+    mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
+    const outcome = scanNative(
+      makeDir({
+        "versions.tf": WELL_FORMED_ROOT,
+        "terraform.tfvars": `region = "eu-west-1"\n`,
+        "prod.auto.tfvars": `db_password = "hunter2-prod"\n`,
+      }),
+    );
+    expect(
+      outcome.concerns.map(
+        (c: { rule_id: string; location: { file: string } }) => `${c.rule_id} ${c.location.file}`,
+      ),
+    ).toEqual(["infraweaver:hardcoded-secret-argument prod.auto.tfvars"]);
+  });
+
   it("is deterministic — the same tree yields the same concern ids (the ✗→✓ contract)", () => {
     mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
     const dir = makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF });

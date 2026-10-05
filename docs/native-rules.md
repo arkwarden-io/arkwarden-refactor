@@ -149,21 +149,35 @@ the value sits under a name, and the name says what it holds.
 
 The **last word** of the name decides, so `master_password`, `client_secret`, `auth_token` and
 `api_key` are read while `password_length`, `secret_name`, `token_validity_units` and
-`authorization` are not. A `<word>_key` counts only for `api`, `secret`, `private` and
-`signing` (`access_key` is an identifier, `kms_key` a reference), and identifier tokens
-(`creation_token`, `idempotency_token`, `client_token`) are skipped.
+`authorization` are not. A `<word>_key` counts only for `api`, `secret`, `private`, `signing`,
+`access`, `account`, `client`, `shared`, `preshared` and `master` (`secret_access_key`,
+`account_key`, `tunnel1_preshared_key`; `kms_key` is a reference), `connection_string` counts, and
+identifier tokens (`creation_token`, `idempotency_token`, `client_token`) are skipped. A name that
+is `secret` and nothing else is skipped too: in `secret_key_ref { secret = "db-password" }` or
+`secret_environment_variables { secret = "api-key" }` it names a Secret Manager secret, which is
+the fix, not the fault (`client_secret` and `db_secret` still count).
 
 ### What is read, and what is not a finding
 
 Every `name = "…"` line inside a `resource`, `data`, `provider`, `module` or `locals` block, at
-any depth, including one-line objects (`environment = { "DB_PASSWORD" = "…" }`); and the `default` of
-a `variable` whose own name is a secret's. Comments, heredoc bodies and `output` blocks are not
-read, nor is a name/value pair split across two keys (`{ name = "PASSWORD", value = "…" }`).
+any depth, including one-line objects (`environment = { "DB_PASSWORD" = "…" }`) and blocks written
+on one line (`resource "aws_db_instance" "x" { password = "…" }`); the `default` of a `variable`
+whose own name is a secret's; and every assignment in a `.tfvars` / `.auto.tfvars` file, reported
+as a tfvars input of that file — the place a value kept out of the `.tf` source usually lands
+instead. Comments (including a `/* … */` opened mid-line), heredoc bodies and `output` blocks are
+not read, nor is a name/value pair split across two keys (`{ name = "PASSWORD", value = "…" }`).
 
-Not a finding: a reference, a function call, an interpolation, an empty string, a mask (`****`,
-`xxxx`, `<set me>`), or a value that starts with a dummy word (`test`, `mock`, `fake`, `dummy`,
-`fixture`, `example`, `placeholder`, `sample`) — the credentials offline plans and LocalStack
-are given; or a token lifetime unit (`token_validity_units { access_token = "hours" }`).
+Not a finding: a reference, a function call, an interpolation or `%{ … }` template directive, an
+empty string, `true` / `false` / `null`, a number, a mask (`****`, `xxxx`, `<set me>`), or a
+value that is wholly a dummy word (`test`, `mock`, `fake`, `dummy`, `fixture`, `example`,
+`placeholder`, `sample`), alone or with a lowercase `-`/`_` tail (`example-secret`,
+`mock_session_token`) — the credentials offline plans and LocalStack are given. A value that only
+starts with one (`Test-Pr0d…!`) is still read. Nor is a value that points at a secret store
+rather than holding a secret: an ARN (`arn:aws:secretsmanager:…`, `arn:aws:ssm:…`), a GCP
+`projects/…/secrets/…` name, a Key Vault `https://….vault.azure.net/secrets/…` URI, or an SSM
+parameter path (`/prod/db/password`). Under a name ending in `auth`, an all-caps enum
+(`iam_auth = "DISABLED"`, `auth = "NONE"`) is a mode, not a credential. Nor is a token lifetime
+unit (`token_validity_units { access_token = "hours" }`).
 
 Severity `high`, so it fails the gate: the remedy starts with rotation, which no edit does. The
 value is never quoted in the finding. On an argument the provider can take write-only

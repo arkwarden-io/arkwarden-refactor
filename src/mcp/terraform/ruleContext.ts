@@ -46,6 +46,8 @@ export interface RuleContext {
   readonly files: readonly SourceFile[];
   /** the `.tofu` half. Only the dialect rule needs it; empty on a repo with none. */
   readonly tofuFiles: readonly SourceFile[];
+  /** the `.tfvars` inputs. Only the hardcoded-secret rule reads them; empty on a repo with none. */
+  readonly tfvarsFiles: readonly SourceFile[];
   /** non-null when the walk was bounded before it finished — see [[tree]]. */
   readonly truncated: TreeTruncation;
   /** how many times a literal must repeat in one directory before it is reported. */
@@ -80,6 +82,7 @@ export interface RuleContextInput {
   cwd: string;
   files: readonly SourceFile[];
   tofuFiles?: readonly SourceFile[];
+  tfvarsFiles?: readonly SourceFile[];
   truncated?: TreeTruncation;
   repeatedLiteralThreshold: number;
 }
@@ -89,6 +92,7 @@ export function createRuleContext(input: RuleContextInput): RuleContext {
     cwd: input.cwd,
     files: input.files,
     tofuFiles: input.tofuFiles ?? [],
+    tfvarsFiles: input.tfvarsFiles ?? [],
     truncated: input.truncated ?? null,
     repeatedLiteralThreshold: input.repeatedLiteralThreshold,
   };
