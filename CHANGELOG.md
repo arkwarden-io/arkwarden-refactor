@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.12](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.11...v0.3.12) (2026-10-05)
+
+
+### Bug Fixes
+
+* **terraform:** count a fix on one resource while its rule fires on another ([#61](https://github.com/infraweaver-io/infraweaver-action/issues/61)) ([9b5bb6c](https://github.com/infraweaver-io/infraweaver-action/commit/9b5bb6cfe8c6a511da8c3c7e4ae1a5f04c5677fe))
+
 ## [0.3.11](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.10...v0.3.11) (2026-10-04)
 
 
