@@ -3,6 +3,7 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { computeConfidence } from "#app/mcp/terraform/decisions";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
+import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
 import {
   computeRegressions,
   computeRemediationVerdict,
@@ -12,6 +13,7 @@ import {
 } from "#app/mcp/terraform/scanners";
 import { hasBaseline, scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { concernKeyOf, dedupe } from "#app/mcp/terraform/types";
+import { fileReader, resolvedAtSite, siteOf } from "#app/mcp/terraform/verifySites";
 import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -82,7 +84,27 @@ export async function runVerifyRemediation(
     if (key !== undefined) keyed.push({ id, key });
     else unkeyed.push(id);
   }
-  const keyedVerdict = partitionByKey(keyed, currentKeys);
+  const byKey = partitionByKey(keyed, currentKeys);
+  // a rule still firing in the file may have been fixed on THIS finding's
+  // resource; count it only under the conditions verifySites spells out
+  const read = fileReader(cwd);
+  const remainingKeyed = keyed.filter((k) => byKey.remaining.includes(k.id));
+  const atSite = new Set(
+    resolvedAtSite({
+      requested: remainingKeyed.map((k) => ({
+        ...k,
+        site: session.siteById?.get(k.id) ?? null,
+        file: reported.get(k.id)?.location.file,
+      })),
+      current: currentConcerns.map((c) => ({ key: concernKeyOf(c), site: siteOf(c, read) })),
+      firstSites: session.firstSitesByKey ?? new Map(),
+      declared: (file) => new Set(declaredAddresses(read(file) ?? "")),
+    }),
+  );
+  const keyedVerdict = {
+    resolved: [...byKey.resolved, ...byKey.remaining.filter((id) => atSite.has(id))],
+    remaining: byKey.remaining.filter((id) => !atSite.has(id)),
+  };
   const fallbackVerdict = computeRemediationVerdict(unkeyed, new Set(currentIds));
   const resolved = [...keyedVerdict.resolved, ...fallbackVerdict.resolved];
   const remaining = [...keyedVerdict.remaining, ...fallbackVerdict.remaining];

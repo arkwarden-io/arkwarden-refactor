@@ -25,6 +25,7 @@ import {
   type Severity,
   sortConcerns,
 } from "#app/mcp/terraform/types";
+import { recordConcernSites } from "#app/mcp/terraform/verifySites";
 
 export interface ConcernResult {
   /** non-suppressed concerns ≥ threshold, sorted */
@@ -128,6 +129,7 @@ export function buildConcernResult(
     fullBaseline.map((c) => concernKeyOf(c)),
   );
   recordConcernKeys(session, fullBaseline);
+  recordConcernSites(session, fullBaseline, opts.cwd);
   // the files already unformatted at this (pre-fix) scan. terraform_validate
   // subtracts these so PRE-EXISTING `terraform fmt` drift can't force a
   // whole-file reformat into a scoped fix. Captured from the raw set (fmt

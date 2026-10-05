@@ -77,6 +77,12 @@ export interface ScanSession {
   // agent took from the FIRST scan (`concernKeyOf`), or it falls back to
   // matching ids exactly and calls every line-shifted finding resolved.
   concernsById?: Map<string, Concern>;
+  // the resource each reported concern sat in when it was reported (by id), and
+  // per (scanner, rule, file) key the resources the rule fired on the first time
+  // the run saw that key. terraform_verify_remediation reads both to count a fix
+  // on one resource while the rule still fires on another (see verifySites).
+  siteById?: Map<string, string | null>;
+  firstSitesByKey?: Map<string, Set<string | null>>;
   // the findings gate's concern set: scanned by the engine itself before the
   // agent starts, on the tree the run was invoked on, at the CONFIGURED
   // threshold and scope. read at end-of-run by finalizeSuccessRun for the

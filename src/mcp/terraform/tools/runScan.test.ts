@@ -162,6 +162,60 @@ describe("runScan (injected scanners)", () => {
   });
 });
 
+describe("runVerifyRemediation: a rule fixed on some resources of a file", () => {
+  // AWSGoat (sandbox case-67): four security groups open egress to 0.0.0.0/0
+  // under one rule in one file; the fix restricted two. Keyed on (scanner,
+  // rule, file) alone, verify reported 0 of them resolved.
+  const sg = (name: string, cidr: string) =>
+    `resource "aws_security_group" "${name}" {\n  egress {\n    cidr_blocks = ["${cidr}"]\n  }\n}\n`;
+  const open = (names: string[]) => names.map((n) => sg(n, "0.0.0.0/0")).join("");
+  const egress = (line: number) => concern("trivy", "AWS-0104", "main.tf", line, "critical");
+
+  async function scanThenFix(after: string, rescan: Concern[]) {
+    const cwd = makeDir({ "main.tf": open(["a", "b", "c", "d"]) });
+    const before = [egress(3), egress(8), egress(13), egress(18)];
+    const ctx = makeCtx(cwd);
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", before)],
+        changedTerraformFiles: () => null,
+      },
+    );
+    writeFileSync(join(cwd, "main.tf"), after);
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: before.map((c) => c.id) },
+      { runScanners: async () => [ranOutcome("trivy", rescan)] },
+    );
+    return { before, result };
+  }
+
+  it("counts the resources the fix closed, not the rule", async () => {
+    const after = sg("a", "10.0.0.0/16") + sg("b", "10.0.0.0/16") + open(["c", "d"]);
+    const { before, result } = await scanThenFix(after, [egress(13), egress(18)]);
+    expect(result).toMatchObject({
+      verified: false,
+      resolved: [before[0]?.id, before[1]?.id],
+      remaining: [before[2]?.id, before[3]?.id],
+      has_regressions: false,
+    });
+  });
+
+  it("does not count a resource that was renamed, even if the rule left it", async () => {
+    const after = sg("a2", "0.0.0.0/0") + open(["b", "c", "d"]);
+    const { result } = await scanThenFix(after, [egress(3), egress(8), egress(13), egress(18)]);
+    expect(result).toMatchObject({ resolved: [], remaining_count: 4 });
+  });
+
+  it("does not count a fix that moved the defect onto a new resource", async () => {
+    const after = sg("a", "10.0.0.0/16") + open(["b", "c", "d"]) + open(["e"]);
+    const { result } = await scanThenFix(after, [egress(8), egress(13), egress(18), egress(23)]);
+    expect(result).toMatchObject({ resolved: [], remaining_count: 4 });
+  });
+});
+
 describe("runVerifyRemediation (injected scanners)", () => {
   const original = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
   const stillPresent = concern("tflint", "terraform_unused_declarations", "main.tf", 4, "low");
