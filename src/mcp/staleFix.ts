@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { type } from "arktype";
 import { PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
@@ -7,6 +8,7 @@ import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
+import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 /**
  * Stale-fix self-healing. A Infraweaver remediation PR is "base + a minimal,
@@ -46,7 +48,8 @@ export function groupIdFromBranch(branch: string): string | null {
 
 /**
  * What a remediation branch name carries after its group id: nothing when the
- * PR targets the repository default branch, `--<base>` otherwise.
+ * PR targets the repository default branch, `--<base>` otherwise — slugged for
+ * a ref, with a hash of the raw name when the slug changed it.
  *
  * The group id is a hash of the file (or rule) alone, so the same fix aimed at
  * two base branches — or at two repos whose roots are both `main.tf` — named
@@ -59,7 +62,75 @@ export function remediationBranchSuffix(
   defaultBranch: string | undefined,
 ): string {
   if (!base || !defaultBranch || base === defaultBranch) return "";
-  return `--${base.replace(/[^A-Za-z0-9._-]+/g, "-")}`;
+  const slug = base.replace(/[^A-Za-z0-9._-]+/g, "-");
+  if (slug === base) return `--${slug}`;
+  // a lossy slug is shared — `release/1.0` and `release-1.0` — so a fix built
+  // on one base would be force-pushed into the PR targeting the other
+  return `--${slug}-${createHash("sha1").update(base).digest("hex").slice(0, 8)}`;
+}
+
+/** an open remediation PR, as far as naming a group's branch needs it. */
+export interface OpenRemediationPr {
+  head: string;
+  base: string;
+}
+
+/**
+ * The branch a remediation group's fix is pushed to: the head of the PR already
+ * open for this group into this exact base, when there is one, else
+ * `remediate/<id>` plus [[remediationBranchSuffix]].
+ *
+ * The open PR wins because its name may predate the current naming — opened
+ * before the base suffix existed, or under an unhashed suffix — and Remediate
+ * keys idempotency on the name, so a newly computed one opened a duplicate PR.
+ * A head that another open PR also proposes into a different base is never
+ * reused: pushing to it would rewrite that PR too.
+ */
+export function remediationBranchFor(
+  id: string,
+  base: string | undefined,
+  defaultBranch: string | undefined,
+  open: readonly OpenRemediationPr[] | undefined,
+): string {
+  const computed = `remediate/${id}${remediationBranchSuffix(base, defaultBranch)}`;
+  const heads = (open ?? [])
+    .filter((pr) => pr.base === base && groupIdFromBranch(pr.head) === id)
+    .map((pr) => pr.head)
+    .filter((head) => !(open ?? []).some((pr) => pr.head === head && pr.base !== base));
+  return heads.includes(computed) ? computed : (heads[0] ?? computed);
+}
+
+/**
+ * This repository's open `remediate/*` PRs, for [[remediationBranchFor]]. Empty
+ * without a GitHub client (a local session) or when the API call fails: the
+ * group then gets the computed name, as it did before open PRs were consulted.
+ * Only Remediate pushes to a group's branch, so no other mode pays for the call.
+ */
+export async function listOpenRemediationPrs(ctx: {
+  octokit?: OctokitWithPlugins | undefined;
+  repo?: { owner?: string; name?: string } | undefined;
+  toolState?: { selectedMode?: string | undefined } | undefined;
+}): Promise<OpenRemediationPr[]> {
+  const { octokit, repo } = ctx;
+  if (ctx.toolState?.selectedMode !== "Remediate") return [];
+  if (!octokit || !repo?.owner || !repo.name) return [];
+  try {
+    const open = await octokit.paginate(octokit.rest.pulls.list, {
+      owner: repo.owner,
+      repo: repo.name,
+      state: "open",
+      per_page: 100,
+    });
+    return (
+      open
+        // a fork's branch of the same name is not one this run can push to
+        .filter((pr) => pr.head.repo?.id === pr.base.repo.id && groupIdFromBranch(pr.head.ref))
+        .map((pr) => ({ head: pr.head.ref, base: pr.base.ref }))
+    );
+  } catch (e) {
+    log.warning(`» could not list open remediation PRs: ${errorMessage(e)}`);
+    return [];
+  }
 }
 
 /** core matcher: a NON-EMPTY identity string (a GitHub login or a git author

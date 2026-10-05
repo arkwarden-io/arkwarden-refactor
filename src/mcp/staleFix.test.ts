@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "#app/mcp/server";
 import {
@@ -9,7 +10,10 @@ import {
   isBotCommit,
   isRemediationBranch,
   ListRemediationPrsTool,
+  listOpenRemediationPrs,
   nextSelfHealLabel,
+  type OpenRemediationPr,
+  remediationBranchFor,
   remediationBranchSuffix,
   selfHealAttempts,
 } from "#app/mcp/staleFix";
@@ -33,6 +37,7 @@ describe("isRemediationBranch / groupIdFromBranch", () => {
   it("reads the group id through a base-branch suffix", () => {
     expect(groupIdFromBranch("remediate/9f556fdf108a--release-2.x")).toBe("9f556fdf108a");
     expect(groupIdFromBranch("remediate/batch-deadbeef--rf-case-59")).toBe("batch-deadbeef");
+    expect(groupIdFromBranch("remediate/9f556fdf108a--release-2.x-0a1b2c3d")).toBe("9f556fdf108a");
   });
 });
 
@@ -45,8 +50,165 @@ describe("remediationBranchSuffix", () => {
   });
 
   it("names another base, made safe for a ref", () => {
-    expect(remediationBranchSuffix("release/2.x", "main")).toBe("--release-2.x");
-    expect(remediationBranchSuffix("rf/case-59", "main")).toBe("--rf-case-59");
+    expect(remediationBranchSuffix("release-2.x", "main")).toBe("--release-2.x");
+    expect(remediationBranchSuffix("release/2.x", "main")).toMatch(/^--release-2\.x-[0-9a-f]{8}$/);
+    expect(remediationBranchSuffix("rf/case-59", "main")).toMatch(/^--rf-case-59-[0-9a-f]{8}$/);
+  });
+
+  it("keeps two bases that slug alike apart, stably", () => {
+    // `release/1.0` and `release-1.0` both slug to `release-1.0`: one suffix for
+    // both force-pushed a fix built on one base into the PR targeting the other
+    const slashed = remediationBranchSuffix("release/1.0", "main");
+    expect(slashed).not.toBe(remediationBranchSuffix("release-1.0", "main"));
+    expect(slashed).not.toBe(remediationBranchSuffix("release_1.0", "main"));
+    expect(remediationBranchSuffix("release/1.0", "main")).toBe(slashed);
+    expect(remediationBranchSuffix("release/1.0", "main")).not.toBe(
+      remediationBranchSuffix("release+1.0", "main"),
+    );
+  });
+
+  it("produces branch names git accepts, whose group id still parses", () => {
+    const bases = [
+      "release/1.0",
+      "release-1.0",
+      "feat/a+b",
+      "user@host/x",
+      "a,b=c",
+      "#123",
+      "a./b",
+      "x/y/z",
+      "rf/case-59",
+      "ünïcode/br",
+      "v1.0_rc",
+      "a--b",
+    ];
+    for (const base of bases) {
+      for (const id of ["9f556fdf108a", "batch-deadbeef0123"]) {
+        const branch = `remediate/${id}${remediationBranchSuffix(base, "main")}`;
+        const check = spawnSync("git", ["check-ref-format", "--branch", branch], {
+          encoding: "utf8",
+        });
+        expect(check.status, `${base} → ${branch}`).toBe(0);
+        expect(groupIdFromBranch(branch)).toBe(id);
+      }
+    }
+  });
+});
+
+describe("remediationBranchFor", () => {
+  const open = (head: string, base: string): OpenRemediationPr => ({ head, base });
+
+  it("names the branch from the group and base when no PR is open for it", () => {
+    expect(remediationBranchFor("abc", "main", "main", [])).toBe("remediate/abc");
+    expect(remediationBranchFor("abc", "release-1.0", "main", [])).toBe(
+      "remediate/abc--release-1.0",
+    );
+    expect(remediationBranchFor("abc", "release-1.0", "main", undefined)).toBe(
+      "remediate/abc--release-1.0",
+    );
+  });
+
+  it("keeps the head of an open PR for the same group into the same base", () => {
+    // opened before the base suffix existed: the computed name would open a duplicate
+    expect(
+      remediationBranchFor("abc", "release/2.x", "main", [open("remediate/abc", "release/2.x")]),
+    ).toBe("remediate/abc");
+    // opened under the unhashed suffix an earlier release gave a lossy base
+    expect(
+      remediationBranchFor("abc", "release/2.x", "main", [
+        open("remediate/abc--release-2.x", "release/2.x"),
+      ]),
+    ).toBe("remediate/abc--release-2.x");
+  });
+
+  it("ignores an open PR for another group or another base", () => {
+    const computed = `remediate/abc${remediationBranchSuffix("release/1.0", "main")}`;
+    expect(
+      remediationBranchFor("abc", "release/1.0", "main", [
+        open("remediate/abcd", "release/1.0"),
+        open("remediate/abc--release-1.0", "release-1.0"),
+        // the base is compared exactly, never by its slug
+        open("remediate/abc", "release-1.0"),
+      ]),
+    ).toBe(computed);
+  });
+
+  it("prefers the computed name when an open PR already uses it", () => {
+    expect(
+      remediationBranchFor("abc", "release-1.0", "main", [
+        open("remediate/abc", "release-1.0"),
+        open("remediate/abc--release-1.0", "release-1.0"),
+      ]),
+    ).toBe("remediate/abc--release-1.0");
+  });
+
+  it("never reuses a head another open PR also proposes into a different base", () => {
+    // one legacy `remediate/abc` head with PRs into both main and release-1.0:
+    // reusing it for release-1.0 would force-push into the main PR too
+    expect(
+      remediationBranchFor("abc", "release-1.0", "main", [
+        open("remediate/abc", "main"),
+        open("remediate/abc", "release-1.0"),
+      ]),
+    ).toBe("remediate/abc--release-1.0");
+  });
+});
+
+describe("listOpenRemediationPrs", () => {
+  const pr = (head: string, base: string, headRepoId: number | null = 1) => ({
+    head: { ref: head, repo: headRepoId === null ? null : { id: headRepoId } },
+    base: { ref: base, repo: { id: 1 } },
+  });
+
+  it("returns the head and base of this repo's open remediate PRs", async () => {
+    const paginate = vi.fn(async () => [
+      pr("remediate/abc", "release/2.x"),
+      pr("feature/x", "main"),
+      pr("infraweaver/generate-s3", "main"),
+      // a fork's branch of the same name is not ours to push
+      pr("remediate/def", "main", 2),
+      pr("remediate/ghi", "main", null),
+    ]);
+    const ctx = {
+      repo: { owner: "o", name: "r", data: {} },
+      octokit: { paginate, rest: { pulls: { list: vi.fn() } } },
+      toolState: { selectedMode: "Remediate" },
+    } as unknown as Parameters<typeof listOpenRemediationPrs>[0];
+    expect(await listOpenRemediationPrs(ctx)).toEqual([
+      { head: "remediate/abc", base: "release/2.x" },
+    ]);
+    expect(paginate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ owner: "o", repo: "r", state: "open" }),
+    );
+  });
+
+  it("makes no API call outside Remediate, the one mode that pushes a group's branch", async () => {
+    const paginate = vi.fn(async () => [pr("remediate/abc", "main")]);
+    for (const selectedMode of ["TerraformCodeReview", "Refactor", undefined]) {
+      const ctx = {
+        repo: { owner: "o", name: "r", data: {} },
+        octokit: { paginate, rest: { pulls: { list: vi.fn() } } },
+        toolState: { selectedMode },
+      } as unknown as Parameters<typeof listOpenRemediationPrs>[0];
+      expect(await listOpenRemediationPrs(ctx)).toEqual([]);
+    }
+    expect(paginate).not.toHaveBeenCalled();
+  });
+
+  it("is empty without a GitHub client, or when the API fails", async () => {
+    expect(await listOpenRemediationPrs({ toolState: { selectedMode: "Remediate" } })).toEqual([]);
+    const ctx = {
+      toolState: { selectedMode: "Remediate" },
+      repo: { owner: "o", name: "r", data: {} },
+      octokit: {
+        paginate: vi.fn(async () => {
+          throw new Error("rate limited");
+        }),
+        rest: { pulls: { list: vi.fn() } },
+      },
+    } as unknown as Parameters<typeof listOpenRemediationPrs>[0];
+    expect(await listOpenRemediationPrs(ctx)).toEqual([]);
   });
 });
 

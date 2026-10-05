@@ -176,10 +176,49 @@ describe("buildConcernResult", () => {
       } as Partial<LocalToolContext>);
       const id = onDefault.groups[0]?.id;
       expect(onDefault.groups[0]?.branch).toBe(`remediate/${id}`);
-      expect(onRelease.groups[0]?.branch).toBe(`remediate/${id}--release-2.x`);
-      expect(onRelease.batchPlan.batch_branch).toMatch(
-        /^remediate\/batch-[0-9a-f]{12}--release-2\.x$/,
+      expect(onRelease.groups[0]?.branch).toMatch(
+        new RegExp(`^remediate/${id}--release-2\\.x-[0-9a-f]{8}$`),
       );
+      expect(onRelease.batchPlan.batch_branch).toMatch(
+        /^remediate\/batch-[0-9a-f]{12}--release-2\.x-[0-9a-f]{8}$/,
+      );
+    });
+  });
+
+  it("keeps the branch of a remediation PR already open for the group and base", () => {
+    // a PR opened before the base suffix existed is `remediate/<id>`; naming the
+    // group anything else opened a duplicate PR beside it
+    withTmpCwd((cwd) => {
+      const raw = [
+        concern({ id: "1", severity: "low", location: { file: "a.tf", line: 1 } }),
+        concern({ id: "2", severity: "low", location: { file: "b.tf", line: 1 } }),
+      ];
+      const ctx = () =>
+        fakeCtx({
+          repo: { data: { default_branch: "main" } },
+          toolState: { initialHead: { kind: "branch", name: "release/2.x" } },
+        } as Partial<LocalToolContext>);
+      const opts = {
+        cwd,
+        minRank: SEVERITY_RANK.low,
+        grouping: "file",
+        autonomyThreshold: "high",
+      } as const;
+      const fresh = buildConcernResult(ctx(), raw, opts);
+      const [a, b] = fresh.groups;
+      const batchId = fresh.batchPlan.batch_branch?.match(/^remediate\/(batch-[0-9a-f]{12})/)?.[1];
+      const result = buildConcernResult(ctx(), raw, {
+        ...opts,
+        openRemediationPrs: [
+          { head: `remediate/${a?.id}`, base: "release/2.x" },
+          // same group, another base: not this run's PR
+          { head: `remediate/${b?.id}`, base: "release-2.x" },
+          { head: `remediate/${batchId}--release-2.x`, base: "release/2.x" },
+        ],
+      });
+      expect(result.groups[0]?.branch).toBe(`remediate/${a?.id}`);
+      expect(result.groups[1]?.branch).toBe(b?.branch);
+      expect(result.batchPlan.batch_branch).toBe(`remediate/${batchId}--release-2.x`);
     });
   });
 });

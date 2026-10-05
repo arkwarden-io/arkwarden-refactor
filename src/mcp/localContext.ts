@@ -1,5 +1,6 @@
 import type { ToolState } from "#app/toolState";
 import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { OctokitWithPlugins } from "#app/utils/github/github";
 
 /**
  * The cwd-scoped, GitHub-free subset of `ToolContext` that the read-only
@@ -79,5 +80,9 @@ export interface LocalToolContext {
   /** the repository, for its default branch. The Action's full `ToolContext`
    * carries it; a local session has none, so its remediation branches keep the
    * plain `remediate/<id>` name. */
-  repo?: { data: { default_branch?: string | null } } | undefined;
+  repo?: { owner?: string; name?: string; data: { default_branch?: string | null } } | undefined;
+  /** the Action's GitHub client, read only to find the remediation PRs already
+   * open, so a group that has one keeps that PR's branch. A local session has
+   * none and names its branches from the group and base alone. */
+  octokit?: OctokitWithPlugins | undefined;
 }

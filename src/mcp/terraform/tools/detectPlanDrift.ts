@@ -6,6 +6,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { indexTfResources } from "#app/mcp/terraform/cspm";
 import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
@@ -180,6 +181,7 @@ export function DetectPlanDriftTool(ctx: LocalToolContext) {
         // drift is a narrow concern source — join any prior scan baseline so a
         // later ✗→✓ verify doesn't read the whole workspace as regressions.
         baselineMode: "merge",
+        openRemediationPrs: await listOpenRemediationPrs(ctx),
       });
 
       log.info(

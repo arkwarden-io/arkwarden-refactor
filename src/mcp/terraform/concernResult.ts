@@ -1,5 +1,5 @@
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { remediationBranchSuffix } from "#app/mcp/staleFix";
+import { groupIdFromBranch, type OpenRemediationPr, remediationBranchFor } from "#app/mcp/staleFix";
 import {
   capSeededConcerns,
   type PrioritySignals,
@@ -113,6 +113,9 @@ export function buildConcernResult(
      *  the full raw set — so a capped concern the re-scan still sees can never
      *  read as a regression. */
     seedCaps?: SeedCaps;
+    /** The repository's open remediation PRs (see `listOpenRemediationPrs`), so
+     *  a group that already has one keeps its branch. */
+    openRemediationPrs?: readonly OpenRemediationPr[];
   },
 ): ConcernResult {
   const fullBaseline = dedupe(rawConcerns);
@@ -156,17 +159,16 @@ export function buildConcernResult(
     active,
     opts.autonomyThreshold,
   );
-  const suffix = remediationBranchSuffix(
-    remediationBaseOf(ctx),
-    ctx.repo?.data.default_branch?.trim() || undefined,
-  );
+  const base = remediationBaseOf(ctx);
+  const defaultBranch = ctx.repo?.data.default_branch?.trim() || undefined;
+  const branchFor = (id: string) =>
+    remediationBranchFor(id, base, defaultBranch, opts.openRemediationPrs);
   const groups = (
     opts.priority ? prioritizeGroups(annotatedGroups, active, opts.priority) : annotatedGroups
-  ).map((g) => ({ ...g, branch: `remediate/${g.id}${suffix}` }));
+  ).map((g) => ({ ...g, branch: branchFor(g.id) }));
   const planned = planBatches(groups);
-  const batchPlan = planned.batch_branch
-    ? { ...planned, batch_branch: `${planned.batch_branch}${suffix}` }
-    : planned;
+  const batchId = planned.batch_branch ? groupIdFromBranch(planned.batch_branch) : null;
+  const batchPlan = batchId ? { ...planned, batch_branch: branchFor(batchId) } : planned;
 
   const bySeverity: Record<string, number> = {};
   for (const c of active) bySeverity[c.severity] = (bySeverity[c.severity] ?? 0) + 1;

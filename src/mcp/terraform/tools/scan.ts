@@ -4,6 +4,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { loadBaseline, loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import {
@@ -148,6 +149,7 @@ export async function runScan(
       autonomyThreshold,
       inScope,
       priority,
+      openRemediationPrs: await listOpenRemediationPrs(ctx),
     },
   );
   const { active, suppressed, groups, batchPlan, bySeverity: by_severity } = result;

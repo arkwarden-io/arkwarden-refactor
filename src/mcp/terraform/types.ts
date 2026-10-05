@@ -399,7 +399,8 @@ export interface ConcernGroup {
    * the file (by-file grouping) or the rule (by-rule grouping). */
   id: string;
   /** the branch its fix is pushed to: `remediate/<id>`, plus `--<base>` when the
-   * PR targets a branch other than the repository default. */
+   * PR targets a branch other than the repository default — or the head of the
+   * remediation PR already open for this group into the same base. */
   branch?: string;
   /** the group's primary file (by-file) or a human label like "3 files"
    * (by-rule); `files` carries the full list for by-rule groups. */

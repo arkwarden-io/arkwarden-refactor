@@ -4,6 +4,7 @@ import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
+import { listOpenRemediationPrs } from "#app/mcp/staleFix";
 import { buildConcernResult } from "#app/mcp/terraform/concernResult";
 import { cappedSummary, SeedCapParams, seedCapsFrom } from "#app/mcp/terraform/coverage";
 import { docUrlsForGroup, ruleDocUrl } from "#app/mcp/terraform/decisions";
@@ -102,6 +103,7 @@ export function ReadFindingsTool(ctx: LocalToolContext) {
         grouping,
         autonomyThreshold,
         seedCaps: seedCapsFrom(input),
+        openRemediationPrs: await listOpenRemediationPrs(ctx),
       });
       const cappedBlock = cappedSummary(capped);
 
