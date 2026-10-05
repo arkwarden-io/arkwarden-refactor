@@ -877,4 +877,33 @@ describe("ModuleExtractionCandidatesTool", () => {
       matched_count: 0,
     });
   });
+
+  it("marks report_only per cluster: a module repo's own code, not a deployment root in it", async () => {
+    const provider = `provider "aws" {\n  region = "eu-west-1"\n}\n`;
+    const cwd = makeDir({
+      "main.tf": ROOT_TF,
+      "modules/bucket/main.tf": HOUSE_MODULE_TF,
+      "envs/prod/main.tf": provider + ROOT_TF,
+      "examples/complete/main.tf": provider + ROOT_TF,
+    });
+    const ctx = {
+      payload: { cwd },
+      toolState: {},
+      tmpdir: makeDir(),
+    } as unknown as LocalToolContext;
+    const fn = ModuleExtractionCandidatesTool(ctx).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<{
+      report_only?: true;
+      candidates: { cluster: { file: string }; report_only?: true }[];
+    }>;
+
+    const result = await fn({});
+
+    expect(result.report_only).toBeUndefined();
+    const byFile = Object.fromEntries(
+      result.candidates.map((c) => [c.cluster.file, c.report_only]),
+    );
+    expect(byFile).toEqual({ "main.tf": true, "envs/prod/main.tf": undefined });
+  });
 });

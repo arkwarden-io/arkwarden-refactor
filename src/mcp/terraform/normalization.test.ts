@@ -182,6 +182,30 @@ describe("NormalizationCandidatesTool", () => {
 
     expect(result).toMatchObject({ ok: true, file_count: 0, total: 0 });
   });
+
+  it("marks report_only per file: a module repo's own code, not a deployment root in it", async () => {
+    const legacy = `resource "aws_vpc" "this" {\n  cidr_block = "\${var.cidr}"\n}\n`;
+    const provider = `provider "aws" {\n  region = "eu-west-1"\n}\n`;
+    const cwd = makeDir({
+      "main.tf": legacy,
+      "envs/prod/main.tf": provider + legacy,
+      "examples/complete/main.tf": provider + legacy,
+    });
+    const ctx = {
+      payload: { cwd },
+      toolState: {},
+      tmpdir: makeDir(),
+    } as unknown as LocalToolContext;
+    const fn = NormalizationCandidatesTool(ctx).execute as (
+      p: Record<string, unknown>,
+    ) => Promise<{ report_only?: true; files: { file: string; report_only?: true }[] }>;
+
+    const result = await fn({});
+
+    expect(result.report_only).toBeUndefined();
+    const byFile = Object.fromEntries(result.files.map((f) => [f.file, f.report_only]));
+    expect(byFile).toEqual({ "main.tf": true, "envs/prod/main.tf": undefined });
+  });
 });
 
 describe("findNormalizationCandidates (workspace)", () => {
