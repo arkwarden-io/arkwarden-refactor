@@ -7,7 +7,11 @@ import {
   renderSuggestion,
   unaddressedFindings,
 } from "#app/mcp/reviewProvenance";
-import { MAX_REVIEWED_FINDINGS, reviewedFindings } from "#app/mcp/terraform/deltaSummary";
+import {
+  deltaVerdict,
+  MAX_REVIEWED_FINDINGS,
+  reviewedFindings,
+} from "#app/mcp/terraform/deltaSummary";
 import type { GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern } from "#app/mcp/terraform/types";
 
@@ -100,7 +104,7 @@ describe("a pull request with more introduced findings than one review answers",
     expect(unaddressedFindings(big, [], [])).toHaveLength(MAX_REVIEWED_FINDINGS);
     const section = renderReviewSummarySection({
       delta: big,
-      verdict: { pass: false, gating: 1, required: 0 },
+      verdict: { pass: false, gating: 1, required: 0, blocking: 1 },
       dismissed: [],
       unaddressed: [],
       suggestions: { proven: 0, unproven: 0 },
@@ -154,7 +158,10 @@ describe("renderReviewVerdict", () => {
   const base = { delta, concerns: 0, proven: 0, applyCommand: "@infraweaver apply" };
 
   it("says the PR blocks merge, and why, when the gate fails", () => {
-    const text = renderReviewVerdict({ ...base, verdict: { pass: false, gating: 1, required: 0 } });
+    const text = renderReviewVerdict({
+      ...base,
+      verdict: { pass: false, gating: 1, required: 0, blocking: 1 },
+    });
     expect(
       text.startsWith(
         "**❌ Blocks merge** — this pull request introduces 1 finding the gate fails on.",
@@ -163,7 +170,7 @@ describe("renderReviewVerdict", () => {
   });
 
   it("separates a passing PR with lesser findings from one that introduces none", () => {
-    const pass = { pass: true, gating: 0, required: 0 };
+    const pass = { pass: true, gating: 0, required: 0, blocking: 0 };
     expect(renderReviewVerdict({ ...base, verdict: pass })).toContain(
       "1 new finding, none the gate fails on",
     );
@@ -188,7 +195,7 @@ describe("renderReviewVerdict", () => {
       const text = renderReviewVerdict({
         ...base,
         delta: renamed,
-        verdict: { pass: false, gating: 2, required: 0 },
+        verdict: { pass: false, gating: 2, required: 0, blocking: 2 },
       });
       expect(text).toMatch(
         /^\*\*❌ Blocks merge\*\* — the gate fails on 2 findings, all on resources that look renamed without a `moved` block\./,
@@ -204,11 +211,42 @@ describe("renderReviewVerdict", () => {
       const text = renderReviewVerdict({
         ...base,
         delta: mixed,
-        verdict: { pass: false, gating: 2, required: 0 },
+        verdict: { pass: false, gating: 2, required: 0, blocking: 2 },
       });
       expect(text).toContain(
         "introduces 2 findings the gate fails on; 1 of the blocking ones sits on resources that look renamed",
       );
+    });
+
+    it("counts a blocker that fails both halves of the gate once", () => {
+      // high (the severity half) AND on a required control (the other half)
+      const required = ["encryption-at-rest"];
+      const renamed: GateDelta = {
+        ...delta,
+        introduced: [{ ...onRename(concern.rule_id, "high") }],
+      };
+      const text = renderReviewVerdict({
+        ...base,
+        delta: renamed,
+        verdict: deltaVerdict(renamed, required),
+        requiredControls: required,
+      });
+      expect(
+        text.startsWith(
+          "**❌ Blocks merge** — the gate fails on 1 finding, all on resources that look renamed " +
+            "without a `moved` block. Adding the blocks named below should clear it.",
+        ),
+      ).toBe(true);
+      const plain = renderReviewVerdict({
+        ...base,
+        verdict: deltaVerdict(delta, required),
+        requiredControls: required,
+      });
+      expect(
+        plain.startsWith(
+          "**❌ Blocks merge** — this pull request introduces 1 finding the gate fails on.\n",
+        ),
+      ).toBe(true);
     });
 
     it("still names the rename on a passing PR — it is a destroy and re-create at apply", () => {
@@ -216,7 +254,7 @@ describe("renderReviewVerdict", () => {
       const text = renderReviewVerdict({
         ...base,
         delta: renamed,
-        verdict: { pass: true, gating: 0, required: 0 },
+        verdict: { pass: true, gating: 0, required: 0, blocking: 0 },
       });
       expect(text).toContain("**✅ Passes the gate**");
       expect(text).toContain("**1 resource looks renamed without a `moved` block:**");
@@ -226,7 +264,7 @@ describe("renderReviewVerdict", () => {
   it("names the next steps: concerns to read, fixes to apply, threads left open", () => {
     const text = renderReviewVerdict({
       ...base,
-      verdict: { pass: true, gating: 0, required: 0 },
+      verdict: { pass: true, gating: 0, required: 0, blocking: 0 },
       concerns: 2,
       proven: 1,
       fixedThreads: { resolved: 1, unresolved: 2 },

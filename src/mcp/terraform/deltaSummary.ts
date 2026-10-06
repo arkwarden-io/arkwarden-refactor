@@ -42,6 +42,9 @@ export interface DeltaVerdict {
   gating: number;
   /** introduced findings on a required control, any severity */
   required: number;
+  /** introduced findings that fail either half, each counted once: a high
+   *  finding on a required control is in both `gating` and `required`. */
+  blocking: number;
 }
 
 /** The gate's verdict on a delta: the same two halves `findings-gate` applies. */
@@ -53,6 +56,7 @@ export function deltaVerdict(delta: GateDelta, requiredControls: string[]): Delt
     pass: gate.pass && required.length === 0,
     gating: gate.gating.length,
     required: required.length,
+    blocking: new Set([...gate.gating, ...required]).size,
   };
 }
 

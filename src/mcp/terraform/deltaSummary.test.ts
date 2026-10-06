@@ -88,12 +88,26 @@ describe("deltaVerdict", () => {
       pass: false,
       gating: 0,
       required: 1,
+      blocking: 1,
     });
     expect(deltaVerdict(delta([finding("main.tf", "low")]), [])).toEqual({
       pass: true,
       gating: 0,
       required: 0,
+      blocking: 0,
     });
+  });
+
+  it("counts a finding that fails both halves once among the blocking ones", () => {
+    expect(deltaVerdict(delta([finding("main.tf", "high")]), [ENCRYPTION])).toEqual({
+      pass: false,
+      gating: 1,
+      required: 1,
+      blocking: 1,
+    });
+    expect(
+      deltaVerdict(delta([finding("main.tf", "high"), finding("b.tf", "low")]), [ENCRYPTION]),
+    ).toMatchObject({ gating: 1, required: 2, blocking: 2 });
   });
 });
 

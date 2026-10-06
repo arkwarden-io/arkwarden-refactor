@@ -175,7 +175,7 @@ export function renderReviewVerdict(input: {
 }): string {
   const { delta, verdict } = input;
   const introduced = delta.introduced.length;
-  const blocking = verdict.gating + verdict.required;
+  const { blocking } = verdict;
   const renamedBlocking = delta.introduced.filter(
     (f) => f.possiblyPreexisting && failsGate(f, [...(input.requiredControls ?? [])]),
   ).length;
