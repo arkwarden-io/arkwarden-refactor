@@ -948,19 +948,68 @@ export const Git = type({
   args: type.string.array().describe("Additional arguments for the git command").optional(),
 });
 
-/** a command line split into words, honouring single and double quotes. */
+/**
+ * A command line split into words the way a POSIX shell splits it, with no
+ * expansion: a quote may open mid-word and is removed (`--message="a b"` is
+ * the one word `--message=a b`), single quotes are literal, a backslash
+ * escapes the next character outside them (inside double quotes only `"`,
+ * `\`, `$` and `` ` ``), and adjacent parts join into one word. What a shell
+ * would read differently — an unterminated quote, a trailing backslash, an
+ * unquoted newline (a second command) — throws instead of being guessed at.
+ */
 function splitWords(line: string): string[] {
-  return [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
+  const words: string[] = [];
+  let word = "";
+  let inWord = false;
+  let quote: "'" | '"' | undefined;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line.charAt(i);
+    if (quote === "'") {
+      if (ch === "'") quote = undefined;
+      else word += ch;
+    } else if (quote === '"') {
+      if (ch === '"') quote = undefined;
+      else if (ch === "\\" && i + 1 < line.length && '"\\$`\n'.includes(line.charAt(i + 1))) {
+        i += 1;
+        if (line.charAt(i) !== "\n") word += line.charAt(i);
+      } else word += ch;
+    } else if (ch === " " || ch === "\t") {
+      if (inWord) words.push(word);
+      word = "";
+      inWord = false;
+    } else if (ch === "\n") {
+      throw new Error(
+        "command holds an unquoted newline — pass one git command per call, and quote a multi-line message",
+      );
+    } else if (ch === "\\") {
+      if (i + 1 >= line.length) throw new Error("command ends in a backslash that escapes nothing");
+      i += 1;
+      if (line.charAt(i) === "\n") continue;
+      word += line.charAt(i);
+      inWord = true;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      inWord = true;
+    } else {
+      word += ch;
+      inWord = true;
+    }
+  }
+  if (quote) throw new Error(`command has an unterminated ${quote} quote`);
+  if (inWord) words.push(word);
+  return words;
 }
 
 /**
  * The subcommand and arguments of a call, however the model wrote it: the
  * subcommand alone (the documented form), a whole `git …` command line, or the
  * subcommand as the first of `args`. Models wrote the other two often enough
- * to cost a turn per run, and each is unambiguous. The subcommand is checked
- * against the same pattern the schema uses, so a flag (`-c`, `-C`,
- * `--exec-path`) can no more arrive through `args[0]` or a command line than
- * through `command`.
+ * to cost a turn per run, and each is unambiguous. Leading `git` words are
+ * dropped, so `{ command: "git", args: ["status"] }` is not `git git status`.
+ * The subcommand is checked against the same pattern the schema uses — in
+ * every form, the documented one included, so the check does not rest on the
+ * schema alone — and a flag (`-c`, `-C`, `--exec-path`) can no more arrive
+ * through `args[0]` or a command line than through `command`.
  */
 export function normalizeGitCall(params: {
   command?: string | undefined;
@@ -969,12 +1018,15 @@ export function normalizeGitCall(params: {
   command: string;
   args: string[];
 } {
-  let words: string[];
-  if (params.command === undefined) words = [...(params.args ?? [])];
-  else if (/^git\s/.test(params.command))
-    words = [...splitWords(params.command).slice(1), ...(params.args ?? [])];
-  else return { command: params.command, args: params.args ?? [] };
-  const [command, ...args] = words[0] === "git" ? words.slice(1) : words;
+  const words =
+    params.command === undefined
+      ? []
+      : /^git\s/.test(params.command)
+        ? splitWords(params.command)
+        : [params.command];
+  words.push(...(params.args ?? []));
+  while (words[0] === "git") words.shift();
+  const [command, ...args] = words;
   if (command === undefined || !/^[a-z][a-z0-9-]*$/.test(command)) {
     throw new Error(
       `command must be a Git subcommand such as 'status' or 'checkout' (was "${command ?? ""}")`,

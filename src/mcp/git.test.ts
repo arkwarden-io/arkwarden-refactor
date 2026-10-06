@@ -1445,4 +1445,130 @@ describe("normalizeGitCall", () => {
     expect(() => normalizeGitCall({ args: [] })).toThrow(/Git subcommand/);
     expect(() => normalizeGitCall({})).toThrow(/Git subcommand/);
   });
+
+  it("re-checks the subcommand in the documented form too, not only via the schema", () => {
+    for (const command of ["-c", "--exec-path=/tmp", "-C", "Config", "log --oneline", ""]) {
+      expect(() => normalizeGitCall({ command, args: ["x"] })).toThrow(/Git subcommand/);
+    }
+  });
+
+  it("drops leading 'git' words rather than running `git git …`", () => {
+    expect(normalizeGitCall({ command: "git", args: ["status"] })).toEqual({
+      command: "status",
+      args: [],
+    });
+    expect(normalizeGitCall({ command: "git", args: ["git", "log", "-n", "1"] })).toEqual({
+      command: "log",
+      args: ["-n", "1"],
+    });
+    expect(normalizeGitCall({ command: "git git status" })).toEqual({
+      command: "status",
+      args: [],
+    });
+    expect(normalizeGitCall({ args: ["git", "git", "diff"] })).toEqual({
+      command: "diff",
+      args: [],
+    });
+    expect(() => normalizeGitCall({ command: "git" })).toThrow(/Git subcommand/);
+    expect(() => normalizeGitCall({ command: "git", args: ["-c", "x"] })).toThrow(/Git subcommand/);
+  });
+
+  it("splits a command line the way a POSIX shell does, without expansion", () => {
+    const argsOf = (line: string) => normalizeGitCall({ command: line }).args;
+    // a quote may open mid-word, and is removed
+    expect(argsOf('git commit --message="fix: tls 1.2"')).toEqual(["--message=fix: tls 1.2"]);
+    expect(argsOf("git log --format='%h %s'")).toEqual(["--format=%h %s"]);
+    // escaped double quotes inside double quotes
+    expect(argsOf('git commit -m "say \\"hi\\" now"')).toEqual(["-m", 'say "hi" now']);
+    // adjacent quoted and unquoted parts are one word
+    expect(argsOf(`git log a"b c"'d e'f`)).toEqual(["ab cd ef"]);
+    expect(argsOf("git commit -m 'it'\\''s'")).toEqual(["-m", "it's"]);
+    // single quotes are literal, backslashes included
+    expect(argsOf("git log '--grep=a\\\"b'")).toEqual(['--grep=a\\"b']);
+    // inside double quotes a backslash only escapes " \\ $ `
+    expect(argsOf('git log "--grep=a\\nb\\\\c\\$d"')).toEqual(["--grep=a\\nb\\c$d"]);
+    // outside quotes a backslash escapes the next character
+    expect(argsOf("git log -- a\\ b")).toEqual(["--", "a b"]);
+    // an empty quoted word is still a word
+    expect(argsOf('git commit -m ""')).toEqual(["-m", ""]);
+    // tabs separate words; a quoted newline is part of the word
+    expect(argsOf("git\tlog\t-n\t5")).toEqual(["-n", "5"]);
+    expect(argsOf('git commit -m "subject\n\nbody"')).toEqual(["-m", "subject\n\nbody"]);
+  });
+
+  it("refuses a command line it cannot split unambiguously", () => {
+    for (const line of [
+      'git commit -m "fix: tls',
+      "git log --format='%h %s",
+      'git commit -m "a \\"b',
+      "git log a\\",
+    ]) {
+      expect(() => normalizeGitCall({ command: line }), line).toThrow(/unterminated|backslash/);
+    }
+    // an unquoted newline is a second command in a shell, not more arguments
+    expect(() => normalizeGitCall({ command: "git status\n--upload-pack=evil" })).toThrow(
+      /newline/,
+    );
+    expect(() => normalizeGitCall({ command: "git\nconfig core.hooksPath /tmp" })).toThrow(
+      /newline/,
+    );
+  });
+});
+
+describe("git tool command-line form keeps the subcommand and flag blocks", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  const refused = async (params: Record<string, unknown>, message: RegExp | string) => {
+    const result = await runTool(GitTool(makeCtx({ shell: "disabled" })), params);
+    expect(result.isError, JSON.stringify(params)).toBe(true);
+    if (typeof message === "string") expect(textOf(result)).toContain(message);
+    else expect(textOf(result)).toMatch(message);
+  };
+
+  it("refuses global options however they are quoted", async () => {
+    await refused({ command: 'git "-c" alias.x=!evil x' }, /Git subcommand/);
+    await refused({ command: "git '-c' alias.x=!evil x" }, /Git subcommand/);
+    await refused({ command: "git -c alias.x=!evil x" }, /Git subcommand/);
+    await refused({ command: "git -calias.x=!evil x" }, /Git subcommand/);
+    await refused({ command: 'git ""-c alias.x=!evil x' }, /Git subcommand/);
+    await refused({ command: "git \\-c alias.x=!evil x" }, /Git subcommand/);
+    await refused({ command: 'git "con\nfig" core.hooksPath /tmp' }, /Git subcommand/);
+    await refused({ command: 'git "" config' }, /Git subcommand/);
+    expect(mocks.$).not.toHaveBeenCalled();
+  });
+
+  it("refuses a blocked subcommand however it is quoted", async () => {
+    const config = NOSHELL_BLOCKED_SUBCOMMANDS.config as string;
+    await refused({ command: "git 'config' core.hooksPath /tmp" }, config);
+    await refused({ command: 'git co"nfig" core.hooksPath /tmp' }, config);
+    await refused({ command: "git c\\onfig core.hooksPath /tmp" }, config);
+    await refused({ command: "git\tconfig\tcore.hooksPath\t/tmp" }, config);
+    await refused({ command: "git", args: ["config", "core.hooksPath", "/tmp"] }, config);
+    await refused({ command: "git status\nconfig core.hooksPath /tmp" }, /newline/);
+    expect(mocks.$).not.toHaveBeenCalled();
+  });
+
+  it("refuses code-executing and file-writing flags however they are quoted", async () => {
+    await refused({ command: 'git log "--upload-pack=touch /tmp/pwn"' }, "can execute arbitrary");
+    await refused({ command: "git log --upload-pack='touch /tmp/pwn'" }, "can execute arbitrary");
+    await refused({ command: 'git log --up"load-pack"=evil' }, "can execute arbitrary");
+    await refused({ command: "git log --upload\\-pack=evil" }, "can execute arbitrary");
+    await refused({ command: "git ls-remote --upload-pack=evil origin" }, "can execute arbitrary");
+    await refused({ command: 'git diff --out"put"=/tmp/x' }, "write an arbitrary file");
+    await refused({ command: "git diff '-o/tmp/x'" }, "write an arbitrary file");
+    expect(mocks.$).not.toHaveBeenCalled();
+  });
+
+  it("runs a quoted commit message as one argument", async () => {
+    dispatch({ "git commit --message=fix: tls 1.2": "[main abc123] fix: tls 1.2" });
+    const result = await runTool(GitTool(makeCtx({ shell: "disabled" })), {
+      command: 'git commit --message="fix: tls 1.2"',
+    });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.$).toHaveBeenCalledWith("git", ["commit", "--message=fix: tls 1.2"], {
+      log: false,
+    });
+  });
 });
