@@ -58,7 +58,9 @@ With `tools_enabled: +betterleaks` and [betterleaks](https://github.com/betterle
 the runner, the review also scans the lines the PR's commits add for credentials, in every file the PR
 changes, Terraform or not. Each one is an introduced finding, rated critical, so it fails the gate (one
 betterleaks itself rates low-confidence is medium). A secret added and then deleted in a later commit is
-still reported: it stays in the branch history.
+still reported: it stays in the branch history. A match on a line that only names a secret store (a
+Secrets Manager or SSM ARN, a GCP Secret Manager name, a Key Vault secret URI or an SSM parameter path),
+read as the commit that added it, is not reported: pointing at a secret store is the remedy.
 
 Nothing leaves the runner: betterleaks can check a found credential against its provider, and the engine
 switches that off explicitly. The report is redacted, so the value never reaches a log, a file or a

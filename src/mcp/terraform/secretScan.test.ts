@@ -48,6 +48,35 @@ describe("parseBetterleaksReport", () => {
     expect(concerns.map((c) => [c.location.file, c.severity])).toEqual([["x.tf", "medium"]]);
   });
 
+  /** betterleaks' generic-password rule matched a Secrets Manager ARN on a live review. */
+  it("drops a match whose line, as its commit added it, only names a secret store", () => {
+    const lines: Record<string, string> = {
+      "abc1234:infra/web.tf:4": `  DB_PASSWORD = "arn:aws:secretsmanager:eu-west-2:111122223333:secret:web/db-AbCdEf"`,
+      "abc1234:infra/run.tf:7": `            secret  = "projects/demo/secrets/db-password/versions/latest"`,
+      "abc1234:infra/vars.tf:2": `  db_password = "Pr0d-Db-9fK2!xQz" # arn:aws:secretsmanager:eu-west-2:1:secret:x`,
+      "abc1234:infra/two.tf:3": `  a = { k = "arn:aws:kms:eu-west-2:1:key/x", p = "Pr0d-Db-9fK2!xQz" }`,
+    };
+    const at = (file: string, line: number) => ({
+      rule_id: "generic-password",
+      confidence: "low",
+      location: { path: file, start_line: line },
+      attributes: { "git.sha": "abc1234" },
+    });
+    const { concerns } = parseBetterleaksReport(
+      report([
+        at("infra/web.tf", 4),
+        at("infra/run.tf", 7),
+        at("infra/vars.tf", 2),
+        at("infra/two.tf", 3),
+        // no line to read: kept
+        { ...at("infra/gone.tf", 1), attributes: {} },
+      ]),
+      "infra/",
+      (sha, path, line) => lines[`${sha}:${path}:${line}`] ?? null,
+    );
+    expect(concerns.map((c) => c.location.file)).toEqual(["vars.tf", "two.tf", "gone.tf"]);
+  });
+
   it("says whether the scan completed", () => {
     expect(parseBetterleaksReport(report([])).complete).toBe(true);
     const incomplete = JSON.stringify({

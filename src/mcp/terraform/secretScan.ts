@@ -17,6 +17,8 @@
  */
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { isSecretReference } from "#app/mcp/terraform/hardcodedSecrets";
+import { stripTrailingComment } from "#app/mcp/terraform/hcl";
 import { run, runAsync } from "#app/mcp/terraform/subprocess";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 
@@ -35,15 +37,35 @@ interface BetterleaksFinding {
   attributes?: Record<string, string>;
 }
 
+/** One line of a file as commit `sha` has it, or null when it cannot be read. */
+type LineAt = (sha: string, path: string, line: number) => string | null;
+
+/**
+ * Whether a matched line only NAMES a secret store: every string literal on it
+ * (comments aside) is an ARN, a GCP Secret Manager name, a Key Vault secret URI
+ * or an SSM parameter path. betterleaks' generic rules match the shape of
+ * `DB_PASSWORD = "arn:aws:secretsmanager:…"`, which is the remedy, not a leak.
+ */
+function onlyNamesASecretStore(text: string): boolean {
+  const literals = stripTrailingComment(text).match(/"(?:[^"\\]|\\.)*"/g) ?? [];
+  return literals.length > 0 && literals.every((l) => isSecretReference(l.slice(1, -1)));
+}
+
 /**
  * Parse a betterleaks v2 JSON report into concerns, paths made relative to the
  * scan directory (`prefix` is its path in the repository), and whether the
  * scan completed: an incomplete one keeps the findings it made before it
  * stopped. Throws on a report that is not v2's.
+ *
+ * The report is redacted, so `lineAt` reads a match's line as the commit that
+ * added it has it — not as HEAD has it, where the line may since say something
+ * else — and a match that only names a secret store is dropped. A match whose
+ * line cannot be read is kept.
  */
 export function parseBetterleaksReport(
   json: string,
   prefix = "",
+  lineAt?: LineAt,
 ): { concerns: Concern[]; complete: boolean } {
   const doc = JSON.parse(json) as unknown;
   if (Array.isArray(doc) || !doc || typeof doc !== "object" || !("findings" in doc)) {
@@ -58,7 +80,11 @@ export function parseBetterleaksReport(
     const path = (f.location?.path ?? "").replace(/\\/g, "/").replace(/^\.\//, "");
     if (!path.startsWith(prefix)) continue;
     const rule = f.rule_id ?? "secret";
-    const commit = f.attributes?.["git.sha"]?.slice(0, 7);
+    const sha = f.attributes?.["git.sha"];
+    const at = f.location?.start_line;
+    const text = sha && at && lineAt ? lineAt(sha, path, at) : null;
+    if (text !== null && onlyNamesASecretStore(text)) continue;
+    const commit = sha?.slice(0, 7);
     concerns.push(
       buildConcern({
         source: "betterleaks",
@@ -116,7 +142,10 @@ export async function scanAddedSecrets(
     const why = (r.stderr || r.stdout).trim().split("\n").pop() ?? "";
     let parsed: ReturnType<typeof parseBetterleaksReport>;
     try {
-      parsed = parseBetterleaksReport(readFileSync(report, "utf-8"), prefix);
+      parsed = parseBetterleaksReport(readFileSync(report, "utf-8"), prefix, (sha, path, line) => {
+        const r = run("git", ["show", `${sha}:${path}`], top);
+        return r.status === 0 ? (r.stdout.split(/\r?\n/)[line - 1] ?? null) : null;
+      });
     } catch (error) {
       const reason = r.status !== 0 ? `betterleaks exited ${r.status}: ${why}` : `${error}`;
       return { ran: false, reason, concerns: [] };

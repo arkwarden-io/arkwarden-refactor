@@ -118,7 +118,7 @@ function isDummy(inner: string): boolean {
  * Manager / SSM ARN, a GCP Secret Manager resource name, a Key Vault secret URI,
  * or an SSM parameter path. Passing one of these is the remedy this rule asks for.
  */
-function isSecretReference(inner: string): boolean {
+export function isSecretReference(inner: string): boolean {
   return (
     inner.startsWith("arn:") ||
     /^projects\/[^/]+\/secrets\//.test(inner) ||
