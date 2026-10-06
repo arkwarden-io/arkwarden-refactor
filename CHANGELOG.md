@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.13](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.12...v0.3.13) (2026-10-06)
+
+
+### Bug Fixes
+
+* **agents:** count opencode reasoning tokens against the token quota ([#71](https://github.com/infraweaver-io/infraweaver-action/issues/71)) ([ec9318c](https://github.com/infraweaver-io/infraweaver-action/commit/ec9318c97ed8952f783d555c57514150b8335ad1))
+* **mcp:** split git command lines with shell quoting rules ([#72](https://github.com/infraweaver-io/infraweaver-action/issues/72)) ([04b3285](https://github.com/infraweaver-io/infraweaver-action/commit/04b32854da4878a3ad60dfd238c8b9b16ab2fc6e))
+* **review:** count each blocking finding once in the review verdict ([#69](https://github.com/infraweaver-io/infraweaver-action/issues/69)) ([41c7727](https://github.com/infraweaver-io/infraweaver-action/commit/41c77270b4bb390c21250b7334f359479418d9a9))
+* **review:** pair undeclared renames resource to resource ([#68](https://github.com/infraweaver-io/infraweaver-action/issues/68)) ([8c75620](https://github.com/infraweaver-io/infraweaver-action/commit/8c756206927bea8ae60c8e04bb21980ba5d6c110))
+* **review:** rank, fold and gate comments past the limit without loss ([#70](https://github.com/infraweaver-io/infraweaver-action/issues/70)) ([cbd3390](https://github.com/infraweaver-io/infraweaver-action/commit/cbd3390dbb8aac605549f82e80c47d4727f0daa5))
+* **terraform:** keep a finding's site from the scan that reported it ([#67](https://github.com/infraweaver-io/infraweaver-action/issues/67)) ([0d10481](https://github.com/infraweaver-io/infraweaver-action/commit/0d104817b185a27daac5279279dc9f706dada242))
+* **terraform:** keep an open remediation PR's branch across renames ([#66](https://github.com/infraweaver-io/infraweaver-action/issues/66)) ([b233cdf](https://github.com/infraweaver-io/infraweaver-action/commit/b233cdf344e3bda2441f09be201de933a9d724f2))
+* **terraform:** require a relevel move's key on the repeating level ([#63](https://github.com/infraweaver-io/infraweaver-action/issues/63)) ([3e9db18](https://github.com/infraweaver-io/infraweaver-action/commit/3e9db18b59c7a3d79c16a952fb9184c0bee9a649))
+* **terraform:** scope report_only to a library's own code, not its roots ([#64](https://github.com/infraweaver-io/infraweaver-action/issues/64)) ([9ede5c9](https://github.com/infraweaver-io/infraweaver-action/commit/9ede5c96b4915039259ad191d2d93d21386640b0))
+* **terraform:** tighten hardcoded-secret-argument on both error sides ([#65](https://github.com/infraweaver-io/infraweaver-action/issues/65)) ([b4ad61c](https://github.com/infraweaver-io/infraweaver-action/commit/b4ad61ca05210336ccc1309888dc55479e9cce06))
+
+
+### Build & Dependencies
+
+* **deps:** bump @infraweaver-io/models to 0.1.7 ([#74](https://github.com/infraweaver-io/infraweaver-action/issues/74)) ([b0c5352](https://github.com/infraweaver-io/infraweaver-action/commit/b0c5352147708cc4d140acf486d87abdf417e6f2))
+
 ## [0.3.12](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.11...v0.3.12) (2026-10-05)
 
 

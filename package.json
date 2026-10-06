@@ -1,6 +1,6 @@
 {
   "name": "infraweaver",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "GitHub Action that remediates Terraform to best practices and opens one scoped pull request per concern.",
   "keywords": [
     "ai-coding-agent",
