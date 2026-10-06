@@ -214,6 +214,58 @@ describe("runVerifyRemediation: a rule fixed on some resources of a file", () =>
     const { result } = await scanThenFix(after, [egress(8), egress(13), egress(18), egress(23)]);
     expect(result).toMatchObject({ resolved: [], remaining_count: 4 });
   });
+
+  it("does not move an id onto the resource a re-scan reports at its line", async () => {
+    // ids are line-pinned: five lines added inside `a` put a's finding at line
+    // 8, the id `b` was first reported under. Fixing `a` alone must not verify b.
+    const pad = (name: string, cidr: string) =>
+      sg(name, cidr).replace("{\n", `{\n${"  # note\n".repeat(5)}`);
+    const cwd = makeDir({ "main.tf": open(["a", "b"]) });
+    const before = [egress(3), egress(8)];
+    const ctx = makeCtx(cwd);
+    const scanOf = (concerns: Concern[]): ScanScanners => ({
+      runScannersCached: async () => [ranOutcome("trivy", concerns)],
+      changedTerraformFiles: () => null,
+    });
+    await runScan(ctx, {}, scanOf(before));
+    writeFileSync(join(cwd, "main.tf"), pad("a", "0.0.0.0/0") + open(["b"]));
+    await runScan(ctx, {}, scanOf([egress(8), egress(13)]));
+    writeFileSync(join(cwd, "main.tf"), pad("a", "10.0.0.0/16") + open(["b"]));
+
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: before.map((c) => c.id) },
+      { runScanners: async () => [ranOutcome("trivy", [egress(13)])] },
+    );
+
+    expect(result).toMatchObject({
+      verified: false,
+      resolved: [before[0]?.id],
+      remaining: [before[1]?.id],
+    });
+  });
+
+  it("does not place findings from a file whose lines may describe another commit", async () => {
+    // the findings file was produced where `b` came first; on today's tree its
+    // line 3 is inside `a`. Fixing `a` must not verify the finding that was b's.
+    const cwd = makeDir({ "main.tf": sg("a", "10.0.0.0/16") + open(["b"]) });
+    const reported = [egress(3), egress(8)];
+    const ctx = makeCtx(cwd);
+    buildConcernResult(ctx, reported, {
+      cwd,
+      minRank: 0,
+      grouping: "file",
+      autonomyThreshold: "high",
+    });
+
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: reported.map((c) => c.id) },
+      { runScanners: async () => [ranOutcome("trivy", [egress(8)])] },
+    );
+
+    expect(result).toMatchObject({ resolved: [], remaining_count: 2 });
+  });
 });
 
 describe("runVerifyRemediation (injected scanners)", () => {

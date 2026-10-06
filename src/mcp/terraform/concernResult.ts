@@ -116,6 +116,11 @@ export function buildConcernResult(
     /** The repository's open remediation PRs (see `listOpenRemediationPrs`), so
      *  a group that already has one keeps its branch. */
     openRemediationPrs?: readonly OpenRemediationPr[];
+    /** The concerns were scanned off the tree in `cwd` as it is now, so their
+     *  lines name today's resources (see `recordConcernSites`). Only
+     *  `terraform_scan` sets it: a findings file or external report may
+     *  describe another commit. */
+    linesMatchTree?: boolean;
   },
 ): ConcernResult {
   const fullBaseline = dedupe(rawConcerns);
@@ -132,7 +137,7 @@ export function buildConcernResult(
     fullBaseline.map((c) => concernKeyOf(c)),
   );
   recordConcernKeys(session, fullBaseline);
-  recordConcernSites(session, fullBaseline, opts.cwd);
+  recordConcernSites(session, fullBaseline, opts.cwd, opts.linesMatchTree ?? false);
   // the files already unformatted at this (pre-fix) scan. terraform_validate
   // subtracts these so PRE-EXISTING `terraform fmt` drift can't force a
   // whole-file reformat into a scoped fix. Captured from the raw set (fmt

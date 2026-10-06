@@ -8,7 +8,8 @@
  * a fix that moves the defect onto a new resource would look resolved — so a
  * finding counts as resolved at its own site only when ALL of these hold:
  *
- *   - it was placed on a resource when it was reported;
+ *   - it was placed on a resource when it was reported, by a scan of the tree
+ *     as it then stood, and no later scan placed the same id elsewhere;
  *   - that resource is still declared in the file (a renamed or deleted one
  *     proves nothing);
  *   - the rule no longer fires on it;
@@ -48,16 +49,33 @@ export function siteOf(c: Concern, read: (file: string) => string | null): strin
   return text === null ? null : resourceAddressAt(text, c.location.line);
 }
 
-/** Remember where each reported concern sat, and the first sites per key. */
-export function recordConcernSites(session: ScanSession, concerns: Concern[], cwd: string): void {
+/**
+ * Remember where each reported concern sat, and the first sites per key.
+ *
+ * `linesMatchTree` says the concerns were scanned off the tree in `cwd` as it
+ * is now. Without it (a findings file or external report, which may describe
+ * another commit) their lines are not trusted to name today's resources: their
+ * ids get no site and their keys no first sites.
+ */
+export function recordConcernSites(
+  session: ScanSession,
+  concerns: Concern[],
+  cwd: string,
+  linesMatchTree: boolean,
+): void {
   const read = fileReader(cwd);
   session.siteById ??= new Map();
   session.firstSitesByKey ??= new Map();
   const first = session.firstSitesByKey;
   const fresh = new Map<string, Set<string | null>>();
   for (const c of concerns) {
-    const site = siteOf(c, read);
-    session.siteById.set(c.id, site);
+    const site = linesMatchTree ? siteOf(c, read) : null;
+    // an id is line-pinned, so after an edit a re-scan can report a different
+    // finding under it. It keeps the site it was first reported at; placed
+    // anywhere else later, it is ambiguous and gets none.
+    const prior = session.siteById.get(c.id);
+    session.siteById.set(c.id, prior === undefined || prior === site ? site : null);
+    if (!linesMatchTree) continue;
     const key = concernKeyOf(c);
     if (first.has(key)) continue;
     const sites = fresh.get(key) ?? new Set();

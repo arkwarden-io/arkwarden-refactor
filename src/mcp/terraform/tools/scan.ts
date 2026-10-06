@@ -150,6 +150,7 @@ export async function runScan(
       inScope,
       priority,
       openRemediationPrs: await listOpenRemediationPrs(ctx),
+      linesMatchTree: true,
     },
   );
   const { active, suppressed, groups, batchPlan, bySeverity: by_severity } = result;
