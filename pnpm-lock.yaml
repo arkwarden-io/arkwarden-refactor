@@ -47,8 +47,8 @@ importers:
         specifier: ^1.2.0
         version: 1.2.0
       '@infraweaver-io/models':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.1.7
+        version: 0.1.7
       '@infraweaver-io/policy-spec':
         specifier: ^1.2.0
         version: 1.2.0
@@ -791,8 +791,8 @@ packages:
     resolution: {integrity: sha512-6YRdtvecSkyQC6x/pVQ211zJ+LnzUDqlxJz7uxxuyTg6FUDOGfliHdI2t9r8MqCKcNeAdiR+93PMkr9hkldKnA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/crosswalk/1.2.0/c65d1f9c4faf46da93a5ef66774839b58322764c}
     engines: {node: '>=24'}
 
-  '@infraweaver-io/models@0.1.6':
-    resolution: {integrity: sha512-o4VOPze/C402n08dunHGmK8Gp2cb9VnZjyCbum7J4xkGTZ/WWvohXTi3mCUrJ5lHOMHU1o7bKPSY0WZuFOVf/w==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.1.6/6abef650361ea5ee8748a111e355750ddc4547c9}
+  '@infraweaver-io/models@0.1.7':
+    resolution: {integrity: sha512-1EJpnq0mPafC9m5OBsNRFM90ZXzlR5KicY8a8Q67E5QqaDoCUaqMblqYGXtXK2BN+tEMO79K/BfwLNNg0JVJjA==, tarball: https://npm.pkg.github.com/download/@infraweaver-io/models/0.1.7/37edc3ac9da7b13d5f9bf0bf470ed387d8a45a35}
     engines: {node: '>=24'}
 
   '@infraweaver-io/policy-spec@1.2.0':
@@ -3940,7 +3940,7 @@ snapshots:
 
   '@infraweaver-io/crosswalk@1.2.0': {}
 
-  '@infraweaver-io/models@0.1.6': {}
+  '@infraweaver-io/models@0.1.7': {}
 
   '@infraweaver-io/policy-spec@1.2.0':
     dependencies:

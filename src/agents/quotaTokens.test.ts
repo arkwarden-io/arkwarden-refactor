@@ -23,7 +23,8 @@ describe("quotaTokens", () => {
     const quota = working();
     const usage = { input: 400, output: 60_000, cacheWrite: 380_000, cacheRead: 8_100_000 };
     expect(quota.observe("run", quotaTokens(usage))).toBe(false);
-    expect(working().observe("run", usage)).toBe(true);
+    const oneForOne = usage.input + usage.output + usage.cacheWrite + usage.cacheRead;
+    expect(working().observe("run", oneForOne)).toBe(true);
   });
 
   it("still stops a run that keeps going", () => {
