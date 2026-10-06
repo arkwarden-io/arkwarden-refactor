@@ -417,6 +417,12 @@ export interface TurnAccumulator {
   tokens: {
     input: number;
     output: number;
+    /**
+     * opencode reports reasoning apart from `output` (which excludes it). Kept
+     * separate so it reaches the token quota without changing the reported
+     * output count; cost already prices it, via opencode's per-step `cost`.
+     */
+    reasoning: number;
     cacheRead: number;
     cacheWrite: number;
   };
@@ -439,7 +445,7 @@ export function newTurn(): TurnAccumulator {
   turnCounter += 1;
   return {
     finalText: "",
-    tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
     costUsd: 0,
     sessionError: null,
     lastToolError: null,
@@ -739,6 +745,7 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
     if (t) {
       ctx.currentTurn.tokens.input += t.input || 0;
       ctx.currentTurn.tokens.output += t.output || 0;
+      ctx.currentTurn.tokens.reasoning += t.reasoning || 0;
       ctx.currentTurn.tokens.cacheRead += t.cache?.read || 0;
       ctx.currentTurn.tokens.cacheWrite += t.cache?.write || 0;
     }

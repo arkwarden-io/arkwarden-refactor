@@ -274,4 +274,21 @@ describe("phase 4 — agent wiring", () => {
     expect(lines.some((l) => l.startsWith("» run token quota: disabled"))).toBe(true);
     expect(lines.some((l) => l.startsWith("» run cost quota: disabled"))).toBe(true);
   });
+
+  it("says how the token quota counts cache reads", async () => {
+    await runAgentWithWatchdogs(
+      makeParams({
+        payload: {
+          maxRunTokens: 2_000_000,
+          maxRunCostUsd: 0,
+          timeout: undefined,
+        } as unknown as ResolvedPayload,
+      }),
+    );
+    const lines = vi.mocked(log.info).mock.calls.map((c) => String(c[0]));
+    const line = lines.find((l) => l.startsWith("» run token quota:"));
+    expect(line).toContain("2,000,000 tokens");
+    expect(line).toContain("a token read from the prompt cache counts as a tenth");
+    expect(line).not.toContain("billable");
+  });
 });

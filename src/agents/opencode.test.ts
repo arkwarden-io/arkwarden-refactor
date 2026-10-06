@@ -825,7 +825,7 @@ describe("dispatchEvent", () => {
         tokens: {
           input: 10,
           output: 4,
-          reasoning: 0,
+          reasoning: 7,
           cache: { read: 2, write: 3 },
         },
       } as unknown as Part);
@@ -854,6 +854,7 @@ describe("dispatchEvent", () => {
     expect(ctx.currentTurn.tokens).toEqual({
       input: 21,
       output: 9,
+      reasoning: 14,
       cacheRead: 4,
       cacheWrite: 6,
     });
@@ -861,7 +862,7 @@ describe("dispatchEvent", () => {
   });
 
   describe("token quota (LLM10)", () => {
-    const stepFinish = (output: number) =>
+    const stepFinish = (output: number, reasoning = 0) =>
       partUpdated({
         id: "prt_sf",
         sessionID: ORCH_SESSION,
@@ -872,7 +873,7 @@ describe("dispatchEvent", () => {
         tokens: {
           input: 0,
           output,
-          reasoning: 0,
+          reasoning,
           cache: { read: 0, write: 0 },
         },
       } as unknown as Part);
@@ -924,6 +925,21 @@ describe("dispatchEvent", () => {
       ctx.currentTurn = newTurn(); // a fresh turn: the accumulator restarts at 0
       await dispatchEvent(ctx, stepFinish(300));
       expect(quota.used()).toBe(800);
+    });
+
+    /**
+     * opencode's `tokens.output` excludes reasoning, which it reports as
+     * `tokens.reasoning` (and prices as output). A thinking model spends most
+     * of its output there, so leaving it out lets such a run under-count.
+     */
+    it("charges reasoning tokens as output without changing reported usage", async () => {
+      const quota = createTokenQuota(1_000_000);
+      const ctx = makeRunnerCtx(makeClient(), { tokenQuota: quota });
+      ctx.currentTurn = newTurn();
+
+      await dispatchEvent(ctx, stepFinish(100, 900));
+      expect(quota.used()).toBe(1_000);
+      expect(buildUsage(ctx.currentTurn, undefined)?.outputTokens).toBe(100);
     });
 
     it("does nothing when no quota is configured", async () => {
@@ -1572,7 +1588,7 @@ describe("runTurnGuarded", () => {
 describe("buildUsage", () => {
   it("prefers the step-finish accumulator over the final assistant message", () => {
     const turn = newTurn();
-    turn.tokens = { input: 100, output: 30, cacheRead: 20, cacheWrite: 10 };
+    turn.tokens = { input: 100, output: 30, reasoning: 0, cacheRead: 20, cacheWrite: 10 };
     turn.costUsd = 1.5;
 
     expect(buildUsage(turn, assistantInfo())).toEqual({

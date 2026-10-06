@@ -15,11 +15,17 @@ const CACHE_READ_WEIGHT = 0.1;
 export interface TokenUsage {
   input: number;
   output: number;
+  /**
+   * Reasoning tokens a harness reports apart from `output`. opencode does (its
+   * `output` excludes them, its cost prices them as output); Anthropic's
+   * `output_tokens` already include thinking, so the Claude harness has none.
+   */
+  reasoning?: number;
   cacheRead: number;
   cacheWrite: number;
 }
 
 /** The pre-summed total the run's token quota observes. */
 export function quotaTokens(t: TokenUsage): number {
-  return t.input + t.output + t.cacheWrite + t.cacheRead * CACHE_READ_WEIGHT;
+  return t.input + t.output + (t.reasoning ?? 0) + t.cacheWrite + t.cacheRead * CACHE_READ_WEIGHT;
 }

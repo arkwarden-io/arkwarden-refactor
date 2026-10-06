@@ -11,6 +11,12 @@ describe("quotaTokens", () => {
     expect(quotaTokens({ input: 100, output: 50, cacheWrite: 20, cacheRead: 1000 })).toBe(270);
   });
 
+  it("counts reasoning reported apart from output as output", () => {
+    expect(
+      quotaTokens({ input: 100, output: 50, reasoning: 400, cacheWrite: 20, cacheRead: 1000 }),
+    ).toBe(670);
+  });
+
   it("lets a long-context run finish that a 1:1 count stopped", () => {
     // GCPGoat Remediate (sandbox case-59): stopped at 8.5M billable tokens after
     // four minutes of ordinary progress, almost all of it cache reads

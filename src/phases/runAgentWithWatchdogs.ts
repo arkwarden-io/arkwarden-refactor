@@ -105,10 +105,11 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
   const costQuota = reserved ? quotas.cost : createCostQuota(quotas.costLimit.full);
   log.info(
     quotas.tokenLimit.full > 0
-      ? `» run token quota: ${quotas.tokenLimit.full.toLocaleString("en-GB")} billable tokens` +
+      ? `» run token quota: ${quotas.tokenLimit.full.toLocaleString("en-GB")} tokens` +
           (reserved
             ? ` (${tokenQuota.limit.toLocaleString("en-GB")} for the run, the rest reserved to deliver findings if it runs out)`
-            : "")
+            : "") +
+          "; a token read from the prompt cache counts as a tenth"
       : `» run token quota: disabled (${RUN_TOKEN_QUOTA_INPUT}: 0)`,
   );
   log.info(
