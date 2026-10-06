@@ -31,14 +31,17 @@ import { describeMissingMoves, type PairAnalysis } from "#app/mcp/terraform/plan
 import {
   instanceKeysOf,
   isModuleAddress,
+  moduleHops,
   normaliseAddress,
   qualify,
   stripIndices,
+  stripModuleHops,
 } from "#app/mcp/terraform/refactor/addresses";
 import { type MovedBlock, moveId } from "#app/mcp/terraform/refactor/movedBlocks";
 import {
   describeMultiplicity,
   enumerateInstanceKeys,
+  type Multiplicity,
   type ResourceRef,
   sameMultiplicity,
   sameMultiplicityLevels,
@@ -384,10 +387,11 @@ function correspond(
  * than sending a correct refactor away for a plan it does not need.
  *
  * Abstains (null) on anything it cannot read exactly: a chain of more than one
- * repetition, an expression that is not a literal collection, or a declared block
- * that names no single instance. Extra blocks naming keys the collection does not
- * contain are NOT an error — a `moved` block whose source never existed is a
- * no-op, and a mistyped key shows up as the missing one it left behind.
+ * repetition, an expression that is not a literal collection, a declared block
+ * that names no single instance, or one whose key level cannot be located.
+ * Extra blocks naming keys the collection does not contain are NOT an error — a
+ * `moved` block whose source never existed is a no-op, and a mistyped key shows
+ * up as the missing one it left behind.
  */
 function uncoveredInstanceKeys(p: Pairing): string[] | null {
   const level = p.before.multiplicity;
@@ -400,23 +404,52 @@ function uncoveredInstanceKeys(p: Pairing): string[] | null {
   // is their exact spelling.
   const kind = level[0].kind;
   const written = (k: string) => (kind === "count" ? k : `"${k}"`);
+  const fromAt = level[0].at;
+  const toAt = p.after.multiplicity[0]?.at;
+  if (fromAt === undefined || toAt === undefined) return null;
   const declared = new Set<string>();
   for (const blk of p.blocks) {
+    // a chain hop or a module-level block names an address neither tree
+    // attributes, so where its repetition sits is unknown
+    if (
+      stripIndices(normaliseAddress(blk.from)) !== p.before.address ||
+      stripIndices(normaliseAddress(blk.to)) !== p.after.address
+    )
+      return null;
     // A relevelling repeats BOTH sides, at different levels: the instance is
     // `aws_s3_bucket.data["logs"]` before and `module.data["logs"].…` after, so a
-    // block covers it only when each side names that same key. A key on one side
-    // alone (`aws_s3_bucket.data["logs"]` → `module.data.aws_s3_bucket.this`)
-    // points at an address the repetition no longer has, and Terraform plans it
-    // as a destroy and a create.
+    // block covers it only when each side names that same key, at the level that
+    // side repeats. A key on one side alone (`aws_s3_bucket.data["logs"]` →
+    // `module.data.aws_s3_bucket.this`), or on the wrong level
+    // (`module.data.aws_s3_bucket.this["logs"]`), points at an address the
+    // repetition does not have, and Terraform plans it as a destroy and a create.
     const from = instanceKeysOf(blk.from);
     const to = instanceKeysOf(blk.to);
     // more than one key per side is a chain this proof does not read; no key on
     // either side names no single instance
     if (from.length > 1 || to.length > 1) return null;
     if (from.length === 0 && to.length === 0) return null;
-    if (from.length === 1 && to.length === 1 && from[0] === to[0]) declared.add(from[0] as string);
+    if (from.length !== 1 || to.length !== 1 || from[0] !== to[0]) continue;
+    const fromPlaced = keyAtLevel(blk.from, fromAt);
+    const toPlaced = keyAtLevel(blk.to, toAt);
+    // a side on the wrong level covers nothing, whatever the other side says
+    if (fromPlaced === false || toPlaced === false) continue;
+    if (fromPlaced === null || toPlaced === null) return null;
+    declared.add(from[0] as string);
   }
   return expected.filter((k) => !declared.has(written(k)));
+}
+
+/**
+ * Whether the one instance key `address` writes sits on the level `at` that
+ * repeats, or null when that level cannot be located: a module repetition on a
+ * path through several calls is on one of them, and the chain does not say which.
+ */
+function keyAtLevel(address: string, at: NonNullable<Multiplicity["at"]>): boolean | null {
+  const onResource = instanceKeysOf(stripModuleHops(normaliseAddress(address))).length > 0;
+  if (at === "resource") return onResource;
+  if (onResource) return false;
+  return moduleHops(address).length === 1 ? true : null;
 }
 
 /**
