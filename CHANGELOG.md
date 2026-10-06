@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.14](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.13...v0.3.14) (2026-10-06)
+
+
+### Bug Fixes
+
+* **mcp:** accept set_output's value under the output's own name ([#76](https://github.com/infraweaver-io/infraweaver-action/issues/76)) ([7f8b1ce](https://github.com/infraweaver-io/infraweaver-action/commit/7f8b1ce0ce9465f32d901e2f8f6d2823699879a0))
+* **terraform:** drop betterleaks matches that only name a secret store ([#75](https://github.com/infraweaver-io/infraweaver-action/issues/75)) ([2cb4765](https://github.com/infraweaver-io/infraweaver-action/commit/2cb4765b59bb3f577ef97bf971f356b2f771eba4))
+
 ## [0.3.13](https://github.com/infraweaver-io/infraweaver-action/compare/v0.3.12...v0.3.13) (2026-10-06)
 
 
