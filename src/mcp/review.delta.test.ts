@@ -26,7 +26,7 @@ import {
   commentableLinesForFile,
   StageReviewTool,
 } from "#app/mcp/review";
-import { parseCommentMarker } from "#app/mcp/reviewMarkers";
+import { parseCommentMarker, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
 import { proveSuggestions } from "#app/mcp/suggestionProver";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
@@ -421,6 +421,128 @@ describe("create_pull_request_review on a customer PR (scan delta present)", () 
     });
     expect(posted()?.[0]?.body).toContain("**Review judgement**");
     expect(posted()?.[0]?.body).not.toContain("**Scanner:**");
+  });
+});
+
+describe("create_pull_request_review past review_comment_limit", () => {
+  const limited = (toolState: Record<string, unknown> = {}) => {
+    const s = setup({ findingAuditNudged: true, deltaCoverageNudged: true, ...toolState });
+    (s.ctx.payload as { reviewCommentLimit?: number }).reviewCommentLimit = 1;
+    return s;
+  };
+  const auditComment = {
+    path: "main.tf",
+    line: 6,
+    body: "not encrypted either",
+    finding_id: AUDIT.id,
+    audit: { ...audit, resource_address: "aws_s3_bucket.audit" },
+  };
+
+  it("ranks a scanner-backed comment by its finding's severity, not the marker it carries", async () => {
+    const { run, posted, body } = limited();
+    await run({
+      comments: [
+        {
+          path: "main.tf",
+          line: 3,
+          body: "consider a lifecycle rule for old versions",
+          // calibrated to ⚠️
+          audit: { ...audit, impact: 2, likelihood: 2 },
+        },
+        {
+          ...auditComment,
+          body: "not encrypted",
+          // calibrated to ℹ️, on a high finding
+          audit: { ...auditComment.audit, impact: 1, likelihood: 1 },
+        },
+      ],
+      dismissed: [{ finding_id: LOGS.id, reason: "module default" }],
+    });
+    expect(posted()?.map((c) => c.line)).toEqual([6]);
+    expect(posted()?.[0]?.body.startsWith("ℹ️")).toBe(true);
+    // the folded judgement is kept whole, not cut to a gist
+    expect(body()).toContain("<summary><code>main.tf:3</code> — ⚠️ consider a lifecycle rule");
+    expect(body()).toContain("**Review judgement**");
+  });
+
+  it("folds a finding with its marker and a link to its line", async () => {
+    vi.stubEnv("GITHUB_SERVER_URL", "https://github.test");
+    try {
+      const { run, posted, body } = limited();
+      await run({
+        comments: [
+          { path: "main.tf", line: 2, body: "not encrypted", finding_id: LOGS.id, audit },
+          auditComment,
+        ],
+      });
+      expect(posted()?.map((c) => c.line)).toEqual([2]);
+      const key = findingKey({ concern: AUDIT, address: "aws_s3_bucket.audit" });
+      expect(body()).toContain(renderCommentMarker({ kind: "finding", key, proven: false }));
+      expect(body()).toContain(
+        `<a href="https://github.test/octo/repo/blob/${"a".repeat(40)}/main.tf#L6">main.tf:6</a>`,
+      );
+    } finally {
+      vi.stubEnv("GITHUB_SERVER_URL", "");
+    }
+  });
+
+  describe("approving after an earlier review folded a finding", () => {
+    const earlier = (user: { login: string; type: string }) => [
+      {
+        user,
+        body: `> ℹ️ review\n\n${renderCommentMarker({
+          kind: "finding",
+          key: findingKey({ concern: AUDIT, address: "aws_s3_bucket.audit" }),
+          proven: false,
+        })}`,
+      },
+    ];
+    const withReviews = (reviews: unknown[]) => {
+      const s = setup({ findingAuditNudged: true, deltaCoverageNudged: true });
+      const paginate = vi.fn(async () => reviews);
+      (s.ctx.octokit as unknown as Record<string, unknown>).paginate = paginate;
+      (
+        s.ctx.octokit as unknown as { rest: { pulls: Record<string, unknown> } }
+      ).rest.pulls.listReviews = vi.fn();
+      return { ...s, paginate };
+    };
+    const bot = { login: "github-actions[bot]", type: "Bot" };
+
+    it("refuses while the head still introduces it — it never became a thread", async () => {
+      const { run, posted } = withReviews(earlier(bot));
+      await expect(
+        run({
+          approved: true,
+          body: "> ✅ No new issues found.",
+          dismissed: [{ finding_id: LOGS.id, reason: "module default" }],
+        }),
+      ).rejects.toThrow(
+        /cannot approve: 1 introduced finding\(s\) an earlier Infraweaver review listed in its body/,
+      );
+      expect(posted()).toBeUndefined();
+    });
+
+    it("approves once this review dismisses it, or when no review of the engine's carries it", async () => {
+      const both = [
+        { finding_id: LOGS.id, reason: "module default" },
+        { finding_id: AUDIT.id, reason: "module default" },
+      ];
+      const dismissedRun = withReviews(earlier(bot));
+      await dismissedRun.run({
+        approved: true,
+        body: "> ✅ No new issues found.",
+        dismissed: both,
+      });
+      expect(dismissedRun.body()).toContain("No new issues found");
+
+      const human = withReviews(earlier({ login: "someone", type: "User" }));
+      await human.run({
+        approved: true,
+        body: "> ✅ No new issues found.",
+        dismissed: [{ finding_id: LOGS.id, reason: "module default" }],
+      });
+      expect(human.body()).toContain("No new issues found");
+    });
   });
 });
 

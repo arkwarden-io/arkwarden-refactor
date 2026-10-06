@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { formatOverflowNote, limitInlineComments } from "#app/mcp/reviewCommentLimit";
+import {
+  foldedFindingsStillIntroduced,
+  formatOverflowNote,
+  limitInlineComments,
+} from "#app/mcp/reviewCommentLimit";
+import { renderCommentMarker } from "#app/mcp/reviewMarkers";
+import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
+import { buildConcern, type Severity } from "#app/mcp/terraform/types";
 
 const at = (line: number, body: string) => ({ path: "main.tf", line, body });
 
@@ -36,8 +43,34 @@ describe("limitInlineComments", () => {
   });
 
   it("reads the unqualified ⚠ marker as a warning", () => {
-    const { kept } = limitInlineComments([at(1, "plain"), at(2, "⚠ warn")], 1);
+    const { kept } = limitInlineComments([at(1, "ℹ️ note"), at(2, "⚠ warn")], 1);
     expect(kept.map((c) => c.line)).toEqual([2]);
+  });
+
+  it("ranks an unmarked comment mid-way — the marker is optional, so its absence says nothing", () => {
+    // behind 🚨, level with ⚠️ (so the order written decides), ahead of ℹ️
+    expect(limitInlineComments([at(1, "ℹ️ note"), at(2, "plain")], 1).kept[0]?.line).toBe(2);
+    expect(limitInlineComments([at(1, "plain"), at(2, "⚠️ warn")], 1).kept[0]?.line).toBe(1);
+    expect(limitInlineComments([at(1, "plain"), at(2, "🚨 block")], 1).kept[0]?.line).toBe(2);
+  });
+
+  it("puts a proven unmarked fix ahead of an unproven ⚠️", () => {
+    const proven = "plain\n\n✅ **Proven by re-scan** — gone";
+    const { kept } = limitInlineComments([at(1, "⚠️ warn"), at(2, proven)], 1);
+    expect(kept.map((c) => c.line)).toEqual([2]);
+  });
+
+  it("ranks a comment tied to a finding by the finding's severity, not its marker", () => {
+    const severities = new Map<number, Severity>([
+      [3, "critical"],
+      [4, "low"],
+    ]);
+    const severityOf = (c: { line?: number }) => severities.get(c.line ?? 0);
+    const comments = [at(1, "⚠️ warn"), at(2, "🚨 block"), at(3, "unmarked"), at(4, "🚨 on a low")];
+    const { kept, overflow } = limitInlineComments(comments, 2, severityOf);
+    // the unmarked critical stays inline; the 🚨 on a low finding ranks as low
+    expect(kept.map((c) => c.line)).toEqual([2, 3]);
+    expect(overflow.map((c) => c.line)).toEqual([1, 4]);
   });
 });
 
@@ -46,12 +79,29 @@ describe("formatOverflowNote", () => {
     expect(formatOverflowNote([], 25)).toBe("");
   });
 
-  it("names the limit and the setting, and lists each folded comment by place and gist", () => {
+  it("names the limit and the setting, and keeps each folded comment whole under its place", () => {
     const note = formatOverflowNote([at(4, "ℹ️ tags missing\n\nmore detail")], 25);
     expect(note).toContain("posts at most 25 inline comments (`review_comment_limit`)");
     expect(note).toContain("so 1 more is listed here instead:");
-    expect(note).toContain("- `main.tf:4` — ℹ️ tags missing");
-    expect(note).not.toContain("more detail");
+    expect(note).toContain(
+      "<details><summary><code>main.tf:4</code> — ℹ️ tags missing</summary>\n\n" +
+        "ℹ️ tags missing\n\nmore detail\n\n</details>",
+    );
+  });
+
+  it("keeps a folded suggestion and its proof", () => {
+    const body = "⚠️ warn\n\n```suggestion\nx = 1\n```\n\n✅ **Proven by re-scan** — gone";
+    expect(formatOverflowNote([at(4, body)], 1)).toContain(body);
+  });
+
+  it("links each folded comment to its line when the caller can", () => {
+    const note = formatOverflowNote(
+      [at(4, "x"), { path: "a b.tf", line: undefined, body: "y" }],
+      1,
+      (c) => `https://github.test/o/r/blob/sha/${encodeURI(c.path)}${c.line ? `#L${c.line}` : ""}`,
+    );
+    expect(note).toContain('<a href="https://github.test/o/r/blob/sha/main.tf#L4">main.tf:4</a>');
+    expect(note).toContain('<a href="https://github.test/o/r/blob/sha/a%20b.tf">a b.tf</a>');
   });
 
   it("agrees in number", () => {
@@ -59,30 +109,98 @@ describe("formatOverflowNote", () => {
     expect(note).toContain("so 2 more are listed here instead:");
   });
 
-  it("caps the list and counts the rest", () => {
-    const many = Array.from({ length: 53 }, (_, i) => at(i + 1, `c${i}`));
-    const note = formatOverflowNote(many, 5);
-    expect(note.split("\n").filter((l) => l.startsWith("- `main.tf:"))).toHaveLength(50);
-    expect(note).toContain("- …and 3 more not shown");
+  it("cannot be broken out of by markup in a path", () => {
+    const note = formatOverflowNote([{ path: 'a<b>"`.tf', line: 1, body: "x" }], 1);
+    expect(note).toContain("<summary><code>a&lt;b&gt;&quot;`.tf:1</code>");
   });
 
-  it("cannot be broken out of by markup in a path or a comment", () => {
-    const note = formatOverflowNote([{ path: "a`b.tf", line: 1, body: "<details><summary>x" }], 1);
-    expect(note).toContain("- `a'b.tf:1`");
-    expect(note).not.toContain("<details>");
+  it("shows a comment whose markup would not close inside its block as text", () => {
+    // an unclosed <details> or fence would swallow the rest of the review body
+    for (const body of ["<details><summary>x", "```hcl\nx = 1", "<!-- x", "a ``` b\n```\nc"]) {
+      const note = formatOverflowNote([at(1, body), at(2, "after")], 1);
+      const fence = note.includes("````") ? "````" : "```";
+      expect(note).toContain(`${fence}text\n${body}\n${fence}`);
+      expect(note).toContain("<summary><code>main.tf:2</code> — after</summary>");
+    }
   });
 
   it("lists a comment with no line by its path alone", () => {
-    expect(formatOverflowNote([{ path: "main.tf", body: "x" }], 1)).toContain("- `main.tf` — x");
+    expect(formatOverflowNote([{ path: "main.tf", body: "x" }], 1)).toContain(
+      "<summary><code>main.tf</code> — x</summary>",
+    );
   });
 
-  it("renders the whole note, under a rule, with no count line when nothing is left over", () => {
-    expect(formatOverflowNote([at(4, "ℹ️ tags missing"), { path: "main.tf", line: 9 }], 3)).toBe(
-      "\n\n---\n\n" +
-        "**Note:** this review posts at most 3 inline comments (`review_comment_limit`), " +
-        "so 2 more are listed here instead:\n" +
-        "- `main.tf:4` — ℹ️ tags missing\n" +
-        "- `main.tf:9`",
+  it("stays within its share of GitHub's body limit, keeping place, gist and finding marker", () => {
+    const marker = renderCommentMarker({ kind: "finding", key: "trivy|R|dir|a.b", proven: false });
+    const big = (i: number) => at(i + 1, `⚠️ finding ${i}\n\n${"detail ".repeat(1_000)}\n${marker}`);
+    const many = Array.from({ length: 40 }, (_, i) => big(i));
+    const note = formatOverflowNote(many, 5);
+    expect(note.length).toBeLessThanOrEqual(30_000);
+    const full = note.split("<details>").length - 1;
+    expect(full).toBeGreaterThan(0);
+    expect(full).toBeLessThan(40);
+    // the rest by place and first line, each still carrying its finding marker
+    expect(note).toContain("- `main.tf:40` — ⚠️ finding 39");
+    expect(note.split(marker).length - 1).toBe(40);
+    expect(note).toContain(
+      `${40 - full} of them are shown by place and first line only, to keep this review within GitHub's size limit.`,
     );
+  });
+
+  it("counts what does not fit even by place", () => {
+    const many = Array.from({ length: 400 }, (_, i) =>
+      at(i + 1, `⚠️ ${"x".repeat(150)}\n\n${"detail ".repeat(100)}`),
+    );
+    const note = formatOverflowNote(many, 5);
+    expect(note.length).toBeLessThanOrEqual(30_000);
+    expect(note).toMatch(/- …and \d+ more not shown/);
+  });
+});
+
+describe("foldedFindingsStillIntroduced", () => {
+  const finding = (line: number, rule: string) => ({
+    concern: buildConcern({
+      source: "trivy",
+      rule,
+      file: "main.tf",
+      line,
+      severity: "high",
+      category: "security",
+      evidence: "e",
+      remediation_hint: null,
+    }),
+    address: `aws_s3_bucket.b${line}`,
+  });
+  const a = finding(1, "AVD-AWS-0088");
+  const b = finding(5, "AVD-AWS-0089");
+  const delta: GateDelta = {
+    baseSha: "b".repeat(40),
+    headSha: "h".repeat(40),
+    introduced: [a, b],
+    resolved: [],
+    unchanged: [],
+  };
+  const folded = (...keys: string[]) =>
+    `> ℹ️ review\n\n${keys.map((key) => renderCommentMarker({ kind: "finding", key, proven: false })).join("\n")}`;
+  const bot = { login: "github-actions[bot]", type: "Bot" };
+
+  it("names a finding an earlier review folded that this head still introduces", () => {
+    const reviews = [{ user: bot, body: folded(findingKey(a), "trivy|gone|x|y") }];
+    expect(foldedFindingsStillIntroduced({ reviews, delta, dismissed: [] })).toEqual([a]);
+  });
+
+  it("lets a dismissal in this review account for it", () => {
+    const reviews = [{ user: bot, body: folded(findingKey(a)) }];
+    const dismissed = [{ finding_id: a.concern.id, reason: "fixture" }];
+    expect(foldedFindingsStillIntroduced({ reviews, delta, dismissed })).toEqual([]);
+  });
+
+  it("reads markers only from the engine's own reviews", () => {
+    const reviews = [
+      { user: { login: "someone", type: "User" }, body: folded(findingKey(a)) },
+      { user: null, body: folded(findingKey(b)) },
+      { user: bot, body: null },
+    ];
+    expect(foldedFindingsStillIntroduced({ reviews, delta, dismissed: [] })).toEqual([]);
   });
 });

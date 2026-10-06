@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  findingKeysIn,
   isOwnReviewComment,
   parseCommentMarker,
   renderCommentMarker,
@@ -57,6 +58,19 @@ describe("comment markers", () => {
     expect(reproof("zz0123abcd")).toBeNull();
     expect(reproof("0123abcdzz")).toBeNull();
     expect(reproof("a".repeat(65))).toBeNull();
+  });
+});
+
+describe("findingKeysIn", () => {
+  it("reads every finding marker in a body, skipping other kinds and broken ones", () => {
+    const body = [
+      renderCommentMarker({ kind: "finding", key: KEY, proven: true }),
+      renderCommentMarker({ kind: "judgement" }),
+      "<!-- infraweaver:finding key=%E0%A4%A -->",
+      renderCommentMarker({ kind: "finding", key: "k2", proven: false }),
+    ].join("\n\n");
+    expect(findingKeysIn(body)).toEqual([KEY, "k2"]);
+    expect(findingKeysIn("no markers")).toEqual([]);
   });
 });
 

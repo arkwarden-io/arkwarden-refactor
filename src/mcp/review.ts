@@ -25,7 +25,11 @@ import {
 } from "#app/mcp/findingAudit";
 import { reproveStaleSuggestions } from "#app/mcp/reproveSuggestions";
 import { formatReanchoredNote, patchLinesBySide, reanchorComments } from "#app/mcp/reviewAnchor";
-import { formatOverflowNote, limitInlineComments } from "#app/mcp/reviewCommentLimit";
+import {
+  foldedFindingsStillIntroduced,
+  formatOverflowNote,
+  limitInlineComments,
+} from "#app/mcp/reviewCommentLimit";
 import { listOpenInfraweaverThreads, type OpenInfraweaverThread } from "#app/mcp/reviewComments";
 import {
   type DuplicateComment,
@@ -56,6 +60,7 @@ import { deltaVerdict } from "#app/mcp/terraform/deltaSummary";
 import { scanForProof } from "#app/mcp/terraform/gateScan";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import type { Severity } from "#app/mcp/terraform/types";
 import type { CommentableLines } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
@@ -730,6 +735,33 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
               `if any thread is a real outstanding issue, do NOT approve — submit a non-approving review (omit \`approved\`, or set \`request_changes\` for a blocking one) that covers it instead.`,
           );
         }
+        // a comment the limit folded into an earlier review's body never became
+        // a thread, so the count above cannot see it. A folded scanner finding
+        // left its marker in that body: it holds an approval back the same way
+        // while this head still introduces it. Fatal on a failed fetch, like
+        // the thread check — this is the same invariant.
+        if (delta) {
+          const reviews = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listReviews, {
+            owner: ctx.repo.owner,
+            repo: ctx.repo.name,
+            pull_number,
+            per_page: 100,
+          });
+          const folded = foldedFindingsStillIntroduced({ reviews, delta, dismissed });
+          if (folded.length > 0) {
+            throw new Error(
+              `cannot approve: ${folded.length} introduced finding(s) an earlier ${PRODUCT_NAME} review listed in its body (past \`review_comment_limit\`, so with no thread to resolve) are still introduced by this head: ` +
+                folded
+                  .slice(0, 20)
+                  .map(
+                    (f) =>
+                      `${f.concern.id} (${f.concern.rule_id} at ${f.concern.location.file}:${f.concern.location.line ?? "?"})`,
+                  )
+                  .join(", ") +
+                `. approval requires every prior ${PRODUCT_NAME} finding to be addressed. if one genuinely needs no change, list it in \`dismissed\` with the reason and retry; otherwise do NOT approve — submit a non-approving review that covers it.`,
+            );
+          }
+        }
       }
 
       // skip empty COMMENT reviews before any GitHub call. see reviewSkipDecision
@@ -893,6 +925,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         : new Map<number, SuggestionProof>();
 
       type ReviewComment = NonNullable<typeof params.comments>[number];
+      // the scanner severity of the finding a comment answers: what the comment
+      // limit ranks it by, whatever marker the reviewer gave it
+      const findingSeverity = new Map<ReviewComment, Severity>();
       const reviewComments = auditedComments.map((comment, index) => {
         let commentBody = fixDoubleEscapedString(comment.body || "");
         if (comment.suggestion !== undefined) {
@@ -930,6 +965,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         if (comment.start_line != null && comment.start_line !== comment.line) {
           reviewComment.start_line = comment.start_line;
           reviewComment.start_side = side;
+        }
+        if (comment.provenance?.kind === "scanner") {
+          findingSeverity.set(reviewComment, comment.provenance.finding.concern.severity);
         }
         return reviewComment;
       });
@@ -1003,7 +1041,9 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         // then the per-review limit: the most important comments stay inline,
         // the rest are listed in the body (see reviewCommentLimit.ts). After
         // dedup, so a withheld duplicate never takes a slot.
-        const limited = limitInlineComments(deduped.kept, ctx.payload.reviewCommentLimit);
+        const limited = limitInlineComments(deduped.kept, ctx.payload.reviewCommentLimit, (c) =>
+          findingSeverity.get(c),
+        );
         overflowComments = limited.overflow;
         if (overflowComments.length > 0) {
           log.info(
@@ -1063,7 +1103,16 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         body = body ? body + note : note.replace(/^\n\n/, "");
       }
       if (overflowComments.length > 0) {
-        const note = formatOverflowNote(overflowComments, ctx.payload.reviewCommentLimit);
+        const server = process.env.GITHUB_SERVER_URL || "https://github.com";
+        const commit = params.commit_id;
+        const note = formatOverflowNote(
+          overflowComments,
+          ctx.payload.reviewCommentLimit,
+          commit
+            ? (c) =>
+                `${server}/${ctx.repo.owner}/${ctx.repo.name}/blob/${commit}/${c.path.split("/").map(encodeURIComponent).join("/")}${c.line && c.side !== "LEFT" ? `#L${c.line}` : ""}`
+            : undefined,
+        );
         body = body ? body + note : note.replace(/^\n\n/, "");
       }
 

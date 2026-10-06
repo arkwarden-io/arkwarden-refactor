@@ -67,6 +67,17 @@ export function parseCommentMarker(body: string | null | undefined): CommentMark
   }
 }
 
+/**
+ * The key of every finding marker in `body`. A review BODY carries one per
+ * comment the comment limit folded into it, where a comment carries one.
+ */
+export function findingKeysIn(body: string): string[] {
+  return [...body.matchAll(new RegExp(MARKER.source, "g"))].flatMap((m) => {
+    const marker = parseCommentMarker(m[0]);
+    return marker?.kind === "finding" ? [marker.key] : [];
+  });
+}
+
 const SUGGESTION = /```suggestion\r?\n([\s\S]*?)```/;
 
 /** The text of a comment's `suggestion` block, without its closing newline. */
