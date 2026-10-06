@@ -649,6 +649,71 @@ describe("computeScanDelta — possible renames", () => {
     expect(d.introduced.filter((l) => l.includes("possibly"))).toHaveLength(1);
   });
 
+  it("pairs whole resources one-to-one, by the most findings they share", () => {
+    // base: a carries Y, b carries X and Y. head: c carries X and Y, d carries Y.
+    // Paired per finding, b would pair with both c and d and c with both a and
+    // b — three renames, and `moved` blocks Terraform rejects as duplicates.
+    const d = computeScanDelta({
+      base: [
+        concern("main.tf", 1, "AVD-AWS-Y"),
+        concern("main.tf", 4, "AVD-AWS-X"),
+        concern("main.tf", 4, "AVD-AWS-Y"),
+      ],
+      head: [
+        concern("main.tf", 1, "AVD-AWS-X"),
+        concern("main.tf", 1, "AVD-AWS-Y"),
+        concern("main.tf", 4, "AVD-AWS-Y"),
+      ],
+      readBase: reader({ "main.tf": bucket("a") + bucket("b") }),
+      readHead: reader({ "main.tf": bucket("c") + bucket("d") }),
+      moved: new Map(),
+      headAddresses: () => new Set(["aws_s3_bucket.c", "aws_s3_bucket.d"]),
+    });
+    expect(
+      undeclaredRenames(d.introduced).map(
+        (r) => `${r.from.address} -> ${r.to.address} (${r.findings})`,
+      ),
+    ).toEqual(["aws_s3_bucket.b -> aws_s3_bucket.c (2)", "aws_s3_bucket.a -> aws_s3_bucket.d (1)"]);
+    expect(d.introduced.every((f) => f.possiblyPreexisting)).toBe(true);
+  });
+
+  it("breaks a tie between equally good pairings by address order", () => {
+    const d = delta({
+      base: { "main.tf": bucket("a") + bucket("b") },
+      head: { "main.tf": bucket("c") + bucket("d") },
+      baseConcerns: [concern("main.tf", 1), concern("main.tf", 4)],
+      headConcerns: [concern("main.tf", 1), concern("main.tf", 4)],
+    });
+    expect(d.introduced).toEqual([
+      "main.tf:1 aws_s3_bucket.c (possibly pre-existing)",
+      "main.tf:4 aws_s3_bucket.d (possibly pre-existing)",
+    ]);
+    const full = computeScanDelta({
+      base: [concern("main.tf", 4), concern("main.tf", 1)],
+      head: [concern("main.tf", 4), concern("main.tf", 1)],
+      readBase: reader({ "main.tf": bucket("b") + bucket("a") }),
+      readHead: reader({ "main.tf": bucket("d") + bucket("c") }),
+      moved: new Map(),
+      headAddresses: () => new Set(["aws_s3_bucket.c", "aws_s3_bucket.d"]),
+    });
+    expect(
+      undeclaredRenames(full.introduced).map((r) => `${r.from.address} -> ${r.to.address}`),
+    ).toEqual(["aws_s3_bucket.b -> aws_s3_bucket.d", "aws_s3_bucket.a -> aws_s3_bucket.c"]);
+  });
+
+  it("leaves a finding the vanished resource did not carry introduced, not renamed", () => {
+    const d = delta({
+      base: { "main.tf": bucket("logs") },
+      head: { "main.tf": bucket("access_logs") },
+      baseConcerns: [concern("main.tf", 1)],
+      headConcerns: [concern("main.tf", 1), concern("main.tf", 1, "AVD-AWS-0089")],
+    });
+    expect(d.introduced).toEqual([
+      "main.tf:1 aws_s3_bucket.access_logs (possibly pre-existing)",
+      "main.tf:1 aws_s3_bucket.access_logs",
+    ]);
+  });
+
   it("never labels a finding outside any resource, nor pairs one with a vanished resource", () => {
     const d = delta({
       base: { "main.tf": bucket("logs") },

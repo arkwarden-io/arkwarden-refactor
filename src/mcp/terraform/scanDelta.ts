@@ -275,38 +275,79 @@ export function computeScanDelta(input: ScanDeltaInput): ScanDelta {
 }
 
 /**
- * Pair an introduced finding on a NEW resource with a resolved one that broke
- * the same rule and whose resource no longer exists where it was: renamed within
- * its module, or moved under the same name to another directory (a resource
- * extracted into a module without a `moved` block). Each resolved finding pairs
- * at most once.
+ * Pair a NEW resource with a vanished one — a resource whose findings resolved
+ * because it no longer exists where it was: renamed within its module, or moved
+ * under the same name to another directory (a resource extracted into a module
+ * without a `moved` block).
+ *
+ * Resources pair one-to-one, as `moved` blocks do: Terraform rejects two blocks
+ * with the same `from` or the same `to`, so a pairing made per finding — one new
+ * bucket matched to two old ones because each shared a different rule — would
+ * advise blocks that cannot be written. Each candidate pair scores the findings
+ * the two resources share (rule by rule, instance by instance), the best pairs
+ * are taken first, and ties fall to address order so the result is stable. Only
+ * the shared findings of a pair are labelled; a rule the vanished resource never
+ * broke is new on the renamed one too.
  */
 function markPossibleRenames(
   introduced: DeltaFinding[],
   resolved: DeltaFinding[],
   headAddresses: (dir: string) => ReadonlySet<string>,
 ): void {
-  const vanished = resolved.filter((r) => {
-    if (r.address === null) return false;
-    return !headAddresses(dirOf(r.concern.location.file)).has(r.address);
-  });
-  const used = new Set<DeltaFinding>();
-  for (const finding of introduced) {
-    if (finding.address === null) continue;
-    const dir = dirOf(finding.concern.location.file);
-    const match = vanished.find(
-      (r) =>
-        !used.has(r) &&
-        ruleKey(r.concern) === ruleKey(finding.concern) &&
-        // a `moved` block cannot change a resource's type
-        typeOf(r.address as string) === typeOf(finding.address as string) &&
-        // renamed in place, or moved elsewhere under its own name
-        (dirOf(r.concern.location.file) === dir) !== (r.address === finding.address),
-    );
-    if (!match) continue;
-    used.add(match);
-    finding.possiblyPreexisting = true;
-    finding.renamedFrom = { address: match.address as string, file: match.concern.location.file };
+  const byResource = (findings: DeltaFinding[]) => {
+    const out = new Map<string, { dir: string; address: string; findings: DeltaFinding[] }>();
+    for (const f of [...findings].sort((a, b) => byLocation(a.concern, b.concern))) {
+      if (f.address === null) continue;
+      const dir = dirOf(f.concern.location.file);
+      const key = `${dir}|${f.address}`;
+      const entry = out.get(key);
+      if (entry) entry.findings.push(f);
+      else out.set(key, { dir, address: f.address, findings: [f] });
+    }
+    return [...out.values()];
+  };
+  const vanished = byResource(resolved).filter((r) => !headAddresses(r.dir).has(r.address));
+  const appeared = byResource(introduced);
+
+  // the findings of `to` that match one of `from`'s, each of `from`'s used once
+  const shared = (from: (typeof vanished)[number], to: (typeof appeared)[number]) => {
+    const left = new Map<string, number>();
+    for (const f of from.findings)
+      left.set(ruleKey(f.concern), (left.get(ruleKey(f.concern)) ?? 0) + 1);
+    return to.findings.filter((f) => {
+      const n = left.get(ruleKey(f.concern)) ?? 0;
+      if (n === 0) return false;
+      left.set(ruleKey(f.concern), n - 1);
+      return true;
+    });
+  };
+  const order = (a: { dir: string; address: string }, b: { dir: string; address: string }) =>
+    a.dir.localeCompare(b.dir) || a.address.localeCompare(b.address);
+  const candidates = vanished.flatMap((from) =>
+    appeared
+      .filter(
+        (to) =>
+          // a `moved` block cannot change a resource's type
+          typeOf(from.address) === typeOf(to.address) &&
+          // renamed in place, or moved elsewhere under its own name
+          (from.dir === to.dir) !== (from.address === to.address),
+      )
+      .map((to) => ({ from, to, findings: shared(from, to) }))
+      .filter((p) => p.findings.length > 0),
+  );
+  candidates.sort(
+    (a, b) => b.findings.length - a.findings.length || order(a.from, b.from) || order(a.to, b.to),
+  );
+  const used = new Set<object>();
+  for (const { from, to, findings } of candidates) {
+    if (used.has(from) || used.has(to)) continue;
+    used.add(from);
+    used.add(to);
+    const file = from.findings[0]?.concern.location.file as string;
+    for (const finding of findings) {
+      finding.possiblyPreexisting = true;
+      finding.renamedFrom = { address: from.address, file };
+    }
   }
 }
 
