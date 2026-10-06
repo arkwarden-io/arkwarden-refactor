@@ -44,6 +44,20 @@ describe("SetOutputTool (string output)", () => {
     expect(result.content[0].text).toContain("success: true");
     expect(toolState.output).toBe("hello world");
   });
+
+  /** The output is named `result`, so a model sometimes passes the value under that name. */
+  it("accepts the value under `result` too, and refuses a call with neither", async () => {
+    const { ctx, toolState } = makeCtx();
+    const tool = SetOutputTool(ctx);
+    const std = (tool.parameters as unknown as StandardValidate)["~standard"];
+    expect(std.validate({ result: "done" }).issues).toBeUndefined();
+    await runTool(tool, { result: "done" });
+    expect(toolState.output).toBe("done");
+
+    const refused = await runTool(SetOutputTool(makeCtx().ctx), {});
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toMatch(/`value`/);
+  });
 });
 
 describe("SetOutputTool (structured output schema)", () => {
