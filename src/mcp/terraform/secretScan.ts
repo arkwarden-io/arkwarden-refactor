@@ -18,7 +18,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isSecretReference } from "#app/mcp/terraform/hardcodedSecrets";
-import { stripTrailingComment } from "#app/mcp/terraform/hcl";
 import { run, runAsync } from "#app/mcp/terraform/subprocess";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
 
@@ -40,15 +39,24 @@ interface BetterleaksFinding {
 /** One line of a file as commit `sha` has it, or null when it cannot be read. */
 type LineAt = (sha: string, path: string, line: number) => string | null;
 
+/** `name = "…"` or `"name": '…',` and nothing else, not even a comment */
+const ONE_ASSIGNMENT =
+  /^\s*(?:"[\w.-]+"|'[\w.-]+'|[\w.-]+)\s*[=:]\s*(?:"([^"\\]*)"|'([^'\\]*)')\s*,?\s*$/;
+
 /**
- * Whether a matched line only NAMES a secret store: every string literal on it
- * (comments aside) is an ARN, a GCP Secret Manager name, a Key Vault secret URI
- * or an SSM parameter path. betterleaks' generic rules match the shape of
+ * Whether a matched line only NAMES a secret store: it is one assignment whose
+ * quoted value is an ARN, a GCP Secret Manager name, a Key Vault secret URI or
+ * an SSM parameter path. betterleaks' generic rules match the shape of
  * `DB_PASSWORD = "arn:aws:secretsmanager:…"`, which is the remedy, not a leak.
+ *
+ * The report is redacted and does not say where on the line the match is, so
+ * a line with anything else on it (a second value, an unquoted word, a
+ * comment) is kept: the match may be that other thing, in any file type.
  */
 function onlyNamesASecretStore(text: string): boolean {
-  const literals = stripTrailingComment(text).match(/"(?:[^"\\]|\\.)*"/g) ?? [];
-  return literals.length > 0 && literals.every((l) => isSecretReference(l.slice(1, -1)));
+  const m = ONE_ASSIGNMENT.exec(text.replace(/\r$/, ""));
+  const value = m?.[1] ?? m?.[2];
+  return value !== undefined && isSecretReference(value);
 }
 
 /**

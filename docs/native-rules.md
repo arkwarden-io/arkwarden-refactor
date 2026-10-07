@@ -161,7 +161,9 @@ the fix, not the fault (`client_secret` and `db_secret` still count).
 
 Every `name = "…"` line inside a `resource`, `data`, `provider`, `module` or `locals` block, at
 any depth, including one-line objects (`environment = { "DB_PASSWORD" = "…" }`) and blocks written
-on one line (`resource "aws_db_instance" "x" { password = "…" }`); the `default` of a `variable`
+on one line (`resource "aws_db_instance" "x" { password = "…" }`); the `backend "<type>"` and
+`cloud` blocks of a `terraform` block (`access_key`, `secret_key`, `sas_token`, `token`, …), and
+nothing else in it; the `default` of a `variable`
 whose own name is a secret's; and every assignment in a `.tfvars` / `.auto.tfvars` file, reported
 as a tfvars input of that file — the place a value kept out of the `.tf` source usually lands
 instead. Comments (including a `/* … */` opened mid-line), heredoc bodies and `output` blocks are
@@ -175,7 +177,10 @@ value that is wholly a dummy word (`test`, `mock`, `fake`, `dummy`, `fixture`, `
 starts with one (`Test-Pr0d…!`) is still read. Nor is a value that points at a secret store
 rather than holding a secret: an ARN (`arn:aws:secretsmanager:…`, `arn:aws:ssm:…`), a GCP
 `projects/…/secrets/…` name, a Key Vault `https://….vault.azure.net/secrets/…` URI, or an SSM
-parameter path (`/prod/db/password`). Under a name ending in `auth`, an all-caps enum
+parameter path of two or more segments (`/prod/db/password`) — a value of one segment, or one shaped
+like an AWS secret access key (40 base64 characters), is still read even when it starts with `/`.
+Nor is a `credentials` value that names a `.json` key file (`credentials = "sa-key.json"`). Under
+a name ending in `auth`, an all-caps enum
 (`iam_auth = "DISABLED"`, `auth = "NONE"`) is a mode, not a credential. Nor is a token lifetime
 unit (`token_validity_units { access_token = "hours" }`).
 

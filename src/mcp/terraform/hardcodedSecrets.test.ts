@@ -296,6 +296,58 @@ locals {
       "auth:10:locals",
     ]);
   });
+
+  it("reads an SSM path of two or more segments as a pointer, and nothing else that starts with `/`", () => {
+    // an AWS secret access key is 40 base64 characters and can start with `/`
+    const awsKey = "/wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE";
+    expect(awsKey).toHaveLength(40);
+    const hcl = `provider "aws" {
+  secret_key = "${awsKey}"
+}
+locals {
+  db_password  = "/Pr0d-Db-9fK2.xQz"
+  api_token    = "/prod/api/token"
+  app_password = "/MyApp/Prod/DbPassword"
+}`;
+    expect(at(hcl)).toEqual(["secret_key:2", "db_password:5"]);
+  });
+
+  it("reads the credentials of a terraform block's backend and cloud blocks, and nothing else in it", () => {
+    const hcl = `terraform {
+  required_version = ">= 1.6"
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 6.0" }
+  }
+  backend "s3" {
+    bucket     = "tf-state"
+    access_key = "AKIAIOSFODNN7EXAMPLE"
+    secret_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    assume_role {
+      role_arn = "arn:aws:iam::123456789012:role/tf"
+    }
+  }
+  token = "not-in-a-credentials-block"
+}
+terraform {
+  cloud {
+    organization = "acme"
+    token        = "atlasv1.Pr0d-T0ken-9fK2"
+  }
+}
+terraform { backend "azurerm" { sas_token = "sv=2024&sig=Pr0dSig" } }
+terraform {
+  backend "gcs" {
+    bucket      = "tf-state"
+    credentials = "sa-key.json"
+  }
+}`;
+    expect(findHardcodedSecrets(hcl).map((h) => `${h.name}:${h.line}:${h.holder}`)).toEqual([
+      'access_key:8:terraform backend "s3"',
+      'secret_key:9:terraform backend "s3"',
+      "token:19:terraform cloud",
+      'sas_token:22:terraform backend "azurerm"',
+    ]);
+  });
 });
 
 describe("findTfvarsSecrets", () => {

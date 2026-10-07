@@ -77,6 +77,29 @@ describe("parseBetterleaksReport", () => {
     expect(concerns.map((c) => c.location.file)).toEqual(["vars.tf", "two.tf", "gone.tf"]);
   });
 
+  /** the report does not say where on the line a match is, so only a line that is nothing but the pointer is dropped */
+  it("keeps a match on a line that holds anything besides the pointer, in any file type", () => {
+    const lines: Record<string, string> = {
+      "s:deploy.sh:1": `export SECRET_ARN="arn:aws:secretsmanager:eu-west-2:1:secret:x" DB_PASSWORD=Pr0d-Db-9fK2xQz`,
+      "s:c.py:1": `conn = connect("arn:aws:secretsmanager:eu-west-2:1:secret:x", 'Pr0d-Db-9fK2!xQz')`,
+      "s:a.tf:1": `db_password = "/prod/db/password" # was "Pr0d-Db-9fK2!xQz"`,
+      "s:k.tf:1": `aws_secret_access_key = "/wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE"`,
+      "s:app.json:1": `  "DB_PASSWORD": "arn:aws:secretsmanager:eu-west-2:1:secret:x",`,
+      "s:app.yml:1": `db_password: 'projects/demo/secrets/db/versions/latest'`,
+    };
+    const at = (file: string) => ({
+      rule_id: "generic-password",
+      location: { path: file, start_line: 1 },
+      attributes: { "git.sha": "s" },
+    });
+    const { concerns } = parseBetterleaksReport(
+      report(["deploy.sh", "c.py", "a.tf", "k.tf", "app.json", "app.yml"].map(at)),
+      "",
+      (sha, path, line) => lines[`${sha}:${path}:${line}`] ?? null,
+    );
+    expect(concerns.map((c) => c.location.file)).toEqual(["deploy.sh", "c.py", "a.tf", "k.tf"]);
+  });
+
   it("says whether the scan completed", () => {
     expect(parseBetterleaksReport(report([])).complete).toBe(true);
     const incomplete = JSON.stringify({
