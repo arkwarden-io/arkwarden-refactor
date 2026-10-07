@@ -112,10 +112,12 @@ function makeCtx(over: CtxOverrides = {}): ToolContext {
 type DollarResponse = string | (() => string);
 
 /** route `$("git", args)` calls by "cmd arg arg..." key. arrays are consumed
- * in order for repeated identical calls. unknown calls throw loudly. */
+ * in order for repeated identical calls. unknown calls throw loudly. the git
+ * tool's hooks override is dropped from the key; security.test.ts asserts it. */
 function dispatch(table: Record<string, DollarResponse | DollarResponse[]>): void {
   mocks.$.mockImplementation((cmd, args) => {
-    const key = `${cmd} ${args.join(" ")}`;
+    const hooksOff = args[0] === "-c" && args[1] === "core.hooksPath=/dev/null";
+    const key = `${cmd} ${(hooksOff ? args.slice(2) : args).join(" ")}`;
     const entry = table[key];
     if (entry === undefined) throw new Error(`unexpected $ call: ${key}`);
     const next = Array.isArray(entry) ? entry.shift() : entry;
@@ -1567,8 +1569,10 @@ describe("git tool command-line form keeps the subcommand and flag blocks", () =
       command: 'git commit --message="fix: tls 1.2"',
     });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$).toHaveBeenCalledWith("git", ["commit", "--message=fix: tls 1.2"], {
-      log: false,
-    });
+    expect(mocks.$).toHaveBeenCalledWith(
+      "git",
+      ["-c", "core.hooksPath=/dev/null", "commit", "--message=fix: tls 1.2"],
+      { log: false },
+    );
   });
 });

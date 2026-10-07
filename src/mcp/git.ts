@@ -777,6 +777,17 @@ export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
   "send-email": "Blocked: git send-email --smtp-server=<path> executes an arbitrary local program.",
   svn: "Blocked: the git-svn bridge runs external programs and network operations outside the auth-handled tools.",
   p4: "Blocked: the git-p4 bridge runs external programs and network operations outside the auth-handled tools.",
+  // `ls-remote --upload-pack=<cmd> .` and `archive --remote=. --exec=<cmd>`
+  // both run the caller's program as the "remote" end of a local transport.
+  // the flag list below catches those spellings, but each subcommand exists
+  // to talk to a remote, which is git_fetch's job, so they go wholesale.
+  "ls-remote":
+    "Blocked: git ls-remote --upload-pack=<cmd> can execute arbitrary code. Use the git_fetch tool, then 'branch -r' or 'show-ref' to list remote refs.",
+  archive:
+    "Blocked: git archive --remote=<repo> --exec=<cmd> can execute arbitrary code, and its --output writes an arbitrary file. Use 'show' or 'ls-tree' to inspect a tree.",
+  // `init --template=<dir> .` on the existing checkout copies <dir>/hooks/*
+  // into .git/hooks, and `init <path>` creates a repository anywhere.
+  init: "Blocked: the repository is already initialised. git init --template=<dir> installs hook scripts and git init <path> writes a repository to an arbitrary path.",
 };
 
 // SECURITY: subcommand-specific arg flags that execute code.
@@ -790,10 +801,46 @@ export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
 // (e.g., git log -c = combined diff format), not config injection.
 // the subcommand check (rejecting "-" prefix) already blocks that attack.
 //
-// matched as: arg === flag OR arg starts with flag + "="
-// (avoids false positives like --exclude matching --exec).
+// matched by `matchesLongFlag`: git's parse-options accepts any unambiguous
+// PREFIX of a long option, so `--uplo=<cmd>` is `--upload-pack=<cmd>`. an
+// argument whose option name is a prefix of a blocked flag is refused; one
+// that merely starts the same way (--exclude vs --exec) is not.
+// `--open-files-in-pager` is `git grep`'s: it runs the named program on the
+// matching files. its short form `-O<cmd>` is checked by `opensGrepPager`.
 // exported so tests stay in sync with the runtime flag set.
-export const NOSHELL_BLOCKED_ARGS = ["--exec", "--extcmd", "--upload-pack", "--receive-pack"];
+export const NOSHELL_BLOCKED_ARGS = [
+  "--exec",
+  "--extcmd",
+  "--upload-pack",
+  "--receive-pack",
+  "--open-files-in-pager",
+];
+
+/**
+ * Whether `arg` is the long option `flag`, in any spelling git accepts:
+ * `--flag`, `--flag=<v>`, or an abbreviation of either (`--fl`, `--fl=<v>`).
+ */
+function matchesLongFlag(arg: string, flag: string): boolean {
+  if (!arg.startsWith("--")) return false;
+  const name = arg.slice(2).split("=", 1)[0] ?? "";
+  return name !== "" && flag.slice(2).startsWith(name);
+}
+
+/** `git grep` options that take a value; in a bundle (`-eO`) the rest of the argument is that value. */
+const GREP_VALUE_SHORT_OPTIONS = new Set(["e", "f", "A", "B", "C", "m"]);
+
+/**
+ * Whether `arg` is `git grep`'s `-O<cmd>`, alone or bundled after other short
+ * options (`-iO<cmd>`), which opens the matching files in `<cmd>`.
+ */
+function opensGrepPager(command: string, arg: string): boolean {
+  if (command !== "grep" || !/^-[^-]/.test(arg)) return false;
+  for (const c of arg.slice(1)) {
+    if (c === "O") return true;
+    if (GREP_VALUE_SHORT_OPTIONS.has(c)) return false;
+  }
+  return false;
+}
 
 // SECURITY: arg flags that make git write an arbitrary file natively
 // (`git diff --output=<path>`, `git log --output <path>`, `format-patch -o<dir>`).
@@ -808,12 +855,21 @@ export const NOSHELL_BLOCKED_ARGS = ["--exec", "--extcmd", "--upload-pack", "--r
 // blocked wholesale above; they are listed here too so the flag stays refused if
 // either subcommand is ever unblocked, and so any other subcommand that grows
 // them is covered without a second change.
-export const NOSHELL_BLOCKED_WRITE_ARGS = ["--output", "--export-marks", "--import-marks"];
+// `--output-directory` is the long form of format-patch's `-o` (bugreport and
+// diagnose take it too). `--unsafe-paths` lets `git apply` follow a patch's
+// `../` paths out of the working tree.
+export const NOSHELL_BLOCKED_WRITE_ARGS = [
+  "--output",
+  "--output-directory",
+  "--export-marks",
+  "--import-marks",
+  "--unsafe-paths",
+];
 
-/** true when `arg` is a native-file-write flag: `--output`, `--output=<path>`,
- * `-o`, or attached `-o<path>`. */
+/** true when `arg` is a native-file-write flag in any spelling `matchesLongFlag`
+ * accepts, `-o`, or attached `-o<path>`. */
 export function isBlockedWriteArg(arg: string): boolean {
-  if (NOSHELL_BLOCKED_WRITE_ARGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`))) {
+  if (NOSHELL_BLOCKED_WRITE_ARGS.some((flag) => matchesLongFlag(arg, flag))) {
     return true;
   }
   return arg.startsWith("-o") && !arg.startsWith("--");
@@ -1093,9 +1149,9 @@ export function GitTool(ctx: GitToolContext) {
 
         // block subcommand-specific flags that execute arbitrary code
         for (const arg of args) {
-          const isBlocked = NOSHELL_BLOCKED_ARGS.some(
-            (flag) => arg === flag || arg.startsWith(`${flag}=`),
-          );
+          const isBlocked =
+            NOSHELL_BLOCKED_ARGS.some((flag) => matchesLongFlag(arg, flag)) ||
+            opensGrepPager(command, arg);
           if (isBlocked) {
             throw new Error(
               `Blocked: '${arg}' flag can execute arbitrary code and is not allowed.`,
@@ -1132,9 +1188,18 @@ export function GitTool(ctx: GitToolContext) {
       // `git merge-base --is-ancestor` uses exit codes as data: 0 = ancestor,
       // 1 = not-an-ancestor, >1 = real error. Surface the binary answer
       // instead of throwing on exit 1. see #766.
+      // SECURITY: outside `shell: enabled`, run no hooks. this spawn is outside
+      // the restricted shell's sandbox, and the hooks it would run come from
+      // the checkout (a husky/lefthook install in an earlier step points them
+      // at scripts the PR controls).
+      const argv =
+        ctx.payload.shell === "enabled"
+          ? [command, ...args]
+          : ["-c", "core.hooksPath=/dev/null", command, ...args];
+
       if (command === "merge-base" && args.includes("--is-ancestor")) {
         let isAncestor = true;
-        $("git", [command, ...args], {
+        $("git", argv, {
           log: false,
           onError: (r) => {
             if (r.status === 1) {
@@ -1153,7 +1218,7 @@ export function GitTool(ctx: GitToolContext) {
         return { success: true, isAncestor };
       }
 
-      const output = $("git", [command, ...args], { log: false });
+      const output = $("git", argv, { log: false });
       const lineCount = output.split("\n").length;
       if (output.length > MAX_GIT_OUTPUT_CHARS) {
         const spilled = spillGitOutput({ command, args, output, lineCount });

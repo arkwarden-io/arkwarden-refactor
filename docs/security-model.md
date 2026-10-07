@@ -137,13 +137,15 @@ skips the hook with a warning.
 The MCP `git` tool spawns git *outside* that namespace sandbox, so it enforces its own gate: in
 every mode except `shell: enabled`, subcommands and flags that execute code (`rebase --exec`,
 `bisect run`, `config` hook/filter/alias drivers, `difftool`/`mergetool`, `submodule`,
-`filter-branch`, `--exec`/`--extcmd`/`--upload-pack`/`--receive-pack`) or write arbitrary files
-natively (`--output`, `-o<path>`, `--export-marks`) are refused. Subcommands that write to a
-caller-chosen destination by other means (`checkout-index --prefix`, `bundle create`, `worktree add`,
-`fast-export`/`fast-import`), that can print a stored credential (`credential`), or that shell out to a
-program the caller names (`instaweb`, `send-email`, the `svn`/`p4` bridges) are refused as whole
-subcommands — `bundle` takes its destination as a positional argument, so no list of flags could catch
-it. In `restricted` mode the sandboxed shell tool remains
+`filter-branch`, `--exec`/`--extcmd`/`--upload-pack`/`--receive-pack`, `grep -O`) or write arbitrary
+files natively (`--output`, `--output-directory`, `-o<path>`, `--export-marks`, `apply --unsafe-paths`)
+are refused, in every spelling git accepts, including abbreviations such as `--uplo=`. Subcommands
+that write to a caller-chosen destination by other means (`checkout-index --prefix`, `bundle create`,
+`worktree add`, `fast-export`/`fast-import`, `init`), that can print a stored credential (`credential`),
+or that shell out to a program the caller names (`instaweb`, `send-email`, `ls-remote`, `archive`, the
+`svn`/`p4` bridges) are refused as whole subcommands — `bundle` takes its destination as a positional
+argument, so no list of flags could catch it. The tool also runs git with hooks disabled, since its
+spawn sits outside the sandbox. In `restricted` mode the sandboxed shell tool remains
 the sanctioned way to run such commands, inside the namespace and the stripped environment.
 
 The MCP **file** tools run outside that namespace too, so every path the agent supplies — the feed

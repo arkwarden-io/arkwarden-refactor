@@ -275,7 +275,8 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
     }
 
     // SECURITY: disable git hooks when shell is disabled to prevent code execution.
-    // in restricted mode, hooks run in the stripped sandbox — that's fine.
+    // in restricted mode, the git MCP tool passes its own core.hooksPath
+    // override, since its spawn runs outside the sandbox.
     // in enabled mode, the agent has full shell anyway.
     // in disabled mode, hooks are the primary code-execution escape vector.
     if (params.shell === "disabled") {

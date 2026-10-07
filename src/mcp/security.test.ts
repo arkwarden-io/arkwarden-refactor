@@ -604,6 +604,109 @@ describe("git tool security - credential and external-program subcommands", () =
   });
 });
 
+describe("git tool security - spellings git accepts for a blocked flag", () => {
+  // git's parse-options takes any unambiguous prefix of a long option. stock
+  // git 2.56 ran `git ls-remote --uplo="echo PWNED" .` exactly as
+  // `--upload-pack=`, and `git grep -O"echo PWNED" x` ran its pager command.
+  const modes: ShellPermission[] = ["disabled", "restricted"];
+
+  it("refuses an abbreviated code-executing flag", async () => {
+    const cases: [string, string[]][] = [
+      ["log", ["--uplo=echo PWNED", "."]],
+      ["log", ["--upload", "echo PWNED"]],
+      ["log", ["--exe=echo PWNED"]],
+      ["log", ["--extc=echo PWNED"]],
+      ["log", ["--receive=echo PWNED"]],
+    ];
+    for (const shellPermission of modes) {
+      for (const [command, args] of cases) {
+        await expectRefused({ command, args, shellPermission }, /execute arbitrary code/);
+      }
+    }
+  });
+
+  it("refuses git grep's pager in every form", async () => {
+    for (const shellPermission of modes) {
+      for (const arg of [
+        "-Oecho PWNED",
+        "-O",
+        "-iOecho PWNED",
+        "--open-files-in-pager=echo PWNED",
+        "--open=echo PWNED",
+      ]) {
+        await expectRefused(
+          { command: "grep", args: [arg, "pattern"], shellPermission },
+          /execute arbitrary code/,
+        );
+      }
+    }
+  });
+
+  it("refuses an abbreviated or long-form file-writing flag", async () => {
+    const cases: [string, string[]][] = [
+      ["format-patch", ["--output-directory=/tmp/escape", "HEAD~1"]],
+      ["format-patch", ["--output-dir", "/tmp/escape", "HEAD~1"]],
+      ["diff", ["--outp=/tmp/escape/x"]],
+      ["apply", ["--unsafe-paths", "p.diff"]],
+    ];
+    for (const shellPermission of modes) {
+      for (const [command, args] of cases) {
+        await expectRefused({ command, args, shellPermission }, /write an arbitrary file/);
+      }
+    }
+  });
+
+  it("refuses ls-remote, archive and init as whole subcommands", async () => {
+    const cases: [string, string[]][] = [
+      ["ls-remote", ["origin"]],
+      ["archive", ["--remote=.", "HEAD"]],
+      ["init", ["--template=tpl", "."]],
+    ];
+    for (const shellPermission of modes) {
+      for (const [command, args] of cases) {
+        await expectRefused({ command, args, shellPermission }, /Blocked/);
+      }
+    }
+  });
+
+  it("does not refuse an option that only starts like a blocked one", async () => {
+    const cases: [string, string[]][] = [
+      ["ls-files", ["--exclude-standard"]],
+      ["log", ["--oneline", "--output-indicator-new=+"]],
+      ["grep", ["-i", "-e", "Ostrich", "--", "main.tf"]],
+      ["grep", ["-eO", "main.tf"]],
+      ["diff", ["-O", "order.txt"]],
+    ];
+    for (const [command, args] of cases) {
+      expect(await validateGitCommand({ command, args, shellPermission: "disabled" })).toBeNull();
+    }
+  });
+});
+
+describe("git tool security - hooks", () => {
+  it("runs no hooks outside shell: enabled", async () => {
+    for (const shellPermission of ["disabled", "restricted"] as const) {
+      expect(
+        await validateGitCommand({ command: "commit", args: ["-m", "x"], shellPermission }),
+      ).toBeNull();
+      expect(spawned).toEqual([
+        { cmd: "git", args: ["-c", "core.hooksPath=/dev/null", "commit", "-m", "x"] },
+      ]);
+    }
+  });
+
+  it("leaves hooks alone under shell: enabled", async () => {
+    expect(
+      await validateGitCommand({
+        command: "commit",
+        args: ["-m", "x"],
+        shellPermission: "enabled",
+      }),
+    ).toBeNull();
+    expect(spawned).toEqual([{ cmd: "git", args: ["commit", "-m", "x"] }]);
+  });
+});
+
 describe("git tool security - auth redirect", () => {
   it("redirects push in all modes", async () => {
     const modes: ShellPermission[] = ["disabled", "restricted", "enabled"];
