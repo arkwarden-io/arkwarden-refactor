@@ -3,7 +3,11 @@ import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installFromNpmTarball, verifyTarballIntegrity } from "#app/utils/setup/install";
+import {
+  installEnv,
+  installFromNpmTarball,
+  verifyTarballIntegrity,
+} from "#app/utils/setup/install";
 
 vi.mock("node:child_process", () => ({
   spawnSync: vi.fn(),
@@ -13,6 +17,7 @@ vi.mock("node:fs", () => ({
   chmodSync: vi.fn(),
   createWriteStream: vi.fn(() => ({})),
   existsSync: vi.fn(() => false),
+  mkdirSync: vi.fn(),
   readFileSync: vi.fn(),
 }));
 
@@ -107,13 +112,59 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("installEnv — what the CLI's npm install may see", () => {
+  it("keeps the path, proxy, CA and npm settings and drops every credential", () => {
+    const env = installEnv({
+      PATH: "/usr/bin",
+      HOME: "/home/runner",
+      HTTPS_PROXY: "http://proxy:3128",
+      https_proxy: "http://proxy:3128",
+      NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+      npm_config_registry: "https://registry.example",
+      GITHUB_TOKEN: "ghs_secret",
+      ANTHROPIC_API_KEY: "sk-ant-secret",
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc",
+      INFRAWEAVER_API_TOKEN: "iwvr_secret",
+    });
+
+    expect(env).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/runner",
+      HTTPS_PROXY: "http://proxy:3128",
+      https_proxy: "http://proxy:3128",
+      NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+      npm_config_registry: "https://registry.example",
+      AUTHORIZED: "1",
+    });
+  });
+
+  it("is what the dependency install is spawned with, under a timeout", async () => {
+    vi.stubEnv("GITHUB_TOKEN", "ghs_secret");
+    existsSyncMock.mockReturnValueOnce(false).mockReturnValue(true);
+    stubFetch(manifestResponse(), fakeResponse());
+
+    await installFromNpmTarball({
+      packageName: "mytool",
+      version: "1.2.3",
+      executablePath: "bin/cli.js",
+      installDependencies: true,
+    });
+
+    const call = spawnSyncMock.mock.calls.at(-1);
+    const options = call?.[2] as { env: NodeJS.ProcessEnv; timeout: number };
+    expect(options.env.GITHUB_TOKEN).toBeUndefined();
+    expect(options.timeout).toBeGreaterThan(0);
+  });
+});
+
 describe("installFromNpmTarball", () => {
   const params = {
     packageName: "mytool",
     version: "1.2.3",
     executablePath: "bin/cli.js",
   };
-  const cliPath = join(TEMP, "package", "bin/cli.js");
+  const installRoot = join(TEMP, "mytool");
+  const cliPath = join(installRoot, "package", "bin/cli.js");
 
   it("throws when INFRAWEAVER_TEMP_DIR is not set", async () => {
     vi.stubEnv("INFRAWEAVER_TEMP_DIR", undefined);
@@ -138,11 +189,11 @@ describe("installFromNpmTarball", () => {
     expect(fetchUrl(fetchMock, 1)).toBe("https://registry.npmjs.org/mytool/-/mytool-1.2.3.tgz");
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "tar",
-      ["-xzf", join(TEMP, "package.tgz"), "-C", TEMP],
+      ["-xzf", join(installRoot, "package.tgz"), "-C", installRoot],
       expect.objectContaining({ stdio: "pipe", encoding: "utf-8" }),
     );
     expect(chmodSync).toHaveBeenCalledWith(cliPath, 0o755);
-    expect(createWriteStream).toHaveBeenCalledWith(join(TEMP, "package.tgz"));
+    expect(createWriteStream).toHaveBeenCalledWith(join(installRoot, "package.tgz"));
   });
 
   it("resolves 'latest' through the registry metadata first", async () => {
@@ -286,7 +337,7 @@ describe("installFromNpmTarball", () => {
       "npm",
       ["install", "--production"],
       expect.objectContaining({
-        cwd: join(TEMP, "package"),
+        cwd: join(TEMP, "mytool", "package"),
         env: expect.objectContaining({ AUTHORIZED: "1" }),
       }),
     );

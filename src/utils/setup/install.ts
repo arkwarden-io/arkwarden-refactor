@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, readFileSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { errorMessage } from "@infraweaver-io/core/errors";
@@ -8,6 +8,32 @@ import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
 import { restoreTarball, saveTarball } from "#app/utils/setup/tarballCache";
+
+// the longest the extract or the dependency install may run; a hung `npm` must
+// not hold the run until the job's own timeout.
+const INSTALL_STEP_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * The environment the CLI's `npm install` gets. It runs the install scripts of
+ * the CLI's whole dependency tree, resolved without a lockfile, so it must not
+ * see the job's provider keys, `GITHUB_TOKEN` or the OIDC request variables.
+ * What it needs: a PATH and HOME, the temp and proxy settings, the CA bundle, and
+ * npm's own configuration (a private registry's token travels as `npm_config_*`).
+ */
+export function installEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const keep = /^(PATH|HOME|USERPROFILE|TMPDIR|TEMP|TMP|SystemRoot|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|(HTTPS?|NO|ALL)_PROXY|npm_config_.*)$/i;
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value !== undefined && keep.test(key)) env[key] = value;
+  }
+  // @anthropic-ai/claude-code (2.1.113+) guards its `prepare` script with an
+  // `AUTHORIZED` env check that hard-fails any non-release install. we need
+  // its `postinstall` (which copies the native binary from the platform
+  // optionalDependency over the bin/claude.exe stub) to run, so we set the
+  // flag to no-op the guard. harmless for packages without such a guard.
+  env.AUTHORIZED = "1";
+  return env;
+}
 
 // generous ceiling sized for the biggest artifact (a full CLI tarball on a
 // slow runner) — a stalled CDN must fail the install instead of hanging the
@@ -121,7 +147,10 @@ export function verifyTarballIntegrity(
 export async function installFromNpmTarball(params: InstallFromNpmTarballParams): Promise<string> {
   const tempDir = getTempDir();
 
-  const extractedDir = join(tempDir, "package");
+  // One directory per package: two CLIs share the run's temp dir, and both
+  // tarballs unpack to `package/`, so a shared parent would merge their trees.
+  const installRoot = join(tempDir, params.packageName.replace(/[@/]/g, "-").replace(/^-/, ""));
+  const extractedDir = join(installRoot, "package");
   const cliPath = join(extractedDir, params.executablePath);
 
   if (existsSync(cliPath)) {
@@ -189,7 +218,8 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
 
   log.debug(`» installing ${params.packageName}@${resolvedVersion}...`);
 
-  const tarballPath = join(tempDir, "package.tgz");
+  mkdirSync(installRoot, { recursive: true });
+  const tarballPath = join(installRoot, "package.tgz");
 
   // Download tarball from npm. Scoped names keep the encoded form in the path
   // but use the bare name in the filename (@scope/name -> name-1.2.3.tgz).
@@ -243,9 +273,10 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
 
   // Extract tarball
   log.debug(`» extracting tarball...`);
-  const extractResult = spawnSync("tar", ["-xzf", tarballPath, "-C", tempDir], {
+  const extractResult = spawnSync("tar", ["-xzf", tarballPath, "-C", installRoot], {
     stdio: "pipe",
     encoding: "utf-8",
+    timeout: INSTALL_STEP_TIMEOUT_MS,
   });
   if (extractResult.status !== 0) {
     throw new Error(
@@ -264,12 +295,8 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
       cwd: extractedDir,
       stdio: "pipe",
       encoding: "utf-8",
-      // @anthropic-ai/claude-code (2.1.113+) guards its `prepare` script with an
-      // `AUTHORIZED` env check that hard-fails any non-release install. we need
-      // its `postinstall` (which copies the native binary from the platform
-      // optionalDependency over the bin/claude.exe stub) to run, so we set the
-      // flag to no-op the guard. harmless for packages without such a guard.
-      env: { ...process.env, AUTHORIZED: "1" },
+      timeout: INSTALL_STEP_TIMEOUT_MS,
+      env: installEnv(),
     });
     if (installResult.status !== 0) {
       throw new Error(

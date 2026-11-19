@@ -1,5 +1,5 @@
 import { execFileSync, execSync } from "node:child_process";
-import { mkdtempSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
@@ -30,6 +30,19 @@ export function createTempDirectory(): string {
   core.saveState(TEMP_DIR_STATE_KEY, sharedTempDir);
   log.info(`» created temp dir at ${sharedTempDir}`);
   return sharedTempDir;
+}
+
+/**
+ * The run's shared temp directory: the one `createTempDirectory` already made in
+ * this process, or a new one when there is none. A second `createTempDirectory`
+ * would overwrite `INFRAWEAVER_TEMP_DIR` and the `$GITHUB_STATE` key the post
+ * hook reads, leaking the first directory (and the CLI installed into it) and
+ * sending later installs to a directory that misses the first one's cache.
+ */
+export function sharedTempDirectory(): string {
+  const existing = process.env.INFRAWEAVER_TEMP_DIR;
+  if (existing && existsSync(existing)) return existing;
+  return createTempDirectory();
 }
 
 /**

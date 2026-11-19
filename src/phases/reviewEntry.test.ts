@@ -16,7 +16,7 @@ import { finalizeWithoutAgent } from "#app/utils/run/runLifecycle";
 
 vi.mock("#app/mcp/terraform/gateScan", () => ({ captureGateScan: vi.fn(async () => {}) }));
 vi.mock("#app/utils/run/runLifecycle", () => ({ finalizeWithoutAgent: vi.fn(async () => {}) }));
-vi.mock("#app/utils/setup/setup", () => ({ createTempDirectory: vi.fn(() => "/tmp/iw") }));
+vi.mock("#app/utils/setup/setup", () => ({ sharedTempDirectory: vi.fn(() => "/tmp/iw") }));
 
 const PR: PullRequestRunContext = {
   number: 42,

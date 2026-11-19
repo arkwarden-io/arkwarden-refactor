@@ -36,7 +36,7 @@ import {
   persistRunArtifacts,
   writeRunErrorOutputs,
 } from "#app/utils/run/runLifecycle";
-import { createTempDirectory, wipeRunnerLeakSurface } from "#app/utils/setup/setup";
+import { sharedTempDirectory, wipeRunnerLeakSurface } from "#app/utils/setup/setup";
 import { flushTelemetry, initTelemetry, type SpanHandle, startSpan } from "#app/utils/telemetry";
 
 export { Inputs } from "#app/utils/config/payload";
@@ -162,7 +162,7 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       process.chdir(payload.cwd);
     }
 
-    const tmpdir = createTempDirectory();
+    const tmpdir = sharedTempDirectory();
 
     // resolve body - fetches body_html and converts to markdown if images present
     // this ensures agents receive markdown with working signed image URLs

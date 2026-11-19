@@ -230,6 +230,7 @@ vi.mock("@infraweaver-io/core/secrets", async (importOriginal) => ({
 }));
 vi.mock("#app/utils/setup/setup", () => ({
   createTempDirectory: vi.fn(() => "/tmp/infraweaver-test"),
+  sharedTempDirectory: vi.fn(() => "/tmp/infraweaver-test"),
   setupGit: vi.fn(async () => {}),
   wipeRunnerLeakSurface: vi.fn(),
 }));

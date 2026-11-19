@@ -13,6 +13,7 @@ import {
   type SetupGitParams,
   setupGit,
   setupTestRepo,
+  sharedTempDirectory,
   wipeRunnerLeakSurface,
 } from "#app/utils/setup/setup";
 
@@ -240,6 +241,36 @@ describe("createTempDirectory", () => {
       else process.env.INFRAWEAVER_TEMP_DIR = savedEnv;
       if (savedState === undefined) delete process.env.GITHUB_STATE;
       else process.env.GITHUB_STATE = savedState;
+    }
+  });
+});
+
+describe("sharedTempDirectory", () => {
+  it("returns the directory createTempDirectory already made instead of making a second", () => {
+    const saved = process.env.INFRAWEAVER_TEMP_DIR;
+    const first = createTempDirectory();
+    try {
+      expect(sharedTempDirectory()).toBe(first);
+      expect(process.env.INFRAWEAVER_TEMP_DIR).toBe(first);
+    } finally {
+      rmSync(first, { recursive: true, force: true });
+      if (saved === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
+      else process.env.INFRAWEAVER_TEMP_DIR = saved;
+    }
+  });
+
+  it("makes one when none exists, or the recorded one is gone", () => {
+    const saved = process.env.INFRAWEAVER_TEMP_DIR;
+    process.env.INFRAWEAVER_TEMP_DIR = join(tmpdir(), "infraweaver-does-not-exist");
+    let dir: string | undefined;
+    try {
+      dir = sharedTempDirectory();
+      expect(existsSync(dir)).toBe(true);
+      expect(dir).not.toBe(join(tmpdir(), "infraweaver-does-not-exist"));
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+      if (saved === undefined) delete process.env.INFRAWEAVER_TEMP_DIR;
+      else process.env.INFRAWEAVER_TEMP_DIR = saved;
     }
   });
 });

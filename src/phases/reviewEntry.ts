@@ -15,7 +15,7 @@ import type { PrCommentRunContext } from "#app/utils/github/prCommentEvent";
 import type { PullRequestRunContext } from "#app/utils/github/pullRequestEvent";
 import type { MainResult } from "#app/utils/run/run";
 import { finalizeWithoutAgent } from "#app/utils/run/runLifecycle";
-import { createTempDirectory } from "#app/utils/setup/setup";
+import { sharedTempDirectory } from "#app/utils/setup/setup";
 
 /** The mode that reviews a human's Terraform pull request. */
 const TERRAFORM_REVIEW_MODE = "TerraformCodeReview";
@@ -113,7 +113,7 @@ export async function runReviewWithoutAgent(
   const ctx = {
     payload: input.payload,
     toolState: input.toolState,
-    tmpdir: createTempDirectory(),
+    tmpdir: sharedTempDirectory(),
   } as LocalToolContext;
   await captureGateScan(ctx, undefined, entry.pr);
   const session = scanSessionOf(input.toolState);
