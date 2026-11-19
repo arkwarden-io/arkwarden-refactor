@@ -3,6 +3,7 @@ import { Timer } from "@infraweaver-io/core/timer";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
 import { markTreeUntrusted, untrustedEventReason } from "#app/mcp/terraform/treeTrust";
+import { classifyReviewEntry, type ReviewEntry } from "#app/phases/reviewEntry";
 import { initToolState, type ToolState } from "#app/toolState";
 import { captureModelAuthority } from "#app/utils/agent/modelResolver";
 import { log } from "#app/utils/cli";
@@ -33,8 +34,12 @@ export type RuntimePreparation = {
   toolState: ToolState;
   payload: ResolvedPayload;
   runContext: RunContextData;
-  /** BYOK model authority captured off the installed OpenCode CLI. Feeds `resolveRunModel`. */
+  /** BYOK model authority captured off the installed OpenCode CLI. Feeds `resolveRunModel`.
+   *  Empty for a run that calls no model (see `reviewEntry`): the CLI is not installed for it. */
   authorizedModels: Set<string>;
+  /** How a pinned Terraform review of a native pull request enters the run. A `skip`,
+   *  `scan-only` or `apply` entry needs no agent. */
+  reviewEntry: ReviewEntry;
   /** Set when the worker asked for a usage summary file; `main()`'s `finally` writes it. */
   usageSummaryPath: string | undefined;
 };
@@ -89,34 +94,11 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   // Called for its side effect: `createTempDirectory()` sets INFRAWEAVER_TEMP_DIR,
   // which `installFromNpmTarball` reads when the opencode CLI install runs below
   // for BYOK introspection, and which agent + mcp server setup further down also
-  // consume. The returned path isn't needed directly here. Hoisted above the
-  // run-context fetch because the install started below needs it set.
+  // consume. The returned path isn't needed directly here.
   createTempDirectory();
-
-  // Start the OpenCode install WITHOUT awaiting it. It is a multi-megabyte
-  // download plus an extract and an `npm install`; the run-context fetch is a
-  // Cloud round-trip. Neither reads anything the other produces, so running them
-  // one after the other spent the whole of the shorter one idle.
-  //
-  // The awaits below are ordered run-context FIRST so failures still surface in
-  // the order they used to: a Cloud outage must not be reported as an install
-  // problem because the install happened to reject a moment sooner. The bare
-  // `.catch` is what makes that safe — without a handler attached at creation, an
-  // install rejection during the await below is an unhandled rejection; the real
-  // rejection is still delivered to the `await`, since a promise may carry more
-  // than one handler.
-  const opencodeInstall = agents.opencode.install();
-  opencodeInstall.catch(() => {});
 
   const runContext = await resolveRunContextData({ octokit: initialOctokit, token: jobToken });
   timer.checkpoint("runContextData");
-
-  // ...then capture the BYOK model authority. The baseline→Codex-auth→authorized
-  // ordering that used to live inline here is owned by captureModelAuthority; the
-  // returned set feeds resolveRunModel. (The install is fs-cached, so the
-  // duplicate call inside the opencode agent's run() is a no-op.)
-  const opencodeCliPath = await opencodeInstall;
-  const authorizedModels = captureModelAuthority(opencodeCliPath);
 
   // NOTE: no env allowlist from the run-context. It overrides the sensitive-name
   // deny, so a response from the network could re-admit `GH_TOKEN` to every
@@ -147,5 +129,24 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   // them is opt-in and why lives with the code that reads them.
   seedScanSessionLibraries({ toolState, payload, runContext });
 
-  return { timer, toolState, payload, runContext, authorizedModels, usageSummaryPath };
+  // A pinned Terraform review of a native pull request may need no agent at all: a
+  // draft or a diff with no Terraform is skipped, a fork is scanned without a model,
+  // and `@infraweaver apply` commits suggestions with no model call. The OpenCode CLI
+  // is a download of well over a hundred megabytes, so those runs, which are meant
+  // to finish in seconds, do not install it. Every other run needs it for BYOK
+  // model introspection whichever harness then runs.
+  const reviewEntry = classifyReviewEntry(payload);
+  const runsAnAgent = reviewEntry.kind === "none" || reviewEntry.kind === "review";
+  let authorizedModels = new Set<string>();
+  if (runsAnAgent) {
+    // The baseline→Codex-auth→authorized ordering is owned by captureModelAuthority;
+    // the returned set feeds resolveRunModel. (The install is fs-cached, so the
+    // duplicate call inside the opencode agent's run() is a no-op.)
+    const opencodeCliPath = await agents.opencode.install();
+    authorizedModels = captureModelAuthority(opencodeCliPath);
+  } else {
+    log.debug(`» no model runs for this event (${reviewEntry.kind}); not installing the agent CLI`);
+  }
+
+  return { timer, toolState, payload, runContext, authorizedModels, reviewEntry, usageSummaryPath };
 }

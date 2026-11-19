@@ -396,6 +396,13 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push("");
   lines.push(
+    "The CLI's platform binary packages follow the same rule. They are kept between runs in the Actions",
+    "cache as the **tarball**, never as an unpacked tree: every use re-fetches the registry's digest,",
+    "verifies the tarball against it, and extracts it afresh, so a poisoned cache entry fails the check and",
+    "is downloaded again instead of being trusted.",
+  );
+  lines.push("");
+  lines.push(
     "CI workflows run with least-privilege tokens and SHA-pinned third-party actions. Each release ships",
     "a CycloneDX SBOM (`infraweaver.cdx.json`) alongside a signed build-provenance attestation",
     "(`npm publish --provenance` + `actions/attest-build-provenance`), so a downstream scanner can answer",

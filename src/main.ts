@@ -14,7 +14,6 @@ import { prepareRuntime } from "#app/phases/prepareRuntime";
 import { resolveFixedFindingThreads } from "#app/phases/resolveFixedThreads";
 import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
 import {
-  classifyReviewEntry,
   findReviewOfHead,
   runReviewWithoutAgent,
 } from "#app/phases/reviewEntry";
@@ -84,14 +83,13 @@ export async function main(): Promise<MainResult> {
 async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   // Phases return values; main() keeps the scopes — the `await using` disposables
   // below must not be acquired inside a phase, which would dispose them on return.
-  const { timer, toolState, payload, runContext, authorizedModels, usageSummaryPath } =
+  const { timer, toolState, payload, runContext, authorizedModels, reviewEntry, usageSummaryPath } =
     await prepareRuntime();
 
   // A pinned Terraform review of a native pull_request run may need no agent at
   // all: a draft or a diff with no Terraform is skipped, and a fork is scanned
   // without a model. Decided HERE, before a credential is minted — a fork's
   // token is read-only and its secrets are withheld, and nothing should try.
-  const reviewEntry = classifyReviewEntry(payload);
   if (reviewEntry.kind === "skip" || reviewEntry.kind === "scan-only") {
     return await runReviewWithoutAgent(reviewEntry, { payload, toolState });
   }

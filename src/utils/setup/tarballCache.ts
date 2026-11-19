@@ -22,11 +22,20 @@
  * JSON request), never cached — caching it would let a poisoned entry vouch for
  * itself. What the cache removes is the multi-megabyte transfer, not the proof.
  *
+ * WHAT IS CACHED. The wrapper tarball is small; the bytes are in the platform
+ * packages (`opencode-linux-x64`, `@anthropic-ai/claude-code-linux-x64`, 150 to
+ * 250 MB each) that `npm install` used to download on every run. `install.ts`
+ * fetches those itself and caches them here the same way, so the rule above holds
+ * for every byte of the CLI: the tarball is stored, the digest is re-checked on
+ * every use, and the tree is extracted fresh.
+ *
  * ENTIRELY BEST-EFFORT. Every failure here — cache service down, a miss, a save
  * that loses a race with a concurrent job — falls back to the ordinary download
  * path. A caching layer must never be able to fail a run.
  */
 
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { log } from "#app/utils/cli";
 
 /**
@@ -99,4 +108,18 @@ export async function saveTarball(params: {
     // non-fatal — the next run simply downloads again.
     log.debug(`» tarball cache save skipped (ignored): ${String(error)}`);
   }
+}
+
+/**
+ * Where a package's tarball lives on the runner, for the cache AND the install.
+ *
+ * It must be the SAME path on every run: `@actions/cache` folds the path list into
+ * the cache version, so a tarball saved from this run's random temp directory could
+ * never be restored by the next run, whose temp directory has a different name.
+ * `RUNNER_TEMP` is the runner's own stable scratch space (and is emptied between
+ * jobs on a hosted runner); the OS temp directory stands in off Actions.
+ */
+export function tarballCachePath(packageName: string, version: string): string {
+  const safe = packageName.replace(/[@/]/g, "-").replace(/^-/, "");
+  return join(process.env.RUNNER_TEMP || tmpdir(), "infraweaver-npm-tarballs", `${safe}-${version}.tgz`);
 }

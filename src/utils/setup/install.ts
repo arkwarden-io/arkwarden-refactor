@@ -1,13 +1,28 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { findMaxSatisfying } from "verkit";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
-import { restoreTarball, saveTarball } from "#app/utils/setup/tarballCache";
+import {
+  cpuinfoHasAvx2,
+  isCompatiblePlatformPackage,
+  isExactVersion,
+  isUnneededBaselineVariant,
+  type PlatformInfo,
+  type PlatformManifest,
+} from "#app/utils/setup/platformPackages";
+import { restoreTarball, saveTarball, tarballCachePath } from "#app/utils/setup/tarballCache";
 
 // the longest the extract or the dependency install may run; a hung `npm` must
 // not hold the run until the job's own timeout.
@@ -186,6 +201,179 @@ export function verifyTarballIntegrity(
 }
 
 /**
+ * Get a tarball onto disk, verified against the digest the registry published.
+ *
+ * A cached copy skips the transfer but NOT the digest check, which runs on the
+ * restored file and the downloaded one alike: that identity is the whole reason
+ * caching here is safe (see `tarballCache`). `dist` is always the registry's word,
+ * fetched this run and never cached, so a poisoned entry cannot vouch for itself.
+ * A restored file that fails the check is discarded and downloaded afresh rather
+ * than failing the run: the download is verified too. Only a verified tarball is
+ * ever stored. Returns the path of the verified file; it is never the extracted
+ * tree that is kept, only this file.
+ */
+async function fetchVerifiedTarball(params: {
+  packageName: string;
+  version: string;
+  dist: NpmDist | undefined;
+  tarballUrl: string;
+  timeoutMs: number;
+}): Promise<string> {
+  const descriptor = `${params.packageName}@${params.version}`;
+  // stable across runs: the cache is keyed on the path as well as the name
+  const tarballPath = tarballCachePath(params.packageName, params.version);
+  mkdirSync(dirname(tarballPath), { recursive: true });
+
+  const restored = await restoreTarball({
+    tarballPath,
+    packageName: params.packageName,
+    version: params.version,
+  });
+  if (restored) {
+    try {
+      verifyTarballIntegrity(tarballPath, params.dist, descriptor);
+      log.debug(`» integrity verified for ${descriptor} (from cache)`);
+      return tarballPath;
+    } catch (error) {
+      log.warning(
+        `» cached ${descriptor} tarball failed verification (${errorMessage(error)}); downloading it again`,
+      );
+    }
+  }
+
+  log.debug(`» downloading from ${params.tarballUrl}...`);
+  const response = await fetch(params.tarballUrl, {
+    signal: AbortSignal.timeout(params.timeoutMs),
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to download tarball: ${response.status} ${response.statusText}`);
+  }
+
+  // Write tarball to file
+  if (!response.body) throw new Error("Response body is null");
+  const fileStream = createWriteStream(tarballPath);
+  await pipeline(response.body, fileStream);
+  log.debug(`» downloaded tarball to ${tarballPath}`);
+
+  // Verify BEFORE extracting — an unverified tarball is never unpacked, let
+  // alone executed. Throws (fail-closed) on mismatch or missing digest.
+  verifyTarballIntegrity(tarballPath, params.dist, descriptor);
+  await saveTarball({
+    tarballPath,
+    packageName: params.packageName,
+    version: params.version,
+  });
+  log.debug(`» integrity verified for ${descriptor}`);
+  return tarballPath;
+}
+
+// the platform binaries are far larger than the wrapper: give a slow runner room
+const PLATFORM_FETCH_TIMEOUT_MS = 300_000;
+
+/** the C library of this Linux runner, or undefined when it cannot be told. */
+function linuxLibc(): PlatformInfo["libc"] {
+  if (process.platform !== "linux") return undefined;
+  try {
+    const header = (
+      process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined
+    )?.header;
+    return header?.glibcVersionRuntime ? "glibc" : "musl";
+  } catch {
+    return undefined;
+  }
+}
+
+function currentPlatform(): PlatformInfo {
+  let avx2: boolean | undefined;
+  if (process.platform === "linux" && process.arch === "x64") {
+    try {
+      avx2 = cpuinfoHasAvx2(readFileSync("/proc/cpuinfo", "utf8"));
+    } catch {
+      avx2 = undefined;
+    }
+  }
+  return { os: process.platform, cpu: process.arch, libc: linuxLibc(), avx2 };
+}
+
+/**
+ * Put this runner's platform packages in place before `npm install` runs.
+ *
+ * The wrapper's `optionalDependencies` are the 150 to 250 MB platform binaries.
+ * Left to `npm install` they are downloaded on every run; here each is fetched,
+ * digest-verified against the registry (every run, cached or not), cached as a
+ * TARBALL, and extracted fresh into `node_modules`. `npm install` then finds its
+ * optional dependencies already satisfied and only runs the wrapper's own scripts.
+ *
+ * Best-effort: anything unexpected (a spec that is not an exact version, a manifest
+ * that cannot be fetched, a tarball that fails verification) removes what was
+ * placed and leaves the plain `npm install` to do the whole job, so this can make
+ * a run faster but never different.
+ */
+async function installPlatformPackages(params: {
+  extractedDir: string;
+  npmRegistry: string;
+}): Promise<void> {
+  const modulesDir = join(params.extractedDir, "node_modules");
+  try {
+    const wrapper = JSON.parse(readFileSync(join(params.extractedDir, "package.json"), "utf8")) as {
+      optionalDependencies?: Record<string, string>;
+    };
+    const optional = Object.entries(wrapper.optionalDependencies ?? {});
+    if (optional.length === 0) return;
+    if (optional.some(([, spec]) => !isExactVersion(spec))) {
+      log.debug("» platform packages are not exact versions; leaving them to npm");
+      return;
+    }
+
+    const platform = currentPlatform();
+    const manifests = await Promise.all(
+      optional.map(async ([name, version]) => {
+        const response = await fetch(
+          `${params.npmRegistry}/${encodePackageName(name)}/${version}`,
+          { signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS) },
+        );
+        if (!response.ok) throw new Error(`manifest for ${name}@${version}: ${response.status}`);
+        return { name, version, manifest: (await response.json()) as PlatformManifest & { dist?: NpmDist } };
+      }),
+    );
+
+    for (const { name, version, manifest } of manifests) {
+      if (!isCompatiblePlatformPackage(manifest, platform)) continue;
+      if (isUnneededBaselineVariant(name, platform)) continue;
+      const fileName = name.startsWith("@") ? name.split("/")[1] : name;
+      const tarballPath = await fetchVerifiedTarball({
+        packageName: name,
+        version,
+        dist: manifest.dist,
+        tarballUrl: `${params.npmRegistry}/${encodePackageName(name)}/-/${fileName}-${version}.tgz`,
+        timeoutMs: PLATFORM_FETCH_TIMEOUT_MS,
+      });
+      // fresh every run: the cache holds the verified tarball, never the unpacked tree
+      const destination = join(modulesDir, name);
+      mkdirSync(destination, { recursive: true });
+      const extract = await runInstallStep("tar", [
+        "-xzf",
+        tarballPath,
+        "-C",
+        destination,
+        "--strip-components=1",
+      ]);
+      if (extract.status !== 0) {
+        throw new Error(`extracting ${name}: ${extract.stderr || extract.stdout || "unknown error"}`);
+      }
+      log.debug(`» placed ${name}@${version}`);
+    }
+  } catch (error) {
+    log.debug(`» platform packages left to npm: ${errorMessage(error)}`);
+    try {
+      rmSync(modulesDir, { recursive: true, force: true });
+    } catch {
+      // nothing placed, or already gone
+    }
+  }
+}
+
+/**
  * Install a CLI tool from an npm package tarball
  * Downloads the tarball, extracts it to a temp directory, and returns the path to the CLI executable
  * The temp directory will be cleaned up by the OS automatically
@@ -265,7 +453,6 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
   log.debug(`» installing ${params.packageName}@${resolvedVersion}...`);
 
   mkdirSync(installRoot, { recursive: true });
-  const tarballPath = join(installRoot, "package.tgz");
 
   // Download tarball from npm. Scoped names keep the encoded form in the path
   // but use the bare name in the filename (@scope/name -> name-1.2.3.tgz).
@@ -274,48 +461,13 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
     : params.packageName;
   const tarballUrl = `${npmRegistry}/${encodedName}/-/${tarballFileName}-${resolvedVersion}.tgz`;
 
-  // A cached tarball skips the multi-megabyte download but NOT the digest check
-  // below — see `tarballCache` for why the tarball is cached and the extracted
-  // tree deliberately is not. `dist` is always the registry's word, fetched above
-  // and never cached, so a poisoned entry cannot vouch for itself.
-  const restored = await restoreTarball({
-    tarballPath,
+  const tarballPath = await fetchVerifiedTarball({
     packageName: params.packageName,
     version: resolvedVersion,
+    dist,
+    tarballUrl,
+    timeoutMs: INSTALL_FETCH_TIMEOUT_MS,
   });
-
-  if (!restored) {
-    log.debug(`» downloading from ${tarballUrl}...`);
-    const response = await fetch(tarballUrl, {
-      signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      throw new Error(`Failed to download tarball: ${response.status} ${response.statusText}`);
-    }
-
-    // Write tarball to file
-    if (!response.body) throw new Error("Response body is null");
-    const fileStream = createWriteStream(tarballPath);
-    await pipeline(response.body, fileStream);
-    log.debug(`» downloaded tarball to ${tarballPath}`);
-  }
-
-  // Verify BEFORE extracting — an unverified tarball is never unpacked, let
-  // alone executed. Throws (fail-closed) on mismatch or missing digest. This runs
-  // on the restored path and the downloaded one alike; that identity is the whole
-  // reason caching here is safe.
-  verifyTarballIntegrity(tarballPath, dist, `${params.packageName}@${resolvedVersion}`);
-
-  // Only a VERIFIED tarball is ever stored, so a future run cannot restore
-  // something this run would itself have rejected.
-  if (!restored) {
-    await saveTarball({
-      tarballPath,
-      packageName: params.packageName,
-      version: resolvedVersion,
-    });
-  }
-  log.debug(`» integrity verified for ${params.packageName}@${resolvedVersion}`);
 
   // Extract tarball
   log.debug(`» extracting tarball...`);
@@ -332,6 +484,7 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
 
   // Install dependencies if requested
   if (params.installDependencies) {
+    await installPlatformPackages({ extractedDir, npmRegistry });
     log.debug(`» installing dependencies for ${params.packageName}...`);
     const installResult = await runInstallStep("npm", ["install", "--production"], {
       cwd: extractedDir,
