@@ -496,6 +496,8 @@ describe("setupGit (mocked git)", () => {
       kind: "branch",
       name: "main",
     });
+    // the commit is pinned beside the branch name, which the agent can move
+    expect(params.toolState.initialSha).toBe("abc1234");
   });
 
   it("replaces the generic github-actions bot identity", async () => {

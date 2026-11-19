@@ -60,6 +60,7 @@ import {
   REMEDIATE_MODE,
   recordRemediationPrOpened,
   resolveAllowedPaths,
+  runStartSha,
   scanDiffForSecrets,
   TERRATEST_ALLOWED_PATHS,
   UPDATE_DEPENDENCIES_MODE,
@@ -1738,7 +1739,8 @@ describe("run-start baseline resolution (branch vs detached head)", () => {
     expect(shellMock).toHaveBeenCalledWith(
       "git",
       ["diff", "--no-renames", "--name-only", "base-sha", "HEAD"],
-      { log: false },
+      // paths come back unquoted, so a non-ASCII one still matches the allow-list
+      { log: false, env: expect.objectContaining({ GIT_CONFIG_VALUE_0: "false" }) },
     );
   });
 
@@ -2164,5 +2166,25 @@ describe("withChangedFilesMemo — one git diff for a whole gate sequence", () =
       changedFilesSinceRunStart(c);
     });
     expect(gitDiffs()).toBe(2);
+  });
+});
+
+describe("runStartSha (the baseline every push-time gate diffs against)", () => {
+  const ctx = (toolState: Record<string, unknown>) =>
+    ({ toolState, payload: {} }) as unknown as ToolContext;
+
+  beforeEach(() => shellMock.mockReset());
+
+  it("resolves the commit recorded at set-up, not the branch name the agent can move", () => {
+    shellMock.mockImplementation((_bin: string, args: string[]) => args[1] ?? "");
+    const sha = runStartSha(
+      ctx({ initialHead: { kind: "branch", name: "main" }, initialSha: "startsha" }),
+    );
+    expect(sha).toBe("startsha");
+  });
+
+  it("falls back to the branch name when no commit was recorded", () => {
+    shellMock.mockImplementation((_bin: string, args: string[]) => args[1] ?? "");
+    expect(runStartSha(ctx({ initialHead: { kind: "branch", name: "main" } }))).toBe("main");
   });
 });

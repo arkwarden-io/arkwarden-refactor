@@ -202,7 +202,9 @@ export function runStartSha(ctx: GuardrailContext): string | null {
   const head = ctx.toolState.initialHead;
   if (!head) return null;
   try {
-    const ref = head.kind === "branch" ? head.name : head.sha;
+    // the commit recorded at set-up; a branch name is only the fallback, since
+    // the agent can move the branch it names
+    const ref = ctx.toolState.initialSha ?? (head.kind === "branch" ? head.name : head.sha);
     return $("git", ["rev-parse", ref], { log: false });
   } catch {
     return null;
@@ -241,6 +243,18 @@ export function withChangedFilesMemo<T>(ctx: GuardrailContext, body: () => T): T
   }
 }
 
+/**
+ * Environment that makes git print a changed path as the bytes it holds. By
+ * default git quotes and octal-escapes a non-ASCII path (`"m\303\263dulos/main.tf"`),
+ * which then matches no allow-list glob and no extension test, so a legitimate
+ * edit under such a path is refused with an error the agent cannot act on.
+ */
+const PLAIN_PATHS_ENV: Record<string, string> = {
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "core.quotePath",
+  GIT_CONFIG_VALUE_0: "false",
+};
+
 /** files changed on the current branch since the run started. */
 export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
   const memo = ctx.toolState.changedFilesMemo;
@@ -261,7 +275,10 @@ export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
   // staging/main.tf` never mentions `prod/`, so the protected-path gate misses
   // that prod was gutted and the rename gate never reads the old file's
   // resources. Both halves are needed, so both are asked for.
-  const out = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], { log: false });
+  const out = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], {
+    log: false,
+    env: PLAIN_PATHS_ENV,
+  });
   const files = out
     .split("\n")
     .map((l) => l.trim())
@@ -647,7 +664,10 @@ export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
   // path — and every dialect marker the file already carried reads as one this
   // run introduced. The old path is what proves the repo already used that
   // dialect, so it must be in the diff.
-  const names = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], { log: false })
+  const names = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], {
+    log: false,
+    env: PLAIN_PATHS_ENV,
+  })
     .split("\n")
     .map((l) => l.trim().replace(/\\/g, "/"))
     .filter((l) => l.endsWith(".tf") || l.endsWith(".tofu"));

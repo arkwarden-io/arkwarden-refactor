@@ -107,6 +107,11 @@ export interface ToolState {
   // checks out the merge commit as a detached SHA). without the kind tag,
   // detached-entry runs would trivially accept any future detached state.
   initialHead?: { kind: "branch"; name: string } | { kind: "detached"; sha: string };
+  // the commit HEAD pointed at when the run started, for either kind of
+  // initialHead. A branch name is not a baseline: the agent can commit on it,
+  // branch off, or move it, and every "what did this run change" gate that
+  // resolved the name afterwards would see an empty diff.
+  initialSha?: string;
   // issue or PR number (same number space in GitHub)
   issueNumber?: number;
   // PR/issue numbers this run CREATED (create_pull_request / create_issue).

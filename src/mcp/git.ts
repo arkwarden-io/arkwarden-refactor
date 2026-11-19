@@ -109,7 +109,7 @@ export function rejectIfLeadingDash(value: string, kind: string): void {
 // protected branches even under push: restricted. checkout_pr only ever
 // stores bare names like "pr-123", so nothing legitimate relies on the
 // refs/... form here.
-const SYMBOLIC_REFS = new Set(["HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD"]);
+const SYMBOLIC_REFS = new Set(["HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "@"]);
 export function rejectSpecialRef(value: string, kind: string): void {
   rejectIfLeadingDash(value, kind);
   if (value.startsWith("refs/")) {
@@ -199,6 +199,18 @@ function validateFetchOrigin(ctx: GitToolContext): void {
     );
   }
 }
+
+// SECURITY: env for the git tool's own spawn outside `shell: enabled`. The user
+// and system git config are ignored (see the use site); `safe.directory` is
+// restored through the command-line scope, which git trusts, so a checkout owned
+// by another uid still works without reading any config file.
+const ISOLATED_GIT_CONFIG_ENV: Record<string, string> = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "safe.directory",
+  GIT_CONFIG_VALUE_0: "*",
+};
 
 const PushBranch = type({
   branchName: type.string
@@ -571,9 +583,12 @@ export function PushBranchTool(ctx: GitToolContext) {
         );
       }
 
-      // use refspec when local and remote branch names differ
-      const refspec =
-        branch === pushDest.remoteBranch ? branch : `${branch}:${pushDest.remoteBranch}`;
+      // SECURITY: always push the fully-qualified refspec. A bare name is a
+      // revision git resolves by its own rules, so "heads/main" (or a tag
+      // named like a branch) would reach a ref the checks above never compared.
+      // With refs/heads/ on both sides, only the local branch of that exact
+      // name can be pushed, and only to a branch of the name that was checked.
+      const refspec = `refs/heads/${branch}:refs/heads/${pushDest.remoteBranch}`;
       const pushArgs = force
         ? ["--force", "-u", pushDest.remoteName, refspec]
         : ["-u", pushDest.remoteName, refspec];
@@ -1274,11 +1289,19 @@ export function GitTool(ctx: GitToolContext) {
         ctx.payload.shell === "enabled"
           ? [command, ...args]
           : ["-c", "core.hooksPath=/dev/null", command, ...args];
+      // SECURITY: outside `shell: enabled` this spawn also ignores the user and
+      // system git config. The restricted shell shares $HOME with the engine, so
+      // anything it appended to ~/.gitconfig (an fsmonitor, a diff or filter
+      // driver, a pager) would otherwise run here, outside the sandbox.
+      const gitOptions =
+        ctx.payload.shell === "enabled"
+          ? { log: false }
+          : { log: false, env: ISOLATED_GIT_CONFIG_ENV };
 
       if (command === "merge-base" && args.includes("--is-ancestor")) {
         let isAncestor = true;
         $("git", argv, {
-          log: false,
+          ...gitOptions,
           onError: (r) => {
             if (r.status === 1) {
               isAncestor = false;
@@ -1296,7 +1319,7 @@ export function GitTool(ctx: GitToolContext) {
         return { success: true, isAncestor };
       }
 
-      const output = $("git", argv, { log: false });
+      const output = $("git", argv, gitOptions);
       const lineCount = output.split("\n").length;
       if (output.length > MAX_GIT_OUTPUT_CHARS) {
         const spilled = spillGitOutput({ command, args, output, lineCount });

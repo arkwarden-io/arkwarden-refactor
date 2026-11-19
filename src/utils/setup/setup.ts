@@ -334,6 +334,7 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
   // captureInitialHead for the named-branch vs detached split and why it
   // matters (zed-industries/cloud 2026-05-18 cross-PR clobber shape).
   params.toolState.initialHead = captureInitialHead(repoDir);
+  params.toolState.initialSha = captureInitialSha(repoDir);
 
   log.info("» git authentication configured");
 }
@@ -349,6 +350,16 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
  * raw string would make any future detached state (including a subagent's
  * `git checkout --detach <sha>`) compare equal.
  */
+/** the commit HEAD points at now, or undefined when git cannot say (an unborn branch). */
+export function captureInitialSha(repoDir: string): string | undefined {
+  try {
+    const sha = $("git", ["rev-parse", "HEAD"], { cwd: repoDir, log: false }).trim();
+    return sha || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function captureInitialHead(
   repoDir: string,
 ): { kind: "branch"; name: string } | { kind: "detached"; sha: string } {

@@ -336,6 +336,8 @@ describe("ref/tag validators", () => {
 
   it("rejectSpecialRef blocks fully-qualified ref paths", () => {
     expect(() => rejectSpecialRef("refs/heads/main", "branch")).toThrow(/fully-qualified ref path/);
+    // "@" is HEAD under another spelling
+    expect(() => rejectSpecialRef("@", "branch")).toThrow(/symbolic ref/);
   });
 
   it("rejectSpecialRef blocks symbolic refs", () => {
@@ -1083,10 +1085,11 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
     // local and remote branch names differ -> refspec form
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["-u", "upstream", "feature:topic"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["-u", "upstream", "refs/heads/feature:refs/heads/topic"],
+      { token: "test-token", disableHooks: true },
+    );
     expect(textOf(result)).toContain("successfully pushed feature to upstream/topic");
   });
 
@@ -1102,10 +1105,11 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(makeCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["-u", "origin", "feature"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["-u", "origin", "refs/heads/feature:refs/heads/feature"],
+      { token: "test-token", disableHooks: true },
+    );
   });
 
   it("blocks pr-N pushes to a foreign remote branch when the run is not scoped to PR N", async () => {
@@ -1148,10 +1152,11 @@ describe("push_branch tool", () => {
     );
     const result = await runTool(t, { branchName: "pr-7", force: false });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["-u", "origin", "pr-7:their-branch"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["-u", "origin", "refs/heads/pr-7:refs/heads/their-branch"],
+      { token: "test-token", disableHooks: true },
+    );
   });
 
   it("blocks pushes to the default branch in restricted mode", async () => {
@@ -1179,10 +1184,11 @@ describe("push_branch tool", () => {
     const t = PushBranchTool(featureCtx());
     const result = await runTool(t, { branchName: "feature", force: true });
     expect(result.isError).toBeUndefined();
-    expect(mocks.$git).toHaveBeenCalledWith("push", ["--force", "-u", "origin", "feature"], {
-      token: "test-token",
-      disableHooks: true,
-    });
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["--force", "-u", "origin", "refs/heads/feature:refs/heads/feature"],
+      { token: "test-token", disableHooks: true },
+    );
   });
 
   it("renders concurrent-push recovery instructions (merge-only under shell: disabled)", async () => {
@@ -1608,7 +1614,8 @@ describe("git tool command-line form keeps the subcommand and flag blocks", () =
     expect(mocks.$).toHaveBeenCalledWith(
       "git",
       ["-c", "core.hooksPath=/dev/null", "commit", "--message=fix: tls 1.2"],
-      { log: false },
+      // the user and system git config are ignored outside shell: enabled
+      { log: false, env: expect.objectContaining({ GIT_CONFIG_GLOBAL: "/dev/null" }) },
     );
   });
 });

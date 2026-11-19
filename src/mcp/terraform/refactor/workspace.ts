@@ -25,13 +25,17 @@ import type { SourceFile } from "#app/mcp/terraform/tree";
 /** read the `.tf`/`.tfvars` tree at a git ref into memory (the before-state).
  * Returns null when the ref or git is unavailable (degrade to "no baseline"). */
 export function readTreeAtRef(cwd: string, ref: string): SourceFile[] | null {
-  const list = run("git", ["ls-tree", "-r", "--name-only", ref], cwd);
+  // `ls-tree` prints paths relative to `cwd`, but `git show <ref>:<path>` reads
+  // them from the repository root, so a run started in a subdirectory read the
+  // wrong file (or none). `./` makes the show side cwd-relative too, and `-z`
+  // keeps a non-ASCII name unquoted so it still resolves.
+  const list = run("git", ["ls-tree", "-r", "-z", "--name-only", ref], cwd);
   if (list.status !== 0) return null;
   const files: SourceFile[] = [];
-  for (const raw of list.stdout.split("\n")) {
+  for (const raw of list.stdout.split("\0")) {
     const path = raw.trim().replace(/\\/g, "/");
     if (!path.endsWith(".tf") && !path.endsWith(".tfvars")) continue;
-    const show = run("git", ["show", `${ref}:${path}`], cwd);
+    const show = run("git", ["show", `${ref}:./${path}`], cwd);
     if (show.status === 0) files.push({ path, hcl: show.stdout });
   }
   return files;
@@ -98,17 +102,19 @@ export function resolveBaseSha(ctx: LocalToolContext, cwd: string): string | nul
   }
   const head = ctx.toolState.initialHead;
   if (!head) return null;
-  const ref = head.kind === "branch" ? head.name : head.sha;
+  const ref = ctx.toolState.initialSha ?? (head.kind === "branch" ? head.name : head.sha);
   const r = run("git", ["rev-parse", ref], cwd);
   return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
 }
 
 /** files changed (tracked) between the base commit and the working tree. */
 export function changedFilesSinceBase(cwd: string, base: string): string[] {
-  const r = run("git", ["diff", "--name-only", base], cwd);
+  // `--relative` so the list is relative to `cwd`, like the `fmt` output it is
+  // compared with; `-z` so a non-ASCII path is not quoted.
+  const r = run("git", ["diff", "--name-only", "--relative", "-z", base], cwd);
   if (r.status !== 0) return [];
   return r.stdout
-    .split("\n")
+    .split("\0")
     .map((l) => l.trim().replace(/\\/g, "/"))
     .filter(Boolean);
 }
