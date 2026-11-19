@@ -103,6 +103,7 @@ import {
   MCP_SERVER_TOKEN_ENV,
   mergeAgentUsage,
 } from "#app/agents/shared";
+import { DEFAULT_WEB_FETCH_HOSTS } from "#app/agents/webFetchPolicy";
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
@@ -1470,7 +1471,11 @@ export const opencode = agent({
     mkdirSync(opencodePluginDir, { recursive: true });
     writeFileSync(
       join(opencodePluginDir, INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME),
-      buildOpencodeSubagentGateSource(ctx.subagentDeniedTools, writePolicyPath(ctx.tmpdir)),
+      buildOpencodeSubagentGateSource(
+        ctx.subagentDeniedTools,
+        writePolicyPath(ctx.tmpdir),
+        ctx.payload.webFetchHosts ?? DEFAULT_WEB_FETCH_HOSTS,
+      ),
     );
 
     installBundledSkills({ home: homeEnv.HOME });

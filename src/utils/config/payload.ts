@@ -3,6 +3,7 @@ import * as core from "@actions/core";
 import { parseRunCostQuota } from "@infraweaver-io/models/costQuota";
 import { parseRunTokenQuota } from "@infraweaver-io/models/tokenQuota";
 import { type } from "arktype";
+import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
@@ -129,6 +130,7 @@ export const Inputs = type({
   "fix_memory?": type.string.or("undefined"),
   "tools_enabled?": type.string.or("undefined"),
   "tools_network?": type.string.or("undefined"),
+  "web_fetch_allow?": type.string.or("undefined"),
   "module_fetch_token?": type.string.or("undefined"),
   "module_fetch_ssh_key?": type.string.or("undefined"),
   "registry_token?": type.string.or("undefined"),
@@ -240,6 +242,7 @@ function resolveNonPromptInputs() {
     fix_memory: core.getInput("fix_memory") || undefined,
     tools_enabled: core.getInput("tools_enabled") || undefined,
     tools_network: core.getInput("tools_network") || undefined,
+    web_fetch_allow: core.getInput("web_fetch_allow") || undefined,
     module_fetch_token: core.getInput("module_fetch_token") || undefined,
     module_fetch_ssh_key: core.getInput("module_fetch_ssh_key") || undefined,
     registry_token: core.getInput("registry_token") || undefined,
@@ -307,6 +310,20 @@ function parseReviewCommentLimit(raw: string | undefined): number {
     `» review_comment_limit: "${text}" is not a whole number — using ${DEFAULT_REVIEW_COMMENT_LIMIT}`,
   );
   return DEFAULT_REVIEW_COMMENT_LIMIT;
+}
+
+/** The hosts the agent's web fetch may reach; an entry that is not a host is reported and left out. */
+function resolveWebFetch(raw: string | undefined): string[] {
+  const { hosts, ignored } = resolveWebFetchAllow(raw);
+  for (const entry of ignored) {
+    log.warning(`» web_fetch_allow: "${entry}" is not a hostname (or *.hostname) — ignored`);
+  }
+  if (webFetchIsOpen(hosts)) {
+    log.warning(
+      "» web_fetch_allow includes '*': the agent's web fetch is unrestricted, so a fetch can carry data out of the run",
+    );
+  }
+  return hosts;
 }
 
 /** The `var_files` setting as mappings; a malformed entry is reported and left out. */
@@ -709,6 +726,9 @@ export function resolvePayload(
     // never `.infraweaver.yml`: a security posture must belong to the workflow
     // that dispatches the run, not to a file the scanned ref can edit.
     toolsNetwork: inputs.tools_network ? parseToolsNetwork(inputs.tools_network) : undefined,
+    // hosts the agent's native web fetch may reach: the defaults plus the workflow's
+    // extras. INPUT-ONLY for the same reason as `tools_network`.
+    webFetchHosts: resolveWebFetch(inputs.web_fetch_allow),
     // scoped credential to FETCH private cross-repo `git::` modules at
     // terraform init/plan (the ExampleEstate shape). Injected per-subprocess via
     // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git. The

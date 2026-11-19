@@ -19,7 +19,7 @@
  * security is enforced at the tool layer, not the process layer.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -82,6 +82,7 @@ import {
   ToolPlaneLostError,
   type ToolPlaneWatch,
 } from "#app/agents/toolPlaneWatch";
+import { DEFAULT_WEB_FETCH_HOSTS } from "#app/agents/webFetchPolicy";
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
@@ -221,6 +222,38 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
  * deny, not just the `--disallowedTools` cliArg deny that proved leaky under
  * `--dangerously-skip-permissions`.
  */
+/** where the PreToolUse hook records the hosts a web fetch was refused for. */
+function webFetchRefusalLogPath(tmpdir: string): string {
+  return join(tmpdir, "infraweaver-webfetch-refusals.log");
+}
+
+/** the hosts the run's web fetch may reach: the defaults plus the workflow's extras. */
+function webFetchHostsOf(ctx: AgentRunContext): readonly string[] {
+  return ctx.payload.webFetchHosts ?? DEFAULT_WEB_FETCH_HOSTS;
+}
+
+/**
+ * Report, once the run is over, which hosts the agent tried to fetch and was
+ * refused. The hook runs in its own process, so its refusals reach the job log
+ * only through the file it appends to.
+ */
+function logWebFetchRefusals(logPath: string): void {
+  try {
+    if (!existsSync(logPath)) return;
+    const counts = new Map<string, number>();
+    for (const line of readFileSync(logPath, "utf8").split("\n")) {
+      if (line) counts.set(line, (counts.get(line) ?? 0) + 1);
+    }
+    for (const [host, count] of counts) {
+      log.info(
+        `» refused web fetch to ${host} (${count}×): not on the allow-list — add it with the web_fetch_allow input if it should be reachable`,
+      );
+    }
+  } catch (err) {
+    log.debug(`» could not read the web fetch refusal log: ${errorMessage(err)}`);
+  }
+}
+
 function writePretoolGateAssets(
   ctx: AgentRunContext,
   stopHookPath?: string,
@@ -231,7 +264,10 @@ function writePretoolGateAssets(
   const scriptPath = join(ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
   writeFileSync(
     scriptPath,
-    buildClaudePretoolGateSource(ctx.subagentDeniedTools, writePolicyPath(ctx.tmpdir)),
+    buildClaudePretoolGateSource(ctx.subagentDeniedTools, writePolicyPath(ctx.tmpdir), {
+      hosts: webFetchHostsOf(ctx),
+      refusalLogPath: webFetchRefusalLogPath(ctx.tmpdir),
+    }),
   );
   chmodSync(scriptPath, 0o755);
   const settingsPath = join(ctx.tmpdir, "infraweaver-claude-settings.json");
@@ -1570,6 +1606,10 @@ export const claude = agent({
     // Wired via two surfaces so it fires in both CI and local (see
     // writePretoolGateAssets / buildManagedSettings comments).
     const pretoolGate = writePretoolGateAssets(ctx, stopHookPath);
+    // report refused web fetches when the run ends, however it ends.
+    using _webFetchRefusals = {
+      [Symbol.dispose]: () => logWebFetchRefusals(webFetchRefusalLogPath(ctx.tmpdir)),
+    };
 
     // `using`: the file is removed when this run returns or throws, not left in
     // /etc/claude-code for the rest of the job.
