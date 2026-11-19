@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { realpathSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { $git, $gitFetchWithDeepen } from "@infraweaver-io/ci/gitAuth";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { $ } from "@infraweaver-io/sandbox/shell";
@@ -964,30 +964,147 @@ export function isBlockedWriteArg(arg: string): boolean {
   return arg.startsWith("-o") && !arg.startsWith("--");
 }
 
-// SECURITY: arg flags that make git READ a file the caller names, outside the
-// repository. This tool's git runs outside the shell sandbox, so it can read what
-// the shell's tmpfs and the native tools' deny list hide (the agent credentials
-// directory, a module-fetch SSH key): `diff --no-index` and `grep --no-index`
-// compare or search any two paths, `blame --contents` and `commit --file` /
-// `--template` read one into the output or a commit. Matched like the others, so
-// abbreviations (`--no-ind`) are refused too.
-export const NOSHELL_BLOCKED_READ_ARGS = ["--no-index", "--contents", "--file", "--template"];
+// SECURITY: this tool's git runs outside the shell sandbox, so anything it can be
+// made to READ outside the repository (the agent credentials directory, a
+// module-fetch SSH key, the engine's own files) leaves through its output or a
+// commit. Three layers, because no list of flags is complete:
+//
+//   1. no path operand may leave the repository: an operand (anything that is not
+//      an option, and everything after `--`) that is absolute, has a drive
+//      prefix, has a `..` segment, or resolves through a symlink to outside the
+//      repository root is refused. The same test applies to the value of any
+//      `--option=value`, and to a short option's attached value.
+//   2. the options that name a file to read are refused outright, however they
+//      are spelled (abbreviated, `--opt=val`, `--opt val`).
+//   3. for the subcommands that take a message, short options are read letter by
+//      letter, so `-aF/etc/passwd` is the `-F` it is.
+//
+// exported so tests stay in sync with the runtime flag set.
+export const NOSHELL_BLOCKED_READ_ARGS = [
+  "--no-index",
+  "--contents",
+  "--file",
+  "--template",
+  "--pathspec-from-file",
+  "--exclude-from",
+  "--exclude-per-directory",
+  "--ignore-revs-file",
+  "--signature-file",
+  "--description-file",
+];
 
-/**
- * Whether `arg` makes this subcommand read a file outside the repository: a
- * blocked read flag, `commit` / `tag` `-F<file>` and `commit -t<file>` (short
- * forms of `--file` / `--template`; `-F` means fixed strings to `grep` and `log`,
- * so it is only refused where it names a file), or, for `apply`, a patch path that
- * is absolute or climbs out with `..`.
- */
-export function readsOutsideRepo(command: string, arg: string): boolean {
-  if (NOSHELL_BLOCKED_READ_ARGS.some((flag) => matchesLongFlag(arg, flag))) return true;
-  if ((command === "commit" || command === "tag") && /^-F/.test(arg)) return true;
-  if (command === "commit" && /^-t/.test(arg)) return true;
-  if (command === "apply" && !arg.startsWith("-")) {
-    return arg.startsWith("/") || /^[A-Za-z]:[\\/]/.test(arg) || arg.split(/[\\/]/).includes("..");
+// `--exclude` is a real pattern option (log, rev-list, grep) and an abbreviation
+// of `--exclude-from`; git itself prefers the exact name.
+const EXACT_OPTIONS_NOT_FILES = new Set(["exclude", "exclude-standard"]);
+
+/** options whose value is free text, not a path: a message, a pattern, an author. */
+const TEXT_VALUED_OPTIONS = new Set([
+  "-m",
+  "--message",
+  "-e",
+  "--grep",
+  "-S",
+  "-G",
+  "--author",
+  "--committer",
+  "--since",
+  "--until",
+  "--format",
+  "--pretty",
+]);
+
+/** single-dash letters that take a value, per subcommand: the rest of the argument is that value. */
+const SHORT_VALUE_LETTERS: Record<string, ReadonlySet<string>> = {
+  commit: new Set(["m", "C", "c", "F", "t", "u", "S"]),
+  tag: new Set(["m", "F", "u", "n", "s"]),
+  merge: new Set(["m", "F", "X", "s", "S"]),
+  grep: new Set(["e", "f", "A", "B", "C", "m"]),
+};
+
+/** short letters that name a file to read, per subcommand. */
+const SHORT_FILE_LETTERS: Record<string, ReadonlySet<string>> = {
+  commit: new Set(["F", "t"]),
+  tag: new Set(["F"]),
+  merge: new Set(["F"]),
+  grep: new Set(["f"]),
+  "ls-files": new Set(["X"]),
+};
+
+function isOutsideReadFlag(arg: string): boolean {
+  if (!arg.startsWith("--")) return false;
+  const name = arg.slice(2).split("=", 1)[0] ?? "";
+  if (EXACT_OPTIONS_NOT_FILES.has(name)) return false;
+  return NOSHELL_BLOCKED_READ_ARGS.some((flag) => matchesLongFlag(arg, flag));
+}
+
+/** whether a single-dash argument names a file to read, letter by letter like `opensGrepPager`. */
+function bundlesFileReadLetter(command: string, arg: string): boolean {
+  if (!/^-[^-]/.test(arg)) return false;
+  const fileLetters = SHORT_FILE_LETTERS[command];
+  if (!fileLetters) return false;
+  const valueLetters = SHORT_VALUE_LETTERS[command] ?? new Set<string>();
+  for (const letter of arg.slice(1)) {
+    if (fileLetters.has(letter)) return true;
+    // another value-taking letter: the rest of the argument is ITS value
+    if (valueLetters.has(letter)) return false;
   }
   return false;
+}
+
+/** whether `value` is absolute, has a drive prefix or a `..` segment, or resolves outside `repoRoot`. */
+export function escapesRepo(value: string, repoRoot: string): boolean {
+  if (!value) return false;
+  if (value.startsWith("/") || value.startsWith("\\") || /^[A-Za-z]:([\\/]|$)/.test(value)) {
+    return true;
+  }
+  if (value.split(/[\\/]/).includes("..")) return true;
+  try {
+    const root = realpathSync(repoRoot);
+    const resolved = realpathSync(resolve(root, value));
+    return resolved !== root && !resolved.startsWith(root + sep);
+  } catch {
+    // nothing at that path (a ref, a pattern, a file not created yet): no symlink to follow
+    return false;
+  }
+}
+
+/**
+ * The first argument that would make this subcommand read outside the repository,
+ * or undefined. See the notes above for the three layers it applies.
+ */
+export function findOutsideRead(
+  command: string,
+  args: readonly string[],
+  repoRoot: string,
+): string | undefined {
+  let afterDashDash = false;
+  let previous: string | undefined;
+  for (const arg of args) {
+    const exemptValue = previous !== undefined && TEXT_VALUED_OPTIONS.has(previous);
+    previous = arg;
+    if (!afterDashDash && arg === "--") {
+      afterDashDash = true;
+      continue;
+    }
+    if (afterDashDash || !arg.startsWith("-")) {
+      if (!exemptValue && escapesRepo(arg, repoRoot)) return arg;
+      continue;
+    }
+    if (isOutsideReadFlag(arg) || bundlesFileReadLetter(command, arg)) return arg;
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      if (eq !== -1 && !TEXT_VALUED_OPTIONS.has(arg.slice(0, eq)) && escapesRepo(arg.slice(eq + 1), repoRoot)) {
+        return arg;
+      }
+    } else if (arg.length > 2) {
+      // `-f/etc/x`, `-O../x`: an attached value that is a path out of the repository
+      const attached = arg.slice(2);
+      if (/^(\/|\\|[A-Za-z]:[\\/])/.test(attached) || attached.split(/[\\/]/).includes("..")) {
+        return arg;
+      }
+    }
+  }
+  return undefined;
 }
 
 const COLLAPSE_THRESHOLD = 200;
@@ -1266,6 +1383,14 @@ export function GitTool(ctx: GitToolContext) {
           );
         }
 
+        // and anything that makes git read outside the repository
+        const outside = findOutsideRead(command, args, ctx.payload.cwd ?? process.cwd());
+        if (outside !== undefined) {
+          throw new Error(
+            `Blocked: '${outside}' makes git read a file outside the repository, which this tool's git (outside the sandbox) must not, and is not allowed.`,
+          );
+        }
+
         // block subcommand-specific flags that execute arbitrary code
         for (const arg of args) {
           const isBlocked =
@@ -1281,12 +1406,6 @@ export function GitTool(ctx: GitToolContext) {
           if (isBlockedWriteArg(arg)) {
             throw new Error(
               `Blocked: '${arg}' makes git write an arbitrary file, bypassing write protections, and is not allowed.`,
-            );
-          }
-          // and the ones that read a file outside the repository
-          if (readsOutsideRepo(command, arg)) {
-            throw new Error(
-              `Blocked: '${arg}' makes git read a file outside the repository, which this tool's git (outside the sandbox) must not, and is not allowed.`,
             );
           }
         }

@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type } from "arktype";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -14,7 +15,8 @@ import {
   normalizeGitCall,
   PushBranchTool,
   PushTagsTool,
-  readsOutsideRepo,
+  escapesRepo,
+  findOutsideRead,
   rejectIfLeadingDash,
   rejectSpecialRef,
   validateTagName,
@@ -1618,17 +1620,101 @@ describe("git tool command-line form keeps the subcommand and flag blocks", () =
     await refused({ command: "git commit --template=/tmp/t" }, reads);
     await refused({ command: "git apply /tmp/x.patch" }, reads);
     await refused({ command: "git apply ../../x.patch" }, reads);
+    await refused({ command: "git diff /etc/passwd /etc/hosts" }, reads);
+    await refused({ command: "git grep root -- /etc" }, reads);
+    await refused({ command: "git commit -aF/etc/passwd" }, reads);
+    await refused({ command: "git merge -F /tmp/msg" }, reads);
+    await refused({ command: "git diff --pathspec-from-file=/etc/passwd" }, reads);
     expect(mocks.$).not.toHaveBeenCalled();
   });
 
-  it("does not refuse the same letters where they mean something else", () => {
-    // `-F` is fixed-strings to grep and log; a patch inside the repo is fine
-    expect(readsOutsideRepo("grep", "-F")).toBe(false);
-    expect(readsOutsideRepo("log", "-F")).toBe(false);
-    expect(readsOutsideRepo("apply", "fixes/x.patch")).toBe(false);
-    expect(readsOutsideRepo("log", "--format=%H")).toBe(false);
-    expect(readsOutsideRepo("diff", "--cached")).toBe(false);
-    expect(readsOutsideRepo("commit", "--message=fix: x")).toBe(false);
+  describe("findOutsideRead — nothing may leave the repository", () => {
+    const repo = mkdtempSync(join(tmpdir(), "iw-git-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "iw-git-secret-"));
+    writeFileSync(join(outside, "secret"), "s3cret");
+    mkdirSync(join(repo, "src"));
+    writeFileSync(join(repo, "src", "main.tf"), "");
+    symlinkSync(outside, join(repo, "link"));
+    const find = (command: string, ...args: string[]) => findOutsideRead(command, args, repo);
+
+    it("refuses a path operand that is absolute, has a drive prefix or climbs out", () => {
+      expect(find("diff", "/etc/passwd")).toBe("/etc/passwd");
+      expect(find("grep", "secret", "--", "/home/runner/.claude")).toBe("/home/runner/.claude");
+      expect(find("blame", "../../etc/hosts")).toBe("../../etc/hosts");
+      expect(find("show", "HEAD", "--", "a/../../b")).toBe("a/../../b");
+      expect(find("diff", "C:\\Windows\\win.ini")).toBeDefined();
+      expect(find("diff", "--", "\\\\server\\share")).toBeDefined();
+    });
+
+    it("refuses an operand that resolves, through a symlink, to outside the repository", () => {
+      expect(find("diff", "link/secret")).toBe("link/secret");
+      expect(find("grep", "x", "--", "link")).toBe("link");
+    });
+
+    it("refuses the file-reading options in every form", () => {
+      for (const flag of [
+        "--pathspec-from-file=list",
+        "--exclude-from=ignore",
+        "--ignore-revs-file=revs",
+        "--signature-file=sig",
+        "--description-file=d",
+        "--file=msg",
+        "--contents=x",
+        "--no-index",
+        "--exclude-fr=x",
+      ]) {
+        expect(find("diff", flag), flag).toBe(flag);
+      }
+      // the separate-value form: the value is then an operand and is checked as one
+      expect(find("diff", "--pathspec-from-file", "/etc/passwd")).toBeDefined();
+      expect(find("grep", "-f", "/etc/passwd")).toBeDefined();
+      expect(find("grep", "-if/etc/passwd")).toBeDefined();
+      expect(find("grep", "--file=/etc/passwd", "x")).toBeDefined();
+      expect(find("ls-files", "-X", "ignores")).toBe("-X");
+    });
+
+    it("refuses any option whose value is a path out of the repository", () => {
+      expect(find("log", "--output=/tmp/x")).toBeDefined();
+      expect(find("diff", "--src-prefix=../x")).toBeDefined();
+      expect(find("grep", "-O../x", "y")).toBeDefined();
+    });
+
+    it("reads short options letter by letter for commit, tag and merge", () => {
+      expect(find("commit", "-aF/etc/passwd")).toBe("-aF/etc/passwd");
+      expect(find("commit", "-F", "x")).toBe("-F");
+      expect(find("commit", "-at/etc/passwd")).toBe("-at/etc/passwd");
+      expect(find("tag", "-aF", "msg")).toBe("-aF");
+      expect(find("merge", "-F", "msg")).toBe("-F");
+      expect(find("merge", "-nF/etc/passwd", "branch")).toBeDefined();
+    });
+
+    it("does not refuse the same letters where they are a value or mean something else", () => {
+      // `-mFoo` is a message that happens to contain an F
+      expect(find("commit", "-mFoo")).toBeUndefined();
+      expect(find("commit", "-amFoo")).toBeUndefined();
+      expect(find("commit", "-m", "/see/the/docs")).toBeUndefined();
+      // `-F` is fixed-strings to grep and log; `-t` is not a file for tag or log
+      expect(find("grep", "-F", "x")).toBeUndefined();
+      expect(find("log", "-F")).toBeUndefined();
+      expect(find("tag", "-t")).toBeUndefined();
+    });
+
+    it("lets ordinary repository reads through", () => {
+      expect(find("apply", "src/fixes.patch")).toBeUndefined();
+      expect(find("log", "--format=%H", "-n", "20", "origin/main..HEAD")).toBeUndefined();
+      expect(find("diff", "--cached", "--", "src/main.tf")).toBeUndefined();
+      expect(find("diff", "origin/main...HEAD")).toBeUndefined();
+      expect(find("log", "--exclude=refs/tags/*", "--all")).toBeUndefined();
+      expect(find("commit", "--message=fix: ../looks/like/a/path")).toBeUndefined();
+      expect(find("show", "HEAD~2:src/main.tf")).toBeUndefined();
+      expect(find("grep", "-e", "../x", "--", "src")).toBeUndefined();
+    });
+
+    it("escapesRepo treats a path inside the repository as inside", () => {
+      expect(escapesRepo("src/main.tf", repo)).toBe(false);
+      expect(escapesRepo("not/there/yet.tf", repo)).toBe(false);
+      expect(escapesRepo("", repo)).toBe(false);
+    });
   });
 
   it("runs a quoted commit message as one argument", async () => {

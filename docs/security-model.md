@@ -192,7 +192,11 @@ subcommands and flags that execute code (`rebase --exec`,
 `bisect run`, `config` hook/filter/alias drivers, `difftool`/`mergetool`, `submodule`,
 `filter-branch`, `--exec`/`--extcmd`/`--upload-pack`/`--receive-pack`, `grep -O`) or write arbitrary
 files natively (`--output`, `--output-directory`, `-o<path>`, `--export-marks`, `apply --unsafe-paths`)
-are refused, in every spelling git accepts, including abbreviations such as `--uplo=`. Subcommands
+are refused, in every spelling git accepts, including abbreviations such as `--uplo=`. So is anything
+that would make it *read* outside the repository: a path operand or option value that is absolute, has
+a `..` segment or resolves through a symlink to outside it, and the options that name a file to read
+(`--no-index`, `--file`, `--pathspec-from-file`, `--exclude-from`, `commit -F`, `grep -f`, …), including
+inside a bundle of short options. Subcommands
 that write to a caller-chosen destination by other means (`checkout-index --prefix`, `bundle create`,
 `worktree add`, `fast-export`/`fast-import`, `init`), that can print a stored credential (`credential`),
 or that shell out to a program the caller names (`instaweb`, `send-email`, `ls-remote`, `archive`, the
