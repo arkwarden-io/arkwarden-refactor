@@ -83,6 +83,7 @@ import {
 import { nativeFileDenyOpencode } from "#app/agents/nativeReadDenies";
 import {
   buildLearningsReflectionPrompt,
+  effectiveMode,
   runPostRunRetryLoop,
   shouldRunReflection,
 } from "#app/agents/postRun";
@@ -1715,7 +1716,7 @@ export const opencode = agent({
           initialResult: initial,
           initialUsage: initial.usage,
           reflectionPrompt:
-            ctx.toolState.learningsFilePath && shouldRunReflection(ctx.toolState.selectedMode)
+            ctx.toolState.learningsFilePath && shouldRunReflection(effectiveMode(ctx))
               ? buildLearningsReflectionPrompt(ctx.toolState.learningsFilePath)
               : undefined,
           resume: async (c) => runTurn(c.prompt),

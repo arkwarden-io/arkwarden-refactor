@@ -38,6 +38,19 @@ beforeEach(() => {
 /** every warning emitted by a call, joined for substring assertions. */
 const warnings = (): string => warnMock.mock.calls.flat().join("\n");
 
+describe("fetchRunContext — a malformed response", () => {
+  it("treats a non-string apiToken as no token", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ settings: null, apiToken: { not: "a string" } }),
+    });
+
+    const ctx = await fetchRunContext({ token: "iwvr_org", repoContext });
+
+    expect(ctx.apiToken).toBe("");
+  });
+});
+
 describe("fetchRunContext — credentials", () => {
   it("makes no request at all when there is neither an api_token nor an OIDC token", async () => {
     const ctx = await fetchRunContext({ repoContext });

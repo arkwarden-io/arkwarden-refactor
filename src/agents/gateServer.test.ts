@@ -13,6 +13,8 @@ vi.mock("#app/agents/postRun", () => ({
   buildPostRunPrompt: (issues: PostRunIssues) => `post-run prompt: ${JSON.stringify(issues)}`,
   buildLearningsReflectionPrompt: (path: string) => `reflection prompt for ${path}`,
   shouldRunReflection: (mode: string | undefined) => shouldRunReflectionMock(mode),
+  effectiveMode: (ctx: { toolState: { selectedMode?: string }; payload?: { mode?: string } }) =>
+    ctx.toolState.selectedMode ?? ctx.payload?.mode,
 }));
 
 const noIssues: PostRunIssues = {};

@@ -96,6 +96,11 @@ export async function resolveRunContextData(
     fetchRunContext({ token: apiToken, repoContext, oidcToken }),
   ]);
 
+  // The minted run token is a bearer for this repository's reports and learnings:
+  // mask it the moment it arrives, like the org token above, so a debug line or a
+  // tool's echo of it never prints it.
+  if (runContext.apiToken) core.setSecret(runContext.apiToken);
+
   // Mask any Cloud-managed module credentials the moment they arrive — they are
   // real secrets (a PAT / registry token) and must never surface in a log line.
   if (runContext.moduleCredentials) {

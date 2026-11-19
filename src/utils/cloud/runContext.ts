@@ -319,7 +319,8 @@ export async function fetchRunContext(params: {
     }
     return {
       settings,
-      apiToken: data.apiToken,
+      // the response is untrusted: anything but a string is no token
+      apiToken: typeof data.apiToken === "string" ? data.apiToken : "",
       oss: data.oss ?? false,
       plan: data.plan ?? "none",
       requiredControls: Array.isArray(data.requiredControls) ? data.requiredControls : [],

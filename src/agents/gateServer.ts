@@ -28,6 +28,7 @@ import {
   buildLearningsReflectionPrompt,
   buildPostRunPrompt,
   collectPostRunIssues,
+  effectiveMode,
   shouldRunReflection,
 } from "#app/agents/postRun";
 import { type AgentRunContext, hasPostRunIssues, MAX_POST_RUN_RETRIES } from "#app/agents/shared";
@@ -135,7 +136,7 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
         if (
           !reflectionDelivered &&
           learningsPath &&
-          shouldRunReflection(ctx.toolState.selectedMode)
+          shouldRunReflection(effectiveMode(ctx))
         ) {
           const reason = buildLearningsReflectionPrompt(learningsPath);
           log.info("» gate-server: delivering reflection nudge");

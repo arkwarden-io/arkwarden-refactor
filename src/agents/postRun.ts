@@ -49,6 +49,21 @@ import { log } from "#app/utils/cli";
  * yet pass the gate, the exact silent outcome the gate exists to catch.
  * `selectedMode` still wins when present: it reflects what actually ran.
  */
+/**
+ * The mode this run is in: the one `select_mode` recorded, else the one the
+ * workflow pinned. A pinned run skips `select_mode` entirely, so reading
+ * `selectedMode` alone made the dirty-tree gate and the reflection turn treat it
+ * as having no mode: a pinned review was told to commit its incidental tree dirt
+ * (up to three times), and a pinned incremental review paid for the reflection
+ * turn it is meant to skip.
+ */
+export function effectiveMode(ctx: {
+  toolState: Pick<ToolState, "selectedMode">;
+  payload?: { mode?: string | undefined } | undefined;
+}): string | undefined {
+  return ctx.toolState.selectedMode ?? ctx.payload?.mode;
+}
+
 export function getUnsubmittedReview(
   toolState: ToolState,
   dispatchedMode?: string | undefined,
@@ -234,7 +249,7 @@ export async function collectPostRunIssues(
   // nudging the agent to commit it would produce a spurious PR. see
   // `NON_COMMITTING_MODES` in `src/modes/index.ts`.
   const status = getGitStatus();
-  const mode = ctx.toolState.selectedMode;
+  const mode = effectiveMode(ctx);
   if (status) {
     if (mode && NON_COMMITTING_MODES.has(mode)) {
       log.info(`» dirty-tree gate suppressed: mode \`${mode}\` does not commit`);

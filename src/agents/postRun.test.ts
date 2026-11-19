@@ -10,6 +10,7 @@ import {
   buildSummaryStalePrompt,
   buildUnsubmittedReviewPrompt,
   collectPostRunIssues,
+  effectiveMode,
   finalizeAgentResult,
   getUnsubmittedReview,
   runPostRunRetryLoop,
@@ -256,6 +257,22 @@ describe("collectPostRunIssues", () => {
       makeCtx({ selectedMode: "Plan", hadProgressComment: false }),
     );
     expect(issues.dirtyTree).toBeUndefined();
+  });
+
+  it("reads a PINNED mode too, since a pinned run skips select_mode", async () => {
+    getGitStatusMock.mockReturnValue("M src/a.ts");
+    const ctx = {
+      ...makeCtx({ hadProgressComment: false }),
+      payload: { mode: "Plan" },
+    } as unknown as AgentRunContext;
+
+    const issues = await collectPostRunIssues(ctx);
+
+    expect(issues.dirtyTree).toBeUndefined();
+    expect(effectiveMode(ctx)).toBe("Plan");
+    // what select_mode recorded wins over what was pinned
+    ctx.toolState.selectedMode = "Build";
+    expect(effectiveMode(ctx)).toBe("Build");
   });
 
   it("reports nothing on a clean tree without summary/review state", async () => {

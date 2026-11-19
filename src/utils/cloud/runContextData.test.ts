@@ -6,10 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // bearer-selection so the regression that the live token-path run surfaced can't return.
 const getInput = vi.fn<(name: string) => string>();
 const getIDToken = vi.fn<() => Promise<string>>();
+const setSecret = vi.fn<(value: string) => void>();
 vi.mock("@actions/core", () => ({
   getInput: (n: string) => getInput(n),
   getIDToken: () => getIDToken(),
-  setSecret: vi.fn(),
+  setSecret: (v: string) => setSecret(v),
 }));
 
 const fetchRunContext = vi.fn();
@@ -64,6 +65,14 @@ describe("resolveRunContextData — Cloud bearer selection", () => {
     expect(sent.oidcToken).toBe("eyJ.oidc");
     // the workflow's job token must never be handed to the Cloud call
     expect(sent.token).toBeUndefined();
+  });
+
+  it("masks the run token the Cloud mints, as it does the org token", async () => {
+    fetchRunContext.mockResolvedValue({ ...RC, apiToken: "iwvr_minted_run_token" });
+
+    await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
+
+    expect(setSecret).toHaveBeenCalledWith("iwvr_minted_run_token");
   });
 
   it("never passes the job token on, even when there is no other credential", async () => {
