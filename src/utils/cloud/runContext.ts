@@ -251,15 +251,23 @@ export function parseModuleCredentials(
  * returns defaults if fetch fails (warns when a backend was configured)
  */
 export async function fetchRunContext(params: {
-  token: string;
+  /** the org `api_token`, when one was given. Never the workflow's job token: that
+   *  one authorises GitHub, is no good to Cloud, and must not leave the runner. */
+  token?: string | undefined;
   repoContext: RepoContext;
   oidcToken?: string | undefined;
 }): Promise<RunContext> {
+  // With neither credential there is nothing to authenticate with, and a request
+  // would only announce the repository to a host nobody configured. A standalone
+  // run gets the defaults at once, with no round trip.
+  if (!params.token && !params.oidcToken) {
+    if (isBackendConfigured()) log.warning(cloudAuthHint(401, undefined));
+    return defaultRunContext;
+  }
   // no `signal`: apiFetch applies the cloud transport's default timeout
   try {
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${params.token}`,
-    };
+    const headers: Record<string, string> = {};
+    if (params.token) headers.Authorization = `Bearer ${params.token}`;
     if (params.oidcToken) {
       headers["X-GitHub-OIDC-Token"] = params.oidcToken;
     }

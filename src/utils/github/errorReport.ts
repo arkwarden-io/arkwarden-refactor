@@ -7,6 +7,7 @@ import { getApiUrl } from "#app/utils/cloud/apiUrl";
 import { buildInfraweaverFooter } from "#app/utils/github/buildInfraweaverFooter";
 import { createOctokit, parseRepoContext } from "#app/utils/github/github";
 import { getGitHubInstallationToken, getMcpTokenRefresh } from "#app/utils/github/token";
+import { redactSecrets } from "#app/utils/redact";
 
 interface ReportErrorParams {
   toolState: ToolState;
@@ -49,7 +50,9 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
     language: ctx.toolState.language,
   });
 
-  const body = `${formattedError}${footer}`;
+  // `core.setSecret` masks the job log, not a PR comment, and a provider or
+  // proxy error can echo the key it was sent. Every other comment writer redacts.
+  const body = redactSecrets(`${formattedError}${footer}`);
 
   const comment = ctx.toolState.progressComment;
   if (comment) {

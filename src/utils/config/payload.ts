@@ -172,7 +172,14 @@ export function resolvePromptInput(): ResolvedPromptInput {
   // task and IGNORES a free-form prompt — see resolveEffectivePrompt, the
   // security boundary — so those runs send neither; resolvePayload validates
   // one is present otherwise.
-  const command = core.getInput("command") || core.getInput("prompt");
+  const forwarded = core.getInput("command");
+  // SECURITY: `command` carries a comment body anyone who passes the workflow's
+  // author check can write, so it is always plain text. Only the PUBLIC `prompt`
+  // input may carry the JSON dispatch payload, which sets the run's event, author
+  // permission, model, limits and the progress comment the bot edits.
+  if (forwarded.trim()) return forwarded;
+
+  const command = core.getInput("prompt");
   if (!command.trim()) return "";
 
   let parsed: unknown;

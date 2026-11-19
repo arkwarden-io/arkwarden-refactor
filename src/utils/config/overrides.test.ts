@@ -74,6 +74,24 @@ describe("applyOverrides", () => {
     expect(setSecretMock).not.toHaveBeenCalled();
   });
 
+  it("denies the names that redirect credentials or code, and keeps the testing ones", () => {
+    for (const name of [
+      "API_ALLOWED_HOSTS",
+      "GITHUB_OIDC_AUDIENCE",
+      "NPM_REGISTRY",
+      "NODE_OPTIONS",
+      "PATH",
+      "GITHUB_APP_ID",
+      "GITHUB_PRIVATE_KEY",
+      "INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS",
+    ]) {
+      expect(DENIED_OVERRIDE_NAMES.has(name)).toBe(true);
+    }
+    // the e2e use case: a provider key and a staging backend stay overridable
+    expect(DENIED_OVERRIDE_NAMES.has("ANTHROPIC_API_KEY")).toBe(false);
+    expect(DENIED_OVERRIDE_NAMES.has("API_URL")).toBe(false);
+  });
+
   it("denies every name on the deny list", () => {
     const raw = JSON.stringify(
       Object.fromEntries(Array.from(DENIED_OVERRIDE_NAMES, (name) => [name, "x"])),

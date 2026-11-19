@@ -38,6 +38,38 @@ beforeEach(() => {
 /** every warning emitted by a call, joined for substring assertions. */
 const warnings = (): string => warnMock.mock.calls.flat().join("\n");
 
+describe("fetchRunContext — credentials", () => {
+  it("makes no request at all when there is neither an api_token nor an OIDC token", async () => {
+    const ctx = await fetchRunContext({ repoContext });
+
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(ctx.apiToken).toBe("");
+    // a configured backend is told why its policy is missing
+    expect(warnings()).toContain("id-token: write");
+  });
+
+  it("sends only the OIDC header, with no Authorization bearer, on the App path", async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 500 });
+
+    await fetchRunContext({ repoContext, oidcToken: "eyJ.jwt" });
+
+    const headers = (apiFetchMock.mock.calls[0]?.[0] as { headers: Record<string, string> })
+      .headers;
+    expect(headers["X-GitHub-OIDC-Token"]).toBe("eyJ.jwt");
+    expect(headers.Authorization).toBeUndefined();
+  });
+
+  it("sends the api_token as the bearer on the org-token path", async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 500 });
+
+    await fetchRunContext({ token: "iwvr_org", repoContext });
+
+    const headers = (apiFetchMock.mock.calls[0]?.[0] as { headers: Record<string, string> })
+      .headers;
+    expect(headers.Authorization).toBe("Bearer iwvr_org");
+  });
+});
+
 describe("fetchRunContext — Cloud auth hint", () => {
   it("on a 401 with NO OIDC token, tells the user to add id-token: write or api_token", async () => {
     apiFetchMock.mockResolvedValue({ ok: false, status: 401 });

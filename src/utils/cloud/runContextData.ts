@@ -67,7 +67,7 @@ export async function resolveRunContextData(
   // The org-token reporting path authenticates the run to Cloud with an `api_token`.
   // run-context is the FIRST Cloud call and happens before payload resolution, so
   // read the input here and use it as the run-context Bearer — the GitHub job token
-  // is no good to Cloud, so without this the org-token path would 401 on run-context
+  // is no good to Cloud (and is never sent there), so without this the org-token path would 401 on run-context
   // (and silently lose org policy/settings) even though its end-of-run report works.
   // The tokenless GitHub App (OIDC) path is the alternative when there is no
   // api_token. Mask it the moment we read it.
@@ -91,9 +91,9 @@ export async function resolveRunContextData(
       shouldRetry: isTransientServerError,
       label: "repos.get",
     }),
-    // Cloud bearer = api_token when set, else the job token (which only authenticates
-    // via the OIDC header on the App path). octokit keeps the job token for GitHub.
-    fetchRunContext({ token: apiToken ?? params.token, repoContext, oidcToken }),
+    // Cloud bearer = the api_token when set; on the App path the OIDC header alone
+    // authenticates. The workflow's job token goes to GitHub only (octokit), never here.
+    fetchRunContext({ token: apiToken, repoContext, oidcToken }),
   ]);
 
   // Mask any Cloud-managed module credentials the moment they arrive — they are

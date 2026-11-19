@@ -55,13 +55,21 @@ describe("resolveRunContextData — Cloud bearer selection", () => {
     );
   });
 
-  it("falls back to the job token + OIDC when no api_token is set (App path)", async () => {
+  it("authenticates with the OIDC token alone when no api_token is set (App path)", async () => {
     getIDToken.mockResolvedValue("eyJ.oidc");
 
     await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
 
-    expect(fetchRunContext).toHaveBeenCalledWith(
-      expect.objectContaining({ token: "ghs_jobtoken", oidcToken: "eyJ.oidc" }),
-    );
+    const sent = fetchRunContext.mock.calls[0]?.[0] as { token?: string; oidcToken?: string };
+    expect(sent.oidcToken).toBe("eyJ.oidc");
+    // the workflow's job token must never be handed to the Cloud call
+    expect(sent.token).toBeUndefined();
+  });
+
+  it("never passes the job token on, even when there is no other credential", async () => {
+    await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
+
+    const sent = fetchRunContext.mock.calls[0]?.[0] as { token?: string };
+    expect(sent.token).toBeUndefined();
   });
 });

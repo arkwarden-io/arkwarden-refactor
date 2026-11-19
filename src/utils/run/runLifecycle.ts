@@ -45,6 +45,7 @@ import { buildFindingAnnotations } from "#app/utils/github/annotations";
 import { reportErrorToComment } from "#app/utils/github/errorReport";
 import { persistSummary } from "#app/utils/github/prSummary";
 import { postReviewCleanup } from "#app/utils/github/reviewCleanup";
+import { redactSecrets } from "#app/utils/redact";
 import { type RenderedRunError, renderRunError } from "#app/utils/run/runErrorRenderer";
 
 /**
@@ -377,7 +378,7 @@ function emitPolicyOutputs(toolState: ToolState): void {
     core.setOutput("policy-inconclusive", String(gate.inconclusive.length));
     for (const v of gate.violations) {
       if (!v.file) continue;
-      core.error(`${v.message} (${v.resource}: ${v.reason})`, {
+      core.error(redactSecrets(`${v.message} (${v.resource}: ${v.reason})`), {
         title: `policy ${v.rule_id}`,
         file: v.file,
         ...(v.line ? { startLine: v.line } : {}),

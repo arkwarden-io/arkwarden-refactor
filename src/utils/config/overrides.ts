@@ -17,7 +17,12 @@ import { errorMessage } from "@infraweaver-io/core/errors";
  * Names refused even when present in the input. Overriding these would let a
  * caller escape infraweaver's scope (GITHUB_TOKEN), break runner internals
  * (ACTIONS_RUNTIME_*), forge OIDC tokens (ACTIONS_ID_TOKEN_REQUEST_*), or
- * substitute our server-side auth (INFRAWEAVER_API_SECRET). Customer-facing
+ * substitute our server-side auth (INFRAWEAVER_API_SECRET). The same goes for
+ * the names that redirect credentials or code: the host allow-lists that stop
+ * a bearer going to an arbitrary host (API_ALLOWED_HOSTS, the model-proxy one),
+ * the OIDC audience, the npm registry the agent CLI comes from, the GitHub App
+ * credentials, and the variables that make a process load code (PATH, NODE_*,
+ * LD_*, BASH_ENV) or write to the runner's file commands. Customer-facing
  * provider keys (ANTHROPIC_API_KEY, OPENAI_API_KEY, CLAUDE_CODE_OAUTH_TOKEN,
  * etc.) are intentionally NOT denied — overriding those is the use case.
  */
@@ -31,6 +36,24 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
   "ACTIONS_CACHE_URL",
   "INFRAWEAVER_API_SECRET",
   "VERCEL_AUTOMATION_BYPASS_SECRET",
+  "API_ALLOWED_HOSTS",
+  "INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS",
+  "GITHUB_OIDC_AUDIENCE",
+  "NPM_REGISTRY",
+  "GITHUB_REPOSITORY",
+  "GITHUB_APP_ID",
+  "GITHUB_PRIVATE_KEY",
+  "INFRAWEAVER_DISABLE_SECURITY_INSTRUCTIONS",
+  "PATH",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "BASH_ENV",
+  "GITHUB_ENV",
+  "GITHUB_PATH",
+  "GITHUB_STATE",
+  "GITHUB_OUTPUT",
 ]);
 
 export interface ApplyOverridesResult {

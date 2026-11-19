@@ -48,6 +48,17 @@ afterEach(() => {
 });
 
 describe("reportErrorToComment", () => {
+  it("redacts a secret the provider echoed in its error before it reaches the comment", async () => {
+    const token = `ghp_${"a1B2c3D4e5F6g7H8i9J0".repeat(2)}`;
+    const toolState = makeToolState({ progressComment: { id: 5, type: "issue" } });
+
+    await reportErrorToComment({ toolState, error: `401 for token ${token}` });
+
+    const body = updatedBody();
+    expect(body).not.toContain(token);
+    expect(body).toContain("401 for token");
+  });
+
   it("updates an existing progress comment with title, error, and rerun link", async () => {
     vi.stubEnv("GITHUB_RUN_ID", "12345");
     const toolState = makeToolState({
