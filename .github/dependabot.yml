@@ -47,6 +47,10 @@ updates:
           - "@modelcontextprotocol/*"
           - typescript
           - arktype
+          # pinned exactly: the vitest-runner carries a patch named for its exact
+          # version, so a grouped bump that moves it fails the whole PR at install
+          # (ERR_PNPM_UNUSED_PATCH). It gets its own PR, with the patch updated.
+          - "@stryker-mutator/*"
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions

@@ -67,11 +67,11 @@ jobs:
           # credentials for terraform_plan; prefer OIDC role assumption over
           # static keys). Supplying keys you don't use only widens exposure.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          # Evidence signing (optional): base64-encoded PKCS#8 Ed25519 private
-          # key PEM. When set, terraform_emit_evidence / terraform_emit_vex
-          # write a detached .sig verifiable with `infraweaver verify-evidence`;
-          # unset/empty ⇒ artefacts honestly record "signature": null.
-          INFRAWEAVER_SIGNING_KEY: ${{ secrets.INFRAWEAVER_SIGNING_KEY }}
+          # No evidence-signing key here, on purpose. This job runs an agent with a
+          # shell from an unreleased ref, and anything in its environment can be
+          # read back by code running as the runner user. The release signing key
+          # stays in the `release` workflow; this job's artefacts record
+          # "signature": null.
           # CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           # GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

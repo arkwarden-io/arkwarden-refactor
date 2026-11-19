@@ -1,11 +1,15 @@
 name: Test
 
-# Pull requests only — never on push. A change reaches main through a reviewed PR
-# that already ran this suite, so re-running it on the merge spends Actions
-# minutes for no new signal. Release PRs are opened with a PAT, so they trigger
-# this too.
+# Pull requests, and every push to main. Two pull requests that are each green
+# can still combine into a broken main, and a commit pushed straight to main
+# (or a release PR opened with the default token, which triggers nothing) would
+# otherwise reach the release workflow with only a build as its check. The push
+# run is also what makes docs/RELEASING.md true: merging the release PR runs
+# this gate set on the released SHA.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 # Least-privilege default token: this job only reads the checkout and the
 # @infraweaver-io packages on GitHub Packages. Set here at top level so the
@@ -19,7 +23,8 @@ permissions:
 # opposite policy — cancel-in-progress: false.)
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # a superseded PR run is obsolete; a run on main is the record for that commit
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:

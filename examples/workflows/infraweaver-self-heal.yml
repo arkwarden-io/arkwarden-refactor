@@ -56,10 +56,15 @@ jobs:
   heal:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    # Only when the watched CI FAILED, and only on Infraweaver's own remediation branches.
+    # Only when the watched CI FAILED, only on Infraweaver's own remediation branches,
+    # and only when the branch is in THIS repository. A fork can open a pull request
+    # from a branch named `remediate/x`; `workflow_run` runs in the base repository
+    # with `contents: write` and the model budget, so without the last line an
+    # outsider could start a 90-minute run on your account for every failing fork PR.
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
-      startsWith(github.event.workflow_run.head_branch, 'remediate/')
+      startsWith(github.event.workflow_run.head_branch, 'remediate/') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     steps:
       # Checkout the DEFAULT branch (the workflow_run context's ref) — NOT the PR
       # head. RefreshRemediation re-derives from the base; it must start on the base.
@@ -79,7 +84,7 @@ jobs:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - name: Install checkov
-        run: pipx install checkov || pip3 install --user checkov
+        run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
       - name: Infraweaver self-heal (RefreshRemediation)
         uses: infraweaver-io/infraweaver-action@v0.3

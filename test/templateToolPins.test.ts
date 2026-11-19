@@ -113,3 +113,36 @@ describe("shipped templates: Trivy tool pinning", () => {
     expect(poisoned).toEqual([]);
   });
 });
+
+/** every `pipx install checkov` / `pip install --user checkov` in the shipped templates. */
+function checkovInstalls(): { file: string; spec: string }[] {
+  const out: { file: string; spec: string }[] = [];
+  for (const file of templateFiles()) {
+    for (const m of readFileSync(file, "utf8").matchAll(
+      /(?:pipx install|pip3? install(?: --user)?) (checkov\S*)/g,
+    )) {
+      out.push({ file: file.slice(repoRoot.length).replace(/\\/g, "/"), spec: m[1] ?? "" });
+    }
+  }
+  return out;
+}
+
+describe("shipped templates: Checkov tool pinning", () => {
+  const installs = checkovInstalls();
+
+  it("finds the checkov install steps (guards the parser itself)", () => {
+    expect(installs.length).toBeGreaterThan(20);
+  });
+
+  it("pins an exact version at every install site — an unpinned install drifts per customer run", () => {
+    const unpinned = installs.filter((i) => !/^checkov==\d+\.\d+\.\d+$/.test(i.spec));
+    expect(unpinned).toEqual([]);
+  });
+
+  it("pins the version the image and the generated severity table are built from", () => {
+    const dockerfile = readFileSync(join(repoRoot, "Dockerfile"), "utf8");
+    const image = /ARG CHECKOV_VERSION=(\S+)/.exec(dockerfile)?.[1];
+    expect(image).toBeDefined();
+    expect([...new Set(installs.map((i) => i.spec))]).toEqual([`checkov==${image}`]);
+  });
+});

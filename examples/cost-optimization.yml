@@ -52,7 +52,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov
+      - run: pipx install checkov==3.3.22
 
       # infracost CLI — the cost engine. The run uses INFRACOST_API_KEY (below) for
       # pricing; without the CLI + key the mode reports "no cost data" and stops.

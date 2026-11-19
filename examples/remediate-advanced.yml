@@ -48,7 +48,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov
+      - run: pipx install checkov==3.3.22
 
       # Policy-as-code engine (optional) — powers the `policy_check` gate against
       # ./policy. Without it, policy_check just degrades green (skipped).

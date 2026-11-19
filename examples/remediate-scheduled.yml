@@ -56,7 +56,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov
+      - run: pipx install checkov==3.3.22
 
       - name: Remediate (bounded batch)
         uses: infraweaver-io/infraweaver-action@v0.3
@@ -90,7 +90,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov
+      - run: pipx install checkov==3.3.22
 
       - name: Refresh open remediation PRs + dashboard
         uses: infraweaver-io/infraweaver-action@v0.3

@@ -48,7 +48,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov
+      - run: pipx install checkov==3.3.22
 
       # Optional: plan-only cloud credentials (AWS via OIDC shown) so the migration
       # is proven by a REVIEWED PLAN. Without them, the PR ships `proposed — unproven`

@@ -37,7 +37,7 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov
+      - run: pipx install checkov==3.3.22
       # - run: |   # optional: conftest (OPA) for the policy_check gate
       #     CONFTEST_VERSION=0.56.0
       #     curl -sSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin conftest

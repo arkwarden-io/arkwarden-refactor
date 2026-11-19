@@ -67,7 +67,7 @@ jobs:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - name: Install checkov
-        run: pipx install checkov || pip3 install --user checkov
+        run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
 
       - name: Infraweaver daily security remediation
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
