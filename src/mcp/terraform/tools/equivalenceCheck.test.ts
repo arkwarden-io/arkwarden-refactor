@@ -255,6 +255,8 @@ moved { from = aws_s3_bucket.logs  to = module.storage.aws_s3_bucket.logs }
     expect(out.reasons).toContainEqual(
       expect.stringContaining("`terraform init` did not complete in ."),
     );
+    // and init's own error travels with it, rather than being cleared first
+    expect(out.reasons).toContainEqual(expect.stringContaining("Error: init failed"));
   });
 
   it("refuses a relocation whose old address is still referenced", async () => {

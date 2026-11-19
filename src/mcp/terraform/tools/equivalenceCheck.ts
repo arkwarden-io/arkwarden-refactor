@@ -158,6 +158,10 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       // a root whose init failed validated without its modules or providers, so
       // its clean result checked almost nothing — it is not a pass
       const shallowRoots = validateRan ? initFailedRoots(cwd) : [];
+      // init's own errors, read now: removing the init artefacts below clears the
+      // init state, and the explanation would otherwise be gone by the time it is
+      // reported
+      const initFailureDetails = validateRan ? initFailures(cwd) : [];
       // the fetched module code is read and the init outcome known, so what
       // validate's init wrote can go: left behind, it blocks the push
       removeNewInitArtefacts(cwd, artefactsBefore, "terraform_equivalence_check");
@@ -208,7 +212,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
           !validateFailed && shallowRoots.length > 0
             ? `\`terraform init\` did not complete in ${shallowRoots.join(", ")}, so \`terraform validate\` ` +
                 "could not check the configuration there — the equivalence proof is incomplete" +
-                initFailures(cwd)
+                initFailureDetails
                   .map((f) => `\n- ${f.root}: ${f.error}`)
                   .join("")
             : validateRan

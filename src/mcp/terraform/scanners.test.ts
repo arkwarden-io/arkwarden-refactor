@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { coverageGaps } from "#app/mcp/terraform/scanCoverage";
 import {
   attachSourceSnippets,
   checkovSkipPaths,
@@ -18,6 +19,7 @@ import {
   regressionIdsByKey,
   trivyArgs,
   trivyRuns,
+  withVariableRunGap,
 } from "#app/mcp/terraform/scanners";
 import { treeLayout } from "#app/mcp/terraform/treeLayout";
 import { type Concern, concernId } from "#app/mcp/terraform/types";
@@ -1057,5 +1059,28 @@ describe("parseCheckovOutput (missing check id)", () => {
     });
     const [c] = parseCheckovOutput(json);
     expect(c).toMatchObject({ rule_id: "checkov:issue", evidence: "issue" });
+  });
+});
+
+describe("withVariableRunGap", () => {
+  const outcome = { source: "trivy" as const, ran: true, concerns: [] };
+
+  it("leaves an outcome alone when every variable-file run ran", () => {
+    expect(withVariableRunGap(outcome, [])).toBe(outcome);
+  });
+
+  it("marks a scanner whose per-variable-file run did not run as partly unread", () => {
+    const marked = withVariableRunGap(outcome, ["envs/prod.tfvars"]);
+
+    expect(marked.ran).toBe(true);
+    // the gate reads it as a coverage gap, so a zero count is not taken for clean
+    expect(coverageGaps([marked])).toEqual([
+      expect.stringContaining("trivy did not run with 1 variable file(s) (envs/prod.tfvars)"),
+    ]);
+  });
+
+  it("names the first few files and counts the rest", () => {
+    const marked = withVariableRunGap(outcome, ["a.tfvars", "b.tfvars", "c.tfvars", "d.tfvars"]);
+    expect(marked.partial?.[0]?.reason).toContain("(a.tfvars; b.tfvars; c.tfvars (and 1 more))");
   });
 });

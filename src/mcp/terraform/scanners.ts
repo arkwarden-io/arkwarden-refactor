@@ -347,6 +347,7 @@ function validateOutcome(outcomes: ScannerOutcome[]): ScannerOutcome {
   const concerns: Concern[] = [];
   let anyRan = false;
   let sawMissing = false;
+  let firstFailure: string | undefined;
   let unvalidated = 0;
   for (const outcome of outcomes) {
     unvalidated += outcome.unvalidated ?? 0;
@@ -355,13 +356,18 @@ function validateOutcome(outcomes: ScannerOutcome[]): ScannerOutcome {
       concerns.push(...outcome.concerns);
     } else if (outcome.skipped_reason?.includes("not installed")) {
       sawMissing = true;
+    } else {
+      firstFailure ??= outcome.skipped_reason;
     }
   }
   if (!anyRan) {
     return sawMissing
       ? skipped("terraform-validate", "terraform not installed")
       : {
-          ...skipped("terraform-validate", "could not parse `terraform validate -json` output"),
+          ...skipped(
+            "terraform-validate",
+            firstFailure ?? "could not parse `terraform validate -json` output",
+          ),
           unvalidated,
         };
   }
@@ -390,6 +396,16 @@ async function validateRoots(roots: ResolvedRoot[]): Promise<ScannerOutcome> {
   const outcomes = await mapWithConcurrency(roots, 4, async (root) => {
     const r = await runTfAsync(["validate", "-json"], root.absDir);
     if (r.missing) return skipped("terraform-validate", "terraform (or tofu) not installed");
+    // A validate that timed out or was killed (out of memory, a signal) prints
+    // nothing, and an empty document parses as `{}`: no diagnostics, so the root
+    // would read as valid. A process that failed without a report validated nothing.
+    if (r.status !== 0 && r.stdout.trim() === "") {
+      const why = r.stderr.trim().split(/\r?\n/).at(-1)?.trim().slice(0, 200) || "no output";
+      return {
+        ...skipped("terraform-validate", `terraform validate exited ${r.status} without a report: ${why}`),
+        unvalidated: 1,
+      };
+    }
     try {
       const concerns = [
         ...missingLocalModules(root),
@@ -1100,14 +1116,40 @@ async function scanTrivy(
   if (!outcome.ran) return outcome;
   // one at a time: each run is a few seconds, and the runs of the base and the
   // head of a review already overlap
+  const failedRuns: string[] = [];
   const merged = mergeVariableRuns(outcome.concerns, perRoot, async (run) => {
     const r = await runTrivy(trivyArgs(run));
     if (!r.ran) {
       log.warning(`» trivy with ${run.tfVars.join(", ")} did not run — ${r.skipped_reason}`);
+      failedRuns.push(run.tfVars.join(", "));
     }
     return r.ran ? r.concerns : [];
   });
-  return { ...outcome, concerns: await merged };
+  const concerns = await merged;
+  return withVariableRunGap({ ...outcome, concerns }, failedRuns);
+}
+
+/**
+ * A per-variable-file run that did not run leaves the outcome `ran: true` (the
+ * whole-tree run did), but findings that exist only under that file's values are
+ * missing. Say so as a coverage gap, so the scanner is not reported as fully
+ * read when part of what it should have checked was not. It is reported under
+ * the scanner-read-errors check, so the gate counts it as a coverage gap.
+ */
+export function withVariableRunGap(outcome: ScannerOutcome, failed: readonly string[]): ScannerOutcome {
+  if (failed.length === 0) return outcome;
+  const shown = failed.slice(0, 3).join("; ");
+  const more = failed.length > 3 ? ` (and ${failed.length - 3} more)` : "";
+  return {
+    ...outcome,
+    partial: [
+      ...(outcome.partial ?? []),
+      {
+        check: READ_ERRORS_CHECK,
+        reason: `did not run with ${failed.length} variable file(s) (${shown}${more}), so findings that exist only under those values are not reported`,
+      },
+    ],
+  };
 }
 
 /** One `trivy config` run: the variable files it loads, the directories it skips. */
@@ -1492,17 +1534,19 @@ async function checkovRuns(
   const runs = layout.roots
     .filter((root) => !scope || scope.includes(root.dir))
     .flatMap((root) => root.varFiles.map((f) => ({ root, tfVars: [f], keep: root.closure })));
+  const failedRuns: string[] = [];
   const merged = await mergeVariableRuns(outcome.concerns, runs, async ({ root, ...run }) => {
     const args = checkovArgs(downloadDir, frameworks);
     args[1] = root.dir || ".";
     const r = await runCheckov([...args, "--var-file", join(cwd, run.tfVars[0] ?? "")], root.dir);
     if (!r.ran) {
       log.warning(`» checkov with ${run.tfVars.join(", ")} did not run — ${r.skipped_reason}`);
+      failedRuns.push(run.tfVars.join(", "));
       return [];
     }
     return r.concerns.map((c) => rebaseConcern(c, root.dir));
   });
-  return { ...outcome, concerns: merged };
+  return withVariableRunGap({ ...outcome, concerns: merged }, failedRuns);
 }
 
 /** parse `checkov -o json` output (object for one framework, array for several).

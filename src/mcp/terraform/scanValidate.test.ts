@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const calls = vi.hoisted(() => [] as { args: string[]; cwd: string }[]);
 // what `terraform init` answers, when a test makes it fail
 const initFailure = vi.hoisted(() => ({ stderr: null as string | null }));
+// how `terraform validate` answers: its normal error document, or nothing at all
+const validateAnswer = vi.hoisted(() => ({ mode: "diagnostics" as "diagnostics" | "killed" }));
 vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
   const stub = (args: string[], cwd: string) => {
@@ -17,6 +19,9 @@ vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
       return { status: 1, stdout: "", stderr: initFailure.stderr, missing: false };
     }
     if (args[0] !== "validate") return { status: 0, stdout: "", stderr: "", missing: false };
+    if (validateAnswer.mode === "killed") {
+      return { status: 137, stdout: "", stderr: "Killed", missing: false };
+    }
     return {
       status: 1,
       stdout: JSON.stringify({
@@ -69,6 +74,7 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   initFailure.stderr = null;
+  validateAnswer.mode = "diagnostics";
   resetTreeTrust();
 });
 
@@ -93,6 +99,19 @@ describe("scanValidate — a root whose init failed", () => {
           "constraints >= 6.42.0, ~> 5.0",
       },
     ]);
+  });
+});
+
+describe("scanValidate — a validate that produced no report", () => {
+  it("counts the root as unvalidated instead of valid", async () => {
+    validateAnswer.mode = "killed";
+    write("env/dev/main.tf", PROVIDER);
+
+    const out = await scanValidate(dir);
+
+    expect(out.ran).toBe(false);
+    expect(out.unvalidated).toBeGreaterThan(0);
+    expect(out.skipped_reason).toContain("without a report");
   });
 });
 
