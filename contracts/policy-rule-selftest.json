@@ -353,6 +353,74 @@
           "violates": true
         }
       ]
+    },
+    {
+      "name": "non_empty fails a present-but-empty list, whatever when_absent says",
+      "$comment": "A list at the leaf flattens into its elements, so [] resolves to nothing and reads as absent; with when_absent=compliant that would pass. non_empty keeps an empty leaf list as one value so it is judged and fails. The unset block (absent) stays compliant: that is what when_absent=compliant means.",
+      "spec": {
+        "source_requirement": "Every instance shall sit in at least one subnet.",
+        "resource_type": "aws_instance",
+        "severity": "medium",
+        "theme": "logging-audit",
+        "id": "instance-has-subnets",
+        "title": "Instances must list at least one subnet",
+        "attribute": "subnet_ids",
+        "operator": "non_empty",
+        "when_absent": "compliant",
+        "message": "List at least one subnet in subnet_ids."
+      },
+      "valid": true,
+      "selfTest": {
+        "passed": true,
+        "deniesSomething": true
+      },
+      "evaluate": [
+        {
+          "values": {
+            "subnet_ids": [
+              "subnet-1"
+            ]
+          },
+          "violates": false
+        },
+        {
+          "values": {
+            "subnet_ids": []
+          },
+          "violates": true
+        },
+        {
+          "values": {
+            "subnet_ids": ""
+          },
+          "violates": true
+        },
+        {
+          "values": {},
+          "violates": false
+        }
+      ]
+    },
+    {
+      "name": "INVALID — matches with a lookahead, which RE2 does not have",
+      "$comment": "The pattern compiles as a JavaScript regex and self-tests, but the emitted Rego (regex.match) and tfpolicy (core::regex) are RE2: the rule would fail to compile there, and in Rego a built-in error makes the rule undefined, so it would deny nothing. Both sides must refuse it at authoring time.",
+      "spec": {
+        "id": "bucket-name-lookahead",
+        "title": "Bucket names must not be plain numbers",
+        "source_requirement": "Storage buckets shall carry a descriptive name.",
+        "resource_type": "aws_s3_bucket",
+        "attribute": "bucket",
+        "operator": "matches",
+        "value": "^(?!\\d+$).+",
+        "example_compliant": "acme-logs",
+        "example_violating": "12345",
+        "when_absent": "violation",
+        "severity": "low",
+        "theme": "logging-audit",
+        "message": "Name the bucket descriptively."
+      },
+      "valid": false,
+      "errorContains": "lookahead"
     }
   ]
 }

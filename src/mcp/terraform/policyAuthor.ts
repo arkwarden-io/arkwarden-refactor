@@ -93,8 +93,33 @@ _relevant(rc) if {
 }
 `;
 
-/** The unrolled comprehension resolving `path` against `root`, mirroring `resolvePath`. */
-function pathComprehension(path: string, root: string): string {
+/**
+ * `non_empty` only. `_members` flattens a list into its elements, so an empty
+ * list at the leaf contributes nothing and reads as absent, which is exactly the
+ * value `non_empty` exists to fail. This variant keeps an empty list as one value
+ * (the list itself) and flattens every other node as `_members` does, so "present
+ * but empty" stays distinct from "absent". Mirrors `resolvePath`'s
+ * `keepEmptyList`.
+ */
+const REGO_KEEP_EMPTY = `# _members_keep_empty is _members, except that an empty list stays one value.
+_members_keep_empty(x) := [x] if {
+	is_array(x)
+	count(x) == 0
+}
+
+_members_keep_empty(x) := x if {
+	is_array(x)
+	count(x) > 0
+}
+
+_members_keep_empty(x) := [x] if not is_array(x)
+`;
+
+/**
+ * The unrolled comprehension resolving `path` against `root`, mirroring
+ * `resolvePath`. `keepEmptyList` makes the final step keep an empty list as a value.
+ */
+function pathComprehension(path: string, root: string, keepEmptyList = false): string {
   const segs = path.split(".");
   const lines: string[] = [];
   let cur = root;
@@ -106,8 +131,8 @@ function pathComprehension(path: string, root: string): string {
     lines.push(`\t${child} := ${parent}[${lit(segs[i])}]`);
     cur = child;
   }
-  // terminal flatten + null drop, matching resolvePath's tail
-  lines.push(`\tsome leaf in _members(${cur})`);
+  // terminal flatten + null drop, matching resolvePath's tail (an empty list kept for non_empty)
+  lines.push(`\tsome leaf in ${keepEmptyList ? "_members_keep_empty" : "_members"}(${cur})`);
   lines.push(`\tleaf != null`);
   return `[leaf |\n${lines.join("\n")}\n]`;
 }
@@ -185,7 +210,8 @@ export function emitRego(spec: PolicyRuleSpec, opts: { packageName?: string } = 
   const okRule = regoPredicateBodies(spec, "v")
     .map((body) => `_ok_${ident}(v) if {\n${body.map((line) => `\t${line}`).join("\n")}\n}`)
     .join("\n\n");
-  const valsRule = `_vals_${ident}(root) := ${pathComprehension(spec.attribute, "root")}`;
+  const keepEmpty = spec.operator === "non_empty";
+  const valsRule = `_vals_${ident}(root) := ${pathComprehension(spec.attribute, "root", keepEmpty)}`;
 
   const msg = `sprintf("[%s] %s: %s", [${lit(ruleId)}, rc.address, ${lit(spec.message)}])`;
 
@@ -217,7 +243,9 @@ export function emitRego(spec: PolicyRuleSpec, opts: { packageName?: string } = 
         ].join("\n")
       : "";
 
-  return `${header}\n\npackage ${pkg}\n\nimport rego.v1\n\n${REGO_PRELUDE}\n${valsRule}\n\n${okRule}\n\n${denyValue}\n${denyAbsent}\n`;
+  const helpers = keepEmpty ? `${REGO_KEEP_EMPTY}\n` : "";
+
+  return `${header}\n\npackage ${pkg}\n\nimport rego.v1\n\n${REGO_PRELUDE}\n${helpers}${valsRule}\n\n${okRule}\n\n${denyValue}\n${denyAbsent}\n`;
 }
 
 // ── tfpolicy (.policy.hcl) emission ──────────────────────────────────────────

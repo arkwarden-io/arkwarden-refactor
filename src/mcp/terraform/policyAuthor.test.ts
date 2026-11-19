@@ -400,6 +400,28 @@ describe("emitRego", () => {
     expect(valueSatisfies(s, 5)).toBe(false);
   });
 
+  it("keeps an empty list at the leaf as one value for non_empty, so [] is not read as absent", () => {
+    const s = spec({ operator: "non_empty", value: undefined, attribute: "rule.subnets" });
+    delete (s as { value?: unknown }).value;
+    const rego = emitRego(s);
+    // the leaf step uses the empty-preserving helper, and the helper is defined
+    expect(rego).toContain("some leaf in _members_keep_empty(c1)");
+    expect(rego).toContain("_members_keep_empty(x) := [x] if {\n\tis_array(x)\n\tcount(x) == 0\n}");
+    // the earlier path steps still flatten with the plain helper
+    expect(rego).toContain("some p0 in _members(root)");
+    expect(rego).toContain("some p1 in _members(c0)");
+    // the `is_array`/`count > 0` body is what then fails the kept []
+    expect(rego).toContain("\tis_array(v)\n\tcount(v) > 0");
+  });
+
+  it("keeps the empty-preserving helper out of every other operator's Rego", () => {
+    for (const operator of ["equals", "present", "in"] as PolicyOperator[]) {
+      const rego = emitRego(spec({ operator, value: operator === "in" ? ["a"] : "a" }));
+      expect(rego).not.toContain("_members_keep_empty");
+      expect(rego).toContain("some leaf in _members(");
+    }
+  });
+
   it("warns in the tfpolicy header that HCL type conversion can diverge from the Rego", () => {
     expect(emitPolicyHcl(spec())).toContain("TYPES:");
   });
