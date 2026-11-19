@@ -21,33 +21,21 @@ name: Security tests
 #
 # They run only:
 #   • on pull requests that touch what they guard — the agent harnesses, the
-#     tool server's top-level tools (git, shell, push, guardrails), run setup,
+#     tool server's top-level tools (git, shell, push, guardrails), run setup
+#     and the run phases (env allowlist, tool-plane token plumbing),
 #     the action definition, dependencies and these tests. Not Dependabot's:
 #     they get no repository secrets (TEST_REPO_TOKEN), so the jobs could only
 #     fail there, and
 #   • on demand (workflow_dispatch) — e.g. to verify a branch end-to-end.
 # Never on push: a change reaches main through a PR that already ran them.
 
+#
+# Every pull request starts this workflow; the `changes` job decides whether the
+# tests run, and the `Security tests` job at the end is the one check to make
+# required (see there).
 on:
   workflow_dispatch: # manual run — use this to verify a branch end-to-end
   pull_request:
-    paths:
-      - "src/*.ts"
-      - "src/agents/**"
-      - "src/mcp/*.ts"
-      - "!src/mcp/review*.ts"
-      - "src/utils/**"
-      - "!**/*.test.ts"
-      - "action.yml"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "patches/**"
-      - "test/run.ts"
-      - "test/utils.ts"
-      - "test/matrix.ts"
-      - "test/agnostic/**"
-      - "test/crossagent/**"
-      - ".github/workflows/security-tests.yml"
 
 permissions:
   contents: read # only for this repo's checkout step; fixture auth uses GH_TOKEN below
@@ -68,9 +56,52 @@ env:
   INFRAWEAVER_MODEL: opencode/big-pickle
 
 jobs:
+  # Whether this PR touches what the tests guard (listed in the header). Decided
+  # in-workflow rather than by a `paths:` filter, because a workflow a filter
+  # never starts leaves a required check "Expected" forever. If this job fails,
+  # the tests run anyway. `**/*.test.ts` is excluded everywhere; no test file
+  # sits under test/agnostic or test/crossagent, which it would also drop.
+  changes:
+    if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR's merge commit and its base parent
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          relevant=true
+          if [ "$EVENT" = "pull_request" ] && git diff --quiet HEAD^1 HEAD -- \
+            ':(glob)src/*.ts' \
+            ':(glob)src/agents/**' \
+            ':(glob)src/mcp/*.ts' \
+            ':(glob,exclude)src/mcp/review*.ts' \
+            ':(glob)src/phases/**' \
+            ':(glob)src/utils/**' \
+            ':(glob,exclude)**/*.test.ts' \
+            ':(glob)action.yml' \
+            ':(glob)package.json' \
+            ':(glob)pnpm-lock.yaml' \
+            ':(glob)patches/**' \
+            ':(glob)test/run.ts' \
+            ':(glob)test/utils.ts' \
+            ':(glob)test/matrix.ts' \
+            ':(glob)test/agnostic/**' \
+            ':(glob)test/crossagent/**' \
+            ':(glob).github/workflows/security-tests.yml'
+          then relevant=false; fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
   sandbox-isolation:
     # Cross-agent sandbox-isolation core, run on the opencode runner.
-    if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--')
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -135,7 +166,8 @@ jobs:
   push-protection:
     # Push / branch-protection enforcement. Tagged "agnostic" in the harness, so
     # `pnpm runtest <test>` (no agent arg) runs them on the opencode runner.
-    if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--')
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -175,3 +207,27 @@ jobs:
       - run: pnpm runtest ${{ matrix.test }}
         env:
           GH_TOKEN: ${{ secrets.TEST_REPO_TOKEN }}
+
+  # The one check to make required. A matrix job skipped by its `if:` reports a
+  # single unexpanded check, so a required check naming one matrix cell would
+  # stay "Expected" whenever the tests are skipped; this job always reports.
+  # It fails when either test job failed or was cancelled, and passes when they
+  # passed or were skipped. Skipped itself, with the tests, for Dependabot and
+  # release PRs, which a required check also counts as passing.
+  result:
+    name: Security tests
+    needs: [changes, sandbox-isolation, push-protection]
+    if: ${{ !cancelled() && github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          SANDBOX: ${{ needs.sandbox-isolation.result }}
+          PUSH: ${{ needs.push-protection.result }}
+        run: |
+          for r in "$SANDBOX" "$PUSH"; do
+            case "$r" in
+              success | skipped) ;;
+              *) echo "::error::a security test job ended '$r' (sandbox-isolation: $SANDBOX, push-protection: $PUSH)"; exit 1 ;;
+            esac
+          done

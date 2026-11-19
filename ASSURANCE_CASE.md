@@ -299,10 +299,11 @@ someone could over-read the product.
   patch; with it, a local run scored 73.46%. The weekly CI run has not yet confirmed that score, so
   it is not claimed as a control until it has.
 - **We do not claim network containment of scanners.** See T5.
-- **We do not claim the agent-hardening properties are test-protected.** Several — the pre-tool
-  gate's `agent_id` ordering, the gate server's commit-after-delivery ordering — are verified by
-  reading the code, and no test fails if they are removed. Named here so a reader does not assume
-  a suite stands behind them.
+- **We do not claim the agent-hardening properties are test-protected.** Some — the pre-tool
+  gate's `agent_id` ordering among them — are verified by reading the code, and no test fails if
+  they are removed. Named here so a reader does not assume a suite stands behind them. (The gate
+  server's commit-after-delivery ordering is no longer one of them: a test now drops the hook's
+  connection mid-decision and fails if the undelivered decision's state is committed.)
 
 ## 5. Standing design rules
 
@@ -326,11 +327,40 @@ The rules the code is held to, stated once because they explain the shape of the
 | --- | --- | --- |
 | Unit and contract | Vitest; `pnpm test:coverage` gates the thresholds in CI | `src/**/*.test.ts`, `vitest.config.ts` |
 | Adversarial | 25 scenario suites (exfiltration, gate bypass, flag injection, shell escape) | `test/adhoc/`, `test/agnostic/`, `test/crossagent/` |
-| Mutation | Stryker over twelve security-critical modules — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
+| Mutation | Stryker over twenty-six security-critical modules — see the non-claim in §4 | `stryker.config.json`, `stryker.command.config.json` |
 | Generated-doc drift | CI fails if `docs/security-model.md` drifts from `src/mcp/guardrails.ts` | `scripts/generate-security-docs.ts` |
 | Entrypoint isolation | the two entrypoints run with no `node_modules`; their import graph is gated | `scripts/check-entrypoint-imports.ts` |
 | Dependency CVEs | merge-base vs branch Trivy diff blocks a newly-vulnerable dependency | `scripts/dep-cve-gate.ts` |
 | Accuracy | precision and recall by canonical finding class, with coverage subtracted | `test/eval/accuracy.ts` |
+
+### Detection accuracy, as measured
+
+The eval scores the scanners' output against hand-authored ground truth (an `expected.json` beside
+each fixture). The corpus is **small and authored by us**: two single-file fixtures, eleven
+declared defects. A perfect score on it says the pipeline finds the defects it was built and tuned
+against. It is not a benchmark, and it does not predict recall or precision on real repositories.
+
+| Fixture | Declared defects | Recall | Precision | `coverage_complete` |
+| --- | --- | --- | --- | --- |
+| `fixtures/terraform-critical-multicloud` (one 122-line `main.tf`, AWS and Azure) | 10, three of them incidental | 100% (10/10) | 100% (10 matched findings, 0 false positives) | `true` |
+| `fixtures/terraform-dedup` (one 41-line `main.tf`) | 1, which may produce at most one finding | 100% (1/1); the one-finding claim held | 100% (1/1) | `true` |
+
+- **Run.** The `Eval scan` workflow, run `37512518505`, 2026-10-06, on pull request #75 (merged the
+  same day).
+- **Toolchain.** Terraform 1.16.4 (`fmt` and `validate`), TFLint 0.64.0, Trivy 0.74.0, Checkov
+  3.3.22 — the pins the shipped image uses — plus the engine's own native rules at that commit.
+- **What is counted.** Recall is declared defects detected at or above their declared minimum
+  severity, over the declared defects a covering scanner ran for. Precision is matched findings over
+  matched findings plus findings that map to a canonical class but to no declared defect. A finding
+  whose rule maps to no canonical class is reported as *unclassified* and counted on neither side,
+  because the taxonomy is deliberately incomplete. That is most of the output: 42 of the 52 findings
+  on the multicloud fixture and 3 of the 4 on the dedup fixture. Precision is a statement about the
+  classified subset only.
+- **What `coverage_complete` means.** Every declared defect had a scanner able to report its class
+  (Trivy or Checkov) actually run. A defect with no covering scanner is left out of both numbers
+  rather than scored as a hit or a miss, so a run on a host missing a scanner can produce a clean
+  score that measures less. Such a run reports `coverage_complete: false`, and its numbers should
+  not be quoted.
 
 ## 7. Reporting
 

@@ -1,20 +1,11 @@
 name: Plan oracle
 
-# Pull requests that touch the plan machinery or its fixtures only, and on
-# demand. It is the heaviest check (real `terraform init` + `plan` per
-# fixture root, ~15 min), and nothing outside these paths can move it.
+# Every pull request starts this workflow, so its job can be a required check;
+# the `changes` job decides whether the oracle itself runs (see there), and on
+# demand it always does. It is the heaviest check (real `terraform init` +
+# `plan` per fixture root, ~15 min).
 on:
   pull_request:
-    paths:
-      - "src/mcp/terraform/**"
-      - "src/mcp/moduleExtraction.ts"
-      - "src/mcp/modules.ts"
-      - "test/harness/**"
-      - "test/fixtures/**"
-      - "scripts/synthesise-state.ts"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/plan-oracle.yml"
   workflow_dispatch:
 
 permissions:
@@ -26,6 +17,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether this PR touches the plan machinery or its fixtures, the only things
+  # that can move the oracle. Decided in-workflow rather than by a `paths:`
+  # filter, because a workflow a filter never starts leaves a required check
+  # "Expected" forever; a job skipped by its `if:` passes one. If this job
+  # fails, the oracle runs anyway.
+  changes:
+    # a release PR only bumps versions; the PRs it collects already ran this
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR's merge commit and its base parent
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        # localContext, shared, cli and collect are imported by moduleExtraction,
+        # which the harness drives
+        run: |
+          relevant=true
+          if [ "$EVENT" = "pull_request" ] && git diff --quiet HEAD^1 HEAD -- \
+            ':(glob)src/mcp/terraform/**' \
+            ':(glob)src/mcp/moduleExtraction.ts' \
+            ':(glob)src/mcp/modules.ts' \
+            ':(glob)src/mcp/localContext.ts' \
+            ':(glob)src/mcp/shared.ts' \
+            ':(glob)src/utils/cli.ts' \
+            ':(glob)src/utils/collect.ts' \
+            ':(glob)test/harness/**' \
+            ':(glob)test/fixtures/**' \
+            ':(glob)scripts/synthesise-state.ts' \
+            ':(glob)package.json' \
+            ':(glob)pnpm-lock.yaml' \
+            ':(glob).github/workflows/plan-oracle.yml'
+          then relevant=false; fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
   # The plan oracle: real `terraform` against the fixture corpus. Kept OUT of the
   # `test` job because each root needs an `init` + `plan`, which would add
   # minutes to the suite everyone runs on every push for a check that only moves
@@ -35,8 +67,8 @@ jobs:
   # skip_credentials_validation / skip_requesting_account_id /
   # skip_metadata_api_check with dummy keys, and the plan runs -refresh=false.
   plan-oracle:
-    # a release PR only bumps versions; the PRs it collects already ran this
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

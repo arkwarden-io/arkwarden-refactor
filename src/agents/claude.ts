@@ -61,7 +61,7 @@ import {
   getUnsubmittedReview,
 } from "#app/agents/postRun";
 import { buildGracePrompt, buildGraceQuotas, shouldRunGraceTurn } from "#app/agents/quotaReserve";
-import { quotaTokens } from "#app/agents/quotaTokens";
+import { quotaComponents } from "#app/agents/quotaTokens";
 import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
@@ -639,7 +639,7 @@ function timerFor(state: ClaudeRunState, label: string): ThinkingTimer {
 function chargeTokenQuota(state: ClaudeRunState): void {
   const quota = state.params.tokenQuota;
   if (!quota || state.stopRun.signal.aborted) return;
-  if (!quota.observe(state.quotaSource, quotaTokens(state.accumulatedTokens))) return;
+  if (!quota.observe(state.quotaSource, quotaComponents(state.accumulatedTokens))) return;
   log.info(`» ${state.params.label}: ${quota.gap()}`);
   state.stopRun.abort(new TokenQuotaExceededError(quota.gap()));
 }

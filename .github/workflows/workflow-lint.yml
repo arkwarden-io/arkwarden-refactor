@@ -1,11 +1,10 @@
 name: Workflow lint
 
-# Pull requests that change a workflow or the action definition only, and on demand.
+# Every pull request starts this workflow, so its jobs can be required checks;
+# the `changes` job decides whether they run (a workflow or the action
+# definition changed), and on demand they always do.
 on:
   pull_request:
-    paths:
-      - ".github/**"
-      - "action.yml"
   workflow_dispatch:
 
 permissions:
@@ -16,10 +15,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether this PR changes a workflow or the action definition. Decided
+  # in-workflow rather than by a `paths:` filter, because a workflow a filter
+  # never starts leaves a required check "Expected" forever; a job skipped by
+  # its `if:` passes one. If this job fails, the lint runs anyway.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR's merge commit and its base parent
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          relevant=true
+          if [ "$EVENT" = "pull_request" ] && git diff --quiet HEAD^1 HEAD -- \
+            ':(glob).github/**' \
+            ':(glob)action.yml'
+          then relevant=false; fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
   # Mechanically enforce the SHA-pinning discipline the workflows follow by
   # hand: pinact validates every third-party `uses:` is pinned to a full commit
   # SHA (skip_push+fix:false = check-only; it never commits).
   pinact:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -56,6 +82,8 @@ jobs:
   # fix them is looking. It is mutually exclusive with `advanced-security`, and
   # needs no `security-events` permission — so that write scope is gone.
   zizmor:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

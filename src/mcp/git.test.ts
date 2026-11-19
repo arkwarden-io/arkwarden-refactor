@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { type } from "arktype";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AUTH_REQUIRED_REDIRECT,
   classifyPushError,
   DeleteBranchTool,
+  Git,
   GitFetchTool,
   GitTool,
   NOSHELL_BLOCKED_ARGS,
@@ -66,7 +68,7 @@ vi.mock("#app/mcp/guardrails", () => ({
   withChangedFilesMemo: <T>(_ctx: unknown, body: () => T): T => body(),
 }));
 
-/** invoke a tool's execute the way fastmcp would, bypassing schema validation */
+/** invoke a tool's execute directly, without the schema validation fastmcp runs first */
 function runTool(t: { execute: unknown }, params: Record<string, unknown>): Promise<ToolResult> {
   const exec = t.execute as (args: unknown, context?: unknown) => Promise<ToolResult>;
   return exec(params);
@@ -81,6 +83,7 @@ type CtxOverrides = {
   shell?: "enabled" | "restricted" | "disabled";
   defaultBranch?: string;
   pushUrl?: string | undefined;
+  originUrl?: string | undefined;
   pushDest?: { remoteName: string; remoteBranch: string; localBranch: string };
   prepushFailureCount?: number;
   prepushScript?: string | null;
@@ -102,6 +105,7 @@ function makeCtx(over: CtxOverrides = {}): ToolContext {
     prepushScript: over.prepushScript ?? null,
     toolState: {
       pushUrl: "pushUrl" in over ? over.pushUrl : "https://github.com/o/r.git",
+      originUrl: "originUrl" in over ? over.originUrl : "https://github.com/o/r.git",
       pushDest: over.pushDest,
       prepushFailureCount: over.prepushFailureCount ?? 0,
       selectedMode: over.selectedMode,
@@ -595,6 +599,7 @@ describe("git_fetch tool", () => {
 
   it("fetches the requested ref, appending --depth when provided", async () => {
     mocks.$gitFetchWithDeepen.mockResolvedValue({ stdout: "", stderr: "" });
+    dispatch({ "git remote get-url origin": "https://github.com/O/R.git\n" });
     const t = GitFetchTool(makeCtx());
 
     expect((await runTool(t, { ref: "main" })).isError).toBeUndefined();
@@ -610,6 +615,23 @@ describe("git_fetch tool", () => {
       { token: "test-token" },
       "git_fetch",
     );
+  });
+
+  it("refuses to fetch once origin points anywhere but the repository setup named", async () => {
+    // the askpass answers any host with the run's token, so a repointed origin
+    // would receive it on the fetch
+    for (const url of ["https://attacker.example/x.git", "https://github.com/o/other.git"]) {
+      vi.resetAllMocks();
+      dispatch({ "git remote get-url origin": `${url}\n` });
+      const result = await runTool(GitFetchTool(makeCtx()), { ref: "main" });
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("Fetch blocked");
+      expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
+    }
+    vi.resetAllMocks();
+    const unset = await runTool(GitFetchTool(makeCtx({ originUrl: undefined })), { ref: "main" });
+    expect(textOf(unset)).toContain("originUrl not set");
+    expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
   });
 });
 
@@ -1522,7 +1544,21 @@ describe("git tool command-line form keeps the subcommand and flag blocks", () =
     vi.resetAllMocks();
   });
 
-  const refused = async (params: Record<string, unknown>, message: RegExp | string) => {
+  /**
+   * In production fastmcp validates a call against the `Git` schema before the
+   * tool runs, so `by` names the layer that refuses it there: the schema, or the
+   * tool behind it. The tool is run either way and must refuse on its own too,
+   * since the schema is a pattern, not the gate.
+   */
+  const refused = async (
+    params: Record<string, unknown>,
+    message: RegExp | string,
+    by: "schema" | "tool" = "tool",
+  ) => {
+    const parsed = Git(params);
+    expect(parsed instanceof type.errors, `${by} refuses ${JSON.stringify(params)}`).toBe(
+      by === "schema",
+    );
     const result = await runTool(GitTool(makeCtx({ shell: "disabled" })), params);
     expect(result.isError, JSON.stringify(params)).toBe(true);
     if (typeof message === "string") expect(textOf(result)).toContain(message);
@@ -1530,22 +1566,22 @@ describe("git tool command-line form keeps the subcommand and flag blocks", () =
   };
 
   it("refuses global options however they are quoted", async () => {
-    await refused({ command: 'git "-c" alias.x=!evil x' }, /Git subcommand/);
-    await refused({ command: "git '-c' alias.x=!evil x" }, /Git subcommand/);
-    await refused({ command: "git -c alias.x=!evil x" }, /Git subcommand/);
-    await refused({ command: "git -calias.x=!evil x" }, /Git subcommand/);
-    await refused({ command: 'git ""-c alias.x=!evil x' }, /Git subcommand/);
-    await refused({ command: "git \\-c alias.x=!evil x" }, /Git subcommand/);
-    await refused({ command: 'git "con\nfig" core.hooksPath /tmp' }, /Git subcommand/);
-    await refused({ command: 'git "" config' }, /Git subcommand/);
+    await refused({ command: 'git "-c" alias.x=!evil x' }, /Git subcommand/, "schema");
+    await refused({ command: "git '-c' alias.x=!evil x" }, /Git subcommand/, "schema");
+    await refused({ command: "git -c alias.x=!evil x" }, /Git subcommand/, "schema");
+    await refused({ command: "git -calias.x=!evil x" }, /Git subcommand/, "schema");
+    await refused({ command: 'git ""-c alias.x=!evil x' }, /Git subcommand/, "schema");
+    await refused({ command: "git \\-c alias.x=!evil x" }, /Git subcommand/, "schema");
+    await refused({ command: 'git "con\nfig" core.hooksPath /tmp' }, /Git subcommand/, "schema");
+    await refused({ command: 'git "" config' }, /Git subcommand/, "schema");
     expect(mocks.$).not.toHaveBeenCalled();
   });
 
   it("refuses a blocked subcommand however it is quoted", async () => {
     const config = NOSHELL_BLOCKED_SUBCOMMANDS.config as string;
-    await refused({ command: "git 'config' core.hooksPath /tmp" }, config);
-    await refused({ command: 'git co"nfig" core.hooksPath /tmp' }, config);
-    await refused({ command: "git c\\onfig core.hooksPath /tmp" }, config);
+    await refused({ command: "git 'config' core.hooksPath /tmp" }, config, "schema");
+    await refused({ command: 'git co"nfig" core.hooksPath /tmp' }, config, "schema");
+    await refused({ command: "git c\\onfig core.hooksPath /tmp" }, config, "schema");
     await refused({ command: "git\tconfig\tcore.hooksPath\t/tmp" }, config);
     await refused({ command: "git", args: ["config", "core.hooksPath", "/tmp"] }, config);
     await refused({ command: "git status\nconfig core.hooksPath /tmp" }, /newline/);

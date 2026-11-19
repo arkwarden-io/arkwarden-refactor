@@ -438,7 +438,7 @@ function allThemeConcerns() {
   return evidences.map((evidence, i) => ({ id: `t${i}`, rule_id: `r${i}`, evidence }));
 }
 
-describe("crosswalk hub (§5.14): NIST 800-53 spine + CSF 2.0 pivot", () => {
+describe("crosswalk hub: NIST 800-53 spine + CSF 2.0 pivot", () => {
   it("an encryption-at-rest concern rides the hub to 800-53 + CSF refs", () => {
     const { controls } = mapConcernToControls({
       rule_id: "trivy:AVD-AWS-0088",

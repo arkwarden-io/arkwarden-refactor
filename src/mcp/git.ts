@@ -181,6 +181,25 @@ function validatePushDestination(ctx: GitToolContext, branch: string): PushDesti
   return dest;
 }
 
+/**
+ * SECURITY: git_fetch authenticates to whatever `origin` names, and the askpass
+ * answers a password prompt from any host with the run's token, so a repointed
+ * origin would receive it. Like a push, a fetch goes ahead only while origin is
+ * still the repository setupGit pointed it at; `get-url` reports the URL after
+ * any `url.*.insteadOf` rewrite, so a rewrite is caught too.
+ */
+function validateFetchOrigin(ctx: GitToolContext): void {
+  const expected = ctx.toolState.originUrl;
+  if (!expected) throw new Error("originUrl not set - setupGit must run before git_fetch");
+  const url = $("git", ["remote", "get-url", "origin"], { log: false }).trim();
+  if (normalizeUrl(url) !== normalizeUrl(expected)) {
+    throw new Error(
+      `Fetch blocked: remote 'origin' -> ${url} is not the expected repository ${expected}.\n` +
+        `Git configuration may have been tampered with, or a url.*.insteadOf rewrite is in effect.`,
+    );
+  }
+}
+
 const PushBranch = type({
   branchName: type.string
     .describe("The branch name to push (defaults to current branch)")
@@ -790,6 +809,61 @@ export const NOSHELL_BLOCKED_SUBCOMMANDS: Record<string, string> = {
   init: "Blocked: the repository is already initialised. git init --template=<dir> installs hook scripts and git init <path> writes a repository to an arbitrary path.",
 };
 
+// SECURITY: outside `shell: enabled`, the ONLY subcommands this tool runs.
+// The table above names the escape routes found so far, each with its own
+// message, but every one of them was found by hand and git keeps adding ways to
+// run a program or write a file. So the gate is an allowlist: what an agent
+// needs to read the repository and change it locally, and nothing else. Leaving
+// a subcommand out costs an agent a refusal that names the rest; letting an
+// unknown one through can cost the run's tokens. Not here on purpose: `remote`
+// (it repoints the origin the authenticated tools talk to), `config`,
+// `submodule` and every subcommand that talks to a remote (the git_fetch and
+// push_branch tools do that). The flag checks below still apply to these.
+// exported so tests stay in sync with the runtime list.
+export const NOSHELL_ALLOWED_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  // reading history and the tree
+  "status",
+  "log",
+  "diff",
+  "show",
+  "blame",
+  "grep",
+  "ls-files",
+  "ls-tree",
+  "cat-file",
+  "rev-parse",
+  "rev-list",
+  "merge-base",
+  "show-ref",
+  "for-each-ref",
+  "describe",
+  "name-rev",
+  "shortlog",
+  "reflog",
+  "diff-tree",
+  "range-diff",
+  "check-ignore",
+  "version",
+  // changing the working tree and local history
+  "add",
+  "rm",
+  "mv",
+  "restore",
+  "reset",
+  "clean",
+  "checkout",
+  "switch",
+  "branch",
+  "commit",
+  "merge",
+  "cherry-pick",
+  "revert",
+  "stash",
+  "tag",
+  "apply",
+  "format-patch",
+]);
+
 // SECURITY: subcommand-specific arg flags that execute code.
 // blocked unless shell is "enabled" — see the rationale on
 // NOSHELL_BLOCKED_SUBCOMMANDS above (the restricted shell sandbox does not
@@ -1138,13 +1212,17 @@ export function GitTool(ctx: GitToolContext) {
       // hook could read /proc/<node-pid>/environ and exfiltrate the live
       // tokens the action process still holds. see NOSHELL_BLOCKED_SUBCOMMANDS.
       if (ctx.payload.shell !== "enabled") {
+        const hint =
+          ctx.payload.shell === "restricted"
+            ? " If you genuinely need this, run it via the sandboxed shell tool instead."
+            : "";
         const blocked = NOSHELL_BLOCKED_SUBCOMMANDS[command];
-        if (blocked) {
-          const hint =
-            ctx.payload.shell === "restricted"
-              ? " If you genuinely need this, run it via the sandboxed shell tool instead."
-              : "";
-          throw new Error(`${blocked}${hint}`);
+        if (blocked) throw new Error(`${blocked}${hint}`);
+        if (!NOSHELL_ALLOWED_SUBCOMMANDS.has(command)) {
+          throw new Error(
+            `Blocked: git ${command} is not one of the subcommands this tool runs without shell: enabled ` +
+              `(${[...NOSHELL_ALLOWED_SUBCOMMANDS].join(", ")}). Use git_fetch or push_branch to reach the remote.${hint}`,
+          );
         }
 
         // block subcommand-specific flags that execute arbitrary code
@@ -1255,6 +1333,7 @@ export function GitFetchTool(ctx: GitToolContext) {
     parameters: GitFetch,
     execute: execute(async (params) => {
       rejectIfLeadingDash(params.ref, "ref");
+      validateFetchOrigin(ctx);
       const fetchArgs = ["--no-tags", "origin", params.ref];
       if (params.depth !== undefined) {
         fetchArgs.push(`--depth=${params.depth}`);

@@ -81,15 +81,24 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
       // delivery meant one hiccup silently burned a retry or the reflection
       // one-shot with no log of the mismatch. an undelivered decision now
       // leaves the state untouched and is retried on the next stop.
+      const undelivered = (): void =>
+        log.warning(
+          "» gate-server: decision response was not delivered (connection closed early) — state not mutated, will re-decide on the next stop",
+        );
       const send = (body: string, commit?: () => void): void => {
+        // the hook can hang up while the decision is still being collected
+        // (its curl timed out). `close` has then ALREADY fired, so a listener
+        // added below would never run: say so here and commit nothing.
+        if (res.destroyed) {
+          undelivered();
+          return;
+        }
         res.writeHead(200, { "content-type": "application/json" });
         res.on("close", () => {
           if (res.writableFinished) {
             commit?.();
           } else {
-            log.warning(
-              "» gate-server: decision response was not delivered (connection closed early) — state not mutated, will re-decide on the next stop",
-            );
+            undelivered();
           }
         });
         res.end(body);

@@ -467,6 +467,20 @@ export function resetHclParseStats(): void {
   parseStats.bracesWalked = 0;
 }
 
+/**
+ * The address a `resource`, `data` or `module` block declares: `type.name`,
+ * `data.type.name` or `module.name`; null for another block, or one missing a
+ * label. The one spelling every caller compares, so a finding's site and a
+ * file's declared addresses cannot drift apart.
+ */
+export function blockAddress(block: Pick<HclBlock, "keyword" | "labels">): string | null {
+  const [first, second] = block.labels;
+  if (block.keyword === "module") return first ? `module.${first}` : null;
+  if (block.keyword !== "resource" && block.keyword !== "data") return null;
+  if (!first || !second) return null;
+  return block.keyword === "data" ? `data.${first}.${second}` : `${first}.${second}`;
+}
+
 export function parseBlocks(hcl: string, keywords: readonly string[]): HclBlock[] {
   if (keywords.length === 0) return [];
   const alternation = keywords.join("|");

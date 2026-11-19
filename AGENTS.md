@@ -118,8 +118,8 @@ develop against unreleased package changes, temporarily flip a specifier back to
 - After editing `action.yml`: run `pnpm docs:inputs` AND `pnpm docs:ui-inputs` (the
   latter writes into the sibling UI checkout). `pnpm check:docs` gates the former.
 
-**Mutation testing.** Both configs cover the same fifteen security-critical modules
-(≈3 150 mutants). `tsconfigFile` names a file that does not exist in both, because Stryker's
+**Mutation testing.** Both configs cover the same twenty-six security-critical modules
+(≈7 500 mutants). `tsconfigFile` names a file that does not exist in both, because Stryker's
 tsconfig rewrite needs the TypeScript compiler API and TypeScript 7 has none (see
 `vitest.stryker.config.ts`). A mutant that SURVIVES is a line no test would notice changing;
 the report is in `reports/mutation/`.

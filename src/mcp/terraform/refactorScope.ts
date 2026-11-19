@@ -79,7 +79,7 @@ function deploysFrom(dir: string): boolean {
   });
 }
 
-/** whether some directory under `dir` (to a small depth) holds a `.tf` file. */
+/** whether some directory under `dir` (to a small depth) holds a `.tf` or `.tf.json` file. */
 function holdsTerraform(dir: string, depth: number): boolean {
   let entries: string[];
   try {
@@ -89,7 +89,7 @@ function holdsTerraform(dir: string, depth: number): boolean {
   }
   for (const name of entries) {
     const path = join(dir, name);
-    if (name.endsWith(".tf")) return true;
+    if (isTerraformFile(name)) return true;
     if (
       depth > 0 &&
       !name.startsWith(".") &&

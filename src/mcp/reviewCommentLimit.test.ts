@@ -4,16 +4,16 @@ import {
   formatOverflowNote,
   limitInlineComments,
 } from "#app/mcp/reviewCommentLimit";
-import { renderCommentMarker } from "#app/mcp/reviewMarkers";
+import { findingKeysIn, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import { findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import { buildConcern, type Severity } from "#app/mcp/terraform/types";
 
 const at = (line: number, body: string) => ({ path: "main.tf", line, body });
 
 describe("limitInlineComments", () => {
-  it("keeps everything at or under the limit, and when the limit is 0 or unset", () => {
+  it("keeps everything at or under the limit, and when the limit is 0, negative or unset", () => {
     const three = [at(1, "ℹ️ a"), at(2, "ℹ️ b"), at(3, "ℹ️ c")];
-    for (const limit of [3, 10, 0, undefined]) {
+    for (const limit of [3, 10, 0, -1, undefined]) {
       expect(limitInlineComments(three, limit)).toEqual({ kept: three, overflow: [] });
     }
   });
@@ -124,6 +124,42 @@ describe("formatOverflowNote", () => {
     }
   });
 
+  it("reads a fence as closed only by its own character, at least as long, and sees <pre>", () => {
+    for (const body of ["```hcl\nx = 1\n~~~", "````\nx\n```", "<pre>\nraw", "~~~\nx\n```"]) {
+      const note = formatOverflowNote([at(1, body), at(2, "after")], 1);
+      expect(note).toContain(`text\n${body}\n`);
+      expect(note).toContain("<summary><code>main.tf:2</code> — after</summary>");
+    }
+    for (const body of ["```hcl\nx = 1\n```", "~~~\nx\n~~~", "````\n```\n````", "<pre>x</pre>"]) {
+      expect(formatOverflowNote([at(1, body), at(2, "after")], 1)).not.toContain("text\n");
+    }
+  });
+
+  it("gives the room for a comment in full to the most important first, listing in written order", () => {
+    // room for one in full: the 🚨 written last gets it, not the ⚠️ written first
+    const long = at(1, `⚠️ long\n\n${"detail ".repeat(4_000)}`);
+    const critical = at(2, `🚨 critical\n\n${"why ".repeat(500)}`);
+    const note = formatOverflowNote([long, critical], 1);
+    expect(note).toContain("<summary><code>main.tf:2</code> — 🚨 critical</summary>");
+    expect(note).not.toContain("<summary><code>main.tf:1</code>");
+    expect(note.indexOf("main.tf:1")).toBeLessThan(note.indexOf("main.tf:2"));
+    // a scanner severity outranks the marker
+    const ranked = formatOverflowNote([critical, long], 1, undefined, (c) =>
+      c === long ? "critical" : "low",
+    );
+    expect(ranked).toContain("<summary><code>main.tf:1</code> — ⚠️ long</summary>");
+  });
+
+  it("keeps a text-shown comment's hidden marker out of the text", () => {
+    const marker = renderCommentMarker({ kind: "finding", key: "trivy|R|dir|a.b", proven: false });
+    const note = formatOverflowNote(
+      [at(1, `⚠️ x\n\n\`\`\`hcl\nopen = 1\n${marker}`), at(2, "y")],
+      1,
+    );
+    expect(note).toContain(`\`\`\`\`text\n⚠️ x\n\n\`\`\`hcl\nopen = 1\n\`\`\`\`\n${marker}`);
+    expect(findingKeysIn(note)).toEqual(["trivy|R|dir|a.b"]);
+  });
+
   it("lists a comment with no line by its path alone", () => {
     expect(formatOverflowNote([{ path: "main.tf", body: "x" }], 1)).toContain(
       "<summary><code>main.tf</code> — x</summary>",
@@ -154,6 +190,23 @@ describe("formatOverflowNote", () => {
     const note = formatOverflowNote(many, 5);
     expect(note.length).toBeLessThanOrEqual(30_000);
     expect(note).toMatch(/- …and \d+ more not shown/);
+  });
+
+  it("keeps the finding marker of a comment not shown at all, so it still holds back an approval", () => {
+    // long judgements fill the note before the scanner findings, which a review caps at 40
+    const judgements = Array.from({ length: 360 }, (_, i) =>
+      at(i + 1, `⚠️ ${"x".repeat(150)}\n\n${"detail ".repeat(100)}`),
+    );
+    const findings = Array.from({ length: 40 }, (_, i) =>
+      at(
+        1000 + i,
+        `🚨 finding ${i}\n\n${renderCommentMarker({ kind: "finding", key: `trivy|R|dir|aws_s3_bucket.b${i}`, proven: false })}`,
+      ),
+    );
+    const note = formatOverflowNote([...judgements, ...findings], 5);
+    expect(note.length).toBeLessThanOrEqual(30_000);
+    expect(note).toMatch(/- …and \d+ more not shown/);
+    expect(findingKeysIn(note)).toHaveLength(40);
   });
 });
 

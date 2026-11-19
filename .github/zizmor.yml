@@ -1,4 +1,4 @@
-# zizmor config for the workflow static-analysis job in test.yml.
+# zizmor config for the workflow static-analysis job in workflow-lint.yml.
 #
 # Suppressions here are DELIBERATE and justified, one rule at a time — never a
 # blanket `disable: true`. Anything not listed below is a real finding and must
@@ -57,3 +57,27 @@ rules:
   unpinned-tools:
     ignore:
       - supply-chain.yml
+
+  # ACCEPTED — the deviation is deliberate, and 7 days is not the bar here.
+  #
+  # zizmor requires `cooldown.default-days` >= 7. dependabot.yml sets 1, for
+  # both ecosystems, because the binding gate is elsewhere: pnpm-workspace.yaml
+  # relies on pnpm 11's 24h `minimumReleaseAge`, so no version younger than a
+  # day resolves at install time — for the bot, for a human running `pnpm add`,
+  # and for transitive dependencies the cooldown cannot see at all. That is a
+  # wider net than a PR-scheduling delay. Its exemptions are exact versions
+  # reviewed by hand and our own @infraweaver-io scope.
+  #
+  # A 7-day cooldown on top would delay only the PR, behind a gate that has
+  # already passed by the time it opens, at the cost of bumps landing a week
+  # later. Dependabot SECURITY updates ignore the cooldown either way, so
+  # advisory patch latency is identical under both settings.
+  #
+  # The residual risk being accepted is the detection tail: a malicious publish
+  # caught on day three is inside a 7-day window and outside a 1-day one. For
+  # GitHub Actions, which the pnpm soak does not cover, the day is the only
+  # delay; SHA pinning keeps every bump a reviewed change. The trade was made
+  # knowingly.
+  dependabot-cooldown:
+    ignore:
+      - dependabot.yml

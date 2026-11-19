@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { parseBetterleaksReport } from "#app/mcp/terraform/secretScan";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { describe, expect, it, vi } from "vitest";
+import { parseBetterleaksReport, scanAddedSecrets } from "#app/mcp/terraform/secretScan";
+import { run, runAsync } from "#app/mcp/terraform/subprocess";
+
+vi.mock("#app/mcp/terraform/subprocess", () => ({ run: vi.fn(), runAsync: vi.fn() }));
 
 const report = (findings: unknown[]) =>
   JSON.stringify({
@@ -114,5 +119,29 @@ describe("parseBetterleaksReport", () => {
     expect(() => parseBetterleaksReport(JSON.stringify([{ RuleID: "x", File: "a.tf" }]))).toThrow(
       /betterleaks v2 is required/,
     );
+  });
+});
+
+describe("scanAddedSecrets", () => {
+  it("reads each blob once, however many matches it holds", async () => {
+    const ok = (stdout: string) => ({ status: 0, stdout, stderr: "", missing: false });
+    vi.mocked(runAsync).mockImplementation(async (_cmd, args) => {
+      const at = (file: string, line: number) => ({
+        rule_id: "generic-password",
+        location: { path: file, start_line: line },
+        attributes: { "git.sha": "abc1234" },
+      });
+      const findings = [at("a.tf", 1), at("a.tf", 2), at("a.tf", 3), at("b.tf", 1)];
+      writeFileSync(args[args.indexOf("-o") + 1] as string, report(findings));
+      return ok("");
+    });
+    vi.mocked(run).mockImplementation((_cmd, args) => {
+      if (args[0] === "rev-parse") return ok(args[1] === "--show-toplevel" ? "/repo\n" : "\n");
+      return ok('password = "Pr0d-Db-9fK2!xQz"\ntoken = "Pr0d-T0ken"\nkey = "Pr0d-K3y"\n');
+    });
+    const scan = await scanAddedSecrets("/repo", "base", tmpdir());
+    expect(scan.concerns).toHaveLength(4);
+    const shows = vi.mocked(run).mock.calls.filter(([, args]) => args[0] === "show");
+    expect(shows.map(([, args]) => args[1])).toEqual(["abc1234:a.tf", "abc1234:b.tf"]);
   });
 });

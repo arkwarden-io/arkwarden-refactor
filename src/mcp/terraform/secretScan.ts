@@ -149,11 +149,22 @@ export async function scanAddedSecrets(
     // findings it made: keep those, and say the scan did not finish
     const why = (r.stderr || r.stdout).trim().split("\n").pop() ?? "";
     let parsed: ReturnType<typeof parseBetterleaksReport>;
+    // one `git show` per blob, however many matches it holds
+    const blobs = new Map<string, string[] | null>();
+    const linesOf = (sha: string, path: string): string[] | null => {
+      const key = `${sha}:${path}`;
+      if (!blobs.has(key)) {
+        const r = run("git", ["show", key], top);
+        blobs.set(key, r.status === 0 ? r.stdout.split(/\r?\n/) : null);
+      }
+      return blobs.get(key) ?? null;
+    };
     try {
-      parsed = parseBetterleaksReport(readFileSync(report, "utf-8"), prefix, (sha, path, line) => {
-        const r = run("git", ["show", `${sha}:${path}`], top);
-        return r.status === 0 ? (r.stdout.split(/\r?\n/)[line - 1] ?? null) : null;
-      });
+      parsed = parseBetterleaksReport(
+        readFileSync(report, "utf-8"),
+        prefix,
+        (sha, path, line) => linesOf(sha, path)?.[line - 1] ?? null,
+      );
     } catch (error) {
       const reason = r.status !== 0 ? `betterleaks exited ${r.status}: ${why}` : `${error}`;
       return { ran: false, reason, concerns: [] };

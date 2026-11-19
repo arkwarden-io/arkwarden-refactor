@@ -78,6 +78,15 @@ export function findingKeysIn(body: string): string[] {
   });
 }
 
+/** `body` without the engine's markers, and the markers it held, in order. */
+export function splitMarkers(body: string): { text: string; markers: string[] } {
+  const all = new RegExp(MARKER.source, "g");
+  return {
+    text: body.replace(all, "").trimEnd(),
+    markers: [...body.matchAll(all)].map((m) => m[0]),
+  };
+}
+
 const SUGGESTION = /```suggestion\r?\n([\s\S]*?)```/;
 
 /** The text of a comment's `suggestion` block, without its closing newline. */

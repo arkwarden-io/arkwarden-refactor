@@ -68,6 +68,15 @@ describe("libraryRepoReason", () => {
     expect(reportOnly(libraryRepoReason(cwd))).toMatchObject({ report_only: true });
   });
 
+  it("counts examples written in JSON syntax", () => {
+    const cwd = repo({
+      "main.tf": 'resource "aws_vpc" "this" {}\n',
+      "versions.tf": versions,
+      "examples/complete/main.tf.json": '{ "module": { "vpc": { "source": "../../" } } }\n',
+    });
+    expect(libraryRepoReason(cwd)).toMatch(/module other configurations call/);
+  });
+
   it("is null for a deployment, which configures a provider or a backend", () => {
     const withProvider = repo({
       "main.tf": `${provider}resource "aws_vpc" "this" {}\n`,

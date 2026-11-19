@@ -1,14 +1,10 @@
 name: Eval scan
 
-# Pull requests that touch the scanners or the eval corpus only, and on demand.
+# Every pull request starts this workflow, so its job can be a required check;
+# the `changes` job decides whether the eval itself runs (see there), and on
+# demand it always does.
 on:
   pull_request:
-    paths:
-      - "src/mcp/terraform/**"
-      - "test/eval/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/eval-scan.yml"
   workflow_dispatch:
 
 permissions:
@@ -20,13 +16,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether this PR touches what the eval tests: the scanners, the modules the
+  # eval imports outside them, the fixtures it scans (and their expected.json
+  # ground truth), the eval corpus, and the dependencies. Decided in-workflow
+  # rather than by a `paths:` filter, because a workflow a filter never starts
+  # leaves a required check "Expected" forever; a job skipped by its `if:`
+  # passes one. If this job fails, the eval runs anyway.
+  changes:
+    # a release PR only bumps versions; the PRs it collects already ran this
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR's merge commit and its base parent
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          relevant=true
+          if [ "$EVENT" = "pull_request" ] && git diff --quiet HEAD^1 HEAD -- \
+            ':(glob)src/mcp/terraform/**' \
+            ':(glob)src/mcp/localContext.ts' \
+            ':(glob)src/utils/cli.ts' \
+            ':(glob)src/utils/github/remediationCommand.ts' \
+            ':(glob)src/utils/prompt/toolSelection.ts' \
+            ':(glob)fixtures/**' \
+            ':(glob)test/eval/**' \
+            ':(glob)package.json' \
+            ':(glob)pnpm-lock.yaml' \
+            ':(glob).github/workflows/eval-scan.yml'
+          then relevant=false; fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
   # Detection-quality drift. `pnpm eval:scan` runs the real scanner toolchain
   # over a known-defect fixture and diffs the findings against a COMMITTED
   # baseline, so "did this change add or lose findings?" is a command rather
   # than a judgement call. It existed as a script nothing ran, which is the
   # failure mode the baseline exists to prevent, one level up.
   #
-  # NON-BLOCKING (`continue-on-error`) and deliberately so. The baseline is a
+  # NON-BLOCKING on drift (exit 1 is a warning) and deliberately so. The baseline is a
   # detection-quality signal, not a correctness gate: a scanner's own rule
   # updates move it through no fault of a PR, and a red wall nobody can fix
   # from their branch is how a signal gets ignored. The report is uploaded so
@@ -48,11 +81,11 @@ jobs:
   #     locally. Refresh it by running `pnpm eval:scan -- --write-baseline`
   #     here (or on an equivalent host) and committing the result.
   #
-  # Whether the accuracy numbers are PUBLISHED — or the eval stays trend-only —
-  # is an owner decision (ROADMAP #4b). This job measures either way.
+  # The numbers are published by hand in ASSURANCE_CASE.md §6, and only from a
+  # run whose report says `coverage_complete: true`. This job measures either way.
   eval-scan:
-    # a release PR only bumps versions; the PRs it collects already ran this
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -131,20 +164,32 @@ jobs:
 
       # Drift against the committed baseline (terraform-bad is the only target
       # with one today; see the note above on re-capturing).
+      # Exit 1 is drift: reported as a warning, not a failure (see above). Exit 2
+      # is a broken harness (bad target, missing baseline) and fails the step,
+      # since an eval that stopped measuring must not read as a quiet pass.
       - name: Detection drift vs the committed baseline
-        continue-on-error: true
-        run: pnpm eval:scan
+        run: |
+          status=0
+          node test/eval/run.ts || status=$?
+          if [ "$status" -eq 1 ]; then echo "::warning::detection drift vs the committed baseline; see the eval-scan-report artifact"
+          elif [ "$status" -ne 0 ]; then exit "$status"; fi
 
       # Accuracy against DECLARED ground truth. These fixtures carry no drift
       # baseline yet — deliberately: accuracy needs `expected.json`, not a
       # baseline, so the measurement lands before the re-capture does.
       - name: Detection accuracy vs declared ground truth (multi-provider)
-        continue-on-error: true
-        run: pnpm eval:scan -- --target fixtures/terraform-critical-multicloud
+        run: |
+          status=0
+          node test/eval/run.ts --target fixtures/terraform-critical-multicloud || status=$?
+          if [ "$status" -eq 1 ]; then echo "::warning::multi-provider accuracy drift; see the eval-scan-report artifact"
+          elif [ "$status" -ne 0 ]; then exit "$status"; fi
 
       - name: Cross-scanner dedup vs declared ground truth
-        continue-on-error: true
-        run: pnpm eval:scan -- --target fixtures/terraform-dedup
+        run: |
+          status=0
+          node test/eval/run.ts --target fixtures/terraform-dedup || status=$?
+          if [ "$status" -eq 1 ]; then echo "::warning::cross-scanner dedup drift; see the eval-scan-report artifact"
+          elif [ "$status" -ne 0 ]; then exit "$status"; fi
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()

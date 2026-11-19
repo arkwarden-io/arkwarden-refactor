@@ -133,11 +133,16 @@ export function renderDeltaSummary(input: {
     `| ${delta.introduced.length} | ${delta.resolved.length} | ${delta.unchanged.length} | ${gate} |`,
   ];
   if (!verdict.pass) {
+    // one finding can fail both halves, so the total is `blocking`, not their sum
     const why = [
-      verdict.gating ? `${verdict.gating} introduced high/critical finding(s)` : "",
+      verdict.gating ? `${verdict.gating} high/critical` : "",
       verdict.required ? `${verdict.required} on a required control` : "",
     ].filter(Boolean);
-    lines.push("", `The gate fails on ${why.join(" and ")}.`);
+    const n = verdict.blocking;
+    lines.push(
+      "",
+      `The gate fails on ${n} introduced finding${n === 1 ? "" : "s"}: ${why.join(", ")}.`,
+    );
   }
   const renames = renderUndeclaredRenames(undeclaredRenames(delta.introduced), cell);
   if (renames) lines.push("", renames);

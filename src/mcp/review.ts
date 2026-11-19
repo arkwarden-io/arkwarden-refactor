@@ -1112,6 +1112,7 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
             ? (c) =>
                 `${server}/${ctx.repo.owner}/${ctx.repo.name}/blob/${commit}/${c.path.split("/").map(encodeURIComponent).join("/")}${c.line && c.side !== "LEFT" ? `#L${c.line}` : ""}`
             : undefined,
+          (c) => findingSeverity.get(c),
         );
         body = body ? body + note : note.replace(/^\n\n/, "");
       }

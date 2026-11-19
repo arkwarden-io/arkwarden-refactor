@@ -297,6 +297,77 @@ locals {
     ]);
   });
 
+  it("reads a literal followed by a block comment or the braces it closes", () => {
+    const hcl = `locals {
+  password = "Pr0d-Db-9fK2!xQz" /* rotate me */
+  token    = "Pr0d-T0ken-9fK2" // rotate
+  creds    = { api_key = "k-9fK2xQz" } /* inline */
+}
+resource "aws_db_instance" "x" {
+  nested { auth_token = "Pr0d-Auth-9fK2" }
+  master_password = "Pr0d-Db-9fK2!xQz" }
+resource "aws_db_instance" "y" {
+  password = "Pr0d-Db-9fK2!xQz" + "x"
+}`;
+    expect(at(hcl)).toEqual([
+      "password:2",
+      "token:3",
+      "api_key:4",
+      "auth_token:7",
+      "master_password:8",
+    ]);
+  });
+
+  it("reads the value a secret store resource writes, whatever its argument is called", () => {
+    const hcl = `resource "aws_secretsmanager_secret_version" "a" {
+  secret_id     = aws_secretsmanager_secret.a.id
+  secret_string = "Pr0d-Db-9fK2!xQz"
+}
+resource "google_secret_manager_secret_version" "g" {
+  secret_data = "Pr0d-Db-9fK2!xQz"
+}
+resource "azurerm_key_vault_secret" "k" { name = "db", value = "Pr0d-Db-9fK2!xQz" }
+resource "github_actions_secret" "gh" {
+  plaintext_value = "Pr0d-Db-9fK2!xQz"
+}
+resource "aws_ssm_parameter" "p" {
+  value = "not-a-secret-store-value-by-type"
+}
+resource "aws_secretsmanager_secret_version" "j" {
+  secret_string = jsonencode({ password = "Pr0d-Db-9fK2!xQz" })
+}`;
+    expect(at(hcl)).toEqual([
+      "secret_string:3",
+      "secret_data:6",
+      "value:8",
+      "plaintext_value:10",
+      "password:16",
+    ]);
+  });
+
+  it("reads no heredoc opener or pair out of a trailing comment", () => {
+    const hcl = `locals {
+  password = "Pr0d-Db-9fK2!xQz" # see <<EOF
+}
+resource "aws_db_instance" "x" { # password = "In-A-Comment-9fK2"
+  tags = { Name = "x" } # password = "In-A-Comment-9fK2"
+  password = "An0ther-S3cret"
+}`;
+    expect(at(hcl)).toEqual(["password:2", "password:6"]);
+  });
+
+  it("reads a quoted key of any characters by its last word", () => {
+    const hcl = `resource "azurerm_linux_web_app" "app" {
+  app_settings = {
+    "spring.datasource.password" = "Pr0d-Db-9fK2!xQz"
+    "DB_PASSWORD"                = "Pr0d-Db-9fK2!xQz"
+    "spring.datasource.url"      = "jdbc:postgresql://db/app"
+  }
+  site_config { app_settings = { "logging:api:key" = "Pr0d-K3y" } }
+}`;
+    expect(at(hcl)).toEqual(["spring.datasource.password:3", "DB_PASSWORD:4", "logging:api:key:7"]);
+  });
+
   it("reads an SSM path of two or more segments as a pointer, and nothing else that starts with `/`", () => {
     // an AWS secret access key is 40 base64 characters and can start with `/`
     const awsKey = "/wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE";
@@ -367,6 +438,16 @@ app_settings = {
     ).toEqual([
       "db_password:2:tfvars input envs/prod.tfvars",
       "STRIPE_API_KEY:7:tfvars input envs/prod.tfvars",
+    ]);
+  });
+
+  it("reads a `.tfvars.json` file as JSON pairs, minified or not, with the same skips", () => {
+    const json = `{"region":"eu-west-1","db_password":"hunter2-prod","api_token":"test",
+  "app_settings": { "STRIPE_API_KEY": "stripe-n0t-a-real-k3y", "db_secret": "arn:aws:ssm:x" },
+  "note": "password: \\"not a key\\""}`;
+    expect(findTfvarsSecrets(json, "prod.tfvars.json").map((h) => `${h.name}:${h.line}`)).toEqual([
+      "db_password:1",
+      "STRIPE_API_KEY:2",
     ]);
   });
 });

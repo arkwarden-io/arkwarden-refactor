@@ -1,6 +1,9 @@
+import { once } from "node:events";
+import { connect } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type GateServerHandle, startGateServer } from "#app/agents/gateServer";
 import type { AgentRunContext, PostRunIssues } from "#app/agents/shared";
+import { log } from "#app/utils/cli";
 
 const collectPostRunIssuesMock = vi.fn();
 const shouldRunReflectionMock = vi.fn();
@@ -207,6 +210,90 @@ describe("gate decisions", () => {
     const res = await gateFetch(server);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ block: false });
+  });
+});
+
+describe("decision not delivered (client closed the connection early)", () => {
+  /**
+   * The Stop hook's curl gives up after 30s and falls back to `{"block":false}`.
+   * When it gives up while the server is still collecting gate state, the
+   * decision the server then sends never reaches the hook — so the state that
+   * decision implies (retry consumed, reflection latched) must not be
+   * committed. Drive exactly that: hold the collection open, drop the client
+   * socket, let the server answer into the closed connection, then ask again.
+   */
+  async function abandonMidDecision(server: GateServerHandle): Promise<void> {
+    let release: () => void = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const next = collectPostRunIssuesMock.getMockImplementation();
+    collectPostRunIssuesMock.mockImplementationOnce(async (ctx: unknown, opts: unknown) => {
+      // hold the decision until the client has hung up, then decide with
+      // whatever the test's regular mock would have returned
+      await pending;
+      return next?.(ctx, opts);
+    });
+
+    const { port } = new URL(server.url);
+    const socket = connect(Number(port), "127.0.0.1");
+    await once(socket, "connect");
+    socket.write(
+      `GET /gates HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${server.token}\r\n\r\n`,
+    );
+    await vi.waitFor(() => expect(collectPostRunIssuesMock).toHaveBeenCalled());
+    socket.destroy();
+    await once(socket, "close");
+    // let the server observe the hang-up before it answers
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    // let the handler finish writing into the dead connection
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  it("does not latch the reflection one-shot when its nudge was never delivered", async () => {
+    shouldRunReflectionMock.mockReturnValue(true);
+    const ctx = makeCtx({ learningsFilePath: "/tmp/learnings.md", selectedMode: "Remediate" });
+    ctx.toolState.output = "the real task result";
+    const server = await startServer(ctx);
+
+    await abandonMidDecision(server);
+
+    // the reflection turn survives: the next stop still gets it
+    const retry = await gateFetch(server);
+    expect(await retry.json()).toEqual({
+      block: true,
+      reason: "reflection prompt for /tmp/learnings.md",
+    });
+    const after = await gateFetch(server);
+    expect(await after.json()).toEqual({ block: false });
+    expect(ctx.toolState.output).toBe("the real task result");
+  });
+
+  it("does not consume a retry when the block decision was never delivered", async () => {
+    collectPostRunIssuesMock.mockResolvedValue(dirtyIssues);
+    const server = await startServer(makeCtx());
+
+    await abandonMidDecision(server);
+
+    // all MAX_POST_RUN_RETRIES blocks are still available afterwards
+    for (let i = 0; i < 3; i++) {
+      const res = await gateFetch(server);
+      expect(await res.json()).toMatchObject({ block: true });
+    }
+    const exhausted = await gateFetch(server);
+    expect(await exhausted.json()).toEqual({ block: false });
+  });
+
+  it("logs that the decision was not delivered", async () => {
+    collectPostRunIssuesMock.mockResolvedValue(dirtyIssues);
+    const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+    const server = await startServer(makeCtx());
+
+    await abandonMidDecision(server);
+
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("was not delivered"));
+    warning.mockRestore();
   });
 });
 

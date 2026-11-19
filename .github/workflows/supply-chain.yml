@@ -28,14 +28,9 @@ name: Supply chain
 # LICENSING: Trivy is Apache-2.0, internal CI only, never bundled into what we ship.
 
 on:
-  # the PR gate can only change when the lockfile does (it fails on a package
-  # the branch ADDS); the backlog is the daily inventory's job
+  # every pull request starts this workflow, so the PR gate can be a required
+  # check; the `changes` job decides whether the gate itself runs
   pull_request:
-    paths:
-      - "pnpm-lock.yaml"
-      - "package.json"
-      - "scripts/dep-cve-gate.ts"
-      - ".github/workflows/supply-chain.yml"
   schedule:
     # 07:15 UTC daily. Offset from the top of the hour on purpose: Actions
     # schedules queue hardest at :00, and this job has no deadline.
@@ -59,9 +54,37 @@ env:
   TRIVY_VERSION: v0.74.0
 
 jobs:
+  # The PR gate can only change when the lockfile does (it fails on a package
+  # the branch ADDS); the backlog is the daily inventory's job. Decided
+  # in-workflow rather than by a `paths:` filter, because a workflow a filter
+  # never starts leaves a required check "Expected" forever; a job skipped by
+  # its `if:` passes one. If this job fails, the gate runs anyway.
+  changes:
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR's merge commit and its base parent
+          persist-credentials: false
+      - id: diff
+        run: |
+          relevant=true
+          if git diff --quiet HEAD^1 HEAD -- \
+            ':(glob)pnpm-lock.yaml' \
+            ':(glob)package.json' \
+            ':(glob)scripts/dep-cve-gate.ts' \
+            ':(glob).github/workflows/supply-chain.yml'
+          then relevant=false; fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
   pr-gate:
     name: No new vulnerable dependencies
-    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.changes.result == 'failure' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -96,6 +119,13 @@ jobs:
       # The lockfile ALONE, on each side. Scanning the whole worktree would make
       # the diff sensitive to every other file the PR touches; the question here
       # is only "what does the dependency graph now contain".
+      #
+      # --include-dev-deps is load-bearing. The Action ships as a bundle, so
+      # package.json declares EVERY dependency as a devDependency, and Trivy's
+      # default drops pnpm dev dependencies — without the flag it parses zero
+      # packages and every scan comes back clean. --list-all-pkgs puts the
+      # parsed packages in the report so dep-cve-gate.ts can refuse a scan that
+      # saw none, rather than ever going blind silently again.
       - name: Scan the merge base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -106,6 +136,7 @@ jobs:
           # no merge and no checkout, so this cannot disturb the working tree.
           git show "${BASE_SHA}:pnpm-lock.yaml" > /tmp/dep-base/pnpm-lock.yaml
           trivy fs /tmp/dep-base --scanners vuln --format json \
+            --include-dev-deps --list-all-pkgs \
             --skip-db-update --exit-code 0 --output /tmp/base.json
 
       - name: Scan this branch
@@ -114,6 +145,7 @@ jobs:
           mkdir -p /tmp/dep-head
           cp pnpm-lock.yaml /tmp/dep-head/pnpm-lock.yaml
           trivy fs /tmp/dep-head --scanners vuln --format json \
+            --include-dev-deps --list-all-pkgs \
             --skip-db-update --exit-code 0 --output /tmp/head.json
 
       # Fails only on a gating-severity vulnerability this branch introduces
@@ -154,13 +186,27 @@ jobs:
       # to be flipped: gating belongs to pr-gate above, which can name the
       # commit that introduced a finding. Failing a scheduled run instead
       # produces a red main that no single PR owns.
+      #
+      # One JSON scan, rendered twice with `trivy convert`, so the zero-package
+      # guard below judges the exact data the summary and SARIF are built from.
+      # --include-dev-deps: see the pr-gate job — without it Trivy parses zero
+      # packages from this repo's all-devDependencies lockfile.
       - name: Trivy lockfile scan
         run: |
           set -euo pipefail
           trivy fs . --scanners vuln \
             --skip-dirs 'node_modules,.temp,dist,fixtures,test/fixtures/vendor' \
-            --severity HIGH,CRITICAL \
-            --format table --exit-code 0 --output /tmp/inventory.txt
+            --include-dev-deps --list-all-pkgs \
+            --format json --exit-code 0 --output /tmp/inventory.json
+          # A scan that parsed no packages reports "clean" — fail it instead.
+          packages="$(jq '[.Results[]?.Packages[]?] | length' /tmp/inventory.json)"
+          if [[ "$packages" -eq 0 ]]; then
+            echo "::error::Trivy parsed zero packages from the lockfile; the inventory would be blind"
+            exit 1
+          fi
+          echo "Trivy parsed $packages packages"
+          trivy convert --format table --severity HIGH,CRITICAL \
+            --output /tmp/inventory.txt /tmp/inventory.json
           {
             echo "## Dependency CVE inventory (HIGH/CRITICAL)"
             echo
@@ -173,10 +219,7 @@ jobs:
       # SARIF alongside the summary so findings land in the Security tab and
       # accumulate history rather than scrolling out of a job log.
       - name: Trivy lockfile scan (SARIF)
-        run: |
-          trivy fs . --scanners vuln \
-            --skip-dirs 'node_modules,.temp,dist,fixtures,test/fixtures/vendor' \
-            --format sarif --exit-code 0 --output trivy.sarif
+        run: trivy convert --format sarif --output trivy.sarif /tmp/inventory.json
       - name: Upload SARIF
         if: always() && hashFiles('trivy.sarif') != ''
         continue-on-error: true # don't fail the job if code scanning (GHAS) is off

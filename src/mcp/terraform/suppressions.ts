@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { parse as parseYaml } from "yaml";
 import { CONFIG_FILE, CONFIG_FILE_JSON } from "#app/brand";
-import { parseBlocks } from "#app/mcp/terraform/hcl";
+import { blockAddress, parseBlocks } from "#app/mcp/terraform/hcl";
 import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import {
   type Concern,
@@ -503,9 +503,8 @@ export function resourceAddressAt(content: string, line: number | null): string 
   let best: { address: string; span: number } | null = null;
   for (const block of parseBlocks(content, ["resource", "data"])) {
     if (line < block.line || line > block.endLine) continue;
-    const [type, name] = block.labels;
-    if (!type || !name) continue;
-    const address = block.keyword === "data" ? `data.${type}.${name}` : `${type}.${name}`;
+    const address = blockAddress(block);
+    if (!address) continue;
     const span = block.endLine - block.line;
     if (!best || span < best.span) best = { address, span };
   }

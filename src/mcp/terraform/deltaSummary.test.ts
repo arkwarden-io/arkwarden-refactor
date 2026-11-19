@@ -150,7 +150,7 @@ describe("renderDeltaSummary", () => {
     expect(md).toContain("## Review");
     expect(md).toContain("> why");
     expect(md).toContain("| 2 | 1 | 0 | ❌ fail |");
-    expect(md).toContain("The gate fails on 2 introduced high/critical finding(s).");
+    expect(md).toContain("The gate fails on 2 introduced findings: 2 high/critical.");
     expect(md).toContain("| high | `trivy:AVD-AWS-0088` | `main.tf:3` | `aws_s3_bucket.b` |");
     expect(md).toContain("possibly pre-existing");
   });
@@ -243,7 +243,7 @@ describe("renderDeltaSummary", () => {
         "| ---: | ---: | ---: | --- |",
         "| 2 | 1 | 0 | ❌ fail |",
         "",
-        "The gate fails on 1 introduced high/critical finding(s) and 1 on a required control.",
+        "The gate fails on 1 introduced finding: 1 high/critical, 1 on a required control.",
         "",
         "**1 resource looks renamed without a `moved` block:** `aws_iam_role.old` → `aws_iam_role.new` (1 finding). " +
           "Without one, `terraform apply` destroys the old resource and creates the new one, " +
@@ -270,7 +270,9 @@ describe("renderDeltaSummary", () => {
       verdict: deltaVerdict(d, [ENCRYPTION]),
       heading: "R",
     });
-    expect(md).toContain("| ❌ fail |\n\nThe gate fails on 1 on a required control.\n");
+    expect(md).toContain(
+      "| ❌ fail |\n\nThe gate fails on 1 introduced finding: 1 on a required control.\n",
+    );
   });
 
   it("collapses pipes in a cell to one space, trims it, and shows an emptied cell as a dash", () => {

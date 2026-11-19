@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mapWithConcurrency, mapWithConcurrencySettled } from "#app/utils/concurrency";
 
 /** Resolve after `ms`, recording peak overlap through the shared counter. */
@@ -49,12 +49,20 @@ describe("mapWithConcurrency", () => {
   it("does not stall behind one slow item — the fast ones keep flowing", async () => {
     // A chunked implementation would idle two of three workers while the 60ms item
     // ran. With a shared cursor, the nine fast items finish alongside it.
-    const t = tracker();
-    const started = Date.now();
-    await mapWithConcurrency([60, 5, 5, 5, 5, 5, 5, 5, 5, 5], 3, (ms) => t.run(ms, ms));
-    // Serial would be 105ms; three chunks of the above would be ~70ms+. The shared
-    // cursor lands near the slowest single item.
-    expect(Date.now() - started).toBeLessThan(105);
+    // On fake timers, so a loaded runner cannot stretch the clock it is judged by.
+    vi.useFakeTimers();
+    try {
+      const t = tracker();
+      const started = Date.now();
+      const done = mapWithConcurrency([60, 5, 5, 5, 5, 5, 5, 5, 5, 5], 3, (ms) => t.run(ms, ms));
+      await vi.runAllTimersAsync();
+      await done;
+      // Serial would be 105ms; chunks of three would be 75ms. The shared cursor
+      // finishes the nine fast items alongside the slow one, in exactly its 60ms.
+      expect(Date.now() - started).toBe(60);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("handles an empty list without spawning a worker", async () => {

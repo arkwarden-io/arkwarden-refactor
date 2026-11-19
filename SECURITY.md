@@ -69,19 +69,56 @@ that is worth reporting too.
 
 ## Supported versions and support period
 
-Security fixes target the default branch (`main`). Pin the action to a commit
-SHA in production (see [`CONTRIBUTING.md`](CONTRIBUTING.md)).
+Releases are cut from `main` by the release workflow. Each one is a `vX.Y.Z`
+tag with a GitHub Release (the signed SBOM attached), the same version published
+to npm as `infraweaver`, and two float tags moved onto it: `vX` and `vX.Y`.
+Workflows normally pin the minor float, `@v0.3` — before 1.0 a breaking change
+bumps the minor, so `@v0` would carry a workflow across one. The
+[README](README.md#versioning-and-pinning) sets out the pinning trade-offs.
 
+- **Supported: the latest minor line.** Security fixes land on `main` and ship
+  in the next patch release of the current minor line, which moves `v0` and that
+  line's `v0.N` float to it. There are no release branches and no backports: a
+  minor line stops receiving fixes once the next one is released, and a pin to
+  an older float, an exact tag or a commit SHA receives nothing until it is moved
+  up. Breaking changes between minor lines are listed in
+  [`CHANGELOG.md`](CHANGELOG.md).
 - **Support period: 5 years.** Infrastructure tooling sits in CI pipelines for
   years, so we do not claim a shorter expected use time than that.
-- **Security fixes land on `main` and stay in history.** Every commit is
-  permanently retrievable by SHA, and `pnpm sbom` reproduces a signed CycloneDX
-  inventory for any commit — so "available" means verifiable, not just present.
+- **Security updates stay available.** Each security update remains available
+  for at least 10 years after it is issued, or for the rest of the support
+  period if that is longer. Its release tag, GitHub Release and npm version are
+  not deleted or unpublished within that window, and its commit stays
+  retrievable by SHA.
 
 The version identity that matters is the `package.json` version, which CI enforces
-is equal to `metadata.component.version` inside the SBOM. Consumers track `main`,
-so **a branch name is not a version identifier** for audit or regulatory
-purposes — cite the `package.json` version together with the commit SHA.
+is equal to `metadata.component.version` inside the SBOM. A float tag moves with
+every release and `main` with every merge, so **neither a float tag nor a branch
+name is a version identifier** for audit or regulatory purposes — cite the
+`package.json` version together with the commit SHA.
+
+### What the SBOM covers
+
+Each release carries `infraweaver.cdx.json`, a CycloneDX SBOM with a detached
+Ed25519 signature; `pnpm sbom` regenerates the same document for any commit.
+It is built from `pnpm-lock.yaml` and lists **every npm package locked there**
+— name, version, purl and the registry's integrity hash. The published action
+bundles its runtime dependencies into `dist/`, so they are all in that list,
+alongside the development and build tooling (test runner, linter, bundler) that
+never ships. The SBOM does not say which entries are bundled and which are
+build-only, and it carries no dependency graph. Packages resolved from git or a
+local link rather than a registry version are left out.
+
+It does **not** inventory anything the lockfile does not pin:
+
+- the scanners a run executes — `terraform`, `tflint`, `trivy`, `checkov` and
+  the rest — whether installed by the workflow, the runner or the Docker image;
+- the agent CLIs' contents. Claude Code and opencode appear as the npm packages
+  the lockfile pins, but what those packages contain, such as Claude Code's
+  prebuilt native binary, is not broken down;
+- the Docker image's base (`ubuntu:24.04`) and its OS packages, the GitHub
+  runner image, or the Node.js runtime the action runs on;
+- Terraform providers and modules fetched while scanning a repository.
 
 ## Regulatory reporting
 

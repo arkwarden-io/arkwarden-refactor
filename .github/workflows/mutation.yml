@@ -25,6 +25,21 @@ name: Mutation tests
 # Measured with the same separator fix (Windows, 2026-09-23): 73.46% over 3161
 # mutants in the 13 `mutate` modules (58 of them with no covering test).
 # `thresholds.break` is 72 from that run; confirm it against the first CI run.
+#
+# Size and time (first scheduled CI run, 2026-10-05): the `mutate` list has
+# since grown to 26 modules, 7511 mutants (7421 tested once static ones are
+# ignored). On ubuntu-latest that run tested ~107 mutants a minute after a
+# 2-minute dry run and was at 87% when the old 60-minute timeout cancelled it,
+# so a full run is ~75 minutes end to end. `timeout-minutes` is 120 to leave
+# headroom for a slower runner; raise it (or shard `mutate` across matrix
+# jobs) when the list grows again, rather than letting the job time out with
+# no report. One job, not shards: every shard pays install + dry run again,
+# and `thresholds.break` is meant to judge the whole surface, not each slice.
+#
+# That run also failed to publish its step summary (1122k over GitHub's 1 MiB
+# limit) and logged killed mutants' assertions as `##[error]` annotations.
+# Both came from Vitest's `github-actions` reporter running once per mutant;
+# vitest.stryker.config.ts now pins `reporters` to keep it out.
 
 on:
   schedule:
@@ -44,7 +59,7 @@ concurrency:
 jobs:
   mutation:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,29 +81,8 @@ jobs:
 
       # Surface the score in the run summary so a regression is visible without
       # opening logs. Runs even when the break threshold failed the step above.
+      # The script caps its output at 64 KiB (GitHub rejects a step summary
+      # over 1 MiB outright) and says so when it leaves modules out.
       - name: Mutation score summary
         if: always()
-        run: |
-          set -euo pipefail
-          report=reports/mutation/mutation.json
-          if [ -f "$report" ]; then
-            node -e '
-              const r = require("./reports/mutation/mutation.json");
-              const t = { killed: 0, timeout: 0, survived: 0, nocov: 0 };
-              for (const f of Object.values(r.files ?? {}))
-                for (const m of f.mutants ?? []) {
-                  if (m.status === "Killed") t.killed++;
-                  else if (m.status === "Timeout") t.timeout++;
-                  else if (m.status === "Survived") t.survived++;
-                  else if (m.status === "NoCoverage") t.nocov++;
-                }
-              const detected = t.killed + t.timeout;
-              const undetected = t.survived + t.nocov;
-              const score = detected + undetected ? ((100 * detected) / (detected + undetected)).toFixed(2) : "n/a";
-              console.log(`## Mutation score: ${score}%`);
-              console.log("");
-              console.log(`- killed: ${t.killed} · timeout: ${t.timeout} · survived: ${t.survived} · no coverage: ${t.nocov}`);
-            ' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "No mutation report produced (run failed before reporting)." >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: node scripts/mutation-summary.ts reports/mutation/mutation.json >> "$GITHUB_STEP_SUMMARY"

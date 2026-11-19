@@ -23,8 +23,8 @@
  * report says so in `coverage_complete`, and a caller that publishes anyway is
  * publishing a number the artefact itself declares incomplete.
  *
- * Nothing here decides whether to PUBLISH. It produces the measurement; whether
- * accuracy numbers go public or the eval stays trend-only is an owner call.
+ * Nothing here publishes. It produces the measurement; the published figures in
+ * ASSURANCE_CASE.md §6 are copied by hand from a run with `coverage_complete: true`.
  */
 
 import { canonicalClassOf } from "#app/mcp/terraform/taxonomy";

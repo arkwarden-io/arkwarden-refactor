@@ -12,9 +12,11 @@
  * WHAT IS READ. Every `name = "…"` line inside a `resource`, `data`,
  * `provider`, `module` or `locals` block, at any depth, so
  * `environment { variables = { auth = "…" } }` and `jsonencode({ … })` objects
- * are reached; the `backend` and `cloud` blocks of a `terraform` block; the
- * `default` of a `variable` whose name is a secret's; and
- * every assignment in a `.tfvars` file, which is where a value kept out of the
+ * are reached, as are blocks and objects written on one line; the value a
+ * secret store resource writes (`secret_string`, `secret_data`, a Key Vault
+ * secret's `value`, …) whatever its name; the `backend` and `cloud` blocks of a
+ * `terraform` block; the `default` of a `variable` whose name is a secret's; and
+ * every assignment in a `.tfvars` file (`"key": "string"` pairs in a `.tfvars.json` one), which is where a value kept out of the
  * `.tf` source usually lands instead. Not read: comments, heredoc bodies, a
  * name/value pair split across two keys (`[{ name = "PASSWORD", value = "…" }]`),
  * and a value that starts on a later line than its name.
@@ -35,7 +37,7 @@
  * that the value reaches state. This one says it is in git.
  */
 
-import { isStringLiteral, skipNonCode, stripTrailingComment } from "#app/mcp/terraform/hcl";
+import { isStringLiteral, skipNonCode } from "#app/mcp/terraform/hcl";
 import { HARDCODED_SECRET_ARGUMENT, NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
@@ -73,7 +75,7 @@ function words(name: string): string[] {
   return name
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .toLowerCase()
-    .split(/[_-]+/)
+    .split(/[^a-z0-9]+/)
     .filter(Boolean);
 }
 
@@ -89,6 +91,21 @@ export function isSecretName(name: string): boolean {
   // `secret` alone is the NAME of a Secret Manager secret (`secret_key_ref { secret = … }`)
   if (last === "secret" && w.length === 1) return false;
   return SECRET_WORDS.has(last);
+}
+
+/** The argument of a resource that writes a secret's value into a secret store, by resource type. */
+const SECRET_STORE_VALUES: Readonly<Record<string, string>> = {
+  aws_secretsmanager_secret_version: "secret_string",
+  google_secret_manager_secret_version: "secret_data",
+  azurerm_key_vault_secret: "value",
+  github_actions_secret: "plaintext_value",
+  github_dependabot_secret: "plaintext_value",
+};
+
+/** True when `name` in `holder` holds a secret: by its name, or as a secret store's value. */
+function holdsSecret(holder: string, name: string): boolean {
+  const type = /^resource\s+"([^"]+)"/.exec(holder)?.[1];
+  return isSecretName(name) || (type !== undefined && SECRET_STORE_VALUES[type] === name);
 }
 
 /** A literal that says it is not a real value: empty, masked, or `<…>`. */
@@ -154,16 +171,20 @@ export interface HardcodedSecret {
 
 /** a top-level block header, `resource "aws_db_instance" "db" {`, and whatever follows its `{` */
 const HEADER = /^(resource|data|provider|module|locals|variable|output|terraform)\b([^{]*)\{(.*)$/;
-/** `name = value`, the name bare or quoted */
-const ASSIGNMENT = /^\s*(?:"([A-Za-z_][\w-]*)"|([A-Za-z_][\w-]*))\s*=(?!=)\s*(.*)$/;
+/** `name = value`, the name bare or quoted (`"spring.datasource.password" = …`) */
+const ASSIGNMENT = /^\s*(?:"([^"\\]+)"|([A-Za-z_][\w-]*))\s*=(?!=)\s*(.*)$/;
 const HEREDOC = /<<-?([A-Za-z_]\w*)\s*$/;
 /** a `key = "string"` pair inside a one-line object */
-const INLINE_PAIR = /(?:"([A-Za-z_][\w-]*)"|\b([A-Za-z_][\w-]*))\s*=(?!=)\s*("(?:[^"\\]|\\.)*")/g;
+const INLINE_PAIR = /(?:"([^"\\]+)"|\b([A-Za-z_][\w-]*))\s*=(?!=)\s*("(?:[^"\\]|\\.)*")/g;
 
+/** True when `raw`, comments already blanked, is a string literal followed by nothing but closers: `"x"`, `"x",`, `"x" } }`. */
 function literalValue(name: string, raw: string): boolean {
-  const value = stripTrailingComment(raw).replace(/,$/, "").trim();
-  if (!isStringLiteral(value)) return false;
-  const inner = value.slice(1, -1);
+  const value = raw.trim();
+  const span = value.startsWith('"') ? skipNonCode(value, 0) : null;
+  if (!span || !/^[\s,})\]]*$/.test(value.slice(span.end + 1))) return false;
+  const literal = value.slice(0, span.end + 1);
+  if (!isStringLiteral(literal)) return false;
+  const inner = literal.slice(1, -1);
   if (isPlaceholder(inner) || isSecretReference(inner) || isKeyFilePath(name, inner)) return false;
   // an `auth` setting's mode, not its credential: `iam_auth = "DISABLED"`, `auth = "NONE"`
   return !(words(name).at(-1) === "auth" && /^[A-Z]+(?:_[A-Z]+)*$/.test(inner));
@@ -183,6 +204,22 @@ function opensBlockComment(line: string): boolean {
     i = span.end;
   }
   return false;
+}
+
+/** `line` with its comments blanked to spaces; strings and heredoc openers kept, length unchanged. */
+function codeOnly(line: string): string {
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    const span = skipNonCode(line, i);
+    if (!span) {
+      out += line[i];
+      continue;
+    }
+    const piece = line.slice(i, span.end + 1);
+    out += line[i] === "#" || line[i] === "/" ? " ".repeat(piece.length) : piece;
+    i = span.end;
+  }
+  return out;
 }
 
 /** How far `text` moves the brace depth, strings and comments aside. */
@@ -229,12 +266,27 @@ export function findHardcodedSecrets(hcl: string): HardcodedSecret[] {
   return findInLines(hcl, null);
 }
 
+/** a `"key": "string"` pair in JSON */
+const JSON_PAIR = /"([^"\\]+)"\s*:\s*("(?:[^"\\]|\\.)*")/g;
+
 /**
- * Every secret-named literal in a `.tfvars` file. A tfvars file is nothing but
- * assignments, so every one is read, at any depth, under the file's own name.
+ * Every secret-named literal in a `.tfvars` or `.tfvars.json` file. A var-file
+ * is nothing but assignments, so every one is read, at any depth, under the
+ * file's own name; in JSON, every `"key": "string"` pair.
  */
-export function findTfvarsSecrets(hcl: string, path: string): HardcodedSecret[] {
-  return findInLines(hcl, `tfvars input ${path}`);
+export function findTfvarsSecrets(text: string, path: string): HardcodedSecret[] {
+  const holder = `tfvars input ${path}`;
+  if (!path.endsWith(".json")) return findInLines(text, holder);
+  return text
+    .split("\n")
+    .flatMap((line, i) =>
+      [...line.matchAll(JSON_PAIR)]
+        .filter(
+          ([, key, value]) =>
+            isSecretName(key as string) && literalValue(key as string, value as string),
+        )
+        .map(([, key]) => ({ name: key as string, holder, line: i + 1 })),
+    );
 }
 
 /** `fileHolder` set: the whole file is one holder (a tfvars file), with no blocks. */
@@ -248,7 +300,7 @@ function findInLines(hcl: string, fileHolder: string | null): HardcodedSecret[] 
   let credentials: { depth: number; holder: string } | null = null;
   /** `name = value`: the value itself, or the pairs of a one-line object in it */
   const readAssignment = (name: string, value: string, at: string, line: number) => {
-    if (isSecretName(name) && literalValue(name, value)) {
+    if (holdsSecret(at, name) && literalValue(name, value)) {
       out.push({ name, holder: at, line });
       return;
     }
@@ -290,7 +342,9 @@ function findInLines(hcl: string, fileHolder: string | null): HardcodedSecret[] 
     if (trimmed.startsWith("#") || trimmed.startsWith("//")) continue;
     // a comment opened mid-line hides the lines after it; this line's code still counts
     if (opensBlockComment(line)) inComment = true;
-    const header = fileHolder === null ? HEADER.exec(line) : null;
+    // every read below is of the code alone: a comment's `<<EOF` or `password = "…"` is not code
+    const code = codeOnly(line);
+    const header = fileHolder === null ? HEADER.exec(code) : null;
     if (header) {
       holder = `${header[1]}${(header[2] as string).trimEnd() ? ` ${(header[2] as string).trim()}` : ""}`;
       // a block written on one line, `resource "a" "b" { password = "…" }`, carries its body
@@ -307,7 +361,7 @@ function findInLines(hcl: string, fileHolder: string | null): HardcodedSecret[] 
           const isVariable = holder.startsWith("variable ");
           if (isVariable && key !== "default") continue;
           const name = isVariable ? variableName(holder) : key;
-          if (isSecretName(name) && literalValue(name, pair[3] as string)) {
+          if (holdsSecret(holder, name) && literalValue(name, pair[3] as string)) {
             out.push({ name, holder, line: i + 1 });
           }
         }
@@ -319,22 +373,28 @@ function findInLines(hcl: string, fileHolder: string | null): HardcodedSecret[] 
       holder = null;
       continue;
     }
-    const opens = HEREDOC.exec(line);
+    const opens = HEREDOC.exec(code);
     if (opens) heredoc = opens[1] as string;
     if (holder === null || opens) continue;
     if (holder === "terraform") {
       const depth = terraformDepth;
-      terraformDepth += braceDelta(line);
-      if (credentials === null) credentials = openCredentials(line, depth, i + 1);
+      terraformDepth += braceDelta(code);
+      if (credentials === null) credentials = openCredentials(code, depth, i + 1);
       else {
-        const m = ASSIGNMENT.exec(line);
+        const m = ASSIGNMENT.exec(code);
         if (m) readAssignment((m[1] ?? m[2]) as string, m[3] as string, credentials.holder, i + 1);
       }
       if (credentials !== null && terraformDepth <= credentials.depth) credentials = null;
       continue;
     }
-    const m = ASSIGNMENT.exec(line);
-    if (!m) continue;
+    const m = ASSIGNMENT.exec(code);
+    if (!m) {
+      // a nested block written on one line, `nested { auth_token = "…" }`, carries its body
+      if (!holder.startsWith("variable ") && !holder.startsWith("output ")) {
+        readPairs(code, holder, i + 1);
+      }
+      continue;
+    }
     const name = (m[1] ?? m[2]) as string;
     const value = m[3] as string;
     if (holder.startsWith("variable ")) {

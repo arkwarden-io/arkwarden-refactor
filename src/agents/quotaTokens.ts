@@ -1,16 +1,12 @@
 /**
- * What one run's token usage counts against its token quota.
+ * What one run's token usage is charged to its token quota as.
  *
- * Every turn re-reads the whole conversation from the prompt cache, so on a
- * long-context run cache reads are almost all of the volume: a Remediate run on
- * a 68 KB `main.tf` reached 8.5M tokens in four minutes of ordinary progress,
- * ~95% of it cache reads. Counted 1:1, the quota stopped legitimate work long
- * before it could stop a runaway. A cache read is billed at a tenth of an input
- * token, so it is weighted the same here: a loop that keeps re-reading a large
- * context still reaches the ceiling, and its cost — what the quota exists to
- * bound — is measured as it is billed.
+ * The quota (`@infraweaver-io/models/tokenQuota`) owns the weighting: a cache
+ * read counts as a tenth, its price, so a long-context run that re-reads its
+ * prompt every turn is not stopped for it while a runaway loop still is. This
+ * module only maps a harness's usage onto the components the quota weighs, so
+ * the weighting lives in one place.
  */
-const CACHE_READ_WEIGHT = 0.1;
 
 export interface TokenUsage {
   input: number;
@@ -25,7 +21,17 @@ export interface TokenUsage {
   cacheWrite: number;
 }
 
-/** The pre-summed total the run's token quota observes. */
-export function quotaTokens(t: TokenUsage): number {
-  return t.input + t.output + (t.reasoning ?? 0) + t.cacheWrite + t.cacheRead * CACHE_READ_WEIGHT;
+/** The components the run's token quota observes; reasoning counts as output. */
+export function quotaComponents(t: TokenUsage): {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+} {
+  return {
+    input: t.input,
+    output: t.output + (t.reasoning ?? 0),
+    cacheRead: t.cacheRead,
+    cacheWrite: t.cacheWrite,
+  };
 }

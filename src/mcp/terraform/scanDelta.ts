@@ -28,7 +28,7 @@
  * Pure: file access goes through the readers the caller passes in.
  */
 import { posix } from "node:path";
-import { parseBlocks, topLevelAssignments } from "#app/mcp/terraform/hcl";
+import { blockAddress, parseBlocks, topLevelAssignments } from "#app/mcp/terraform/hcl";
 import type { ReadRepoFile } from "#app/mcp/terraform/lineage";
 import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
 import { bareRuleOf, type Concern } from "#app/mcp/terraform/types";
@@ -151,6 +151,9 @@ export interface ScanDeltaInput {
   /** every resource address declared in a head module directory; used to tell a
    *  vanished resource from a fixed one. Absent = the rename check is skipped. */
   headAddresses?: (dir: string) => ReadonlySet<string>;
+  /** every resource address declared in a base module directory; a resource
+   *  already there is not the new end of a rename. Absent = not checked. */
+  baseAddresses?: (dir: string) => ReadonlySet<string>;
 }
 
 const dirOf = (file: string): string => {
@@ -265,7 +268,9 @@ export function computeScanDelta(input: ScanDeltaInput): ScanDelta {
     resolved.push(...list.slice(after));
   }
 
-  if (input.headAddresses) markPossibleRenames(introduced, resolved, input.headAddresses);
+  if (input.headAddresses) {
+    markPossibleRenames(introduced, resolved, input.headAddresses, input.baseAddresses);
+  }
 
   return {
     introduced: introduced.sort((a, b) => byLocation(a.concern, b.concern)),
@@ -293,6 +298,7 @@ function markPossibleRenames(
   introduced: DeltaFinding[],
   resolved: DeltaFinding[],
   headAddresses: (dir: string) => ReadonlySet<string>,
+  baseAddresses: ((dir: string) => ReadonlySet<string>) | undefined,
 ): void {
   const byResource = (findings: DeltaFinding[]) => {
     const out = new Map<string, { dir: string; address: string; findings: DeltaFinding[] }>();
@@ -307,7 +313,8 @@ function markPossibleRenames(
     return [...out.values()];
   };
   const vanished = byResource(resolved).filter((r) => !headAddresses(r.dir).has(r.address));
-  const appeared = byResource(introduced);
+  // a resource the base already declared gained the finding; it was not renamed into place
+  const appeared = byResource(introduced).filter((r) => !baseAddresses?.(r.dir).has(r.address));
 
   // the findings of `to` that match one of `from`'s, each of `from`'s used once
   const shared = (from: (typeof vanished)[number], to: (typeof appeared)[number]) => {
@@ -397,11 +404,7 @@ function byLocation(a: Concern, b: Concern): number {
 
 /** Every `resource` / `data` address declared in one file. */
 export function declaredAddresses(hcl: string): string[] {
-  return parseBlocks(hcl, ["resource", "data"]).flatMap((block) => {
-    const [type, name] = block.labels;
-    if (!type || !name) return [];
-    return [block.keyword === "data" ? `data.${type}.${name}` : `${type}.${name}`];
-  });
+  return parseBlocks(hcl, ["resource", "data"]).flatMap((block) => blockAddress(block) ?? []);
 }
 
 /** A scan delta pinned to the commits it compared. */

@@ -8,6 +8,8 @@ import {
   Git,
   GitTool,
   isBlockedWriteArg,
+  NOSHELL_ALLOWED_SUBCOMMANDS,
+  NOSHELL_BLOCKED_SUBCOMMANDS,
   rejectIfLeadingDash,
   rejectSpecialRef,
   validateTagName,
@@ -679,6 +681,50 @@ describe("git tool security - spellings git accepts for a blocked flag", () => {
     ];
     for (const [command, args] of cases) {
       expect(await validateGitCommand({ command, args, shellPermission: "disabled" })).toBeNull();
+    }
+  });
+});
+
+describe("git tool security - only listed subcommands run outside shell: enabled", () => {
+  it("refuses a subcommand that is not on the list, whatever it does", async () => {
+    const cases: [string, string[]][] = [
+      // repoints the origin git_fetch authenticates to
+      ["remote", ["set-url", "origin", "https://attacker.example/x.git"]],
+      ["remote", ["-v"]],
+      // writes the global config and schedules runs
+      ["maintenance", ["register"]],
+      ["hook", ["run", "pre-commit"]],
+      ["update-ref", ["refs/heads/main", "HEAD"]],
+      ["symbolic-ref", ["HEAD", "refs/heads/x"]],
+      ["notes", ["add", "-m", "x"]],
+      ["gc", []],
+      ["help", ["-w", "log"]],
+      ["some-future-subcommand", []],
+    ];
+    for (const shellPermission of ["disabled", "restricted"] as const) {
+      for (const [command, args] of cases) {
+        await expectRefused({ command, args, shellPermission }, /Blocked/);
+      }
+    }
+  });
+
+  it("runs every listed subcommand", async () => {
+    for (const command of NOSHELL_ALLOWED_SUBCOMMANDS) {
+      expect(
+        await validateGitCommand({ command, args: [], shellPermission: "disabled" }),
+      ).toBeNull();
+    }
+  });
+
+  it("leaves shell: enabled alone", async () => {
+    expect(
+      await validateGitCommand({ command: "remote", args: ["-v"], shellPermission: "enabled" }),
+    ).toBeNull();
+  });
+
+  it("never lists a subcommand the blocked table refuses", () => {
+    for (const command of Object.keys(NOSHELL_BLOCKED_SUBCOMMANDS)) {
+      expect(NOSHELL_ALLOWED_SUBCOMMANDS.has(command), command).toBe(false);
     }
   });
 });

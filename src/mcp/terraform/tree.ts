@@ -184,6 +184,11 @@ export function readTfvarsTree(cwd: string, limits?: TreeReadLimits): SourceTree
   return readTree(cwd, ".tfvars", limits);
 }
 
+/** The `.tfvars.json` inputs (`.auto.tfvars.json` included), read as JSON pairs. */
+export function readTfvarsJsonTree(cwd: string, limits?: TreeReadLimits): SourceTree {
+  return readTree(cwd, ".tfvars.json", limits);
+}
+
 /** How many oversize paths a gap names before it stops listing them. A gap is a
  *  sentence in a report, not a manifest; past a handful the count carries the
  *  fact and the list only buries it. */
@@ -202,13 +207,13 @@ export function describeOversize(paths: readonly string[]): string {
 }
 
 /** how a truncated tree reads in a coverage report, in the report's own words. */
-export function describeTruncation(t: NonNullable<TreeTruncation>): string {
+export function describeTruncation(t: NonNullable<TreeTruncation>, suffix = ".tf"): string {
   switch (t.reason) {
     case "file-cap":
-      return `the workspace walk stopped at its ${t.cap}-file limit, so an unknown number of \`.tf\` files were never read — findings below cover only what was walked`;
+      return `the workspace walk stopped at its ${t.cap}-file limit, so an unknown number of \`${suffix}\` files were never read — findings below cover only what was walked`;
     case "max-depth":
-      return `the workspace walk stopped at its ${t.maxDepth}-directory depth limit, so \`.tf\` files nested deeper were never read — findings below cover only what was walked`;
+      return `the workspace walk stopped at its ${t.maxDepth}-directory depth limit, so \`${suffix}\` files nested deeper were never read — findings below cover only what was walked`;
     case "byte-budget":
-      return `the workspace read stopped at its ${Math.round(t.budget / (1024 * 1024))} MiB source limit, so an unknown number of \`.tf\` files were never read — findings below cover only what was read`;
+      return `the workspace read stopped at its ${Math.round(t.budget / (1024 * 1024))} MiB source limit, so an unknown number of \`${suffix}\` files were never read — findings below cover only what was read`;
   }
 }

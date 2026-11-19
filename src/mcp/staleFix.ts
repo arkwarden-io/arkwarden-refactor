@@ -46,6 +46,9 @@ export function groupIdFromBranch(branch: string): string | null {
   return branch.match(/^remediate\/(.+?)(?:--.+)?$/)?.[1] ?? null;
 }
 
+/** the longest base name a remediation branch carries whole. */
+const MAX_BASE_SLUG = 64;
+
 /**
  * What a remediation branch name carries after its group id: nothing when the
  * PR targets the repository default branch, `--<base>` otherwise — slugged for
@@ -62,7 +65,9 @@ export function remediationBranchSuffix(
   defaultBranch: string | undefined,
 ): string {
   if (!base || !defaultBranch || base === defaultBranch) return "";
-  const slug = base.replace(/[^A-Za-z0-9._-]+/g, "-");
+  // the slug folds the base's `/` into one ref component, and a filesystem
+  // holds a component of at most 255 bytes: a long base is cut, and hashed
+  const slug = base.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, MAX_BASE_SLUG);
   if (slug === base) return `--${slug}`;
   // a lossy slug is shared — `release/1.0` and `release-1.0` — so a fix built
   // on one base would be force-pushed into the PR targeting the other
@@ -100,37 +105,50 @@ export function remediationBranchFor(
   return heads.includes(computed) ? computed : (heads[0] ?? computed);
 }
 
+/** one listing per run, keyed by the run's tool state */
+const openPrsByRun = new WeakMap<object, Promise<OpenRemediationPr[]>>();
+
 /**
  * This repository's open `remediate/*` PRs, for [[remediationBranchFor]]. Empty
  * without a GitHub client (a local session) or when the API call fails: the
  * group then gets the computed name, as it did before open PRs were consulted.
  * Only Remediate pushes to a group's branch, so no other mode pays for the call.
+ *
+ * Listed once per run, since every scan-family tool call asks. A PR this run
+ * opens later is pushed under the computed name, which is what naming falls
+ * back to anyway. A failed listing is not kept, so the next call tries again.
+ * The open-PR cap in guardrails lists for itself: it must count those PRs.
  */
-export async function listOpenRemediationPrs(ctx: {
+export function listOpenRemediationPrs(ctx: {
   octokit?: OctokitWithPlugins | undefined;
   repo?: { owner?: string; name?: string } | undefined;
   toolState?: { selectedMode?: string | undefined } | undefined;
 }): Promise<OpenRemediationPr[]> {
-  const { octokit, repo } = ctx;
-  if (ctx.toolState?.selectedMode !== "Remediate") return [];
-  if (!octokit || !repo?.owner || !repo.name) return [];
-  try {
-    const open = await octokit.paginate(octokit.rest.pulls.list, {
+  const { octokit, repo, toolState } = ctx;
+  if (toolState?.selectedMode !== "Remediate") return Promise.resolve([]);
+  if (!octokit || !repo?.owner || !repo.name) return Promise.resolve([]);
+  const cached = openPrsByRun.get(toolState);
+  if (cached) return cached;
+  const listing = octokit
+    .paginate(octokit.rest.pulls.list, {
       owner: repo.owner,
       repo: repo.name,
       state: "open",
       per_page: 100,
-    });
-    return (
+    })
+    .then((open) =>
       open
         // a fork's branch of the same name is not one this run can push to
         .filter((pr) => pr.head.repo?.id === pr.base.repo.id && groupIdFromBranch(pr.head.ref))
-        .map((pr) => ({ head: pr.head.ref, base: pr.base.ref }))
-    );
-  } catch (e) {
-    log.warning(`» could not list open remediation PRs: ${errorMessage(e)}`);
-    return [];
-  }
+        .map((pr) => ({ head: pr.head.ref, base: pr.base.ref })),
+    )
+    .catch((e: unknown) => {
+      openPrsByRun.delete(toolState);
+      log.warning(`» could not list open remediation PRs: ${errorMessage(e)}`);
+      return [];
+    });
+  openPrsByRun.set(toolState, listing);
+  return listing;
 }
 
 /** core matcher: a NON-EMPTY identity string (a GitHub login or a git author

@@ -45,6 +45,18 @@ import { PRODUCT_NAME } from "#app/brand";
  * populating `agent_id`, so it is worth re-checking `createBaseHookInput` when
  * claude-code moves a long way.
  *
+ * 2.1.285 verified 2026-10-07 by grepping the installed binary
+ * (`node_modules/@anthropic-ai/claude-code/bin/claude.exe`, which embeds
+ * `VERSION:"2.1.285"`): the schema text below is byte-for-byte unchanged; the
+ * PreToolUse input is still built as `{ ...createBaseHookInput(session, cwd,
+ * permissionMode, toolUseContext), hook_event_name: "PreToolUse", tool_name,
+ * tool_input, tool_use_id, ...mcpServerInfo }`, and the trailing spread only
+ * ever adds `mcp_server`, so nothing after the base input can drop `agent_id`;
+ * the base builder still returns `agent_id: toolUseContext?.agentId`, now on
+ * both of its paths (a new early return for remotely-served calls carries it
+ * too); and the subagent runner still builds the subagent's tool-use context
+ * with `agentId` set. Contract unchanged.
+ *
  * 2.1.266 verified 2026-09-26 against the schema embedded in the installed
  * binary: the base hook input still declares `agent_id` as
  * `string().optional().describe("Subagent identifier. Present only when the
@@ -79,8 +91,7 @@ import { PRODUCT_NAME } from "#app/brand";
  * the gate fences exactly the mutating tools registered for this run — no
  * hand-maintained list to drift.
  */
-export const CLAUDE_PRETOOL_GATE_FILENAME =
-  "infraweaver-pretool-gate.mjs" as const;
+export const CLAUDE_PRETOOL_GATE_FILENAME = "infraweaver-pretool-gate.mjs" as const;
 
 /**
  * Claude Code's native file-writing tools. The gate intercepts these to enforce
@@ -91,12 +102,7 @@ export const CLAUDE_PRETOOL_GATE_FILENAME =
  * `MultiEdit` is included even though recent claude-code folds it into `Edit` —
  * an extra name in the matcher is inert, a missing one is a hole.
  */
-export const CLAUDE_WRITE_TOOL_NAMES = [
-  "Write",
-  "Edit",
-  "MultiEdit",
-  "NotebookEdit",
-] as const;
+export const CLAUDE_WRITE_TOOL_NAMES = ["Write", "Edit", "MultiEdit", "NotebookEdit"] as const;
 
 export function buildClaudePretoolGateSource(
   deniedTools: readonly string[],
@@ -190,7 +196,7 @@ process.stdin.on("end", () => {
   // subagent discriminator: on the orchestrator's main thread agent_id is
   // undefined. agent_type can be set on the orchestrator itself via --agent,
   // so it's not a reliable subagent discriminator on its own; agent_id is.
-  // contract last verified against @anthropic-ai/claude-code 2.1.266 — if
+  // contract last verified against @anthropic-ai/claude-code 2.1.285 — if
   // agent_id ever stops being populated the gate fails OPEN.
   if (!agentId) process.exit(0);
   const bare = stripMcpPrefix(toolName);

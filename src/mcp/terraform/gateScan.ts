@@ -335,14 +335,26 @@ function deltaOf(cwd: string, base: BaseCheckout, head: Concern[], baseConcerns:
     for (const a of declaredAddresses(src)) set.add(a);
     addresses.set(key, set);
   }
+  const readBase = repoFileReader(base.cwd);
+  const baseAddresses = new Map<string, Set<string>>();
+  for (const rel of walkTfFiles(base.cwd)) {
+    const src = readBase(rel);
+    if (src === null) continue;
+    const dir = posix.dirname(rel.replace(/\\/g, "/"));
+    const key = dir === "." ? "" : dir;
+    const set = baseAddresses.get(key) ?? new Set<string>();
+    for (const a of declaredAddresses(src)) set.add(a);
+    baseAddresses.set(key, set);
+  }
   return computeScanDelta({
     base: baseConcerns.filter((c) => !c.suppression),
     head: head.filter((c) => !c.suppression),
-    readBase: repoFileReader(base.cwd),
+    readBase,
     readHead,
     moved,
     moduleSources: (dir) => modules.get(dir) ?? new Map(),
     headAddresses: (dir) => addresses.get(dir) ?? new Set(),
+    baseAddresses: (dir) => baseAddresses.get(dir) ?? new Set(),
   });
 }
 

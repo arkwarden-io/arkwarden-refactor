@@ -46,8 +46,8 @@ function delta(input: {
   moved?: Record<string, MovedBlock[]>;
 }) {
   const head = input.head;
-  const inDir = (dir: string) =>
-    Object.entries(head).filter(
+  const inDir = (dir: string, files: Record<string, string> = head) =>
+    Object.entries(files).filter(
       ([f]) => (f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "") === dir,
     );
   const args: ScanDeltaInput = {
@@ -58,6 +58,8 @@ function delta(input: {
     moved: new Map(Object.entries(input.moved ?? {})),
     moduleSources: (dir) => new Map(inDir(dir).flatMap(([, src]) => [...localModuleSources(src)])),
     headAddresses: (dir) => new Set(inDir(dir).flatMap(([, src]) => declaredAddresses(src))),
+    baseAddresses: (dir) =>
+      new Set(inDir(dir, input.base).flatMap(([, src]) => declaredAddresses(src))),
   };
   const d = computeScanDelta(args);
   const view = (list: typeof d.introduced) =>
@@ -227,6 +229,25 @@ describe("computeScanDelta — base/head pairs", () => {
         headConcerns: [concern("main.tf", 4)],
       }).introduced,
     ).toEqual(["main.tf:4 aws_s3_bucket.audit"]);
+  });
+
+  it("a resource the base already declared is not the new end of a rename", () => {
+    // `a` (with the finding) is deleted and `b`, which existed clean, gains the rule:
+    // `moved { from = a, to = b }` would be rejected, since `b` is already in state
+    const base = { "main.tf": bucket("a") + bucket("b") };
+    const head = { "main.tf": bucket("b") };
+    expect(
+      delta({
+        base,
+        head,
+        baseConcerns: [concern("main.tf", 1)],
+        headConcerns: [concern("main.tf", 1)],
+      }),
+    ).toEqual({
+      introduced: ["main.tf:1 aws_s3_bucket.b"],
+      resolved: ["main.tf:1 aws_s3_bucket.a"],
+      unchanged: [],
+    });
   });
 
   it("count → for_each keeps the resource address, so nothing is new", () => {

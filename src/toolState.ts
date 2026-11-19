@@ -88,6 +88,9 @@ export interface ToolState {
   // where we're allowed to push - base repo initially, fork URL for fork PRs
   // set by setupGit, updated by checkout_pr. always set before push validation.
   pushUrl?: string;
+  // what setupGit pointed `origin` at. git_fetch authenticates to whatever
+  // origin names, so it refuses once origin no longer matches this.
+  originUrl?: string;
   // push destination set by checkout_pr - used as primary source in push_branch
   // because git config reads can fail in certain environments
   pushDest?: StoredPushDest;

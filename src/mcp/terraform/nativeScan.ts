@@ -26,6 +26,7 @@ import {
   describeOversize,
   describeTruncation,
   readTfTree,
+  readTfvarsJsonTree,
   readTfvarsTree,
   readTofuTree,
   type SourceTree,
@@ -68,16 +69,21 @@ export interface NativeScanOptions {
  */
 export function scanNative(cwd: string, opts: NativeScanOptions = {}): ScannerOutcome {
   const tree = opts.tree ?? readTfTree(cwd);
+  // Read lazily-ish: only the dialect scanner wants `.tofu`, but it is one
+  // bounded walk over a suffix most repos do not use at all, and threading it
+  // through the context keeps the scanners uniform. Likewise the var-files, only
+  // for the hardcoded-secret rule: a value kept out of the `.tf` source is most
+  // often committed there instead.
+  const sideTrees = {
+    ".tofu": readTofuTree(cwd),
+    ".tfvars": readTfvarsTree(cwd),
+    ".tfvars.json": readTfvarsJsonTree(cwd),
+  };
   const ctx: RuleContext = createRuleContext({
     cwd,
     files: tree.files,
-    // Read lazily-ish: only the dialect scanner wants it, but it is one bounded
-    // walk over a suffix most repos do not use at all, and threading it through
-    // the context keeps the scanners uniform.
-    tofuFiles: readTofuTree(cwd).files,
-    // likewise only for the hardcoded-secret rule: a value kept out of the `.tf`
-    // source is most often committed here instead
-    tfvarsFiles: readTfvarsTree(cwd).files,
+    tofuFiles: sideTrees[".tofu"].files,
+    tfvarsFiles: [...sideTrees[".tfvars"].files, ...sideTrees[".tfvars.json"].files],
     truncated: tree.truncated,
     repeatedLiteralThreshold: opts.repeatedLiteralThreshold ?? DEFAULT_REPEAT_THRESHOLD,
   });
@@ -100,8 +106,19 @@ export function scanNative(cwd: string, opts: NativeScanOptions = {}): ScannerOu
   // pack for the same reason truncation does. Named individually: unlike a
   // truncated walk, this gap knows exactly which code went unread, and saying so
   // is the difference between a reader who can go and look and one who cannot.
-  if (tree.oversize.length > 0) {
-    gaps.push({ check: WORKSPACE_OVERSIZE_GAP, reason: describeOversize(tree.oversize) });
+  // The side trees blind the rules that read them the same way. A truncation
+  // already reported for `.tf` covers theirs (one gap per check, below).
+  for (const [suffix, side] of Object.entries(sideTrees)) {
+    if (side.truncated) {
+      gaps.push({
+        check: WORKSPACE_TRUNCATED_GAP,
+        reason: describeTruncation(side.truncated, suffix),
+      });
+    }
+  }
+  const oversize = [...tree.oversize, ...Object.values(sideTrees).flatMap((t) => t.oversize)];
+  if (oversize.length > 0) {
+    gaps.push({ check: WORKSPACE_OVERSIZE_GAP, reason: describeOversize(oversize) });
   }
 
   // Deduped by `check`: the two schema-backed rules go blind for the same single

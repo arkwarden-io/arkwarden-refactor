@@ -181,7 +181,10 @@ lost — do that work in a workflow step before the action instead. A runner tha
 skips the hook with a warning.
 
 The MCP `git` tool spawns git *outside* that namespace sandbox, so it enforces its own gate: in
-every mode except `shell: enabled`, subcommands and flags that execute code (`rebase --exec`,
+every mode except `shell: enabled`, it runs only a fixed list of subcommands, the ones that read
+the repository or change it locally (`status`, `log`, `diff`, `add`, `commit`, `checkout`, `merge`,
+…); anything else, `remote` and `config` included, is refused. In particular,
+subcommands and flags that execute code (`rebase --exec`,
 `bisect run`, `config` hook/filter/alias drivers, `difftool`/`mergetool`, `submodule`,
 `filter-branch`, `--exec`/`--extcmd`/`--upload-pack`/`--receive-pack`, `grep -O`) or write arbitrary
 files natively (`--output`, `--output-directory`, `-o<path>`, `--export-marks`, `apply --unsafe-paths`)
@@ -193,6 +196,8 @@ or that shell out to a program the caller names (`instaweb`, `send-email`, `ls-r
 argument, so no list of flags could catch it. The tool also runs git with hooks disabled, since its
 spawn sits outside the sandbox. In `restricted` mode the sandboxed shell tool remains
 the sanctioned way to run such commands, inside the namespace and the stripped environment.
+`git_fetch` and `push_branch` authenticate to the remote by name, so each first checks that the
+remote still points at the repository setup named, and refuses if it does not.
 
 The MCP **file** tools run outside that namespace too, so every path the agent supplies — the feed
 `read_findings` / `ingest_external_findings` reads, the `output_path` that `terraform_emit_sarif`,

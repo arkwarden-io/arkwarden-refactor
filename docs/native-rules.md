@@ -161,13 +161,19 @@ the fix, not the fault (`client_secret` and `db_secret` still count).
 
 Every `name = "…"` line inside a `resource`, `data`, `provider`, `module` or `locals` block, at
 any depth, including one-line objects (`environment = { "DB_PASSWORD" = "…" }`) and blocks written
-on one line (`resource "aws_db_instance" "x" { password = "…" }`); the `backend "<type>"` and
+on one line (`resource "aws_db_instance" "x" { password = "…" }`, `nested { auth_token = "…" }`),
+and a literal followed by the braces it closes (`password = "…" }`); a quoted key of any
+characters, by its last word (`"spring.datasource.password" = "…"`); the value a secret store
+resource writes, whatever its name (`aws_secretsmanager_secret_version.secret_string`,
+`google_secret_manager_secret_version.secret_data`, `azurerm_key_vault_secret.value`,
+`github_actions_secret` / `github_dependabot_secret` `plaintext_value`); the `backend "<type>"` and
 `cloud` blocks of a `terraform` block (`access_key`, `secret_key`, `sas_token`, `token`, …), and
 nothing else in it; the `default` of a `variable`
-whose own name is a secret's; and every assignment in a `.tfvars` / `.auto.tfvars` file, reported
+whose own name is a secret's; and every assignment in a `.tfvars` / `.auto.tfvars` file and every `"key": "string"` pair in a `.tfvars.json` one, reported
 as a tfvars input of that file — the place a value kept out of the `.tf` source usually lands
-instead. Comments (including a `/* … */` opened mid-line), heredoc bodies and `output` blocks are
-not read, nor is a name/value pair split across two keys (`{ name = "PASSWORD", value = "…" }`).
+instead. Comments (`#`, `//` and `/* … */`, at the start of a line or after code), heredoc bodies
+and `output` blocks are not read, nor is a name/value pair split across two keys
+(`{ name = "PASSWORD", value = "…" }`).
 
 Not a finding: a reference, a function call, an interpolation or `%{ … }` template directive, an
 empty string, `true` / `false` / `null`, a number, a mask (`****`, `xxxx`, `<set me>`), or a

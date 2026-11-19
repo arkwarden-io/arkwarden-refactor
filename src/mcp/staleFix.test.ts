@@ -67,6 +67,16 @@ describe("remediationBranchSuffix", () => {
     );
   });
 
+  it("cuts a long base to fit one ref component, and keeps two that share the cut apart", () => {
+    const long = `team/${"platform/".repeat(30)}x`;
+    const suffix = remediationBranchSuffix(long, "main");
+    expect(suffix).toMatch(/^--team-platform-[A-Za-z0-9._-]+-[0-9a-f]{8}$/);
+    expect(suffix.length).toBe(2 + 64 + 9);
+    expect(remediationBranchSuffix(`${long}y`, "main")).not.toBe(suffix);
+    // a clean base longer than the cut is hashed too, since the cut is lossy
+    expect(remediationBranchSuffix("a".repeat(80), "main")).toMatch(/^--a{64}-[0-9a-f]{8}$/);
+  });
+
   it("produces branch names git accepts, whose group id still parses", () => {
     const bases = [
       "release/1.0",
@@ -81,6 +91,9 @@ describe("remediationBranchSuffix", () => {
       "ünïcode/br",
       "v1.0_rc",
       "a--b",
+      `team/${"platform/".repeat(30)}x`,
+      // cut right after a `.`
+      `${"a".repeat(63)}.${"b".repeat(20)}`,
     ];
     for (const base of bases) {
       for (const id of ["9f556fdf108a", "batch-deadbeef0123"]) {
@@ -209,6 +222,29 @@ describe("listOpenRemediationPrs", () => {
       },
     } as unknown as Parameters<typeof listOpenRemediationPrs>[0];
     expect(await listOpenRemediationPrs(ctx)).toEqual([]);
+  });
+
+  it("lists once per run, and tries again after a failure", async () => {
+    let fail = true;
+    const paginate = vi.fn(async () => {
+      if (fail) throw new Error("rate limited");
+      return [pr("remediate/abc", "main")];
+    });
+    const toolState = { selectedMode: "Remediate" };
+    const ctx = {
+      repo: { owner: "o", name: "r", data: {} },
+      octokit: { paginate, rest: { pulls: { list: vi.fn() } } },
+      toolState,
+    } as unknown as Parameters<typeof listOpenRemediationPrs>[0];
+    expect(await listOpenRemediationPrs(ctx)).toEqual([]);
+    fail = false;
+    for (let i = 0; i < 3; i++) {
+      expect(await listOpenRemediationPrs(ctx)).toEqual([{ head: "remediate/abc", base: "main" }]);
+    }
+    expect(paginate).toHaveBeenCalledTimes(2);
+    // another run lists for itself
+    await listOpenRemediationPrs({ ...ctx, toolState: { selectedMode: "Remediate" } });
+    expect(paginate).toHaveBeenCalledTimes(3);
   });
 });
 

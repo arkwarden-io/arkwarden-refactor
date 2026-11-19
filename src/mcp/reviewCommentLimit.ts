@@ -24,7 +24,12 @@
 
 import { leadingMarker } from "#app/mcp/findingAudit";
 import { gistOf } from "#app/mcp/reviewDedup";
-import { findingKeysIn, isOwnReviewComment, renderCommentMarker } from "#app/mcp/reviewMarkers";
+import {
+  findingKeysIn,
+  isOwnReviewComment,
+  renderCommentMarker,
+  splitMarkers,
+} from "#app/mcp/reviewMarkers";
 import type { Dismissal } from "#app/mcp/reviewProvenance";
 import { type DeltaFinding, findingKey, type GateDelta } from "#app/mcp/terraform/scanDelta";
 import type { Severity } from "#app/mcp/terraform/types";
@@ -68,7 +73,7 @@ function rank(c: LimitableComment, severity: Severity | undefined): number {
 
 /**
  * Split `comments` into those posted inline and those folded into the body.
- * `limit` 0 or undefined means no limit. `severityOf` names the severity of the
+ * `limit` undefined, 0 or below means no limit. `severityOf` names the severity of the
  * finding a comment answers, when it answers one. Both halves keep the input
  * order, so the posted review reads in the order the reviewer wrote it.
  */
@@ -77,7 +82,9 @@ export function limitInlineComments<T extends LimitableComment>(
   limit: number | undefined,
   severityOf?: (c: T) => Severity | undefined,
 ): { kept: T[]; overflow: T[] } {
-  if (!limit || comments.length <= limit) return { kept: [...comments], overflow: [] };
+  if (limit === undefined || limit <= 0 || comments.length <= limit) {
+    return { kept: [...comments], overflow: [] };
+  }
   const keep = new Set(
     comments
       .map((c, i) => ({ i, r: rank(c, severityOf?.(c)) }))
@@ -98,18 +105,42 @@ const whereOf = (c: LimitableComment): string => (c.line ? `${c.path}:${c.line}`
 
 /**
  * Whether a comment's markup closes inside it. An inline comment is its own
- * document; lifted into the shared review body, an unclosed fence, `<details>`
- * or `<!--` would swallow everything after it — the other folded comments and
- * the footer.
+ * document; lifted into the shared review body, an unclosed fence, `<details>`,
+ * `<pre>` or `<!--` would swallow everything after it — the other folded
+ * comments and the footer.
  */
 function closesItself(body: string): boolean {
   const occurrences = (re: RegExp) => body.match(re)?.length ?? 0;
-  const fences = body.split("\n").filter((l) => /^\s*(```|~~~)/.test(l)).length;
   return (
-    fences % 2 === 0 &&
+    !leavesFenceOpen(body) &&
     occurrences(/<details\b/gi) === occurrences(/<\/details\s*>/gi) &&
+    // an HTML block opened by one of these runs to its own closing tag
+    ["pre", "script", "style", "textarea"].every(
+      (tag) =>
+        occurrences(new RegExp(`<${tag}\\b`, "gi")) ===
+        occurrences(new RegExp(`</${tag}\\s*>`, "gi")),
+    ) &&
     occurrences(/<!--/g) === occurrences(/-->/g)
   );
+}
+
+/**
+ * Whether a code fence is still open at the end of `body`. A fence closes only
+ * on a bare run of its own character at least as long as the one that opened
+ * it, so ``` is not closed by ~~~, nor ```` by ```.
+ */
+function leavesFenceOpen(body: string): boolean {
+  let open: { char: string; length: number } | null = null;
+  for (const line of body.split("\n")) {
+    const run = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!run) continue;
+    const fence = run[1] as string;
+    if (open === null) open = { char: fence[0] as string, length: fence.length };
+    else if (fence[0] === open.char && fence.length >= open.length && !(run[2] ?? "").trim()) {
+      open = null;
+    }
+  }
+  return open !== null;
 }
 
 /** `body` as a fenced text block no run of backticks inside it can close. */
@@ -131,30 +162,43 @@ function renderWhole<T extends LimitableComment>(
   return [
     `<details><summary><code>${where}</code>${gist ? ` — ${gist}` : ""}</summary>`,
     ...(href ? [`<a href="${escapeHtml(href)}">${where}</a>`] : []),
-    ...(body ? [closesItself(body) ? body : asText(body)] : []),
+    ...(body ? [closesItself(body) ? body : asTextKeepingMarkers(body)] : []),
     "</details>",
   ].join("\n\n");
+}
+
+/** `body` as text, its hidden markers after the fence so they stay hidden. */
+function asTextKeepingMarkers(body: string): string {
+  const { text, markers } = splitMarkers(body);
+  return [asText(text), ...markers].join("\n");
+}
+
+/** A comment's finding markers, each preceded by a space, or "" for none. */
+function markersOf(c: LimitableComment): string {
+  return findingKeysIn(c.body ?? "")
+    .map((key) => ` ${renderCommentMarker({ kind: "finding", key, proven: false })}`)
+    .join("");
 }
 
 /** One folded comment by place and first line, keeping its finding marker. */
 function renderBrief(c: LimitableComment): string {
   const gist = gistOf(c.body);
-  const markers = findingKeysIn(c.body ?? "").map((key) =>
-    renderCommentMarker({ kind: "finding", key, proven: false }),
-  );
-  return `- \`${whereOf(c).replace(/`/g, "'")}\`${gist ? ` — ${gist}` : ""}${markers.map((m) => ` ${m}`).join("")}`;
+  return `- \`${whereOf(c).replace(/`/g, "'")}\`${gist ? ` — ${gist}` : ""}${markersOf(c)}`;
 }
 
 /**
  * The review-body note carrying the comments the limit folded, or "" for none.
  * Each is kept whole while the note stays within its share of GitHub's body
- * limit; past that, by place and first line (and its finding marker), and the
- * note says so.
+ * limit; past that, by place and first line (and its finding marker); past
+ * that, not shown, though its finding marker still is, since a later approval
+ * reads it. Room for every marker is set aside first: they ride only on scanner
+ * findings, which a review caps, so they always fit. The note says what it cut.
  */
 export function formatOverflowNote<T extends LimitableComment>(
   overflow: readonly T[],
   limit: number,
   linkOf?: (c: T) => string | undefined,
+  severityOf?: (c: T) => Severity | undefined,
 ): string {
   if (overflow.length === 0) return "";
   const header =
@@ -162,26 +206,45 @@ export function formatOverflowNote<T extends LimitableComment>(
     `**Note:** this review posts at most ${limit} inline comments (\`review_comment_limit\`), ` +
     `so ${overflow.length} more ${overflow.length === 1 ? "is" : "are"} listed here instead:`;
   const SEP = 2;
-  let room = MAX_NOTE_CHARS - TRAILER_RESERVE - header.length;
+  const markers = overflow.map(markersOf);
+  let room =
+    MAX_NOTE_CHARS -
+    TRAILER_RESERVE -
+    header.length -
+    markers.reduce((sum, m) => sum + m.length, 0);
+  // room goes to the most important first, ranked as the limit ranks; the note
+  // still lists them in the order the reviewer wrote them
+  const byRank = overflow
+    .map((c, i) => ({ i, r: rank(c, severityOf?.(c)) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map(({ i }) => i);
   // every comment's place first, then as many in full as the rest allows
-  const items: string[] = [];
-  for (const c of overflow) {
-    const brief = renderBrief(c);
-    if (brief.length + SEP > room) break;
-    items.push(brief);
-    room -= brief.length + SEP;
+  const shown = new Map<number, string>();
+  for (const i of byRank) {
+    const brief = renderBrief(overflow[i] as T);
+    // its markers are paid for already
+    const cost = brief.length + SEP - (markers[i] as string).length;
+    if (cost > room) continue;
+    shown.set(i, brief);
+    room -= cost;
   }
-  let brief = items.length;
-  for (const [i, c] of overflow.slice(0, items.length).entries()) {
-    const whole = renderWhole(c, linkOf);
-    const extra = whole.length - (items[i] as string).length;
+  let brief = shown.size;
+  for (const i of byRank) {
+    const current = shown.get(i);
+    if (current === undefined) continue;
+    const whole = renderWhole(overflow[i] as T, linkOf);
+    const extra = whole.length - current.length;
     if (extra > room) continue;
-    items[i] = whole;
+    shown.set(i, whole);
     room -= extra;
     brief--;
   }
-  const omitted = overflow.length - items.length;
-  if (omitted > 0) items.push(`- …and ${omitted} more not shown`);
+  const items = overflow.flatMap((_, i) => shown.get(i) ?? []);
+  const omitted = overflow.length - shown.size;
+  if (omitted > 0) {
+    const hidden = markers.filter((_, i) => !shown.has(i)).join("");
+    items.push(`- …and ${omitted} more not shown${hidden}`);
+  }
   const cut = [
     brief > 0
       ? `${brief} of them ${brief === 1 ? "is" : "are"} shown by place and first line only`

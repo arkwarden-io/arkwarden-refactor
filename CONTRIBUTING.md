@@ -57,6 +57,16 @@ pass. Two gates that aren't a command: **never commit credentials, tokens, or
 customer data** (in code, tests, or fixtures), and **never weaken a guardrail to
 make a feature work**.
 
+For maintainers setting up branch protection: every workflow starts on every
+pull request, so any of these jobs can be a required status check. The heavy
+ones (Plan oracle, Eval scan, Security tests, Supply chain, Workflow lint) decide
+in a first `changes` job whether the PR touches what they test, and skip
+otherwise; a skipped job passes a required check. For the security tests,
+require the **Security tests** job, not a matrix cell: a skipped matrix job
+reports no per-cell check, so a required cell would stay "Expected" forever. A
+workflow-level `paths:` filter has the same effect on a required check, which is
+why none of these use one.
+
 ## Conventional Commits → the changelog
 
 Releases are automated: release-please reads the Conventional Commit subjects on

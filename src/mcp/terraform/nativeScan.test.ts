@@ -23,6 +23,15 @@ vi.mock("#app/mcp/providerSchema", () => ({
   loadProvidersSchema: mocks.loadProvidersSchema,
 }));
 
+// The real reader, which one test overrides to stand in for a var-file walk the
+// default 50 MiB budget cut short.
+const tree = vi.hoisted(() => ({ readTfvarsJsonTree: vi.fn() }));
+vi.mock("#app/mcp/terraform/tree", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/tree")>();
+  tree.readTfvarsJsonTree.mockImplementation(actual.readTfvarsJsonTree);
+  return { ...actual, readTfvarsJsonTree: tree.readTfvarsJsonTree };
+});
+
 const { scanNative } = await import("#app/mcp/terraform/nativeScan");
 const { buildVerificationSummary } = await import("#app/mcp/terraform/verification");
 const { NATIVE_SOURCE, NATIVE_RULES } = await import("#app/mcp/terraform/nativeRules");
@@ -190,6 +199,22 @@ describe("scanNative", () => {
     ).toEqual(["infraweaver:hardcoded-secret-argument prod.auto.tfvars"]);
   });
 
+  it("reads `.tfvars.json` inputs too, as JSON pairs", () => {
+    mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
+    const outcome = scanNative(
+      makeDir({
+        "versions.tf": WELL_FORMED_ROOT,
+        "prod.auto.tfvars.json": `{\n  "region": "eu-west-1",\n  "db": { "db_password": "hunter2-prod" }\n}\n`,
+      }),
+    );
+    expect(
+      outcome.concerns.map(
+        (c: { rule_id: string; location: { file: string; line: number | null } }) =>
+          `${c.rule_id} ${c.location.file}:${c.location.line}`,
+      ),
+    ).toEqual(["infraweaver:hardcoded-secret-argument prod.auto.tfvars.json:3"]);
+  });
+
   it("is deterministic — the same tree yields the same concern ids (the ✗→✓ contract)", () => {
     mocks.loadProvidersSchema.mockReturnValue(RDS_SCHEMA);
     const dir = makeDir({ "versions.tf": WELL_FORMED_ROOT, "db.tf": DB_TF });
@@ -340,6 +365,20 @@ describe("oversize files", () => {
     expect(gap?.reason).toContain("not a pass");
     // the pack still RAN; what it could not do is see that one file.
     expect(outcome.ran).toBe(true);
+  });
+
+  it("reports a var-file it could not read, and a var-file walk cut short", () => {
+    tree.readTfvarsJsonTree.mockReturnValueOnce({
+      files: [],
+      truncated: { reason: "byte-budget", budget: 50 * 1024 * 1024 },
+      oversize: ["envs/huge.tfvars.json"],
+    });
+    const outcome = scanNative(makeDir({ "db.tf": DB_TF }), {
+      tree: { files: [{ path: "db.tf", hcl: DB_TF }], truncated: null, oversize: [] },
+    });
+    const reasons = (outcome.partial ?? []).map((g) => g.reason).join("\n");
+    expect(reasons).toContain("envs/huge.tfvars.json");
+    expect(reasons).toContain("`.tfvars.json` files were never read");
   });
 
   it("reports no such gap when every file was read", () => {

@@ -22,7 +22,7 @@
  * deleted.
  */
 import { type } from "arktype";
-import { parseBlocks } from "#app/mcp/terraform/hcl";
+import { blockAddress, parseBlocks } from "#app/mcp/terraform/hcl";
 import { resourceAddressAt } from "#app/mcp/terraform/suppressions";
 import type { Severity } from "#app/mcp/terraform/types";
 import { neutralizeMarkup } from "#app/mcp/untrustedContent";
@@ -169,15 +169,9 @@ const CAP_CEILING: Record<CapEffect, Severity> = {
 
 /** The addresses declared in an HCL file: `type.name`, `data.type.name`, `module.name`. */
 export function declaredAddresses(content: string): Set<string> {
-  const out = new Set<string>();
-  for (const block of parseBlocks(content, ["resource", "data", "module"])) {
-    const [first, second] = block.labels;
-    if (block.keyword === "module" && first) out.add(`module.${first}`);
-    else if (first && second) {
-      out.add(block.keyword === "data" ? `data.${first}.${second}` : `${first}.${second}`);
-    }
-  }
-  return out;
+  return new Set(
+    parseBlocks(content, ["resource", "data", "module"]).flatMap((b) => blockAddress(b) ?? []),
+  );
 }
 
 export interface CitedCode {

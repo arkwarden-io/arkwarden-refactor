@@ -1,6 +1,6 @@
 name: Refresh price snapshots
 
-# COST-1 — regenerates the bundled cloud price snapshots that back the §5.19
+# Regenerates the bundled cloud price snapshots that back the
 # idle-floor analysis (`src/mcp/terraform/awsPrices.ts`, `azurePrices.ts`).
 #
 # WHY A CRON AND NOT A SCAN-TIME FETCH. The Action runs in the customer's CI and

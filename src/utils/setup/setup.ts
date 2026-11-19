@@ -325,6 +325,7 @@ export async function setupGit(params: SetupGitParams): Promise<void> {
 
   // initialize pushUrl to base repo - may be updated by checkout_pr for fork PRs
   params.toolState.pushUrl = originUrl;
+  params.toolState.originUrl = originUrl;
 
   // disable credential helpers to prevent prompts and ensure clean auth state
   $("git", ["config", "--local", "credential.helper", ""], { cwd: repoDir });
