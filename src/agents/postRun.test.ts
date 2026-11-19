@@ -31,14 +31,14 @@ import { log } from "#app/utils/cli";
 // dirty-tree gate is deterministic. everything else stays real.
 vi.mock("#app/agents/shared", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/agents/shared")>();
-  return { ...actual, getGitStatus: vi.fn(() => "") };
+  return { ...actual, getGitStatus: vi.fn(async () => "") };
 });
 
 const getGitStatusMock = vi.mocked(getGitStatus);
 
 beforeEach(() => {
   getGitStatusMock.mockReset();
-  getGitStatusMock.mockReturnValue("");
+  getGitStatusMock.mockResolvedValue("");
 });
 
 const tempDir = mkdtempSync(join(tmpdir(), "infraweaver-postrun-"));
@@ -240,19 +240,19 @@ describe("buildPostRunPrompt", () => {
 
 describe("collectPostRunIssues", () => {
   it("flags a dirty tree in a committing mode", async () => {
-    getGitStatusMock.mockReturnValue("M src/a.ts");
+    getGitStatusMock.mockResolvedValue("M src/a.ts");
     const issues = await collectPostRunIssues(makeCtx({ selectedMode: "Build" }));
     expect(issues.dirtyTree).toBe("M src/a.ts");
   });
 
   it("flags a dirty tree when no mode was selected", async () => {
-    getGitStatusMock.mockReturnValue("M src/a.ts");
+    getGitStatusMock.mockResolvedValue("M src/a.ts");
     const issues = await collectPostRunIssues(makeCtx());
     expect(issues.dirtyTree).toBe("M src/a.ts");
   });
 
   it("suppresses the dirty-tree gate in non-committing modes", async () => {
-    getGitStatusMock.mockReturnValue("M src/a.ts");
+    getGitStatusMock.mockResolvedValue("M src/a.ts");
     const issues = await collectPostRunIssues(
       makeCtx({ selectedMode: "Plan", hadProgressComment: false }),
     );
@@ -260,7 +260,7 @@ describe("collectPostRunIssues", () => {
   });
 
   it("reads a PINNED mode too, since a pinned run skips select_mode", async () => {
-    getGitStatusMock.mockReturnValue("M src/a.ts");
+    getGitStatusMock.mockResolvedValue("M src/a.ts");
     const ctx = {
       ...makeCtx({ hadProgressComment: false }),
       payload: { mode: "Plan" },
@@ -319,7 +319,7 @@ describe("collectPostRunIssues", () => {
   });
 
   it("flags an unsubmitted review and suppresses the dirty tree for Review mode", async () => {
-    getGitStatusMock.mockReturnValue("M src/a.ts");
+    getGitStatusMock.mockResolvedValue("M src/a.ts");
     const issues = await collectPostRunIssues(makeCtx({ selectedMode: "Review" }));
     expect(issues.unsubmittedReview).toBe("Review");
     expect(issues.dirtyTree).toBeUndefined();
@@ -395,7 +395,7 @@ describe("finalizeAgentResult", () => {
   });
 
   it("never flips success on soft gates (dirty tree, stale summary)", async () => {
-    getGitStatusMock.mockReturnValue("M src/a.ts");
+    getGitStatusMock.mockResolvedValue("M src/a.ts");
     const filePath = join(tempDir, "summary-finalize.md");
     writeFileSync(filePath, "seed content");
     const result = await finalizeAgentResult({
@@ -474,7 +474,7 @@ describe("runPostRunRetryLoop", () => {
   });
 
   it("resumes once for a dirty tree and succeeds when the tree comes back clean", async () => {
-    getGitStatusMock.mockReturnValueOnce("M src/a.ts");
+    getGitStatusMock.mockResolvedValueOnce("M src/a.ts");
     const resume = vi.fn<ResumeFn>(async () => ({
       success: true,
       output: "committed",

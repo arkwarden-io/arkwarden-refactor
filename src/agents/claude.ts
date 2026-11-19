@@ -970,7 +970,7 @@ function dispatchLine(state: ClaudeRunState, trimmed: string): void {
   }
 
   state.eventCount++;
-  log.debug(JSON.stringify(event, null, 2));
+  log.debug(() => JSON.stringify(event, null, 2));
 
   const handler = eventHandlers[event.type as keyof typeof eventHandlers];
   if (!handler) {
@@ -1195,8 +1195,45 @@ function failRun(state: ClaudeRunState, error: unknown): ClaudeRunResult {
   };
 }
 
+/**
+ * Linux caps ONE argv element at MAX_ARG_STRLEN (32 pages, 131072 bytes) and
+ * the kernel answers a larger one with E2BIG. The prompt travels as the `-p`
+ * argument, so a very large issue body would fail the spawn with a generic CLI
+ * failure. Kept under the cap with room for the NUL terminator.
+ */
+export const MAX_ARGV_ELEMENT_BYTES = 128 * 1024 - 1024;
+
+/** The first argv element too large for one argument, or undefined when all fit. */
+export function findOversizedArg(
+  args: readonly string[],
+  limit = MAX_ARGV_ELEMENT_BYTES,
+): { index: number; bytes: number } | undefined {
+  for (const [index, arg] of args.entries()) {
+    const bytes = Buffer.byteLength(arg, "utf8");
+    if (bytes > limit) return { index, bytes };
+  }
+  return undefined;
+}
+
 export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   const state = newClaudeRunState(params);
+
+  // Windows allows ~32k per command line and macOS 1 MiB in total; only the
+  // Linux per-argument cap is checked, because it is the one a runner hits.
+  const oversized = process.platform === "linux" ? findOversizedArg(params.args) : undefined;
+  if (oversized) {
+    const message =
+      `the prompt is ${oversized.bytes} bytes, over the ${MAX_ARGV_ELEMENT_BYTES}-byte limit Linux puts on ` +
+      "one command-line argument; shorten the issue, comment or instructions the run was started with";
+    log.info(`» ${params.label} not started: ${message}`);
+    return {
+      success: false,
+      output: "",
+      error: message,
+      usage: buildUsage(state),
+      sessionId: undefined,
+    };
+  }
 
   try {
     const result = await spawn({

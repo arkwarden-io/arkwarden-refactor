@@ -20,7 +20,9 @@ import {
   CLAUDE_EXEC_TOOL_DENY_RULES,
   CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT,
   claude,
+  findOversizedArg,
   isRetryableApiStatus,
+  MAX_ARGV_ELEMENT_BYTES,
   removeManagedSettings,
   runClaude,
   stripProviderPrefix,
@@ -285,7 +287,9 @@ describe("buildManagedSettings", () => {
     vi.stubEnv("GITHUB_ENV", "/home/runner/work/_temp/_runner_file_commands/set_env_9");
     const deny = denyRules(buildSettings());
     for (const tool of ["Read", "Grep", "Glob", "Edit", "Write"]) {
-      expect(deny).toContain(`${tool}(//home/runner/work/_temp/_runner_file_commands/save_state_9)`);
+      expect(deny).toContain(
+        `${tool}(//home/runner/work/_temp/_runner_file_commands/save_state_9)`,
+      );
       expect(deny).toContain(`${tool}(//home/runner/work/_temp/_runner_file_commands/set_env_9)`);
       expect(deny).toContain(`${tool}(//home/runner/work/_temp/**)`);
       expect(deny).toContain(`${tool}(**/*.tfstate)`);
@@ -588,6 +592,25 @@ const successResultEvent = {
 describe("runClaude", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("refuses a prompt over the per-argument limit with a clear error instead of spawning", async () => {
+    if (process.platform !== "linux") return;
+    const result = await runClaude({
+      ...runParams(),
+      args: ["-p", "x".repeat(MAX_ARGV_ELEMENT_BYTES + 1)],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("command-line argument");
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("finds an oversized argument by byte length, not character count", () => {
+    expect(findOversizedArg(["-p", "short"])).toBeUndefined();
+    // each "é" is two bytes in UTF-8
+    expect(findOversizedArg(["-p", "é".repeat(10)], 19)).toEqual({ index: 1, bytes: 20 });
+    expect(findOversizedArg(["-p", "é".repeat(10)], 20)).toBeUndefined();
   });
 
   it("parses the NDJSON stream into output, usage, and session id", async () => {
@@ -1495,7 +1518,10 @@ describe("claude.run", () => {
     const written = calls.findIndex((c) => (c[1] as string[])[0] === "tee");
     const removed = calls.findIndex((c) => (c[1] as string[]).includes("rm"));
     expect(written).toBeGreaterThanOrEqual(0);
-    expect(calls[removed]).toEqual(["sudo", ["-n", "rm", "-f", "/etc/claude-code/managed-settings.json"]]);
+    expect(calls[removed]).toEqual([
+      "sudo",
+      ["-n", "rm", "-f", "/etc/claude-code/managed-settings.json"],
+    ]);
     // removed AFTER the agent ran, not before
     expect(removed).toBeGreaterThan(written);
     expect(spawnMock).toHaveBeenCalled();

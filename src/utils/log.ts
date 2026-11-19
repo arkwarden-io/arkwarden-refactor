@@ -296,6 +296,11 @@ function separator(length: number = 50): void {
   emitInfo(prefixLines(separatorText));
 }
 
+/** Call each function argument, so its text is only built when it will be logged. */
+function resolveLazy(args: unknown[]): unknown[] {
+  return args.map((arg) => (typeof arg === "function" ? (arg as () => unknown)() : arg));
+}
+
 /**
  * Main logging utility object - import this once and access all utilities
  */
@@ -328,14 +333,19 @@ export const log = {
     emitInfo(prefixLines(`${ts()}» ${formatArgs(args)}`));
   },
 
-  /** Print debug message (only when debug mode is enabled) */
+  /**
+   * Print debug message (only when debug mode is enabled). An argument that is a
+   * function is called to produce its text, and only when the message will be
+   * printed — pass `() => JSON.stringify(bigEvent)` so a large value is not
+   * serialised on every call when debug is off.
+   */
   debug: (...args: unknown[]): void => {
     if (sink === "actions" && isRunnerDebugEnabled()) {
-      core.debug(prefixLines(formatArgs(args)));
+      core.debug(prefixLines(formatArgs(resolveLazy(args))));
       return;
     }
     if (isLocalDebugEnabled()) {
-      emitInfo(prefixLines(`${ts()}[DEBUG] ${formatArgs(args)}`));
+      emitInfo(prefixLines(`${ts()}[DEBUG] ${formatArgs(resolveLazy(args))}`));
     }
   },
 

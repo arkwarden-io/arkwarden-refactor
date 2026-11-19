@@ -248,7 +248,7 @@ export async function collectPostRunIssues(
   // tool-installed `node_modules/`) and the worktree is ephemeral, so
   // nudging the agent to commit it would produce a spurious PR. see
   // `NON_COMMITTING_MODES` in `src/modes/index.ts`.
-  const status = getGitStatus();
+  const status = await getGitStatus();
   const mode = effectiveMode(ctx);
   if (status) {
     if (mode && NON_COMMITTING_MODES.has(mode)) {

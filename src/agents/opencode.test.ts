@@ -485,6 +485,7 @@ interface FakeClient {
     create: ReturnType<typeof vi.fn>;
     prompt: ReturnType<typeof vi.fn>;
     messages: ReturnType<typeof vi.fn>;
+    abort: ReturnType<typeof vi.fn>;
   };
   event: { subscribe: ReturnType<typeof vi.fn> };
 }
@@ -497,6 +498,7 @@ function makeClient(): FakeClient {
         data: { info: assistantInfo(), parts: [] },
       })),
       messages: vi.fn(async () => ({ data: [] })),
+      abort: vi.fn(async () => ({ data: true })),
     },
     event: {
       subscribe: vi.fn(async () => ({ stream: (async function* () {})() })),
@@ -1476,6 +1478,57 @@ describe("runPromptTurn", () => {
     expect(client.session.prompt).toHaveBeenCalledTimes(2);
   });
 
+  it("aborts the server's turn before it re-posts the prompt after a transport failure", async () => {
+    const client = makeClient();
+    const order: string[] = [];
+    client.session.prompt
+      .mockImplementationOnce(async () => {
+        order.push("prompt");
+        throw new Error("fetch failed: ECONNRESET");
+      })
+      .mockImplementationOnce(async () => {
+        order.push("prompt");
+        return {
+          data: { info: assistantInfo(), parts: [sdkTextPart("recovered", ORCH_SESSION, 9)] },
+        };
+      });
+    client.session.abort.mockImplementation(async () => {
+      order.push("abort");
+      return { data: true };
+    });
+    const ctx = makeRunnerCtx(client);
+
+    const result = await runPromptTurn(ctx, {
+      text: "go",
+      model: sdkModel,
+      signal: new AbortController().signal,
+    });
+
+    expect(result.success).toBe(true);
+    expect(order).toEqual(["prompt", "abort", "prompt"]);
+    expect(client.session.abort).toHaveBeenCalledWith({ sessionID: ORCH_SESSION });
+  });
+
+  it("goes on with the retry when the server cannot abort the session", async () => {
+    const client = makeClient();
+    client.session.prompt
+      .mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"))
+      .mockResolvedValueOnce({
+        data: { info: assistantInfo(), parts: [sdkTextPart("recovered", ORCH_SESSION, 9)] },
+      });
+    client.session.abort.mockRejectedValue(new Error("server gone"));
+    const ctx = makeRunnerCtx(client);
+
+    const result = await runPromptTurn(ctx, {
+      text: "go",
+      model: sdkModel,
+      signal: new AbortController().signal,
+    });
+
+    expect(result.success).toBe(true);
+    expect(client.session.prompt).toHaveBeenCalledTimes(2);
+  });
+
   it("fails when the response carries neither data nor error", async () => {
     const client = makeClient();
     client.session.prompt.mockResolvedValue({});
@@ -1749,7 +1802,9 @@ describe("opencode.run", () => {
     toolState.learningsFilePath = "/tmp/run/learnings.md";
     client.session.prompt.mockImplementation(async () => {
       // server stderr → provider-error attribution (handler attached by run())
-      proc.stderr.emit("data", Buffer.from('upstream said "status": 429 try later\n'));
+      // split mid-line across two chunks: the line buffer must rejoin them
+      proc.stderr.emit("data", Buffer.from('upstream said "status": 4'));
+      proc.stderr.emit("data", Buffer.from("29 try later\n"));
       return {
         data: {
           info: assistantInfo(),

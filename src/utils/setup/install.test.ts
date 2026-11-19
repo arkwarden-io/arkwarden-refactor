@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import {
 } from "#app/utils/setup/install";
 
 vi.mock("node:child_process", () => ({
-  spawnSync: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 vi.mock("node:fs", () => ({
@@ -38,7 +38,29 @@ vi.mock("#app/utils/cli", () => ({
 const TEMP = join("tmp", "infraweaver-install-test");
 
 const existsSyncMock = vi.mocked(existsSync);
-const spawnSyncMock = vi.mocked(spawnSync);
+// tar and npm run through execFile. The suite keeps describing each step by the
+// result it produces (`spawnResult`) and the (command, args, options) it was
+// started with, so the mock below turns one into the other.
+const spawnSyncMock = vi.fn();
+const execFileMock = vi.mocked(execFile);
+function wireExecFile(): void {
+  execFileMock.mockImplementation(((
+    command: string,
+    args: string[],
+    options: unknown,
+    callback: (error: Error | null, stdout: string, stderr: string) => void,
+  ) => {
+    const r = spawnSyncMock(command, args, options) as {
+      status: number | null;
+      stdout: string;
+      stderr: string;
+    };
+    if (r.status === 0) callback(null, r.stdout, r.stderr);
+    else
+      callback(Object.assign(new Error("Command failed"), { code: r.status }), r.stdout, r.stderr);
+    return {} as ReturnType<typeof execFile>;
+  }) as unknown as typeof execFile);
+}
 const readFileSyncMock = vi.mocked(readFileSync);
 
 // the bytes our mocked download "writes", plus the digests a registry would
@@ -74,14 +96,16 @@ function fakeResponse(init: FakeResponseInit = {}): Response {
   } as unknown as Response;
 }
 
-function spawnResult(
-  init: { status?: number | null; stdout?: string; stderr?: string } = {},
-): ReturnType<typeof spawnSync> {
+function spawnResult(init: { status?: number | null; stdout?: string; stderr?: string } = {}): {
+  status: number;
+  stdout: string;
+  stderr: string;
+} {
   return {
     status: init.status ?? 0,
     stdout: init.stdout ?? "",
     stderr: init.stderr ?? "",
-  } as unknown as ReturnType<typeof spawnSync>;
+  };
 }
 
 function stubFetch(...responses: Response[]): ReturnType<typeof vi.fn> {
@@ -102,6 +126,8 @@ function fetchUrl(fetchMock: ReturnType<typeof vi.fn>, index: number): string {
 beforeEach(() => {
   vi.stubEnv("INFRAWEAVER_TEMP_DIR", TEMP);
   vi.stubEnv("NPM_REGISTRY", "");
+  wireExecFile();
+  spawnSyncMock.mockReset();
   spawnSyncMock.mockReturnValue(spawnResult());
   readFileSyncMock.mockReturnValue(TARBALL_BYTES);
 });
@@ -190,7 +216,7 @@ describe("installFromNpmTarball", () => {
     expect(spawnSyncMock).toHaveBeenCalledWith(
       "tar",
       ["-xzf", join(installRoot, "package.tgz"), "-C", installRoot],
-      expect.objectContaining({ stdio: "pipe", encoding: "utf-8" }),
+      expect.objectContaining({ encoding: "utf-8", timeout: expect.any(Number) }),
     );
     expect(chmodSync).toHaveBeenCalledWith(cliPath, 0o755);
     expect(createWriteStream).toHaveBeenCalledWith(join(installRoot, "package.tgz"));

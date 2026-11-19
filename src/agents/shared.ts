@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import type { RunCostQuota } from "@infraweaver-io/models/costQuota";
 import type { RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
@@ -31,12 +32,20 @@ export const MAX_STDERR_LINES = 20;
  */
 export const MAX_POST_RUN_RETRIES = 3;
 
-export function getGitStatus(): string {
+const execFileAsync = promisify(execFile);
+
+/**
+ * `git status --porcelain`, asynchronously: the gate server calls it from its
+ * request handler, and a synchronous spawn (up to its 10 s timeout on a huge
+ * repo) would stall every other request the process is serving.
+ */
+export async function getGitStatus(): Promise<string> {
   try {
-    return execFileSync("git", ["status", "--porcelain"], {
+    const { stdout } = await execFileAsync("git", ["status", "--porcelain"], {
       encoding: "utf-8",
       timeout: 10_000,
-    }).trim();
+    });
+    return stdout.trim();
   } catch (err) {
     // a git failure (timeout on a huge repo, index lock held by a stray
     // agent-spawned process) is otherwise indistinguishable from a clean tree,
@@ -251,7 +260,7 @@ export const agent = (input: Agent): Agent => {
   return {
     ...input,
     run: async (ctx: AgentRunContext): Promise<AgentResult> => {
-      log.debug(`» payload: ${JSON.stringify(ctx.payload, null, 2)}`);
+      log.debug(() => `» payload: ${JSON.stringify(ctx.payload, null, 2)}`);
       return input.run(ctx);
     },
   };

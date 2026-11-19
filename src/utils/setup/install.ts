@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,6 +13,51 @@ import { restoreTarball, saveTarball } from "#app/utils/setup/tarballCache";
 // not hold the run until the job's own timeout.
 const INSTALL_STEP_TIMEOUT_MS = 10 * 60_000;
 
+interface InstallStepResult {
+  /** 0 on success; the exit code (or 1 when the process could not run or was killed) otherwise. */
+  status: number;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Run `tar` or `npm` without blocking the event loop. The install overlaps the
+ * run-context fetch and the rest of start-up, and a synchronous spawn for a
+ * multi-minute `npm install` would stall every one of them.
+ */
+function runInstallStep(
+  command: string,
+  args: string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+): Promise<InstallStepResult> {
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      args,
+      {
+        ...options,
+        encoding: "utf-8",
+        timeout: INSTALL_STEP_TIMEOUT_MS,
+        maxBuffer: 64 * 1024 * 1024,
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve({ status: 0, stdout, stderr });
+          return;
+        }
+        const code = (error as { code?: unknown }).code;
+        // a numeric code is the process's own exit status; anything else (ENOENT,
+        // a timeout kill) means it never ran to completion, so say why.
+        resolve({
+          status: typeof code === "number" ? code : 1,
+          stdout: stdout ?? "",
+          stderr: stderr || (typeof code === "number" ? "" : error.message),
+        });
+      },
+    );
+  });
+}
+
 /**
  * The environment the CLI's `npm install` gets. It runs the install scripts of
  * the CLI's whole dependency tree, resolved without a lockfile, so it must not
@@ -21,7 +66,8 @@ const INSTALL_STEP_TIMEOUT_MS = 10 * 60_000;
  * npm's own configuration (a private registry's token travels as `npm_config_*`).
  */
 export function installEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const keep = /^(PATH|HOME|USERPROFILE|TMPDIR|TEMP|TMP|SystemRoot|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|(HTTPS?|NO|ALL)_PROXY|npm_config_.*)$/i;
+  const keep =
+    /^(PATH|HOME|USERPROFILE|TMPDIR|TEMP|TMP|SystemRoot|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|(HTTPS?|NO|ALL)_PROXY|npm_config_.*)$/i;
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(source)) {
     if (value !== undefined && keep.test(key)) env[key] = value;
@@ -273,11 +319,7 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
 
   // Extract tarball
   log.debug(`» extracting tarball...`);
-  const extractResult = spawnSync("tar", ["-xzf", tarballPath, "-C", installRoot], {
-    stdio: "pipe",
-    encoding: "utf-8",
-    timeout: INSTALL_STEP_TIMEOUT_MS,
-  });
+  const extractResult = await runInstallStep("tar", ["-xzf", tarballPath, "-C", installRoot]);
   if (extractResult.status !== 0) {
     throw new Error(
       `Failed to extract tarball: ${extractResult.stderr || extractResult.stdout || "Unknown error"}`,
@@ -291,11 +333,8 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
   // Install dependencies if requested
   if (params.installDependencies) {
     log.debug(`» installing dependencies for ${params.packageName}...`);
-    const installResult = spawnSync("npm", ["install", "--production"], {
+    const installResult = await runInstallStep("npm", ["install", "--production"], {
       cwd: extractedDir,
-      stdio: "pipe",
-      encoding: "utf-8",
-      timeout: INSTALL_STEP_TIMEOUT_MS,
       env: installEnv(),
     });
     if (installResult.status !== 0) {

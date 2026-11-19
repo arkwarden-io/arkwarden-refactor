@@ -144,6 +144,19 @@ describe("log.debug", () => {
     expect(lastInfoMessage()).toMatch(/\[DEBUG\] step-debug$/);
   });
 
+  it("only builds a lazy message when debug mode will print it", () => {
+    const build = vi.fn(() => "expensive");
+    vi.stubEnv("LOG_LEVEL", "");
+    vi.stubEnv("ACTIONS_STEP_DEBUG", "");
+    log.debug(build);
+    expect(build).not.toHaveBeenCalled();
+
+    vi.stubEnv("LOG_LEVEL", "debug");
+    log.debug(build);
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(lastInfoMessage()).toMatch(/\[DEBUG\] expensive$/);
+  });
+
   it("is silent when no debug mode is enabled", () => {
     vi.stubEnv("LOG_LEVEL", "");
     vi.stubEnv("ACTIONS_STEP_DEBUG", "");

@@ -68,6 +68,7 @@ import {
   type TextPartInput,
 } from "@opencode-ai/sdk/v2";
 import { Agent, fetch as undiciFetch } from "undici";
+import { nativeFileDenyOpencode } from "#app/agents/nativeReadDenies";
 import {
   buildOpencodeSubagentGateSource,
   INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME,
@@ -80,7 +81,6 @@ import {
   type OpenCodeConfig,
   providerGatewayOverride,
 } from "#app/agents/opencodeShared";
-import { nativeFileDenyOpencode } from "#app/agents/nativeReadDenies";
 import {
   buildLearningsReflectionPrompt,
   effectiveMode,
@@ -900,6 +900,11 @@ export function processTerminalToolPart(
   }
 }
 
+/** One session's transcript, as `session.messages` returns it. */
+type SessionMessages = NonNullable<
+  Awaited<ReturnType<OpencodeClient["session"]["messages"]>>["data"]
+>;
+
 /**
  * end-of-turn safety net for tool-call bookkeeping. queries `session.messages`
  * for the canonical orchestrator transcript and replays any tool callID the
@@ -914,13 +919,20 @@ export function processTerminalToolPart(
  * `todoTracker` updates, `lastToolError`. completed/errored parts only;
  * pending states are inflight and not yet meaningful.
  */
-async function logUnseenToolCalls(ctx: RunnerContext): Promise<void> {
+async function logUnseenToolCalls(
+  ctx: RunnerContext,
+  prefetched?: SessionMessages | undefined,
+): Promise<void> {
   try {
-    const resp = await ctx.client.session.messages({
-      sessionID: ctx.orchestratorSessionID,
-    });
-    if (resp.error || !resp.data) return;
-    for (const message of resp.data) {
+    let messages = prefetched;
+    if (!messages) {
+      const resp = await ctx.client.session.messages({
+        sessionID: ctx.orchestratorSessionID,
+      });
+      if (resp.error || !resp.data) return;
+      messages = resp.data;
+    }
+    for (const message of messages) {
       for (const part of message.parts) {
         if (part.type !== "tool") continue;
         processTerminalToolPart(ctx, part, ORCHESTRATOR_LABEL, true);
@@ -946,6 +958,31 @@ export function formatPartDuration(time: { start?: number; end?: number } | unde
  * as a real failure.
  */
 const PROMPT_TRANSPORT_RETRY_DELAYS_MS: readonly number[] = [3_000, 10_000];
+
+/** Longest the server may take to acknowledge an abort before the run goes on without it. */
+const SESSION_ABORT_TIMEOUT_MS = 5_000;
+
+/**
+ * Ask the opencode server to stop whatever turn the orchestrator session is
+ * running. The watchdog's abort only cancels the CLIENT's fetch; the server
+ * keeps working the turn it accepted, so a second prompt posted to the same
+ * session would queue behind it, run beside it, or be refused as busy. Called
+ * before a salvage prompt and before a transport retry. Best effort: a server
+ * that cannot answer is no worse off than before.
+ */
+async function abortServerTurn(ctx: RunnerContext): Promise<void> {
+  const stopTimer = new AbortController();
+  try {
+    const timeout = sleep(SESSION_ABORT_TIMEOUT_MS, undefined, { signal: stopTimer.signal }).catch(
+      () => undefined,
+    );
+    await Promise.race([ctx.client.session.abort({ sessionID: ctx.sessionID }), timeout]);
+  } catch (err) {
+    log.debug(`» opencode session abort failed: ${errorMessage(err)}`);
+  } finally {
+    stopTimer.abort();
+  }
+}
 
 /**
  * Run a single prompt turn against the persistent server. Resets the per-turn
@@ -1036,6 +1073,9 @@ export async function runPromptTurn(
     } catch {
       break; // aborted during backoff — surface the failure as-is
     }
+    // the first prompt may have reached the server before the connection failed:
+    // stop it so the retry is the only turn running on the session.
+    await abortServerTurn(ctx);
   }
   const durationMs = performance.now() - start;
 
@@ -1048,7 +1088,10 @@ export async function runPromptTurn(
   // and AssistantMessage carries only the final message's usage. Mirrors v1's
   // accumulator-after-the-fact model but driven by the canonical message
   // store instead of best-effort SSE sniffing.
-  const aggregatedUsage = await aggregateTurnUsage(ctx, turnStartMs);
+  const { usage: aggregatedUsage, orchestratorMessages } = await aggregateTurnUsage(
+    ctx,
+    turnStartMs,
+  );
   const usage = aggregatedUsage ?? buildUsage(turn, assistant);
 
   // surface the rendered final text. preference order:
@@ -1057,7 +1100,7 @@ export async function runPromptTurn(
   //   3. assistant message id as a last-resort placeholder
   const finalText = turn.finalText || extractTextFromParts(returnedParts) || "";
 
-  await logUnseenToolCalls(ctx);
+  await logUnseenToolCalls(ctx, orchestratorMessages);
 
   log.info(`» ${ctx.label} turn completed in ${Math.round(durationMs)}ms`);
   if (usage) {
@@ -1130,7 +1173,7 @@ export async function runPromptTurn(
 async function aggregateTurnUsage(
   ctx: RunnerContext,
   turnStartMs: number,
-): Promise<AgentUsage | undefined> {
+): Promise<{ usage: AgentUsage | undefined; orchestratorMessages: SessionMessages | undefined }> {
   // labeler tracks every sessionID we've observed events from on the
   // global SSE stream, including any subagent (task tool) child sessions.
   const sessionIDs = new Set<string>([ctx.orchestratorSessionID]);
@@ -1145,10 +1188,25 @@ async function aggregateTurnUsage(
   let costUsd = 0;
   let counted = 0;
 
-  for (const sessionID of sessionIDs) {
+  // one read per session, all at once: the orchestrator's transcript also feeds
+  // the end-of-turn tool-call replay, so it is not fetched a second time.
+  const fetched = await Promise.all(
+    [...sessionIDs].map(async (sessionID) => {
+      try {
+        const resp = await ctx.client.session.messages({ sessionID });
+        return { sessionID, resp, error: undefined };
+      } catch (error) {
+        return { sessionID, resp: undefined, error };
+      }
+    }),
+  );
+  let orchestratorMessages: SessionMessages | undefined;
+
+  for (const { sessionID, resp, error } of fetched) {
     try {
-      const resp = await ctx.client.session.messages({ sessionID });
-      if (resp.error || !resp.data) continue;
+      if (error) throw error;
+      if (!resp || resp.error || !resp.data) continue;
+      if (sessionID === ctx.orchestratorSessionID) orchestratorMessages = resp.data;
       // the specialist-routing watch rides along with the walk that is already
       // happening: this loop is per-SESSION, so the orchestrator/subagent split
       // is a label lookup rather than a second pass. Accumulated per session
@@ -1181,18 +1239,23 @@ async function aggregateTurnUsage(
     }
   }
 
-  if (counted === 0) return undefined;
+  if (counted === 0) return { usage: undefined, orchestratorMessages };
 
   const total = inputTokens + cacheReadTokens + cacheWriteTokens;
-  if (total === 0 && outputTokens === 0 && costUsd === 0) return undefined;
+  if (total === 0 && outputTokens === 0 && costUsd === 0) {
+    return { usage: undefined, orchestratorMessages };
+  }
 
   return {
-    agent: "infraweaver",
-    inputTokens: total,
-    outputTokens,
-    cacheReadTokens: cacheReadTokens || undefined,
-    cacheWriteTokens: cacheWriteTokens || undefined,
-    costUsd: costUsd > 0 ? costUsd : undefined,
+    usage: {
+      agent: "infraweaver",
+      inputTokens: total,
+      outputTokens,
+      cacheReadTokens: cacheReadTokens || undefined,
+      cacheWriteTokens: cacheWriteTokens || undefined,
+      costUsd: costUsd > 0 ? costUsd : undefined,
+    },
+    orchestratorMessages,
   };
 }
 
@@ -1576,17 +1639,29 @@ export const opencode = agent({
 
       // server stderr → provider-error attribution (same pattern as the
       // old CLI subprocess harness's onStderr handler).
-      server.proc.stderr?.on("data", (chunk: Buffer) => {
-        const text = chunk.toString();
-        for (const line of text.split("\n")) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          const match = findProviderErrorMatch(trimmed);
-          if (match) {
-            runnerCtx.diagnostic.lastProviderError = match.label;
-            log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
-          }
+      // buffered per line: a provider error split across two chunks (or a
+      // multi-byte character cut at a chunk boundary) must still match.
+      const providerStderrDecoder = new StringDecoder("utf8");
+      let providerStderrPartial = "";
+      const scanProviderStderrLine = (line: string): void => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        const match = findProviderErrorMatch(trimmed);
+        if (match) {
+          runnerCtx.diagnostic.lastProviderError = match.label;
+          log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
         }
+      };
+      server.proc.stderr?.on("data", (chunk: Buffer) => {
+        providerStderrPartial += providerStderrDecoder.write(chunk);
+        const lines = providerStderrPartial.split("\n");
+        providerStderrPartial = lines.pop() ?? "";
+        for (const line of lines) scanProviderStderrLine(line);
+      });
+      server.proc.stderr?.on("end", () => {
+        providerStderrPartial += providerStderrDecoder.end();
+        scanProviderStderrLine(providerStderrPartial);
+        providerStderrPartial = "";
       });
 
       // RUN-SCOPED: the SSE event loop, the quota hard-stop and the outer
@@ -1682,6 +1757,8 @@ export const opencode = agent({
         ctx.onTurnRecovered?.();
         log.info("» activity watchdog cut the turn off — re-prompting once on the same session");
         const mcpCallsBefore = runnerCtx.mcpToolCalls;
+        // the watchdog aborted the client's request, not the server's turn.
+        await abortServerTurn(runnerCtx);
         const salvaged = await attempt(WATCHDOG_SALVAGE_PROMPT);
         // the aborted turn's tokens were really spent — returning only the
         // salvage's usage would bill for less than the run cost and under-report
