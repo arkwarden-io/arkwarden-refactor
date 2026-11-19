@@ -54,6 +54,7 @@ import {
 } from "#app/agents/claudePretoolGate";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import { startGateServer } from "#app/agents/gateServer";
+import { nativeReadDenyClaude } from "#app/agents/nativeReadDenies";
 import {
   buildUnsubmittedReviewPrompt,
   finalizeAgentResult,
@@ -1375,6 +1376,10 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(process.env.HOME),
+        // the runner's own files ($GITHUB_STATE holds the Cloud run token,
+        // $GITHUB_ENV reconfigures later steps) and Terraform state. See
+        // nativeReadDenies.ts.
+        ...nativeReadDenyClaude(process.env, params.ctx.tmpdir),
         ...toolDeny,
       ],
     },
@@ -1403,8 +1408,30 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
   return base;
 }
 
-function installManagedSettings(params: ManagedSettingsParams): void {
-  if (process.env.CI !== "true") return;
+/**
+ * Remove the managed settings file. Best effort: the run is over, and a file left
+ * behind is a policy layer later steps' Claude Code runs would pick up, not a
+ * secret. It holds no credential, only deny rules and hook paths into a temp dir
+ * the post step deletes.
+ */
+export function removeManagedSettings(path: string = MANAGED_SETTINGS_PATH): void {
+  try {
+    execFileSync("sudo", ["-n", "rm", "-f", path], { stdio: "ignore", timeout: 10_000 });
+    log.debug(`» removed managed settings ${path}`);
+  } catch (err) {
+    log.warning(`» could not remove ${path}: ${errorMessage(err)}`);
+  }
+}
+
+/**
+ * Write the managed settings for this run (CI only) and return the handle that
+ * takes them away again. The write needs root and is the engine's own, made
+ * before the agent starts; the agent's shell cannot use sudo at all (see
+ * `dropPrivilegesArgs` in mcp/shell.ts), and nothing should leave a root-written
+ * policy file in /etc for the rest of the job.
+ */
+function installManagedSettings(params: ManagedSettingsParams): Disposable {
+  if (process.env.CI !== "true") return { [Symbol.dispose]() {} };
 
   const content = JSON.stringify(buildManagedSettings(params), null, 2);
   try {
@@ -1414,6 +1441,7 @@ function installManagedSettings(params: ManagedSettingsParams): void {
       stdio: ["pipe", "ignore", "pipe"],
     });
     log.debug(`» wrote managed settings to ${MANAGED_SETTINGS_PATH}`);
+    return { [Symbol.dispose]: () => removeManagedSettings() };
   } catch (err) {
     // fail closed: managed settings carry the bypass-immune layer
     // (allowManagedHooksOnly, /proc + secret denyRead, the .git write fence).
@@ -1506,7 +1534,9 @@ export const claude = agent({
     // writePretoolGateAssets / buildManagedSettings comments).
     const pretoolGate = writePretoolGateAssets(ctx, stopHookPath);
 
-    installManagedSettings({
+    // `using`: the file is removed when this run returns or throws, not left in
+    // /etc/claude-code for the rest of the job.
+    using _managedSettings = installManagedSettings({
       ctx,
       stopHookPath,
       pretoolGateScriptPath: pretoolGate.scriptPath,

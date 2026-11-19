@@ -8,7 +8,7 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  * workflow steps, and makes git's code-execution config read-only.
  *
  * the FS_MOUNTS block in src/mcp/shell.ts runs as root inside the sandbox
- * (before su -p drops to runner). this test exercises each of its three
+ * (before setpriv drops to runner). this test exercises each of its three
  * protections from the agent's perspective:
  *
  *   1. tmpfs over /var/lib/infraweaver/ — a SECRET_MARKER placed there before

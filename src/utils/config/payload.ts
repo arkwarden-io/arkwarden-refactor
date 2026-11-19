@@ -4,7 +4,7 @@ import { parseRunCostQuota } from "@infraweaver-io/models/costQuota";
 import { parseRunTokenQuota } from "@infraweaver-io/models/tokenQuota";
 import { type } from "arktype";
 import { PRODUCT_SLUG } from "#app/brand";
-import type { AuthorPermission, PayloadEvent } from "#app/external";
+import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
 import { log } from "#app/utils/cli";
@@ -476,22 +476,14 @@ export function resolvePayload(
 
   const model = jsonPayload?.model ?? inputs.model ?? repoSettings.model ?? undefined;
 
-  // determine shell permission - strictest setting wins
-  // precedence: disabled > restricted > enabled
+  // determine shell permission: the workflow input, else restricted;
   // non-collaborators always get at least "restricted"
   const isNonCollaborator = !isCollaborator(event);
-  const repoShell = repoSettings.shell ?? "restricted";
-  const inputShell = inputs.shell;
-
-  // resolve shell: start with repo setting, then apply restrictions
-  let resolvedShell = repoShell;
-
-  // input can only make it stricter (disabled > restricted > enabled)
-  if (inputShell === "disabled") {
-    resolvedShell = "disabled";
-  } else if (inputShell === "restricted" && resolvedShell === "enabled") {
-    resolvedShell = "restricted";
-  }
+  // The shell and push permissions are the workflow's to set, never the network's:
+  // `repoSettings.shell` and `.push` are not read (fetchRunContext drops them from
+  // the run-context response too). Unset, the shell is `restricted`; an explicit
+  // input picks any tier, and the non-collaborator clamp below still applies.
+  let resolvedShell: ShellPermission = inputs.shell ?? "restricted";
 
   // non-collaborators get at least "restricted" (can't have "enabled")
   if (isNonCollaborator && resolvedShell === "enabled") {
@@ -553,8 +545,8 @@ export function resolvePayload(
     progressComment: jsonPayload?.progressComment,
     generateSummary: jsonPayload?.generateSummary,
 
-    // permissions: inputs > repoSettings > fallbacks
-    push: inputs.push ?? repoSettings.push ?? "restricted",
+    // permissions: inputs > fallbacks (never the run-context response)
+    push: inputs.push ?? "restricted",
     shell: resolvedShell,
 
     // Terraform remediation config — consumed by mcp/terraform/ + the

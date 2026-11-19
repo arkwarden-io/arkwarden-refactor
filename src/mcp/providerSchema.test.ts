@@ -1,5 +1,44 @@
-import { describe, expect, it } from "vitest";
-import { parseProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  _clearProviderSchemaCache,
+  loadProvidersSchema,
+  parseProvidersSchema,
+  unknownArgsForResource,
+} from "#app/mcp/providerSchema";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
+
+const cp = vi.hoisted(() => ({ spawnSync: vi.fn() }));
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return { ...actual, spawnSync: cp.spawnSync };
+});
+vi.mock("#app/utils/cli", () => ({
+  log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
+}));
+
+afterEach(() => {
+  resetTreeTrust();
+  _clearProviderSchemaCache();
+  cp.spawnSync.mockReset();
+});
+
+describe("loadProvidersSchema", () => {
+  it("never starts terraform on an untrusted tree: `providers schema` runs the tree's providers", () => {
+    markTreeUntrusted("pull request #7 comes from a fork");
+    expect(loadProvidersSchema("/work/fork")).toBeNull();
+    expect(cp.spawnSync).not.toHaveBeenCalled();
+  });
+
+  it("reads the schema on a trusted tree", () => {
+    cp.spawnSync.mockReturnValue({ status: 0, stdout: SCHEMA, stderr: "" });
+    expect(loadProvidersSchema("/work/own")?.has("aws_s3_bucket")).toBe(true);
+    expect(cp.spawnSync).toHaveBeenCalledWith(
+      "terraform",
+      ["providers", "schema", "-json"],
+      expect.anything(),
+    );
+  });
+});
 
 const SCHEMA = JSON.stringify({
   format_version: "1.0",

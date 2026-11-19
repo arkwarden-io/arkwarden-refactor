@@ -4,6 +4,7 @@ import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
+import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 
 /**
@@ -130,6 +131,8 @@ const schemaCache = new Map<string, ProvidersSchema | null>();
 /** fetch + cache the providers schema for `cwd`. null when unavailable. */
 export function loadProvidersSchema(cwd: string): ProvidersSchema | null {
   if (schemaCache.has(cwd)) return schemaCache.get(cwd) ?? null;
+  // `providers schema` starts every provider binary the tree names.
+  if (untrustedTreeReason() !== undefined) return null;
   const r = spawnSync("terraform", ["providers", "schema", "-json"], {
     cwd,
     encoding: "utf-8",

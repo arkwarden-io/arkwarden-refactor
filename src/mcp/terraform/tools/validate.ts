@@ -125,6 +125,12 @@ export async function runValidate(
     // with no remaining_issues — re-run after fixing the root's init/state,
     // or inspect it by hand; do NOT treat the clean issue list as a pass.
     validate_incomplete: unvalidatedRoots > 0 || initFailed.length > 0,
+    // set only when `terraform validate` was refused because the tree is untrusted
+    // (a fork's code): the reason, in words that say "not run". `passed` is false
+    // then too, through `unvalidated` above — never a pass by absence.
+    ...(validateOutcome.skipped_reason?.startsWith("not run:")
+      ? { validate_not_run: validateOutcome.skipped_reason }
+      : {}),
     // the roots whose `terraform init` failed, with init's error — fix what it
     // names (often a version constraint the change made unsatisfiable) before
     // anything else; their validate result means nothing until then.

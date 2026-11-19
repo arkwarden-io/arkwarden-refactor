@@ -21,6 +21,7 @@ import {
   CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT,
   claude,
   isRetryableApiStatus,
+  removeManagedSettings,
   runClaude,
   stripProviderPrefix,
   TRANSIENT_RESUME_PROMPT,
@@ -276,6 +277,32 @@ describe("buildManagedSettings", () => {
     for (const tool of ["Read", "Grep", "Glob"]) {
       expect(deny).toContain(`${tool}(.git/config)`);
     }
+  });
+
+  it("fences the native tools out of the runner's state files and Terraform state", () => {
+    vi.stubEnv("RUNNER_TEMP", "/home/runner/work/_temp");
+    vi.stubEnv("GITHUB_STATE", "/home/runner/work/_temp/_runner_file_commands/save_state_9");
+    vi.stubEnv("GITHUB_ENV", "/home/runner/work/_temp/_runner_file_commands/set_env_9");
+    const deny = denyRules(buildSettings());
+    for (const tool of ["Read", "Grep", "Glob", "Edit", "Write"]) {
+      expect(deny).toContain(`${tool}(//home/runner/work/_temp/_runner_file_commands/save_state_9)`);
+      expect(deny).toContain(`${tool}(//home/runner/work/_temp/_runner_file_commands/set_env_9)`);
+      expect(deny).toContain(`${tool}(//home/runner/work/_temp/**)`);
+      expect(deny).toContain(`${tool}(**/*.tfstate)`);
+    }
+  });
+
+  it("keeps the runner temp tree readable for an agent temp dir beneath it, minus the runner's own subtrees", () => {
+    vi.stubEnv("RUNNER_TEMP", "/home/runner/work/_temp");
+    const deny = denyRules(
+      buildManagedSettings({
+        ctx: { tmpdir: "/home/runner/work/_temp/infraweaver-x" } as unknown as AgentRunContext,
+        stopHookPath: null,
+        pretoolGateScriptPath: "/tmp/run/infraweaver-pretool-gate.mjs",
+      }),
+    );
+    expect(deny).not.toContain("Read(//home/runner/work/_temp/**)");
+    expect(deny).toContain("Read(//home/runner/work/_temp/_runner_file_commands/**)");
   });
 
   it("maps every secretDenyPath onto all four FS tools and the bash sandbox", () => {
@@ -1456,6 +1483,29 @@ describe("claude.run", () => {
       permissions: { deny: string[] };
     };
     expect(managed.permissions.deny).toContain("Bash");
+  });
+
+  it("removes the managed settings it wrote once the run ends, so no root-written policy file outlives it", async () => {
+    vi.stubEnv("CI", "true");
+    execFileSyncMock.mockReset();
+
+    await claude.run(makeRunCtx());
+
+    const calls = execFileSyncMock.mock.calls.map((c) => [c[0], c[1]]);
+    const written = calls.findIndex((c) => (c[1] as string[])[0] === "tee");
+    const removed = calls.findIndex((c) => (c[1] as string[]).includes("rm"));
+    expect(written).toBeGreaterThanOrEqual(0);
+    expect(calls[removed]).toEqual(["sudo", ["-n", "rm", "-f", "/etc/claude-code/managed-settings.json"]]);
+    // removed AFTER the agent ran, not before
+    expect(removed).toBeGreaterThan(written);
+    expect(spawnMock).toHaveBeenCalled();
+  });
+
+  it("does not fail the run when the managed-settings file cannot be removed", () => {
+    execFileSyncMock.mockImplementationOnce(() => {
+      throw new Error("sudo: a password is required");
+    });
+    expect(() => removeManagedSettings("/etc/claude-code/managed-settings.json")).not.toThrow();
   });
 
   it("fails closed when the managed-settings install fails in CI", async () => {

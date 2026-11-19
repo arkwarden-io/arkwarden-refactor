@@ -80,6 +80,7 @@ import {
   type OpenCodeConfig,
   providerGatewayOverride,
 } from "#app/agents/opencodeShared";
+import { nativeFileDenyOpencode } from "#app/agents/nativeReadDenies";
 import {
   buildLearningsReflectionPrompt,
   runPostRunRetryLoop,
@@ -1432,8 +1433,19 @@ export const opencode = agent({
     // surfaces: @infraweaver-io/sandbox/nativeFsDenies.
     const permissionOverride = JSON.stringify({
       external_directory: { "*": "deny", "/tmp/*": "allow" },
-      read: { "*": "allow", ...GIT_NATIVE_READ_DENY_OPENCODE },
-      edit: { "*": "allow", ...GIT_NATIVE_WRITE_DENY_OPENCODE },
+      // + the runner's own files and Terraform state (nativeReadDenies.ts)
+      read: {
+        "*": "allow",
+        ...GIT_NATIVE_READ_DENY_OPENCODE,
+        ...nativeFileDenyOpencode(process.env, ctx.tmpdir),
+      },
+      // `edit` is opencode's one write permission (edit, write, patch, multiedit), so
+      // the runner files ($GITHUB_ENV, $GITHUB_PATH) and state get the same denies
+      edit: {
+        "*": "allow",
+        ...GIT_NATIVE_WRITE_DENY_OPENCODE,
+        ...nativeFileDenyOpencode(process.env, ctx.tmpdir),
+      },
     });
 
     const repoDir = process.cwd();

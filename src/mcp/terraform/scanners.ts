@@ -1,4 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants as fsConstants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, relative } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
@@ -34,6 +46,7 @@ import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { egressIsolationOf, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
 import { type RunResult, run, runAsync, runTfAsync } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
+import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import {
   isWithin,
   type RootLayout,
@@ -53,6 +66,7 @@ import {
   type Severity,
   skipped,
 } from "#app/mcp/terraform/types";
+import { INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
@@ -211,6 +225,9 @@ let initQueue: Promise<void> = Promise.resolve();
  * resolves.
  */
 async function initRoots(roots: ResolvedRoot[], extraEnv?: Record<string, string>): Promise<void> {
+  // init downloads and installs the providers the tree names, and validate then
+  // executes them; on an untrusted tree neither runs (see treeTrust.ts).
+  if (untrustedTreeReason() !== undefined) return;
   for (const root of roots) {
     const fingerprint = initFingerprint(root.absDir);
     if (initedDirs.get(root.absDir) === fingerprint) continue;
@@ -361,6 +378,14 @@ function validateOutcome(outcomes: ScannerOutcome[]): ScannerOutcome {
  * phase starts. Read-only from here, so the roots run concurrently.
  */
 async function validateRoots(roots: ResolvedRoot[]): Promise<ScannerOutcome> {
+  if (untrustedTreeReason() !== undefined) {
+    // `unvalidated` is what makes the validate tool fail closed: a root that was
+    // never validated is unknown, not clean.
+    return {
+      ...skipped("terraform-validate", notRunReason("`terraform validate`")),
+      unvalidated: Math.max(roots.length, 1),
+    };
+  }
   const outcomes = await mapWithConcurrency(roots, 4, async (root) => {
     const r = await runTfAsync(["validate", "-json"], root.absDir);
     if (r.missing) return skipped("terraform-validate", "terraform (or tofu) not installed");
@@ -786,6 +811,14 @@ async function ensureTflintInit(cwd: string, extraEnv?: Record<string, string>):
   // we don't want to re-attempt the network fetch on every scanner call.
   tflintInitedDirs.add(cwd);
   if (!existsSync(join(cwd, ".tflint.hcl"))) return;
+  // `.tflint.hcl` names the plugin binaries `--init` installs and tflint then
+  // runs, and on an untrusted tree its author chose them.
+  if (untrustedTreeReason() !== undefined) {
+    log.info(
+      "» tflint --init not run: the tree is untrusted, so its ruleset plugins are not installed",
+    );
+    return;
+  }
   // under egress denial the overlay still admits GitHub's release hosts, so
   // ruleset plugins install; everything else dies at the blackhole proxy. The
   // fetch needs a route, so it never runs in the namespace — which is what makes
@@ -836,6 +869,86 @@ function tflintOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutco
 
 const TFLINT_SCAN_ARGS = ["--format", "json", "--recursive"];
 
+const UNTRUSTED_TFLINT_CONFIG =
+  "# engine-owned: the checked-out tree's .tflint.hcl is not read\n";
+
+export interface UntrustedTflintSetup extends Disposable {
+  config: string;
+  pluginDir: string;
+  /** whether the config and plugin dir are still exactly what was written. */
+  intact(): boolean;
+}
+
+/** where an untrusted scan's tflint files go: the engine's private data dir the
+ *  sandbox already fences. Undefined when this run has none: the temp dir is
+ *  reachable by the agent, so tflint is then not run on an untrusted tree. */
+function untrustedTflintBase(): string | undefined {
+  if (process.env.CI === "true") {
+    try {
+      accessSync(INFRAWEAVER_DATA_DIR, fsConstants.W_OK);
+      return INFRAWEAVER_DATA_DIR;
+    } catch {
+      // not bootstrapped on this runner
+    }
+  }
+  return undefined;
+}
+
+const isPlainEntry = (path: string, kind: "dir" | "file"): boolean => {
+  const st = lstatSync(path);
+  return !st.isSymbolicLink() && (kind === "dir" ? st.isDirectory() : st.isFile());
+};
+
+/**
+ * What tflint runs with on an untrusted tree. The repository's own
+ * `.tflint.hcl` names plugins (and a plugin directory) that tflint loads and
+ * executes, and `--init` being skipped does not stop that: a binary already in
+ * the plugin dir, or one the config points at, still runs. So the scan reads
+ * an engine-owned config with no `plugin` blocks (`--config` replaces the
+ * per-directory files under `--recursive` too) and an empty engine-owned plugin
+ * directory, leaving only tflint's built-in rules.
+ *
+ * Both are made fresh for each scan (never cached across scans, which the agent
+ * could tamper with in between) and removed when the returned setup is
+ * disposed. `intact()` is checked right before the spawn. Undefined when the
+ * files cannot be made, and the caller then reports tflint as not run.
+ */
+export function untrustedTflintSetup(): UntrustedTflintSetup | undefined {
+  const base = untrustedTflintBase();
+  if (base === undefined) return undefined;
+  let dir: string | undefined;
+  try {
+    dir = mkdtempSync(join(base, "iw-tflint-"));
+    chmodSync(dir, 0o700);
+    const root = dir;
+    const pluginDir = join(root, "plugins");
+    mkdirSync(pluginDir, { mode: 0o700 });
+    const config = join(root, "tflint.hcl");
+    writeFileSync(config, UNTRUSTED_TFLINT_CONFIG, { mode: 0o600 });
+    return {
+      config,
+      pluginDir,
+      intact: () => {
+        try {
+          return (
+            isPlainEntry(root, "dir") &&
+            isPlainEntry(pluginDir, "dir") &&
+            isPlainEntry(config, "file") &&
+            readdirSync(pluginDir).length === 0 &&
+            readFileSync(config, "utf8") === UNTRUSTED_TFLINT_CONFIG
+          );
+        } catch {
+          return false;
+        }
+      },
+      [Symbol.dispose]: () => rmSync(root, { recursive: true, force: true }),
+    };
+  } catch {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    return undefined;
+  }
+}
+
 export async function scanTflint(
   cwd: string,
   network?: ToolsNetworkDirective,
@@ -849,8 +962,40 @@ export async function scanTflint(
   // awaited before the scan proper, so it neither races the other scanners nor
   // reorders within this one.
   await ensureTflintInit(cwd, egress ?? undefined);
-  const scan = scannerSpawn("tflint", TFLINT_SCAN_ARGS, egress, operatorHostsAdmitted(network));
-  const r = await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined);
+  let args = TFLINT_SCAN_ARGS;
+  let overlay = egress;
+  let env: Record<string, string> | undefined = egress ?? undefined;
+  const untrusted = untrustedTreeReason() !== undefined;
+  using setup = untrusted ? untrustedTflintSetup() : undefined;
+  if (untrusted) {
+    if (!setup) {
+      return skipped("tflint", notRunReason("`tflint`"));
+    }
+    args = ["--config", setup.config, ...TFLINT_SCAN_ARGS];
+    const engineEnv = { TFLINT_PLUGIN_DIR: setup.pluginDir, TFLINT_CONFIG_FILE: setup.config };
+    // the overlay decides egress isolation, so only an existing one is extended
+    overlay = egress ? { ...egress, ...engineEnv } : null;
+    env = { ...egress, ...engineEnv };
+  }
+  const scan = scannerSpawn("tflint", args, overlay, operatorHostsAdmitted(network));
+  // the agent can reach the temp dir: nothing may have been dropped into the
+  // plugin dir or changed in the config since they were written
+  if (setup && !setup.intact()) {
+    log.info("» tflint not run: its engine-owned config or plugin dir was changed before the scan");
+    return skipped(
+      "tflint",
+      "not run: tflint's engine-owned config or plugin dir was changed before the scan; this is neither a pass nor a failure.",
+    );
+  }
+  const r = await runAsync(scan.cmd, scan.args, cwd, env);
+  // and nothing may have changed while tflint ran, or what it loaded is unknown
+  if (setup && !setup.intact()) {
+    log.info("» tflint result discarded: its engine-owned config or plugin dir changed during the scan");
+    return skipped(
+      "tflint",
+      "not run: tflint's engine-owned config or plugin dir changed during the scan, so its result was discarded; this is neither a pass nor a failure.",
+    );
+  }
   return tflintOutcome(r, cwd, egress);
 }
 

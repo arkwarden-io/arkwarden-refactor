@@ -177,6 +177,9 @@ describe("runReviewWithoutAgent", () => {
     );
     const summary = vi.mocked(finalizeWithoutAgent).mock.calls[0]?.[0].summary ?? "";
     expect(summary).toContain("comes from a fork, so no model ran");
+    // terraform init/validate/plan are said to be NOT RUN on a fork, never left to read as a pass
+    expect(summary).toContain("were **not run**");
+    expect(summary).toContain("neither a pass nor a failure");
     expect(summary).toContain("| 1 | 0 | 0 | ❌ fail |");
     expect(summary).toContain("`aws_s3_bucket.audit`");
   });

@@ -451,14 +451,14 @@ describe("main – happy path", () => {
     );
   });
 
-  it("configures the env allowlist from repo settings", async () => {
+  it("never takes the env allowlist from repo settings", async () => {
     vi.mocked(resolveRunContextData).mockResolvedValueOnce(
       makeRunContext({ envAllowlist: "FOO,BAR" }),
     );
 
     await main();
 
-    expect(setEnvAllowlist).toHaveBeenCalledWith("FOO,BAR");
+    expect(setEnvAllowlist).not.toHaveBeenCalled();
   });
 
   it("records before_sha on pull_request_synchronize triggers", async () => {

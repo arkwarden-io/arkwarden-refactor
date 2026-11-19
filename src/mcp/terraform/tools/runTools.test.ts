@@ -84,6 +84,32 @@ describe("runValidate (injected scanners)", () => {
     expect(result.preexisting_fmt_drift).toEqual([]);
   });
 
+  it("never passes when validate was not run on an untrusted tree, and says so", async () => {
+    const reason =
+      "not run: `terraform validate` executes provider plugins from the checked-out code, which is untrusted (pull request #7 comes from a fork). Only static scanners ran; this is neither a pass nor a failure.";
+    const scanners: ValidateScanners = {
+      scanFmt: async () => ran("terraform-fmt", []),
+      scanValidate: async () => ({
+        source: "terraform-validate",
+        ran: false,
+        skipped_reason: reason,
+        concerns: [],
+        unvalidated: 1,
+      }),
+      scanTflint: async () => ran("tflint", []),
+      collectProviderRequirements: () => [],
+      initFailures: () => [],
+      checkArgumentsAgainstSchema: () => ({ checked: false, unknown_arguments: [] }),
+    };
+
+    const result = await runValidate(makeCtx(), scanners);
+
+    expect(result.passed).toBe(false);
+    expect(result.validate_incomplete).toBe(true);
+    expect(result.validate_not_run).toBe(reason);
+    expect(result.checks_ran).not.toContain("terraform-validate");
+  });
+
   it("carves pre-existing fmt drift out of the gate but gates on new drift", async () => {
     const scanners: ValidateScanners = {
       // one file drifted before this run (old.tf), one the fix left dirty (new.tf).

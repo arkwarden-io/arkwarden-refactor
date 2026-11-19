@@ -3,8 +3,32 @@
  * Migrated verbatim from the `mcp/terraform.test.ts` monolith (E12).
  */
 
-import { afterEach, describe, expect, it } from "vitest";
-import { collectCloudCredentials } from "#app/mcp/terraform/tools/plan";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LocalToolContext } from "#app/mcp/localContext";
+import { collectCloudCredentials, runPlan } from "#app/mcp/terraform/tools/plan";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
+
+vi.mock("#app/utils/cli", () => ({
+  log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
+}));
+
+describe("runPlan on an untrusted tree", () => {
+  afterEach(() => resetTreeTrust());
+
+  const ctx = { payload: { cwd: "." }, toolState: {}, tmpdir: "." } as unknown as LocalToolContext;
+
+  it("never plans: not with credentials in hand, and it says why instead of 'no credentials'", async () => {
+    markTreeUntrusted("pull request #7 comes from a fork");
+    const planOneRoot = vi.fn();
+    const result = await runPlan(ctx, { planOneRoot, hasCloudCredentials: () => true });
+
+    expect(planOneRoot).not.toHaveBeenCalled();
+    expect(result.ran).toBe(false);
+    expect(JSON.stringify(result)).toContain("not run");
+    expect(JSON.stringify(result)).toContain("pull request #7 comes from a fork");
+    expect(JSON.stringify(result)).not.toContain("no cloud credentials");
+  });
+});
 
 describe("collectCloudCredentials", () => {
   const touched = [

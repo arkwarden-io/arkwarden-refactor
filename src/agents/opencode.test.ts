@@ -1830,9 +1830,14 @@ describe("opencode.run", () => {
     expect(JSON.stringify(securityConfig.mcp ?? {})).not.toContain(MCP_TOKEN);
     const permission = JSON.parse(spawnOptions.env.OPENCODE_PERMISSION ?? "{}") as {
       external_directory: Record<string, string>;
+      read: Record<string, string>;
     };
     expect(permission.external_directory["*"]).toBe("deny");
     expect(permission.external_directory["/tmp/*"]).toBe("allow");
+    // native reads stay open except Terraform state (and the runner's own files)
+    expect(permission.read["*"]).toBe("allow");
+    expect(permission.read["*.tfstate"]).toBe("deny");
+    expect(permission.read["*.tfstate.backup"]).toBe("deny");
 
     // gate plugin dropped into the tmpdir-redirected XDG plugin dir
     expect(

@@ -20,6 +20,7 @@ import { analysePlanPairs, type PairAnalysis } from "#app/mcp/terraform/planPair
 import { readWorkingTree, workingTreeFingerprint } from "#app/mcp/terraform/refactor/workspace";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runTfAsync } from "#app/mcp/terraform/subprocess";
+import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { skipResult } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -236,6 +237,13 @@ const realRunners: PlanRunners = { planOneRoot, hasCloudCredentials };
 
 export async function runPlan(ctx: LocalToolContext, runners: PlanRunners = realRunners) {
   const cwd = ctx.payload.cwd ?? process.cwd();
+  // plan loads the tree's providers and evaluates its data sources (`external`
+  // runs any program), with every cloud credential in its environment: never on
+  // a tree the engine does not trust. Checked before the credentials, so the
+  // skip says why rather than "no credentials".
+  if (untrustedTreeReason() !== undefined) {
+    return skipResult("untrusted_tree", notRunReason("`terraform plan`"));
+  }
   if (!runners.hasCloudCredentials()) {
     return skipResult(
       "no_cloud_credentials",

@@ -766,15 +766,27 @@ describe("resolvePayload — shell permission resolution", () => {
     event: { trigger: "unknown", authorPermission: "write" },
   });
 
-  it("keeps repo-enabled shell for a collaborator with no input", () => {
+  it("defaults to restricted, and ignores an enabled shell in the repo settings", () => {
     setInputs({});
     const payload = resolvePayload(collaboratorEvent, makeRepoSettings({ shell: "enabled" }));
+    expect(payload.shell).toBe("restricted");
+  });
+
+  it("ignores a disabled shell in the repo settings too: only the workflow's input counts", () => {
+    setInputs({});
+    const payload = resolvePayload(collaboratorEvent, makeRepoSettings({ shell: "disabled" }));
+    expect(payload.shell).toBe("restricted");
+  });
+
+  it("honours the workflow's own shell input for a collaborator", () => {
+    setInputs({ shell: "enabled" });
+    const payload = resolvePayload(collaboratorEvent, makeRepoSettings());
     expect(payload.shell).toBe("enabled");
   });
 
-  it("downgrades enabled to restricted for non-collaborators", () => {
-    setInputs({});
-    const payload = resolvePayload("plain prompt", makeRepoSettings({ shell: "enabled" }));
+  it("downgrades an enabled input to restricted for non-collaborators", () => {
+    setInputs({ shell: "enabled" });
+    const payload = resolvePayload("plain prompt", makeRepoSettings());
     expect(payload.shell).toBe("restricted");
   });
 
@@ -784,19 +796,13 @@ describe("resolvePayload — shell permission resolution", () => {
     expect(payload.shell).toBe("disabled");
   });
 
-  it("lets a restricted input tighten an enabled repo setting", () => {
-    setInputs({ shell: "restricted" });
-    const payload = resolvePayload(collaboratorEvent, makeRepoSettings({ shell: "enabled" }));
-    expect(payload.shell).toBe("restricted");
+  it("defaults push to restricted whatever the repo settings say", () => {
+    setInputs({});
+    const payload = resolvePayload("p", makeRepoSettings({ push: "enabled" }));
+    expect(payload.push).toBe("restricted");
   });
 
-  it("never loosens: restricted input cannot upgrade a disabled repo setting", () => {
-    setInputs({ shell: "restricted" });
-    const payload = resolvePayload(collaboratorEvent, makeRepoSettings({ shell: "disabled" }));
-    expect(payload.shell).toBe("disabled");
-  });
-
-  it("prefers the push input over the repo setting", () => {
+  it("takes the push input as given", () => {
     setInputs({ push: "enabled" });
     const payload = resolvePayload("p", makeRepoSettings({ push: "disabled" }));
     expect(payload.push).toBe("enabled");

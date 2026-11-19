@@ -128,6 +128,51 @@ const defaultSettings: RepoSettings = {
   envAllowlist: null,
 };
 
+/**
+ * Settings the Cloud may not set. Each either runs code on the runner (the four
+ * scripts), re-admits an environment variable the engine withholds
+ * (`envAllowlist`, which overrides the sensitive-name deny) or loosens what the
+ * agent may do (`shell`, `push`). They come from the workflow's own inputs, or
+ * not at all: a response from the network is not the repository owner speaking,
+ * and a Cloud (or API_URL) that can write them reaches every customer's CI.
+ */
+export const NETWORK_FORBIDDEN_SETTINGS = [
+  "setupScript",
+  "postCheckoutScript",
+  "prepushScript",
+  "stopScript",
+  "envAllowlist",
+  "shell",
+  "push",
+] as const satisfies readonly (keyof RepoSettings)[];
+
+/**
+ * The run-context `settings` blob with every {@link NETWORK_FORBIDDEN_SETTINGS}
+ * key put back to its default, and the names of the ones the response tried to
+ * set to anything else, so the caller can warn. A value equal to the default
+ * (`shell: "restricted"`) changes nothing and is dropped without a warning.
+ */
+export function sanitizeRepoSettings(raw: Partial<RepoSettings> | null | undefined): {
+  settings: RepoSettings;
+  ignored: string[];
+} {
+  const ignored = NETWORK_FORBIDDEN_SETTINGS.filter(
+    (key) => raw?.[key] != null && raw[key] !== defaultSettings[key],
+  );
+  const defaults = Object.fromEntries(
+    NETWORK_FORBIDDEN_SETTINGS.map((key) => [key, defaultSettings[key]]),
+  ) as Pick<RepoSettings, (typeof NETWORK_FORBIDDEN_SETTINGS)[number]>;
+  const settings: RepoSettings = {
+    ...defaultSettings,
+    ...raw,
+    modes: raw?.modes ?? [],
+    learningsHeadings: raw?.learningsHeadings ?? [],
+    // last, so nothing in `raw` survives for these
+    ...defaults,
+  };
+  return { settings, ignored };
+}
+
 const defaultRunContext: RunContext = {
   settings: defaultSettings,
   apiToken: "",
@@ -257,17 +302,15 @@ export async function fetchRunContext(params: {
     }
 
     const moduleCredentials = parseModuleCredentials(data.moduleCredentials);
+    const { settings, ignored } = sanitizeRepoSettings(data.settings);
+    if (ignored.length > 0) {
+      log.warning(
+        `» run-context tried to set ${ignored.join(", ")}; ignored — scripts, env_allowlist, shell and push ` +
+          "come only from this workflow's inputs, never from the network",
+      );
+    }
     return {
-      settings: {
-        ...defaultSettings,
-        ...data.settings,
-        modes: data.settings?.modes ?? [],
-        setupScript: data.settings?.setupScript ?? null,
-        postCheckoutScript: data.settings?.postCheckoutScript ?? null,
-        prepushScript: data.settings?.prepushScript ?? null,
-        stopScript: data.settings?.stopScript ?? null,
-        learningsHeadings: data.settings?.learningsHeadings ?? [],
-      },
+      settings,
       apiToken: data.apiToken,
       oss: data.oss ?? false,
       plan: data.plan ?? "none",

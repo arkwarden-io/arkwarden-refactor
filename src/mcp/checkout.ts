@@ -12,6 +12,7 @@ import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityConte
 import { rejectIfLeadingDash } from "#app/mcp/git";
 import { commentableLinesForFile } from "#app/mcp/review";
 import { execute, tool } from "#app/mcp/shared";
+import { markTreeUntrusted } from "#app/mcp/terraform/treeTrust";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
 import { log } from "#app/utils/cli";
 import { getTempDir } from "#app/utils/env";
@@ -394,6 +395,11 @@ export async function checkoutPrBranch(
   cleanupStaleGitLocks();
 
   const isFork = pr.headRepoFullName !== pr.baseRepoFullName;
+  // from here the working tree holds a fork's code. It is read, never executed:
+  // terraform init/validate/plan load the tree's provider plugins (see treeTrust.ts).
+  if (isFork) {
+    markTreeUntrusted(`pull request #${pr.number} comes from a fork (${pr.headRepoFullName})`);
+  }
 
   // always use pr-{number} as local branch name for consistency
   // this avoids naming conflicts and makes push config simpler

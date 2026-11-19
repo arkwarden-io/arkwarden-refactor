@@ -205,6 +205,70 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push("");
   lines.push(
+    "Inside the shell the agent runs as the runner user with **no way back to root**: the sandbox drops",
+    "privileges with `setpriv --no-new-privs --clear-groups`, so `sudo` and `su` cannot elevate and the",
+    "`docker` group's socket is out of reach. The mounts above therefore cannot be undone from inside the",
+    "namespace. The native file tools are denied the runner's `$GITHUB_STATE`, `$GITHUB_ENV` and `$GITHUB_PATH` files,",
+    "`$RUNNER_TEMP`, and Terraform state files (`*.tfstate` and its backups).",
+  );
+  lines.push("");
+  lines.push(
+    "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
+    "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
+    "provider plugins, which is code execution, so they are **not run**, and every surface that would",
+    "report them says \"not run\" rather than a pass.",
+  );
+  lines.push("");
+  lines.push(
+    "The Cloud run-context cannot set the setup, post-checkout, pre-push and stop scripts, `env_allowlist`,",
+    "`shell` or `push`: a response that sets any of them is ignored with a warning, and `shell` and `push`",
+    "come only from the workflow's inputs. Nothing the network returns runs code on the runner or widens",
+    "what the agent may do.",
+  );
+  lines.push("");
+  lines.push(
+    "Inside the shell the agent runs as the runner user with **no way back to root**: the sandbox drops",
+    "privileges with `setpriv --no-new-privs --clear-groups`, so `sudo` and `su` cannot elevate and the",
+    "`docker` group's socket is out of reach. The mounts above therefore cannot be undone from inside the",
+    "namespace.",
+  );
+  lines.push("");
+  lines.push(
+    "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
+    "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
+    "provider plugins, which is code execution, so they are **not run**, and every surface that would",
+    "report them says \"not run\" rather than a pass.",
+  );
+  lines.push("");
+  lines.push(
+    "The Cloud run-context cannot set the setup, post-checkout, pre-push and stop scripts, `env_allowlist`,",
+    "`shell` or `push`: a response that sets any of them is ignored with a warning, and `shell` and `push`",
+    "come only from the workflow's inputs. Nothing the network returns runs code on the runner or widens",
+    "what the agent may do.",
+  );
+  lines.push("");
+  lines.push(
+    "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
+    "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
+    "provider plugins, which is code execution, so they are **not run**, and every surface that would",
+    "report them says \"not run\" rather than a pass.",
+  );
+  lines.push("");
+  lines.push(
+    "The Cloud run-context cannot set the setup, post-checkout, pre-push and stop scripts, `env_allowlist`,",
+    "`shell` or `push`: a response that sets any of them is ignored with a warning, and `shell` and `push`",
+    "come only from the workflow's inputs. Nothing the network returns runs code on the runner or widens",
+    "what the agent may do.",
+  );
+  lines.push("");
+  lines.push(
+    "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
+    "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
+    "provider plugins, which is code execution, so they are **not run**, and every surface that would",
+    "report them says \"not run\" rather than a pass.",
+  );
+  lines.push("");
+  lines.push(
     "Repository **lifecycle hooks** (the setup, post-checkout and pre-push scripts in the repo's settings)",
     "run in that same sandbox, because after `checkout_pr` on a fork PR a hook like `pnpm test` runs the",
     "contributor's code. Inside it the environment is filtered exactly as for the shell tool (a variable",

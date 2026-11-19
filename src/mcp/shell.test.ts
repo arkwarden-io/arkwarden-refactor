@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "#app/mcp/server";
@@ -101,14 +101,14 @@ describe("getSandboxMethod", () => {
     expect(cp.spawnSync).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to sudo unshare when unprivileged unshare fails", async () => {
+  it("falls back to sudo unshare when unprivileged unshare fails, probing the setpriv drop", async () => {
     vi.stubEnv("CI", "true");
     cp.spawnSync.mockReturnValueOnce({ status: 1 }).mockReturnValueOnce({ status: 0 });
     const shell = await loadShell();
     expect(shell.getSandboxMethod()).toBe("sudo-unshare");
     expect(cp.spawnSync).toHaveBeenLastCalledWith(
       "sudo",
-      ["unshare", "--pid", "--fork", "--mount-proc", "true"],
+      expect.arrayContaining(["unshare", "--pid", "--fork", "--mount-proc", "setpriv", "true"]),
       { timeout: 5000, stdio: "ignore" },
     );
   });
@@ -529,12 +529,50 @@ describe("shell tool sandbox command construction", () => {
     const unshareIdx = args.indexOf("unshare");
     expect(unshareIdx).toBeGreaterThan(0);
     const script = args[args.length - 1] ?? "";
-    expect(script).toContain("exec su -p -s /bin/bash");
+    // the drop is setpriv with no_new_privs, so the runner user cannot `sudo` back to root
+    // and undo the mounts above; `su -p` kept passwordless sudo working
+    const { uid, gid } = userInfo();
+    expect(script).toContain(
+      `exec setpriv --reuid=${uid} --regid=${gid} --clear-groups --no-new-privs -- bash -c`,
+    );
+    expect(script).not.toContain("su -p");
     expect(script).toContain("export PATH=");
     expect(script).toContain("make build");
     // spawn options env is emptied — secrets ride only the explicit env args
     const opts = call[2] as { env: Record<string, string> };
     expect(opts.env).toEqual({});
+  });
+
+  it("probes the sudo-unshare sandbox with the same no_new_privs drop it will use", async () => {
+    vi.stubEnv("CI", "true");
+    cp.spawnSync.mockReturnValueOnce({ status: 1 }).mockReturnValueOnce({ status: 0 });
+    const shell = await loadShell();
+    const { ctx } = makeCtx();
+    const proc = new FakeProc();
+    cp.spawn.mockReturnValue(proc);
+    const resultP = runTool(shell.ShellTool(ctx), { command: "ls", description: "d" });
+    proc.emit("exit", 0);
+    await resultP;
+
+    const [cmd, probeArgs] = cp.spawnSync.mock.calls[1] ?? [];
+    expect(cmd).toBe("sudo");
+    expect(probeArgs).toEqual([
+      "unshare",
+      "--pid",
+      "--fork",
+      "--mount-proc",
+      "setpriv",
+      ...shell.dropPrivilegesArgs(userInfo().uid, userInfo().gid),
+      "true",
+    ]);
+    expect(probeArgs).toContain("--no-new-privs");
+  });
+
+  it("treats a host whose setpriv probe fails as having no sandbox, and refuses in CI", async () => {
+    vi.stubEnv("CI", "true");
+    cp.spawnSync.mockReturnValue({ status: 1 });
+    const shell = await loadShell();
+    expect(shell.getSandboxMethod()).toBe("none");
   });
 
   it("wraps the command in an in-namespace coreutils timeout under sudo-unshare", async () => {
@@ -554,10 +592,10 @@ describe("shell tool sandbox command construction", () => {
 
     const args = (cp.spawn.mock.calls[0] ?? [])[1] as string[];
     const script = args[args.length - 1] ?? "";
-    // timeout runs as the user, inside su, so it can kill the root-owned group
+    // timeout runs as the user, inside setpriv, so it can kill the root-owned group
     expect(script).toContain("timeout --kill-after=5 --signal=TERM 5s bash -c");
     expect(script).toContain("make build");
-    // ...and it sits after the PATH restore, inside the su -c payload
+    // ...and it sits after the PATH restore, inside the bash -c payload
     expect(script.indexOf("timeout --kill-after")).toBeGreaterThan(script.indexOf("export PATH="));
   });
 

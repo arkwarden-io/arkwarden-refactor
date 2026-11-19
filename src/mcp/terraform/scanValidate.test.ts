@@ -39,6 +39,7 @@ vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
 const { initFailures, resetTerraformInitCache, scanValidate } = await import(
   "#app/mcp/terraform/scanners"
 );
+const { markTreeUntrusted, resetTreeTrust } = await import("#app/mcp/terraform/treeTrust");
 
 const PROVIDER = `terraform {
   required_providers {
@@ -68,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   initFailure.stderr = null;
+  resetTreeTrust();
 });
 
 describe("scanValidate — a root whose init failed", () => {
@@ -149,5 +151,30 @@ describe("scanValidate — terraform init", () => {
     );
     await scanValidate(dir);
     expect(initsIn("env/dev")).toBe(2);
+  });
+});
+
+describe("scanValidate — an untrusted tree (a fork's pull request)", () => {
+  it("runs neither init nor validate, and says validate was not run rather than passing", async () => {
+    write("env/dev/main.tf", `${PROVIDER}\nresource "aws_s3_bucket" "data" {\n  bucket = "d"\n}\n`);
+    write("env/prod/main.tf", PROVIDER);
+    markTreeUntrusted("pull request #7 comes from a fork");
+
+    const out = await scanValidate(dir);
+
+    expect(calls.filter((c) => ["init", "validate"].includes(c.args[0] ?? ""))).toEqual([]);
+    expect(out.ran).toBe(false);
+    expect(out.skipped_reason).toMatch(/^not run:/);
+    expect(out.skipped_reason).toContain("pull request #7 comes from a fork");
+    // the validate tool fails closed on this count: an unvalidated root is unknown, not clean
+    expect(out.unvalidated).toBeGreaterThanOrEqual(2);
+    expect(out.concerns).toEqual([]);
+  });
+
+  it("validates a trusted tree exactly as before", async () => {
+    write("env/dev/main.tf", PROVIDER);
+    const out = await scanValidate(dir);
+    expect(out.ran).toBe(true);
+    expect(calls.some((c) => c.args[0] === "init")).toBe(true);
   });
 });

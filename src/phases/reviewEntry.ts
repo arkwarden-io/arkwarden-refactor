@@ -119,7 +119,9 @@ export async function runReviewWithoutAgent(
   const session = scanSessionOf(input.toolState);
   const note = entry.reviewedIn
     ? `This commit was already reviewed (${entry.reviewedIn}), so the review is not repeated: the gate is re-evaluated below.`
-    : "This pull request comes from a fork, so no model ran: the scanners' findings are all it gets.";
+    : "This pull request comes from a fork, so no model ran: the scanners' findings are all it gets. " +
+      "`terraform init`, `validate` and `plan` were **not run**: they execute provider plugins from the " +
+      "pull request's code, so only the static scanners read it. That is neither a pass nor a failure.";
   const summary = session.gateDelta
     ? renderDeltaSummary({
         delta: session.gateDelta,

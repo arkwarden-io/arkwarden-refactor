@@ -1,8 +1,8 @@
 import { resolveGit } from "@infraweaver-io/ci/gitAuth";
-import { setEnvAllowlist } from "@infraweaver-io/core/secrets";
 import { Timer } from "@infraweaver-io/core/timer";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
 import { agents } from "#app/agents/index";
+import { markTreeUntrusted, untrustedEventReason } from "#app/mcp/terraform/treeTrust";
 import { initToolState, type ToolState } from "#app/toolState";
 import { captureModelAuthority } from "#app/utils/agent/modelResolver";
 import { log } from "#app/utils/cli";
@@ -118,10 +118,9 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
   const opencodeCliPath = await opencodeInstall;
   const authorizedModels = captureModelAuthority(opencodeCliPath);
 
-  // configure env allowlist for subprocess filtering
-  if (runContext.repoSettings.envAllowlist) {
-    setEnvAllowlist(runContext.repoSettings.envAllowlist);
-  }
+  // NOTE: no env allowlist from the run-context. It overrides the sensitive-name
+  // deny, so a response from the network could re-admit `GH_TOKEN` to every
+  // subprocess; fetchRunContext drops it (see sanitizeRepoSettings).
 
   // resolve payload to determine shell permission. The org's Cloud "required
   // controls" policy (org-scoped, from run-context) is merged into the gate here.
@@ -132,6 +131,10 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
     runContext.moduleCredentials,
   );
   toolState.model = payload.model;
+  // a fork's pull request (or a comment from a non-collaborator) puts code in the
+  // tree that the engine must read but never execute: no terraform init/validate/plan.
+  const untrusted = untrustedEventReason(payload);
+  if (untrusted) markTreeUntrusted(untrusted);
   // user-facing language for the fixed comment/footer chrome — mirrored onto the
   // tool state so surfaces that only hold a ToolState (errorReport) localize too.
   toolState.language = payload.language;

@@ -81,12 +81,23 @@ function detectSandboxMethod(): SandboxMethod {
     // continue to try sudo
   }
 
-  // sudo unshare (works on GHA runners)
+  // sudo unshare (works on GHA runners). The probe runs the same privilege drop
+  // the sandbox will use (`setpriv`, below), so a host without it is "no
+  // sandbox" rather than one that fails at the first command.
   try {
-    const result = spawnSync("sudo", ["unshare", "--pid", "--fork", "--mount-proc", "true"], {
-      timeout: 5000,
-      stdio: "ignore",
-    });
+    const result = spawnSync(
+      "sudo",
+      [
+        "unshare",
+        "--pid",
+        "--fork",
+        "--mount-proc",
+        "setpriv",
+        ...dropPrivilegesArgs(userInfo().uid, userInfo().gid),
+        "true",
+      ],
+      { timeout: 5000, stdio: "ignore" },
+    );
     if (result.status === 0) {
       detectedSandboxMethod = "sudo-unshare";
       log.debug("PID namespace isolation enabled (sudo unshare)");
@@ -168,11 +179,12 @@ const SOCKET_CLEANUP = [
 //      narrow earlier bind list left it writable. Does not cover `~/.gitconfig`
 //      or `/etc/gitconfig`: both are outside the repo bind set by design.
 //
-// these mounts run as root inside the namespace (before `exec su -p` drops
-// to runner). after the drop, runner has no CAP_SYS_ADMIN in the host, so
-// can't undo from outside. intra-namespace sudo undo is theoretically
-// possible — same risk profile as SOCKET_CLEANUP, and accepted for the same
-// reason: the seal is the post-drop capability loss in the HOST namespace.
+// these mounts run as root inside the namespace (before `exec setpriv` drops
+// to runner). the drop sets no_new_privs and clears the supplementary groups
+// (see dropPrivilegesArgs), so the runner user cannot get root back with
+// `sudo` and cannot undo a mount from inside the namespace either. (Before
+// that, `su -p` left passwordless sudo working: `sudo umount` on any of these
+// undid them, and the docker socket bind was the same one command away.)
 //
 // in the unprivileged-unshare path (Docker --privileged test environments),
 // the user retains CAP_SYS_ADMIN inside the user namespace and could
@@ -247,6 +259,20 @@ export function resolveRepoRoot(): string {
   return _repoRoot;
 }
 
+/**
+ * `setpriv` arguments that turn root inside the namespace into `uid:gid` for good.
+ *
+ * `--no-new-privs` is the part that matters: with the flag set no exec can gain
+ * privileges, so the setuid `sudo` (and `su`, `mount`, `umount`) the runner user
+ * normally uses to become root again does nothing, and the mounts above cannot be
+ * undone from inside. `--clear-groups` drops the supplementary groups, so the
+ * `docker` group's socket is no way out either. `su -p` did neither: the runner
+ * user kept passwordless sudo, and every protection here was one `sudo umount` away.
+ */
+export function dropPrivilegesArgs(uid: number, gid: number): string[] {
+  return [`--reuid=${uid}`, `--regid=${gid}`, "--clear-groups", "--no-new-privs", "--"];
+}
+
 function spawnShell(params: SpawnParams): ChildProcess {
   const spawnOpts = {
     env: params.env,
@@ -296,9 +322,9 @@ function spawnShell(params: SpawnParams): ChildProcess {
     // owned by root. sudo is only needed for unshare + the mount setup; the
     // actual command should run as the normal user to avoid ownership
     // mismatches with files created by the Node.js parent process.
-    const username = userInfo().username;
-    // su -p resets PATH on many Linux systems (ALWAYS_SET_PATH in /etc/login.defs).
-    // restore it from the SANDBOX_PATH env var that survives the su transition.
+    const { uid, gid } = userInfo();
+    // setpriv leaves the environment alone (unlike `su`, which can reset PATH via
+    // ALWAYS_SET_PATH in /etc/login.defs), so this restore is belt and braces.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
     const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
     // enforce the timeout INSIDE the namespace with coreutils `timeout`. The
@@ -324,7 +350,7 @@ function spawnShell(params: SpawnParams): ChildProcess {
         "--mount-proc",
         "bash",
         "-c",
-        `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${fsMounts} exec su -p -s /bin/bash ${username} -c ${shSingleQuote(pathRestore + userCommand)}`,
+        `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${fsMounts} exec setpriv ${dropPrivilegesArgs(uid, gid).join(" ")} bash -c ${shSingleQuote(pathRestore + userCommand)}`,
       ],
       { ...spawnOpts, env: {} },
     );

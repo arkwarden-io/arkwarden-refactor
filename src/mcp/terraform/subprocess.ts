@@ -1,9 +1,38 @@
 import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
+import { executesTree, notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 
-export type RunResult = { status: number; stdout: string; stderr: string; missing: boolean };
+export type RunResult = {
+  status: number;
+  stdout: string;
+  stderr: string;
+  missing: boolean;
+  /** set when the command was never started because the tree is untrusted (see treeTrust.ts). */
+  refused?: true;
+};
+
+/**
+ * The result of a Terraform command the engine declined to start because it
+ * would execute an untrusted tree's providers. A distinct, never-zero status:
+ * a caller that only checks `status !== 0` already treats it as a failure to
+ * produce results, and one that checks `refused` can say "not run".
+ */
+function refusedRun(args: string[]): RunResult {
+  return {
+    status: -1,
+    stdout: "",
+    stderr: notRunReason(`\`terraform ${args.find((a) => !a.startsWith("-")) ?? ""}\``),
+    missing: false,
+    refused: true,
+  };
+}
+
+/** The refusal for `args`, when the tree is untrusted and the command would execute it. */
+function refusal(args: string[]): RunResult | undefined {
+  return untrustedTreeReason() !== undefined && executesTree(args) ? refusedRun(args) : undefined;
+}
 
 /**
  * Hard wall-clock cap on any single scanner/terraform invocation. Bounds a hung
@@ -154,6 +183,8 @@ export function runTf(
   extraEnv?: Record<string, string>,
   runner: typeof run = run,
 ): RunResult {
+  const refused = refusal(args);
+  if (refused) return refused;
   if (resolvedTfCli) return runner(resolvedTfCli, args, cwd, extraEnv);
   const tf = runner("terraform", args, cwd, extraEnv);
   if (!tf.missing) {
@@ -186,6 +217,8 @@ export async function runTfAsync(
   extraEnv?: Record<string, string>,
   runner: typeof runAsync = runAsync,
 ): Promise<RunResult> {
+  const refused = refusal(args);
+  if (refused) return refused;
   if (resolvedTfCli) return runner(resolvedTfCli, args, cwd, extraEnv);
   const tf = await runner("terraform", args, cwd, extraEnv);
   if (!tf.missing) {

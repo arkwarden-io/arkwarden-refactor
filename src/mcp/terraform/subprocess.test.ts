@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type RunResult, resetTerraformCliCache, runTf } from "#app/mcp/terraform/subprocess";
+import {
+  type RunResult,
+  resetTerraformCliCache,
+  runTf,
+  runTfAsync,
+} from "#app/mcp/terraform/subprocess";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 
 vi.mock("#app/utils/cli", () => ({
   log: { info: vi.fn(), debug: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -9,7 +15,10 @@ const ok = (stdout = ""): RunResult => ({ status: 0, stdout, stderr: "", missing
 const err = (): RunResult => ({ status: 1, stdout: "", stderr: "boom", missing: false });
 const enoent = (): RunResult => ({ status: -1, stdout: "", stderr: "", missing: true });
 
-afterEach(() => resetTerraformCliCache());
+afterEach(() => {
+  resetTerraformCliCache();
+  resetTreeTrust();
+});
 
 describe("runTf (terraform → tofu fallback)", () => {
   it("uses terraform when it answers, without probing tofu", () => {
@@ -60,5 +69,42 @@ describe("runTf (terraform → tofu fallback)", () => {
     runTf(["plan"], ".", undefined, runner);
     // first call probes terraform+tofu; second call goes straight to tofu.
     expect(calls).toEqual(["terraform", "tofu", "tofu"]);
+  });
+});
+
+describe("runTf on an untrusted tree", () => {
+  const never = (): RunResult => {
+    throw new Error("a command that executes the tree must not be started");
+  };
+
+  it.each(["init", "validate", "plan", "show", "providers"])(
+    "refuses `%s` without starting it, and says it was not run",
+    (sub) => {
+      markTreeUntrusted("pull request #7 comes from a fork");
+      const r = runTf([sub], ".", undefined, never);
+      expect(r.refused).toBe(true);
+      expect(r.status).not.toBe(0);
+      expect(r.missing).toBe(false);
+      expect(r.stderr).toMatch(/^not run:/);
+      expect(r.stderr).toContain("pull request #7 comes from a fork");
+    },
+  );
+
+  it("still runs fmt, which only parses", () => {
+    markTreeUntrusted("fork");
+    const r = runTf(["fmt", "-check"], ".", undefined, () => ok("main.tf"));
+    expect(r.stdout).toBe("main.tf");
+    expect(r.refused).toBeUndefined();
+  });
+
+  it("refuses through the async path too", async () => {
+    markTreeUntrusted("fork");
+    const r = await runTfAsync(["init", "-backend=false"], ".", undefined, async () => never());
+    expect(r.refused).toBe(true);
+  });
+
+  it("runs everything on a trusted tree, as before", () => {
+    const r = runTf(["validate"], ".", undefined, () => ok("valid"));
+    expect(r.stdout).toBe("valid");
   });
 });
