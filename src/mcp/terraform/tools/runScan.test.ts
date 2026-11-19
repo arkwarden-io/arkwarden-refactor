@@ -429,3 +429,72 @@ describe("runScan — reintroduced findings", () => {
     ]);
   });
 });
+
+describe("runVerifyRemediation: a finding is not resolved when its scanner did not look", () => {
+  async function verifyWith(rescan: ScannerOutcome[]) {
+    const cwd = makeDir({ "main.tf": TF });
+    const before = concern("trivy", "AVD-AWS-0001", "main.tf", 2, "critical");
+    const ctx = makeCtx(cwd);
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("trivy", [before])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: [before.id] },
+      { runScanners: async () => rescan },
+    );
+    return { before, result, ctx };
+  }
+
+  it("reports the finding as resolved when trivy ran and no longer reports it", async () => {
+    const { before, result } = await verifyWith([ranOutcome("trivy", [])]);
+    expect(result).toMatchObject({ verified: true, resolved: [before.id], unverifiable_count: 0 });
+  });
+
+  it("reports it unverifiable, not resolved, when trivy did not run on the re-scan", async () => {
+    const { before, result } = await verifyWith([skipped("trivy", "trivy exited 1 without a report")]);
+    expect(result).toMatchObject({
+      verified: false,
+      resolved: [],
+      resolved_count: 0,
+      remaining: [],
+      unverifiable_count: 1,
+    });
+    expect(result.unverifiable).toEqual([
+      { concern_id: before.id, source: "trivy", reason: "trivy exited 1 without a report" },
+    ]);
+  });
+
+  it("does not capture a proven fix for a finding it could not verify", async () => {
+    const { ctx } = await verifyWith([skipped("trivy", "trivy not installed")]);
+    expect(
+      (ctx.toolState as { scanSession?: { provenFixCaptures?: unknown[] } }).scanSession
+        ?.provenFixCaptures ?? [],
+    ).toEqual([]);
+  });
+
+  it("reports a validate finding unverifiable when a root could not be validated", async () => {
+    const cwd = makeDir({ "main.tf": TF });
+    const before = concern("terraform-validate", "invalid_reference", "main.tf", 2, "high");
+    const ctx = makeCtx(cwd);
+    await runScan(
+      ctx,
+      {},
+      {
+        runScannersCached: async () => [ranOutcome("terraform-validate", [before])],
+        changedTerraformFiles: () => null,
+      },
+    );
+    const result = await runVerifyRemediation(
+      ctx,
+      { concern_ids: [before.id] },
+      { runScanners: async () => [{ ...ranOutcome("terraform-validate", []), unvalidated: 1 }] },
+    );
+    expect(result).toMatchObject({ verified: false, resolved: [], unverifiable_count: 1 });
+  });
+});

@@ -4,9 +4,11 @@ import { execute, tool, toolOk } from "#app/mcp/shared";
 import { computeConfidence } from "#app/mcp/terraform/decisions";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
 import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
+import { unverifiableSources } from "#app/mcp/terraform/scanCoverage";
 import {
   computeRegressions,
   computeRemediationVerdict,
+  initFailures,
   partitionByKey,
   regressionIdsByKey,
   runScanners,
@@ -106,9 +108,25 @@ export async function runVerifyRemediation(
     remaining: byKey.remaining.filter((id) => !atSite.has(id)),
   };
   const fallbackVerdict = computeRemediationVerdict(unkeyed, new Set(currentIds));
-  const resolved = [...keyedVerdict.resolved, ...fallbackVerdict.resolved];
+  // "Gone from the re-scan" only means fixed when the scanner that reported it
+  // actually looked. A scanner that timed out, failed its output check or is not
+  // installed, a validate that could not parse a root, or a root whose init
+  // failed all leave the finding absent for want of looking. Those are
+  // unverifiable: neither resolved nor verified, and never a proven fix.
+  const blind = unverifiableSources(outcomes, initFailures(cwd));
+  const unverifiable: { concern_id: string; source: string; reason: string }[] = [];
+  const resolved: string[] = [];
+  for (const id of [...keyedVerdict.resolved, ...fallbackVerdict.resolved]) {
+    const source = reported.get(id)?.source;
+    const reason = source === undefined ? undefined : blind.get(source);
+    if (source !== undefined && reason !== undefined) {
+      unverifiable.push({ concern_id: id, source, reason });
+    } else {
+      resolved.push(id);
+    }
+  }
   const remaining = [...keyedVerdict.remaining, ...fallbackVerdict.remaining];
-  const verified = remaining.length === 0;
+  const verified = remaining.length === 0 && unverifiable.length === 0;
 
   // concerns the fix INTRODUCED, on the SAME line-independent key basis
   // (a pre-existing concern that merely shifted lines is NOT a regression).
@@ -166,6 +184,7 @@ export async function runVerifyRemediation(
   log.info(
     `» terraform_verify_remediation: ${resolved.length}/${concern_ids.length} resolved` +
       ` (${remaining.length} still present` +
+      (unverifiable.length ? `, ${unverifiable.length} unverifiable (scanner did not look)` : "") +
       (regressionsKnown ? `, ${regressions.length} regression(s)` : "") +
       `) — confidence: ${confidence.level} — from [${ran.join(", ")}]`,
   );
@@ -175,6 +194,10 @@ export async function runVerifyRemediation(
     remaining_count: remaining.length,
     resolved,
     remaining,
+    // absent from the re-scan, but the scanner behind it did not run (or could
+    // not validate a root): not proven fixed, and `verified` is false
+    unverifiable_count: unverifiable.length,
+    unverifiable,
     // regression guard
     has_regressions: regressions.length > 0,
     regressions,
@@ -197,7 +220,9 @@ export function TerraformVerifyRemediationTool(ctx: LocalToolContext) {
     description:
       "Deterministic ✗→✓ proof for a remediation. Re-runs the scanners and partitions the given " +
       "`concern_ids` into `resolved` (gone from the re-scan) and `remaining` (still present), with a " +
-      "`verified` flag that is true ONLY when every id is gone. Also reports `regressions` — NEW concern " +
+      "`verified` flag that is true ONLY when every id is gone. An id whose scanner did not run on the " +
+      "re-scan (or whose terraform root could not be validated) is listed in `unverifiable`, never " +
+      "`resolved`, and `verified` is false. Also reports `regressions` — NEW concern " +
       "ids the fix introduced that were not in the pre-fix scan: when `has_regressions` is true the " +
       "PR must be labelled `needs-human` and the new concerns listed. Finally returns a deterministic " +
       "`confidence` (high/medium/low) computed from the verification evidence (verified + no " +

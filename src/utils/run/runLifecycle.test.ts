@@ -379,6 +379,28 @@ describe("finalizeSuccessRun — findings outputs", () => {
     expect(outputValue("findings-required-count")).toBe("1");
   });
 
+  it("emits inconclusive, not pass, when the scan could not look at everything", async () => {
+    // A scanner that never ran found nothing because it never looked.
+    await finalizeSuccessRun(
+      finalizeInput(scanned([], { gateCoverage: { gaps: ["trivy did not run: trivy not installed"] } })),
+    );
+    expect(outputValue("findings-count")).toBe("0");
+    expect(outputValue("findings-gate")).toBe("inconclusive");
+  });
+
+  it("keeps a fail a fail when the scan also had gaps", async () => {
+    vi.mocked(evaluateGate).mockReturnValueOnce({
+      newConcerns: [concern("a")],
+      gating: [concern("a")],
+      pass: false,
+      hasBaseline: false,
+    } as never);
+    await finalizeSuccessRun(
+      finalizeInput(scanned([concern("a")], { gateCoverage: { gaps: ["checkov did not run"] } })),
+    );
+    expect(outputValue("findings-gate")).toBe("fail");
+  });
+
   it("passes the gate only when BOTH the severity gate and required controls are clean", async () => {
     await finalizeSuccessRun(finalizeInput(scanned([concern("a")])));
     expect(outputValue("findings-gate")).toBe("pass");

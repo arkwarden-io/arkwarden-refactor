@@ -109,6 +109,11 @@ export interface ScanSession {
   // the findings-gate verdict as emitted at end of run, for the Cloud report.
   // undefined until the outputs are emitted, and when no gate scan ran.
   gateVerdict?: "pass" | "fail";
+  // what the gate scan could not look at (scanCoverage.ts): an enabled scanner
+  // that did not run, validate roots it could not parse, roots whose init failed.
+  // Empty/undefined = every enabled scanner ran. A gate that would pass with
+  // gaps is emitted as "inconclusive", never "pass".
+  gateCoverage?: { gaps: string[] };
   // each gate concern's lineage key (see lineage.ts), resolved from the SAME
   // tree as `gateConcerns`: the key names the enclosing resource, and by
   // end-of-run the agent may have moved the lines it would be read at. Plus the

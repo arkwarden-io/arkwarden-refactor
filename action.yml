@@ -173,7 +173,7 @@ outputs:
   findings-required-count:
     description: "Number of open findings mapping to a control named in `required_controls` (these fail the gate regardless of severity). '0' when none/disabled; unset when no scan ran."
   findings-gate:
-    description: "'pass' or 'fail' for the gate: 'fail' when any NEW finding (vs the baseline) is high or critical, OR any open finding maps to a `required_controls` control (any severity); else 'pass'. A workflow can fail the job on this without flooding on a messy first scan. On a `mode: terraformcodereview` pull request run both halves judge only the findings the PR introduced. Unset when no scan ran."
+    description: "'pass', 'fail' or 'inconclusive' for the gate: 'fail' when any NEW finding (vs the baseline) is high or critical, OR any open finding maps to a `required_controls` control (any severity); 'inconclusive' when nothing fails but an enabled scanner did not run (missing binary, timeout, unparseable output), terraform validate could not parse a root, a root's init failed, or a review's base and head scans ran different scanners; else 'pass'. A workflow can fail the job on this without flooding on a messy first scan. On a `mode: terraformcodereview` pull request run both halves judge only the findings the PR introduced. Unset when no scan ran."
   findings-sarif-path:
     description: "Absolute path to the SARIF 2.1.0 file with the scan's reported concerns (infraweaver.sarif in the workspace) — upload it with github/codeql-action/upload-sarif or actions/upload-artifact. Unset when no scan ran."
   policy-gate:

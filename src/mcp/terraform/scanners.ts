@@ -41,6 +41,7 @@ import {
   resolveRoots,
   toRepoRelative,
 } from "#app/mcp/terraform/paths";
+import { READ_ERRORS_CHECK } from "#app/mcp/terraform/scanCoverage";
 import { egressEnvFor, type ToolsNetworkDirective } from "#app/mcp/terraform/scannerEgress";
 import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { egressIsolationOf, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
@@ -856,10 +857,13 @@ function tflintOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutco
   const crashed = noReport("tflint", r);
   if (crashed) return crashed;
   try {
+    const concerns = parseTflintOutput(r.stdout, cwd);
+    const errors = tflintErrors(r.stdout);
     return {
       source: "tflint",
       ran: true,
-      concerns: parseTflintOutput(r.stdout, cwd),
+      concerns,
+      ...(errors.length ? { partial: [readErrors("tflint", errors)] } : {}),
       ...(egress ? { egress_isolation: egressIsolationOf("tflint") } : {}),
     };
   } catch (error) {
@@ -1022,7 +1026,34 @@ const TflintIssue = type({
   "message?": "string",
   "range?": { "filename?": "string", "start?": { "line?": "number" } },
 });
-const TflintOutput = type({ "issues?": TflintIssue.array().or("null") });
+const TflintOutput = type({
+  "issues?": TflintIssue.array().or("null"),
+  // what tflint could not do: a config or plugin it could not load, a file it
+  // could not read. It exits non-zero with `issues: []` alongside.
+  // typed loosely on purpose: a shape drift here must not fail the whole scan
+  "errors?": "unknown",
+});
+
+/** The errors tflint reported in its JSON output (empty when it reported none). */
+export function tflintErrors(stdout: string): string[] {
+  const parsed = parseScannerJson(TflintOutput, stdout, "tflint");
+  if (!Array.isArray(parsed.errors)) return [];
+  return parsed.errors.map((e: unknown) => {
+    const o = e && typeof e === "object" ? (e as { message?: unknown; summary?: unknown }) : {};
+    const text = typeof o.message === "string" ? o.message : o.summary;
+    return typeof text === "string" && text !== "" ? text : "unspecified error";
+  });
+}
+
+/** A scanner's own report that it could not read part of the tree. */
+function readErrors(tool: string, what: string[]): { check: string; reason: string } {
+  const shown = what.slice(0, 3).map((w) => w.slice(0, 160));
+  const more = what.length > shown.length ? ` (and ${what.length - shown.length} more)` : "";
+  return {
+    check: READ_ERRORS_CHECK,
+    reason: `${tool} reported ${what.length} error(s) and did not check what they affect: ${shown.join("; ")}${more}`,
+  };
+}
 
 // --- trivy ----------------------------------------------------------------
 
@@ -1391,10 +1422,12 @@ function checkovOutcome(
   const crashed = noReport("checkov", r);
   if (crashed) return crashed;
   try {
+    const parsingErrors = checkovParsingErrors(r.stdout);
     return {
       source: "checkov",
       ran: true,
       concerns: parseCheckovOutput(r.stdout, cwd, downloadDir),
+      ...(parsingErrors.length ? { partial: [readErrors("checkov", parsingErrors)] } : {}),
       ...(egress ? { egress_isolation: egressIsolationOf("checkov") } : {}),
     };
   } catch (error) {
@@ -1569,8 +1602,24 @@ const CheckovFailedCheck = type({
 type CheckovFailedCheck = typeof CheckovFailedCheck.infer;
 const CheckovOutput = type({
   "check_type?": "string",
-  "results?": { "failed_checks?": CheckovFailedCheck.array() },
+  "results?": {
+    "failed_checks?": CheckovFailedCheck.array(),
+    // files checkov could not parse, which it therefore did not check
+    // typed loosely on purpose: a shape drift here must not fail the whole scan
+    "parsing_errors?": "unknown",
+  },
 });
+
+/** The files checkov reported it could not parse (empty when it reported none). */
+export function checkovParsingErrors(stdout: string): string[] {
+  const parsed = parseScannerJson(CheckovOutputs, stdout, "checkov");
+  const blocks = Array.isArray(parsed) ? parsed : [parsed];
+  const files = blocks.flatMap((b) => {
+    const errors = b.results?.parsing_errors;
+    return Array.isArray(errors) ? errors.map((f: unknown) => String(f)) : [];
+  });
+  return [...new Set(files)];
+}
 // object for one framework, array for several — see parseCheckovOutput.
 const CheckovOutputs = CheckovOutput.or(CheckovOutput.array());
 
@@ -1676,7 +1725,10 @@ export async function runScanners(
     if (!selection) return runner();
     const id = scannerToolId(source);
     if (id && !selection.enabled(id)) {
-      return skipped(source, selection.offReason(id) ?? "disabled by tools_enabled");
+      return {
+        ...skipped(source, selection.offReason(id) ?? "disabled by tools_enabled"),
+        disabled: true,
+      };
     }
     return runner();
   };

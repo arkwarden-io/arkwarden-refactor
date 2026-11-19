@@ -13,7 +13,7 @@ vi.mock("#app/mcp/terraform/secretScan", () => secretScan);
 import { captureGateScan, runGateScan } from "#app/mcp/terraform/gateScan";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runScan, type ScanScanners } from "#app/mcp/terraform/tools/scan";
-import { buildConcern, type Concern } from "#app/mcp/terraform/types";
+import { buildConcern, type Concern, type ScannerOutcome } from "#app/mcp/terraform/types";
 import type { ToolState } from "#app/toolState";
 import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
@@ -163,6 +163,55 @@ describe("captureGateScan", () => {
   });
 });
 
+describe("captureGateScan — what the scan could not look at", () => {
+  const outcomesOf = (outcomes: ScannerOutcome[]): ScanScanners => ({
+    runScannersCached: async () => outcomes,
+    changedTerraformFiles: () => null,
+  });
+
+  it("records no gaps when every enabled scanner ran", async () => {
+    const ctx = makeCtx(makeDir({ "main.tf": TF }));
+    await captureGateScan(ctx, outcomesOf([{ source: "trivy", ran: true, concerns: [] }]));
+    expect(scanSessionOf(ctx.toolState as ToolState).gateCoverage).toEqual({ gaps: [] });
+  });
+
+  it("records a scanner that did not run, so a zero count is not read as clean", async () => {
+    const ctx = makeCtx(makeDir({ "main.tf": TF }));
+    await captureGateScan(
+      ctx,
+      outcomesOf([
+        { source: "trivy", ran: false, skipped_reason: "trivy exited 1 without a report", concerns: [] },
+        { source: "checkov", ran: true, concerns: [] },
+      ]),
+    );
+    const session = scanSessionOf(ctx.toolState as ToolState);
+    expect(session.gateConcerns).toEqual([]);
+    expect(session.gateCoverage?.gaps).toEqual(["trivy did not run: trivy exited 1 without a report"]);
+  });
+
+  it("does not count a scanner the run turned off as a gap", async () => {
+    const ctx = makeCtx(makeDir({ "main.tf": TF }));
+    await captureGateScan(
+      ctx,
+      outcomesOf([
+        { source: "tflint", ran: false, disabled: true, skipped_reason: "disabled", concerns: [] },
+      ]),
+    );
+    expect(scanSessionOf(ctx.toolState as ToolState).gateCoverage?.gaps).toEqual([]);
+  });
+
+  it("records validate roots that could not be parsed", async () => {
+    const ctx = makeCtx(makeDir({ "main.tf": TF }));
+    await captureGateScan(
+      ctx,
+      outcomesOf([{ source: "terraform-validate", ran: true, unvalidated: 1, concerns: [] }]),
+    );
+    expect(scanSessionOf(ctx.toolState as ToolState).gateCoverage?.gaps).toEqual([
+      "terraform-validate could not validate 1 root module(s)",
+    ]);
+  });
+});
+
 describe("runScanDelta — the PR's base scanned beside its head", () => {
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
@@ -268,6 +317,31 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
       (c) => c.location.file,
     );
     expect(files).not.toContain("infra/s3.tf.json");
+  });
+
+  it("computes no delta when a scanner ran on the head but not the base, or the reverse", async () => {
+    // Trivy dying on the head but not the base would turn every one of its
+    // findings into "resolved"; the reverse would call them all introduced.
+    for (const [headRan, baseRan] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      const { cwd, baseSha, headSha } = prRepo();
+      const ctx = makeCtx(cwd);
+      const inner = bucketScanner();
+      const uneven: ScanScanners = {
+        ...inner,
+        runScannersCached: async (dir, opts) => {
+          const isBase = dir.includes("scan-delta-base-");
+          if (isBase ? baseRan : headRan) return inner.runScannersCached(dir, opts);
+          return [{ source: "trivy" as const, ran: false, skipped_reason: "timed out", concerns: [] }];
+        },
+      };
+      await captureGateScan(ctx, uneven, { baseSha, headSha });
+      const session = scanSessionOf(ctx.toolState as ToolState);
+      expect(session.gateDelta).toBeUndefined();
+      expect(session.gateCoverage?.gaps.join(";")).toContain("different scanners");
+    }
   });
 
   it("falls back to no delta when the base commit is not in the clone", async () => {

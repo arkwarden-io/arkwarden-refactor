@@ -204,7 +204,7 @@ the whole review.
 | Output | On a review run |
 | --- | --- |
 | `findings-new-count` | the number of introduced findings |
-| `findings-gate` | `pass` / `fail`, judged on introduced findings only |
+| `findings-gate` | `pass` / `fail` / `inconclusive`, judged on introduced findings only; `inconclusive` when a scanner did not run, or the base and head ran different scanners |
 | `findings-sarif-path` | SARIF for the head scan, over the roots the PR reaches |
 
 The full list is in [action inputs & outputs](action-inputs.md).

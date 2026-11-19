@@ -239,6 +239,13 @@ export type ScannerOutcome = {
   source: Concern["source"];
   ran: boolean;
   skipped_reason?: string;
+  /**
+   * Set with `ran: false` when the run turned this scanner off (`tools_enabled`,
+   * a licence gate): a configuration choice. A scanner that was on but did not
+   * run (not installed, timed out, unparseable output) leaves it unset, and that
+   * is a coverage gap (`scanCoverage.ts`), never a clean result.
+   */
+  disabled?: boolean;
   concerns: Concern[];
   /**
    * For `terraform validate` only: count of roots where terraform RAN but its

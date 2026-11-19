@@ -307,8 +307,21 @@ async function emitFindingsOutputs(
 
     core.setOutput("findings-new-count", String(gate.newConcerns.length));
     core.setOutput("findings-required-count", String(requiredViolations.length));
-    core.setOutput("findings-gate", pass ? "pass" : "fail");
-    session.gateVerdict = pass ? "pass" : "fail";
+    // A scan that could not look at everything cannot vouch for a pass: findings
+    // a scanner never examined are not absent. A FAIL stands (what was found is
+    // real); only the pass becomes "inconclusive", the verdict the policy gate
+    // already uses, and the Cloud report records it as not evaluated.
+    const gaps = session.gateCoverage?.gaps ?? [];
+    const verdict = !pass ? "fail" : gaps.length > 0 ? "inconclusive" : "pass";
+    core.setOutput("findings-gate", verdict);
+    if (verdict !== "inconclusive") session.gateVerdict = verdict;
+    if (verdict === "inconclusive") {
+      log.warning(`» gate: INCONCLUSIVE — ${gaps.join("; ")}`);
+      core.warning(
+        `findings-gate is inconclusive, not a pass: the scan did not cover everything (${gaps.join("; ")}).`,
+        { title: "findings gate inconclusive" },
+      );
+    }
     if (!gate.pass) {
       const base = delta ? " introduced by this PR" : gate.hasBaseline ? " above the baseline" : "";
       log.info(`» gate: FAIL — ${gate.gating.length} new high/critical finding(s)${base}`);

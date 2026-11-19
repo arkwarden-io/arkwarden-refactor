@@ -15,7 +15,8 @@ import {
   parseMovedBlocks,
 } from "#app/mcp/terraform/scanDelta";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
-import { changedTerraformFiles } from "#app/mcp/terraform/scanners";
+import { coverageGaps, ranSet } from "#app/mcp/terraform/scanCoverage";
+import { changedTerraformFiles, initFailures } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
 import { run } from "#app/mcp/terraform/subprocess";
@@ -25,6 +26,7 @@ import {
   type Concern,
   isReviewedTerraformFile,
   SEVERITY_RANK,
+  type ScannerOutcome,
   type Severity,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
@@ -57,9 +59,29 @@ export async function runGateScan(
   ctx: LocalToolContext,
   scanners: ScanScanners = realScanners,
 ): Promise<Concern[] | undefined> {
+  return (await gateScanOf(ctx, scanners))?.head;
+}
+
+/** {@link runGateScan} with what the scan could not look at (`scanCoverage.ts`). */
+async function gateScanOf(
+  ctx: LocalToolContext,
+  scanners: ScanScanners,
+): Promise<{ head: Concern[]; gaps: string[] } | undefined> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (walkTfFiles(cwd).length === 0) return undefined;
-  return scanTree(ctx, cwd, diffScope(ctx, cwd, scanners), scanners);
+  let outcomes: ScannerOutcome[] = [];
+  const head = await scanTree(
+    ctx,
+    cwd,
+    diffScope(ctx, cwd, scanners),
+    scanners,
+    undefined,
+    undefined,
+    (o) => {
+      outcomes = o;
+    },
+  );
+  return { head, gaps: coverageGaps(outcomes, initFailures(cwd)) };
 }
 
 /** What a pull-request review judges: its own file scope, JSON syntax included. */
@@ -81,6 +103,7 @@ async function scanTree(
   scanners: ScanScanners,
   isTerraform?: (c: Concern) => boolean,
   scope?: string[],
+  onOutcomes?: (outcomes: ScannerOutcome[]) => void,
 ): Promise<Concern[]> {
   const outcomes = await scanners.runScannersCached(cwd, {
     selection: resolveToolSelection(ctx.payload),
@@ -91,6 +114,7 @@ async function scanTree(
     varFiles: ctx.payload.varFiles,
     ...(scope ? { scope } : {}),
   });
+  onOutcomes?.(outcomes);
 
   const threshold = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
   return annotateConcerns(
@@ -194,31 +218,55 @@ async function reviewScans(
   ctx: LocalToolContext,
   pr: Pick<PullRequestRunContext, "baseSha" | "headSha">,
   scanners: ScanScanners,
-): Promise<{ head: Concern[]; delta?: GateDelta } | undefined> {
+): Promise<{ head: Concern[]; delta?: GateDelta; gaps: string[] } | undefined> {
   const cwd = ctx.payload.cwd ?? process.cwd();
   if (walkTfFiles(cwd).length === 0) return undefined;
   const base = checkOutBase(cwd, pr, ctx.tmpdir);
+  let headOutcomes: ScannerOutcome[] = [];
+  let baseOutcomes: ScannerOutcome[] = [];
+  // what the secrets scan could not do, which is a gap too
+  const secretGaps: string[] = [];
   try {
     const changed = diffScope(ctx, cwd, scanners);
     const scope = base ? reviewScope(ctx, cwd, base) : undefined;
     const started = Date.now();
     const scanBase = async (b: BaseCheckout) =>
-      existsSync(b.cwd) ? scanTree(ctx, b.cwd, changed, scanners, reviewedConcern, scope) : [];
+      existsSync(b.cwd)
+        ? scanTree(ctx, b.cwd, changed, scanners, reviewedConcern, scope, (o) => {
+            baseOutcomes = o;
+          })
+        : [];
     // settled, not `all`: a failed head scan must not leave the base scanning
     // a worktree the `finally` below removes
     const [head, baseScan, secrets] = await Promise.allSettled([
-      scanTree(ctx, cwd, changed, scanners, reviewedConcern, scope),
+      scanTree(ctx, cwd, changed, scanners, reviewedConcern, scope, (o) => {
+        headOutcomes = o;
+      }),
       base ? scanBase(base) : Promise.resolve([]),
-      secretsOf(ctx, cwd, base),
+      secretsOf(ctx, cwd, base, secretGaps),
     ]);
     if (head.status === "rejected") throw head.reason;
-    if (!base) return { head: head.value };
+    const gaps = [...coverageGaps(headOutcomes, initFailures(cwd)), ...secretGaps];
+    if (!base) return { head: head.value, gaps };
     const added = secrets.status === "fulfilled" ? secrets.value : [];
     if (baseScan.status === "rejected") {
       log.warning(
         `» scan delta: base scan failed, every finding is treated as new — ${baseScan.reason}`,
       );
-      return { head: head.value };
+      return { head: head.value, gaps };
+    }
+    // A delta compares what the head's scanners found with what the base's did.
+    // If a scanner ran on one side only, its findings are missing from the other:
+    // absent from the head they would read as RESOLVED, absent from the base as
+    // introduced. Judge the head on its own findings instead, as when there is no
+    // base, and say so.
+    if (ranSet(headOutcomes) !== ranSet(baseOutcomes)) {
+      log.warning(
+        "» scan delta: the same scanners did not run on the base and the head " +
+          `(base: [${ranSet(baseOutcomes)}], head: [${ranSet(headOutcomes)}]) — no delta, every finding is judged on the head`,
+      );
+      gaps.push("the base and head scans ran different scanners, so no delta was computed");
+      return { head: head.value, gaps };
     }
     const delta = deltaOf(cwd, base, head.value, baseScan.value);
     // every secret the PR's commits add is introduced by the PR
@@ -231,6 +279,7 @@ async function reviewScans(
     return {
       head: [...head.value, ...added],
       delta: { ...delta, baseSha: base.mergeBase, headSha: pr.headSha },
+      gaps,
     };
   } finally {
     base?.close();
@@ -246,15 +295,20 @@ async function secretsOf(
   ctx: LocalToolContext,
   cwd: string,
   base: BaseCheckout | undefined,
+  gaps: string[],
 ): Promise<Concern[]> {
   if (!resolveToolSelection(ctx.payload).enabled("betterleaks")) return [];
   if (!base) {
     log.info("» betterleaks: no base commit to scan from — secrets were not scanned");
+    gaps.push("betterleaks did not run: no base commit to scan from");
     return [];
   }
   const scan = await scanAddedSecrets(cwd, base.mergeBase, ctx.tmpdir);
   // a scan that did not finish still reports what it found
-  if (!scan.ran) log.warning(`» betterleaks did not run fully — ${scan.reason}`);
+  if (!scan.ran) {
+    log.warning(`» betterleaks did not run fully — ${scan.reason}`);
+    gaps.push(`betterleaks did not run fully: ${scan.reason}`);
+  }
   log.info(`» betterleaks: ${scan.concerns.length} secret(s) added by this pull request`);
   const threshold = (ctx.payload.severityThreshold as Severity | undefined) ?? "low";
   return annotateConcerns(scan.concerns, {
@@ -321,9 +375,9 @@ async function captureGateScanInner(
   try {
     // a review scans its base too, and the gate then judges only what the PR
     // introduced
-    const scanned: { head: Concern[]; delta?: GateDelta } | undefined = review
+    const scanned: { head: Concern[]; delta?: GateDelta; gaps: string[] } | undefined = review
       ? await reviewScans(ctx, review, scanners)
-      : await runGateScan(ctx, scanners).then((head) => head && { head });
+      : await gateScanOf(ctx, scanners);
     if (!scanned) return;
     const concerns = scanned.head;
     if (scanned.delta) scanSessionOf(ctx.toolState).gateDelta = scanned.delta;
@@ -338,6 +392,12 @@ async function captureGateScanInner(
     session.gateLineage = new Map(concerns.map((c) => [c.id, lineageOf(c)]));
     session.gateResolved = loadResolvedLedger(cwd);
     session.gateConcerns = concerns;
+    session.gateCoverage = { gaps: scanned.gaps };
+    if (scanned.gaps.length > 0) {
+      log.warning(
+        `» findings gate: the scan did not cover everything, so a passing gate is inconclusive — ${scanned.gaps.join("; ")}`,
+      );
+    }
     const active = concerns.filter((c) => !c.suppression).length;
     log.info(`» findings gate: scanned ${active} concern(s) before the agent started`);
   } catch (error) {

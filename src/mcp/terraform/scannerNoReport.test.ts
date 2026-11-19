@@ -87,3 +87,58 @@ describe("a scanner that exits without a report", () => {
     expect(envs.get("checkov")).toMatchObject({ PYTHONUTF8: "1" });
   });
 });
+
+describe("a scanner that ran but could not read part of the tree", () => {
+  it("tflint's `errors` make the outcome partial, naming what it could not do", async () => {
+    // a plugin tflint could not fetch: `issues: []` and a non-zero exit, which is
+    // exactly what a clean run looks like to a reader of `issues` alone
+    scans.set("tflint", {
+      status: 2,
+      stdout: JSON.stringify({
+        issues: [],
+        errors: [{ message: 'Plugin "aws" not found. Did you run "tflint --init"?', severity: "error" }],
+      }),
+      stderr: "",
+      missing: false,
+    });
+    const outcome = (await runScanners(CWD)).find((o) => o.source === "tflint");
+    expect(outcome?.ran).toBe(true);
+    expect(outcome?.partial?.[0]?.check).toBe("scanner-read-errors");
+    expect(outcome?.partial?.[0]?.reason).toContain('Plugin "aws" not found');
+  });
+
+  it("checkov's `parsing_errors` make the outcome partial, naming the files", async () => {
+    scans.set("checkov", {
+      status: 0,
+      stdout: JSON.stringify({
+        check_type: "terraform",
+        results: { failed_checks: [], parsing_errors: ["/repo/infra/broken.tf"] },
+      }),
+      stderr: "",
+      missing: false,
+    });
+    const outcome = (await runScanners(CWD)).find((o) => o.source === "checkov");
+    expect(outcome?.ran).toBe(true);
+    expect(outcome?.partial?.[0]?.reason).toContain("/repo/infra/broken.tf");
+  });
+
+  it("neither is partial when the scanner reports no errors", async () => {
+    scans.set("tflint", {
+      status: 0,
+      stdout: JSON.stringify({ issues: [], errors: [] }),
+      stderr: "",
+      missing: false,
+    });
+    scans.set("checkov", {
+      status: 0,
+      stdout: JSON.stringify({ check_type: "terraform", results: { failed_checks: [], parsing_errors: [] } }),
+      stderr: "",
+      missing: false,
+    });
+    const outcomes = await runScanners(CWD);
+    for (const tool of ["tflint", "checkov"]) {
+      const o = outcomes.find((x) => x.source === tool);
+      expect(o?.partial ?? []).toEqual([]);
+    }
+  });
+});

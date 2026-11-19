@@ -20,7 +20,8 @@
  *   0 — `clean`      no open concerns at/above the threshold
  *   0 — `advisory`   only medium/low/info (unless `--fail-on advisory`)
  *   1 — `action-required` ≥1 critical/high
- *   2 — the run could not produce a verdict (bad flags, unreadable dir)
+ *   2 — the run could not produce a verdict (bad flags, unreadable dir, or an
+ *       enabled scanner that did not run, unless `--allow-missing-scanners`)
  *
  * Exit 2 is separated from exit 1 on purpose: "the gate failed you" and "the
  * gate could not run" must never be the same signal to a pipeline, or a broken
@@ -41,7 +42,8 @@ import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { writeBaseline } from "#app/mcp/terraform/baseline";
 import type { Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
-import { scannerToolId } from "#app/utils/prompt/toolSelection";
+import type { ScannerOutcome } from "#app/mcp/terraform/types";
+import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 type SeverityFlag = (typeof SEVERITIES)[number];
@@ -64,6 +66,29 @@ function isFailOn(value: string): value is FailOnFlag {
 }
 function isFormat(value: string): value is OutputFormat {
   return (OUTPUT_FORMATS as readonly string[]).includes(value);
+}
+
+/**
+ * The scanners this run meant to use but could not (not installed, output it
+ * could not parse): they found nothing only because they never looked. One the
+ * selection turned off is the operator's chosen toolchain, not a gap.
+ *
+ * Exported so the "could not run" exit is testable without a scan.
+ */
+export function missingScanners(
+  outcomes: readonly ScannerOutcome[],
+  selection: Pick<ResolvedToolSelection, "enabled">,
+): ScannerOutcome[] {
+  return outcomes.filter((o) => {
+    if (o.ran) return false;
+    const id = scannerToolId(o.source);
+    return id === null || selection.enabled(id);
+  });
+}
+
+/** `tflint (tflint not installed), trivy (did not run)` */
+function describeMissing(missing: readonly ScannerOutcome[]): string {
+  return missing.map((o) => `${o.source} (${o.skipped_reason ?? "did not run"})`).join(", ");
 }
 
 /**
@@ -95,7 +120,8 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream("exit codes:");
   stream("  0  clean, or advisory (see --fail-on)");
   stream("  1  the gate failed (default: posture is action-required)");
-  stream("  2  the assessment could not run (bad flags, unreadable directory)");
+  stream("  2  the assessment could not run (bad flags, unreadable directory, or an enabled");
+  stream("     scanner that did not run: pass --allow-missing-scanners to accept that)");
   stream("");
   stream("options:");
   stream("  --cwd <dir>                   workspace to assess (default: [dir] or current dir)");
@@ -110,6 +136,8 @@ function printAssessUsage(params: { stream: typeof console.log; prog: string }):
   stream(
     "                                (keeps a ledger of findings resolved since the last write)",
   );
+  stream("  --allow-missing-scanners      do not exit 2 when an enabled scanner did not run");
+  stream("                                (the gap is still named on stderr)");
   stream("  -q, --quiet                   print only the posture line");
   stream("  -h, --help                    show help");
   stream("");
@@ -136,6 +164,7 @@ function parseAssessArgs(args: string[]) {
       "--tools-network": String,
       "--quiet": Boolean,
       "--write-baseline": Boolean,
+      "--allow-missing-scanners": Boolean,
       "-h": "--help",
       "-q": "--quiet",
     },
@@ -261,17 +290,10 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
   const { scorecard } = result;
 
   if (writingBaseline) {
-    // A scanner this run meant to use but could not (not installed, output it
-    // could not parse) found nothing only because it never looked. One the
-    // selection turned off is the operator's chosen toolchain, not a gap.
-    const missing = result.outcomes.filter((o) => {
-      if (o.ran) return false;
-      const id = scannerToolId(o.source);
-      return id === null || result.selection.enabled(id);
-    });
+    const missing = missingScanners(result.outcomes, result.selection);
     if (missing.length > 0) {
       console.error(
-        `assess: not writing ${BASELINE_FILE} — ${missing.map((o) => `${o.source} (${o.skipped_reason ?? "did not run"})`).join(", ")} ` +
+        `assess: not writing ${BASELINE_FILE} — ${describeMissing(missing)} ` +
           "did not run, and the baseline would record its findings as resolved",
       );
       process.exit(ASSESS_EXIT.USAGE);
@@ -312,5 +334,23 @@ export async function runAssessCli(params: AssessCliParams): Promise<void> {
       `\n${postureLine(scorecard.posture, scorecard.total)} — failing the gate (--fail-on ${failOnRaw})`,
     );
     process.exit(ASSESS_EXIT.GATE_FAILED);
+  }
+
+  // A gate that passes because a scanner never looked has not passed. This comes
+  // after the findings gate, so a real failure still exits 1, and it is printed
+  // to stderr whatever `--quiet` and `--format` say.
+  const missing = missingScanners(result.outcomes, result.selection);
+  if (missing.length > 0) {
+    if (parsed["--allow-missing-scanners"]) {
+      console.error(
+        `assess: warning — ${describeMissing(missing)} did not run; the result does not cover what it would have checked`,
+      );
+      return;
+    }
+    console.error(
+      `assess: ${describeMissing(missing)} did not run, so a clean result cannot be trusted — ` +
+        "install it, or pass --allow-missing-scanners to accept the gap",
+    );
+    process.exit(ASSESS_EXIT.USAGE);
   }
 }
