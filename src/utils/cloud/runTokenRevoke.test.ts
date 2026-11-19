@@ -19,7 +19,6 @@ const RUN_STATE = JSON.stringify({
   owner: "acme",
   name: "infra",
   externalRunId: "12345",
-  runToken: true,
 });
 
 function stubFetch(status = 200): ReturnType<typeof vi.fn> {
@@ -50,14 +49,33 @@ describe("revokeRunToken", () => {
     expect(init.body).toBeUndefined();
   });
 
-  it("leaves an org token the workflow supplied alone", async () => {
+  it("offers the Cloud whatever bearer the run holds, an org token included", async () => {
+    // the Cloud revokes only a machine-minted run token and answers 404 for any
+    // other, so the engine need not (and cannot) tell them apart
     vi.stubEnv("API_URL", "http://localhost:3000");
     stubState(
       JSON.stringify({ apiToken: "iwvr_org", owner: "acme", name: "infra", externalRunId: "1" }),
     );
+    const fetchMock = stubFetch(404);
+
+    expect(await revokeRunToken()).toBe("not-found");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats 401, a second call with an already revoked bearer, as done", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubState(RUN_STATE);
+    stubFetch(401);
+
+    expect(await revokeRunToken()).toBe("already-revoked");
+  });
+
+  it("refuses state with no token", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubState(JSON.stringify({ owner: "acme" }));
     const fetchMock = stubFetch();
 
-    expect(await revokeRunToken()).toBe("not-a-run-token");
+    expect(await revokeRunToken()).toBe("incomplete-state");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -84,6 +102,14 @@ describe("revokeRunToken", () => {
     stubFetch(404);
 
     expect(await revokeRunToken()).toBe("not-found");
+  });
+
+  it("logs and moves on when the Cloud has not applied its schema yet (500)", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubState(RUN_STATE);
+    stubFetch(500);
+
+    expect(await revokeRunToken()).toBe("rejected");
   });
 
   it("never throws when the Cloud rejects or is unreachable", async () => {

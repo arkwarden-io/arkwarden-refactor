@@ -253,8 +253,10 @@ still be opted back in deliberately via the repo's env allowlist.
 
 The Cloud run token (the short-lived bearer Cloud mints for one run) does not outlive the run: the
 action's post step revokes it with `POST /api/runtime/run-token/revoke`, authenticated by the token
-itself, which revokes every token minted for that run. An org `api_token` you supply is never revoked
-by the action. A Cloud that answers 404 (it has no such route yet) is logged and the run carries on.
+itself, which revokes every token Cloud minted for that run. This covers a run token minted in the same
+job and one a separate identity job passed in as `api_token`. An org `api_token` is not a run token,
+so Cloud answers 404 and it stays valid. A 404, a 401 (already revoked) or an error from Cloud is logged
+and the run carries on.
 
 The agent's web fetch is denied unless the URL's host is on an allow-list: the Terraform and OpenTofu
 registries, the cloud and scanner documentation hosts, and anything the workflow adds with
