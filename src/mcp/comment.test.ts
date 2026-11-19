@@ -382,6 +382,18 @@ describe("ReplyToReviewCommentTool", () => {
     });
   });
 
+  it("posts one reply when two identical calls are issued in parallel", async () => {
+    const { ctx, octokit } = makeCtx();
+    const tool = ReplyToReviewCommentTool(ctx);
+    const params = { pull_number: 9, comment_id: 42, body: "Fixed by renaming." };
+
+    const [first, second] = await Promise.all([runTool(tool, params), runTool(tool, params)]);
+
+    expect(first.isError).toBeUndefined();
+    expect(second.isError).toBeUndefined();
+    expect(octokit.rest.pulls.createReplyForReviewComment).toHaveBeenCalledTimes(1);
+  });
+
   it("skips an identical second reply to the same parent comment", async () => {
     const { ctx, octokit } = makeCtx();
     const tool = ReplyToReviewCommentTool(ctx);
@@ -525,6 +537,20 @@ describe("reportProgress", () => {
       expect.objectContaining({ issue_number: 7 }),
     );
     expect(octokit.rest.issues.updateComment).not.toHaveBeenCalled();
+  });
+
+  it("creates one comment, then updates it, when two writes are issued in parallel", async () => {
+    const { ctx, octokit } = makeCtx({ event: { issue_number: 7 } });
+
+    const [first, second] = await Promise.all([
+      reportProgress(ctx, { body: "first write" }),
+      reportProgress(ctx, { body: "second write" }),
+    ]);
+
+    expect(first.action).toBe("created");
+    expect(second.action).toBe("updated");
+    expect(octokit.rest.issues.createComment).toHaveBeenCalledTimes(1);
+    expect(octokit.rest.issues.updateComment).toHaveBeenCalledTimes(1);
   });
 
   it("liveProgress creation writes the comment without flipping wasUpdated", async () => {

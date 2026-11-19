@@ -1,4 +1,5 @@
 import { spawn as spawnChild, spawnSync } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
 import { executesTree, notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
@@ -89,6 +90,40 @@ export function run(
 }
 
 /**
+ * A counting limiter: at most `max` calls to `fn` are in flight, and the rest
+ * wait their turn in arrival order. A freed slot is handed straight to the next
+ * waiter, so a caller arriving at that moment cannot overtake it.
+ */
+export function createSlotLimiter(max: number): <T>(fn: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiters: Array<() => void> = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active < max) {
+      active++;
+    } else {
+      await new Promise<void>((resolve) => waiters.push(resolve));
+    }
+    try {
+      return await fn();
+    } finally {
+      const next = waiters.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+}
+
+/**
+ * Every scanner and Terraform process goes through this one limiter. A review
+ * scans base and head together, each running fmt, tflint, Trivy, Checkov and
+ * several `terraform validate` processes (each loading provider plugins), which
+ * on a standard runner is enough to run it out of memory — and a process killed
+ * for memory reads as a scanner that found nothing. Sized from the cores, with a
+ * floor of two so a one-core host still overlaps a slow process with a fast one.
+ */
+const processSlot = createSlotLimiter(Math.max(2, availableParallelism()));
+
+/**
  * `run`, without blocking the event loop — the ONLY difference. Same restricted
  * env, same output cap, same timeout, and the same `missing` contract, because
  * every caller's degrade-to-"skipped" path keys on it.
@@ -102,6 +137,15 @@ export function run(
  * activity timeout that would kill a legitimately quiet `terraform init`.
  */
 export function runAsync(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  extraEnv?: Record<string, string>,
+): Promise<RunResult> {
+  return processSlot(() => spawnAsync(cmd, args, cwd, extraEnv));
+}
+
+function spawnAsync(
   cmd: string,
   args: string[],
   cwd: string,
@@ -135,14 +179,24 @@ export function runAsync(
       stdout += chunk;
       if (overflow(stdout)) {
         child.kill("SIGKILL");
-        finish({ status: -1, stdout: "", stderr: `${cmd} exceeded the output cap`, missing: false });
+        finish({
+          status: -1,
+          stdout: "",
+          stderr: `${cmd} exceeded the output cap`,
+          missing: false,
+        });
       }
     });
     child.stderr?.on("data", (chunk: string) => {
       stderr += chunk;
       if (overflow(stderr)) {
         child.kill("SIGKILL");
-        finish({ status: -1, stdout: "", stderr: `${cmd} exceeded the output cap`, missing: false });
+        finish({
+          status: -1,
+          stdout: "",
+          stderr: `${cmd} exceeded the output cap`,
+          missing: false,
+        });
       }
     });
     child.on("error", (error: NodeJS.ErrnoException) => {

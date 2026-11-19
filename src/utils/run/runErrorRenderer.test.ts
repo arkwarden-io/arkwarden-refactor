@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentDiagnostic } from "#app/utils/agent/agentHangReport";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 
 const repo = { owner: "acme", name: "widget" };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("renderRunError BYOK provider billing exhausted (#835)", () => {
   const deepseekRaw =
@@ -122,6 +126,7 @@ describe("renderRunError absent credential (upstream #1256)", () => {
     "AI_LoadAPIKeyError: OpenAI API key is missing. Pass it using the 'apiKey' parameter or the OPENAI_API_KEY environment variable.";
 
   it("renders the no-credential CTA on both surfaces, not the rotate-your-key one", () => {
+    vi.stubEnv("API_URL", "https://api.infraweaver.io");
     const result = renderRunError({ errorMessage: raw, repo, agentDiagnostic: undefined });
     expect(result.summary).toContain("### ❌ Infraweaver failed");
     expect(result.summary).toContain("No credential reached the model provider");
@@ -132,6 +137,19 @@ describe("renderRunError absent credential (upstream #1256)", () => {
   });
 });
 
+describe("renderRunError console links need a configured backend", () => {
+  const raw = "AI_LoadAPIKeyError: OpenAI API key is missing.";
+
+  it("leaves the Configure model link out when no backend is configured", () => {
+    vi.stubEnv("API_URL", "");
+    const result = renderRunError({ errorMessage: raw, repo, agentDiagnostic: undefined });
+    expect(result.comment).toContain("No credential reached the model provider");
+    expect(result.comment).toContain("Setup docs");
+    expect(result.comment).not.toContain("/console/");
+    expect(result.comment).not.toContain("Configure model");
+  });
+});
+
 describe("renderRunError BYOK setup incomplete (upstream #1306)", () => {
   const routingSlugRaw =
     'BEDROCK_MODEL_ID env var is required when the model is set to "bedrock/byok". set it to an AWS Bedrock model ID from the Bedrock console.';
@@ -139,6 +157,7 @@ describe("renderRunError BYOK setup incomplete (upstream #1306)", () => {
     "Google Vertex AI model selected but required configuration is missing: VERTEX_LOCATION.\n\nadd the missing secret(s)…";
 
   it("passes the routing-slug refusal through to the PR comment verbatim", () => {
+    vi.stubEnv("API_URL", "https://api.infraweaver.io");
     const result = renderRunError({
       errorMessage: routingSlugRaw,
       repo,

@@ -169,10 +169,16 @@ function validatePushDestination(ctx: GitToolContext, branch: string): PushDesti
 
   const dest = getPushDestination(branch, ctx.toolState.pushDest);
 
-  if (normalizeUrl(dest.url) !== normalizeUrl(pushUrl)) {
+  // The expected URL is per remote. `pushUrl` follows the last fork PR checked
+  // out, but `origin` still names the base repository: a branch pushed to
+  // origin after a fork checkout must be judged against that, not the fork.
+  const expectedUrl =
+    dest.remoteName === "origin" && ctx.toolState.originUrl ? ctx.toolState.originUrl : pushUrl;
+
+  if (normalizeUrl(dest.url) !== normalizeUrl(expectedUrl)) {
     throw new Error(
       `Push blocked: destination does not match expected repository.\n` +
-        `Expected: ${pushUrl}\n` +
+        `Expected: ${expectedUrl}\n` +
         `Actual: remote '${dest.remoteName}' -> ${dest.url}\n` +
         `Git configuration may have been tampered with, or a url.*.insteadOf rewrite is in effect.`,
     );
@@ -563,7 +569,16 @@ export function PushBranchTool(ctx: GitToolContext) {
       }
 
       // block pushes to default branch in restricted mode
-      if (pushPermission === "restricted" && pushDest.remoteBranch === defaultBranch) {
+      // The default branch is the BASE repository's. A fork PR's head branch is
+      // often called `main` too, and pushing it updates that PR, not the base.
+      const pushesToBase =
+        !ctx.toolState.originUrl ||
+        normalizeUrl(pushDest.url) === normalizeUrl(ctx.toolState.originUrl);
+      if (
+        pushPermission === "restricted" &&
+        pushesToBase &&
+        pushDest.remoteBranch === defaultBranch
+      ) {
         throw new Error(
           `Push blocked: cannot push directly to default branch '${pushDest.remoteBranch}'. ` +
             `Create a feature branch and open a PR instead.`,
@@ -1093,7 +1108,11 @@ export function findOutsideRead(
     if (isOutsideReadFlag(arg) || bundlesFileReadLetter(command, arg)) return arg;
     if (arg.startsWith("--")) {
       const eq = arg.indexOf("=");
-      if (eq !== -1 && !TEXT_VALUED_OPTIONS.has(arg.slice(0, eq)) && escapesRepo(arg.slice(eq + 1), repoRoot)) {
+      if (
+        eq !== -1 &&
+        !TEXT_VALUED_OPTIONS.has(arg.slice(0, eq)) &&
+        escapesRepo(arg.slice(eq + 1), repoRoot)
+      ) {
         return arg;
       }
     } else if (arg.length > 2) {

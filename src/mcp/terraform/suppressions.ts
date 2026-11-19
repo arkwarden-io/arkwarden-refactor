@@ -429,9 +429,10 @@ function toIsoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-function isActive(s: Suppression, now: Date): boolean {
+/** `today` is `toIsoDate(now)`, computed once by the caller rather than per entry. */
+function isActive(s: Suppression, today: string): boolean {
   if (!s.expires) return true;
-  return s.expires >= toIsoDate(now);
+  return s.expires >= today;
 }
 
 function ruleMatches(rule: string, concern: Concern): boolean {
@@ -538,11 +539,11 @@ function resourceMatches(
 function matches(
   s: Suppression,
   concern: Concern,
-  now: Date,
+  today: string,
   resolveAddress: (file: string, line: number | null) => string | null,
 ): boolean {
   return (
-    isActive(s, now) &&
+    isActive(s, today) &&
     ruleMatches(s.rule, concern) &&
     scopeMatches(s, concern, resolveAddress) &&
     resourceMatches(s, concern, resolveAddress)
@@ -569,17 +570,31 @@ export interface ApplySuppressionsOptions {
 }
 
 export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOptions): Concern[] {
-  const now = opts.now ?? new Date();
-  const read = opts.readFile ?? ((rel) => defaultRead(opts.cwd, rel));
-  const inlineByFile = new Map<string, Suppression[]>();
+  const today = toIsoDate(opts.now ?? new Date());
+  const readUncached = opts.readFile ?? ((rel) => defaultRead(opts.cwd, rel));
+  // one read per file: the inline directives and the resource address both need
+  // its text, and a tree with many concerns per file would otherwise read it
+  // once per distinct line.
+  const contentByFile = new Map<string, string | null>();
+  const read = (file: string): string | null => {
+    if (contentByFile.has(file)) return contentByFile.get(file) ?? null;
+    const content = readUncached(file);
+    contentByFile.set(file, content);
+    return content;
+  };
+  // the policy entries still in force, filtered once; per file, inline
+  // directives first, then policy, exactly as before.
+  const activePolicy = opts.policy.filter((entry) => isActive(entry, today));
+  const candidatesByFile = new Map<string, Suppression[]>();
 
-  const inlineFor = (file: string): Suppression[] => {
-    const cached = inlineByFile.get(file);
+  const candidatesFor = (file: string): Suppression[] => {
+    const cached = candidatesByFile.get(file);
     if (cached) return cached;
     const content = read(file);
-    const parsed = content === null ? [] : collectInline(content, file, opts.onWarn);
-    inlineByFile.set(file, parsed);
-    return parsed;
+    const inline = content === null ? [] : collectInline(content, file, opts.onWarn);
+    const candidates = [...inline.filter((entry) => isActive(entry, today)), ...activePolicy];
+    candidatesByFile.set(file, candidates);
+    return candidates;
   };
 
   // Memoises the ADDRESS per file+line, so repeat concerns on the same line cost
@@ -601,8 +616,8 @@ export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOp
 
   const used = new Set<Suppression>();
   const out = concerns.map((concern) => {
-    const candidates = [...inlineFor(concern.location.file), ...opts.policy];
-    const hit = candidates.find((s) => matches(s, concern, now, resolveAddress));
+    const candidates = candidatesFor(concern.location.file);
+    const hit = candidates.find((s) => matches(s, concern, today, resolveAddress));
     if (!hit) return concern;
     used.add(hit);
     return {
@@ -622,7 +637,7 @@ export function applySuppressions(concerns: Concern[], opts: ApplySuppressionsOp
     // covered by the native-skip orphan audit, and an inline entry in a file
     // with no concerns is the normal, quiet case.
     for (const entry of opts.policy) {
-      if (!used.has(entry) && isActive(entry, now)) opts.onUnused(entry);
+      if (!used.has(entry) && isActive(entry, today)) opts.onUnused(entry);
     }
   }
 

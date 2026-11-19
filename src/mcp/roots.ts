@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { parseModuleBlocks, walkTfFiles } from "#app/mcp/modules";
+import { parseModuleBlocks, readTextCapped, walkTfFiles } from "#app/mcp/modules";
 import { execute, tool } from "#app/mcp/shared";
 import { BLOCK_LABEL } from "#app/mcp/terraform/hcl";
 import type { SourceFile } from "#app/mcp/terraform/tree";
@@ -64,11 +63,9 @@ export function discoverTerraformRoots(cwd: string): TerraformRoot[] {
     const dir = dirOf(f);
     const entry = byDir.get(dir) ?? { files: [], hcl: "" };
     entry.files.push(f);
-    try {
-      entry.hcl += `${readFileSync(join(cwd, f), "utf8")}\n`;
-    } catch {
-      /* skip unreadable */
-    }
+    // unreadable and oversize files are skipped alike
+    const text = readTextCapped(join(cwd, f));
+    if (text !== null) entry.hcl += `${text}\n`;
     byDir.set(dir, entry);
   }
   const roots: TerraformRoot[] = [];

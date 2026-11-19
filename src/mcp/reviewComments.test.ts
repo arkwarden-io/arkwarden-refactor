@@ -23,8 +23,8 @@ import {
   formatReviewThreads,
   GetReviewCommentsTool,
   isTransientGraphqlError,
-  listOpenInfraweaverThreads,
   ListPullRequestReviewsTool,
+  listOpenInfraweaverThreads,
   type OutstandingThreadsResponse,
   type ParsedHunk,
   parseFilePatches,
@@ -364,6 +364,43 @@ describe("GetReviewCommentsTool", () => {
     expect(written).toContain("## src/foo.ts:12");
     expect(written).toContain("## Review Body");
     expect(result.toc).toContain("src/foo.ts:12");
+  });
+
+  it("follows the thread cursor past the first page of 100", async () => {
+    process.env.INFRAWEAVER_TEMP_DIR = scratch();
+    const octokit = octokitFor([]);
+    octokit.graphql
+      .mockResolvedValueOnce({
+        repository: {
+          pullRequest: {
+            reviewThreads: {
+              pageInfo: { hasNextPage: true, endCursor: "CUR1" },
+              nodes: [thread({ id: "T_first", path: "first.ts" })],
+            },
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        repository: {
+          pullRequest: {
+            reviewThreads: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [thread({ id: "T_second", path: "second.ts" })],
+            },
+          },
+        },
+      });
+    const ctx = makeCtx({ octokit });
+
+    const result = await runTool(GetReviewCommentsTool(ctx), {
+      pull_number: 5,
+      review_id: TARGET_REVIEW_ID,
+    });
+
+    expect(result).toMatchObject({ threadCount: 2 });
+    expect(octokit.graphql).toHaveBeenCalledTimes(2);
+    expect(octokit.graphql.mock.calls[0]?.[1]).toMatchObject({ cursor: null });
+    expect(octokit.graphql.mock.calls[1]?.[1]).toMatchObject({ cursor: "CUR1" });
   });
 
   it("drops threads that belong to a different review", async () => {

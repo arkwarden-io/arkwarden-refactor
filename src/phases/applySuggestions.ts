@@ -143,7 +143,18 @@ async function apply(repo: Repo, comment: PrCommentRunContext): Promise<ApplyOut
     if (Array.isArray(data) || data.type !== "file" || !("content" in data)) {
       throw new Error(`${path} is not a file at ${headSha.slice(0, 7)}`);
     }
-    const text = Buffer.from(data.content, "base64").toString("utf-8");
+    // the contents API answers an empty body for a file over 1 MB; the blob
+    // API serves those, so a large file is not read as "past the end".
+    let base64 = data.content;
+    if (!base64 && data.size > 0) {
+      const { data: blob } = await octokit.rest.git.getBlob({
+        owner,
+        repo: name,
+        file_sha: data.sha,
+      });
+      base64 = blob.content;
+    }
+    const text = Buffer.from(base64, "base64").toString("utf-8");
     tree.push({
       path,
       mode: modes.get(path) ?? ("100644" as const),

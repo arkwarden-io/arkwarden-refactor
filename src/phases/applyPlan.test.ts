@@ -133,6 +133,16 @@ describe("applyEdits", () => {
     expect(applyEdits("a\nb", [edit(1, 1, "A")])).toBe("A\nb");
   });
 
+  it("keeps each line's own ending in a file with mixed endings", () => {
+    expect(applyEdits("a\r\nb\nc\r\n", [edit(2, 2, "B")])).toBe("a\r\nB\nc\r\n");
+    expect(applyEdits("a\r\nb\nc\r\n", [edit(1, 1, "A1\nA2")])).toBe("A1\r\nA2\r\nb\nc\r\n");
+    expect(applyEdits("a\nb\r\nc", [edit(2, 3, "B\nC")])).toBe("a\nB\r\nC");
+  });
+
+  it("drops the final newline with the last line when the file had none", () => {
+    expect(applyEdits("a\nb", [edit(2, 2, "")])).toBe("a");
+  });
+
   it("refuses a range past the end of the file", () => {
     expect(() => applyEdits("a\n", [edit(2, 2, "x")])).toThrow(/past the end/);
   });

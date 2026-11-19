@@ -100,6 +100,9 @@ function github(
         over.comments ?? [suggestion(11, 5, '      version = "~> 5.40"')],
     ),
     getContent: vi.fn(async (_: unknown) => ({ data: over.content ?? fileData(FILE) })),
+    getBlob: vi.fn(async (_: unknown) => ({
+      data: { content: Buffer.from(FILE).toString("base64") },
+    })),
     getCommit: vi.fn(async (_: unknown) => ({ data: { tree: { sha: "tree1" } } })),
     getTree: vi.fn(async (_: unknown) => ({
       data: { tree: over.tree ?? [{ path: "versions.tf", type: "blob", mode: "100644" }] },
@@ -140,6 +143,7 @@ function github(
         createReplyForReviewComment: calls.reply,
       },
       git: {
+        getBlob: calls.getBlob,
         getCommit: calls.getCommit,
         getTree: calls.getTree,
         createTree: calls.createTree,
@@ -227,6 +231,15 @@ describe("runApplyCommand", () => {
     expect(said(calls)).toBe(`Committed 1 proven fix in c0ffee0 and resolved its thread. ${TAIL}`);
     expect(calls.react.mock.calls[0]?.[0]).toMatchObject({ comment_id: 555, content: "rocket" });
     expect(info).toHaveBeenCalledWith("» apply: applied");
+  });
+
+  it("reads a file over 1 MB through the blob API, where the contents API answers empty", async () => {
+    const { octokit, calls } = github({
+      content: { type: "file", content: "", size: 2_000_000, sha: "blobsha" },
+    });
+    expect(await run(octokit)).toMatchObject({ kind: "applied" });
+    expect(calls.getBlob).toHaveBeenCalledWith({ owner: "o", repo: "r", file_sha: "blobsha" });
+    expect(treeOf(calls).tree[0]?.content).toBe(FILE.replace('">= 4.0"', '"~> 5.40"'));
   });
 
   it("pluralises a multi-fix commit and its reply", async () => {

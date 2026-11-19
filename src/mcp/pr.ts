@@ -19,6 +19,7 @@ import { assertTargetInScope, recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { log } from "#app/utils/cli";
+import { serialized } from "#app/utils/concurrency";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import {
   buildInfraweaverFooter,
@@ -153,95 +154,99 @@ export function CreatePullRequestTool(ctx: GitHubWriteToolContext) {
     name: "create_pull_request",
     description: "Create a pull request from the current branch",
     parameters: PullRequest,
-    execute: execute(async (params) => {
-      // permission gate: opening a PR is a repo write. `push: disabled` means the
-      // repository is configured for read-only access, so block it here the same
-      // way push_branch/create_issue do — an injected or read-only-intended agent
-      // must not be able to open PRs.
-      if (ctx.payload.push === "disabled") {
-        throw new Error(
-          "Creating a pull request is disabled. This repository is configured for read-only access (push: disabled).",
-        );
-      }
-      assertWritableMode(ctx, "create_pull_request");
-
-      // Remediate-mode guardrail: stop at the configured max_prs. No-op otherwise.
-      assertUnderPrCap(ctx);
-      // Cross-run flood guards: cap simultaneously-open and per-hour remediation
-      // PRs (queries GitHub). Complements the per-run max_prs cap above. No-op
-      // outside guarded mode or when both limits are disabled.
-      await assertUnderOpenPrCaps(ctx);
-
-      const currentBranch = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
-        log: false,
-      });
-      // the PR presents what this run pushed, or nothing
-      assertHeadPushedThisRun(
-        ctx,
-        currentBranch,
-        $("git", ["rev-parse", "HEAD"], { log: false }).trim(),
-      );
-      const base = params.base ?? resolveBaseBranch(ctx);
-      log.debug(`Current branch: ${currentBranch}; PR base: ${base}`);
-      // one change, one PR: not another over files an open one already changes
-      await assertNotAlreadyProposed(ctx, {
-        branch: currentBranch,
-        base,
-        changed: changedFilesSinceRunStart(ctx),
-      });
-
-      const bodyWithFooter = buildPrBodyWithFooter(ctx, params.body);
-
-      const result = await ctx.octokit.rest.pulls.create({
-        owner: ctx.repo.owner,
-        repo: ctx.repo.name,
-        // title bypasses buildPrBodyWithFooter, so redact it on its own (LLM02).
-        title: redactSecrets(params.title),
-        body: bodyWithFooter,
-        head: currentBranch,
-        base,
-        draft: params.draft ?? false,
-      });
-      log.info(`» created pull request #${result.data.number} (id ${result.data.id})`);
-
-      // record so the agent may update THIS PR's body / comment on it later even
-      // though its number differs from the run's triggering issue_number.
-      recordCreatedTarget(ctx, result.data.number);
-
-      // best-effort: request review from the user who triggered the workflow
-      const reviewer = ctx.payload.triggerer;
-      if (reviewer) {
-        try {
-          log.debug(`requesting review from ${reviewer} on PR #${result.data.number}`);
-          await ctx.octokit.rest.pulls.requestReviewers({
-            owner: ctx.repo.owner,
-            repo: ctx.repo.name,
-            pull_number: result.data.number,
-            reviewers: [reviewer],
-          });
-        } catch {
-          log.info(`failed to request review from ${reviewer} on PR #${result.data.number}`);
+    execute: execute((params) =>
+      // the PR cap and the duplicate checks await GitHub before the PR is
+      // recorded, so two parallel calls would both pass them. One at a time.
+      serialized(ctx.toolState, "create-pull-request", async () => {
+        // permission gate: opening a PR is a repo write. `push: disabled` means the
+        // repository is configured for read-only access, so block it here the same
+        // way push_branch/create_issue do — an injected or read-only-intended agent
+        // must not be able to open PRs.
+        if (ctx.payload.push === "disabled") {
+          throw new Error(
+            "Creating a pull request is disabled. This repository is configured for read-only access (push: disabled).",
+          );
         }
-      }
+        assertWritableMode(ctx, "create_pull_request");
 
-      if (typeof result.data.node_id === "string" && result.data.node_id.length > 0) {
-        await patchWorkflowRunFields(ctx, {
-          prNodeId: result.data.node_id,
+        // Remediate-mode guardrail: stop at the configured max_prs. No-op otherwise.
+        assertUnderPrCap(ctx);
+        // Cross-run flood guards: cap simultaneously-open and per-hour remediation
+        // PRs (queries GitHub). Complements the per-run max_prs cap above. No-op
+        // outside guarded mode or when both limits are disabled.
+        await assertUnderOpenPrCaps(ctx);
+
+        const currentBranch = $("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+          log: false,
         });
-      }
+        // the PR presents what this run pushed, or nothing
+        assertHeadPushedThisRun(
+          ctx,
+          currentBranch,
+          $("git", ["rev-parse", "HEAD"], { log: false }).trim(),
+        );
+        const base = params.base ?? resolveBaseBranch(ctx);
+        log.debug(`Current branch: ${currentBranch}; PR base: ${base}`);
+        // one change, one PR: not another over files an open one already changes
+        await assertNotAlreadyProposed(ctx, {
+          branch: currentBranch,
+          base,
+          changed: changedFilesSinceRunStart(ctx),
+        });
 
-      // count this toward the per-run remediation PR cap (Remediate mode only).
-      recordRemediationPrOpened(ctx);
+        const bodyWithFooter = buildPrBodyWithFooter(ctx, params.body);
 
-      return {
-        success: true,
-        pullRequestId: result.data.id,
-        number: result.data.number,
-        url: result.data.html_url,
-        title: result.data.title,
-        head: result.data.head.ref,
-        base: result.data.base.ref,
-      };
-    }),
+        const result = await ctx.octokit.rest.pulls.create({
+          owner: ctx.repo.owner,
+          repo: ctx.repo.name,
+          // title bypasses buildPrBodyWithFooter, so redact it on its own (LLM02).
+          title: redactSecrets(params.title),
+          body: bodyWithFooter,
+          head: currentBranch,
+          base,
+          draft: params.draft ?? false,
+        });
+        log.info(`» created pull request #${result.data.number} (id ${result.data.id})`);
+
+        // record so the agent may update THIS PR's body / comment on it later even
+        // though its number differs from the run's triggering issue_number.
+        recordCreatedTarget(ctx, result.data.number);
+
+        // best-effort: request review from the user who triggered the workflow
+        const reviewer = ctx.payload.triggerer;
+        if (reviewer) {
+          try {
+            log.debug(`requesting review from ${reviewer} on PR #${result.data.number}`);
+            await ctx.octokit.rest.pulls.requestReviewers({
+              owner: ctx.repo.owner,
+              repo: ctx.repo.name,
+              pull_number: result.data.number,
+              reviewers: [reviewer],
+            });
+          } catch {
+            log.info(`failed to request review from ${reviewer} on PR #${result.data.number}`);
+          }
+        }
+
+        if (typeof result.data.node_id === "string" && result.data.node_id.length > 0) {
+          await patchWorkflowRunFields(ctx, {
+            prNodeId: result.data.node_id,
+          });
+        }
+
+        // count this toward the per-run remediation PR cap (Remediate mode only).
+        recordRemediationPrOpened(ctx);
+
+        return {
+          success: true,
+          pullRequestId: result.data.id,
+          number: result.data.number,
+          url: result.data.html_url,
+          title: result.data.title,
+          head: result.data.head.ref,
+          base: result.data.base.ref,
+        };
+      }),
+    ),
   });
 }

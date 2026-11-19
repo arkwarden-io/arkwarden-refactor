@@ -7,6 +7,8 @@ import {
   AUTH_REQUIRED_REDIRECT,
   classifyPushError,
   DeleteBranchTool,
+  escapesRepo,
+  findOutsideRead,
   Git,
   GitFetchTool,
   GitTool,
@@ -15,8 +17,6 @@ import {
   normalizeGitCall,
   PushBranchTool,
   PushTagsTool,
-  escapesRepo,
-  findOutsideRead,
   rejectIfLeadingDash,
   rejectSpecialRef,
   validateTagName,
@@ -1180,6 +1180,48 @@ describe("push_branch tool", () => {
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("cannot push directly to default branch 'main'");
+  });
+
+  it("judges a push to origin against the base repo after a fork PR moved pushUrl", async () => {
+    dispatch({
+      "git status --porcelain": "",
+      "git config branch.feature.pushRemote": () => {
+        throw new Error("Command failed with exit code 1");
+      },
+      "git remote get-url --push origin": REMOTE_URL,
+      "git rev-parse HEAD": "abc1234",
+    });
+    const t = PushBranchTool(makeCtx({ pushUrl: "https://github.com/fork/r.git" }));
+    const result = await runTool(t, { branchName: "feature", force: false });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["-u", "origin", "refs/heads/feature:refs/heads/feature"],
+      { token: "test-token", disableHooks: true },
+    );
+  });
+
+  it("allows a fork PR whose head branch is called like the base default branch", async () => {
+    dispatch({
+      "git status --porcelain": "",
+      "git remote get-url --push pr-9": "https://github.com/fork/r.git",
+      "git rev-parse HEAD": "abc1234",
+    });
+    const t = PushBranchTool(
+      makeCtx({
+        push: "restricted",
+        pushUrl: "https://github.com/fork/r.git",
+        pushDest: { remoteName: "pr-9", remoteBranch: "main", localBranch: "pr-9" },
+        event: { is_pr: true, issue_number: 9 },
+      }),
+    );
+    const result = await runTool(t, { branchName: "pr-9", force: false });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.$git).toHaveBeenCalledWith(
+      "push",
+      ["-u", "pr-9", "refs/heads/pr-9:refs/heads/main"],
+      { token: "test-token", disableHooks: true },
+    );
   });
 
   it("uses --force and reports it in the result", async () => {

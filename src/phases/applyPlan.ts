@@ -107,18 +107,42 @@ function reproofAt(
   return found;
 }
 
+/** One line of a file with the terminator it was written with ("" for an unterminated last line). */
+interface TextLine {
+  body: string;
+  eol: string;
+}
+
+function splitKeepingEndings(text: string): TextLine[] {
+  const pieces = text.match(/[^\n]*\n|[^\n]+/g) ?? [];
+  return pieces.map((piece) => {
+    const eol = piece.endsWith("\r\n") ? "\r\n" : piece.endsWith("\n") ? "\n" : "";
+    return { body: piece.slice(0, piece.length - eol.length), eol };
+  });
+}
+
 /**
  * Replace each edit's line range, bottom-up so earlier ranges keep their line
- * numbers. The file's line ending and final newline are kept.
+ * numbers. Every line keeps its own ending, so a file with mixed endings is not
+ * rewritten whole: replacement lines take the ending of the line they replace,
+ * and the final newline (or its absence) is kept.
  */
 export function applyEdits(text: string, edits: readonly ApplyEdit[]): string {
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const trailing = text.endsWith("\n");
-  const lines = (trailing ? text.slice(0, -eol.length) : text).split(/\r?\n/);
+  const lines = splitKeepingEndings(text);
+  const fileEol = lines.find((l) => l.eol !== "")?.eol ?? "\n";
   for (const e of [...edits].sort((a, b) => b.startLine - a.startLine)) {
     if (e.line > lines.length) throw new Error(`${e.path}:${e.line} is past the end of the file`);
-    const replacement = e.replacement === "" ? [] : e.replacement.split(/\r?\n/);
+    const removed = lines.slice(e.startLine - 1, e.line);
+    const innerEol = removed[0]?.eol || fileEol;
+    const lastEol = removed[removed.length - 1]?.eol ?? "";
+    const bodies = e.replacement === "" ? [] : e.replacement.split(/\r?\n/);
+    const replacement = bodies.map((body, i) => ({
+      body,
+      eol: i === bodies.length - 1 ? lastEol : innerEol,
+    }));
     lines.splice(e.startLine - 1, e.line - e.startLine + 1, ...replacement);
   }
-  return lines.join(eol) + (trailing ? eol : "");
+  const last = lines[lines.length - 1];
+  if (last && !text.endsWith("\n") && last.eol !== "") last.eol = "";
+  return lines.map((l) => l.body + l.eol).join("");
 }

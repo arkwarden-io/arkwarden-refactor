@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   applySuppressions,
   auditNativeSkips,
@@ -244,6 +244,22 @@ describe("applySuppressions", () => {
       reason: "ALB TLS",
       expires: null,
     });
+  });
+
+  it("reads each file once however many concerns sit in it", () => {
+    const readFile = vi.fn((f: string) =>
+      f === "main.tf" ? directiveAbove("# infraweaver:ignore:AVD-AWS-0088: ALB TLS") : null,
+    );
+    const out = applySuppressions(
+      [
+        concern(),
+        concern({ location: { file: "main.tf", line: 3 } }),
+        concern({ location: { file: "main.tf", line: 4 } }),
+      ],
+      { policy: [], cwd: "/repo", now: NOW, readFile },
+    );
+    expect(out[0]?.suppression?.reason).toBe("ALB TLS");
+    expect(readFile).toHaveBeenCalledTimes(1);
   });
 
   it.each([

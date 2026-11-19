@@ -31,10 +31,11 @@ export function isTransientGraphqlError(error: unknown): boolean {
 
 // GraphQL query to fetch all review threads for a PR with full comment history
 export const REVIEW_THREADS_QUERY = `
-query ($owner: String!, $name: String!, $prNumber: Int!) {
+query ($owner: String!, $name: String!, $prNumber: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $prNumber) {
-      reviewThreads(first: 100) {
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           id
           path
@@ -82,7 +83,7 @@ query ($owner: String!, $name: String!, $prNumber: Int!) {
  * each thread's resolved/outdated state, its anchor span, and its ROOT author
  * (oldest comment, hence `comments(first: 1)`) — everything
  * {@link listOpenInfraweaverThreads} needs and nothing more. Distinct from
- * {@link REVIEW_THREADS_QUERY} (a single `first: 100` page with full comment
+ * {@link REVIEW_THREADS_QUERY} (pages of `first: 100` with full comment
  * bodies) precisely because the invariant must hold on PRs with more than 100
  * threads: a silent first-page cap would let a finding beyond thread #100 slip
  * an approval through.
@@ -269,6 +270,7 @@ export type ReviewThreadsQueryResponse = {
   repository: {
     pullRequest: {
       reviewThreads: {
+        pageInfo?: { hasNextPage: boolean; endCursor: string | null };
         nodes: (ReviewThread | null)[] | null;
       } | null;
     } | null;
@@ -628,9 +630,11 @@ export function buildThreadBlocks(
   return threadBlocks;
 }
 
+const MAX_REVIEW_THREAD_PAGES = 10;
+
 /**
- * `truncated` is true when GitHub returned a full page of threads (first: 100)
- * or any thread returned a full page of comments (first: 50), meaning some
+ * `truncated` is true when threads remain after the page cap (`MAX_REVIEW_THREAD_PAGES`
+ * pages of 100) or any thread returned a full page of comments (first: 50), meaning some
  * review feedback is NOT in `threads`. Surfaced to the agent so it knows the
  * thread set it's addressing may be incomplete rather than silently dropping
  * the overflow (the cap is only logged for the operator).
@@ -638,27 +642,40 @@ export function buildThreadBlocks(
 async function getReviewThreads(
   input: GetReviewDataInput,
 ): Promise<{ threads: ReviewThread[]; truncated: boolean }> {
-  const response = await retry(
-    () =>
-      input.octokit.graphql<ReviewThreadsQueryResponse>(REVIEW_THREADS_QUERY, {
-        owner: input.owner,
-        name: input.name,
-        prNumber: input.pullNumber,
-      }),
-    {
-      delaysMs: [500, 2_000],
-      shouldRetry: isTransientGraphqlError,
-      label: "reviewThreads graphql",
-    },
-  );
-
-  const allThreads = response.repository?.pullRequest?.reviewThreads?.nodes ?? [];
+  // a PR can carry more than 100 review threads: follow the cursor, bounded so
+  // a pathological PR cannot make this loop for ever.
+  const allThreads: (ReviewThread | null)[] = [];
+  let cursor: string | null = null;
+  let morePages = false;
+  for (let page = 0; page < MAX_REVIEW_THREAD_PAGES; page++) {
+    const after: string | null = cursor;
+    const response: ReviewThreadsQueryResponse = await retry(
+      () =>
+        input.octokit.graphql<ReviewThreadsQueryResponse>(REVIEW_THREADS_QUERY, {
+          owner: input.owner,
+          name: input.name,
+          prNumber: input.pullNumber,
+          cursor: after,
+        }),
+      {
+        delaysMs: [500, 2_000],
+        shouldRetry: isTransientGraphqlError,
+        label: "reviewThreads graphql",
+      },
+    );
+    const threads = response.repository?.pullRequest?.reviewThreads;
+    allThreads.push(...(threads?.nodes ?? []));
+    const pageInfo = threads?.pageInfo;
+    morePages = pageInfo?.hasNextPage === true && Boolean(pageInfo.endCursor);
+    if (!morePages) break;
+    cursor = pageInfo?.endCursor ?? null;
+  }
 
   let truncated = false;
-  if (allThreads.length >= 100) {
+  if (morePages) {
     truncated = true;
     log.warning(
-      `PR ${input.owner}/${input.name}#${input.pullNumber}: reviewThreads returned 100 results (limit reached, some threads may be missing)`,
+      `PR ${input.owner}/${input.name}#${input.pullNumber}: more than ${MAX_REVIEW_THREAD_PAGES * 100} review threads (limit reached, some threads may be missing)`,
     );
   }
   for (const thread of allThreads) {

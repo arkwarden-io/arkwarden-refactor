@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createSlotLimiter,
   type RunResult,
   resetTerraformCliCache,
   runTf,
@@ -106,5 +107,40 @@ describe("runTf on an untrusted tree", () => {
   it("runs everything on a trusted tree, as before", () => {
     const r = runTf(["validate"], ".", undefined, () => ok("valid"));
     expect(r.stdout).toBe("valid");
+  });
+});
+
+describe("createSlotLimiter", () => {
+  it("never runs more than max calls at once and starts the rest in arrival order", async () => {
+    const limit = createSlotLimiter(2);
+    let active = 0;
+    let peak = 0;
+    const started: number[] = [];
+    const task = (id: number) =>
+      limit(async () => {
+        started.push(id);
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active--;
+        return id;
+      });
+
+    const results = await Promise.all([1, 2, 3, 4, 5].map(task));
+
+    expect(results).toEqual([1, 2, 3, 4, 5]);
+    expect(peak).toBe(2);
+    expect(started).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("frees the slot when a call rejects", async () => {
+    const limit = createSlotLimiter(1);
+    const failed = limit(async () => {
+      throw new Error("boom");
+    });
+    const next = limit(async () => "ran");
+
+    await expect(failed).rejects.toThrow("boom");
+    await expect(next).resolves.toBe("ran");
   });
 });

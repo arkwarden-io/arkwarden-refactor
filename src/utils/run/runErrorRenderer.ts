@@ -68,7 +68,7 @@ import {
   isProviderMissingCredential,
   isRouterKeylimitExhaustedError,
 } from "#app/utils/agent/providerErrors";
-import { getApiUrl } from "#app/utils/cloud/apiUrl";
+import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { BillingError, formatBillingErrorSummary } from "#app/utils/cloud/billingErrors";
 
 export type RenderedRunError = {
@@ -167,6 +167,20 @@ function formatProviderBillingExhausted(input: { errorMessage: string }): string
   ].join("\n");
 }
 
+/**
+ * The "Configure model" and docs links. The console is part of the hosted
+ * backend: with no `API_URL` the fallback host serves no console, so the link
+ * is left out rather than sent to a marketing page. Empty when nothing applies.
+ */
+function configureModelLinks(input: { owner: string; name: string }, withDocs: boolean): string {
+  const links: string[] = [];
+  if (isBackendConfigured()) {
+    links.push(`[Configure model →](${getApiUrl()}/console/${input.owner}/${input.name})`);
+  }
+  if (withDocs) links.push(`[Setup docs →](${DOC_LINKS.providerKeys})`);
+  return links.join(" · ");
+}
+
 function formatProviderMissingCredential(input: {
   owner: string;
   name: string;
@@ -177,7 +191,7 @@ function formatProviderMissingCredential(input: {
     "",
     "The run started without a key for the provider it ended up using, so the request was refused before any model work happened. Nothing was billed, and no key of yours was rejected — add a provider key, or pick a model you already have one for.",
     "",
-    `[Configure model →](${getApiUrl()}/console/${input.owner}/${input.name}) · [Setup docs →](${DOC_LINKS.providerKeys})`,
+    configureModelLinks(input, true),
     "",
     `\`\`\`\n${input.errorMessage}\n\`\`\``,
   ].join("\n");
@@ -194,8 +208,10 @@ function formatByokSetupSummary(input: { owner: string; name: string; raw: strin
     "",
     input.raw,
     "",
-    `[Configure model →](${getApiUrl()}/console/${input.owner}/${input.name})`,
-  ].join("\n");
+    configureModelLinks(input, false),
+  ]
+    .join("\n")
+    .trimEnd();
 }
 
 function formatProviderModelNotFoundSummary(input: {
@@ -231,7 +247,7 @@ function formatZenFreeTierGateSummary(input: { owner: string; name: string; raw:
     "",
     `Pick a paid model for this repo, drop any \`"deny"\` on \`bash\`, \`glob\`, \`grep\` or \`read\` from the repo's \`opencode.json\` if it sets one, or split the PR so the run stays under the compaction threshold and re-trigger.`,
     "",
-    `[Configure model →](${getApiUrl()}/console/${input.owner}/${input.name}) · [Setup docs →](${DOC_LINKS.providerKeys})`,
+    configureModelLinks(input, true),
     "",
     `\`\`\`\n${input.raw}\n\`\`\``,
   ].join("\n");

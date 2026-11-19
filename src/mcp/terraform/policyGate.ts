@@ -18,6 +18,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import {
   classifyModuleSource,
+  readTextCapped,
   WALK_SKIP_DIRS,
   walkFilesBySuffix,
   walkFilesBySuffixDetailed,
@@ -460,9 +461,8 @@ function evaluateRulesStatically(
   const walk = walkFilesBySuffixDetailed(cwd, ".tf");
   const files: { rel: string; text: string }[] = [];
   for (const rel of walk.files) {
-    try {
-      files.push({ rel, text: readFileSync(join(cwd, rel), "utf-8") });
-    } catch {}
+    const text = readTextCapped(join(cwd, rel));
+    if (text !== null) files.push({ rel, text });
   }
   const modules = new Map(
     files.map(({ rel, text }) => [

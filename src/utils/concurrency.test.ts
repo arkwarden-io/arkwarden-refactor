@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mapWithConcurrency, mapWithConcurrencySettled } from "#app/utils/concurrency";
+import { mapWithConcurrency, mapWithConcurrencySettled, serialized } from "#app/utils/concurrency";
 
 /** Resolve after `ms`, recording peak overlap through the shared counter. */
 function tracker() {
@@ -127,5 +127,70 @@ describe("mapWithConcurrencySettled", () => {
       (i) => t.run(5, i),
     );
     expect(t.peak).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("serialized", () => {
+  it("runs calls with the same key one at a time, in call order", async () => {
+    const owner = {};
+    const order: string[] = [];
+    const slow = serialized(owner, "k", async () => {
+      order.push("slow:start");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      order.push("slow:end");
+      return 1;
+    });
+    const fast = serialized(owner, "k", async () => {
+      order.push("fast");
+      return 2;
+    });
+
+    await expect(Promise.all([slow, fast])).resolves.toEqual([1, 2]);
+    expect(order).toEqual(["slow:start", "slow:end", "fast"]);
+  });
+
+  it("lets a later call see what an earlier one recorded", async () => {
+    const owner = {};
+    const seen = new Set<string>();
+    const results: string[] = [];
+    const attempt = () =>
+      serialized(owner, "dedupe", async () => {
+        if (seen.has("reply")) return "skipped";
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        seen.add("reply");
+        return "created";
+      }).then((r) => results.push(r));
+
+    await Promise.all([attempt(), attempt()]);
+
+    expect(results).toEqual(["created", "skipped"]);
+  });
+
+  it("does not let a rejected call block the next one", async () => {
+    const owner = {};
+    const failed = serialized(owner, "k", async () => {
+      throw new Error("boom");
+    });
+    const next = serialized(owner, "k", async () => "ok");
+
+    await expect(failed).rejects.toThrow("boom");
+    await expect(next).resolves.toBe("ok");
+  });
+
+  it("keeps separate keys and separate owners independent", async () => {
+    const a = {};
+    const b = {};
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const blocked = serialized(a, "k", () => gate);
+    const otherKey = serialized(a, "other", async () => "free");
+    const otherOwner = serialized(b, "k", async () => "free");
+
+    await expect(otherKey).resolves.toBe("free");
+    await expect(otherOwner).resolves.toBe("free");
+    release();
+    await blocked;
   });
 });

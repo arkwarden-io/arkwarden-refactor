@@ -16,9 +16,8 @@
  * belong to several roots is left out and reported rather than guessed, and
  * `var_files` names its root explicitly.
  */
-import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { parseModuleBlocks, walkFilesBySuffix } from "#app/mcp/modules";
+import { parseModuleBlocks, readTextCapped, walkFilesBySuffix } from "#app/mcp/modules";
 import { skipNonCode } from "#app/mcp/terraform/hcl";
 import { resolveRoots } from "#app/mcp/terraform/paths";
 
@@ -70,11 +69,8 @@ function joinRel(dir: string, rel: string): string | null {
 }
 
 function read(cwd: string, rel: string): string {
-  try {
-    return readFileSync(join(cwd, rel), "utf-8");
-  } catch {
-    return "";
-  }
+  // capped: an oversize file reads as empty, the same as an unreadable one
+  return readTextCapped(join(cwd, rel)) ?? "";
 }
 
 /** True when `dir` is `ancestor` or lies beneath it. */

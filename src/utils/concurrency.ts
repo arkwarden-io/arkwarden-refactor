@@ -70,3 +70,35 @@ export async function mapWithConcurrencySettled<T, R>(
     }
   });
 }
+
+const serialQueues = new WeakMap<object, Map<string, Promise<void>>>();
+
+/**
+ * Run `fn` after every earlier call with the same `owner` and `name` has
+ * settled, one at a time and in call order.
+ *
+ * Check-then-write guards (a reply dedupe, "create the progress comment once",
+ * the per-run PR cap) await a GitHub call between the check and the record, so
+ * two identical tool calls issued in parallel both pass the check. Running such
+ * a section through here makes the second call see the first one's record. A
+ * rejected call does not block the next one.
+ */
+export function serialized<T>(owner: object, name: string, fn: () => Promise<T>): Promise<T> {
+  let queues = serialQueues.get(owner);
+  if (!queues) {
+    queues = new Map();
+    serialQueues.set(owner, queues);
+  }
+  const previous = queues.get(name) ?? Promise.resolve();
+  const run = previous.then(fn);
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(name, tail);
+  // drop the entry once nothing newer queued behind this call
+  void tail.then(() => {
+    if (queues.get(name) === tail) queues.delete(name);
+  });
+  return run;
+}

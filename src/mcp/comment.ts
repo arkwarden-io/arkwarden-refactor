@@ -12,6 +12,7 @@ import { execute, tool } from "#app/mcp/shared";
 import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { getApiUrl } from "#app/utils/cloud/apiUrl";
+import { serialized } from "#app/utils/concurrency";
 import { fixDoubleEscapedString } from "#app/utils/fixDoubleEscapedString";
 import {
   buildInfraweaverFooter,
@@ -228,15 +229,26 @@ const ReportProgress = type({
  * The "existing plan comment" path always targets a top-level issue comment (plan comments are
  * created by create_issue_comment with type:"Plan", never as review-thread replies).
  */
-export async function reportProgress(
+export function reportProgress(
   ctx: GitHubWriteToolContext,
   params: { body: string; target_plan_comment?: boolean; liveProgress?: boolean },
-): Promise<{
+): Promise<ReportProgressResult> {
+  // one write at a time: two parallel calls would each see "no progress comment
+  // yet" and both create one.
+  return serialized(ctx.toolState, "progress-comment", () => writeProgress(ctx, params));
+}
+
+type ReportProgressResult = {
   commentId?: number;
   url?: string;
   body: string;
   action: "created" | "updated" | "skipped";
-}> {
+};
+
+async function writeProgress(
+  ctx: GitHubWriteToolContext,
+  params: { body: string; target_plan_comment?: boolean; liveProgress?: boolean },
+): Promise<ReportProgressResult> {
   // LLM02: redact once at entry so every derived progress/plan body — and the
   // salvaged `lastProgressBody` / job-summary copy below — is scrubbed before it
   // becomes a durable comment. redactSecrets is idempotent + a no-op on clean text.
@@ -575,55 +587,61 @@ export function ReplyToReviewCommentTool(ctx: GitHubWriteToolContext) {
       'Example: `reply_to_review_comment({ pull_number: 1234, comment_id: 567890, body: "Fixed by adding a null check." })`. ' +
       "Call exactly ONCE per parent comment you address in AddressReviews mode — duplicate calls with the same body are a no-op. Keep replies extremely brief (1 sentence max).",
     parameters: ReplyToReviewComment,
-    execute: execute(async ({ pull_number, comment_id, body }) => {
-      assertTargetInScope(ctx, pull_number, "reply to a review comment on");
-      const bodyWithFooter = addFooter(ctx, body);
+    execute: execute(
+      ({ pull_number, comment_id, body }) =>
+        // the duplicate check below awaits a GitHub call before it records the
+        // reply, so identical parallel calls are run one after the other.
+        serialized(ctx.toolState, "review-reply", async () => {
+          assertTargetInScope(ctx, pull_number, "reply to a review comment on");
+          const bodyWithFooter = addFooter(ctx, body);
 
-      // guard against duplicate reply submissions in the same session.
-      // see duplicateReplyDecision for the rationale.
-      const dup = duplicateReplyDecision({
-        existing: ctx.toolState.reviewReplies?.get(comment_id),
-        bodyWithFooter,
-      });
-      if (dup) {
-        log.info(`skipping duplicate review reply: ${dup.reason}`);
-        return {
-          success: true,
-          skipped: true,
-          reason: dup.reason,
-          commentId: dup.commentId,
-          url: dup.url,
-        };
-      }
+          // guard against duplicate reply submissions in the same session.
+          // see duplicateReplyDecision for the rationale.
+          const dup = duplicateReplyDecision({
+            existing: ctx.toolState.reviewReplies?.get(comment_id),
+            bodyWithFooter,
+          });
+          if (dup) {
+            log.info(`skipping duplicate review reply: ${dup.reason}`);
+            return {
+              success: true,
+              skipped: true,
+              reason: dup.reason,
+              commentId: dup.commentId,
+              url: dup.url,
+            };
+          }
 
-      const result = await ctx.octokit.rest.pulls.createReplyForReviewComment({
-        owner: ctx.repo.owner,
-        repo: ctx.repo.name,
-        pull_number,
-        comment_id,
-        body: bodyWithFooter,
-      });
-      log.info(`» created review comment ${result.data.id} (in reply to ${comment_id})`);
+          const result = await ctx.octokit.rest.pulls.createReplyForReviewComment({
+            owner: ctx.repo.owner,
+            repo: ctx.repo.name,
+            pull_number,
+            comment_id,
+            body: bodyWithFooter,
+          });
+          log.info(`» created review comment ${result.data.id} (in reply to ${comment_id})`);
 
-      // mark progress as updated so error reporting + run-result handling know
-      // a substantive write happened (used by reportErrorToComment / handleAgentResult)
-      ctx.toolState.wasUpdated = true;
+          // mark progress as updated so error reporting + run-result handling know
+          // a substantive write happened (used by reportErrorToComment / handleAgentResult)
+          ctx.toolState.wasUpdated = true;
 
-      // record this reply for in-session dedupe of subsequent identical calls.
-      ctx.toolState.reviewReplies ??= new Map();
-      ctx.toolState.reviewReplies.set(comment_id, {
-        commentId: result.data.id,
-        url: result.data.html_url,
-        bodyWithFooter,
-      });
+          // record this reply for in-session dedupe of subsequent identical calls.
+          ctx.toolState.reviewReplies ??= new Map();
+          ctx.toolState.reviewReplies.set(comment_id, {
+            commentId: result.data.id,
+            url: result.data.html_url,
+            bodyWithFooter,
+          });
 
-      return {
-        success: true,
-        commentId: result.data.id,
-        url: result.data.html_url,
-        body: result.data.body,
-        in_reply_to_id: result.data.in_reply_to_id,
-      };
-    }, "reply_to_review_comment"),
+          return {
+            success: true,
+            commentId: result.data.id,
+            url: result.data.html_url,
+            body: result.data.body,
+            in_reply_to_id: result.data.in_reply_to_id,
+          };
+        }),
+      "reply_to_review_comment",
+    ),
   });
 }

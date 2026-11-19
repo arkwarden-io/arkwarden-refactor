@@ -61,6 +61,7 @@ describe("reportErrorToComment", () => {
 
   it("updates an existing progress comment with title, error, and rerun link", async () => {
     vi.stubEnv("GITHUB_RUN_ID", "12345");
+    vi.stubEnv("API_URL", "https://api.infraweaver.io");
     const toolState = makeToolState({
       progressComment: { id: 5, type: "issue" },
       model: "anthropic/claude-opus-4-7",
@@ -78,6 +79,20 @@ describe("reportErrorToComment", () => {
     expect(body).toContain("/trigger/acme/repo/12345?action=rerun");
     expect(toolState.wasUpdated).toBe(true);
     expect(createComment).not.toHaveBeenCalled();
+  });
+
+  it("links the Actions run, not the marketing host, when no backend is configured", async () => {
+    vi.stubEnv("GITHUB_RUN_ID", "12345");
+    vi.stubEnv("API_URL", "");
+    vi.stubEnv("GITHUB_SERVER_URL", "https://github.com");
+    const toolState = makeToolState({ progressComment: { id: 5, type: "issue" } });
+
+    await reportErrorToComment({ toolState, error: "boom" });
+
+    const body = updatedBody();
+    expect(body).toContain("Rerun failed job");
+    expect(body).toContain("https://github.com/acme/repo/actions/runs/12345");
+    expect(body).not.toContain("/trigger/");
   });
 
   it("omits the rerun link and title prefix when GITHUB_RUN_ID / title are absent", async () => {
