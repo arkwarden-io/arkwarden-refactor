@@ -56,6 +56,58 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
   "GITHUB_OUTPUT",
 ]);
 
+/**
+ * Whole families refused by prefix, matched case-insensitively: an exact-name
+ * list cannot enumerate every variable a process reads to find its API host,
+ * its credentials, its proxy, its trust store or code to load.
+ *   - `GITHUB_` / `ACTIONS_`: the runner's own identity, API and server URLs
+ *     (GITHUB_API_URL, GITHUB_SERVER_URL, GITHUB_GRAPHQL_URL, ...) and file commands
+ *   - `GIT_`: git's config, askpass, ssh and exec-path switches
+ *   - `NODE_` / `NPM_CONFIG_`: NODE_OPTIONS, NODE_EXTRA_CA_CERTS,
+ *     NODE_TLS_REJECT_UNAUTHORIZED, the npm registry and auth settings
+ *   - `LD_` / `DYLD_`: the dynamic loader
+ */
+export const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
+  "GITHUB_",
+  "ACTIONS_",
+  "GIT_",
+  "NODE_",
+  "NPM_CONFIG_",
+  "LD_",
+  "DYLD_",
+];
+
+/** Proxy, trust-store and shell/interpreter start-up names, denied whatever their case. */
+const DENIED_OVERRIDE_NAMES_ANY_CASE: ReadonlySet<string> = new Set([
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "CURL_CA_BUNDLE",
+  "REQUESTS_CA_BUNDLE",
+  "ENV",
+  "BASH_ENV",
+  "HOME",
+  "SHELL",
+  "PYTHONPATH",
+  "PYTHONSTARTUP",
+  "TF_CLI_CONFIG_FILE",
+]);
+
+/** Whether `name` may not be overridden: an exact deny-list name, a denied family, or a
+ *  proxy / trust-store / start-up name in any case. */
+export function isDeniedOverride(name: string): boolean {
+  if (DENIED_OVERRIDE_NAMES.has(name)) return true;
+  const upper = name.toUpperCase();
+  return (
+    DENIED_OVERRIDE_NAMES_ANY_CASE.has(upper) ||
+    DENIED_OVERRIDE_NAMES.has(upper) ||
+    DENIED_OVERRIDE_PREFIXES.some((prefix) => upper.startsWith(prefix))
+  );
+}
+
 export interface ApplyOverridesResult {
   applied: string[];
   denied: string[];
@@ -91,7 +143,7 @@ export function parseOverrides(raw: string): Record<string, string> {
 
 /**
  * Mutate `params.env` in place with the supplied JSON overrides, skipping any
- * names in `DENIED_OVERRIDE_NAMES`. Each applied value is registered with
+ * name `isDeniedOverride` refuses. Each applied value is registered with
  * `core.setSecret` so the runner masks it in subsequent log output, and the
  * raw `UNSAFE_OVERRIDES` env var is deleted so spawned subprocesses don't
  * inherit the original JSON (which would defeat both the deny-list and the
@@ -107,7 +159,7 @@ export function applyOverrides(params: {
   const applied: string[] = [];
   const denied: string[] = [];
   for (const [key, value] of Object.entries(overrides)) {
-    if (DENIED_OVERRIDE_NAMES.has(key)) {
+    if (isDeniedOverride(key)) {
       denied.push(key);
       continue;
     }

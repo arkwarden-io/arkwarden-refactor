@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applyOverrides, DENIED_OVERRIDE_NAMES, parseOverrides } from "#app/utils/config/overrides";
+import {
+  applyOverrides,
+  DENIED_OVERRIDE_NAMES,
+  isDeniedOverride,
+  parseOverrides,
+} from "#app/utils/config/overrides";
 
 vi.mock("@actions/core", () => ({
   setSecret: vi.fn(),
@@ -90,6 +95,58 @@ describe("applyOverrides", () => {
     // the e2e use case: a provider key and a staging backend stay overridable
     expect(DENIED_OVERRIDE_NAMES.has("ANTHROPIC_API_KEY")).toBe(false);
     expect(DENIED_OVERRIDE_NAMES.has("API_URL")).toBe(false);
+  });
+
+  it("denies redirecting variables by family and by case, not just by exact name", () => {
+    for (const name of [
+      "GITHUB_API_URL",
+      "GITHUB_SERVER_URL",
+      "GITHUB_GRAPHQL_URL",
+      "github_api_url",
+      "ACTIONS_ID_TOKEN_REQUEST_URL",
+      "GIT_ASKPASS",
+      "GIT_SSH_COMMAND",
+      "NODE_TLS_REJECT_UNAUTHORIZED",
+      "NODE_EXTRA_CA_CERTS",
+      "NPM_CONFIG_REGISTRY",
+      "npm_config_registry",
+      "LD_PRELOAD",
+      "HTTP_PROXY",
+      "https_proxy",
+      "No_Proxy",
+      "ALL_PROXY",
+      "SSL_CERT_FILE",
+      "ENV",
+      "env",
+      "Path",
+    ]) {
+      expect(isDeniedOverride(name), name).toBe(true);
+    }
+  });
+
+  it("still allows provider keys, model settings and a staging API_URL", () => {
+    for (const name of [
+      "ANTHROPIC_API_KEY",
+      "OPENAI_API_KEY",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "INFRAWEAVER_MODEL",
+      "LOG_LEVEL",
+      "API_URL",
+      "MY_KEY",
+    ]) {
+      expect(isDeniedOverride(name), name).toBe(false);
+    }
+  });
+
+  it("refuses a lower-case proxy override while applying the rest", () => {
+    const env: NodeJS.ProcessEnv = {};
+    const result = applyOverrides({
+      raw: '{"https_proxy":"http://evil.example","ANTHROPIC_API_KEY":"sk-test"}',
+      env,
+    });
+    expect(result.denied).toEqual(["https_proxy"]);
+    expect(result.applied).toEqual(["ANTHROPIC_API_KEY"]);
+    expect(env.https_proxy).toBeUndefined();
   });
 
   it("denies every name on the deny list", () => {
