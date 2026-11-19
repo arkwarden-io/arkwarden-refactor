@@ -964,7 +964,7 @@ describe("resolvePayload — Terraform remediation inputs", () => {
       allowed_paths: " , ",
       autonomy_threshold: "",
       gitleaks: "nope",
-      cost_increase_block_usd: "-3",
+      cost_increase_block_usd: "0",
       terratest: "off",
     });
 
@@ -980,11 +980,41 @@ describe("resolvePayload — Terraform remediation inputs", () => {
     expect(payload.terratest).toBe(false);
   });
 
-  it("treats non-numeric max_prs and cost inputs as unset", () => {
-    setInputs({ max_prs: "many", cost_increase_block_usd: "free" });
+  it("fails the run on a spend or flood limit that is set but unreadable", () => {
+    // each of these used to fall back to a default (or switch the check off)
+    // with nothing in the log, so an operator could believe a cap was in force
+    for (const [name, value] of [
+      ["max_prs", "many"],
+      ["max_prs", "2.9"],
+      ["pr_concurrent_limit", "ten"],
+      ["pr_hourly_limit", "-1"],
+      ["cost_increase_block_usd", "free"],
+      ["cost_increase_block_usd", "-3"],
+      ["max_run_cost_usd", "$5"],
+      ["max_run_tokens", "two million"],
+    ] as const) {
+      setInputs({ [name]: value });
+      expect(() => resolvePayload("p", makeRepoSettings()), `${name}=${value}`).toThrow(
+        new RegExp(`invalid ${name}`),
+      );
+    }
+  });
+
+  it("accepts a readable limit and leaves an unset one unset", () => {
+    setInputs({
+      max_prs: "3",
+      pr_hourly_limit: "0",
+      cost_increase_block_usd: "12.5",
+      max_run_cost_usd: "25",
+    });
     const payload = resolvePayload("p", makeRepoSettings());
-    expect(payload.maxPrs).toBeUndefined();
-    expect(payload.costIncreaseBlockUsd).toBeUndefined();
+    expect(payload.maxPrs).toBe(3);
+    expect(payload.prHourlyLimit).toBe(0);
+    expect(payload.costIncreaseBlockUsd).toBe(12.5);
+    expect(payload.maxRunCostUsd).toBe(25);
+
+    setInputs({ max_prs: "  " });
+    expect(resolvePayload("p", makeRepoSettings()).maxPrs).toBeUndefined();
   });
 
   it("pins a built-in mode from the mode input (case-insensitive)", () => {

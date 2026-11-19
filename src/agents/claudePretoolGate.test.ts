@@ -62,6 +62,32 @@ describe("subagent gate source generation", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("refuses a native file write from a subagent session, whatever the policy", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "infraweaver-oc-gate-"));
+    const pluginPath = join(dir, "gate.ts");
+    // no policy file: the orchestrator's writes pass untouched, a subagent's do not
+    writeFileSync(pluginPath, buildOpencodeSubagentGateSource(DENIED, join(dir, "none.json")));
+    const plugin = (await import(pathToFileURL(pluginPath).href)) as {
+      default: () => Promise<{
+        "tool.execute.before": (input: object, output: object) => Promise<void>;
+      }>;
+    };
+    const onToolCall = (await plugin.default())["tool.execute.before"];
+    const args = { filePath: join(dir, "main.tf") };
+    // the first session seen is the orchestrator
+    await expect(
+      onToolCall({ tool: "read", sessionID: "orchestrator" }, {}),
+    ).resolves.toBeUndefined();
+    await expect(
+      onToolCall({ tool: "edit", sessionID: "orchestrator" }, { args }),
+    ).resolves.toBeUndefined();
+    for (const tool of ["write", "edit", "patch"]) {
+      await expect(onToolCall({ tool, sessionID: "subagent" }, { args })).rejects.toThrow(
+        "subagents are read-only",
+      );
+    }
+  });
+
   it("gates opencode's write tools against the same policy file", () => {
     const src = buildOpencodeSubagentGateSource(DENIED, "/run/policy.json");
     expect(src).toContain(`new Set(${JSON.stringify(OPENCODE_WRITE_TOOL_NAMES)})`);

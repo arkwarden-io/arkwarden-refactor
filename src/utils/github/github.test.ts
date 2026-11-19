@@ -9,6 +9,7 @@ import {
   createOctokit,
   ensureGitHubToken,
   parseRepoContext,
+  timeoutFetch,
   type UsageSummary,
   writeGitHubUsageSummaryToFile,
 } from "#app/utils/github/github";
@@ -805,5 +806,29 @@ describe("createOctokit — installation-token refresh on 401 (#891)", () => {
     ).rejects.toMatchObject({ status: 401 });
     expect(refreshAuth).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("timeoutFetch — every GitHub request is bounded", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("always sends a signal, and keeps the caller's own abort", async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        seen.push(init?.signal ?? undefined);
+        return new Response("{}");
+      }),
+    );
+
+    await timeoutFetch("https://api.github.com/zen");
+    expect(seen[0]).toBeInstanceOf(AbortSignal);
+    expect(seen[0]?.aborted).toBe(false);
+
+    const controller = new AbortController();
+    await timeoutFetch("https://api.github.com/zen", { signal: controller.signal });
+    controller.abort();
+    expect(seen[1]?.aborted).toBe(true);
   });
 });

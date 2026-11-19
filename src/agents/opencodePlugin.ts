@@ -155,6 +155,18 @@ export default async function infraweaverSubagentGatePlugin() {
       // write-path enforcement applies to every session, orchestrator included
       // — it does most of the writing — so it precedes the subagent-only deny.
       if (WRITE_TOOLS.has(tool)) {
+        // subagents are read-only, unconditionally and before the path policy
+        // (which only constrains guarded modes): they share the orchestrator's
+        // working tree, and file mutations are reserved for it. Same contract as
+        // the Claude hook's agent_id check.
+        if (sessionID !== orchestratorSessionID) {
+          throw new Error(
+            "subagent attempted a native file write via '" + tool + "'. " +
+            "subagents are read-only: they share the orchestrator's in-process working tree, " +
+            "and file mutations are reserved for the orchestrator. " +
+            "report findings back to the orchestrator and let it perform the write."
+          );
+        }
         const policy = readWritePolicy(WRITE_POLICY_PATH);
         if (!policy) return;
         const rawPaths = targetPathsOf(tool, output?.args);

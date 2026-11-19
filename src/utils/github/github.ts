@@ -189,15 +189,24 @@ async function acquireTokenViaOIDC(opts?: AcquireTokenOptions): Promise<string> 
   }
 }
 
-// the local-dev App path talks to api.github.com directly; bound every request
-// the way the cloud transport bounds its own.
+/** every GitHub request is bounded, the way the cloud transport bounds its own. */
+export const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
+
+/** a fetch that gives up after {@link GITHUB_REQUEST_TIMEOUT_MS}, keeping any signal the caller passed. */
+export function timeoutFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const timeout = AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  return fetch(url, { ...init, signal });
+}
+
+// the local-dev App path talks to api.github.com directly
 const appRequestDefaults = {
   userAgent: `${PRODUCT_NAME}-Installation-Token-Generator/1.0`,
-  request: {
-    fetch: (url: string, init: RequestInit) =>
-      fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }),
-  },
+  request: { fetch: timeoutFetch },
 };
+
+/** the longest rate-limit wait the run sleeps through; a longer one fails the call instead. */
+export const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
 
 const checkRepositoryAccess = async (
   token: string,
@@ -478,12 +487,18 @@ export function createOctokit(
   let currentToken = token;
   const OctokitWithPlugins = Octokit.plugin(throttling);
   const octokit = new OctokitWithPlugins({
+    // a stalled connection to GitHub would otherwise hang a tool call until the
+    // run's activity watchdog; GitHub Enterprise Server is honoured as in token.ts
+    request: { fetch: timeoutFetch },
+    ...(process.env.GITHUB_API_URL ? { baseUrl: process.env.GITHUB_API_URL } : {}),
     throttle: {
-      onRateLimit: (_retryAfter, _options, _octokit, retryCount) => {
-        return retryCount <= 2;
+      // retry twice, and only for a wait short enough to sit through: a primary
+      // limit reset can be most of an hour away
+      onRateLimit: (retryAfter, _options, _octokit, retryCount) => {
+        return retryCount <= 2 && retryAfter <= MAX_RATE_LIMIT_WAIT_SECONDS;
       },
-      onSecondaryRateLimit: (_retryAfter, _options, _octokit, retryCount) => {
-        return retryCount <= 2;
+      onSecondaryRateLimit: (retryAfter, _options, _octokit, retryCount) => {
+        return retryCount <= 2 && retryAfter <= MAX_RATE_LIMIT_WAIT_SECONDS;
       },
     },
   });

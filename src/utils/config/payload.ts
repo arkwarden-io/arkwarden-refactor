@@ -324,6 +324,30 @@ function parseSeverityThreshold(raw: string | undefined): string | undefined {
   return SEVERITY_VALUES.has(v) ? v : undefined;
 }
 
+const WHOLE_NUMBER = /^\d+$/;
+const DECIMAL_NUMBER = /^\d+(\.\d+)?$/;
+
+/**
+ * Refuse a spend or flood limit that was set but cannot be read. A malformed
+ * `max_run_cost_usd: "$5"` used to fall back to the $200 default and a bad
+ * `cost_increase_block_usd` turned the check off, so an operator who believed
+ * they had capped a run had not, and nothing said so. Unset stays unset.
+ */
+export function assertReadableLimit(
+  name: string,
+  raw: string | undefined,
+  readable: boolean | RegExp,
+): void {
+  const text = raw?.trim();
+  if (!text) return;
+  const ok = typeof readable === "boolean" ? readable : readable.test(text);
+  if (ok) return;
+  throw new Error(
+    `invalid ${name}: "${text}" is not a number this limit can read. Fix or remove the input — ` +
+      "a limit that cannot be read would otherwise be dropped and the default applied without notice.",
+  );
+}
+
 /** parse max_prs; a positive integer, else undefined (downstream default is 1). */
 function parseMaxPrs(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
@@ -424,6 +448,23 @@ export function resolvePayload(
       : [resolvedPromptInput, undefined];
 
   const inputs = resolveNonPromptInputs();
+
+  // spend and flood limits fail the run when set but unreadable, rather than
+  // quietly running with the default (or with no limit at all)
+  assertReadableLimit("max_prs", inputs.max_prs, WHOLE_NUMBER);
+  assertReadableLimit("pr_concurrent_limit", inputs.pr_concurrent_limit, WHOLE_NUMBER);
+  assertReadableLimit("pr_hourly_limit", inputs.pr_hourly_limit, WHOLE_NUMBER);
+  assertReadableLimit("cost_increase_block_usd", inputs.cost_increase_block_usd, DECIMAL_NUMBER);
+  assertReadableLimit(
+    "max_run_tokens",
+    inputs.max_run_tokens,
+    parseRunTokenQuota(inputs.max_run_tokens) !== undefined,
+  );
+  assertReadableLimit(
+    "max_run_cost_usd",
+    inputs.max_run_cost_usd,
+    parseRunCostQuota(inputs.max_run_cost_usd) !== undefined,
+  );
 
   // Deterministic mode pin for CI (action input only). Resolved here so the prompt
   // can be locked to the mode's vetted standard below.
