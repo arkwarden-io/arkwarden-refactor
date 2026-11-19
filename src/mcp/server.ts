@@ -56,7 +56,7 @@ import {
 import { TerraformRootsTool } from "#app/mcp/roots";
 import { SelectModeTool } from "#app/mcp/selectMode";
 import { addTools, type InfraweaverTool, toolsForMode } from "#app/mcp/shared";
-import { KillBackgroundTool, ShellTool } from "#app/mcp/shell";
+import { KillBackgroundTool, ShellTool, signalBackgroundGroup } from "#app/mcp/shell";
 import { ClosePullRequestTool, ListRemediationPrsTool } from "#app/mcp/staleFix";
 import {
   ConsolidationCandidatesTool,
@@ -446,21 +446,12 @@ async function selectMcpPort(
 async function killBackgroundProcesses(toolState: ToolState): Promise<void> {
   const backgroundProcesses = toolState.backgroundProcesses;
   if (backgroundProcesses.size === 0) return;
-  for (const proc of backgroundProcesses.values()) {
-    try {
-      process.kill(-proc.pid, "SIGTERM");
-    } catch {
-      // already dead
-    }
-  }
+  // one helper for both teardown and `kill_background`: under `sudo unshare` the
+  // groups are root-owned, and a plain kill there only ever reported "permission
+  // denied", which used to be swallowed as "already dead"
+  for (const proc of backgroundProcesses.values()) signalBackgroundGroup(proc.pid, "SIGTERM");
   await sleep(200);
-  for (const proc of backgroundProcesses.values()) {
-    try {
-      process.kill(-proc.pid, "SIGKILL");
-    } catch {
-      // already dead
-    }
-  }
+  for (const proc of backgroundProcesses.values()) signalBackgroundGroup(proc.pid, "SIGKILL");
   backgroundProcesses.clear();
 }
 

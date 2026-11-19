@@ -399,14 +399,17 @@ export function buildReportBody(toolState: ToolState) {
   const orphanNativeSkips = (session.orphanNativeSkips ?? [])
     .slice(0, WIRE_CAPS.orphan_native_skips)
     .map((s) => ({
-      file: s.file,
+      // capped like every other string on the wire: one oversize value would
+      // reject the whole snapshot, and these come straight out of the customer's
+      // comments
+      file: capWire(s.file, WIRE_CAPS.file),
       line: s.line,
       tool: s.tool,
-      rule: s.rule,
+      rule: capWire(s.rule, WIRE_CAPS.rule_id),
       // LLM01 / stored-XSS class: `reason` is the free text after the colon in a
       // comment in the customer's own source. It is rendered as text, never HTML,
       // and never interpolated into a prompt without the untrusted-data notice.
-      reason: s.reason,
+      reason: capWire(s.reason, WIRE_CAPS.suppression_reason),
       expires: s.expires ?? undefined,
     }));
   return {

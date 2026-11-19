@@ -802,6 +802,40 @@ describe("CreatePullRequestReviewTool", () => {
     expect(createReview).not.toHaveBeenCalled();
   });
 
+  it("refuses an approval when the PR head moved after the review was anchored", async () => {
+    // the head is read before the slow scans and again just before submitting; a
+    // push in between must not earn the bot's approval for unreviewed commits
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(71));
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { head: { sha: "sha1" } } })
+      .mockResolvedValue({ data: { head: { sha: "sha2" } } });
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: { rest: { pulls: { createReview, get } } },
+    });
+
+    await expect(
+      runTool(CreatePullRequestReviewTool(ctx), { pull_number: 5, approved: true }),
+    ).rejects.toThrow(/cannot approve: the PR head is now sha2, not sha1/);
+    expect(createReview).not.toHaveBeenCalled();
+  });
+
+  it("approves when the head is still the commit the review covers", async () => {
+    const createReview = vi.fn().mockResolvedValue(reviewResponse(72));
+    const ctx = makeCtx({
+      toolState: snapshotState(),
+      octokit: {
+        rest: { pulls: { createReview, get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }) } },
+      },
+    });
+
+    const result = await runTool(CreatePullRequestReviewTool(ctx), { pull_number: 5, approved: true });
+
+    expect(result).toMatchObject({ success: true, reviewId: 72 });
+    expect(createReview).toHaveBeenCalledWith(expect.objectContaining({ event: "APPROVE" }));
+  });
+
   it("allows an approval once all Infraweaver threads are resolved (gate passes)", async () => {
     // default makeCtx graphql returns no outstanding threads.
     const createReview = vi.fn().mockResolvedValue(reviewResponse(70));

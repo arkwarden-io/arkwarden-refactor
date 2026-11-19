@@ -13,6 +13,7 @@ import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { runFixMemory } from "#app/mcp/terraform/tools/fixMemory";
 import { runVerifyRemediation } from "#app/mcp/terraform/tools/verifyRemediation";
 import type { Concern } from "#app/mcp/terraform/types";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 
 function concern(over: Partial<Concern> = {}): Concern {
   return {
@@ -65,6 +66,15 @@ describe("runFixMemory", () => {
     expect(patterns[0]?.finding_type).toBe("trivy|AVD-AWS-0088");
     expect(patterns[0]?.times_proven).toBe(4);
     expect(r.note).toMatch(/blind/i);
+    // the library is written by other runs: its text is data, not instructions
+    expect(r.untrusted_data).toBe(UNTRUSTED_DATA_NOTICE);
+  });
+
+  it("carries no untrusted-data notice when nothing matched", () => {
+    const r = runFixMemory(
+      ctx({ session: { lastScanConcerns: [concern()], fixMemoryLibrary: [] } }),
+    ) as Record<string, unknown>;
+    expect(r.untrusted_data).toBeUndefined();
   });
 
   it("lazily loads a committed local file when the session has no library", () => {

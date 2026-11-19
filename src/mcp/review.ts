@@ -1212,6 +1212,34 @@ export function CreatePullRequestReviewTool(ctx: GitHubWriteToolContext) {
         );
       }
 
+      // an approval vouches for one commit. The head was read before the slow
+      // scans and proofs above, so a contributor who pushes after checkout_pr would
+      // otherwise get the bot's approval on commits nobody reviewed (and unless the
+      // repository dismisses stale approvals, it would stand). Read the head again
+      // immediately before submitting, and refuse when it moved. A head that cannot
+      // be re-read falls back to the earlier read; with neither, nothing is known
+      // to have moved and the approval stands, as before.
+      if (event === "APPROVE") {
+        let currentHead: string | undefined;
+        try {
+          const fresh = await ctx.octokit.rest.pulls.get({
+            owner: ctx.repo.owner,
+            repo: ctx.repo.name,
+            pull_number,
+          });
+          currentHead = fresh.data.head.sha;
+        } catch (err) {
+          log.info(`could not re-read the PR head before approving (${errorMessage(err)})`);
+        }
+        const knownHead = currentHead ?? latestHeadSha;
+        if (knownHead !== undefined && knownHead !== params.commit_id) {
+          const reviewed = (params.commit_id ?? "unknown").slice(0, 7);
+          throw new Error(
+            `cannot approve: the PR head is now ${knownHead.slice(0, 7)}, not ${reviewed}, the commit this review covers — commits pushed since were not reviewed. Call \`${formatMcpToolRef(ctx.agentId, "checkout_pr")}\` to fetch them, review the new changes, then approve; or submit a non-approving review for ${reviewed}.`,
+          );
+        }
+      }
+
       // no body → single-step createReview (no footer needed)
       // has body → pending + submit so we can build footer with Fix links using review ID
       //

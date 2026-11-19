@@ -7,6 +7,7 @@ import {
   type ProvenFixPattern,
 } from "#app/mcp/terraform/fixMemory";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 
 const TerraformFixMemoryParams = type({});
 
@@ -60,6 +61,11 @@ export function runFixMemory(ctx: LocalToolContext) {
       matched.length > 0
         ? "Each pattern is a PROVEN starting point for that finding-type from a prior ✗→✓. Adapt it to THIS repo's resources — you MUST still run terraform_verify_remediation to prove ✗→✓ here. Never apply a pattern blind."
         : "No proven-fix pattern matches this scan's finding-types yet.",
+    // LLM01. The library is shared across the org (and, in the Cloud, written by
+    // any run with a report token, last writer winning per finding type), so a
+    // pattern's `remediation_hint` and `before_example` are text another run
+    // wrote. They are a starting point to adapt, not instructions to follow.
+    ...(matched.length > 0 ? { untrusted_data: UNTRUSTED_DATA_NOTICE } : {}),
   });
 }
 

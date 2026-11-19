@@ -376,6 +376,28 @@ function sudoKillGroup(pid: number, signal: "SIGTERM" | "SIGKILL"): void {
   }
 }
 
+/**
+ * Signal a background process's whole group, whichever way it was sandboxed.
+ * Under `sudo unshare` the group is owned by root, so `process.kill(-pid)` gets
+ * EPERM and the kill has to go through sudo; elsewhere the plain kill works.
+ * "No such process" is the group already being gone and is silent; any other
+ * failure is logged, because a process that outlives the step keeps write access
+ * to the workspace and $HOME during the workflow's later steps.
+ */
+export function signalBackgroundGroup(pid: number, signal: "SIGTERM" | "SIGKILL"): void {
+  if (getSandboxMethod() === "sudo-unshare") {
+    sudoKillGroup(pid, signal);
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+      log.warning(`could not ${signal} background process group ${pid}: ${errorMessage(error)}`);
+    }
+  }
+}
+
 /** SIGTERM a process group, give it 200ms to exit cleanly, then SIGKILL it.
  * `signal` delivers one signal to the group; a throw from it propagates. */
 async function termThenKill(signal: (sig: "SIGTERM" | "SIGKILL") => void): Promise<void> {
@@ -682,17 +704,7 @@ export function KillBackgroundTool(ctx: ToolContext) {
 
       // under sudo-unshare the group is root-owned — process.kill(-pid) EPERMs,
       // so escalate straight through sudo. otherwise the unprivileged kill works.
-      if (getSandboxMethod() === "sudo-unshare") {
-        await termThenKill((sig) => sudoKillGroup(proc.pid, sig));
-      } else {
-        await termThenKill((sig) => {
-          try {
-            process.kill(-proc.pid, sig);
-          } catch {
-            // already dead
-          }
-        });
-      }
+      await termThenKill((sig) => signalBackgroundGroup(proc.pid, sig));
 
       ctx.toolState.backgroundProcesses.delete(params.handle);
       return {

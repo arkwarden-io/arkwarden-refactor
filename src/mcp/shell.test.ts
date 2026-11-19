@@ -801,4 +801,43 @@ describe("background processes", () => {
       killSpy.mockRestore();
     }
   });
+
+  describe("signalBackgroundGroup (end-of-run teardown and kill_background share it)", () => {
+    it("goes through sudo under sudo-unshare, where a plain kill only gets EPERM", async () => {
+      vi.stubEnv("CI", "true");
+      cp.spawnSync.mockReturnValueOnce({ status: 1 }).mockReturnValueOnce({ status: 0 });
+      const killSpy = vi.spyOn(process, "kill").mockImplementation(() => {
+        throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+      });
+      try {
+        const shell = await loadShell();
+        // the sandbox method is probed lazily; run one call that resolves it
+        expect(shell.getSandboxMethod()).toBe("sudo-unshare");
+
+        shell.signalBackgroundGroup(555, "SIGTERM");
+
+        expect(killSpy).not.toHaveBeenCalled();
+        expect(cp.spawnSync).toHaveBeenCalledWith(
+          "sudo",
+          ["kill", "-TERM", "-555"],
+          expect.objectContaining({ stdio: "ignore" }),
+        );
+      } finally {
+        killSpy.mockRestore();
+      }
+    });
+
+    it("kills the group directly otherwise, and treats an already-gone group as fine", async () => {
+      const killSpy = vi.spyOn(process, "kill").mockImplementation(() => {
+        throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      });
+      try {
+        const shell = await loadShell();
+        expect(() => shell.signalBackgroundGroup(556, "SIGKILL")).not.toThrow();
+        expect(killSpy).toHaveBeenCalledWith(-556, "SIGKILL");
+      } finally {
+        killSpy.mockRestore();
+      }
+    });
+  });
 });

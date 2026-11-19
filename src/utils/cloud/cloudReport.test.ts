@@ -485,6 +485,19 @@ describe("buildReportBody — orphan native skips (SKIP-1)", () => {
     expect(body.orphan_native_skips?.[0]?.expires).toBe("2026-12-31");
   });
 
+  it("caps each string, so one oversize directive cannot reject the whole snapshot", () => {
+    const body = buildReportBody(
+      toolState({
+        lastScanConcerns: [concern()],
+        orphanNativeSkips: [{ ...skip, reason: "x".repeat(5000), file: `${"d/".repeat(1000)}main.tf` }],
+      }),
+    );
+    const [wire] = body.orphan_native_skips ?? [];
+    expect(wire?.reason.length).toBeLessThanOrEqual(500);
+    expect(wire?.reason.endsWith("…")).toBe(true);
+    expect(wire?.file.length).toBeLessThanOrEqual(1024);
+  });
+
   it("caps the set so a pathological tree cannot make the report unbounded", () => {
     const many = Array.from({ length: 900 }, (_, i) => ({ ...skip, line: i }));
     expect(
