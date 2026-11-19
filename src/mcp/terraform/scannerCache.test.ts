@@ -69,6 +69,73 @@ describe("treeHash — the cache's self-invalidation property", () => {
   });
 });
 
+describe("runScannersCached — what is kept", () => {
+  const ran = (source: "trivy" | "tflint") => ({ source, ran: true, concerns: [] });
+
+  // the suites below expect the file-level default: a scan that finds nothing
+  afterEach(() => {
+    runScannersMock.mockReset();
+    runScannersMock.mockResolvedValue([] as never);
+  });
+
+  it("does not keep a scan in which a scanner failed to run, so the next call retries it", async () => {
+    const d = tmp();
+    writeFileSync(join(d, "main.tf"), 'resource "x" "y" {}\n');
+    runScannersMock.mockReset();
+    runScannersMock
+      .mockResolvedValueOnce([{ source: "trivy", ran: false, skipped_reason: "trivy exited 124 without a report: timed out", concerns: [] }] as never)
+      .mockResolvedValueOnce([ran("trivy")] as never);
+
+    const first = await runScannersCached(d);
+    const second = await runScannersCached(d);
+    const third = await runScannersCached(d);
+
+    expect(runScannersMock).toHaveBeenCalledTimes(2);
+    expect(first[0]?.ran).toBe(false);
+    expect(second[0]?.ran).toBe(true);
+    expect(third).toBe(second);
+  });
+
+  it("keeps a scan in which a scanner is merely not installed", async () => {
+    const d = tmp();
+    writeFileSync(join(d, "main.tf"), 'resource "x" "y" {}\n');
+    runScannersMock.mockReset();
+    runScannersMock.mockResolvedValue([
+      { source: "checkov", ran: false, skipped_reason: "checkov not installed", concerns: [] },
+      ran("tflint"),
+    ] as never);
+
+    const first = await runScannersCached(d);
+    expect(await runScannersCached(d)).toBe(first);
+    expect(runScannersMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one run between callers that ask for the same tree at the same time", async () => {
+    const d = tmp();
+    writeFileSync(join(d, "main.tf"), 'resource "x" "y" {}\n');
+    runScannersMock.mockReset();
+    runScannersMock.mockResolvedValue([ran("tflint")] as never);
+
+    const [a, b] = await Promise.all([runScannersCached(d), runScannersCached(d)]);
+
+    expect(runScannersMock).toHaveBeenCalledTimes(1);
+    expect(a).toBe(b);
+  });
+
+  it("re-scans when only a scanner's configuration file changed", async () => {
+    const d = tmp();
+    writeFileSync(join(d, "main.tf"), 'resource "x" "y" {}\n');
+    runScannersMock.mockReset();
+    runScannersMock.mockImplementation(async () => [ran("tflint")] as never);
+
+    await runScannersCached(d);
+    writeFileSync(join(d, ".trivyignore"), "AVD-AWS-0001\n");
+    await runScannersCached(d);
+
+    expect(runScannersMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("runScannersCached — the git index is part of the key", () => {
   it("re-scans when a state file is staged or untracked with no .tf change", async () => {
     const d = tmp();

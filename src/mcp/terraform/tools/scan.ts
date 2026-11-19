@@ -28,6 +28,9 @@ import { log } from "#app/utils/cli";
 import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
 
+/** concerns a `terraform_scan` result carries in full before it pages. */
+export const DEFAULT_MAX_CONCERNS = 100;
+
 const TerraformScanParams = type({
   "scan_scope?": type("'full' | 'diff'").describe(
     "'full' (default) scans the whole workspace; 'diff' limits concerns to Terraform files changed vs the base branch.",
@@ -37,6 +40,12 @@ const TerraformScanParams = type({
   ),
   "group_by?": type("'file' | 'rule'").describe(
     "'file' (default) makes one group per file (smaller blast radius per PR). 'rule' groups a single rule's concerns across ALL files into one group — use for sweeping, low-risk rules (e.g. 'add tags everywhere') so they become one PR instead of many.",
+  ),
+  "max_concerns?": type("number.integer >= 0").describe(
+    `most concerns returned in full per call, most severe first (default ${DEFAULT_MAX_CONCERNS}; 0 = all). Every concern is still counted in \`summary\` and listed by id in \`groups\`; when some are left out, \`concerns_paging\` says so and gives the \`concerns_offset\` that returns the next page. A large estate otherwise puts every finding in the model's context, and every later turn re-sends it.`,
+  ),
+  "concerns_offset?": type("number.integer >= 0").describe(
+    "skip this many concerns (most severe first) before returning max_concerns of them: the next page of a scan whose result was paged. A repeated scan of an unchanged tree is served from the scan cache.",
   ),
   "download_external_modules?": type("boolean").describe(
     "default false. When true, checkov resolves and scans INSIDE registry/git modules — REQUIRED for the refactor b.4 path (adopting a third-party module): scanning with it OFF would stop looking inside the adopted module and silently drop its findings (a false ✗→✓ / 'finding-laundering'). A finding inside a module is reported on the line of the `module` block that calls it, naming the module resource. Leave off for normal Terraform-only scans (faster, offline).",
@@ -63,6 +72,8 @@ export async function runScan(
     scan_scope,
     severity_threshold,
     group_by,
+    max_concerns,
+    concerns_offset,
     download_external_modules,
   }: typeof TerraformScanParams.infer,
   scanners: ScanScanners = realScanners,
@@ -201,6 +212,14 @@ export async function runScan(
     if (control) prevention[c.rule_id] = control;
   }
 
+  // the result carries a page of the concerns, not all of them: groups, the
+  // batch plan and the summary still cover every one, and the rest are one
+  // `concerns_offset` away. (The full set stays in the scan session for verify.)
+  const pageSize = max_concerns ?? DEFAULT_MAX_CONCERNS;
+  const offset = concerns_offset ?? 0;
+  const page = active.slice(offset, pageSize === 0 ? undefined : offset + pageSize);
+  const nextOffset = offset + page.length;
+
   const ran = outcomes.filter((o) => o.ran).map((o) => o.source);
   const skippedScanners = outcomes
     .filter((o) => !o.ran)
@@ -265,7 +284,21 @@ export async function runScan(
     // findings the baseline's resolved ledger says were already fixed. Still
     // ordinary concerns in every other respect; omitted when there are none.
     ...(reintroduced.length ? { reintroduced } : {}),
-    concerns: active.map((c) => {
+    ...(page.length < active.length
+      ? {
+          concerns_paging: {
+            total: active.length,
+            returned: page.length,
+            offset,
+            next_offset: nextOffset < active.length ? nextOffset : null,
+            note:
+              nextOffset < active.length
+                ? `${active.length - nextOffset} more concern(s) not returned here (most severe first). Their ids are in \`groups\`; call terraform_scan again with concerns_offset=${nextOffset} for the next page, or max_concerns=0 for all.`
+                : "no further pages",
+          },
+        }
+      : {}),
+    concerns: page.map((c) => {
       const risk = scoreConcern(c, noiseProfile);
       return {
         ...c,

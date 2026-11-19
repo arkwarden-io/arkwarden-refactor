@@ -84,9 +84,9 @@ async function capturePlanPairs(
   }
 }
 
-/** init + plan (+ a stability re-plan + a human-readable plan) in a SINGLE root.
+/** init + plan (+ a stability re-plan; the readable plan is the saved plan rendered) in a SINGLE root.
  * Used by terraform_plan once per discovered root. */
-async function planOneRoot(
+export async function planOneRoot(
   absDir: string,
   creds: Record<string, string>,
   tmpdir?: string,
@@ -119,10 +119,20 @@ async function planOneRoot(
       skipReason: `terraform plan failed: ${plan.stderr.trim().slice(0, 200) || "unknown error"}`,
     };
   }
-  const pairs = planFile ? await capturePlanPairs(absDir, planFile, creds) : undefined;
   const summary = parseTerraformPlanJson(plan.stdout);
   const hasChanges =
     summary.add + summary.change + summary.destroy > 0 || summary.changed.length > 0;
+
+  // The human-readable plan for the PR <details> block is the SAVED plan
+  // rendered, not a third plan: each plan refreshes state against the cloud, and
+  // a separate run could also differ from the one analysed. It has to be read
+  // before capturePlanPairs, which deletes the file.
+  let planText: string | undefined;
+  if (planFile && hasChanges) {
+    const shown = await runTfAsync(["show", "-no-color", planFile], absDir, creds);
+    if (shown.status === 0 && shown.stdout.trim()) planText = shown.stdout.trim().slice(0, 12_000);
+  }
+  const pairs = planFile ? await capturePlanPairs(absDir, planFile, creds) : undefined;
 
   // stability: re-plan once and compare (only when there's a change).
   let stable = true;
@@ -135,9 +145,8 @@ async function planOneRoot(
       stabilityReason = s.reason;
     }
   }
-  // human-readable plan for the PR <details> block (separate non-json run).
-  let planText: string | undefined;
-  if (hasChanges) {
+  // no saved plan to render (no tmpdir was supplied): fall back to a text plan run.
+  if (hasChanges && planText === undefined && !planFile) {
     const readable = await runTfAsync(
       ["plan", "-input=false", "-no-color", "-lock=false"],
       absDir,

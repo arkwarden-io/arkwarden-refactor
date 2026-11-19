@@ -27,7 +27,7 @@
  * than writing through to the originals.
  */
 import { createHash } from "node:crypto";
-import { closeSync, openSync, readSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { walkFilesBySuffix } from "#app/mcp/modules";
 import { type RunScannersOptions, runScanners } from "#app/mcp/terraform/scanners";
@@ -53,7 +53,11 @@ const MAX_ENTRIES = 8;
 // insertion-ordered; the oldest key is the first one `keys()` yields, which is
 // what makes the eviction below least-recently-USED rather than merely oldest —
 // a hit re-inserts, moving that key to the end.
-const cache = new Map<string, ScannerOutcome[]>();
+//
+// The values are PROMISES, so two callers that ask for the same key at once (the
+// assess pipeline and a scan, or two parallel tool calls) share one run instead
+// of both running the whole suite.
+const cache = new Map<string, Promise<ScannerOutcome[]>>();
 
 /**
  * The scratch buffer every file is hashed through.
@@ -75,13 +79,29 @@ const HASH_CHUNK = Buffer.allocUnsafe(64 * 1024);
  *  on it would make every scan miss the entry the one before it stored. */
 const KEYED_SUFFIXES = [".tf", ".tf.json", ".tofu", ".tfvars", ".tfvars.json"] as const;
 
+/** Scanner configuration at the root of the tree. These change what tflint,
+ *  Trivy and Checkov report (rules enabled, findings ignored, a baseline) with
+ *  no `.tf` change, so an edit to one must not be served the scan from before. */
+const KEYED_CONFIG_FILES = [
+  ".tflint.hcl",
+  ".trivyignore",
+  ".trivyignore.yaml",
+  "trivy.yaml",
+  ".checkov.yaml",
+  ".checkov.yml",
+  ".checkov.baseline",
+] as const;
+
 /** Content hash of every scanner-read file under `cwd` (sorted for determinism),
  *  mixed with an `extra` signature (the toolchain). Reading the files is cheap
  *  next to running Trivy/Checkov, and hashing CONTENT (not mtime) means an edit
  *  that rewrites a file in place still busts the key. */
 export function treeHash(cwd: string, extra: string): string {
   const h = createHash("sha256");
-  const files = new Set(KEYED_SUFFIXES.flatMap((suffix) => walkFilesBySuffix(cwd, suffix)));
+  const files = new Set([
+    ...KEYED_SUFFIXES.flatMap((suffix) => walkFilesBySuffix(cwd, suffix)),
+    ...KEYED_CONFIG_FILES.filter((name) => existsSync(join(cwd, name))),
+  ]);
   for (const rel of [...files].sort()) {
     h.update(rel);
     h.update("\0");
@@ -169,13 +189,33 @@ export async function runScannersCached(
     cache.set(key, hit);
     return hit;
   }
-  const out = await runScanners(cwd, opts);
-  cache.set(key, out);
+  const pending = runScanners(cwd, opts);
+  cache.set(key, pending);
   if (cache.size > MAX_ENTRIES) {
     const oldest = cache.keys().next();
     if (!oldest.done) cache.delete(oldest.value);
   }
+  let out: ScannerOutcome[];
+  try {
+    out = await pending;
+  } catch (error) {
+    if (cache.get(key) === pending) cache.delete(key);
+    throw error;
+  }
+  // A scanner that FAILED to run (a Trivy timeout, an unreadable report, a
+  // failed init) says nothing about the tree, so its outcome is not kept: the
+  // next call tries again instead of replaying the failure for as long as the
+  // tree stays unchanged. A scanner that is simply absent or switched off is
+  // stable, and is kept like any other result.
+  if (out.some(failedToRun) && cache.get(key) === pending) cache.delete(key);
   return out;
+}
+
+const FAILED_RUN = /exited \d+|without a report|could not parse|timed out|timeout|did not run|failed|killed|discarded/i;
+
+/** whether an outcome is a scanner that tried and did not get a result. */
+function failedToRun(outcome: ScannerOutcome): boolean {
+  return !outcome.ran && FAILED_RUN.test(outcome.skipped_reason ?? "");
 }
 
 /** Drop the cache (test isolation / explicit invalidation). */

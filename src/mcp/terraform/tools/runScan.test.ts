@@ -143,6 +143,62 @@ describe("runScan (injected scanners)", () => {
     ]);
   });
 
+  describe("paging the concerns a result carries", () => {
+    // 250 distinct findings, one per line, so ids and order are stable
+    const many = Array.from({ length: 250 }, (_, i) =>
+      concern("trivy", `AVD-AWS-${String(i).padStart(4, "0")}`, "main.tf", i + 1, "medium"),
+    );
+    const scanners: ScanScanners = {
+      runScannersCached: async () => [ranOutcome("trivy", many)],
+      changedTerraformFiles: () => null,
+    };
+
+    it("returns a first page, counts every concern, and says how to get the rest", async () => {
+      const ctx = makeCtx(makeDir({ "main.tf": TF }));
+
+      const result = await runScan(ctx, {}, scanners);
+
+      expect(result.concerns).toHaveLength(100);
+      expect(result.summary).toMatchObject({ total: 250 });
+      expect(result.concerns_paging).toMatchObject({
+        total: 250,
+        returned: 100,
+        offset: 0,
+        next_offset: 100,
+      });
+      // the fix loop and verify see everything, not just the page
+      expect(ctx.toolState.scanSession?.lastScanConcerns).toHaveLength(250);
+      // every concern is still reachable by id through the groups
+      expect(result.groups.flatMap((g) => g.concern_ids)).toHaveLength(250);
+    });
+
+    it("returns the next page at concerns_offset, and the last one ends the paging", async () => {
+      const first = await runScan(makeCtx(makeDir({ "main.tf": TF })), {}, scanners);
+      const second = await runScan(
+        makeCtx(makeDir({ "main.tf": TF })),
+        { concerns_offset: 100 },
+        scanners,
+      );
+      const last = await runScan(
+        makeCtx(makeDir({ "main.tf": TF })),
+        { concerns_offset: 200 },
+        scanners,
+      );
+
+      expect(second.concerns[0]?.id).not.toBe(first.concerns[0]?.id);
+      expect(second.concerns_paging?.next_offset).toBe(200);
+      expect(last.concerns).toHaveLength(50);
+      expect(last.concerns_paging?.next_offset).toBeNull();
+    });
+
+    it("max_concerns 0 returns all of them, with no paging block", async () => {
+      const result = await runScan(makeCtx(makeDir({ "main.tf": TF })), { max_concerns: 0 }, scanners);
+
+      expect(result.concerns).toHaveLength(250);
+      expect(result.concerns_paging).toBeUndefined();
+    });
+  });
+
   it("carries the shared untrusted-data notice, like every concern-producing tool", async () => {
     // LLM01. `evidence`/`remediation_hint`/`code_snippet` are third-party
     // scanner text over source authored by the party under examination. This
