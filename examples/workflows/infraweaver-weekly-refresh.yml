@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -47,7 +47,6 @@ jobs:
       - name: Setup Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - name: Install checkov
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22

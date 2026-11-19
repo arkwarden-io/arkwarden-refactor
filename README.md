@@ -45,14 +45,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Pin third-party actions to a commit SHA — a tag can be force-repointed.
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # install the Terraform best-practice toolchain (absent tools are skipped, never fatal)
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
-      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+      - uses: terraform-linters/setup-tflint@1cf010d3c7aef302051ccdb68c14c5dc2efa34ef # v6.3.1
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
       - run: pipx install checkov==3.3.22
 

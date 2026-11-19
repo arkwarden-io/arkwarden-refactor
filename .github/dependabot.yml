@@ -72,3 +72,19 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  # The Dockerfile's `FROM` image (pinned by digest). The scanner version ARGs are
+  # not covered by any updater; test/dockerfileToolPins.test.ts keeps them equal to
+  # the pins in the workflows and templates instead.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    cooldown:
+      default-days: 7

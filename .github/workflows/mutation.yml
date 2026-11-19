@@ -86,3 +86,34 @@ jobs:
       - name: Mutation score summary
         if: always()
         run: node scripts/mutation-summary.ts reports/mutation/mutation.json >> "$GITHUB_STEP_SUMMARY"
+
+  # A scheduled run that fails notifies only the person who last edited the cron
+  # line, and the daily catalogue check once stayed red for 19 days unseen. Open
+  # an issue the first time and comment on it afterwards, so a failure has an
+  # owner in the tracker. A separate job so it also runs when mutation is
+  # cancelled at its timeout.
+  notify:
+    needs: mutation
+    if: ${{ always() && github.event_name == 'schedule' && needs.mutation.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Scheduled run failed: ${WORKFLOW}"
+          number="$(gh issue list --state open --search "\"${title}\" in:title" --json number,title \
+            --jq "map(select(.title == \"${title}\")) | .[0].number // empty")"
+          if [ -n "${number}" ]; then
+            gh issue comment "${number}" --body "Failed again: ${RUN_URL}"
+          else
+            gh issue create --title "${title}" \
+              --body "The scheduled \"${WORKFLOW}\" run failed: ${RUN_URL}"$'\n\n'"This issue is updated on each later failure; close it once the cause is fixed."
+          fi

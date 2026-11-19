@@ -27,7 +27,7 @@ floating-latest and take their version out-of-band: tflint reads `$TFLINT_VERSIO
 from the ENVIRONMENT (it must be `export`ed onto the child), trivy takes the tag as a
 trailing positional arg, checkov needs `==`. Pinning the install SCRIPT is not
 pinning the TOOL. A build-time assertion now fails the image if any tool resolves
-off-pin; keep it.
+off-pin; keep it. `.github/workflows/docker-build.yml` builds the image when the Dockerfile changes, and `test/dockerfileToolPins.test.ts` keeps its versions equal to the CI workflows and the README template.
 
 **Shared code lives in `../infraweaver-packages` (`@infraweaver-io/*`).** Import it DIRECTLY, by
 per-module subpath — `@infraweaver-io/core/retry`, `@infraweaver-io/sandbox/shell`,

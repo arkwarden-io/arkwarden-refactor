@@ -82,6 +82,8 @@ jobs:
             ':(glob)src/agents/**' \
             ':(glob)src/mcp/*.ts' \
             ':(glob,exclude)src/mcp/review*.ts' \
+            ':(glob)src/mcp/terraform/scannerNetns.ts' \
+            ':(glob)src/modes/**' \
             ':(glob)src/phases/**' \
             ':(glob)src/utils/**' \
             ':(glob,exclude)**/*.test.ts' \

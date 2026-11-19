@@ -146,7 +146,7 @@ Pin every third-party action to a **full commit SHA** with a trailing version
 comment, never a moving tag:
 
 ```yaml
-- uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 ```
 
 A SHA can't be force-moved; a tag can. Dependabot rewrites both the SHA and the

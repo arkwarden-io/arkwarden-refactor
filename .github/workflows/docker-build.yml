@@ -1,0 +1,33 @@
+name: Docker build
+
+# The Dockerfile asserts at build time that terraform, tflint, trivy and checkov
+# resolved to their pins (see the RUN after the installers). No other workflow
+# builds the image, so that assertion only ever fired on a developer's machine
+# and a stale pin or a changed installer went unseen until someone rebuilt
+# locally. Build it here whenever the image's inputs change.
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - docker-entrypoint.sh
+      - .github/workflows/docker-build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # `docker build` fails the job when the version assertion in the Dockerfile
+      # does not hold. The image is not pushed anywhere.
+      - run: docker build --tag infraweaver-dockerfile-check .

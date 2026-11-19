@@ -50,5 +50,5 @@ Publishing your own vetted modules to a registry lets the agent discover and reu
 > deprecated … actions/checkout@v4, hashicorp/setup-terraform@v3, …"_, that's GitHub flagging the
 > **third-party setup actions**, not Infraweaver (the Infraweaver action itself already runs on Node 24).
 > It's an informational notice — nothing breaks, and there's nothing you must do. These examples pin
-> `actions/checkout@v6` (Node 24) to keep it quiet; the `setup-terraform` / `setup-tflint` / `setup-trivy`
+> `actions/checkout@v7` (Node 24) to keep it quiet; the `setup-terraform` / `setup-tflint` / `setup-trivy`
 > actions are maintained by their own vendors and will move to Node 24 on their own schedule.

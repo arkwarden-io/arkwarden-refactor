@@ -23,8 +23,11 @@ jobs:
   # leaves a required check "Expected" forever; a job skipped by its `if:`
   # passes one. If this job fails, the eval runs anyway.
   changes:
-    # a release PR only bumps versions; the PRs it collects already ran this
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    # a release PR only bumps versions; the PRs it collects already ran this.
+    # Dependabot's PRs get no repository secrets and a token that cannot read the
+    # restricted @infraweaver-io packages, so the install failed within a minute
+    # on every one of them (the same reason security-tests.yml skips them).
+    if: ${{ github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'release-please--') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
