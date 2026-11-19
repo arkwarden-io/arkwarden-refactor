@@ -360,6 +360,13 @@ export function renderSecurityModelDoc(): string {
     "still be opted back in deliberately via the repo's env allowlist.",
   );
   lines.push("");
+  lines.push(
+    "The Cloud run token (the short-lived bearer Cloud mints for one run) does not outlive the run: the",
+    "action's post step revokes it with `POST /api/runtime/run-token/revoke`, authenticated by the token",
+    "itself, which revokes every token minted for that run. An org `api_token` you supply is never revoked",
+    "by the action. A Cloud that answers 404 (it has no such route yet) is logged and the run carries on.",
+  );
+  lines.push("");
   lines.push("## Supply chain");
   lines.push("");
   lines.push(

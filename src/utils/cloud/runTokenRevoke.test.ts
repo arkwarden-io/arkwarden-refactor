@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TERMINAL_STATE_KEY } from "#app/utils/cloud/runTerminalStatus";
+import { RUN_TOKEN_REVOKE_PATH, revokeRunToken } from "#app/utils/cloud/runTokenRevoke";
+
+/**
+ * The hook that ends the run token's life with the run.
+ *
+ * A run token is a repo-bound bearer that mints model budget and releases module
+ * credentials; the agent can reach the file it is stored in, so it must not outlive
+ * the job that held it.
+ */
+
+function stubState(value: string): void {
+  vi.stubEnv(`STATE_${TERMINAL_STATE_KEY}`, value);
+}
+
+const RUN_STATE = JSON.stringify({
+  apiToken: "iwvr_run",
+  owner: "acme",
+  name: "infra",
+  externalRunId: "12345",
+  runToken: true,
+});
+
+function stubFetch(status = 200): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(async () => new Response("{}", { status }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("revokeRunToken", () => {
+  it("posts to the revoke route with the run's own bearer and no body", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "");
+    stubState(RUN_STATE);
+    const fetchMock = stubFetch();
+
+    expect(await revokeRunToken()).toBe("revoked");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`http://localhost:3000${RUN_TOKEN_REVOKE_PATH}`);
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer iwvr_run");
+    expect(init.body).toBeUndefined();
+  });
+
+  it("leaves an org token the workflow supplied alone", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubState(
+      JSON.stringify({ apiToken: "iwvr_org", owner: "acme", name: "infra", externalRunId: "1" }),
+    );
+    const fetchMock = stubFetch();
+
+    expect(await revokeRunToken()).toBe("not-a-run-token");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the main step never left state", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+
+    expect(await revokeRunToken()).toBe("no-state");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses malformed state", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubState("{not json");
+    const fetchMock = stubFetch();
+
+    expect(await revokeRunToken()).toBe("malformed-state");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("logs a 404 and carries on", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubState(RUN_STATE);
+    stubFetch(404);
+
+    expect(await revokeRunToken()).toBe("not-found");
+  });
+
+  it("never throws when the Cloud rejects or is unreachable", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    stubState(RUN_STATE);
+    stubFetch(500);
+    expect(await revokeRunToken()).toBe("rejected");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("network down");
+      }),
+    );
+    expect(await revokeRunToken()).toBe("request-failed");
+  });
+});

@@ -246,6 +246,11 @@ only to the environment of the terraform subprocess the model cannot introspect.
 path the agent holds a short-lived proxy token — the real provider key stays in the proxy. A var can
 still be opted back in deliberately via the repo's env allowlist.
 
+The Cloud run token (the short-lived bearer Cloud mints for one run) does not outlive the run: the
+action's post step revokes it with `POST /api/runtime/run-token/revoke`, authenticated by the token
+itself, which revokes every token minted for that run. An org `api_token` you supply is never revoked
+by the action. A Cloud that answers 404 (it has no such route yet) is logged and the run carries on.
+
 ## Supply chain
 
 **Your SHA pin holds all the way down.** Pinning `uses: infraweaver@<sha>` fixes the action, but the

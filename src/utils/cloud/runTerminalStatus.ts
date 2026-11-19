@@ -49,6 +49,10 @@ type RunTerminalState = {
   owner: string;
   name: string;
   externalRunId: string;
+  /** true when `apiToken` is the run token Cloud minted for this run, so the post
+   *  hook may revoke it. Absent for an org `api_token` the workflow supplied: that
+   *  one belongs to the customer and outlives the run. */
+  runToken?: boolean;
 };
 
 /**
@@ -69,6 +73,9 @@ export function saveRunTerminalState(input: {
     owner: input.repo.owner,
     name: input.repo.name,
     externalRunId,
+    // run-context echoes an org token back as `apiToken`; only a token that differs
+    // from the `api_token` input was minted for this run.
+    ...(input.apiToken !== (process.env.INPUT_API_TOKEN ?? "") ? { runToken: true } : {}),
   };
   core.saveState(TERMINAL_STATE_KEY, JSON.stringify(state));
 }
