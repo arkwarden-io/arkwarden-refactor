@@ -287,6 +287,13 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push("");
   lines.push(
+    "The Python install is held to the same rule: unless `shell: enabled` it installs wheels only",
+    "(`--only-binary=:all:`, also set for `pipenv` and `poetry`), so no sdist's `setup.py` runs there, and an",
+    "install that would build the repository's own project (`pip install .`, `-e .`) is skipped. `poetry`",
+    "installs without the root project. Install what the agent needs from the sandboxed shell instead.",
+  );
+  lines.push("");
+  lines.push(
     "The MCP `git` tool spawns git *outside* that namespace sandbox, so it enforces its own gate: in",
     "every mode except `shell: enabled`, it runs only a fixed list of subcommands, the ones that read",
     "the repository or change it locally (`status`, `log`, `diff`, `add`, `commit`, `checkout`, `merge`,",

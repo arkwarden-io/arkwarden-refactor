@@ -96,6 +96,7 @@ describe("startInstallation", () => {
     expect(runPrepPhaseMock).toHaveBeenCalledWith({
       ignoreScripts: true,
       ignoreNodeScripts: true,
+      allowPythonSourceBuilds: false,
       binDir: join(join("/tmp", "infraweaver"), "pm-bin"),
     });
   });
@@ -104,7 +105,11 @@ describe("startInstallation", () => {
     const { ctx } = makeCtx({ shell: "restricted" });
     startInstallation(ctx);
     expect(runPrepPhaseMock).toHaveBeenCalledWith(
-      expect.objectContaining({ ignoreScripts: false, ignoreNodeScripts: true }),
+      expect.objectContaining({
+        ignoreScripts: false,
+        ignoreNodeScripts: true,
+        allowPythonSourceBuilds: false,
+      }),
     );
   });
 
@@ -112,7 +117,11 @@ describe("startInstallation", () => {
     const { ctx } = makeCtx({ shell: "enabled" });
     startInstallation(ctx);
     expect(runPrepPhaseMock).toHaveBeenCalledWith(
-      expect.objectContaining({ ignoreScripts: false, ignoreNodeScripts: false }),
+      expect.objectContaining({
+        ignoreScripts: false,
+        ignoreNodeScripts: false,
+        allowPythonSourceBuilds: true,
+      }),
     );
   });
 

@@ -38,6 +38,8 @@ function setPyproject(content: string) {
 }
 
 const options: PrepOptions = { ignoreScripts: false, binDir: "/tmp/run/pm-bin" };
+/** `shell: enabled`: the only setting under which prep may build from source. */
+const sourceBuildOptions: PrepOptions = { ...options, allowPythonSourceBuilds: true };
 
 type SpawnArg = Parameters<typeof spawn>[0];
 
@@ -159,7 +161,8 @@ describe("installPythonDependencies.run", () => {
 
     const result = await runPython(options);
 
-    expect(pipCalls[0]?.args).toEqual(["install", "-r", "requirements.txt"]);
+    expect(pipCalls[0]?.args).toEqual(["install", "-r", "requirements.txt", "--only-binary=:all:"]);
+    expect(pipCalls[0]?.env?.PIP_ONLY_BINARY).toBe(":all:");
     expect(result).toEqual({
       language: "python",
       packageManager: "pip",
@@ -231,8 +234,10 @@ describe("installPythonDependencies.run", () => {
 
     const result = await runPython(options);
 
-    expect(pipCalls[0]?.args).toEqual(["install", "pipenv"]);
+    expect(pipCalls[0]?.args).toEqual(["install", "--only-binary=:all:", "pipenv"]);
     expect(pipenvCalls[0]?.args).toEqual(["install"]);
+    // pipenv runs pip itself, which reads the switch from the environment
+    expect(pipenvCalls[0]?.env?.PIP_ONLY_BINARY).toBe(":all:");
     expect(result.packageManager).toBe("pipenv");
     expect(result.dependenciesInstalled).toBe(true);
   });
@@ -250,12 +255,50 @@ describe("installPythonDependencies.run", () => {
       },
     });
 
-    const result = await runPython(options);
+    const result = await runPython(sourceBuildOptions);
 
     // only the editable install ran — no `pip install pip` bootstrap
     expect(pipCalls).toHaveLength(1);
     expect(pipCalls[0]?.args).toEqual(["install", "-e", "."]);
+    expect(pipCalls[0]?.env?.PIP_ONLY_BINARY).toBeUndefined();
     expect(result.dependenciesInstalled).toBe(true);
+  });
+
+  it("builds nothing from source unless the shell is enabled", async () => {
+    // `pip install .` and `pip install -e .` run the repository's own build
+    // backend / setup.py, outside the sandbox
+    for (const file of ["setup.py", "pyproject.toml"]) {
+      filesPresent(file);
+      routeSpawn({ available: ["pip"], handlers: { pip: () => spawnResult() } });
+      spawnMock.mockClear();
+      const result = await runPython(options);
+      expect(result.dependenciesInstalled).toBe(false);
+      expect(result.configFile).toBe(file);
+      expect(result.issues[0]).toContain("builds the repository's own project");
+      expect(spawnMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("installs a poetry lockfile without the root project and wheels only", async () => {
+    filesPresent("poetry.lock");
+    const poetryCalls: SpawnArg[] = [];
+    routeSpawn({
+      available: ["pip", "poetry"],
+      handlers: {
+        poetry: (call) => {
+          poetryCalls.push(call);
+          return spawnResult();
+        },
+      },
+    });
+
+    await runPython(options);
+    expect(poetryCalls[0]?.args).toEqual(["install", "--no-interaction", "--no-root"]);
+    expect(poetryCalls[0]?.env?.POETRY_INSTALLER_ONLY_BINARY).toBe(":all:");
+
+    poetryCalls.length = 0;
+    await runPython(sourceBuildOptions);
+    expect(poetryCalls[0]?.args).toEqual(["install", "--no-interaction"]);
   });
 
   it("surfaces tool installation failures as issues", async () => {
@@ -305,7 +348,7 @@ describe("installPythonDependencies.run", () => {
       },
     });
 
-    const result = await runPython(options);
+    const result = await runPython(sourceBuildOptions);
 
     expect(result.dependenciesInstalled).toBe(false);
     expect(result.issues).toEqual(["resolving...\nconflict"]);
@@ -320,7 +363,7 @@ describe("installPythonDependencies.run", () => {
       },
     });
 
-    const result = await runPython(options);
+    const result = await runPython(sourceBuildOptions);
 
     expect(result.issues).toEqual(["pip exited with code 3"]);
   });

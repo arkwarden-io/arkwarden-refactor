@@ -85,6 +85,9 @@ export function startInstallation(ctx: ToolContext): void {
     // there when the shell is fully enabled; otherwise the agent can run them in
     // the sandboxed shell (`npm rebuild`) if it needs them
     ignoreNodeScripts: ctx.payload.shell !== "enabled",
+    // SECURITY: same reasoning for Python — a source build runs setup.py or a build
+    // backend outside the sandbox, so without `shell: enabled` only wheels install
+    allowPythonSourceBuilds: ctx.payload.shell === "enabled",
     binDir: packageManagerBinDir(ctx.tmpdir),
   };
 

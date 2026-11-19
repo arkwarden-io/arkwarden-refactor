@@ -32,6 +32,11 @@ export type PrepOptions = {
    *  spawns outside the sandbox, so a `preinstall` script would run there with the
    *  engine's own uid and could read its environment. */
   ignoreNodeScripts?: boolean;
+  /** when true, Python packages may be built from source (a sdist's `setup.py`, a
+   *  build backend, the repository's own project). Set only for `shell: enabled`:
+   *  prep spawns outside the sandbox, so a source build would run package or
+   *  repository code there with the engine's own uid. Unset or false: wheels only. */
+  allowPythonSourceBuilds?: boolean;
   /** directory the corepack shim is installed into (see `packageManagerBinDir`) */
   binDir: string;
 };

@@ -15,6 +15,24 @@ interface PythonConfig {
   tool: PythonPackageManager;
   // non-empty: the first element is the executable, the rest are args
   installCmd: [string, ...string[]];
+  /** args added when source builds are not allowed, so the tool installs wheels only. */
+  wheelOnlyArgs?: string[];
+  /** the install builds the repository's own project (its build backend / setup.py
+   *  runs), which a wheels-only install cannot do. */
+  buildsLocalProject?: boolean;
+}
+
+/**
+ * pip's own switch for "never run a sdist's setup.py": `--only-binary=:all:`, read
+ * from the environment so pipenv and any pip a tool shells out to obey it too.
+ */
+const PIP_WHEELS_ONLY_ENV = { PIP_ONLY_BINARY: ":all:" } as const;
+
+/** Poetry's equivalent setting (`installer.only-binary`), as the env var it reads. */
+const POETRY_WHEELS_ONLY_ENV = { POETRY_INSTALLER_ONLY_BINARY: ":all:" } as const;
+
+function wheelsOnlyEnv(): Record<string, string> {
+  return { ...PIP_WHEELS_ONLY_ENV, ...POETRY_WHEELS_ONLY_ENV };
 }
 
 // python dependency file patterns in priority order. A lockfile comes before the
@@ -25,11 +43,14 @@ const PYTHON_CONFIGS: PythonConfig[] = [
     file: "requirements.txt",
     tool: "pip",
     installCmd: ["pip", "install", "-r", "requirements.txt"],
+    wheelOnlyArgs: ["--only-binary=:all:"],
   },
   {
     file: "poetry.lock",
     tool: "poetry",
     installCmd: ["poetry", "install", "--no-interaction"],
+    // `--no-root`: installing the root project runs the repository's own build
+    wheelOnlyArgs: ["--no-root"],
   },
   {
     file: "Pipfile.lock",
@@ -40,6 +61,7 @@ const PYTHON_CONFIGS: PythonConfig[] = [
     file: "pyproject.toml",
     tool: "pip",
     installCmd: ["pip", "install", "."],
+    buildsLocalProject: true,
   },
   {
     file: "Pipfile",
@@ -50,6 +72,7 @@ const PYTHON_CONFIGS: PythonConfig[] = [
     file: "setup.py",
     tool: "pip",
     installCmd: ["pip", "install", "-e", "."],
+    buildsLocalProject: true,
   },
 ];
 
@@ -84,9 +107,11 @@ function configApplies(config: PythonConfig, cwd: string): boolean {
 }
 
 // tool install commands (via pip). Each command is non-empty (executable + args).
+// Wheels only, always: both tools publish them, and a tool install has no reason to
+// run a source build outside the sandbox.
 const TOOL_INSTALL_COMMANDS: Record<string, [string, ...string[]]> = {
-  pipenv: ["pip", "install", "pipenv"],
-  poetry: ["pip", "install", "poetry"],
+  pipenv: ["pip", "install", "--only-binary=:all:", "pipenv"],
+  poetry: ["pip", "install", "--only-binary=:all:", "poetry"],
 };
 
 async function isCommandAvailable(command: string): Promise<boolean> {
@@ -110,7 +135,7 @@ async function installTool(name: string): Promise<string | null> {
   const result = await spawn({
     cmd,
     args,
-    env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "" },
+    env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "", ...wheelsOnlyEnv() },
     onStderr: (chunk) => process.stderr.write(chunk),
   });
 
@@ -184,6 +209,24 @@ export const installPythonDependencies: PrepDefinition = {
       };
     }
 
+    // SECURITY: prep spawns outside the sandbox. A source build (a sdist's setup.py,
+    // a build backend, the repository's own project) would run package or repository
+    // code there, so unless the shell is fully enabled only wheels install, and an
+    // install that has to build the repository's own project is skipped.
+    const allowSourceBuilds = options.allowPythonSourceBuilds === true;
+    if (!allowSourceBuilds && config.buildsLocalProject) {
+      log.info(`» skipping ${config.file}: installing it builds the repository's own project`);
+      return {
+        language: "python",
+        packageManager: config.tool,
+        configFile: config.file,
+        dependenciesInstalled: false,
+        issues: [
+          `skipped: installing from ${config.file} builds the repository's own project (setup.py or a build backend), which runs repository code outside the sandbox unless shell is enabled. Install the project's dependencies from the sandboxed shell if they are needed.`,
+        ],
+      };
+    }
+
     // check if the tool is available, install if needed
     const isAvailable = await isCommandAvailable(config.tool);
     if (!isAvailable) {
@@ -201,13 +244,18 @@ export const installPythonDependencies: PrepDefinition = {
     }
 
     // run the install command
-    const [cmd, ...args] = config.installCmd;
+    const [cmd, ...baseArgs] = config.installCmd;
+    const args = allowSourceBuilds ? baseArgs : [...baseArgs, ...(config.wheelOnlyArgs ?? [])];
     const fullCommand = `${cmd} ${args.join(" ")}`;
     log.info(`» running: ${fullCommand}`);
     const result = await spawn({
       cmd,
       args,
-      env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "" },
+      env: {
+        PATH: process.env.PATH || "",
+        HOME: process.env.HOME || "",
+        ...(allowSourceBuilds ? {} : wheelsOnlyEnv()),
+      },
       timeout: INSTALL_TIMEOUT_MS,
       activityTimeout: 0,
     });
