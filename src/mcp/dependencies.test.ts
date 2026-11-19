@@ -95,15 +95,24 @@ describe("startInstallation", () => {
     startInstallation(ctx);
     expect(runPrepPhaseMock).toHaveBeenCalledWith({
       ignoreScripts: true,
+      ignoreNodeScripts: true,
       binDir: join(join("/tmp", "infraweaver"), "pm-bin"),
     });
   });
 
-  it("allows lifecycle scripts when shell is not disabled", () => {
+  it("keeps the python install but suppresses npm lifecycle scripts when shell is restricted", () => {
     const { ctx } = makeCtx({ shell: "restricted" });
     startInstallation(ctx);
     expect(runPrepPhaseMock).toHaveBeenCalledWith(
-      expect.objectContaining({ ignoreScripts: false }),
+      expect.objectContaining({ ignoreScripts: false, ignoreNodeScripts: true }),
+    );
+  });
+
+  it("allows lifecycle scripts only when the shell is enabled", () => {
+    const { ctx } = makeCtx({ shell: "enabled" });
+    startInstallation(ctx);
+    expect(runPrepPhaseMock).toHaveBeenCalledWith(
+      expect.objectContaining({ ignoreScripts: false, ignoreNodeScripts: false }),
     );
   });
 

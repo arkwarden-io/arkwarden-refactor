@@ -81,6 +81,10 @@ export function startInstallation(ctx: ToolContext): void {
   // agents from using package.json scripts as a backdoor for code execution
   const prepOptions: PrepOptions = {
     ignoreScripts: ctx.payload.shell === "disabled",
+    // SECURITY: prep spawns outside the sandbox, so lifecycle scripts only run
+    // there when the shell is fully enabled; otherwise the agent can run them in
+    // the sandboxed shell (`npm rebuild`) if it needs them
+    ignoreNodeScripts: ctx.payload.shell !== "enabled",
     binDir: packageManagerBinDir(ctx.tmpdir),
   };
 

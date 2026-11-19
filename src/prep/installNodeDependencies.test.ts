@@ -313,6 +313,41 @@ describe("installNodeDependencies.run", () => {
     expect(result.dependenciesInstalled).toBe(true);
   });
 
+  it("appends --ignore-scripts unless the shell is fully enabled", async () => {
+    detectMock.mockResolvedValue({ name: "npm", agent: "npm" });
+    resolveCommandMock.mockReturnValue({ command: "npm", args: ["ci"] });
+    const npmCalls: SpawnArg[] = [];
+    routeSpawn({
+      which: whichAvailable(true),
+      npm: (call) => {
+        npmCalls.push(call);
+        return spawnResult();
+      },
+    });
+
+    await installNodeDependencies.run({ ...options, ignoreNodeScripts: true });
+
+    expect(npmCalls[0]?.args).toEqual(["ci", "--ignore-scripts"]);
+  });
+
+  it("bounds the install overall and does not kill it for being quiet", async () => {
+    detectMock.mockResolvedValue({ name: "npm", agent: "npm" });
+    resolveCommandMock.mockReturnValue({ command: "npm", args: ["ci"] });
+    const npmCalls: SpawnArg[] = [];
+    routeSpawn({
+      which: whichAvailable(true),
+      npm: (call) => {
+        npmCalls.push(call);
+        return spawnResult();
+      },
+    });
+
+    await installNodeDependencies.run(options);
+
+    expect(npmCalls[0]?.timeout).toBe(15 * 60_000);
+    expect(npmCalls[0]?.activityTimeout).toBe(0);
+  });
+
   it("returns the command output as an issue when the install fails", async () => {
     detectMock.mockResolvedValue({ name: "npm", agent: "npm" });
     resolveCommandMock.mockReturnValue({ command: "npm", args: ["ci"] });

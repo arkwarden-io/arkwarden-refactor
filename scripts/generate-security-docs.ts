@@ -281,6 +281,12 @@ export function renderSecurityModelDoc(): string {
   );
   lines.push("");
   lines.push(
+    "The eager dependency install starts before the agent and also runs *outside* that sandbox, so unless",
+    "`shell: enabled` it passes `--ignore-scripts` to the Node package manager: a `preinstall` script in the",
+    "checkout does not run there. The agent can run one in the sandboxed shell if it needs it.",
+  );
+  lines.push("");
+  lines.push(
     "The MCP `git` tool spawns git *outside* that namespace sandbox, so it enforces its own gate: in",
     "every mode except `shell: enabled`, it runs only a fixed list of subcommands, the ones that read",
     "the repository or change it locally (`status`, `log`, `diff`, `add`, `commit`, `checkout`, `merge`,",
@@ -294,8 +300,8 @@ export function renderSecurityModelDoc(): string {
     "`worktree add`, `fast-export`/`fast-import`, `init`), that can print a stored credential (`credential`),",
     "or that shell out to a program the caller names (`instaweb`, `send-email`, `ls-remote`, `archive`, the",
     "`svn`/`p4` bridges) are refused as whole subcommands — `bundle` takes its destination as a positional",
-    "argument, so no list of flags could catch it. The tool also runs git with hooks disabled, since its",
-    "spawn sits outside the sandbox. In `restricted` mode the sandboxed shell tool remains",
+    "argument, so no list of flags could catch it. The tool also runs git with hooks disabled and the user",
+    "and system git config ignored, since its spawn sits outside the sandbox. In `restricted` mode the sandboxed shell tool remains",
     "the sanctioned way to run such commands, inside the namespace and the stripped environment.",
     "`git_fetch` and `push_branch` authenticate to the remote by name, so each first checks that the",
     "remote still points at the repository setup named, and refuses if it does not.",

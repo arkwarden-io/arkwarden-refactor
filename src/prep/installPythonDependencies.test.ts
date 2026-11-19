@@ -176,6 +176,21 @@ describe("installPythonDependencies.run", () => {
     expect(result.configFile).toBe("requirements.txt");
   });
 
+  it("prefers a lockfile over the manifest it locks", async () => {
+    // `Pipfile` first would make `pipenv install` re-lock; `pyproject.toml`
+    // first would run `pip install .` for a Poetry project
+    routeSpawn({
+      available: ["pip", "pipenv", "poetry"],
+      handlers: { pipenv: () => spawnResult(), poetry: () => spawnResult() },
+    });
+
+    filesPresent("Pipfile", "Pipfile.lock");
+    expect((await runPython(options)).configFile).toBe("Pipfile.lock");
+
+    filesPresent("pyproject.toml", "poetry.lock");
+    expect((await runPython(options)).configFile).toBe("poetry.lock");
+  });
+
   it("skips a tooling-only pyproject.toml and falls through to Pipfile", async () => {
     // pyproject has higher priority than Pipfile, but without a [build-system]
     // it must not drive `pip install .` — the lower-priority Pipfile wins.

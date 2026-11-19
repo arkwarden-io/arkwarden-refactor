@@ -3,11 +3,12 @@ import { join } from "node:path";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import { detect } from "package-manager-detector";
 import { resolveCommand } from "package-manager-detector/commands";
-import type {
-  NodePackageManager,
-  NodePrepResult,
-  PrepDefinition,
-  PrepOptions,
+import {
+  INSTALL_TIMEOUT_MS,
+  type NodePackageManager,
+  type NodePrepResult,
+  type PrepDefinition,
+  type PrepOptions,
 } from "#app/prep/types";
 import { log } from "#app/utils/cli";
 import { ensurePackageManager, resolvePackageManagerSpec } from "#app/utils/setup/packageManager";
@@ -198,9 +199,9 @@ export const installNodeDependencies: PrepDefinition = {
 
     // SECURITY: when shell is disabled, suppress lifecycle scripts to prevent
     // agents from injecting arbitrary code execution via package.json scripts
-    if (options.ignoreScripts) {
+    if (options.ignoreScripts || options.ignoreNodeScripts) {
       resolved.args.push("--ignore-scripts");
-      log.info("» --ignore-scripts enabled (shell disabled)");
+      log.info("» --ignore-scripts enabled (shell not enabled)");
     }
 
     const fullCommand = `${resolved.command} ${resolved.args.join(" ")}`;
@@ -209,6 +210,10 @@ export const installNodeDependencies: PrepDefinition = {
       cmd: resolved.command,
       args: resolved.args,
       env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "" },
+      // an overall bound, not a silence bound: a quiet install (a long native
+      // build) is not stuck, and a kill must not reject the whole prep phase
+      timeout: INSTALL_TIMEOUT_MS,
+      activityTimeout: 0,
     });
 
     const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();

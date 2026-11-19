@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
-import type {
-  PrepDefinition,
-  PrepOptions,
-  PythonPackageManager,
-  PythonPrepResult,
+import {
+  INSTALL_TIMEOUT_MS,
+  type PrepDefinition,
+  type PrepOptions,
+  type PythonPackageManager,
+  type PythonPrepResult,
 } from "#app/prep/types";
 import { log } from "#app/utils/cli";
 
@@ -16,12 +17,24 @@ interface PythonConfig {
   installCmd: [string, ...string[]];
 }
 
-// python dependency file patterns in priority order
+// python dependency file patterns in priority order. A lockfile comes before the
+// manifest it locks: `Pipfile` first would make `pipenv install` re-lock, and
+// `pyproject.toml` first would run `pip install .` for a Poetry project.
 const PYTHON_CONFIGS: PythonConfig[] = [
   {
     file: "requirements.txt",
     tool: "pip",
     installCmd: ["pip", "install", "-r", "requirements.txt"],
+  },
+  {
+    file: "poetry.lock",
+    tool: "poetry",
+    installCmd: ["poetry", "install", "--no-interaction"],
+  },
+  {
+    file: "Pipfile.lock",
+    tool: "pipenv",
+    installCmd: ["pipenv", "sync"],
   },
   {
     file: "pyproject.toml",
@@ -32,16 +45,6 @@ const PYTHON_CONFIGS: PythonConfig[] = [
     file: "Pipfile",
     tool: "pipenv",
     installCmd: ["pipenv", "install"],
-  },
-  {
-    file: "Pipfile.lock",
-    tool: "pipenv",
-    installCmd: ["pipenv", "sync"],
-  },
-  {
-    file: "poetry.lock",
-    tool: "poetry",
-    installCmd: ["poetry", "install", "--no-interaction"],
   },
   {
     file: "setup.py",
@@ -205,6 +208,8 @@ export const installPythonDependencies: PrepDefinition = {
       cmd,
       args,
       env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "" },
+      timeout: INSTALL_TIMEOUT_MS,
+      activityTimeout: 0,
     });
 
     const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();

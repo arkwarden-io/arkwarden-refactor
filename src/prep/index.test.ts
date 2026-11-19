@@ -66,12 +66,13 @@ function fakeStep(name: string, over: Partial<PrepDefinition> = {}): PrepDefinit
   };
 }
 
-/** Queue the `git diff --name-only HEAD` answers, in call order. */
+/** Queue the `git diff --name-only -z HEAD` answers, in call order. Written
+ *  newline-separated here for readability; git's `-z` output is NUL-separated. */
 function gitDiffReturns(...stdouts: string[]): void {
   let call = 0;
   spawnMock.mockImplementation(async (opts: { args: string[] }) => {
     if (opts.args[0] === "diff") {
-      const stdout = stdouts[Math.min(call++, stdouts.length - 1)] ?? "";
+      const stdout = (stdouts[Math.min(call++, stdouts.length - 1)] ?? "").replaceAll("\n", "\0");
       return { exitCode: 0, stdout, stderr: "" };
     }
     return { exitCode: 0, stdout: "", stderr: "" };
@@ -207,7 +208,7 @@ describe("runPrepPhase — restores only the dirt prep caused", () => {
 
     await runPrepPhase(OPTIONS);
 
-    expect(callsAtStepTime[0]).toEqual(["diff", "--name-only", "HEAD"]);
+    expect(callsAtStepTime[0]).toEqual(["diff", "--name-only", "--relative", "-z", "HEAD"]);
   });
 
   it("leaves untracked output alone — node_modules is not prep's mess to clean", async () => {
@@ -217,14 +218,15 @@ describe("runPrepPhase — restores only the dirt prep caused", () => {
     await runPrepPhase(OPTIONS);
 
     const diffArgs = argvOf(spawnMock.mock.calls, 0);
-    expect(diffArgs).toEqual(["diff", "--name-only", "HEAD"]);
+    // `--relative` so the paths suit `git restore` from a subdirectory
+    expect(diffArgs).toEqual(["diff", "--name-only", "--relative", "-z", "HEAD"]);
   });
 });
 
 describe("runPrepPhase — clean-up survives failure", () => {
-  it("still restores when a step throws partway through", async () => {
-    // The `finally` is the whole point: a step that dies after its install has
-    // already rewritten tracked files must not leave the checkout dirty.
+  it("still restores when a step throws partway through, and reports it as an issue", async () => {
+    // A step that dies after its install has already rewritten tracked files
+    // must not leave the checkout dirty, and must not take the phase down.
     gitDiffReturns("", "src/generated.js\n");
     steps[0] = fakeStep("node", {
       run: async () => {
@@ -232,8 +234,36 @@ describe("runPrepPhase — clean-up survives failure", () => {
       },
     });
 
-    await expect(runPrepPhase(OPTIONS)).rejects.toThrow("npm ci exploded");
+    const results = await runPrepPhase(OPTIONS);
+
+    expect(results[0]?.dependenciesInstalled).toBe(false);
+    expect(results[0]?.issues.join(" ")).toContain("npm ci exploded");
     expect(restoreCalls()).toHaveLength(1);
+  });
+
+  it("runs the remaining steps after one throws", async () => {
+    const python = vi.fn(async () => nodeResult());
+    steps[0] = fakeStep("node", {
+      run: async () => {
+        throw new Error("killed after 300s");
+      },
+    });
+    steps[1] = fakeStep("python", { run: python });
+
+    const results = await runPrepPhase(OPTIONS);
+
+    expect(python).toHaveBeenCalledTimes(1);
+    expect(results).toHaveLength(2);
+  });
+
+  it("neither snapshots nor restores when lifecycle scripts were suppressed", async () => {
+    // Prep cannot have rewritten a tracked file then, so every dirty path is the
+    // agent's (the install runs beside it) and a restore would discard its edits.
+    gitDiffReturns("", "src/agent-edit.ts\n");
+
+    await runPrepPhase({ ...OPTIONS, ignoreNodeScripts: true });
+
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it("warns but does not throw when the restore itself fails", async () => {
@@ -244,7 +274,7 @@ describe("runPrepPhase — clean-up survives failure", () => {
       }
       return {
         exitCode: 0,
-        stdout: spawnMock.mock.calls.length > 1 ? "src/generated.js\n" : "",
+        stdout: spawnMock.mock.calls.length > 1 ? "src/generated.js\0" : "",
         stderr: "",
       };
     });

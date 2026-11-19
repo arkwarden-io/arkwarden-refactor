@@ -829,6 +829,19 @@ async function ignoreScriptsFor(shellPermission: ShellPermission): Promise<boole
   return options?.ignoreScripts === true;
 }
 
+/** the same, for the npm lifecycle-script switch: set unless the shell is fully enabled. */
+async function ignoreNodeScriptsFor(shellPermission: ShellPermission): Promise<boolean> {
+  runPrepPhaseMock.mockClear();
+  runPrepPhaseMock.mockResolvedValue([]);
+  startInstallation({
+    payload: { shell: shellPermission },
+    toolState: {},
+    tmpdir: "/tmp",
+  } as unknown as ToolContext);
+  const options = runPrepPhaseMock.mock.calls[0]?.[0] as { ignoreNodeScripts?: boolean };
+  return options?.ignoreNodeScripts === true;
+}
+
 describe("git tool security - rejectIfLeadingDash", () => {
   it("rejects refs starting with --", () => {
     expect(() => rejectIfLeadingDash("--upload-pack=evil", "ref")).toThrow(
@@ -1060,8 +1073,17 @@ describe("dependency install - ignore-scripts logic", () => {
     expect(await ignoreScriptsFor("disabled")).toBe(true);
   });
 
-  it("ignoreScripts is false when shell is restricted (scripts run in stripped env)", async () => {
+  it("ignoreScripts is false when shell is restricted (python still installs there)", async () => {
     expect(await ignoreScriptsFor("restricted")).toBe(false);
+  });
+
+  // prep spawns outside the sandbox with the engine's uid, so an npm lifecycle
+  // script there could read the engine's environment; only an enabled shell
+  // (already unsandboxed) lets them run in prep
+  it("npm lifecycle scripts are suppressed unless the shell is enabled", async () => {
+    expect(await ignoreNodeScriptsFor("disabled")).toBe(true);
+    expect(await ignoreNodeScriptsFor("restricted")).toBe(true);
+    expect(await ignoreNodeScriptsFor("enabled")).toBe(false);
   });
 
   it("ignoreScripts is false when shell is enabled", async () => {

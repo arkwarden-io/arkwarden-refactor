@@ -10,11 +10,17 @@ export type { PrepOptions, PrepResult } from "#app/prep/types";
 // register all prep steps here
 const prepSteps: PrepDefinition[] = [installNodeDependencies, installPythonDependencies];
 
-/** tracked paths with staged or unstaged modifications. */
+/**
+ * tracked paths with staged or unstaged modifications, relative to the working
+ * directory: `git restore -- <path>` reads pathspecs from there, while plain
+ * `diff --name-only` prints them from the repository root (the run changes into
+ * `payload.cwd`, so a subdirectory run's restore failed on a pathspec error).
+ * `-z` keeps a non-ASCII path unquoted.
+ */
 async function dirtyTrackedPaths(): Promise<Set<string>> {
   const result = await spawn({
     cmd: "git",
-    args: ["diff", "--name-only", "HEAD"],
+    args: ["diff", "--name-only", "--relative", "-z", "HEAD"],
     env: process.env,
     activityTimeout: 0,
   });
@@ -23,7 +29,7 @@ async function dirtyTrackedPaths(): Promise<Set<string>> {
       `git diff --name-only HEAD failed (exit ${result.exitCode}): ${result.stderr.trim() || "(no stderr)"}`,
     );
   }
-  return new Set(result.stdout.split("\n").filter(Boolean));
+  return new Set(result.stdout.split("\0").filter(Boolean));
 }
 
 /**
@@ -31,9 +37,14 @@ async function dirtyTrackedPaths(): Promise<Set<string>> {
  * clean before agent tools run (#906: frozen installs run package lifecycle
  * scripts that rewrite tracked generated files like the msw worker, and the
  * resulting dirt makes `checkout_pr` refuse). only paths that were clean
- * before prep are restored — pre-existing dirt and files the agent touched
- * elsewhere are never clobbered. untracked files (e.g. node_modules) are
- * unaffected.
+ * before prep are restored — pre-existing dirt is never clobbered. untracked
+ * files (e.g. node_modules) are unaffected.
+ *
+ * Prep runs beside the agent, so a path the agent edited while the install ran
+ * also looks "dirtied since the snapshot". Only lifecycle scripts rewrite tracked
+ * files, and those are suppressed unless `shell: enabled`, so the restore is
+ * skipped whenever they were (see `runPrepPhase`): there is nothing of prep's to
+ * undo, and a restore could only discard the agent's own work.
  */
 async function restorePrepDirtiedFiles(preDirty: Set<string>): Promise<void> {
   const dirtied = [...(await dirtyTrackedPaths())].filter((path) => !preDirty.has(path));
@@ -65,7 +76,8 @@ export async function runPrepPhase(options: PrepOptions): Promise<PrepResult[]> 
   // prep is non-mutating by contract; snapshot so any tracked drift from
   // lifecycle scripts can be attributed to prep and restored, even when a
   // step fails partway through.
-  const preDirty = await dirtyTrackedPaths();
+  // (skipped when lifecycle scripts are suppressed: nothing can have been rewritten)
+  const preDirty = options.ignoreNodeScripts ? undefined : await dirtyTrackedPaths();
 
   try {
     for (const step of prepSteps) {
@@ -76,7 +88,19 @@ export async function runPrepPhase(options: PrepOptions): Promise<PrepResult[]> 
       }
 
       log.debug(`» running ${step.name}...`);
-      const result = await step.run(options);
+      let result: PrepResult;
+      try {
+        result = await step.run(options);
+      } catch (error) {
+        // a step that dies (a killed install, a spawn failure) is one step's
+        // problem: the others still run, and the agent is told why this one did not
+        const reason = error instanceof Error ? error.message : String(error);
+        result = {
+          language: "unknown",
+          dependenciesInstalled: false,
+          issues: [`${step.name} failed: ${reason}`],
+        };
+      }
       results.push(result);
 
       if (result.dependenciesInstalled) {
@@ -86,7 +110,7 @@ export async function runPrepPhase(options: PrepOptions): Promise<PrepResult[]> 
       }
     }
   } finally {
-    await restorePrepDirtiedFiles(preDirty);
+    if (preDirty) await restorePrepDirtiedFiles(preDirty);
   }
 
   const totalDurationMs = performance.now() - startTime;
