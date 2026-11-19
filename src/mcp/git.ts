@@ -964,6 +964,32 @@ export function isBlockedWriteArg(arg: string): boolean {
   return arg.startsWith("-o") && !arg.startsWith("--");
 }
 
+// SECURITY: arg flags that make git READ a file the caller names, outside the
+// repository. This tool's git runs outside the shell sandbox, so it can read what
+// the shell's tmpfs and the native tools' deny list hide (the agent credentials
+// directory, a module-fetch SSH key): `diff --no-index` and `grep --no-index`
+// compare or search any two paths, `blame --contents` and `commit --file` /
+// `--template` read one into the output or a commit. Matched like the others, so
+// abbreviations (`--no-ind`) are refused too.
+export const NOSHELL_BLOCKED_READ_ARGS = ["--no-index", "--contents", "--file", "--template"];
+
+/**
+ * Whether `arg` makes this subcommand read a file outside the repository: a
+ * blocked read flag, `commit` / `tag` `-F<file>` and `commit -t<file>` (short
+ * forms of `--file` / `--template`; `-F` means fixed strings to `grep` and `log`,
+ * so it is only refused where it names a file), or, for `apply`, a patch path that
+ * is absolute or climbs out with `..`.
+ */
+export function readsOutsideRepo(command: string, arg: string): boolean {
+  if (NOSHELL_BLOCKED_READ_ARGS.some((flag) => matchesLongFlag(arg, flag))) return true;
+  if ((command === "commit" || command === "tag") && /^-F/.test(arg)) return true;
+  if (command === "commit" && /^-t/.test(arg)) return true;
+  if (command === "apply" && !arg.startsWith("-")) {
+    return arg.startsWith("/") || /^[A-Za-z]:[\\/]/.test(arg) || arg.split(/[\\/]/).includes("..");
+  }
+  return false;
+}
+
 const COLLAPSE_THRESHOLD = 200;
 
 /** above this, the full body is spilled to a tmp file and only a short head
@@ -1255,6 +1281,12 @@ export function GitTool(ctx: GitToolContext) {
           if (isBlockedWriteArg(arg)) {
             throw new Error(
               `Blocked: '${arg}' makes git write an arbitrary file, bypassing write protections, and is not allowed.`,
+            );
+          }
+          // and the ones that read a file outside the repository
+          if (readsOutsideRepo(command, arg)) {
+            throw new Error(
+              `Blocked: '${arg}' makes git read a file outside the repository, which this tool's git (outside the sandbox) must not, and is not allowed.`,
             );
           }
         }

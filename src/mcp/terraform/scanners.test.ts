@@ -8,6 +8,7 @@ import {
   checkovSkipPaths,
   computeRegressions,
   computeRemediationVerdict,
+  mergeVariableRuns,
   parseCheckovOutput,
   parseFmtOutput,
   parseRequiredProviders,
@@ -1082,5 +1083,50 @@ describe("withVariableRunGap", () => {
   it("names the first few files and counts the rest", () => {
     const marked = withVariableRunGap(outcome, ["a.tfvars", "b.tfvars", "c.tfvars", "d.tfvars"]);
     expect(marked.partial?.[0]?.reason).toContain("(a.tfvars; b.tfvars; c.tfvars (and 1 more))");
+  });
+});
+
+describe("mergeVariableRuns", () => {
+  const finding = (file: string) =>
+    concern("trivy", "AVD-AWS-0001", file, 1, "high");
+  function concern(
+    source: "trivy",
+    rule: string,
+    file: string,
+    line: number,
+    severity: "high",
+  ): Concern {
+    return {
+      id: concernId(source, rule, file, line),
+      source,
+      rule_id: rule,
+      severity,
+      category: "security",
+      evidence: "open",
+      location: { file, line },
+      remediation_hint: null,
+    } as Concern;
+  }
+
+  it("runs the variable-file runs together but attributes by input order, not finish order", async () => {
+    const shared = finding("env/main.tf");
+    const runs = [
+      { tfVars: ["slow.tfvars"], keep: ["env"] },
+      { tfVars: ["fast.tfvars"], keep: ["env"] },
+    ];
+    let running = 0;
+    let peak = 0;
+    const merged = await mergeVariableRuns([], runs, async (run) => {
+      running++;
+      peak = Math.max(peak, running);
+      // the first run finishes LAST
+      await new Promise((resolve) => setTimeout(resolve, run.tfVars[0] === "slow.tfvars" ? 30 : 1));
+      running--;
+      return [shared];
+    });
+
+    expect(peak).toBe(2);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.evidence).toContain("slow.tfvars");
   });
 });

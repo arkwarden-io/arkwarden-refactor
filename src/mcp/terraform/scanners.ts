@@ -1114,8 +1114,8 @@ async function scanTrivy(
   const [whole, ...perRoot] = plan;
   const outcome = await runTrivy(trivyArgs(whole as TrivyRun));
   if (!outcome.ran) return outcome;
-  // one at a time: each run is a few seconds, and the runs of the base and the
-  // head of a review already overlap
+  // a few at a time (see mergeVariableRuns): each run is a few seconds, and the
+  // base and head of a review overlap on top of that
   const failedRuns: string[] = [];
   const merged = mergeVariableRuns(outcome.concerns, perRoot, async (run) => {
     const r = await runTrivy(trivyArgs(run));
@@ -1203,20 +1203,29 @@ export function trivyArgs(run: TrivyRun): string[] {
   return args;
 }
 
+/** how many per-variable-file scanner runs go at once. */
+const VARIABLE_RUN_CONCURRENCY = 3;
+
 /**
  * Add each variable-file run's findings to the plain run's: only those in the
  * run's root closure, and only those the plain run lacks, each noting the
  * variable files that produce it.
  */
-async function mergeVariableRuns<R extends { tfVars: string[]; keep?: string[] }>(
+export async function mergeVariableRuns<R extends { tfVars: string[]; keep?: string[] }>(
   plain: Concern[],
   runs: readonly R[],
   scan: (run: R) => Promise<Concern[]>,
 ): Promise<Concern[]> {
   const out = [...plain];
   const seen = new Set(plain.map((c) => c.id));
-  for (const run of runs) {
-    for (const c of await scan(run)) {
+  // The runs are independent subprocesses, so a few go at once (a repository with
+  // `envs/{dev,stage,prod}.tfvars` pays roots × files runs, each a few seconds of
+  // start-up). The merge below still walks them in input order, so which
+  // variable file a finding is attributed to does not depend on which run
+  // finished first.
+  const scanned = await mapWithConcurrency(runs, VARIABLE_RUN_CONCURRENCY, scan);
+  for (const [i, run] of runs.entries()) {
+    for (const c of scanned[i] ?? []) {
       const dir = posix.dirname(c.location.file);
       if (seen.has(c.id) || !run.keep?.some((k) => (k || ".") === dir)) continue;
       seen.add(c.id);

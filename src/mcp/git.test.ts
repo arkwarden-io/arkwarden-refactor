@@ -14,6 +14,7 @@ import {
   normalizeGitCall,
   PushBranchTool,
   PushTagsTool,
+  readsOutsideRepo,
   rejectIfLeadingDash,
   rejectSpecialRef,
   validateTagName,
@@ -1603,6 +1604,31 @@ describe("git tool command-line form keeps the subcommand and flag blocks", () =
     await refused({ command: 'git diff --out"put"=/tmp/x' }, "write an arbitrary file");
     await refused({ command: "git diff '-o/tmp/x'" }, "write an arbitrary file");
     expect(mocks.$).not.toHaveBeenCalled();
+  });
+
+  it("refuses the flags that make git read a file outside the repository", async () => {
+    const reads = "read a file outside the repository";
+    await refused({ command: "git diff --no-index /etc/passwd /dev/null" }, reads);
+    await refused({ command: "git grep --no-index secret /home/runner" }, reads);
+    await refused({ command: "git diff --no-ind /a /b" }, reads);
+    await refused({ command: "git blame --contents=/tmp/x main.tf" }, reads);
+    await refused({ command: "git commit --file=/tmp/msg" }, reads);
+    await refused({ command: "git commit -F /tmp/msg" }, reads);
+    await refused({ command: "git tag -F /tmp/msg v1" }, reads);
+    await refused({ command: "git commit --template=/tmp/t" }, reads);
+    await refused({ command: "git apply /tmp/x.patch" }, reads);
+    await refused({ command: "git apply ../../x.patch" }, reads);
+    expect(mocks.$).not.toHaveBeenCalled();
+  });
+
+  it("does not refuse the same letters where they mean something else", () => {
+    // `-F` is fixed-strings to grep and log; a patch inside the repo is fine
+    expect(readsOutsideRepo("grep", "-F")).toBe(false);
+    expect(readsOutsideRepo("log", "-F")).toBe(false);
+    expect(readsOutsideRepo("apply", "fixes/x.patch")).toBe(false);
+    expect(readsOutsideRepo("log", "--format=%H")).toBe(false);
+    expect(readsOutsideRepo("diff", "--cached")).toBe(false);
+    expect(readsOutsideRepo("commit", "--message=fix: x")).toBe(false);
   });
 
   it("runs a quoted commit message as one argument", async () => {
