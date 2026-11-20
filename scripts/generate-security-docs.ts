@@ -216,7 +216,7 @@ export function renderSecurityModelDoc(): string {
     "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
     "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
     "provider plugins, which is code execution, so they are **not run**, and every surface that would",
-    "report them says \"not run\" rather than a pass.",
+    'report them says "not run" rather than a pass.',
   );
   lines.push("");
   lines.push(
@@ -237,7 +237,7 @@ export function renderSecurityModelDoc(): string {
     "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
     "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
     "provider plugins, which is code execution, so they are **not run**, and every surface that would",
-    "report them says \"not run\" rather than a pass.",
+    'report them says "not run" rather than a pass.',
   );
   lines.push("");
   lines.push(
@@ -251,7 +251,7 @@ export function renderSecurityModelDoc(): string {
     "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
     "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
     "provider plugins, which is code execution, so they are **not run**, and every surface that would",
-    "report them says \"not run\" rather than a pass.",
+    'report them says "not run" rather than a pass.',
   );
   lines.push("");
   lines.push(
@@ -265,7 +265,7 @@ export function renderSecurityModelDoc(): string {
     "On a pull request **from a fork** (or a comment from someone who is not a collaborator) the checked-out",
     "Terraform is read by the static scanners only. `terraform init`, `validate` and `plan` load the tree's",
     "provider plugins, which is code execution, so they are **not run**, and every surface that would",
-    "report them says \"not run\" rather than a pass.",
+    'report them says "not run" rather than a pass.',
   );
   lines.push("");
   lines.push(

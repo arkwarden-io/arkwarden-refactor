@@ -96,7 +96,9 @@ describe("a scanner that ran but could not read part of the tree", () => {
       status: 2,
       stdout: JSON.stringify({
         issues: [],
-        errors: [{ message: 'Plugin "aws" not found. Did you run "tflint --init"?', severity: "error" }],
+        errors: [
+          { message: 'Plugin "aws" not found. Did you run "tflint --init"?', severity: "error" },
+        ],
       }),
       stderr: "",
       missing: false,
@@ -131,7 +133,10 @@ describe("a scanner that ran but could not read part of the tree", () => {
     });
     scans.set("checkov", {
       status: 0,
-      stdout: JSON.stringify({ check_type: "terraform", results: { failed_checks: [], parsing_errors: [] } }),
+      stdout: JSON.stringify({
+        check_type: "terraform",
+        results: { failed_checks: [], parsing_errors: [] },
+      }),
       stderr: "",
       missing: false,
     });

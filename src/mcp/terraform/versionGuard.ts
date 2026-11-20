@@ -249,7 +249,9 @@ export function findConstraintChanges(
       source: a.source ?? b?.source ?? null,
       before: b?.version ?? null,
       after: a.version,
-      verdict: b ? classifyConstraintChange(b.version, a.version) : classifyNewConstraint(a.version),
+      verdict: b
+        ? classifyConstraintChange(b.version, a.version)
+        : classifyNewConstraint(a.version),
     });
   }
 
@@ -264,7 +266,9 @@ export function findConstraintChanges(
       source: a.source,
       before: b?.version ?? null,
       after: a.version,
-      verdict: b ? classifyConstraintChange(b.version, a.version) : classifyNewConstraint(a.version),
+      verdict: b
+        ? classifyConstraintChange(b.version, a.version)
+        : classifyNewConstraint(a.version),
     });
   }
 

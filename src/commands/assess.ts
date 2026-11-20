@@ -40,9 +40,8 @@ import {
 import { buildLocalContext } from "#app/mcp/localServer";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { writeBaseline } from "#app/mcp/terraform/baseline";
-import type { Severity } from "#app/mcp/terraform/types";
+import type { ScannerOutcome, Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
-import type { ScannerOutcome } from "#app/mcp/terraform/types";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;

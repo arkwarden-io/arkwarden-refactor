@@ -826,11 +826,19 @@ describe("CreatePullRequestReviewTool", () => {
     const ctx = makeCtx({
       toolState: snapshotState(),
       octokit: {
-        rest: { pulls: { createReview, get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }) } },
+        rest: {
+          pulls: {
+            createReview,
+            get: vi.fn().mockResolvedValue({ data: { head: { sha: "sha1" } } }),
+          },
+        },
       },
     });
 
-    const result = await runTool(CreatePullRequestReviewTool(ctx), { pull_number: 5, approved: true });
+    const result = await runTool(CreatePullRequestReviewTool(ctx), {
+      pull_number: 5,
+      approved: true,
+    });
 
     expect(result).toMatchObject({ success: true, reviewId: 72 });
     expect(createReview).toHaveBeenCalledWith(expect.objectContaining({ event: "APPROVE" }));

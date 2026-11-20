@@ -38,8 +38,8 @@ vi.mock("#app/mcp/shared", async (importOriginal) => {
 import { TerraformAssessTool } from "#app/mcp/assess";
 import type { ToolContext } from "#app/mcp/server";
 import { clearScannerCache } from "#app/mcp/terraform/scannerCache";
-import { TerraformEmitSarifTool, TerraformVerifyRemediationTool } from "#app/mcp/terraform/tools";
 import { resetTerraformCliCache } from "#app/mcp/terraform/subprocess";
+import { TerraformEmitSarifTool, TerraformVerifyRemediationTool } from "#app/mcp/terraform/tools";
 import { parseToolSelection } from "#app/utils/prompt/toolSelection";
 
 const TRIVY_CLEAN = JSON.stringify({ Results: [] });
@@ -118,7 +118,10 @@ describe("scanner cache wiring", () => {
   it("re-scans once the tree changes — the cache is content-keyed, not per-dir", async () => {
     const cwd = tmp();
     await run(TerraformAssessTool(ctxFor(cwd)));
-    writeFileSync(join(cwd, "main.tf"), 'resource "aws_s3_bucket" "b" {\n  acl = "public-read"\n}\n');
+    writeFileSync(
+      join(cwd, "main.tf"),
+      'resource "aws_s3_bucket" "b" {\n  acl = "public-read"\n}\n',
+    );
     await run(TerraformAssessTool(ctxFor(cwd)));
     expect(scans.trivy).toBe(2);
   });

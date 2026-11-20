@@ -382,7 +382,9 @@ describe("finalizeSuccessRun — findings outputs", () => {
   it("emits inconclusive, not pass, when the scan could not look at everything", async () => {
     // A scanner that never ran found nothing because it never looked.
     await finalizeSuccessRun(
-      finalizeInput(scanned([], { gateCoverage: { gaps: ["trivy did not run: trivy not installed"] } })),
+      finalizeInput(
+        scanned([], { gateCoverage: { gaps: ["trivy did not run: trivy not installed"] } }),
+      ),
     );
     expect(outputValue("findings-count")).toBe("0");
     expect(outputValue("findings-gate")).toBe("inconclusive");

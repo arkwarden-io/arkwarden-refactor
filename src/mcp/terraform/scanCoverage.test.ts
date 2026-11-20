@@ -27,7 +27,10 @@ describe("coverageGaps", () => {
   });
 
   it("names a root whose init failed", () => {
-    const gaps = coverageGaps([ran("terraform-validate")], [{ root: "infra/app", error: "no releases" }]);
+    const gaps = coverageGaps(
+      [ran("terraform-validate")],
+      [{ root: "infra/app", error: "no releases" }],
+    );
     expect(gaps).toHaveLength(1);
     expect(gaps[0]).toContain("infra/app");
   });
@@ -53,7 +56,11 @@ describe("a scanner that could not read part of the tree", () => {
 
 describe("unverifiableSources", () => {
   it("maps a scanner that did not run, and a validate that was partial, to a reason", () => {
-    const map = unverifiableSources([notRun("trivy"), ran("terraform-validate", { unvalidated: 1 }), ran("checkov")]);
+    const map = unverifiableSources([
+      notRun("trivy"),
+      ran("terraform-validate", { unvalidated: 1 }),
+      ran("checkov"),
+    ]);
     expect([...map.keys()].sort()).toEqual(["terraform-validate", "trivy"]);
     expect(map.get("trivy")).toBe("boom");
   });
@@ -66,6 +73,8 @@ describe("unverifiableSources", () => {
 
 describe("ranSet", () => {
   it("is order independent and ignores scanners that did not run", () => {
-    expect(ranSet([ran("trivy"), notRun("checkov"), ran("tflint")])).toBe(ranSet([ran("tflint"), ran("trivy")]));
+    expect(ranSet([ran("trivy"), notRun("checkov"), ran("tflint")])).toBe(
+      ranSet([ran("tflint"), ran("trivy")]),
+    );
   });
 });

@@ -1087,8 +1087,7 @@ describe("withVariableRunGap", () => {
 });
 
 describe("mergeVariableRuns", () => {
-  const finding = (file: string) =>
-    concern("trivy", "AVD-AWS-0001", file, 1, "high");
+  const finding = (file: string) => concern("trivy", "AVD-AWS-0001", file, 1, "high");
   function concern(
     source: "trivy",
     rule: string,

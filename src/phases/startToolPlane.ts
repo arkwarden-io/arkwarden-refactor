@@ -17,12 +17,12 @@ import { persistLearnings, seedLearningsFile } from "#app/utils/cloud/learnings"
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import { saveRunTerminalState } from "#app/utils/cloud/runTerminalStatus";
 import { type ResolvedPayload, resolveOutputSchema } from "#app/utils/config/payload";
+import { expandOrgSources, githubOrgModuleDeps } from "#app/utils/github/orgModules";
 import {
   fetchPreviousSnapshot,
   persistSummary,
   seedSummaryFile,
 } from "#app/utils/github/prSummary";
-import { expandOrgSources, githubOrgModuleDeps } from "#app/utils/github/orgModules";
 import { getGitHubInstallationToken, type TokenRef } from "#app/utils/github/token";
 import { type ResolvedInstructions, resolveInstructions } from "#app/utils/prompt/instructions";
 import {

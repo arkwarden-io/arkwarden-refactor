@@ -13,10 +13,7 @@ import { runApplyCommand } from "#app/phases/applySuggestions";
 import { prepareRuntime } from "#app/phases/prepareRuntime";
 import { resolveFixedFindingThreads } from "#app/phases/resolveFixedThreads";
 import { resolveModelAndAuth } from "#app/phases/resolveModelAndAuth";
-import {
-  findReviewOfHead,
-  runReviewWithoutAgent,
-} from "#app/phases/reviewEntry";
+import { findReviewOfHead, runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import { type RunTeardownHandles, runAgentWithWatchdogs } from "#app/phases/runAgentWithWatchdogs";
 import { armToolPlane, buildToolContext } from "#app/phases/startToolPlane";
 import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/agent/vertex";

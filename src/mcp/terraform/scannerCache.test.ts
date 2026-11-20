@@ -83,7 +83,14 @@ describe("runScannersCached — what is kept", () => {
     writeFileSync(join(d, "main.tf"), 'resource "x" "y" {}\n');
     runScannersMock.mockReset();
     runScannersMock
-      .mockResolvedValueOnce([{ source: "trivy", ran: false, skipped_reason: "trivy exited 124 without a report: timed out", concerns: [] }] as never)
+      .mockResolvedValueOnce([
+        {
+          source: "trivy",
+          ran: false,
+          skipped_reason: "trivy exited 124 without a report: timed out",
+          concerns: [],
+        },
+      ] as never)
       .mockResolvedValueOnce([ran("trivy")] as never);
 
     const first = await runScannersCached(d);

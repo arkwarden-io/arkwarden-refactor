@@ -10,10 +10,10 @@ import { agents } from "#app/agents/index";
 import type { Agent, AgentResult, AgentRunContext } from "#app/agents/shared";
 import { main } from "#app/main";
 import { reportProgress } from "#app/mcp/comment";
-import { captureGateScan } from "#app/mcp/terraform/gateScan";
-import { runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import { startInstallation } from "#app/mcp/dependencies";
 import { startMcpHttpServer, type ToolContext } from "#app/mcp/server";
+import { captureGateScan } from "#app/mcp/terraform/gateScan";
+import { runReviewWithoutAgent } from "#app/phases/reviewEntry";
 import type { ToolState } from "#app/toolState";
 import { INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
 import { captureModelAuthority, resolveRunModel } from "#app/utils/agent/modelResolver";
@@ -41,10 +41,10 @@ import {
   persistSummary,
   seedSummaryFile,
 } from "#app/utils/github/prSummary";
+import { resolveTokens } from "#app/utils/github/token";
 import { normalizeEnv } from "#app/utils/normalizeEnv";
 import { createTodoTracker, type TodoTracker } from "#app/utils/prompt/todoTracking";
 import { executeLifecycleHook, pinTrustedGit } from "#app/utils/run/lifecycle";
-import { resolveTokens } from "#app/utils/github/token";
 import { handleAgentResult } from "#app/utils/run/run";
 import { renderRunError } from "#app/utils/run/runErrorRenderer";
 import {

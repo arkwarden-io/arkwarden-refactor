@@ -76,9 +76,7 @@ export function executesTree(args: readonly string[]): boolean {
  * tool result or the summary sees the same words and cannot take absence for success.
  */
 export function notRunReason(what: string, why = untrustedReason): string {
-  return (
-    `not run: ${what} executes provider plugins from the checked-out code, which is untrusted (${
-      why ?? "unknown origin"
-    }). Only static scanners ran; this is neither a pass nor a failure.`
-  );
+  return `not run: ${what} executes provider plugins from the checked-out code, which is untrusted (${
+    why ?? "unknown origin"
+  }). Only static scanners ran; this is neither a pass nor a failure.`;
 }

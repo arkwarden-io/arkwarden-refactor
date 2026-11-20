@@ -6,6 +6,7 @@ import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/basel
 import { annotateConcerns } from "#app/mcp/terraform/concernResult";
 import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
+import { coverageGaps, ranSet } from "#app/mcp/terraform/scanCoverage";
 import {
   computeScanDelta,
   declaredAddresses,
@@ -15,7 +16,6 @@ import {
   parseMovedBlocks,
 } from "#app/mcp/terraform/scanDelta";
 import { runScannersCached } from "#app/mcp/terraform/scannerCache";
-import { coverageGaps, ranSet } from "#app/mcp/terraform/scanCoverage";
 import { changedTerraformFiles, initFailures } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { scanAddedSecrets } from "#app/mcp/terraform/secretScan";
@@ -25,8 +25,8 @@ import { scopeFor, treeLayout } from "#app/mcp/terraform/treeLayout";
 import {
   type Concern,
   isReviewedTerraformFile,
-  SEVERITY_RANK,
   type ScannerOutcome,
+  SEVERITY_RANK,
   type Severity,
 } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";

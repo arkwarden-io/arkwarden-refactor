@@ -21,17 +21,16 @@
  * - run: `pnpm run sign:sbom` (after `pnpm run sbom`) → infraweaver.cdx.json.sig(.json)
  * - core signing is covered offline in `test/sign-sbom.test.ts`.
  */
-import { writeFileSync } from "node:fs";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   loadSigningKey,
-  signBytes,
   SIGNING_KEY_ENV,
   type SignatureMetadata,
-  signatureMetadata,
   type SigningKey,
+  signatureMetadata,
+  signBytes,
 } from "#app/mcp/terraform/signing";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));

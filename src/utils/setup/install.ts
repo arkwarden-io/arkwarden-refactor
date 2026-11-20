@@ -1,13 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-} from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { errorMessage } from "@infraweaver-io/core/errors";
@@ -333,7 +326,11 @@ async function installPlatformPackages(params: {
           { signal: AbortSignal.timeout(INSTALL_FETCH_TIMEOUT_MS) },
         );
         if (!response.ok) throw new Error(`manifest for ${name}@${version}: ${response.status}`);
-        return { name, version, manifest: (await response.json()) as PlatformManifest & { dist?: NpmDist } };
+        return {
+          name,
+          version,
+          manifest: (await response.json()) as PlatformManifest & { dist?: NpmDist },
+        };
       }),
     );
 
@@ -359,7 +356,9 @@ async function installPlatformPackages(params: {
         "--strip-components=1",
       ]);
       if (extract.status !== 0) {
-        throw new Error(`extracting ${name}: ${extract.stderr || extract.stdout || "unknown error"}`);
+        throw new Error(
+          `extracting ${name}: ${extract.stderr || extract.stdout || "unknown error"}`,
+        );
       }
       log.debug(`» placed ${name}@${version}`);
     }

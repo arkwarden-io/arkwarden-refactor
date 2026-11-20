@@ -180,13 +180,20 @@ describe("captureGateScan — what the scan could not look at", () => {
     await captureGateScan(
       ctx,
       outcomesOf([
-        { source: "trivy", ran: false, skipped_reason: "trivy exited 1 without a report", concerns: [] },
+        {
+          source: "trivy",
+          ran: false,
+          skipped_reason: "trivy exited 1 without a report",
+          concerns: [],
+        },
         { source: "checkov", ran: true, concerns: [] },
       ]),
     );
     const session = scanSessionOf(ctx.toolState as ToolState);
     expect(session.gateConcerns).toEqual([]);
-    expect(session.gateCoverage?.gaps).toEqual(["trivy did not run: trivy exited 1 without a report"]);
+    expect(session.gateCoverage?.gaps).toEqual([
+      "trivy did not run: trivy exited 1 without a report",
+    ]);
   });
 
   it("does not count a scanner the run turned off as a gap", async () => {
@@ -334,7 +341,9 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
         runScannersCached: async (dir, opts) => {
           const isBase = dir.includes("scan-delta-base-");
           if (isBase ? baseRan : headRan) return inner.runScannersCached(dir, opts);
-          return [{ source: "trivy" as const, ran: false, skipped_reason: "timed out", concerns: [] }];
+          return [
+            { source: "trivy" as const, ran: false, skipped_reason: "timed out", concerns: [] },
+          ];
         },
       };
       await captureGateScan(ctx, uneven, { baseSha, headSha });

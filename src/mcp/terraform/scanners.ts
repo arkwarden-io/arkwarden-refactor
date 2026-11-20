@@ -1,8 +1,8 @@
 import {
   accessSync,
   chmodSync,
-  constants as fsConstants,
   existsSync,
+  constants as fsConstants,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -47,7 +47,6 @@ import { parseScannerJson } from "#app/mcp/terraform/scannerJson";
 import { egressIsolationOf, scannerSpawn } from "#app/mcp/terraform/scannerNetns";
 import { type RunResult, run, runAsync, runTfAsync } from "#app/mcp/terraform/subprocess";
 import { assertToolchainIntegrity } from "#app/mcp/terraform/toolchainIntegrity";
-import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import {
   isWithin,
   type RootLayout,
@@ -56,6 +55,7 @@ import {
   treeLayout,
   type VarFileMapping,
 } from "#app/mcp/terraform/treeLayout";
+import { notRunReason, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import {
   buildConcern,
   type Concern,
@@ -402,7 +402,10 @@ async function validateRoots(roots: ResolvedRoot[]): Promise<ScannerOutcome> {
     if (r.status !== 0 && r.stdout.trim() === "") {
       const why = r.stderr.trim().split(/\r?\n/).at(-1)?.trim().slice(0, 200) || "no output";
       return {
-        ...skipped("terraform-validate", `terraform validate exited ${r.status} without a report: ${why}`),
+        ...skipped(
+          "terraform-validate",
+          `terraform validate exited ${r.status} without a report: ${why}`,
+        ),
         unvalidated: 1,
       };
     }
@@ -889,8 +892,7 @@ function tflintOutcome(r: RunResult, cwd: string, egress: unknown): ScannerOutco
 
 const TFLINT_SCAN_ARGS = ["--format", "json", "--recursive"];
 
-const UNTRUSTED_TFLINT_CONFIG =
-  "# engine-owned: the checked-out tree's .tflint.hcl is not read\n";
+const UNTRUSTED_TFLINT_CONFIG = "# engine-owned: the checked-out tree's .tflint.hcl is not read\n";
 
 export interface UntrustedTflintSetup extends Disposable {
   config: string;
@@ -1010,7 +1012,9 @@ export async function scanTflint(
   const r = await runAsync(scan.cmd, scan.args, cwd, env);
   // and nothing may have changed while tflint ran, or what it loaded is unknown
   if (setup && !setup.intact()) {
-    log.info("» tflint result discarded: its engine-owned config or plugin dir changed during the scan");
+    log.info(
+      "» tflint result discarded: its engine-owned config or plugin dir changed during the scan",
+    );
     return skipped(
       "tflint",
       "not run: tflint's engine-owned config or plugin dir changed during the scan, so its result was discarded; this is neither a pass nor a failure.",
@@ -1136,7 +1140,10 @@ async function scanTrivy(
  * read when part of what it should have checked was not. It is reported under
  * the scanner-read-errors check, so the gate counts it as a coverage gap.
  */
-export function withVariableRunGap(outcome: ScannerOutcome, failed: readonly string[]): ScannerOutcome {
+export function withVariableRunGap(
+  outcome: ScannerOutcome,
+  failed: readonly string[],
+): ScannerOutcome {
   if (failed.length === 0) return outcome;
   const shown = failed.slice(0, 3).join("; ");
   const more = failed.length > 3 ? ` (and ${failed.length - 3} more)` : "";

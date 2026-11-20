@@ -21,8 +21,8 @@
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { performance } from "node:perf_hooks";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 import { writeSyntheticTree } from "#app/mcp/terraform/__fixtures__/syntheticTree";
 import { clearHclParseCache, hclParseStats, resetHclParseStats } from "#app/mcp/terraform/hcl";

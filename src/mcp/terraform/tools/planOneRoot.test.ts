@@ -28,7 +28,8 @@ describe("planOneRoot — one plan, rendered, not three", () => {
   it("renders the PR text from the saved plan instead of running a third plan", async () => {
     runTfAsyncMock.mockImplementation(async (args: string[]) => {
       if (args[0] === "plan") return ok(CHANGES);
-      if (args[0] === "show" && args.includes("-no-color")) return ok("  # aws_s3_bucket.b will be created\n");
+      if (args[0] === "show" && args.includes("-no-color"))
+        return ok("  # aws_s3_bucket.b will be created\n");
       return ok("{}");
     });
 

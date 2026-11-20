@@ -133,11 +133,7 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
           reflectionOutputPending = false;
         }
         const learningsPath = ctx.toolState.learningsFilePath;
-        if (
-          !reflectionDelivered &&
-          learningsPath &&
-          shouldRunReflection(effectiveMode(ctx))
-        ) {
+        if (!reflectionDelivered && learningsPath && shouldRunReflection(effectiveMode(ctx))) {
           const reason = buildLearningsReflectionPrompt(learningsPath);
           log.info("» gate-server: delivering reflection nudge");
           send(JSON.stringify({ block: true, reason }), () => {

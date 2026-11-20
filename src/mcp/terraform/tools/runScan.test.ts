@@ -192,7 +192,11 @@ describe("runScan (injected scanners)", () => {
     });
 
     it("max_concerns 0 returns all of them, with no paging block", async () => {
-      const result = await runScan(makeCtx(makeDir({ "main.tf": TF })), { max_concerns: 0 }, scanners);
+      const result = await runScan(
+        makeCtx(makeDir({ "main.tf": TF })),
+        { max_concerns: 0 },
+        scanners,
+      );
 
       expect(result.concerns).toHaveLength(250);
       expect(result.concerns_paging).toBeUndefined();
@@ -513,7 +517,9 @@ describe("runVerifyRemediation: a finding is not resolved when its scanner did n
   });
 
   it("reports it unverifiable, not resolved, when trivy did not run on the re-scan", async () => {
-    const { before, result } = await verifyWith([skipped("trivy", "trivy exited 1 without a report")]);
+    const { before, result } = await verifyWith([
+      skipped("trivy", "trivy exited 1 without a report"),
+    ]);
     expect(result).toMatchObject({
       verified: false,
       resolved: [],

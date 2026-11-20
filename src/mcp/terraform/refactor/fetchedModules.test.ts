@@ -66,7 +66,11 @@ describe("readFetchedGitModules", () => {
     const cwd = makeTree({
       ".terraform/modules/modules.json": manifest([
         { Key: "s3", Source: GIT_SOURCE, Dir: ".terraform/modules/s3" },
-        { Key: "s3.nested", Source: "./modules/nested", Dir: ".terraform/modules/s3/modules/nested" },
+        {
+          Key: "s3.nested",
+          Source: "./modules/nested",
+          Dir: ".terraform/modules/s3/modules/nested",
+        },
       ]),
       ".terraform/modules/s3/main.tf": `module "nested" { source = "./modules/nested" }`,
       ".terraform/modules/s3/modules/nested/main.tf": `resource "aws_kms_key" "this" {}`,

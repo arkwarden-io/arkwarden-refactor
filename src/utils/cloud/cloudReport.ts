@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import * as core from "@actions/core";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { parseRetryAfter, retry } from "@infraweaver-io/core/retry";
+import type { ReviewBlock } from "@infraweaver-io/report-contract/contract";
 import type {
   Posture as CloudPosture,
   EquivalenceVerdict as RefactorVerdict,
 } from "@infraweaver-io/report-contract/enums";
 import { RUN_MODES as WIRE_RUN_MODES } from "@infraweaver-io/report-contract/enums";
 import { capWire, WIRE_LIMITS } from "@infraweaver-io/report-contract/limits";
-import type { ReviewBlock } from "@infraweaver-io/report-contract/contract";
 import { derivePosture as scorePosture } from "@infraweaver-io/report-contract/posture";
 import { PRODUCT_NAME } from "#app/brand";
 import { ENGINE_CROSSWALK_VERSION, packControlsForConcern } from "#app/mcp/crosswalk";

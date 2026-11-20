@@ -16,10 +16,9 @@ import {
 type Refusal = { host: string; message: string } | null;
 
 /** the embedded check, evaluated the way the gate scripts evaluate it. */
-const webFetchRefusal = new Function(`${WEB_FETCH_GATE_HELPERS_SOURCE}\nreturn webFetchRefusal;`)() as (
-  url: unknown,
-  hosts: readonly string[],
-) => Refusal;
+const webFetchRefusal = new Function(
+  `${WEB_FETCH_GATE_HELPERS_SOURCE}\nreturn webFetchRefusal;`,
+)() as (url: unknown, hosts: readonly string[]) => Refusal;
 
 describe("resolveWebFetchAllow", () => {
   it("is the defaults when nothing is added", () => {
@@ -58,7 +57,9 @@ describe("the embedded web fetch check", () => {
   const hosts = [...DEFAULT_WEB_FETCH_HOSTS, "*.mirror.example.com"];
 
   it("allows a documentation host, whatever the path and query", () => {
-    expect(webFetchRefusal("https://registry.terraform.io/providers/hashicorp/aws/latest", hosts)).toBeNull();
+    expect(
+      webFetchRefusal("https://registry.terraform.io/providers/hashicorp/aws/latest", hosts),
+    ).toBeNull();
     expect(webFetchRefusal("http://DOCS.AWS.AMAZON.COM./x?y=1", hosts)).toBeNull();
   });
 
@@ -86,7 +87,13 @@ describe("the embedded web fetch check", () => {
   });
 
   it("refuses a URL it cannot read, or one that is not http(s)", () => {
-    for (const url of ["", undefined, "not a url", "file:///etc/passwd", "ftp://registry.terraform.io/"]) {
+    for (const url of [
+      "",
+      undefined,
+      "not a url",
+      "file:///etc/passwd",
+      "ftp://registry.terraform.io/",
+    ]) {
       expect(webFetchRefusal(url, hosts), String(url)).not.toBeNull();
     }
   });
@@ -171,7 +178,10 @@ describe("the opencode plugin", () => {
   it("allows webfetch to an allowed host and refuses the rest", async () => {
     const onToolCall = await load();
     await expect(
-      onToolCall({ tool: "webfetch", sessionID: "s" }, { args: { url: "https://registry.opentofu.org/x" } }),
+      onToolCall(
+        { tool: "webfetch", sessionID: "s" },
+        { args: { url: "https://registry.opentofu.org/x" } },
+      ),
     ).resolves.toBeUndefined();
     await expect(
       onToolCall({ tool: "webfetch", sessionID: "s" }, { args: { url: "https://x.example/?d=1" } }),

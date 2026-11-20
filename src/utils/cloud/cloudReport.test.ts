@@ -489,7 +489,9 @@ describe("buildReportBody — orphan native skips (SKIP-1)", () => {
     const body = buildReportBody(
       toolState({
         lastScanConcerns: [concern()],
-        orphanNativeSkips: [{ ...skip, reason: "x".repeat(5000), file: `${"d/".repeat(1000)}main.tf` }],
+        orphanNativeSkips: [
+          { ...skip, reason: "x".repeat(5000), file: `${"d/".repeat(1000)}main.tf` },
+        ],
       }),
     );
     const [wire] = body.orphan_native_skips ?? [];

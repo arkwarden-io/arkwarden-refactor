@@ -211,7 +211,8 @@ export async function runScannersCached(
   return out;
 }
 
-const FAILED_RUN = /exited \d+|without a report|could not parse|timed out|timeout|did not run|failed|killed|discarded/i;
+const FAILED_RUN =
+  /exited \d+|without a report|could not parse|timed out|timeout|did not run|failed|killed|discarded/i;
 
 /** whether an outcome is a scanner that tried and did not get a result. */
 function failedToRun(outcome: ScannerOutcome): boolean {

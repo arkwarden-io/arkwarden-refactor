@@ -30,10 +30,7 @@
  */
 
 import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
-import {
-  DEFAULT_WEB_FETCH_HOSTS,
-  WEB_FETCH_GATE_HELPERS_SOURCE,
-} from "#app/agents/webFetchPolicy";
+import { DEFAULT_WEB_FETCH_HOSTS, WEB_FETCH_GATE_HELPERS_SOURCE } from "#app/agents/webFetchPolicy";
 import { PRODUCT_NAME } from "#app/brand";
 
 /**

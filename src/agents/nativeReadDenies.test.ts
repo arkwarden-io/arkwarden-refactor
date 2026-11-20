@@ -44,9 +44,7 @@ describe("runnerDenyPaths", () => {
 
   it("covers the real home's .config and the runner install", () => {
     const { dirs } = runnerDenyPaths(RUNNER_ENV, "/tmp/x");
-    expect(dirs).toEqual(
-      expect.arrayContaining(["/home/runner/.config", "/home/runner/runners"]),
-    );
+    expect(dirs).toEqual(expect.arrayContaining(["/home/runner/.config", "/home/runner/runners"]));
   });
 
   it("ignores unset and relative values rather than emitting a rule for the cwd", () => {

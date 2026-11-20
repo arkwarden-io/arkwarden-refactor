@@ -212,9 +212,7 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
           !validateFailed && shallowRoots.length > 0
             ? `\`terraform init\` did not complete in ${shallowRoots.join(", ")}, so \`terraform validate\` ` +
                 "could not check the configuration there — the equivalence proof is incomplete" +
-                initFailureDetails
-                  .map((f) => `\n- ${f.root}: ${f.error}`)
-                  .join("")
+                initFailureDetails.map((f) => `\n- ${f.root}: ${f.error}`).join("")
             : validateRan
               ? // the errors themselves: "did not pass" alone sends the editor
                 // hunting for a fault in the proof rather than in its tree

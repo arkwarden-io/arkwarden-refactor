@@ -196,10 +196,7 @@ const SAFE_TAG = /^[\w./-]+$/;
  * tiebreak, one level up: a catalogue that reorders between runs reorders the
  * candidates, and the agent writes a different PR for a repo nobody touched.
  */
-export async function discoverOrgModules(
-  deps: OrgModuleDeps,
-  org: string,
-): Promise<OrgExpansion> {
+export async function discoverOrgModules(deps: OrgModuleDeps, org: string): Promise<OrgExpansion> {
   const repos = (await deps.listRepos(org)).filter(isModuleRepo);
   repos.sort((a, b) => a.name.localeCompare(b.name, "en"));
 

@@ -3,8 +3,8 @@ import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk } from "#app/mcp/shared";
 import { computeConfidence } from "#app/mcp/terraform/decisions";
 import { captureProvenFix } from "#app/mcp/terraform/fixMemory";
-import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
 import { unverifiableSources } from "#app/mcp/terraform/scanCoverage";
+import { declaredAddresses } from "#app/mcp/terraform/scanDelta";
 import {
   computeRegressions,
   computeRemediationVerdict,

@@ -71,7 +71,9 @@ export async function revokeRunToken(): Promise<RunTokenRevokeOutcome> {
       return "not-found";
     }
     if (response.status === 401) {
-      core.info("» run-token revoke: Cloud answered 401 (the token is already revoked); continuing");
+      core.info(
+        "» run-token revoke: Cloud answered 401 (the token is already revoked); continuing",
+      );
       return "already-revoked";
     }
     core.warning(`run-token revoke: rejected (${response.status})`);
