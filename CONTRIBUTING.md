@@ -57,6 +57,22 @@ pass. Two gates that aren't a command: **never commit credentials, tokens, or
 customer data** (in code, tests, or fixtures), and **never weaken a guardrail to
 make a feature work**.
 
+### Pull requests from a fork
+
+Installing the dependencies needs the restricted `@infraweaver-io/*` packages on
+GitHub Packages, and a fork's workflow run has no token that can read them. So a
+fork PR runs the part of the `Test` workflow that needs none of them: lint, the
+line-ending, entrypoint and README checks, and the token-free tests
+(`pnpm test:fork`). Typecheck, the generated-docs check, knip, the coverage suite
+and the build are skipped, with a notice on the run. The full suite runs when a
+maintainer re-runs from a trusted branch, so a green fork run is not yet a full
+pass. Fork runs never see secrets; the workflow stays on `pull_request`, never
+`pull_request_target`.
+
+If you add a test whose import graph never reaches an `@infraweaver-io/*` package,
+add it to `vitest.fork.config.ts`; `test/forkSafeSuite.test.ts` fails if a listed
+suite starts depending on one.
+
 For maintainers setting up branch protection: every workflow starts on every
 pull request, so any of these jobs can be a required status check. The heavy
 ones (Plan oracle, Eval scan, Security tests, Supply chain, Workflow lint) decide

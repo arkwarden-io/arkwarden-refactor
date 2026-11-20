@@ -1,0 +1,133 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { forkSafeTests } from "../vitest.fork.config.ts";
+
+// A pull request from a fork installs without the restricted @infraweaver-io
+// packages, so the suites it runs (vitest.fork.config.ts) must never reach one.
+// This runs in the full suite, where the packages are installed and nothing
+// would otherwise notice a private import creeping into a "token-free" file.
+// It also pins the workflow wiring that keeps a fork run away from secrets.
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PRIVATE_SCOPE = "@infraweaver-io/";
+
+// every module specifier a file names: static, dynamic, side-effect and mocked.
+const SPECIFIER = /(?:from\s+|import\s*\(\s*|import\s+|vi\.\w+\(\s*|require\(\s*)["']([^"']+)["']/g;
+
+function resolveLocal(from: string, specifier: string): string | undefined {
+  let base: string;
+  if (specifier.startsWith("#app/")) base = join(root, "src", specifier.slice("#app/".length));
+  else if (specifier.startsWith(".")) base = resolve(dirname(from), specifier);
+  else return undefined;
+  for (const candidate of [base, `${base}.ts`, `${base}.js`, join(base, "index.ts")]) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  return undefined;
+}
+
+/** every `@infraweaver-io/*` specifier reachable from `entry` through local imports. */
+function privateImportsReachableFrom(entry: string): string[] {
+  const seen = new Set<string>();
+  const found = new Set<string>();
+  const queue = [join(root, entry)];
+  for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(SPECIFIER)) {
+      const specifier = match[1]!;
+      if (specifier.startsWith(PRIVATE_SCOPE)) {
+        found.add(`${file.slice(root.length + 1)} -> ${specifier}`);
+        continue;
+      }
+      const next = resolveLocal(file, specifier);
+      if (next) queue.push(next);
+    }
+  }
+  return [...found];
+}
+
+describe("fork-safe test list", () => {
+  it("names only files that exist", () => {
+    expect(forkSafeTests.length).toBeGreaterThan(0);
+    expect(forkSafeTests.filter((file) => !existsSync(join(root, file)))).toEqual([]);
+  });
+
+  it("never reaches a private package", () => {
+    const leaks = forkSafeTests.flatMap((file) =>
+      privateImportsReachableFrom(file).map((edge) => `${file}: ${edge}`),
+    );
+    expect(leaks).toEqual([]);
+  });
+
+  it("detects a private import (the walker is not vacuous)", () => {
+    // src/utils/github/github.ts imports the private @infraweaver-io packages.
+    expect(privateImportsReachableFrom("src/utils/github/github.ts")).not.toEqual([]);
+  });
+});
+
+describe("test.yml fork wiring", () => {
+  const text = readFileSync(join(root, ".github", "workflows", "test.yml"), "utf8");
+  const workflow = parse(text) as {
+    on: Record<string, unknown>;
+    jobs: { test: { env: Record<string, string>; steps: Array<Record<string, any>> } };
+  };
+  const steps = workflow.jobs.test.steps;
+  const forkOnly = "env.FORK_PR == 'true'";
+  const trustedOnly = "env.FORK_PR != 'true'";
+
+  it("stays on pull_request, never pull_request_target", () => {
+    expect(Object.keys(workflow.on)).toContain("pull_request");
+    expect(Object.keys(workflow.on)).not.toContain("pull_request_target");
+  });
+
+  it("treats a head repository other than this one as a fork", () => {
+    expect(workflow.jobs.test.env.FORK_PR).toContain(
+      "github.event.pull_request.head.repo.full_name",
+    );
+    expect(workflow.jobs.test.env.FORK_PR).toContain("!= github.repository");
+  });
+
+  it("gives no secret to any step a fork run executes", () => {
+    const reachable = steps.filter((step) => step.if !== trustedOnly);
+    expect(reachable.length).toBeGreaterThan(0);
+    expect(reachable.filter((step) => JSON.stringify(step).includes("secrets."))).toEqual([]);
+  });
+
+  it("keeps the private-package steps off fork runs", () => {
+    const needsPrivate = [
+      "pnpm install --frozen-lockfile",
+      "pnpm typecheck",
+      "pnpm check:docs",
+      "pnpm knip",
+      "pnpm check:unused-exports",
+      "pnpm test:coverage",
+      "pnpm build",
+    ];
+    for (const command of needsPrivate) {
+      const matching = steps.filter((step) => step.run === command);
+      expect(matching, command).toHaveLength(1);
+      expect(matching[0]!.if, command).toBe(trustedOnly);
+    }
+  });
+
+  it("drops the private packages before a fork run installs", () => {
+    const install = steps.find(
+      (step) => step.if === forkOnly && /pnpm install/.test(step.run ?? ""),
+    );
+    expect(install).toBeDefined();
+    expect(install!.run).toContain(PRIVATE_SCOPE);
+    expect(install!.run).not.toContain("--frozen-lockfile");
+    expect(install!.env ?? {}).toEqual({});
+  });
+
+  it("runs lint and the token-free tests on every run", () => {
+    expect(steps.some((step) => step.run === "pnpm lint:rules" && step.if === undefined)).toBe(
+      true,
+    );
+    expect(steps.some((step) => step.if === forkOnly && step.run === "pnpm test:fork")).toBe(true);
+  });
+});

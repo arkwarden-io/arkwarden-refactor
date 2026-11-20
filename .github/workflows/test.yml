@@ -6,6 +6,15 @@ name: Test
 # otherwise reach the release workflow with only a build as its check. The push
 # run is also what makes docs/RELEASING.md true: merging the release PR runs
 # this gate set on the released SHA.
+#
+# A pull request from a fork cannot install the restricted @infraweaver-io
+# packages (its token has no read access to GitHub Packages), so it runs the
+# part of the gate that needs none of them: lint, the line-ending, entrypoint
+# and README checks, and the token-free tests (vitest.fork.config.ts). The
+# private-package steps are skipped with a notice. This stays on the plain
+# `pull_request` event: the fork's code runs with a read-only token and no
+# secrets. Never switch it to `pull_request_target` — that event hands a
+# fork's code the base repository's secrets.
 on:
   pull_request:
   push:
@@ -30,6 +39,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # "true" for a pull request whose head is in another repository (a fork).
+      # A deleted fork has no head repo, which also reads as a fork here.
+      FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,10 +59,34 @@ jobs:
           registry-url: "https://npm.pkg.github.com"
           scope: "@infraweaver-io"
 
-      - run: pnpm install --frozen-lockfile
+      - name: Fork pull request notice
+        if: env.FORK_PR == 'true'
+        run: |
+          echo "::notice title=Limited run for a fork pull request::Lint, line endings, entrypoints, README i18n and the token-free tests run here. Typecheck, docs, knip, the coverage suite and the build need the private @infraweaver-io packages and are skipped. The full suite runs when a maintainer re-runs from a trusted branch."
+          echo "Fork pull request: this is the token-free subset. The full suite runs when a maintainer re-runs from a trusted branch." >> "$GITHUB_STEP_SUMMARY"
+
+      - if: env.FORK_PR != 'true'
+        run: pnpm install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pnpm typecheck
+      # Fork runs install everything except the private packages: drop them from
+      # package.json in this throwaway checkout and let pnpm prune them from the
+      # lockfile, so no request ever reaches the restricted registry. No token is
+      # passed, and lifecycle scripts stay off because the fork controls them.
+      - name: Install without the private packages (fork pull request)
+        if: env.FORK_PR == 'true'
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            for (const name of Object.keys(pkg.devDependencies ?? {})) {
+              if (name.startsWith("@infraweaver-io/")) delete pkg.devDependencies[name];
+            }
+            writeFileSync("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
+          '
+          pnpm install --no-frozen-lockfile --ignore-scripts
+      - if: env.FORK_PR != 'true'
+        run: pnpm typecheck
       # LINT ONLY — `lint:rules` is `biome lint .`, deliberately not `biome check`
       # / `biome ci`, which also enforce formatting.
       #
@@ -85,13 +122,21 @@ jobs:
       # should fail on its own pull request), and the generated reference docs
       # must match the code that generates them.
       - run: pnpm check:readme-i18n
-      - run: pnpm check:docs
+      # The tests that never reach a private package: all a fork can run. Their
+      # list, and the guard that keeps it honest, are in vitest.fork.config.ts
+      # and test/forkSafeSuite.test.ts.
+      - name: Token-free tests (fork pull request)
+        if: env.FORK_PR == 'true'
+        run: pnpm test:fork
+      - if: env.FORK_PR != 'true'
+        run: pnpm check:docs
       # Dead-code / dead-dependency gate. Scoped (knip.json `exclude`) to the
       # high-signal categories — unused FILES, unused and unlisted DEPENDENCIES,
       # unlisted BINARIES — and green today. This is the check that would have
       # caught the five unused devDependencies the updater had been bumping for
       # nothing.
-      - run: pnpm knip
+      - if: env.FORK_PR != 'true'
+        run: pnpm knip
       # Unused EXPORTS stay out of `pnpm knip` above (knip.json `exclude`) because
       # the backlog is 251 symbols, mostly types and constants held for tests or
       # the internal API surface: gating on all of them would red-wall unrelated
@@ -101,10 +146,13 @@ jobs:
       # knip-baseline.json, failing ONLY on an increase. Shrinking is free (and
       # `pnpm check:unused-exports --update` locks the smaller number in); raising
       # the baseline is a hand edit with a stated reason.
-      - run: pnpm check:unused-exports
+      - if: env.FORK_PR != 'true'
+        run: pnpm check:unused-exports
       # Run the suite with coverage so the thresholds in vitest.config.ts gate
       # backsliding (instrumented run also serves as the test signal).
-      - run: pnpm test:coverage
+      - if: env.FORK_PR != 'true'
+        run: pnpm test:coverage
       # Verify the esbuild bundle + type-declaration emit on every PR, so a
       # broken build is caught here rather than at release-publish time.
-      - run: pnpm build
+      - if: env.FORK_PR != 'true'
+        run: pnpm build

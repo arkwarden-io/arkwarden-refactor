@@ -87,6 +87,7 @@
     "test": "vitest",
     "test:catalog": "vitest run --config vitest.main.config.ts",
     "test:coverage": "vitest run --coverage",
+    "test:fork": "vitest run --config vitest.fork.config.ts",
     "test:mutation": "stryker run",
     "test:mutation:slow": "stryker run stryker.command.config.json",
     "typecheck": "tsc --noEmit",
