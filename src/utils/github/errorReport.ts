@@ -1,6 +1,6 @@
 import { updateProgressComment } from "@infraweaver-io/ci/progressComment";
 import { errorMessage } from "@infraweaver-io/core/errors";
-import { chromeStrings } from "#app/i18n/scaffolding";
+import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
 import { getApiUrl, isBackendConfigured } from "#app/utils/cloud/apiUrl";
@@ -35,7 +35,7 @@ export async function reportErrorToComment(ctx: ReportErrorParams): Promise<void
 
   const customParts: string[] = [];
   if (runId) {
-    const label = chromeStrings(ctx.toolState.language).rerunFailedJob;
+    const label = scaffoldingStrings(ctx.toolState.language).rerunFailedJob;
     // the trigger endpoint belongs to the hosted backend. Without one, the
     // link goes to the Actions run page, which has the re-run button.
     const target = isBackendConfigured()

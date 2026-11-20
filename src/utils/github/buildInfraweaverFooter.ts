@@ -5,7 +5,7 @@ import {
   resolveDisplayAlias,
 } from "@infraweaver-io/models/catalog";
 import { PRODUCT_NAME } from "#app/brand";
-import { chromeStrings } from "#app/i18n/scaffolding";
+import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { UserFacingLanguage } from "#app/utils/config/payload";
 
 export const INFRAWEAVER_DIVIDER = "<!-- INFRAWEAVER_DIVIDER_DO_NOT_REMOVE_PLZ -->";
@@ -73,7 +73,7 @@ export function buildInfraweaverFooter(params: BuildInfraweaverFooterParams): st
   }
 
   if (params.model) {
-    const using = chromeStrings(params.language).using;
+    const using = scaffoldingStrings(params.language).using;
     parts.push(
       `${using} ${formatModelLabel({ model: params.model, fallbackFrom: params.fallbackFrom })}`,
     );

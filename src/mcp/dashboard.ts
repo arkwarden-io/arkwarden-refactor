@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import { COMMENT_COMMAND, PRODUCT_NAME } from "#app/brand";
-import { dashboardStrings } from "#app/i18n/scaffolding";
+import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext } from "#app/mcp/capabilityContext";
 import { recordCreatedTarget } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -67,7 +67,7 @@ export function buildDashboardBody(
   data: DashboardData,
   language: UserFacingLanguage = "en",
 ): string {
-  const t = dashboardStrings(language);
+  const t = scaffoldingStrings(language);
   const lines: string[] = [];
   lines.push(t.maintainedBy);
   lines.push("");

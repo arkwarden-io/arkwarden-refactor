@@ -1,4 +1,5 @@
 import { $ } from "@infraweaver-io/sandbox/shell";
+import { readGitFilesAtRef } from "#app/mcp/terraform/subprocess";
 
 /** what `git show <ref>:<path>` prints when the path is not in that commit */
 const MISSING_PATH = /does not exist in|exists on disk, but not in/;
@@ -25,4 +26,20 @@ export function gitShowOrNull(ref: string, path: string): string | null {
   throw new Error(
     `git show ${ref}:${path} failed (exit ${failure.status})${detail ? `: ${detail}` : ""}`,
   );
+}
+
+/**
+ * `gitShowOrNull` for many paths at one ref, from two git processes (`ls-tree` and one
+ * `cat-file --batch` by object id) rather than one `git show` per file: a gate that
+ * compares two refs over every changed file would otherwise spawn two processes per file,
+ * synchronously. Same answers: the text of the path at `ref` (trimmed, as `$` trims),
+ * `null` for a path that is not in that commit, and a throw when git itself fails or a name
+ * is not a plain one (a line break), so a gate still fails closed.
+ */
+export function gitShowManyOrNull(
+  ref: string,
+  paths: readonly string[],
+): Map<string, string | null> {
+  const files = readGitFilesAtRef(process.cwd(), ref, paths);
+  return new Map([...files].map(([path, text]) => [path, text === null ? null : text.trim()]));
 }

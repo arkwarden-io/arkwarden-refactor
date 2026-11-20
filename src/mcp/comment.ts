@@ -5,7 +5,7 @@ import {
 } from "@infraweaver-io/ci/progressComment";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { type } from "arktype";
-import { chromeStrings } from "#app/i18n/scaffolding";
+import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubToolContext, GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { assertTargetInScope } from "#app/mcp/scope";
 import { execute, tool } from "#app/mcp/shared";
@@ -41,7 +41,7 @@ function buildImplementPlanLink(
   commentId: number,
 ): string {
   const apiUrl = getApiUrl();
-  const label = chromeStrings(ctx.payload.language).implementPlan;
+  const label = scaffoldingStrings(ctx.payload.language).implementPlan;
   return `[${label} ➔](${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${issueNumber}?action=implement&comment_id=${commentId})`;
 }
 

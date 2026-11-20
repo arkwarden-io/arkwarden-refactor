@@ -149,10 +149,15 @@ export const NETWORK_FORBIDDEN_SETTINGS = [
  * set to anything else, so the caller can warn. A value equal to the default
  * (`shell: "restricted"`) changes nothing and is dropped without a warning.
  */
-export function sanitizeRepoSettings(raw: Partial<RepoSettings> | null | undefined): {
+export function sanitizeRepoSettings(rawSettings: unknown): {
   settings: RepoSettings;
   ignored: string[];
 } {
+  // the blob is untrusted: anything but an object is no settings at all, and each field
+  // the engine reads is checked for the type it reads it as
+  const raw: Partial<Record<keyof RepoSettings, unknown>> | undefined = isRecord(rawSettings)
+    ? rawSettings
+    : undefined;
   const ignored = NETWORK_FORBIDDEN_SETTINGS.filter(
     (key) => raw?.[key] != null && raw[key] !== defaultSettings[key],
   );
@@ -161,13 +166,54 @@ export function sanitizeRepoSettings(raw: Partial<RepoSettings> | null | undefin
   ) as Pick<RepoSettings, (typeof NETWORK_FORBIDDEN_SETTINGS)[number]>;
   const settings: RepoSettings = {
     ...defaultSettings,
-    ...raw,
-    modes: raw?.modes ?? [],
-    learningsHeadings: raw?.learningsHeadings ?? [],
+    model: typeof raw?.model === "string" ? raw.model : null,
+    modes: Array.isArray(raw?.modes) ? raw.modes.filter(isMode) : [],
+    prApproveEnabled: raw?.prApproveEnabled === true,
+    modeInstructions: stringRecord(raw?.modeInstructions),
+    learnings: typeof raw?.learnings === "string" ? raw.learnings : null,
+    learningsHeadings: Array.isArray(raw?.learningsHeadings)
+      ? raw.learningsHeadings.filter(isLearningsHeading)
+      : [],
     // last, so nothing in `raw` survives for these
     ...defaults,
   };
   return { settings, ignored };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isMode(value: unknown): value is Mode {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    typeof value.description === "string" &&
+    typeof value.prompt === "string"
+  );
+}
+
+function isLearningsHeading(value: unknown): value is LearningsHeading {
+  return (
+    isRecord(value) &&
+    typeof value.depth === "number" &&
+    value.depth >= 1 &&
+    value.depth <= 6 &&
+    typeof value.title === "string" &&
+    typeof value.startLine === "number" &&
+    typeof value.endLine === "number"
+  );
+}
+
+/** the string-valued entries of an untrusted object; `{}` for anything else. */
+function stringRecord(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
 }
 
 const defaultRunContext: RunContext = {
@@ -292,27 +338,23 @@ export async function fetchRunContext(params: {
       );
     }
 
-    const data = (await response.json()) as {
-      settings: RepoSettings | null;
-      apiToken: string;
-      oss?: boolean;
-      plan?: AccountPlan;
-      requiredControls?: string[];
-      provenFixes?: unknown[];
-      provenTransforms?: unknown[];
-      noiseProfile?: unknown[];
-      policyRules?: unknown[];
-      moduleCredentials?: {
-        moduleFetchToken?: unknown;
-        registryToken?: unknown;
-      };
-    } | null;
-
-    if (data === null) {
+    // untrusted: anything but a JSON object is not a run context, and is named as such
+    // (the policy rules stay UNKNOWN, as for an empty body, rather than reading as none)
+    const body: unknown = await response.json();
+    if (body === null || body === undefined) {
       return fellBackToDefaults("run-context returned no body", true);
     }
+    if (!isRecord(body)) {
+      return fellBackToDefaults(
+        `run-context body is ${Array.isArray(body) ? "an array" : typeof body}, not an object`,
+        true,
+      );
+    }
+    const data = body;
 
-    const moduleCredentials = parseModuleCredentials(data.moduleCredentials);
+    const moduleCredentials = parseModuleCredentials(
+      isRecord(data.moduleCredentials) ? data.moduleCredentials : undefined,
+    );
     const { settings, ignored } = sanitizeRepoSettings(data.settings);
     if (ignored.length > 0) {
       log.warning(
@@ -324,9 +366,11 @@ export async function fetchRunContext(params: {
       settings,
       // the response is untrusted: anything but a string is no token
       apiToken: typeof data.apiToken === "string" ? data.apiToken : "",
-      oss: data.oss ?? false,
-      plan: data.plan ?? "none",
-      requiredControls: Array.isArray(data.requiredControls) ? data.requiredControls : [],
+      oss: data.oss === true,
+      plan: data.plan === "payg" ? "payg" : "none",
+      requiredControls: Array.isArray(data.requiredControls)
+        ? data.requiredControls.filter((id): id is string => typeof id === "string")
+        : [],
       provenFixes: Array.isArray(data.provenFixes) ? data.provenFixes : [],
       provenTransforms: Array.isArray(data.provenTransforms) ? data.provenTransforms : [],
       noiseProfile: Array.isArray(data.noiseProfile) ? data.noiseProfile : [],

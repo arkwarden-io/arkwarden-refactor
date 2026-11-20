@@ -49,6 +49,54 @@ describe("fetchRunContext — a malformed response", () => {
 
     expect(ctx.apiToken).toBe("");
   });
+
+  it.each([
+    ["a string", "nope", "string, not an object"],
+    ["an array", [1, 2], "an array, not an object"],
+  ])("falls back to defaults, naming the reason, when the body is %s", async (_, body, reason) => {
+    apiFetchMock.mockResolvedValue({ ok: true, json: async () => body });
+
+    const ctx = await fetchRunContext({ token: "iwvr_org", repoContext });
+
+    expect(ctx.apiToken).toBe("");
+    expect(ctx.policyRulesUnavailable).toBe(true);
+    expect(warnings()).toContain(reason);
+  });
+
+  it("keeps only the typed fields of a response with the wrong shapes in it", async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        settings: {
+          model: 7,
+          modes: "all",
+          modeInstructions: { plan: "keep", bad: 1 },
+          learnings: ["x"],
+          learningsHeadings: [{ title: "no depth" }],
+          prApproveEnabled: "yes",
+        },
+        apiToken: "iwvr_minted",
+        oss: "true",
+        plan: "enterprise",
+        requiredControls: ["A2.1", 7, null],
+        moduleCredentials: "secret",
+      }),
+    });
+
+    const ctx = await fetchRunContext({ token: "iwvr_org", repoContext });
+
+    expect(ctx.settings.model).toBeNull();
+    expect(ctx.settings.modes).toEqual([]);
+    expect(ctx.settings.modeInstructions).toEqual({ plan: "keep" });
+    expect(ctx.settings.learnings).toBeNull();
+    expect(ctx.settings.learningsHeadings).toEqual([]);
+    expect(ctx.settings.prApproveEnabled).toBe(false);
+    expect(ctx.oss).toBe(false);
+    expect(ctx.plan).toBe("none");
+    expect(ctx.requiredControls).toEqual(["A2.1"]);
+    expect(ctx.moduleCredentials).toBeUndefined();
+    expect(ctx.apiToken).toBe("iwvr_minted");
+  });
 });
 
 describe("fetchRunContext — credentials", () => {

@@ -120,6 +120,113 @@ export function runWithInput(
   };
 }
 
+const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
+/**
+ * The text of each blob, in order, from a single `git cat-file --batch`. `ids` are
+ * object ids and nothing else: a name is never sent down the batch, because a reply header
+ * that echoes one (`<name> missing`) could be made to read as a blob header and put the
+ * parser out of step with the body that follows. Every header must name the id asked for in
+ * its turn, and the whole output must be consumed exactly.
+ *
+ * `undefined` for an object that is missing or is not a blob; `null` when git failed, an
+ * id is not an object id, or the output is not what the batch protocol promises (a caller
+ * that must fail closed treats null as an error).
+ */
+export function readGitBlobs(cwd: string, ids: string[]): (string | undefined)[] | null {
+  if (ids.length === 0) return [];
+  if (!ids.every((id) => OBJECT_ID.test(id))) return null;
+  const batch = runWithInput(
+    "git",
+    ["cat-file", "--batch=%(objectname) %(objecttype) %(objectsize)"],
+    cwd,
+    `${ids.join("\n")}\n`,
+  );
+  if (batch.status !== 0) return null;
+  const out = batch.stdout;
+  const contents: (string | undefined)[] = [];
+  let at = 0;
+  for (const id of ids) {
+    const eol = out.indexOf(0x0a, at);
+    if (eol < 0) return null;
+    const header = out.toString("utf8", at, eol).split(" ");
+    at = eol + 1;
+    if (header[0] !== id) return null;
+    if (header.length === 2 && header[1] === "missing") {
+      contents.push(undefined);
+      continue;
+    }
+    if (header.length !== 3) return null;
+    const size = Number(header[2]);
+    if (!Number.isInteger(size) || size < 0 || at + size >= out.length) return null;
+    // the body is followed by one newline of its own
+    if (out[at + size] !== 0x0a) return null;
+    contents.push(header[1] === "blob" ? out.toString("utf8", at, at + size) : undefined);
+    at += size + 1;
+  }
+  return at === out.length ? contents : null;
+}
+
+/** how many paths one `git ls-tree` is asked about, to stay under the argument limit. */
+const LS_TREE_CHUNK = 200;
+
+/**
+ * Each of `paths` as it is at `ref` (the repository root is the base, as in
+ * `git show <ref>:<path>`): its text, or null when the path is not a file in that commit.
+ *
+ * A name is only ever an argument to `git ls-tree -z`, which answers with NUL-terminated
+ * records; the contents are then asked for by object id (`readGitBlobs`). Nothing a
+ * file name can contain reaches the batch protocol. A name with a line break is refused, and
+ * so is anything unexpected, with a throw: a gate that compares two refs must fail closed.
+ */
+export function readGitFilesAtRef(
+  cwd: string,
+  ref: string,
+  paths: readonly string[],
+): Map<string, string | null> {
+  if (ref.startsWith("-")) throw new Error(`git ref ${JSON.stringify(ref)} is not a revision`);
+  const wanted = [...new Set(paths)];
+  for (const path of wanted) {
+    if (path === "" || /[\r\n\0]/.test(path)) {
+      throw new Error(`cannot read ${JSON.stringify(path)} at ${ref}: not a plain file name`);
+    }
+  }
+  const objectOf = new Map<string, string>();
+  for (let i = 0; i < wanted.length; i += LS_TREE_CHUNK) {
+    const chunk = wanted.slice(i, i + LS_TREE_CHUNK);
+    const list = run(
+      "git",
+      ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", ref, "--", ...chunk],
+      cwd,
+    );
+    if (list.status !== 0) {
+      throw new Error(`git ls-tree ${ref} failed (exit ${list.status}): ${list.stderr.trim()}`);
+    }
+    for (const entry of list.stdout.split("\0")) {
+      // `<mode> SP <type> SP <object> TAB <path>`; only the first tab splits
+      const tab = entry.indexOf("\t");
+      if (tab < 0) continue;
+      const [, type, id] = entry.slice(0, tab).split(" ");
+      if (type === "blob" && id) objectOf.set(entry.slice(tab + 1), id);
+    }
+  }
+  const found = new Map<string, string | null>();
+  const present = wanted.filter((path) => objectOf.has(path));
+  for (const path of wanted) if (!objectOf.has(path)) found.set(path, null);
+  const contents = readGitBlobs(
+    cwd,
+    present.map((path) => objectOf.get(path) as string),
+  );
+  if (contents === null) throw new Error(`git cat-file --batch for ${ref} failed`);
+  present.forEach((path, i) => {
+    const text = contents[i];
+    // listed by ls-tree a moment ago, so a missing object is a broken repository
+    if (text === undefined) throw new Error(`${ref}:${path} is listed but cannot be read`);
+    found.set(path, text);
+  });
+  return found;
+}
+
 /**
  * A counting limiter: at most `max` calls to `fn` are in flight, and the rest
  * wait their turn in arrival order. A freed slot is handed straight to the next

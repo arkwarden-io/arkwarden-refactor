@@ -24,6 +24,18 @@ vi.mock("@infraweaver-io/sandbox/shell", () => ({
   $: vi.fn(() => "feature-branch"),
 }));
 
+// the files a pushed diff changed are read in one batch; answer it from the
+// `git show <ref>:<path>` mock the tests drive
+vi.mock("#app/mcp/terraform/subprocess", () => ({
+  readGitFilesAtRef: (_cwd: string, ref: string, paths: string[]) =>
+    new Map(
+      paths.map((path) => {
+        const out = vi.mocked($)("git", ["show", `${ref}:${path}`]);
+        return [path, typeof out === "string" ? out : null] as const;
+      }),
+    ),
+}));
+
 vi.mock("#app/mcp/guardrails", () => ({
   assertUnderPrCap: vi.fn(),
   assertUnderOpenPrCaps: vi.fn(async () => undefined),

@@ -6,7 +6,7 @@ import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { globToRegex, isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { $ } from "@infraweaver-io/sandbox/shell";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
-import { gitShowOrNull } from "#app/mcp/gitShow";
+import { gitShowManyOrNull } from "#app/mcp/gitShow";
 import { walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
 import {
@@ -684,18 +684,17 @@ export function assertNoForeignDialectIntroduced(ctx: GuardrailContext): void {
   if (names.length === 0) return;
 
   const changedSet = new Set(names);
-  const show = (ref: string, file: string): string => {
-    try {
-      return $("git", ["show", `${ref}:${file}`], { log: false });
-    } catch {
-      // absent at that ref — a file this run created (or deleted).
-      return "";
-    }
-  };
+  // one read of each tree, not one `git show` per file and ref. A read that fails throws
+  // and blocks the push: an unreadable tree is not an empty one.
+  const readAt = (ref: string): Map<string, string> =>
+    new Map([...gitShowManyOrNull(ref, names)].map(([file, text]) => [file, text ?? ""] as const));
+  const beforeText = readAt(base);
+  const afterText = readAt("HEAD");
+  // absent at a ref — a file this run created (or deleted) — reads as empty
   const changed = names.map((file) => ({
     file,
-    before: show(base, file),
-    after: show("HEAD", file),
+    before: beforeText.get(file) ?? "",
+    after: afterText.get(file) ?? "",
   }));
 
   // what the repo already demonstrated, from the files this run did NOT touch.
@@ -824,11 +823,10 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
 
   const readAt = (ref: string): SourceFile[] => {
     const out: SourceFile[] = [];
-    for (const path of changed) {
+    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
       // a file added or deleted this run has no content at one of the two refs;
       // an absent side is simply omitted, which the constraint diff already
       // treats as "no constraint there".
-      const hcl = gitShowOrNull(ref, path);
       if (hcl !== null) out.push({ path, hcl });
     }
     return out;
@@ -924,14 +922,14 @@ export function assertNoBlockedDestroy(ctx: GuardrailContext): void {
 function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[] {
   const base = runStartSha(ctx);
   if (!base) return [];
-  const at = (ref: string, path: string): MovedBlock[] => {
-    const hcl = gitShowOrNull(ref, path);
-    return hcl === null ? [] : parseMovedBlocks(hcl);
-  };
+  const at = (ref: string): MovedBlock[] =>
+    [...gitShowManyOrNull(ref, changed).values()].flatMap((hcl) =>
+      hcl === null ? [] : parseMovedBlocks(hcl),
+    );
   const key = (m: MovedBlock) => `${m.from}=>${m.to}`;
-  const before = new Set(changed.flatMap((p) => at(base, p)).map(key));
+  const before = new Set(at(base).map(key));
   const out: MovedBlock[] = [];
-  for (const block of changed.flatMap((p) => at("HEAD", p))) {
+  for (const block of at("HEAD")) {
     if (!before.has(key(block))) out.push(block);
   }
   return out;
@@ -1002,10 +1000,9 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
   const treeAt = (ref: string) => {
     const byDir = new Map<string, Map<string, Set<string>>>();
     const moved = new Map<string, Set<string>>();
-    for (const path of changed) {
+    for (const [path, hcl] of gitShowManyOrNull(ref, changed)) {
       // null = absent at this ref (added or deleted here): no resources, no moves.
       // Any other git failure throws, so the gate fails closed.
-      const hcl = gitShowOrNull(ref, path);
       if (!hcl) continue;
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
       const byType = byDir.get(dir) ?? new Map<string, Set<string>>();

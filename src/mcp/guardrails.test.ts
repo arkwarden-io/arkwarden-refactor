@@ -19,6 +19,26 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...actual, spawnSync: spawnSyncMock };
 });
 
+// the gates read the files they compare in one batch (`readGitFilesAtRef`); answer it from
+// the same `git show <ref>:<path>` mock the tests drive
+vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/mcp/terraform/subprocess")>();
+  return {
+    ...actual,
+    readGitFilesAtRef: (_cwd: string, ref: string, paths: string[]) =>
+      new Map(
+        paths.map((path) => {
+          try {
+            const out = shellMock("git", ["show", `${ref}:${path}`], { log: false });
+            return [path, typeof out === "string" ? out : null] as const;
+          } catch {
+            return [path, null] as const;
+          }
+        }),
+      ),
+  };
+});
+
 // the refactor proof gate fingerprints the tree being pushed, to tell a plan
 // that describes it from one taken before the agent went on editing. Stubbed so
 // the gate's tests state the tree's identity outright instead of walking the

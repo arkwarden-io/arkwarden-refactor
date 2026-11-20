@@ -11,7 +11,7 @@ import type { RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import { PRODUCT_NAME } from "#app/brand";
 import { formatMcpToolRef } from "#app/external";
-import { chromeStrings } from "#app/i18n/scaffolding";
+import { scaffoldingStrings } from "#app/i18n/scaffolding";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { deleteProgressComment } from "#app/mcp/comment";
 import {
@@ -1786,7 +1786,7 @@ async function createAndSubmitWithFooter(
     const customParts: string[] = [];
     if (!opts.approved && isBackendConfigured()) {
       const apiUrl = getApiUrl();
-      const labels = chromeStrings(ctx.payload.language);
+      const labels = scaffoldingStrings(ctx.payload.language);
       if (opts.hasComments) {
         const fixAllUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix&review_id=${pending.data.id}`;
         const fixApprovedUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix-approved&review_id=${pending.data.id}`;

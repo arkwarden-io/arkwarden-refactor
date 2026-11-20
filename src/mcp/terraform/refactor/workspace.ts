@@ -19,7 +19,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { splitModuleSource, walkTfFiles } from "#app/mcp/modules";
-import { run, runWithInput } from "#app/mcp/terraform/subprocess";
+import { readGitBlobs, run } from "#app/mcp/terraform/subprocess";
 import type { SourceFile } from "#app/mcp/terraform/tree";
 
 /** read the `.tf`/`.tfvars` tree at a git ref into memory (the before-state).
@@ -50,7 +50,7 @@ export function readTreeAtRef(cwd: string, ref: string): SourceFile[] | null {
   if (wanted.length === 0) return [];
   // one process for the whole tree, not one `git show` per file: a large estate
   // holds hundreds to thousands of files, read again for every proof
-  const contents = readBlobs(
+  const contents = readGitBlobs(
     cwd,
     wanted.map((w) => w.id),
   );
@@ -61,34 +61,6 @@ export function readTreeAtRef(cwd: string, ref: string): SourceFile[] | null {
     if (hcl !== undefined) files.push({ path: w.path, hcl });
   });
   return files;
-}
-
-/** the text of each blob, in order (undefined for one git cannot read), from a
- * single `git cat-file --batch`; null when git itself failed. Its answer is, per
- * id, `<id> blob <bytes>\n<content>\n`, or `<id> missing\n`. */
-function readBlobs(cwd: string, ids: string[]): (string | undefined)[] | null {
-  const batch = runWithInput("git", ["cat-file", "--batch"], cwd, `${ids.join("\n")}\n`);
-  if (batch.status !== 0) return null;
-  const out = batch.stdout;
-  const contents: (string | undefined)[] = [];
-  let at = 0;
-  for (let i = 0; i < ids.length; i++) {
-    const eol = out.indexOf(0x0a, at);
-    if (eol < 0) return null;
-    const header = out.toString("utf8", at, eol).split(" ");
-    at = eol + 1;
-    if (header[1] !== "blob") {
-      // `<id> missing` has no body; anything else is not a blob we asked for
-      contents.push(undefined);
-      continue;
-    }
-    const size = Number(header[2]);
-    if (!Number.isInteger(size) || size < 0 || at + size > out.length) return null;
-    contents.push(out.toString("utf8", at, at + size));
-    // the body is followed by one newline of its own
-    at += size + 1;
-  }
-  return contents;
 }
 
 /** read the working-tree `.tf`/`.tfvars` files on disk (the after-state) —
