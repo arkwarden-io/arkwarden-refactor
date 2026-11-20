@@ -261,7 +261,10 @@ and the run carries on.
 A job with `id-token: write` lets anything that reaches the engine's environment mint OIDC tokens for any
 audience, an AWS role that trusts your repository included. So the connected workflows are split in two:
 a short `identity` job alone holds `id-token: write`, trades it for a run token through Cloud and passes
-only that token on, and the job that runs the model (passed as `api_token`) has no `id-token` at all. That
+on only a one-time claim for it, because a job output cannot be masked and the token itself must not cross
+the job boundary. The job that runs the model (passed `claim:<id>` as `api_token`) has no `id-token` at all:
+it redeems the claim with its own `GITHUB_TOKEN` and its run and attempt (so it needs `actions: read`, for
+Cloud to confirm the run), and the action masks the token it gets back. That
 job acts as the workflow's `GITHUB_TOKEN`, so its `permissions:` are its reach (and `push: disabled` is
 refused there, because that token cannot be narrowed to read-only). See
 `examples/terraform-code-review-cloud.yml`; a single job with `id-token: write` still works.

@@ -9,6 +9,7 @@ import { captureModelAuthority } from "#app/utils/agent/modelResolver";
 import { log } from "#app/utils/cli";
 import type { RunContextData } from "#app/utils/cloud/runContextData";
 import { resolveRunContextData } from "#app/utils/cloud/runContextData";
+import { redeemRunTokenClaim } from "#app/utils/cloud/runTokenClaim";
 import { seedScanSessionLibraries } from "#app/utils/cloud/scanSessionSeed";
 import { applyOverrides } from "#app/utils/config/overrides";
 import {
@@ -66,6 +67,11 @@ export async function prepareRuntime(): Promise<RuntimePreparation> {
       );
     }
   }
+
+  // a split job passes `api_token` as a one-time claim (`claim:<id>`) rather than a token,
+  // which a job output could not mask. Redeem it before anything reads the input: this
+  // swaps the run token in for the claim, masked, so the rest of the run sees a token.
+  await redeemRunTokenClaim();
 
   // write usage summary on SIGINT/SIGTERM so the worker can read it after sandbox.exec
   const usageSummaryPath = process.env.INFRAWEAVER_USAGE_SUMMARY_PATH;

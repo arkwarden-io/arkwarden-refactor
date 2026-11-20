@@ -39,6 +39,7 @@ on:
 # findings a later push fixed — GitHub requires it for that one call; without it
 # the review says which threads are fixed and leaves them to you.
 permissions:
+  actions: read # lets the review job confirm its own run when it redeems its claim
   contents: read
   pull-requests: write # submit the review + inline comments
 
@@ -48,7 +49,7 @@ concurrency:
 
 jobs:
   # The ONLY job with `id-token: write`. It runs no checkout, no scanner and no model:
-  # it proves this repository to Infraweaver Cloud and hands only a run token on. The
+  # it proves this repository to Infraweaver Cloud and hands only a one-time claim on (a job output cannot be masked). The
   # job that runs the model has no `id-token`, so anything that reaches the agent's
   # environment cannot mint an OIDC token for any audience (an AWS role that trusts
   # this repository included).
@@ -59,7 +60,7 @@ jobs:
     permissions:
       id-token: write # proves the repository to Infraweaver Cloud (no token secret)
     outputs:
-      token: ${{ steps.session.outputs.token }}
+      claim: ${{ steps.session.outputs.claim }}
     steps:
       - id: session
         run: |
@@ -68,8 +69,8 @@ jobs:
           echo "::add-mask::$oidc"
           # A run token that lives as long as the job below may run (its timeout plus a
           # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
-          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" "https://infraweaver.io/api/v1/session")
-          echo "token=$(jq -r .token <<<"$reply")" >> "$GITHUB_OUTPUT"
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 2400" -H "x-run-token-claim: 1" "https://infraweaver.io/api/v1/session")
+          echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
 
   review:
     needs: identity
@@ -134,7 +135,7 @@ jobs:
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
-          api_token: ${{ needs.identity.outputs.token }} # the run token, from the identity job
+          api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed with this job's GITHUB_TOKEN
           # tools_enabled: +betterleaks
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

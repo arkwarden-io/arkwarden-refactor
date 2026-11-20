@@ -33,6 +33,7 @@ on:
 # Least privilege: enough to push a feature branch and open the PR + publish the
 # scan. The App token that CREATED the dispatch is separate from this run token.
 permissions:
+  actions: read # lets the job confirm its own run when it redeems its claim
   contents: write # push the remediate/<group-id> branch
   pull-requests: write # open the remediation PR
   security-events: write # upload infraweaver.sarif into Security → Code scanning
@@ -51,7 +52,7 @@ permissions:
 
 jobs:
   # The ONLY job with `id-token: write`. It runs no checkout, no scanner and no model:
-  # it proves this repository to Infraweaver Cloud and hands only a run token on. The
+  # it proves this repository to Infraweaver Cloud and hands only a one-time claim on (a job output cannot be masked). The
   # job that runs the model has no `id-token`, so anything that reaches the agent's
   # environment cannot mint an OIDC token for any audience (an AWS role that trusts
   # this repository included).
@@ -62,7 +63,7 @@ jobs:
     permissions:
       id-token: write # proves the repository to Infraweaver Cloud (no token secret)
     outputs:
-      token: ${{ steps.session.outputs.token }}
+      claim: ${{ steps.session.outputs.claim }}
     steps:
       - id: session
         run: |
@@ -71,8 +72,8 @@ jobs:
           echo "::add-mask::$oidc"
           # A run token that lives as long as the job below may run (its timeout plus a
           # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
-          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 5700" "https://infraweaver.io/api/v1/session")
-          echo "token=$(jq -r .token <<<"$reply")" >> "$GITHUB_OUTPUT"
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 5700" -H "x-run-token-claim: 1" "https://infraweaver.io/api/v1/session")
+          echo "claim=$(jq -r .claim <<<"$reply")" >> "$GITHUB_OUTPUT"
 
   dispatched-run:
     needs: identity
@@ -136,7 +137,7 @@ jobs:
           module_fetch_token: ${{ secrets.INFRAWEAVER_MODULE_FETCH_TOKEN }}
           registry_token: ${{ secrets.INFRAWEAVER_REGISTRY_TOKEN }}
           push: restricted # feature-branch push only — enough to open the PR
-          api_token: ${{ needs.identity.outputs.token }} # the run token, from the identity job
+          api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed with this job's GITHUB_TOKEN
           autonomy_threshold: high # escalate high-blast-radius fixes to needs-human
         env:
           GH_TOKEN: ${{ github.token }} # this job has no id-token: it acts as the job token
