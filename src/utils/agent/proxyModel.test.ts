@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Agent } from "#app/agents/index";
 import type { ModelGateResult } from "#app/utils/agent/agent";
 import {
@@ -6,8 +6,11 @@ import {
   applyModelEnv,
   classifyProxyMint,
   managedProxyEnv,
+  hasManagedProxySession,
   managedProxyModel,
   type ProxyMintResult,
+  refreshManagedProxyToken,
+  resetManagedProxySession,
 } from "#app/utils/agent/proxyModel";
 
 const fakeAgent = { name: "claude" } as unknown as Agent;
@@ -37,6 +40,24 @@ describe("classifyProxyMint", () => {
     expect(classifyProxyMint(403, null)).toEqual({ ok: false, reason: "requires_upgrade" });
     expect(classifyProxyMint(501, null)).toEqual({ ok: false, reason: "unconfigured" });
     expect(classifyProxyMint(503, null)).toEqual({ ok: false, reason: "transient" });
+  });
+
+  it("reads the token's expiry when the Cloud sends one, and ignores an unreadable one", () => {
+    expect(
+      classifyProxyMint(200, {
+        token: "tmpx_x",
+        endpoint: "https://p",
+        expires_at: "2026-11-20T01:00:00.000Z",
+      }),
+    ).toEqual({
+      ok: true,
+      token: "tmpx_x",
+      endpoint: "https://p",
+      expiresAtMs: Date.parse("2026-11-20T01:00:00.000Z"),
+    });
+    expect(
+      classifyProxyMint(200, { token: "tmpx_x", endpoint: "https://p", expires_at: "soon" }),
+    ).toEqual({ ok: true, token: "tmpx_x", endpoint: "https://p" });
   });
 
   it("splits the two 501s: proxy not deployed vs proxy will not serve that model", () => {
@@ -215,5 +236,106 @@ describe("applyModelEnv", () => {
       if (previous === undefined) delete process.env[key];
       else process.env[key] = previous;
     }
+  });
+});
+
+describe("refreshManagedProxyToken", () => {
+  const T0 = Date.parse("2026-11-20T00:00:00.000Z");
+  const key = "ANTHROPIC_AUTH_TOKEN";
+  const previous = process.env[key];
+
+  afterEach(() => {
+    resetManagedProxySession();
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  });
+
+  /** Engage the managed route with a first token that expires `ttlMs` after T0. */
+  async function engage(ttlMs: number | undefined) {
+    await applyManagedProxy({
+      gate: fallbackGate(),
+      plan: "payg",
+      credential: "iwvr_x",
+      resolveAgent,
+      mint: async () => ({
+        ok: true,
+        token: "tmpx_first",
+        endpoint: "https://proxy",
+        ...(ttlMs === undefined ? {} : { expiresAtMs: T0 + ttlMs }),
+      }),
+    });
+  }
+
+  function recordingMint(token: string, ttlMs: number) {
+    const calls: Array<{ credential: string; model?: string | undefined }> = [];
+    const mint = async (opts: { credential: string; model?: string | undefined }) => {
+      calls.push(opts);
+      return { ok: true, token, endpoint: "https://proxy", expiresAtMs: T0 + ttlMs } as const;
+    };
+    return { calls, mint };
+  }
+
+  it("does nothing before a managed route was engaged", async () => {
+    const { calls, mint } = recordingMint("tmpx_new", 3_600_000);
+    expect(hasManagedProxySession()).toBe(false);
+    expect(await refreshManagedProxyToken({ force: true, now: T0, mint })).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves a token with more than five minutes left alone", async () => {
+    await engage(3_600_000);
+    const { calls, mint } = recordingMint("tmpx_new", 7_200_000);
+    expect(hasManagedProxySession()).toBe(true);
+    expect(await refreshManagedProxyToken({ now: T0 + 54 * 60_000, mint })).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("re-mints for the same model once under five minutes remain, and publishes the new token", async () => {
+    await engage(3_600_000);
+    const { calls, mint } = recordingMint("tmpx_second", 7_200_000);
+    expect(await refreshManagedProxyToken({ now: T0 + 56 * 60_000, mint })).toBe(true);
+    expect(calls).toEqual([{ credential: "iwvr_x", model: "anthropic/claude-sonnet" }]);
+    expect(process.env[key]).toBe("tmpx_second");
+    // the new expiry is remembered, so the next check is quiet again
+    expect(await refreshManagedProxyToken({ now: T0 + 57 * 60_000, mint })).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("re-mints on demand after a 401 whatever the clock says", async () => {
+    await engage(3_600_000);
+    const { calls, mint } = recordingMint("tmpx_forced", 7_200_000);
+    expect(await refreshManagedProxyToken({ force: true, now: T0 + 60_000, mint })).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(process.env[key]).toBe("tmpx_forced");
+  });
+
+  it("keeps the old token when the mint fails or throws", async () => {
+    await engage(3_600_000);
+    process.env[key] = "tmpx_first";
+    const refused = async () => ({ ok: false, reason: "transient" }) as const;
+    expect(await refreshManagedProxyToken({ force: true, mint: refused })).toBe(false);
+    const thrown = async (): Promise<ProxyMintResult> => {
+      throw new Error("boom");
+    };
+    expect(await refreshManagedProxyToken({ force: true, mint: thrown })).toBe(false);
+    expect(process.env[key]).toBe("tmpx_first");
+  });
+
+  it("shares one mint between concurrent callers", async () => {
+    await engage(3_600_000);
+    const { calls, mint } = recordingMint("tmpx_shared", 7_200_000);
+    const [a, b] = await Promise.all([
+      refreshManagedProxyToken({ force: true, mint }),
+      refreshManagedProxyToken({ force: true, mint }),
+    ]);
+    expect([a, b]).toEqual([true, true]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not guess when the token's expiry is unknown", async () => {
+    await engage(undefined);
+    const { calls, mint } = recordingMint("tmpx_new", 7_200_000);
+    expect(await refreshManagedProxyToken({ now: T0 + 3_000_000_000, mint })).toBe(false);
+    expect(calls).toEqual([]);
   });
 });

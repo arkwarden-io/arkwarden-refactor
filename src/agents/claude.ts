@@ -88,6 +88,7 @@ import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import { findProviderErrorMatch } from "#app/utils/agent/providerErrors";
+import { hasManagedProxySession, refreshManagedProxyToken } from "#app/utils/agent/proxyModel";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { applyClaudeVertexEnv } from "#app/utils/agent/vertex";
 import { formatJsonValue, log } from "#app/utils/cli";
@@ -491,6 +492,9 @@ type ClaudeRunResult = AgentResult & {
   /** set when the failure was a synthetic-stop with a retryable provider
    * status — the session is intact and worth a `--resume` retry. */
   retryableTransient?: boolean | undefined;
+  /** set when the managed proxy refused the run's token (401): it has lapsed, and one
+   * `--resume` on a freshly minted token is worth a try. */
+  authFailure?: boolean | undefined;
 };
 
 /**
@@ -1100,6 +1104,10 @@ function finishRun(state: ClaudeRunState, exitCode: number): ClaudeRunResult {
   const sessionId = state.sessionId;
   const retryableTransient =
     state.syntheticStopFailure && isRetryableApiStatus(state.lastApiErrorStatus);
+  // A 401 is only worth a retry on the managed route, where it means the one-hour proxy
+  // token ran out mid-run. On a BYO key it is a bad key and resuming would replay it.
+  const authFailure =
+    state.syntheticStopFailure && state.lastApiErrorStatus === 401 && hasManagedProxySession();
 
   if (exitCode !== 0) {
     const errorContext = state.lastProviderError ? ` (${state.lastProviderError})` : "";
@@ -1138,6 +1146,7 @@ function finishRun(state: ClaudeRunState, exitCode: number): ClaudeRunResult {
       usage,
       sessionId,
       retryableTransient,
+      authFailure,
     };
   }
 
@@ -1159,6 +1168,7 @@ function finishRun(state: ClaudeRunState, exitCode: number): ClaudeRunResult {
       usage,
       sessionId,
       retryableTransient,
+      authFailure,
     };
   }
 
@@ -1656,6 +1666,8 @@ export const claude = agent({
     // carries it through and we don't disturb it.
     const repoDir = process.cwd();
 
+    // A token minted before a long prep stage may be close to its hour; spawn on a fresh one.
+    await refreshManagedProxyToken();
     // PWD is pinned to the repo dir — see baseAgentEnv for why.
     const env: NodeJS.ProcessEnv = baseAgentEnv(homeEnv, repoDir);
     // Claude Code auto-compacts the session at its detected model window: 200K
@@ -1776,14 +1788,45 @@ export const claude = agent({
     // invocation emits a fresh session_id, so the resume target is refreshed
     // from every attempt. usage is merged across attempts for billing.
     let resumeSessionId = result.sessionId;
+    // The harness read its token from the environment at spawn, so a resume must be handed
+    // the current one: the first process's copy may be the one that just lapsed.
+    const withCurrentToken = () =>
+      hasManagedProxySession() && process.env.ANTHROPIC_AUTH_TOKEN
+        ? { ...runParams.env, ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN }
+        : runParams.env;
+    // One re-mint per 401: a token the Cloud keeps refusing (the org is over its cap, the
+    // run token was revoked) must not be retried again and again.
+    let authRetried = false;
     for (const delayMs of TRANSIENT_RESUME_RETRY_DELAYS_MS) {
-      if (result.success || result.retryableTransient !== true || !resumeSessionId) break;
-      log.info(
-        `» transient provider failure (${result.error ?? "unknown"}) — resuming session ${resumeSessionId} in ${Math.round(delayMs / 1000)}s`,
-      );
-      await sleep(delayMs);
+      const authRetry = result.authFailure === true && !authRetried;
+      if (
+        result.success ||
+        !resumeSessionId ||
+        !(result.retryableTransient === true || authRetry)
+      ) {
+        break;
+      }
+      if (authRetry) {
+        authRetried = true;
+        if (!(await refreshManagedProxyToken({ force: true }))) {
+          log.info(
+            "» the managed-model token was refused and could not be re-minted; not resuming",
+          );
+          break;
+        }
+        log.info(
+          `» the managed-model token was refused (401) — re-minted it, resuming session ${resumeSessionId}`,
+        );
+      } else {
+        log.info(
+          `» transient provider failure (${result.error ?? "unknown"}) — resuming session ${resumeSessionId} in ${Math.round(delayMs / 1000)}s`,
+        );
+        await sleep(delayMs);
+        await refreshManagedProxyToken();
+      }
       const attempt = await runClaude({
         ...runParams,
+        env: withCurrentToken(),
         args: [...baseArgs, "--resume", resumeSessionId, "-p", TRANSIENT_RESUME_PROMPT],
       });
       result = {
@@ -1837,8 +1880,10 @@ export const claude = agent({
       // down lets the first submit post.
       if (ctx.toolState.diffCoverage) ctx.toolState.diffCoverage.coveragePreflightRan = true;
       ctx.toolState.findingAuditNudged = true;
+      await refreshManagedProxyToken();
       const graceResult = await runClaude({
         ...runParams,
+        env: withCurrentToken(),
         // Quotas sized at what is LEFT of the operator's ceiling, so this
         // turn's bound and the main run's spend sum to it rather than past it.
         tokenQuota: graceQuotas.token,

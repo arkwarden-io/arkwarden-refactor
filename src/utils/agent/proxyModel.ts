@@ -34,7 +34,14 @@ export type RoutedModel = ModelGateResult & {
 };
 
 export type ProxyMintResult =
-  | { ok: true; token: string; endpoint: string }
+  | {
+      ok: true;
+      token: string;
+      endpoint: string;
+      /** When the token stops verifying (epoch ms), from the mint's `expires_at`. Absent when the
+       *  Cloud did not send a readable one. */
+      expiresAtMs?: number;
+    }
   | {
       ok: false;
       reason:
@@ -68,11 +75,18 @@ function isSafeProxyEndpoint(endpoint: string): boolean {
   return pinned.length === 0 || pinned.includes(url.hostname.toLowerCase());
 }
 
+/** The mint's `expires_at` (an ISO timestamp) as epoch ms, or undefined when absent or unreadable. */
+function parseExpiry(raw: unknown): number | undefined {
+  if (typeof raw !== "string") return undefined;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
 /** Classify a `/api/proxy-token` response. Pure given the status + parsed body
  *  (aside from the optional `INFRAWEAVER_MODEL_PROXY_ALLOWED_HOSTS` host pin). */
 export function classifyProxyMint(
   status: number,
-  body: { token?: unknown; endpoint?: unknown; code?: unknown } | null,
+  body: { token?: unknown; endpoint?: unknown; code?: unknown; expires_at?: unknown } | null,
 ): ProxyMintResult {
   if (
     status === 200 &&
@@ -82,7 +96,13 @@ export function classifyProxyMint(
     // refuse to route the bearer to a cleartext / malformed / non-allowlisted host.
     isSafeProxyEndpoint(body.endpoint)
   ) {
-    return { ok: true, token: body.token, endpoint: body.endpoint };
+    const expiresAtMs = parseExpiry(body.expires_at);
+    return {
+      ok: true,
+      token: body.token,
+      endpoint: body.endpoint,
+      ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
+    };
   }
   // 402 = router_requires_card (no payment method); 403 = the requested managed
   // model needs a higher plan. 501 covers two different things, and they read
@@ -137,9 +157,19 @@ async function mintProxyToken(opts: {
       body: JSON.stringify(opts.model ? { model: opts.model } : {}),
     });
     // `code` is carried too: it is what separates the two 501s (see classifyProxyMint).
-    let body: { token?: unknown; endpoint?: unknown; code?: unknown } | null = null;
+    let body: {
+      token?: unknown;
+      endpoint?: unknown;
+      code?: unknown;
+      expires_at?: unknown;
+    } | null = null;
     try {
-      body = (await res.json()) as { token?: unknown; endpoint?: unknown; code?: unknown };
+      body = (await res.json()) as {
+        token?: unknown;
+        endpoint?: unknown;
+        code?: unknown;
+        expires_at?: unknown;
+      };
     } catch {
       body = null;
     }
@@ -163,6 +193,80 @@ async function mintProxyToken(opts: {
 
 /** The mint seam `applyManagedProxy` / `resolveRunModel` accept for tests. */
 export type ProxyMint = typeof mintProxyToken;
+
+/**
+ * The managed route this run engaged, kept so the token can be minted again.
+ *
+ * A `tmpx_` token lives one hour and a run can outlast it (the job allows 90
+ * minutes), after which every model call is refused with a 401. The harness reads
+ * the token from its environment when it is spawned, so the engine cannot swap it
+ * under a running process; what it can do is mint a fresh one before it spawns the
+ * next process (a resume after a transient failure, or after the 401 itself) and
+ * hand that one over. The credential stays in this module, which already held it
+ * for the first mint.
+ */
+type ManagedProxySession = {
+  credential: string;
+  model: string;
+  expiresAtMs: number | undefined;
+  inflight: Promise<boolean> | undefined;
+};
+
+let managedSession: ManagedProxySession | undefined;
+
+/** Re-mint once a token has less than this left, so a spawn never starts on one about to lapse. */
+const REMINT_BEFORE_EXPIRY_MS = 5 * 60_000;
+
+/** True once the managed proxy has been engaged for this run. */
+export function hasManagedProxySession(): boolean {
+  return managedSession !== undefined;
+}
+
+/** Forget the managed route (tests, and a new run in the same process). */
+export function resetManagedProxySession(): void {
+  managedSession = undefined;
+}
+
+/**
+ * Mint a fresh proxy token for the run's managed route and put it in `process.env`,
+ * so the next spawn carries it. Without `force` it does nothing unless the current
+ * token expires within five minutes (or its expiry is unknown, which counts as fine).
+ * `force` is for a 401: the token was refused, so mint whatever its clock says.
+ *
+ * Never throws. Resolves true when a new token is in place; false when there is no
+ * managed route, no refresh was due, or the mint failed (the old token stays).
+ * Concurrent calls share one mint.
+ */
+export async function refreshManagedProxyToken(
+  opts: { force?: boolean; now?: number; mint?: ProxyMint } = {},
+): Promise<boolean> {
+  const session = managedSession;
+  if (!session) return false;
+  if (session.inflight) return session.inflight;
+  const now = opts.now ?? Date.now();
+  if (
+    !opts.force &&
+    (session.expiresAtMs === undefined || session.expiresAtMs - now > REMINT_BEFORE_EXPIRY_MS)
+  ) {
+    return false;
+  }
+  const mintFn = opts.mint ?? mintProxyToken;
+  session.inflight = (async () => {
+    try {
+      const result = await mintFn({ credential: session.credential, model: session.model });
+      if (!result.ok) return false;
+      // Only the token: the endpoint is the one the run started on.
+      applyModelEnv({ [PROXY_AUTH_TOKEN_ENV]: result.token });
+      session.expiresAtMs = result.expiresAtMs;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      session.inflight = undefined;
+    }
+  })();
+  return session.inflight;
+}
 
 /**
  * The model the managed EU Bedrock proxy should serve for this run. For an
@@ -212,6 +316,12 @@ export async function applyManagedProxy(input: {
 
   if (result.ok) {
     const model = requested;
+    managedSession = {
+      credential: input.credential,
+      model,
+      expiresAtMs: result.expiresAtMs,
+      inflight: undefined,
+    };
     return {
       model,
       effectiveSlug: model,
