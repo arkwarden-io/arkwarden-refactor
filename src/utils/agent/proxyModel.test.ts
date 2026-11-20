@@ -7,6 +7,8 @@ import {
   classifyProxyMint,
   managedProxyEnv,
   hasManagedProxySession,
+  MANAGED_ROUTE_COST_MULTIPLIER,
+  managedCostMultiplier,
   managedProxyModel,
   type ProxyMintResult,
   refreshManagedProxyToken,
@@ -337,5 +339,27 @@ describe("refreshManagedProxyToken", () => {
     const { calls, mint } = recordingMint("tmpx_new", 7_200_000);
     expect(await refreshManagedProxyToken({ now: T0 + 3_000_000_000, mint })).toBe(false);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("managedCostMultiplier", () => {
+  afterEach(() => resetManagedProxySession());
+
+  it("is 1 on a BYO key, where the provider's own price is the bill", () => {
+    expect(managedCostMultiplier()).toBe(1);
+  });
+
+  it("is the geo premium times the markup once the managed route is engaged", async () => {
+    await applyManagedProxy({
+      gate: fallbackGate(),
+      plan: "payg",
+      credential: "iwvr_x",
+      resolveAgent,
+      mint: async () => ({ ok: true, token: "tmpx_t", endpoint: "https://proxy" }),
+    });
+    expect(managedCostMultiplier()).toBe(MANAGED_ROUTE_COST_MULTIPLIER);
+    expect(MANAGED_ROUTE_COST_MULTIPLIER).toBeCloseTo(1.265, 10);
+    // a $50 list-price run is billed about $63, so a $50 cap must trip before it reaches that
+    expect(50 * managedCostMultiplier()).toBeGreaterThan(63);
   });
 });

@@ -88,7 +88,11 @@ import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
 import { findProviderErrorMatch } from "#app/utils/agent/providerErrors";
-import { hasManagedProxySession, refreshManagedProxyToken } from "#app/utils/agent/proxyModel";
+import {
+  hasManagedProxySession,
+  managedCostMultiplier,
+  refreshManagedProxyToken,
+} from "#app/utils/agent/proxyModel";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { applyClaudeVertexEnv } from "#app/utils/agent/vertex";
 import { formatJsonValue, log } from "#app/utils/cli";
@@ -692,7 +696,9 @@ function chargeTokenQuota(state: ClaudeRunState): void {
 function chargeCostQuota(state: ClaudeRunState): void {
   const quota = state.params.costQuota;
   if (!quota || state.stopRun.signal.aborted) return;
-  if (!quota.observe(state.quotaSource, state.accumulatedCostUsd)) return;
+  // What the cap guards is what the customer is billed. On the managed route that is more than
+  // the list-price figure Claude Code reports, so the quota counts the billed equivalent.
+  if (!quota.observe(state.quotaSource, state.accumulatedCostUsd * managedCostMultiplier())) return;
   log.info(`» ${state.params.label}: ${quota.gap()}`);
   state.stopRun.abort(new CostQuotaExceededError(quota.gap()));
 }

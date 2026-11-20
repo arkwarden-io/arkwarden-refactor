@@ -222,6 +222,29 @@ export function hasManagedProxySession(): boolean {
   return managedSession !== undefined;
 }
 
+/**
+ * What the managed route bills per dollar of Anthropic list price, as the Cloud's rate card
+ * prices it: Bedrock's regional (geo) endpoints carry a 10% premium over the global rates
+ * Claude Code prices its `total_cost_usd` at, and the customer is billed that cost plus 15%.
+ * 1.10 x 1.15 = 1.265.
+ *
+ * The rate card lives in the Cloud and no endpoint serves it to the engine, so this is a
+ * copy; change it together with `managedCost.markup` and the geo rows in the Cloud's
+ * model-rates.json. It is a ceiling for the cap, not an invoice: a cache read on Opus 5.5 and
+ * Sonnet 5.5 is billed at 0.05x input where Claude Code counts 0.1x, so a cache-heavy run
+ * trips the cap a little early, which is the safe side for a spend limit.
+ */
+export const MANAGED_ROUTE_COST_MULTIPLIER = 1.1 * 1.15;
+
+/**
+ * The factor that turns the cost the harness reports into what this run is billed: the managed
+ * multiplier when the proxy route is engaged, 1 on a BYO key, where the provider's own price
+ * is the bill.
+ */
+export function managedCostMultiplier(): number {
+  return managedSession ? MANAGED_ROUTE_COST_MULTIPLIER : 1;
+}
+
 /** Forget the managed route (tests, and a new run in the same process). */
 export function resetManagedProxySession(): void {
   managedSession = undefined;
