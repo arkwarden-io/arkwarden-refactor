@@ -59,6 +59,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+  // clearAllMocks keeps implementations: put the job-token input back to "unset"
+  getInputMock.mockImplementation(() => "");
   globalsState.isGitHubActions = true;
 });
 
@@ -105,6 +107,74 @@ describe("resolveTokens with external GH_TOKEN", () => {
     // dispose clears the stored value but does NOT revoke the user's own token
     expect(fetchMock).not.toHaveBeenCalled();
     expect(() => token.getGitHubInstallationToken()).toThrow(/tokens not set/);
+  });
+});
+
+// The split-job form: a separate identity job holds `id-token` and passes a run token
+// in as `api_token`; this job, the one that runs the model, has none. There is nothing to
+// mint an installation token with, so the run acts as the workflow's own GITHUB_TOKEN,
+// but only when the workflow opted in by passing that run token.
+describe("resolveTokens without an OIDC identity in the job", () => {
+  function inputs(values: Record<string, string>): void {
+    getInputMock.mockImplementation((name) => values[name] ?? "");
+  }
+
+  it("is refused when the workflow did not pass a run token (fails closed, as before)", async () => {
+    const token = await loadToken();
+    inputs({ token: "job-token" });
+    acquireNewTokenMock.mockRejectedValueOnce(new Error("missing `permissions: id-token: write`"));
+
+    await expect(token.resolveTokens({ push: "enabled" })).rejects.toThrow("id-token: write");
+    // the job token was neither adopted nor registered as the run's credential
+    expect(acquireNewTokenMock).toHaveBeenCalled();
+    expect(setSecretMock).not.toHaveBeenCalledWith("job-token");
+    expect(() => token.getGitHubInstallationToken()).toThrow(/tokens not set/);
+  });
+
+  it("gives no write credential to a run with push disabled", async () => {
+    const token = await loadToken();
+    inputs({ token: "job-token", api_token: "iwvr_run" });
+
+    await expect(token.resolveTokens({ push: "disabled" })).rejects.toThrow(
+      "push: disabled cannot run without id-token",
+    );
+    expect(acquireNewTokenMock).not.toHaveBeenCalled();
+    expect(setSecretMock).not.toHaveBeenCalledWith("job-token");
+    expect(() => token.getGitHubInstallationToken()).toThrow(/tokens not set/);
+  });
+
+  for (const push of ["enabled", "restricted"] as const) {
+    it(`acts as the job token for git and MCP when the workflow opted in with push ${push}`, async () => {
+      const token = await loadToken();
+      inputs({ token: "job-token", api_token: "iwvr_run" });
+
+      const ref = await token.resolveTokens({ push });
+      expect(ref.gitToken).toBe("job-token");
+      expect(ref.mcpToken).toBe("job-token");
+      expect(setSecretMock).toHaveBeenCalledWith("job-token");
+      expect(acquireNewTokenMock).not.toHaveBeenCalled();
+      expect(token.getGitHubInstallationToken()).toBe("job-token");
+      // nothing to re-mint with, so no refresher
+      expect(token.getMcpTokenRefresh()).toBeUndefined();
+      expect(ref.refreshGitToken).toBeUndefined();
+
+      await ref[Symbol.asyncDispose]();
+      // the job token is not ours to revoke
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(() => token.getGitHubInstallationToken()).toThrow(/tokens not set/);
+    });
+  }
+
+  it("still mints installation tokens when the job has an OIDC identity", async () => {
+    const token = await loadToken();
+    inputs({ token: "job-token", api_token: "iwvr_run" });
+    readOidcCredsMock.mockReturnValue(OIDC_CREDS);
+    acquireNewTokenMock.mockResolvedValueOnce("git-token").mockResolvedValueOnce("mcp-token");
+
+    const ref = await token.resolveTokens({ push: "enabled" });
+    expect(ref.gitToken).toBe("git-token");
+    expect(ref.mcpToken).toBe("mcp-token");
+    await ref[Symbol.asyncDispose]();
   });
 });
 

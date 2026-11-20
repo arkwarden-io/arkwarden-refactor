@@ -36,15 +36,46 @@ permissions:
   contents: write # push the remediate/<group-id> branch
   pull-requests: write # open the remediation PR
   security-events: write # upload infraweaver.sarif into Security → Code scanning
-  # REQUIRED for Cloud reporting on this path: the dashboard dispatches with NO
-  # api_token, so the run authenticates to Infraweaver Cloud the tokenless way — it
-  # mints a GitHub Actions OIDC token that proves the Infraweaver App's repo identity,
-  # and Cloud mints a short-lived run token back. Without this the run can't reach
-  # Cloud (run-context 401, dashboard never updates). No secret needed.
-  id-token: write
+
+# The dashboard dispatches with NO api_token, so the run authenticates to Infraweaver
+# Cloud the tokenless way: the `identity` job below proves the repository with a GitHub
+# Actions OIDC token and Cloud mints a short-lived run token back. Without it the run
+# can't reach Cloud (run-context 401, dashboard never updates). No secret needed.
+#
+# Only `identity` holds `id-token: write`; the job that runs the model has none, so the
+# agent cannot mint an OIDC token for your cloud roles. The trade: without id-token the
+# run acts as the workflow's GITHUB_TOKEN (the permissions above), so the PRs it opens
+# do not trigger other workflows, and the repository must allow Actions to create pull
+# requests. To have the App open them instead, give the job below `id-token: write`
+# and drop `api_token` and `GH_TOKEN` (the in-job form still works).
 
 jobs:
+  # The ONLY job with `id-token: write`. It runs no checkout, no scanner and no model:
+  # it proves this repository to Infraweaver Cloud and hands only a run token on. The
+  # job that runs the model has no `id-token`, so anything that reaches the agent's
+  # environment cannot mint an OIDC token for any audience (an AWS role that trusts
+  # this repository included).
+  identity:
+    name: Infraweaver identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write # proves the repository to Infraweaver Cloud (no token secret)
+    outputs:
+      token: ${{ steps.session.outputs.token }}
+    steps:
+      - id: session
+        run: |
+          set -euo pipefail
+          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=infraharvest-api" | jq -r .value)
+          echo "::add-mask::$oidc"
+          # A run token that lives as long as the job below may run (its timeout plus a
+          # margin; Cloud only ever shortens its two-hour default), pinned to this repository.
+          reply=$(curl -fsS -X POST -H "X-GitHub-OIDC-Token: $oidc" -H "x-run-token-ttl-seconds: 5700" "https://infraweaver.io/api/v1/session")
+          echo "token=$(jq -r .token <<<"$reply")" >> "$GITHUB_OUTPUT"
+
   dispatched-run:
+    needs: identity
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Echoes the addressing scope into the run name so the Actions UI shows which
@@ -105,8 +136,10 @@ jobs:
           module_fetch_token: ${{ secrets.INFRAWEAVER_MODULE_FETCH_TOKEN }}
           registry_token: ${{ secrets.INFRAWEAVER_REGISTRY_TOKEN }}
           push: restricted # feature-branch push only — enough to open the PR
+          api_token: ${{ needs.identity.outputs.token }} # the run token, from the identity job
           autonomy_threshold: high # escalate high-blast-radius fixes to needs-human
         env:
+          GH_TOKEN: ${{ github.token }} # this job has no id-token: it acts as the job token
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
 

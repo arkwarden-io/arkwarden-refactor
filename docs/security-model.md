@@ -258,6 +258,14 @@ job and one a separate identity job passed in as `api_token`. An org `api_token`
 so Cloud answers 404 and it stays valid. A 404, a 401 (already revoked) or an error from Cloud is logged
 and the run carries on.
 
+A job with `id-token: write` lets anything that reaches the engine's environment mint OIDC tokens for any
+audience, an AWS role that trusts your repository included. So the connected workflows are split in two:
+a short `identity` job alone holds `id-token: write`, trades it for a run token through Cloud and passes
+only that token on, and the job that runs the model (passed as `api_token`) has no `id-token` at all. That
+job acts as the workflow's `GITHUB_TOKEN`, so its `permissions:` are its reach (and `push: disabled` is
+refused there, because that token cannot be narrowed to read-only). See
+`examples/terraform-code-review-cloud.yml`; a single job with `id-token: write` still works.
+
 The agent's web fetch is denied unless the URL's host is on an allow-list: the Terraform and OpenTofu
 registries, the cloud and scanner documentation hosts, and anything the workflow adds with
 `web_fetch_allow`. Web search is off. A refused host is logged, so a prompt-injected fetch of

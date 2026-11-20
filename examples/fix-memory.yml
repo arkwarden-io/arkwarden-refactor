@@ -27,7 +27,6 @@ on:
 permissions:
   contents: write # push the remediation branch
   pull-requests: write # open / update the PR
-  id-token: write # tokenless Infraweaver Cloud (fleet library) — omit for in-repo-only
 
 jobs:
   infraweaver:
@@ -55,8 +54,9 @@ jobs:
           mode: remediate
           fix_memory: "true" # capture proven fixes; offer them as priors on later runs
           # api_token: ${{ secrets.INFRAWEAVER_API_TOKEN }}  # OR the tokenless App path
-          #   (id-token: write above) to share the library across the fleet. Omit both
-          #   for in-repo-only reuse via a committed .infraweaver.fix-library.json.
+          #   (a separate identity job, as in dispatch-listener.yml, so this job needs
+          #   no id-token) to share the library across the fleet. Omit both for
+          #   in-repo-only reuse via a committed .infraweaver.fix-library.json.
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

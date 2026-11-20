@@ -54,6 +54,15 @@ export function getJobToken(): string {
   throw new Error("token input is required");
 }
 
+/** the workflow's job token, or undefined when none is available (never throws). */
+function jobTokenIfAny(): string | undefined {
+  try {
+    return getJobToken();
+  } catch {
+    return undefined;
+  }
+}
+
 export type TokenRef = {
   /** Read live via the getter below: after a mid-run re-mint (`refreshGitToken`
    *  recovers an auth-class push 401 with a fresh token, revoking the old one),
@@ -108,6 +117,47 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
         // GH_TOKEN isn't acquired here, so it's not revoked here either
       },
     };
+  }
+
+  // No OIDC identity in this job, and the workflow has said why: it passed a Cloud
+  // run token in as `api_token`, which is the split-job form (a separate identity
+  // job holds `id-token: write`, so this job, the one that runs the model, has none
+  // and cannot mint an installation token). The run then acts as the workflow's own
+  // GITHUB_TOKEN, whose reach is what the workflow's `permissions:` grant.
+  //
+  // Only that explicit opt-in takes this path. A job that simply forgot
+  // `id-token: write` still fails below with the instructions to add it, rather than
+  // quietly running on a token nobody chose for the agent.
+  //
+  // The job token cannot be narrowed, and the git credential is one the agent can
+  // reach, so `push: disabled` is refused here instead of honoured: handing a token
+  // that may carry `contents: write` to a run that was told it cannot push would
+  // make the setting a lie. Such a run supplies a read-only `GH_TOKEN` (handled above)
+  // or keeps `id-token` in the job.
+  if (isGitHubActions && !readOidcCreds() && core.getInput("api_token")) {
+    const jobToken = jobTokenIfAny();
+    if (jobToken) {
+      if (params.push === "disabled") {
+        throw new Error(
+          "push: disabled cannot run without id-token: the job's GITHUB_TOKEN cannot be narrowed to read-only, " +
+            "and the agent-visible git credential would hold it. Set GH_TOKEN to a read-only token, " +
+            "or grant this job id-token: write so a read-only installation token can be minted.",
+        );
+      }
+      core.setSecret(jobToken);
+      mcpTokenValue = jobToken;
+      log.info(
+        "» no id-token permission in this job: acting as the workflow's GITHUB_TOKEN for both git and MCP (its permissions apply; pull requests it opens do not trigger workflows)",
+      );
+      return {
+        gitToken: jobToken,
+        mcpToken: jobToken,
+        async [Symbol.asyncDispose]() {
+          mcpTokenValue = undefined;
+          // the job token is not ours to revoke
+        },
+      };
+    }
   }
 
   // create git token based on push permission (assumed exfiltratable)
