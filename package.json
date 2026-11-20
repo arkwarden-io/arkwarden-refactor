@@ -132,7 +132,7 @@
     "jose": "^6.2.12",
     "knip": "^6.40.0",
     "lefthook": "^2.1.17",
-    "opencode-ai": "1.18.35",
+    "opencode-ai": "1.19.5",
     "package-manager-detector": "^1.9.0",
     "picocolors": "^1.1.1",
     "table": "^6.9.0",
