@@ -707,10 +707,12 @@ export interface WalkResult {
 
 export function walkFilesBySuffixDetailed(
   cwd: string,
-  suffix: string,
+  suffix: string | readonly string[],
   maxDepth = WALK_MAX_DEPTH,
   cap = WALK_FILE_CAP,
 ): WalkResult {
+  const suffixes = typeof suffix === "string" ? [suffix] : suffix;
+  const matches = (name: string): boolean => suffixes.some((s) => name.endsWith(s));
   const out: string[] = [];
   // Depth truncation is only a real gap when the walk was CUT SHORT by it —
   // a tree shallower than the limit is fully seen. So it is recorded when a
@@ -739,10 +741,7 @@ export function walkFilesBySuffixDetailed(
         return; // unreadable is a smaller tree at any depth, never a truncated one
       }
       for (const e of entries) {
-        if (
-          (e.isDirectory() && !SKIP_DIRS.has(e.name)) ||
-          (e.isFile() && e.name.endsWith(suffix))
-        ) {
+        if ((e.isDirectory() && !SKIP_DIRS.has(e.name)) || (e.isFile() && matches(e.name))) {
           hitDepth = true;
           return;
         }
@@ -775,7 +774,7 @@ export function walkFilesBySuffixDetailed(
       if (e.isDirectory()) {
         if (SKIP_DIRS.has(e.name)) continue;
         visit(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
-      } else if (e.isFile() && e.name.endsWith(suffix)) {
+      } else if (e.isFile() && matches(e.name)) {
         out.push(rel ? `${rel}/${e.name}` : e.name);
       }
     }
@@ -799,10 +798,18 @@ export function walkFilesBySuffixDetailed(
  * one, which would sweep query files into every path that assumes "`.tf` ⇒
  * remediable".
  *
+ * Given several suffixes it walks once and returns a file matching any of them; the
+ * cap then bounds the files of ALL the suffixes together.
+ *
  * Returns the paths alone. Callers that must not report on a partial tree as if
  * it were whole use {@link walkFilesBySuffixDetailed}.
  */
-export function walkFilesBySuffix(cwd: string, suffix: string, maxDepth = 8, cap = 2000): string[] {
+export function walkFilesBySuffix(
+  cwd: string,
+  suffix: string | readonly string[],
+  maxDepth = 8,
+  cap = 2000,
+): string[] {
   return walkFilesBySuffixDetailed(cwd, suffix, maxDepth, cap).files;
 }
 

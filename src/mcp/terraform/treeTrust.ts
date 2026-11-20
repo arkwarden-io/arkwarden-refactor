@@ -39,6 +39,9 @@ export function resetTreeTrust(): void {
 /** `author_association` values whose comment may start a run that executes the tree. */
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
+/** repository permissions (a dispatched event's `authorPermission`) that may start a run that executes the tree. */
+const TRUSTED_PERMISSIONS = new Set(["admin", "maintain", "write"]);
+
 /**
  * The reason a run's own event makes its tree untrusted, if it does: a pull
  * request from another repository, or a comment from someone with no write
@@ -47,12 +50,24 @@ const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 export function untrustedEventReason(input: {
   pullRequest?: { fork: boolean; number: number } | undefined;
   prComment?: { association: string; author: string } | undefined;
+  /** a dispatched event: Cloud states the triggerer's repository permission, when it knows it */
+  event?: { authorPermission?: string | undefined } | undefined;
+  triggerer?: string | undefined;
 }): string | undefined {
   if (input.pullRequest?.fork) {
     return `pull request #${input.pullRequest.number} comes from a fork`;
   }
   if (input.prComment && !TRUSTED_ASSOCIATIONS.has(input.prComment.association)) {
-    return `the triggering comment is from ${input.prComment.author}, who is not a collaborator`;
+    // fail closed on purpose: a bot or app that comments a command has association NONE too,
+    // and gets static scanners only. Trusting it would trust whatever text it relays.
+    return `the triggering comment is from ${input.prComment.author}, who is not a collaborator (association ${input.prComment.association}; bots and apps count as non-collaborators)`;
+  }
+  // a dispatched run carries no comment association, only the triggerer's permission: a
+  // stated permission below write is the same outsider the comment check above refuses.
+  // An absent permission (a schedule, an older sender) says nothing, so it is not refused.
+  const permission = input.event?.authorPermission;
+  if (permission !== undefined && !TRUSTED_PERMISSIONS.has(permission)) {
+    return `the dispatched event was triggered by ${input.triggerer ?? "a user"} with ${permission} permission, not write access`;
   }
   return undefined;
 }

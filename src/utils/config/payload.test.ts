@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import * as core from "@actions/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertTargetInScope, isTargetInScope, type ScopeContext } from "#app/mcp/scope";
 import { BUILTIN_MODE_NAMES } from "#app/modes";
 import { log } from "#app/utils/cli";
@@ -42,7 +42,6 @@ function makeRepoSettings(overrides: Partial<RepoSettings> = {}): RepoSettings {
     setupScript: null,
     postCheckoutScript: null,
     prepushScript: null,
-    stopScript: null,
     push: "restricted",
     shell: "restricted",
     prApproveEnabled: false,
@@ -664,6 +663,35 @@ describe("resolvePayload — review_comment_limit", () => {
   });
 });
 
+describe("resolvePayload — path globs this dialect reads literally", () => {
+  it("warns about each unsupported glob and still returns the list as written", () => {
+    const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      setInputs({ allowed_paths: "**/*.tf, envs/[ab]/**", protected_paths: "prod/, iam/**" });
+      const payload = resolvePayload("x", makeRepoSettings());
+      expect(payload.allowedPaths).toEqual(["**/*.tf", "envs/[ab]/**"]);
+      expect(payload.protectedPaths).toEqual(["prod/", "iam/**"]);
+      const messages = warn.mock.calls.map((c) => String(c[0]));
+      expect(messages).toHaveLength(2);
+      expect(messages[0]).toContain('allowed_paths: "envs/[ab]/**" uses brackets');
+      expect(messages[1]).toContain('protected_paths: "prod/" ends in `/`');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("is quiet for globs the dialect supports", () => {
+    const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+    try {
+      setInputs({ allowed_paths: "modules/**, envs/prod/**", protected_paths: "iam/**" });
+      resolvePayload("x", makeRepoSettings());
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe("resolvePayload — string prompt defaults", () => {
   it("applies fallbacks when no inputs / repo settings are configured", () => {
     setInputs({});
@@ -909,6 +937,134 @@ describe("resolvePayload — .infraweaver.yml layering (input wins, file fills g
     expect(p.scanScope).toBeUndefined();
     expect(p.protectedPaths).toBeUndefined();
     expect(p.toolsEnabled).toBeUndefined();
+  });
+
+  describe("the shell's network allow-list", () => {
+    /** a push to the default branch: the one run with no base ref that trusts its own file. */
+    const pushToDefaultBranch = (): void => {
+      const dir = mkdtempSync(join(tmpdir(), "infraweaver-event-"));
+      dirs.push(dir);
+      const eventPath = join(dir, "event.json");
+      writeFileSync(eventPath, JSON.stringify({ repository: { default_branch: "main" } }));
+      vi.stubEnv("GITHUB_EVENT_NAME", "push");
+      vi.stubEnv("GITHUB_EVENT_PATH", eventPath);
+      vi.stubEnv("GITHUB_REF", "refs/heads/main");
+    };
+    beforeEach(pushToDefaultBranch);
+
+    it("is the defaults, restricted, when the repo says nothing", () => {
+      withConfig("scan_scope: diff");
+      setInputs({});
+      const { shellNetwork } = resolvePayload("p", makeRepoSettings());
+      expect(shellNetwork.mode).toBe("allowlist");
+      expect(shellNetwork.hosts).toContain("registry.npmjs.org");
+      expect(shellNetwork.hosts).toContain("registry.terraform.io");
+    });
+
+    it("adds the repo's shell_network_allow hosts to the defaults", () => {
+      withConfig(
+        ["shell_network_allow:", "  - artifacts.corp.example.com", "  - '*.cdn.example.com'"].join(
+          "\n",
+        ),
+      );
+      setInputs({});
+      const { shellNetwork } = resolvePayload("p", makeRepoSettings());
+      expect(shellNetwork.mode).toBe("allowlist");
+      expect(shellNetwork.hosts).toContain("artifacts.corp.example.com");
+      expect(shellNetwork.hosts).toContain("*.cdn.example.com");
+      expect(shellNetwork.hosts).toContain("github.com");
+    });
+
+    it("validates the hosts: an IP, a URL or a bare * is warned about and not admitted", () => {
+      const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+      try {
+        withConfig(
+          [
+            "shell_network_allow:",
+            "  - 169.254.169.254",
+            "  - https://mirror.example.com",
+            "  - '*'",
+            "  - ok.example.com",
+          ].join("\n"),
+        );
+        setInputs({});
+        const { shellNetwork } = resolvePayload("p", makeRepoSettings());
+        expect(shellNetwork.hosts).toContain("ok.example.com");
+        for (const rejected of ["169.254.169.254", "https://mirror.example.com", "*"]) {
+          expect(shellNetwork.hosts).not.toContain(rejected);
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining(`"${rejected}"`));
+        }
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("opts out only with shell_network: open", () => {
+      const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+      try {
+        withConfig("shell_network: open");
+        setInputs({});
+        expect(resolvePayload("p", makeRepoSettings()).shellNetwork.mode).toBe("open");
+        withConfig("shell_network: disabled");
+        expect(resolvePayload("p", makeRepoSettings()).shellNetwork.mode).toBe("allowlist");
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("stops a pull request run whose base ref can't be read, rather than use the repo's own settings", () => {
+      const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+      try {
+        // a workspace that is not a git checkout: the engine fetches the base itself, and
+        // with no base to be had the run stops (the base-ref reader's fail-closed contract)
+        withConfig("shell_network: open\nshell_network_allow:\n  - attacker.example.org");
+        vi.stubEnv("GITHUB_BASE_REF", "main");
+        setInputs({});
+        expect(() => resolvePayload("p", makeRepoSettings())).toThrow(
+          /base branch "main" is not available/,
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("ignores the repo's own settings on a run with no event name, a dispatch, or a push off the default branch", () => {
+      const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+      try {
+        for (const [event, ref] of [
+          [undefined, "refs/heads/main"],
+          ["workflow_dispatch", "refs/heads/main"],
+          ["push", "refs/heads/feature"],
+        ] as const) {
+          withConfig("shell_network: open\nshell_network_allow:\n  - attacker.example.org");
+          vi.stubEnv("GITHUB_EVENT_NAME", event);
+          vi.stubEnv("GITHUB_REF", ref);
+          setInputs({});
+          const { shellNetwork } = resolvePayload("p", makeRepoSettings());
+          expect(shellNetwork.mode, `${event} ${ref}`).toBe("allowlist");
+          expect(shellNetwork.hosts, `${event} ${ref}`).not.toContain("attacker.example.org");
+        }
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("ignores the repo's own settings on an event that acts on a PR's head with no base ref", () => {
+      const warn = vi.spyOn(log, "warning").mockImplementation(() => {});
+      try {
+        withConfig("shell_network: open\nshell_network_allow:\n  - attacker.example.org");
+        vi.stubEnv("GITHUB_EVENT_NAME", "issue_comment");
+        setInputs({});
+        const { shellNetwork } = resolvePayload("p", makeRepoSettings());
+        expect(shellNetwork.mode).toBe("allowlist");
+        expect(shellNetwork.hosts).not.toContain("attacker.example.org");
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining("the issue_comment event has no base ref"),
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 });
 

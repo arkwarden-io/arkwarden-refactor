@@ -29,10 +29,11 @@
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
-import { walkFilesBySuffix } from "#app/mcp/modules";
+import { MAX_TF_FILE_BYTES } from "#app/mcp/modules";
 import { type RunScannersOptions, runScanners } from "#app/mcp/terraform/scanners";
 import { findCommittedStateFiles } from "#app/mcp/terraform/stateFiles";
 import type { ScannerOutcome } from "#app/mcp/terraform/types";
+import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 
 /**
  * How many tree states are retained.
@@ -92,19 +93,60 @@ const KEYED_CONFIG_FILES = [
   ".checkov.baseline",
 ] as const;
 
+const YAML_OR_JSON = [".yaml", ".yml", ".json"] as const;
+
+/** The files each non-Terraform Checkov framework reads. Without these a multi-language
+ *  scan served the scan from before an edit to a manifest, a template or a Dockerfile,
+ *  because the key held Terraform files only. Frameworks that are not listed (the
+ *  Terraform pair, `pulumi`) add nothing. */
+const FRAMEWORK_SUFFIXES: Readonly<Record<string, readonly string[]>> = {
+  cloudformation: YAML_OR_JSON,
+  serverless: YAML_OR_JSON,
+  kubernetes: YAML_OR_JSON,
+  kustomize: YAML_OR_JSON,
+  ansible: YAML_OR_JSON,
+  helm: [...YAML_OR_JSON, ".tpl"],
+  arm: [".json"],
+  bicep: [".bicep"],
+  dockerfile: ["Dockerfile", ".dockerfile"],
+};
+
+/** The suffixes the enabled Checkov frameworks add to the Terraform ones. Pure. */
+function frameworkSuffixes(frameworks: readonly string[] | undefined): string[] {
+  return [...new Set((frameworks ?? []).flatMap((fw) => FRAMEWORK_SUFFIXES[fw] ?? []))];
+}
+
 /** Content hash of every scanner-read file under `cwd` (sorted for determinism),
  *  mixed with an `extra` signature (the toolchain). Reading the files is cheap
  *  next to running Trivy/Checkov, and hashing CONTENT (not mtime) means an edit
- *  that rewrites a file in place still busts the key. */
-export function treeHash(cwd: string, extra: string): string {
+ *  that rewrites a file in place still busts the key. `extraSuffixes` widens the
+ *  walk to the files of the enabled non-Terraform frameworks. One walk covers every
+ *  suffix, with the per-suffix file cap scaled to match. */
+export function treeHash(
+  cwd: string,
+  extra: string,
+  extraSuffixes: readonly string[] = [],
+  snap: TreeSnapshot = new TreeSnapshot(),
+): string {
   const h = createHash("sha256");
+  const suffixes = [...new Set([...KEYED_SUFFIXES, ...extraSuffixes])];
   const files = new Set([
-    ...KEYED_SUFFIXES.flatMap((suffix) => walkFilesBySuffix(cwd, suffix)),
+    ...snap.walk(cwd, suffixes, 8, 2000 * suffixes.length).files,
     ...KEYED_CONFIG_FILES.filter((name) => existsSync(join(cwd, name))),
   ]);
   for (const rel of [...files].sort()) {
     h.update(rel);
     h.update("\0");
+    // A file the snapshot holds (the common case) is hashed from it, so the
+    // layout, roots and native pack that read it next do not read it again. One
+    // too large to hold, or unreadable, is streamed from disk as before: the
+    // digest is the file's bytes either way.
+    const held = snap.bytes(join(cwd, rel), MAX_TF_FILE_BYTES);
+    if (held) {
+      h.update(held);
+      h.update("\0");
+      continue;
+    }
     let fd: number | undefined;
     try {
       fd = openSync(join(cwd, rel), "r");
@@ -135,7 +177,12 @@ export function treeHash(cwd: string, extra: string): string {
 
 /** Stable signature of the run's toolchain — the selected tools (the `enabled`
  *  method is dropped by JSON, leaving the gated/disabled config) plus whether a
- *  module-fetch credential is present (it can change private-module resolution). */
+ *  module-fetch credential is present (it can change private-module resolution).
+ *
+ *  The installed scanner VERSIONS are not in it, on purpose: the cache lives for one
+ *  process and the integrity probe reads each version once per process, so a version
+ *  cannot change under an entry. Keying on the probe would also make the first scan
+ *  (no probe yet) miss the entry the second one stores. */
 function toolchainSignature(opts: RunScannersOptions): string {
   return JSON.stringify({
     selection: opts.selection ?? null,
@@ -181,7 +228,14 @@ export async function runScannersCached(
   // the tracked state files join the key: staging or untracking one must not be
   // served the scan from before (a stale "clean" would reach signed evidence).
   const stateFiles = JSON.stringify(findCommittedStateFiles(cwd));
-  const key = treeHash(cwd, `${toolchainSignature(opts)}\0${stateFiles}`);
+  // one read of the tree for the key and, on a miss, for the scan it keys
+  const snap = new TreeSnapshot();
+  const key = treeHash(
+    cwd,
+    `${toolchainSignature(opts)}\0${stateFiles}`,
+    frameworkSuffixes(opts.checkovFrameworks),
+    snap,
+  );
   const hit = cache.get(key);
   if (hit) {
     // re-insert so a key still in use is not the one evicted next.
@@ -189,7 +243,7 @@ export async function runScannersCached(
     cache.set(key, hit);
     return hit;
   }
-  const pending = runScanners(cwd, opts);
+  const pending = runScanners(cwd, opts, snap);
   cache.set(key, pending);
   if (cache.size > MAX_ENTRIES) {
     const oldest = cache.keys().next();

@@ -396,13 +396,20 @@ function hclAttrs(values: Record<string, unknown>, indent: string): string {
   return `{\n${inner}\n${indent}}`;
 }
 
+/** The generated strings in the fixtures, carrying the product's own brand so a leaked one
+ *  (in a plan or a policy test in a customer's repository) is traceable to it. */
+const FIXTURE_VALUES = {
+  sentinel: "__infraweaver_fixture_noncompliant__",
+  placeholder: "infraweaver-fixture-value",
+} as const;
+
 /**
  * Emit the `.policytest.hcl` companion — the same three fixtures the in-process
  * self-test used, expressed as tfpolicy mocks. This is what turns "we authored
  * it" into something the customer can verify in one command.
  */
 export function emitPolicyTestHcl(spec: PolicyRuleSpec): string {
-  const blocks = buildFixtures(spec).map((f) => {
+  const blocks = buildFixtures(spec, FIXTURE_VALUES).map((f) => {
     const expect = f.expect_violation ? "\n  expect_failure = true" : "";
     return `resource ${hcl(spec.resource_type)} ${hcl(f.kind)} {${expect}\n  attrs = ${hclAttrs(f.values, "  ")}\n}`;
   });
@@ -426,7 +433,7 @@ ${blocks.join("\n\n")}
  * One resource per fixture, named for its role.
  */
 export function emitPlanFixture(spec: PolicyRuleSpec): string {
-  const resource_changes = buildFixtures(spec).map((f) => ({
+  const resource_changes = buildFixtures(spec, FIXTURE_VALUES).map((f) => ({
     address: `${spec.resource_type}.${f.kind}`,
     mode: "managed",
     type: spec.resource_type,

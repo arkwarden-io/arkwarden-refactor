@@ -87,4 +87,10 @@ describe("isOwnReviewComment", () => {
     expect(isOwnReviewComment({ login: "github-actions[bot]", type: "Bot" }, "x")).toBe(false);
     expect(isOwnReviewComment(null, marked)).toBe(false);
   });
+
+  it("does not trust a marker another installed bot repeated", () => {
+    expect(isOwnReviewComment({ login: "other-app[bot]", type: "Bot" }, marked)).toBe(false);
+    expect(isOwnReviewComment({ login: "dependabot[bot]", type: "Bot" }, marked)).toBe(false);
+    expect(isOwnReviewComment({ login: "github-actions", type: "Bot" }, marked)).toBe(true);
+  });
 });

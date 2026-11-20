@@ -33,6 +33,8 @@ export type CloudRequest = {
   body?: string | undefined;
   /** request timeout in ms; defaults to the shared cloud ceiling. */
   timeoutMs?: number | undefined;
+  /** how a redirect is handled (fetch's default, `follow`, when omitted). */
+  redirect?: RequestInit["redirect"] | undefined;
 };
 
 /** Issue an authenticated Cloud API request; returns the raw `Response`. */
@@ -52,6 +54,7 @@ export async function cloudRequest(req: CloudRequest): Promise<Response> {
     headers,
     body,
     signal: AbortSignal.timeout(req.timeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS),
+    redirect: req.redirect,
   };
   return apiFetch(options);
 }

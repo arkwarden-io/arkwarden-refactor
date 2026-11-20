@@ -32,6 +32,7 @@ import {
   type PolicyResult,
   runConftest,
 } from "#app/mcp/policy";
+import { relativeToPrefix, scanPrefixOrNull, toPosixRepoPath } from "#app/mcp/terraform/gitScope";
 import {
   isStringLiteral,
   parseBlocks,
@@ -302,7 +303,7 @@ type ChangeScope =
     };
 
 const normalizeBody = (body: string): string => body.replace(/\s+/g, " ").trim();
-const posix = (p: string): string => p.replace(/\\/g, "/").replace(/^\.\//, "");
+const posix = toPosixRepoPath;
 const dirOf = (p: string): string => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ".");
 /** every file Terraform/OpenTofu reads configuration or variable values from. */
 const TERRAFORM_INPUT = /\.(tf|tofu|tfvars)(\.json)?$/;
@@ -323,20 +324,20 @@ function resourceChangeScope(cwd: string, baseRef: string | undefined): ChangeSc
   // outside `cwd`. -z: NUL-separated and never quoted, so an unusual path can't
   // be misread.
   const diff = run("git", ["diff", "--name-status", "-M", "-z", from], cwd);
-  const showPrefix = run("git", ["rev-parse", "--show-prefix"], cwd);
-  if (diff.status !== 0 || showPrefix.status !== 0) {
+  // `cwd` relative to the repository root, `""` or `infra/prod/`.
+  const prefix = scanPrefixOrNull(cwd);
+  if (diff.status !== 0 || prefix === null) {
     return { kind: "all", reason: "could not diff against the base — every resource is judged" };
   }
-  // `cwd` relative to the repository root, `""` or `infra/prod/`.
-  const prefix = posix(showPrefix.stdout.trim());
   // cwd-relative paths inside `cwd`; outside it, only whether Terraform changed.
   const changedFiles = new Set<string>();
   const basePaths: string[] = [];
   let ancestorVarsChanged = false;
   let outsideChanged = false;
   const inside = (repoPath: string): string | null => {
-    const p = posix(repoPath);
-    if (p.startsWith(prefix)) return p.slice(prefix.length);
+    const rel = relativeToPrefix(repoPath, prefix);
+    if (rel !== null) return rel;
+    const p = toPosixRepoPath(repoPath);
     if (TERRAFORM_INPUT.test(p)) {
       outsideChanged = true;
       const dir = dirOf(p);

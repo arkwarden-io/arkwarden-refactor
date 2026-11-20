@@ -32,6 +32,7 @@ import { PRODUCT_NAME, SARIF_FILE } from "#app/brand";
 import { deleteProgressComment } from "#app/mcp/comment";
 import { requiredControlViolations } from "#app/mcp/crosswalk";
 import type { ToolContext } from "#app/mcp/server";
+import { shellNetworkSummary } from "#app/mcp/shellNetwork";
 import { evaluateGate } from "#app/mcp/terraform/baseline";
 import { deltaVerdict, renderDeltaSummary } from "#app/mcp/terraform/deltaSummary";
 import { buildSarifReport } from "#app/mcp/terraform/findings";
@@ -70,7 +71,7 @@ export async function persistRunArtifacts(toolContext: ToolContext): Promise<voi
  *
  *   1. shared best-effort cleanup via `persistRunArtifacts`
  *   2. when the harness returned `success=false` (e.g. unsubmitted-review
- *      gate exhausted retries, stop-hook persistently failing), render via
+ *      gate exhausted retries), render via
  *      `renderRunError` and surface the error in BOTH the progress comment
  *      (rendered.comment) and the Actions job summary (rendered.summary,
  *      prepended below in step 4) — same classifier as the catch path so
@@ -179,9 +180,16 @@ export async function finalizeSuccessRun(input: {
           heading: `${PRODUCT_NAME} Terraform review — scan delta`,
         })
       : undefined;
-    const parts = [rendered?.summary, body, deltaSummary, usageSummary, dispatchSummary].filter(
-      Boolean,
-    );
+    // what the sandboxed shell was refused, so the repo can allow-list it (SEC-06).
+    const shellNetwork = shellNetworkSummary();
+    const parts = [
+      rendered?.summary,
+      body,
+      deltaSummary,
+      usageSummary,
+      dispatchSummary,
+      shellNetwork,
+    ].filter(Boolean);
     if (parts.length > 0) {
       await writeSummary(parts.join("\n\n"));
     }
@@ -423,6 +431,7 @@ export async function writeRunErrorOutputs(input: {
       input.toolState.lastProgressBody,
       usageSummary,
       dispatchSummary,
+      shellNetworkSummary(),
     ].filter(Boolean);
     await writeSummary(parts.join("\n\n"));
   } catch {}

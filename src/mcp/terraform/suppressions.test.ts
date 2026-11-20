@@ -208,6 +208,21 @@ describe("parseSuppressionPolicy", () => {
     expect(warnings[0]).toContain("YYYY-MM-DD");
   });
 
+  it("warns about a path glob the dialect reads literally, and keeps the entry as written", () => {
+    const raw = [
+      "suppressions:",
+      "  - rule: AVD-AWS-0088",
+      "    reason: encrypted at the bucket-policy layer",
+      "    paths:",
+      "      - modules/**",
+      "      - envs/{dev,test}/**",
+    ].join("\n");
+    const { suppressions, warnings } = parseSuppressionPolicy(raw, "yaml");
+    expect(suppressions[0]?.paths).toEqual(["modules/**", "envs/{dev,test}/**"]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('suppressions[0] path "envs/{dev,test}/**" uses braces');
+  });
+
   it("warns when suppressions is not a list", () => {
     const { suppressions, warnings } = parseSuppressionPolicy("suppressions: nope\n", "yaml");
     expect(suppressions).toEqual([]);

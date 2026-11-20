@@ -1,5 +1,5 @@
 import { computeIncrementalDiff as computeSharedIncrementalDiff } from "@infraweaver-io/ci/rangeDiff";
-import { $ } from "@infraweaver-io/sandbox/shell";
+import { $async } from "@infraweaver-io/sandbox/shell";
 
 type ComputeIncrementalDiffParams = {
   baseBranch: string;
@@ -14,11 +14,13 @@ type ComputeIncrementalDiffParams = {
  * on virtual squash commits created via `git commit-tree`, falling back to the
  * plain diff between the two heads for a push that only added commits.
  */
-export function computeIncrementalDiff(params: ComputeIncrementalDiffParams): string | null {
+export async function computeIncrementalDiff(
+  params: ComputeIncrementalDiffParams,
+): Promise<string | null> {
   const { cwd, ...rest } = params;
-  const exec: typeof $ = (cmd, args, options) =>
-    $(cmd, args, cwd === undefined ? options : { ...options, cwd });
-  return computeSharedIncrementalDiff({ ...rest, exec }) ?? fastForwardDiff(params, exec);
+  const exec: typeof $async = (cmd, args, options) =>
+    $async(cmd, args, cwd === undefined ? options : { ...options, cwd });
+  return (await computeSharedIncrementalDiff({ ...rest, exec })) ?? fastForwardDiff(params, exec);
 }
 
 /**
@@ -28,14 +30,18 @@ export function computeIncrementalDiff(params: ComputeIncrementalDiffParams): st
  * added commits needs no pairing: its incremental change is the plain diff
  * between the two heads, unless a merge brought base-branch changes along.
  */
-function fastForwardDiff(params: ComputeIncrementalDiffParams, exec: typeof $): string | null {
+async function fastForwardDiff(
+  params: ComputeIncrementalDiffParams,
+  exec: typeof $async,
+): Promise<string | null> {
   const { beforeSha, headSha } = params;
   try {
-    exec("git", ["merge-base", "--is-ancestor", beforeSha, headSha], { log: false });
-    if (exec("git", ["rev-list", "--merges", `${beforeSha}..${headSha}`], { log: false }).trim()) {
-      return null;
-    }
-    const diff = exec("git", ["diff", "--no-color", beforeSha, headSha], { log: false });
+    await exec("git", ["merge-base", "--is-ancestor", beforeSha, headSha], { log: false });
+    const merges = await exec("git", ["rev-list", "--merges", `${beforeSha}..${headSha}`], {
+      log: false,
+    });
+    if (merges.trim()) return null;
+    const diff = await exec("git", ["diff", "--no-color", beforeSha, headSha], { log: false });
     return diff.trim() ? diff : null;
   } catch {
     // not an ancestor (a force-push that rewrote history), or git failed

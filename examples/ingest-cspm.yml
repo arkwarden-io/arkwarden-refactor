@@ -80,6 +80,12 @@ jobs:
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
+      # The providers `terraform init` downloads for each root, kept between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugins
+          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: terraform-plugins-${{ runner.os }}-
 
       # Fetch your CSPM's findings and write them as infraweaver.external-findings/v1
       # to cspm-findings.json. This step is yours to implement — pull from the Wiz /
@@ -99,6 +105,7 @@ jobs:
         with:
           mode: remediate # opens one scoped, proven fix PR per mapped concern
         env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Zero-credential: Infraweaver maps these alerts to Terraform resources and
           # fixes them; it never authenticates to the cloud.

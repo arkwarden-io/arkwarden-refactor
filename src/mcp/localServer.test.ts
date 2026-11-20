@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildLocalContext, buildLocalTools } from "#app/mcp/localServer";
+import { buildLocalContext } from "#app/mcp/buildLocalContext";
+import { buildLocalTools } from "#app/mcp/localServer";
 import { log, setLogSink } from "#app/utils/log";
 
 afterEach(() => {

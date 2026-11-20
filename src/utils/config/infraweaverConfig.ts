@@ -44,7 +44,8 @@ export const INFRAWEAVER_CONFIG_FILENAMES = [
 
 /** the repo-level keys `.infraweaver.yml` may set. Each is the snake_case name of
  * the matching action input, so the file value can be fed straight through the
- * input's own parser in `resolvePayload`. */
+ * input's own parser in `resolvePayload`. The two `shell_network*` keys are the
+ * exception: they have no action input and are parsed by `shellNetworkPolicy.ts`. */
 export const INFRAWEAVER_CONFIG_KEYS = [
   "tools_enabled",
   "protected_paths",
@@ -60,6 +61,8 @@ export const INFRAWEAVER_CONFIG_KEYS = [
   "required_controls",
   "var_files",
   "review_comment_limit",
+  "shell_network_allow",
+  "shell_network",
 ] as const;
 
 export type InfraweaverConfigKey = (typeof INFRAWEAVER_CONFIG_KEYS)[number];

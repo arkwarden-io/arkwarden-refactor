@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   type BaseConfigSource,
+  checkedOutRefIsDefaultBranch,
   GATE_RELEVANT_CONFIG_KEYS,
   PRESENTATIONAL_CONFIG_KEYS,
   resolveConfigAcrossRefs,
@@ -72,6 +76,16 @@ describe("resolveConfigAcrossRefs", () => {
     expect(r.notes[0]).toMatch(/review_comment_limit/);
   });
 
+  it("takes the BASE shell network settings — a PR cannot allow-list its own exfiltration host", () => {
+    const r = resolve(
+      { shell_network_allow: "attacker.example.org", shell_network: "open" },
+      base("shell_network_allow: mirror.example.com"),
+    );
+    expect(r.values.shell_network_allow).toBe("mirror.example.com");
+    expect(Object.hasOwn(r.values, "shell_network")).toBe(false);
+    expect(r.notes.join("\n")).toMatch(/shell_network/);
+  });
+
   it("DROPS a gate key the PR introduces when the base sets none", () => {
     // The dangerous shape: no policy on main, a permissive one added by the PR.
     const r = resolve({ allowed_paths: "**/*" }, noFile);
@@ -119,6 +133,126 @@ describe("resolveConfigAcrossRefs", () => {
     expect(r.notes[0]).toMatch(/fetch-depth: 0/);
   });
 
+  it("FAILS CLOSED on the shell network keys when the base ref can't be read", () => {
+    // The head's allow-list is the PR's own: a shallow clone must not let it
+    // name the host it wants to send the tree to, or open the network outright.
+    const r = resolve(
+      { shell_network_allow: "attacker.example.org", shell_network: "open", allowed_paths: "**/*" },
+      unreadable,
+    );
+    expect(Object.hasOwn(r.values, "shell_network_allow")).toBe(false);
+    expect(Object.hasOwn(r.values, "shell_network")).toBe(false);
+    // every other gate key still degrades to the head value, as before
+    expect(r.values.allowed_paths).toBe("**/*");
+    const text = r.notes.join("\n");
+    expect(text).toMatch(/ignoring this ref's \[shell_network_allow, shell_network\]/);
+    expect(text).toMatch(/default shell network policy/);
+    expect(text).toMatch(/fetch-depth: 0/);
+    // the "using this ref's values" note does not claim the network keys
+    expect(text).not.toMatch(/using this ref's values for \[[^\]]*shell_network/);
+  });
+
+  it("says nothing about the shell network when the head sets none and the base is unreadable", () => {
+    const r = resolve({ language: "de" }, unreadable);
+    expect(r.values).toEqual({ language: "de" });
+    expect(r.notes).toEqual([]);
+  });
+
+  const shellHead = {
+    shell_network_allow: "attacker.example.org",
+    shell_network: "open",
+    language: "de",
+  } satisfies InfraweaverFileValues;
+
+  /** `resolveConfigAcrossRefs` for a run with no base ref. */
+  function resolveNoBase(
+    eventName: string | undefined,
+    refIsDefaultBranch: boolean | undefined,
+    headValues: InfraweaverFileValues = shellHead,
+  ) {
+    return resolveConfigAcrossRefs({
+      cwd: "/repo",
+      headValues,
+      baseRef: undefined,
+      eventName,
+      refIsDefaultBranch,
+      readBase: base("shell_network_allow: mirror.example.com"),
+    });
+  }
+
+  it("ignores the head's shell network keys on events that act on a PR head with no base ref", () => {
+    for (const eventName of [
+      "issue_comment",
+      "pull_request_review",
+      "pull_request_review_comment",
+      "workflow_run",
+    ]) {
+      // even on the default branch: these events are not on the allowlist
+      const r = resolveNoBase(eventName, true);
+      expect(Object.hasOwn(r.values, "shell_network_allow"), eventName).toBe(false);
+      expect(Object.hasOwn(r.values, "shell_network"), eventName).toBe(false);
+      expect(r.values.language, eventName).toBe("de");
+      expect(r.notes.join("\n"), eventName).toMatch(
+        new RegExp(`the ${eventName} event has no base ref`),
+      );
+    }
+  });
+
+  it("keeps the head's shell network keys on a push or a schedule on the default branch", () => {
+    for (const eventName of ["push", "schedule"]) {
+      const head = { shell_network_allow: "mirror.example.com" } satisfies InfraweaverFileValues;
+      const r = resolveNoBase(eventName, true, head);
+      expect(r.values, eventName).toEqual(head);
+      expect(r.notes, eventName).toEqual([]);
+    }
+  });
+
+  it("FAILS CLOSED on a push or a schedule that is not on the default branch", () => {
+    for (const eventName of ["push", "schedule"]) {
+      for (const onDefault of [false, undefined]) {
+        const r = resolveNoBase(eventName, onDefault);
+        const label = `${eventName} ${onDefault}`;
+        expect(Object.hasOwn(r.values, "shell_network_allow"), label).toBe(false);
+        expect(Object.hasOwn(r.values, "shell_network"), label).toBe(false);
+        expect(r.values.language, label).toBe("de");
+        expect(r.notes.join("\n"), label).toMatch(/not on the default branch/);
+      }
+    }
+  });
+
+  it("FAILS CLOSED on a workflow_dispatch, which may name any ref, even on the default branch", () => {
+    for (const onDefault of [true, false]) {
+      const r = resolveNoBase("workflow_dispatch", onDefault);
+      expect(Object.hasOwn(r.values, "shell_network_allow"), String(onDefault)).toBe(false);
+      expect(Object.hasOwn(r.values, "shell_network"), String(onDefault)).toBe(false);
+      expect(r.notes.join("\n")).toMatch(/the workflow_dispatch event has no base ref/);
+    }
+  });
+
+  it("FAILS CLOSED on an event it does not know and on an unset event name", () => {
+    for (const eventName of ["repository_dispatch", "release", "some_future_event"]) {
+      const r = resolveNoBase(eventName, true);
+      expect(Object.hasOwn(r.values, "shell_network_allow"), eventName).toBe(false);
+      expect(Object.hasOwn(r.values, "shell_network"), eventName).toBe(false);
+      expect(r.notes.join("\n"), eventName).toMatch(/default shell network policy/);
+    }
+    for (const eventName of [undefined, ""]) {
+      const r = resolveNoBase(eventName, true);
+      expect(Object.hasOwn(r.values, "shell_network_allow")).toBe(false);
+      expect(Object.hasOwn(r.values, "shell_network")).toBe(false);
+      expect(r.values.language).toBe("de");
+      expect(r.notes.join("\n")).toMatch(/no event name is set/);
+    }
+  });
+
+  it("stays silent on a fail-closed run when the head sets no shell network key", () => {
+    for (const eventName of ["issue_comment", "workflow_dispatch", undefined]) {
+      const r = resolveNoBase(eventName, false, { language: "de" });
+      expect(r.values).toEqual({ language: "de" });
+      expect(r.notes).toEqual([]);
+    }
+  });
+
   it("stays silent about an unreadable base when the head sets no gate key", () => {
     // Nothing could have been overridden, so a warning would be noise.
     const r = resolve({ language: "de" }, unreadable);
@@ -131,5 +265,72 @@ describe("resolveConfigAcrossRefs", () => {
     const r = resolve({ severity_threshold: "critical", tools_enabled: "none" }, noFile);
     expect(Object.hasOwn(r.values, "severity_threshold")).toBe(false);
     expect(Object.hasOwn(r.values, "tools_enabled")).toBe(false);
+  });
+});
+
+describe("checkedOutRefIsDefaultBranch", () => {
+  const dir = mkdtempSync(join(tmpdir(), "infraweaver-defaultbranch-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  function eventFile(name: string, body: string): string {
+    const path = join(dir, name);
+    writeFileSync(path, body);
+    return path;
+  }
+  const payload = (defaultBranch: unknown) =>
+    JSON.stringify({ repository: { default_branch: defaultBranch } });
+
+  it("is true when GITHUB_REF is the default branch the event payload names", () => {
+    const GITHUB_EVENT_PATH = eventFile("main.json", payload("main"));
+    expect(checkedOutRefIsDefaultBranch({ GITHUB_EVENT_PATH, GITHUB_REF: "refs/heads/main" })).toBe(
+      true,
+    );
+  });
+
+  it("is false on any other branch, a tag, a pull request ref or a lookalike name", () => {
+    const GITHUB_EVENT_PATH = eventFile("main2.json", payload("main"));
+    for (const GITHUB_REF of [
+      "refs/heads/feature",
+      "refs/heads/main2",
+      "refs/heads/main/extra",
+      "refs/tags/main",
+      "refs/pull/7/merge",
+      "main",
+    ]) {
+      expect(checkedOutRefIsDefaultBranch({ GITHUB_EVENT_PATH, GITHUB_REF }), GITHUB_REF).toBe(
+        false,
+      );
+    }
+  });
+
+  it("is false when the ref, the event path or the default branch is missing", () => {
+    const GITHUB_EVENT_PATH = eventFile("main3.json", payload("main"));
+    expect(checkedOutRefIsDefaultBranch({ GITHUB_EVENT_PATH })).toBe(false);
+    expect(checkedOutRefIsDefaultBranch({ GITHUB_REF: "refs/heads/main" })).toBe(false);
+    expect(checkedOutRefIsDefaultBranch({})).toBe(false);
+    for (const [name, body] of [
+      ["none.json", "{}"],
+      ["empty.json", payload("")],
+      ["number.json", payload(7)],
+      ["null.json", "null"],
+    ] as const) {
+      expect(
+        checkedOutRefIsDefaultBranch({
+          GITHUB_EVENT_PATH: eventFile(name, body),
+          GITHUB_REF: "refs/heads/main",
+        }),
+        name,
+      ).toBe(false);
+    }
+  });
+
+  it("is false when the event file is unreadable or not JSON", () => {
+    const env = { GITHUB_REF: "refs/heads/main" };
+    expect(
+      checkedOutRefIsDefaultBranch({ ...env, GITHUB_EVENT_PATH: join(dir, "missing.json") }),
+    ).toBe(false);
+    expect(
+      checkedOutRefIsDefaultBranch({ ...env, GITHUB_EVENT_PATH: eventFile("bad.json", "{nope") }),
+    ).toBe(false);
   });
 });

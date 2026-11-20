@@ -1,5 +1,6 @@
-// changes to shell security (filterEnv, spawnShell) should be reflected in
-// docs/security-model.md (regenerate with `pnpm docs:security`)
+// changes to shell security (filterEnv, spawnShell, the network policy in
+// shellNetwork.ts) should be reflected in docs/security-model.md (regenerate
+// with `pnpm docs:security`)
 import { type ChildProcess, type StdioOptions, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, openSync, writeFileSync } from "node:fs";
@@ -8,10 +9,19 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { packageManagerBinDir } from "@infraweaver-io/core/packageManager";
-import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
+import { shellEnv } from "#app/mcp/shellEnv";
+import {
+  announceOpenShellNetwork,
+  egressSocketPath,
+  ensureEgressProxy,
+  netnsStartupScript,
+  noteShellNetworkUnavailable,
+  shellNetworkPolicy,
+  shellProxyEnv,
+} from "#app/mcp/shellNetwork";
 import { getTempDir, readTempDir } from "#app/utils/env";
 import { log } from "#app/utils/log";
 
@@ -19,11 +29,27 @@ export const ShellParams = type({
   command: "string",
   "description?": "string",
   "timeout?": type.number.describe(
-    "Timeout in MILLISECONDS (not seconds). Default 30000 (30s), max 120000 (2m). e.g. timeout: 180000 for 3 minutes; timeout: 180 means 180ms and will kill the process almost immediately.",
+    "Timeout in MILLISECONDS (not seconds). Default 30000 (30s), min 1000 (smaller values are raised to 1s), max 120000 (2m). e.g. timeout: 90000 for 90 seconds; timeout: 180 is raised to 1000ms, not 180 seconds.",
   ),
   "working_directory?": "string",
   "background?": "boolean",
 });
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MIN_TIMEOUT_MS = 1_000;
+const MAX_TIMEOUT_MS = 120_000;
+
+/**
+ * The foreground timeout the shell tool enforces. A `timeout` of 0 (or below)
+ * would skip the in-namespace `timeout` wrapper, and under `sudo unshare` the
+ * JavaScript timer cannot kill the root-owned group, so the command would run
+ * unbounded. Clamp to at least one second; a missing or non-finite value takes
+ * the default.
+ */
+export function resolveShellTimeout(requested: number | undefined): number {
+  if (requested === undefined || !Number.isFinite(requested)) return DEFAULT_TIMEOUT_MS;
+  return Math.min(Math.max(requested, MIN_TIMEOUT_MS), MAX_TIMEOUT_MS);
+}
 
 type SpawnParams = {
   command: string;
@@ -273,6 +299,168 @@ export function dropPrivilegesArgs(uid: number, gid: number): string[] {
   return [`--reuid=${uid}`, `--regid=${gid}`, "--clear-groups", "--no-new-privs", "--"];
 }
 
+type SandboxedMethod = Exclude<SandboxMethod, "none">;
+
+/** what a sandboxed spawn needs: the command line, and the env to spawn it with. */
+type SandboxInvocation = {
+  cmd: string;
+  args: string[];
+  env: Record<string, string | undefined>;
+};
+
+/**
+ * The argv that runs `params.command` in the sandbox. With `socketPath` the
+ * shell also gets its own network namespace (`--net`: no interface but a
+ * loopback) and a relay to the egress proxy listening on that unix socket, and
+ * its env points the tools at the relay. Without it the shell keeps the host's
+ * network (`shell_network: open`).
+ */
+function sandboxInvocation(
+  method: SandboxedMethod,
+  params: {
+    command: string;
+    env: Record<string, string | undefined>;
+    fsMounts: string;
+    timeoutMs?: number | undefined;
+    socketPath?: string | undefined;
+  },
+): SandboxInvocation {
+  const net = params.socketPath !== undefined;
+  const env = net ? { ...params.env, ...shellProxyEnv() } : params.env;
+  const netFlag = net ? ["--net"] : [];
+
+  if (method === "unshare") {
+    const netup = net
+      ? `${netnsStartupScript({ socketPath: params.socketPath ?? "", nodePath: process.execPath })} `
+      : "";
+    return {
+      cmd: "unshare",
+      args: [
+        "--pid",
+        "--fork",
+        "--mount-proc",
+        ...netFlag,
+        "bash",
+        "-c",
+        `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${params.fsMounts} ${netup}${params.command}`,
+      ],
+      env,
+    };
+  }
+
+  const envArgs: string[] = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (v !== undefined) {
+      envArgs.push(`${k}=${v}`);
+    }
+  }
+  // drop back to original user after PROC_CLEANUP / FS_MOUNTS so files aren't
+  // owned by root. sudo is only needed for unshare + the mount setup; the
+  // actual command should run as the normal user to avoid ownership
+  // mismatches with files created by the Node.js parent process.
+  const { uid, gid } = userInfo();
+  const dropArgs = dropPrivilegesArgs(uid, gid);
+  // setpriv leaves the environment alone (unlike `su`, which can reset PATH via
+  // ALWAYS_SET_PATH in /etc/login.defs), so this restore is belt and braces.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
+  const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
+  // enforce the timeout INSIDE the namespace with coreutils `timeout`. The
+  // process group here descends from root-owned `sudo`, so the unprivileged
+  // Node parent's killProcessGroup() gets EPERM and can't stop a runaway child
+  // — it survives to (and past) the JS ceiling. `timeout` runs as the same
+  // unprivileged user as the command, kills reliably, and --kill-after=5
+  // escalates to SIGKILL 5s after the initial SIGTERM if the child ignores it.
+  // Background procs pass no timeoutMs (they run until kill_background).
+  const userCommand =
+    params.timeoutMs && params.timeoutMs > 0
+      ? `timeout --kill-after=5 --signal=TERM ${Math.ceil(params.timeoutMs / 1000)}s bash -c ${shSingleQuote(params.command)}`
+      : params.command;
+  envArgs.push(`SANDBOX_PATH=${env.PATH ?? ""}`);
+  // the relay runs as the user, not root: root must never exec a binary the
+  // sandboxed user could have replaced.
+  const netup = net
+    ? `${netnsStartupScript({ socketPath: params.socketPath ?? "", nodePath: process.execPath, dropArgs })} `
+    : "";
+  return {
+    cmd: "sudo",
+    args: [
+      "env",
+      ...envArgs,
+      "unshare",
+      "--pid",
+      "--fork",
+      "--mount-proc",
+      ...netFlag,
+      "bash",
+      "-c",
+      `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${params.fsMounts} ${netup}exec setpriv ${dropArgs.join(" ")} bash -c ${shSingleQuote(pathRestore + userCommand)}`,
+    ],
+    env: {},
+  };
+}
+
+/** is the shell sandboxed (CI) with its network restricted to the allow-list? */
+function shellNetworkRestricted(method: SandboxMethod): method is SandboxedMethod {
+  return method !== "none" && shellNetworkPolicy().mode === "allowlist";
+}
+
+/** cached: can this runner give the shell its own network namespace and relay? */
+let netnsAvailable: boolean | undefined;
+
+/**
+ * Probe the real invocation (namespace, loopback, relay start-up, privilege
+ * drop) around `true`. One probe per process; any failure, a missing `ip` or
+ * `setpriv` included, means "no", and the shell then refuses to run.
+ */
+function canIsolateNetwork(method: SandboxedMethod): boolean {
+  if (netnsAvailable !== undefined) return netnsAvailable;
+  const probe = sandboxInvocation(method, {
+    command: "true",
+    env: { PATH: process.env.PATH },
+    fsMounts: "",
+    socketPath: "/nonexistent/egress.sock",
+  });
+  try {
+    const result = spawnSync(probe.cmd, probe.args, {
+      timeout: 15_000,
+      stdio: "ignore",
+      env: probe.env,
+    });
+    netnsAvailable = result.status === 0;
+  } catch {
+    netnsAvailable = false;
+  }
+  log.debug(`shell network namespace ${netnsAvailable ? "available" : "unavailable"}`);
+  return netnsAvailable;
+}
+
+/**
+ * Get the shell's network ready before a spawn: start the egress proxy, or
+ * refuse. Outside CI there is no sandbox (see `detectSandboxMethod`), so nothing
+ * here applies. In CI a runner that cannot give the shell its own network
+ * namespace fails CLOSED, as the missing PID namespace does, unless the repo set
+ * `shell_network: open`.
+ */
+function prepareShellNetwork(): Promise<unknown> | undefined {
+  const method = detectSandboxMethod();
+  if (method === "none") return undefined;
+  if (!shellNetworkRestricted(method)) {
+    announceOpenShellNetwork();
+    return undefined;
+  }
+  if (!canIsolateNetwork(method)) {
+    const message =
+      "the sandboxed shell was not started: this runner cannot give it its own network namespace " +
+      "(it needs `unshare --net`, `ip` and `setpriv`), so its network access cannot be limited to an allow-list. " +
+      "Set `shell_network: open` in the repo config to run it with unrestricted network access instead.";
+    noteShellNetworkUnavailable(message);
+    throw new Error(message);
+  }
+  // only the first call has anything to wait for; later ones stay synchronous, so a
+  // spawn is not pushed a tick later than it always was.
+  return egressSocketPath() === undefined ? ensureEgressProxy() : undefined;
+}
+
 function spawnShell(params: SpawnParams): ChildProcess {
   const spawnOpts = {
     env: params.env,
@@ -289,6 +477,10 @@ function spawnShell(params: SpawnParams): ChildProcess {
     );
   }
 
+  if (sandboxMethod === "none") {
+    return spawn("bash", ["-c", params.command], spawnOpts);
+  }
+
   // resolve the actual git repo root (NOT params.cwd which is
   // agent-controllable via `working_directory`, NOT process.cwd() which may
   // have been chdir'd to payload.cwd in main.ts). resolveRepoRoot prefers
@@ -296,67 +488,24 @@ function spawnShell(params: SpawnParams): ChildProcess {
   const repoRoot = resolveRepoRoot();
   const fsMounts = buildFsMounts(repoRoot);
 
-  if (sandboxMethod === "unshare") {
-    return spawn(
-      "unshare",
-      [
-        "--pid",
-        "--fork",
-        "--mount-proc",
-        "bash",
-        "-c",
-        `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${fsMounts} ${params.command}`,
-      ],
-      spawnOpts,
-    );
-  }
-
-  if (sandboxMethod === "sudo-unshare") {
-    const envArgs: string[] = [];
-    for (const [k, v] of Object.entries(params.env)) {
-      if (v !== undefined) {
-        envArgs.push(`${k}=${v}`);
-      }
+  let socketPath: string | undefined;
+  if (shellNetworkRestricted(sandboxMethod)) {
+    socketPath = egressSocketPath();
+    if (!socketPath) {
+      throw new Error(
+        "the shell's network proxy is not running; refusing to start it unrestricted",
+      );
     }
-    // drop back to original user after PROC_CLEANUP / FS_MOUNTS so files aren't
-    // owned by root. sudo is only needed for unshare + the mount setup; the
-    // actual command should run as the normal user to avoid ownership
-    // mismatches with files created by the Node.js parent process.
-    const { uid, gid } = userInfo();
-    // setpriv leaves the environment alone (unlike `su`, which can reset PATH via
-    // ALWAYS_SET_PATH in /etc/login.defs), so this restore is belt and braces.
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: we need to restore the PATH variable
-    const pathRestore = 'export PATH="${SANDBOX_PATH:-$PATH}"; ';
-    // enforce the timeout INSIDE the namespace with coreutils `timeout`. The
-    // process group here descends from root-owned `sudo`, so the unprivileged
-    // Node parent's killProcessGroup() gets EPERM and can't stop a runaway child
-    // — it survives to (and past) the JS ceiling. `timeout` runs as the same
-    // unprivileged user as the command, kills reliably, and --kill-after=5
-    // escalates to SIGKILL 5s after the initial SIGTERM if the child ignores it.
-    // Background procs pass no timeoutMs (they run until kill_background).
-    const userCommand =
-      params.timeoutMs && params.timeoutMs > 0
-        ? `timeout --kill-after=5 --signal=TERM ${Math.ceil(params.timeoutMs / 1000)}s bash -c ${shSingleQuote(params.command)}`
-        : params.command;
-    envArgs.push(`SANDBOX_PATH=${params.env.PATH ?? ""}`);
-    return spawn(
-      "sudo",
-      [
-        "env",
-        ...envArgs,
-        "unshare",
-        "--pid",
-        "--fork",
-        "--mount-proc",
-        "bash",
-        "-c",
-        `${PROC_CLEANUP} ${SOCKET_CLEANUP} ${fsMounts} exec setpriv ${dropPrivilegesArgs(uid, gid).join(" ")} bash -c ${shSingleQuote(pathRestore + userCommand)}`,
-      ],
-      { ...spawnOpts, env: {} },
-    );
   }
 
-  return spawn("bash", ["-c", params.command], spawnOpts);
+  const invocation = sandboxInvocation(sandboxMethod, {
+    command: params.command,
+    env: params.env,
+    fsMounts,
+    timeoutMs: params.timeoutMs,
+    socketPath,
+  });
+  return spawn(invocation.cmd, invocation.args, { ...spawnOpts, env: invocation.env });
 }
 
 /** signal a process group through `sudo`. Background procs spawned under
@@ -512,6 +661,8 @@ Use this tool to:
 - Execute build tools (npm, pnpm, cargo, make, etc.)
 - Run tests and linters
 
+Network access is limited to an allow-list (package registries, the Terraform and OpenTofu registries, GitHub) reached through a proxy; any other host is refused and logged, and the repo owner adds hosts to the repo config. Do not try to route around it.
+
 Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is returned and the captured output is saved to a tempfile (path included in the response). Re-read the tempfile with cat/tail/grep when you need more.
 
 Do NOT use this tool for git commands — use the dedicated git tools instead.`,
@@ -527,11 +678,14 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
         );
       }
 
-      const timeout = Math.min(params.timeout ?? 30000, 120000);
+      const timeout = resolveShellTimeout(params.timeout);
       const cwd = params.working_directory ?? process.cwd();
       // "enabled" widens the command surface, not credential access: inherit
-      // still denies secret-bearing names, so no shell mode exposes a secret.
-      const env = resolveEnv(ctx.payload.shell === "enabled" ? "inherit" : "restricted");
+      // still denies secret-bearing names, so no shell mode exposes a secret, and
+      // `shellEnv` also strips every GitHub and registry token by name.
+      const env = shellEnv(ctx.payload.shell === "enabled" ? "inherit" : "restricted");
+      const networkReady = prepareShellNetwork();
+      if (networkReady) await networkReady;
 
       if (params.background) {
         const tempDir = getTempDir();
@@ -590,7 +744,8 @@ Do NOT use this tool for git commands — use the dedicated git tools instead.`,
  * get the same namespace, mounts and timeout enforcement. `exitCode` is 124 on
  * a timeout, 128+signo when a signal ended it (the shell's own convention), and
  * -1 only when the process never started — `spawnError` then says why. throws
- * when CI offers no PID-namespace isolation (see `spawnShell`).
+ * when CI offers no PID-namespace isolation (see `spawnShell`), or no network
+ * namespace to hold the shell to the allow-list (see `prepareShellNetwork`).
  */
 export async function runSandboxed(params: {
   command: string;
@@ -603,6 +758,8 @@ export async function runSandboxed(params: {
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
 }): Promise<{ output: string; exitCode: number; timedOut: boolean; spawnError?: string }> {
+  const networkReady = prepareShellNetwork();
+  if (networkReady) await networkReady;
   const proc = spawnShell({
     command: params.command,
     env: params.env,

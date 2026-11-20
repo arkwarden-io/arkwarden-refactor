@@ -9,9 +9,10 @@
  * neither — whether `./modules/s3` exists is a fact about the tree — so it is
  * read here instead, and a missing one is reported as the defect it is.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { posix, resolve } from "node:path";
 import { parseModuleBlocks } from "#app/mcp/modules";
+import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 
 /**
  * The `source` a module block in `fromDir` writes to call the module at
@@ -47,25 +48,17 @@ export interface LocalModuleClosure {
 }
 
 /** the configuration files directly in `dir` (not beneath it). */
-export function configFilesIn(dir: string): string[] {
-  try {
-    return readdirSync(dir)
-      .filter((f) => CONFIG_SUFFIXES.some((s) => f.endsWith(s)))
-      .map((f) => join(dir, f))
-      .filter((f) => statSync(f).isFile())
-      .sort();
-  } catch {
-    return [];
-  }
+export function configFilesIn(
+  dir: string,
+  snap: TreeSnapshot = new TreeSnapshot(),
+): string[] {
+  return snap.filesIn(dir, CONFIG_SUFFIXES);
 }
 
-function callsIn(file: string): Omit<LocalModuleCall, "dir" | "exists">[] {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf-8");
-  } catch {
-    return [];
-  }
+function callsIn(file: string, snap: TreeSnapshot): Omit<LocalModuleCall, "dir" | "exists">[] {
+  // no byte cap, as this read never had one: unreadable is the only way out
+  const text = snap.text(file, Number.POSITIVE_INFINITY);
+  if (text === null) return [];
   if (file.endsWith(".json")) {
     try {
       const doc = JSON.parse(text) as { module?: Record<string, { source?: unknown }> };
@@ -91,15 +84,18 @@ function callsIn(file: string): Omit<LocalModuleCall, "dir" | "exists">[] {
     });
 }
 
-export function localModuleClosure(rootDir: string): LocalModuleClosure {
+export function localModuleClosure(
+  rootDir: string,
+  snap: TreeSnapshot = new TreeSnapshot(),
+): LocalModuleClosure {
   const calls: LocalModuleCall[] = [];
   const seen = new Set<string>([resolve(rootDir)]);
   const queue = [resolve(rootDir)];
   for (let dir = queue.shift(); dir !== undefined; dir = queue.shift()) {
-    for (const file of configFilesIn(dir)) {
-      for (const call of callsIn(file)) {
+    for (const file of configFilesIn(dir, snap)) {
+      for (const call of callsIn(file, snap)) {
         const target = resolve(dir, call.source);
-        const exists = existsSync(target) && configFilesIn(target).length > 0;
+        const exists = existsSync(target) && configFilesIn(target, snap).length > 0;
         calls.push({ ...call, dir: target, exists });
         if (exists && !seen.has(target)) {
           seen.add(target);

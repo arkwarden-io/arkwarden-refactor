@@ -122,8 +122,9 @@ RUN terraform version | head -1 | grep -qF "v${TF_VERSION}" \
 # the test harness can exercise the FS/PID sandbox under `--privileged`; that
 # unprivileged-unshare path is deliberately weaker than production. In a real
 # GitHub Actions run the agent sandbox uses the `sudo-unshare` path, whose
-# `su -p` drop seals CAP_SYS_ADMIN (see the SANDBOX_MODES notes in
-# src/mcp/shell.ts). Do not treat security
+# `setpriv --no-new-privs` drop seals CAP_SYS_ADMIN and keeps setuid `sudo`, `su`
+# and `mount` from regaining it (see the notes on the drop in src/mcp/shell.ts).
+# Do not treat security
 # tests that pass in THIS container as proof of the production seal — CI must
 # exercise the sudo-unshare configuration.
 RUN userdel -r ubuntu 2>/dev/null || true \

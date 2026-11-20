@@ -1,10 +1,11 @@
 import { join } from "node:path";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { parseModuleBlocks, readTextCapped, walkTfFiles } from "#app/mcp/modules";
+import { parseModuleBlocks } from "#app/mcp/modules";
 import { execute, tool } from "#app/mcp/shared";
 import { BLOCK_LABEL } from "#app/mcp/terraform/hcl";
 import type { SourceFile } from "#app/mcp/terraform/tree";
+import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 import { log } from "#app/utils/cli";
 import { pushInto } from "#app/utils/collect";
 
@@ -57,14 +58,17 @@ function dirOf(file: string): string {
  * means no obvious root was found — the caller falls back to scanning `cwd`
  * itself as a single root.
  */
-export function discoverTerraformRoots(cwd: string): TerraformRoot[] {
+export function discoverTerraformRoots(
+  cwd: string,
+  snap: TreeSnapshot = new TreeSnapshot(),
+): TerraformRoot[] {
   const byDir = new Map<string, { files: string[]; hcl: string }>();
-  for (const f of walkTfFiles(cwd)) {
+  for (const f of snap.walk(cwd, ".tf").files) {
     const dir = dirOf(f);
     const entry = byDir.get(dir) ?? { files: [], hcl: "" };
     entry.files.push(f);
     // unreadable and oversize files are skipped alike
-    const text = readTextCapped(join(cwd, f));
+    const text = snap.text(join(cwd, f));
     if (text !== null) entry.hcl += `${text}\n`;
     byDir.set(dir, entry);
   }

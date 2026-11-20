@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -149,11 +149,68 @@ function createRuntimeContext(): RuntimeContext {
 // `npx --yes infraweaver@<version>` resolution. a fresh per-invocation
 // subdirectory is mode 0700 and not pre-writable by anything earlier in
 // the job.
-function runCommand(params: { context: RuntimeContext; command: string; args: string[] }): void {
-  execFileSync(params.command, params.args, {
+function runCommand(params: {
+  context: RuntimeContext;
+  command: string;
+  args: string[];
+}): Promise<void> {
+  return runChild(params.command, params.args, {
     cwd: mkdtempSync(join(tmpdir(), `${PRODUCT_SLUG}-bootstrap-`)),
-    stdio: "inherit",
     env: params.context.env,
+  });
+}
+
+const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM"] as const;
+
+// run a child to completion WITHOUT blocking this process. a process stuck in a
+// synchronous spawn runs no JavaScript, so a cancelled job's SIGINT/SIGTERM
+// could not be forwarded: the child (and the handlers that persist the usage
+// summary, learnings and PR summary and kill tracked children) either never
+// heard of the cancel or was left running while the post step deleted its temp
+// directory. here both signals are passed on and the wait continues, so the
+// child's own handlers get to run; the runner's SIGKILL is still the backstop.
+// the rejection carries `status` and `signal` like `execFileSync`'s did, so
+// `propagateChildExit` is unchanged.
+function runChild(
+  command: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv },
+): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    let settled = false;
+    const child = spawn(command, args, { ...options, stdio: "inherit" });
+    const handlers = FORWARDED_SIGNALS.map((signal) => {
+      const handler = () => {
+        try {
+          child.kill(signal);
+        } catch {
+          // the child is already gone: nothing left to tell
+        }
+      };
+      process.on(signal, handler);
+      return { signal, handler };
+    });
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      for (const { signal, handler } of handlers) process.off(signal, handler);
+      if (error) reject(error);
+      else resolvePromise();
+    };
+
+    child.once("error", (error) => finish(error));
+    child.once("exit", (status, signal) => {
+      if (status === 0) {
+        finish();
+        return;
+      }
+      finish(
+        Object.assign(new Error(`Command failed: ${command} ${args.join(" ")}`), {
+          status,
+          signal,
+        }),
+      );
+    });
   });
 }
 
@@ -180,10 +237,14 @@ function requireExecutable(params: {
   return resolved;
 }
 
-function runPackageCli(context: RuntimeContext, packageSpec: string, cliArgs: string[]): void {
+async function runPackageCli(
+  context: RuntimeContext,
+  packageSpec: string,
+  cliArgs: string[],
+): Promise<void> {
   const npxPath = resolveExecutable({ command: "npx", env: context.env });
   if (npxPath) {
-    runCommand({
+    await runCommand({
       context,
       command: npxPath,
       args: ["--yes", packageSpec, ...cliArgs],
@@ -197,7 +258,7 @@ function runPackageCli(context: RuntimeContext, packageSpec: string, cliArgs: st
   });
   if (corepackPath) {
     console.warn("» npx not found, using corepack pnpm dlx");
-    runCommand({
+    await runCommand({
       context,
       command: corepackPath,
       args: ["pnpm", "dlx", packageSpec, ...cliArgs],
@@ -211,7 +272,7 @@ function runPackageCli(context: RuntimeContext, packageSpec: string, cliArgs: st
   );
 }
 
-function ensureActionDependencies(context: RuntimeContext): void {
+async function ensureActionDependencies(context: RuntimeContext): Promise<void> {
   const nodeModulesPath = join(context.actionRoot, "node_modules");
   if (existsSync(nodeModulesPath)) {
     return;
@@ -234,25 +295,23 @@ function ensureActionDependencies(context: RuntimeContext): void {
       `» nodeBinDir corepack missing (${adjacentCorepack}); using PATH-resolved ${corepackPath}`,
     );
   }
-  execFileSync(corepackPath, ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"], {
+  await runChild(corepackPath, ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"], {
     cwd: context.actionRoot,
-    stdio: "inherit",
     env: context.env,
   });
 }
 
-function runLocalCli(context: RuntimeContext, cliArgs: string[]): void {
-  ensureActionDependencies(context);
-  execFileSync(process.execPath, ["cli.ts", ...cliArgs], {
+async function runLocalCli(context: RuntimeContext, cliArgs: string[]): Promise<void> {
+  await ensureActionDependencies(context);
+  await runChild(process.execPath, ["cli.ts", ...cliArgs], {
     cwd: context.actionRoot,
-    stdio: "inherit",
     env: context.env,
   });
 }
 
-function runInfraweaverCliInner(context: RuntimeContext, cliArgs: string[]): void {
+async function runInfraweaverCliInner(context: RuntimeContext, cliArgs: string[]): Promise<void> {
   if (process.env.INFRAWEAVER_FORCE_LOCAL_CLI === "1") {
-    runLocalCli(context, cliArgs);
+    await runLocalCli(context, cliArgs);
     return;
   }
 
@@ -260,11 +319,11 @@ function runInfraweaverCliInner(context: RuntimeContext, cliArgs: string[]): voi
     context.actionRef === "main" &&
     context.actionRepository === "infraweaver-io/infraweaver-action"
   ) {
-    runLocalCli(context, cliArgs);
+    await runLocalCli(context, cliArgs);
     return;
   }
 
-  runPackageCli(context, FALLBACK_PACKAGE_SPEC, cliArgs);
+  await runPackageCli(context, FALLBACK_PACKAGE_SPEC, cliArgs);
 }
 
 // the inner CLI and the bootstrap install run with `stdio: "inherit"`, so on a
@@ -283,12 +342,12 @@ function propagateChildExit(error: unknown): never {
   throw error;
 }
 
-export function runInfraweaverCli(params: RunInfraweaverCliParams): void {
+export async function runInfraweaverCli(params: RunInfraweaverCliParams): Promise<void> {
   const context = createRuntimeContext();
 
   if (params.swallowErrors) {
     try {
-      runInfraweaverCliInner(context, params.cliArgs);
+      await runInfraweaverCliInner(context, params.cliArgs);
     } catch (error) {
       console.warn(`» ${PRODUCT_SLUG} cleanup bootstrap failed: ${getErrorMessage(error)}`);
       // best-effort cleanup
@@ -297,7 +356,7 @@ export function runInfraweaverCli(params: RunInfraweaverCliParams): void {
   }
 
   try {
-    runInfraweaverCliInner(context, params.cliArgs);
+    await runInfraweaverCliInner(context, params.cliArgs);
   } catch (error) {
     propagateChildExit(error);
   }

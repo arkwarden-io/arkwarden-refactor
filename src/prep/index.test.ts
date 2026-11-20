@@ -15,6 +15,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { InstallNotRunError } from "#app/prep/treeGuard";
 import type { PrepDefinition, PrepResult } from "#app/prep/types";
 
 const { spawnMock, steps, logMock } = vi.hoisted(() => ({
@@ -45,7 +46,7 @@ vi.mock("#app/utils/cli", () => ({ log: logMock }));
 
 const { runPrepPhase } = await import("#app/prep/index");
 
-const OPTIONS = { ignoreScripts: true, binDir: "/tmp/bin" };
+const OPTIONS = { ignoreScripts: true, installIn: "host", binDir: "/tmp/bin" } as const;
 
 const nodeResult = (over: Partial<PrepResult> = {}): PrepResult =>
   ({
@@ -291,5 +292,27 @@ describe("runPrepPhase — clean-up survives failure", () => {
 
     await expect(runPrepPhase(OPTIONS)).rejects.toThrow(/git diff --name-only HEAD failed/);
     expect(steps[0]).toBeDefined();
+  });
+});
+
+describe("runPrepPhase — a tree that became untrusted mid-install", () => {
+  it("reports the step as not run, not as a failure, and still runs the next step", async () => {
+    steps[0] = fakeStep("node", {
+      run: async () => {
+        throw new InstallNotRunError("the checked-out tree became untrusted (a fork)");
+      },
+    });
+    const python = vi.fn(async () => nodeResult());
+    steps[1] = fakeStep("python", { run: python });
+
+    const results = await runPrepPhase(OPTIONS);
+
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({ language: "unknown", dependenciesInstalled: false });
+    expect(results[0]?.issues[0]).toMatch(
+      /^not run: dependencies were not installed because the checked-out tree became untrusted/,
+    );
+    expect(results[0]?.issues[0]).not.toMatch(/failed:/);
+    expect(python).toHaveBeenCalled();
   });
 });

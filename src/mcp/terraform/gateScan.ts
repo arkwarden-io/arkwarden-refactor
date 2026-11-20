@@ -1,9 +1,16 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { join, posix } from "node:path";
+import { existsSync } from "node:fs";
+import { posix } from "node:path";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { walkTfFiles } from "#app/mcp/modules";
+import {
+  completeRange,
+  fetchCommit,
+  hasCommit,
+  mergeBaseOf,
+} from "#app/mcp/terraform/baseHistory";
 import { loadBaselineForRun, loadResolvedLedger } from "#app/mcp/terraform/baseline";
 import { annotateConcerns } from "#app/mcp/terraform/concernResult";
+import { checkOutDetached, relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { lineageResolver, repoFileReader } from "#app/mcp/terraform/lineage";
 import { coverageGaps, ranSet } from "#app/mcp/terraform/scanCoverage";
@@ -135,54 +142,44 @@ interface BaseCheckout {
  * the agent works in is never touched. The base is the merge base of the PR's
  * base commit and HEAD, which is the base commit itself on GitHub's
  * `refs/pull/N/merge` checkout and the fork point on a head checkout — "what
- * this PR changed" either way. Undefined when the base commit is not in the
- * clone (a shallow checkout) or the worktree cannot be made: the run then
- * gates as it always has, and says why.
+ * this PR changed" either way. A shallow checkout is made whole enough first:
+ * the base commit and the fork point are fetched when the clone lacks them
+ * (`baseHistory.ts`). Undefined when that fails or the worktree cannot be made:
+ * the run then gates as it always has, and says why.
  */
 function checkOutBase(
   cwd: string,
   pr: Pick<PullRequestRunContext, "baseSha">,
   tmp: string,
 ): BaseCheckout | undefined {
-  if (run("git", ["cat-file", "-e", `${pr.baseSha}^{commit}`], cwd).status !== 0) {
+  // a shallow checkout is enough: the base commit and the fork point are fetched
+  // here when the clone lacks them, instead of every run cloning the full history
+  if (!hasCommit(cwd, pr.baseSha) && !fetchCommit(cwd, pr.baseSha)) {
     log.warning(
-      `» scan delta: base commit ${pr.baseSha.slice(0, 7)} is not in this clone — ` +
+      `» scan delta: base commit ${pr.baseSha.slice(0, 7)} is not in this clone and could not be fetched — ` +
         "every finding is treated as new. `fetch-depth: 0` on actions/checkout restores the delta.",
     );
     return undefined;
   }
-  const mergeBase = run("git", ["merge-base", pr.baseSha, "HEAD"], cwd).stdout.trim() || pr.baseSha;
-  const prefix = run("git", ["rev-parse", "--show-prefix"], cwd).stdout.trim();
-  // a fresh parent from mkdtemp, the worktree in a not-yet-existing child: git
-  // refuses to add a worktree at a path that exists, and a predictable name is
-  // one a local actor could pre-create.
-  const parent = mkdtempSync(join(tmp, "scan-delta-base-"));
-  const worktree = join(parent, "wt");
-  if (run("git", ["worktree", "add", "--detach", worktree, mergeBase], cwd).status !== 0) {
-    rmSync(parent, { recursive: true, force: true });
+  const mergeBase = mergeBaseOf(cwd, pr.baseSha) ?? pr.baseSha;
+  const worktree = checkOutDetached({ cwd, ref: mergeBase, tmp, label: "scan-delta-base" });
+  if (!worktree) {
     log.warning("» scan delta: could not check out the base — every finding is treated as new.");
     return undefined;
   }
-  return {
-    mergeBase,
-    cwd: prefix ? join(worktree, prefix) : worktree,
-    close: () => {
-      run("git", ["worktree", "remove", "--force", worktree], cwd);
-      rmSync(parent, { recursive: true, force: true });
-    },
-  };
+  return { mergeBase, cwd: worktree.cwd, close: worktree.close };
 }
 
 /** Every file the PR changed, relative to `cwd`; null when git cannot say. */
 function changedSince(cwd: string, mergeBase: string): string[] | null {
   const diff = run("git", ["diff", "--name-only", "--no-renames", mergeBase, "HEAD"], cwd);
   if (diff.status !== 0) return null;
-  const prefix = run("git", ["rev-parse", "--show-prefix"], cwd).stdout.trim();
+  const prefix = scanPrefix(cwd);
   return diff.stdout
     .split("\n")
     .map((f) => f.trim())
-    .filter((f) => f !== "" && f.startsWith(prefix))
-    .map((f) => f.slice(prefix.length));
+    .filter((f) => f !== "")
+    .flatMap((f) => relativeToPrefix(f, prefix) ?? []);
 }
 
 /**
@@ -301,6 +298,14 @@ async function secretsOf(
   if (!base) {
     log.info("» betterleaks: no base commit to scan from — secrets were not scanned");
     gaps.push("betterleaks did not run: no base commit to scan from");
+    return [];
+  }
+  // the secrets scan reads the PR's commits, so a shallow clone is deepened until
+  // they are all there: a commit cut off at the boundary would read as adding the
+  // whole tree
+  if (!completeRange(cwd, base.mergeBase)) {
+    log.warning("» betterleaks did not run: the pull request's commits could not be fetched");
+    gaps.push("betterleaks did not run: the pull request's commits could not be fetched");
     return [];
   }
   const scan = await scanAddedSecrets(cwd, base.mergeBase, ctx.tmpdir);

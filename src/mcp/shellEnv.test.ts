@@ -1,0 +1,81 @@
+import { setEnvAllowlist } from "@infraweaver-io/core/secrets";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isPublishCredentialName, shellEnv } from "#app/mcp/shellEnv";
+
+/** every GitHub and registry credential the shell must never see */
+const CREDENTIALS = [
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+  "GH_ENTERPRISE_TOKEN",
+  "GITHUB_PAT",
+  "NPM_TOKEN",
+  "NODE_AUTH_TOKEN",
+  "YARN_NPM_AUTH_TOKEN",
+  "NPM_CONFIG__AUTH",
+  "NPM_CONFIG_//registry.npmjs.org/:_authToken",
+  "TWINE_USERNAME",
+  "TWINE_PASSWORD",
+  "TWINE_REPOSITORY_URL",
+  "PYPI_TOKEN",
+  "PYPI_API_TOKEN",
+  "PYPI_USERNAME",
+  "UV_PUBLISH_TOKEN",
+  "POETRY_PYPI_TOKEN_PYPI",
+  "CARGO_REGISTRY_TOKEN",
+  "GEM_HOST_API_KEY",
+];
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  setEnvAllowlist("");
+});
+
+function stubAll(): void {
+  for (const name of CREDENTIALS) vi.stubEnv(name, "canary-credential-value");
+  vi.stubEnv("CI", "true");
+  vi.stubEnv("PATH", "/usr/bin");
+  vi.stubEnv("GITHUB_REPOSITORY", "org/repo");
+  vi.stubEnv("TF_IN_AUTOMATION", "1");
+}
+
+describe("shellEnv", () => {
+  it("carries no GitHub or registry credential in restricted mode", () => {
+    stubAll();
+    const env = shellEnv("restricted");
+    for (const name of CREDENTIALS) expect(env, name).not.toHaveProperty(name);
+    expect(JSON.stringify(env)).not.toContain("canary-credential-value");
+    // what the shell needs still gets through
+    expect(env.CI).toBe("true");
+    expect(env.PATH).toBe("/usr/bin");
+    expect(env.GITHUB_REPOSITORY).toBe("org/repo");
+  });
+
+  it("carries none in inherit mode either, whatever the name's suffix", () => {
+    stubAll();
+    const env = shellEnv("inherit");
+    for (const name of CREDENTIALS) expect(env, name).not.toHaveProperty(name);
+    expect(JSON.stringify(env)).not.toContain("canary-credential-value");
+    // inherit keeps ordinary toolchain variables that restricted would not
+    expect(env.TF_IN_AUTOMATION).toBe("1");
+    expect(env.CI).toBe("true");
+  });
+
+  it("is not undone by the workflow's env allow-list", () => {
+    stubAll();
+    setEnvAllowlist(CREDENTIALS.join("\n"));
+    for (const mode of ["restricted", "inherit"] as const) {
+      const env = shellEnv(mode);
+      for (const name of CREDENTIALS) expect(env, `${mode} ${name}`).not.toHaveProperty(name);
+    }
+  });
+
+  it("matches names whole and case-insensitively, and leaves lookalikes alone", () => {
+    expect(isPublishCredentialName("github_token")).toBe(true);
+    expect(isPublishCredentialName("Twine_Password")).toBe(true);
+    expect(isPublishCredentialName("MY_GITHUB_TOKEN_NAME")).toBe(false);
+    expect(isPublishCredentialName("PYPIRC_PATH")).toBe(false);
+    expect(isPublishCredentialName("GITHUB_REPOSITORY")).toBe(false);
+    expect(isPublishCredentialName("NPM_CONFIG_REGISTRY")).toBe(false);
+    expect(isPublishCredentialName("PATH")).toBe(false);
+  });
+});

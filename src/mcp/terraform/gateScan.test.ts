@@ -362,6 +362,22 @@ describe("runScanDelta — the PR's base scanned beside its head", () => {
     expect(session.gateConcerns).toHaveLength(2);
   });
 
+  it("fetches the base into a depth-1 clone and still computes the delta", async () => {
+    const { cwd: origin, baseSha, headSha } = prRepo();
+    git(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+    const cwd = makeDir();
+    git(cwd, "clone", "-q", "--depth=1", `file://${origin}`, ".");
+    expect(git(cwd, "rev-parse", "--is-shallow-repository")).toBe("true");
+
+    const ctx = makeCtx(cwd);
+    await captureGateScan(ctx, bucketScanner(), { baseSha, headSha });
+
+    const delta = scanSessionOf(ctx.toolState as ToolState).gateDelta;
+    expect(delta?.baseSha).toBe(baseSha);
+    expect(delta?.introduced.map((f) => f.address)).toEqual(["aws_s3_bucket.audit"]);
+    expect(git(cwd, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+
   it("keeps the gate when the base scan throws", async () => {
     const { cwd, baseSha, headSha } = prRepo();
     const ctx = makeCtx(cwd);

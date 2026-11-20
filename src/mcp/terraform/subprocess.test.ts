@@ -1,6 +1,8 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSlotLimiter,
+  killProcessTree,
   type RunResult,
   resetTerraformCliCache,
   runTf,
@@ -142,5 +144,61 @@ describe("createSlotLimiter", () => {
 
     await expect(failed).rejects.toThrow("boom");
     await expect(next).resolves.toBe("ran");
+  });
+});
+
+describe("killProcessTree", () => {
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it.skipIf(process.platform === "win32")(
+    "kills a helper the child started, not only the child",
+    async () => {
+      const child = spawn("sh", ["-c", "sleep 60 & echo $!; wait"], {
+        stdio: ["ignore", "pipe", "ignore"],
+        detached: true,
+      });
+      const helper = await new Promise<number>((resolve, reject) => {
+        child.once("error", reject);
+        child.stdout?.once("data", (chunk: Buffer) => resolve(Number(chunk.toString().trim())));
+      });
+      expect(alive(helper)).toBe(true);
+      const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+      killProcessTree(child);
+      await closed;
+      await vi.waitFor(() => expect(alive(helper)).toBe(false), { timeout: 3000 });
+    },
+  );
+
+  it("falls back to the direct child when the group cannot be signalled", () => {
+    const kill = vi.fn();
+    const group = vi.spyOn(process, "kill").mockImplementation(() => {
+      throw new Error("EPERM");
+    });
+    try {
+      killProcessTree({ pid: 4242, kill } as unknown as ChildProcess);
+      expect(group).toHaveBeenCalledWith(-4242, "SIGKILL");
+      expect(kill).toHaveBeenCalledWith("SIGKILL");
+    } finally {
+      group.mockRestore();
+    }
+  });
+
+  it("never signals a group when the child has no pid", () => {
+    const kill = vi.fn();
+    const group = vi.spyOn(process, "kill");
+    try {
+      killProcessTree({ pid: undefined, kill } as unknown as ChildProcess);
+      expect(group).not.toHaveBeenCalled();
+      expect(kill).toHaveBeenCalledWith("SIGKILL");
+    } finally {
+      group.mockRestore();
+    }
   });
 });

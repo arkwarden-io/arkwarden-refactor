@@ -37,12 +37,19 @@ export type PrepOptions = {
    *  prep spawns outside the sandbox, so a source build would run package or
    *  repository code there with the engine's own uid. Unset or false: wheels only. */
   allowPythonSourceBuilds?: boolean;
+  /** where the install commands run (see `installPlan.ts`): the engine's sandbox, or the host
+   *  when the runner cannot sandbox and `shell: enabled` already trusts the tree. An install that
+   *  must not run at all never reaches a prep step. */
+  installIn: "sandbox" | "host";
   /** directory the corepack shim is installed into (see `packageManagerBinDir`) */
   binDir: string;
 };
 
 /** the longest an install may run in all; a quiet but progressing install is not killed for silence. */
 export const INSTALL_TIMEOUT_MS = 15 * 60_000;
+
+/** the longest a `which` probe may take; it answers at once or something is wrong. */
+export const PROBE_TIMEOUT_MS = 30_000;
 
 export interface PrepDefinition {
   name: string;

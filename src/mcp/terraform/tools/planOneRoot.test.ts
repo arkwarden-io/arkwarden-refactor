@@ -42,7 +42,7 @@ describe("planOneRoot — one plan, rendered, not three", () => {
     const textShow = runTfAsyncMock.mock.calls.find(
       (c) => (c[0] as string[])[0] === "show" && (c[0] as string[]).includes("-no-color"),
     );
-    expect((textShow?.[0] as string[])[2]).toMatch(/\.tfplan$/);
+    expect((textShow?.[0] as string[] | undefined)?.[2]).toMatch(/\.tfplan$/);
   });
 
   it("still runs a text plan when there is no tmpdir to save a plan in", async () => {

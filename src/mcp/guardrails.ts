@@ -6,6 +6,7 @@ import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { globToRegex, isPathAllowed } from "@infraweaver-io/sandbox/glob";
 import { $ } from "@infraweaver-io/sandbox/shell";
 import { COST_FILE, PRODUCT_NAME } from "#app/brand";
+import { gitShowOrNull } from "#app/mcp/gitShow";
 import { walkFilesBySuffixDetailed } from "#app/mcp/modules";
 import { groupIdFromBranch } from "#app/mcp/staleFix";
 import {
@@ -197,15 +198,24 @@ export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
   return base;
 }
 
-/** the run-entry commit sha, used as the baseline for "what this run changed". */
+/**
+ * the run-entry commit sha, used as the baseline for "what this run changed".
+ * Inside a push's gate sequence (`withChangedFilesMemo`) the answer is asked of
+ * git once: no commit lands between the gates, and the recorded start commit
+ * cannot move. Only a successful answer is kept.
+ */
 export function runStartSha(ctx: GuardrailContext): string | null {
   const head = ctx.toolState.initialHead;
   if (!head) return null;
+  const memo = ctx.toolState.changedFilesMemo;
+  if (memo?.base) return memo.base;
   try {
     // the commit recorded at set-up; a branch name is only the fallback, since
     // the agent can move the branch it names
     const ref = ctx.toolState.initialSha ?? (head.kind === "branch" ? head.name : head.sha);
-    return $("git", ["rev-parse", ref], { log: false });
+    const sha = $("git", ["rev-parse", ref], { log: false });
+    if (memo && sha) memo.base = sha;
+    return sha;
   } catch {
     return null;
   }
@@ -818,7 +828,7 @@ export function assertNoUnreviewedMajorBump(ctx: GuardrailContext): void {
       // a file added or deleted this run has no content at one of the two refs;
       // an absent side is simply omitted, which the constraint diff already
       // treats as "no constraint there".
-      const hcl = $("git", ["show", `${ref}:${path}`], { log: false, onError: () => null });
+      const hcl = gitShowOrNull(ref, path);
       if (hcl !== null) out.push({ path, hcl });
     }
     return out;
@@ -915,7 +925,7 @@ function addedMovedBlocks(ctx: GuardrailContext, changed: string[]): MovedBlock[
   const base = runStartSha(ctx);
   if (!base) return [];
   const at = (ref: string, path: string): MovedBlock[] => {
-    const hcl = $("git", ["show", `${ref}:${path}`], { log: false, onError: () => null });
+    const hcl = gitShowOrNull(ref, path);
     return hcl === null ? [] : parseMovedBlocks(hcl);
   };
   const key = (m: MovedBlock) => `${m.from}=>${m.to}`;
@@ -993,11 +1003,9 @@ export function assertNoUncoveredRename(ctx: GuardrailContext): void {
     const byDir = new Map<string, Map<string, Set<string>>>();
     const moved = new Map<string, Set<string>>();
     for (const path of changed) {
-      // `$` IGNORES the onError callback's return value and yields the trimmed
-      // stdout, so a file absent at this ref reads as "" — which parses to no
-      // resources and no moves, exactly the right reading for one that was added
-      // or deleted here.
-      const hcl = $("git", ["show", `${ref}:${path}`], { log: false, onError: () => {} });
+      // null = absent at this ref (added or deleted here): no resources, no moves.
+      // Any other git failure throws, so the gate fails closed.
+      const hcl = gitShowOrNull(ref, path);
       if (!hcl) continue;
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
       const byType = byDir.get(dir) ?? new Map<string, Set<string>>();

@@ -1,4 +1,4 @@
-import { spawn as spawnChild, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn as spawnChild, spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { DEFAULT_MAX_BUFFER } from "@infraweaver-io/sandbox/shell";
@@ -90,6 +90,37 @@ export function run(
 }
 
 /**
+ * `run` for a command that is fed on stdin and answers in bytes: the same
+ * restricted env, output cap and timeout, but stdout comes back as a Buffer so a
+ * caller that reads length-prefixed records (`git cat-file --batch`) can slice by
+ * byte count rather than by decoded characters. Never throws; `status` is -1 when
+ * the command did not run or did not finish.
+ */
+export function runWithInput(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  input: string,
+): { status: number; stdout: Buffer; stderr: string } {
+  const result = spawnSync(cmd, args, {
+    cwd,
+    input,
+    env: resolveEnv("restricted") as NodeJS.ProcessEnv,
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: DEFAULT_MAX_BUFFER,
+    timeout: SUBPROCESS_TIMEOUT_MS,
+  });
+  if (result.error) {
+    return { status: -1, stdout: Buffer.alloc(0), stderr: result.error.message };
+  }
+  return {
+    status: result.status ?? -1,
+    stdout: result.stdout ?? Buffer.alloc(0),
+    stderr: result.stderr?.toString("utf-8") ?? "",
+  };
+}
+
+/**
  * A counting limiter: at most `max` calls to `fn` are in flight, and the rest
  * wait their turn in arrival order. A freed slot is handed straight to the next
  * waiter, so a caller arriving at that moment cannot overtake it.
@@ -145,6 +176,27 @@ export function runAsync(
   return processSlot(() => spawnAsync(cmd, args, cwd, extraEnv));
 }
 
+/**
+ * Kill `child` and everything it started. A scanner runs plugins and helper
+ * processes (tflint plugins, Terraform providers), and killing only the direct
+ * child leaves those behind. The child leads its own process group (`detached`),
+ * so the group is signalled; when the group cannot be signalled (a root-owned one
+ * under `sudo`, where the in-namespace `timeout` does the killing) the direct
+ * child is killed instead.
+ */
+export function killProcessTree(child: ChildProcess): void {
+  const pid = child.pid;
+  if (pid !== undefined && pid > 1) {
+    try {
+      process.kill(-pid, "SIGKILL");
+      return;
+    } catch {
+      // fall through to the direct child
+    }
+  }
+  child.kill("SIGKILL");
+}
+
 function spawnAsync(
   cmd: string,
   args: string[],
@@ -156,6 +208,8 @@ function spawnAsync(
       cwd,
       env: resolveEnv(extraEnv ?? "restricted") as NodeJS.ProcessEnv,
       stdio: ["ignore", "pipe", "pipe"],
+      // its own process group, so a timeout can kill the whole tree (killProcessTree)
+      detached: true,
     });
     let stdout = "";
     let stderr = "";
@@ -170,7 +224,7 @@ function spawnAsync(
     // and the call reports failure, rather than growing the string unbounded.
     const overflow = (stream: string): boolean => stream.length > DEFAULT_MAX_BUFFER;
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
+      killProcessTree(child);
       finish({ status: -1, stdout, stderr: `${cmd} timed out`, missing: false });
     }, SUBPROCESS_TIMEOUT_MS);
     child.stdout?.setEncoding("utf-8");
@@ -178,7 +232,7 @@ function spawnAsync(
     child.stdout?.on("data", (chunk: string) => {
       stdout += chunk;
       if (overflow(stdout)) {
-        child.kill("SIGKILL");
+        killProcessTree(child);
         finish({
           status: -1,
           stdout: "",
@@ -190,7 +244,7 @@ function spawnAsync(
     child.stderr?.on("data", (chunk: string) => {
       stderr += chunk;
       if (overflow(stderr)) {
-        child.kill("SIGKILL");
+        killProcessTree(child);
         finish({
           status: -1,
           stdout: "",

@@ -11,6 +11,7 @@ describe("staleReferences", () => {
       '  source = "../../modules/s3"',
       "}",
       'resource "aws_iam_policy" "reader" {',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: HCL interpolation, not a JS template
       '  policy = "${aws_s3_bucket.data.arn}/*"',
       "}",
       'output "arn" {',

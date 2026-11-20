@@ -93,7 +93,16 @@ export async function resolveRunContextData(
     }),
     // Cloud bearer = the api_token when set; on the App path the OIDC header alone
     // authenticates. The workflow's job token goes to GitHub only (octokit), never here.
-    fetchRunContext({ token: apiToken, repoContext, oidcToken }),
+    fetchRunContext({
+      token: apiToken,
+      repoContext,
+      oidcToken,
+      // the engine only reads the proven-fix library when this action input is on
+      // (payload.fixMemory is parsed from the same input), so say so up front
+      fixMemory: ["true", "1", "yes", "on"].includes(
+        core.getInput("fix_memory").trim().toLowerCase(),
+      ),
+    }),
   ]);
 
   // The minted run token is a bearer for this repository's reports and learnings:

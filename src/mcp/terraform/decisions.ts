@@ -549,8 +549,8 @@ export function preventiveControlFor(
           "  uses: infraweaver-io/infraweaver-action@v0.3",
           "  with:",
           "    mode: assess",
-          "- if: steps.assess.outputs.findings-gate == 'fail'",
-          "  run: exit 1  # a NEW high/critical finding, or a required_controls regression",
+          "- if: steps.assess.outputs.findings-gate != 'pass'",
+          "  run: exit 1  # a NEW high/critical finding, a required_controls regression, or not checked (inconclusive)",
         ].join("\n"),
         note:
           `${bareRule} comes from ${PRODUCT_NAME}'s own rule pack, which runs on every scan — no rule to ` +

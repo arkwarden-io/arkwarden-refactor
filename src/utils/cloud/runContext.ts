@@ -35,7 +35,6 @@ export interface RepoSettings {
   setupScript: string | null;
   postCheckoutScript: string | null;
   prepushScript: string | null;
-  stopScript: string | null;
   push: PushPermission;
   shell: ShellPermission;
   prApproveEnabled: boolean;
@@ -118,7 +117,6 @@ const defaultSettings: RepoSettings = {
   setupScript: null,
   postCheckoutScript: null,
   prepushScript: null,
-  stopScript: null,
   push: "restricted",
   shell: "restricted",
   prApproveEnabled: false,
@@ -129,7 +127,7 @@ const defaultSettings: RepoSettings = {
 };
 
 /**
- * Settings the Cloud may not set. Each either runs code on the runner (the four
+ * Settings the Cloud may not set. Each either runs code on the runner (the three
  * scripts), re-admits an environment variable the engine withholds
  * (`envAllowlist`, which overrides the sensitive-name deny) or loosens what the
  * agent may do (`shell`, `push`). They come from the workflow's own inputs, or
@@ -140,7 +138,6 @@ export const NETWORK_FORBIDDEN_SETTINGS = [
   "setupScript",
   "postCheckoutScript",
   "prepushScript",
-  "stopScript",
   "envAllowlist",
   "shell",
   "push",
@@ -256,6 +253,10 @@ export async function fetchRunContext(params: {
   token?: string | undefined;
   repoContext: RepoContext;
   oidcToken?: string | undefined;
+  /** the run's `fix_memory` input. When it is off the engine discards the org's
+   *  proven-fix library, so the request says so (`fix_memory=0`) and the Cloud can
+   *  skip reading it. Left out, the request is the one older engines send. */
+  fixMemory?: boolean | undefined;
 }): Promise<RunContext> {
   // With neither credential there is nothing to authenticate with, and a request
   // would only announce the repository to a host nobody configured. A standalone
@@ -273,7 +274,9 @@ export async function fetchRunContext(params: {
     }
 
     const response = await apiFetch({
-      path: `/api/repo/${params.repoContext.owner}/${params.repoContext.name}/run-context`,
+      path: `/api/repo/${params.repoContext.owner}/${params.repoContext.name}/run-context${
+        params.fixMemory === false ? "?fix_memory=0" : ""
+      }`,
       headers,
     });
 

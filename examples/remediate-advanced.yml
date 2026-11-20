@@ -9,6 +9,28 @@
 #
 # This is the "production" shape. The plan gate needs a least-privilege,
 # PLAN-ONLY cloud role (see the README's "Plan-gate: the minimal OIDC role").
+#
+# RESIDUAL RISK — read before copying. Unlike examples/drift-detect.yml, this
+# workflow CANNOT be split into a credential-free agent job and a credentialed
+# plan job: the plan gate plans each fix the agent just wrote, inside the run and
+# before the push, and the engine has no input that takes a plan produced in
+# another job. So the agent runs in the same job as the cloud role, which means:
+#   - live (short-lived) cloud session credentials are in the job's environment, and
+#   - `id-token: write` lets anything that reaches the engine's environment mint an
+#     OIDC token for ANY audience for as long as the job runs.
+# The engine keeps both out of the agent's shell environment (docs/security-model.md),
+# but that is a barrier, not a boundary: a prompt-injected agent that gets past it
+# holds the role. So shrink what the role can do:
+#   - read-only plus the state backend, and nothing else (never an apply role);
+#   - a trust policy pinned to this repository, this workflow file
+#     (`job_workflow_ref`) and this branch or a GitHub environment, never
+#     `repo:org/repo:*`, which also matches pull-request refs and the repository's
+#     other roles;
+#   - a short maximum session duration;
+#   - keep this workflow on `schedule` / `workflow_dispatch`, never on a pull request.
+# If you do not need the plan gate, drop the credentials step and `id-token: write`
+# (see examples/remediate.yml): fixes are still proven by the re-scan, with no cloud
+# access at all.
 
 name: infraweaver-remediate-advanced
 
@@ -20,7 +42,7 @@ on:
 permissions:
   contents: write # push the remediation branch
   pull-requests: write # open the PR
-  id-token: write # mint the OIDC token for the plan-only cloud role
+  id-token: write # mint the OIDC token for the plan-only cloud role (see RESIDUAL RISK above)
   security-events: write # upload infraweaver.sarif into Security → Code scanning
 
 # Don't let an overlapping scheduled run and a manual dispatch open duplicate PRs.
@@ -47,7 +69,26 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22
+          cache: true
+      # checkov takes most of a minute to install; its environment is cached per
+      # version and Python, so the install runs only when either changes.
+      - id: python
+        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+      - id: checkov-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/pipx/venvs/checkov
+            ~/.local/bin/checkov
+          key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
+      - if: steps.checkov-cache.outputs.cache-hit != 'true'
+        run: pipx install checkov==3.3.22
+      # The providers `terraform init` downloads for each root, kept between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugins
+          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: terraform-plugins-${{ runner.os }}-
 
       # Policy-as-code engine (optional) — powers the `policy_check` gate against
       # ./policy. Without it, policy_check just degrades green (skipped).
@@ -90,6 +131,7 @@ jobs:
           # allow_replace: ""       # resource addresses permitted to be destroyed/replaced
           # cost_increase_block_usd: "25"  # escalate big spend increases (needs infracost)
         env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           # INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}  # enables the cost lens

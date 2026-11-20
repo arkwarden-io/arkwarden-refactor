@@ -111,7 +111,7 @@ export interface ToolState {
   // initialHead. A branch name is not a baseline: the agent can commit on it,
   // branch off, or move it, and every "what did this run change" gate that
   // resolved the name afterwards would see an empty diff.
-  initialSha?: string;
+  initialSha?: string | undefined;
   // issue or PR number (same number space in GitHub)
   issueNumber?: number;
   // PR/issue numbers this run CREATED (create_pull_request / create_issue).
@@ -175,8 +175,9 @@ export interface ToolState {
   // `withChangedFilesMemo` in mcp/guardrails.ts. Present only while a push's
   // gate sequence is running; `files` is null until the first gate asks. NOT a
   // run-lifetime cache: it exists so ~7 gates that run back-to-back with no
-  // commit between them share one `git diff` instead of spawning their own.
-  changedFilesMemo?: { files: string[] | null } | undefined;
+  // commit between them share one `git diff` (and one `rev-parse` of the run-start
+  // commit, `base`) instead of spawning their own.
+  changedFilesMemo?: { files: string[] | null; base?: string } | undefined;
   backgroundProcesses: Map<string, BackgroundProcess>;
   review?: {
     id: number;

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildLocalContext } from "#app/mcp/localServer";
+import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import { gitBlobId } from "#app/mcp/terraform/emittedArtefacts";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { verifyBytes } from "#app/mcp/terraform/signing";

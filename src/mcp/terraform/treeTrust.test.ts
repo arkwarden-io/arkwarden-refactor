@@ -92,3 +92,28 @@ describe("notRunReason", () => {
     expect(text).toContain("neither a pass nor a failure");
   });
 });
+
+describe("untrustedEventReason for a dispatched event", () => {
+  it.each(["admin", "maintain", "write"] as const)("trusts a %s triggerer", (authorPermission) => {
+    expect(untrustedEventReason({ event: { authorPermission } })).toBeUndefined();
+  });
+
+  it.each(["triage", "read", "none"] as const)(
+    "distrusts a %s triggerer and names them",
+    (authorPermission) => {
+      expect(untrustedEventReason({ event: { authorPermission }, triggerer: "eve" })).toMatch(
+        new RegExp(`eve.*${authorPermission}`),
+      );
+    },
+  );
+
+  it("does not refuse a dispatched event that states no permission", () => {
+    expect(untrustedEventReason({ event: {} })).toBeUndefined();
+  });
+
+  it("says a bot comment is refused for being a non-collaborator", () => {
+    expect(
+      untrustedEventReason({ prComment: { association: "NONE", author: "ci-bot[bot]" } }),
+    ).toMatch(/bots and apps count as non-collaborators/);
+  });
+});

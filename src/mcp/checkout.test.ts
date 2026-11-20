@@ -11,6 +11,7 @@ import {
 } from "#app/mcp/checkout";
 import type { ToolContext } from "#app/mcp/server";
 import type { ToolResult } from "#app/mcp/shared";
+import { resetTreeTrust, untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 
 const mocks = vi.hoisted(() => ({
   $: vi.fn<(cmd: string, args: string[], opts?: unknown) => string>(),
@@ -28,7 +29,13 @@ const fsCtl = vi.hoisted(() => ({
   unlinkError: false,
 }));
 
-vi.mock("@infraweaver-io/sandbox/shell", () => ({ $: mocks.$ }));
+// `$async` is the asynchronous twin the incremental diff runs git through: it answers
+// from the same table as `$`, a throw becoming a rejection.
+vi.mock("@infraweaver-io/sandbox/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@infraweaver-io/sandbox/shell")>()),
+  $: mocks.$,
+  $async: async (cmd: string, args: string[], opts?: unknown) => mocks.$(cmd, args, opts),
+}));
 vi.mock("@infraweaver-io/ci/gitAuth", () => ({
   $git: mocks.$git,
   $gitFetchWithDeepen: mocks.$gitFetchWithDeepen,
@@ -172,7 +179,8 @@ describe("formatFilesWithLineNumbers", () => {
 // checkoutPrBranch + CheckoutPrTool (everything below uses the module mocks)
 // ---------------------------------------------------------------------------
 
-const HEAD_SHA = "headsha123abcdef";
+// hex, like a real commit: the incremental diff refuses a version that is not a commit hash
+const HEAD_SHA = "ead5a123abcdef0";
 const BASE_SHA = "basesha000000000";
 
 function makePr(over: Partial<PrData> = {}): PrData {
@@ -347,6 +355,60 @@ describe("checkoutPrBranch", () => {
       remoteName: "pr-5",
       remoteBranch: "feature",
       localBranch: "pr-5",
+    });
+  });
+
+  describe("a dependency installation in progress", () => {
+    afterEach(() => resetTreeTrust());
+
+    function installInProgress(): { toolState: Record<string, unknown>; finish: () => void } {
+      let finish: () => void = () => undefined;
+      const promise = new Promise<unknown[]>((resolve) => {
+        finish = () => resolve([]);
+      });
+      return {
+        toolState: {
+          dependencyInstallation: { status: "in_progress", promise, results: undefined },
+        },
+        finish,
+      };
+    }
+
+    it("is waited for before fork code is checked out, and the tree is already untrusted", async () => {
+      dispatch({
+        "git rev-parse --is-shallow-repository": "false",
+        "git rev-parse HEAD": [BASE_SHA, HEAD_SHA],
+        "git checkout -B main origin/main": "",
+        "git checkout pr-5": "",
+        "git remote add pr-5 https://github.com/fork/r.git": "",
+        "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
+        "git config branch.pr-5.pushRemote pr-5": "",
+        "git config branch.pr-5.merge refs/heads/feature": "",
+      });
+      const { toolState, finish } = installInProgress();
+
+      const checkout = checkoutPrBranch(
+        makePr({ headRepoFullName: "fork/r" }),
+        makeParams({ toolState }),
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+
+      // the tree is untrusted first (so no new install command starts), and nothing is
+      // checked out while the install still runs
+      expect(untrustedTreeReason()).toMatch(/comes from a fork/);
+      expect(mocks.$).not.toHaveBeenCalled();
+      expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalled();
+
+      finish();
+      await checkout;
+      expect(mocks.$).toHaveBeenCalledWith("git", ["checkout", "pr-5"], expect.anything());
+    });
+
+    it("is not waited for on a same-repository pull request", async () => {
+      branchDispatch();
+      const { toolState } = installInProgress();
+      await checkoutPrBranch(makePr(), makeParams({ toolState }));
+      expect(mocks.$).toHaveBeenCalledWith("git", ["checkout", "pr-5"], expect.anything());
     });
   });
 
@@ -699,7 +761,7 @@ describe("checkout_pr tool", () => {
   it("computes and writes an incremental diff when beforeSha is set", async () => {
     const beforeSha = "feedbeef00000000000000000000000000000000";
     toolDispatch({ [`git cat-file -t ${beforeSha}`]: "commit" });
-    // computeIncrementalDiff shells out via $("sh", ...) — feed it raw
+    // computeIncrementalDiff shells out via $async("sh", ...) — feed it raw
     // range-diff output containing a changed line so post-processing yields
     // non-empty content.
     const base = mocks.$.getMockImplementation();

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { discoverTerraformRoots } from "#app/mcp/roots";
 import { run } from "#app/mcp/terraform/subprocess";
+import type { TreeSnapshot } from "#app/mcp/treeSnapshot";
 
 /**
  * Normalize a scanner-reported path to a repo-relative POSIX path. Each scanner
@@ -41,8 +42,8 @@ export interface ResolvedRoot {
  * single root when none is detected — so a normal single-root repo behaves
  * exactly as before (no rebasing, one iteration).
  */
-export function resolveRoots(cwd: string): ResolvedRoot[] {
-  const discovered = discoverTerraformRoots(cwd);
+export function resolveRoots(cwd: string, snap?: TreeSnapshot): ResolvedRoot[] {
+  const discovered = discoverTerraformRoots(cwd, snap);
   if (discovered.length === 0) return [{ absDir: cwd, relDir: "" }];
   return discovered.map((r) => ({ absDir: r.dir ? join(cwd, r.dir) : cwd, relDir: r.dir }));
 }

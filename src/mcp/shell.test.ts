@@ -31,9 +31,13 @@ class FakeProc extends EventEmitter {
 type ShellModule = typeof import("#app/mcp/shell");
 
 /** fresh module instance so module-level caches (sandbox method, repo root)
- * don't leak between tests. */
+ * don't leak between tests. The network policy is `open` here: these tests cover
+ * the PID/mount sandbox's own command line, and the allow-list wrapping has its
+ * own file (shell.network.test.ts). */
 async function loadShell(): Promise<ShellModule> {
   vi.resetModules();
+  const network = await import("#app/mcp/shellNetwork");
+  network.configureShellNetwork({ mode: "open", hosts: [] });
   return await import("#app/mcp/shell");
 }
 
@@ -318,12 +322,12 @@ describe("shell tool foreground execution (no sandbox)", () => {
       const result = await runTool(shell.ShellTool(ctx), {
         command: "sleep 999",
         description: "d",
-        timeout: 20,
+        timeout: 1000,
       });
       const text = textOf(result);
       expect(text).toContain("timed_out: true");
       expect(text).toContain("exit_code: 124");
-      expect(text).toContain("[timed out after 20ms]");
+      expect(text).toContain("[timed out after 1000ms]");
       expect(killSpy).toHaveBeenCalledWith(-12345, "SIGTERM");
       expect(proc.kill).toHaveBeenCalledWith("SIGKILL");
     } finally {
@@ -422,6 +426,28 @@ describe("shell tool foreground execution (no sandbox)", () => {
     const match = text.match(/saved to (\S*shell-[0-9a-f]{8}\.log)/);
     expect(match).not.toBeNull();
     expect(readFileSync(match?.[1] ?? "", "utf-8")).toBe(body);
+  });
+});
+
+describe("resolveShellTimeout", () => {
+  it("defaults when missing or not a finite number", async () => {
+    const { resolveShellTimeout } = await import("#app/mcp/shell");
+    expect(resolveShellTimeout(undefined)).toBe(30_000);
+    expect(resolveShellTimeout(Number.NaN)).toBe(30_000);
+    expect(resolveShellTimeout(Number.POSITIVE_INFINITY)).toBe(30_000);
+  });
+
+  it("raises zero, negative and sub-second values to one second", async () => {
+    const { resolveShellTimeout } = await import("#app/mcp/shell");
+    expect(resolveShellTimeout(0)).toBe(1_000);
+    expect(resolveShellTimeout(-5)).toBe(1_000);
+    expect(resolveShellTimeout(180)).toBe(1_000);
+  });
+
+  it("keeps in-range values and caps at two minutes", async () => {
+    const { resolveShellTimeout } = await import("#app/mcp/shell");
+    expect(resolveShellTimeout(45_000)).toBe(45_000);
+    expect(resolveShellTimeout(600_000)).toBe(120_000);
   });
 });
 

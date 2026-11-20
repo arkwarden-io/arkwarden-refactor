@@ -1,4 +1,13 @@
 import { spawnSync } from "node:child_process";
+
+it("gives every gate hook a timeout long enough for a cold start on a loaded runner", () => {
+  // the CLI treats a timed-out hook as non-blocking, so a short timeout turns a
+  // slow start into an allow
+  const settings = buildClaudePretoolGateSettings("/tmp/gate.mjs", []);
+  for (const entry of settings.hooks.PreToolUse) {
+    for (const hook of entry.hooks) expect(hook.timeout).toBeGreaterThanOrEqual(30);
+  }
+});
 import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

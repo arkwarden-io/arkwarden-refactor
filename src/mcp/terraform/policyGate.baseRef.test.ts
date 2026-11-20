@@ -8,6 +8,7 @@ import type { runConftest } from "#app/mcp/policy";
 import { loadBaselineForRun } from "#app/mcp/terraform/baseline";
 import { emitRego } from "#app/mcp/terraform/policyAuthor";
 import { evaluatePolicyGate } from "#app/mcp/terraform/policyGate";
+import { BaseRefUnavailableError } from "#app/utils/config/baseRefRead";
 
 // Real git repositories, not a mocked `run`: the rule is "what the BASE ref
 // says", and that lives entirely in git's behaviour.
@@ -183,11 +184,11 @@ describe("policy gate without a plan — only what the change adds or modifies i
     expect(evaluatePolicyGate(cwd, [RULE], { baseRef: "main" })?.verdict).toBe("fail");
   });
 
-  it("judges everything, and says so, when the base ref cannot be read", () => {
+  it("fails closed rather than judging against a base it cannot read", () => {
     const cwd = prRepo({ "main.tf": sse("old", "AES256") }, {});
-    const gate = evaluatePolicyGate(cwd, [RULE], { baseRef: "no-such-branch" });
-    expect(gate?.verdict).toBe("fail");
-    expect(gate?.notes.join(" ")).toContain("every resource is judged");
+    expect(() => evaluatePolicyGate(cwd, [RULE], { baseRef: "no-such-branch" })).toThrow(
+      BaseRefUnavailableError,
+    );
   });
 
   it("skips a resource with a literal count of zero", () => {
@@ -222,11 +223,9 @@ describe("loadBaselineForRun — the findings baseline comes from the base ref",
     expect(loadBaselineForRun(cwd, "main")).toEqual({ keys: new Set(["k1"]) });
   });
 
-  it("uses this ref's copy, with a note, when the base cannot be read", () => {
+  it("fails closed rather than using this ref's copy when the base cannot be read", () => {
     const cwd = prRepo({}, { ".infraweaver.baseline.json": baseline("k1") });
-    const result = loadBaselineForRun(cwd, "no-such-branch");
-    expect([...(result.keys ?? [])]).toEqual(["k1"]);
-    expect(result.note).toContain("could not read the base ref");
+    expect(() => loadBaselineForRun(cwd, "no-such-branch")).toThrow(BaseRefUnavailableError);
   });
 
   it("uses this ref's copy on a non-PR run", () => {
@@ -355,30 +354,14 @@ describe("policy gate on a pull request — a count or for_each fed from outside
 });
 
 describe("policy gate on a pull request — the base ref cannot be read", () => {
-  it("does not let the PR's own Rego pass the gate, and says how to fix it", () => {
+  it("does not let the PR's own Rego pass the gate: it stops before conftest runs", () => {
     const cwd = prRepo({ "policy/s3.rego": "package main\n# strict\n" }, {});
     writeFileSync(join(cwd, "plan.json"), PLAN);
     const { conftest } = recordingConftest();
-    const gate = evaluatePolicyGate(cwd, [], { baseRef: "no-such-branch", tmpdir: cwd, conftest });
-    expect(conftest).toHaveBeenCalledOnce();
-    expect(gate?.verdict).toBe("inconclusive");
-    expect(gate?.notes.join(" ")).toContain("fetch-depth: 0");
-  });
-
-  it("still fails on what that Rego denies", () => {
-    const cwd = prRepo({ "policy/s3.rego": "package main\n" }, {});
-    writeFileSync(join(cwd, "plan.json"), PLAN);
-    const conftest = vi.fn<typeof runConftest>(() => ({
-      ok: true,
-      result: {
-        passed: false,
-        failures: [{ msg: "bucket is public", file: "plan.json", level: "failure" }],
-        warnings: [],
-        tested: 1,
-      },
-    }));
-    const gate = evaluatePolicyGate(cwd, [], { baseRef: "no-such-branch", tmpdir: cwd, conftest });
-    expect(gate?.verdict).toBe("fail");
+    expect(() =>
+      evaluatePolicyGate(cwd, [], { baseRef: "no-such-branch", tmpdir: cwd, conftest }),
+    ).toThrow(/could not be fetched/);
+    expect(conftest).not.toHaveBeenCalled();
   });
 });
 

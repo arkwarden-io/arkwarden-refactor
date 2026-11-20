@@ -1,6 +1,7 @@
 import * as core from "@actions/core";
 import { log } from "#app/utils/cli";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
+import { resolveApiUrl } from "#app/utils/cloud/cloudFetchCore";
 
 // Redeem the run-token claim the `api_token` input carries, before anything reads the
 // input.
@@ -14,6 +15,19 @@ import { cloudRequest } from "#app/utils/cloud/cloudClient";
 // this process's environment, so every later `core.getInput("api_token")` (run
 // context, reporting, the post hook's saved state) sees the token and never the claim.
 //
+// The job token is the one credential here that is not Cloud's own, so it goes only to the
+// configured Cloud origin (`resolveApiUrl` pins the host to infraweaver.io, localhost or an
+// operator-named host), only over https, and a redirect is never followed: a Cloud that
+// answers with one is refused, not trusted with the token a second time.
+//
+// Sending it is an ACCEPTED EXCEPTION to "the job token never leaves GitHub" (docs/security-model.md
+// says the same). The owner kept it on purpose: it is the only secret this second job holds that
+// the job log does not show, since the claim id is visible in the log, so the id alone must not be
+// enough to redeem a claim. Do not remove the proof, and do not widen where it goes. What holds the
+// exposure down: least-privilege job permissions (the examples grant this job only what the run
+// uses, `actions: read` among them), https only, no redirects, and the configured Cloud origin as
+// the single destination.
+//
 // The claim is one-time and a refused redemption counts against it, so a refusal is
 // never retried; only a network failure or a gateway error, which Cloud answers before
 // it looks at the claim, is.
@@ -22,6 +36,18 @@ import { cloudRequest } from "#app/utils/cloud/cloudClient";
 const CLAIM_PREFIX = "claim:";
 
 export const CLAIM_PATH = "/api/v1/session/claim";
+
+let redeemed = false;
+
+/**
+ * Whether this process redeemed a `claim:` `api_token` for its run token. The job-token
+ * path in `resolveTokens` opens only then: an org token, or a run token the workflow
+ * passed by some other route, is not the split-job form and must not make a job without
+ * `id-token` run as the workflow's GITHUB_TOKEN.
+ */
+export function runTokenClaimRedeemed(): boolean {
+  return redeemed;
+}
 
 /** Waits before the next attempt after a network failure or a gateway error. */
 const RETRY_DELAYS_MS = [500, 2000];
@@ -45,6 +71,7 @@ async function post(
         method: "POST",
         credential: jobToken,
         json: { claim, run_id: runId, run_attempt: runAttempt },
+        redirect: "manual",
       });
       if (!isGatewayError(response.status) || attempt === RETRY_DELAYS_MS.length) return response;
     } catch (error) {
@@ -81,12 +108,23 @@ export async function redeemRunTokenClaim(): Promise<boolean> {
     );
   }
 
+  // https only, whatever host: resolveApiUrl exempts localhost from that for local development,
+  // which is no place for a GitHub job token
+  if (new URL(resolveApiUrl()).protocol !== "https:") {
+    throw new Error("a run token claim is redeemed over https only: API_URL is not an https URL");
+  }
+
+  // The one place the job token leaves GitHub (see the exception above): the configured Cloud
+  // origin, over https (checked just above), with redirects refused (`post` sets
+  // `redirect: "manual"`), to a job whose permissions are least privilege.
   const response = await post(jobToken, claim, runId, runAttempt);
   if (!response.ok) {
     const hint =
       response.status === 403
         ? " (the job needs `actions: read`, and must run in the same workflow run as the identity job)"
-        : "";
+        : response.status >= 300 && response.status < 400
+          ? " (a redirect, which is not followed: the job token is sent to the configured Cloud origin only)"
+          : "";
     throw new Error(`Cloud refused the run token claim: HTTP ${response.status}${hint}`);
   }
 
@@ -103,6 +141,7 @@ export async function redeemRunTokenClaim(): Promise<boolean> {
   // Mask first: nothing between here and the end of the run may print it unmasked.
   core.setSecret(token);
   process.env.INPUT_API_TOKEN = token;
+  redeemed = true;
   log.info("» redeemed the run token claim");
   return true;
 }

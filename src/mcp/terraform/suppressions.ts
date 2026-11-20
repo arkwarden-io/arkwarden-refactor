@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
+import { isPathAllowed, validateGlob } from "@infraweaver-io/sandbox/glob";
 import { parse as parseYaml } from "yaml";
 import { CONFIG_FILE, CONFIG_FILE_JSON } from "#app/brand";
 import { blockAddress, parseBlocks } from "#app/mcp/terraform/hcl";
@@ -352,12 +352,23 @@ export function parseSuppressionPolicy(raw: string, format: "yaml" | "json"): Pa
     // `resource:` and `resources:` are the same field; accepting both spellings
     // costs one line and removes the commonest possible authoring mistake.
     const resources = [...normalizePaths(e.resource), ...normalizePaths(e.resources)];
+    const paths = normalizePaths(e.paths);
+    // a path glob this dialect reads literally (`{a,b}`, `[ab]`, `!x`, `dir/`) matches
+    // nothing the author meant, so the suppression would silently cover no finding
+    for (const glob of paths) {
+      const problem = validateGlob(glob);
+      if (problem !== null) {
+        warnings.push(
+          `${label}: suppressions[${idx}] path "${glob}" ${problem} — it is matched literally`,
+        );
+      }
+    }
     suppressions.push({
       source: "policy",
       rule,
       reason,
       expires,
-      paths: normalizePaths(e.paths),
+      paths,
       resources,
       file: null,
     });

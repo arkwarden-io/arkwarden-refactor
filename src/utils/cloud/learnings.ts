@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { LEARNINGS_FILE } from "#app/brand";
 import type { ToolContext } from "#app/mcp/server";
+import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { log } from "#app/utils/cli";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
 import { cloudRequest } from "#app/utils/cloud/cloudClient";
@@ -96,6 +97,14 @@ export async function persistLearnings(ctx: ToolContext): Promise<void> {
   // the default marketing host and warning on its 404.
   if (!isBackendConfigured()) {
     log.debug("no backend configured (API_URL unset) — skipping learnings persist");
+    return;
+  }
+  // The agent that edited this file read attacker-controlled text (a fork's pull
+  // request, a comment from a non-collaborator), and what it writes is served to
+  // later runs of the repository. Nothing from such a run is persisted.
+  const untrusted = untrustedTreeReason();
+  if (untrusted) {
+    log.info(`» learnings not saved: ${untrusted}`);
     return;
   }
   const current = await readLearningsFile(filePath);

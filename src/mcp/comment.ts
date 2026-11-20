@@ -1,5 +1,5 @@
 import {
-  createLeapingProgressComment,
+  createProgressComment,
   deleteProgressCommentApi,
   updateProgressComment,
 } from "@infraweaver-io/ci/progressComment";
@@ -348,7 +348,7 @@ async function writeProgress(
       log.warning(
         `progress review comment ${existingComment.id} is gone (404); posting a top-level comment on #${issueNumber} instead`,
       );
-      const created = await createLeapingProgressComment(
+      const created = await createProgressComment(
         apiCtx,
         { kind: "issue", issueNumber },
         bodyWithFooter,
@@ -394,7 +394,7 @@ async function writeProgress(
   // self-created progress comments are always top-level issue comments — review-reply
   // progress comments only originate from the dispatch path and arrive pre-created.
   const initialBody = addFooter(ctx, body);
-  const created = await createLeapingProgressComment(
+  const created = await createProgressComment(
     apiCtx,
     { kind: "issue", issueNumber },
     initialBody,

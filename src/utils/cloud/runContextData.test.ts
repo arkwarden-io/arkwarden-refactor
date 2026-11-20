@@ -75,6 +75,15 @@ describe("resolveRunContextData — Cloud bearer selection", () => {
     expect(setSecret).toHaveBeenCalledWith("iwvr_minted_run_token");
   });
 
+  it("tells run-context whether the fix_memory input is on", async () => {
+    await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
+    expect(fetchRunContext).toHaveBeenLastCalledWith(expect.objectContaining({ fixMemory: false }));
+
+    getInput.mockImplementation((n) => (n === "fix_memory" ? " True " : ""));
+    await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
+    expect(fetchRunContext).toHaveBeenLastCalledWith(expect.objectContaining({ fixMemory: true }));
+  });
+
   it("never passes the job token on, even when there is no other credential", async () => {
     await resolveRunContextData({ octokit, token: "ghs_jobtoken" });
 

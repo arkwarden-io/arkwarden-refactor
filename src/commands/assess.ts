@@ -37,15 +37,12 @@ import {
   renderAssessmentMarkdown,
   runAssessmentPipeline,
 } from "#app/mcp/assess";
-import { buildLocalContext } from "#app/mcp/localServer";
+import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
 import { writeBaseline } from "#app/mcp/terraform/baseline";
-import type { ScannerOutcome, Severity } from "#app/mcp/terraform/types";
+import { type ScannerOutcome, SEVERITIES, type Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
-
-const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
-type SeverityFlag = (typeof SEVERITIES)[number];
 
 /** the posture at (or above) which the command exits non-zero. */
 const FAIL_ON = ["action-required", "advisory", "never"] as const;
@@ -57,7 +54,7 @@ type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 /** Exit codes. `USAGE` is deliberately distinct from `GATE_FAILED`. */
 export const ASSESS_EXIT = { OK: 0, GATE_FAILED: 1, USAGE: 2 } as const;
 
-function isSeverity(value: string): value is SeverityFlag {
+function isSeverity(value: string): value is Severity {
   return (SEVERITIES as readonly string[]).includes(value);
 }
 function isFailOn(value: string): value is FailOnFlag {

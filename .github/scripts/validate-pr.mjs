@@ -11,7 +11,7 @@ const errors = [];
 // Conventional Commits — the PR-title check buckets the squash-merge titles into
 // the changelog sections at release time (feat/fix/perf/refactor/docs; everything
 // else is dropped), so a non-conforming title silently vanishes from the release
-// notes. It does NOT derive the version — the maintainer passes that explicitly.
+// notes. The same subjects drive the version: release-please derives it from the commit type.
 const CONVENTIONAL =
   /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9 ,_./-]+\))?!?: .+/i;
 if (!CONVENTIONAL.test(title)) {

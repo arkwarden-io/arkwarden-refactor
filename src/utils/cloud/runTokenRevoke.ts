@@ -3,8 +3,10 @@
 // working the moment the job ends instead of when its two-hour lifetime runs out.
 //
 // The contract with Cloud: `POST /api/runtime/run-token/revoke`, authenticated with
-// the run's own bearer, no body. Cloud revokes every token it minted for that
-// token's `run_id` and answers 200 `{revoked: n}`. It answers 404 for a bearer that
+// the job's own bearer, no body. Cloud revokes that one token and no other (a workflow
+// run's sibling jobs each hold a token of their own, and each revokes it when it
+// ends; a job never assumes another job's token dies with it) and answers 200
+// `{revoked: n}`. It answers 404 for a bearer that
 // is not a machine-minted run token (an org `api_token`, which stays valid) or is
 // already revoked, and 401 on a second call with a bearer it has revoked. Those two
 // leave nothing to do, so the hook logs and carries on. Whether the token came from
@@ -34,7 +36,7 @@ export type RunTokenRevokeOutcome =
   | "request-failed";
 
 /**
- * Revoke this run's Cloud token.
+ * Revoke this job's own Cloud token.
  *
  * Runs AFTER the terminal-status hook, which authenticates with the same token to
  * close the activity trail. The Cloud revokes only a machine-minted run token, so

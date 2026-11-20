@@ -71,6 +71,7 @@ vi.mock("@infraweaver-io/sandbox/exitHandler", () => ({ onExitSignal: vi.fn() })
 
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { armToolPlane, type BuiltToolContext, buildToolContext } from "#app/phases/startToolPlane";
 import { log } from "#app/utils/cli";
 import { isBackendConfigured } from "#app/utils/cloud/apiUrl";
@@ -205,6 +206,19 @@ describe("armToolPlane", () => {
     expect(built2.toolContext.toolState.learningsFilePath).toBe("/tmp/learnings.md");
   });
 
+  it("seeds no learnings file when the run's own event is untrusted", async () => {
+    vi.mocked(isBackendConfigured).mockReturnValue(true);
+    markTreeUntrusted("pull request #7 comes from a fork");
+    try {
+      const built = await makeBuilt();
+      await armToolPlane(makeArmParams(built));
+      expect(seedLearningsFile).not.toHaveBeenCalled();
+      expect(built.toolContext.toolState.learningsFilePath).toBeUndefined();
+    } finally {
+      resetTreeTrust();
+    }
+  });
+
   it("a learnings seed failure warns and continues — it must never fail the run", async () => {
     vi.mocked(isBackendConfigured).mockReturnValue(true);
     vi.mocked(seedLearningsFile).mockRejectedValueOnce(new Error("ENOSPC"));
@@ -242,5 +256,67 @@ describe("armToolPlane", () => {
     const plane = await armToolPlane(makeArmParams(built));
     expect(startInstallation).toHaveBeenCalledWith(built.toolContext);
     expect(plane.instructions).toEqual({ full: "PROMPT", event: "EVENT" });
+  });
+
+  describe("the background dependency install", () => {
+    /** a start that leaves an install running until `finish()` */
+    function installRunningUntil(toolState: ToolState): { finish: () => void } {
+      let finish = () => {};
+      const promise = new Promise<never[]>((resolve) => {
+        finish = () => resolve([]);
+      });
+      vi.mocked(startInstallation).mockImplementationOnce(() => {
+        toolState.dependencyInstallation = { status: "in_progress", promise, results: undefined };
+      });
+      return { finish };
+    }
+
+    const withShell = (shell: string) =>
+      ({ shell, event: {} }) as unknown as ResolvedPayload;
+
+    it("with shell enabled, the agent starts only after the install has finished", async () => {
+      const payload = withShell("enabled");
+      const built = await makeBuilt({ payload });
+      const install = installRunningUntil(built.toolContext.toolState);
+
+      let armed = false;
+      const arming = armToolPlane(makeArmParams(built, { payload })).then(() => {
+        armed = true;
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(armed).toBe(false);
+
+      install.finish();
+      await arming;
+      expect(armed).toBe(true);
+      expect(timer.checkpoint).toHaveBeenCalledWith("awaitDepsForShell");
+    });
+
+    it("with shell enabled, an install that fails does not stop the agent from starting", async () => {
+      const payload = withShell("enabled");
+      const built = await makeBuilt({ payload });
+      vi.mocked(startInstallation).mockImplementationOnce(() => {
+        built.toolContext.toolState.dependencyInstallation = {
+          status: "in_progress",
+          promise: Promise.reject(new Error("git diff failed")),
+          results: undefined,
+        };
+      });
+      await expect(armToolPlane(makeArmParams(built, { payload }))).resolves.toBeDefined();
+    });
+
+    it.each(["disabled", "restricted"])(
+      "with shell %s, the install stays in the background and the agent starts at once",
+      async (shell) => {
+        const payload = withShell(shell);
+        const built = await makeBuilt({ payload });
+        const install = installRunningUntil(built.toolContext.toolState);
+
+        await expect(armToolPlane(makeArmParams(built, { payload }))).resolves.toBeDefined();
+        expect(built.toolContext.toolState.dependencyInstallation?.status).toBe("in_progress");
+        expect(timer.checkpoint).not.toHaveBeenCalledWith("awaitDepsForShell");
+        install.finish();
+      },
+    );
   });
 });

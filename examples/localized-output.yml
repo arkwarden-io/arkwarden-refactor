@@ -45,6 +45,12 @@ jobs:
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
+      # The providers `terraform init` downloads for each root, kept between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugins
+          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: terraform-plugins-${{ runner.os }}-
 
       - name: Remediate (German prose)
         uses: infraweaver-io/infraweaver-action@v0.3
@@ -53,3 +59,5 @@ jobs:
           # Everything a human reads comes back in German; the Terraform, the
           # rule ids and the ✗→✓ proof stay exactly as they are.
           language: de
+        env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins

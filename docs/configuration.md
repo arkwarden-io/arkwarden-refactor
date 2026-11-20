@@ -28,7 +28,7 @@ file is the PR's own: the keys that decide how strictly the run judges the code 
 
 | Read from the base ref (gate-relevant) | Read from the PR's own head |
 | --- | --- |
-| `allowed_paths`, `protected_paths`, `required_controls`, `severity_threshold`, `autonomy_threshold`, `tools_enabled`, `scan_scope`, `iac_languages`, and the `suppressions:` block | `language`, `grouping`, `module_catalogue` |
+| `allowed_paths`, `protected_paths`, `required_controls`, `severity_threshold`, `autonomy_threshold`, `tools_enabled`, `scan_scope`, `iac_languages`, `shell_network_allow`, `shell_network`, and the `suppressions:` block | `language`, `grouping`, `module_catalogue` |
 
 Without this, a PR could widen `allowed_paths`, empty `required_controls`, raise
 `severity_threshold`, disable a scanner, or add a `suppressions:` entry — and the run reviewing that
@@ -40,10 +40,75 @@ merged base.
 Direction is not inspected — a PR that *tightens* a gate also takes effect on merge, so that "which
 value applies" never depends on a per-key notion of stricter-or-looser.
 
-> **Shallow clones.** Reading the base ref needs it to be fetched. With `fetch-depth: 1` (the
-> `actions/checkout` default) Infraweaver keeps the head values, logs a warning naming the affected
-> keys, and carries on — a hardening measure must not become an outage. Set `fetch-depth: 0`, or
-> fetch the base branch, to have the check actually apply. Nothing is silently preferred either way.
+> **Shallow clones.** Reading the base ref needs it to be fetched, and Infraweaver fetches it
+> itself (one commit, `origin/<base>`), so `fetch-depth: 2` is enough and no workflow needs
+> `fetch-depth: 0` for this. If the base cannot be fetched and is not already there, the run stops
+> with an error rather than falling back to the head values: a PR must not choose the policy that
+> reviews it. A run with no base ref at all (not a pull request) reads the file from its own
+> checkout, except for `shell_network_allow` and `shell_network` (see below): they decide where the
+> shell may send data, so only a `push` or a `schedule` run on the repository's default branch reads
+> them from its own checkout; any other event (a comment, a review, `workflow_run`,
+> `workflow_dispatch`, one that is unset or unknown) or a push to another branch uses the default
+> policy.
+
+## The agent shell's network: `shell_network_allow` and `shell_network`
+
+In CI the agent's sandboxed shell (and the repo's setup, post-checkout and pre-push hooks, which run in
+the same sandbox) has **no direct network**. It runs in its own network namespace and reaches the
+internet only through a proxy the engine runs outside the sandbox, which tunnels HTTPS (port 443)
+to an allow-list of hostnames and refuses everything else: IP addresses, plain `http://`, other
+ports, and any name that resolves to a private, loopback or link-local address (the cloud metadata
+endpoint included). See the [security model](security-model.md) for how it works.
+
+The allow-list starts with the npm, pnpm and yarn registries, PyPI and `files.pythonhosted.org`,
+`registry.terraform.io`, `releases.hashicorp.com`, `registry.opentofu.org`, GitHub (`github.com`,
+`api.github.com`, `codeload.github.com` and the release-asset hosts). Add your own in
+`.infraweaver.yml`:
+
+```yaml
+shell_network_allow:
+  - artifacts.corp.example.com   # an exact hostname
+  - "*.cdn.example.com"          # every subdomain of cdn.example.com (not the apex)
+```
+
+**The allow-list limits destinations, not what is done at them.** GitHub stays in the defaults because
+Terraform module sources need it, and an authenticated upload to an allowed service (a `git push`, a
+GitHub API write, an `npm` or PyPI publish) would go through if the agent held a token for it. So the
+shell's environment carries no GitHub or package-registry token: `GITHUB_TOKEN`, `GH_TOKEN`,
+`NPM_TOKEN`, `NODE_AUTH_TOKEN`, `TWINE_*`, `PYPI_*` and similar are removed by name, even if the
+workflow's env allow-list names one. Do not hand the shell such a credential some other way.
+
+**Go and Terratest.** `proxy.golang.org` and `sum.golang.org` are not defaults: the Go module proxy
+fetches any module path from any origin on a client's behalf, so a module path can carry data out.
+A repository that runs Go (the Terratest scaffold, say) adds both and accepts that:
+
+```yaml
+shell_network_allow:
+  - proxy.golang.org
+  - sum.golang.org
+```
+
+Entries are hostnames or `*.hostname` only. A scheme, port, path, IP address or bare `*` is ignored with
+a warning rather than trimmed into something else. A wildcard admits everything under it, so avoid
+one for a domain where strangers can host content. A host the shell was refused is logged once with
+this hint, and the run summary lists every refused host with a request count, so the list can be
+built from a first run.
+
+The restriction fails **closed**: on a runner that cannot give the shell its own network namespace
+(it needs `unshare --net`, `ip` and `setpriv`) the shell does not run, and the summary says why. To
+run the shell with the host's network instead, set:
+
+```yaml
+shell_network: open
+```
+
+That logs a warning on every run. Both keys are gate-relevant: on a pull-request run they are read from
+the **base ref**, so a PR cannot allow-list the host it wants to send to, or switch the restriction
+off, for the run that reviews it. If the event has no base ref (`issue_comment`,
+`pull_request_review`, `pull_request_review_comment`, `workflow_run`), the repository's own values are
+ignored, the default policy applies and the run log says so. Neither is an action input, and neither
+is read from Cloud. The engine does not chain to an upstream (corporate) proxy: a runner that must use
+one sets `shell_network: open`.
 
 ## Zero-credential ingestion paths
 
@@ -60,7 +125,11 @@ access — Infraweaver only consumes output another tool produced):
   instruction/data boundary explicitly. See [tools](tools.md#the-native-rule-pack-infraweaver-findings).
 - `INFRAWEAVER_PLAN_JSON_PATH` — a `terraform show -json` plan artifact your CI already produced.
   DriftDetect calls `detect_plan_drift` to report drift from it without holding cloud credentials.
-  See [`examples/drift-detect.yml`](../examples/drift-detect.yml).
+  Hand it a **redacted** plan: produce it in the job that holds the cloud role, run
+  `infraweaver redact-plan plan.raw.json --out plan.json` there, and pass only `plan.json` to the job
+  that runs the agent (the raw plan never leaves the credentialed job). See
+  [`examples/drift-detect.yml`](../examples/drift-detect.yml) and the
+  [security model](security-model.md).
 
 ## Cloud OIDC audience
 

@@ -42,7 +42,7 @@ pnpm install --frozen-lockfile
 4. Run the same checks CI does:
 
    ```bash
-   pnpm typecheck         # strict TypeScript, no `any`-escapes (exactOptionalPropertyTypes is on)
+   pnpm typecheck         # strict TypeScript (exactOptionalPropertyTypes is on)
    pnpm check:entrypoints # stdlib-only guard for the GHA entrypoints (see below)
    pnpm test              # vitest
    ```

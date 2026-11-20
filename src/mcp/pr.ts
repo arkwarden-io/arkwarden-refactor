@@ -3,6 +3,7 @@ import { type } from "arktype";
 import { resolveBaseBranch } from "#app/mcp/baseBranch";
 import type { GitHubWriteToolContext } from "#app/mcp/capabilityContext";
 import { assertWritableMode } from "#app/mcp/git";
+import { gitShowOrNull } from "#app/mcp/gitShow";
 import {
   assertHeadPushedThisRun,
   assertNotAlreadyProposed,
@@ -85,10 +86,9 @@ function withSelectionReasons(ctx: GitHubWriteToolContext, body: string): string
     for (const file of changedFilesSinceRunStart(ctx)) {
       if (!file.endsWith(".tf") && !file.endsWith(".tofu")) continue;
       // HEAD, not the working tree: the PR presents what was pushed.
-      const now = $("git", ["show", `HEAD:${file}`], { log: false, onError: () => null });
+      const now = gitShowOrNull("HEAD", file);
       if (now === null) continue;
-      const before =
-        $("git", ["show", `${base}:${file}`], { log: false, onError: () => null }) ?? "";
+      const before = gitShowOrNull(base, file) ?? "";
       const had = new Set(parseModuleBlocks(before).map((b) => b.source));
       for (const block of parseModuleBlocks(now)) {
         if (!had.has(block.source)) adopted.push(block.source);

@@ -109,7 +109,10 @@ describe("deriveSubagentModels", () => {
     it("opencode big-pickle", () => {
       expect(deriveSubagentModels("opencode/big-pickle")).toEqual({ reviewer: undefined });
     });
-    it("legacy fallback aliases (gpt-codex, deepseek-reasoner)", () => {
+    it("legacy fallback aliases (gpt-5.4)", () => {
+      expect(deriveSubagentModels("openai/gpt-5.4")).toEqual({ reviewer: undefined });
+    });
+    it("a model the catalogue dropped (the retired codex and reasoner snapshots)", () => {
       expect(deriveSubagentModels("openai/gpt-5.3-codex")).toEqual({ reviewer: undefined });
       expect(deriveSubagentModels("deepseek/deepseek-reasoner")).toEqual({ reviewer: undefined });
     });

@@ -38,6 +38,7 @@ import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
   harnessTmpdirWriteDenyClaude,
+  runnerHomeReadDenyClaude,
   runnerHomeWriteDenyClaude,
 } from "@infraweaver-io/sandbox/nativeFsDenies";
 import {
@@ -97,9 +98,17 @@ import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { applyClaudeVertexEnv } from "#app/utils/agent/vertex";
 import { formatJsonValue, log } from "#app/utils/cli";
 import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "#app/utils/cloud/activity";
+import { saveState } from "#app/utils/github/ghaCore";
 import { installBundledSkills } from "#app/utils/prompt/skills";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { installFromNpmTarball } from "#app/utils/setup/install";
+import {
+  MANAGED_SETTINGS_DIR,
+  MANAGED_SETTINGS_PATH,
+  MANAGED_SETTINGS_STATE_KEY,
+  managedSettingsDigest,
+  removeManagedSettingsFile,
+} from "#app/utils/setup/managedSettingsCleanup";
 import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/setup/opentofuMcp";
 import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
 import { getDevDependencyVersion } from "#app/utils/setup/version";
@@ -281,7 +290,7 @@ function writePretoolGateAssets(
   // write-policy JSON) are executed/re-read during the run, so a native write
   // to any of them is command execution — deny in the flag settings too so
   // non-CI runs (no managed settings) carry the same fence.
-  settings.permissions.deny.push(...harnessTmpdirWriteDenyClaude(ctx.tmpdir));
+  settings.permissions.deny.push(...harnessTmpdirWriteDenyClaude(ctx.tmpdir, "infraweaver-"));
   if (stopHookPath) {
     // register the Stop hook here as well as in managed settings: in CI
     // `allowManagedHooksOnly` filters this flag-settings copy (no double
@@ -1296,6 +1305,9 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
       // flat agent idle budget — long synchronous MCP tool calls (issue #760)
       // sit well under it, so no per-toolcall suspend bracketing is needed.
       activityTimeout: AGENT_ACTIVITY_TIMEOUT_MS,
+      // the CLI's stderr is retry and progress noise, which would otherwise count as
+      // activity and keep this watchdog from ever firing on a hung model call
+      stderrIsActivity: false,
       onActivityTimeout: params.onActivityTimeout,
       // kills the CLI (and its group) the moment the run's token ceiling is
       // reached (chargeTokenQuota) or its tool server is lost (onUserEvent).
@@ -1337,9 +1349,6 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
 }
 
 // ── managed settings ────────────────────────────────────────────────────────────
-
-const MANAGED_SETTINGS_DIR = "/etc/claude-code";
-const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
 
 // managed-settings.json has absolute highest precedence in Claude Code's config hierarchy.
 // it cannot be overridden by user, project, or local settings — safe against malicious PRs.
@@ -1465,6 +1474,9 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
         ...GIT_NATIVE_WRITE_DENY_CLAUDE,
         ...GIT_NATIVE_READ_DENY_CLAUDE,
         ...runnerHomeWriteDenyClaude(process.env.HOME),
+        // private keys and credential files in the runner home (ssh, cloud CLIs,
+        // gh, docker, package-manager tokens). canonical: nativeFsDenies.
+        ...runnerHomeReadDenyClaude(process.env.HOME),
         // the runner's own files ($GITHUB_STATE holds the Cloud run token,
         // $GITHUB_ENV reconfigures later steps) and Terraform state. See
         // nativeReadDenies.ts.
@@ -1503,13 +1515,15 @@ export function buildManagedSettings(params: ManagedSettingsParams): Record<stri
  * secret. It holds no credential, only deny rules and hook paths into a temp dir
  * the post step deletes.
  */
-export function removeManagedSettings(path: string = MANAGED_SETTINGS_PATH): void {
-  try {
-    execFileSync("sudo", ["-n", "rm", "-f", path], { stdio: "ignore", timeout: 10_000 });
-    log.debug(`» removed managed settings ${path}`);
-  } catch (err) {
-    log.warning(`» could not remove ${path}: ${errorMessage(err)}`);
-  }
+export function removeManagedSettings(
+  path: string = MANAGED_SETTINGS_PATH,
+  expectedDigest?: string,
+): void {
+  const { outcome, error } = removeManagedSettingsFile(path, expectedDigest);
+  if (outcome === "removed") log.debug(`» removed managed settings ${path}`);
+  else if (outcome === "foreign") {
+    log.debug(`» left ${path}: another run has replaced it`);
+  } else log.warning(`» could not remove ${path}: ${errorMessage(error)}`);
 }
 
 /**
@@ -1530,7 +1544,20 @@ function installManagedSettings(params: ManagedSettingsParams): Disposable {
       stdio: ["pipe", "ignore", "pipe"],
     });
     log.debug(`» wrote managed settings to ${MANAGED_SETTINGS_PATH}`);
-    return { [Symbol.dispose]: () => removeManagedSettings() };
+    // the `using` below does not run when this step is cancelled or killed, so the
+    // post step takes the file away too, and only if it is still the one written here.
+    const digest = managedSettingsDigest(content);
+    try {
+      saveState(
+        MANAGED_SETTINGS_STATE_KEY,
+        JSON.stringify({ path: MANAGED_SETTINGS_PATH, digest }),
+      );
+    } catch (err) {
+      log.warning(
+        `» could not record the managed settings for the post step: ${errorMessage(err)}`,
+      );
+    }
+    return { [Symbol.dispose]: () => removeManagedSettings(MANAGED_SETTINGS_PATH, digest) };
   } catch (err) {
     // fail closed: managed settings carry the bypass-immune layer
     // (allowManagedHooksOnly, /proc + secret denyRead, the .git write fence).
@@ -1921,8 +1948,8 @@ export const claude = agent({
     // every follow-up turn (reflection + gate retries) has already happened
     // inside this single subprocess via the Stop hook, so usage aggregation
     // and resume orchestration are no-ops. all that remains is the terminal
-    // hard-fail render: when the budget exhausted with `stopHook` /
-    // `unsubmittedReview` still failing, flip `success` to false with the
+    // hard-fail render: when the budget exhausted with `unsubmittedReview`
+    // still failing, flip `success` to false with the
     // same error shape `runPostRunRetryLoop` produced pre-migration.
     return finalizeAgentResult({ ctx, result });
   },

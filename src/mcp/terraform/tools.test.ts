@@ -712,6 +712,8 @@ describe("TerraformValidateTool", () => {
     const cwd = makeDir({
       "main.tf": 'resource "aws_s3_bucket" "b" {\n  bucket = "x"\n  bukcet_typo = "y"\n}\n',
     });
+    // the schema is read where init ran, and a mocked init leaves no trace
+    mkdirSync(join(cwd, ".terraform"));
     const schema = JSON.stringify({
       provider_schemas: {
         "registry.terraform.io/hashicorp/aws": {

@@ -42,14 +42,14 @@ const RENAMED = (bucket: string) =>
   `resource "aws_s3_bucket" "access_logs" {\n  bucket = "${bucket}"\n}\n\nmoved {\n  from = aws_s3_bucket.logs\n  to   = aws_s3_bucket.access_logs\n}\n`;
 
 describe("computeIncrementalDiff", () => {
-  it("returns the new commit's change when range-diff cannot pair a small patch", () => {
+  it("returns the new commit's change when range-diff cannot pair a small patch", async () => {
     // the shape range-diff reports as two unrelated patches: one line of a tiny
     // file changed between the pushes.
     const { cwd } = repo();
     const before = commit(cwd, RENAMED("acme-access-logs"), "rename");
     const head = commit(cwd, RENAMED("acme-logs"), "keep the bucket name");
 
-    const diff = computeIncrementalDiff({
+    const diff = await computeIncrementalDiff({
       baseBranch: "main",
       beforeSha: before,
       headSha: head,
@@ -60,18 +60,18 @@ describe("computeIncrementalDiff", () => {
     expect(diff).toContain('+  bucket = "acme-logs"');
   });
 
-  it("gives nothing for a rewritten history it cannot pair", () => {
+  it("gives nothing for a rewritten history it cannot pair", async () => {
     const { cwd, base } = repo();
     const before = commit(cwd, RENAMED("acme-access-logs"), "rename");
     git(cwd, "reset", "-q", "--hard", base);
     const head = commit(cwd, RENAMED("acme-logs"), "rename, rewritten");
 
-    expect(
+    await expect(
       computeIncrementalDiff({ baseBranch: "main", beforeSha: before, headSha: head, cwd }),
-    ).toBeNull();
+    ).resolves.toBeNull();
   });
 
-  it("gives nothing when a merge brought base-branch changes along", () => {
+  it("gives nothing when a merge brought base-branch changes along", async () => {
     const { cwd, base } = repo();
     const before = commit(cwd, RENAMED("acme-access-logs"), "rename");
     git(cwd, "checkout", "-q", "main");
@@ -83,7 +83,7 @@ describe("computeIncrementalDiff", () => {
     git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-edit", "main");
     const head = commit(cwd, RENAMED("acme-logs"), "keep the bucket name");
 
-    const diff = computeIncrementalDiff({
+    const diff = await computeIncrementalDiff({
       baseBranch: "main",
       beforeSha: before,
       headSha: head,

@@ -17,6 +17,7 @@
  */
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { relativeToPrefix, scanPrefix, toPosixRepoPath } from "#app/mcp/terraform/gitScope";
 import { isSecretReference } from "#app/mcp/terraform/hardcodedSecrets";
 import { run, runAsync } from "#app/mcp/terraform/subprocess";
 import { buildConcern, type Concern } from "#app/mcp/terraform/types";
@@ -85,8 +86,9 @@ export function parseBetterleaksReport(
   };
   const concerns: Concern[] = [];
   for (const f of findings) {
-    const path = (f.location?.path ?? "").replace(/\\/g, "/").replace(/^\.\//, "");
-    if (!path.startsWith(prefix)) continue;
+    const path = toPosixRepoPath(f.location?.path ?? "");
+    const file = relativeToPrefix(path, prefix);
+    if (file === null) continue;
     const rule = f.rule_id ?? "secret";
     const sha = f.attributes?.["git.sha"];
     const at = f.location?.start_line;
@@ -97,7 +99,7 @@ export function parseBetterleaksReport(
       buildConcern({
         source: "betterleaks",
         rule,
-        file: path.slice(prefix.length),
+        file,
         line: f.location?.start_line ?? null,
         // a secret in the repository is exposed to everyone who can read it; a
         // match betterleaks itself rates low-confidence is reported, not gated
@@ -123,7 +125,7 @@ export async function scanAddedSecrets(
   tmp: string,
 ): Promise<SecretScan> {
   const top = run("git", ["rev-parse", "--show-toplevel"], cwd).stdout.trim();
-  const prefix = run("git", ["rev-parse", "--show-prefix"], cwd).stdout.trim();
+  const prefix = scanPrefix(cwd);
   if (!top) return { ran: false, reason: "not a git checkout", concerns: [] };
   const report = join(tmp, `betterleaks-${process.pid}.json`);
   try {

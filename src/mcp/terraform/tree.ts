@@ -22,9 +22,9 @@
  * accident: you cannot obtain the files without also being handed the fact.
  */
 
-import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { MAX_TF_TOTAL_BYTES, type WalkResult, walkFilesBySuffixDetailed } from "#app/mcp/modules";
+import { MAX_TF_TOTAL_BYTES, type WalkResult } from "#app/mcp/modules";
+import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 
 /** one file of Terraform source, repo-relative and POSIX-separated. */
 export interface SourceFile {
@@ -99,10 +99,15 @@ export interface TreeReadLimits {
   total?: number | undefined;
 }
 
-function readTree(cwd: string, suffix: string, limits: TreeReadLimits = {}): SourceTree {
+function readTree(
+  cwd: string,
+  suffix: string,
+  limits: TreeReadLimits = {},
+  snap: TreeSnapshot = new TreeSnapshot(),
+): SourceTree {
   const total = limits.total ?? MAX_TF_TOTAL_BYTES;
   const perFile = limits.perFile ?? total;
-  const walk = walkFilesBySuffixDetailed(cwd, suffix);
+  const walk = snap.walk(cwd, suffix);
   const files: SourceFile[] = [];
   const oversize: string[] = [];
   let bytes = 0;
@@ -124,27 +129,16 @@ function readTree(cwd: string, suffix: string, limits: TreeReadLimits = {}): Sou
     // Sized before reading, so a file too large to hold is NAMED rather than
     // discovered by the read failing — the difference between a reported gap and
     // a silent one.
-    let size: number;
-    try {
-      size = statSync(abs).size;
-    } catch {
-      continue; // unreadable — skipped, as it always has been
-    }
+    const size = snap.size(abs);
+    if (size === null) continue; // unreadable — skipped, as it always has been
     if (size > perFile) {
       oversize.push(posix);
       continue;
     }
-    let hcl: string;
-    try {
-      // Read directly rather than through `readTextCapped`: that helper stats the
-      // file itself, and we have just done so. At the walk's 2,000-file cap the
-      // duplicate cost 2,000 redundant syscalls to re-learn a number already in
-      // hand. The size test above is the cap it would otherwise have applied, so
-      // this is the same decision made once instead of twice.
-      hcl = readFileSync(abs, "utf8");
-    } catch {
-      continue; // unreadable — skipped, as it always has been
-    }
+    // The snapshot has the size already and holds a file another reader read, so
+    // each file is statted and read once per scan, not once per consumer.
+    const hcl = snap.text(abs, perFile);
+    if (hcl === null) continue; // unreadable — skipped, as it always has been
     bytes += hcl.length;
     files.push({ path: posix, hcl });
   }
@@ -160,8 +154,12 @@ function readTree(cwd: string, suffix: string, limits: TreeReadLimits = {}): Sou
 }
 
 /** the `.tf` tree under `cwd` — Terraform-loaded, remediable configuration. */
-export function readTfTree(cwd: string, limits?: TreeReadLimits): SourceTree {
-  return readTree(cwd, ".tf", limits);
+export function readTfTree(
+  cwd: string,
+  limits?: TreeReadLimits,
+  snap?: TreeSnapshot,
+): SourceTree {
+  return readTree(cwd, ".tf", limits, snap);
 }
 
 /**
@@ -172,21 +170,33 @@ export function readTfTree(cwd: string, limits?: TreeReadLimits): SourceTree {
  * rule needs both, and it needs them labelled — a `.tofu` file shadowing a `.tf`
  * one is a fact about the PAIR.
  */
-export function readTofuTree(cwd: string, limits?: TreeReadLimits): SourceTree {
-  return readTree(cwd, ".tofu", limits);
+export function readTofuTree(
+  cwd: string,
+  limits?: TreeReadLimits,
+  snap?: TreeSnapshot,
+): SourceTree {
+  return readTree(cwd, ".tofu", limits, snap);
 }
 
 /**
  * The `.tfvars` inputs (`.auto.tfvars` included). Not configuration, so no rule
  * reads them as blocks; the hardcoded-secret rule reads their assignments.
  */
-export function readTfvarsTree(cwd: string, limits?: TreeReadLimits): SourceTree {
-  return readTree(cwd, ".tfvars", limits);
+export function readTfvarsTree(
+  cwd: string,
+  limits?: TreeReadLimits,
+  snap?: TreeSnapshot,
+): SourceTree {
+  return readTree(cwd, ".tfvars", limits, snap);
 }
 
 /** The `.tfvars.json` inputs (`.auto.tfvars.json` included), read as JSON pairs. */
-export function readTfvarsJsonTree(cwd: string, limits?: TreeReadLimits): SourceTree {
-  return readTree(cwd, ".tfvars.json", limits);
+export function readTfvarsJsonTree(
+  cwd: string,
+  limits?: TreeReadLimits,
+  snap?: TreeSnapshot,
+): SourceTree {
+  return readTree(cwd, ".tfvars.json", limits, snap);
 }
 
 /** How many oversize paths a gap names before it stops listing them. A gap is a

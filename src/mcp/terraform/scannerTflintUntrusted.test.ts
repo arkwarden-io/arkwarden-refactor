@@ -21,7 +21,7 @@ import type { RunResult } from "#app/mcp/terraform/subprocess";
 import { resetToolVersionCache } from "#app/mcp/terraform/toolchainIntegrity";
 import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 
-const { calls, dataDir } = vi.hoisted(() => ({
+const { calls, dataDir, bootstrap } = vi.hoisted(() => ({
   // what tflint saw while it ran: the engine removes its files afterwards
   calls: [] as {
     cmd: string;
@@ -33,11 +33,17 @@ const { calls, dataDir } = vi.hoisted(() => ({
   // stands in for the engine's sandbox-fenced data dir; a fixed path, because a
   // mocked module's exports are read once, when the mock is made
   dataDir: { path: `/tmp/iw-data-test-${process.pid}` },
+  // stands in for the sudo mkdir/chown/chmod of the real data dir
+  bootstrap: { fn: undefined as undefined | (() => void) },
 }));
 
 vi.mock("#app/utils/agent/codexHome", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/utils/agent/codexHome")>();
-  return { ...actual, INFRAWEAVER_DATA_DIR: dataDir.path };
+  return {
+    ...actual,
+    INFRAWEAVER_DATA_DIR: dataDir.path,
+    bootstrapInfraweaverDataDir: () => bootstrap.fn?.(),
+  };
 });
 
 vi.mock("#app/mcp/terraform/subprocess", async (importOriginal) => {
@@ -82,6 +88,7 @@ beforeEach(() => {
   mkdirSync(dataDir.path, { recursive: true, mode: 0o700 });
   vi.stubEnv("CI", "true");
   calls.length = 0;
+  bootstrap.fn = undefined;
   resetTreeTrust();
   resetToolVersionCache();
   resetScannerNetns({ netns: { method: "none" } });
@@ -192,6 +199,51 @@ describe("tflint on an untrusted tree with no fenced data dir", () => {
     const outcome = await scanTflint(repo);
     expect(tflintScans()).toHaveLength(0);
     expect(JSON.stringify(outcome)).toContain("not run");
+  });
+});
+
+describe("tflint on an untrusted tree when the data dir was never bootstrapped", () => {
+  it("makes the data dir (as a run without Codex auth needs) and then runs", async () => {
+    rmSync(dataDir.path, { recursive: true, force: true });
+    let made = 0;
+    bootstrap.fn = () => {
+      made += 1;
+      mkdirSync(dataDir.path, { recursive: true, mode: 0o700 });
+    };
+    markTreeUntrusted("pull request #7 comes from a fork");
+    const outcome = await scanTflint(repoWithTflintHcl());
+    expect(made).toBe(1);
+    expect(outcome.ran).toBe(true);
+    expect(tflintScans()).toHaveLength(1);
+  });
+
+  it("does not bootstrap a dir that already exists", async () => {
+    bootstrap.fn = () => {
+      throw new Error("should not be called");
+    };
+    markTreeUntrusted("pull request #7 comes from a fork");
+    expect((await scanTflint(repoWithTflintHcl())).ran).toBe(true);
+  });
+
+  it("is not run when the bootstrap fails (no passwordless sudo)", async () => {
+    rmSync(dataDir.path, { recursive: true, force: true });
+    bootstrap.fn = () => {
+      throw new Error("sudo: a password is required");
+    };
+    markTreeUntrusted("pull request #7 comes from a fork");
+    const outcome = await scanTflint(repoWithTflintHcl());
+    expect(tflintScans()).toHaveLength(0);
+    expect(outcome.ran).toBe(false);
+    expect(JSON.stringify(outcome)).toContain("not run");
+  });
+
+  it("does not bootstrap outside CI", async () => {
+    rmSync(dataDir.path, { recursive: true, force: true });
+    vi.stubEnv("CI", "false");
+    bootstrap.fn = () => {
+      throw new Error("should not be called");
+    };
+    expect(untrustedTflintSetup()).toBeUndefined();
   });
 });
 

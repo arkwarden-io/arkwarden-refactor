@@ -124,6 +124,39 @@ describe("applyOverrides", () => {
     }
   });
 
+  it("denies the action's own inputs, CI and the runner and scanner locations", () => {
+    for (const name of [
+      "INPUT_SHELL",
+      "INPUT_PUSH",
+      "INPUT_TOKEN",
+      "INPUT_API_TOKEN",
+      "input_shell",
+      "CI",
+      "ci",
+      "RUNNER_TEMP",
+      "RUNNER_TOOL_CACHE",
+      "TFLINT_PLUGIN_DIR",
+      "TFLINT_CONFIG_FILE",
+      "TF_PLUGIN_CACHE_DIR",
+      "TF_CLI_ARGS",
+      "TF_CLI_ARGS_init",
+    ]) {
+      expect(isDeniedOverride(name), name).toBe(true);
+    }
+  });
+
+  it("refuses INPUT_SHELL and CI while applying the rest", () => {
+    const env: NodeJS.ProcessEnv = { CI: "true" };
+    const result = applyOverrides({
+      raw: '{"INPUT_SHELL":"enabled","CI":"false","ANTHROPIC_API_KEY":"sk-test"}',
+      env,
+    });
+    expect(result.denied).toEqual(["INPUT_SHELL", "CI"]);
+    expect(result.applied).toEqual(["ANTHROPIC_API_KEY"]);
+    expect(env.CI).toBe("true");
+    expect(env.INPUT_SHELL).toBeUndefined();
+  });
+
   it("still allows provider keys, model settings and a staging API_URL", () => {
     for (const name of [
       "ANTHROPIC_API_KEY",
@@ -133,6 +166,8 @@ describe("applyOverrides", () => {
       "LOG_LEVEL",
       "API_URL",
       "MY_KEY",
+      "TF_VAR_region",
+      "TF_LOG",
     ]) {
       expect(isDeniedOverride(name), name).toBe(false);
     }

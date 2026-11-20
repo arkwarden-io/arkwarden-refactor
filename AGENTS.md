@@ -17,10 +17,10 @@ would drag them across breaking changes. Only the dogfood workflow uses `@main`.
 Dependencies come from **Dependabot** (`.github/dependabot.yml`), not Renovate.
 Required secrets/PATs and the recovery lever for stuck releases: `docs/RELEASING.md`.
 
-**`biome lint` is enforced in CI; the FORMATTER is not.** This tree predates the
-current formatter config (`biome ci` reports ~376 errors across ~400 files). Never
-run `biome check --write` / `pnpm format` over the whole tree — it rewrites hundreds
-of unrelated files on a CRLF checkout. Format only what you changed.
+**`biome lint` is enforced in CI; the FORMATTER is not yet.** The tree was reformatted
+in #136, so `biome ci` no longer reports hundreds of
+formatting errors (`.gitattributes` sets `eol=lf`, so a CRLF checkout is not the
+cause of any). Until CI runs `biome ci`, format only what you changed.
 
 **Pins that must actually pin.** The Dockerfile's scanner installers default to
 floating-latest and take their version out-of-band: tflint reads `$TFLINT_VERSION`
@@ -83,9 +83,9 @@ develop against unreleased package changes, temporarily flip a specifier back to
   `contracts/report-wire.json` is gone from both repos. **Applying the Cloud side FIRST
   is unchanged**: the server rejects a value its enum does not carry, and a report is a
   full snapshot, so a drift 400s every customer's run at once. Order is Cloud → package
-  → engine. NOTE the engine still forks `capWire`: the package's clipped silently at 0.1.2,
-  so this one keeps a `…` marker. The package carries the marker now — delete the
-  fork at the next `report-contract` bump.
+  → engine. The engine no longer forks `capWire`: `cloudReport.ts` imports it (and
+  `WIRE_LIMITS`) from `@infraweaver-io/report-contract/limits`, which carries the `…`
+  marker.
 - `run.review` + the `terraformcodereview` mode (`buildReviewReportBody` in
   `src/utils/cloud/cloudReport.ts`) ⇄ UI `PR_REVIEW_MODES` in
   `src/application/api/report-ingest-core.ts`. A review report is PR-scoped and carries
@@ -130,7 +130,7 @@ the report is in `reports/mutation/`.
   Vitest 5 matches `fullTestName`, joined with `" > "` — every test is skipped, every mutant
   scores `Survived`, and the footer prints `Ran 0.00 tests per mutant on average` with nothing
   warning (the runner declares `vitest >=2.0.0`). The patch changes the two joins. With it,
-  the thirteen modules score 73.46%. If a score ever reads 0.00% again, suspect the patch
+  the modules score a real percentage. If a score ever reads 0.00% again, suspect the patch
   first; when an upstream release fixes the separator, bump and delete the patch.
 - **`pnpm test:mutation:slow`** (`stryker.command.config.json`) is the cross-check that does
   not depend on the patch. The command runner re-runs the whole suite per mutant — roughly 70s

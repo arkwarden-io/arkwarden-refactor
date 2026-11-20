@@ -10,8 +10,9 @@ name: Infraweaver Policy Gate
 # ── HOW THE GATE WORKS ───────────────────────────────────────────────────────
 # The engine computes the verdict itself, before the agent starts, and exposes it
 # as the `policy-gate` output (pass | fail | inconclusive) — never reported by the
-# model. On a pull request the Rego comes from the BASE branch (hence
-# `fetch-depth: 0`), so a PR cannot relax the policy reviewing it. `mode:
+# model. On a pull request the Rego comes from the BASE branch (the engine
+# fetches it itself, so `fetch-depth: 2` is enough), so a PR cannot relax the
+# policy reviewing it, and the run stops if the base cannot be fetched. `mode:
 # policygate` adds a read-only explanation. It opens no PR and modifies nothing —
 # so there is intentionally NO `prompt:` (a workflow prompt for a vetted mode is
 # ignored).
@@ -46,7 +47,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Setup Terraform
@@ -71,6 +72,9 @@ jobs:
       # via OIDC — least-privilege, read-only). WITHOUT a plan JSON the repo Rego
       # is INCONCLUSIVE instead of passing. Swap for your cloud. The plan JSON
       # must be produced here — one committed to the repository is ignored.
+      # Uncommenting this puts the cloud role in the same job as the agent: read the
+      # RESIDUAL RISK note in examples/remediate-advanced.yml, keep the role read-only
+      # and pinned to this workflow, and never run it for fork pull requests.
       # - name: Configure AWS credentials (plan-only)
       #   uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
       #   with:
@@ -91,12 +95,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # `inconclusive` is left to you: add `|| steps.policy.outputs.policy-gate ==
-      # 'inconclusive'` to treat "could not be judged" as a failure too.
+      # Only `pass` passes: `inconclusive` ("could not be judged", as on a fork
+      # pull request where the plan cannot run) fails the check too, so a required
+      # check never goes green unchecked.
       - name: Enforce policy gate
-        if: steps.policy.outputs.policy-gate == 'fail'
+        if: steps.policy.outputs.policy-gate != 'pass'
         env:
+          GATE: ${{ steps.policy.outputs.policy-gate }}
           VIOLATIONS: ${{ steps.policy.outputs.policy-violations }}
         run: |
-          echo "::error::Infraweaver policy gate failed — $VIOLATIONS policy violation(s); see the annotations."
+          if [ "$GATE" = "fail" ]; then
+            echo "::error::Infraweaver policy gate failed — $VIOLATIONS policy violation(s); see the annotations."
+          else
+            echo "::error::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
+          fi
           exit 1

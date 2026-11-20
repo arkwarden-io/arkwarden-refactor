@@ -1,11 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { errorMessage } from "@infraweaver-io/core/errors";
-import {
-  SPAWN_ACTIVITY_TIMEOUT_CODE,
-  SPAWN_TIMEOUT_CODE,
-  SpawnTimeoutError,
-  spawn,
-} from "@infraweaver-io/sandbox/subprocess";
 import {
   type AgentResult,
   type AgentRunContext,
@@ -16,9 +9,7 @@ import {
   MAX_POST_RUN_RETRIES,
   mergeAgentUsage,
   type PostRunIssues,
-  type StopHookFailure,
 } from "#app/agents/shared";
-import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
 import { NON_COMMITTING_MODES } from "#app/modes";
 import type { ToolState } from "#app/toolState";
 import { log } from "#app/utils/cli";
@@ -82,78 +73,6 @@ export function getUnsubmittedReview(
   return null;
 }
 
-/**
- * hook output can flow into two size-sensitive places: the LLM resume prompt
- * (context window) and AgentResult.error (surfaced in GitHub comments capped
- * at 65535 chars). truncate the tail to keep both bounded; the tail is
- * usually the most actionable part of a failing script's output.
- */
-const MAX_HOOK_OUTPUT_CHARS = 4096;
-
-function truncateHookOutput(raw: string): string {
-  if (raw.length <= MAX_HOOK_OUTPUT_CHARS) return raw;
-  return `...(truncated, showing last ${MAX_HOOK_OUTPUT_CHARS} chars)\n${raw.slice(-MAX_HOOK_OUTPUT_CHARS)}`;
-}
-
-/**
- * run the user-configured stop hook.
- *
- * parallel to `executeLifecycleHook` (which soft-fails with a warning), but
- * returns structured output so agent harnesses can feed the failure back into
- * the session as a resume prompt.
- *
- * - non-zero exit → `StopHookFailure`, actionable: the output is fed to the
- *   agent so it can fix the underlying issue.
- * - timeout / spawn error → null, treated as passed: we can't usefully ask the
- *   agent to fix an infrastructure problem, and retrying would risk infinite
- *   loops.
- */
-export async function executeStopHook(script: string): Promise<StopHookFailure | null> {
-  log.info("» executing stop hook...");
-  try {
-    const result = await spawn({
-      cmd: "bash",
-      args: ["-c", script],
-      env: process.env,
-      timeout: LIFECYCLE_HOOK_TIMEOUT_MS,
-      activityTimeout: 0,
-      onStdout: (chunk) => process.stdout.write(chunk),
-      onStderr: (chunk) => process.stderr.write(chunk),
-    });
-    if (result.exitCode === 0) {
-      log.info("» stop hook passed");
-      return null;
-    }
-    // include both streams — scripts often emit a benign warning to stderr
-    // and the actionable error to stdout (or vice versa), and picking one
-    // starves the agent of the diagnostic it needs. stderr-first so stdout
-    // (typically longer, where truncation is more likely to bite) keeps its
-    // tail — summaries/totals usually live at the end.
-    const combined = [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n");
-    const output = truncateHookOutput(combined);
-    log.info(`» stop hook failed with exit code ${result.exitCode}`);
-    return { exitCode: result.exitCode, output };
-  } catch (err) {
-    const isTimeout =
-      err instanceof SpawnTimeoutError &&
-      (err.code === SPAWN_TIMEOUT_CODE || err.code === SPAWN_ACTIVITY_TIMEOUT_CODE);
-    log.warning(
-      `stop hook ${isTimeout ? "timed out" : "failed to spawn"}: ${errorMessage(err)} — skipping retry`,
-    );
-    return null;
-  }
-}
-
-export function buildStopHookPrompt(failure: StopHookFailure): string {
-  return [
-    `STOP HOOK FAILED — the repo-configured stop hook exited with code ${failure.exitCode}. your work is not done until the hook exits cleanly. address the issue below and push any resulting changes to a pull request.`,
-    "",
-    "```",
-    failure.output || "(no output)",
-    "```",
-  ].join("\n");
-}
-
 /** check whether the seeded summary file is byte-identical to its seed.
  * a missing or unreadable file returns false (don't nudge — the agent
  * may have legitimately deleted it, or the seed step failed; the read-
@@ -206,8 +125,7 @@ export function buildUnsubmittedReviewPrompt(
 }
 
 /**
- * check the post-run gates: did the stop hook pass, is the working tree
- * clean, and (when applicable) did the agent touch the rolling PR summary
+ * check the post-run gates: is the working tree clean, and (when applicable) did the agent touch the rolling PR summary
  * snapshot or produce review output? returns everything that still needs
  * nudging so the caller can render a single combined resume prompt.
  *
@@ -217,31 +135,11 @@ export function buildUnsubmittedReviewPrompt(
  * delivered (re-firing it would burn the retry budget on a soft gate the
  * agent has already decided not to act on).
  */
-/** contexts already warned about their disabled stop hook — one warning per
- * run, not one per gate check (this collector runs after every attempt). */
-const stopScriptDisabledWarned = new WeakSet<AgentRunContext>();
-
 export async function collectPostRunIssues(
   ctx: AgentRunContext,
   options: { skipSummaryStale?: boolean } = {},
 ): Promise<PostRunIssues> {
   const issues: PostRunIssues = {};
-  // stop hook is disabled — production audit (May 2026) showed 8/9 configured
-  // scripts are foot-guns (duplicates of prepushScript, run on non-committing
-  // modes against unchanged trees) burning the retry budget on un-fixable
-  // gates. re-enable here + the dashboard block in `AgentSettings.tsx` once
-  // we've decided on the right semantics (mode-gating vs. HEAD-changed gating
-  // vs. deletion). see issue #714.
-  // if (ctx.stopScript) {
-  //   const failure = await executeStopHook(ctx.stopScript);
-  //   if (failure) issues.stopHook = failure;
-  // }
-  // the setting is still threaded through the harness, so a repo owner who
-  // configures it must not have it silently ignored — say so, once.
-  if (ctx.stopScript && !stopScriptDisabledWarned.has(ctx)) {
-    stopScriptDisabledWarned.add(ctx);
-    log.warning("stop hook configured but currently disabled — see issue #714");
-  }
   // dirty-tree gate fires only in modes that legitimately commit. Review /
   // IncrementalReview / Plan complete via review submission or a Plan
   // comment, not by touching files — any tree dirt is incidental (e.g. a
@@ -272,10 +170,9 @@ export function buildPostRunPrompt(issues: PostRunIssues): string {
   // order matches the terminal hard-fail order in `runPostRunRetryLoop` so
   // the prompt's emphasis (which gate the agent should fix first) lines up
   // with the user-visible failure message reported when retries exhaust.
-  // both hard-fail gates first (`stopHook` → `unsubmittedReview`), then the
-  // soft gates (`dirtyTree` → `summaryStale`).
+  // the hard-fail gate first (`unsubmittedReview`), then the soft gates
+  // (`dirtyTree` → `summaryStale`).
   const parts: string[] = [];
-  if (issues.stopHook) parts.push(buildStopHookPrompt(issues.stopHook));
   if (issues.unsubmittedReview) {
     parts.push(buildUnsubmittedReviewPrompt(issues.unsubmittedReview));
   }
@@ -287,7 +184,7 @@ export function buildPostRunPrompt(issues: PostRunIssues): string {
 /**
  * terminal-only post-run finalize: re-checks the hard-fail gates after the
  * agent has exited and converts a successful result to a hard-fail when
- * `stopHook` or `unsubmittedReview` is still failing. used by harnesses
+ * `unsubmittedReview` is still failing. used by harnesses
  * that inject follow-up turns via a mechanism other than the resume
  * callback (e.g. the Claude managed Stop hook + gate server). soft gates
  * (`dirtyTree`, `summaryStale`) are intentionally not re-checked here —
@@ -301,13 +198,6 @@ export async function finalizeAgentResult<R extends AgentResult>(params: {
   const issues = await collectPostRunIssues(params.ctx, {
     skipSummaryStale: true,
   });
-  if (issues.stopHook) {
-    return {
-      ...params.result,
-      success: false,
-      error: `stop hook failed (exit code ${issues.stopHook.exitCode}): ${issues.stopHook.output || "(no output)"}`,
-    };
-  }
   if (issues.unsubmittedReview) {
     const expected =
       issues.unsubmittedReview === "Review" || issues.unsubmittedReview === "TerraformCodeReview"
@@ -402,7 +292,7 @@ export function buildLearningsReflectionPrompt(filePath: string): string {
 /**
  * shared post-run retry loop used by every agent harness.
  *
- * checks the post-run gates (stop hook + dirty tree), and if either is
+ * checks the post-run gates (unsubmitted review + dirty tree), and if either is
  * failing, invokes `resume` to let the agent fix and push in the same turn.
  * bails at `MAX_POST_RUN_RETRIES` attempts. the `canResume` predicate is
  * consulted before each retry — harnesses that can't re-enter the session
@@ -414,9 +304,9 @@ export function buildLearningsReflectionPrompt(filePath: string): string {
  * the reflection turn dirties the tree, the loop picks that up on the next
  * iteration via the normal dirty-tree gate.
  *
- * stop hook must pass for the run to succeed; persistent hook failures are
- * surfaced as `AgentResult.error`. dirty-tree-only failures preserve prior
- * behavior: they're logged but don't fail the run.
+ * a review mode must submit its review for the run to succeed; a persistent
+ * miss is surfaced as `AgentResult.error`. dirty-tree-only failures preserve
+ * prior behavior: they're logged but don't fail the run.
  */
 export async function runPostRunRetryLoop<R extends AgentResult>(params: {
   ctx: AgentRunContext;
@@ -511,7 +401,7 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
     }
 
     // checks still ran even if we can't resume, so the failure gate below
-    // can still catch a persistent stop-hook failure.
+    // can still catch a persistent unsubmitted review.
     if (params.canResume && !params.canResume(result)) {
       log.info("» post-run retry skipped: cannot resume agent session");
       break;
@@ -526,7 +416,6 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
     // write on its own, so no further coordination is needed here.
     const onlySummaryStale =
       issues.summaryStale !== undefined &&
-      issues.stopHook === undefined &&
       issues.dirtyTree === undefined &&
       // a hard gate co-occurring means the resume must be retried on its own
       // budget, not short-circuited — otherwise an errored resume that carried
@@ -554,31 +443,18 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
   // we exhausted retries without observing a clean state — finalIssues
   // reflects pre-resume state, so re-check to see what the last resume
   // actually did. when the subprocess failed we skip: its own error is more
-  // actionable than a stale "stop hook still failing" message. when the loop
-  // already observed a clean state we skip: re-running the hook risks flaky
-  // false-positive failures right after it just passed.
+  // actionable than a stale gate message. when the loop already observed a
+  // clean state we skip: re-running the gates risks flaky false positives
+  // right after they just passed.
   if (gateResumeCount > 0 && result.success && hasPostRunIssues(finalIssues)) {
-    // re-check the gates that can actually fail the run (stop hook /
-    // dirty tree / unsubmitted review). summary-stale is intentionally
+    // re-check the gates that can actually fail the run (dirty tree /
+    // unsubmitted review). summary-stale is intentionally
     // NOT re-checked here: we already delivered the one-shot nudge, and
     // a still-unchanged file at this point is the agent's deliberate
     // choice.
     finalIssues = await collectPostRunIssues(params.ctx, {
       skipSummaryStale: true,
     });
-  }
-
-  if (result.success && finalIssues.stopHook) {
-    const retryNote =
-      gateResumeCount > 0
-        ? ` after ${gateResumeCount} retry ${gateResumeCount === 1 ? "attempt" : "attempts"}`
-        : "";
-    return {
-      ...result,
-      success: false,
-      error: `stop hook failed${retryNote} (exit code ${finalIssues.stopHook.exitCode}): ${finalIssues.stopHook.output || "(no output)"}`,
-      usage: aggregatedUsage,
-    };
   }
 
   if (result.success && finalIssues.unsubmittedReview) {

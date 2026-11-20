@@ -12,7 +12,7 @@
  * of every invocation, so "did A finish before B started" is answerable without
  * timers or sleeps.
  */
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -132,5 +132,41 @@ describe("runScanners ordering contract", () => {
     );
     expect(checkovStart).toBeGreaterThanOrEqual(0);
     expect(checkovStart).toBeLessThan(lastReaderEnd);
+  });
+});
+
+describe("checkov variable-file runs that download modules", () => {
+  it("gives each concurrent run its own download directory, inside the one removed afterwards", async () => {
+    // Three runs at a time cloning into one directory collide on the same module
+    // path. Each run gets a child of the scan's download directory, so the parent
+    // still names every fetched module and one removal cleans them all.
+    const tree = mkdtempSync(`${tmpdir()}/iw-conc-vars-`);
+    mkdirSync(join(tree, "envs"));
+    writeFileSync(
+      join(tree, "envs", "main.tf"),
+      'provider "null" {}\nresource "null_resource" "b" {}\n',
+    );
+    for (const env of ["dev", "stage", "prod"]) {
+      writeFileSync(join(tree, "envs", `${env}.tfvars`), 'x = "1"\n');
+    }
+    await runScanners(tree, {
+      downloadExternalModules: true,
+      varFiles: ["dev", "stage", "prod"].map((env) => ({
+        file: `envs/${env}.tfvars`,
+        root: "envs",
+      })),
+    });
+
+    const paths = events
+      .filter((e) => e.phase === "start" && isCheckov(e))
+      .map((e) => e.args[e.args.indexOf("--external-modules-download-path") + 1] ?? "");
+    const [whole, ...perRun] = paths;
+    expect(perRun).toHaveLength(3);
+    expect(new Set(perRun).size, "two runs share a download directory").toBe(3);
+    for (const p of perRun) {
+      expect(relative(whole ?? "", p).startsWith("..")).toBe(false);
+      expect(p).not.toBe(whole);
+      expect(existsSync(p), "the download outlived the scan").toBe(false);
+    }
   });
 });

@@ -6,6 +6,8 @@ import {
   startInstallation,
 } from "#app/mcp/dependencies";
 import type { ToolContext } from "#app/mcp/server";
+import { getSandboxMethod, type SandboxMethod } from "#app/mcp/shell";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import { type PrepResult, runPrepPhase } from "#app/prep/index";
 import type { ToolState } from "#app/toolState";
 
@@ -13,7 +15,9 @@ vi.mock("#app/prep/index", () => ({
   runPrepPhase: vi.fn(async (): Promise<PrepResult[]> => []),
 }));
 
+vi.mock("#app/mcp/shell", () => ({ getSandboxMethod: vi.fn((): SandboxMethod => "sudo-unshare") }));
 const runPrepPhaseMock = vi.mocked(runPrepPhase);
+const getSandboxMethodMock = vi.mocked(getSandboxMethod);
 
 type ToolResultShape = {
   content: [{ type: "text"; text: string }];
@@ -87,6 +91,47 @@ const unknownLang: PrepResult = {
 beforeEach(() => {
   vi.clearAllMocks();
   runPrepPhaseMock.mockImplementation(async () => []);
+  getSandboxMethodMock.mockReturnValue("sudo-unshare");
+  resetTreeTrust();
+  vi.stubEnv("CI", "true");
+});
+
+describe("where the install runs", () => {
+  it("runs a trusted tree's install in the sandbox", () => {
+    const { ctx } = makeCtx({ shell: "restricted" });
+    startInstallation(ctx);
+    expect(runPrepPhaseMock).toHaveBeenCalledWith(
+      expect.objectContaining({ installIn: "sandbox" }),
+    );
+  });
+
+  it("never installs an untrusted tree's dependencies, and reports it as not run", async () => {
+    markTreeUntrusted("pull request #7 comes from a fork");
+    for (const shell of ["disabled", "restricted", "enabled"] as const) {
+      const { ctx, toolState } = makeCtx({ shell });
+      startInstallation(ctx);
+      const state = toolState.dependencyInstallation;
+      expect(state?.status).toBe("failed");
+      const results = await state?.promise;
+      expect(results?.[0]?.issues[0]).toContain("not run");
+      expect(results?.[0]?.issues[0]).toContain("pull request #7 comes from a fork");
+    }
+    expect(runPrepPhaseMock).not.toHaveBeenCalled();
+  });
+
+  it("skips on a runner that cannot sandbox, unless the shell is enabled", async () => {
+    getSandboxMethodMock.mockReturnValue("none");
+    const restricted = makeCtx({ shell: "restricted" });
+    startInstallation(restricted.ctx);
+    expect(runPrepPhaseMock).not.toHaveBeenCalled();
+    expect((await restricted.toolState.dependencyInstallation?.promise)?.[0]?.issues[0]).toContain(
+      "cannot sandbox",
+    );
+
+    const enabled = makeCtx({ shell: "enabled" });
+    startInstallation(enabled.ctx);
+    expect(runPrepPhaseMock).toHaveBeenCalledWith(expect.objectContaining({ installIn: "host" }));
+  });
 });
 
 describe("startInstallation", () => {
@@ -94,6 +139,7 @@ describe("startInstallation", () => {
     const { ctx } = makeCtx({ shell: "disabled" });
     startInstallation(ctx);
     expect(runPrepPhaseMock).toHaveBeenCalledWith({
+      installIn: "sandbox",
       ignoreScripts: true,
       ignoreNodeScripts: true,
       allowPythonSourceBuilds: false,

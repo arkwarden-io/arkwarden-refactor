@@ -49,8 +49,8 @@ const BYOK_SETUP_PATTERN = new RegExp(
  *
  * Matched from character zero rather than searched anywhere in the text, because
  * a match publishes the WHOLE message verbatim to a customer's PR and
- * `errorMessage` is not always ours: `postRun` builds one out of a repo's own
- * stop-hook output, which is arbitrary text the customer's script printed. A
+ * `errorMessage` is not always ours: it can quote arbitrary text, such as the
+ * output of a script the customer's repo runs. A
  * message that merely CONTAINS one of these errors is something quoting us, and
  * passing it through would republish everything around it.
  */

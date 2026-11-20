@@ -180,7 +180,7 @@ export function createLineMap(hcl: string): LineMap {
     lineAt(index: number): number {
       // clamp so the contract matches `lineOf`, which treats an out-of-range
       // index as the end of the file rather than throwing.
-      const target = index < 0 ? 0 : index > hcl.length ? hcl.length : index;
+      const target = Math.min(Math.max(index, 0), hcl.length);
       let lo = 0;
       let hi = starts.length - 1;
       while (lo < hi) {

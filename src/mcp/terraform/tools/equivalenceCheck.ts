@@ -1,10 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { type } from "arktype";
 import { REMEDIATE_AND_REFACTOR_MODE } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
 import { execute, tool, toolOk, toolSkip } from "#app/mcp/shared";
+import { checkOutDetached } from "#app/mcp/terraform/gitScope";
 import { initArtefacts, removeNewInitArtefacts } from "#app/mcp/terraform/initArtefacts";
 import { attributePair } from "#app/mcp/terraform/refactor/attribution";
 import { computeEquivalence } from "#app/mcp/terraform/refactor/equivalence";
@@ -20,7 +18,6 @@ import {
 } from "#app/mcp/terraform/refactor/workspace";
 import { initFailedRoots, initFailures, scanFmt, scanValidate } from "#app/mcp/terraform/scanners";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
-import { run } from "#app/mcp/terraform/subprocess";
 import type { Concern, EquivalenceVerdict } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 import { resolveModuleCredentialEnv } from "#app/utils/setup/registryAuth";
@@ -158,9 +155,8 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       // a root whose init failed validated without its modules or providers, so
       // its clean result checked almost nothing — it is not a pass
       const shallowRoots = validateRan ? initFailedRoots(cwd) : [];
-      // init's own errors, read now: removing the init artefacts below clears the
-      // init state, and the explanation would otherwise be gone by the time it is
-      // reported
+      // init's own errors, read now with the roots they belong to, before the
+      // init artefacts below are taken out of the checkout
       const initFailureDetails = validateRan ? initFailures(cwd) : [];
       // the fetched module code is read and the init outcome known, so what
       // validate's init wrote can go: left behind, it blocks the push
@@ -173,7 +169,13 @@ export function TerraformEquivalenceCheckTool(ctx: LocalToolContext) {
       // inherited is `unverifiable` and a stop; one the change added is its own.
       const inherited =
         validateFailed && !validateOutcome.unvalidated && validateOutcome.concerns.length > 0
-          ? await baselineValidateErrors(cwd, base, terraformEnv, scanSessionOf(ctx.toolState))
+          ? await baselineValidateErrors(
+              cwd,
+              base,
+              terraformEnv,
+              scanSessionOf(ctx.toolState),
+              ctx.tmpdir,
+            )
           : null;
       const onlyInherited =
         inherited !== null &&
@@ -355,24 +357,20 @@ async function baselineValidateErrors(
   base: string,
   env: Record<string, string> | undefined,
   session: ReturnType<typeof scanSessionOf>,
+  tmp: string,
 ): Promise<Set<string> | null> {
   if (session.baselineValidateErrors?.base === base) {
     return new Set(session.baselineValidateErrors.errors);
   }
-  const prefix = run("git", ["rev-parse", "--show-prefix"], cwd);
-  if (prefix.status !== 0) return null;
-  const tree = mkdtempSync(join(tmpdir(), "iw-baseline-"));
+  const tree = checkOutDetached({ cwd, ref: base, tmp, label: "iw-baseline" });
+  if (!tree) return null;
   try {
-    if (run("git", ["worktree", "add", "--detach", "--quiet", tree, base], cwd).status !== 0) {
-      return null;
-    }
-    const outcome = await scanValidate(join(tree, prefix.stdout.trim()), env);
+    const outcome = await scanValidate(tree.cwd, env);
     if (!outcome.ran || outcome.unvalidated) return null;
     const errors = outcome.concerns.map(validateErrorKey);
     session.baselineValidateErrors = { base, errors };
     return new Set(errors);
   } finally {
-    run("git", ["worktree", "remove", "--force", tree], cwd);
-    rmSync(tree, { recursive: true, force: true });
+    tree.close();
   }
 }

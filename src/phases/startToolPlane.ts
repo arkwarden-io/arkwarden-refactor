@@ -7,6 +7,7 @@ import type { Agent } from "#app/agents/shared";
 import { findDanglingPromptToolRefs } from "#app/external";
 import { startInstallation } from "#app/mcp/dependencies";
 import { orchestratorToolNames, subagentDeniedToolNames, type ToolContext } from "#app/mcp/server";
+import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import { computeModes } from "#app/modes";
 import { mergeRemediationModeInstructions, mergeReviewModeInstructions } from "#app/reviewQuality";
 import type { ToolState } from "#app/toolState";
@@ -245,7 +246,14 @@ export async function armToolPlane(params: {
   // wrapped in best-effort try/catch: an unwrapped filesystem failure
   // (ENOSPC, EACCES, hostile sandbox) would unwind into the outer main()
   // catch and flip an otherwise-successful run to "❌ Infraweaver failed".
-  if (isBackendConfigured()) {
+  //
+  // also off when the run's own event is untrusted (a fork's pull request, a
+  // comment from a non-collaborator): persistLearnings would refuse to save what
+  // the agent wrote, so the reflection turn would only spend model budget.
+  const untrustedReason = untrustedTreeReason();
+  if (untrustedReason) {
+    log.debug(`learnings off for this run: ${untrustedReason}`);
+  } else if (isBackendConfigured()) {
     try {
       const learningsPath = await seedLearningsFile({
         tmpdir: params.tmpdir,
@@ -353,9 +361,23 @@ export async function armToolPlane(params: {
     log.info(instructions.full);
   });
 
+  // with `shell: enabled` the install runs lifecycle scripts, which can rewrite
+  // tracked files, and prep restores whatever it dirtied once it ends. Beside a
+  // running agent that restore also reverts the agent's own uncommitted edits, so
+  // in this mode the agent does not start until the install has finished. Every
+  // other mode runs no lifecycle scripts, restores nothing, and keeps the install
+  // in the background.
+  const awaitInstallBeforeAgent =
+    payload.shell === "enabled" && toolState.dependencyInstallation?.promise !== undefined;
+  if (awaitInstallBeforeAgent) {
+    log.info("» shell is enabled — awaiting dependency installation before agent start");
+    await toolState.dependencyInstallation?.promise?.catch(() => {});
+    timer.checkpoint("awaitDepsForShell");
+  }
+
   // OpenCode loads .opencode/plugin/ files at startup. if the repo has any,
   // eagerly await dependency installation so plugin imports can resolve.
-  if (toolContext.agentId === "opencode") {
+  if (toolContext.agentId === "opencode" && !awaitInstallBeforeAgent) {
     const pluginDir = join(process.cwd(), ".opencode", "plugin");
     const hasPlugins =
       existsSync(pluginDir) && readdirSync(pluginDir).some((f) => /\.[jt]sx?$/.test(f));

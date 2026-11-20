@@ -25,6 +25,11 @@ vi.mock("#app/utils/github/github", () => ({
 
 const globalsState = { isGitHubActions: true };
 
+const claimState = { redeemed: false };
+vi.mock("#app/utils/cloud/runTokenClaim", () => ({
+  runTokenClaimRedeemed: () => claimState.redeemed,
+}));
+
 vi.mock("#app/utils/globals", () => ({
   get isGitHubActions() {
     return globalsState.isGitHubActions;
@@ -119,7 +124,24 @@ describe("resolveTokens without an OIDC identity in the job", () => {
     getInputMock.mockImplementation((name) => values[name] ?? "");
   }
 
+  // the split-job form: the claim the identity job returned was redeemed for a run token
+  beforeEach(() => {
+    claimState.redeemed = true;
+  });
+
+  it("is refused for an org token in api_token, which is not a redeemed claim", async () => {
+    claimState.redeemed = false;
+    const token = await loadToken();
+    inputs({ token: "job-token", api_token: "iwvr_org_token" });
+    acquireNewTokenMock.mockRejectedValueOnce(new Error("missing `permissions: id-token: write`"));
+
+    await expect(token.resolveTokens({ push: "enabled" })).rejects.toThrow("id-token: write");
+    expect(setSecretMock).not.toHaveBeenCalledWith("job-token");
+    expect(() => token.getGitHubInstallationToken()).toThrow(/tokens not set/);
+  });
+
   it("is refused when the workflow did not pass a run token (fails closed, as before)", async () => {
+    claimState.redeemed = false;
     const token = await loadToken();
     inputs({ token: "job-token" });
     acquireNewTokenMock.mockRejectedValueOnce(new Error("missing `permissions: id-token: write`"));

@@ -71,7 +71,6 @@ function makeParams(over: Record<string, unknown> = {}) {
     tmpdir: "/tmp/iw",
     subagentDeniedTools: [],
     vertexCredentials: undefined,
-    stopScript: undefined,
     apiToken: "api",
     stopToolPlane: vi.fn(async () => {}),
     isProgressDisabled: () => false,

@@ -21,11 +21,8 @@ vi.mock("#app/mcp/shell", async (importOriginal) => {
 vi.mock("#app/mcp/suggestionProver", () => ({ proveSuggestions: vi.fn() }));
 vi.mock("#app/mcp/terraform/gateScan", () => ({ scanForProof: vi.fn(async () => []) }));
 
-import {
-  CreatePullRequestReviewTool,
-  commentableLinesForFile,
-  StageReviewTool,
-} from "#app/mcp/review";
+import { CreatePullRequestReviewTool, StageReviewTool } from "#app/mcp/review";
+import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { parseCommentMarker, renderCommentMarker } from "#app/mcp/reviewMarkers";
 import type { ToolContext } from "#app/mcp/server";
 import { proveSuggestions } from "#app/mcp/suggestionProver";

@@ -22,8 +22,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { buildLocalContext } from "#app/mcp/localServer";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { runProviderUpgrade } from "#app/mcp/terraform/tools/providerUpgrade";
 

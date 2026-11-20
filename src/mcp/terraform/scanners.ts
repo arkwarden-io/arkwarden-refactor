@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -23,8 +24,15 @@ import {
 } from "#app/mcp/modules";
 import { loadProvidersSchema, unknownArgsForResource } from "#app/mcp/providerSchema";
 import { CHECKOV_SEVERITIES } from "#app/mcp/terraform/checkovSeverities";
+import { relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { matchBraceBody, RESOURCE_HEADER, skipNonCode, unquoteLabel } from "#app/mcp/terraform/hcl";
 import { checkovTypeToLanguage, trivyTypeToLanguage } from "#app/mcp/terraform/iacLanguages";
+import {
+  dropAllStashedInit,
+  dropStashedInit,
+  hasStashedInit,
+  restoreStashedInit,
+} from "#app/mcp/terraform/initStash";
 import { configFilesIn, localModuleClosure } from "#app/mcp/terraform/localModules";
 import {
   type FetchDir,
@@ -67,7 +75,8 @@ import {
   type Severity,
   skipped,
 } from "#app/mcp/terraform/types";
-import { INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
+import { TreeSnapshot } from "#app/mcp/treeSnapshot";
+import { bootstrapInfraweaverDataDir, INFRAWEAVER_DATA_DIR } from "#app/utils/agent/codexHome";
 import { log } from "#app/utils/cli";
 import { mapWithConcurrency } from "#app/utils/concurrency";
 import { type ResolvedToolSelection, scannerToolId } from "#app/utils/prompt/toolSelection";
@@ -83,30 +92,55 @@ const initedDirs = new Map<string, string>();
  * a module call between two validates; the init the first one ran never
  * installed it, and validate's "Module not installed" is dropped as noise.
  */
-function initFingerprint(absDir: string): string {
+function initFingerprint(absDir: string, snap: TreeSnapshot, withFiles = true): string {
   const parts: string[] = [];
-  for (const dir of localModuleClosure(absDir).dirs) {
-    for (const file of configFilesIn(dir)) {
-      const text = readTextCapped(file) ?? "";
+  for (const dir of localModuleClosure(absDir, snap).dirs) {
+    for (const file of configFilesIn(dir, snap)) {
+      const text = snap.text(file) ?? "";
+      // without the file names two roots that ask for the same things compare equal
+      const at = withFiles ? file : "";
       if (file.endsWith(".json")) {
-        parts.push(`${file}\n${text}`);
+        parts.push(`${at}\n${text}`);
         continue;
       }
       for (const m of parseModuleBlocks(text)) {
-        parts.push(`${file}|module|${m.name}|${m.source}|${m.version ?? ""}`);
+        parts.push(`${at}|module|${m.name}|${m.source}|${m.version ?? ""}`);
       }
       for (const p of parseRequiredProviders(text)) {
-        parts.push(`${file}|provider|${p.name}|${p.source ?? ""}|${p.version ?? ""}`);
+        parts.push(`${at}|provider|${p.name}|${p.source ?? ""}|${p.version ?? ""}`);
       }
     }
   }
   return parts.sort().join("\n");
 }
 
-/** Forget every init, so the next validate re-runs it — after its artefacts were removed. */
+/** Forget every init, so the next validate re-runs it. */
 export function resetTerraformInitCache(): void {
   initedDirs.clear();
   initFailedDirs.clear();
+  dropAllStashedInit();
+}
+
+/**
+ * Forget one root's init, so the next validate re-runs it — for output that was
+ * taken out of the checkout and could not be set aside.
+ */
+export function forgetTerraformInit(root: string): void {
+  const key = realpathOr(root);
+  for (const dir of [...initedDirs.keys()]) {
+    if (realpathOr(dir) === key) {
+      initedDirs.delete(dir);
+      initFailedDirs.delete(dir);
+    }
+  }
+}
+
+function realpathOr(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return dir;
+  }
 }
 
 let pluginCacheDir: string | undefined;
@@ -204,11 +238,12 @@ export function initFailedRoots(cwd: string): string[] {
 async function primeTerraformInit(
   roots: ResolvedRoot[],
   extraEnv?: Record<string, string>,
+  snap: TreeSnapshot = new TreeSnapshot(),
 ): Promise<void> {
   // one init at a time across concurrent scans (a review scans its base and
   // head together): they share the provider plugin cache, which Terraform does
   // not make safe for concurrent writers.
-  const mine = initQueue.then(() => initRoots(roots, extraEnv));
+  const mine = initQueue.then(() => initRoots(roots, extraEnv, snap));
   initQueue = mine.catch(() => {});
   return mine;
 }
@@ -225,20 +260,78 @@ let initQueue: Promise<void> = Promise.resolve();
  * the optional module-fetch credential so a private cross-repo `git::` module
  * resolves.
  */
-async function initRoots(roots: ResolvedRoot[], extraEnv?: Record<string, string>): Promise<void> {
+async function initRoots(
+  roots: ResolvedRoot[],
+  extraEnv: Record<string, string> | undefined,
+  snap: TreeSnapshot,
+): Promise<void> {
   // init downloads and installs the providers the tree names, and validate then
   // executes them; on an untrusted tree neither runs (see treeTrust.ts).
   if (untrustedTreeReason() !== undefined) return;
+  const pending: PendingInit[] = [];
   for (const root of roots) {
-    const fingerprint = initFingerprint(root.absDir);
-    if (initedDirs.get(root.absDir) === fingerprint) continue;
-    const r = await runTfAsync(
-      ["init", "-backend=false", "-input=false", "-no-color"],
-      root.absDir,
-      initEnv(extraEnv),
-    );
-    recordInit(root.absDir, fingerprint, r);
+    const fingerprint = initFingerprint(root.absDir, snap);
+    if (initedDirs.get(root.absDir) === fingerprint) {
+      // a tool took this root's init output out of the checkout: it goes back in
+      // place of an init, unless the lock file was edited since
+      if (!hasStashedInit(root.absDir) || restoreStashedInit(root.absDir)) continue;
+    }
+    // the root was never initialised, or its configuration changed: init it, and
+    // what a tool set aside for the old configuration is stale
+    dropStashedInit(root.absDir);
+    const lock = readTextCapped(join(root.absDir, ".terraform.lock.hcl")) ?? "";
+    const asked = initFingerprint(root.absDir, snap, false);
+    pending.push({ root, fingerprint, signature: `${asked}\n${lock}` });
   }
+  const limit = initConcurrency();
+  // Terraform does not promise a provider plugin cache is safe for concurrent
+  // writers, so the first root of each distinct provider and module set inits
+  // alone (it fills the cache); the rest of that set only read from it and run
+  // `limit` at a time. With a limit of 1 every root runs alone, in order.
+  const seen = new Set<string>();
+  const warm: PendingInit[] = [];
+  const rest: PendingInit[] = [];
+  for (const p of pending) {
+    if (limit === 1 || !seen.has(p.signature)) warm.push(p);
+    else rest.push(p);
+    seen.add(p.signature);
+  }
+  const results = new Map<PendingInit, RunResult>();
+  const initOne = async (p: PendingInit): Promise<void> => {
+    results.set(
+      p,
+      await runTfAsync(
+        ["init", "-backend=false", "-input=false", "-no-color"],
+        p.root.absDir,
+        initEnv(extraEnv),
+      ),
+    );
+  };
+  await mapWithConcurrency(warm, 1, initOne);
+  await mapWithConcurrency(rest, limit, initOne);
+  // recorded (and logged) in root order, whatever order the inits finished in
+  for (const p of pending) {
+    const r = results.get(p);
+    if (r) recordInit(p.root.absDir, p.fingerprint, r);
+  }
+}
+
+type PendingInit = { root: ResolvedRoot; fingerprint: string; signature: string };
+
+const DEFAULT_INIT_CONCURRENCY = 3;
+const MAX_INIT_CONCURRENCY = 8;
+
+/**
+ * How many `terraform init`s may run at once: `INFRAWEAVER_INIT_CONCURRENCY`
+ * (1 restores the old one-at-a-time order), else 3. Anything that is not a
+ * positive integer falls back to the default; the ceiling keeps a typo from
+ * fanning out a download per root.
+ */
+export function initConcurrency(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.INFRAWEAVER_INIT_CONCURRENCY?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return DEFAULT_INIT_CONCURRENCY;
+  const n = Number(raw);
+  return n >= 1 ? Math.min(n, MAX_INIT_CONCURRENCY) : DEFAULT_INIT_CONCURRENCY;
 }
 
 // --- terraform fmt -------------------------------------------------------
@@ -314,8 +407,8 @@ const VALIDATE_NOISE = [
  * installed", which is dropped as noise because an init that failed for an
  * environmental reason says the same; a local source involves no environment.
  */
-function missingLocalModules(root: ResolvedRoot): Concern[] {
-  return localModuleClosure(root.absDir)
+function missingLocalModules(root: ResolvedRoot, snap: TreeSnapshot): Concern[] {
+  return localModuleClosure(root.absDir, snap)
     .calls.filter((call) => !call.exists)
     .map((call) => {
       const file = posix.normalize(relative(root.absDir, call.file).replace(/\\/g, "/"));
@@ -384,7 +477,10 @@ function validateOutcome(outcomes: ScannerOutcome[]): ScannerOutcome {
  * `primeTerraformInit` has already done it for every root before the parallel
  * phase starts. Read-only from here, so the roots run concurrently.
  */
-async function validateRoots(roots: ResolvedRoot[]): Promise<ScannerOutcome> {
+async function validateRoots(
+  roots: ResolvedRoot[],
+  snap: TreeSnapshot = new TreeSnapshot(),
+): Promise<ScannerOutcome> {
   if (untrustedTreeReason() !== undefined) {
     // `unvalidated` is what makes the validate tool fail closed: a root that was
     // never validated is unknown, not clean.
@@ -411,7 +507,7 @@ async function validateRoots(roots: ResolvedRoot[]): Promise<ScannerOutcome> {
     }
     try {
       const concerns = [
-        ...missingLocalModules(root),
+        ...missingLocalModules(root, snap),
         ...parseValidateOutput(r.stdout, root.absDir).map((c) => rebaseConcern(c, root.relDir)),
       ];
       return { source: "terraform-validate" as const, ran: true, concerns };
@@ -439,9 +535,10 @@ export async function scanValidate(
   cwd: string,
   extraEnv?: Record<string, string>,
 ): Promise<ScannerOutcome> {
-  const roots = resolveRoots(cwd);
-  await primeTerraformInit(roots, extraEnv);
-  return validateRoots(roots);
+  const snap = new TreeSnapshot();
+  const roots = resolveRoots(cwd, snap);
+  await primeTerraformInit(roots, extraEnv, snap);
+  return validateRoots(roots, snap);
 }
 
 /** parse `terraform validate -json`; keeps real errors, drops uninitialized-dir noise. */
@@ -901,19 +998,33 @@ export interface UntrustedTflintSetup extends Disposable {
   intact(): boolean;
 }
 
-/** where an untrusted scan's tflint files go: the engine's private data dir the
- *  sandbox already fences. Undefined when this run has none: the temp dir is
- *  reachable by the agent, so tflint is then not run on an untrusted tree. */
-function untrustedTflintBase(): string | undefined {
-  if (process.env.CI === "true") {
-    try {
-      accessSync(INFRAWEAVER_DATA_DIR, fsConstants.W_OK);
-      return INFRAWEAVER_DATA_DIR;
-    } catch {
-      // not bootstrapped on this runner
-    }
+const dataDirWritable = (): boolean => {
+  try {
+    accessSync(INFRAWEAVER_DATA_DIR, fsConstants.W_OK);
+    return true;
+  } catch {
+    return false;
   }
-  return undefined;
+};
+
+/** where an untrusted scan's tflint files go: the engine's private data dir the
+ *  sandbox fences. The dir is otherwise only made for Codex auth, so it is
+ *  made here when missing: a fork-PR review with no Codex run would find none,
+ *  and tflint would never run on it. Undefined when it cannot be made (not CI,
+ *  or no passwordless sudo): the temp dir is reachable by the agent, so tflint
+ *  is then not run on an untrusted tree. */
+function untrustedTflintBase(): string | undefined {
+  if (process.env.CI !== "true") return undefined;
+  if (dataDirWritable()) return INFRAWEAVER_DATA_DIR;
+  try {
+    bootstrapInfraweaverDataDir();
+  } catch (error) {
+    log.info(
+      `» could not make ${INFRAWEAVER_DATA_DIR} for the untrusted-tree scanners: ${errorMessage(error)}`,
+    );
+    return undefined;
+  }
+  return dataDirWritable() ? INFRAWEAVER_DATA_DIR : undefined;
 }
 
 const isPlainEntry = (path: string, kind: "dir" | "file"): boolean => {
@@ -970,6 +1081,96 @@ export function untrustedTflintSetup(): UntrustedTflintSetup | undefined {
     return undefined;
   }
 }
+
+/** An engine-owned directory a scanner run on an untrusted tree reads its config from. */
+export interface UntrustedScannerDir extends Disposable {
+  dir: string;
+  /** absolute path of one of the files written into the directory. */
+  file(name: string): string;
+  /** whether the directory still holds exactly what was written, and none of the names it must not. */
+  intact(): boolean;
+}
+
+/**
+ * A fresh private directory in the engine's fenced data dir, holding the given
+ * files, for a scanner that would otherwise read its configuration from the
+ * checked-out tree. Checkov imports Python from the `external-checks-dir` of a
+ * `.checkov.yaml` it finds, and trivy takes custom check directories and
+ * ignore rules from `trivy.yaml` and `.trivyignore`: on a tree an outsider
+ * wrote each of those is code execution or a way to hide a finding.
+ *
+ * `absent` names files that must not appear in the directory (checkov looks for
+ * its config in its working directory). Made fresh for each scan and removed on
+ * dispose. Undefined when it cannot be made, and the caller reports the scanner
+ * as not run.
+ */
+export function untrustedScannerDir(
+  prefix: string,
+  files: Readonly<Record<string, string>> = {},
+  absent: readonly string[] = [],
+): UntrustedScannerDir | undefined {
+  const base = untrustedTflintBase();
+  if (base === undefined) return undefined;
+  let dir: string | undefined;
+  try {
+    dir = mkdtempSync(join(base, prefix));
+    chmodSync(dir, 0o700);
+    const root = dir;
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(join(root, name), text, { mode: 0o600 });
+    }
+    return {
+      dir: root,
+      file: (name) => join(root, name),
+      intact: () => {
+        try {
+          return (
+            isPlainEntry(root, "dir") &&
+            Object.entries(files).every(
+              ([name, text]) =>
+                isPlainEntry(join(root, name), "file") &&
+                readFileSync(join(root, name), "utf8") === text,
+            ) &&
+            !readdirSync(root).some((name) => absent.includes(name))
+          );
+        } catch {
+          return false;
+        }
+      },
+      [Symbol.dispose]: () => rmSync(root, { recursive: true, force: true }),
+    };
+  } catch {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    return undefined;
+  }
+}
+
+/** the sentence for a scanner that was not run because its engine-owned config could not be set up. */
+function notRunUnsafeConfig(tool: "trivy" | "checkov", what: string): ScannerOutcome {
+  return skipped(
+    tool,
+    `not run: ${tool} reads ${what} from the checked-out tree, which is untrusted (${
+      untrustedTreeReason() ?? "unknown origin"
+    }), and the engine-owned config it runs with could not be set up here. This is neither a pass nor a failure.`,
+  );
+}
+
+/** the outcome for a scanner whose engine-owned config no longer matches what was written. */
+function notRunChangedConfig(tool: "trivy" | "checkov"): ScannerOutcome {
+  log.info(`» ${tool} not run: its engine-owned config was changed before the scan`);
+  return skipped(
+    tool,
+    `not run: ${tool}'s engine-owned config was changed before the scan; this is neither a pass nor a failure.`,
+  );
+}
+
+const UNTRUSTED_TRIVY_FILES = {
+  "trivy.yaml": "# engine-owned: the checked-out tree's trivy.yaml is not read\n",
+  trivyignore: "# engine-owned: the checked-out tree's .trivyignore is not read\n",
+} as const;
+
+/** checkov reads its config from the scanned directory, then its working directory. */
+const CHECKOV_CONFIG_NAMES = [".checkov.yaml", ".checkov.yml"] as const;
 
 export async function scanTflint(
   cwd: string,
@@ -1110,8 +1311,31 @@ async function scanTrivy(
   // `trivy config` pulls its misconfiguration checks bundle from the registries
   // the overlay admits, so the scan needs a route and a denied trivy stays
   // `partial`.
+  // `trivy.yaml` in the working directory names custom check directories, and
+  // `.trivyignore` drops findings: on an untrusted tree trivy runs with
+  // engine-owned versions of both (an explicit `--config` is read alone).
+  const untrusted = untrustedTreeReason() !== undefined;
+  using setup = untrusted ? untrustedScannerDir("iw-trivy-", UNTRUSTED_TRIVY_FILES) : undefined;
+  if (untrusted && !setup) return notRunUnsafeConfig("trivy", "its config and ignore file");
   const runTrivy = async (args: string[]) => {
-    const scan = scannerSpawn("trivy", args, egress, true);
+    if (setup && !setup.intact()) return notRunChangedConfig("trivy");
+    // `--ignorefile` belongs to the `config` subcommand, so both go after it
+    const [sub, ...rest] = args;
+    const scan = scannerSpawn(
+      "trivy",
+      setup
+        ? [
+            sub ?? "config",
+            "--config",
+            setup.file("trivy.yaml"),
+            "--ignorefile",
+            setup.file("trivyignore"),
+            ...rest,
+          ]
+        : args,
+      egress,
+      true,
+    );
     return trivyOutcome(await runAsync(scan.cmd, scan.args, cwd, egress ?? undefined), cwd, egress);
   };
   const plan = trivyRuns(layout, scope);
@@ -1418,7 +1642,13 @@ const TrivyOutput = type({ "Results?": TrivyResult.array().or("null") });
 
 // --- checkov --------------------------------------------------------------
 
-function checkovArgs(downloadDir: string | undefined, frameworks: string[]): string[] {
+function checkovArgs(
+  downloadDir: string | undefined,
+  frameworks: string[],
+  /** the directory to scan; an absolute one is passed as `--directory=<dir>` (see checkovRuns) */
+  directory = ".",
+  absolute = false,
+): string[] {
   // `--framework` pins checkov to EXACTLY the languages this run scopes to
   // (derived from `iac_languages` ∩ what the tree contains — see
   // checkovFrameworksFor). The default stays Terraform-only so the fix loop's
@@ -1441,7 +1671,19 @@ function checkovArgs(downloadDir: string | undefined, frameworks: string[]): str
   // repository of every module, examples and all, which every later scan then
   // reads as the repository's own code, and which dirties the tree a push
   // refuses.
-  const args = ["-d", ".", "--framework", ...frameworks, "-o", "json", "--quiet"];
+  // Checkov finds its config file by scanning argv for the tokens `-d` and
+  // `--directory` (then its working directory, then home). The `=` form is
+  // not one of them, so an untrusted scan names its directory that way and runs
+  // from an engine-owned working directory: the tree's `.checkov.yaml`, whose
+  // `external-checks-dir` imports Python, is then found nowhere.
+  const args = [
+    ...(absolute ? [`--directory=${directory}`] : ["-d", directory]),
+    "--framework",
+    ...frameworks,
+    "-o",
+    "json",
+    "--quiet",
+  ];
   if (downloadDir) {
     args.push("--download-external-modules", "true");
     args.push("--external-modules-download-path", downloadDir);
@@ -1527,7 +1769,16 @@ async function checkovRuns(
   egress: Record<string, string> | null,
   network: ToolsNetworkDirective | undefined,
 ): Promise<ScannerOutcome> {
+  // an untrusted tree's own .checkov.yaml is never read: see checkovArgs
+  const untrusted = untrustedTreeReason() !== undefined;
+  using setup = untrusted
+    ? untrustedScannerDir("iw-checkov-", {}, CHECKOV_CONFIG_NAMES)
+    : undefined;
+  if (untrusted && !setup) return notRunUnsafeConfig("checkov", "its config (`.checkov.yaml`)");
+  const dirArgs = (dir: string, downloadTo = downloadDir) =>
+    checkovArgs(downloadTo, frameworks, setup ? join(cwd, dir) : dir || ".", setup !== undefined);
   const runCheckov = async (args: string[], dir: string) => {
+    if (setup && !setup.intact()) return notRunChangedConfig("checkov");
     // checkov scans offline unless it is fetching external modules.
     const scan = scannerSpawn(
       "checkov",
@@ -1537,11 +1788,14 @@ async function checkovRuns(
     );
     // Python's UTF-8 mode: on a Windows host checkov otherwise decodes source
     // files as cp1252 and dies on the first non-ASCII byte.
-    const r = await runAsync(scan.cmd, scan.args, cwd, { ...egress, PYTHONUTF8: "1" });
+    const r = await runAsync(scan.cmd, scan.args, setup ? setup.dir : cwd, {
+      ...egress,
+      PYTHONUTF8: "1",
+    });
     return checkovOutcome(r, join(cwd, dir), egress, downloadDir);
   };
   const skip = scope ? checkovSkipPaths(layout.tfDirs, skipDirsFor(layout.tfDirs, scope)) : [];
-  const outcome = await runCheckov([...checkovArgs(downloadDir, frameworks), ...skip], "");
+  const outcome = await runCheckov([...dirArgs(""), ...skip], "");
   if (!outcome.ran) return outcome;
   // checkov loads each directory's terraform.tfvars and *.auto.tfvars itself.
   // A `-var-file` file applies to every directory it scans, so each runs over
@@ -1549,12 +1803,21 @@ async function checkovRuns(
   // files relative to it.
   const runs = layout.roots
     .filter((root) => !scope || scope.includes(root.dir))
-    .flatMap((root) => root.varFiles.map((f) => ({ root, tfVars: [f], keep: root.closure })));
+    .flatMap((root) => root.varFiles.map((f) => ({ root, tfVars: [f], keep: root.closure })))
+    .map((run, n) => ({ ...run, n }));
   const failedRuns: string[] = [];
-  const merged = await mergeVariableRuns(outcome.concerns, runs, async ({ root, ...run }) => {
-    const args = checkovArgs(downloadDir, frameworks);
-    args[1] = root.dir || ".";
-    const r = await runCheckov([...args, "--var-file", join(cwd, run.tfVars[0] ?? "")], root.dir);
+  // the runs go several at a time, so each downloads into a directory of its own: two
+  // clones of one module into one path collide. They sit inside `downloadDir`, which
+  // stays the root that marks a path as fetched and the one removed afterwards.
+  const merged = await mergeVariableRuns(outcome.concerns, runs, async ({ root, n, ...run }) => {
+    const r = await runCheckov(
+      [
+        ...dirArgs(root.dir, downloadDir && join(downloadDir, `run-${n}`)),
+        "--var-file",
+        join(cwd, run.tfVars[0] ?? ""),
+      ],
+      root.dir,
+    );
     if (!r.ran) {
       log.warning(`» checkov with ${run.tfVars.join(", ")} did not run — ${r.skipped_reason}`);
       failedRuns.push(run.tfVars.join(", "));
@@ -1702,16 +1965,12 @@ export function changedTerraformFiles(cwd: string): Set<string> | null {
   // would silently drop every concern. Re-base the diff paths onto `cwd` by
   // stripping the cwd→root prefix and discarding anything outside it, so both
   // sides are cwd-relative.
-  const prefixResult = run("git", ["rev-parse", "--show-prefix"], cwd);
-  const prefix = prefixResult.status === 0 ? prefixResult.stdout.trim().replace(/\\/g, "/") : "";
+  const prefix = scanPrefix(cwd);
   const files: string[] = [];
   for (const raw of diff.stdout.split("\n")) {
-    let f = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+    // null: the changed file lives outside the scanned subdir
+    const f = relativeToPrefix(raw.trim(), prefix);
     if (!f) continue;
-    if (prefix) {
-      if (!f.startsWith(prefix)) continue; // changed file lives outside the scanned subdir
-      f = f.slice(prefix.length);
-    }
     // `isTerraformFile`, not a fourth private copy of the extension list. This
     // set filters which concerns a `scan_scope: "diff"` run keeps, so it must
     // admit exactly what `buildConcernResult` admits: a dialect this misses is
@@ -1767,6 +2026,7 @@ export interface RunScannersOptions {
 export async function runScanners(
   cwd: string,
   opts: RunScannersOptions = {},
+  snap: TreeSnapshot = new TreeSnapshot(),
 ): Promise<ScannerOutcome[]> {
   const {
     selection,
@@ -1776,7 +2036,7 @@ export async function runScanners(
     toolsNetwork,
     scope,
   } = opts;
-  const layout = treeLayout(cwd, opts.varFiles);
+  const layout = treeLayout(cwd, opts.varFiles, snap);
   reportUnmatchedVarFiles(layout);
   const gate = async (
     source: Concern["source"],
@@ -1802,9 +2062,9 @@ export async function runScanners(
   // one root walk, shared by init and validate — the sequential version resolved
   // them once inside scanValidate, and this must not become two walks.
   const roots = validateOn
-    ? resolveRoots(cwd).filter((r) => !scope || scope.includes(r.relDir))
+    ? resolveRoots(cwd, snap).filter((r) => !scope || scope.includes(r.relDir))
     : [];
-  if (validateOn) await primeTerraformInit(roots, terraformEnv);
+  if (validateOn) await primeTerraformInit(roots, terraformEnv, snap);
 
   // PHASE 2 — read-only scanners, concurrently. This is the win: the wall clock
   // becomes the slowest scanner rather than the sum of all of them. checkov is
@@ -1812,7 +2072,7 @@ export async function runScanners(
   // directory outside the tree (see checkovArgs).
   const parallel: Promise<ScannerOutcome>[] = [
     gate("terraform-fmt", () => scanFmt(cwd)),
-    gate("terraform-validate", () => validateRoots(roots)),
+    gate("terraform-validate", () => validateRoots(roots, snap)),
     gate("tflint", () => scanTflint(cwd, toolsNetwork)),
     gate("trivy", () => scanTrivy(cwd, layout, scope, toolsNetwork)),
     gate("checkov", () =>
@@ -1833,7 +2093,7 @@ export async function runScanners(
   // It reads the provider schema that PHASE 1's init produced.
   const outcomes = [
     ...upstream,
-    scanNative(cwd, { repeatedLiteralThreshold: opts.repeatedLiteralThreshold }),
+    scanNative(cwd, { repeatedLiteralThreshold: opts.repeatedLiteralThreshold, snap }),
   ];
   if (!scope) return outcomes;
   const kept = new Set(scope);

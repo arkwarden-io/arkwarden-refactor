@@ -9,7 +9,7 @@ export type {
   ProgressCommentType,
 } from "@infraweaver-io/ci/progressComment";
 export {
-  createLeapingProgressComment,
+  createProgressComment,
   deleteProgressCommentApi,
   getProgressComment,
   updateProgressComment,

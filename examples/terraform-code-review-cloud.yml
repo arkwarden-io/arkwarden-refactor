@@ -34,14 +34,8 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
-# Least privilege: read the code, write the PR review. The review never commits.
-# Grant `contents: write` only if you want the review to resolve the threads of
-# findings a later push fixed — GitHub requires it for that one call; without it
-# the review says which threads are fixed and leaves them to you.
-permissions:
-  actions: read # lets the review job confirm its own run when it redeems its claim
-  contents: read
-  pull-requests: write # submit the review + inline comments
+# No workflow-wide permissions: each job names its own, so nothing is granted by default.
+permissions: {}
 
 concurrency:
   group: infraweaver-tf-review-${{ github.event.pull_request.number }}
@@ -76,6 +70,16 @@ jobs:
     needs: identity
     name: Infraweaver review # the check to mark as required
     runs-on: ubuntu-latest
+    # Least privilege, and exactly this: the job token is the agent's GitHub identity AND
+    # the credential this job sends to Infraweaver Cloud to redeem its claim, so it carries
+    # nothing the review does not use. The review never commits. Grant `contents: write`
+    # only if you want the review to resolve the threads of findings a later push fixed —
+    # GitHub requires it for that one call; without it the review says which threads are
+    # fixed and leaves them to you.
+    permissions:
+      actions: read # lets Cloud confirm this job's own run when it redeems the claim
+      contents: read
+      pull-requests: write # submit the review + inline comments
     # Read-only review: opens no PR, so it never needs the 90-min ceiling the
     # PR-opening modes get. 30 min caps a wedged run well above a normal review.
     timeout-minutes: 30
@@ -83,7 +87,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # the base is scanned too, so the full history is needed
+          fetch-depth: 2 # the engine fetches the base and fork point it needs
           persist-credentials: false # the action does its own scoped git auth
 
       - name: Setup Terraform
@@ -144,9 +148,16 @@ jobs:
 
       # The gate: fail the check when the PR introduces a finding at or above
       # `severity_threshold`, or one on a `required_controls` control. A crashed
-      # run fails the check on its own, so the gate fails closed.
+      # run fails the check on its own, so the gate fails closed. Only `pass`
+      # passes: `inconclusive` (a scanner did not run, as on a fork pull request,
+      # where Terraform cannot) fails the check too, so a required check never
+      # goes green on a PR that was not checked.
       - name: Enforce the findings gate
-        if: steps.review.outputs.findings-gate == 'fail'
+        if: steps.review.outputs.findings-gate != 'pass'
         run: |
-          echo "::error title=Infraweaver gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} new finding(s), and the gate fails on at least one — see the review (a fork pull request gets no review: see the job summary and annotations)."
+          if [ "${{ steps.review.outputs.findings-gate }}" = "fail" ]; then
+            echo "::error title=Infraweaver gate::This pull request introduces ${{ steps.review.outputs.findings-new-count }} new finding(s), and the gate fails on at least one — see the review."
+          else
+            echo "::error title=Infraweaver gate::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
+          fi
           exit 1

@@ -60,6 +60,27 @@ export function patchLinesBySide(patch: string): Record<"LEFT" | "RIGHT", PatchL
   return { LEFT: left, RIGHT: right };
 }
 
+/**
+ * parse a PR file's patch to determine which line numbers on each side are
+ * valid anchors for inline comments. GitHub only accepts comments on lines
+ * inside a diff hunk: added/context lines on RIGHT, removed/context lines
+ * on LEFT.
+ */
+export function commentableLinesForFile(patch: string | undefined): CommentableLines {
+  if (!patch) return { RIGHT: new Set<number>(), LEFT: new Set<number>() };
+  // ONE parser for both the anchor sets and re-anchoring's snippet search: a
+  // second copy that drifted would let re-anchoring move a comment onto a line
+  // these sets reject (or miss one they accept).
+  const sides = patchLinesBySide(patch);
+  return {
+    RIGHT: new Set(sides.RIGHT.map((l) => l.line)),
+    LEFT: new Set(sides.LEFT.map((l) => l.line)),
+    // carried through so re-anchoring reads the text these sets were derived
+    // from, at the same sha. see CommentableLines in toolState.ts.
+    patch,
+  };
+}
+
 /** Start lines of up to two places `needle` matches in `haystack`, each over
  *  numerically consecutive lines — two is enough to call it ambiguous. */
 function snippetMatches(haystack: PatchLine[], needle: string[]): number[] {

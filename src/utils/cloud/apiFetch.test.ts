@@ -30,6 +30,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("apiFetch redirects", () => {
+  it("follows them (fetch's default) unless the caller says otherwise", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await apiFetch({ path: "/api/foo" });
+    expect(lastFetchCall(fetchMock)[1].redirect).toBeUndefined();
+  });
+
+  it("passes a caller's redirect mode to fetch", async () => {
+    vi.stubEnv("API_URL", "http://localhost:3000");
+    const fetchMock = stubFetch();
+    await apiFetch({ path: "/api/foo", redirect: "manual" });
+    expect(lastFetchCall(fetchMock)[1].redirect).toBe("manual");
+  });
+});
+
 describe("apiFetch", () => {
   it("defaults to GET against the configured API_URL without bypass artifacts", async () => {
     vi.stubEnv("API_URL", "http://localhost:3000");

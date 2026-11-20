@@ -1,4 +1,8 @@
-import { ensurePackageManager as ensureSharedPackageManager } from "@infraweaver-io/core/packageManager";
+import { dirname } from "node:path";
+import {
+  ensurePackageManager as ensureSharedPackageManager,
+  type ProcessRunner,
+} from "@infraweaver-io/core/packageManager";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
 
 export {
@@ -11,6 +15,20 @@ export interface EnsurePackageManagerParams {
   /** directory to install the corepack shim into (see `packageManagerBinDir`).
    * prepended to PATH so the pinned binary resolves by name. */
   binDir: string;
+  /** how the corepack and version-probe commands run; the host, from a directory outside the
+   * repository, when unset. The install's own runner can be passed to put provisioning on the
+   * same path as the install. */
+  run?: ProcessRunner;
+}
+
+/**
+ * The directory provisioning commands run in: the run's own temp directory, never the
+ * repository. A package manager reads the working tree it is started in (Yarn's `yarnPath`
+ * and plugins in `.yarnrc.yml`, a `packageManager` field corepack resolves, `.npmrc`), so a
+ * version probe started in the repository runs whatever the repository points it at.
+ */
+export function provisioningCwd(binDir: string): string {
+  return dirname(binDir);
 }
 
 /**
@@ -20,5 +38,10 @@ export interface EnsurePackageManagerParams {
  * false".
  */
 export async function ensurePackageManager(params: EnsurePackageManagerParams): Promise<boolean> {
-  return ensureSharedPackageManager({ ...params, run: spawn });
+  const { run, ...rest } = params;
+  const cwd = provisioningCwd(params.binDir);
+  return ensureSharedPackageManager({
+    ...rest,
+    run: run ?? ((options) => spawn({ ...options, cwd })),
+  });
 }

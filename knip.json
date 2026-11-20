@@ -16,8 +16,7 @@
   ],
   "ignoreDependencies": [
     "@anthropic-ai/claude-code",
-    "@cdktf/hcl2json",
-    "@stryker-mutator/command-runner"
+    "@cdktf/hcl2json"
   ],
   "ignoreBinaries": [
     "terraform",

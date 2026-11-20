@@ -24,7 +24,11 @@ import {
   type WithheldFinding,
 } from "#app/mcp/findingAudit";
 import { reproveStaleSuggestions } from "#app/mcp/reproveSuggestions";
-import { formatReanchoredNote, patchLinesBySide, reanchorComments } from "#app/mcp/reviewAnchor";
+import {
+  commentableLinesForFile,
+  formatReanchoredNote,
+  reanchorComments,
+} from "#app/mcp/reviewAnchor";
 import {
   foldedFindingsStillIntroduced,
   formatOverflowNote,
@@ -102,27 +106,6 @@ export function isTransientReviewError(err: unknown): boolean {
 const TRANSIENT_REVIEW_RETRY_DELAYS_MS = [1_000, 3_000];
 
 type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"][number];
-
-/**
- * parse a PR file's patch to determine which line numbers on each side are
- * valid anchors for inline comments. GitHub only accepts comments on lines
- * inside a diff hunk: added/context lines on RIGHT, removed/context lines
- * on LEFT.
- */
-export function commentableLinesForFile(patch: string | undefined): CommentableLines {
-  if (!patch) return { RIGHT: new Set<number>(), LEFT: new Set<number>() };
-  // ONE parser for both the anchor sets and re-anchoring's snippet search: a
-  // second copy that drifted would let re-anchoring move a comment onto a line
-  // these sets reject (or miss one they accept).
-  const sides = patchLinesBySide(patch);
-  return {
-    RIGHT: new Set(sides.RIGHT.map((l) => l.line)),
-    LEFT: new Set(sides.LEFT.map((l) => l.line)),
-    // carried through so re-anchoring reads the text these sets were derived
-    // from, at the same sha. see CommentableLines in toolState.ts.
-    patch,
-  };
-}
 
 export async function buildCommentableMap(
   ctx: GitHubWriteToolContext,

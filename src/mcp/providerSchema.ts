@@ -1,7 +1,11 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { resolveEnv } from "@infraweaver-io/core/secrets";
 import { type } from "arktype";
 import type { LocalToolContext } from "#app/mcp/localContext";
+import { walkFilesBySuffix } from "#app/mcp/modules";
 import { execute, tool } from "#app/mcp/shared";
 import { SUBPROCESS_TIMEOUT_MS } from "#app/mcp/terraform/subprocess";
 import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
@@ -15,9 +19,9 @@ import { log } from "#app/utils/cli";
  * be checked against the REAL attributes/blocks for the version in use, not the
  * model's memory of the provider.
  *
- * The schema fetch is cached per `cwd` for the process (schemas don't change
- * within a run) and degrades green (returns `ok: false`) when terraform isn't
- * installed or the dir isn't initialised.
+ * The schema is read per Terraform root (where `init` ran) and cached per root
+ * until that root's init fingerprint changes. It degrades green (returns
+ * `ok: false`) when terraform isn't installed or no root is initialised.
  */
 
 interface ResourceSchema {
@@ -125,16 +129,56 @@ export function unknownArgsForResource(
   return { unknownResourceType: false, unknown };
 }
 
-// per-process cache: cwd → parsed schema (schemas are stable within a run).
-const schemaCache = new Map<string, ProvidersSchema | null>();
+// per-process cache: ROOT dir → its parsed schema and the init fingerprint it
+// was read under. Only a schema that was actually read is kept: a miss (not
+// initialised yet, terraform failed) is never remembered, so a later call after
+// `terraform init` can succeed.
+const schemaCache = new Map<string, { fingerprint: string; schema: ProvidersSchema }>();
 
-/** fetch + cache the providers schema for `cwd`. null when unavailable. */
-export function loadProvidersSchema(cwd: string): ProvidersSchema | null {
-  if (schemaCache.has(cwd)) return schemaCache.get(cwd) ?? null;
-  // `providers schema` starts every provider binary the tree names.
-  if (untrustedTreeReason() !== undefined) return null;
+/**
+ * What the installed providers are, cheaply: whether the root was initialised
+ * and its dependency lock file (provider versions and hashes). A provider bump
+ * or a first `init` changes it, which drops the cached schema for that root.
+ */
+function initFingerprint(root: string): string {
+  let lock = "";
+  try {
+    lock = readFileSync(join(root, ".terraform.lock.hcl"), "utf-8");
+  } catch {
+    // no lock file: the root is not initialised, or pins nothing
+  }
+  return createHash("sha256")
+    .update(existsSync(join(root, ".terraform")) ? "init\n" : "no-init\n")
+    .update(lock)
+    .digest("hex");
+}
+
+/** add `from` into `into` without sharing (and so later mutating) its sets. */
+function mergeSchemaInto(into: ProvidersSchema, from: ProvidersSchema): void {
+  for (const [resourceType, schema] of from) {
+    const existing = into.get(resourceType);
+    if (existing) {
+      for (const a of schema.attributes) existing.attributes.add(a);
+      for (const b of schema.blocks) existing.blocks.add(b);
+      for (const d of schema.deprecated) existing.deprecated.add(d);
+    } else {
+      into.set(resourceType, {
+        attributes: new Set(schema.attributes),
+        blocks: new Set(schema.blocks),
+        deprecated: new Set(schema.deprecated),
+      });
+    }
+  }
+}
+
+/** the schema of ONE initialised root; null when it cannot be read. */
+function loadRootSchema(root: string): ProvidersSchema | null {
+  const fingerprint = initFingerprint(root);
+  const hit = schemaCache.get(root);
+  if (hit?.fingerprint === fingerprint) return hit.schema;
+  schemaCache.delete(root);
   const r = spawnSync("terraform", ["providers", "schema", "-json"], {
-    cwd,
+    cwd: root,
     encoding: "utf-8",
     env: resolveEnv("restricted") as NodeJS.ProcessEnv,
     stdio: ["ignore", "pipe", "pipe"],
@@ -143,13 +187,51 @@ export function loadProvidersSchema(cwd: string): ProvidersSchema | null {
     // stalling on the network); a timeout surfaces as r.error → null schema.
     timeout: SUBPROCESS_TIMEOUT_MS,
   });
-  if (r.error || r.status !== 0 || !r.stdout?.trim()) {
-    schemaCache.set(cwd, null);
-    return null;
-  }
+  if (r.error || r.status !== 0 || !r.stdout?.trim()) return null;
   const parsed = parseProvidersSchema(r.stdout);
-  schemaCache.set(cwd, parsed);
+  // terraform prints an EMPTY schema, with exit 0, for a directory that was
+  // never initialised: that is "not available", not "has no resources".
+  if (parsed.size === 0) return null;
+  schemaCache.set(root, { fingerprint, schema: parsed });
   return parsed;
+}
+
+const LOCK_FILE = ".terraform.lock.hcl";
+
+/**
+ * The directories under `cwd` where `terraform init` has run: they have a
+ * `.terraform` directory, and `cwd` itself counts too. Roots are found by their
+ * lock file, which `init` writes, so this lists directories without reading any
+ * `.tf` file. An uninitialised directory is skipped without starting terraform:
+ * it could only answer with an empty schema.
+ */
+function initialisedRoots(cwd: string): string[] {
+  const dirs = new Set<string>([cwd]);
+  for (const file of walkFilesBySuffix(cwd, LOCK_FILE)) {
+    if (basename(file) === LOCK_FILE) dirs.add(join(cwd, dirname(file)));
+  }
+  return [...dirs].filter((dir) => existsSync(join(dir, ".terraform"))).sort();
+}
+
+/**
+ * The providers schema for the Terraform roots under `cwd`, merged. `init` runs
+ * per root, so `providers schema` has to as well: asked in a scan directory
+ * whose roots are subdirectories it answers with an empty schema. Each root is
+ * cached by directory and init fingerprint; null when no initialised root's
+ * schema could be read.
+ */
+export function loadProvidersSchema(cwd: string): ProvidersSchema | null {
+  // `providers schema` starts every provider binary the tree names.
+  if (untrustedTreeReason() !== undefined) return null;
+  const merged: ProvidersSchema = new Map();
+  let loaded = false;
+  for (const root of initialisedRoots(cwd)) {
+    const schema = loadRootSchema(root);
+    if (!schema) continue;
+    mergeSchemaInto(merged, schema);
+    loaded = true;
+  }
+  return loaded ? merged : null;
 }
 
 /** test-only: clear the per-process schema cache. */
@@ -178,7 +260,7 @@ export function TerraformProviderSchemaTool(ctx: LocalToolContext) {
       "removal, which a fix should not introduce; " +
       "when you pass `args`, it reports which are `unknown` (would break `plan`). Requires the dir " +
       "to be `terraform init`-ed (run `terraform_validate`/`terraform_plan` first); degrades green " +
-      "(`ok: false`) when terraform isn't installed or the schema isn't available. Cached per run.",
+      "(`ok: false`) when terraform isn't installed or the schema isn't available. Read per Terraform root; cached until a root's init changes.",
     parameters: TerraformProviderSchemaParams,
     execute: execute(async ({ resource_type, args }) => {
       const cwd = ctx.payload.cwd ?? process.cwd();

@@ -281,6 +281,7 @@ function makePayload(overrides: Record<string, unknown> = {}): ResolvedPayload {
     generateSummary: undefined,
     push: "restricted",
     shell: "restricted",
+    shellNetwork: { mode: "allowlist", hosts: [] },
     ...overrides,
   } as unknown as ResolvedPayload;
 }
@@ -297,7 +298,6 @@ function makeRunContext(
       setupScript: null,
       postCheckoutScript: null,
       prepushScript: null,
-      stopScript: null,
       push: "restricted",
       shell: "restricted",
       prApproveEnabled: false,

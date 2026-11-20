@@ -40,7 +40,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # full history so base-ref / new-vs-baseline resolution works
+          fetch-depth: 2 # the engine fetches the base ref it reads the policy and baseline from
           persist-credentials: false
 
       - name: Setup Terraform
@@ -51,8 +51,27 @@ jobs:
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
+          cache: true
+      # checkov takes most of a minute to install; its environment is cached per
+      # version and Python, so the install runs only when either changes.
+      - id: python
+        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+      - id: checkov-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/pipx/venvs/checkov
+            ~/.local/bin/checkov
+          key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
       - name: Install checkov
+        if: steps.checkov-cache.outputs.cache-hit != 'true'
         run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
+      # The providers `terraform init` downloads for each root, kept between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugins
+          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: terraform-plugins-${{ runner.os }}-
 
       - name: Infraweaver assess
         id: assess
@@ -62,6 +81,7 @@ jobs:
           scan_scope: full
           model: opencode/big-pickle
         env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload SARIF to code scanning
@@ -71,15 +91,23 @@ jobs:
         with:
           sarif_file: infraweaver.sarif
 
-      # Fail the check ONLY on the engine's gate (new high/critical, or a
-      # required-control regression). `findings-gate` is unset when no scan ran.
+      # Fail the check on the engine's gate (new high/critical, or a
+      # required-control regression). Only `pass` passes: `inconclusive` (a
+      # scanner did not run, as on a fork pull request) fails the check too, so a
+      # required check never goes green unchecked. `findings-gate` is unset when
+      # no scan ran, which also fails the check.
       - name: Enforce security gate
-        if: steps.assess.outputs.findings-gate == 'fail'
+        if: steps.assess.outputs.findings-gate != 'pass'
         env:
+          GATE: ${{ steps.assess.outputs.findings-gate }}
           NEW_COUNT: ${{ steps.assess.outputs.findings-new-count }}
           TOTAL_COUNT: ${{ steps.assess.outputs.findings-count }}
         run: |
-          echo "::error::Infraweaver gate failed — this PR introduces a new high/critical Terraform finding."
-          echo "New findings: $NEW_COUNT (total: $TOTAL_COUNT)"
-          echo "See the Security → Code scanning tab for details, or run the Remediate workflow to open a fix PR."
+          if [ "$GATE" = "fail" ]; then
+            echo "::error::Infraweaver gate failed — this PR introduces a new high/critical Terraform finding."
+            echo "New findings: $NEW_COUNT (total: $TOTAL_COUNT)"
+            echo "See the Security → Code scanning tab for details, or run the Remediate workflow to open a fix PR."
+          else
+            echo "::error::not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override."
+          fi
           exit 1

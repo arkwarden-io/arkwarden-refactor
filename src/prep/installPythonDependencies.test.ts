@@ -24,8 +24,13 @@ vi.mock("@infraweaver-io/sandbox/subprocess", () => ({
   spawn: vi.fn(),
 }));
 
+const runSandboxedMock = vi.hoisted(() => vi.fn());
+vi.mock("#app/mcp/shell", () => ({ runSandboxed: runSandboxedMock }));
+
 import { existsSync, readFileSync } from "node:fs";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
+import { InstallNotRunError } from "#app/prep/treeGuard";
 import type { PythonPrepResult } from "#app/prep/types";
 
 const existsSyncMock = vi.mocked(existsSync);
@@ -37,7 +42,11 @@ function setPyproject(content: string) {
   readFileSyncMock.mockReturnValue(content);
 }
 
-const options: PrepOptions = { ignoreScripts: false, binDir: "/tmp/run/pm-bin" };
+const options: PrepOptions = {
+  ignoreScripts: false,
+  installIn: "host",
+  binDir: "/tmp/run/pm-bin",
+};
 /** `shell: enabled`: the only setting under which prep may build from source. */
 const sourceBuildOptions: PrepOptions = { ...options, allowPythonSourceBuilds: true };
 
@@ -234,12 +243,64 @@ describe("installPythonDependencies.run", () => {
 
     const result = await runPython(options);
 
-    expect(pipCalls[0]?.args).toEqual(["install", "--only-binary=:all:", "pipenv"]);
+    expect(pipCalls[0]?.args).toEqual(["install", "--isolated", "--only-binary=:all:", "pipenv"]);
     expect(pipenvCalls[0]?.args).toEqual(["install"]);
     // pipenv runs pip itself, which reads the switch from the environment
     expect(pipenvCalls[0]?.env?.PIP_ONLY_BINARY).toBe(":all:");
     expect(result.packageManager).toBe("pipenv");
     expect(result.dependenciesInstalled).toBe(true);
+  });
+
+  it("runs the install itself in the sandbox, with a scrubbed environment, when asked to", async () => {
+    filesPresent("requirements.txt");
+    const hostCalls: SpawnArg[] = [];
+    routeSpawn({
+      available: ["pip"],
+      handlers: {
+        pip: (call) => {
+          hostCalls.push(call);
+          return spawnResult();
+        },
+      },
+    });
+    runSandboxedMock.mockResolvedValue({ output: "installed", exitCode: 0, timedOut: false });
+
+    const result = await runPython({ ...options, installIn: "sandbox" });
+
+    expect(hostCalls).toHaveLength(0);
+    expect(runSandboxedMock).toHaveBeenCalledTimes(1);
+    const call = runSandboxedMock.mock.calls[0]?.[0];
+    expect(call.command).toBe("'pip' 'install' '-r' 'requirements.txt' '--only-binary=:all:'");
+    expect(call.env.PIP_ONLY_BINARY).toBe(":all:");
+    expect(call.cwd).toBe(process.cwd());
+    expect(result.dependenciesInstalled).toBe(true);
+  });
+
+  it("reports a sandboxed install that failed, with its output", async () => {
+    filesPresent("requirements.txt");
+    routeSpawn({ available: ["pip"] });
+    runSandboxedMock.mockResolvedValue({ output: "boom", exitCode: 2, timedOut: false });
+    const result = await runPython({ ...options, installIn: "sandbox" });
+    expect(result.dependenciesInstalled).toBe(false);
+    expect(result.issues).toEqual(["boom"]);
+  });
+
+  it("gives the which probe and the tool installer explicit bounds", async () => {
+    filesPresent("Pipfile");
+    const calls: SpawnArg[] = [];
+    spawnMock.mockImplementation(async (call) => {
+      calls.push(call);
+      return spawnResult({ exitCode: call.cmd === "which" ? 1 : 0 });
+    });
+
+    await runPython(options);
+
+    const probe = calls.find((c) => c.cmd === "which");
+    const toolInstall = calls.find((c) => c.cmd === "pip");
+    expect(probe?.timeout).toBe(30_000);
+    expect(probe?.activityTimeout).toBe(0);
+    expect(toolInstall?.timeout).toBe(15 * 60_000);
+    expect(toolInstall?.activityTimeout).toBe(0);
   });
 
   it("does not attempt to install pip itself when missing", async () => {
@@ -366,5 +427,97 @@ describe("installPythonDependencies.run", () => {
     const result = await runPython(sourceBuildOptions);
 
     expect(result.issues).toEqual(["pip exited with code 3"]);
+  });
+});
+
+describe("provisioning pipenv and poetry", () => {
+  const provisionDir = "/tmp/run";
+
+  it.each([
+    ["Pipfile", "pipenv"],
+    ["poetry.lock", "poetry"],
+  ])("runs pip for %s from outside the repository with no pip config", async (file, tool) => {
+    filesPresent(file);
+    const pipCalls: SpawnArg[] = [];
+    routeSpawn({
+      available: [],
+      handlers: {
+        pip: (call) => {
+          pipCalls.push(call);
+          return spawnResult();
+        },
+        [tool]: () => spawnResult(),
+      },
+    });
+
+    await runPython(options);
+
+    expect(pipCalls).toHaveLength(1);
+    const call = pipCalls[0];
+    // the directory above the shim dir: the run's temp directory, never the repository
+    expect(call?.cwd).toBe(provisionDir);
+    expect(call?.cwd).not.toBe(process.cwd());
+    // wheels only, on the command line, and no pip config of any kind
+    expect(call?.args).toEqual(["install", "--isolated", "--only-binary=:all:", tool]);
+    expect(call?.env?.PIP_CONFIG_FILE).toBe("/dev/null");
+    expect(call?.env?.PIP_ISOLATED).toBe("1");
+    expect(call?.env?.PIP_ONLY_BINARY).toBe(":all:");
+    // nothing else of the runner's environment (tokens, PYTHONPATH, PIP_INDEX_URL) is passed
+    expect(Object.keys(call?.env ?? {}).sort()).toEqual(
+      [
+        "HOME",
+        "PATH",
+        "PIP_CONFIG_FILE",
+        "PIP_ISOLATED",
+        "PIP_ONLY_BINARY",
+        "POETRY_INSTALLER_ONLY_BINARY",
+      ].sort(),
+    );
+    // bounded like every other install command
+    expect(call?.timeout).toBeGreaterThan(0);
+  });
+
+  it("probes for the tool from outside the repository too", async () => {
+    filesPresent("Pipfile");
+    routeSpawn({ available: ["pipenv"], handlers: { pipenv: () => spawnResult() } });
+
+    await runPython(options);
+
+    const probes = spawnMock.mock.calls.filter(([call]) => call.args[0] === "pipenv");
+    expect(probes[0]?.[0].cwd).toBe(provisionDir);
+  });
+});
+
+describe("a tree that became untrusted after the plan", () => {
+  it("does not start the tool install", async () => {
+    filesPresent("Pipfile");
+    routeSpawn({ available: [], handlers: { pip: () => spawnResult() } });
+    markTreeUntrusted("pull request #2 comes from a fork");
+    try {
+      await expect(runPython(options)).rejects.toThrow(InstallNotRunError);
+      // only the availability probes ran: no `pip install pipenv`
+      expect(spawnMock.mock.calls.every(([call]) => call.cmd === "which")).toBe(true);
+    } finally {
+      resetTreeTrust();
+    }
+  });
+
+  it("does not start the tool install when the tree turns untrusted between probe and install", async () => {
+    filesPresent("Pipfile");
+    routeSpawn({ available: [], handlers: { pip: () => spawnResult() } });
+    const baseline = spawnMock.getMockImplementation();
+    spawnMock.mockImplementation(async (call) => {
+      const result = await baseline?.(call);
+      if (call.cmd === "which" && call.args[0] === "pipenv") {
+        markTreeUntrusted("pull request #2 comes from a fork");
+      }
+      return result as Awaited<ReturnType<typeof spawn>>;
+    });
+    try {
+      await expect(runPython(options)).rejects.toThrow(InstallNotRunError);
+      expect(spawnMock.mock.calls.some(([call]) => call.cmd === "pip")).toBe(false);
+    } finally {
+      resetTreeTrust();
+    }
   });
 });

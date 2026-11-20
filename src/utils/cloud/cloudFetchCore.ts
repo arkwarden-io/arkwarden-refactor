@@ -87,6 +87,9 @@ export type CloudFetchOptions = {
   headers?: Record<string, string> | undefined;
   body?: string | undefined;
   signal?: AbortSignal | undefined;
+  /** how a redirect is handled; fetch's default (`follow`) when omitted. A request that
+   *  carries a credential nobody should forward passes `manual`, so a redirect is an answer, never a hop. */
+  redirect?: RequestInit["redirect"] | undefined;
 };
 
 /**
@@ -131,6 +134,7 @@ export async function cloudFetch(options: CloudFetchOptions): Promise<Response> 
     signal: options.signal ?? AbortSignal.timeout(DEFAULT_CLOUD_TIMEOUT_MS),
   };
   if (options.body) init.body = options.body;
+  if (options.redirect) init.redirect = options.redirect;
 
   return fetch(url.toString(), init);
 }

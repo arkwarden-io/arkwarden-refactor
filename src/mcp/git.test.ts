@@ -964,6 +964,9 @@ describe("git tool huge-output spill", () => {
 
 describe("push_branch tool", () => {
   const REMOTE_URL = "https://github.com/o/r.git";
+  /** the one-time resolution of the commit push_branch gates and pushes */
+  const tipOf = (branch: string) => `git rev-parse --verify refs/heads/${branch}^{commit}`;
+  const TIP_FEATURE = tipOf("feature");
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -975,7 +978,7 @@ describe("push_branch tool", () => {
     dispatch({
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
-      "git rev-parse HEAD": "abc1234",
+      [TIP_FEATURE]: "abc1234",
       ...extra,
     });
   }
@@ -1057,7 +1060,7 @@ describe("push_branch tool", () => {
   });
 
   it("fails fast when pushUrl was never set by setupGit", async () => {
-    dispatch({ "git status --porcelain": "" });
+    dispatch({ "git status --porcelain": "", [TIP_FEATURE]: "abc1234" });
     const t = PushBranchTool(featureCtx({ pushUrl: undefined }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBe(true);
@@ -1068,6 +1071,7 @@ describe("push_branch tool", () => {
     dispatch({
       "git status --porcelain": "",
       "git remote get-url --push origin": "https://github.com/evil/r.git",
+      [TIP_FEATURE]: "abc1234",
     });
     const t = PushBranchTool(featureCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
@@ -1082,7 +1086,7 @@ describe("push_branch tool", () => {
       "git config branch.feature.pushRemote": "upstream",
       "git config branch.feature.merge": "refs/heads/topic",
       "git remote get-url --push upstream": REMOTE_URL,
-      "git rev-parse HEAD": "abc1234",
+      [TIP_FEATURE]: "abc1234",
     });
     const t = PushBranchTool(makeCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
@@ -1090,7 +1094,7 @@ describe("push_branch tool", () => {
     // local and remote branch names differ -> refspec form
     expect(mocks.$git).toHaveBeenCalledWith(
       "push",
-      ["-u", "upstream", "refs/heads/feature:refs/heads/topic"],
+      ["upstream", "abc1234:refs/heads/topic"],
       { token: "test-token", disableHooks: true },
     );
     expect(textOf(result)).toContain("successfully pushed feature to upstream/topic");
@@ -1103,14 +1107,14 @@ describe("push_branch tool", () => {
         throw new Error("Command failed with exit code 1");
       },
       "git remote get-url --push origin": REMOTE_URL,
-      "git rev-parse HEAD": "abc1234",
+      [TIP_FEATURE]: "abc1234",
     });
     const t = PushBranchTool(makeCtx());
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
     expect(mocks.$git).toHaveBeenCalledWith(
       "push",
-      ["-u", "origin", "refs/heads/feature:refs/heads/feature"],
+      ["origin", "abc1234:refs/heads/feature"],
       { token: "test-token", disableHooks: true },
     );
   });
@@ -1119,6 +1123,7 @@ describe("push_branch tool", () => {
     dispatch({
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
+      [tipOf("pr-7")]: "abc1234",
     });
     const t = PushBranchTool(
       makeCtx({
@@ -1141,7 +1146,7 @@ describe("push_branch tool", () => {
     dispatch({
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
-      "git rev-parse HEAD": "abc1234",
+      [tipOf("pr-7")]: "abc1234",
     });
     const t = PushBranchTool(
       makeCtx({
@@ -1157,7 +1162,7 @@ describe("push_branch tool", () => {
     expect(result.isError).toBeUndefined();
     expect(mocks.$git).toHaveBeenCalledWith(
       "push",
-      ["-u", "origin", "refs/heads/pr-7:refs/heads/their-branch"],
+      ["origin", "abc1234:refs/heads/their-branch"],
       { token: "test-token", disableHooks: true },
     );
   });
@@ -1166,6 +1171,7 @@ describe("push_branch tool", () => {
     dispatch({
       "git status --porcelain": "",
       "git remote get-url --push origin": REMOTE_URL,
+      [TIP_FEATURE]: "abc1234",
     });
     const t = PushBranchTool(
       makeCtx({
@@ -1189,14 +1195,14 @@ describe("push_branch tool", () => {
         throw new Error("Command failed with exit code 1");
       },
       "git remote get-url --push origin": REMOTE_URL,
-      "git rev-parse HEAD": "abc1234",
+      [TIP_FEATURE]: "abc1234",
     });
     const t = PushBranchTool(makeCtx({ pushUrl: "https://github.com/fork/r.git" }));
     const result = await runTool(t, { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
     expect(mocks.$git).toHaveBeenCalledWith(
       "push",
-      ["-u", "origin", "refs/heads/feature:refs/heads/feature"],
+      ["origin", "abc1234:refs/heads/feature"],
       { token: "test-token", disableHooks: true },
     );
   });
@@ -1205,7 +1211,7 @@ describe("push_branch tool", () => {
     dispatch({
       "git status --porcelain": "",
       "git remote get-url --push pr-9": "https://github.com/fork/r.git",
-      "git rev-parse HEAD": "abc1234",
+      [tipOf("pr-9")]: "abc1234",
     });
     const t = PushBranchTool(
       makeCtx({
@@ -1219,7 +1225,7 @@ describe("push_branch tool", () => {
     expect(result.isError).toBeUndefined();
     expect(mocks.$git).toHaveBeenCalledWith(
       "push",
-      ["-u", "pr-9", "refs/heads/pr-9:refs/heads/main"],
+      ["pr-9", "abc1234:refs/heads/main"],
       { token: "test-token", disableHooks: true },
     );
   });
@@ -1231,7 +1237,7 @@ describe("push_branch tool", () => {
     expect(result.isError).toBeUndefined();
     expect(mocks.$git).toHaveBeenCalledWith(
       "push",
-      ["--force", "-u", "origin", "refs/heads/feature:refs/heads/feature"],
+      ["--force", "origin", "abc1234:refs/heads/feature"],
       { token: "test-token", disableHooks: true },
     );
   });
@@ -1266,6 +1272,71 @@ describe("push_branch tool", () => {
     const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
     expect(result.isError).toBeUndefined();
     expect(ctx.toolState.pushedHeads?.get("feature")).toBe("abc1234");
+  });
+
+  it("pushes and records the commit it resolved before the gates, not a later HEAD", async () => {
+    // HEAD would answer "def5678" from now on, but the push never asks again
+    happyDispatch({ "git rev-parse --abbrev-ref HEAD": "feature", "git rev-parse HEAD": "def5678" });
+    const ctx = featureCtx({ selectedMode: "Refactor" });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.$git).toHaveBeenCalledWith("push", ["origin", "abc1234:refs/heads/feature"], {
+      token: "test-token",
+      disableHooks: true,
+    });
+    expect(ctx.toolState.pushedHeads?.get("feature")).toBe("abc1234");
+  });
+
+  it("refuses to push when the branch moved while the gates ran", async () => {
+    happyDispatch({
+      "git rev-parse --abbrev-ref HEAD": "feature",
+      [TIP_FEATURE]: ["abc1234", "def5678"],
+    });
+    const ctx = featureCtx({ selectedMode: "Refactor" });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("'feature' moved from abc1234 to def5678 while the checks ran");
+    expect(mocks.$git).not.toHaveBeenCalled();
+    expect(ctx.toolState.pushedHeads?.has("feature")).toBeFalsy();
+  });
+
+  it("refuses to push when the branch moved while the prepush hook ran", async () => {
+    dispatch({
+      "git status --porcelain": ["", ""],
+      "git remote get-url --push origin": REMOTE_URL,
+      [TIP_FEATURE]: ["abc1234", "abc1234", "def5678"],
+    });
+    mocks.executeLifecycleHook.mockResolvedValue({});
+    const ctx = featureCtx({ prepushScript: "make check" });
+    const result = await runTool(PushBranchTool(ctx), { branchName: "feature", force: false });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("while the prepush hook ran");
+    expect(mocks.$git).not.toHaveBeenCalled();
+  });
+
+  it("sets the upstream explicitly, because a sha refspec does not", async () => {
+    happyDispatch({ "git branch --set-upstream-to=origin/feature feature": "" });
+    const result = await runTool(PushBranchTool(featureCtx()), {
+      branchName: "feature",
+      force: false,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(mocks.$).toHaveBeenCalledWith(
+      "git",
+      ["branch", "--set-upstream-to=origin/feature", "feature"],
+      expect.anything(),
+    );
+  });
+
+  it("still reports the push when setting the upstream fails", async () => {
+    // happyDispatch has no entry for set-upstream-to, so that call throws
+    happyDispatch();
+    const result = await runTool(PushBranchTool(featureCtx()), {
+      branchName: "feature",
+      force: false,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(textOf(result)).toContain("successfully pushed feature to origin/feature");
   });
 
   it("in a write mode, calls a rejected push to a branch it never pushed ANOTHER change's — never integrate it", async () => {
@@ -1342,7 +1413,7 @@ describe("push_branch tool", () => {
       dispatch({
         "git status --porcelain": ["", ""],
         "git remote get-url --push origin": REMOTE_URL,
-        "git rev-parse HEAD": "abc1234",
+        [TIP_FEATURE]: "abc1234",
       });
       mocks.executeLifecycleHook.mockResolvedValue({});
       const t = PushBranchTool(featureCtx({ prepushScript: "make check" }));
@@ -1413,6 +1484,7 @@ describe("push_branch tool", () => {
       dispatch({
         "git status --porcelain": ["", " M generated.ts"],
         "git remote get-url --push origin": REMOTE_URL,
+        [TIP_FEATURE]: "abc1234",
       });
       mocks.executeLifecycleHook.mockResolvedValue({});
       const t = PushBranchTool(featureCtx({ prepushScript: "make check" }));
@@ -1726,6 +1798,11 @@ describe("git tool command-line form keeps the subcommand and flag blocks", () =
       expect(find("commit", "-F", "x")).toBe("-F");
       expect(find("commit", "-at/etc/passwd")).toBe("-at/etc/passwd");
       expect(find("tag", "-aF", "msg")).toBe("-aF");
+      // `-s` signs and takes no value: `-sF<path>` is `-s -F<path>`, and `-sm` leaves `-m` a message
+      expect(find("tag", "-sF/etc/passwd", "v1")).toBe("-sF/etc/passwd");
+      expect(find("tag", "-asF/etc/passwd", "v1")).toBe("-asF/etc/passwd");
+      expect(find("tag", "-smFoo", "v1")).toBeUndefined();
+      expect(find("tag", "-uKEY", "v1")).toBeUndefined();
       expect(find("merge", "-F", "msg")).toBe("-F");
       expect(find("merge", "-nF/etc/passwd", "branch")).toBeDefined();
     });

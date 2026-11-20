@@ -18,11 +18,11 @@
  * Fails closed: anything that cannot be checked — a LEFT-side anchor, an
  * overlapping range, a missing file, a scan error — is unproven, never proven.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { checkOutDetached, relativeToPrefix, scanPrefix } from "#app/mcp/terraform/gitScope";
 import { repoFileReader } from "#app/mcp/terraform/lineage";
 import { computeScanDelta, type DeltaFinding } from "#app/mcp/terraform/scanDelta";
-import { run } from "#app/mcp/terraform/subprocess";
 import { bareRuleOf, type Concern } from "#app/mcp/terraform/types";
 import { log } from "#app/utils/cli";
 
@@ -65,7 +65,7 @@ export async function proveSuggestions(
   deps: ProverDeps,
 ): Promise<SuggestionProof[]> {
   const out = new Map<number, SuggestionProof>();
-  const prefix = run("git", ["rev-parse", "--show-prefix"], input.repoCwd).stdout.trim();
+  const prefix = scanPrefix(input.repoCwd);
   const ready: SuggestionCandidate[] = [];
   for (const c of input.candidates) {
     const problem = unprovable(c, input.candidates, prefix);
@@ -74,10 +74,13 @@ export async function proveSuggestions(
   }
   if (ready.length === 0) return input.candidates.map((c) => out.get(c.index) as SuggestionProof);
 
-  const parent = mkdtempSync(join(input.tmpdir, "suggestion-proof-"));
-  const worktree = join(parent, "wt");
-  if (run("git", ["worktree", "add", "--detach", worktree, "HEAD"], input.repoCwd).status !== 0) {
-    rmSync(parent, { recursive: true, force: true });
+  const scratch = checkOutDetached({
+    cwd: input.repoCwd,
+    ref: "HEAD",
+    tmp: input.tmpdir,
+    label: "suggestion-proof",
+  });
+  if (!scratch) {
     for (const c of ready) {
       out.set(c.index, {
         index: c.index,
@@ -87,10 +90,11 @@ export async function proveSuggestions(
     }
     return input.candidates.map((c) => out.get(c.index) as SuggestionProof);
   }
-  const scanCwd = prefix ? join(worktree, prefix) : worktree;
+  const worktree = scratch.root;
+  const scanCwd = scratch.cwd;
   // a suggestion can change findings only in the roots its file reaches, so
   // both sides of each comparison scan those
-  const files = [...new Set(ready.map((c) => c.path.slice(prefix.length)))];
+  const files = [...new Set(ready.map((c) => relativeToPrefix(c.path, prefix) ?? c.path))];
   try {
     const before = await deps.scan(scanCwd, files);
     // review paths are repo-relative; concern paths are relative to the scan dir
@@ -137,8 +141,7 @@ export async function proveSuggestions(
       }
     }
   } finally {
-    run("git", ["worktree", "remove", "--force", worktree], input.repoCwd);
-    rmSync(parent, { recursive: true, force: true });
+    scratch.close();
   }
   return input.candidates.map((c) => out.get(c.index) as SuggestionProof);
 }
@@ -148,7 +151,9 @@ function unprovable(
   all: SuggestionCandidate[],
   prefix: string,
 ): string | null {
-  if (!c.path.startsWith(prefix)) return "its file lies outside the scanned directory.";
+  if (relativeToPrefix(c.path, prefix) === null) {
+    return "its file lies outside the scanned directory.";
+  }
   if (c.side !== "RIGHT")
     return "it anchors on the old side of the diff, so there is nothing to apply it to.";
   if (c.startLine > c.line || c.startLine < 1) return "its line range is invalid.";
@@ -209,7 +214,7 @@ function snapshot(
 ): Map<string, string> {
   const m = new Map<string, string>();
   for (const c of cs) {
-    const rel = c.path.slice(prefix.length);
+    const rel = relativeToPrefix(c.path, prefix) ?? c.path;
     if (!m.has(rel)) m.set(rel, readFileSync(join(worktree, c.path), "utf-8"));
   }
   return m;

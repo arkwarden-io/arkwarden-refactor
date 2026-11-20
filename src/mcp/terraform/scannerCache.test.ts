@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { runScannersMock } = vi.hoisted(() => ({ runScannersMock: vi.fn(async () => []) }));
@@ -61,6 +61,34 @@ describe("treeHash — the cache's self-invalidation property", () => {
     writeFileSync(join(d, name), after);
     expect(treeHash(d, "sig")).not.toBe(key);
   });
+
+  // a multi-language scan reads the other frameworks' files too, and the key held
+  // Terraform only: an edit to a manifest or a Dockerfile was served the scan before it.
+  it.each([
+    ["kubernetes", "deploy/app.yaml", "kind: Pod\n", "kind: Deployment\n"],
+    ["cloudformation", "stack.json", '{"Resources": {}}\n', '{"Resources": {"B": {}}}\n'],
+    ["bicep", "infra/main.bicep", "param a string\n", "param b string\n"],
+    ["dockerfile", "svc/Dockerfile", "FROM alpine\n", "FROM alpine\nUSER root\n"],
+  ])(
+    "treats a %s file as part of the tree only when that framework is enabled",
+    async (fw, name, before, after) => {
+      runScannersMock.mockClear();
+      const d = tmp();
+      writeFileSync(join(d, "main.tf"), "x = 1\n");
+      mkdirSync(join(d, dirname(name)), { recursive: true });
+      writeFileSync(join(d, name), before);
+      const terraformOnly = { checkovFrameworks: ["terraform", "terraform_json"] };
+      const withFramework = { checkovFrameworks: ["terraform", "terraform_json", fw] };
+      await runScannersCached(d, terraformOnly);
+      await runScannersCached(d, withFramework);
+      expect(runScannersMock).toHaveBeenCalledTimes(2);
+      writeFileSync(join(d, name), after);
+      await runScannersCached(d, terraformOnly); // the edit is outside what it scans: a hit
+      expect(runScannersMock).toHaveBeenCalledTimes(2);
+      await runScannersCached(d, withFramework); // the edit is inside what it scans: a miss
+      expect(runScannersMock).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it("changes when the toolchain signature changes (different selected tools)", () => {
     const d = tmp();

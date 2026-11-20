@@ -32,6 +32,7 @@ import {
   type SourceTree,
 } from "#app/mcp/terraform/tree";
 import type { Concern, CoverageGap, ScannerOutcome } from "#app/mcp/terraform/types";
+import type { TreeSnapshot } from "#app/mcp/treeSnapshot";
 
 export interface NativeScanOptions {
   /** how many times a string must repeat in one directory before
@@ -55,6 +56,9 @@ export interface NativeScanOptions {
    * how a partial estate comes to be reported as a whole one.
    */
   tree?: SourceTree | undefined;
+  /** the scan's snapshot of the checkout, so the tree is read once per scan
+   *  rather than once by every reader. Omit it and the files are read here. */
+  snap?: TreeSnapshot | undefined;
 }
 
 /**
@@ -68,16 +72,16 @@ export interface NativeScanOptions {
  * it finished.
  */
 export function scanNative(cwd: string, opts: NativeScanOptions = {}): ScannerOutcome {
-  const tree = opts.tree ?? readTfTree(cwd);
+  const tree = opts.tree ?? readTfTree(cwd, undefined, opts.snap);
   // Read lazily-ish: only the dialect scanner wants `.tofu`, but it is one
   // bounded walk over a suffix most repos do not use at all, and threading it
   // through the context keeps the scanners uniform. Likewise the var-files, only
   // for the hardcoded-secret rule: a value kept out of the `.tf` source is most
   // often committed there instead.
   const sideTrees = {
-    ".tofu": readTofuTree(cwd),
-    ".tfvars": readTfvarsTree(cwd),
-    ".tfvars.json": readTfvarsJsonTree(cwd),
+    ".tofu": readTofuTree(cwd, undefined, opts.snap),
+    ".tfvars": readTfvarsTree(cwd, undefined, opts.snap),
+    ".tfvars.json": readTfvarsJsonTree(cwd, undefined, opts.snap),
   };
   const ctx: RuleContext = createRuleContext({
     cwd,

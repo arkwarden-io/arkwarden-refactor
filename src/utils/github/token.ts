@@ -6,6 +6,7 @@ import { Octokit } from "@octokit/rest";
 import type { PushPermission } from "#app/external";
 import { log } from "#app/utils/cli";
 import { stashKeylessOidcCreds } from "#app/utils/cloud/keylessOidc";
+import { runTokenClaimRedeemed } from "#app/utils/cloud/runTokenClaim";
 import { acquireNewToken, type OidcCreds, readOidcCreds } from "#app/utils/github/github";
 import { isGitHubActions } from "#app/utils/globals";
 
@@ -119,22 +120,23 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     };
   }
 
-  // No OIDC identity in this job, and the workflow has said why: it passed a Cloud
-  // run token in as `api_token`, which is the split-job form (a separate identity
-  // job holds `id-token: write`, so this job, the one that runs the model, has none
-  // and cannot mint an installation token). The run then acts as the workflow's own
-  // GITHUB_TOKEN, whose reach is what the workflow's `permissions:` grant.
+  // No OIDC identity in this job, and the workflow has said why: it passed the
+  // `claim:<id>` the identity job returned as `api_token`, which this process redeemed
+  // for its run token. That is the split-job form (a separate identity job holds
+  // `id-token: write`, so this job, the one that runs the model, has none and cannot
+  // mint an installation token). The run then acts as the workflow's own GITHUB_TOKEN,
+  // whose reach is what the workflow's `permissions:` grant.
   //
-  // Only that explicit opt-in takes this path. A job that simply forgot
-  // `id-token: write` still fails below with the instructions to add it, rather than
-  // quietly running on a token nobody chose for the agent.
+  // Only a redeemed claim takes this path. An org token in `api_token`, or a job that
+  // simply forgot `id-token: write`, still fails below with the instructions to add
+  // it, rather than quietly running on a token nobody chose for the agent.
   //
   // The job token cannot be narrowed, and the git credential is one the agent can
   // reach, so `push: disabled` is refused here instead of honoured: handing a token
   // that may carry `contents: write` to a run that was told it cannot push would
   // make the setting a lie. Such a run supplies a read-only `GH_TOKEN` (handled above)
   // or keeps `id-token` in the job.
-  if (isGitHubActions && !readOidcCreds() && core.getInput("api_token")) {
+  if (isGitHubActions && !readOidcCreds() && runTokenClaimRedeemed()) {
     const jobToken = jobTokenIfAny();
     if (jobToken) {
       if (params.push === "disabled") {

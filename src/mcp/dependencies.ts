@@ -1,8 +1,12 @@
 import { type } from "arktype";
 import type { ToolContext } from "#app/mcp/server";
 import { execute, tool } from "#app/mcp/shared";
+import { getSandboxMethod } from "#app/mcp/shell";
+import { untrustedTreeReason } from "#app/mcp/terraform/treeTrust";
 import type { PrepOptions, PrepResult } from "#app/prep/index";
 import { runPrepPhase } from "#app/prep/index";
+import { planInstall, skippedInstall } from "#app/prep/installPlan";
+import { log } from "#app/utils/cli";
 import { packageManagerBinDir } from "#app/utils/setup/packageManager";
 
 // empty schema for tools with no parameters
@@ -77,9 +81,33 @@ export function startInstallation(ctx: ToolContext): void {
     return;
   }
 
-  // SECURITY: when shell is disabled, suppress lifecycle scripts to prevent
+  // SECURITY: an install is code the repository chooses, so it never runs on an untrusted
+  // tree, and otherwise runs in the engine's sandbox (see prep/installPlan.ts). Manifests are
+  // not read to decide: the switches below are a second layer. This is the decision at planning
+  // time only: `checkout_pr` can mark the tree untrusted while the install runs, so every
+  // command re-checks it as it starts (`prep/runInstall.ts`, `prep/treeGuard.ts`) and the
+  // prep phase reports the rest as "not run"; `checkoutPrBranch` waits for the one running
+  // (`dependencySettle.ts`) before it checks out fork code.
+  const plan = planInstall({
+    untrustedReason: untrustedTreeReason(),
+    sandbox: getSandboxMethod(),
+    ci: process.env.CI === "true",
+    shell: ctx.payload.shell,
+  });
+  if (plan.mode === "skip") {
+    log.info(`» dependency installation not run: ${plan.reason}`);
+    ctx.toolState.dependencyInstallation = {
+      status: "failed",
+      promise: Promise.resolve([skippedInstall(plan.reason)]),
+      results: [skippedInstall(plan.reason)],
+    };
+    return;
+  }
+
+  // when shell is disabled, suppress lifecycle scripts to prevent
   // agents from using package.json scripts as a backdoor for code execution
   const prepOptions: PrepOptions = {
+    installIn: plan.mode,
     ignoreScripts: ctx.payload.shell === "disabled",
     // SECURITY: prep spawns outside the sandbox, so lifecycle scripts only run
     // there when the shell is fully enabled; otherwise the agent can run them in

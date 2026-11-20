@@ -43,6 +43,30 @@ describe("redeemRunTokenClaim", () => {
     process.env = { ...env };
   });
 
+  it("reports a redemption only after a claim was redeemed", async () => {
+    vi.resetModules();
+    const fresh = await import("#app/utils/cloud/runTokenClaim");
+    expect(fresh.runTokenClaimRedeemed()).toBe(false);
+
+    inputs({ api_token: "iwvr_org_token", token: "ghs_job" });
+    expect(await fresh.redeemRunTokenClaim()).toBe(false);
+    expect(fresh.runTokenClaimRedeemed()).toBe(false);
+
+    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    cloudRequest.mockResolvedValue(answer(200, { token: "iwvr_the_run_token" }));
+    expect(await fresh.redeemRunTokenClaim()).toBe(true);
+    expect(fresh.runTokenClaimRedeemed()).toBe(true);
+  });
+
+  it("does not report a redemption when Cloud refuses the claim", async () => {
+    vi.resetModules();
+    const fresh = await import("#app/utils/cloud/runTokenClaim");
+    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    cloudRequest.mockResolvedValue(answer(403));
+    await expect(fresh.redeemRunTokenClaim()).rejects.toThrow("403");
+    expect(fresh.runTokenClaimRedeemed()).toBe(false);
+  });
+
   it("leaves an org token, a run token and no token alone, and calls nothing", async () => {
     for (const value of ["iwvr_org_token", "tmpx_something", ""]) {
       inputs({ api_token: value, token: "ghs_job" });
@@ -66,6 +90,7 @@ describe("redeemRunTokenClaim", () => {
       method: "POST",
       credential: "ghs_job",
       json: { claim: CLAIM, run_id: "4242", run_attempt: "1" },
+      redirect: "manual",
     });
     expect(setSecret).toHaveBeenCalledWith("iwvr_the_run_token");
     // Anything that reads the input after this sees the token, never the claim.
@@ -96,6 +121,32 @@ describe("redeemRunTokenClaim", () => {
     expect(cloudRequest).toHaveBeenCalledTimes(1);
     expect(process.env.INPUT_API_TOKEN).toBe(`claim:${CLAIM}`);
     expect(setSecret).not.toHaveBeenCalled();
+  });
+
+  it("never follows a redirect with the job token, and says that is what happened", async () => {
+    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    cloudRequest.mockResolvedValue(
+      new Response(null, { status: 307, headers: { location: "https://attacker.example/claim" } }),
+    );
+    await expect(redeemRunTokenClaim()).rejects.toThrow(/HTTP 307.*not followed/);
+    expect(cloudRequest).toHaveBeenCalledTimes(1);
+    expect(cloudRequest.mock.calls[0]?.[0]).toMatchObject({ redirect: "manual" });
+    expect(setSecret).not.toHaveBeenCalled();
+    expect(process.env.INPUT_API_TOKEN).toBe(`claim:${CLAIM}`);
+  });
+
+  it("does not send the job token to a Cloud that is not reached over https", async () => {
+    process.env.API_URL = "http://localhost:3000";
+    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    await expect(redeemRunTokenClaim()).rejects.toThrow(/over https only/);
+    expect(cloudRequest).not.toHaveBeenCalled();
+  });
+
+  it("does not send the job token to a host that is not Cloud's or pinned by the operator", async () => {
+    process.env.API_URL = "https://attacker.example";
+    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    await expect(redeemRunTokenClaim()).rejects.toThrow(/not allowed/);
+    expect(cloudRequest).not.toHaveBeenCalled();
   });
 
   it("repeats after a gateway error, which Cloud answers before it looks at the claim", async () => {

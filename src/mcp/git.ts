@@ -473,6 +473,23 @@ export function PushBranchTool(ctx: GitToolContext) {
         );
       }
 
+      // resolve the commit to push ONCE, before the gates. Tool calls have no
+      // mutex and subagents share the tree, so a parallel `reset --hard` or
+      // `merge` could move the branch between the gates and the push: the push
+      // below sends exactly this commit, and `assertTipUnmoved` refuses to go on
+      // when the branch is no longer on it.
+      const resolveTip = () =>
+        $("git", ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], { log: false }).trim();
+      const gatedSha = resolveTip();
+      const assertTipUnmoved = (stage: string) => {
+        const now = resolveTip();
+        if (now !== gatedSha) {
+          throw new Error(
+            `push blocked: '${branch}' moved from ${gatedSha.slice(0, 12)} to ${now.slice(0, 12)} ${stage}. The checks above judged ${gatedSha.slice(0, 12)}, so nothing was pushed. Check the branch is where you expect, then call push_branch again.`,
+          );
+        }
+      };
+
       // ONE `git diff` for the whole gate sequence. Each gate below derives its
       // evidence from the same changed-file list and used to ask git for it
       // itself; nothing here commits, so they can share one answer. The scope
@@ -542,6 +559,7 @@ export function PushBranchTool(ctx: GitToolContext) {
         // reference a variable/secret store, never paste the value).
         assertNoSecretsInDiff(ctx);
       });
+      assertTipUnmoved("while the checks ran");
 
       // validate push destination matches expected URL
       const pushDest = validatePushDestination(ctx, branch);
@@ -601,12 +619,15 @@ export function PushBranchTool(ctx: GitToolContext) {
       // SECURITY: always push the fully-qualified refspec. A bare name is a
       // revision git resolves by its own rules, so "heads/main" (or a tag
       // named like a branch) would reach a ref the checks above never compared.
-      // With refs/heads/ on both sides, only the local branch of that exact
-      // name can be pushed, and only to a branch of the name that was checked.
-      const refspec = `refs/heads/${branch}:refs/heads/${pushDest.remoteBranch}`;
+      // The source is the commit the gates judged, not the branch name: a
+      // branch that moves during the prepush hook or the retry window cannot
+      // change what is sent. The destination is fully qualified, so it only
+      // reaches a branch of the name that was checked. A sha source sets no
+      // upstream even with `-u`, so tracking is set explicitly after the push.
+      const refspec = `${gatedSha}:refs/heads/${pushDest.remoteBranch}`;
       const pushArgs = force
-        ? ["--force", "-u", pushDest.remoteName, refspec]
-        : ["-u", pushDest.remoteName, refspec];
+        ? ["--force", pushDest.remoteName, refspec]
+        : [pushDest.remoteName, refspec];
 
       const prepushSkipped = ctx.toolState.prepushFailureCount > 0;
       if (prepushSkipped) {
@@ -636,6 +657,7 @@ export function PushBranchTool(ctx: GitToolContext) {
               `git status:\n${postHookStatus}`,
           );
         }
+        assertTipUnmoved("while the prepush hook ran");
       }
 
       log.debug(`pushing ${branch} to ${pushDest.remoteName}/${pushDest.remoteBranch}`);
@@ -690,7 +712,19 @@ export function PushBranchTool(ctx: GitToolContext) {
         throw err;
       }
 
-      const pushedSha = $("git", ["rev-parse", "HEAD"], { log: false }).trim();
+      // best-effort: the push is done, and tracking is only for `git status`.
+      try {
+        $(
+          "git",
+          ["branch", `--set-upstream-to=${pushDest.remoteName}/${pushDest.remoteBranch}`, branch],
+          { log: false },
+        );
+      } catch (err) {
+        log.debug(`could not set upstream for ${branch}: ${errorMessage(err)}`);
+      }
+
+      // record the commit that was pushed, not whatever HEAD is by now
+      const pushedSha = gatedSha;
       ctx.toolState.pushedHeads ??= new Map();
       ctx.toolState.pushedHeads.set(pushDest.remoteBranch, pushedSha);
       log.info(
@@ -1031,7 +1065,8 @@ const TEXT_VALUED_OPTIONS = new Set([
 /** single-dash letters that take a value, per subcommand: the rest of the argument is that value. */
 const SHORT_VALUE_LETTERS: Record<string, ReadonlySet<string>> = {
   commit: new Set(["m", "C", "c", "F", "t", "u", "S"]),
-  tag: new Set(["m", "F", "u", "n", "s"]),
+  // `-s` is the sign flag and takes no value, so `-sF<path>` is `-s -F<path>`
+  tag: new Set(["m", "F", "u", "n"]),
   merge: new Set(["m", "F", "X", "s", "S"]),
   grep: new Set(["e", "f", "A", "B", "C", "m"]),
 };

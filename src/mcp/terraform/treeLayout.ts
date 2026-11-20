@@ -17,9 +17,10 @@
  * `var_files` names its root explicitly.
  */
 import { join, posix } from "node:path";
-import { parseModuleBlocks, readTextCapped, walkFilesBySuffix } from "#app/mcp/modules";
+import { parseModuleBlocks } from "#app/mcp/modules";
 import { skipNonCode } from "#app/mcp/terraform/hcl";
 import { resolveRoots } from "#app/mcp/terraform/paths";
+import { TreeSnapshot } from "#app/mcp/treeSnapshot";
 
 /** The variable files Terraform loads by itself in a root module, in its order. */
 const AUTO_TFVARS = /^(?:terraform\.tfvars|.+\.auto\.tfvars)(?:\.json)?$/;
@@ -68,9 +69,9 @@ function joinRel(dir: string, rel: string): string | null {
   return joined.replace(/^\.\//, "").replace(/\/$/, "");
 }
 
-function read(cwd: string, rel: string): string {
+function read(snap: TreeSnapshot, cwd: string, rel: string): string {
   // capped: an oversize file reads as empty, the same as an unreadable one
-  return readTextCapped(join(cwd, rel)) ?? "";
+  return snap.text(join(cwd, rel)) ?? "";
 }
 
 /** True when `dir` is `ancestor` or lies beneath it. */
@@ -79,11 +80,15 @@ export function isWithin(dir: string, ancestor: string): boolean {
 }
 
 /** Local module sources and declared variable names of one directory's configuration. */
-function dirFacts(cwd: string, files: string[]): { modules: string[]; variables: Set<string> } {
+function dirFacts(
+  snap: TreeSnapshot,
+  cwd: string,
+  files: string[],
+): { modules: string[]; variables: Set<string> } {
   const modules: string[] = [];
   const variables = new Set<string>();
   for (const file of files) {
-    const text = read(cwd, file);
+    const text = read(snap, cwd, file);
     if (file.endsWith(".json")) {
       try {
         const doc = JSON.parse(text) as Record<string, unknown>;
@@ -197,22 +202,26 @@ function autoOrder(files: string[]): string[] {
 }
 
 /** The tree's root modules, what each reaches, and the variable files each loads. */
-export function treeLayout(cwd: string, explicit: readonly VarFileMapping[] = []): TreeLayout {
+export function treeLayout(
+  cwd: string,
+  explicit: readonly VarFileMapping[] = [],
+  snap: TreeSnapshot = new TreeSnapshot(),
+): TreeLayout {
   const filesByDir = new Map<string, string[]>();
   for (const suffix of CONFIG_SUFFIXES) {
-    for (const file of walkFilesBySuffix(cwd, suffix)) {
+    for (const file of snap.walk(cwd, suffix).files) {
       const dir = dirOf(file);
       filesByDir.set(dir, [...(filesByDir.get(dir) ?? []), file]);
     }
   }
   const tfDirs = [...filesByDir.keys()].sort();
-  const facts = new Map(tfDirs.map((d) => [d, dirFacts(cwd, filesByDir.get(d) ?? [])]));
+  const facts = new Map(tfDirs.map((d) => [d, dirFacts(snap, cwd, filesByDir.get(d) ?? [])]));
   const modulesOf = (dir: string): string[] =>
     (facts.get(dir)?.modules ?? [])
       .map((source) => joinRel(dir, source))
       .filter((d): d is string => d !== null && facts.has(d));
 
-  const rootDirs = resolveRoots(cwd).map((r) => r.relDir);
+  const rootDirs = resolveRoots(cwd, snap).map((r) => r.relDir);
   const closures = new Map<string, string[]>();
   for (const root of rootDirs) {
     const seen = new Set<string>([root]);
@@ -231,8 +240,8 @@ export function treeLayout(cwd: string, explicit: readonly VarFileMapping[] = []
   const moduleDirs = new Set([...closures.values()].flat().filter((d) => !rootSet.has(d)));
 
   const varFiles = [
-    ...walkFilesBySuffix(cwd, ".tfvars"),
-    ...walkFilesBySuffix(cwd, ".tfvars.json"),
+    ...snap.walk(cwd, ".tfvars").files,
+    ...snap.walk(cwd, ".tfvars.json").files,
   ].sort();
   const auto = new Map<string, string[]>();
   const passed = new Map<string, string[]>();
@@ -272,7 +281,7 @@ export function treeLayout(cwd: string, explicit: readonly VarFileMapping[] = []
     if (moduleDirs.has(dir)) continue;
     const match = matchRoot(
       file,
-      varFileKeys(read(cwd, file), file.endsWith(".json")),
+      varFileKeys(read(snap, cwd, file), file.endsWith(".json")),
       variablesOf,
     );
     if ("root" in match) add(passed, match.root, file);
@@ -288,7 +297,7 @@ export function treeLayout(cwd: string, explicit: readonly VarFileMapping[] = []
       varFiles: passed.get(dir) ?? [],
       source: closure
         .flatMap((d) => filesByDir.get(d) ?? [])
-        .map((f) => read(cwd, f))
+        .map((f) => read(snap, cwd, f))
         .join("\n"),
     };
   });

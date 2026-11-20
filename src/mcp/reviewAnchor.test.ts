@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { commentableLinesForFile } from "#app/mcp/review";
 import {
+  commentableLinesForFile,
   findSnippetRange,
   formatReanchoredNote,
   normalizeAnchorLine,

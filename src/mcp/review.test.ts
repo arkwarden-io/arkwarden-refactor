@@ -29,7 +29,6 @@ import {
   type CommentableLines,
   CreatePullRequestReviewTool,
   clearStrandedPendingReview,
-  commentableLinesForFile,
   createReviewWithStrandedRecovery,
   type DroppedComment,
   duplicateReviewDecision,
@@ -41,6 +40,7 @@ import {
   reviewSkipDecision,
   validateInlineComments,
 } from "#app/mcp/review";
+import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import type { ToolContext } from "#app/mcp/server";
 
 describe("commentableLinesForFile", () => {

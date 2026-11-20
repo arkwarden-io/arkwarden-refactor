@@ -6,18 +6,29 @@
 # drift is a human decision. The "continuous posture over time" companion to the
 # Assess security gate.
 #
-# TWO WAYS to measure drift:
-#   1. Sovereign / zero-credential (this file's default): your CI runs
-#      `terraform plan` where the cloud creds already live and writes the plan out
-#      as JSON; Infraweaver reads that artifact via `detect_plan_drift` and never
-#      holds a cloud credential itself. Point it at the file with
-#      INFRAWEAVER_PLAN_JSON_PATH.
-#   2. Infraweaver plans against live state itself (needs a plan-only cloud role via
-#      OIDC). Use this when your CI isn't already producing a plan — see the
-#      commented block at the bottom.
+# TWO JOBS, so the agent never sits next to a cloud credential:
+#   plan   holds the cloud role (`id-token: write`). It runs `terraform plan`, then
+#          `infraweaver redact-plan` strips every sensitive value from the plan
+#          JSON, and ONLY that redacted file leaves the job. The raw plan never
+#          does.
+#   drift  runs the agent. It has no cloud credentials and no `id-token`, so even a
+#          prompt-injected agent has nothing to mint a cloud session from. It
+#          reads the redacted plan via `detect_plan_drift`.
 #
-# With NEITHER a plan artifact nor cloud read access the run reports INCONCLUSIVE
-# — never a false "no drift".
+# The redaction keeps every address, action and non-sensitive value, so drift is
+# still reported in full; a secret that changed shows as "(sensitive value,
+# changed)". It removes what Terraform marks sensitive, plus the values of
+# sensitive variables. A secret the provider did not mark sensitive and whose
+# attribute name does not give it away is not caught — see docs/security-model.md.
+#
+# With NO plan artifact the run reports INCONCLUSIVE — never a false "no drift".
+# (Letting Infraweaver plan against live state itself would put the cloud role
+# back in the agent's job; this example deliberately does not offer that.)
+#
+# Trust: the `plan` job runs YOUR repository's Terraform with the cloud role, so it
+# should only run on refs you trust (this workflow runs on a schedule and manual
+# dispatch, never on pull requests). Pin the role's trust policy to this workflow
+# and branch, not to `repo:org/repo:*`.
 #
 # Copy into .github/workflows/. Third-party actions below are SHA-pinned (version
 # in the trailing comment) — the supply-chain-safe default; see SECURITY.md.
@@ -29,21 +40,21 @@ on:
     - cron: "0 7 * * *" # daily 07:00 UTC — catch drift early
   workflow_dispatch: {} # allow an on-demand drift check
 
-# Least privilege: read the code + mint the OIDC token for the read-only plan role.
-permissions:
-  contents: read
-  id-token: write # OIDC → plan-only cloud role (used to PRODUCE the plan artifact)
+# Nothing by default: each job asks for exactly what it needs.
+permissions: {}
 
 concurrency:
   group: infraweaver-drift-detect
   cancel-in-progress: true
 
 jobs:
-  drift:
+  # The ONLY job with cloud credentials and `id-token: write`. It runs no model.
+  plan:
     runs-on: ubuntu-latest
-    # Read-only — opens no PR. A plan against live state can be slower than a
-    # static scan, so allow a little more than the other read-only gates.
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # OIDC → plan-only cloud role (the role is assumed in THIS job only)
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,26 +65,75 @@ jobs:
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
+      # The providers `terraform init` downloads for each root, kept between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugins
+          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: terraform-plugins-${{ runner.os }}-
+
+      # The redactor, installed BEFORE the cloud role is assumed so the install
+      # runs without credentials. Keep this version in step with the action's.
+      - name: Install the plan redactor
+        run: npm install --prefix "$RUNNER_TEMP/infraweaver-cli" --ignore-scripts infraweaver@0.3.14
 
       # Plan-only cloud credentials, federated via GitHub OIDC — no cloud
       # credentials stored (a short-lived role, discarded when the job ends). The
       # role is read-only + state-backend access ONLY — `terraform plan` never
-      # mutates infrastructure. These creds are used HERE (to produce the plan
-      # artifact), NOT by Infraweaver — Infraweaver only reads the JSON output.
+      # mutates infrastructure. The agent job below never sees these.
       - name: Configure AWS credentials (plan-only, OIDC)
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: arn:aws:iam::<acct>:role/infraweaver-plan-readonly
           aws-region: eu-west-2
 
-      # Produce the plan artifact. `-refresh-only` surfaces exactly the drift
-      # between live state and the (unchanged) code; `terraform show -json` writes
-      # the machine-readable plan document Infraweaver reads.
-      - name: Plan + export JSON
+      # `-refresh-only` surfaces exactly the drift between live state and the
+      # (unchanged) code. The raw plan stays in $RUNNER_TEMP, outside the
+      # workspace, and is never uploaded.
+      - name: Plan
+        env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
         run: |
           terraform init -input=false
-          terraform plan -refresh-only -out plan.out
-          terraform show -json plan.out > plan.json
+          terraform plan -refresh-only -input=false -out "$RUNNER_TEMP/plan.out"
+          terraform show -json "$RUNNER_TEMP/plan.out" > "$RUNNER_TEMP/plan.raw.json"
+
+      # Strip every sensitive value. This fails (and writes nothing) on a plan it
+      # cannot read, so a broken redaction stops the workflow instead of passing
+      # the raw plan on.
+      - name: Redact the plan
+        run: |
+          mkdir -p "$RUNNER_TEMP/redacted"
+          "$RUNNER_TEMP/infraweaver-cli/node_modules/.bin/infraweaver" redact-plan \
+            "$RUNNER_TEMP/plan.raw.json" --out "$RUNNER_TEMP/redacted/plan.json"
+
+      - name: Upload the redacted plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: infraweaver-redacted-plan
+          path: ${{ runner.temp }}/redacted/plan.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # Runs the agent. No cloud credentials, no `id-token`.
+  drift:
+    needs: plan
+    runs-on: ubuntu-latest
+    # Read-only — opens no PR.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the redacted plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: infraweaver-redacted-plan
+          path: ${{ runner.temp }}/redacted-plan
 
       - name: Infraweaver drift detect
         id: drift
@@ -82,9 +142,9 @@ jobs:
           mode: driftdetect # vetted, read-only — reports drift, opens no PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Zero-credential: Infraweaver reads the plan artifact produced above and
+          # Zero-credential: Infraweaver reads the redacted plan produced above and
           # never touches the cloud itself.
-          INFRAWEAVER_PLAN_JSON_PATH: ${{ github.workspace }}/plan.json
+          INFRAWEAVER_PLAN_JSON_PATH: ${{ runner.temp }}/redacted-plan/plan.json
 
       # Optional: fail the scheduled run (and surface a notification) on drift.
       - name: Flag drift
@@ -93,9 +153,3 @@ jobs:
           DRIFTED: ${{ steps.drift.outputs.drifted_resources }}
         run: |
           echo "::warning::Infraweaver detected infrastructure drift — $DRIFTED resource(s) differ from the committed Terraform. Review the run summary."
-
-# ── Alternative: let Infraweaver plan against live state itself ──────────────────
-# If your CI isn't already producing a plan artifact, drop the "Plan + export
-# JSON" step and the INFRAWEAVER_PLAN_JSON_PATH env var, and keep the OIDC
-# credentials step — Infraweaver will run the read-only plan against live state
-# (`terraform_plan`) as the fallback path. Everything else stays the same.

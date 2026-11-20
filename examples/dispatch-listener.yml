@@ -30,13 +30,9 @@ on:
   repository_dispatch:
     types: [infraweaver_dispatch_run]
 
-# Least privilege: enough to push a feature branch and open the PR + publish the
-# scan. The App token that CREATED the dispatch is separate from this run token.
-permissions:
-  actions: read # lets the job confirm its own run when it redeems its claim
-  contents: write # push the remediate/<group-id> branch
-  pull-requests: write # open the remediation PR
-  security-events: write # upload infraweaver.sarif into Security → Code scanning
+# No workflow-wide permissions: each job names its own, so nothing is granted by default.
+# The App token that CREATED the dispatch is separate from the run's job token.
+permissions: {}
 
 # The dashboard dispatches with NO api_token, so the run authenticates to Infraweaver
 # Cloud the tokenless way: the `identity` job below proves the repository with a GitHub
@@ -79,6 +75,15 @@ jobs:
     needs: identity
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Least privilege, and exactly this: enough to push a feature branch, open the PR and
+    # publish the scan. The job token is the agent's GitHub identity AND the credential this
+    # job sends to Infraweaver Cloud to redeem its claim, so it carries nothing the run
+    # does not use.
+    permissions:
+      actions: read # lets Cloud confirm this job's own run when it redeems the claim
+      contents: write # push the remediate/<group-id> branch
+      pull-requests: write # open the remediation PR
+      security-events: write # upload infraweaver.sarif into Security → Code scanning
     # Echoes the addressing scope into the run name so the Actions UI shows which
     # request this run is servicing (the dashboard correlates by the opened PR).
     name: "infraweaver ${{ github.event.client_payload.mode || 'remediate' }} · ${{ github.event.client_payload.concern_id || 'repo-wide' }}"
@@ -97,7 +102,26 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
+          cache: true
+      # checkov takes most of a minute to install; its environment is cached per
+      # version and Python, so the install runs only when either changes.
+      - id: python
+        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+      - id: checkov-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/pipx/venvs/checkov
+            ~/.local/bin/checkov
+          key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
+      - if: steps.checkov-cache.outputs.cache-hit != 'true'
+        run: pipx install checkov==3.3.22 || pip3 install --user checkov==3.3.22
+      # The providers `terraform init` downloads for each root, kept between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugins
+          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: terraform-plugins-${{ runner.os }}-
 
       - name: Infraweaver (Cloud-dispatched)
         uses: infraweaver-io/infraweaver-action@v0.3 # pin a SHA in your own setup
@@ -140,6 +164,7 @@ jobs:
           api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed with this job's GITHUB_TOKEN
           autonomy_threshold: high # escalate high-blast-radius fixes to needs-human
         env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           GH_TOKEN: ${{ github.token }} # this job has no id-token: it acts as the job token
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

@@ -38,6 +38,13 @@ describe("cloudRequest", () => {
     expect(opts?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("passes a redirect mode through, and none by default", async () => {
+    await cloudRequest({ path: "/api/a", credential: "t", redirect: "manual" });
+    expect(apiFetchMock.mock.calls[0]?.[0]?.redirect).toBe("manual");
+    await cloudRequest({ path: "/api/b", credential: "t" });
+    expect(apiFetchMock.mock.calls[1]?.[0]?.redirect).toBeUndefined();
+  });
+
   it("omits Authorization when no credential is given", async () => {
     await cloudRequest({ path: "/api/public", method: "GET" });
     const opts = apiFetchMock.mock.calls[0]?.[0];

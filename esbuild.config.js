@@ -2,39 +2,12 @@
 
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
+import { assertNoDuplicatedBundle } from "./scripts/bundleDuplication.ts";
 
 const pkg = JSON.parse(readFileSync("package.json", "utf-8"));
 
 rmSync("./dist", { recursive: true, force: true });
 mkdirSync("./dist", { recursive: true });
-
-// Plugin to strip shebangs from output files
-/**
- * @type {import("esbuild").Plugin}
- */
-const stripShebangPlugin = {
-  name: "strip-shebang",
-  setup(build) {
-    build.onEnd((result) => {
-      if (result.errors.length > 0) return;
-
-      // Strip shebang from the output file
-      const outputFile = build.initialOptions.outfile;
-      if (outputFile) {
-        try {
-          const content = readFileSync(outputFile, "utf8");
-          // Remove shebang line from the beginning if present
-          const withoutShebang = content.startsWith("#!")
-            ? content.slice(content.indexOf("\n") + 1)
-            : content;
-          writeFileSync(outputFile, withoutShebang);
-        } catch {
-          // File might not exist, ignore
-        }
-      }
-    });
-  },
-};
 
 /**
  * @type {import("esbuild").BuildOptions}
@@ -74,36 +47,51 @@ const sharedConfig = {
   drop: [],
 };
 
-// Build the CLI bundle (published to npm, used by npx). Inherits
-// sharedConfig.target ("node24") — the engines.node floor + the action runtime
-// baseline; keep all three in lockstep if it ever changes.
-await build({
+// Build the CLI (published to npm, used by npx) and the two library entrypoints
+// in ONE build with code splitting. They share almost their whole module graph,
+// so as separate bundles each carried a full copy: the tarball every action run
+// downloads held the same 13.8 MB twice. Shared code now lives in
+// `dist/chunk-<hash>.js`, kept flat in `dist/` so `import.meta.url`-relative
+// lookups (the bundled skills) resolve the same from every file.
+//
+// Inherits sharedConfig.target ("node24") — the engines.node floor + the action
+// runtime baseline; keep all three in lockstep if it ever changes.
+const result = await build({
   ...sharedConfig,
-  entryPoints: ["./src/cli.ts"],
-  outfile: "./dist/cli.mjs",
-  plugins: [stripShebangPlugin],
+  entryPoints: {
+    cli: "./src/cli.ts",
+    index: "./src/index.ts",
+    internal: "./src/internal/index.ts",
+  },
+  outdir: "./dist",
+  entryNames: "[name]",
+  chunkNames: "chunk-[hash]",
+  splitting: true,
+  metafile: true,
   define: {
     "process.env.CLI_VERSION": JSON.stringify(pkg.version),
   },
 });
 
-// Build ESM library entrypoints for programmatic imports
-await build({
-  ...sharedConfig,
-  entryPoints: ["./src/index.ts"],
-  outfile: "./dist/index.js",
-});
+// A shared module must be bundled once, not once per entry (see scripts/bundleDuplication.ts).
+assertNoDuplicatedBundle(result.metafile);
+for (const [output, { imports }] of Object.entries(result.metafile.outputs)) {
+  if (imports.some((i) => i.path === "dist/cli.js")) {
+    throw new Error(`${output} imports the CLI entry, which is renamed to cli.mjs after the build`);
+  }
+}
 
-await build({
-  ...sharedConfig,
-  entryPoints: ["./src/internal/index.ts"],
-  outfile: "./dist/internal.js",
-});
-
-// prepend shebang after strip (esbuild banner can't guarantee line 1 placement)
+// esbuild gives every entry the same extension, but `bin` points at `cli.mjs`.
+// Nothing imports the CLI entry (it is an entry, not shared code), so renaming it
+// cannot break a chunk's import. Strip any shebang esbuild kept, then prepend ours
+// (the banner can't guarantee line 1 placement).
 const cliPath = "./dist/cli.mjs";
-const cliContent = readFileSync(cliPath, "utf8");
-writeFileSync(cliPath, `#!/usr/bin/env node\n${cliContent}`);
+const cliContent = readFileSync("./dist/cli.js", "utf8");
+writeFileSync(
+  cliPath,
+  `#!/usr/bin/env node\n${cliContent.startsWith("#!") ? cliContent.slice(cliContent.indexOf("\n") + 1) : cliContent}`,
+);
+rmSync("./dist/cli.js");
 
 // copy bundled SKILL.md files into dist/ so the npm-published runtime can read
 // them via readFileSync. source-mode runs (INFRAWEAVER_FORCE_LOCAL_CLI=1) read

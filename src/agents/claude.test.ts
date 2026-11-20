@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { modelAliases } from "@infraweaver-io/models/catalog";
 import { CostQuotaExceededError } from "@infraweaver-io/models/costQuota";
 import { TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
-import { runnerHomeWriteDenyClaude } from "@infraweaver-io/sandbox/nativeFsDenies";
+import { runnerHomeReadDenyClaude, runnerHomeWriteDenyClaude } from "@infraweaver-io/sandbox/nativeFsDenies";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   type SpawnOptions,
@@ -43,6 +43,7 @@ import { log } from "#app/utils/cli";
 import { installBundledSkills } from "#app/utils/prompt/skills";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { installFromNpmTarball } from "#app/utils/setup/install";
+import { managedSettingsDigest } from "#app/utils/setup/managedSettingsCleanup";
 import { OPENTOFU_MCP_URL } from "#app/utils/setup/opentofuMcp";
 import { TERRAFORM_MCP_IMAGE } from "#app/utils/setup/terraformMcp";
 
@@ -265,6 +266,18 @@ describe("buildManagedSettings", () => {
     for (const tool of ["Read", "Grep", "Edit", "Glob"]) {
       expect(deny).toContain(`${tool}(//proc/**)`);
       expect(deny).toContain(`${tool}(//sys/**)`);
+    }
+  });
+
+  it("denies reads of private keys and credential files in the runner home", () => {
+    const deny = denyRules(buildSettings());
+    const home = process.env.HOME;
+    expect(home).toBeTruthy();
+    expect(deny).toEqual(expect.arrayContaining(runnerHomeReadDenyClaude(home)));
+    expect(runnerHomeReadDenyClaude(home).length).toBeGreaterThan(0);
+    for (const tool of ["Read", "Grep", "Glob"]) {
+      expect(deny.some((rule) => rule.startsWith(`${tool}(`) && rule.endsWith("/.ssh/id_*)"))).toBe(true);
+      expect(deny.some((rule) => rule.startsWith(`${tool}(`) && rule.endsWith("/.aws/credentials)"))).toBe(true);
     }
   });
 
@@ -1414,6 +1427,14 @@ describe("claude.run", () => {
     expect(opts.env?.CLAUDE_CODE_USE_BEDROCK).toBe("1");
   });
 
+  it("does not let the CLI's stderr noise count as activity for the idle watchdog", async () => {
+    await claude.run(makeRunCtx());
+
+    const opts = lastSpawnOptions();
+    expect(opts.activityTimeout).toBeGreaterThan(0);
+    expect(opts.stderrIsActivity).toBe(false);
+  });
+
   it("routes Vertex models through env instead of --model", async () => {
     vi.stubEnv("VERTEX_MODEL_ID", "claude-opus-4-1@20250805");
     await claude.run(makeRunCtx({ resolvedModel: "claude-opus-4-1@20250805" }));
@@ -1525,6 +1546,26 @@ describe("claude.run", () => {
     // removed AFTER the agent ran, not before
     expect(removed).toBeGreaterThan(written);
     expect(spawnMock).toHaveBeenCalled();
+  });
+
+  it("records the managed settings it wrote so the post step can remove them if this step is cancelled", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "iw-state-"));
+    const stateFile = join(dir, "state");
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("GITHUB_STATE", stateFile);
+    try {
+      await claude.run(makeRunCtx());
+
+      const teeCall = execFileSyncMock.mock.calls.find((call) => call[1]?.[0] === "tee");
+      const teeOptions = teeCall?.[2] as { input: string };
+      const written = teeOptions.input;
+      const state = readFileSync(stateFile, "utf8");
+      expect(state).toContain("infraweaver_managed_settings<<");
+      expect(state).toContain(managedSettingsDigest(written));
+      expect(state).toContain("/etc/claude-code/managed-settings.json");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("does not fail the run when the managed-settings file cannot be removed", () => {

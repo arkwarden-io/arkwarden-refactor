@@ -7,6 +7,7 @@ import { runAssessCli } from "#app/commands/assess";
 import { runExplainCli } from "#app/commands/explain";
 import { runCli as runGhaCli } from "#app/commands/gha";
 import { runMcpCli } from "#app/commands/mcp";
+import { runRedactPlanCli } from "#app/commands/redactPlan";
 import { runVerifyEvidenceCli } from "#app/commands/verifyEvidence";
 
 const VERSION = process.env.CLI_VERSION ?? "0.0.0";
@@ -20,6 +21,9 @@ function printMainUsage(stream: typeof console.log): void {
   stream("  assess           score a directory read-only and exit on the posture (CI gate)");
   stream("  gha              run the github action runtime flow (used by action.yml)");
   stream("  mcp              start the local MCP server (stdio) with read-only terraform tools");
+  stream(
+    "  redact-plan      strip sensitive values from a terraform show -json plan (credential-free hand-off)",
+  );
   stream("  verify-evidence  verify a signed evidence bundle's detached Ed25519 signature");
   stream("  explain          show how this repo's config applies to one path (no scan, no model)");
   stream("");
@@ -104,6 +108,15 @@ async function run(): Promise<void> {
 
   if (command === "explain") {
     await runExplainCli({
+      args: commandArgs,
+      prog: PROG,
+      showHelp: globalParsed["--help"] === true,
+    });
+    return;
+  }
+
+  if (command === "redact-plan") {
+    await runRedactPlanCli({
       args: commandArgs,
       prog: PROG,
       showHelp: globalParsed["--help"] === true,

@@ -22,7 +22,7 @@ import {
   fetchProviderVersions,
   terraformConstraintToRange,
 } from "#app/mcp/terraform/currency";
-import { TerraformVersionCurrencyTool } from "#app/mcp/terraform/tools";
+import { TerraformVersionCurrencyTool } from "#app/mcp/terraform/tools/versionCurrency";
 
 const tempDirs: string[] = [];
 

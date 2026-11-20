@@ -310,7 +310,10 @@ export function buildClaudePretoolGateSettings(
     {
       type: "command" as const,
       command: `node ${JSON.stringify(scriptAbsolutePath)}`,
-      timeout: 5,
+      // a hook that times out is a non-blocking error: the tool call goes ahead. The
+      // gate is a cold `node` start, so a loaded runner must not turn a slow start
+      // into an allow; 30s is far above any normal start and still bounded.
+      timeout: 30,
     },
   ];
   return {

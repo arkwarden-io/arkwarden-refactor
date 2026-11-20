@@ -13,7 +13,7 @@ on:
 permissions:
   contents: write # push the remediation branch
   pull-requests: write # open / update the PR
-  # id-token: write        # only if you use the plan gate (OIDC cloud role)
+  # id-token: write        # only if you use the plan gate (OIDC cloud role) — this puts the role in the agent's job; see the RESIDUAL RISK note in remediate-advanced.yml
   # security-events: write # only if you upload SARIF to code scanning
 
 jobs:
@@ -36,7 +36,26 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.74.0 # pin the TOOL too: a SHA-pinned action still installs floating-latest
-      - run: pipx install checkov==3.3.22
+          cache: true
+      # checkov takes most of a minute to install; its environment is cached per
+      # version and Python, so the install runs only when either changes.
+      - id: python
+        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+      - id: checkov-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/pipx/venvs/checkov
+            ~/.local/bin/checkov
+          key: checkov-3.3.22-${{ runner.os }}-py${{ steps.python.outputs.version }}
+      - if: steps.checkov-cache.outputs.cache-hit != 'true'
+        run: pipx install checkov==3.3.22
+      # The providers `terraform init` downloads for each root, kept between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugins
+          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: terraform-plugins-${{ runner.os }}-
       # - run: |   # optional: conftest (OPA) for the policy_check gate
       #     CONFTEST_VERSION=0.56.0
       #     curl -sSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin conftest
@@ -91,6 +110,7 @@ jobs:
           # output_schema: '{"type":"object","properties":{"summary":{"type":"string"}}}'
 
         env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           # ── BYOK model key — supply ONE matching your `model`/provider ────────
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # OPENAI_API_KEY:   ${{ secrets.OPENAI_API_KEY }}

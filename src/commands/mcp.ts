@@ -5,15 +5,13 @@ import arg from "arg";
 import { PRODUCT_SLUG } from "#app/brand";
 import { startLocalMcpServer } from "#app/mcp/localServer";
 import { warnUnexpandableOrgSources } from "#app/mcp/modules";
+import { SEVERITIES, type Severity } from "#app/mcp/terraform/types";
 import { setLogSink } from "#app/utils/log";
-
-const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
-type SeverityFlag = (typeof SEVERITIES)[number];
 
 const SCAN_SCOPES = ["full", "diff"] as const;
 type ScanScopeFlag = (typeof SCAN_SCOPES)[number];
 
-function isSeverity(value: string): value is SeverityFlag {
+function isSeverity(value: string): value is Severity {
   return (SEVERITIES as readonly string[]).includes(value);
 }
 

@@ -54,6 +54,10 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
   "GITHUB_PATH",
   "GITHUB_STATE",
   "GITHUB_OUTPUT",
+  // `CI=false` skips the managed settings (the agent's deny lists and web-fetch gate)
+  // and the fenced scanner config of an untrusted tree
+  "CI",
+  "TF_PLUGIN_CACHE_DIR",
 ]);
 
 /**
@@ -66,6 +70,12 @@ export const DENIED_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
  *   - `NODE_` / `NPM_CONFIG_`: NODE_OPTIONS, NODE_EXTRA_CA_CERTS,
  *     NODE_TLS_REJECT_UNAUTHORIZED, the npm registry and auth settings
  *   - `LD_` / `DYLD_`: the dynamic loader
+ *   - `INPUT_`: how `core.getInput` reads the action's own inputs (`INPUT_SHELL`,
+ *     `INPUT_PUSH`, `INPUT_TOKEN`, `INPUT_API_TOKEN`): overrides are applied before any
+ *     input is read, so one here would rewrite what the workflow set
+ *   - `RUNNER_`: the runner's temp, tool-cache and workspace locations
+ *   - `TFLINT_` / `TF_CLI_`: tflint's config and plugin directory, and the arguments
+ *     and config file terraform takes from the environment
  */
 export const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
   "GITHUB_",
@@ -75,6 +85,10 @@ export const DENIED_OVERRIDE_PREFIXES: readonly string[] = [
   "NPM_CONFIG_",
   "LD_",
   "DYLD_",
+  "INPUT_",
+  "RUNNER_",
+  "TFLINT_",
+  "TF_CLI_",
 ];
 
 /** Proxy, trust-store and shell/interpreter start-up names, denied whatever their case. */

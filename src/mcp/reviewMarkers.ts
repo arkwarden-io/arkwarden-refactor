@@ -95,9 +95,14 @@ export function suggestionText(body: string): string | undefined {
   return m ? (m[1] ?? "").replace(/\r?\n$/, "") : undefined;
 }
 
+/** The identity the workflow token (`GITHUB_TOKEN`) posts as. */
+const WORKFLOW_TOKEN_BOT = "github-actions";
+
 /**
- * A review comment the engine wrote: by the Infraweaver app, or by any Bot
- * account when it carries the marker (the workflow-token path).
+ * A review comment the engine wrote: by the Infraweaver app, or by the
+ * workflow-token bot when it carries the marker. Another installed bot that
+ * repeats user text with the marker in it is not ours, so a "proven" suggestion
+ * it plants cannot be applied.
  */
 export function isOwnReviewComment(
   author:
@@ -107,5 +112,9 @@ export function isOwnReviewComment(
   body: string | null | undefined,
 ): boolean {
   if (isInfraweaver(author?.login)) return true;
-  return author?.type === "Bot" && parseCommentMarker(body) !== null;
+  return (
+    author?.type === "Bot" &&
+    author.login?.replace("[bot]", "") === WORKFLOW_TOKEN_BOT &&
+    parseCommentMarker(body) !== null
+  );
 }

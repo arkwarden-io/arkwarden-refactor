@@ -1,14 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
+import { runInstall } from "#app/prep/runInstall";
 import {
-  INSTALL_TIMEOUT_MS,
+  PROBE_TIMEOUT_MS,
   type PrepDefinition,
   type PrepOptions,
   type PythonPackageManager,
   type PythonPrepResult,
 } from "#app/prep/types";
 import { log } from "#app/utils/cli";
+import { provisioningCwd } from "#app/utils/setup/packageManager";
 
 interface PythonConfig {
   file: string;
@@ -108,22 +110,39 @@ function configApplies(config: PythonConfig, cwd: string): boolean {
 
 // tool install commands (via pip). Each command is non-empty (executable + args).
 // Wheels only, always: both tools publish them, and a tool install has no reason to
-// run a source build outside the sandbox.
+// run a source build outside the sandbox. `--isolated` makes pip ignore every PIP_*
+// variable and user config file (and so any index, `--find-links` or trusted-host a
+// repository or the runner points it at), so the wheels-only switch is on the command
+// line, where nothing can override it.
 const TOOL_INSTALL_COMMANDS: Record<string, [string, ...string[]]> = {
-  pipenv: ["pip", "install", "--only-binary=:all:", "pipenv"],
-  poetry: ["pip", "install", "--only-binary=:all:", "poetry"],
+  pipenv: ["pip", "install", "--isolated", "--only-binary=:all:", "pipenv"],
+  poetry: ["pip", "install", "--isolated", "--only-binary=:all:", "poetry"],
 };
 
-async function isCommandAvailable(command: string): Promise<boolean> {
+/** the environment of a provisioning pip: no config file at all (a repository's pip.conf is
+ *  not read either, since it runs from outside the repository). */
+const CLEAN_PIP_ENV = { PIP_CONFIG_FILE: "/dev/null", PIP_ISOLATED: "1" } as const;
+
+async function isCommandAvailable(command: string, cwd?: string): Promise<boolean> {
   const result = await spawn({
     cmd: "which",
     args: [command],
     env: { PATH: process.env.PATH || "" },
+    ...(cwd !== undefined ? { cwd } : {}),
+    // explicit: the sandbox's default idle bound is not one to rely on
+    timeout: PROBE_TIMEOUT_MS,
+    activityTimeout: 0,
   });
   return result.exitCode === 0;
 }
 
-async function installTool(name: string): Promise<string | null> {
+/**
+ * Provision pipenv or poetry. It runs pip with the repository's files out of reach: from the
+ * run's temp directory (so a `pip.conf`, `pyproject.toml` or local package in the repository is
+ * not seen) with no pip config, through the install's own runner, which also re-checks that
+ * the tree is still trusted before the command starts.
+ */
+async function installTool(name: string, cwd: string): Promise<string | null> {
   const installCmd = TOOL_INSTALL_COMMANDS[name];
   if (!installCmd) {
     // tool doesn't need installation (e.g., pip)
@@ -132,11 +151,17 @@ async function installTool(name: string): Promise<string | null> {
 
   log.info(`» installing ${name}...`);
   const [cmd, ...args] = installCmd;
-  const result = await spawn({
+  const result = await runInstall("host", {
     cmd,
     args,
-    env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "", ...wheelsOnlyEnv() },
-    onStderr: (chunk) => process.stderr.write(chunk),
+    // the overall bound (INSTALL_TIMEOUT_MS, no silence bound) is applied by runInstall
+    env: {
+      PATH: process.env.PATH || "",
+      HOME: process.env.HOME || "",
+      ...CLEAN_PIP_ENV,
+      ...wheelsOnlyEnv(),
+    },
+    cwd,
   });
 
   if (result.exitCode !== 0) {
@@ -209,10 +234,10 @@ export const installPythonDependencies: PrepDefinition = {
       };
     }
 
-    // SECURITY: prep spawns outside the sandbox. A source build (a sdist's setup.py,
-    // a build backend, the repository's own project) would run package or repository
-    // code there, so unless the shell is fully enabled only wheels install, and an
-    // install that has to build the repository's own project is skipped.
+    // The install itself runs in the sandbox (installPlan.ts); this is the second layer. A
+    // source build (a sdist's setup.py, a build backend, the repository's own project)
+    // runs package or repository code, so unless the shell is fully enabled only wheels
+    // install, and an install that has to build the repository's own project is skipped.
     const allowSourceBuilds = options.allowPythonSourceBuilds === true;
     if (!allowSourceBuilds && config.buildsLocalProject) {
       log.info(`» skipping ${config.file}: installing it builds the repository's own project`);
@@ -228,10 +253,11 @@ export const installPythonDependencies: PrepDefinition = {
     }
 
     // check if the tool is available, install if needed
-    const isAvailable = await isCommandAvailable(config.tool);
+    const provisionCwd = provisioningCwd(options.binDir);
+    const isAvailable = await isCommandAvailable(config.tool, provisionCwd);
     if (!isAvailable) {
       log.info(`» ${config.tool} not found, attempting to install...`);
-      const installError = await installTool(config.tool);
+      const installError = await installTool(config.tool, provisionCwd);
       if (installError) {
         return {
           language: "python",
@@ -248,16 +274,18 @@ export const installPythonDependencies: PrepDefinition = {
     const args = allowSourceBuilds ? baseArgs : [...baseArgs, ...(config.wheelOnlyArgs ?? [])];
     const fullCommand = `${cmd} ${args.join(" ")}`;
     log.info(`» running: ${fullCommand}`);
-    const result = await spawn({
+    // where it runs is the control (the sandbox, never an untrusted tree: see
+    // installPlan.ts); wheels only and the rest narrow what runs there
+    const result = await runInstall(options.installIn, {
       cmd,
       args,
       env: {
         PATH: process.env.PATH || "",
         HOME: process.env.HOME || "",
         ...(allowSourceBuilds ? {} : wheelsOnlyEnv()),
+        // pipenv loads the project's dotenv file, which could set PIP_* or PYTHONPATH
+        ...(config.tool === "pipenv" ? { PIPENV_DONT_LOAD_ENV: "1" } : {}),
       },
-      timeout: INSTALL_TIMEOUT_MS,
-      activityTimeout: 0,
     });
 
     const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();

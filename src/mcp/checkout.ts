@@ -9,8 +9,9 @@ import { $ } from "@infraweaver-io/sandbox/shell";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import type { GitHubToolContext, GitToolContext } from "#app/mcp/capabilityContext";
+import { settleDependencyInstallation } from "#app/mcp/dependencySettle";
 import { rejectIfLeadingDash } from "#app/mcp/git";
-import { commentableLinesForFile } from "#app/mcp/review";
+import { commentableLinesForFile } from "#app/mcp/reviewAnchor";
 import { execute, tool } from "#app/mcp/shared";
 import { markTreeUntrusted } from "#app/mcp/terraform/treeTrust";
 import { fenceUntrusted, neutralizeMarkup } from "#app/mcp/untrustedContent";
@@ -399,6 +400,10 @@ export async function checkoutPrBranch(
   // terraform init/validate/plan load the tree's provider plugins (see treeTrust.ts).
   if (isFork) {
     markTreeUntrusted(`pull request #${pr.number} comes from a fork (${pr.headRepoFullName})`);
+    // an install planned on the trusted tree may still be running: no new command of it starts
+    // now (the trust is re-checked before each one), and the one running ends before fork code
+    // is checked out
+    await settleDependencyInstallation(toolState);
   }
 
   // always use pr-{number} as local branch name for consistency
@@ -689,7 +694,7 @@ export function CheckoutPrTool(ctx: CheckoutToolContext) {
     let incrementalDiffPath: string | undefined;
     if (ctx.toolState.beforeSha && ctx.toolState.checkoutSha) {
       const beforeShort = ctx.toolState.beforeSha.slice(0, 7);
-      const incremental = computeIncrementalDiff({
+      const incremental = await computeIncrementalDiff({
         baseBranch: pr.baseRef,
         beforeSha: ctx.toolState.beforeSha,
         headSha: ctx.toolState.checkoutSha,

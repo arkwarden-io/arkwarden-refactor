@@ -1,7 +1,9 @@
 import { performance } from "node:perf_hooks";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import { installNodeDependencies } from "#app/prep/installNodeDependencies";
+import { skippedInstall } from "#app/prep/installPlan";
 import { installPythonDependencies } from "#app/prep/installPythonDependencies";
+import { InstallNotRunError } from "#app/prep/treeGuard";
 import type { PrepDefinition, PrepOptions, PrepResult } from "#app/prep/types";
 import { log } from "#app/utils/cli";
 
@@ -40,11 +42,14 @@ async function dirtyTrackedPaths(): Promise<Set<string>> {
  * before prep are restored — pre-existing dirt is never clobbered. untracked
  * files (e.g. node_modules) are unaffected.
  *
- * Prep runs beside the agent, so a path the agent edited while the install ran
- * also looks "dirtied since the snapshot". Only lifecycle scripts rewrite tracked
- * files, and those are suppressed unless `shell: enabled`, so the restore is
- * skipped whenever they were (see `runPrepPhase`): there is nothing of prep's to
- * undo, and a restore could only discard the agent's own work.
+ * Outside `shell: enabled` prep runs beside the agent, so a path the agent edited
+ * while the install ran would also look "dirtied since the snapshot". Only
+ * lifecycle scripts rewrite tracked files, and those are suppressed unless
+ * `shell: enabled`, so the restore is skipped whenever they were (see
+ * `runPrepPhase`): there is nothing of prep's to undo, and a restore could only
+ * discard the agent's own work. With `shell: enabled` the restore does run, and
+ * the agent is not started until the install has finished (`armToolPlane`), so
+ * there are no agent edits for it to find.
  */
 async function restorePrepDirtiedFiles(preDirty: Set<string>): Promise<void> {
   const dirtied = [...(await dirtyTrackedPaths())].filter((path) => !preDirty.has(path));
@@ -92,6 +97,13 @@ export async function runPrepPhase(options: PrepOptions): Promise<PrepResult[]> 
       try {
         result = await step.run(options);
       } catch (error) {
+        // a command that was about to start on a tree that has become untrusted: not run
+        if (error instanceof InstallNotRunError) {
+          const skipped = skippedInstall(error.reason);
+          results.push(skipped);
+          log.warning(`» ${step.name}: ${skipped.issues[0]}`);
+          continue;
+        }
         // a step that dies (a killed install, a spawn failure) is one step's
         // problem: the others still run, and the agent is told why this one did not
         const reason = error instanceof Error ? error.message : String(error);

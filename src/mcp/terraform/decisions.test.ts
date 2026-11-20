@@ -19,6 +19,7 @@ import {
   ruleDocUrl,
   shouldSuggestInline,
 } from "#app/mcp/terraform/decisions";
+import { NATIVE_SOURCE } from "#app/mcp/terraform/nativeRules";
 import type { Concern } from "#app/mcp/terraform/types";
 
 describe("groupConcerns (Bug 2 — one scoped group per file)", () => {
@@ -352,6 +353,12 @@ describe("preventiveControlFor (fix once, prevent forever)", () => {
     expect(
       preventiveControlFor({ source: "trivy", rule_id: "trivy:AVD-AWS-1" })!.mechanism,
     ).toMatch(/Trivy/);
+  });
+
+  it("suggests a native-rule gate step that fails on anything but pass", () => {
+    const p = preventiveControlFor({ source: NATIVE_SOURCE, rule_id: `${NATIVE_SOURCE}:x` })!;
+    expect(p.snippet).toContain("findings-gate != 'pass'");
+    expect(p.snippet).not.toContain("== 'fail'");
   });
 
   it("returns null for the reviewer source (no natural CI gate)", () => {

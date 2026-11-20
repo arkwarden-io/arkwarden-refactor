@@ -2,6 +2,6 @@
 
 import { runInfraweaverCli } from "#app/runCli";
 
-runInfraweaverCli({
+await runInfraweaverCli({
   cliArgs: ["gha"],
 });

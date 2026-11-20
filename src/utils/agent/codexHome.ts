@@ -159,7 +159,13 @@ function resolveDataHome(): string {
   return INFRAWEAVER_DATA_DIR;
 }
 
-function bootstrapInfraweaverDataDir(): void {
+/**
+ * make the fenced data dir (idempotent): owned by the runner user, mode 700.
+ * Codex auth needs it, and so does an untrusted-tree scan, whose engine-owned
+ * scanner config cannot live in the temp dir the agent can reach. Throws when
+ * passwordless sudo is not available.
+ */
+export function bootstrapInfraweaverDataDir(): void {
   const user = userInfo().username;
   // `id -gn $user` resolves the user's primary group name correctly even on
   // self-hosted images where the group isn't `<user>:<user>` (e.g., `runner`

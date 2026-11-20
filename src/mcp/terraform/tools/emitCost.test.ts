@@ -18,9 +18,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { COST_FILE } from "#app/brand";
+import { buildLocalContext } from "#app/mcp/buildLocalContext";
 import { COST_OPTIMIZATION_MODE } from "#app/mcp/guardrails";
 import type { LocalToolContext } from "#app/mcp/localContext";
-import { buildLocalContext } from "#app/mcp/localServer";
 import { scanSessionOf } from "#app/mcp/terraform/scanSession";
 import { TerraformEmitCostTool } from "#app/mcp/terraform/tools/emitCost";
 

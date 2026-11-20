@@ -6,7 +6,6 @@ import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import {
   buildLearningsReflectionPrompt,
   buildPostRunPrompt,
-  buildStopHookPrompt,
   buildSummaryStalePrompt,
   buildUnsubmittedReviewPrompt,
   collectPostRunIssues,
@@ -24,7 +23,6 @@ import {
   MAX_POST_RUN_RETRIES,
 } from "#app/agents/shared";
 import type { ToolState } from "#app/toolState";
-import { log } from "#app/utils/cli";
 
 // getGitStatus shells out to `git status --porcelain` in the test runner's
 // cwd, which is the (frequently dirty) dev checkout — mock it so the
@@ -169,21 +167,6 @@ describe("getUnsubmittedReview", () => {
   });
 });
 
-describe("buildStopHookPrompt", () => {
-  it("embeds the exit code and the hook output in a fenced block", () => {
-    const prompt = buildStopHookPrompt({
-      exitCode: 3,
-      output: "lint failed: 2 errors",
-    });
-    expect(prompt).toContain("exited with code 3");
-    expect(prompt).toContain("```\nlint failed: 2 errors\n```");
-  });
-
-  it("falls back to (no output) when the hook produced nothing", () => {
-    expect(buildStopHookPrompt({ exitCode: 1, output: "" })).toContain("(no output)");
-  });
-});
-
 describe("buildSummaryStalePrompt", () => {
   it("names the summary file path", () => {
     const prompt = buildSummaryStalePrompt("/tmp/run/summary.md");
@@ -213,19 +196,16 @@ describe("buildPostRunPrompt", () => {
     expect(buildPostRunPrompt({})).toBe("");
   });
 
-  it("orders sections stopHook, unsubmittedReview, dirtyTree, summaryStale", () => {
+  it("orders sections unsubmittedReview, dirtyTree, summaryStale", () => {
     const prompt = buildPostRunPrompt({
-      stopHook: { exitCode: 2, output: "hook says no" },
       unsubmittedReview: "Review",
       dirtyTree: "M src/index.ts",
       summaryStale: { filePath: "/tmp/summary.md" },
     });
-    const hook = prompt.indexOf("STOP HOOK FAILED");
     const review = prompt.indexOf("MISSING REVIEW OUTPUT");
     const tree = prompt.indexOf("UNCOMMITTED CHANGES");
     const summary = prompt.indexOf("PR SUMMARY UNTOUCHED");
-    expect(hook).toBeGreaterThanOrEqual(0);
-    expect(review).toBeGreaterThan(hook);
+    expect(review).toBeGreaterThanOrEqual(0);
     expect(tree).toBeGreaterThan(review);
     expect(summary).toBeGreaterThan(tree);
     expect(prompt).toContain("\n\n---\n\n");
@@ -332,22 +312,6 @@ describe("collectPostRunIssues", () => {
     };
     const issues = await collectPostRunIssues(ctx);
     expect(issues.unsubmittedReview).toBe("Review");
-  });
-
-  it("warns exactly once per run that a configured stop hook is disabled", async () => {
-    const warningSpy = vi.spyOn(log, "warning").mockImplementation(() => {});
-    try {
-      const ctx = makeCtx();
-      (ctx as unknown as { stopScript?: string }).stopScript = "./scripts/verify.sh";
-      await collectPostRunIssues(ctx);
-      await collectPostRunIssues(ctx);
-      const disabledWarnings = warningSpy.mock.calls.filter((call) =>
-        String(call[0]).includes("stop hook configured but currently disabled"),
-      );
-      expect(disabledWarnings).toHaveLength(1);
-    } finally {
-      warningSpy.mockRestore();
-    }
   });
 });
 

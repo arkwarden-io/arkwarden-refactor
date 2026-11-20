@@ -275,7 +275,6 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
       tmpdir,
       subagentDeniedTools,
       vertexCredentials,
-      stopScript: runContext.repoSettings.stopScript,
       apiToken: runContext.apiToken,
       // Idempotent — the `await using` cleanup at block exit stays safe after this.
       stopToolPlane: () => mcpHttpServer[Symbol.asyncDispose](),

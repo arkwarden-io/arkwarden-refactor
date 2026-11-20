@@ -30,7 +30,7 @@ updates:
     # registry, the maintainers and the wider ecosystem catch it before it lands
     # in a PR here. Majors wait longest because they get the least review
     # attention per line changed. Enforced by zizmor's `dependabot-cooldown`
-    # audit in test.yml, which requires at least 7 days.
+    # audit in workflow-lint.yml, which requires at least 7 days.
     cooldown:
       default-days: 7
       semver-major-days: 30

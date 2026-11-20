@@ -1,16 +1,21 @@
 import { isAbsolute, resolve } from "node:path";
 import * as core from "@actions/core";
-import { parseRunCostQuota } from "@infraweaver-io/models/costQuota";
-import { parseRunTokenQuota } from "@infraweaver-io/models/tokenQuota";
+import { inspectRunCostQuota } from "@infraweaver-io/models/costQuota";
+import { inspectRunTokenQuota } from "@infraweaver-io/models/tokenQuota";
+import { validateGlob } from "@infraweaver-io/sandbox/glob";
 import { type } from "arktype";
 import { resolveWebFetchAllow, webFetchIsOpen } from "#app/agents/webFetchPolicy";
 import { PRODUCT_SLUG } from "#app/brand";
 import type { AuthorPermission, PayloadEvent, ShellPermission } from "#app/external";
+import { resolveShellNetwork, type ShellNetworkPolicy } from "#app/mcp/shellNetworkPolicy";
 import { parseToolsNetwork } from "#app/mcp/terraform/scannerEgress";
 import { parseVarFileMappings, type VarFileMapping } from "#app/mcp/terraform/treeLayout";
 import { log } from "#app/utils/cli";
 import type { RepoSettings } from "#app/utils/cloud/runContext";
-import { applyBaseRefConfigPolicy } from "#app/utils/config/baseRefConfig";
+import {
+  applyBaseRefConfigPolicy,
+  checkedOutRefIsDefaultBranch,
+} from "#app/utils/config/baseRefConfig";
 import { loadInfraweaverConfig } from "#app/utils/config/infraweaverConfig";
 import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
@@ -326,6 +331,16 @@ function resolveWebFetch(raw: string | undefined): string[] {
   return hosts;
 }
 
+/** The sandboxed shell's network policy; an entry that is not a host is reported and left out. */
+function resolveShellNetworkSetting(
+  hostsRaw: string | undefined,
+  modeRaw: string | undefined,
+): ShellNetworkPolicy {
+  const { policy, warnings } = resolveShellNetwork(hostsRaw, modeRaw);
+  for (const warning of warnings) log.warning(`» ${warning}`);
+  return policy;
+}
+
 /** The `var_files` setting as mappings; a malformed entry is reported and left out. */
 function parseVarFiles(raw: string | undefined): VarFileMapping[] | undefined {
   const { mappings, invalid } = parseVarFileMappings(raw);
@@ -402,6 +417,19 @@ function parseGlobList(raw: string | undefined): string[] | undefined {
   return globs.length > 0 ? globs : undefined;
 }
 
+/** parseGlobList for a list of PATH globs (allowed_paths / protected_paths), warning about each
+ * glob this dialect would match literally (`{a,b}`, `[ab]`, `!x`, `prod/`). On a protected list
+ * such a glob fails open: it protects nothing and nothing else says so. The list is returned as
+ * written, since the matcher's behaviour is pinned and a warning must not change what is enforced. */
+function parsePathGlobList(name: string, raw: string | undefined): string[] | undefined {
+  const globs = parseGlobList(raw);
+  for (const glob of globs ?? []) {
+    const reason = validateGlob(glob);
+    if (reason !== null) log.warning(`» ${name}: "${glob}" ${reason} — it is matched literally`);
+  }
+  return globs;
+}
+
 /** parse a boolean-ish action input ("true"/"1"/"yes" → true). undefined/unset
  * and any other value → false. */
 function parseBooleanInput(raw: string | undefined): boolean {
@@ -472,16 +500,10 @@ export function resolvePayload(
   assertReadableLimit("pr_concurrent_limit", inputs.pr_concurrent_limit, WHOLE_NUMBER);
   assertReadableLimit("pr_hourly_limit", inputs.pr_hourly_limit, WHOLE_NUMBER);
   assertReadableLimit("cost_increase_block_usd", inputs.cost_increase_block_usd, DECIMAL_NUMBER);
-  assertReadableLimit(
-    "max_run_tokens",
-    inputs.max_run_tokens,
-    parseRunTokenQuota(inputs.max_run_tokens) !== undefined,
-  );
-  assertReadableLimit(
-    "max_run_cost_usd",
-    inputs.max_run_cost_usd,
-    parseRunCostQuota(inputs.max_run_cost_usd) !== undefined,
-  );
+  const runTokenLimit = inspectRunTokenQuota(inputs.max_run_tokens);
+  const runCostLimit = inspectRunCostQuota(inputs.max_run_cost_usd);
+  assertReadableLimit("max_run_tokens", inputs.max_run_tokens, runTokenLimit.kind !== "invalid");
+  assertReadableLimit("max_run_cost_usd", inputs.max_run_cost_usd, runCostLimit.kind !== "invalid");
 
   // Deterministic mode pin for CI (action input only). Resolved here so the prompt
   // can be locked to the mode's vetted standard below.
@@ -571,6 +593,8 @@ export function resolvePayload(
     cwd,
     headValues: loadInfraweaverConfig(cwd),
     baseRef: process.env.GITHUB_BASE_REF?.trim() || undefined,
+    eventName: process.env.GITHUB_EVENT_NAME?.trim() || undefined,
+    refIsDefaultBranch: checkedOutRefIsDefaultBranch(process.env),
   });
 
   // Language for user-facing prose (input wins, then `.infraweaver.yml`). Appended
@@ -642,8 +666,8 @@ export function resolvePayload(
     // could raise from `.infraweaver.yml` in the run that reviews it is not a
     // limit. Tokens bound volume; cost bounds money — tokens are a poor proxy
     // for spend across models with ~10× price spreads.
-    maxRunTokens: parseRunTokenQuota(inputs.max_run_tokens),
-    maxRunCostUsd: parseRunCostQuota(inputs.max_run_cost_usd),
+    maxRunTokens: runTokenLimit.kind === "ok" ? runTokenLimit.value : undefined,
+    maxRunCostUsd: runCostLimit.kind === "ok" ? runCostLimit.value : undefined,
     // Cross-run PR-flood guards (action-input only, like max_prs — deliberately
     // NOT read from the untrusted repo file, so a malicious PR can't loosen them).
     // prConcurrentLimit caps simultaneously-open remediation PRs (consumer default
@@ -651,9 +675,15 @@ export function resolvePayload(
     // unlimited for both. See guardrails.assertUnderOpenPrCaps.
     prConcurrentLimit: parsePrLimit(inputs.pr_concurrent_limit),
     prHourlyLimit: parsePrLimit(inputs.pr_hourly_limit),
-    allowedPaths: parseGlobList(inputs.allowed_paths ?? fileConfig.allowed_paths),
+    allowedPaths: parsePathGlobList(
+      "allowed_paths",
+      inputs.allowed_paths ?? fileConfig.allowed_paths,
+    ),
     // globs the fixer must never auto-modify (inverse of allowed_paths).
-    protectedPaths: parseGlobList(inputs.protected_paths ?? fileConfig.protected_paths),
+    protectedPaths: parsePathGlobList(
+      "protected_paths",
+      inputs.protected_paths ?? fileConfig.protected_paths,
+    ),
     // minimum severity at which a security concern escalates to a human.
     autonomyThreshold: parseSeverityThreshold(
       inputs.autonomy_threshold ?? fileConfig.autonomy_threshold,
@@ -729,6 +759,15 @@ export function resolvePayload(
     // hosts the agent's native web fetch may reach: the defaults plus the workflow's
     // extras. INPUT-ONLY for the same reason as `tools_network`.
     webFetchHosts: resolveWebFetch(inputs.web_fetch_allow),
+    // where the sandboxed shell may connect (SEC-06): the default allow-list plus
+    // the repo's `shell_network_allow`, or `shell_network: open` to lift it. From
+    // `.infraweaver.yml` only, and from the BASE ref on a PR run (a gate key in
+    // baseRefConfig.ts), so a PR cannot widen its own run's egress. Like `shell`
+    // itself it is never read from the Cloud run-context.
+    shellNetwork: resolveShellNetworkSetting(
+      fileConfig.shell_network_allow,
+      fileConfig.shell_network,
+    ),
     // scoped credential to FETCH private cross-repo `git::` modules at
     // terraform init/plan (the ExampleEstate shape). Injected per-subprocess via
     // GIT_CONFIG_* by resolveModuleFetchEnv; never the action's own git. The

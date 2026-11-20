@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { errorMessage } from "@infraweaver-io/core/errors";
-import { filterEnv, resolveEnv } from "@infraweaver-io/core/secrets";
+import { filterEnv } from "@infraweaver-io/core/secrets";
 import { spawn } from "@infraweaver-io/sandbox/subprocess";
 import type { ShellPermission } from "#app/external";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "#app/lifecycle";
 import { capOutput, runSandboxed } from "#app/mcp/shell";
+import { shellEnv } from "#app/mcp/shellEnv";
 import { log } from "#app/utils/cli";
 
 export interface ExecuteLifecycleHookParams {
@@ -133,7 +134,7 @@ export async function executeLifecycleHook(
     try {
       sandboxed = await runSandboxed({
         command: params.script,
-        env: resolveEnv(params.shell === "enabled" ? "inherit" : "restricted"),
+        env: shellEnv(params.shell === "enabled" ? "inherit" : "restricted"),
         cwd: process.cwd(),
         timeout: LIFECYCLE_HOOK_TIMEOUT_MS,
         onStdout: (chunk) => process.stdout.write(chunk),

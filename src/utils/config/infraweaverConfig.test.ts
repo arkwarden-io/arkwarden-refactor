@@ -34,6 +34,20 @@ describe("parseInfraweaverConfig", () => {
     expect(values.protected_paths).toBe("prod/**\n**/state/**");
   });
 
+  it("reads the shell network keys, a list joined by newlines", () => {
+    const { values, warnings } = parseInfraweaverConfig(
+      [
+        "shell_network_allow:",
+        "  - mirror.example.com",
+        "  - '*.cdn.example.com'",
+        "shell_network: open",
+      ].join("\n"),
+    );
+    expect(values.shell_network_allow).toBe("mirror.example.com\n*.cdn.example.com");
+    expect(values.shell_network).toBe("open");
+    expect(warnings).toEqual([]);
+  });
+
   it("warns and skips an unrecognised key", () => {
     const { values, warnings } = parseInfraweaverConfig("nope: 1\ntools_enabled: trivy");
     expect(values).toEqual({ tools_enabled: "trivy" });

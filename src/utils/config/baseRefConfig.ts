@@ -33,12 +33,16 @@
  * here, by merging it. A PR that adds a waiver still SEES the finding it waives;
  * the waiver applies from the next run on the merged base.
  *
- * HONEST DEGRADE. When the base ref can't be read (a shallow clone with no
- * `origin/<base>`, a non-PR run, no git at all), the head value is used and the
- * fact is stated for the run summary. Failing the run would turn a hardening
- * measure into an outage on every shallow-checkout workflow; silently preferring
- * the head with no record would be the dishonesty this codebase avoids
- * everywhere else. So: use it, and say so.
+ * FAIL CLOSED. The engine fetches the base itself (`ensureBaseRef` in
+ * `baseRefRead.ts`: one commit into a shallow clone), so a workflow needs only
+ * `fetch-depth: 2`, not the whole history. When that fetch fails and the base is
+ * not there, the run stops with an error: falling back to the head's values would
+ * let the PR choose the policy that judges it. A non-PR run has no base to read
+ * and uses the head value, with one exception: `shell_network_allow` and
+ * `shell_network` decide where the shell may send data, so on a run with no base
+ * ref that is not a push or a schedule on the default branch (and, should a base
+ * ever resolve to nothing, on any run) the head's values for them are ignored and
+ * the default policy applies.
  *
  * DIRECTION IS NOT INSPECTED. A PR that *tightens* a gate also defers to the
  * base value — not because tightening is dangerous, but because "which value
@@ -47,6 +51,7 @@
  * which is when the reviewed state actually changes.
  */
 
+import { readFileSync } from "node:fs";
 import { CONFIG_FILE } from "#app/brand";
 import { log } from "#app/utils/cli";
 import { resolveBaseCommitRef, showAtRef } from "#app/utils/config/baseRefRead";
@@ -86,6 +91,11 @@ export const GATE_RELEVANT_CONFIG_KEYS = [
   // how many review comments post inline: lowering it moves findings out of
   // the diff view and into the body, which a PR should not do for itself.
   "review_comment_limit",
+  // where the agent's shell may connect: a PR that allow-listed the host it wants
+  // to send the tree to, or set `shell_network: open`, would widen its own
+  // egress in the run that reviews it.
+  "shell_network_allow",
+  "shell_network",
 ] as const satisfies readonly InfraweaverConfigKey[];
 
 /**
@@ -154,6 +164,71 @@ export function readConfigAtBaseRef(
   return result;
 }
 
+/**
+ * The keys that decide where the agent's shell may connect. Unlike the other gate
+ * keys they FAIL CLOSED: when the base ref cannot vouch for them, the head's
+ * values are ignored and the default policy applies. Falling back to the head
+ * here would let a PR allow-list the host it wants to send the tree to (or set
+ * `shell_network: open`) simply because the checkout was shallow, and the shallow
+ * checkout is the `actions/checkout` default. The cost of failing closed is a
+ * repo that needs an extra host (Go modules, say) sets `fetch-depth: 0` or fetches
+ * the base branch, which the warning says.
+ */
+const SHELL_NETWORK_KEYS = ["shell_network_allow", "shell_network"] as const;
+
+/**
+ * The only events on which a run with no `GITHUB_BASE_REF` may read the shell
+ * network keys from the checked-out file, and only when that ref is the default
+ * branch ({@link checkedOutRefIsDefaultBranch}): a push to it or a scheduled run
+ * is the reviewed state of the repository itself. This is an allowlist. Every
+ * other event (a comment, a review, a chained workflow, a manual dispatch that
+ * may name any ref, or an event this code has never heard of) can check out a ref
+ * nobody reviewed, with no base to compare it against, so it fails closed.
+ * (`pull_request` and `pull_request_target` set `GITHUB_BASE_REF`, so they take
+ * the base-ref path.)
+ */
+const TRUSTED_NON_PR_EVENTS: ReadonlySet<string> = new Set(["push", "schedule"]);
+
+/**
+ * Whether the run's checked-out ref is the repository's default branch, from
+ * `GITHUB_REF` and the `repository.default_branch` the event payload carries.
+ * False whenever either is missing or unreadable: not knowing is not a yes.
+ */
+export function checkedOutRefIsDefaultBranch(env: NodeJS.ProcessEnv = process.env): boolean {
+  const ref = env.GITHUB_REF?.trim();
+  const eventPath = env.GITHUB_EVENT_PATH?.trim();
+  if (!ref || !eventPath) return false;
+  try {
+    const event: unknown = JSON.parse(readFileSync(eventPath, "utf-8"));
+    const repository = (event as { repository?: { default_branch?: unknown } } | null)?.repository;
+    const defaultBranch = repository?.default_branch;
+    return (
+      typeof defaultBranch === "string" && defaultBranch !== "" && ref === `refs/heads/${defaultBranch}`
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Remove the shell network keys the head set; say so when there was one to remove. */
+function failClosedShellNetwork(
+  headValues: InfraweaverFileValues,
+  why: string,
+): { values: InfraweaverFileValues; notes: string[] } {
+  const set = SHELL_NETWORK_KEYS.filter((k) => headValues[k] !== undefined);
+  if (set.length === 0) return { values: headValues, notes: [] };
+  const values: InfraweaverFileValues = { ...headValues };
+  for (const key of set) delete values[key];
+  return {
+    values,
+    notes: [
+      `${why} — ignoring this ref's [${set.join(", ")}] and using the default shell network ` +
+        "policy, so a change under review cannot widen what the shell reaches. " +
+        "`fetch-depth: 0` (or fetching the base branch) restores the repo's own settings.",
+    ],
+  };
+}
+
 export interface BaseRefConfigResult {
   /** the config to use, gate keys taken from the base ref where available. */
   values: InfraweaverFileValues;
@@ -173,25 +248,57 @@ export function resolveConfigAcrossRefs(args: {
   baseRef: string | undefined;
   /** injectable for tests; defaults to the real git read. */
   readBase?: (cwd: string | undefined, baseRef: string | undefined) => BaseConfigSource;
+  /** `GITHUB_EVENT_NAME`: only a push or a schedule may trust the head with no base ref. */
+  eventName?: string | undefined;
+  /** the checked-out ref is the default branch ({@link checkedOutRefIsDefaultBranch}). */
+  refIsDefaultBranch?: boolean | undefined;
 }): BaseRefConfigResult {
   const { cwd, headValues, baseRef } = args;
   const notes: string[] = [];
-  if (!baseRef) return { values: headValues, notes };
+  if (!baseRef) {
+    const { eventName } = args;
+    if (!eventName) {
+      return failClosedShellNetwork(
+        headValues,
+        "no event name is set, so this run cannot be told from one acting on a pull request's head",
+      );
+    }
+    if (!TRUSTED_NON_PR_EVENTS.has(eventName)) {
+      return failClosedShellNetwork(
+        headValues,
+        `the ${eventName} event has no base ref to resolve gate-relevant config against`,
+      );
+    }
+    if (args.refIsDefaultBranch !== true) {
+      return failClosedShellNetwork(
+        headValues,
+        `the ${eventName} run is not on the default branch, so its config is not the reviewed state`,
+      );
+    }
+    return { values: headValues, notes };
+  }
 
   const source = (args.readBase ?? readConfigAtBaseRef)(cwd, baseRef);
   const headGateKeys = Object.keys(headValues).filter((k) => GATE_KEY_SET.has(k));
 
   if (source.kind === "unavailable") {
+    // The shell network keys fail closed; every other gate key keeps the head
+    // value and says so.
+    const closed = failClosedShellNetwork(
+      headValues,
+      `could not read the base ref (${baseRef}) to resolve gate-relevant config`,
+    );
+    const kept = headGateKeys.filter((k) => !(SHELL_NETWORK_KEYS as readonly string[]).includes(k));
     // Only worth a note when the head actually sets a gate key — otherwise
     // there was nothing the base could have overridden.
-    if (headGateKeys.length > 0) {
+    if (kept.length > 0) {
       notes.push(
         `could not read the base ref (${baseRef}) to resolve gate-relevant config — using this ` +
-          `ref's values for [${headGateKeys.join(", ")}]. A shallow clone causes this; ` +
+          `ref's values for [${kept.join(", ")}]. A shallow clone causes this; ` +
           "`fetch-depth: 0` (or fetching the base branch) restores the check.",
       );
     }
-    return { values: headValues, notes };
+    return { values: closed.values, notes: [...notes, ...closed.notes] };
   }
 
   const baseValues =
@@ -225,6 +332,8 @@ export function applyBaseRefConfigPolicy(args: {
   cwd: string | undefined;
   headValues: InfraweaverFileValues;
   baseRef: string | undefined;
+  eventName?: string | undefined;
+  refIsDefaultBranch?: boolean | undefined;
 }): InfraweaverFileValues {
   const { values, notes } = resolveConfigAcrossRefs(args);
   for (const n of notes) log.warning(`» ${CONFIG_FILE}: ${n}`);

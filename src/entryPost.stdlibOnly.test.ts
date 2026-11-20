@@ -102,7 +102,9 @@ describe("entryPost.ts stdlib-only invariant (#834)", () => {
     expect(direct).toEqual([
       "#app/utils/agent/codexWriteback",
       "#app/utils/cloud/runTerminalStatus",
+      "#app/utils/cloud/runTokenRevoke",
       "#app/utils/github/ghaCore",
+      "#app/utils/setup/managedSettingsCleanup",
       "#app/utils/setup/tempDirCleanup",
     ]);
   });

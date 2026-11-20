@@ -96,6 +96,13 @@ describe("release.yml provenance chain", () => {
     }
   });
 
+  it("attests the shared chunks the entrypoints import", () => {
+    // The entrypoints share code through dist/chunk-<hash>.js (code splitting, so the
+    // CLI and the library entries no longer each carry a full copy). Attesting only the
+    // thin entry files would leave nearly all of the executed code unattested.
+    expect(attestedSubjects()).toContain("dist/chunk-*.js");
+  });
+
   it("keeps the OIDC + attestation permissions the chain depends on", () => {
     // Dropping either silently disables provenance: the attest step fails soft
     // in some configurations, and npm trusted publishing needs id-token too.

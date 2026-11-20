@@ -29,6 +29,7 @@ import {
   type Concern,
   dedupe,
   type ScannerOutcome,
+  SEVERITIES,
   SEVERITY_RANK,
   type Severity,
   sortConcerns,
@@ -444,10 +445,9 @@ export function renderAssessmentMarkdown(
   const multiLang = s.languages.scanned.some((l) => l !== "terraform");
   lines.push(`## ${multiLang ? "IaC" : "Terraform"} best-practice assessment`);
   lines.push("");
-  const sevOrder: Severity[] = ["critical", "high", "medium", "low", "info"];
-  const sevCells = sevOrder
-    .filter((sev) => s.by_severity[sev] > 0)
-    .map((sev) => `\`${sev}: ${s.by_severity[sev]}\``);
+  const sevCells = SEVERITIES.filter((sev) => s.by_severity[sev] > 0).map(
+    (sev) => `\`${sev}: ${s.by_severity[sev]}\``,
+  );
   lines.push(
     `**${count(s.total, "concern")}** — ${sevCells.length ? sevCells.join(" · ") : "none"}`,
   );

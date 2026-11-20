@@ -28,7 +28,7 @@ export const MAX_STDERR_LINES = 20;
 
 /**
  * how many times the post-run loop may resume the agent to fix a dirty tree
- * or a failing stop hook before giving up.
+ * or a missing review submission before giving up.
  */
 export const MAX_POST_RUN_RETRIES = 3;
 
@@ -66,18 +66,12 @@ export function buildCommitPrompt(status: string): string {
   ].join("\n");
 }
 
-export interface StopHookFailure {
-  exitCode: number;
-  output: string;
-}
-
 interface SummaryStale {
   /** absolute path to the seeded snapshot file the agent was meant to edit. */
   filePath: string;
 }
 
 export interface PostRunIssues {
-  stopHook?: StopHookFailure;
   dirtyTree?: string;
   /** populated when the rolling PR summary file is byte-identical to its
    * seed, i.e. the agent never touched it. soft gate — nudges once via a
@@ -89,8 +83,8 @@ export interface PostRunIssues {
    * nor a final `report_progress` write happened. derived inline from
    * `toolState.selectedMode` + `toolState.review` + `toolState.finalSummaryWritten`
    * via {@link getUnsubmittedReview} — no parallel toolState flag is stored.
-   * carries the mode name so the resume prompt can reference it. handled like
-   * `stopHook`: nudge via resume, hard-fail if still unsatisfied after
+   * carries the mode name so the resume prompt can reference it. a hard gate:
+   * nudge via resume, hard-fail if still unsatisfied after
    * `MAX_POST_RUN_RETRIES`.
    */
   unsubmittedReview?: "Review" | "IncrementalReview" | "TerraformCodeReview";
@@ -98,7 +92,6 @@ export interface PostRunIssues {
 
 export function hasPostRunIssues(issues: PostRunIssues): boolean {
   return (
-    issues.stopHook !== undefined ||
     issues.dirtyTree !== undefined ||
     issues.summaryStale !== undefined ||
     issues.unsubmittedReview !== undefined
@@ -188,12 +181,6 @@ export interface AgentRunContext {
   subagentDeniedTools: readonly string[];
   instructions: ResolvedInstructions;
   todoTracker?: TodoTracker | undefined;
-  /**
-   * user-configured stop hook script. runs after the agent finishes each
-   * attempt; non-zero exit resumes the agent with the hook output as
-   * guidance. null when the repo has no stop hook configured.
-   */
-  stopScript?: string | null | undefined;
   /**
    * mutable per-run state shared with the MCP server (by reference). post-run
    * gates read fresh values from it after each agent attempt — `summaryFilePath`,

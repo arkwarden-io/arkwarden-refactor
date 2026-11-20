@@ -12,6 +12,7 @@ import {
 import type { ScanSession } from "#app/mcp/terraform/scanSession";
 import { runFixMemory } from "#app/mcp/terraform/tools/fixMemory";
 import { runVerifyRemediation } from "#app/mcp/terraform/tools/verifyRemediation";
+import { markTreeUntrusted, resetTreeTrust } from "#app/mcp/terraform/treeTrust";
 import type { Concern } from "#app/mcp/terraform/types";
 import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 
@@ -131,6 +132,20 @@ describe("verifyRemediation → proven-fix capture", () => {
     });
     await runVerifyRemediation(c, { concern_ids: ["res123"] }, cleanScan);
     expect(c.toolState.scanSession?.provenFixCaptures).toBeUndefined();
+  });
+
+  it("does NOT capture on a run whose tree is untrusted", async () => {
+    markTreeUntrusted("pull request #7 comes from a fork");
+    try {
+      const c = ctx({
+        payload: { fixMemory: true },
+        session: { baselineConcernKeys: [], lastScanConcerns: [concern()] },
+      });
+      await runVerifyRemediation(c, { concern_ids: ["res123"] }, cleanScan);
+      expect(c.toolState.scanSession?.provenFixCaptures).toBeUndefined();
+    } finally {
+      resetTreeTrust();
+    }
   });
 
   it("does NOT capture when no regression baseline was captured this run", async () => {

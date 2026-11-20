@@ -222,6 +222,7 @@ jobs:
             dist/cli.mjs
             dist/index.js
             dist/internal.js
+            dist/chunk-*.js
             infraweaver.cdx.json
             infraweaver.cdx.json.sig
             infraweaver.cdx.json.sig.json

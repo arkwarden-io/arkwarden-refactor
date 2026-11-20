@@ -109,7 +109,10 @@ and scanner versions always give the same gate. The model cannot change it: dism
 the review does not remove it from the gate.
 
 The workflow's last step turns the gate into the job's status, and that check can be made required
-in branch protection. The workflow has no `paths:` filter on purpose. A required check that never
+in branch protection. Only `pass` passes: `fail` and `inconclusive` both fail the step. On a fork
+pull request Terraform cannot run, so the gate is always `inconclusive` and the step fails with
+"not checked — the gate did not pass (a fork pull request cannot run terraform, or the scan did not finish). Re-run from a trusted branch or have a maintainer override.". A
+required check therefore never goes green on a PR that was not checked. The workflow has no `paths:` filter on purpose. A required check that never
 runs holds a PR forever, so a PR that changes no Terraform is skipped in seconds and passes.
 
 ## 2. The review — the model
