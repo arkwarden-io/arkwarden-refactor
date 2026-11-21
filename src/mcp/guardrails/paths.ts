@@ -1,0 +1,426 @@
+import { isPathAllowed } from "@infraweaver-io/sandbox/glob";
+import { $ } from "@infraweaver-io/sandbox/shell";
+import { COST_FILE } from "#app/brand";
+import { isUnchangedEmittedArtefact } from "#app/mcp/terraform/emittedArtefacts";
+import { scanSessionOf } from "#app/mcp/terraform/scanSession";
+import type { ToolState } from "#app/toolState";
+import { log } from "#app/utils/cli";
+import type { RunContextData } from "#app/utils/cloud/runContextData";
+import type { ResolvedPayload } from "#app/utils/config/payload";
+import type { OctokitWithPlugins } from "#app/utils/github/github";
+import { resolveToolSelection } from "#app/utils/prompt/toolSelection";
+
+/**
+ * The narrow context the push-time guardrails read: the payload (allow-lists,
+ * tool selection, protected paths, PR caps), the tool state (selected mode,
+ * run-start baseline, recorded plan verdicts), and tmpdir (a gitleaks report
+ * lands here). No GitHub/git tokens — these gates inspect local state + the local
+ * git tree, so both `GitToolContext` and the GitHub write context satisfy them.
+ */
+export interface GuardrailContext {
+  payload: ResolvedPayload;
+  toolState: ToolState;
+  tmpdir: string;
+}
+
+/**
+ * The cross-run open-PR flood guard additionally needs the GitHub client + repo
+ * coordinates to count PRs the run can't see in local state. Only
+ * {@link assertUnderOpenPrCaps} requires it; the pure push-time gates take the
+ * narrower {@link GuardrailContext}.
+ */
+export interface OpenPrCapContext extends GuardrailContext {
+  octokit: OctokitWithPlugins;
+  repo: RunContextData["repo"];
+}
+
+/**
+ * Terraform-write guardrails — hard, code-level limits that back the prompt
+ * rules of the modes that write Terraform and open PRs (**Remediate** and the
+ * **RefreshRemediation** sweep). They only engage for those modes, so every other
+ * mode (Build, Fix, Review, …) is completely unaffected.
+ */
+
+export const REMEDIATE_MODE = "Remediate";
+/** the stale-fix self-healing sweep re-derives + force-updates remediation
+ * PRs, so it writes Terraform and pushes exactly like Remediate and is bounded by
+ * the same guardrails. */
+export const REFRESH_REMEDIATION_MODE = "RefreshRemediation";
+/** the `refactor` verb relocates resources behind a module boundary and pushes
+ * Terraform like Remediate, so it is bounded by the same allow-list / secret /
+ * destroy guardrails — PLUS the equivalence hard-fail below (a refactor that
+ * can't prove behaviour-preservation must not reach a human). */
+export const REFACTOR_MODE = "Refactor";
+/** the dependency / deprecation / cost verbs each write Terraform and push
+ * exactly like Remediate, so they are bounded by the same allow-list / secret /
+ * destroy / PR-cap guardrails. UpdateDependencies also runs the equivalence
+ * check for config-preserving bumps and so inherits the equivalence hard-fail
+ * below; ModernizeDeprecated and CostOptimization are behaviour-altering and
+ * prove via plan, so they never record an equivalence verdict and that one gate
+ * no-ops for them. */
+export const UPDATE_DEPENDENCIES_MODE = "UpdateDependencies";
+export const MODERNIZE_DEPRECATED_MODE = "ModernizeDeprecated";
+export const COST_OPTIMIZATION_MODE = "CostOptimization";
+/** the combined verb: it both remediates (a ✗→✓ fix, like Remediate) and
+ * refactors (an equivalence-proven modularisation, like Refactor) on one branch,
+ * so it is bounded by EVERY guardrail of both — the allow-list / secret /
+ * destroy / PR caps AND the equivalence hard-fail (which gates the refactor half
+ * once terraform_equivalence_check runs; no-op until it does). */
+export const REMEDIATE_AND_REFACTOR_MODE = "RemediateAndRefactor";
+
+/**
+ * Default paths these modes may modify/create: Terraform-dialect sources only.
+ *
+ * `.tofu` is in the DEFAULT deliberately (2026-08-24, the #13h(a) design call).
+ * It is a widening of the write surface, so the reasoning is recorded rather
+ * than implied:
+ *
+ *   - It is the same file CLASS, not a new one. A `.tofu` file is IaC source in
+ *     the repo under review — not CI config, not application code, not secrets.
+ *     The guard's job is "the agent edits infrastructure code and nothing else",
+ *     and `.tofu` is infrastructure code.
+ *   - Without it the fix loop silently under-covers every OpenTofu repo using
+ *     the shadow-file pattern — which this engine's own
+ *     `shadowed-configuration-file` rule describes as "the documented way to
+ *     ship one module both binaries can apply". OpenTofu loads the `.tofu`
+ *     *instead of* the `.tf`, so on those repos the real configuration is
+ *     exactly the half we refused to touch.
+ *   - The reachable surface is narrow and checkable: `cross-dialect-syntax` is
+ *     the only rule that reads `.tofu` at all (`RuleContext.tofuFiles`), so it
+ *     is also the only rule that can put a `.tofu` concern in front of the
+ *     fixer — and because that rule re-reads `.tofu` on the verify scan, the
+ *     ✗→✓ proof genuinely closes rather than going unverifiable.
+ *
+ * A caller who sets `allowed_paths` explicitly is unaffected: a configured list
+ * REPLACES this default (see `resolveAllowedPaths`), so this widens what an
+ * unconfigured run may write and nothing else. Reverting is a one-line change
+ * here plus `isTerraformFile`.
+ *
+ * WIDENING THE WRITE SURFACE WIDENS EVERY READER THAT JUDGES IT. Four places had
+ * to move with this list, and each was silent when it did not:
+ * `isTerraformFile` (which concerns are admitted), `changedTerraformFiles` (which
+ * survive a `scan_scope: "diff"` — including the VERIFY scan, where a filtered
+ * finding is indistinguishable from a fixed one), `assertNoUnreviewedMajorBump`
+ * (a `required_providers` float is valid in a `.tofu`), and
+ * `assertRefactorEquivalence` (the checker reads `.tf`/`.tfvars` only, so a
+ * `.tofu` edit is invisible on both sides of the comparison and must not be
+ * presented as proven). Adding another dialect means walking that list again.
+ */
+export const DEFAULT_ALLOWED_PATHS = ["**/*.tf", "**/*.tfvars", "**/*.tofu"] as const;
+
+/** extra paths the Terratest scaffold writes, allowed only when the
+ * `terratest` input is enabled (Go test files + native `*.tftest.hcl` tests fall
+ * outside the Terraform-only default). */
+export const TERRATEST_ALLOWED_PATHS = [
+  "**/*_test.go",
+  "**/*.tftest.hcl",
+  "test/**",
+  "tests/**",
+  "go.mod",
+  "go.sum",
+] as const;
+
+/** doc paths writable only when the `docs` input is enabled — the
+ * terraform_module_docs surface. Deliberately narrow: module READMEs and the
+ * infraweaver docs dir only; the repo root README and arbitrary `docs/**` stay
+ * blocked even with the input on (fail-closed, mirroring the Terratest
+ * carve-out above). */
+export const DOCS_ALLOWED_PATHS = ["modules/**/README.md", "docs/infraweaver/**/*.md"] as const;
+
+/** the cost artifact, writable only by the CostOptimization mode. A
+ * single exact filename rather than a glob — the same fail-closed narrowness as
+ * the docs carve-out, so no other markdown becomes writable by accident. */
+const COST_ALLOWED_PATHS = [COST_FILE] as const;
+
+/** modes whose pushes/PRs are bounded by these guardrails — exported (ordered)
+ * so the security-model doc generator renders the real list, not a copy. */
+export const GUARDED_MODE_NAMES = [
+  REMEDIATE_MODE,
+  REFRESH_REMEDIATION_MODE,
+  REFACTOR_MODE,
+  REMEDIATE_AND_REFACTOR_MODE,
+  UPDATE_DEPENDENCIES_MODE,
+  MODERNIZE_DEPRECATED_MODE,
+  COST_OPTIMIZATION_MODE,
+] as const;
+
+const GUARDED_MODES: ReadonlySet<string> = new Set(GUARDED_MODE_NAMES);
+
+/** Whether a mode NAME is one whose pushes/PRs are bounded by these guardrails.
+ *  Pure (no ctx) so read-only tools — e.g. terraform_plan, which can't see the
+ *  full push surface — can tell whether a destructive plan WOULD block a push. */
+export function isGuardedModeName(mode: string | undefined): boolean {
+  return mode !== undefined && GUARDED_MODES.has(mode);
+}
+
+export function isGuardedMode(ctx: GuardrailContext): boolean {
+  return isGuardedModeName(ctx.toolState.selectedMode);
+}
+
+export function resolveAllowedPaths(ctx: GuardrailContext): string[] {
+  const configured = ctx.payload.allowedPaths;
+  const base = configured && configured.length > 0 ? [...configured] : [...DEFAULT_ALLOWED_PATHS];
+  // when Terratest scaffolding is opted in (the `terratest` input OR the
+  // unified tools_enabled list), also permit the Go test + example-fixture
+  // paths the scaffold writes (they're outside the .tf default).
+  if (resolveToolSelection(ctx.payload).enabled("terratest")) base.push(...TERRATEST_ALLOWED_PATHS);
+  // when the `docs` input is opted in, also permit the evidence-backed module
+  // README paths terraform_module_docs writes. A plain payload flag (not a
+  // tools_enabled token): docs generation is built-in, not an external tool.
+  if (ctx.payload.docs) base.push(...DOCS_ALLOWED_PATHS);
+  // the cost artifact is only ever written by the cost verb, so the carve-out is
+  // scoped to that mode rather than opened for every guarded mode.
+  if (ctx.toolState.selectedMode === COST_OPTIMIZATION_MODE) base.push(...COST_ALLOWED_PATHS);
+  return base;
+}
+
+/**
+ * the run-entry commit sha, used as the baseline for "what this run changed".
+ * Inside a push's gate sequence (`withChangedFilesMemo`) the answer is asked of
+ * git once: no commit lands between the gates, and the recorded start commit
+ * cannot move. Only a successful answer is kept.
+ */
+export function runStartSha(ctx: GuardrailContext): string | null {
+  const head = ctx.toolState.initialHead;
+  if (!head) return null;
+  const memo = ctx.toolState.changedFilesMemo;
+  if (memo?.base) return memo.base;
+  try {
+    // the commit recorded at set-up; a branch name is only the fallback, since
+    // the agent can move the branch it names
+    const ref = ctx.toolState.initialSha ?? (head.kind === "branch" ? head.name : head.sha);
+    const sha = $("git", ["rev-parse", ref], { log: false });
+    if (memo && sha) memo.base = sha;
+    return sha;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Run `body` with the changed-file list memoised across it.
+ *
+ * Every push-time gate below derives its evidence from the same question — what
+ * has this branch changed since the run started — and each one asked git
+ * independently: a `rev-parse` plus a `git diff` per gate, ~14 spawns per push,
+ * of which ~12 returned byte-identical answers.
+ *
+ * Scoped rather than cached for the run, and lazy rather than precomputed, and
+ * both matter:
+ *
+ *  - SCOPED, because a memo that outlived the push would answer the next one
+ *    from before its commits. The scope is the gate sequence in `push_branch`,
+ *    which is synchronous and commits nothing, so the answer provably cannot go
+ *    stale inside it. Nesting restores the outer scope rather than clobbering it.
+ *  - LAZY, because computing up front would make every mode pay a `git diff` —
+ *    and, worse, would let a git failure refuse a push whose gates never needed
+ *    the diff at all. Modes that never ask still never ask.
+ *
+ * The fail-closed contract is untouched: only a SUCCESSFUL result is stored, so
+ * a throwing diff propagates from whichever gate asked, exactly as before.
+ */
+export function withChangedFilesMemo<T>(ctx: GuardrailContext, body: () => T): T {
+  const outer = ctx.toolState.changedFilesMemo;
+  ctx.toolState.changedFilesMemo = { files: null };
+  try {
+    return body();
+  } finally {
+    ctx.toolState.changedFilesMemo = outer;
+  }
+}
+
+/**
+ * Environment that makes git print a changed path as the bytes it holds. By
+ * default git quotes and octal-escapes a non-ASCII path (`"m\303\263dulos/main.tf"`),
+ * which then matches no allow-list glob and no extension test, so a legitimate
+ * edit under such a path is refused with an error the agent cannot act on.
+ */
+export const PLAIN_PATHS_ENV: Record<string, string> = {
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "core.quotePath",
+  GIT_CONFIG_VALUE_0: "false",
+};
+
+/** files changed on the current branch since the run started. */
+export function changedFilesSinceRunStart(ctx: GuardrailContext): string[] {
+  const memo = ctx.toolState.changedFilesMemo;
+  if (memo?.files) return memo.files;
+  const base = runStartSha(ctx);
+  // Deliberately NOT memoised: with no baseline every gate gets the same empty
+  // answer for free, and caching it would fix that state in place for the whole
+  // scope even if a later gate could establish one.
+  if (!base) return [];
+  // `$` returns trimmed stdout on success and throws on a non-zero exit (no
+  // onError handler) — so a genuine git failure here propagates and the caller
+  // fails closed (the push is refused) rather than treating an errored diff as
+  // "nothing changed". `git diff --name-only` exits 0 on a clean diff.
+  //
+  // `--no-renames` because every caller is a GATE, and a gate reasons about what
+  // a path no longer holds as much as about what a new one does. With detection
+  // on, git reports a rename as the new path ALONE: `git mv prod/main.tf
+  // staging/main.tf` never mentions `prod/`, so the protected-path gate misses
+  // that prod was gutted and the rename gate never reads the old file's
+  // resources. Both halves are needed, so both are asked for.
+  const out = $("git", ["diff", "--no-renames", "--name-only", base, "HEAD"], {
+    log: false,
+    env: PLAIN_PATHS_ENV,
+  });
+  const files = out
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  // Only on success — a throw above never reaches here, so a failed diff is
+  // never cached as an answer.
+  if (memo) memo.files = files;
+  return files;
+}
+
+/**
+ * A compliance artefact an emit tool wrote this run, committed with the bytes it
+ * wrote — the one non-Terraform file a guarded push carries (see
+ * emittedArtefacts.ts). Asks git only when some artefact was emitted.
+ */
+function isCommittedAsEmitted(ctx: GuardrailContext, file: string): boolean {
+  if (!scanSessionOf(ctx.toolState).emittedArtefacts) return false;
+  let top: string;
+  let blob: string | null;
+  try {
+    top = $("git", ["rev-parse", "--show-toplevel"], { log: false });
+  } catch {
+    return false;
+  }
+  try {
+    blob = $("git", ["rev-parse", `HEAD:${file}`], { log: false });
+  } catch {
+    // deleted at HEAD: nothing an emit tool wrote
+    blob = null;
+  }
+  return isUnchangedEmittedArtefact(ctx.toolState, top, file, blob);
+}
+
+/**
+ * Enforce the path allow-list before a Remediate-mode push. Throws if the
+ * branch changed any file outside the allowed globs — the choke point is
+ * push_branch, the only way changes reach a PR. Fails closed: if the baseline
+ * can't be established it refuses rather than letting an unbounded change
+ * through.
+ */
+export function enforceRemediationPaths(ctx: GuardrailContext): void {
+  if (!isGuardedMode(ctx)) return;
+
+  const base = runStartSha(ctx);
+  if (!base) {
+    throw new Error(
+      "push blocked (Terraform-only guardrail): could not establish the run-start commit to verify the change is limited to Terraform files. " +
+        "Ensure the run started from a clean checkout.",
+    );
+  }
+
+  const allowed = resolveAllowedPaths(ctx);
+  const changed = changedFilesSinceRunStart(ctx);
+  const outside = changed.filter((f) => !isPathAllowed(f, allowed));
+  const emitted = outside.filter((f) => isCommittedAsEmitted(ctx, f));
+  const violations = outside.filter((f) => !emitted.includes(f));
+  if (emitted.length > 0) {
+    log.info(
+      `» Terraform-only path guardrail: ${emitted.join(", ")} committed as emitted this run`,
+    );
+  }
+  if (violations.length > 0) {
+    throw new Error(
+      `push blocked (Terraform-only guardrail): this run changed files outside the allowed paths [${allowed.join(", ")}]. ` +
+        `This mode must only touch Terraform files. Revert these and keep the change to Terraform only:\n` +
+        violations.map((v) => `  - ${v}`).join("\n"),
+    );
+  }
+  log.info(
+    `» Terraform-only path guardrail ok (${changed.length - emitted.length} file(s) within [${allowed.join(", ")}]` +
+      (emitted.length > 0 ? `, ${emitted.length} emitted artefact(s))` : ")"),
+  );
+}
+
+// --- protected-resource allowlist -------------------------------------
+
+/** glob patterns marking files the fixer must NEVER auto-modify (prod state,
+ * data stores, anything sensitive). The inverse of `allowed_paths`. */
+export function resolveProtectedPaths(ctx: GuardrailContext): string[] {
+  return ctx.payload.protectedPaths ?? [];
+}
+
+/**
+ * Block a push that touched any file matching `protected_paths`. This is the
+ * inverse of the allow-list: a changed file matching a protected glob fails the
+ * push, even though it's a `.tf`/`.tfvars` the allow-list would otherwise permit.
+ * No-op when `protected_paths` is unset or outside a guarded mode. Fails closed:
+ * if the run-start baseline can't be established it refuses, same as
+ * `enforceRemediationPaths`.
+ */
+export function enforceProtectedPaths(ctx: GuardrailContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const protectedGlobs = resolveProtectedPaths(ctx);
+  if (protectedGlobs.length === 0) return;
+
+  const base = runStartSha(ctx);
+  if (!base) {
+    throw new Error(
+      "push blocked (protected-paths guardrail): could not establish the run-start commit to verify no protected path was modified. " +
+        "Ensure the run started from a clean checkout.",
+    );
+  }
+
+  const changed = changedFilesSinceRunStart(ctx);
+  const violations = changed.filter((f) => isPathAllowed(f, protectedGlobs));
+  if (violations.length > 0) {
+    throw new Error(
+      `push blocked (protected-paths guardrail): this run modified files matching the protected_paths globs [${protectedGlobs.join(", ")}], ` +
+        `which are marked never-auto-modify. Revert these and leave them for a human:\n` +
+        violations.map((v) => `  - ${v}`).join("\n"),
+    );
+  }
+  log.info(`» protected-paths guardrail ok (no change matched [${protectedGlobs.join(", ")}])`);
+}
+
+// --- read-only (vendored) module guard --------------------------------
+
+/** globs marking FETCHED (vendored) module code — a private cross-repo `git::`
+ * module (refactor b.1) or a third-party registry module (b.4) that `terraform
+ * init` resolved into the local module cache. The refactor contract is that such
+ * a module is READ-ONLY: a concern inside it is fixed at the CALL SITE via inputs,
+ * never by editing the vendored copy, and a separate-repo b.1 module must never
+ * receive a write change. This is the code-level backing for that rule. */
+export const VENDORED_MODULE_PATHS = [
+  "**/.terraform/modules/**",
+  "**/.external_modules/**",
+] as const;
+
+/**
+ * Block a push that committed an edit to FETCHED (vendored) module code. The
+ * Terraform-only allow-list (any `.tf` file, at any depth) would otherwise PERMIT
+ * `.terraform/modules/<x>/main.tf`, so without this a refactor could silently
+ * vendor-and-edit a read-only module's source — exactly what the b.1/b.4 contract
+ * forbids ("never open a write PR against a read-only module repo; never edit
+ * vendored module code"). Engages only in a guarded mode; fails closed on a
+ * missing baseline, like {@link enforceRemediationPaths}. No-op when nothing under
+ * the module cache was committed (the normal case — it's usually gitignored).
+ */
+export function assertNoVendoredModuleEdits(ctx: GuardrailContext): void {
+  if (!isGuardedMode(ctx)) return;
+  const base = runStartSha(ctx);
+  if (!base) {
+    throw new Error(
+      "push blocked (read-only module guardrail): could not establish the run-start commit to verify no vendored module code was edited. Ensure the run started from a clean checkout.",
+    );
+  }
+  const changed = changedFilesSinceRunStart(ctx);
+  const violations = changed.filter((f) => isPathAllowed(f, [...VENDORED_MODULE_PATHS]));
+  if (violations.length > 0) {
+    throw new Error(
+      "push blocked (read-only module guardrail): this run modified FETCHED module code under the local " +
+        "module cache. A module in a separate repo (b.1) or a third-party registry module (b.4) is READ-ONLY — " +
+        "fix a module-internal concern at the CALL SITE via the module's inputs, never by editing the vendored " +
+        "copy. Revert these:\n" +
+        violations.map((v) => `  - ${v}`).join("\n"),
+    );
+  }
+  log.info("» read-only module guardrail ok (no vendored module code was edited)");
+}

@@ -35,6 +35,22 @@ function buildCommentFooter(ctx: GitHubToolContext, customParts?: string[]): str
   });
 }
 
+/**
+ * The body of an in-place comment update: any footer already on it is stripped
+ * and a fresh one appended. Double-escaped `\n`/`\t`/`\"` are fixed first, matching
+ * the create path's `addFooter` — an update (final summary / plan revision) must
+ * not render escape sequences literally where the initial create wouldn't.
+ */
+function replaceCommentFooter(
+  ctx: GitHubToolContext,
+  body: string,
+  customParts?: string[],
+): string {
+  const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
+  const footer = buildCommentFooter(ctx, customParts);
+  return `${bodyWithoutFooter}${footer}`;
+}
+
 function buildImplementPlanLink(
   ctx: GitHubToolContext,
   issueNumber: number,
@@ -104,14 +120,11 @@ export function CreateCommentTool(ctx: GitHubWriteToolContext) {
         }
         // add "Implement plan" link (needs comment ID, so create-then-update)
         const customParts = [buildImplementPlanLink(ctx, issueNumber, result.data.id)];
-        const footer = buildCommentFooter(ctx, customParts);
         // match the create path's addFooter: fix double-escaped `\n`/`\t`/`\"`
         // before re-posting, so the final visible plan comment (this update
         // overwrites the create) doesn't render escape sequences literally.
         // LLM02: this Plan update bypasses addFooter, so redact here too.
-        const bodyWithPlanLink = redactSecrets(
-          `${stripExistingFooter(fixDoubleEscapedString(body))}${footer}`,
-        );
+        const bodyWithPlanLink = redactSecrets(replaceCommentFooter(ctx, body, customParts));
 
         const updateResult = await ctx.octokit.rest.issues.updateComment({
           owner: ctx.repo.owner,
@@ -282,12 +295,7 @@ async function writeProgress(
     const commentId = ctx.toolState.existingPlanCommentId;
     const customParts =
       issueNumber !== undefined ? [buildImplementPlanLink(ctx, issueNumber, commentId)] : undefined;
-    // fix double-escaped `\n`/`\t`/`\"` before re-posting, matching the create
-    // path's addFooter — an in-place update (final summary / plan revision) must
-    // not render escape sequences literally where the initial create wouldn't.
-    const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
-    const footer = buildCommentFooter(ctx, customParts);
-    const bodyWithFooter = `${bodyWithoutFooter}${footer}`;
+    const bodyWithFooter = replaceCommentFooter(ctx, body, customParts);
 
     const result = await updateProgressComment(
       apiCtx,
@@ -318,12 +326,7 @@ async function writeProgress(
         ? [buildImplementPlanLink(ctx, issueNumber, existingComment.id)]
         : undefined;
 
-    // fix double-escaped `\n`/`\t`/`\"` before re-posting, matching the create
-    // path's addFooter — an in-place update (final summary / plan revision) must
-    // not render escape sequences literally where the initial create wouldn't.
-    const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
-    const footer = buildCommentFooter(ctx, customParts);
-    const bodyWithFooter = `${bodyWithoutFooter}${footer}`;
+    const bodyWithFooter = replaceCommentFooter(ctx, body, customParts);
 
     // a review-reply progress comment (seeded by the dispatch path) can become
     // stale before final delivery — the thread is deleted or otherwise
@@ -402,12 +405,7 @@ async function writeProgress(
   // if Plan mode, update the comment to add the "Implement plan" link
   if (isPlanMode) {
     const customParts = [buildImplementPlanLink(ctx, issueNumber, created.comment.id)];
-    // fix double-escaped `\n`/`\t`/`\"` before re-posting, matching the create
-    // path's addFooter — an in-place update (final summary / plan revision) must
-    // not render escape sequences literally where the initial create wouldn't.
-    const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
-    const footer = buildCommentFooter(ctx, customParts);
-    const bodyWithPlanLink = `${bodyWithoutFooter}${footer}`;
+    const bodyWithPlanLink = replaceCommentFooter(ctx, body, customParts);
 
     const updateResult = await updateProgressComment(apiCtx, created.comment, bodyWithPlanLink);
 

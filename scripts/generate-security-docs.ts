@@ -4,7 +4,7 @@
  *
  *   - the path allow-lists (DEFAULT_ALLOWED_PATHS / TERRATEST_ALLOWED_PATHS /
  *     DOCS_ALLOWED_PATHS) and the guarded-modes list come straight from
- *     `src/mcp/guardrails.ts`;
+ *     `src/mcp/guardrails.ts` and the modules under `src/mcp/guardrails/`;
  *   - the prose renders the hard-fail gates that file implements (secret scan,
  *     stateful-destroy block, equivalence hard-fail, PR caps);
  *   - the instruction/data boundary quotes `UNTRUSTED_DATA_NOTICE` verbatim from
@@ -14,7 +14,7 @@
  *
  * - regenerate: `pnpm docs:security` (or `node scripts/generate-security-docs.ts`)
  * - drift guard: `test/securityDocs.test.ts` re-renders and compares against
- *   the committed file, so CI fails when guardrails.ts changes without a
+ *   the committed file, so CI fails when the guardrails change without a
  *   re-render (the same pattern as generate-input-docs.ts).
  */
 import { writeFileSync } from "node:fs";

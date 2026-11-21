@@ -11,6 +11,7 @@
 # Security-sensitive surfaces — keep an extra pair of eyes on the sandbox,
 # guardrails, token handling, and agent tool gating.
 /src/mcp/guardrails.ts  @IgnatG
+/src/mcp/guardrails/  @IgnatG
 /src/mcp/policy.ts      @IgnatG
 /src/mcp/shell.ts       @IgnatG
 /src/mcp/git.ts         @IgnatG
