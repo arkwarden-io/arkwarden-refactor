@@ -11,6 +11,7 @@ import {
 import {
   FINDING_VERIFICATION_PASS,
   REVIEW_FINDING_PRECEDENTS,
+  REVIEW_ORIENTATION,
   TERRAFORM_SECURITY_REFUTE_LENS,
 } from "#app/reviewQuality";
 
@@ -123,6 +124,25 @@ describe("computeModes", () => {
         expect(prompt).not.toContain(FINDING_VERIFICATION_PASS);
       }
     }
+  });
+
+  it("tells every review mode to read intent from the code and judge the approach first, and only those", () => {
+    for (const mode of computeModes("opencode")) {
+      const prompt = mode.prompt ?? "";
+      if (
+        mode.name === "Review" ||
+        mode.name === "IncrementalReview" ||
+        mode.name === "TerraformCodeReview"
+      ) {
+        expect(prompt).toContain(REVIEW_ORIENTATION);
+      } else {
+        expect(prompt).not.toContain(REVIEW_ORIENTATION);
+      }
+    }
+    // the two instructions themselves
+    expect(REVIEW_ORIENTATION).toMatch(/intent comes from the code/);
+    expect(REVIEW_ORIENTATION).toMatch(/PR title and body .* are the author's claims/);
+    expect(REVIEW_ORIENTATION).toMatch(/approach before lines/);
   });
 
   it("embeds the Terraform-security refute lens into TerraformCodeReview, and only there", () => {

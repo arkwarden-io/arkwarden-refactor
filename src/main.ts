@@ -20,6 +20,7 @@ import { cleanupVertexCredentials, type VertexCredentials } from "#app/utils/age
 import { log } from "#app/utils/cli";
 import { emitActivity } from "#app/utils/cloud/activityFeed";
 import { markRunTerminalReported } from "#app/utils/cloud/runTerminalStatus";
+import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
 import { resolveBody } from "#app/utils/github/body";
 import { createOctokit, writeGitHubUsageSummaryToFile } from "#app/utils/github/github";
 import { aggregateUsage, patchWorkflowRunFields } from "#app/utils/github/patchWorkflowRunFields";
@@ -101,7 +102,12 @@ async function runMain(runSpan: SpanHandle): Promise<MainResult> {
   };
 
   // resolve tokens first — acquireNewToken needs OIDC env vars for token exchange
-  await using tokenRef = await resolveTokens({ push: payload.push });
+  // the git token loses `workflows` when the run is steered by an outsider: a triggerer
+  // known to be below write access, or a fork's pull request
+  await using tokenRef = await resolveTokens({
+    push: payload.push,
+    workflows: !(triggererBelowWriteReason(payload) || payload.pullRequest?.fork),
+  });
 
   // wipe the GHA runner's known credential leak surface inside $RUNNER_TEMP
   // before the agent spawns. our installation token is already in memory

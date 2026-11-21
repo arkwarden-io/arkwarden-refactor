@@ -853,6 +853,57 @@ describe("resolvePayload — shell permission resolution", () => {
     const payload = resolvePayload("p", makeRepoSettings({ push: "disabled" }));
     expect(payload.push).toBe("enabled");
   });
+
+  describe("a triggerer known to be below write access", () => {
+    const dispatched = (authorPermission: string) =>
+      JsonPayload.assert({
+        "~infraweaver": true,
+        version: "1.0.0",
+        prompt: "p",
+        triggerer: "eve",
+        event: { trigger: "unknown", authorPermission },
+      });
+
+    it.each(["triage", "read", "none"])("never pushes (%s permission)", (permission) => {
+      setInputs({ push: "enabled" });
+      expect(resolvePayload(dispatched(permission), makeRepoSettings()).push).toBe("disabled");
+    });
+
+    it("keeps the workflow's push setting for a writer", () => {
+      setInputs({ push: "enabled" });
+      expect(resolvePayload(dispatched("write"), makeRepoSettings()).push).toBe("enabled");
+    });
+
+    it("never pushes on a comment from a non-collaborator, but does on a collaborator's", () => {
+      const eventPath = join(mkdtempSync(join(tmpdir(), "ih-comment-")), "event.json");
+      const writeComment = (association: string) =>
+        writeFileSync(
+          eventPath,
+          JSON.stringify({
+            action: "created",
+            issue: { number: 7, pull_request: {} },
+            comment: {
+              id: 1,
+              body: "do it",
+              user: { login: "mallory" },
+              author_association: association,
+            },
+          }),
+        );
+      setInputs({ push: "enabled" });
+      vi.stubEnv("GITHUB_EVENT_NAME", "issue_comment");
+      vi.stubEnv("GITHUB_EVENT_PATH", eventPath);
+      writeComment("NONE");
+      expect(resolvePayload("p", makeRepoSettings()).push).toBe("disabled");
+      writeComment("COLLABORATOR");
+      expect(resolvePayload("p", makeRepoSettings()).push).toBe("enabled");
+    });
+
+    it("does not guess at a run that states no permission", () => {
+      setInputs({ push: "enabled" });
+      expect(resolvePayload("p", makeRepoSettings()).push).toBe("enabled");
+    });
+  });
 });
 
 describe("resolvePayload — cwd resolution", () => {

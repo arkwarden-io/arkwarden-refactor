@@ -17,6 +17,7 @@ import {
   checkedOutRefIsDefaultBranch,
 } from "#app/utils/config/baseRefConfig";
 import { loadInfraweaverConfig } from "#app/utils/config/infraweaverConfig";
+import { triggererBelowWriteReason } from "#app/utils/config/triggerTrust";
 import { validateCompatibility } from "#app/utils/config/versioning";
 import { readPrCommentEvent } from "#app/utils/github/prCommentEvent";
 import { readPullRequestEvent } from "#app/utils/github/pullRequestEvent";
@@ -576,6 +577,19 @@ export function resolvePayload(
 
   const model = jsonPayload?.model ?? inputs.model ?? repoSettings.model ?? undefined;
 
+  const triggerer =
+    jsonPayload?.triggerer ??
+    // it's not a common use case but GITHUB_ACTOR can be a user when the workflow is manually triggered by a user through GitHub Actions UI
+    (!isInfraweaver(runnerEnv.GITHUB_ACTOR) ? runnerEnv.GITHUB_ACTOR : undefined);
+  const belowWriteReason = triggererBelowWriteReason({
+    prComment: prCommentEvent,
+    event,
+    triggerer,
+  });
+  if (belowWriteReason && inputs.push !== "disabled") {
+    log.info(`» push disabled for this run: ${belowWriteReason}`);
+  }
+
   // determine shell permission: the workflow input, else restricted;
   // non-collaborators always get at least "restricted"
   const isNonCollaborator = !isCollaborator(event);
@@ -628,10 +642,7 @@ export function resolvePayload(
     // agent chooses via select_mode as before.
     mode,
     prompt,
-    triggerer:
-      jsonPayload?.triggerer ??
-      // it's not a common use case but GITHUB_ACTOR can be a user when the workflow is manually triggered by a user through GitHub Actions UI
-      (!isInfraweaver(runnerEnv.GITHUB_ACTOR) ? runnerEnv.GITHUB_ACTOR : undefined),
+    triggerer,
     eventInstructions: jsonPayload?.eventInstructions,
     previousRunsNote: jsonPayload?.previousRunsNote,
     event,
@@ -648,7 +659,9 @@ export function resolvePayload(
     generateSummary: jsonPayload?.generateSummary,
 
     // permissions: inputs > fallbacks (never the run-context response)
-    push: inputs.push ?? "restricted",
+    // a triggerer known to be below write access never gets to push, whatever the
+    // workflow asked for: what that person wrote steers this run
+    push: belowWriteReason ? "disabled" : (inputs.push ?? "restricted"),
     shell: resolvedShell,
 
     // Terraform remediation config — consumed by mcp/terraform/ + the

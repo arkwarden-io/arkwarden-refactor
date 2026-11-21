@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -111,6 +112,42 @@ describe("upload_file — the path guard", () => {
   it("refuses a file that does not exist rather than guessing", async () => {
     const r = await run(join(repo, "missing.tf"));
     expect(r.isError).toBe(true);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses a symlink inside the repo that points outside both roots", async () => {
+    const link = join(repo, "innocent.png");
+    symlinkSync(join(process.cwd(), "package.json"), link);
+    const r = await run(link);
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/only files inside the repo working tree or the temp dir/);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("follows a symlink to a file inside the repo and names the upload after the target", async () => {
+    const link = join(repo, "alias.tf");
+    symlinkSync(join(repo, "main.tf"), link);
+    const r = await run(link);
+    expect(r.isError).toBe(false);
+    expect(signed).toHaveBeenCalledWith(
+      expect.objectContaining({ json: expect.objectContaining({ filename: "main.tf" }) }),
+    );
+  });
+
+  it("refuses a directory", async () => {
+    mkdirSync(join(repo, "modules"));
+    const r = await run(join(repo, "modules"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/is not a regular file/);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("refuses a FIFO without blocking on it", async () => {
+    const fifo = join(repo, "pipe");
+    execFileSync("mkfifo", [fifo]);
+    const r = await run(fifo);
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/is not a regular file/);
     expect(signed).not.toHaveBeenCalled();
   });
 

@@ -237,6 +237,17 @@ describe("resolveTokens with acquired installation tokens", () => {
     await ref[Symbol.asyncDispose]();
   });
 
+  it("asks for no workflows permission when the run is steered by an outsider", async () => {
+    const token = await loadToken();
+    acquireNewTokenMock.mockResolvedValueOnce("git-token").mockResolvedValueOnce("mcp-token");
+
+    const ref = await token.resolveTokens({ push: "restricted", workflows: false });
+    expect(acquireNewTokenMock).toHaveBeenNthCalledWith(1, {
+      permissions: { contents: "write" },
+    });
+    await ref[Symbol.asyncDispose]();
+  });
+
   it("skips secret masking outside GitHub Actions", async () => {
     const token = await loadToken();
     globalsState.isGitHubActions = false;

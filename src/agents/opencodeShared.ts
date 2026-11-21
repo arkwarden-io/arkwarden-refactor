@@ -97,6 +97,18 @@ export function geminiHighThinkingOverrides(): Record<string, { options: object 
 }
 
 /**
+ * Can this run's requests reach OpenCode Zen (or Go)? Those gateways refuse a request
+ * whose tool list lacks the native `bash`, so the tool has to stay listed there, though
+ * the gate plugin never lets it run. Everywhere else a listed-but-refused `bash` only
+ * invites the model to try it and waste a turn, so it is left out.
+ *
+ * `undefined` is a run opencode picks the model for itself, which may land on Zen.
+ */
+export function reachesOpenCodeGateway(model: string | undefined): boolean {
+  return model === undefined || model.startsWith("opencode/") || model.startsWith("opencode-go/");
+}
+
+/**
  * Read-only `loupe` subagent for lens-based review. Non-mutative +
  * non-recursive — enforced by the system prompt in reviewer.ts.
  *

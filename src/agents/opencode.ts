@@ -45,6 +45,7 @@
  */
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { totalmem } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
@@ -93,6 +94,7 @@ import {
   installOpencodeCli,
   type OpenCodeConfig,
   providerGatewayOverride,
+  reachesOpenCodeGateway,
 } from "#app/agents/opencodeShared";
 import {
   buildLearningsReflectionPrompt,
@@ -125,6 +127,7 @@ import {
   openAiCompatibleProviderBlock,
   resolveOpenAiCompatibleOpenCodeModel,
 } from "#app/utils/agent/openaiCompatible";
+import { openCodeCacheHome, seedModelsCatalog } from "#app/utils/agent/openCodeCatalog";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { resolveVertexOpenCodeModel } from "#app/utils/agent/vertex";
 import { log } from "#app/utils/cli";
@@ -139,7 +142,13 @@ import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { OPENTOFU_MCP_SERVER_NAME } from "#app/utils/setup/opentofuMcp";
 import { TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
 
-const installCli = () => installOpencodeCli({ binPath: "bin/opencode.exe" });
+const installCli = async () => {
+  const cliPath = await installOpencodeCli({ binPath: "bin/opencode.exe" });
+  // the runner's own cache, which the `opencode models` captures read: put the live
+  // catalogue there before the first one, so a model newer than this build is listed
+  await seedModelsCatalog(openCodeCacheHome(liveEnv()));
+  return cliPath;
+};
 
 // ── config ─────────────────────────────────────────────────────────────────────
 
@@ -147,11 +156,13 @@ export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefi
   const { terraformMcp, opentofuMcp } = resolveOptionalMcpServers(ctx.payload);
   const config: OpenCodeConfig = {
     permission: {
-      // listed but never run: Zen's free tier 403s a request whose tool list is
-      // missing `bash`, `glob`, `grep` or `read`, so the gate plugin throws on
-      // every bash call and "ask" (no permission responder here) fails closed.
-      // never switch one of those four to "deny".
-      bash: "ask",
+      // listed but never run where Zen or Go can be reached: their free tier 403s a
+      // request whose tool list is missing `bash`, `glob`, `grep` or `read`, so the
+      // gate plugin throws on every bash call and "ask" (no permission responder
+      // here) fails closed. never switch `glob`, `grep` or `read` to "deny", and
+      // `bash` only off those routes, where a listed tool just costs the model a
+      // turn on its refusal.
+      bash: reachesOpenCodeGateway(model) ? "ask" : "deny",
       edit: "allow",
       read: "allow",
       webfetch: "allow",
@@ -252,6 +263,29 @@ interface ServerHandle {
   close: () => Promise<void>;
   /** rolling tail of server stderr for diagnostics. */
   recentStderr: string[];
+}
+
+/**
+ * Say why the opencode server died under a live run. A SIGKILL nobody on our side sent
+ * is almost always the kernel's OOM killer, so the memory the job may use goes with it
+ * (a cgroup limit when there is one, else the machine's).
+ */
+export function describeServerExit(
+  code: number | null,
+  signal: NodeJS.Signals | null,
+  memory: { constrainedBytes: number; totalBytes: number } = {
+    constrainedBytes: process.constrainedMemory(),
+    totalBytes: totalmem(),
+  },
+): string {
+  if (signal !== "SIGKILL") {
+    return `opencode server exited mid-run (${signal ?? `code ${code}`})`;
+  }
+  // with no cgroup limit constrainedMemory() reads 0 or a huge sentinel
+  const { constrainedBytes, totalBytes } = memory;
+  const limit = constrainedBytes > 0 ? Math.min(constrainedBytes, totalBytes) : totalBytes;
+  const gigabytes = (limit / 1024 ** 3).toFixed(1);
+  return `opencode server was killed (SIGKILL) mid-run, by the kernel OOM killer unless the run timed out or was cancelled; this runner has ${gigabytes} GB of memory`;
 }
 
 /**
@@ -373,6 +407,15 @@ export function bootOpencodeServer(params: {
         untrackChild(proc);
         reject(new Error(`failed to spawn opencode serve: ${err.message}`));
       }
+    });
+    // a server that dies on its own after it was up is the reason every later request
+    // fails: say why, in the log and in the stderr tail the run's diagnostics quote.
+    // `close()` sets `closed` before it kills, so our own teardown is not reported.
+    proc.once("exit", (code, signal) => {
+      if (!resolved || closed) return;
+      const cause = describeServerExit(code, signal);
+      log.warning(`» ${cause}`);
+      pushRolling(recentStderr, cause);
     });
     proc.once("close", (code, signal) => {
       if (!resolved) {
@@ -1479,6 +1522,9 @@ export const opencode = agent({
       : (vertexModel ?? openAiCompatModel ?? rawModel);
 
     const { homeEnv, configDir: opencodePluginDir } = prepareAgentHome(ctx, "opencode", "plugin");
+    // the agent's HOME is a fresh tmpdir with no model cache: seed the live catalogue
+    // there too, or its server starts on the snapshot compiled into the binary
+    await seedModelsCatalog(openCodeCacheHome(liveEnv(), homeEnv.HOME));
     // install the subagent gate into opencode's auto-discovered plugin dir
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,

@@ -202,6 +202,8 @@ type EnsureBeforeShaParams = {
   repo: string;
   gitToken: string;
   isShallow: boolean;
+  /** the PR's head lives in another repository */
+  isFork: boolean;
 };
 
 type CreateTempBranchParams = {
@@ -243,6 +245,15 @@ async function ensureBeforeShaReachable(params: EnsureBeforeShaParams): Promise<
     return true;
   } catch {
     // not available locally — create a temporary branch to fetch it
+  }
+
+  // SECURITY: never for a fork. A branch in the base repository that points at a
+  // commit from a fork puts the fork's code (and its workflow files) in front of the
+  // base repository's push-triggered workflows, which run with the base repo's secrets.
+  // Without the commit the incremental diff degrades to the full one.
+  if (params.isFork) {
+    log.debug(`» before_sha ${params.sha.slice(0, 7)} is not reachable and the PR is from a fork`);
+    return false;
   }
 
   const tempBranch = `infraweaver/tmp/${params.sha.slice(0, 12)}`;
@@ -498,6 +509,7 @@ export async function checkoutPrBranch(
         repo: name,
         gitToken,
         isShallow,
+        isFork,
       })
     : false;
 

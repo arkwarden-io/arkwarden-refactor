@@ -35,7 +35,9 @@ export interface ScopeContext {
  * bind to, so the guard is a no-op and the operator-supplied target is honored.
  * A workflow triggered directly by `pull_request` is NOT such a run: its event
  * file supplies the PR number (see `utils/github/pullRequestEvent.ts`), so the
- * guard binds to that PR even though no dispatch payload named it.
+ * guard binds to that PR even though no dispatch payload named it. The same goes
+ * for one triggered by a comment on a PR (`issue_comment`): the comment's author
+ * may be anyone, so the run writes only to the PR the comment is on.
  */
 
 /** the PR/issue this run was triggered against, or undefined for standalone runs. */
@@ -43,7 +45,11 @@ function scopedTarget(ctx: ScopeContext): number | undefined {
   // optional chain: production always sets `payload.event` (resolvePayload
   // defaults event to {trigger:"unknown"}), but degrade to "no scope" if it's
   // somehow absent rather than throwing from a guard.
-  return ctx.payload?.event?.issue_number;
+  //
+  // a run started by a pull-request comment carries no dispatch payload (its event
+  // is "unknown"), but the comment is text the agent reads, so the PR it was written
+  // on is the thread the run is bound to.
+  return ctx.payload?.event?.issue_number ?? ctx.payload?.prComment?.number;
 }
 
 /**

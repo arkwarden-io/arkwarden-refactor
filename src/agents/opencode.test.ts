@@ -21,6 +21,7 @@ import {
   buildSecurityConfig,
   buildUsage,
   consumeEvents,
+  describeServerExit,
   dispatchEvent,
   extractTextFromParts,
   formatPartDuration,
@@ -42,6 +43,7 @@ import type { AgentRunContext } from "#app/agents/shared";
 import { PRODUCT_NAME } from "#app/brand";
 import type { ToolState } from "#app/toolState";
 import { installCodexAuth } from "#app/utils/agent/codexHome";
+import { seedModelsCatalog } from "#app/utils/agent/openCodeCatalog";
 import {
   AGENT_ACTIVITY_TIMEOUT_MS,
   AGENT_FIRST_EVENT_TIMEOUT_MS,
@@ -91,6 +93,11 @@ vi.mock("#app/agents/postRun", async (importOriginal) => {
 vi.mock("#app/utils/agent/codexHome", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/utils/agent/codexHome")>();
   return { ...actual, installCodexAuth: vi.fn(() => null) };
+});
+// the model catalogue is downloaded over the network; the harness only has to ask for it.
+vi.mock("#app/utils/agent/openCodeCatalog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/agent/openCodeCatalog")>();
+  return { ...actual, seedModelsCatalog: vi.fn(async () => true) };
 });
 // skills install writes into the fake HOME.
 vi.mock("#app/utils/prompt/skills", () => ({ installBundledSkills: vi.fn() }));
@@ -161,8 +168,24 @@ function parseConfig(model: string | undefined): ParsedSecurityConfig {
 }
 
 describe("buildSecurityConfig", () => {
-  // bash stays listed ("ask", blocked by the gate plugin): Zen's free tier
-  // rejects a request whose tool list lacks it.
+  // bash stays listed ("ask", blocked by the gate plugin) where Zen or Go can be
+  // reached: their free tier rejects a request whose tool list lacks it.
+  it.each([["opencode/big-pickle"], ["opencode-go/glm-5"]])(
+    "lists native bash, never allowed, on the %s gateway route",
+    (model) => {
+      expect(parseConfig(model).permission.bash).toBe("ask");
+    },
+  );
+
+  it.each([
+    ["anthropic/claude-opus-4-7"],
+    ["openai/gpt-5.5"],
+    ["openrouter/anthropic/claude-sonnet-5.5"],
+    ["amazon-bedrock/anthropic.claude-sonnet-4"],
+  ])("leaves native bash out on the %s route, where nothing demands it", (model) => {
+    expect(parseConfig(model).permission.bash).toBe("deny");
+  });
+
   it("keeps native bash listed but never allowed, and allows the file/web surfaces", () => {
     const config = parseConfig(undefined);
     expect(config.permission).toEqual({
@@ -656,6 +679,31 @@ function sessionErrorEvent(sessionID: string, error?: unknown): EventSubscribeRe
   } as unknown as EventSubscribeResponse;
 }
 
+describe("describeServerExit", () => {
+  const GB = 1024 ** 3;
+
+  it("names a plain exit by its code or signal", () => {
+    expect(describeServerExit(1, null)).toBe("opencode server exited mid-run (code 1)");
+    expect(describeServerExit(null, "SIGSEGV")).toBe("opencode server exited mid-run (SIGSEGV)");
+  });
+
+  it("blames the OOM killer for a SIGKILL and reports the cgroup limit", () => {
+    expect(
+      describeServerExit(null, "SIGKILL", { constrainedBytes: 2 * GB, totalBytes: 16 * GB }),
+    ).toContain("this runner has 2.0 GB of memory");
+  });
+
+  it("falls back to the machine's memory when no cgroup limit applies", () => {
+    expect(
+      describeServerExit(null, "SIGKILL", { constrainedBytes: 0, totalBytes: 16 * GB }),
+    ).toContain("this runner has 16.0 GB of memory");
+    // an unlimited cgroup reads as a huge number: the machine is the smaller bound
+    expect(
+      describeServerExit(null, "SIGKILL", { constrainedBytes: 2 ** 62, totalBytes: 7 * GB }),
+    ).toContain("this runner has 7.0 GB of memory");
+  });
+});
+
 describe("bootOpencodeServer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -737,6 +785,31 @@ describe("bootOpencodeServer", () => {
 
     await expect(handle.close()).resolves.toBeUndefined();
     expect(proc.kill).not.toHaveBeenCalled();
+  });
+
+  it("records why the server died on its own, in the stderr tail the diagnostics quote", async () => {
+    const proc = new FakeChildProcess();
+    const promise = boot(proc);
+    proc.stdout.emit("data", Buffer.from("opencode server listening on http://127.0.0.1:43117\n"));
+    const handle = await promise;
+
+    proc.emit("exit", null, "SIGKILL");
+
+    expect(handle.recentStderr.at(-1)).toMatch(
+      /opencode server was killed \(SIGKILL\) mid-run, by the kernel OOM killer.*GB of memory/,
+    );
+  });
+
+  it("does not report a server that close() stopped", async () => {
+    const proc = new FakeChildProcess();
+    const promise = boot(proc);
+    proc.stdout.emit("data", Buffer.from("opencode server listening on http://127.0.0.1:43117\n"));
+    const handle = await promise;
+
+    await handle.close();
+    proc.emit("exit", null, "SIGTERM");
+
+    expect(handle.recentStderr.join("\n")).not.toContain("exited mid-run");
   });
 
   it("rejects when the spawn itself errors", async () => {
@@ -1940,6 +2013,8 @@ describe("opencode.run", () => {
     };
     expect(spawnOptions.cwd).toBe(process.cwd());
     expect(spawnOptions.env.HOME).toBe(ctx.tmpdir);
+    // the fresh HOME gets the live model catalogue before the server starts
+    expect(seedModelsCatalog).toHaveBeenCalledWith(join(ctx.tmpdir, ".cache"));
     expect(spawnOptions.env.PWD).toBe(process.cwd());
     // the MCP bearer token reaches the opencode server via env so it can expand
     // {env:INFRAWEAVER_MCP_TOKEN} in the remote-MCP Authorization header.
@@ -1948,7 +2023,8 @@ describe("opencode.run", () => {
       spawnOptions.env.OPENCODE_CONFIG_CONTENT ?? "{}",
     ) as ParsedSecurityConfig;
     expect(securityConfig.model).toBe("anthropic/claude-opus-4-7");
-    expect(securityConfig.permission.bash).toBe("ask");
+    // a direct Anthropic route cannot reach Zen, so native bash is not even listed
+    expect(securityConfig.permission.bash).toBe("deny");
     // the config header is only the placeholder — the raw token is never in it.
     expect(JSON.stringify(securityConfig.mcp ?? {})).not.toContain(MCP_TOKEN);
     const permission = JSON.parse(spawnOptions.env.OPENCODE_PERMISSION ?? "{}") as {

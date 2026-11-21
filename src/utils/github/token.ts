@@ -83,6 +83,13 @@ export type TokenRef = {
 
 type ResolveTokensParams = {
   push: PushPermission;
+  /**
+   * Whether the git token may carry the `workflows` permission (default true). It is the
+   * permission that lets a push touch `.github/workflows`, so it is withheld from a run
+   * whose thread an outsider wrote: the agent's git credential must not be able to plant
+   * a workflow that runs with the repository's secrets.
+   */
+  workflows?: boolean;
 };
 
 /**
@@ -169,7 +176,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   const gitPermissions =
     params.push === "disabled"
       ? { contents: "read" as const }
-      : { contents: "write" as const, workflows: "write" as const };
+      : params.workflows === false
+        ? { contents: "write" as const }
+        : { contents: "write" as const, workflows: "write" as const };
   let currentGitToken = await acquireNewToken({ permissions: gitPermissions });
   if (isGitHubActions) {
     core.setSecret(currentGitToken);

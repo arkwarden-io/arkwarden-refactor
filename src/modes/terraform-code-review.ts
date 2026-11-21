@@ -2,6 +2,7 @@ import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import {
   FINDING_VERIFICATION_PASS,
   REVIEW_FINDING_PRECEDENTS,
+  REVIEW_ORIENTATION,
   TERRAFORM_SECURITY_REFUTE_LENS,
 } from "#app/reviewQuality";
 import { PR_SUMMARY_FORMAT } from "./prFormats.ts";
@@ -18,6 +19,8 @@ export function terraformCodeReviewMode(t: ToolRef): Mode {
 This mode reviews the **Terraform** in a human PR and submits ONE review. It is read-only — never edits files, commits, pushes, or opens a PR. Scope is \`*.tf\` / \`*.tfvars\` / \`*.tf.json\` / \`*.tfvars.json\` / \`.terraform.lock.hcl\` ONLY; non-Terraform files in the diff are out of scope (do not review them — when the diff TOC actually lists any, a one-line "N non-Terraform files not reviewed" note in the body is enough; never add that note otherwise).
 
 **How this review works.** Before you started, the engine scanned the PR's base and head with the same scanners and matched the two by rule and resource address (never by line). The findings the PR **introduced** are your first job: you explain them, you do not hunt for them. Findings the PR **resolved** or left **unchanged** are counted in the summary and never commented on. On top of that you may add **review judgements** — problems the scanners cannot see — which are labelled as your own reading and audited harder.
+
+${REVIEW_ORIENTATION}
 
 1. **task list**: create your task list for this run as your first action.
 

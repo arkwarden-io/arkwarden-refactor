@@ -508,6 +508,55 @@ describe("checkoutPrBranch", () => {
     });
   });
 
+  it("never creates a base-repo branch at a fork's before_sha", async () => {
+    const beforeSha = "feedbeef00000000000000000000000000000000";
+    dispatch({
+      "git rev-parse --is-shallow-repository": "false",
+      "git rev-parse HEAD": [BASE_SHA, HEAD_SHA],
+      "git checkout -B main origin/main": "",
+      "git checkout pr-5": "",
+      "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
+      "git config branch.pr-5.pushRemote pr-5": "",
+      "git config branch.pr-5.merge refs/heads/feature": "",
+      [`git cat-file -t ${beforeSha}`]: () => {
+        throw new Error("fatal: not a valid object name");
+      },
+    });
+    const octokit = makeOctokit();
+    await checkoutPrBranch(
+      makePr({ headRepoFullName: "fork/r", maintainerCanModify: false }),
+      makeParams({ octokit, beforeSha }),
+    );
+    expect(octokit.rest.git.createRef).not.toHaveBeenCalled();
+    expect(mocks.$gitFetchWithDeepen).not.toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining("infraweaver/tmp/")]),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("still takes a fork's before_sha when it is already reachable locally", async () => {
+    const beforeSha = "feedbeef00000000000000000000000000000000";
+    dispatch({
+      "git rev-parse --is-shallow-repository": "false",
+      "git rev-parse HEAD": [BASE_SHA, HEAD_SHA],
+      "git checkout -B main origin/main": "",
+      "git checkout pr-5": "",
+      "git remote add pr-5 https://github.com/fork/r.git": "",
+      "git config --local --replace-all remote.pr-5.pushurl https://github.com/fork/r.git": "",
+      "git config branch.pr-5.pushRemote pr-5": "",
+      "git config branch.pr-5.merge refs/heads/feature": "",
+      [`git cat-file -t ${beforeSha}`]: "commit",
+    });
+    const octokit = makeOctokit();
+    await checkoutPrBranch(
+      makePr({ headRepoFullName: "fork/r", maintainerCanModify: false }),
+      makeParams({ octokit, beforeSha }),
+    );
+    expect(octokit.rest.git.createRef).not.toHaveBeenCalled();
+  });
+
   it("ignores temp-branch deletion failures during cleanup", async () => {
     const beforeSha = "feedbeef00000000000000000000000000000000";
     branchDispatch({

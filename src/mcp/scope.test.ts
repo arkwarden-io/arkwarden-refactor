@@ -55,6 +55,21 @@ describe("scope guard", () => {
     expect(isTargetInScope(ctx, 42)).toBe(true);
   });
 
+  it("binds a run started by a PR comment to the PR the comment is on", () => {
+    const ctx = {
+      payload: {
+        event: { trigger: "unknown" },
+        prComment: { number: 7, commentId: 1, body: "x", author: "eve", association: "NONE" },
+      },
+      toolState: {},
+    } as unknown as ScopeContext;
+    expect(isTargetInScope(ctx, 7)).toBe(true);
+    expect(isTargetInScope(ctx, 8)).toBe(false);
+    expect(() => assertTargetInScope(ctx, 8, "add labels to")).toThrow(
+      /scoped to #7; refusing to add labels to #8/,
+    );
+  });
+
   it("degrades to a no-op when payload/event is missing (defensive)", () => {
     const ctx = { toolState: {} } as unknown as ScopeContext;
     expect(isTargetInScope(ctx, 123)).toBe(true);

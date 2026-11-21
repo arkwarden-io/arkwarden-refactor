@@ -1,5 +1,9 @@
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
-import { FINDING_VERIFICATION_PASS, REVIEW_FINDING_PRECEDENTS } from "#app/reviewQuality";
+import {
+  FINDING_VERIFICATION_PASS,
+  REVIEW_FINDING_PRECEDENTS,
+  REVIEW_ORIENTATION,
+} from "#app/reviewQuality";
 import { PR_SUMMARY_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
@@ -16,6 +20,8 @@ export function reviewMode(t: ToolRef): Mode {
 2. **checkout**: call \`${t("checkout_pr")}\` — this returns PR metadata, a \`diffPath\`, and (when TF declarations changed) a supplemental \`impactPath\`. read the diff TOC end-to-end and treat its file line ranges as your coverage checklist. only AFTER the raw-diff read, use \`impactPath\` as an explicitly-incomplete list of reference leads (where the PR's changed var/resource/module/output blocks are used elsewhere) — it never replaces raw-diff reading or establishes coverage.
 
 3. **triage**: orient yourself on the PR — identify *what kind of thing this is* (domain it touches, seams it crosses, external contracts it depends on, user-facing surfaces it changes). pull as much context as you need to render a confident, well-grounded review: read related files, grep for callers of changed symbols, check tests that exercise the touched paths, fetch related GitHub state. **you are the synthesizer** — never delegate understanding to subagents.
+
+   ${REVIEW_ORIENTATION}
 
    if the PR is **genuinely trivial**, skip the fan-out entirely and submit a \`No new issues found.\` review per step 7.
 

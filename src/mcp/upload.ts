@@ -33,8 +33,7 @@ function isWithin(child: string, parent: string): boolean {
  * temp dir (where agents scratch screenshots/artifacts), and never the `.git`
  * dir. realpath both sides so symlinks can't escape the boundary.
  */
-function resolveUploadPath(requested: string): string {
-  const real = fs.realpathSync(requested);
+function assertUploadablePath(requested: string, real: string): void {
   const repoRoot = fs.realpathSync(runnerEnv.GITHUB_WORKSPACE || process.cwd());
   const tmpRoot = fs.realpathSync(os.tmpdir());
 
@@ -56,7 +55,46 @@ function resolveUploadPath(requested: string): string {
   if (real.split(path.sep).includes(MODULE_FETCH_CRED_SUBDIR)) {
     throw new Error("upload_file: refusing to read from the run credentials directory.");
   }
-  return real;
+}
+
+/** an uploaded file: the bytes read through the descriptor that was checked, and where it really is. */
+type OpenedUpload = { buffer: Buffer; real: string };
+
+/**
+ * Open the file once, then check and read that same descriptor. A path checked and
+ * read later can be swapped for a symlink in between by the sandboxed shell; the
+ * descriptor cannot. Only a regular file is accepted (a FIFO or device would block or
+ * stream without end), the size comes from `fstat` of the descriptor, and the path
+ * the guard judges is the one the descriptor names: `/proc/self/fd` on Linux, or the
+ * re-resolved path whose device and inode must match the descriptor elsewhere.
+ */
+function readUploadable(requested: string): OpenedUpload {
+  // O_NONBLOCK so that opening a FIFO returns at once and is then refused below
+  const fd = fs.openSync(requested, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    const opened = fs.fstatSync(fd);
+    if (!opened.isFile()) {
+      throw new Error(`upload_file: '${requested}' is not a regular file.`);
+    }
+    const real =
+      process.platform === "linux"
+        ? fs.readlinkSync(`/proc/self/fd/${fd}`)
+        : fs.realpathSync(requested);
+    const named = fs.statSync(real);
+    if (named.ino !== opened.ino || named.dev !== opened.dev) {
+      throw new Error(`upload_file: '${requested}' changed while it was being opened.`);
+    }
+    assertUploadablePath(requested, real);
+    if (opened.size > MAX_UPLOAD_BYTES) {
+      throw new Error(
+        `upload_file: '${requested}' is ${opened.size} bytes, exceeding the ${MAX_UPLOAD_BYTES}-byte (10MB) limit.`,
+      );
+    }
+    // read eagerly on purpose to avoid its content being changed by the time it's uploaded
+    return { buffer: fs.readFileSync(fd), real };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 export function UploadFileTool(ctx: CloudToolContext) {
@@ -67,18 +105,10 @@ export function UploadFileTool(ctx: CloudToolContext) {
       "upload a file to get a permanent public URL. use for screenshots, artifacts, or any files you want to reference in PRs/comments. max 10MB, images/text/archives allowed. when embedding uploaded images in comments or PR bodies, always use markdown image syntax: ![description](url)",
     parameters: UploadFileParams,
     execute: execute(async (params) => {
-      // validate + resolve the path before reading: upload_file yields a
+      // validate the opened file before reading it: upload_file yields a
       // permanent public URL, so an unconstrained read is an exfiltration sink.
-      const safePath = resolveUploadPath(params.path);
-      const { size } = fs.statSync(safePath);
-      if (size > MAX_UPLOAD_BYTES) {
-        throw new Error(
-          `upload_file: '${params.path}' is ${size} bytes, exceeding the ${MAX_UPLOAD_BYTES}-byte (10MB) limit.`,
-        );
-      }
-      // read file from disk eagerly on purpose to avoid its content being changed by the time it's uploaded
-      const buffer = fs.readFileSync(safePath);
-      const filename = path.basename(safePath);
+      const { buffer, real } = readUploadable(params.path);
+      const filename = path.basename(real);
       const contentLength = buffer.length;
 
       const fileType = await fileTypeFromBuffer(buffer);

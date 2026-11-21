@@ -1,6 +1,10 @@
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { BOT_LOGIN, PRODUCT_NAME, PRODUCT_SLUG } from "#app/brand";
-import { FINDING_VERIFICATION_PASS, REVIEW_FINDING_PRECEDENTS } from "#app/reviewQuality";
+import {
+  FINDING_VERIFICATION_PASS,
+  REVIEW_FINDING_PRECEDENTS,
+  REVIEW_ORIENTATION,
+} from "#app/reviewQuality";
 import { PR_SUMMARY_FORMAT } from "./prFormats.ts";
 import type { Mode, ToolRef } from "./types.ts";
 
@@ -30,6 +34,8 @@ export function incrementalReviewMode(t: ToolRef): Mode {
    The remaining open threads feed step 8's dedup filter — anything already flagged and unchanged by the new commits should not be re-raised. The rolling PR summary snapshot is the durable record of retire activity; you don't need to surface it in the review body.
 
 5. **triage**: orient on the *incremental* changes — domain, seams, external contracts, user-facing surfaces. pull as much context as you need to render a confident review: read related files, grep for callers of changed symbols, check tests that exercise the touched paths. **you are the synthesizer.**
+
+   ${REVIEW_ORIENTATION}
 
    if the incremental changes are **genuinely trivial**, skip the fan-out entirely and jump to step 10's non-substantive path (do NOT submit a review).
 

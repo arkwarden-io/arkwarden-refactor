@@ -186,6 +186,13 @@ const INFRAWEAVER_MCP_AUTH_HEADER = `Bearer \${${MCP_SERVER_TOKEN_ENV}}`;
  */
 export const CLAUDE_MAX_CONCURRENT_SUBAGENTS_DEFAULT = "4" as const;
 
+/**
+ * How long Claude Code waits for one call to the engine's MCP server. `checkout_pr`
+ * and the scanners legitimately run for minutes (the server caps a call at 600s), and
+ * an HTTP server that sends no progress notifications is otherwise cut off at 300s.
+ */
+const INFRAWEAVER_MCP_TOOL_TIMEOUT_MS = 660_000;
+
 export function writeMcpConfig(ctx: AgentRunContext): string {
   const configDir = join(ctx.tmpdir, ".claude");
   mkdirSync(configDir, { recursive: true });
@@ -199,6 +206,7 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
           type: "http",
           url: ctx.mcpServerUrl,
           headers: { Authorization: INFRAWEAVER_MCP_AUTH_HEADER },
+          timeout: INFRAWEAVER_MCP_TOOL_TIMEOUT_MS,
         },
         ...(terraformMcp.kind === "available"
           ? {

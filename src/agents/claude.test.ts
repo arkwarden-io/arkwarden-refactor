@@ -158,6 +158,8 @@ describe("writeMcpConfig", () => {
           // env-expansion placeholder — Claude Code resolves ${VAR} from its env.
           // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
           headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
+          // longer than the server's own 600s cap on a call, so a long checkout is not cut off
+          timeout: 660_000,
         },
       });
     } finally {
@@ -184,6 +186,7 @@ describe("writeMcpConfig", () => {
         url: "http://127.0.0.1:7777/mcp",
         // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
         headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
+        timeout: 660_000,
       });
     } finally {
       terraformMcpState.resolution = { kind: "disabled" };
@@ -1326,6 +1329,7 @@ describe("claude.run", () => {
       url: "http://127.0.0.1:7777/mcp",
       // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${VAR} placeholder, resolved by Claude Code at runtime
       headers: { Authorization: "Bearer ${INFRAWEAVER_MCP_TOKEN}" },
+      timeout: 660_000,
     });
 
     // flag settings + pretool gate script + stop hook all land in tmpdir
