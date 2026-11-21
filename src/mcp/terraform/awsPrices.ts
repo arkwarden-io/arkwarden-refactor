@@ -13,7 +13,7 @@ export const AWS_PRICE_REGION = "eu-west-2";
 /** Currency of every price below. The bulk API quotes USD for every region. */
 export const AWS_PRICE_CURRENCY = "USD";
 /** ISO date the snapshot was captured — surfaced in cost.md so staleness is visible. */
-export const AWS_PRICE_FETCHED_AT = "2026-10-03";
+export const AWS_PRICE_FETCHED_AT = "2026-11-03";
 
 /** meter key → list price per HOUR. */
 export const AWS_HOURLY_PRICES: Record<string, number> = {
