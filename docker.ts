@@ -18,9 +18,10 @@
 //   pnpm docker test/run.ts [filters…]  # container
 //
 // the container is a baked ubuntu:24.04 image (see Dockerfile) with the
-// same toolset as GHA `ubuntu-24.04` runners. host env passes through
-// verbatim — no allowlist. multi-line values (RSA keys) handled via -e
-// fallback; everything else flows through `--env-file` for cleanliness.
+// same toolset as GHA `ubuntu-24.04` runners. only allow-listed host env
+// vars reach the container (see src/utils/dockerEnv.ts) — it runs --privileged,
+// so the rest of the host shell stays out. multi-line values (RSA keys) handled
+// via -e fallback; everything else flows through `--env-file` for cleanliness.
 //
 // host services are reachable at `host.docker.internal:<port>` (works on
 // both linux and macOS — see --add-host below).
@@ -33,68 +34,10 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { platform, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { config } from "dotenv";
+import { loadActionDotenv, selectContainerEnv } from "#app/utils/dockerEnv";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const actionDir = __dirname;
-const repoRoot = join(actionDir, "..");
-
-config({ path: join(actionDir, ".env") });
-config({ path: join(repoRoot, ".env") });
-
-// host env vars that would actively conflict with the container's own
-// configuration (paths, identity, shell, and outer-CI workflow-run identifiers
-// that don't apply to whatever repo the harness is acting against). everything
-// else passes through.
-const HOST_ONLY_VARS = new Set([
-  // paths / identity / shell — would clobber the container's testuser setup
-  "PATH",
-  "HOME",
-  "USER",
-  "LOGNAME",
-  "SHELL",
-  "PWD",
-  "OLDPWD",
-  "TMPDIR",
-  "TMP",
-  "TEMP",
-  "DOCKER_HOST",
-  "DOCKER_CONFIG",
-  "_",
-  "SHLVL",
-  "PS1",
-  "PS2",
-  "TERM_PROGRAM",
-  "TERM_PROGRAM_VERSION",
-  "TERM_SESSION_ID",
-  "__CF_USER_TEXT_ENCODING",
-  "XPC_SERVICE_NAME",
-  "XPC_FLAGS",
-  "Apple_PubSub_Socket_Render",
-  "COMMAND_MODE",
-  "COLORTERM",
-  "ITERM_PROFILE",
-  "ITERM_SESSION_ID",
-  // outer-CI workflow-run identifiers — when the test suite runs inside
-  // this repo's own CI, these refer to THAT run, NOT the test repo the
-  // harness is acting against (e.g. infraweaver-io/test-repo). Anything inside
-  // the action that uses them as keys to look up state on the test repo (most
-  // notably `resolveRun()`'s `actions.listJobsForWorkflowRun(...)` call) will
-  // 404. Filtering them here means the action sees them as undefined and
-  // skips the lookup, instead of misdirecting it. `GITHUB_REPOSITORY` and
-  // `GITHUB_TOKEN` are NOT filtered — those are genuinely needed inside.
-  "GITHUB_RUN_ID",
-  "GITHUB_RUN_NUMBER",
-  "GITHUB_RUN_ATTEMPT",
-  "GITHUB_JOB",
-  "GITHUB_WORKFLOW",
-  "GITHUB_ACTION",
-  "GITHUB_REF",
-  "GITHUB_SHA",
-  "GITHUB_HEAD_REF",
-  "GITHUB_BASE_REF",
-  "GITHUB_TRIGGERING_ACTOR",
-]);
 
 type Args = {
   forceBuild: boolean;
@@ -157,7 +100,8 @@ function showHelp(): void {
 
 Run a node script inside the infraweaver local docker container that mocks
 the GHA ubuntu-24.04 runner toolset (gh, jq, python3, sudo, +
-build-essential / wget / xz / file). Host env passes through verbatim.
+build-essential / wget / xz / file). Only allow-listed host env vars pass
+through (src/utils/dockerEnv.ts).
 The host is reachable from inside the container at host.docker.internal
 (useful for scripts that hit your local dev server).
 
@@ -386,10 +330,7 @@ function buildEnvParts(env: NodeJS.ProcessEnv): EnvParts {
   const envFile = join(dir, `env-${process.pid}-${Date.now()}.list`);
   const lines: string[] = [];
   const multiLineFlags: string[] = [];
-  for (const key of Object.keys(env)) {
-    if (HOST_ONLY_VARS.has(key)) continue;
-    const value = env[key];
-    if (value === undefined) continue;
+  for (const [key, value] of Object.entries(selectContainerEnv(env))) {
     // docker --env-file is line-oriented and does not support multi-line
     // values. fall back to -e for those (RSA keys, multi-line PEMs, etc.).
     if (value.includes("\n") || value.includes("\r")) {
@@ -426,6 +367,7 @@ function buildSshFlags(home: string | undefined): string[] {
 }
 
 function main(): void {
+  loadActionDotenv(actionDir, process.env);
   const args = parseArgs(process.argv.slice(2));
   ensureDocker();
 
