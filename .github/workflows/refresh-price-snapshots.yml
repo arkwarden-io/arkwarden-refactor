@@ -39,6 +39,8 @@ concurrency:
 
 jobs:
   refresh:
+    # Only from the default branch, the one place the token may be used.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -53,7 +55,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-          cache: "pnpm"
+          # No dependency cache here: this job holds write tokens, and a cache any
+          # pull-request run can populate must not feed the code it runs.
           registry-url: "https://npm.pkg.github.com"
           scope: "@infraweaver-io"
 
@@ -76,9 +79,17 @@ jobs:
       # repo with `contents: write`, and the CLI is preinstalled on the runner,
       # so the branch/commit/PR path adds no `uses:` to pin and no supply-chain
       # surface to a job that can write to the default branch.
+      # A PR opened with GITHUB_TOKEN triggers no workflows, so the refresh would
+      # arrive with no checks. With the repository secret PRICE_REFRESH_TOKEN (a
+      # fine-grained PAT on this repo only: Contents and Pull requests read-write)
+      # the branch push and the PR come from that token and CI runs on the PR as on
+      # any other. Without it this falls back to GITHUB_TOKEN, as before.
+      # Earlier steps ran third-party code (pnpm install, the generators), which could
+      # have written a git hook; hooks are off for the commit and push that carry the
+      # token. The job runs only on the schedule or a dispatch, from the default branch.
       - name: Open a PR when a price moved
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PRICE_REFRESH_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           SNAPSHOTS="src/mcp/terraform/awsPrices.ts src/mcp/terraform/azurePrices.ts"
@@ -97,8 +108,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
           git add $SNAPSHOTS
-          git commit -m "chore(cost): refresh bundled cloud price snapshots"
-          git push --force-with-lease \
+          git -c core.hooksPath=/dev/null commit -m "chore(cost): refresh bundled cloud price snapshots"
+          git -c core.hooksPath=/dev/null push --force-with-lease \
             "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           gh pr view "$BRANCH" >/dev/null 2>&1 || gh pr create \
             --head "$BRANCH" \
