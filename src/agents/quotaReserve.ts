@@ -253,7 +253,7 @@ export function buildGracePrompt(nudge: string): string {
  */
 export function shouldRunGraceTurn(params: {
   /** why the run stopped, as the harness reported it */
-  stopReason: "quota" | undefined;
+  stopReason: "quota" | "call_cap" | undefined;
   /** a reserve was carved out and is available to spend */
   hasReserve: boolean;
   /** the harness can continue the SAME session (Claude: a session id to `--resume`) */

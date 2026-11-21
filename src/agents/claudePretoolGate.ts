@@ -36,6 +36,7 @@
  */
 
 import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
+import { GATE_CORE_SOURCE } from "#app/agents/gateCore";
 import { DEFAULT_WEB_FETCH_HOSTS, WEB_FETCH_GATE_HELPERS_SOURCE } from "#app/agents/webFetchPolicy";
 import { PRODUCT_NAME } from "#app/brand";
 
@@ -133,6 +134,8 @@ export function buildClaudePretoolGateSource(
 // state-mutating MCP tool calls from subagents, (b) enforces the
 // allowed_paths / protected_paths policy at write time and (c) refuses a web
 // fetch to a host that is not on the run's allow-list.
+// The rules are the shared gate (src/agents/gateCore.ts); this script only turns
+// Claude Code's hook payload into a tool-call event and the decision into an exit code.
 // See src/agents/claudePretoolGate.ts.
 import { appendFileSync as appendWebFetchRefusal } from "node:fs";
 
@@ -144,6 +147,22 @@ const WEB_FETCH_HOSTS = ${JSON.stringify([...webFetch.hosts])};
 const WEB_FETCH_REFUSAL_LOG = ${JSON.stringify(webFetch.refusalLogPath)};
 ${WRITE_GATE_HELPERS_SOURCE}
 ${WEB_FETCH_GATE_HELPERS_SOURCE}
+${GATE_CORE_SOURCE}
+const gate = createGateHooks({
+  productName: ${JSON.stringify(PRODUCT_NAME)},
+  deniedTools: SUBAGENT_DENIED_TOOLS,
+  writePolicyPath: WRITE_POLICY_PATH,
+  webFetchHosts: WEB_FETCH_HOSTS,
+  onWebFetchRefusal(host) {
+    if (!WEB_FETCH_REFUSAL_LOG) return;
+    try {
+      appendWebFetchRefusal(WEB_FETCH_REFUSAL_LOG, (host || "(unparsable URL)") + "\\n");
+    } catch {
+      // the record is for the job log; failing to write it must not allow the fetch
+    }
+  },
+});
+
 function stripMcpPrefix(toolName) {
   if (toolName.startsWith("mcp__infraweaver__")) return toolName.slice("mcp__infraweaver__".length);
   return toolName;
@@ -155,6 +174,30 @@ function targetPathOf(toolInput) {
   if (typeof toolInput.file_path === "string") return toolInput.file_path;
   if (typeof toolInput.notebook_path === "string") return toolInput.notebook_path;
   return "";
+}
+
+/**
+ * the hook payload as the shared gate's tool-call event. subagent discriminator:
+ * claude-code populates agent_id whenever a tool call originates inside a
+ * Task/Agent subagent dispatch (createBaseHookInput in claude-code source) and
+ * leaves it undefined on the orchestrator's main thread. agent_type can be set on
+ * the orchestrator itself via --agent, so it is not a reliable discriminator on
+ * its own; agent_id is. contract last verified against @anthropic-ai/claude-code
+ * 2.1.285 — if agent_id ever stops being populated the gate fails OPEN.
+ */
+function toolEventOf(payload) {
+  const toolName = typeof payload?.tool_name === "string" ? payload.tool_name : "";
+  const agentId = typeof payload?.agent_id === "string" ? payload.agent_id : "";
+  const base = { tool: toolName, bareTool: stripMcpPrefix(toolName), isSubagent: agentId !== "", writePaths: [] };
+  if (toolName === WEB_FETCH_TOOL) return { ...base, kind: "webfetch", url: payload?.tool_input?.url };
+  if (WRITE_TOOLS.has(toolName)) {
+    // a write tool with no resolvable path (an unexpected shape from a future
+    // claude-code version) is passed through — the push-time guardrails still
+    // catch it, and failing closed on an unknown shape would break the run.
+    const rawPath = targetPathOf(payload?.tool_input);
+    return { ...base, kind: "write", writePaths: rawPath ? [rawPath] : [] };
+  }
+  return { ...base, kind: "tool" };
 }
 
 let stdin = "";
@@ -172,92 +215,21 @@ process.stdin.on("end", () => {
     process.stderr.write("infraweaver-pretool-gate: malformed stdin JSON\\n");
     process.exit(1);
   }
-  const toolName = typeof payload?.tool_name === "string" ? payload.tool_name : "";
-
-  // claude-code populates agent_id whenever a tool call originates inside
-  // a Task/Agent subagent dispatch (createBaseHookInput in claude-code
-  // source) — see the full contract note above the MCP deny branch below.
-  const agentId = typeof payload?.agent_id === "string" ? payload.agent_id : "";
-
-  // web fetch: host allow-list, for every session. a fetch is how a prompt-injected
-  // agent would carry a file or a credential out, so it is checked before anything
-  // that only constrains subagents. a fault while deciding refuses rather than
-  // allows (exit 1 would mean "continue with the tool call").
-  if (toolName === WEB_FETCH_TOOL) {
-    let refusal = null;
-    try {
-      refusal = webFetchRefusal(payload?.tool_input?.url, WEB_FETCH_HOSTS);
-    } catch (err) {
-      process.stderr.write("web fetch blocked (guardrail fault): " + String(err && err.message) + "\\n");
-      process.exit(2);
-    }
-    if (!refusal) process.exit(0);
-    if (WEB_FETCH_REFUSAL_LOG) {
-      try {
-        appendWebFetchRefusal(WEB_FETCH_REFUSAL_LOG, (refusal.host || "(unparsable URL)") + "\\n");
-      } catch {
-        // the record is for the job log; failing to write it must not allow the fetch
-      }
-    }
-    process.stderr.write(refusal.message + "\\n");
+  const event = toolEventOf(payload);
+  let settled;
+  try {
+    settled = settleGateDecision(gate.beforeTool(event));
+  } catch (err) {
+    // a fault while DECIDING must refuse rather than allow: exit 1 would mean
+    // "show the user and continue with the tool call" per the hook contract.
+    const what = event.kind === "webfetch" ? "web fetch" : event.kind === "write" ? "write" : "tool call";
+    process.stderr.write(what + " blocked (guardrail fault): " + String(err && err.message) + "\\n");
     process.exit(2);
   }
-
-  // write-path enforcement. deliberately BEFORE the subagent MCP deny
-  // below: a disallowed write is disallowed whoever makes it, and the
-  // orchestrator does most of the writing. no guarded mode selected yet (or a
-  // non-guarded mode) leaves ORCHESTRATOR writes untouched.
-  if (WRITE_TOOLS.has(toolName)) {
-    // subagents are read-only, unconditionally — before the path policy, which
-    // only constrains paths for guarded modes and would otherwise let a
-    // Task-dispatched lens Write/Edit the orchestrator's tree mid-review (the
-    // read-only contract was previously prose-only for native file writes).
-    if (agentId) {
-      process.stderr.write(
-        "subagent attempted a native file write via '" + toolName + "'. " +
-          "subagents are read-only: they share the orchestrator's in-process working tree, " +
-          "and file mutations are reserved for the orchestrator. " +
-          "report findings back to the orchestrator and let it perform the write.\\n"
-      );
-      process.exit(2);
-    }
-    let refusal = null;
-    try {
-      const policy = readWritePolicy(WRITE_POLICY_PATH);
-      if (!policy) process.exit(0);
-      const rawPath = targetPathOf(payload?.tool_input);
-      // a write tool with no resolvable path (an unexpected shape from a future
-      // claude-code version) is passed through — the push-time guardrails still
-      // catch it, and failing closed on an unknown shape would break the run.
-      if (!rawPath) process.exit(0);
-      refusal = refuseWrite(policy, rawPath, policy.root);
-    } catch (err) {
-      // an unexpected fault while DECIDING must not become an allow. exit 1
-      // would mean "show the user and continue with the tool call" per the
-      // hook contract, so refuse explicitly instead.
-      process.stderr.write("write blocked (guardrail fault): " + String(err && err.message) + "\\n");
-      process.exit(2);
-    }
-    if (!refusal) process.exit(0);
-    process.stderr.write(refusal + "\\n");
-    process.exit(2);
-  }
-
-  // subagent discriminator: on the orchestrator's main thread agent_id is
-  // undefined. agent_type can be set on the orchestrator itself via --agent,
-  // so it's not a reliable subagent discriminator on its own; agent_id is.
-  // contract last verified against @anthropic-ai/claude-code 2.1.285 — if
-  // agent_id ever stops being populated the gate fails OPEN.
-  if (!agentId) process.exit(0);
-  const bare = stripMcpPrefix(toolName);
-  if (!SUBAGENT_DENIED_TOOLS.has(bare)) process.exit(0);
-  process.stderr.write(
-    "subagent attempted to call denied tool '" + bare + "'. " +
-      "subagents share the orchestrator's in-process working tree and toolState; " +
-      "state-changing MCP tools (checkout_pr, push_branch, create_pull_request_review, " +
-      "report_progress, etc.) are reserved for the orchestrator. " +
-      "report findings back to the orchestrator and let it perform the mutation.\\n"
-  );
+  // exit 0 → allow; exit 2 → block the call AND show stderr to the model, which is
+  // what lets it read the refusal and pick a different action
+  if (settled.allow) process.exit(0);
+  process.stderr.write(settled.message + "\\n");
   process.exit(2);
 });
 `;

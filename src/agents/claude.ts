@@ -48,6 +48,7 @@ import {
   spawn,
   TailBuffer,
 } from "@infraweaver-io/sandbox/subprocess";
+import { CallCapExceededError, type RunCallCap } from "#app/agents/callCap";
 import {
   buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
@@ -61,8 +62,6 @@ import {
   detectProviderError,
   logAssistantText,
   logToolCall,
-  observeCostQuota,
-  observeTokenQuota,
   prepareAgentHome,
   pushRolling,
   resolveOptionalMcpServers,
@@ -81,6 +80,7 @@ import {
   REVIEWER_AGENT_NAME,
   REVIEWER_SYSTEM_PROMPT,
 } from "#app/agents/reviewer";
+import { createMeteringHooks } from "#app/agents/runHooks";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
   type AgentResult,
@@ -396,6 +396,8 @@ interface ClaudeAssistantEvent {
     role?: string;
     content?: ContentBlock[];
     model?: string;
+    /** the API message id; the call cap counts a message once however often it is reported. */
+    id?: string;
     usage?: {
       input_tokens?: number;
       output_tokens?: number;
@@ -492,6 +494,9 @@ type RunParams = {
   /** per-run cost ceiling in USD (LLM10, the money half). Same source-key
    *  contract as `tokenQuota`. Absent → nothing to enforce. */
   costQuota?: RunCostQuota | undefined;
+  /** per-run cap on model calls (`max_llm_calls`). Run-scoped like the quotas, so a
+   *  `--resume` retry continues the count. Absent → no cap. */
+  callCap?: RunCallCap | undefined;
   /** specialist-routing watch (agents/dispatchMetrics.ts). Passed as the bare
    *  recorder rather than the whole `toolState` — this runner drives a
    *  subprocess and has no business reading run state it cannot act on.
@@ -689,32 +694,34 @@ function timerFor(state: ClaudeRunState, label: string): ThinkingTimer {
   return t;
 }
 
-function chargeTokenQuota(state: ClaudeRunState): void {
-  if (state.stopRun.signal.aborted) return;
-  observeTokenQuota({
-    quota: state.params.tokenQuota,
-    source: state.quotaSource,
-    usage: state.accumulatedTokens,
-    label: state.params.label,
+/**
+ * Report the spawn's running totals to the run's `afterModel` hook, which charges
+ * the token and cost quotas and counts the call against the call cap, aborting the
+ * spawn when one is reached (see runHooks.ts).
+ *
+ * Claude Code reports cost only on the terminal `result` event, so within one
+ * spawn the cost quota trips when that figure lands — but the quota is RUN-scoped,
+ * so a spawn that starts after the run is over budget observes the accumulated
+ * total on its first message and stops before spending anything. `settles` marks
+ * that terminal report: it replaces the per-message accumulation and is not a call.
+ */
+function afterModel(state: ClaudeRunState, call: { callId?: string; settles?: boolean }): void {
+  const { params } = state;
+  createMeteringHooks({
+    tokenQuota: params.tokenQuota,
+    costQuota: params.costQuota,
+    callCap: params.callCap,
     stop: (reason) => state.stopRun.abort(reason),
-  });
-}
-
-// The money half of the same bound. Claude Code reports cost only on the
-// terminal `result` event, so within one spawn this trips when that figure
-// lands — but the quota is RUN-scoped, so a spawn that starts after the run
-// is over budget observes the accumulated total on its first message and
-// stops before spending anything.
-function chargeCostQuota(state: ClaudeRunState): void {
-  if (state.stopRun.signal.aborted) return;
-  observeCostQuota({
-    quota: state.params.costQuota,
+    isStopped: () => state.stopRun.signal.aborted,
+  }).afterModel({
+    label: params.label,
     source: state.quotaSource,
+    callId: call.callId,
+    usage: state.accumulatedTokens,
     // What the cap guards is what the customer is billed. On the managed route that is more than
     // the list-price figure Claude Code reports, so the quota counts the billed equivalent.
     costUsd: state.accumulatedCostUsd * managedCostMultiplier(),
-    label: state.params.label,
-    stop: (reason) => state.stopRun.abort(reason),
+    settles: call.settles,
   });
 }
 
@@ -842,8 +849,8 @@ function onAssistantEvent(state: ClaudeRunState, event: ClaudeAssistantEvent): v
     );
     // per-message is the only point at which a runaway is still cheap to
     // stop; the `result` event arrives after the tokens are already spent.
-    chargeTokenQuota(state);
-    chargeCostQuota(state);
+    // each assistant message that carries usage is one model call
+    afterModel(state, event.message?.id ? { callId: event.message.id } : {});
   }
 }
 
@@ -948,8 +955,7 @@ function onResultEvent(state: ClaudeRunState, event: ClaudeResultEvent): void {
     // so the quota charges only the increase (see tokenQuota.ts). This turn
     // is already over — recording it keeps a multi-attempt run's total
     // honest, which is what bounds the NEXT attempt.
-    chargeTokenQuota(state);
-    chargeCostQuota(state);
+    afterModel(state, { settles: true });
 
     log.info(`» ${params.label} result: subtype=${subtype}, turns=${numTurns}`);
 
@@ -1197,7 +1203,9 @@ function failRun(state: ClaudeRunState, error: unknown): ClaudeRunResult {
   // A quota abort is a decision we made, not a fault to diagnose. Appending
   // the hang diagnosis ("N events processed before the hang") would misdirect
   // the operator into looking for a stall that never happened.
-  if (error instanceof TokenQuotaExceededError || error instanceof CostQuotaExceededError) {
+  const quotaStop =
+    error instanceof TokenQuotaExceededError || error instanceof CostQuotaExceededError;
+  if (quotaStop || error instanceof CallCapExceededError) {
     log.info(`» ${params.label} stopped after ${(duration / 1000).toFixed(1)}s: ${message}`);
     return {
       success: false,
@@ -1205,8 +1213,10 @@ function failRun(state: ClaudeRunState, error: unknown): ClaudeRunResult {
       error: message,
       usage: buildUsage(state),
       sessionId: state.sessionId,
-      // typed, so the grace turn branches on the cause rather than on prose
-      stopReason: "quota",
+      // typed, so the grace turn branches on the cause rather than on prose. A call-cap
+      // stop is its own reason: the grace turn is for a spent budget, and a turn past the
+      // cap would be the overdraft the cap exists to prevent.
+      stopReason: quotaStop ? "quota" : "call_cap",
     };
   }
 
@@ -1787,6 +1797,7 @@ export const claude = agent({
       onToolUse: ctx.onToolUse,
       tokenQuota: ctx.tokenQuota,
       costQuota: ctx.costQuota,
+      callCap: ctx.callCap,
       // spread into the `--resume` attempt too, so a retry's dispatches and
       // tokens land in the same run-level tally rather than being lost.
       dispatchMetrics: ctx.toolState.dispatchMetrics,

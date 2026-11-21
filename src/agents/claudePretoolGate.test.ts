@@ -8,6 +8,7 @@ it("gives every gate hook a timeout long enough for a cold start on a loaded run
     for (const hook of entry.hooks) expect(hook.timeout).toBeGreaterThanOrEqual(30);
   }
 });
+
 import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,7 +119,7 @@ describe("subagent gate source generation", () => {
     expect(src).toContain("patchText");
     expect(src).toContain("Add|Update|Delete");
     // an unparseable patch must refuse, not pass through
-    expect(src).toContain("unparsed-patch");
+    expect(src).toContain("unparsedPatch");
   });
 
   it("reflects the deny set verbatim — no stale tool names are hardcoded", () => {

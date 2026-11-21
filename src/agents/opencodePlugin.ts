@@ -30,6 +30,7 @@
  */
 
 import { WRITE_GATE_HELPERS_SOURCE } from "@infraweaver-io/sandbox/writeGateSource";
+import { GATE_CORE_SOURCE } from "#app/agents/gateCore";
 import { DEFAULT_WEB_FETCH_HOSTS, WEB_FETCH_GATE_HELPERS_SOURCE } from "#app/agents/webFetchPolicy";
 import { PRODUCT_NAME } from "#app/brand";
 
@@ -95,8 +96,8 @@ ${WEB_FETCH_GATE_HELPERS_SOURCE}
  * or vendored files with no write-time check whatsoever, so the header lines
  * are parsed out and every one of them is gated.
  */
-function targetPathsOf(tool: string, args: Record<string, unknown> | undefined): string[] {
-  if (!args || typeof args !== "object") return [];
+function writeTargetsOf(args: Record<string, unknown> | undefined): { writePaths: string[]; unparsedPatch: boolean } {
+  if (!args || typeof args !== "object") return { writePaths: [], unparsedPatch: false };
   const patchText = (args as Record<string, unknown>).patchText;
   if (typeof patchText === "string" && patchText) {
     const paths: string[] = [];
@@ -105,14 +106,14 @@ function targetPathsOf(tool: string, args: Record<string, unknown> | undefined):
       if (match && match[1]) paths.push(match[1]);
     }
     // a patch whose headers we cannot parse must NOT sail through unchecked —
-    // refuse by returning a sentinel the caller treats as un-gateable.
-    return paths.length > 0 ? paths : ["\\u0000unparsed-patch"];
+    // the gate refuses it.
+    return { writePaths: paths, unparsedPatch: paths.length === 0 };
   }
   for (const key of ["filePath", "file_path", "path"]) {
     const value = (args as Record<string, unknown>)[key];
-    if (typeof value === "string" && value) return [value];
+    if (typeof value === "string" && value) return { writePaths: [value], unparsedPatch: false };
   }
-  return [];
+  return { writePaths: [], unparsedPatch: false };
 }
 
 // opencode presents MCP tools as \`infraweaver_<bare>\`; strip that to compare
@@ -131,6 +132,20 @@ function stripInfraweaverPrefix(toolName: string): string {
 // non-matching sessionID and is subject to the deny check.
 let orchestratorSessionID: string | undefined;
 
+// the rules are the shared gate (src/agents/gateCore.ts); this plugin only turns
+// opencode's tool call into a tool-call event and the decision into a thrown error.
+${GATE_CORE_SOURCE}
+const gate = createGateHooks({
+  productName: ${JSON.stringify(PRODUCT_NAME)},
+  deniedTools: SUBAGENT_DENIED_TOOLS,
+  writePolicyPath: WRITE_POLICY_PATH,
+  webFetchHosts: WEB_FETCH_HOSTS,
+  onWebFetchRefusal(host: string) {
+    // the plugin runs inside the engine process, so this reaches the job log
+    console.error("» refused web fetch to " + (host || "(unparsable URL)") + ": not on the allow-list");
+  },
+});
+
 export default async function infraweaverSubagentGatePlugin() {
   return {
     "tool.execute.before": async (
@@ -146,78 +161,39 @@ export default async function infraweaverSubagentGatePlugin() {
       // pick a different action.
       const sessionID = typeof input?.sessionID === "string" ? input.sessionID : "";
       const tool = typeof input?.tool === "string" ? input.tool : "";
-      // above the sessionID check: the bash block must never depend on a
-      // session id being present.
+      const base = { tool, bareTool: stripInfraweaverPrefix(tool), isSubagent: false, writePaths: [] as string[] };
+      let event: Record<string, unknown> | undefined;
+      // the first three are decided whether or not a session id arrived: the bash
+      // block must never depend on one, and a fetch is how a prompt-injected agent
+      // would carry a file or a credential out
       if (tool === "bash") {
-        throw new Error("the native bash tool is disabled in ${PRODUCT_NAME} runs.");
-      }
-      // web access, for every session and whether or not a session id arrived: a
-      // fetch is how a prompt-injected agent would carry a file or a credential
-      // out. search has no host to check, so it is refused outright.
-      if (tool === "webfetch") {
-        const refusal = webFetchRefusal(output?.args?.url, WEB_FETCH_HOSTS);
-        if (refusal) {
-          // the plugin runs inside the engine process, so this reaches the job log
-          console.error("» refused web fetch to " + (refusal.host || "(unparsable URL)") + ": not on the allow-list");
-          throw new Error(refusal.message);
+        event = { ...base, kind: "bash" };
+      } else if (tool === "webfetch") {
+        event = { ...base, kind: "webfetch", url: output?.args?.url };
+      } else if (tool === "websearch" || tool === "codesearch") {
+        event = { ...base, kind: "websearch" };
+      } else {
+        if (!sessionID || !tool) return;
+        // capture the orchestrator session BEFORE any branch below can return,
+        // so a write tool arriving first can't shift which session is treated as
+        // the orchestrator (first-seen-wins is the whole basis of the deny).
+        if (orchestratorSessionID === undefined) orchestratorSessionID = sessionID;
+        const isSubagent = sessionID !== orchestratorSessionID;
+        if (WRITE_TOOLS.has(tool)) {
+          // an unrecognised arg shape (a future opencode version) has no paths and passes
+          // through: the push-time guardrails still catch it, and failing closed on an
+          // unknown shape would break the run outright.
+          event = { ...base, kind: "write", isSubagent, ...writeTargetsOf(output?.args) };
+        } else {
+          event = { ...base, kind: "tool", isSubagent };
         }
-        return;
       }
+      const settled = settleGateDecision(gate.beforeTool(event as never));
+      if (settled.allow) return;
       if (tool === "websearch" || tool === "codesearch") {
         console.error("» refused " + tool + ": web search is disabled in ${PRODUCT_NAME} runs");
-        throw new Error("the native " + tool + " tool is disabled in ${PRODUCT_NAME} runs.");
       }
-      if (!sessionID || !tool) return;
-      // capture the orchestrator session BEFORE any branch below can return,
-      // so a write tool arriving first can't shift which session is treated as
-      // the orchestrator (first-seen-wins is the whole basis of the deny).
-      if (orchestratorSessionID === undefined) orchestratorSessionID = sessionID;
-
-      // write-path enforcement applies to every session, orchestrator included
-      // — it does most of the writing — so it precedes the subagent-only deny.
-      if (WRITE_TOOLS.has(tool)) {
-        // subagents are read-only, unconditionally and before the path policy
-        // (which only constrains guarded modes): they share the orchestrator's
-        // working tree, and file mutations are reserved for it. Same contract as
-        // the Claude hook's agent_id check.
-        if (sessionID !== orchestratorSessionID) {
-          throw new Error(
-            "subagent attempted a native file write via '" + tool + "'. " +
-            "subagents are read-only: they share the orchestrator's in-process working tree, " +
-            "and file mutations are reserved for the orchestrator. " +
-            "report findings back to the orchestrator and let it perform the write."
-          );
-        }
-        const policy = readWritePolicy(WRITE_POLICY_PATH);
-        if (!policy) return;
-        const rawPaths = targetPathsOf(tool, output?.args);
-        // an unrecognised arg shape (a future opencode version) passes through:
-        // the push-time guardrails still catch it, and failing closed on an
-        // unknown shape would break the run outright.
-        if (rawPaths.length === 0) return;
-        for (const rawPath of rawPaths) {
-          if (rawPath === "\\u0000unparsed-patch") {
-            throw new Error(
-              "write blocked (Terraform-only guardrail): this patch's file headers could not be parsed, " +
-              "so its targets cannot be checked against the allowed paths. Use the write or edit tool instead."
-            );
-          }
-          const refusal = refuseWrite(policy, rawPath, policy.root);
-          if (refusal) throw new Error(refusal);
-        }
-        return;
-      }
-
-      if (sessionID === orchestratorSessionID) return;
-      const bare = stripInfraweaverPrefix(tool);
-      if (!SUBAGENT_DENIED_TOOLS.has(bare)) return;
-      throw new Error(
-        "subagent attempted to call denied tool '" + bare + "'. " +
-        "subagents share the orchestrator's in-process working tree and toolState; " +
-        "state-changing MCP tools (checkout_pr, push_branch, create_pull_request_review, " +
-        "report_progress, etc.) are reserved for the orchestrator. " +
-        "report findings back to the orchestrator and let it perform the mutation."
-      );
+      throw new Error(settled.message);
     },
   };
 }

@@ -5,6 +5,7 @@ import { errorMessage } from "@infraweaver-io/core/errors";
 import type { RunCostQuota } from "@infraweaver-io/models/costQuota";
 import type { RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
 import { type AgentUsage, formatCostUsd } from "@infraweaver-io/models/usage";
+import type { RunCallCap } from "#app/agents/callCap";
 import type { RunQuotas } from "#app/agents/quotaReserve";
 import type { AgentId } from "#app/external";
 import type { ToolState } from "#app/toolState";
@@ -131,12 +132,13 @@ export interface AgentResult {
    *
    * A TYPED field rather than a substring of `error`, because the one consumer
    * that has to branch on it — the grace resume in [[quotaReserve]] — would
-   * otherwise be matching provider prose that changes without notice. Only
-   * `quota` is distinguished today: it is the one failure that is a decision we
-   * made rather than a fault, and the only one whose remedy (resume once inside
-   * the reserve) differs from every other failure's.
+   * otherwise be matching provider prose that changes without notice. Two are
+   * distinguished: both are a decision we made rather than a fault. `quota` is
+   * the one whose remedy (resume once inside the reserve) differs from every
+   * other failure's; `call_cap` is a stop at the operator's `max_llm_calls`,
+   * which gets no resume, because a turn past the cap would defeat it.
    */
-  stopReason?: "quota" | undefined;
+  stopReason?: "quota" | "call_cap" | undefined;
 }
 
 /**
@@ -219,6 +221,13 @@ export interface AgentRunContext {
    * ~10× price spreads. Absent for call sites with nothing to bound.
    */
   costQuota?: RunCostQuota | undefined;
+  /**
+   * Per-run cap on model calls (`max_llm_calls`). Harnesses count a call in their
+   * `afterModel` hook and stop the run when the cap is reached. Absent means no
+   * cap, which is the default. Unlike the quotas it has no grace turn: a turn past
+   * the cap would be the overdraft the cap exists to prevent.
+   */
+  callCap?: RunCallCap | undefined;
   /**
    * The run's quotas and the ceilings they were carved from, for the one grace
    * turn a harness may run after {@link tokenQuota} / {@link costQuota} trip —

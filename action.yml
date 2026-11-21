@@ -56,6 +56,9 @@ inputs:
   max_run_cost_usd:
     description: "Safety limit: maximum model spend (USD, decimals allowed) one run may consume before it is stopped. Complements max_run_tokens: tokens bound volume, this bounds money — the same token count spans roughly 10x in cost between cache-heavy and premium-output-heavy runs, so a token limit generous enough for one is loose for the other. On exhaustion the run stops and is reported as INCOMPLETE, never as a clean assessment. On the Claude Code harness a slice of the limit is held back so a review still unsubmitted at exhaustion can be posted; the slice comes out of this limit, never on top of it (see docs/configuration.md). Default: 200. Set 0 to disable. Workflow input only: it is deliberately not readable from .infraweaver.yml, so a pull request cannot raise its own limit."
     required: false
+  max_llm_calls:
+    description: "Safety limit: maximum model calls one run may make before it is stopped, counting every call the model is asked for, subagents included. Complements max_run_tokens and max_run_cost_usd: those bound what a run spends, this bounds how many times it asks — a loop that cannot converge makes many small, cheap calls and can sit far below both. On reaching the cap the run stops and is reported as INCOMPLETE, never as a clean assessment, and no grace turn follows (a turn past the cap would defeat it). Default: unset, which means no cap. Set 0 to leave it off explicitly. Workflow input only: it is deliberately not readable from .infraweaver.yml, so a pull request cannot raise its own limit."
+    required: false
   pr_concurrent_limit:
     description: "Terraform remediation: maximum simultaneously-open Infraweaver remediation PRs (counts open `remediate/*` PRs across runs). New PRs are held back once this many are open, so a first scan on a messy repo can't flood you. Default: 10. Set 0 to disable."
     required: false

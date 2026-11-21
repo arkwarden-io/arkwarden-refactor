@@ -11,6 +11,7 @@ import {
   resolveRunTokenQuota,
 } from "@infraweaver-io/models/tokenQuota";
 import { onExitSignal } from "@infraweaver-io/sandbox/exitHandler";
+import { resolveRunCallCap } from "#app/agents/callCap";
 import { buildRunQuotas, hasGraceReserve } from "#app/agents/quotaReserve";
 import type { Agent, AgentResult } from "#app/agents/shared";
 import { reportProgress } from "#app/mcp/comment";
@@ -119,6 +120,10 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
             : "")
       : `» run cost quota: disabled (${RUN_COST_QUOTA_INPUT}: 0)`,
   );
+  // The count half of the same bound, opt-in: no input, no cap, no log line. No grace
+  // reserve either — a turn past the cap would be the overdraft the cap exists to prevent.
+  const callCap = resolveRunCallCap(params.payload.maxLlmCalls);
+  if (callCap) log.info(`» run model-call cap: ${callCap.limit.toLocaleString("en-GB")} calls`);
 
   // run agent, optionally with timeout enforcement
   const activityTimeout = createProcessOutputActivityTimeout({
@@ -225,6 +230,7 @@ export async function runAgentWithWatchdogs(params: RunAgentParams): Promise<Age
     onTurnRecovered,
     tokenQuota,
     costQuota,
+    callCap,
     graceReserve: reserved ? quotas : undefined,
     onToolUse: (event) => {
       const wasTracked = recordDiffReadFromToolUse({

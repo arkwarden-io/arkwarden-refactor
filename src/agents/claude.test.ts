@@ -18,6 +18,7 @@ import {
   spawn,
 } from "@infraweaver-io/sandbox/subprocess";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CallCapExceededError, createCallCap } from "#app/agents/callCap";
 import {
   buildAgentsJson,
   buildManagedSettings,
@@ -812,6 +813,103 @@ describe("runClaude", () => {
     clock.mockRestore();
   });
 
+  describe("call cap (max_llm_calls)", () => {
+    /** one assistant message that reports usage: one model call on the stream. */
+    const modelCall = (id: string, parent: string | null = null) =>
+      line({
+        type: "assistant",
+        session_id: "ses_1",
+        parent_tool_use_id: parent,
+        message: {
+          id,
+          content: [{ type: "text", text: `turn ${id}` }],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      });
+
+    /** what the real spawn does on abort: reject with the reason once the signal fires. */
+    function scriptAbortAware(chunks: string[]): { chunksFed: () => number } {
+      let fed = 0;
+      spawnMock.mockImplementationOnce(async (options: SpawnOptions) => {
+        for (const chunk of chunks) {
+          await options.onStdout?.(chunk);
+          fed += 1;
+          if (options.abortSignal?.aborted) throw options.abortSignal.reason;
+        }
+        return { stdout: "", stderr: "", exitCode: 0, durationMs: 5 };
+      });
+      return { chunksFed: () => fed };
+    }
+
+    it("stops the run cleanly when the cap is reached, as a quota-like stop with its own reason", async () => {
+      const feed = scriptAbortAware([
+        modelCall("m1"),
+        modelCall("m2"),
+        modelCall("m3"),
+        modelCall("m4"),
+        line(successResultEvent),
+      ]);
+      const infoSpy = vi.spyOn(log, "info");
+
+      const result = await runClaude({ ...runParams(), callCap: createCallCap(3) });
+
+      expect(result.success).toBe(false);
+      expect(result.stopReason).toBe("call_cap");
+      expect(result.error).toContain("model-call cap reached: 3 of 3 model calls");
+      // the third message reached the cap and the spawn was aborted there
+      expect(feed.chunksFed()).toBe(3);
+      expect(infoSpy.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(
+        /» .* stopped after [\d.]+s: run model-call cap reached/,
+      );
+      infoSpy.mockRestore();
+    });
+
+    it("counts a subagent's messages too, and a repeated message once", async () => {
+      scriptAbortAware([
+        modelCall("m1"),
+        modelCall("m2", "tu_task"),
+        modelCall("m2", "tu_task"), // the same message reported again
+        modelCall("m3"),
+        line(successResultEvent),
+      ]);
+      const cap = createCallCap(100);
+
+      const result = await runClaude({ ...runParams(), callCap: cap });
+
+      expect(result.success).toBe(true);
+      expect(cap.used()).toBe(3);
+    });
+
+    it("does not count the terminal result event as a call", async () => {
+      scriptSpawn({ stdout: [modelCall("m1"), line(successResultEvent)] });
+      const cap = createCallCap(2);
+
+      const result = await runClaude({ ...runParams(), callCap: cap });
+
+      expect(result.success).toBe(true);
+      expect(cap.used()).toBe(1);
+    });
+
+    it("does not stop a run that stays under the cap", async () => {
+      scriptSpawn({ stdout: [modelCall("m1"), modelCall("m2"), line(successResultEvent)] });
+
+      const result = await runClaude({ ...runParams(), callCap: createCallCap(3) });
+
+      expect(result.success).toBe(true);
+      expect(result.stopReason).toBeUndefined();
+    });
+
+    it("does not cap a run when none is set", async () => {
+      const calls = Array.from({ length: 200 }, (_, i) => modelCall(`m${i}`));
+      scriptSpawn({ stdout: [...calls, line(successResultEvent)] });
+
+      const result = await runClaude(runParams());
+
+      expect(result.success).toBe(true);
+      expect(result.stopReason).toBeUndefined();
+    });
+  });
+
   it("tracks orchestrator TodoWrite, ignores subagent todos, and flushes on success", async () => {
     const todoTracker = makeTodoTracker();
     const todos = { todos: [{ content: "step", status: "pending" }] };
@@ -1421,6 +1519,23 @@ describe("claude.run", () => {
       expect(spawnMock).toHaveBeenCalledTimes(2);
       expect(toolState.diffCoverage?.coveragePreflightRan).toBe(true);
       expect(toolState.findingAuditNudged).toBe(true);
+    });
+
+    it("gives a call-cap stop no grace turn, where a quota stop gets one", async () => {
+      vi.mocked(getUnsubmittedReview).mockReturnValueOnce("Review");
+      spawnMock.mockReset();
+      scriptSpawnOnce({
+        stdout: [line({ type: "system", subtype: "init", session_id: "ses_cap" })],
+        reject: new CallCapExceededError("run model-call cap reached"),
+      });
+      scriptSpawnOnce({ stdout: [line(successResultEvent)] });
+
+      const result = await claude.run(
+        makeRunCtx({ graceReserve: buildRunQuotas(10_000_000, 200) }),
+      );
+
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      expect(result.stopReason).toBe("call_cap");
     });
 
     it("does not resume without a reserve", async () => {

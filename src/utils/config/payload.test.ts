@@ -1148,6 +1148,9 @@ describe("resolvePayload — Terraform remediation inputs", () => {
       ["cost_increase_block_usd", "-3"],
       ["max_run_cost_usd", "$5"],
       ["max_run_tokens", "two million"],
+      ["max_llm_calls", "forty"],
+      ["max_llm_calls", "2.5"],
+      ["max_llm_calls", "-3"],
     ] as const) {
       setInputs({ [name]: value });
       expect(() => resolvePayload("p", makeRepoSettings()), `${name}=${value}`).toThrow(
@@ -1171,6 +1174,19 @@ describe("resolvePayload — Terraform remediation inputs", () => {
 
     setInputs({ max_prs: "  " });
     expect(resolvePayload("p", makeRepoSettings()).maxPrs).toBeUndefined();
+  });
+
+  it("reads max_llm_calls as a cap only when set to a positive whole number", () => {
+    setInputs({ max_llm_calls: "40" });
+    expect(resolvePayload("p", makeRepoSettings()).maxLlmCalls).toBe(40);
+
+    // unset, blank and 0 all mean no cap, so a run that does not ask for one is unchanged
+    setInputs({});
+    expect(resolvePayload("p", makeRepoSettings()).maxLlmCalls).toBeUndefined();
+    setInputs({ max_llm_calls: "  " });
+    expect(resolvePayload("p", makeRepoSettings()).maxLlmCalls).toBeUndefined();
+    setInputs({ max_llm_calls: "0" });
+    expect(resolvePayload("p", makeRepoSettings()).maxLlmCalls).toBeUndefined();
   });
 
   it("pins a built-in mode from the mode input (case-insensitive)", () => {

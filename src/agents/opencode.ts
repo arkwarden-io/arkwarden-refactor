@@ -52,8 +52,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as core from "@actions/core";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { BEDROCK_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
-import type { RunCostQuota } from "@infraweaver-io/models/costQuota";
-import type { RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
+import { CostQuotaExceededError, type RunCostQuota } from "@infraweaver-io/models/costQuota";
+import { type RunTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
 import {
   GIT_NATIVE_READ_DENY_OPENCODE,
   GIT_NATIVE_WRITE_DENY_OPENCODE,
@@ -68,14 +68,13 @@ import {
   type TextPartInput,
 } from "@opencode-ai/sdk/v2";
 import { Agent, fetch as undiciFetch } from "undici";
+import { CallCapExceededError, type RunCallCap } from "#app/agents/callCap";
 import {
   announceSubagentDispatch,
   cancelTodosOnProgressReport,
   detectProviderError,
   logAssistantText,
   logToolCall,
-  observeCostQuota,
-  observeTokenQuota,
   prepareAgentHome,
   pushRolling,
   resolveOptionalMcpServers,
@@ -102,6 +101,7 @@ import {
   shouldRunReflection,
 } from "#app/agents/postRun";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
+import { createMeteringHooks } from "#app/agents/runHooks";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
   type AgentResult,
@@ -468,34 +468,31 @@ export function newTurn(): TurnAccumulator {
  * abort controller also serves the activity watchdog, so `tokenQuotaExceeded`
  * records which of the two fired.
  */
-function chargeTokenQuota(ctx: RunnerContext): void {
-  if (!ctx.currentTurn || ctx.tokenQuotaExceeded) return;
-  observeTokenQuota({
-    quota: ctx.tokenQuota,
-    source: ctx.currentTurn.quotaSource,
-    usage: ctx.currentTurn.tokens,
-    label: ctx.label,
+function afterModel(ctx: RunnerContext, callId: string | undefined): void {
+  const turn = ctx.currentTurn;
+  if (!turn) return;
+  createMeteringHooks({
+    tokenQuota: ctx.tokenQuota,
+    costQuota: ctx.costQuota,
+    callCap: ctx.callCap,
+    // which limit tripped is recorded, because the abort controller is shared with
+    // the activity watchdog and the failure path must tell the two apart
     stop: (reason) => {
-      ctx.tokenQuotaExceeded = true;
+      if (reason instanceof TokenQuotaExceededError) ctx.tokenQuotaExceeded = true;
+      else if (reason instanceof CostQuotaExceededError) ctx.costQuotaExceeded = true;
+      else if (reason instanceof CallCapExceededError) ctx.callCapExceeded = true;
       ctx.abortRun?.(reason);
     },
-  });
-}
-
-/** The money half of the same bound — opencode reports per-message `cost`, so
- *  unlike the Claude harness this can trip mid-run, not only at a result
- *  boundary. Same shared-abort-controller caveat as the token quota. */
-function chargeCostQuota(ctx: RunnerContext): void {
-  if (!ctx.currentTurn || ctx.costQuotaExceeded) return;
-  observeCostQuota({
-    quota: ctx.costQuota,
-    source: ctx.currentTurn.quotaSource,
-    costUsd: ctx.currentTurn.costUsd,
+    isStopped: () =>
+      ctx.tokenQuotaExceeded || ctx.costQuotaExceeded || ctx.callCapExceeded === true,
+  }).afterModel({
     label: ctx.label,
-    stop: (reason) => {
-      ctx.costQuotaExceeded = true;
-      ctx.abortRun?.(reason);
-    },
+    source: turn.quotaSource,
+    callId,
+    usage: turn.tokens,
+    // opencode reports per-message `cost`, so unlike the Claude harness the cost quota can
+    // trip mid-run, not only at a result boundary
+    costUsd: turn.costUsd,
   });
 }
 
@@ -573,6 +570,11 @@ export interface RunnerContext {
   /** Set when {@link RunnerContext.costQuota} tripped — same shared-abort
    *  disambiguation as {@link RunnerContext.tokenQuotaExceeded}. */
   costQuotaExceeded: boolean;
+  /** The run's cap on model calls (`max_llm_calls`). Absent → no cap. */
+  callCap?: RunCallCap | undefined;
+  /** Set when {@link RunnerContext.callCap} was reached and aborted the turn —
+   *  same shared-abort disambiguation as {@link RunnerContext.tokenQuotaExceeded}. */
+  callCapExceeded?: boolean | undefined;
   /**
    * Aborts the in-flight turn. Assigned by the runner once the turn's abort
    * controller exists (the context is built first), so it is optional here and
@@ -767,8 +769,8 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
     if (typeof part.cost === "number" && Number.isFinite(part.cost)) {
       ctx.currentTurn.costUsd += part.cost;
     }
-    chargeTokenQuota(ctx);
-    chargeCostQuota(ctx);
+    // each step-finish part is one model call, whichever session made it
+    afterModel(ctx, part.id);
     return;
   }
 
@@ -1132,6 +1134,7 @@ export async function runPromptTurn(
     // routes it through the hang renderer; any other transport failure falls
     // through to the generic humanized renderer.
     const quotaStopped = ctx.tokenQuotaExceeded || ctx.costQuotaExceeded;
+    const callCapStopped = ctx.callCapExceeded === true;
     return {
       success: false,
       output: finalText,
@@ -1142,14 +1145,20 @@ export async function runPromptTurn(
           (ctx.tokenQuota?.gap() ?? "run token quota exhausted")
         : ctx.costQuotaExceeded
           ? (ctx.costQuota?.gap() ?? "run cost quota exhausted")
-          : params.signal.aborted
-            ? `activity timeout: the model went silent and the turn was aborted by the activity watchdog (${networkError})`
-            : `opencode prompt failed: ${networkError}`,
+          : callCapStopped
+            ? (ctx.callCap?.gap() ?? "run model-call cap reached")
+            : params.signal.aborted
+              ? `activity timeout: the model went silent and the turn was aborted by the activity watchdog (${networkError})`
+              : `opencode prompt failed: ${networkError}`,
       usage,
       // typed, so a caller can branch on the cause rather than on the prose
       // above — which is assembled from three different sources. No grace turn
       // reads it on this harness (see postRun.ts for why).
-      ...(quotaStopped ? { stopReason: "quota" as const } : {}),
+      ...(quotaStopped
+        ? { stopReason: "quota" as const }
+        : callCapStopped
+          ? { stopReason: "call_cap" as const }
+          : {}),
     };
   }
   if (assistant?.error) {
@@ -1642,6 +1651,8 @@ export const opencode = agent({
         tokenQuotaExceeded: false,
         costQuota: ctx.costQuota,
         costQuotaExceeded: false,
+        callCap: ctx.callCap,
+        callCapExceeded: false,
       };
       ctx.toolState.agentDiagnostic = runnerCtx.diagnostic;
 

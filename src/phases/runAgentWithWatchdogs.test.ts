@@ -274,6 +274,23 @@ describe("phase 4 — agent wiring", () => {
     expect(lines.some((l) => l.startsWith("» run cost quota: disabled"))).toBe(true);
   });
 
+  it("hands the agent a call cap only when max_llm_calls is set, and says so in the log", async () => {
+    await runAgentWithWatchdogs(makeParams());
+    expect(runCtx?.callCap).toBeUndefined();
+    const unsetLines = vi.mocked(log.info).mock.calls.map((c) => String(c[0]));
+    expect(unsetLines.some((l) => l.startsWith("» run model-call cap"))).toBe(false);
+
+    vi.mocked(log.info).mockClear();
+    await runAgentWithWatchdogs(
+      makeParams({
+        payload: { maxLlmCalls: 40, timeout: undefined } as unknown as ResolvedPayload,
+      }),
+    );
+    expect(runCtx?.callCap?.limit).toBe(40);
+    const lines = vi.mocked(log.info).mock.calls.map((c) => String(c[0]));
+    expect(lines).toContain("» run model-call cap: 40 calls");
+  });
+
   it("says how the token quota counts cache reads", async () => {
     await runAgentWithWatchdogs(
       makeParams({

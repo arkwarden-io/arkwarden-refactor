@@ -115,6 +115,7 @@ export const Inputs = type({
   "max_prs?": type.string.or("undefined"),
   "max_run_tokens?": type.string.or("undefined"),
   "max_run_cost_usd?": type.string.or("undefined"),
+  "max_llm_calls?": type.string.or("undefined"),
   "pr_concurrent_limit?": type.string.or("undefined"),
   "pr_hourly_limit?": type.string.or("undefined"),
   "allowed_paths?": type.string.or("undefined"),
@@ -227,6 +228,7 @@ function resolveNonPromptInputs() {
     max_prs: core.getInput("max_prs") || undefined,
     max_run_tokens: core.getInput("max_run_tokens") || undefined,
     max_run_cost_usd: core.getInput("max_run_cost_usd") || undefined,
+    max_llm_calls: core.getInput("max_llm_calls") || undefined,
     pr_concurrent_limit: core.getInput("pr_concurrent_limit") || undefined,
     pr_hourly_limit: core.getInput("pr_hourly_limit") || undefined,
     allowed_paths: core.getInput("allowed_paths") || undefined,
@@ -389,6 +391,14 @@ function parseMaxPrs(raw: string | undefined): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+/** parse max_llm_calls; a positive integer, else undefined (no cap). The caller has
+ * already refused an unreadable value, so only unset and `0` reach here as "no cap". */
+function parseLlmCallCap(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const n = Number.parseInt(raw.trim(), 10);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
 /** parse a PR-flood limit (pr_concurrent_limit / pr_hourly_limit): a non-negative
  * integer where 0 means "unlimited". undefined when unset or invalid, so the
  * downstream default applies. */
@@ -506,6 +516,7 @@ export function resolvePayload(
   const runCostLimit = inspectRunCostQuota(inputs.max_run_cost_usd);
   assertReadableLimit("max_run_tokens", inputs.max_run_tokens, runTokenLimit.kind !== "invalid");
   assertReadableLimit("max_run_cost_usd", inputs.max_run_cost_usd, runCostLimit.kind !== "invalid");
+  assertReadableLimit("max_llm_calls", inputs.max_llm_calls, WHOLE_NUMBER);
 
   // Deterministic mode pin for CI (action input only). Resolved here so the prompt
   // can be locked to the mode's vetted standard below.
@@ -670,6 +681,9 @@ export function resolvePayload(
     // for spend across models with ~10× price spreads.
     maxRunTokens: runTokenLimit.kind === "ok" ? runTokenLimit.value : undefined,
     maxRunCostUsd: runCostLimit.kind === "ok" ? runCostLimit.value : undefined,
+    // cap on model calls, the count half of the same bound. Action-input only for the same
+    // reason. Unset or 0 → no cap (see agents/callCap.ts).
+    maxLlmCalls: parseLlmCallCap(inputs.max_llm_calls),
     // Cross-run PR-flood guards (action-input only, like max_prs — deliberately
     // NOT read from the untrusted repo file, so a malicious PR can't loosen them).
     // prConcurrentLimit caps simultaneously-open remediation PRs (consumer default

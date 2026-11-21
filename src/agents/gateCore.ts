@@ -1,0 +1,113 @@
+/**
+ * The pre-tool gate, written once.
+ *
+ * Both runtimes refuse tool calls from a script that runs outside the engine:
+ * Claude Code's PreToolUse hook (claudePretoolGate.ts) and opencode's
+ * `tool.execute.before` plugin (opencodePlugin.ts). They used to carry two
+ * copies of the rules, each in its runtime's vocabulary. The rules are now one
+ * block of plain JavaScript source, embedded in both, that answers the
+ * {@link RunHooks.beforeTool} hook of runHooks.ts with a {@link GateDecision};
+ * each script only turns its runtime's tool call into a `BeforeToolEvent` and
+ * turns the settled decision back into a runtime refusal (an exit code and
+ * stderr, a thrown error).
+ *
+ * It is source text for the reason the write-policy helpers are: the scripts run
+ * with no module resolution, so nothing here may import. It relies on three
+ * helpers the scripts already embed before it, `webFetchRefusal`,
+ * `readWritePolicy` and `refuseWrite`. It must stay free of backslashes,
+ * backticks and template placeholders, because it is spliced into another
+ * template literal.
+ */
+import { settleGateDecision } from "#app/agents/runHooks";
+
+/**
+ * Defines, for the scripts that embed it:
+ *
+ *  - `settleGateDecision(decision)`: the single place a `confirm` is resolved
+ *    (the engine's own function, embedded verbatim).
+ *  - `createGateHooks(config)`: `{ beforeTool(event) }`, where `config` is
+ *    `{ productName, deniedTools, writePolicyPath, webFetchHosts,
+ *    onWebFetchRefusal? }`. `onWebFetchRefusal(host)` is called when a fetch
+ *    is refused so the runtime can record it; it cannot change the decision.
+ */
+export const GATE_CORE_SOURCE = `
+const settleGateDecision = ${settleGateDecision.toString()};
+
+function gateAllow() {
+  return { kind: "allow" };
+}
+
+function gateDeny(reason) {
+  return { kind: "deny", reason: reason };
+}
+
+function createGateHooks(config) {
+  const deniedTools = new Set(config.deniedTools);
+  return {
+    beforeTool(event) {
+      // the native shell: opencode keeps it in the tool list (its free tier needs it)
+      // and this keeps it from ever running, in every session
+      if (event.kind === "bash") {
+        return gateDeny("the native bash tool is disabled in " + config.productName + " runs.");
+      }
+
+      // web access, for every session: a fetch is how a prompt-injected agent would
+      // carry a file or a credential out. a search has no host to check, so it is
+      // refused outright
+      if (event.kind === "webfetch") {
+        const refusal = webFetchRefusal(event.url, config.webFetchHosts);
+        if (!refusal) return gateAllow();
+        if (config.onWebFetchRefusal) config.onWebFetchRefusal(refusal.host);
+        return gateDeny(refusal.message);
+      }
+      if (event.kind === "websearch") {
+        return gateDeny("the native " + event.tool + " tool is disabled in " + config.productName + " runs.");
+      }
+
+      // write-path enforcement applies to every session, the orchestrator included, since it
+      // does most of the writing, so it precedes the subagent-only deny below
+      if (event.kind === "write") {
+        // subagents are read-only, unconditionally and before the path policy (which only
+        // constrains guarded modes): they share the orchestrator's working tree, and file
+        // mutations are reserved for it
+        if (event.isSubagent) {
+          return gateDeny(
+            "subagent attempted a native file write via '" + event.tool + "'. " +
+              "subagents are read-only: they share the orchestrator's in-process working tree, " +
+              "and file mutations are reserved for the orchestrator. " +
+              "report findings back to the orchestrator and let it perform the write."
+          );
+        }
+        const policy = readWritePolicy(config.writePolicyPath);
+        if (!policy) return gateAllow();
+        // a patch whose targets cannot be read must not sail through unchecked
+        if (event.unparsedPatch) {
+          return gateDeny(
+            "write blocked (Terraform-only guardrail): this patch's file headers could not be parsed, " +
+              "so its targets cannot be checked against the allowed paths. Use the write or edit tool instead."
+          );
+        }
+        // a write with no resolvable path (an unexpected shape from a future runtime version) is
+        // passed through: the push-time guardrails still catch it, and failing closed on an
+        // unknown shape would break the run
+        for (const rawPath of event.writePaths) {
+          const refusal = refuseWrite(policy, rawPath, policy.root);
+          if (refusal) return gateDeny(refusal);
+        }
+        return gateAllow();
+      }
+
+      // state-changing MCP tools are the orchestrator's alone
+      if (!event.isSubagent) return gateAllow();
+      if (!deniedTools.has(event.bareTool)) return gateAllow();
+      return gateDeny(
+        "subagent attempted to call denied tool '" + event.bareTool + "'. " +
+          "subagents share the orchestrator's in-process working tree and toolState; " +
+          "state-changing MCP tools (checkout_pr, push_branch, create_pull_request_review, " +
+          "report_progress, etc.) are reserved for the orchestrator. " +
+          "report findings back to the orchestrator and let it perform the mutation."
+      );
+    },
+  };
+}
+`;

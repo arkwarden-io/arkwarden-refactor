@@ -248,6 +248,26 @@ takes the event loop with it and leaves no live session to prompt — so a run t
 its findings unsent. Making it work means changing what a quota trip aborts, which is a change to
 the runaway guard itself.
 
+## Capping model calls
+
+`max_llm_calls` bounds how many times a run may ask the model, the count beside the two budgets
+above. A loop that cannot converge makes many small calls, each cheap, and a prompt-cached one is
+the cheapest of all, so it can sit far below `max_run_tokens` and `max_run_cost_usd` while it runs.
+
+It is **opt-in**: unset (or `0`) means no cap, and a run that does not set it is unchanged. When set,
+every model call counts, the orchestrator's and the subagents' — an assistant message that reports
+usage on the Claude Code harness, a model step on OpenCode. The count belongs to the run, so a
+`--resume` retry continues it instead of starting again. When the cap is reached the run stops, logs
+
+```text
+» Claude: run model-call cap reached: 40 of 40 model calls were made, so the run was stopped before it finished. …
+```
+
+and reports as **incomplete**, the same way a quota stop does. Unlike a quota stop it gets **no
+grace turn**: the reserve is carved out of a budget, whereas a turn past the cap would be the
+overdraft the cap exists to prevent. Like the other limits it is a workflow input only, never read
+from `.infraweaver.yml`.
+
 ## Multi-language Assess
 
 `Assess` (and the read-only SARIF / evidence surfaces) is Terraform-first but reads every IaC

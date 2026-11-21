@@ -14,6 +14,7 @@ import {
 } from "@opencode-ai/sdk/v2";
 import { fetch as undiciFetch } from "undici";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CallCapExceededError, createCallCap } from "#app/agents/callCap";
 import { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import {
   bootOpencodeServer,
@@ -952,6 +953,73 @@ describe("dispatchEvent", () => {
       ctx.currentTurn = newTurn();
       await dispatchEvent(ctx, stepFinish(10_000_000));
       expect(ctx.tokenQuotaExceeded).toBe(false);
+      expect(aborted).toHaveLength(0);
+    });
+  });
+
+  describe("call cap (max_llm_calls)", () => {
+    /** a step-finish part is one model call, whichever session made it. */
+    const modelStep = (id: string, sessionID = ORCH_SESSION) =>
+      partUpdated({
+        id,
+        sessionID,
+        messageID: "msg_1",
+        type: "step-finish",
+        reason: "stop",
+        cost: 0,
+        tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+      } as unknown as Part);
+
+    it("aborts the turn once the cap is reached, and says why", async () => {
+      const aborted: Error[] = [];
+      const ctx = makeRunnerCtx(makeClient(), {
+        callCap: createCallCap(3),
+        abortRun: (reason) => aborted.push(reason),
+      });
+      ctx.currentTurn = newTurn();
+
+      await dispatchEvent(ctx, modelStep("prt_1"));
+      await dispatchEvent(ctx, modelStep("prt_2", "ses_subagent"));
+      expect(ctx.callCapExceeded).not.toBe(true);
+      expect(aborted).toHaveLength(0);
+
+      await dispatchEvent(ctx, modelStep("prt_3"));
+      expect(ctx.callCapExceeded).toBe(true);
+      expect(ctx.tokenQuotaExceeded).toBe(false);
+      expect(aborted).toHaveLength(1);
+      expect(aborted[0]).toBeInstanceOf(CallCapExceededError);
+    });
+
+    it("aborts once, not on every later step", async () => {
+      const aborted: Error[] = [];
+      const ctx = makeRunnerCtx(makeClient(), {
+        callCap: createCallCap(1),
+        abortRun: (reason) => aborted.push(reason),
+      });
+      ctx.currentTurn = newTurn();
+      await dispatchEvent(ctx, modelStep("prt_1"));
+      await dispatchEvent(ctx, modelStep("prt_2"));
+      await dispatchEvent(ctx, modelStep("prt_3"));
+      expect(aborted).toHaveLength(1);
+    });
+
+    it("counts a part reported twice once, and the count carries across turns", async () => {
+      const cap = createCallCap(100);
+      const ctx = makeRunnerCtx(makeClient(), { callCap: cap });
+      ctx.currentTurn = newTurn();
+      await dispatchEvent(ctx, modelStep("prt_1"));
+      await dispatchEvent(ctx, modelStep("prt_1"));
+      ctx.currentTurn = newTurn();
+      await dispatchEvent(ctx, modelStep("prt_2"));
+      expect(cap.used()).toBe(2);
+    });
+
+    it("does nothing when no cap is configured", async () => {
+      const aborted: Error[] = [];
+      const ctx = makeRunnerCtx(makeClient(), { abortRun: (r) => aborted.push(r) });
+      ctx.currentTurn = newTurn();
+      for (let i = 0; i < 500; i++) await dispatchEvent(ctx, modelStep(`prt_${i}`));
+      expect(ctx.callCapExceeded).not.toBe(true);
       expect(aborted).toHaveLength(0);
     });
   });
