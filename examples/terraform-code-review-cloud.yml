@@ -70,14 +70,12 @@ jobs:
     needs: identity
     name: Infraweaver review # the check to mark as required
     runs-on: ubuntu-latest
-    # Least privilege, and exactly this: the job token is the agent's GitHub identity AND
-    # the credential this job sends to Infraweaver Cloud to redeem its claim, so it carries
-    # nothing the review does not use. The review never commits. Grant `contents: write`
+    # Least privilege, and exactly this: the job token is the agent's GitHub identity, so it
+    # carries nothing the review does not use. (Redeeming the claim sends no GitHub token.) The review never commits. Grant `contents: write`
     # only if you want the review to resolve the threads of findings a later push fixed —
     # GitHub requires it for that one call; without it the review says which threads are
     # fixed and leaves them to you.
     permissions:
-      actions: read # lets Cloud confirm this job's own run when it redeems the claim
       contents: read
       pull-requests: write # submit the review + inline comments
     # Read-only review: opens no PR, so it never needs the 90-min ceiling the
@@ -139,7 +137,7 @@ jobs:
         uses: infraweaver-io/infraweaver-action@v0.3 # or a commit SHA for stricter supply-chain control
         with:
           mode: terraformcodereview # vetted, read-only — submits a PR review, opens no PR
-          api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed with this job's GITHUB_TOKEN
+          api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed by naming this run; no GitHub token is sent
           # tools_enabled: +betterleaks
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

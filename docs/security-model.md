@@ -346,22 +346,24 @@ audience, an AWS role that trusts your repository included. So the connected wor
 a short `identity` job alone holds `id-token: write`, trades it for a run token through Cloud and passes
 on only a one-time claim for it, because a job output cannot be masked and the token itself must not cross
 the job boundary. The job that runs the model (passed `claim:<id>` as `api_token`) has no `id-token` at all:
-it redeems the claim with its own `GITHUB_TOKEN` and its run and attempt (so it needs `actions: read`, for
-Cloud to confirm the run), and the action masks the token it gets back. That
-job acts as the workflow's `GITHUB_TOKEN`, so its `permissions:` are its reach (and `push: disabled` is
-refused there, because that token cannot be narrowed to read-only), and that same token is the credential
-Cloud receives for the redemption. The examples therefore set no workflow-wide permissions and give this job
-only what the run uses. The token goes only to the configured Cloud origin, over https, and a redirect is
-refused rather than followed; it is sent nowhere else. See
+it redeems the claim by naming its repository, run and attempt, and the action masks the token it gets
+back. That job acts as the workflow's `GITHUB_TOKEN`, so its `permissions:` are its reach (and
+`push: disabled` is refused there, because that token cannot be narrowed to read-only). The examples
+therefore set no workflow-wide permissions and give this job only what the run uses. The claim goes only to
+the configured Cloud origin, over https, and a redirect is refused rather than followed. See
 `examples/terraform-code-review-cloud.yml`; a single job with `id-token: write` still works.
 
-This is a deliberate exception to the rule that the job token never leaves GitHub: the redemption sends the
-job's `GITHUB_TOKEN` to Cloud as proof that the second job is the one in the run the claim was made in. It is kept
-because it is the only secret the second job holds that the job log does not show: the claim id is visible
-in the log, so the id alone must not be enough to redeem it. The exposure is held down by least privilege (the
-job's `permissions:` are exactly what the run uses, `actions: read` among them, and nothing at workflow level),
-https only (a non-https `API_URL`, localhost included, is refused before anything is sent), no redirects (one is
-refused, so the token is never sent a second time), and a single destination, the configured Cloud origin.
+The redemption sends no GitHub credential: the job's `GITHUB_TOKEN` never leaves the runner. Cloud confirms
+the run itself, with its own GitHub App installation token for your repository: the run must exist there,
+be queued or in progress at that attempt, run the workflow and event the identity job's OIDC token named
+(and the same commit, for push, workflow_dispatch and schedule runs), and have started before the claim was
+made. The claim is single use per run attempt, and a third refused redemption burns it. What this does not
+prove is that the caller is inside the run: the claim id is visible in the job log, so anyone who reads it
+(for a public repository, anyone) and knows the run id could redeem it from outside, if they were quicker
+than the review job. The window is from the identity job's output to the review job's first request,
+normally seconds, and at most the 15 minute life of the claim; the loser of the race fails loudly. An
+https-only `API_URL` (a non-https one, localhost included, is refused before anything is sent), no
+redirects, and a single destination, the configured Cloud origin, hold the rest down.
 
 ### Plans cross the credential boundary redacted
 

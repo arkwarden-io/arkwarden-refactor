@@ -29,6 +29,7 @@ describe("redeemRunTokenClaim", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    process.env.GITHUB_REPOSITORY = "acme/web";
     process.env.GITHUB_RUN_ID = "4242";
     process.env.GITHUB_RUN_ATTEMPT = "1";
     process.env.INPUT_API_TOKEN = `claim:${CLAIM}`;
@@ -48,11 +49,11 @@ describe("redeemRunTokenClaim", () => {
     const fresh = await import("#app/utils/cloud/runTokenClaim");
     expect(fresh.runTokenClaimRedeemed()).toBe(false);
 
-    inputs({ api_token: "iwvr_org_token", token: "ghs_job" });
+    inputs({ api_token: "iwvr_org_token" });
     expect(await fresh.redeemRunTokenClaim()).toBe(false);
     expect(fresh.runTokenClaimRedeemed()).toBe(false);
 
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(answer(200, { token: "iwvr_the_run_token" }));
     expect(await fresh.redeemRunTokenClaim()).toBe(true);
     expect(fresh.runTokenClaimRedeemed()).toBe(true);
@@ -61,7 +62,7 @@ describe("redeemRunTokenClaim", () => {
   it("does not report a redemption when Cloud refuses the claim", async () => {
     vi.resetModules();
     const fresh = await import("#app/utils/cloud/runTokenClaim");
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(answer(403));
     await expect(fresh.redeemRunTokenClaim()).rejects.toThrow("403");
     expect(fresh.runTokenClaimRedeemed()).toBe(false);
@@ -69,15 +70,15 @@ describe("redeemRunTokenClaim", () => {
 
   it("leaves an org token, a run token and no token alone, and calls nothing", async () => {
     for (const value of ["iwvr_org_token", "tmpx_something", ""]) {
-      inputs({ api_token: value, token: "ghs_job" });
+      inputs({ api_token: value });
       expect(await redeemRunTokenClaim()).toBe(false);
     }
     expect(cloudRequest).not.toHaveBeenCalled();
     expect(setSecret).not.toHaveBeenCalled();
   });
 
-  it("redeems the claim with the job token and this run, masks the token and replaces the input", async () => {
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+  it("redeems the claim with this repository and run, no credential, masks the token and replaces the input", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(
       answer(200, { token: "iwvr_the_run_token", expires_at: "2026-11-20T09:00:00Z" }),
     );
@@ -88,8 +89,7 @@ describe("redeemRunTokenClaim", () => {
     expect(cloudRequest).toHaveBeenCalledWith({
       path: CLAIM_PATH,
       method: "POST",
-      credential: "ghs_job",
-      json: { claim: CLAIM, run_id: "4242", run_attempt: "1" },
+      json: { claim: CLAIM, repository: "acme/web", run_id: "4242", run_attempt: "1" },
       redirect: "manual",
     });
     expect(setSecret).toHaveBeenCalledWith("iwvr_the_run_token");
@@ -98,7 +98,7 @@ describe("redeemRunTokenClaim", () => {
   });
 
   it("masks the token before it is stored anywhere", async () => {
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(answer(200, { token: "iwvr_the_run_token" }));
     const order: string[] = [];
     setSecret.mockImplementation(() => order.push(`mask:${process.env.INPUT_API_TOKEN}`));
@@ -106,25 +106,29 @@ describe("redeemRunTokenClaim", () => {
     expect(order).toEqual([`mask:claim:${CLAIM}`]);
   });
 
-  it("falls back to GITHUB_TOKEN when the token input is empty", async () => {
+  it("never sends the job token, whether it is in the input or in the environment", async () => {
     process.env.GITHUB_TOKEN = "ghs_env_job";
-    inputs({ api_token: `claim:${CLAIM}` });
+    process.env.GH_TOKEN = "ghs_env_gh";
+    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
     cloudRequest.mockResolvedValue(answer(200, { token: "iwvr_the_run_token" }));
     await redeemRunTokenClaim();
-    expect(cloudRequest.mock.calls[0]?.[0]).toMatchObject({ credential: "ghs_env_job" });
+    const sent = cloudRequest.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(sent).not.toHaveProperty("credential");
+    expect(sent).not.toHaveProperty("headers");
+    expect(JSON.stringify(sent)).not.toMatch(/ghs_/);
   });
 
   it("never retries a refusal: a refused redemption counts against the claim", async () => {
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(answer(403, { error: "no" }));
-    await expect(redeemRunTokenClaim()).rejects.toThrow(/HTTP 403.*actions: read/);
+    await expect(redeemRunTokenClaim()).rejects.toThrow(/HTTP 403.*same workflow run/);
     expect(cloudRequest).toHaveBeenCalledTimes(1);
     expect(process.env.INPUT_API_TOKEN).toBe(`claim:${CLAIM}`);
     expect(setSecret).not.toHaveBeenCalled();
   });
 
-  it("never follows a redirect with the job token, and says that is what happened", async () => {
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+  it("never follows a redirect with the claim, and says that is what happened", async () => {
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(
       new Response(null, { status: 307, headers: { location: "https://attacker.example/claim" } }),
     );
@@ -135,22 +139,22 @@ describe("redeemRunTokenClaim", () => {
     expect(process.env.INPUT_API_TOKEN).toBe(`claim:${CLAIM}`);
   });
 
-  it("does not send the job token to a Cloud that is not reached over https", async () => {
+  it("does not send the claim to a Cloud that is not reached over https", async () => {
     process.env.API_URL = "http://localhost:3000";
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     await expect(redeemRunTokenClaim()).rejects.toThrow(/over https only/);
     expect(cloudRequest).not.toHaveBeenCalled();
   });
 
-  it("does not send the job token to a host that is not Cloud's or pinned by the operator", async () => {
+  it("does not send the claim to a host that is not Cloud's or pinned by the operator", async () => {
     process.env.API_URL = "https://attacker.example";
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     await expect(redeemRunTokenClaim()).rejects.toThrow(/not allowed/);
     expect(cloudRequest).not.toHaveBeenCalled();
   });
 
   it("repeats after a gateway error, which Cloud answers before it looks at the claim", async () => {
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest
       .mockResolvedValueOnce(answer(503))
       .mockRejectedValueOnce(new Error("socket hang up"))
@@ -162,7 +166,7 @@ describe("redeemRunTokenClaim", () => {
   });
 
   it("gives up after the last attempt", async () => {
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockRejectedValue(new Error("offline"));
     const settled = expect(redeemRunTokenClaim()).rejects.toThrow(/could not reach Cloud/);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -171,24 +175,25 @@ describe("redeemRunTokenClaim", () => {
   });
 
   it("refuses an answer with no token", async () => {
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
+    inputs({ api_token: `claim:${CLAIM}` });
     cloudRequest.mockResolvedValue(answer(200, {}));
     await expect(redeemRunTokenClaim()).rejects.toThrow(/carried no token/);
     expect(setSecret).not.toHaveBeenCalled();
   });
 
-  it("explains what is missing without echoing the claim or any token", async () => {
-    inputs({ api_token: "claim:", token: "ghs_job" });
+  it("explains what is missing without echoing the claim", async () => {
+    inputs({ api_token: "claim:" });
     await expect(redeemRunTokenClaim()).rejects.toThrow(/no id/);
 
-    inputs({ api_token: `claim:${CLAIM}` });
-    await expect(redeemRunTokenClaim()).rejects.toThrow(/GITHUB_TOKEN/);
-
-    delete process.env.GITHUB_RUN_ID;
-    inputs({ api_token: `claim:${CLAIM}`, token: "ghs_job" });
-    const error = await redeemRunTokenClaim().catch((e: Error) => e);
-    expect(String(error)).toMatch(/GITHUB_RUN_ID/);
-    expect(String(error)).not.toContain(CLAIM);
-    expect(String(error)).not.toContain("ghs_job");
+    for (const missing of ["GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"]) {
+      const kept = process.env[missing];
+      delete process.env[missing];
+      inputs({ api_token: `claim:${CLAIM}` });
+      const error = await redeemRunTokenClaim().catch((e: Error) => e);
+      expect(String(error)).toContain(missing);
+      expect(String(error)).not.toContain(CLAIM);
+      process.env[missing] = kept;
+    }
+    expect(cloudRequest).not.toHaveBeenCalled();
   });
 });

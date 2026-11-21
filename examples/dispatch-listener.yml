@@ -76,11 +76,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Least privilege, and exactly this: enough to push a feature branch, open the PR and
-    # publish the scan. The job token is the agent's GitHub identity AND the credential this
-    # job sends to Infraweaver Cloud to redeem its claim, so it carries nothing the run
-    # does not use.
+    # publish the scan. The job token is the agent's GitHub identity, so it carries nothing
+    # the run does not use. (Redeeming the claim sends no GitHub token.)
     permissions:
-      actions: read # lets Cloud confirm this job's own run when it redeems the claim
       contents: write # push the remediate/<group-id> branch
       pull-requests: write # open the remediation PR
       security-events: write # upload infraweaver.sarif into Security → Code scanning
@@ -161,7 +159,7 @@ jobs:
           module_fetch_token: ${{ secrets.INFRAWEAVER_MODULE_FETCH_TOKEN }}
           registry_token: ${{ secrets.INFRAWEAVER_REGISTRY_TOKEN }}
           push: restricted # feature-branch push only — enough to open the PR
-          api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed with this job's GITHUB_TOKEN
+          api_token: claim:${{ needs.identity.outputs.claim }} # a one-time claim on the run token, redeemed by naming this run; no GitHub token is sent
           autonomy_threshold: high # escalate high-blast-radius fixes to needs-human
         env:
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
