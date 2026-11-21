@@ -4,7 +4,11 @@
 // isolation (see `./opencodeShared.test.ts`).
 
 import { modelAliases } from "@infraweaver-io/models/catalog";
-import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
+import {
+  REVIEWER_AGENT_DESCRIPTION,
+  REVIEWER_AGENT_NAME,
+  REVIEWER_SYSTEM_PROMPT,
+} from "#app/agents/reviewer";
 import { deriveSubagentModels } from "#app/agents/subagentModels";
 import { PRIMARY_DOMAIN, PRODUCT_NAME } from "#app/brand";
 import { getAuthorizedModels, getOpenCodeEnvVars } from "#app/utils/agent/openCodeModels";
@@ -106,9 +110,7 @@ export function buildReviewerAgentConfig(
   const overrides = deriveSubagentModels(orchestratorModel);
   return {
     [REVIEWER_AGENT_NAME]: {
-      description:
-        "Read-only review subagent for lens-based code review (correctness, security, billing-subsystem, etc.). " +
-        "Reads only — no writes, no state-changing shell or MCP calls, no nested subagent dispatch.",
+      description: REVIEWER_AGENT_DESCRIPTION,
       mode: "subagent",
       prompt: REVIEWER_SYSTEM_PROMPT,
       ...(overrides.reviewer !== undefined ? { model: overrides.reviewer } : {}),

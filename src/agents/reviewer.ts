@@ -36,6 +36,11 @@ import { UNTRUSTED_DATA_NOTICE } from "#app/mcp/untrustedContent";
 
 export const REVIEWER_AGENT_NAME = "loupe";
 
+/** What both harnesses register the reviewer subagent as. */
+export const REVIEWER_AGENT_DESCRIPTION =
+  "Read-only review subagent for lens-based code review (correctness, security, billing-subsystem, etc.). " +
+  "Reads only — no writes, no state-changing shell or MCP calls, no nested subagent dispatch.";
+
 /**
  * System prompt baked into the named reviewer subagent. The orchestrator
  * supplies the per-call task content (YOUR TASK, the diff, the lens) at

@@ -44,7 +44,7 @@
  *   - todo tracker / onToolUse forwarding
  */
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
@@ -52,8 +52,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as core from "@actions/core";
 import { errorMessage } from "@infraweaver-io/core/errors";
 import { BEDROCK_MODEL_ID_ENV } from "@infraweaver-io/models/catalog";
-import { CostQuotaExceededError, type RunCostQuota } from "@infraweaver-io/models/costQuota";
-import { type RunTokenQuota, TokenQuotaExceededError } from "@infraweaver-io/models/tokenQuota";
+import type { RunCostQuota } from "@infraweaver-io/models/costQuota";
+import type { RunTokenQuota } from "@infraweaver-io/models/tokenQuota";
 import {
   GIT_NATIVE_READ_DENY_OPENCODE,
   GIT_NATIVE_WRITE_DENY_OPENCODE,
@@ -68,6 +68,20 @@ import {
   type TextPartInput,
 } from "@opencode-ai/sdk/v2";
 import { Agent, fetch as undiciFetch } from "undici";
+import {
+  announceSubagentDispatch,
+  cancelTodosOnProgressReport,
+  detectProviderError,
+  logAssistantText,
+  logToolCall,
+  observeCostQuota,
+  observeTokenQuota,
+  prepareAgentHome,
+  pushRolling,
+  resolveOptionalMcpServers,
+  settleTodoTracker,
+  webFetchHostsOf,
+} from "#app/agents/harness";
 import { nativeFileDenyOpencode } from "#app/agents/nativeReadDenies";
 import {
   buildOpencodeSubagentGateSource,
@@ -87,7 +101,6 @@ import {
   runPostRunRetryLoop,
   shouldRunReflection,
 } from "#app/agents/postRun";
-import { quotaComponents } from "#app/agents/quotaTokens";
 import { REVIEWER_AGENT_NAME } from "#app/agents/reviewer";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
@@ -95,15 +108,12 @@ import {
   type AgentRunContext,
   type AgentUsage,
   agent,
-  agentHomeEnv,
   baseAgentEnv,
   buildAgentUsage,
   logTokenTable,
-  MAX_STDERR_LINES,
   MCP_SERVER_TOKEN_ENV,
   mergeAgentUsage,
 } from "#app/agents/shared";
-import { DEFAULT_WEB_FETCH_HOSTS } from "#app/agents/webFetchPolicy";
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
@@ -115,32 +125,25 @@ import {
   openAiCompatibleProviderBlock,
   resolveOpenAiCompatibleOpenCodeModel,
 } from "#app/utils/agent/openaiCompatible";
-import { findProviderErrorMatch } from "#app/utils/agent/providerErrors";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { resolveVertexOpenCodeModel } from "#app/utils/agent/vertex";
-import { formatJsonValue, log } from "#app/utils/cli";
+import { log } from "#app/utils/cli";
 import {
   AGENT_ACTIVITY_TIMEOUT_MS,
   AGENT_FIRST_EVENT_TIMEOUT_MS,
   markActivity,
   watchdogBudgetMs,
 } from "#app/utils/cloud/activity";
-import { installBundledSkills } from "#app/utils/prompt/skills";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
-import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/setup/opentofuMcp";
-import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
+import { OPENTOFU_MCP_SERVER_NAME } from "#app/utils/setup/opentofuMcp";
+import { TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
 
 const installCli = () => installOpencodeCli({ binPath: "bin/opencode.exe" });
 
 // ── config ─────────────────────────────────────────────────────────────────────
 
 export function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): string {
-  // opt-in second server: HashiCorp's terraform-mcp-server (registry
-  // toolset, docker stdio) for live module/provider knowledge.
-  const terraformMcp = resolveTerraformMcp(ctx.payload);
-  if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);
-  // opt-in sibling: the OpenTofu registry MCP server (hosted HTTP, no docker).
-  const opentofuMcp = resolveOpenTofuMcp(ctx.payload);
+  const { terraformMcp, opentofuMcp } = resolveOptionalMcpServers(ctx.payload);
   const config: OpenCodeConfig = {
     permission: {
       // listed but never run: Zen's free tier 403s a request whose tool list is
@@ -285,8 +288,7 @@ export function bootOpencodeServer(params: {
   proc.stderr?.on("data", (chunk: Buffer) => {
     const text = serveStderrDecoder.write(chunk).trim();
     if (!text) return;
-    recentStderr.push(text);
-    if (recentStderr.length > MAX_STDERR_LINES) recentStderr.shift();
+    pushRolling(recentStderr, text);
     log.debug(`[opencode serve] ${text}`);
   });
 
@@ -466,24 +468,34 @@ export function newTurn(): TurnAccumulator {
  * records which of the two fired.
  */
 function chargeTokenQuota(ctx: RunnerContext): void {
-  const quota = ctx.tokenQuota;
-  if (!quota || !ctx.currentTurn || ctx.tokenQuotaExceeded) return;
-  if (!quota.observe(ctx.currentTurn.quotaSource, quotaComponents(ctx.currentTurn.tokens))) return;
-  ctx.tokenQuotaExceeded = true;
-  log.info(`» ${ctx.label}: ${quota.gap()}`);
-  ctx.abortRun?.(new TokenQuotaExceededError(quota.gap()));
+  if (!ctx.currentTurn || ctx.tokenQuotaExceeded) return;
+  observeTokenQuota({
+    quota: ctx.tokenQuota,
+    source: ctx.currentTurn.quotaSource,
+    usage: ctx.currentTurn.tokens,
+    label: ctx.label,
+    stop: (reason) => {
+      ctx.tokenQuotaExceeded = true;
+      ctx.abortRun?.(reason);
+    },
+  });
 }
 
 /** The money half of the same bound — opencode reports per-message `cost`, so
  *  unlike the Claude harness this can trip mid-run, not only at a result
  *  boundary. Same shared-abort-controller caveat as the token quota. */
 function chargeCostQuota(ctx: RunnerContext): void {
-  const quota = ctx.costQuota;
-  if (!quota || !ctx.currentTurn || ctx.costQuotaExceeded) return;
-  if (!quota.observe(ctx.currentTurn.quotaSource, ctx.currentTurn.costUsd)) return;
-  ctx.costQuotaExceeded = true;
-  log.info(`» ${ctx.label}: ${quota.gap()}`);
-  ctx.abortRun?.(new CostQuotaExceededError(quota.gap()));
+  if (!ctx.currentTurn || ctx.costQuotaExceeded) return;
+  observeCostQuota({
+    quota: ctx.costQuota,
+    source: ctx.currentTurn.quotaSource,
+    costUsd: ctx.currentTurn.costUsd,
+    label: ctx.label,
+    stop: (reason) => {
+      ctx.costQuotaExceeded = true;
+      ctx.abortRun?.(reason);
+    },
+  });
 }
 
 // ── runner ─────────────────────────────────────────────────────────────────────
@@ -719,8 +731,7 @@ async function onPartUpdated(ctx: RunnerContext, part: Part): Promise<void> {
   if (part.type === "text" && part.time?.end !== undefined) {
     const text = part.text.trim();
     if (!text) return;
-    const boxTitle = label === ORCHESTRATOR_LABEL ? ctx.label : `${ctx.label} [${label}]`;
-    log.box(text, { title: boxTitle });
+    logAssistantText(ctx.label, label, text);
     if (isOrchestrator && ctx.currentTurn) {
       ctx.currentTurn.finalText = text;
     }
@@ -793,19 +804,19 @@ async function onToolPart(
       subagent_type?: string;
       prompt?: string;
     };
-    const dispatched = ctx.labeler.recordTaskDispatch(input);
-    // the specialist-routing watch. this branch is already guarded by
-    // `!taskDispatchByCallID.has(toolId)`, so it fires exactly once per
-    // dispatch even though tool parts arrive repeatedly as the call streams.
-    ctx.toolState.dispatchMetrics.recordDispatch(dispatched);
+    // this branch is already guarded by `!taskDispatchByCallID.has(toolId)`, so
+    // the specialist-routing watch counts exactly once per dispatch even though
+    // tool parts arrive repeatedly as the call streams.
+    const dispatched = announceSubagentDispatch({
+      label: ORCHESTRATOR_LABEL,
+      labeler: ctx.labeler,
+      input,
+      dispatchMetrics: ctx.toolState.dispatchMetrics,
+    });
     ctx.taskDispatchByCallID.set(toolId, {
       label: dispatched,
       startedAt: performance.now(),
     });
-    log.info(
-      `» dispatching subagent: ${dispatched}` +
-        (input.subagent_type ? ` (subagent_type=${input.subagent_type})` : ""),
-    );
     return;
   }
 
@@ -841,9 +852,7 @@ export function processTerminalToolPart(
   if (isOrchestrator && ctx.loggedToolCallIDs.has(toolId)) return;
 
   const input = state.input ?? {};
-  const inputFormatted = formatJsonValue(input);
-  const callLine = inputFormatted !== "{}" ? `» ${toolName}(${inputFormatted})` : `» ${toolName}()`;
-  log.info(withLabel(label, callLine));
+  logToolCall(label, toolName, input);
   if (isOrchestrator) ctx.loggedToolCallIDs.add(toolId);
   if (isOrchestrator && toolName.startsWith(`${infraweaverMcpName}_`)) ctx.mcpToolCalls++;
 
@@ -882,10 +891,7 @@ export function processTerminalToolPart(
     ctx.onToolUse?.({ toolName, input });
   }
 
-  if (toolName.includes("report_progress") && ctx.todoTracker) {
-    log.debug("» report_progress detected, disabling todo tracking");
-    ctx.todoTracker.cancel();
-  }
+  cancelTodosOnProgressReport(ctx.todoTracker, toolName);
   if (toolName === "todowrite" && ctx.todoTracker?.enabled && isOrchestrator) {
     // ordering guard: the end-of-turn replay path feeds callIDs the live
     // stream missed — the earliest calls of the first turn — so a replayed
@@ -1462,23 +1468,19 @@ export const opencode = agent({
       ? `amazon-bedrock/${rawModel}`
       : (vertexModel ?? openAiCompatModel ?? rawModel);
 
-    const homeEnv = agentHomeEnv(ctx.tmpdir);
+    const { homeEnv, configDir: opencodePluginDir } = prepareAgentHome(ctx, "opencode", "plugin");
     // install the subagent gate into opencode's auto-discovered plugin dir
     // (under the tmpdir-redirected XDG_CONFIG_HOME). v2 installs ONLY the gate,
     // not the events re-emitter — it reads subagent events off the SDK stream,
     // so the re-emitter would be dead weight. see src/agents/opencodePlugin.ts.
-    const opencodePluginDir = join(homeEnv.XDG_CONFIG_HOME, "opencode", "plugin");
-    mkdirSync(opencodePluginDir, { recursive: true });
     writeFileSync(
       join(opencodePluginDir, INFRAWEAVER_OPENCODE_GATE_PLUGIN_FILENAME),
       buildOpencodeSubagentGateSource(
         ctx.subagentDeniedTools,
         writePolicyPath(ctx.tmpdir),
-        ctx.payload.webFetchHosts ?? DEFAULT_WEB_FETCH_HOSTS,
+        webFetchHostsOf(ctx),
       ),
     );
-
-    installBundledSkills({ home: homeEnv.HOME });
 
     // materialize CODEX_AUTH_JSON into the runner's real $HOME/.local/share/
     // opencode/auth.json so OpenCode's CodexAuthPlugin picks it up. see
@@ -1651,11 +1653,8 @@ export const opencode = agent({
       const scanProviderStderrLine = (line: string): void => {
         const trimmed = line.trim();
         if (!trimmed) return;
-        const match = findProviderErrorMatch(trimmed);
-        if (match) {
-          runnerCtx.diagnostic.lastProviderError = match.label;
-          log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
-        }
+        const providerError = detectProviderError(trimmed);
+        if (providerError) runnerCtx.diagnostic.lastProviderError = providerError;
       };
       server.proc.stderr?.on("data", (chunk: Buffer) => {
         providerStderrPartial += providerStderrDecoder.write(chunk);
@@ -1809,11 +1808,7 @@ export const opencode = agent({
         // exhausts the `unsubmittedReview` retry budget flips success to
         // false but the tracker still flushes "completed" tasks to GitHub.
         // mirrors the old `if (result.exitCode === 0)` discriminant.
-        if (result.success) {
-          await ctx.todoTracker?.flush();
-        } else {
-          ctx.todoTracker?.cancel();
-        }
+        await settleTodoTracker(ctx.todoTracker, result.success);
 
         return result;
       } finally {

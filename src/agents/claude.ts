@@ -55,6 +55,20 @@ import {
 } from "#app/agents/claudePretoolGate";
 import type { DispatchRecorder } from "#app/agents/dispatchMetrics";
 import { startGateServer } from "#app/agents/gateServer";
+import {
+  announceSubagentDispatch,
+  cancelTodosOnProgressReport,
+  detectProviderError,
+  logAssistantText,
+  logToolCall,
+  observeCostQuota,
+  observeTokenQuota,
+  prepareAgentHome,
+  pushRolling,
+  resolveOptionalMcpServers,
+  settleTodoTracker,
+  webFetchHostsOf,
+} from "#app/agents/harness";
 import { nativeReadDenyClaude } from "#app/agents/nativeReadDenies";
 import {
   buildUnsubmittedReviewPrompt,
@@ -62,19 +76,20 @@ import {
   getUnsubmittedReview,
 } from "#app/agents/postRun";
 import { buildGracePrompt, buildGraceQuotas, shouldRunGraceTurn } from "#app/agents/quotaReserve";
-import { quotaComponents } from "#app/agents/quotaTokens";
-import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "#app/agents/reviewer";
+import {
+  REVIEWER_AGENT_DESCRIPTION,
+  REVIEWER_AGENT_NAME,
+  REVIEWER_SYSTEM_PROMPT,
+} from "#app/agents/reviewer";
 import { ORCHESTRATOR_LABEL, SessionLabeler, withLabel } from "#app/agents/sessionLabeler";
 import {
   type AgentResult,
   type AgentRunContext,
   type AgentUsage,
   agent,
-  agentHomeEnv,
   baseAgentEnv,
   buildAgentUsage,
   logTokenTable,
-  MAX_STDERR_LINES,
   MCP_SERVER_TOKEN_ENV,
   mergeAgentUsage,
 } from "#app/agents/shared";
@@ -83,12 +98,10 @@ import {
   ToolPlaneLostError,
   type ToolPlaneWatch,
 } from "#app/agents/toolPlaneWatch";
-import { DEFAULT_WEB_FETCH_HOSTS } from "#app/agents/webFetchPolicy";
 import { writePolicyPath } from "#app/agents/writePolicy";
 import { PRODUCT_NAME } from "#app/brand";
 import { infraweaverMcpName } from "#app/external";
 import { preflightClaudeSubscription } from "#app/utils/agent/claudeSubscription";
-import { findProviderErrorMatch } from "#app/utils/agent/providerErrors";
 import {
   hasManagedProxySession,
   managedCostMultiplier,
@@ -96,10 +109,9 @@ import {
 } from "#app/utils/agent/proxyModel";
 import { matchesRouteSentinel } from "#app/utils/agent/routeSentinel";
 import { applyClaudeVertexEnv } from "#app/utils/agent/vertex";
-import { formatJsonValue, log } from "#app/utils/cli";
+import { log } from "#app/utils/cli";
 import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "#app/utils/cloud/activity";
 import { saveState } from "#app/utils/github/ghaCore";
-import { installBundledSkills } from "#app/utils/prompt/skills";
 import type { TodoTracker } from "#app/utils/prompt/todoTracking";
 import { installFromNpmTarball } from "#app/utils/setup/install";
 import {
@@ -109,8 +121,8 @@ import {
   managedSettingsDigest,
   removeManagedSettingsFile,
 } from "#app/utils/setup/managedSettingsCleanup";
-import { OPENTOFU_MCP_SERVER_NAME, resolveOpenTofuMcp } from "#app/utils/setup/opentofuMcp";
-import { resolveTerraformMcp, TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
+import { OPENTOFU_MCP_SERVER_NAME } from "#app/utils/setup/opentofuMcp";
+import { TERRAFORM_MCP_SERVER_NAME } from "#app/utils/setup/terraformMcp";
 import { getDevDependencyVersion } from "#app/utils/setup/version";
 
 async function installClaudeCli(): Promise<string> {
@@ -177,13 +189,7 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
   const configDir = join(ctx.tmpdir, ".claude");
   mkdirSync(configDir, { recursive: true });
   const configPath = join(configDir, "mcp.json");
-  // opt-in second server: HashiCorp's terraform-mcp-server (registry
-  // toolset, docker stdio) for live module/provider knowledge.
-  const terraformMcp = resolveTerraformMcp(ctx.payload);
-  if (terraformMcp.kind === "docker_missing") log.info(`» ${terraformMcp.note}`);
-  // opt-in sibling: the OpenTofu registry MCP server (hosted HTTP, no docker) —
-  // OpenTofu Registry knowledge for an OpenTofu-first repo.
-  const opentofuMcp = resolveOpenTofuMcp(ctx.payload);
+  const { terraformMcp, opentofuMcp } = resolveOptionalMcpServers(ctx.payload);
   writeFileSync(
     configPath,
     JSON.stringify({
@@ -239,11 +245,6 @@ export function writeMcpConfig(ctx: AgentRunContext): string {
 /** where the PreToolUse hook records the hosts a web fetch was refused for. */
 function webFetchRefusalLogPath(tmpdir: string): string {
   return join(tmpdir, "infraweaver-webfetch-refusals.log");
-}
-
-/** the hosts the run's web fetch may reach: the defaults plus the workflow's extras. */
-function webFetchHostsOf(ctx: AgentRunContext): readonly string[] {
-  return ctx.payload.webFetchHosts ?? DEFAULT_WEB_FETCH_HOSTS;
 }
 
 /**
@@ -334,9 +335,7 @@ export function buildAgentsJson(routeAware?: { isBedrock: boolean; isVertex: boo
   const inheritOrchestratorModel = routeAware?.isBedrock || routeAware?.isVertex;
   const agents = {
     [REVIEWER_AGENT_NAME]: {
-      description:
-        "Read-only review subagent for lens-based code review (correctness, security, billing-subsystem, etc.). " +
-        "Reads only — no writes, no state-changing shell or MCP calls, no nested subagent dispatch.",
+      description: REVIEWER_AGENT_DESCRIPTION,
       prompt: REVIEWER_SYSTEM_PROMPT,
       // omit on non-direct-API routes so the id can't be rejected by the provider.
       ...(inheritOrchestratorModel ? {} : { model: "claude-sonnet-5-5" }),
@@ -690,11 +689,14 @@ function timerFor(state: ClaudeRunState, label: string): ThinkingTimer {
 }
 
 function chargeTokenQuota(state: ClaudeRunState): void {
-  const quota = state.params.tokenQuota;
-  if (!quota || state.stopRun.signal.aborted) return;
-  if (!quota.observe(state.quotaSource, quotaComponents(state.accumulatedTokens))) return;
-  log.info(`» ${state.params.label}: ${quota.gap()}`);
-  state.stopRun.abort(new TokenQuotaExceededError(quota.gap()));
+  if (state.stopRun.signal.aborted) return;
+  observeTokenQuota({
+    quota: state.params.tokenQuota,
+    source: state.quotaSource,
+    usage: state.accumulatedTokens,
+    label: state.params.label,
+    stop: (reason) => state.stopRun.abort(reason),
+  });
 }
 
 // The money half of the same bound. Claude Code reports cost only on the
@@ -703,13 +705,16 @@ function chargeTokenQuota(state: ClaudeRunState): void {
 // is over budget observes the accumulated total on its first message and
 // stops before spending anything.
 function chargeCostQuota(state: ClaudeRunState): void {
-  const quota = state.params.costQuota;
-  if (!quota || state.stopRun.signal.aborted) return;
-  // What the cap guards is what the customer is billed. On the managed route that is more than
-  // the list-price figure Claude Code reports, so the quota counts the billed equivalent.
-  if (!quota.observe(state.quotaSource, state.accumulatedCostUsd * managedCostMultiplier())) return;
-  log.info(`» ${state.params.label}: ${quota.gap()}`);
-  state.stopRun.abort(new CostQuotaExceededError(quota.gap()));
+  if (state.stopRun.signal.aborted) return;
+  observeCostQuota({
+    quota: state.params.costQuota,
+    source: state.quotaSource,
+    // What the cap guards is what the customer is billed. On the managed route that is more than
+    // the list-price figure Claude Code reports, so the quota counts the billed equivalent.
+    costUsd: state.accumulatedCostUsd * managedCostMultiplier(),
+    label: state.params.label,
+    stop: (reason) => state.stopRun.abort(reason),
+  });
 }
 
 function buildUsage(state: ClaudeRunState): AgentUsage | undefined {
@@ -755,10 +760,7 @@ function onAssistantToolUse(state: ClaudeRunState, label: string, block: Content
     });
   }
   timerFor(state, label).markToolCall();
-  const inputFormatted = formatJsonValue(block.input || {});
-  const toolCallLine =
-    inputFormatted !== "{}" ? `» ${toolName}(${inputFormatted})` : `» ${toolName}()`;
-  log.info(withLabel(label, toolCallLine));
+  logToolCall(label, toolName, block.input || {});
 
   // when the orchestrator dispatches a subagent, bind the Agent
   // tool_use id to the dispatched label so future events carrying
@@ -775,25 +777,17 @@ function onAssistantToolUse(state: ClaudeRunState, label: string, block: Content
       subagent_type?: string;
       prompt?: string;
     };
-    const dispatchedLabel = state.labeler.recordTaskDispatch(taskInput, block.id ?? null);
-    // the specialist-routing watch. counted here, at the Task call, not
-    // at completion: a dispatch that errors out still cost the routing
-    // decision and usually the tokens. See agents/dispatchMetrics.ts.
-    params.dispatchMetrics?.recordDispatch(dispatchedLabel);
-    log.info(
-      withLabel(
-        label,
-        `» dispatching subagent: ${dispatchedLabel}` +
-          (taskInput.subagent_type ? ` (subagent_type=${taskInput.subagent_type})` : ""),
-      ),
-    );
+    // counted for the specialist-routing watch (agents/dispatchMetrics.ts)
+    announceSubagentDispatch({
+      label,
+      labeler: state.labeler,
+      input: taskInput,
+      toolUseId: block.id ?? null,
+      dispatchMetrics: params.dispatchMetrics,
+    });
   }
 
-  // agent's explicit MCP report_progress takes priority over todo tracking
-  if (toolName.includes("report_progress") && params.todoTracker) {
-    log.debug("» report_progress detected, disabling todo tracking");
-    params.todoTracker.cancel();
-  }
+  cancelTodosOnProgressReport(params.todoTracker, toolName);
 
   // parse TodoWrite events for live progress tracking. only honor the
   // orchestrator's todos — subagents emit their own todo lists which
@@ -809,12 +803,11 @@ function onAssistantEvent(state: ClaudeRunState, event: ClaudeAssistantEvent): v
 
   const { params } = state;
   const label = eventLabel(state, event);
-  const boxTitle = label === ORCHESTRATOR_LABEL ? params.label : `${params.label} [${label}]`;
 
   for (const block of content) {
     if (block.type === "text" && block.text?.trim()) {
       const message = block.text.trim();
-      log.box(message, { title: boxTitle });
+      logAssistantText(params.label, label, message);
       // only the orchestrator's text becomes the run's "output" — subagent
       // report-back text would otherwise clobber the parent's final answer.
       if (label === ORCHESTRATOR_LABEL) {
@@ -1019,8 +1012,7 @@ function dispatchLine(state: ClaudeRunState, trimmed: string): void {
     event = JSON.parse(trimmed) as ClaudeEvent;
   } catch {
     log.debug(`» non-JSON stdout line: ${trimmed.substring(0, 200)}`);
-    state.recentNonJsonStdout.push(trimmed);
-    if (state.recentNonJsonStdout.length > MAX_STDERR_LINES) state.recentNonJsonStdout.shift();
+    pushRolling(state.recentNonJsonStdout, trimmed);
     return;
   }
 
@@ -1069,13 +1061,11 @@ function onStderrChunk(state: ClaudeRunState, chunk: string): void {
   const trimmed = chunk.trim();
   if (!trimmed) return;
 
-  state.recentStderr.push(trimmed);
-  if (state.recentStderr.length > MAX_STDERR_LINES) state.recentStderr.shift();
+  pushRolling(state.recentStderr, trimmed);
 
-  const match = findProviderErrorMatch(trimmed);
-  if (match) {
-    state.lastProviderError = match.label;
-    log.info(`» provider error detected (${match.label}): ${match.excerpt}`);
+  const providerError = detectProviderError(trimmed);
+  if (providerError) {
+    state.lastProviderError = providerError;
   } else {
     log.debug(trimmed);
   }
@@ -1335,11 +1325,7 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     const tail = state.stdoutBuffer.trim();
     if (tail) dispatchLine(state, tail);
 
-    if (result.exitCode === 0) {
-      await params.todoTracker?.flush();
-    } else {
-      params.todoTracker?.cancel();
-    }
+    await settleTodoTracker(params.todoTracker, result.exitCode === 0);
 
     return finishRun(state, result.exitCode);
   } catch (error) {
@@ -1624,11 +1610,7 @@ export const claude = agent({
           ? undefined
           : stripProviderPrefix(specifier);
 
-    const homeEnv = agentHomeEnv(ctx.tmpdir);
-
-    mkdirSync(join(homeEnv.XDG_CONFIG_HOME, "claude"), { recursive: true });
-
-    installBundledSkills({ home: homeEnv.HOME });
+    const { homeEnv } = prepareAgentHome(ctx, "claude");
 
     const mcpConfigPath = writeMcpConfig(ctx);
     const effort = resolveEffort(model);
