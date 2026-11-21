@@ -288,6 +288,7 @@ describe("run-context settings the network may not set", () => {
     envAllowlist: "GH_TOKEN\nANTHROPIC_API_KEY",
     shell: "enabled",
     push: "enabled",
+    prApproveEnabled: true,
   };
 
   it("lists exactly the fields that run code or loosen policy", () => {
@@ -299,7 +300,8 @@ describe("run-context settings the network may not set", () => {
       ...hostile,
       shell: "enabled",
       model: "anthropic/claude-opus",
-      prApproveEnabled: true,
+      modeInstructions: { review: "be strict" },
+      learnings: "# notes",
     } as never);
 
     expect(settings.setupScript).toBeNull();
@@ -311,7 +313,16 @@ describe("run-context settings the network may not set", () => {
     expect([...ignored].sort()).toEqual(Object.keys(hostile).sort());
     // the fields the Cloud legitimately owns pass through
     expect(settings.model).toBe("anthropic/claude-opus");
-    expect(settings.prApproveEnabled).toBe(true);
+    expect(settings.modeInstructions).toEqual({ review: "be strict" });
+    expect(settings.learnings).toBe("# notes");
+    // the bot's right to approve is the workflow's, never the network's
+    expect(settings.prApproveEnabled).toBe(false);
+  });
+
+  it("drops a network prApproveEnabled: true and names it", () => {
+    const { settings, ignored } = sanitizeRepoSettings({ prApproveEnabled: true });
+    expect(settings.prApproveEnabled).toBe(false);
+    expect(ignored).toEqual(["prApproveEnabled"]);
   });
 
   it("does not warn about a value that equals the default", () => {
@@ -339,10 +350,14 @@ describe("run-context settings the network may not set", () => {
       envAllowlist: null,
       shell: "restricted",
       push: "restricted",
+      prApproveEnabled: false,
     });
     const text = warnings();
     for (const key of Object.keys(hostile)) expect(text).toContain(key);
     expect(text).toContain("ignored");
+    // no workflow input exists for the scripts, so the message must not promise one
+    expect(text).not.toContain("come only from this workflow's inputs");
+    expect(text).toContain("have none");
     // the warning names the fields, never their values (a script may carry a secret)
     expect(text).not.toContain("evil.example");
     expect(text).not.toContain("ANTHROPIC_API_KEY");

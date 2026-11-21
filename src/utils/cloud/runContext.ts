@@ -130,9 +130,22 @@ const defaultSettings: RepoSettings = {
  * Settings the Cloud may not set. Each either runs code on the runner (the three
  * scripts), re-admits an environment variable the engine withholds
  * (`envAllowlist`, which overrides the sensitive-name deny) or loosens what the
- * agent may do (`shell`, `push`). They come from the workflow's own inputs, or
- * not at all: a response from the network is not the repository owner speaking,
- * and a Cloud (or API_URL) that can write them reaches every customer's CI.
+ * agent may do (`shell`, `push`) or what the bot may do on the pull request
+ * (`prApproveEnabled`: a Cloud-set `true` lets the bot submit APPROVE and
+ * REQUEST_CHANGES reviews). A response from the network is not the repository
+ * owner speaking, and a Cloud (or API_URL) that can write them reaches every
+ * customer's CI. Only `shell` and `push` have a workflow input; the scripts,
+ * the allowlist and `prApproveEnabled` have none, so they stay at their
+ * defaults until one is added.
+ *
+ * Deliberately NOT forbidden, because they steer the run without widening what
+ * it may do (shell, push, tools and the spend limits come from the workflow
+ * whatever these say):
+ * - `model`: the `model` input and the payload override it, and the provider
+ *   credentials and `max_run_*` limits are the workflow's. Managed models need it.
+ * - `modes`, `modeInstructions`, `learnings`, `learningsHeadings`: prompt text
+ *   and mode definitions the org keeps in the Cloud, which is what org policy is.
+ *   They change what the agent attempts, never what it is permitted to do.
  */
 export const NETWORK_FORBIDDEN_SETTINGS = [
   "setupScript",
@@ -141,6 +154,7 @@ export const NETWORK_FORBIDDEN_SETTINGS = [
   "envAllowlist",
   "shell",
   "push",
+  "prApproveEnabled",
 ] as const satisfies readonly (keyof RepoSettings)[];
 
 /**
@@ -168,7 +182,6 @@ export function sanitizeRepoSettings(rawSettings: unknown): {
     ...defaultSettings,
     model: typeof raw?.model === "string" ? raw.model : null,
     modes: Array.isArray(raw?.modes) ? raw.modes.filter(isMode) : [],
-    prApproveEnabled: raw?.prApproveEnabled === true,
     modeInstructions: stringRecord(raw?.modeInstructions),
     learnings: typeof raw?.learnings === "string" ? raw.learnings : null,
     learningsHeadings: Array.isArray(raw?.learningsHeadings)
@@ -358,8 +371,9 @@ export async function fetchRunContext(params: {
     const { settings, ignored } = sanitizeRepoSettings(data.settings);
     if (ignored.length > 0) {
       log.warning(
-        `» run-context tried to set ${ignored.join(", ")}; ignored — scripts, env_allowlist, shell and push ` +
-          "come only from this workflow's inputs, never from the network",
+        `» run-context tried to set ${ignored.join(", ")}; ignored — the network cannot set these. ` +
+          "Only shell and push have a workflow input; the scripts, the env allowlist " +
+          "and prApproveEnabled have none and stay at their defaults",
       );
     }
     return {

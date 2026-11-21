@@ -24,7 +24,7 @@ inputs:
     description: "Git push permission: disabled (read-only), restricted (push feature branches only — blocks pushes to the default branch, branch deletion, and tag pushes), or enabled (full push access). Default: restricted (safe by default; opt into 'enabled' only when a run must push to protected refs)."
     required: false
   shell:
-    description: "Shell permission: disabled, restricted (default-deny env allowlist — only known-safe vars reach the shell), or enabled (widens the command surface and passes non-secret env vars through). Secrets are filtered from the shell env in BOTH restricted and enabled modes; no shell mode exposes a credential. Public repos default to restricted for security; private repos default to enabled."
+    description: "Shell permission: disabled, restricted (default-deny env allowlist — only known-safe vars reach the shell), or enabled (widens the command surface and passes non-secret env vars through). Secrets are filtered from the shell env in BOTH restricted and enabled modes; no shell mode exposes a credential. Default: restricted for every repo, public or private; a run triggered by a non-collaborator never gets more than restricted."
     required: false
   output_schema:
     description: "JSON Schema (draft-07) for structured output validation. When provided, the action output becomes required and must conform to this schema."

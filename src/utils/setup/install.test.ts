@@ -1,6 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -20,6 +27,8 @@ vi.mock("node:fs", () => ({
   existsSync: vi.fn(() => false),
   mkdirSync: vi.fn(),
   readFileSync: vi.fn(),
+  rmSync: vi.fn(),
+  writeFileSync: vi.fn(),
 }));
 
 vi.mock("node:stream/promises", () => ({
@@ -363,12 +372,96 @@ describe("installFromNpmTarball", () => {
     expect(spawnSyncMock).toHaveBeenCalledTimes(2);
     expect(spawnSyncMock).toHaveBeenLastCalledWith(
       "npm",
-      ["install", "--production"],
+      ["install", "--omit=dev"],
       expect.objectContaining({
         cwd: join(TEMP, "mytool", "package"),
         env: expect.objectContaining({ AUTHORIZED: "1" }),
       }),
     );
+  });
+
+  describe("the baseline platform package an AVX2 CPU does not need", () => {
+    const platformDesc = Object.getOwnPropertyDescriptor(process, "platform");
+    const archDesc = Object.getOwnPropertyDescriptor(process, "arch");
+    const WRAPPER = {
+      optionalDependencies: { "mytool-linux-x64": "1.0.0", "mytool-linux-x64-baseline": "1.0.0" },
+    };
+
+    function setHost(platform: string, arch: string): void {
+      Object.defineProperty(process, "platform", { value: platform, configurable: true });
+      Object.defineProperty(process, "arch", { value: arch, configurable: true });
+    }
+
+    function stubHost(cpuFlags: string): ReturnType<typeof vi.fn> {
+      setHost("linux", "x64");
+      readFileSyncMock.mockImplementation(((path: string) => {
+        if (path.endsWith("package.json")) return JSON.stringify(WRAPPER);
+        if (path === "/proc/cpuinfo") return `flags\t\t: fpu ${cpuFlags}\n`;
+        return TARBALL_BYTES;
+      }) as unknown as typeof readFileSync);
+      const platformManifest = {
+        os: ["linux"],
+        cpu: ["x64"],
+        dist: { integrity: TARBALL_INTEGRITY },
+      };
+      const fetchMock = vi.fn(async (url: string) =>
+        url.endsWith("/1.0.0") ? fakeResponse({ json: platformManifest }) : fakeResponse(),
+      );
+      // the wrapper's own digest request comes first
+      fetchMock.mockResolvedValueOnce(manifestResponse());
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    }
+
+    afterEach(() => {
+      if (platformDesc) Object.defineProperty(process, "platform", platformDesc);
+      if (archDesc) Object.defineProperty(process, "arch", archDesc);
+    });
+
+    const fetched = (fetchMock: ReturnType<typeof vi.fn>): string[] =>
+      fetchMock.mock.calls.map((call) => String(call[0]));
+
+    it("is not downloaded, and an empty package at its pinned version stands in for it", async () => {
+      existsSyncMock.mockReturnValueOnce(false).mockReturnValue(true);
+      const fetchMock = stubHost("avx avx2");
+
+      await installFromNpmTarball({ ...params, installDependencies: true });
+
+      const urls = fetched(fetchMock);
+      expect(urls).toContain(
+        "https://registry.npmjs.org/mytool-linux-x64/-/mytool-linux-x64-1.0.0.tgz",
+      );
+      expect(urls.some((url) => url.includes("baseline/-/"))).toBe(false);
+
+      // so `npm install` finds the dependency satisfied instead of downloading it itself
+      const stubDir = join(installRoot, "package", "node_modules", "mytool-linux-x64-baseline");
+      expect(mkdirSync).toHaveBeenCalledWith(stubDir, { recursive: true });
+      const written = vi
+        .mocked(writeFileSync)
+        .mock.calls.find((call) => call[0] === join(stubDir, "package.json"));
+      expect(JSON.parse(String(written?.[1]))).toMatchObject({
+        name: "mytool-linux-x64-baseline",
+        version: "1.0.0",
+      });
+      // and the wanted package is untouched by the install flags
+      expect(spawnSyncMock).toHaveBeenLastCalledWith(
+        "npm",
+        ["install", "--omit=dev"],
+        expect.anything(),
+      );
+    });
+
+    it("is downloaded like any other when the CPU cannot be shown to have AVX2", async () => {
+      existsSyncMock.mockReturnValueOnce(false).mockReturnValue(true);
+      const fetchMock = stubHost("avx");
+
+      await installFromNpmTarball({ ...params, installDependencies: true });
+
+      expect(fetched(fetchMock)).toContain(
+        "https://registry.npmjs.org/mytool-linux-x64-baseline/-/mytool-linux-x64-baseline-1.0.0.tgz",
+      );
+      expect(writeFileSync).not.toHaveBeenCalled();
+    });
   });
 
   it("throws when dependency installation fails", async () => {

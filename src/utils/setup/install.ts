@@ -1,6 +1,14 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { errorMessage } from "@infraweaver-io/core/errors";
@@ -337,7 +345,20 @@ async function installPlatformPackages(params: {
 
     for (const { name, version, manifest } of manifests) {
       if (!isCompatiblePlatformPackage(manifest, platform)) continue;
-      if (isUnneededBaselineVariant(name, platform)) continue;
+      if (isUnneededBaselineVariant(name, platform)) {
+        // `npm install` downloads any optional dependency missing from node_modules, so
+        // the skipped variant is stood in for by an empty package at the pinned version
+        // (it satisfies the dependency and holds no binary). `--omit=optional` is not
+        // an alternative: it would also remove the packages placed here.
+        const stubDir = join(modulesDir, name);
+        mkdirSync(stubDir, { recursive: true });
+        writeFileSync(
+          join(stubDir, "package.json"),
+          `${JSON.stringify({ name, version, description: "not needed on this CPU; skipped by the action" })}\n`,
+        );
+        log.debug(`» skipped ${name}@${version} (not needed on this CPU)`);
+        continue;
+      }
       const fileName = name.startsWith("@") ? name.split("/")[1] : name;
       const tarballPath = await fetchVerifiedTarball({
         packageName: name,
@@ -486,7 +507,7 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
   if (params.installDependencies) {
     await installPlatformPackages({ extractedDir, npmRegistry });
     log.debug(`» installing dependencies for ${params.packageName}...`);
-    const installResult = await runInstallStep("npm", ["install", "--production"], {
+    const installResult = await runInstallStep("npm", ["install", "--omit=dev"], {
       cwd: extractedDir,
       env: installEnv(),
     });
